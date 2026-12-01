@@ -37,6 +37,7 @@ func operation[I, O any](name, description, access string) operationDefinition {
 // and examples take command-line arguments and never consume an input document.
 var operationDefinitions = []operationDefinition{
 	operation[scenarioRevisionRequest, planning.ScenarioInfo]("archive-scenario", "Archive a saved scenario at its observed revision.", "write"),
+	operation[planning.CashCalendarPeriod, planning.CashCalendar]("budget-calendar", "Read daily cash, dated postings and reserve breaches from one saved household.", "read"),
 	operation[monthRequest, planning.BudgetMonth]("budget-month", "Read scheduled calendar flows, covered balances and reconciliation.", "read"),
 	operation[struct{}, planning.BudgetRecords]("budget-records", "Read opening cash, scheduled entries and their revisions.", "read"),
 	operation[comparePlansRequest, planning.DecisionComparison]("compare-plans", "Compare two supplied plans and their historical retirement outcomes.", "none"),
@@ -49,6 +50,7 @@ var operationDefinitions = []operationDefinition{
 	operation[forkScenarioRequest, planning.ScenarioInfo]("fork-scenario", "Create an independent alternative from a saved revision.", "write"),
 	operation[scenarioIDRequest, planning.ScenarioRecord]("get-scenario", "Read a saved plan, revision and selected cash source.", "read"),
 	operation[listScenariosRequest, []planning.ScenarioInfo]("list-scenarios", "List active scenarios or include archived scenarios.", "read"),
+	operation[planning.CashCalendarRequest, planning.CashCalendar]("project-cash-calendar", "Project daily cash and reserve breaches from a supplied schedule.", "none"),
 	operation[planning.ForecastReceipt, []planning.MonthBalance]("replay-forecast", "Verify captured inputs and reproduce their monthly balances.", "none"),
 	operation[reviewRequest, planning.Review]("review", "Preview a dated household review.", "read"),
 	operation[entryRequest, revisionReceipt]("save-entry", "Create or revise a scheduled Budget entry.", "write"),
@@ -219,13 +221,17 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 	case owner == reflect.TypeFor[planning.ForecastReceipt]() && key == "history":
 		returns := schema{"type": "array", "minItems": 1, "items": schema{"type": "number", "minimum": -1}}
 		return objectSchema(schema{"monthlyReturns": returns, "bondMonthlyReturns": returns, "yearlyDates": schema{"type": "array", "minItems": 1, "items": schema{"type": "string"}}}, "monthlyReturns", "yearlyDates")
+	case key == "reserveFloor":
+		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}}
+	case owner == reflect.TypeFor[planning.DatedCash]() && key == "date":
+		return schema{"type": "string", "format": "date"}
 	case key == "months":
 		return monthsSchema
 	case key == "revision" && owner == reflect.TypeFor[planning.BudgetCashRequest]():
 		return schema{"type": "integer", "minimum": 0}
 	case key == "revision" && t.Kind() == reflect.Int64:
 		return schema{"type": "integer", "minimum": 1}
-	case key == "month" && owner == reflect.TypeFor[monthRequest]():
+	case (key == "month" || key == "throughMonth") && (owner == reflect.TypeFor[monthRequest]() || owner == reflect.TypeFor[planning.CashCalendarRequest]() || owner == reflect.TypeFor[planning.CashCalendarPeriod]()):
 		return schema{"type": "string", "pattern": "^(19[0-9]{2}|20[0-9]{2}|21[0-9]{2})-(0[1-9]|1[0-2])$"}
 	case (owner == reflect.TypeFor[reviewRequest]() && key == "asOf") || (owner == reflect.TypeFor[cashRequest]() && key == "date"):
 		return schema{"type": "string", "format": "date"}

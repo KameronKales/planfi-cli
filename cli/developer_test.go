@@ -459,6 +459,15 @@ func TestPartialCalendarMonthsAndReconciliation(t *testing.T) {
 	if close.Cents() != 70000 || confirmed.ClosingSource != "reconciled" || r == nil || r.Variance.Cents() != -22500 || r.Actual.Cents() != 70000 || r.OriginalProjection.Cents() != 92500 {
 		t.Fatalf("confirmed: %+v", confirmed)
 	}
+	daily, err := h.CashCalendar(ctx, planning.CashCalendarPeriod{Month: "2024-01", ThroughMonth: "2024-02", ReserveFloor: planning.USDFromCents(80000)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last, next := daily.Days[30], daily.Days[31]
+	carry, known := next.Opening.Value()
+	if last.Reconciliation == nil || *last.Reconciliation != *r || last.ClosingSource != "reconciled" || !known || carry.Cents() != 70000 || daily.Reserve.Breaches[0].From != "2024-01-31" || daily.Reserve.DaysBelow != 30 {
+		t.Fatal("reconciled daily calendar", daily.Reserve, last, next)
+	}
 	final := read("2034-01")
 	_, closeKnown = final.Closing.Value()
 	if closeKnown || final.ClosingSource != "unknown" || final.Coverage == nil || final.Coverage.Through != "2034-01-15" || final.Coverage.Closing.Cents() != 70000 || final.Expenses.Cents() != 25000 {

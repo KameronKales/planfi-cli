@@ -44,6 +44,7 @@ docs/README.md
 docs/accounts.md
 docs/assets/planfi-demo.gif
 docs/budget.md
+docs/cash-calendar.md
 docs/data-sources.md
 docs/developer-trial.md
 docs/financial-cases.md
@@ -63,6 +64,7 @@ docs/storage.md
 docs/walkthrough.md
 examples/advanced-plan.json
 examples/care-and-debt.json
+examples/cash-calendar.json
 examples/financial-cases/boat.json
 examples/financial-cases/car.json
 examples/financial-cases/cash.json
@@ -100,6 +102,7 @@ household/postgres/postgres.go
 household/store.go
 household/storetest/contract.go
 internal/budget/balance.go
+internal/budget/calendar_data.go
 internal/budget/cards.go
 internal/budget/cards_test.go
 internal/budget/comparison.go
@@ -217,6 +220,8 @@ internal/validation/validation.go
 market.go
 mortgage.go
 planning/budget_cash.go
+planning/cash_calendar.go
+planning/cash_calendar_test.go
 planning/decision.go
 planning/forecast.go
 planning/forecast_notes.go

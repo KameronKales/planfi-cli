@@ -47,6 +47,16 @@ Run `planfi ops examples` to find an editable forecast. Try `planfi ops example 
 
 **Verify the math.** Follow a $2,000 down payment through a car purchase, or check how retirement spending and the first loan installment affect different accounts. The six worked cases include inputs, arithmetic, and a verifier you can run against your binary. [Worked financial cases](docs/financial-cases.md)
 
+## Will cash stay above the emergency reserve?
+
+A fictional household starts with $1,000 and pays $1,200 rent on January 5. If its $1,500 paycheck arrives January 15, cash closes at −$200 for ten days. A $500 reserve is short by $700. Move payday to January 3 and the shortfall disappears. Both schedules close January at $1,300.
+
+```sh
+./planfi budget example cash-calendar | ./planfi --json ops project-cash-calendar
+```
+
+Your app receives daily postings and balances, the dates of every reserve breach, its largest gap and its recovery date. Add `throughMonth` to follow a breach into the next month. The Go entry point is `planning.ProjectCashCalendar`. [Integrate the daily cash calendar](docs/cash-calendar.md) · [Explore both schedules](https://planfi.app/#daily-cash)
+
 ## Can two people retire in different years?
 
 Run a 33-year household projection with a first-year stock loss, temporary health coverage and delayed Social Security.
