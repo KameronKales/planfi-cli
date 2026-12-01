@@ -263,4 +263,4 @@ For a field-specific failure, read the optional `error.pointer` as an RFC 6901 J
 
 In Go use `pointer, ok := planning.InputPointer(err)`. The accessor supports wrapped errors. Use `errors.Is(err, planning.ErrInvalidInput)` to classify rejected inputs.
 
-The optional `MonthBalance.RMD` (JSON `rmd`) carries exact USD fields when a household elects traditional IRA distributions. See the [worked distribution and tax ledger](invest.md#fund-retirement-spending-with-required-distributions).
+The optional `MonthBalance.RMD` (JSON `rmd`) carries exact USD fields when a household elects traditional account distributions. Read `rmd.gross` for the month’s required distribution before tax, `rmd.grossToday` for its first-projection-year purchasing power, and `rmd.accounts` for individual balances and draws in an account lifecycle forecast. [Distribution and tax ledger](invest.md#fund-retirement-spending-with-required-distributions) · [Contributions and voluntary withdrawals](invest.md#project-contributions-withdrawals-and-each-owners-first-rmd)

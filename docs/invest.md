@@ -140,6 +140,44 @@ planfi ops example household-rmd | planfi --json ops forecast
 
 The sample starts January 2026 with $265,000 in a traditional IRA, zero cash, zero investment return and $500 monthly spending. The owner turns 73 that year. Dividing the previous December balance by 26.5 produces a $10,000 January distribution. With $55,000 of other ordinary income before the standard deduction, the additional federal tax is $1,200. January spending uses $500 and the remaining $8,300 enters cash. December closes with $255,000 in the IRA and $2,800 in cash. The other income is a tax assumption. Enter spendable income separately in the household.
 
-Supply `householdRmd.firstCalendarYear`, `filingStatus` (single or married_joint), `otherOrdinaryIncome` and one entry in `accounts` per IRA. Each account takes its owner's birth year, its own prior December 31 balance and a decimal annual return. Enter these assets once, separately from brokerage. Read `result[month].rmd` for the closing account balance, gross transfer, estimated federal tax, spending paid directly and excess cash deposited. The IRA contributes to total net worth. Liquid balances used for discretionary withdrawals exclude the retained IRA principal.
+Supply `householdRmd.firstCalendarYear`, `filingStatus` (`single` or `married_joint`), `otherOrdinaryIncome` and one entry in `accounts` per account. Each account takes its owner's birth year, its prior December 31 balance and a decimal annual return. Enter each balance and contribution once. For example, enter only separate brokerage assets and deposits under `stocks`. Read `result[month].rmd` for the closing retirement balance, gross required distribution, estimated federal tax, spending paid directly and excess cash deposited. The account contributes to household net worth.
 
-This election models fully taxable, owner-held traditional IRAs using the Uniform Lifetime Table and a January lump sum. Each owner ages separately. Subsequent distributions use the previous December close, after investment growth. The tax estimate combines the household's January distributions using the bundled 2026 ordinary brackets and base standard deduction throughout the projection. State tax, additional deductions, inherited accounts, basis, joint-life tables, first-year deferral and elective IRA draws require separate assumptions or calculations. [IRS lifetime distribution tables](https://www.irs.gov/publications/p590b)
+This election models fully taxable, owner-held traditional balances using the Uniform Lifetime Table. Each January, PlanFi calculates each eligible owner's RMD from that account’s previous December close. The federal estimate uses the bundled 2026 ordinary brackets and base standard deduction throughout the projection. Inherited accounts, basis, joint-life tables, first-year deferral, workplace-plan deferrals, early-distribution penalties and state tax require separate treatment. [IRS lifetime distribution tables](https://www.irs.gov/publications/p590b)
+
+## Project contributions, withdrawals and each owner's first RMD
+
+Two spouses each begin 2032 with $30,000 in a traditional account. They work through December, putting $4,800 of employee contributions and $1,800 of employer contributions into each account. They then draw $12,000 a year as a household. What will the older spouse have to distribute at age 75?
+
+```sh
+planfi ops example retirement-account-lifecycle | planfi --json ops forecast
+```
+
+This example uses zero investment return, inflation and other income. Row 0 opens the plan, row 1 closes January 2032, and row 12 closes December 2032. The example runs through January 2036 so you can see both spouses become eligible.
+
+| Forecast row | What to look for |
+| --- | --- |
+| 12 · December 2032 | Both accounts close at $36,600 after twelve monthly deposits. |
+| 36 · December 2034 | After two years of $1,000 monthly household withdrawals, each account holds $24,600. |
+| 37 · January 2035 | The older spouse turns 75 that year. Their $24,600 prior December balance and the age-75 divisor of 24.6 produce a $1,000 RMD. The younger spouse’s RMD is zero. The required distribution covers the household’s $1,000 January target. |
+| 49 · January 2036 | The older owner’s RMD is $768.53 and the younger owner’s first RMD is $771.79. Of the $1,540.32 household total, $1,000 funds January spending and $540.32 moves to cash. |
+
+If you have `jq`, this prints the engine’s per-owner results for just the two January rows.
+
+```sh
+planfi ops example retirement-account-lifecycle | planfi --json ops forecast |
+  jq '.result[37,49] | {month, owners: [.rmd.accounts[] | {id, gross, grossToday}]}'
+```
+
+**Try changing one assumption.** Save the request with `planfi ops example retirement-account-lifecycle > example.json`. Change `annualGrossTarget.amount` to `"0.00"` and rerun `planfi --json ops forecast < example.json`. With no voluntary draws in 2033 or 2034, the older spouse enters 2035 with $36,600 and their first RMD rises to $1,487.80. The original spending goal is still $12,000. You can also run the [example plan](../examples/retirement-account-lifecycle.json) directly with `planfi invest forecast`.
+
+**Contributions.** Give accounts distinct `id` values so your app can identify them in a result. In each account’s `contributions` array, set inclusive `startYear` and `endYear`, and enter `annualEmployee` and `annualEmployer` as USD. PlanFi credits the amounts in monthly installments. The optional `annualIncreaseRate` compounds from the first projection year by default. If you know the amount for a later year, use `amountBaseYear` to specify that year and begin the schedule in that year or later. Omit the rate for fixed nominal amounts. To model an additional pre-tax catch-up, add an overlapping schedule for its applicable years.
+
+For a “max contributions” scenario, specify the limits you expect for the account type and the portion that enters a traditional account. Workplace 401(k) deferrals and IRA contributions have different limits. Future inflation, catch-up eligibility, any required Roth treatment and employer matching terms are inputs to your scenario. For separate employee and match growth assumptions, use one schedule for each and set the other amount to zero. [IRS workplace plan contribution limits](https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-401k-and-profit-sharing-plan-contribution-limits) · [IRS IRA contribution limits](https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-ira-contribution-limits)
+
+**Using an existing workplace plan.** A plan with `earners[].taxAdvantagedAccounts` can already include workplace employee and employer contributions in the aggregate investment balance. To route one earner’s 401(k) deposits into a traditional account, set that account’s `sourceEarnerId` to the earner’s unique `earners[].id`. With the original contribution schedule, this link moves their employee deferrals and match into the owner’s account once. To replace that forecast, add explicit `contributions` to the linked account. The replacement applies to the full horizon, including years outside the new schedules. Linked deposits stop at retirement, death or loss of wages. For an unlinked account, set the schedule’s end year to the final contribution year yourself. Separate HSA, IRA and after-tax contributions keep their existing treatment. If a previous plan included the retirement account’s opening value under `stocks.initialValue`, move that opening balance into `priorDecemberBalance` as well. Also remove any duplicate manual payroll deposits from `stocks.monthlyContribution`.
+
+**Withdrawals.** Set `householdRmd.withdrawals.annualGrossTarget` in first-projection-year USD and choose inclusive start and end years. PlanFi indexes the target each January using the plan’s `inflationRate`. Required distributions count toward the household’s annual target. For additional withdrawals, PlanFi draws proportionally from the available account balances. Set `desiredAnnualSpend` separately for household spending needs. A $12,000 gross withdrawal may fund less than $12,000 of expenses once federal tax applies.
+
+For an early retirement, check which account will supply the withdrawal. Before age 59½, a distribution may also incur a 10% additional federal tax. One exception covers a qualifying workplace-plan distribution after separation from service in or after the year the employee turns 55. That exception applies to the employer plan and does not extend to IRAs. The household forecast estimates ordinary federal income tax only. [IRS instructions for Form 5329, exception 01](https://www.irs.gov/instructions/i5329)
+
+**Results.** On each monthly row, read `rmd.grossToday` for the required distribution in the first projection year’s purchasing power and `rmd.gross` for the nominal distribution before tax. Use `rmd.calendarYear` and `rmd.accounts[].age` to identify the year and each owner’s attained age. Each account reports its share and remaining balance. Read `rmd.voluntaryWithdrawal` for gross draws above the required distribution and `rmd.unmetWithdrawalTarget` for any scheduled gross draw the accounts could not fund. Use `rmd.federalTax`, `rmd.spending` and `rmd.cashDeposit` to follow where distributed dollars went.

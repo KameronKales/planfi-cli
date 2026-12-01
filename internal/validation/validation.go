@@ -277,10 +277,8 @@ func (p parser) node(id int, v any, present bool, path string) (any, error) {
 		}
 		if id == schemas.Names["NetWorthInputSchema"] {
 			if rmd, ok := o["householdRmd"].(map[string]any); ok {
-				for i, raw := range rmd["accounts"].([]any) {
-					if raw.(map[string]any)["birthYear"].(float64) > rmd["firstCalendarYear"].(float64) {
-						return nil, invalid(childPath(path, fmt.Sprintf("householdRmd.accounts[%d].birthYear", i)), "owner must be born by the first projection year")
-					}
+				if err := validateHouseholdRMD(rmd, o, childPath(path, "householdRmd")); err != nil {
+					return nil, err
 				}
 			}
 			if err := resolveBenefitOwners(o, path); err != nil {
@@ -536,4 +534,58 @@ func Describe(name string) (any, error) {
 	}
 	visit(id)
 	return map[string]any{"name": name, "root": id, "definitions": definitions}, nil
+}
+
+// Contributions and withdrawals use inclusive calendar-year ranges. Earlier
+// start dates are allowed when the household has already begun a schedule.
+func validateHouseholdRMD(rmd, plan map[string]any, path string) error {
+	checkRange := func(schedule map[string]any, schedulePath string) error {
+		if schedule["endYear"].(float64) < schedule["startYear"].(float64) {
+			return invalid(childPath(schedulePath, "endYear"), "end year must be at or after start year")
+		}
+		return nil
+	}
+	seen := make(map[string]bool)
+	links := make(map[string]bool)
+	earners, _ := plan["earners"].([]any)
+	for i, raw := range rmd["accounts"].([]any) {
+		account := raw.(map[string]any)
+		accountPath := fmt.Sprintf("%s.accounts[%d]", path, i)
+		if account["birthYear"].(float64) > rmd["firstCalendarYear"].(float64) {
+			return invalid(childPath(accountPath, "birthYear"), "owner must be born by the first projection year")
+		}
+		if id, ok := account["id"].(string); ok {
+			if strings.TrimSpace(id) == "" || seen[id] {
+				return invalid(childPath(accountPath, "id"), "account id must be nonblank and unique")
+			}
+			seen[id] = true
+		}
+		if owner, ok := account["sourceEarnerId"].(string); ok {
+			matches := 0
+			for _, raw := range earners {
+				if raw.(map[string]any)["id"] == owner {
+					matches++
+				}
+			}
+			if strings.TrimSpace(owner) == "" || matches != 1 || links[owner] {
+				return invalid(childPath(accountPath, "sourceEarnerId"), "must identify one unique earner and may fund only one linked account")
+			}
+			links[owner] = true
+		}
+		contributions, _ := account["contributions"].([]any)
+		for j, schedule := range contributions {
+			period := schedule.(map[string]any)
+			schedulePath := fmt.Sprintf("%s.contributions[%d]", accountPath, j)
+			if base, ok := period["amountBaseYear"].(float64); ok && base > period["startYear"].(float64) {
+				return invalid(childPath(schedulePath, "amountBaseYear"), "base year must be at or before start year")
+			}
+			if err := checkRange(period, schedulePath); err != nil {
+				return err
+			}
+		}
+	}
+	if w, ok := rmd["withdrawals"].(map[string]any); ok {
+		return checkRange(w, childPath(path, "withdrawals"))
+	}
+	return nil
 }

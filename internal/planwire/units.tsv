@@ -847,3 +847,12 @@ taxSettings.isoBargainElement	usd
 taxSettings.netInvestmentIncome	usd
 taxSettings.stateFlatRate	number
 years	number
+householdRmd.accounts[].contributions[].startYear	number
+householdRmd.accounts[].contributions[].endYear	number
+householdRmd.accounts[].contributions[].annualEmployee	usd
+householdRmd.accounts[].contributions[].annualEmployer	usd
+householdRmd.accounts[].contributions[].annualIncreaseRate	number
+householdRmd.withdrawals.startYear	number
+householdRmd.withdrawals.endYear	number
+householdRmd.withdrawals.annualGrossTarget	usd
+householdRmd.accounts[].contributions[].amountBaseYear	number

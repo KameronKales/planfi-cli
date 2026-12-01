@@ -34,6 +34,7 @@ cmd/planfi/provider_contract_test.go
 cmd/planfi/purchase_test.go
 cmd/planfi/reference_test.go
 cmd/planfi/rental_tax_test.go
+cmd/planfi/retirement_account_lifecycle_test.go
 cmd/planfi/review_test.go
 cmd/planfi/store_test.go
 cmd/planfi/version_test.go
@@ -86,6 +87,7 @@ examples/plan.go
 examples/plan.json
 examples/quotes.json
 examples/rentals.json
+examples/retirement-account-lifecycle.json
 examples/staggered-retirement.json
 forecast.go
 forecast_assets.go

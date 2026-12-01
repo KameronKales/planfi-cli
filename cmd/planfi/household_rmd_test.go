@@ -112,3 +112,86 @@ func TestNestedErrorPointers(t *testing.T) {
 		t.Fatalf("wrapped Go error %v, %q", err, ptr)
 	}
 }
+
+func TestWorkplaceContributionsFundOneAccount(t *testing.T) {
+	// $12,000 employee + $2,400 employer belong to the linked account.
+	// A separate $1,200 HSA stays in the existing investment projection.
+	var plan planning.Plan
+	raw, err := os.ReadFile("../../examples/household-rmd.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	earners := `[{"id":"member-a","age":40,"annualSalary":{"currency":"USD","amount":"90000"},
+	"taxAdvantagedAccounts":{"has401k":true,"employee401kContribution":{"currency":"USD","amount":"12000"},
+	"employerMatchFormula":"custom","employerMatch401k":{"currency":"USD","amount":"2400"},
+	"hasHSA":true,"hsaContribution":{"currency":"USD","amount":"1200"}}},
+	{"id":"member-b","age":40,"annualSalary":{"currency":"USD","amount":"90000"}}]`
+	if err = json.Unmarshal([]byte(earners), &plan.Earners); err != nil {
+		t.Fatal(err)
+	}
+	age, retirement := 40., 65.
+	plan.Age, plan.RetirementAge = &age, &retirement
+	plan.DesiredAnnualSpend = new(planning.USD)
+	a := &plan.HouseholdRMD.Accounts[0]
+	a.BirthYear = 1986
+	a.PriorDecemberBalance = planning.USDFromCents(0)
+	firstID := "member-a"
+	forecast := func() planning.MonthBalance {
+		t.Helper()
+		rows, err := planning.Forecast(t.Context(), plan, 12)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows[12]
+	}
+	for _, size := range []int{2, 1} {
+		plan.Earners = plan.Earners[:size]
+		a.SourceEarnerID = nil
+		baseline := forecast()
+		a.SourceEarnerID = &firstID
+		linked := forecast()
+		if baseline.NetWorth.Cents() != 1560000 || baseline.NetWorth != linked.NetWorth ||
+			linked.LiquidNetWorth.Cents() != 120000 || linked.RMD.AccountBalance.Cents() != 1440000 ||
+			linked.RMD.EmployeeContribution.Cents() != 100000 || linked.RMD.EmployerContribution.Cents() != 20000 {
+			t.Fatalf("household size %d: baseline %+v, linked %+v (%+v)", size, baseline, linked, linked.RMD)
+		}
+		if size == 2 {
+			plan.Earners[0], plan.Earners[1] = plan.Earners[1], plan.Earners[0]
+			if reordered := forecast(); !reordered.Equal(linked) {
+				t.Fatal("earner order changed account attribution")
+			}
+			plan.Earners[0], plan.Earners[1] = plan.Earners[1], plan.Earners[0]
+		}
+	}
+	baseYear := planning.Integer(2026)
+	rate := 0.1
+	a.Contributions = []planning.RetirementContributionSchedule{{StartYear: 2027, EndYear: 2027, AmountBaseYear: &baseYear, AnnualIncreaseRate: &rate, AnnualEmployee: planning.USDFromCents(2400000), AnnualEmployer: planning.USDFromCents(600000)}}
+	rows, err := planning.Forecast(t.Context(), plan, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[12].NetWorth.Cents() != 120000 || rows[24].RMD.AccountBalance.Cents() != 3300000 || rows[24].LiquidNetWorth.Cents() != 240000 ||
+		rows[24].RMD.EmployeeContribution.Cents() != 220000 || rows[24].RMD.EmployerContribution.Cents() != 55000 {
+		t.Fatalf("explicit schedule did not replace the workplace election: %+v", rows[24].RMD)
+	}
+	baseYear = 2028
+	_, err = planning.Forecast(t.Context(), plan, 1)
+	if ptr, _ := planning.InputPointer(err); ptr != "/householdRmd/accounts/0/contributions/0/amountBaseYear" {
+		t.Fatalf("invalid base year: %s, %v", ptr, err)
+	}
+	baseYear = 2026
+	a.Contributions[0].EndYear = 2026
+	_, err = planning.Forecast(t.Context(), plan, 1)
+	if ptr, _ := planning.InputPointer(err); ptr != "/householdRmd/accounts/0/contributions/0/endYear" {
+		t.Fatalf("invalid schedule: %s, %v", ptr, err)
+	}
+	a.Contributions = nil
+	firstID = "missing"
+	_, err = planning.Forecast(t.Context(), plan, 1)
+	if ptr, _ := planning.InputPointer(err); ptr != "/householdRmd/accounts/0/sourceEarnerId" {
+		t.Fatalf("invalid earner: %s, %v", ptr, err)
+	}
+}

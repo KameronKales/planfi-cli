@@ -37,15 +37,43 @@ type MonthBalance struct {
 
 // DistributionFunding reconciles a month of separately modeled traditional IRA assets.
 type DistributionFunding struct {
-	AccountBalance USD `json:"accountBalance"`
-	Gross          USD `json:"gross"`
-	FederalTax     USD `json:"federalTax"`
-	Spending       USD `json:"spending"`
-	CashDeposit    USD `json:"cashDeposit"`
+	CalendarYear          int                      `json:"calendarYear"`
+	Accounts              []RetirementAccountMonth `json:"accounts"`
+	GrossToday            USD                      `json:"grossToday"`
+	VoluntaryWithdrawal   USD                      `json:"voluntaryWithdrawal"`
+	UnmetWithdrawalTarget USD                      `json:"unmetWithdrawalTarget"`
+	EmployeeContribution  USD                      `json:"employeeContribution"`
+	EmployerContribution  USD                      `json:"employerContribution"`
+	AccountBalance        USD                      `json:"accountBalance"`
+	Gross                 USD                      `json:"gross"`
+	FederalTax            USD                      `json:"federalTax"`
+	Spending              USD                      `json:"spending"`
+	CashDeposit           USD                      `json:"cashDeposit"`
+}
+
+// RetirementAccountMonth reports end-of-month traditional balances and gross flows.
+type RetirementAccountMonth struct {
+	AccountIndex         int    `json:"accountIndex"`
+	ID                   string `json:"id,omitempty"`
+	BirthYear            int    `json:"birthYear"`
+	Age                  int    `json:"age"`
+	AccountBalance       USD    `json:"accountBalance"`
+	EmployeeContribution USD    `json:"employeeContribution"`
+	EmployerContribution USD    `json:"employerContribution"`
+	Gross                USD    `json:"gross"`
+	GrossToday           USD    `json:"grossToday"`
+	VoluntaryWithdrawal  USD    `json:"voluntaryWithdrawal"`
 }
 
 func sameDistribution(a, b *DistributionFunding) bool {
-	return a == b || (a != nil && b != nil && *a == *b)
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.CalendarYear == b.CalendarYear && a.AccountBalance == b.AccountBalance &&
+		a.Gross == b.Gross && a.GrossToday == b.GrossToday && a.VoluntaryWithdrawal == b.VoluntaryWithdrawal &&
+		a.UnmetWithdrawalTarget == b.UnmetWithdrawalTarget && a.EmployeeContribution == b.EmployeeContribution &&
+		a.EmployerContribution == b.EmployerContribution && a.FederalTax == b.FederalTax &&
+		a.Spending == b.Spending && a.CashDeposit == b.CashDeposit && slices.Equal(a.Accounts, b.Accounts)
 }
 
 // DebtService reports end-of-period balances and cash flows for modeled consumer debts.
@@ -74,7 +102,12 @@ func (r MonthBalance) Equal(other MonthBalance) bool {
 }
 
 type forecastReportRow struct {
-	Numeric    map[string]*float64 `json:"_num"`
+	Numeric     map[string]*float64 `json:"_num"`
+	RMDAccounts []struct {
+		AccountIndex, BirthYear, Age                                                                       int
+		ID                                                                                                 string
+		AccountBalance, EmployeeContribution, EmployerContribution, Gross, GrossToday, VoluntaryWithdrawal float64
+	} `json:"rmdAccounts"`
 	Properties []struct {
 		Mortgage *float64 `json:"mortgageBalance"`
 		Arrears  float64  `json:"mortgageArrears"`
@@ -94,10 +127,35 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 	}
 	if row.Numeric["rmdAccountBalance"] != nil {
 		flow := new(DistributionFunding)
-		for key, dst := range map[string]*USD{"rmdAccountBalance": &flow.AccountBalance, "rmdGross": &flow.Gross, "rmdFederalTax": &flow.FederalTax, "rmdSpending": &flow.Spending, "rmdCashDeposit": &flow.CashDeposit} {
+		if year := row.Numeric["rmdCalendarYear"]; year != nil {
+			flow.CalendarYear = int(*year)
+		} else {
+			return MonthBalance{}, errors.New("missing RMD calendar year")
+		}
+		for key, dst := range map[string]*USD{"rmdAccountBalance": &flow.AccountBalance, "rmdGrossToday": &flow.GrossToday,
+			"rmdVoluntaryWithdrawal": &flow.VoluntaryWithdrawal, "rmdUnmetWithdrawalTarget": &flow.UnmetWithdrawalTarget,
+			"rmdEmployeeContribution": &flow.EmployeeContribution, "rmdEmployerContribution": &flow.EmployerContribution, "rmdGross": &flow.Gross, "rmdFederalTax": &flow.FederalTax, "rmdSpending": &flow.Spending, "rmdCashDeposit": &flow.CashDeposit} {
 			*dst, err = rowMoney(row.Numeric, key)
 			if err != nil {
 				return MonthBalance{}, err
+			}
+		}
+		flow.Accounts = make([]RetirementAccountMonth, len(row.RMDAccounts))
+		for i, raw := range row.RMDAccounts {
+			owner := &flow.Accounts[i]
+			owner.AccountIndex, owner.ID, owner.BirthYear, owner.Age = raw.AccountIndex, raw.ID, raw.BirthYear, raw.Age
+			for _, field := range []struct {
+				dst    *USD
+				amount float64
+			}{
+				{&owner.AccountBalance, raw.AccountBalance}, {&owner.Gross, raw.Gross}, {&owner.GrossToday, raw.GrossToday},
+				{&owner.EmployeeContribution, raw.EmployeeContribution}, {&owner.EmployerContribution, raw.EmployerContribution},
+				{&owner.VoluntaryWithdrawal, raw.VoluntaryWithdrawal},
+			} {
+				*field.dst, err = projectedUSD(field.amount)
+				if err != nil {
+					return MonthBalance{}, fmt.Errorf("rmd account %d: %w", i, err)
+				}
 			}
 		}
 		result.RMD = flow

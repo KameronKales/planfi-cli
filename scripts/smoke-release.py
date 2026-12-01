@@ -18,6 +18,7 @@ def check_forecast_examples(run, home):
         raise ValueError("Plain and JSON example catalogs differ")
     expected = {"household-rmd": (12, "257800.00"), "care-and-debt": (3, "187090.10"), "monthly-saving": (12, "36187.26"), "mortgage-and-pension": (12, "198203.00"),
                 "retire-and-buy": (13, "5900.00"), "one-year-stock-loss": (12, "25000.00"),
+                "retirement-account-lifecycle": (49, "36200.00"),
                 "staggered-retirement": (396, "0.00")}
     if sorted(entry["name"] for entry in catalog) != sorted(expected):
         raise ValueError(f"Unexpected forecast examples: {catalog}")
@@ -37,6 +38,13 @@ def check_forecast_examples(run, home):
             if (first["workingCareSpending"]["funded"]["amount"], first["debtService"]["paid"]["amount"],
                 first["debtService"]["arrears"]["amount"], second["workingCareSpending"]["unmet"]["amount"]) != ("215.00", "20.00", "80.00", "215.00"):
                 raise ValueError("Care and debt payments differ from the worked ledger")
+        if name == "retirement-account-lifecycle":
+            first = rows[37]["rmd"]
+            owner_rmds = {account["id"]: account["gross"]["amount"] for account in first["accounts"]}
+            if owner_rmds != {"a-traditional": "1000.00", "b-traditional": "0.00"}:
+                raise ValueError("First required distributions differ from the worked example")
+            if first["grossToday"]["amount"] != "1000.00" or first["voluntaryWithdrawal"]["amount"] != "0.00":
+                raise ValueError("First required distribution failed to cover the monthly withdrawal")
         if name == "retire-and-buy":
             balance = {"currency": "USD", "amount": "7866.67"}
             expected_loan = {"goalId": "car", "name": "Car", "balance": balance,
