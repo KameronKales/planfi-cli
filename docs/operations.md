@@ -8,7 +8,7 @@ In a new directory, initialize your application and pin the PlanFi module. Durin
 
 ```sh
 go mod init example.org/myplanner
-go get github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.10
+go get github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.11
 ```
 
 Save this program as `main.go` and run `go run .`.
