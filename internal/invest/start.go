@@ -121,7 +121,7 @@ func createPlan(p prompts, allowStatement bool, useStatement *bool) (json.RawMes
 	if err != nil {
 		return nil, err
 	}
-	growth, err := p.number("Annual investment return after inflation (%)", 0, 100, false)
+	growth, err := p.number("Annual investment return after inflation (%)", -100, 100, false)
 	if err != nil {
 		return nil, err
 	}

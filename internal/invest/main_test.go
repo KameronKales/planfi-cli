@@ -175,3 +175,28 @@ func TestAllProjectionEntryPointsRequireMarketInputs(t *testing.T) {
 		})
 	}
 }
+
+func TestGuidedAnnualStockLoss(t *testing.T) {
+	t.Setenv("PLANFI_DB", filepath.Join(t.TempDir(), "synthetic.sqlite"))
+	file := filepath.Join(t.TempDir(), "loss.json")
+	answers := "50\n51\n51\n25000\n5000\n0\n1200\n-101\n-20\n0\n"
+	var output bytes.Buffer
+	if err := Run([]string{"start", "-file", file}, strings.NewReader(answers), &output); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan struct {
+		Stocks struct {
+			Rate float64 `json:"annualAppreciationRate"`
+		}
+	}
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	if plan.Stocks.Rate != -.20 || !strings.Contains(output.String(), "Enter a number from -100 to 100") {
+		t.Fatal(plan, output.String())
+	}
+}
