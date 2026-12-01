@@ -137,6 +137,8 @@ The February closing balance is known at $1,100.07. Each write returns a revisio
 | `saved-forecast` | `scenario`, `months` | `h.Forecast(ctx, id, months)` | Same monthly row type, with saved quotes, history and any linked Budget cash |
 | `set-opening-cash` | `date`, `amount`, optional `revision` | `h.SetOpeningCash(ctx, date, amount, revision)` | Write revision |
 | `save-entry` | `entry`, optional `revision` | `h.SaveEntry(ctx, entry, revision)` | Write revision |
+| `project-cash-calendar` | `month`, optional `throughMonth`, `reserveFloor`, `entries`, optional `openingCash` | `planning.ProjectCashCalendar(ctx, request)` | Daily cash postings, balance evidence and reserve breaches without storage |
+| `budget-calendar` | `month`, optional `throughMonth`, `reserveFloor` | `h.CashCalendar(ctx, period)` | Same daily result including saved cards, transfers, overrides and reconciliations |
 | `budget-month` | `month` | `h.MonthlyBudget(ctx, month)` | Calendar flows, opening, closing, closing source, covered interval and optional reconciliation |
 | `budget-records` | `{}` | `h.BudgetRecords(ctx)` | Opening cash and schedules with their current write revisions |
 | `saved-forecast-receipt` | `scenario`, `months` | `h.ForecastWithReceipt(ctx, id, months)` | Monthly rows plus the inputs and versions used |

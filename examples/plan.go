@@ -53,3 +53,8 @@ func ForecastExamples() []ForecastExample {
 		{"retire-and-buy", "Finance a car at retirement in month 12 and see the first loan payment and retirement withdrawal in month 13.", forecastRequest(retireAndBuy, 13)},
 	}
 }
+
+// CashCalendar is a complete project-cash-calendar request for the fictional rent and payday example.
+//
+//go:embed cash-calendar.json
+var CashCalendar string

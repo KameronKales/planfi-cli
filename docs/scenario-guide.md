@@ -4,7 +4,7 @@ A monthly household forecast gives you assets, debt, liquidity and spending over
 
 | Your app needs to answer | Run first | What to use |
 | --- | --- | --- |
-| Will next Friday’s rent clear? | `planfi demo budget` | Daily Budget cash. A positive month-end balance can hide a shortfall on rent day. |
+| Will next Friday’s rent clear? | `planfi budget example cash-calendar \| planfi --json ops project-cash-calendar` | Dated postings, daily closing cash, reserve breaches and recovery dates. A positive month-end balance can hide a shortfall on rent day. |
 | How does retiring one year later change household funding? | `planfi ops example staggered-retirement \| planfi --json ops forecast-summary` | Monthly coverage, first unmet spending and closing balances. Use `ops compare-plans` for two supplied alternatives. |
 | Can this household buy a home or car while servicing its loans? | `planfi ops example mortgage-and-pension \| planfi --json ops forecast` | Follow cash, debt and arrears. A future home requires cash for the equity at closing. Use `retire-and-buy` to follow a financed vehicle. |
 | How much cash would a stock sale generate? | `planfi invest example tax-lots \| planfi --json invest calculate tax-lots -` | Inspect after-tax proceeds, selected lots and any wash-sale adjustments. Supply acquisition dates, quantities, basis and the sale date. |

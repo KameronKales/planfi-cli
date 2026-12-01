@@ -12,6 +12,10 @@ planfi budget
 
 Enter the opening cash balance and its date. Add income and bills from the menu, then select a month to see projected closing cash. For a completed month, choose **Confirm selected month-end** and enter the actual closing cash. The report shows the original projection, confirmed balance and signed variance. You can correct that month by choosing the same action again. The prompts accept dollars and cents. Reopen the binary to resume. Budget and Invest share the selected household store. The default is a private SQLite file. Run `planfi data list` to inspect it. Use `planfi budget -db another.sqlite` to open a separate database. The [storage guide](storage.md) explains upgrades and backups.
 
+## Build a daily cash calendar
+
+Run `planfi budget example cash-calendar | planfi --json ops project-cash-calendar` to see which days go below a reserve. A saved household exposes the same daily contract through `budget-calendar`. [Work through a paycheck and rent](cash-calendar.md)
+
 ## Work from the command line
 
 ```sh

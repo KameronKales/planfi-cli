@@ -1,0 +1,123 @@
+package planning_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/examples"
+	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+func calendarSample(t *testing.T) planning.CashCalendarRequest {
+	t.Helper()
+	var q planning.CashCalendarRequest
+	if err := json.Unmarshal([]byte(examples.CashCalendar), &q); err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
+func TestCashCalendarReserve(t *testing.T) {
+	q := calendarSample(t)
+	ctx := context.Background()
+	got, err := planning.ProjectCashCalendar(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := got.Reserve
+	if len(got.Days) != 31 || r == nil || r.DaysBelow != 10 || len(r.Breaches) != 1 {
+		t.Fatalf("%+v", r)
+	}
+	b := r.Breaches[0]
+	if b.From != "2030-01-05" || b.Through != "2030-01-14" || b.RecoveredOn != "2030-01-15" || b.LowestOn != b.From || b.PeakGap.Cents() != 70000 || b.LowestCash.Cents() != -20000 {
+		t.Fatal(b)
+	}
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if _, err = h.SetOpeningCash(ctx, q.OpeningCash.Date, q.OpeningCash.Amount, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range q.Entries {
+		if _, err = h.SaveEntry(ctx, e, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved, err := h.CashCalendar(ctx, planning.CashCalendarPeriod{Month: q.Month, ReserveFloor: q.ReserveFloor})
+	if err != nil || !reflect.DeepEqual(saved, got) {
+		t.Fatal("saved and supplied calendars differ", err)
+	}
+	q.Entries[1].StartDate = "2030-01-03"
+	early, err := planning.ProjectCashCalendar(ctx, q)
+	if err != nil || early.Reserve.DaysBelow != 0 || len(early.Reserve.Breaches) != 0 || early.Days[30].Closing != got.Days[30].Closing {
+		t.Fatal(early.Reserve, err)
+	}
+}
+
+func TestCashCalendarCoverageAndCrossMonthRecovery(t *testing.T) {
+	q := calendarSample(t)
+	q.Month = "2024-02"
+	q.ThroughMonth = "2024-03"
+	q.OpeningCash.Date = "2024-02-28"
+	q.Entries[0].StartDate = "2024-02-29"
+	q.Entries[0].Frequency = planning.Once
+	q.Entries[1].StartDate = "2024-03-02"
+	q.Entries[1].Amount = planning.USDFromCents(70000)
+	q.Entries[1].Frequency = planning.Once
+	q.Entries = append(q.Entries, planning.Entry{ID: "before", Name: "Earlier", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2024-02-01", Amount: planning.USDFromCents(1)})
+	got, err := planning.ProjectCashCalendar(context.Background(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Days) != 60 || got.Reserve.From != "2024-02-28" || got.Reserve.DaysBelow != 2 || got.Reserve.Breaches[0].RecoveredOn != "2024-03-02" || got.Days[0].NetChange.Cents() != -1 {
+		t.Fatal(got.Reserve)
+	}
+	if _, ok := got.Days[0].Closing.Value(); ok {
+		t.Fatal("invented balance before opening")
+	}
+	if v, ok := got.Days[30].Closing.Value(); !ok || v.Cents() != 50000 {
+		t.Fatal(v, ok)
+	}
+	q.OpeningCash = nil
+	unknown, err := planning.ProjectCashCalendar(context.Background(), q)
+	if err != nil || unknown.Reserve != nil || len(unknown.Days[28].Postings) != 1 {
+		t.Fatal(unknown.Reserve, err)
+	}
+	q.OpeningCash = &planning.DatedCash{Date: "2014-03-01", Amount: planning.USDFromCents(0)}
+	bounded, err := planning.ProjectCashCalendar(context.Background(), q)
+	if err != nil || bounded.Reserve.Through != "2024-03-01" {
+		t.Fatal(bounded.Reserve, err)
+	}
+	if _, ok := bounded.Days[30].Closing.Value(); ok {
+		t.Fatal("invented balance beyond ten-year horizon")
+	}
+}
+
+func TestCashCalendarValidationAndCancellation(t *testing.T) {
+	for _, edit := range []func(*planning.CashCalendarRequest){
+		func(q *planning.CashCalendarRequest) { q.Month = "2030-13" },
+		func(q *planning.CashCalendarRequest) { q.ThroughMonth = "2029-12" },
+		func(q *planning.CashCalendarRequest) { q.ThroughMonth = "2040-02" },
+		func(q *planning.CashCalendarRequest) { q.OpeningCash.Date = "2030-02-30" },
+		func(q *planning.CashCalendarRequest) { q.ReserveFloor = planning.USDFromCents(-1) },
+		func(q *planning.CashCalendarRequest) { q.Entries[1].ID = q.Entries[0].ID },
+		func(q *planning.CashCalendarRequest) { q.Entries[0].CardID = "visa" },
+	} {
+		q := calendarSample(t)
+		edit(&q)
+		if got, err := planning.ProjectCashCalendar(context.Background(), q); err == nil || len(got.Days) > 0 {
+			t.Fatal("accepted invalid calendar", q)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := planning.ProjectCashCalendar(ctx, calendarSample(t)); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}

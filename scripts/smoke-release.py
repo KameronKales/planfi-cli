@@ -96,6 +96,7 @@ def main():
             exe.write_bytes(bundle.read(exe.name))
             forecast_example = Path(bundle.extract("examples/forecast.py", work))
             sample_plan = json.loads(bundle.read("examples/plan.json"))
+            archived_calendar = json.loads(bundle.read("examples/cash-calendar.json"))
             for member in bundle.namelist():
                 if member.startswith("examples/financial-cases/"):
                     bundle.extract(member, work)
@@ -125,6 +126,13 @@ def main():
                 raise RuntimeError(f"{cmd} exited {result.returncode}: {result.stdout.strip()} {result.stderr.strip()}")
             return result.stdout
 
+        sample_calendar = run("budget", "example", "cash-calendar")
+        if json.loads(sample_calendar) != archived_calendar:
+            raise ValueError("Calendar sample differs from the copy in the archive")
+        daily = json.loads(run("--json", "ops", "project-cash-calendar", body=sample_calendar))["result"]
+        breach = daily["reserve"]["breaches"][0]
+        if (len(daily["days"]), daily["reserve"]["daysBelow"], breach["peakGap"]["amount"], breach["recoveredOn"]) != (31, 10, "700.00", "2030-01-15"):
+            raise ValueError("Daily cash calendar differs from the payday example")
         check_forecast_examples(run, home)
         decisions = json.loads(subprocess.check_output(
             [sys.executable, str(work / "examples/financial-cases/staggered_retirement.py"), str(exe)],

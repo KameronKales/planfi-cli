@@ -145,14 +145,18 @@ func (e *Entry) UnmarshalJSON(b []byte) error {
 	return contractjson.Object(b, (*fields)(e))
 }
 
+func (e Entry) budgetEntry() budget.Entry {
+	return budget.Entry{
+		ID: e.ID, Name: e.Name, Kind: string(e.Kind), Frequency: string(e.Frequency),
+		Start: e.StartDate, End: e.EndDate, Amount: e.Amount.Cents(), PayDays: e.PayDays,
+		Category: e.Category, CardID: e.CardID, PreviousWeekday: e.PreviousWeekday,
+	}
+}
+
 // SaveEntry creates or revises a schedule. Supply its returned revision when editing it.
 func (h *Household) SaveEntry(ctx context.Context, e Entry, revision string) (string, error) {
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (string, error) {
-		return budget.WriteEntry(ctx, tx, budget.Entry{
-			ID: e.ID, Name: e.Name, Kind: string(e.Kind), Frequency: string(e.Frequency),
-			Start: e.StartDate, End: e.EndDate, Amount: e.Amount.Cents(), PayDays: e.PayDays,
-			Category: e.Category, CardID: e.CardID, PreviousWeekday: e.PreviousWeekday,
-		}, revision)
+		return budget.WriteEntry(ctx, tx, e.budgetEntry(), revision)
 	})
 }
 
