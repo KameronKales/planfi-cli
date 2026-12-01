@@ -39,4 +39,4 @@ SQLite schema upgrades are ordered SQL files in `internal/storage`. Preserve the
 
 ## Record a release note
 
-For a user-facing change, run `npm ci` and `npm run changeset`, select `planfi-cli`, and describe the change for CLI users. Commit the generated Markdown file alongside the implementation. Changesets accepts patch, minor and major bumps. See the [release guide](docs/releases.md) for how the version reaches GitHub Releases.
+For a user-facing change, run `npm ci` and `npm run changeset`, select `planfi-cli`, and describe the change for both CLI and Go users. Commit the generated Markdown file alongside the implementation. For a calculation change, answer **“Could this upgrade change a user’s answer?”** in the changeset body. Give the affected inputs, the previous and new results, and any migration. For an equivalent refactor, name the behavior and test that establish equivalence. Choose the bump using the [calculation compatibility policy](docs/releases.md#calculation-compatibility).

@@ -10,6 +10,20 @@ After publication, the Homebrew job reads SHA256SUMS from that GitHub Release an
 
 The initial release channel is `rc`. Changesets increments the release candidate and GitHub marks it as a prerelease. To move to stable, run `npm exec -- changeset pre exit` and merge the changed prerelease state. Review the stable version pull request it generates. Retry a failed release from its original Actions run to use the same commit.
 
+## Calculation compatibility
+
+The engine, Go packages and CLI ship as one Go module. Pin the Git tag for the release you use. The root package's `engine.Version()` and `planfi version` report its embedded release number. The JSON envelope's `apiVersion`, storage layout and tax rules have their own meanings. A local edit or fork can retain the embedded number, so record the exact source revision and any local changes when distributing a custom build.
+
+| Change to a released calculation | Changeset |
+| --- | --- |
+| A correction makes an existing calculation match its documented behavior | Patch. Identify the affected inputs and show the old and corrected results. |
+| An optional method or assumption adds a capability and preserves existing calls and defaults | Minor. Show how to opt in and how the result changes when selected. |
+| A change alters documented units, meaning, or the default calculation method for existing callers | Breaking. From v1 onward, use a major bump and provide a migration example. During the current v0 release candidate cycle, explicitly label the change **Breaking** and give the migration in the candidate's notes. |
+
+A change to bundled rates, rules or market history can move results with identical caller inputs. Identify the old and new editions, affected dates and plans, and show a representative result. Use the same compatibility test above when the change also modifies the method or its defaults.
+
+Every calculation changeset must answer **“Could this upgrade change a user's answer?”** in its published summary. If yes, identify the affected plans, supply a worked before-and-after using synthetic inputs, and explain any action callers should take. If no, say which behavior stays equivalent and how it was checked. An independently derived regression test should cover the worked case. Review the generated Changesets release PR for the intended version and the calculation notes before tagging.
+
 ## Build all six targets
 
 Use Python 3.9 or later and the exact Go patch version in `go.mod`. Go needs access to the dependencies pinned in `go.sum` during the first source build. A populated module cache supports offline rebuilding with `GOPROXY=off`. The runtime executable needs only the extracted binary.
