@@ -1,5 +1,7 @@
 package engine
 
+import "math"
+
 type MortgageInput struct {
 	Principal        float64 `json:"principal"`
 	Rate             float64 `json:"mortgageRate"`
@@ -35,19 +37,21 @@ func MortgagePrepay(input MortgageInput) MortgageResult {
 	}
 	payment := input.Principal / months
 	if r > 0 {
-		payment = input.Principal * r / (1 - jsPow(1+r, -months))
+		payment = input.Principal * r / -math.Expm1(-months*math.Log1p(r))
 	}
-	baseInterest := max(0, float64(payment*months)-input.Principal)
 	left := max(0, input.Principal-input.Lump)
-	accelerated := payment + input.Extra
-	term := months
-	if left <= 0 {
-		term = 0
-	} else if accelerated > 0 {
-		term = min(term, payoffMonths(left, input.Rate, accelerated))
+	actualInterest := 0.0
+	elapsed := 0
+	for left > 0 && elapsed < input.Months {
+		interest := left * r
+		actualInterest += interest
+		left = max(0, left-(payment+input.Extra-interest))
+		elapsed++
 	}
-	result.MonthsSaved = input.Months - int(term)
-	result.InterestSaved = max(0, baseInterest-max(0, float64(accelerated*term)-left))
+	result.MonthsSaved = input.Months - elapsed
+	if input.Lump > 0 || input.Extra > 0 {
+		result.InterestSaved = max(0, payment*months-input.Principal-actualInterest)
+	}
 	futureLump := input.Lump * jsPow(1+input.InvestmentReturn, months/12)
 	monthlyReturn := jsPow(1+input.InvestmentReturn, 1.0/12) - 1
 	extras := input.Extra * months

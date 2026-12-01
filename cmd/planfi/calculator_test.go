@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	engine "github.com/KameronKales/planfi-cli"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -195,5 +197,42 @@ func TestFindCalculatorAndRunExample(t *testing.T) {
 	}
 	if _, err := c.call("", "invest", "calculators", "-search", " "); err == nil {
 		t.Fatal("accepted empty search")
+	}
+}
+
+// Run a synthetic specialist request through both public interfaces.
+func checkSpecialist(t *testing.T, name, input string, check func(map[string]any)) {
+	t.Helper()
+	out, err := (engine.History{}).Calculate(name, json.RawMessage(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := isolatedCLI(t)
+	for _, raw := range [][]byte{wire, operationResult(t, c, input, "invest", "calculate", name, "-")} {
+		var result map[string]any
+		if err := json.Unmarshal(raw, &result); err != nil {
+			t.Fatal(err)
+		}
+		check(result)
+	}
+}
+
+func TestMortgageFinalInstallment(t *testing.T) {
+	for _, c := range []struct {
+		rate, extra, lump, want float64
+		saved                   int
+	}{
+		{.12, 50, 0, .50, 0}, {.12, 0, 201, 3.02, 2}, {.12, 0, 0, 0, 0}, {0, 50, 0, 0, 0},
+	} {
+		input := fmt.Sprintf(`{"principal":201,"remainingMonths":2,"mortgageRate":%g,"extraMonthly":%g,"lumpSum":%g,"expectedInvestmentReturn":0,"itemizesDeductions":false,"marginalTaxRate":0}`, c.rate, c.extra, c.lump)
+		checkSpecialist(t, "mortgage-prepay", input, func(r map[string]any) {
+			if math.Abs(r["interestSaved"].(float64)-c.want) > 1e-8 || r["monthsSaved"] != float64(c.saved) {
+				t.Fatalf("input %s: %v", input, r)
+			}
+		})
 	}
 }
