@@ -9,12 +9,21 @@ import (
 // StockReturns applies each override for one projection year. The first entry
 // covers months 1 through 12. Later years use the plan's ongoing rate.
 type StockReturns struct {
-	Ongoing float64
-	Annual  []any // numeric entries from the validated projection document
+	Ongoing   float64
+	AnnualFee float64 // effective annual fraction deducted from invested assets
+	Annual    []any   // numeric entries from the validated projection document
 }
 
 // Growth returns the factor for an interval starting at elapsed projection years.
 func (r StockReturns) Growth(start, years float64) float64 {
+	growth := r.grossGrowth(start, years)
+	if r.AnnualFee == 0 {
+		return growth
+	}
+	return jsmath.Mul(growth, jsmath.Pow(1-r.AnnualFee, years))
+}
+
+func (r StockReturns) grossGrowth(start, years float64) float64 {
 	if len(r.Annual) == 0 {
 		return jsmath.Pow(1+r.Ongoing, years)
 	}

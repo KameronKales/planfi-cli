@@ -20,7 +20,7 @@ var guideUnits = map[string]map[string]string{
 	"NetWorthInputSchema": {
 		"age": "years", "retirementAge": "years", "lifeExpectancy": "years", "years": "years",
 		"stocks.initialValue": "USD", "cash.initialValue": "USD", "stocks.monthlyContribution": "USD/month", "cash.monthlyContribution": "USD/month",
-		"stocks.annualAppreciationRate": "annual real fraction", "cash.annualAppreciationRate": "annual real fraction", "inflationRate": "annual fraction",
+		"stocks.annualFee": "annual fraction of assets", "stocks.annualAppreciationRate": "annual real fraction", "cash.annualAppreciationRate": "annual real fraction", "inflationRate": "annual fraction",
 		"safeWithdrawalRate": "annual fraction", "desiredAnnualSpend": "today's USD/year", "annualSalary": "USD/year",
 	},
 	"emergency-fund": {
