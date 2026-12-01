@@ -1,7 +1,9 @@
 package planning
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"testing"
@@ -95,6 +97,54 @@ func TestReturnOverridesEndAtYearBoundary(t *testing.T) {
 					t.Errorf("full=%v rates=%v year %d stocks %d cents, want %d", full, tc.annual, y+1, got, want)
 				}
 			}
+		}
+	}
+}
+
+// Cancel on a selected cooperative check so the test exercises in-flight work
+// without assuming CPU speed or relying on a goroutine scheduling deadline.
+type cancelDuringForecast struct {
+	context.Context
+	cancel    context.CancelFunc
+	remaining int
+}
+
+func (c *cancelDuringForecast) Err() error {
+	c.remaining--
+	if c.remaining == 0 {
+		c.cancel()
+	}
+	return c.Context.Err()
+}
+
+func TestForecastCancellationDuringMonthlyCalculations(t *testing.T) {
+	raw, err := os.ReadFile("../examples/staggered-retirement.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, full := range []bool{false, true} {
+		var p Plan
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		if full {
+			p.MortgagePrepay = &MortgagePrepay{}
+		}
+		for _, op := range []string{"forecast", "compare"} {
+			ctx, cancel := context.WithCancel(t.Context())
+			c := &cancelDuringForecast{ctx, cancel, 20}
+			if op == "forecast" {
+				rows, err := Forecast(c, p, 396)
+				if !errors.Is(err, context.Canceled) || rows != nil {
+					t.Fatal(full, op, len(rows), err)
+				}
+			} else {
+				_, err := ComparePlans(c, p, p)
+				if !errors.Is(err, context.Canceled) {
+					t.Fatal(full, op, err)
+				}
+			}
+			cancel()
 		}
 	}
 }

@@ -37,6 +37,14 @@ func CalculateWithMarket(name string, input any, market MarketData) (result any,
 
 func recoverFailure(err *error) {
 	if r := recover(); r != nil {
+		if stopped, ok := r.(canceledCalculation); ok {
+			*err = stopped.err
+			return
+		}
+		if inputErr, ok := r.(*validation.Error); ok {
+			*err = inputErr
+			return
+		}
 		if m, ok := r.(*quotes.MarketDataError); ok {
 			*err = m
 			return

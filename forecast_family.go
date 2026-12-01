@@ -19,6 +19,7 @@ type forecastEarnerStatus struct {
 	WorkStatus string  `json:"workStatus"`
 }
 type forecastYear struct {
+	perEarnerTax                                                                []forecastTaxSplit
 	statuses                                                                    []forecastEarnerStatus
 	events                                                                      []any
 	tax                                                                         forecastTaxSplit
@@ -26,6 +27,7 @@ type forecastYear struct {
 	retiredCount                                                                int
 }
 type forecastFamily struct {
+	enteredSalary   bool
 	earners, events []forecastObject
 	age, retirement float64
 	shares          []float64
@@ -269,6 +271,69 @@ func forecastEventDescription(event forecastObject, name string) string {
 	}
 	return event.s("name")
 }
+func (f *forecastFamily) deceased(index int, elapsed float64) bool {
+	for _, e := range f.events {
+		if e.s("type") == "earner_death" && e.f("earnerIndex") == float64(index) && e.f("year") <= elapsed {
+			return true
+		}
+	}
+	return false
+}
+
+// Employment assumptions change annually. A retirement birthday within a
+// year changes the funding share at the start of its first eligible month.
+// workingMortgageIncome reports the monthly income ceiling for the interval
+// beginning at month. Omitted wages preserve net-of-payments savings plans.
+func (f *forecastFamily) workingMortgageIncome(month int) float64 {
+	if len(f.earners) > 0 {
+		return max(0, f.monthState(month).salary) / 12
+	}
+	if !f.enteredSalary {
+		return math.Inf(1)
+	}
+	return max(0, f.input.f("annualSalary")*jsPow(1+f.input.f("annualSalaryGrowthRate"), float64(month/12))) / 12
+}
+func (f *forecastFamily) monthState(month int) *forecastYear {
+	year := f.at(month / 12)
+	state := year
+	for i, e := range f.earners {
+		if year.statuses[i].Retired || e.f("age")+float64(month)/12+1e-9 < e.f("retirementAge") {
+			continue
+		}
+		if state == year {
+			copyYear := *year
+			copyYear.statuses = append([]forecastEarnerStatus(nil), year.statuses...)
+			state = &copyYear
+		}
+		status := &state.statuses[i]
+		t := year.perEarnerTax[i]
+		state.taxMonthly -= (t.Taxable + t.Traditional + t.Roth) / 12
+		state.tax.Taxable -= t.Taxable
+		state.tax.Traditional -= t.Traditional
+		state.tax.Roth -= t.Roth
+		state.salary -= status.Salary
+		status.Age = e.f("age") + float64(month)/12
+		status.Retired, status.Working, status.WorkStatus, status.Salary = true, false, "retired", 0
+		state.retiredCount++
+		state.retiredShare += f.shares[i]
+	}
+	// Annual state includes events through the start of its modeled year.
+	// Apply a death inside this year starting in its first eligible month.
+	for _, evt := range f.events {
+		if evt.s("type") != "earner_death" || evt.f("year") <= float64(month/12) || evt.f("year") > float64(month)/12+1e-9 {
+			continue
+		}
+		if state == year {
+			copyYear := *year
+			state = &copyYear
+		}
+		params := evt.obj("parameters")
+		state.spend *= params.f("survivorSpendingFactor", 1)
+		state.ongoingSurvivor += max(0, params.f("ssSurvivorAnnualBenefit"))
+	}
+	return state
+}
+
 func (f *forecastFamily) at(year int) *forecastYear {
 	if cached := f.years[year]; cached != nil {
 		return cached
@@ -287,6 +352,7 @@ func (f *forecastFamily) at(year int) *forecastYear {
 			y.retiredShare += f.shares[i]
 		}
 		t := forecastTaxAccounts(e, year, wages)
+		y.perEarnerTax = append(y.perEarnerTax, t)
 		y.tax.Taxable += t.Taxable
 		y.tax.Roth += t.Roth
 		y.tax.Traditional += t.Traditional

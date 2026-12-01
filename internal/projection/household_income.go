@@ -1,0 +1,44 @@
+package projection
+
+import "math"
+
+// BenefitWindow expresses the recipient's ages on the projection's common
+// age axis so both calculation paths post the same months.
+type BenefitWindow struct{ Start, End float64 }
+
+func (w BenefitWindow) Active(age float64) bool { return age+1e-9 >= w.Start && age+1e-9 < w.End }
+
+// BenefitWindows takes the normalized household input, which resolved each
+// multi-earner benefit to an earner index during validation.
+func BenefitWindows(plan map[string]any) []BenefitWindow {
+	entries, _ := plan["socialSecurity"].([]any)
+	earners, _ := plan["earners"].([]any)
+	events, _ := plan["lifeEvents"].([]any)
+	oldest, _ := plan["age"].(float64)
+	if len(earners) > 0 {
+		oldest = 0
+	}
+	for _, e := range earners {
+		oldest = max(oldest, e.(map[string]any)["age"].(float64))
+	}
+	windows := make([]BenefitWindow, len(entries))
+	for i, item := range entries {
+		b := item.(map[string]any)
+		w := BenefitWindow{Start: b["startAge"].(float64), End: math.Inf(1)}
+		index, hasOwner := b["earnerIndex"].(float64)
+		if hasOwner {
+			earner := earners[int(index)].(map[string]any)
+			w.Start += oldest - earner["age"].(float64)
+		}
+		if hasOwner || len(earners) == 0 {
+			for _, item := range events {
+				event := item.(map[string]any)
+				if event["type"] == "earner_death" && event["earnerIndex"] == index {
+					w.End = min(w.End, oldest+event["year"].(float64))
+				}
+			}
+		}
+		windows[i] = w
+	}
+	return windows
+}

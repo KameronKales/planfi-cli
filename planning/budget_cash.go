@@ -3,7 +3,6 @@ package planning
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
@@ -24,7 +23,9 @@ const (
 // BudgetCashRequest identifies the scenario and how to select its cash.
 // For link or copy, Month accepts YYYY-MM, opening, current, or latest (the default,
 // meaning the latest reconciled month). Omit Month for unlink and status.
+// Link, copy and unlink require the current scenario Revision. Omit it for status.
 type BudgetCashRequest struct {
+	Revision int64            `json:"revision,omitempty"`
 	Scenario string           `json:"scenario"`
 	Action   BudgetCashAction `json:"action"`
 	Month    string           `json:"month,omitempty"`
@@ -41,6 +42,7 @@ type BudgetCashEvidence struct {
 // BudgetCashSelection records whether the scenario refreshes cash on forecast.
 // A known observation with Linked false identifies a one-time copy.
 type BudgetCashSelection struct {
+	Revision    int64                           `json:"revision"`
 	Scenario    string                          `json:"scenario"`
 	Linked      bool                            `json:"linked"`
 	Observation Observation[BudgetCashEvidence] `json:"observation"`
@@ -49,15 +51,21 @@ type BudgetCashSelection struct {
 // UseBudgetCash links, copies, unlinks, or inspects Budget cash in this household.
 // The evidence and any change to the scenario are read and committed together.
 func (h *Household) UseBudgetCash(ctx context.Context, req BudgetCashRequest) (BudgetCashSelection, error) {
-	if strings.TrimSpace(req.Scenario) == "" {
-		return BudgetCashSelection{}, contractjson.Invalid(errors.New("scenario is required"))
+	if err := validScenarioID(req.Scenario); err != nil {
+		return BudgetCashSelection{}, err
+	}
+	if req.Action == InspectBudgetCash && req.Revision != 0 {
+		return BudgetCashSelection{}, contractjson.Invalid(errors.New("status does not take a revision"))
+	}
+	if req.Action != InspectBudgetCash && req.Revision <= 0 {
+		return BudgetCashSelection{}, contractjson.Invalid(errors.New("link, copy and unlink require a positive scenario revision"))
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (BudgetCashSelection, error) {
-		selection, err := invest.SelectBudgetCash(tx, req.Scenario, string(req.Action), req.Month, time.Now())
+		selection, err := invest.SelectBudgetCash(tx, req.Scenario, string(req.Action), req.Month, time.Now(), req.Revision)
 		if err != nil {
 			return BudgetCashSelection{}, err
 		}
-		out := BudgetCashSelection{Scenario: selection.Scenario, Linked: selection.Linked}
+		out := BudgetCashSelection{Revision: selection.Revision, Scenario: selection.Scenario, Linked: selection.Linked}
 		if o := selection.Observation; o != nil {
 			out.Observation = Observation[BudgetCashEvidence]{value: BudgetCashEvidence{
 				Selector: o.Selector, Kind: o.Kind, AsOf: o.AsOf, Amount: USDFromCents(o.Cents),

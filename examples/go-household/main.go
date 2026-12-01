@@ -57,7 +57,7 @@ func example(ctx context.Context) error {
 		return err
 	}
 	fmt.Printf("Review on %s: $%s cash (%s)\n", review.AsOf, review.Cash, review.CashSource)
-	if _, err := household.UseBudgetCash(ctx, planning.BudgetCashRequest{
+	if _, err := household.UseBudgetCash(ctx, planning.BudgetCashRequest{Revision: 1,
 		Scenario: "baseline", Action: planning.LinkBudgetCash, Month: "2024-01",
 	}); err != nil {
 		return err
@@ -67,6 +67,7 @@ func example(ctx context.Context) error {
 		return err
 	}
 	fmt.Printf("Captured January Budget cash: $%s\n", receipt.Rows[0].Cash)
+	capturedDigest := receipt.IntegrityDigest // Keep separately in an access-controlled audit store.
 	saved, err := json.Marshal(receipt)
 	if err != nil {
 		return err
@@ -81,6 +82,9 @@ func example(ctx context.Context) error {
 	var original planning.ForecastReceipt
 	if err := json.Unmarshal(saved, &original); err != nil {
 		return err
+	}
+	if original.IntegrityDigest != capturedDigest {
+		return fmt.Errorf("receipt differs from the captured audit digest")
 	}
 	// ReplayForecast checks every row against the receipt without opening a household.
 	replayed, err := planning.ReplayForecast(ctx, original)

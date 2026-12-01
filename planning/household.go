@@ -158,22 +158,70 @@ func (h *Household) SaveEntry(ctx context.Context, e Entry, revision string) (st
 
 // BudgetMonth separates known cash flow from balances that require opening cash evidence.
 type BudgetMonth struct {
-	Month     string  `json:"month"`
-	Opening   Balance `json:"opening"`
-	Closing   Balance `json:"closing"`
-	Income    USD     `json:"income"`
-	Expenses  USD     `json:"expenses"`
-	NetChange USD     `json:"netChange"`
+	// Coverage identifies the interval for which balances are projected.
+	Coverage       *BudgetCoverage       `json:"coverage,omitempty"`
+	ClosingSource  string                `json:"closingSource"`
+	Reconciliation *BudgetReconciliation `json:"reconciliation,omitempty"`
+	Transfers      USD                   `json:"transfers"`
+	Month          string                `json:"month"`
+	Opening        Balance               `json:"opening"`
+	Closing        Balance               `json:"closing"`
+	Income         USD                   `json:"income"`
+	Expenses       USD                   `json:"expenses"`
+	NetChange      USD                   `json:"netChange"`
 }
 
-// MonthlyBudget returns the calendar month's projected or reconciled balances and cash flow.
+// BudgetCoverage gives balances and scheduled cash flows for the portion of
+// this calendar month within the forecast horizon.
+type BudgetCoverage struct {
+	From      string `json:"from"`
+	Through   string `json:"through"`
+	Opening   USD    `json:"opening"`
+	Closing   USD    `json:"closing"`
+	Income    USD    `json:"income"`
+	Expenses  USD    `json:"expenses"`
+	Transfers USD    `json:"transfers"`
+	NetChange USD    `json:"netChange"`
+}
+
+// BudgetReconciliation records the original projected close and the confirmed amount.
+type BudgetReconciliation struct {
+	OriginalProjection USD `json:"originalProjection"`
+	Actual             USD `json:"actual"`
+	Variance           USD `json:"variance"`
+}
+
+// MonthlyBudget returns full calendar-month scheduled flows. Opening and Closing
+// are unknown when the first or last calendar day falls outside the forecast.
 func (h *Household) MonthlyBudget(ctx context.Context, month string) (BudgetMonth, error) {
-	if _, err := time.Parse("2006-01", month); err != nil {
-		return BudgetMonth{}, contractjson.Invalid(errors.New("month must be YYYY-MM"))
+	start, err := time.Parse("2006-01", month)
+	if err != nil || start.Year() < 1900 || start.Year() > 2199 {
+		return BudgetMonth{}, contractjson.Invalid(errors.New("month must be YYYY-MM from 1900 through 2199"))
 	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (BudgetMonth, error) {
 		m, err := budget.Overview(ctx, tx, month)
-		return BudgetMonth{Month: m.Month, Opening: observed(m.Opening), Closing: observed(m.Closing), Income: USDFromCents(m.Income), Expenses: USDFromCents(m.Expenses), NetChange: USDFromCents(m.Net)}, err
+		if err != nil {
+			return BudgetMonth{}, err
+		}
+		flows := m.CalendarFlow
+		result := BudgetMonth{Month: month, ClosingSource: "unknown", Income: USDFromCents(flows.Income), Expenses: USDFromCents(flows.Expenses), Transfers: USDFromCents(flows.Transfers), NetChange: USDFromCents(flows.Net)}
+		if m.Opening != nil && m.Closing != nil {
+			result.Coverage = &BudgetCoverage{From: m.From, Through: m.Through, Opening: USDFromCents(*m.Opening), Closing: USDFromCents(*m.Closing),
+				Income: USDFromCents(m.Income), Expenses: USDFromCents(m.Expenses), Transfers: USDFromCents(m.Transfers), NetChange: USDFromCents(m.Net)}
+			if m.From == start.Format(time.DateOnly) {
+				result.Opening = observed(m.Opening)
+			}
+			if m.Through == start.AddDate(0, 1, -1).Format(time.DateOnly) {
+				result.Closing = observed(m.Closing)
+				result.ClosingSource = "projected"
+			}
+		}
+		if check := m.Check; check != nil {
+			result.Closing = observed(&check.Actual)
+			result.ClosingSource = "reconciled"
+			result.Reconciliation = &BudgetReconciliation{OriginalProjection: USDFromCents(check.Projected), Actual: USDFromCents(check.Actual), Variance: USDFromCents(check.Variance)}
+		}
+		return result, nil
 	})
 }
 

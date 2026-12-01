@@ -71,6 +71,7 @@
   "socialSecurity": [
     {
       "name": "Alex",
+      "earnerIndex": 0,
       "monthlyAmount": {
         "currency": "USD",
         "amount": "2200.00"
@@ -79,6 +80,7 @@
     },
     {
       "name": "Blair",
+      "earnerIndex": 1,
       "monthlyAmount": {
         "currency": "USD",
         "amount": "2000.00"

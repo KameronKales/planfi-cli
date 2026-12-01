@@ -22,6 +22,16 @@ The summary adds the displayed whole cents for each month. `funded + unmet = req
 
 For example, consider 12 months of retirement with $100 invested, no cash, returns or other income. The first $100 monthly payment is funded. The next eleven are unpaid, for $1,100 total unmet. With $200 required monthly instead, the first month is already $100 short, and total unmet reaches $2,300. Both plans finish with the same $0 balance.
 
+## Enter household benefits and care costs
+
+Set `socialSecurity[].earnerIndex` to the recipient’s zero-based position in `earners`. Both `startAge` and `claimAge` refer to that person. For example, if the older spouse is 70 today and the younger is 62, a benefit for the younger spouse starting at 70 first funds month 97. This timing also applies when you supply an earnings history to calculate the benefit. You can omit the index for a single earner or supply a unique matching earner name. In a two-earner plan, an explicit `isSpouse` can identify the second earner (`true`) or first (`false`) when a name does not match. With no earners, the benefit uses the plan’s age.
+
+An `earner_death` event stops that recipient’s payments at the event boundary. For example, year 1 pays the first 12 months. Enter any additional survivor income above the surviving member’s own benefit in `parameters.ssSurvivorAnnualBenefit`. If the surviving member already receives the higher benefit, enter zero. PlanFi uses the amount you supply for this adjustment.
+
+A retired member pays `healthCoverageBridge.monthlyPremium` for each month that opens before `endAgeExclusive`, while alive. At age 64½ with an end age of 65, the forecast charges six premiums.
+
+For `longTermCare`, enter the subject’s current age, care start age and duration. The monthly forecast models the specified care episode. A duration of 1.5 years means 18 months of care. With a traditional or hybrid policy, the household pays care costs for the elimination period. PlanFi models a year as 365 days and prorates coverage where the wait ends partway through a month. A positive `benefitPeriodYears` counts payable years after the waiting period. Zero leaves the benefit duration uncapped within the episode. The policy covers up to the lesser of the care cost and annual benefit while eligible. Compare discounted costs and the probability-weighted outcome with `planfi invest calculate long-term-care`.
+
 ## Compare the decision
 
 In Go, use `planning.Forecast(ctx, plan, months)` for monthly rows, `planning.SummarizeForecast(rows)` for totals, and `planning.CompareForecasts(baselineRows, alternativeRows)` for the difference over an equal horizon. For saved scenarios, `ops saved-forecast-summary` accepts the same scenario and month count as `ops saved-forecast`. `ops compare-scenarios` returns the two summaries and alternative-minus-baseline differences. [Saved scenario workflow](scenario-workflow.md)

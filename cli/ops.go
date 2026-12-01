@@ -25,7 +25,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   forecast-summary  Summarize monthly retirement funding and liquidity.
   saved-forecast-summary  Summarize a saved scenario's funding and liquidity.
   use-budget-cash   Link, copy, unlink or inspect Budget cash for a saved scenario.
-                    Example: {"scenario":"baseline","action":"link","month":"2024-01"}
+                    Example: {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}
   saved-forecast    Project a saved household scenario.
   saved-forecast-receipt  Forecast a scenario and capture its portable replay inputs.
                     With --json, save the result object as the receipt.
@@ -134,6 +134,9 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (any, erro
 	case "replay-forecast":
 		var receipt planning.ForecastReceipt
 		if err := json.Unmarshal(raw, &receipt); err != nil {
+			if errors.Is(err, planning.ErrIncompatibleReceipt) {
+				return nil, err
+			}
 			return nil, contractjson.Invalid(err)
 		}
 		return planning.ReplayForecast(ctx, receipt)
@@ -268,11 +271,12 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 	}
 	if len(args) == 2 && args[0] == "use-budget-cash" && (args[1] == "--help" || args[1] == "-h") {
 		_, err := io.WriteString(out, `Usage: planfi --db TARGET ops use-budget-cash
-Read a JSON request on stdin, for example {"scenario":"baseline","action":"link","month":"2024-01"}.
+Read a JSON request on stdin, for example {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}.
 Use link to refresh Budget cash on forecast or copy to store the amount once.
 Select YYYY-MM, opening, current, or latest (default: latest reconciled month).
 Use unlink to resume the stored assumption or status to inspect the source. Omit month for both.
-The result contains linked and observation, with a dated USD amount when known.
+Supply the current scenario revision for link, copy and unlink. Omit revision for status.
+The result contains revision, linked and observation, with a dated USD amount when known.
 `)
 		return err
 	}

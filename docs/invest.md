@@ -57,6 +57,8 @@ planfi invest use-budget-cash -month 2024-01
 planfi invest use-budget-cash -plan higher-saving -month latest -link
 planfi invest use-budget-cash -plan higher-saving -status
 planfi invest use-budget-cash -plan higher-saving -unlink
+# Conditional write when a client previously observed revision 4.
+planfi invest use-budget-cash -plan higher-saving -revision 4 -month opening -link
 ```
 
 | Month selector | Balance used |
@@ -111,3 +113,17 @@ Invest credits growth to previously deposited cash, then posts the current month
 The `debt-payoff` calculator pays each active minimum and directs the rest of the household’s fixed monthly budget to the avalanche or snowball target. A paid-off account releases its payment for the remaining accounts. Each strategy's `status` is `paid_off`, `insufficient_payment` or `horizon_exceeded` (1,200 simulated months). Inspect `months_simulated` and `remaining_debts` when a strategy is incomplete. Its debt-free duration is null, and interest paid is reported through its simulated months in USD to the cent. The interest savings comparison requires two completed strategies.
 
 An embedded historical result uses the displayed month’s balance, assumptions and remaining lifetime. A household with multiple earners uses its youngest earner’s attained age for this horizon. A flat series of twelve observed months has one twelve-month window and twelve one-month windows.
+
+## Retirement spending and required distributions
+
+The spending strategy sets the household’s consumption target. It uses the selected withdrawal policy and portfolio balance. Turning 73 does not turn a required minimum distribution (RMD) into an additional living expense. For example, a retired household electing a fixed $20,000 annual withdrawal spends $20,000 over a flat year when its portfolio can fund that amount.
+
+Use `planfi invest calculate rmd-projection` to project required distributions and estimated federal tax for an owner’s traditional retirement balance. For a first-year estimate, enter the eligible prior December 31 balance. At age 73, a $265,000 eligible balance divided by 26.5 produces a $10,000 RMD under the Uniform Lifetime Table. A separate taxable brokerage balance is outside that calculation. The household spending projection does not automatically route excess distributions into cash or model the tax on that transfer. [IRS Publication 590-B](https://www.irs.gov/publications/p590b)
+
+## Selling tax lots
+
+Run `planfi invest example tax-lots` for a complete sale. Each entry in `lots` describes shares of the same asset, with total `costBasis` in USD and its calendar `acquireDate`. Supply `saleDate` explicitly for reproducible holding periods. An exact one-year anniversary counts as short term. The following day starts long-term treatment. The calculator rejects future acquisitions, invalid calendar dates and sales that exceed the available shares. With `method: "SPECIFIC"`, supply enough shares in `specificLotIds`, in disposal order.
+
+Set `ordinaryTaxableIncome` to ordinary taxable income before the sale. The federal estimate taxes a net short-term gain across the applicable income brackets and stacks a net long-term gain above ordinary income and the net taxable short-term gain. For the net investment income tax, supply post-sale `magi` when available. Otherwise the estimate uses ordinary taxable income plus net taxable gains as a proxy. [IRS Publication 505](https://www.irs.gov/publications/p505)
+
+For wash-sale analysis, list substantially identical replacement shares in taxable accounts under `recentPurchases`, with a date, quantity and optionally the total purchase `costBasis` in USD. Supply purchases through 30 days after the sale for a complete window. The calculator matches replacement purchases in acquisition order. Each `replacementAdjustments` row identifies the zero-based purchase index, matched quantity and disallowed loss added to its basis. When a purchase cost is supplied, `adjustedReplacementBasis` reports the adjusted basis of that entire purchase. For example, a $250 disallowed loss and an $800 replacement purchase produce $1,050 basis. Purchases in an IRA or Roth IRA require separate treatment. [IRS Publication 550](https://www.irs.gov/publications/p550)

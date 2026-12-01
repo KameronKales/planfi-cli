@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"math"
 )
@@ -19,6 +20,11 @@ type EarlySequence struct {
 // PoorOpening compares the eligible window with the weakest first year to a
 // level monthly rate over precisely that window. Use all overlapping windows.
 func (h History) PoorOpening(input BacktestInput, result *BacktestResult) (*EarlySequence, error) {
+	return h.PoorOpeningContext(context.Background(), input, result)
+}
+
+// PoorOpeningContext allows cancellation between historical windows.
+func (h History) PoorOpeningContext(ctx context.Context, input BacktestInput, result *BacktestResult) (*EarlySequence, error) {
 	months := result.RequestedMonths
 	if months < 1 || len(result.Scenarios) != len(h.MonthlyReturns)-months+1 {
 		return nil, errors.New("sequence comparison requires every full historical window")
@@ -30,6 +36,9 @@ func (h History) PoorOpening(input BacktestInput, result *BacktestResult) (*Earl
 	opening := min(12, months)
 	worst, low := 0, math.Inf(1)
 	for i := range result.Scenarios {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		sum := 0.
 		for _, factor := range factors[i : i+opening] {
 			sum += math.Log(max(0, factor))

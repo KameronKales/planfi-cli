@@ -342,6 +342,9 @@ func (ctx *evaluation) routine(name string) func(...value) value {
 var routineNames = []string{"accumulation-cone-calculator.calculateAccumulationCone", "accumulation-cone-calculator.deriveFiTarget", "already-won-calculator.computeAlreadyWon", "cash-flow.planCashFlowArgs", "childcare-calculator.generateChildcareSchedule", "childcare-calculator.evaluateSecondIncomeTradeoff", "concentration-calculator.analyzeConcentration", "contribution-schedule-utils.resolveStocksMonthlyContribution", "debt-model.debtPayoffMonths", "education-account.projectPlanEducation", "equity-comp-calculator.projectEquityCompensation", "estate-tax-calculator.analyzeEstateExposure", "federal-tax.niitTax", "federal-tax.amtTax", "federal-tax.stateTax", "federal-tax.federalTax", "fire-benchmark.yearsToFIFromZero", "fire-benchmark.yearsToFI", "fire-benchmark.getSavingsPercentileBand", "fire-benchmark.computeFireBenchmark", "funding-waterfall.generateFundingWaterfall", "healthcare-calculator.calculateFPLPercent", "healthcare-calculator.deriveHSADataFromEarners", "household-calculations.getSpendingPercentages", "household-calculations.getCombinedSalary", "household-calculations.calculateMonthlyContribution", "household-calculations.getEffectiveAge", "household-calculations.usesFamilyPlanning", "household-calculations.getEffectiveRetirementAge", "household-calculations.getEffectiveAnnualSalary", "insights/calculations.getRowFirePct", "insights/calculations.getRowLiquidNetWorth", "insights/calculations.computeDerivedMetrics", "insights/calculations.investmentChangeAfterPlannedContributions", "insights/impact-calculator.calculateSavingsRateImpact", "insights/impact-calculator.calculateCashAPYImpact", "insights/impact-calculator.calculateScaleBackImpact", "insights/impact-calculator.calculateMortgageRefinanceImpact", "insights/impact-calculator.calculateMortgagePayment", "insights/impact-calculator.calculateTotalInterest", "insights/impact-calculator.calculate30YearRefinanceStrategy", "insights/impact-calculator.calculate15YearRefinanceStrategy", "insights/impact-calculator.calculateAssetAllocationImpact", "insights/trend-analyzer.analyzeTrend", "insights/trend-analyzer.detectSignificantChanges", "insights/trend-analyzer.predictFutureTrajectory", "insights/trend-analyzer.calculateExpectedGrowth", "insights/trend-analyzer.detectOutperformance", "iso-amt-crossover.solveIsoAmtCrossover", "multi-year-tax-optimizer.optimizeMultiYearTax", "plan-chat/home-purchase.evaluateHomePurchase", "portfolio-strategy.applyGlidepath", "portfolio-strategy.resolveTargetEquityAllocation", "refinance-calculator.monthlyPI", "refinance-calculator.analyzeRefinance", "relocation.relocationPhases", "relocation.summarizeRelocation", "retirement-account-defaults.savedTraditionalOwners", "retirement-account-defaults.balancesWithOwners", "retirement-account-defaults.retirementAccountDefaults", "retirement-account-defaults.balancesAfterMemberRemoval", "rmd.rmdAgeForBirthYear", "rmd.requiredDistribution", "roth-conversion-calculator.analyzeRothConversion", "smart-defaults.deriveTaxRates", "smart-defaults.householdGrossIncome", "social-security-optimizer.optimizeClaiming", "speculative-investment.investmentExitYear", "speculative-investment.valueSpeculativeInvestment", "state-tax.stateIncomeTax", "state-tax.bracketTableExists", "str-calculator.calculateScenarioMetrics", "str-calculator.mapSTRToRealEstate", "str-market-data.lookupSTRMarket", "str-market-data.marketToStrInputs", "survivor-stress-test.runSurvivorStressTest", "tax-advantaged-calculations.calculateEmployerMatch", "tax-advantaged-calculations.getTotalTaxAdvantagedWithMatch", "tax-advantaged-calculations.validate401k", "tax-advantaged-calculations.validateIRA", "tax-advantaged-calculations.validateHSA", "tax-advantaged-calculations.checkMissedMatch", "tax-advantaged-calculations.getAmountForFullMatch", "tax-advantaged-calculations.getMaxEmployerMatch", "tax-advantaged-calculations.getMegaBackdoorSpace", "tax-advantaged-calculations.getMegaBackdoorContribution", "tax-advantaged-calculations.validateAfterTax401k", "tax-advantaged-calculations.analyzeBackdoorRoth", "tax-advantaged-calculations.getHouseholdTaxAdvantaged", "tax-advantaged-calculations.scaleInvestmentContributions", "tax-advantaged-calculations.householdContributionSources", "tax-advantaged-calculations.scaleEarnersTaxAdvantaged", "tax-advantaged-calculations.householdAnnualContributions", "tax-advantaged-calculations.getAnnualTaxAdvantagedForYear", "tax-advantaged-calculations.saversCreditDeposits", "tax-limits.get401kLimit", "tax-limits.getIRALimit", "tax-limits.getHSALimit", "tax-limits.is401kCatchUpEligible", "tax-limits.isHSACatchUpEligible", "tax-optimization-calculator.calculateTaxOptimization", "tv-earner-strip.computeBridgePeriod", "withdrawal-strategy-calculator.analyzeWithdrawalStrategy"}
 
 type evaluation struct {
+	enteredSalary      bool
+	benefitWindowCache map[*object][]projection.BenefitWindow
+	careScheduleCache  map[*object]projection.CareSchedule
 	environment
 	shared_model_mortgagePaymentCache                    value
 	shared_model_remainingBalanceCache                   value
@@ -5594,6 +5597,7 @@ func (ctx *evaluation) rmd_rmdAgeForBirthYear(arguments ...value) value {
 func (ctx *evaluation) rmd_distributionPeriod(arguments ...value) value {
 	var v_age value = argument(arguments, 0)
 	_ = v_age
+	v_age = method(builtin("Math"), "floor", v_age)
 	if truth(lessEqual(v_age, float64(72))) {
 		return readProperty(rmd_UNIFORM_LIFETIME_TABLE, float64(72))
 	}
@@ -5618,16 +5622,6 @@ func (ctx *evaluation) spending_strategy_getSpendingForYear(arguments ...value) 
 	}
 	var v_s value = readProperty(v_parsed, "data")
 	_ = v_s
-	if truth(lessEqual(v_balance, float64(0))) {
-		return float64(0)
-	}
-	var v_rmdStartAge value = func() value {
-		if truth(readProperty(v_s, "birthYear")) {
-			return call(ctx.rmd_rmdAgeForBirthYear, readProperty(v_s, "birthYear"))
-		}
-		return float64(73)
-	}()
-	_ = v_rmdStartAge
 	var v_baseSpend0 value = mul(readProperty(v_s, "initialWithdrawalRate"), readProperty(v_s, "portfolioValue"))
 	_ = v_baseSpend0
 	var v_spend value = undefined
@@ -5691,18 +5685,13 @@ func (ctx *evaluation) spending_strategy_getSpendingForYear(arguments ...value) 
 					}())
 				}
 			}
-			v_spend = method(builtin("Math"), "min", mul(v_baseSpend0, v_factor), v_balance)
+			v_spend = mul(v_baseSpend0, v_factor)
 			break
 		}
 	}
-	if truth(greaterEqual(v_age, v_rmdStartAge)) {
-		var v_rmd value = div(v_balance, call(ctx.rmd_distributionPeriod, v_age))
-		_ = v_rmd
-		if truth(greater(v_rmd, v_spend)) {
-			v_spend = v_rmd
-		}
-	}
-	return method(builtin("Math"), "min", v_spend, v_balance)
+	// Required distributions move retirement assets between accounts. Elected
+	// household expenses continue independently of the distribution schedule.
+	return method(builtin("Math"), "max", float64(0), v_spend)
 }
 
 // src/lib/shared-model.ts — getSpendingForYear
@@ -5718,14 +5707,7 @@ func (ctx *evaluation) shared_model_getSpendingForYear(arguments ...value) value
 	if truth(!truth(v_ss)) {
 		return nil
 	}
-	var v_effectiveBalance value = func() value {
-		if truth(greater(v_balance, float64(0))) {
-			return v_balance
-		}
-		return readProperty(v_ss, "portfolioValue")
-	}()
-	_ = v_effectiveBalance
-	return call(ctx.spending_strategy_getSpendingForYear, v_ss, v_age, v_effectiveBalance)
+	return call(ctx.spending_strategy_getSpendingForYear, v_ss, v_age, v_balance)
 }
 
 // src/lib/household-calculations.ts — getSpendingCacheKey
@@ -6081,12 +6063,13 @@ func (ctx *evaluation) shared_model_getSocialSecurityIncome(arguments ...value) 
 	if truth(or(!truth(v_entries), func() value { return equal(readProperty(v_entries, "length"), float64(0)) })) {
 		return float64(0)
 	}
+	windows := ctx.benefitWindows(v_input)
 	return method(v_entries, "reduce", func(arguments ...value) value {
 		var v_sum value = argument(arguments, 0)
 		_ = v_sum
 		var v_ss value = argument(arguments, 1)
 		_ = v_ss
-		if truth(less(v_age, readProperty(v_ss, "startAge"))) {
+		if !windows[int(number(argument(arguments, 2)))].Active(number(v_age)) {
 			return v_sum
 		}
 		if truth(and(and(readProperty(v_ss, "earningsHistory"), func() value {
@@ -6891,7 +6874,7 @@ func (ctx *evaluation) shared_model_getOngoingRetirementIncome(arguments ...valu
 	_ = v_age
 	var v_year value = argument(arguments, 2)
 	_ = v_year
-	return add(add(add(add(add(call(ctx.shared_model_getSocialSecurityIncome, v_input, v_age), call(ctx.shared_model_getSurvivorSSIncome, v_input, v_year)), call(ctx.shared_model_getGuaranteedIncome, v_input, v_age, v_year)), call(ctx.shared_model_getDefinedBenefitIncome, v_input, v_age, v_year)), call(ctx.shared_model_getAnnuityProductsIncome, v_input, v_age, v_year)), call(ctx.shared_model_getReverseMortgageIncome, v_input, v_age, v_year))
+	return add(add(add(add(add(call(ctx.shared_model_getSocialSecurityIncome, v_input, v_age), call(ctx.shared_model_getSurvivorSSIncome, v_input, sub(v_age, call(ctx.household_calculations_getEffectiveAge, v_input)))), call(ctx.shared_model_getGuaranteedIncome, v_input, v_age, v_year)), call(ctx.shared_model_getDefinedBenefitIncome, v_input, v_age, v_year)), call(ctx.shared_model_getAnnuityProductsIncome, v_input, v_age, v_year)), call(ctx.shared_model_getReverseMortgageIncome, v_input, v_age, v_year))
 }
 
 // src/lib/deferred-comp.ts — getDeferredCompIncome
@@ -7035,70 +7018,14 @@ func (ctx *evaluation) shared_model_getTemporaryRetirementIncome(arguments ...va
 
 // src/lib/long-term-care.ts — getLongTermCareCost
 func (ctx *evaluation) long_term_care_getLongTermCareCost(arguments ...value) value {
-	var v_input value = argument(arguments, 0)
-	_ = v_input
-	var v_age value = argument(arguments, 1)
-	_ = v_age
-	var v__year value = argument(arguments, 2)
-	_ = v__year
-	_ = discard(v__year)
-	var v_ltc value = readProperty(v_input, "longTermCare")
-	_ = v_ltc
-	if truth(!truth(v_ltc)) {
+	input := argument(arguments, 0)
+	panel, ok := get(input, "longTermCare").(*object)
+	if !ok {
 		return float64(0)
 	}
-	var v_careStartAge value = coalesce(readProperty(v_ltc, "careStartAge"), func() value { return float64(84) })
-	_ = v_careStartAge
-	var v_careDurationYears value = coalesce(readProperty(v_ltc, "careDurationYears"), func() value { return float64(3) })
-	_ = v_careDurationYears
-	var v_careType value = coalesce(readProperty(v_ltc, "careType"), func() value { return "assisted_living" })
-	_ = v_careType
-	var v_careInflationRealRate value = coalesce(readProperty(v_ltc, "careInflationRealRate"), func() value { return float64(0.015) })
-	_ = v_careInflationRealRate
-	var v_currentAge value = readProperty(v_ltc, "currentAge")
-	_ = v_currentAge
-	var v_strategy value = coalesce(readProperty(v_ltc, "strategy"), func() value { return "self_insure" })
-	_ = v_strategy
-	var v_policy value = coalesce(readProperty(v_ltc, "policy"), func() value { return objectOf() })
-	_ = v_policy
-	var v_annualPremium value = coalesce(readProperty(v_policy, "annualPremium"), func() value { return float64(0) })
-	_ = v_annualPremium
-	var v_premiumPayYears value = coalesce(readProperty(v_policy, "premiumPayYears"), func() value { return float64(0) })
-	_ = v_premiumPayYears
-	var v_annualBenefit value = coalesce(readProperty(v_policy, "annualBenefit"), func() value { return float64(0) })
-	_ = v_annualBenefit
-	var v_inflationProtectionPct value = coalesce(readProperty(v_policy, "inflationProtectionPct"), func() value { return float64(0) })
-	_ = v_inflationProtectionPct
-	var v_eliminationPeriodDays value = coalesce(readProperty(v_policy, "eliminationPeriodDays"), func() value { return float64(90) })
-	_ = v_eliminationPeriodDays
-	var v_annualCareCostToday value = coalesce(readProperty(v_ltc, "annualCareCostToday"), func() value { return readProperty(long_term_care_CARE_COST_TABLE, v_careType) })
-	_ = v_annualCareCostToday
-	var v_spend value = float64(0)
-	_ = v_spend
-	if truth(and(greaterEqual(v_age, v_careStartAge), func() value { return less(v_age, add(v_careStartAge, v_careDurationYears)) })) {
-		var v_k value = sub(v_age, v_currentAge)
-		_ = v_k
-		var v_cost value = mul(v_annualCareCostToday, method(builtin("Math"), "pow", add(float64(1), v_careInflationRealRate), v_k))
-		_ = v_cost
-		var v_yearIndex value = sub(v_age, v_careStartAge)
-		_ = v_yearIndex
-		if truth(greaterEqual(v_yearIndex, method(builtin("Math"), "floor", v_careDurationYears))) {
-			v_cost = mul(v_cost, sub(v_careDurationYears, method(builtin("Math"), "floor", v_careDurationYears)))
-		}
-		if truth(!equal(v_strategy, "self_insure")) {
-			var v_benefit value = mul(v_annualBenefit, method(builtin("Math"), "pow", add(float64(1), v_inflationProtectionPct), v_k))
-			_ = v_benefit
-			if truth(equal(v_age, v_careStartAge)) {
-				v_benefit = mul(v_benefit, method(builtin("Math"), "max", float64(0), div(sub(float64(365), v_eliminationPeriodDays), float64(365))))
-			}
-			v_cost = method(builtin("Math"), "max", float64(0), sub(v_cost, method(builtin("Math"), "min", v_cost, v_benefit)))
-		}
-		v_spend = add(v_spend, v_cost)
-	}
-	if truth(and(and(!equal(v_strategy, "self_insure"), func() value { return greaterEqual(v_age, v_currentAge) }), func() value { return less(v_age, add(v_currentAge, v_premiumPayYears)) })) {
-		v_spend = add(v_spend, v_annualPremium)
-	}
-	return v_spend
+	schedule := ctx.careSchedule(panel)
+	elapsed := number(argument(arguments, 1)) - number(ctx.household_calculations_getEffectiveAge(input))
+	return 12 * schedule.MonthlyCost(schedule.CurrentAge+elapsed)
 }
 
 // src/lib/medicare-enrollment.ts — analyzeMedicareEnrollment
@@ -8629,6 +8556,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 	_ = v_debtExtraPayments
 	requiredSpending := make([]float64, int(number(v_periods))+1)
 	policyGaps := make([]float64, len(requiredSpending))
+	retiredShares := make([]float64, len(requiredSpending))
 	var v_retirementCashNeeds value = forecastMethod(forecastConstruct("Array", add(v_periods, float64(1))), "fill", float64(0))
 	_ = v_retirementCashNeeds
 	var v_stockValues value = forecastConstruct("Array", add(v_periods, float64(1)))
@@ -8770,6 +8698,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 		var v_i value = float64(1)
 		_ = v_i
 		for ; truth(lessEqual(v_i, v_periods)); v_i = add(v_i, float64(1)) {
+			ctx.checkContext()
 			var v_year value = func() value {
 				if truth(v_monthly) {
 					return method(builtin("Math"), "floor", div(v_i, float64(12)))
@@ -8813,7 +8742,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 			}
 			var v_withdrawalStatus value = func() value {
 				if truth(v_isFamilyMode) {
-					return call(ctx.household_calculations_getWithdrawalStatus, v_earners, v_intervalYear)
+					return call(ctx.household_calculations_getWithdrawalStatus, v_earners, v_intervalStart)
 				}
 				return func() value {
 					if truth(greaterEqual(v_intervalAge, v_retirementAge)) {
@@ -8833,7 +8762,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 			_ = v_periodWithdrawal
 			if truth(!equal(v_withdrawalStatus, "none")) {
 				var v_annualSpend value = coalesce(call(ctx.shared_model_getSpendingForYear, v_input, v_intervalAge, v_value), func() value {
-					return call(ctx.household_calculations_getAdjustedAnnualSpend, coalesce(readProperty(v_input, "desiredAnnualSpend"), func() value { return float64(50000) }), v_intervalYear, v_lifeEvents)
+					return ctx.monthlyAdjustedSpend(coalesce(readProperty(v_input, "desiredAnnualSpend"), func() value { return float64(50000) }), v_intervalYear, v_intervalStart, v_lifeEvents)
 				})
 				_ = v_annualSpend
 				expense := number(v_annualSpend) - number(v_moveSavings) + number(call(ctx.long_term_care_getLongTermCareCost, v_input, v_intervalAge, v_intervalYear)) + number(call(ctx.medicare_enrollment_getMedicareEnrollmentPenaltyCost, v_input, v_intervalAge, v_intervalYear))
@@ -8842,16 +8771,17 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 				if v_withdrawalStatus == "partial" {
 					share = 0
 					shares := elements(call(ctx.household_calculations_getSpendingShares, v_earners, v_spendingAllocation))
-					for index, retired := range elements(call(ctx.household_calculations_getRetirementStatus, v_earners, v_intervalYear)) {
+					for index, retired := range elements(call(ctx.household_calculations_getRetirementStatus, v_earners, v_intervalStart)) {
 						if truth(retired) {
 							share += number(shares[index])
 						}
 					}
 					cap = number(mul(v_value, readProperty(v_input, "safeWithdrawalRate")))
 				}
-				required, withdrawal, gap := projection.RetirementSpending(expense, income, share, specialistBridgePremium(v_earners, v_intervalYear), cap, number(v_monthsInPeriod))
+				required, withdrawal, gap := projection.RetirementSpending(expense, income, share, specialistBridgePremium(v_input, v_intervalStart), cap, number(v_monthsInPeriod))
 				requiredSpending[int(number(v_i))] = required
 				policyGaps[int(number(v_i))] = gap
+				retiredShares[int(number(v_i))] = share
 				v_periodWithdrawal = withdrawal
 				v_value = sub(v_value, v_periodWithdrawal)
 			}
@@ -8869,7 +8799,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 							var v_index value = argument(arguments, 2)
 							_ = v_index
 							return add(v_total, func() value {
-								if truth(less(add(readProperty(readProperty(v_earners, v_index), "age"), v_intervalYear), readProperty(readProperty(v_earners, v_index), "retirementAge"))) {
+								if truth(less(add(readProperty(readProperty(v_earners, v_index), "age"), v_intervalStart), readProperty(readProperty(v_earners, v_index), "retirementAge"))) {
 									return v_share
 								}
 								return float64(0)
@@ -8889,7 +8819,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 						return undefined
 					}()
 					_ = v_stocksOverride
-					v_monthlyContribution = add(readProperty(call(ctx.household_calculations_calculateMonthlyContribution, v_earners, v_intervalYear, v_lifeEvents, v_householdSavings, float64(0), v_stocksOverride), "stocks"), call(ctx.tax_advantaged_calculations_getMonthlyTaxAdvantagedForYear, v_earners, v_intervalYear, v_lifeEvents))
+					v_monthlyContribution = add(readProperty(call(ctx.household_calculations_calculateMonthlyContribution, v_earners, v_intervalYear, v_lifeEvents, v_householdSavings, float64(0), v_stocksOverride), "stocks"), ctx.monthlyTaxContributions(v_earners, v_intervalYear, v_intervalStart, v_lifeEvents))
 				} else {
 					if truth(readProperty(v_brokerage, "applyGrowth")) {
 						v_monthlyContribution = mul(v_monthlyContribution, ctx.shared_model_NetWorthCalculator_getContributionGrowthFactor(v_input, v_intervalYear))
@@ -8899,7 +8829,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 				_ = v_owner
 				var v_ownerAge value = func() value {
 					if truth(v_owner) {
-						return add(readProperty(v_owner, "age"), v_intervalYear)
+						return add(readProperty(v_owner, "age"), v_intervalStart)
 					}
 					return v_intervalAge
 				}()
@@ -8996,7 +8926,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 			set(v_stockValues, v_i, method(builtin("Math"), "max", float64(0), v_value))
 		}
 	}
-	return objectOf(entry{"stockValues", v_stockValues}, entry{"requiredSpending", requiredSpending}, entry{"policyGaps", policyGaps}, entry{"retirementCashNeeds", v_retirementCashNeeds}, entry{"moveTaxAfterStocks", v_moveTaxAfterStocks}, entry{"investmentGrowth", v_investmentGrowth}, entry{"recurringInvestmentDeposits", v_recurringInvestmentDeposits}, entry{"debtPaymentRollover", v_debtPaymentRollover}, entry{"debtExtraPayments", v_debtExtraPayments})
+	return objectOf(entry{"stockValues", v_stockValues}, entry{"requiredSpending", requiredSpending}, entry{"policyGaps", policyGaps}, entry{"retiredShares", retiredShares}, entry{"retirementCashNeeds", v_retirementCashNeeds}, entry{"moveTaxAfterStocks", v_moveTaxAfterStocks}, entry{"investmentGrowth", v_investmentGrowth}, entry{"recurringInvestmentDeposits", v_recurringInvestmentDeposits}, entry{"debtPaymentRollover", v_debtPaymentRollover}, entry{"debtExtraPayments", v_debtExtraPayments})
 }
 
 // src/lib/speculative-investment.ts — investmentExitYear
@@ -9746,7 +9676,7 @@ func (ctx *evaluation) tax_lots_realize(arguments ...value) value {
 		var v_i value = argument(arguments, 1)
 		_ = v_i
 		return objectOf(entry{"id", coalesce(readProperty(v_l, "id"), func() value { return concat("lot-", add(v_i, float64(1)), "") })}, entry{"quantity", readProperty(v_l, "quantity")}, entry{"costBasis", readProperty(v_l, "costBasis")}, entry{"acquireDate", readProperty(v_l, "acquireDate")}, entry{"perShareBasis", div(readProperty(v_l, "costBasis"), readProperty(v_l, "quantity"))}, entry{"holding", func() value {
-			if truth(greater(call(ctx.tax_lots_dayDiff, readProperty(v_l, "acquireDate"), v_saleDate), float64(365))) {
+			if longTermLot(text(get(v_l, "acquireDate")), text(v_saleDate)) {
 				return "LT"
 			}
 			return "ST"
@@ -9810,64 +9740,6 @@ func (ctx *evaluation) tax_lots_round(arguments ...value) value {
 	return div(method(builtin("Math"), "round", mul(v_n, float64(100))), float64(100))
 }
 
-// src/lib/tax-lots.ts — applyWashSale
-func (ctx *evaluation) tax_lots_applyWashSale(arguments ...value) value {
-	var v_consumed value = argument(arguments, 0)
-	_ = v_consumed
-	var v_recentPurchases value = argument(arguments, 1)
-	_ = v_recentPurchases
-	var v_saleDate value = argument(arguments, 2)
-	_ = v_saleDate
-	var v_washSaleApplies value = argument(arguments, 3)
-	_ = v_washSaleApplies
-	var v_disallowedLoss value = float64(0)
-	_ = v_disallowedLoss
-	var v_basisAdjustment value = float64(0)
-	_ = v_basisAdjustment
-	var v_replacementQty value = float64(0)
-	_ = v_replacementQty
-	if truth(and(v_washSaleApplies, func() value { return v_recentPurchases })) {
-		for _, _item138 := range elements(v_recentPurchases) {
-			var v_p value = _item138
-			_ = v_p
-			{
-				var v_d value = method(builtin("Math"), "abs", call(ctx.tax_lots_dayDiff, readProperty(v_p, "date"), v_saleDate))
-				_ = v_d
-				if truth(lessEqual(v_d, float64(30))) {
-					v_replacementQty = add(v_replacementQty, readProperty(v_p, "quantity"))
-				}
-			}
-		}
-	}
-	var v_lots value = method(v_consumed, "map", func(arguments ...value) value {
-		var v_c value = argument(arguments, 0)
-		_ = v_c
-		var v_washSaleDisallowed value = float64(0)
-		_ = v_washSaleDisallowed
-		var v_adjustedReplacementBasis value = undefined
-		_ = v_adjustedReplacementBasis
-		if truth(and(and(v_washSaleApplies, func() value { return less(readProperty(v_c, "gainLoss"), float64(0)) }), func() value { return greater(v_replacementQty, float64(0)) })) {
-			var v_overlap value = method(builtin("Math"), "min", readProperty(v_c, "quantity"), v_replacementQty)
-			_ = v_overlap
-			var v_disallowedFraction value = div(v_overlap, readProperty(v_c, "quantity"))
-			_ = v_disallowedFraction
-			v_washSaleDisallowed = call(ctx.tax_lots_round, mul((-number(readProperty(v_c, "gainLoss"))), v_disallowedFraction))
-			v_adjustedReplacementBasis = call(ctx.tax_lots_round, add(readProperty(v_c, "costBasis"), v_washSaleDisallowed))
-			v_disallowedLoss = add(v_disallowedLoss, v_washSaleDisallowed)
-			v_basisAdjustment = add(v_basisAdjustment, v_washSaleDisallowed)
-			v_replacementQty = sub(v_replacementQty, v_overlap)
-		}
-		return objectOf(entry{"id", readProperty(v_c, "id")}, entry{"quantity", readProperty(v_c, "quantity")}, entry{"costBasis", call(ctx.tax_lots_round, readProperty(v_c, "costBasis"))}, entry{"acquireDate", readProperty(v_c, "acquireDate")}, entry{"holding", readProperty(v_c, "holding")}, entry{"proceeds", call(ctx.tax_lots_round, readProperty(v_c, "proceeds"))}, entry{"gainLoss", call(ctx.tax_lots_round, readProperty(v_c, "gainLoss"))}, entry{"washSaleDisallowed", v_washSaleDisallowed}, spread{func() value {
-			if truth(!equal(v_adjustedReplacementBasis, undefined)) {
-				return objectOf(entry{"adjustedReplacementBasis", v_adjustedReplacementBasis})
-			}
-			return objectOf()
-		}()})
-	})
-	_ = v_lots
-	return objectOf(entry{"disallowedLoss", call(ctx.tax_lots_round, v_disallowedLoss)}, entry{"basisAdjustment", call(ctx.tax_lots_round, v_basisAdjustment)}, entry{"lots", v_lots})
-}
-
 // src/lib/tax-lots.ts — netGainsAfterWashSale
 func (ctx *evaluation) tax_lots_netGainsAfterWashSale(arguments ...value) value {
 	var v_realization value = argument(arguments, 0)
@@ -9929,21 +9801,21 @@ func (ctx *evaluation) tax_lots_computeTax(arguments ...value) value {
 	_ = v_ltTaxable
 	var v_stTax value = func() value {
 		if truth(greater(v_stTaxable, float64(0))) {
-			return mul(v_stTaxable, call(ctx.federal_tax_marginalRate, v_ord, v_status))
+			return sub(call(ctx.federal_tax_federalTax, add(v_ord, v_stTaxable), v_status), call(ctx.federal_tax_federalTax, v_ord, v_status))
 		}
 		return float64(0)
 	}()
 	_ = v_stTax
 	var v_ltTax value = func() value {
 		if truth(greater(v_ltTaxable, float64(0))) {
-			return call(ctx.federal_tax_capitalGainsTax, v_ord, v_ltTaxable, v_status)
+			return call(ctx.federal_tax_capitalGainsTax, add(v_ord, v_stTaxable), v_ltTaxable, v_status)
 		}
 		return float64(0)
 	}()
 	_ = v_ltTax
 	var v_nii value = add(v_stTaxable, v_ltTaxable)
 	_ = v_nii
-	var v_niit value = call(ctx.federal_tax_niitTax, v_nii, v_magi, v_status)
+	var v_niit value = call(ctx.federal_tax_niitTax, v_nii, coalesce(v_magi, func() value { return add(v_ord, v_nii) }), v_status)
 	_ = v_niit
 	return add(add(v_stTax, v_ltTax), v_niit)
 }
@@ -9978,7 +9850,7 @@ func (ctx *evaluation) tax_lots_runMethod(arguments ...value) value {
 	_ = v_totalProceeds
 	var v_totalTax value = call(ctx.tax_lots_round, call(ctx.tax_lots_computeTax, readProperty(v_net, "stGain"), readProperty(v_net, "ltGain"), v_ord, v_magi, readProperty(v_input, "filingStatus")))
 	_ = v_totalTax
-	return objectOf(entry{"realizedShortTermGain", call(ctx.tax_lots_round, readProperty(v_net, "stGain"))}, entry{"realizedLongTermGain", call(ctx.tax_lots_round, readProperty(v_net, "ltGain"))}, entry{"totalTax", v_totalTax}, entry{"afterTaxProceeds", call(ctx.tax_lots_round, sub(v_totalProceeds, v_totalTax))}, entry{"lots", readProperty(v_ws, "lots")}, entry{"disallowedLoss", readProperty(v_ws, "disallowedLoss")}, entry{"basisAdjustment", readProperty(v_ws, "basisAdjustment")})
+	return objectOf(entry{"realizedShortTermGain", call(ctx.tax_lots_round, readProperty(v_net, "stGain"))}, entry{"realizedLongTermGain", call(ctx.tax_lots_round, readProperty(v_net, "ltGain"))}, entry{"totalTax", v_totalTax}, entry{"afterTaxProceeds", call(ctx.tax_lots_round, sub(v_totalProceeds, v_totalTax))}, entry{"lots", readProperty(v_ws, "lots")}, entry{"disallowedLoss", readProperty(v_ws, "disallowedLoss")}, entry{"basisAdjustment", readProperty(v_ws, "basisAdjustment")}, entry{"replacementAdjustments", readProperty(v_ws, "replacementAdjustments")})
 }
 
 // src/lib/tax-lots.ts — compareLotMethods
@@ -9988,13 +9860,13 @@ func (ctx *evaluation) tax_lots_compareLotMethods(arguments ...value) value {
 	var v_input value = parseSchema("taxLotsInputSchema", v_rawInput, false)
 	_ = v_input
 	var v_saleDate value = coalesce(readProperty(v_input, "saleDate"), func() value { return call(ctx.tax_lots_todayISO) })
-	_ = v_saleDate
+	validateDatedLotSale(v_input, text(v_saleDate))
 	var v_requestedYear value = coalesce(readProperty(v_input, "taxYear"), func() value { return engine_meta_DEFAULT_TAX_YEAR })
 	_ = v_requestedYear
 	_ = call(ctx.engine_meta_validateTaxYear, v_requestedYear)
 	var v_ord value = method(builtin("Math"), "max", float64(0), readProperty(v_input, "ordinaryTaxableIncome"))
 	_ = v_ord
-	var v_magi value = coalesce(readProperty(v_input, "magi"), func() value { return v_ord })
+	var v_magi value = readProperty(v_input, "magi")
 	_ = v_magi
 	var v_methods value = arrayOf("HIFO", "FIFO", "SPECIFIC")
 	_ = v_methods
@@ -10026,7 +9898,7 @@ func (ctx *evaluation) tax_lots_analyzeTaxLots(arguments ...value) value {
 	var v_input value = parseSchema("taxLotsInputSchema", v_rawInput, false)
 	_ = v_input
 	var v_saleDate value = coalesce(readProperty(v_input, "saleDate"), func() value { return call(ctx.tax_lots_todayISO) })
-	_ = v_saleDate
+	validateDatedLotSale(v_input, text(v_saleDate))
 	var v_requestedYear value = coalesce(readProperty(v_input, "taxYear"), func() value { return engine_meta_DEFAULT_TAX_YEAR })
 	_ = v_requestedYear
 	var v_taxYear value = func() value {
@@ -10038,7 +9910,7 @@ func (ctx *evaluation) tax_lots_analyzeTaxLots(arguments ...value) value {
 	_ = v_taxYear
 	var v_ord value = method(builtin("Math"), "max", float64(0), readProperty(v_input, "ordinaryTaxableIncome"))
 	_ = v_ord
-	var v_magi value = coalesce(readProperty(v_input, "magi"), func() value { return v_ord })
+	var v_magi value = readProperty(v_input, "magi")
 	_ = v_magi
 	var v_chosen value = call(ctx.tax_lots_runMethod, v_input, v_saleDate, readProperty(v_input, "method"), v_ord, v_magi)
 	_ = v_chosen
@@ -10048,34 +9920,18 @@ func (ctx *evaluation) tax_lots_analyzeTaxLots(arguments ...value) value {
 	_ = v_taxSaved
 	var v_methodComparison value = call(ctx.tax_lots_compareLotMethods, v_input)
 	_ = v_methodComparison
-	var v_applies value = call(ctx.tax_lots_washSaleApplies, readProperty(v_input, "assetType"), readProperty(v_input, "applyCryptoWashSale"))
-	_ = v_applies
-	var v_equityNote value = "§1091 disallows a loss if a substantially-identical security is bought within ±30 days of the sale; the disallowed loss adds to the replacement lot basis."
-	_ = v_equityNote
-	var v_cryptoNote value = "Crypto is treated as property, not a security — the wash-sale rule does not apply under current law, so a crypto loss can be harvested and the asset immediately repurchased."
-	_ = v_cryptoNote
-	var v_differenceNote value = undefined
-	_ = v_differenceNote
-	if truth(and(equal(readProperty(v_input, "assetType"), "crypto"), func() value { return !truth(readProperty(v_input, "applyCryptoWashSale")) })) {
-		v_differenceNote = concat("Crypto carve-out: the full realized loss is harvestable now. An equivalent EQUITY position would have $", method(readProperty(v_chosen, "disallowedLoss"), "toLocaleString"), " of loss disallowed if repurchased within ±30 days. Toggle applyCryptoWashSale to model the proposed future wash-sale-on-crypto law.")
-	} else {
-		if truth(and(equal(readProperty(v_input, "assetType"), "crypto"), func() value { return readProperty(v_input, "applyCryptoWashSale") })) {
-			v_differenceNote = concat("Modeling the PROPOSED future wash-sale-on-crypto law: $", method(readProperty(v_chosen, "disallowedLoss"), "toLocaleString"), " of loss is disallowed (added to the replacement lot basis), matching equity treatment. Under CURRENT law this crypto loss would be fully harvestable.")
-		} else {
-			v_differenceNote = concat("Equity: $", method(readProperty(v_chosen, "disallowedLoss"), "toLocaleString"), " of loss disallowed under §1091", func() value {
-				if truth(v_applies) {
-					return ""
-				}
-				return ""
-			}(), ". The same position held as CRYPTO would have the full loss harvestable under current law (no wash-sale rule).")
-		}
+	var v_equityNote value = "For substantially identical securities in taxable accounts, the model adds each matched disallowed loss to the replacement purchase basis."
+	var v_cryptoNote value = "The crypto setting assumes a digital asset outside section 1091. For a digital asset treated as stock or a security, enable applyCryptoWashSale."
+	var v_differenceNote value = "The modeled wash-sale rule applies to the supplied replacement purchases."
+	if !truth(call(ctx.tax_lots_washSaleApplies, readProperty(v_input, "assetType"), readProperty(v_input, "applyCryptoWashSale"))) {
+		v_differenceNote = "The modeled sale recognizes the loss. Enable applyCryptoWashSale to compare the same purchases under the securities rule."
 	}
-	var v_assumptions value = arrayOf("Figures are in today's dollars; federal only — state tax is not modeled.", "Long-term holding test is a strict holding period of more than one year (>365 days) from acquire date to sale date.", "§1091 wash-sale applies to securities only; crypto is property under current law (no wash-sale), modeled via the applyCryptoWashSale toggle.", concat("Short-term gain taxed at the ordinary marginal rate; long-term gain via the federal 0%/15%/20% capital-gains stack; positive net investment income adds the 3.8% NIIT where MAGI exceeds the threshold (tax year ", v_taxYear, ")."))
+	var v_assumptions value = arrayOf("Figures are in today's dollars and include federal tax only.", "Long-term holding begins after the first calendar anniversary of purchase.", "Replacement purchases represent substantially identical securities held in taxable accounts.", concat("Short-term gains cross ordinary income brackets. Long-term gains stack on ordinary income and net taxable short-term gains. Positive net investment income adds the 3.8% NIIT where MAGI exceeds the threshold (tax year ", v_taxYear, ")."))
 	_ = v_assumptions
 	if truth(equal(readProperty(v_input, "magi"), undefined)) {
-		_ = method(v_assumptions, "push", "MAGI defaulted to ordinary taxable income for the NIIT test; supply MAGI for precision.")
+		_ = method(v_assumptions, "push", "The NIIT estimate uses ordinary taxable income plus net taxable gains as a proxy. Supply post-sale MAGI when known.")
 	}
-	return objectOf(entry{"method", readProperty(v_input, "method")}, entry{"recommendedLots", readProperty(v_chosen, "lots")}, entry{"realizedShortTermGain", readProperty(v_chosen, "realizedShortTermGain")}, entry{"realizedLongTermGain", readProperty(v_chosen, "realizedLongTermGain")}, entry{"washSaleDisallowedLoss", readProperty(v_chosen, "disallowedLoss")}, entry{"basisAdjustment", readProperty(v_chosen, "basisAdjustment")}, entry{"cryptoVsEquityDifference", objectOf(entry{"equityTreatment", v_equityNote}, entry{"cryptoTreatment", v_cryptoNote}, entry{"differenceNote", v_differenceNote})}, entry{"afterTaxProceeds", readProperty(v_chosen, "afterTaxProceeds")}, entry{"taxSaved", v_taxSaved}, entry{"methodComparison", v_methodComparison}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
+	return objectOf(entry{"method", readProperty(v_input, "method")}, entry{"recommendedLots", readProperty(v_chosen, "lots")}, entry{"realizedShortTermGain", readProperty(v_chosen, "realizedShortTermGain")}, entry{"realizedLongTermGain", readProperty(v_chosen, "realizedLongTermGain")}, entry{"washSaleDisallowedLoss", readProperty(v_chosen, "disallowedLoss")}, entry{"basisAdjustment", readProperty(v_chosen, "basisAdjustment")}, entry{"replacementAdjustments", readProperty(v_chosen, "replacementAdjustments")}, entry{"cryptoVsEquityDifference", objectOf(entry{"equityTreatment", v_equityNote}, entry{"cryptoTreatment", v_cryptoNote}, entry{"differenceNote", v_differenceNote})}, entry{"afterTaxProceeds", readProperty(v_chosen, "afterTaxProceeds")}, entry{"taxSaved", v_taxSaved}, entry{"methodComparison", v_methodComparison}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
 }
 
 // src/lib/passive-losses.ts — analyzePassiveLosses
@@ -11942,7 +11798,7 @@ func (ctx *evaluation) shared_model_calculateBacktestingForRow(arguments ...valu
 		}
 		return func() value {
 			if truth(call(ctx.household_calculations_usesFamilyPlanning, v_input)) {
-				return call(ctx.household_calculations_getAdjustedAnnualSpend, coalesce(readProperty(v_input, "desiredAnnualSpend"), func() value { return float64(50000) }), v_year, or(readProperty(v_input, "lifeEvents"), func() value { return arrayOf() }))
+				return ctx.monthlyAdjustedSpend(coalesce(readProperty(v_input, "desiredAnnualSpend"), func() value { return float64(50000) }), v_year, sub(v_currentAge, call(ctx.household_calculations_getEffectiveAge, v_input)), or(readProperty(v_input, "lifeEvents"), func() value { return arrayOf() }))
 			}
 			return coalesce(readProperty(v_input, "desiredAnnualSpend"), func() value { return float64(50000) })
 		}()
@@ -11950,7 +11806,7 @@ func (ctx *evaluation) shared_model_calculateBacktestingForRow(arguments ...valu
 	_ = v_baseSpending
 	var v_retirementIncome value = sub(sub(add(add(add(add(call(ctx.shared_model_getOngoingRetirementIncome, v_input, v_currentAge, v_year), call(ctx.shared_model_getTemporaryRetirementIncome, v_input, v_currentAge, v_year, call(ctx.household_calculations_getEffectiveRetirementAge, v_input))), call(ctx.shared_model_getRelocationAnnualSavings, v_input, v_currentAge, call(ctx.household_calculations_getEffectiveRetirementAge, v_input))), call(ctx.shared_model_getCharitableGivingBenefit, v_input)), call(ctx.shared_model_getHouseholdFreeCashFlow, v_input)), call(ctx.long_term_care_getLongTermCareCost, v_input, v_currentAge, v_year)), call(ctx.medicare_enrollment_getMedicareEnrollmentPenaltyCost, v_input, v_currentAge, v_year))
 	_ = v_retirementIncome
-	var v_adjustedSpending value = method(builtin("Math"), "max", float64(0), sub(v_baseSpending, v_retirementIncome))
+	var v_adjustedSpending value = max(0, number(v_baseSpending)-number(v_retirementIncome)+12*specialistBridgePremium(v_input, sub(v_currentAge, call(ctx.household_calculations_getEffectiveAge, v_input))))
 	_ = v_adjustedSpending
 	if _completion190 := runTry(func() completion {
 		{
@@ -12105,6 +11961,16 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 			_ = v_amtCreditCarryforward
 			var v_transfers value = ctx.shared_model_NetWorthCalculator_mortgageTransfers(v_input, v_periods, v_monthly)
 			_ = v_transfers
+			properties, _ := plain(get(v_input, "realEstate")).([]any)
+			if len(properties) > 0 && (ctx.enteredSalary || truth(get(get(v_input, "earners"), "length"))) {
+				limits := projection.NewHousing(properties).WorkingRollovers(int(number(v_periods)), func(month int) float64 { return ctx.workingMortgageIncome(v_input, month) })
+				brokerage, rentals := get(v_transfers, "toBrokerage"), get(v_transfers, "fromRentalCash")
+				for i, limit := range limits {
+					k := float64(i)
+					rental := number(get(rentals, k))
+					set(brokerage, k, rental+min(number(get(brokerage, k))-rental, limit))
+				}
+			}
 			purchaseItems, _ := plain(get(get(v_input, "familyGoals"), "lifestyleGoals")).([]any)
 			homeGrowth := number(coalesce(get(get(get(v_input, "realEstate"), float64(0)), "annualAppreciationRate"), func() value { return .03 }))
 			purchases := projection.NewPurchases(purchaseItems, number(call(ctx.household_calculations_getEffectiveAge, v_input)), homeGrowth)
@@ -12114,6 +11980,8 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 			_ = v_stockValues
 			requiredSpending := get(_unpack117, "requiredSpending").([]float64)
 			policyGaps := get(_unpack117, "policyGaps").([]float64)
+			retiredShares := get(_unpack117, "retiredShares").([]float64)
+			housing := projection.NewHousing(properties)
 			var v_retirementCashNeeds value = get(_unpack117, "retirementCashNeeds")
 			_ = v_retirementCashNeeds
 			var v_moveTaxAfterStocks value = get(_unpack117, "moveTaxAfterStocks")
@@ -12182,6 +12050,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 				var v_i value = float64(0)
 				_ = v_i
 				for ; truth(lessEqual(v_i, v_periods)); v_i = add(v_i, float64(1)) {
+					ctx.checkContext()
 					var v_year value = func() value {
 						if truth(v_monthly) {
 							return method(builtin("Math"), "floor", div(v_i, float64(12)))
@@ -12738,7 +12607,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 							var v_monthlyContrib value = call(ctx.household_calculations_calculateMonthlyContribution, readProperty(v_input, "earners"), v_year, or(readProperty(v_input, "lifeEvents"), func() value { return arrayOf() }), v_householdSavings, float64(0), v_stocksSchedOverride)
 							_ = v_monthlyContrib
 							v_brokerageMonthly = readProperty(v_monthlyContrib, "stocks")
-							v_taxAdvantagedMonthly = call(ctx.tax_advantaged_calculations_getMonthlyTaxAdvantagedForYear, readProperty(v_input, "earners"), v_year, readProperty(v_input, "lifeEvents"))
+							v_taxAdvantagedMonthly = ctx.monthlyTaxContributions(readProperty(v_input, "earners"), v_year, v_elapsedYears, readProperty(v_input, "lifeEvents"))
 						} else {
 							var v_resolved value = call(ctx.contribution_schedule_utils_resolveStocksMonthlyContribution, readProperty(v_input, "stocks"), v_year, v_currentAge)
 							_ = v_resolved
@@ -12824,7 +12693,10 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 						v_moveTaxPaidFromCash = mul(v_moveTaxPaidFromCash, v_cashGrowthPerPeriod)
 						v_accumulatedRetirementCashDraws = mul(v_accumulatedRetirementCashDraws, v_cashGrowthPerPeriod)
 					}
-					var v_availableCash value = method(builtin("Math"), "max", float64(0), sub(sub(sub(add(add(add(add(v_baseCashValue, v_speculativeSaleCash), v_propertyCash), v_accumulatedLumpSumCash), v_accumulatedLifestyleGoalCashFlow), v_accumulatedAdvancedTaxes), v_moveTaxPaidFromCash), v_accumulatedRetirementCashDraws))
+					v_availableCash, propertyErr := projection.PropertyCash(int(number(v_i)), sub(sub(sub(add(add(add(add(v_baseCashValue, v_speculativeSaleCash), v_propertyCash), v_accumulatedLumpSumCash), v_accumulatedLifestyleGoalCashFlow), v_accumulatedAdvancedTaxes), v_moveTaxPaidFromCash), v_accumulatedRetirementCashDraws), number(v_propertyCash))
+					if propertyErr != nil {
+						panic(propertyErr)
+					}
 					_ = v_availableCash
 					var v_taxPayment value = method(builtin("Math"), "min", v_unpaidMoveTax, v_availableCash)
 					_ = v_taxPayment
@@ -12840,7 +12712,26 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 					_ = v_unfundedRetirementSpending
 					var v_cashValue value = sub(sub(v_availableCash, v_taxPayment), v_retirementCashDraw)
 					_ = v_cashValue
-					purchasePeriod := purchases.Month(int(number(v_i)), number(v_cashValue))
+					monthIndex := int(number(v_i))
+					settlement, err := housing.Month(monthIndex, retiredShares[monthIndex], max(0, requiredSpending[monthIndex]-number(v_unfundedRetirementSpending)), number(v_cashValue), ctx.workingMortgageIncome(v_input, max(0, monthIndex-1)))
+					if err != nil {
+						panic(err)
+					}
+					v_cashValue = sub(v_cashValue, settlement.CashPaid)
+					v_accumulatedRetirementCashDraws = add(v_accumulatedRetirementCashDraws, settlement.CashPaid)
+					for _, adjustment := range settlement.Loans {
+						for _, detail := range elements(v_propertyDetails) {
+							if int(number(get(detail, "planIndex"))) != adjustment.Index {
+								continue
+							}
+							v_realEstateEquity = sub(v_realEstateEquity, adjustment.Balance-number(get(detail, "mortgageBalance")))
+							set(detail, "mortgageBalance", adjustment.Balance)
+							set(detail, "remainingBalance", ctx.shared_model_NetWorthCalculator_formatUSD(adjustment.Balance))
+							set(detail, "mortgageArrears", adjustment.Arrears)
+							set(detail, "isPaidOff", adjustment.Balance <= 0)
+						}
+					}
+					purchasePeriod := purchases.Month(monthIndex, number(v_cashValue))
 					v_cashValue = sub(v_cashValue, purchasePeriod.CashPayment)
 					v_accumulatedRetirementCashDraws = add(v_accumulatedRetirementCashDraws, purchasePeriod.CashPayment)
 					v_accumulatedLifestyleGoalCashFlow = add(v_accumulatedLifestyleGoalCashFlow, purchasePeriod.NextOperatingFlow)
@@ -12914,7 +12805,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 						}
 						return func() value {
 							if truth(v_isFamilyModeConst) {
-								return call(ctx.household_calculations_getAdjustedAnnualSpend, readProperty(v_input, "desiredAnnualSpend"), v_year, or(readProperty(v_input, "lifeEvents"), func() value { return arrayOf() }))
+								return ctx.monthlyAdjustedSpend(readProperty(v_input, "desiredAnnualSpend"), v_year, v_elapsedYears, or(readProperty(v_input, "lifeEvents"), func() value { return arrayOf() }))
 							}
 							return readProperty(v_input, "desiredAnnualSpend")
 						}()
@@ -12925,7 +12816,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 					var v_retirementIncome value = add(v_ongoingIncome, call(ctx.shared_model_getTemporaryRetirementIncome, v_input, v_age, v_year, v_effectiveRetirementAgeConst))
 					_ = v_retirementIncome
 					var v_annualRetirementSpending value = method(builtin("Math"), "max", float64(0), sub(sub(sub(add(add(v_baseAnnualSpend, call(ctx.long_term_care_getLongTermCareCost, v_input, v_age, v_year)), call(ctx.medicare_enrollment_getMedicareEnrollmentPenaltyCost, v_input, v_age, v_year)), call(ctx.shared_model_getRelocationAnnualSavings, v_input, v_age, v_effectiveRetirementAgeConst)), call(ctx.shared_model_getCharitableGivingBenefit, v_input)), call(ctx.shared_model_getHouseholdFreeCashFlow, v_input)))
-					v_annualRetirementSpending = number(v_annualRetirementSpending) + 12*specialistBridgePremium(get(v_input, "earners"), v_year)
+					v_annualRetirementSpending = number(v_annualRetirementSpending) + 12*specialistBridgePremium(v_input, v_elapsedYears)
 					var v_effectiveRetirementAge value = v_effectiveRetirementAgeConst
 					_ = v_effectiveRetirementAge
 					var v_fiSpendingNeed value = method(builtin("Math"), "max", float64(0), sub(v_annualRetirementSpending, v_ongoingIncome))
@@ -13015,9 +12906,10 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 					_ = v_monthlyCashFlow
 					var v_familyPlanningFields value = func() value {
 						if truth(v_isFamilyModeConst) {
-							return objectOf(entry{"earnerStatuses", call(ctx.household_calculations_getEarnerStatuses, readProperty(v_input, "earners"), v_year, or(readProperty(v_input, "lifeEvents"), func() value { return arrayOf() }))}, entry{"combinedSalary", ctx.shared_model_NetWorthCalculator_formatUSD(call(ctx.household_calculations_getCombinedSalary, readProperty(v_input, "earners"), v_year, or(readProperty(v_input, "lifeEvents"), func() value { return arrayOf() })))}, entry{"hasPartialRetirement", and(call(ctx.household_calculations_hasAnyRetired, readProperty(v_input, "earners"), v_year), func() value {
-								return !truth(call(ctx.household_calculations_hasAllRetired, readProperty(v_input, "earners"), v_year))
-							})}, entry{"isFullyRetired", call(ctx.household_calculations_hasAllRetired, readProperty(v_input, "earners"), v_year)}, entry{"activeLifeEvents", call(ctx.household_calculations_getActiveLifeEvents, v_year, or(readProperty(v_input, "lifeEvents"), func() value { return arrayOf() }), readProperty(v_input, "earners"))}, entry{"withdrawalStatus", call(ctx.household_calculations_getWithdrawalStatus, readProperty(v_input, "earners"), v_year)})
+							statuses, salary := ctx.monthlyEarnerStatuses(v_input, v_year, v_elapsedYears)
+							return objectOf(entry{"earnerStatuses", statuses}, entry{"combinedSalary", ctx.shared_model_NetWorthCalculator_formatUSD(salary)}, entry{"hasPartialRetirement", and(call(ctx.household_calculations_hasAnyRetired, readProperty(v_input, "earners"), v_elapsedYears), func() value {
+								return !truth(call(ctx.household_calculations_hasAllRetired, readProperty(v_input, "earners"), v_elapsedYears))
+							})}, entry{"isFullyRetired", call(ctx.household_calculations_hasAllRetired, readProperty(v_input, "earners"), v_elapsedYears)}, entry{"activeLifeEvents", call(ctx.household_calculations_getActiveLifeEvents, v_year, or(readProperty(v_input, "lifeEvents"), func() value { return arrayOf() }), readProperty(v_input, "earners"))}, entry{"withdrawalStatus", call(ctx.household_calculations_getWithdrawalStatus, readProperty(v_input, "earners"), v_elapsedYears)})
 						}
 						return objectOf()
 					}()
@@ -17689,40 +17581,15 @@ func (ctx *evaluation) long_term_care_analyzeLongTermCare(arguments ...value) va
 
 		var v_covered value = float64(0)
 		_ = v_covered
-		var v_benefitYearsUsed value = float64(0)
-		_ = v_benefitYearsUsed
-		var v_benefitCap value = func() value {
-			if truth(greater(readProperty(v_policy, "benefitPeriodYears"), float64(0))) {
-				return readProperty(v_policy, "benefitPeriodYears")
-			}
-			return positiveInfinity
-		}()
-		_ = v_benefitCap
-		for _, _item242 := range elements(v_careCostByOffset) {
-			var _unpack243 value = _item242
-			_ = _unpack243
-			var v_k value = get(_unpack243, "k")
-			_ = v_k
-			var v_cost value = get(_unpack243, "cost")
-			_ = v_cost
-			var v_frac value = get(_unpack243, "frac")
-			_ = v_frac
-			{
-				if truth(greaterEqual(v_benefitYearsUsed, v_benefitCap)) {
-					break
-				}
-				var v_benefitThisYear value = mul(readProperty(v_policy, "annualBenefit"), method(builtin("Math"), "pow", add(float64(1), readProperty(v_policy, "inflationProtectionPct")), v_k))
-				_ = v_benefitThisYear
-				var v_payable value = method(builtin("Math"), "min", v_cost, mul(v_benefitThisYear, v_frac))
-				_ = v_payable
-				if truth(equal(v_k, v_startOffset)) {
-					var v_elimFactor value = method(builtin("Math"), "max", float64(0), div(sub(float64(365), readProperty(v_policy, "eliminationPeriodDays")), float64(365)))
-					_ = v_elimFactor
-					v_payable = mul(v_payable, v_elimFactor)
-				}
-				v_covered = add(v_covered, div(v_payable, method(builtin("Math"), "pow", add(float64(1), v_discountRate), add(v_k, float64(1)))))
-				v_benefitYearsUsed = add(v_benefitYearsUsed, v_frac)
-			}
+		for _, entry := range elements(v_careCostByOffset) {
+			k := number(get(entry, "k"))
+			duration := number(get(entry, "frac"))
+			start := k - number(v_startOffset)
+			years := projection.CoveredCareYears(start, start+duration, number(get(v_policy, "eliminationPeriodDays")), number(get(v_policy, "benefitPeriodYears")))
+			grossRate := number(get(entry, "cost")) / duration
+			benefitRate := number(mul(get(v_policy, "annualBenefit"), method(builtin("Math"), "pow", add(float64(1), get(v_policy, "inflationProtectionPct")), k)))
+			paid := min(grossRate, benefitRate) * years
+			v_covered = add(v_covered, div(paid, method(builtin("Math"), "pow", add(float64(1), v_discountRate), k+1)))
 		}
 		var v_pvPremiums value = float64(0)
 		_ = v_pvPremiums
@@ -19704,16 +19571,6 @@ func (ctx *evaluation) spending_strategy_runStrategy(arguments ...value) value {
 					break
 				}
 			}
-			var v_rmdFloorApplied value = false
-			_ = v_rmdFloorApplied
-			if truth(greaterEqual(v_age, v_rmdStartAge)) {
-				var v_rmd value = call(ctx.rmd_requiredDistribution, v_age, v_B, v_rmdStartAge)
-				_ = v_rmd
-				if truth(greater(v_rmd, v_spend)) {
-					v_spend = v_rmd
-					v_rmdFloorApplied = true
-				}
-			}
 			if truth(!equal(v_strategy, "bucket")) {
 				if truth(greaterEqual(v_spend, v_B)) {
 					v_spend = v_B
@@ -19754,7 +19611,7 @@ func (ctx *evaluation) spending_strategy_runStrategy(arguments ...value) value {
 				v_endBalance = mul(sub(v_B, v_spend), add(float64(1), v_realReturn))
 				v_B = v_endBalance
 			}
-			_ = method(v_schedule, "push", objectOf(entry{"age", v_age}, entry{"year", v_yearIndex}, entry{"startBalance", v_startBalance}, entry{"withdrawalRate", v_withdrawalRate}, entry{"spend", v_spend}, entry{"realSpend", v_spend}, entry{"adjustment", v_adjustment}, entry{"rmdFloorApplied", v_rmdFloorApplied}, entry{"endBalance", v_endBalance}))
+			_ = method(v_schedule, "push", objectOf(entry{"age", v_age}, entry{"year", v_yearIndex}, entry{"startBalance", v_startBalance}, entry{"withdrawalRate", v_withdrawalRate}, entry{"spend", v_spend}, entry{"realSpend", v_spend}, entry{"adjustment", v_adjustment}, entry{"rmdFloorApplied", false}, entry{"endBalance", v_endBalance}))
 			v_prevSpend = v_spend
 			v_yearsLasted = add(v_yearIndex, float64(1))
 			if truth(lessEqual(v_B, float64(0))) {

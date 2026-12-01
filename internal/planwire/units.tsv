@@ -715,6 +715,7 @@ selfEmployed.wWages	usd
 socialSecurity[].aime	usd
 socialSecurity[].birthYear	number
 socialSecurity[].claimAge	number
+socialSecurity[].earnerIndex	number
 socialSecurity[].earningsHistory[].earnings	usd
 socialSecurity[].earningsHistory[].year	number
 socialSecurity[].fra	number
@@ -811,6 +812,7 @@ taxLossHarvesting.shortTermLossCarryforward	usd
 taxLots.currentPrice	price
 taxLots.lots[].costBasis	usd
 taxLots.lots[].quantity	number
+taxLots.recentPurchases[].costBasis	usd
 taxLots.recentPurchases[].quantity	number
 taxLots.saleQuantity	number
 taxOptimization.age	number

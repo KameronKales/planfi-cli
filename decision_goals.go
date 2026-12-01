@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/KameronKales/planfi-cli/internal/planwire"
@@ -40,12 +41,20 @@ func plannedCoverage(name, kind string, month int, target, funded float64, basis
 // ForecastWithGoalOutcomes returns the monthly projection and the evidence for each
 // goal charged to its portfolio. Both outputs use the same prices and event order.
 func ForecastWithGoalOutcomes(raw json.RawMessage, months int, history History) (any, []PlannedGoalFunding, error) {
+	return ForecastWithGoalOutcomesContext(context.Background(), raw, months, history)
+}
+
+// ForecastWithGoalOutcomesContext allows cancellation during both forecast implementations.
+func ForecastWithGoalOutcomesContext(ctx context.Context, raw json.RawMessage, months int, history History) (any, []PlannedGoalFunding, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	numeric, err := planwire.ToEngine(raw)
 	if err != nil {
 		return nil, nil, err
 	}
 	var goals []PlannedGoalFunding
-	result, err := forecast(numeric, raw, true, months, false, history, &goals)
+	result, err := forecast(ctx, numeric, raw, true, months, false, history, &goals)
 	return result, goals, err
 }
 
@@ -57,7 +66,7 @@ func PlannedGoalOutcomes(raw json.RawMessage) ([]PlannedGoalFunding, error) {
 		return nil, err
 	}
 	var goals []PlannedGoalFunding
-	_, err = forecast(numeric, raw, false, 0, false, History{}, &goals)
+	_, err = forecast(context.Background(), numeric, raw, false, 0, false, History{}, &goals)
 	return goals, err
 }
 

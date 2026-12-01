@@ -2,6 +2,7 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sort"
@@ -118,12 +119,20 @@ func runWindow(factors []float64, start int, balance, monthlySpend float64, mont
 }
 
 func safeSpending(factors []float64, balance float64, months, windows int) float64 {
+	return safeSpendingContext(context.Background(), factors, balance, months, windows)
+}
+
+// A canceled computation is discarded by backtest before returning a result.
+func safeSpendingContext(ctx context.Context, factors []float64, balance float64, months, windows int) float64 {
 	if balance <= 0 {
 		return 0
 	}
 	passes := func(spend float64) bool {
 		survivors := 0
 		for i := 0; i < windows; i++ {
+			if ctx.Err() != nil {
+				return false
+			}
 			_, _, ok := runWindow(factors, i, balance, spend/12, months)
 			if ok {
 				survivors++
@@ -144,6 +153,9 @@ func safeSpending(factors []float64, balance float64, months, windows int) float
 	// with the monthly simulation.
 	limits := make([]float64, windows)
 	for start := range windows {
+		if ctx.Err() != nil {
+			return 0
+		}
 		discount, sum := 1.0, 0.0
 		for _, gross := range factors[start : start+months] {
 			discount /= gross
@@ -178,11 +190,11 @@ func safeSpending(factors []float64, balance float64, months, windows int) float
 // Backtest returns nil when a historical result cannot be computed. Use
 // BacktestJSON to receive a diagnostic for missing market observations.
 func (h History) Backtest(input BacktestInput) *BacktestResult {
-	r, _ := h.backtest(input)
+	r, _ := h.backtest(context.Background(), input)
 	return r
 }
 
-func (h History) backtest(input BacktestInput) (*BacktestResult, error) {
+func (h History) backtest(ctx context.Context, input BacktestInput) (*BacktestResult, error) {
 	if input.Options.ScenarioCount != nil && *input.Options.ScenarioCount <= 0 {
 		return nil, fmt.Errorf("scenarioCount must be at least 1")
 	}
@@ -227,6 +239,9 @@ func (h History) backtest(input BacktestInput) (*BacktestResult, error) {
 	}
 	years := make([]float64, count)
 	for i := range count {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		start := i
 		if count > 1 && count < windows {
 			start = int(math.Floor(float64(i)*(float64(last)/float64(count-1)) + 0.5))
@@ -269,15 +284,26 @@ func (h History) backtest(input BacktestInput) (*BacktestResult, error) {
 	result.Confidence95Years = years[int(float64(count)*0.05)]
 	result.Confidence99Years = years[int(float64(count)*0.01)]
 	if input.Options.IncludeMaxSafeSpending {
-		v := safeSpending(factors, input.RetirementBalance, months, windows)
+		v := safeSpendingContext(ctx, factors, input.RetirementBalance, months, windows)
 		result.MaximumSafeAnnualSpending = &v
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return result, nil
 }
 
 // BacktestJSON validates the requested window sample before running the simulation.
 func (h History) BacktestJSON(input BacktestInput) (any, error) {
-	r, err := h.backtest(input)
+	return h.BacktestJSONContext(context.Background(), input)
+}
+
+// BacktestJSONContext permits cancellation while simulating historical windows.
+func (h History) BacktestJSONContext(ctx context.Context, input BacktestInput) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r, err := h.backtest(ctx, input)
 	if err != nil {
 		return nil, err
 	}

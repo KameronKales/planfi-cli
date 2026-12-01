@@ -111,7 +111,7 @@ func TestHouseholdBackends(t *testing.T) {
 			if err := h.CreateScenario(ctx, "base", testPlan()); err != nil {
 				t.Fatal(err)
 			}
-			selection, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "base", Action: planning.LinkBudgetCash, Month: "2024-02"})
+			selection, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Revision: 1, Scenario: "base", Action: planning.LinkBudgetCash, Month: "2024-02"})
 			evidence, known := selection.Observation.Value()
 			if err != nil || !known || !selection.Linked || evidence.Kind != "projected" || evidence.AsOf != "2024-02-29" || evidence.Amount.Cents() != 110007 {
 				t.Fatal(selection, err)
@@ -345,7 +345,7 @@ func TestScenarioLifecycleBackends(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "baseline", Action: planning.LinkBudgetCash, Month: "opening"})
+			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Revision: 1, Scenario: "baseline", Action: planning.LinkBudgetCash, Month: "opening"})
 			if err != nil {
 				t.Fatal(err)
 			}

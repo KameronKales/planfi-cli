@@ -1,6 +1,9 @@
 package engine
 
-import "math"
+import (
+	"github.com/KameronKales/planfi-cli/internal/projection"
+	"math"
+)
 
 type forecastDebt struct{ balance, rate, minimum, extra, payoff float64 }
 
@@ -83,14 +86,16 @@ func forecastSpeculative(assets []forecastObject, t, cashRate float64) (held, sa
 }
 
 type forecastIncome struct {
-	social          []forecastObject
-	guaranteed, ltc forecastObject
+	social     []forecastObject
+	windows    []projection.BenefitWindow
+	guaranteed forecastObject
+	care       projection.CareSchedule
 }
 
 func (v forecastIncome) ongoing(age float64, state *forecastYear) float64 {
 	total := 0.0
-	for _, s := range v.social {
-		if age >= s.f("startAge") {
+	for i, s := range v.social {
+		if v.windows[i].Active(age) {
 			total += multiply(s.f("monthlyAmount"), 12)
 		}
 	}
@@ -108,38 +113,4 @@ func (v forecastIncome) ongoing(age float64, state *forecastYear) float64 {
 		total += multiply(g.f(prefix+"Monthly")*12, jsPow(1+g.f(prefix+"Cola"), math.Floor(age-start)))
 	}
 	return total
-}
-func (v forecastIncome) careCost(age float64) float64 {
-	l := v.ltc
-	if l == nil {
-		return 0
-	}
-	start, duration, base := l.f("careStartAge", 84), l.f("careDurationYears", 3), l.f("currentAge")
-	insured := l.s("strategy") != "" && l.s("strategy") != "self_insure"
-	p := l.obj("policy")
-	cost := 0.0
-	if age >= start && age < start+duration {
-		defaultCost := 70000.0
-		switch l.s("careType") {
-		case "nursing_home":
-			defaultCost = 120000
-		case "custodial_home":
-			defaultCost = 75000
-		}
-		cost = multiply(l.f("annualCareCostToday", defaultCost), jsPow(1+l.f("careInflationRealRate", .015), age-base))
-		if age-start >= math.Floor(duration) {
-			cost *= duration - math.Floor(duration)
-		}
-		if insured {
-			benefit := multiply(p.f("annualBenefit"), jsPow(1+p.f("inflationProtectionPct"), age-base))
-			if age == start {
-				benefit *= max(0, (365-p.f("eliminationPeriodDays", 90))/365)
-			}
-			cost = max(0, cost-min(cost, benefit))
-		}
-	}
-	if insured && age >= base && age < base+p.f("premiumPayYears") {
-		cost += p.f("annualPremium")
-	}
-	return cost
 }
