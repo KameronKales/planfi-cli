@@ -1,5 +1,11 @@
 # PlanFi CLI
 
+## 0.1.0-rc.23
+
+### Patch Changes
+
+- d59a74b: Reproduce a one-year savings forecast from the README, the offline first-session guide, or the developer integration guide. The examples show the dollar result, a single input change, and equivalent Go and JSON interfaces.
+
 ## 0.1.0-rc.22
 
 ### Patch Changes
