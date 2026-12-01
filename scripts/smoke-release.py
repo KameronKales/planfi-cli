@@ -218,7 +218,7 @@ def main():
             raise ValueError("Replayed balances differ from the original capture")
         # Errors must be machine-readable even when the caller only has the installed executable.
         for operation, body, expected_code in [
-            (["invest", "forecast", "-monthly", "-months", "1", "-"], '{"age":"forty"}', "command_failed"),
+            (["invest", "forecast", "-monthly", "-months", "1", "-"], '{"age":"forty"}', "invalid_input"),
             (["ops", "set-opening-cash"], '{"date":"2024-02-01","amount":null}', "invalid_input"),
             (["ops", "set-opening-cash"], '{"date":"2024-02-01","amount":{"currency":"USD","amount":"1.005"}}', "invalid_input"),
             (["budget", "monthly-overview", "-"], '{"month":"2024-13"}', "command_failed"),
