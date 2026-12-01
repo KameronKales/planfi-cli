@@ -21,22 +21,10 @@ func specialistBridgePremium(input, elapsed value) float64 {
 		return 0
 	}
 	total := 0.0
-	events, _ := get(input, "lifeEvents").(*array)
+	events := coalesce(get(input, "lifeEvents"), func() value { return arrayOf() })
 	for index, earner := range members.items {
 		bridge := get(earner, "healthCoverageBridge")
-		if !isUndefined(bridge) {
-			if events != nil {
-				deceased := false
-				for _, event := range events.items {
-					if get(event, "type") == "earner_death" && get(event, "earnerIndex") == float64(index) && number(get(event, "year")) <= number(elapsed) {
-						deceased = true
-						break
-					}
-				}
-				if deceased {
-					continue
-				}
-			}
+		if !isUndefined(bridge) && !specialistDeceased(events, index, number(elapsed)) {
 			total += projection.BridgePremium(number(get(earner, "age"))+number(elapsed), number(get(earner, "retirementAge")), number(get(bridge, "endAgeExclusive")), number(get(bridge, "monthlyPremium")))
 		}
 	}
@@ -72,8 +60,16 @@ func (ctx *evaluation) careSchedule(panel *object) projection.CareSchedule {
 	return c
 }
 
-// Employment inputs use annual rates. Apply an intervening retirement birthday
-// without compounding other earners' salaries for fractions of a year.
+func specialistDeceased(events value, index int, elapsed float64) bool {
+	for _, event := range elements(events) {
+		if get(event, "type") == "earner_death" && get(event, "earnerIndex") == float64(index) && number(get(event, "year")) <= elapsed+1e-9 {
+			return true
+		}
+	}
+	return false
+}
+
+// Salary rates change annually. Retirement birthdays and deaths change status monthly.
 func (ctx *evaluation) monthlyEarnerStatuses(input, year, elapsed value) (value, float64) {
 	earners := get(input, "earners").(*array)
 	events := or(get(input, "lifeEvents"), func() value { return arrayOf() })
@@ -83,8 +79,11 @@ func (ctx *evaluation) monthlyEarnerStatuses(input, year, elapsed value) (value,
 		age := number(get(earners.items[i], "age")) + number(elapsed)
 		if !truth(get(status, "isRetired")) && age+1e-9 >= number(get(earners.items[i], "retirementAge")) {
 			statuses.items[i] = objectOf(spread{status}, entry{"age", age}, entry{"isRetired", true}, entry{"isWorking", false}, entry{"effectiveSalary", 0.0}, entry{"workStatus", "retired"})
+		}
+		if specialistDeceased(events, i, number(elapsed)) {
+			statuses.items[i] = objectOf(spread{statuses.items[i]}, entry{"isWorking", false}, entry{"effectiveSalary", 0.0}, entry{"workStatus", "not_working"})
 		} else {
-			salary += number(get(status, "effectiveSalary"))
+			salary += number(get(statuses.items[i], "effectiveSalary"))
 		}
 	}
 	return statuses, salary
@@ -110,7 +109,7 @@ func (ctx *evaluation) monthlyTaxContributions(earners, year, elapsed, events va
 	total := number(ctx.tax_advantaged_calculations_getMonthlyTaxAdvantagedForYear(earners, year, events))
 	for index, member := range elements(earners) {
 		remaining := number(get(member, "retirementAge")) - number(get(member, "age"))
-		if remaining > number(year) && remaining <= number(elapsed)+1e-9 {
+		if remaining > number(year) && (remaining <= number(elapsed)+1e-9 || specialistDeceased(events, index, number(elapsed))) {
 			wages := get(ctx.household_calculations_getEarnerEarningsAtYear(member, float64(index), year, events), "payrollWages")
 			total -= number(ctx.tax_advantaged_calculations_getTaxAdvantagedForEarnerYear(member, year, wages)) / 12
 		}
@@ -128,11 +127,15 @@ func (ctx *evaluation) workingMortgageIncome(input value, month int) float64 {
 		return max(0, number(call(ctx.household_calculations_getEffectiveAnnualSalary, input, year))) / 12
 	}
 	events := coalesce(get(input, "lifeEvents"), func() value { return arrayOf() })
-	annual := 0.0
-	for i, member := range members {
-		if number(get(member, "age"))+float64(month)/12+1e-9 < number(get(member, "retirementAge")) {
-			annual += number(call(ctx.household_calculations_getEarnerSalaryAtYear, member, float64(i), year, events))
+	return max(0, ctx.monthlyCombinedSalary(get(input, "earners"), year, float64(month)/12, events)) / 12
+}
+
+func (ctx *evaluation) monthlyCombinedSalary(earners, year, elapsed, events value) float64 {
+	total := 0.0
+	for index, member := range elements(earners) {
+		if number(get(member, "age"))+number(elapsed)+1e-9 < number(get(member, "retirementAge")) && !specialistDeceased(events, index, number(elapsed)) {
+			total += number(ctx.household_calculations_getEarnerSalaryAtYear(member, float64(index), year, events))
 		}
 	}
-	return max(0, annual) / 12
+	return total
 }

@@ -91,3 +91,79 @@ func TestHousingFundingAcrossInterfaces(t *testing.T) {
 		}
 	}
 }
+
+func TestMortgageFundingSources(t *testing.T) {
+	sample, err := os.ReadFile("../examples/advanced-plan.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(t.TempDir(), "housing.sqlite")
+	money := func(dollars int64) *planning.USD { return new(planning.USDFromCents(100 * dollars)) }
+	for _, full := range []bool{false, true} {
+		for _, tc := range []struct {
+			name                   string
+			working                bool
+			wages                  *planning.USD
+			cash, principal, extra int64
+			years                  float64
+			loans, months          int
+			debt, arrears, worth   string
+		}{
+			{"skip optional amount", false, nil, 100, 12000, 500, 10, 1, 1, "11900.00", "0.00", "188100.00"},
+			{"only installments become overdue", false, nil, 0, 12000, 500, 10, 1, 2, "12000.00", "200.00", "188000.00"},
+			{"two required installments before extra", false, nil, 200, 12000, 500, 10, 2, 1, "23800.00", "0.00", "376200.00"},
+			{"missing earnings assume net savings", true, nil, 0, 12000, 0, 10, 1, 12, "10800.00", "0.00", "189200.00"},
+			{"entered zero earnings", true, money(0), 0, 12000, 0, 10, 1, 12, "12000.00", "1200.00", "188000.00"},
+			{"limited earnings cover half", true, money(600), 0, 12000, 0, 10, 1, 12, "11400.00", "600.00", "188600.00"},
+			{"income cap across mortgages", true, money(1200), 0, 12000, 0, 10, 2, 1, "23900.00", "100.00", "376100.00"},
+			{"zero earnings after nominal early payoff", true, money(0), 0, 12000, 12000, 10, 1, 12, "12000.00", "1200.00", "188000.00"},
+			{"released wages capped after payoff", true, money(1200), 0, 100, 99, 1, 1, 2, "0.00", "0.00", "200100.00"},
+			{"fractional contractual term", false, nil, 0, 1212, 0, 1.01, 1, 1, "1212.00", "100.00", "198788.00"},
+		} {
+			var req struct {
+				Plan   planning.Plan `json:"plan"`
+				Months int           `json:"months"`
+			}
+			if err := json.Unmarshal(sample, &req); err != nil {
+				t.Fatal(err)
+			}
+			p := &req.Plan
+			p.Debts = nil
+			p.GuaranteedIncome = nil
+			p.Stocks.InitialValue = planning.USD{}
+			p.Cash.InitialValue = *money(tc.cash)
+			p.DesiredAnnualSpend = money(1200)
+			p.AnnualSalary = tc.wages
+			if tc.working {
+				p.RetirementAge = new(70.0)
+			}
+			if full {
+				p.MortgagePrepay = &planning.MortgagePrepay{}
+			}
+			loan := &p.RealEstate[0].Mortgage
+			loan.Principal = *money(tc.principal)
+			loan.Years = tc.years
+			loan.ExtraMonthlyPayment = money(tc.extra)
+			if tc.loans == 2 {
+				p.RealEstate = append(p.RealEstate, p.RealEstate[0])
+			}
+			req.Months = tc.months
+			raw, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := command(t, cli.Config{}, db, string(raw), "ops", "forecast")
+			if err != nil {
+				t.Fatal(tc.name, full, err)
+			}
+			var rows []planning.MonthBalance
+			if err := json.Unmarshal(res.Result, &rows); err != nil {
+				t.Fatal(err)
+			}
+			last := rows[len(rows)-1]
+			if last.DebtBalance.String() != tc.debt || last.MortgageArrears.String() != tc.arrears || last.NetWorth.String() != tc.worth {
+				t.Errorf("%s full=%v: debt %s arrears %s worth %s", tc.name, full, last.DebtBalance, last.MortgageArrears, last.NetWorth)
+			}
+		}
+	}
+}

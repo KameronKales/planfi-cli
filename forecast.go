@@ -247,10 +247,12 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 	}
 	properties, _ := in["realEstate"].([]any)
 	if len(properties) > 0 && (len(f.earners) > 0 || enteredSalary) {
-		limits := projection.NewHousing(properties).WorkingRollovers(periods, f.workingMortgageIncome)
+		limits := projection.NewHousing(properties).WorkingRollovers(periods+1, f.workingMortgageIncome)
 		for i := range props {
 			ownerDeposit := props[i].BrokerageDeposit - props[i].RentalDeposit
 			props[i].BrokerageDeposit = props[i].RentalDeposit + min(ownerDeposit, limits[i])
+			ownerNext := props[i].Freed - props[i].RentalFreed
+			props[i].Freed = props[i].RentalFreed + min(ownerNext, limits[i+1])
 		}
 	}
 	goals, err := newForecastGoals(in, f.age, max(years, (periods*step+11)/12))

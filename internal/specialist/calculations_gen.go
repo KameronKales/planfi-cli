@@ -7516,6 +7516,7 @@ func (ctx *evaluation) household_calculations_calculateMonthlyContribution(argum
 	_ = v_earners
 	var v_year value = argument(arguments, 1)
 	_ = v_year
+	elapsed := coalesce(argument(arguments, 6), func() value { return v_year })
 	var v_lifeEvents value = argument(arguments, 2)
 	_ = v_lifeEvents
 	var v_householdSavings value = argument(arguments, 3)
@@ -7537,9 +7538,9 @@ func (ctx *evaluation) household_calculations_calculateMonthlyContribution(argum
 		var v_factor value = float64(1)
 		_ = v_factor
 		if truth(and(greater(readProperty(v_lifeEvents, "length"), float64(0)), func() value { return greater(readProperty(v_earners, "length"), float64(0)) })) {
-			var v_salaryNoEvents value = call(ctx.household_calculations_getCombinedSalary, v_earners, v_year, arrayOf())
+			var v_salaryNoEvents value = ctx.monthlyCombinedSalary(v_earners, v_year, elapsed, arrayOf())
 			_ = v_salaryNoEvents
-			var v_salaryWithEvents value = call(ctx.household_calculations_getCombinedSalary, v_earners, v_year, v_lifeEvents)
+			var v_salaryWithEvents value = ctx.monthlyCombinedSalary(v_earners, v_year, elapsed, v_lifeEvents)
 			_ = v_salaryWithEvents
 			if truth(greater(v_salaryNoEvents, float64(0))) {
 				v_factor = method(builtin("Math"), "max", float64(0), div(v_salaryWithEvents, v_salaryNoEvents))
@@ -7551,7 +7552,7 @@ func (ctx *evaluation) household_calculations_calculateMonthlyContribution(argum
 		_ = v_cash
 		return objectOf(entry{"stocks", v_stocks}, entry{"cash", v_cash}, entry{"total", add(v_stocks, v_cash)})
 	}
-	var v_combinedSalary value = call(ctx.household_calculations_getCombinedSalary, v_earners, v_year, v_lifeEvents)
+	var v_combinedSalary value = ctx.monthlyCombinedSalary(v_earners, v_year, elapsed, v_lifeEvents)
 	_ = v_combinedSalary
 	var v_postTaxIncome value = mul(v_combinedSalary, sub(float64(1), readProperty(v_householdSavings, "averageEffectiveTaxRate")))
 	_ = v_postTaxIncome
@@ -8819,7 +8820,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 						return undefined
 					}()
 					_ = v_stocksOverride
-					v_monthlyContribution = add(readProperty(call(ctx.household_calculations_calculateMonthlyContribution, v_earners, v_intervalYear, v_lifeEvents, v_householdSavings, float64(0), v_stocksOverride), "stocks"), ctx.monthlyTaxContributions(v_earners, v_intervalYear, v_intervalStart, v_lifeEvents))
+					v_monthlyContribution = add(readProperty(call(ctx.household_calculations_calculateMonthlyContribution, v_earners, v_intervalYear, v_lifeEvents, v_householdSavings, float64(0), v_stocksOverride, v_intervalStart), "stocks"), ctx.monthlyTaxContributions(v_earners, v_intervalYear, v_intervalStart, v_lifeEvents))
 				} else {
 					if truth(readProperty(v_brokerage, "applyGrowth")) {
 						v_monthlyContribution = mul(v_monthlyContribution, ctx.shared_model_NetWorthCalculator_getContributionGrowthFactor(v_input, v_intervalYear))
@@ -8840,7 +8841,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 					return !truth(method(v_lifeEvents, "some", func(arguments ...value) value {
 						var v_event value = argument(arguments, 0)
 						_ = v_event
-						return and(and(equal(readProperty(v_event, "type"), "earner_death"), func() value { return equal(readProperty(v_event, "earnerIndex"), float64(0)) }), func() value { return lessEqual(readProperty(v_event, "year"), v_intervalYear) })
+						return and(and(equal(readProperty(v_event, "type"), "earner_death"), func() value { return equal(readProperty(v_event, "earnerIndex"), float64(0)) }), func() value { return lessEqual(readProperty(v_event, "year"), v_intervalStart) })
 					}))
 				})) {
 					v_monthlyContribution = add(v_monthlyContribution, call(ctx.shared_model_getMonthlySelfEmployedContribution, readProperty(v_input, "selfEmployed"), v_ownerAge))
@@ -11962,10 +11963,11 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 			var v_transfers value = ctx.shared_model_NetWorthCalculator_mortgageTransfers(v_input, v_periods, v_monthly)
 			_ = v_transfers
 			properties, _ := plain(get(v_input, "realEstate")).([]any)
+			var rolloverLimits []float64
 			if len(properties) > 0 && (ctx.enteredSalary || truth(get(get(v_input, "earners"), "length"))) {
-				limits := projection.NewHousing(properties).WorkingRollovers(int(number(v_periods)), func(month int) float64 { return ctx.workingMortgageIncome(v_input, month) })
+				rolloverLimits = projection.NewHousing(properties).WorkingRollovers(int(number(v_periods))+1, func(month int) float64 { return ctx.workingMortgageIncome(v_input, month) })
 				brokerage, rentals := get(v_transfers, "toBrokerage"), get(v_transfers, "fromRentalCash")
-				for i, limit := range limits {
+				for i, limit := range rolloverLimits[:len(rolloverLimits)-1] {
 					k := float64(i)
 					rental := number(get(rentals, k))
 					set(brokerage, k, rental+min(number(get(brokerage, k))-rental, limit))
@@ -12108,6 +12110,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 					_ = v_monthlyRentalExpenses
 					var v_monthlyMortgagePayments value = float64(0)
 					_ = v_monthlyMortgagePayments
+					rentalFreed := 0.0
 					var v_freedUpCashFlow value = float64(0)
 					_ = v_freedUpCashFlow
 					var v_totalExtraMonthlyPayments value = float64(0)
@@ -12572,8 +12575,14 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 							v_monthlyMortgagePayments = add(v_monthlyMortgagePayments, v_nextPayment)
 							if truth(and(greater(readProperty(v_loan, "principal"), float64(0)), func() value { return less(v_age, v_effectiveRetirementAgeConst) })) {
 								v_freedUpCashFlow = add(v_freedUpCashFlow, sub(v_scheduledPayment, v_nextPayment))
+								if truth(get(v_property, "isRentalProperty")) {
+									rentalFreed += number(sub(v_scheduledPayment, v_nextPayment))
+								}
 							}
 						}
+					}
+					if rolloverLimits != nil {
+						v_freedUpCashFlow = rentalFreed + min(number(v_freedUpCashFlow)-rentalFreed, rolloverLimits[int(number(v_i))+1])
 					}
 					var v_stockValue value = readProperty(v_stockValues, v_i)
 					_ = v_stockValue
@@ -12604,7 +12613,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 								return undefined
 							}()
 							_ = v_stocksSchedOverride
-							var v_monthlyContrib value = call(ctx.household_calculations_calculateMonthlyContribution, readProperty(v_input, "earners"), v_year, or(readProperty(v_input, "lifeEvents"), func() value { return arrayOf() }), v_householdSavings, float64(0), v_stocksSchedOverride)
+							var v_monthlyContrib value = call(ctx.household_calculations_calculateMonthlyContribution, readProperty(v_input, "earners"), v_year, or(readProperty(v_input, "lifeEvents"), func() value { return arrayOf() }), v_householdSavings, float64(0), v_stocksSchedOverride, v_elapsedYears)
 							_ = v_monthlyContrib
 							v_brokerageMonthly = readProperty(v_monthlyContrib, "stocks")
 							v_taxAdvantagedMonthly = ctx.monthlyTaxContributions(readProperty(v_input, "earners"), v_year, v_elapsedYears, readProperty(v_input, "lifeEvents"))

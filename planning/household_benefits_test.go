@@ -143,6 +143,34 @@ func TestMidyearRetirementKeepsWorkingMemberContributions(t *testing.T) {
 	}
 }
 
+func TestMidyearDeathStopsWorkingIncomeAndContributions(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		p := retirementFixture(0, 0, 0, full)
+		p.Earners = []Earner{benefitEarner("First", 60, 70), benefitEarner("Second", 52, 70)}
+		for i, salary := range []int64{12000000, 6000000} {
+			p.Earners[i].AnnualSalary = new(USDFromCents(salary))
+			p.Earners[i].TaxAdvantagedAccounts = &EarnersTaxAdvantagedAccounts{Has401K: new(true), Employee401KContribution: new(USDFromCents(int64(i+1) * 120000))}
+		}
+		p.LifeEvents = []LifeEvent{{Type: LifeEventsTypeKindEarnerDeath, EarnerIndex: 0, Year: .5}}
+		// Mortgage draws up to $10,000 per month. The survivor earns $5,000
+		// per month, so the unpaid $30,000 stays on the books after year one.
+		p.RealEstate = []RealEstate{{InitialValue: USDFromCents(12000000), Mortgage: Mortgage{Principal: USDFromCents(12000000), Years: 1}}}
+		rows, err := Forecast(t.Context(), p, 13)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []struct {
+			month            int
+			invested, equity int64
+		}{{6, 180000, 6000000}, {7, 200000, 6500000}, {12, 300000, 9000000}, {13, 320000, 9500000}} {
+			r := rows[want.month]
+			if r.LiquidNetWorth.Cents() != want.invested || r.NetWorth.Cents()-r.LiquidNetWorth.Cents() != want.equity {
+				t.Fatalf("full=%v month=%d net %s liquid %s, want invested %d equity %d", full, want.month, r.NetWorth, r.LiquidNetWorth, want.invested, want.equity)
+			}
+		}
+	}
+}
+
 func TestLongTermCareForecastAndSpecialist(t *testing.T) {
 	for _, tc := range []struct {
 		name                                                       string

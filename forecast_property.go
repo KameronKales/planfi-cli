@@ -14,7 +14,7 @@ import (
 // receipts, debt service and one-time sale proceeds through this period.
 type forecastPropertyPeriod struct {
 	BrokerageDeposit, RentalDeposit, Equity, Rent, Expenses, MortgagePayments float64
-	Freed, Extra, TotalRentalCashFlow, CashReserve                            float64
+	Freed, RentalFreed, Extra, TotalRentalCashFlow, CashReserve               float64
 	DepreciationShelter                                                       float64
 	Details                                                                   []any
 }
@@ -272,6 +272,9 @@ func forecastProperties(ctx context.Context, input forecastObject, periods int, 
 			row.Extra += max(0, next-(l.scheduled-s.obj("mortgage").f("extraMonthlyPayment")))
 			if l.principal > 0 && age+float64(elapsed/12)+float64(elapsed%12)/12 < retirementAge {
 				row.Freed += l.scheduled - next
+				if p.rental {
+					row.RentalFreed += l.scheduled - next
+				}
 			}
 		}
 		row.CashReserve = cash

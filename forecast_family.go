@@ -19,6 +19,7 @@ type forecastEarnerStatus struct {
 	WorkStatus string  `json:"workStatus"`
 }
 type forecastYear struct {
+	perEarnerFlat                                                               []float64
 	perEarnerTax                                                                []forecastTaxSplit
 	statuses                                                                    []forecastEarnerStatus
 	events                                                                      []any
@@ -297,7 +298,10 @@ func (f *forecastFamily) monthState(month int) *forecastYear {
 	year := f.at(month / 12)
 	state := year
 	for i, e := range f.earners {
-		if year.statuses[i].Retired || e.f("age")+float64(month)/12+1e-9 < e.f("retirementAge") {
+		elapsed := float64(month) / 12
+		retired := !year.statuses[i].Retired && e.f("age")+elapsed+1e-9 >= e.f("retirementAge")
+		dead := f.deceased(i, elapsed)
+		if !retired && (!dead || f.deceased(i, float64(month/12))) {
 			continue
 		}
 		if state == year {
@@ -313,9 +317,16 @@ func (f *forecastFamily) monthState(month int) *forecastYear {
 		state.tax.Roth -= t.Roth
 		state.salary -= status.Salary
 		status.Age = e.f("age") + float64(month)/12
-		status.Retired, status.Working, status.WorkStatus, status.Salary = true, false, "retired", 0
-		state.retiredCount++
-		state.retiredShare += f.shares[i]
+		status.Working, status.Salary = false, 0
+		if retired {
+			status.Retired, status.WorkStatus = true, "retired"
+			state.retiredCount++
+			state.retiredShare += f.shares[i]
+			state.flatSalary -= year.perEarnerFlat[i]
+		}
+		if dead {
+			status.WorkStatus = "not_working"
+		}
 	}
 	// Annual state includes events through the start of its modeled year.
 	// Apply a death inside this year starting in its first eligible month.
@@ -343,15 +354,23 @@ func (f *forecastFamily) at(year int) *forecastYear {
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].f("year") < sorted[j].f("year") })
 	for i, e := range f.earners {
 		status, wages, flat := forecastEarner(e, sorted, i, year)
+		dead := f.deceased(i, float64(year))
+		if dead {
+			status.WorkStatus, status.Salary, status.Working, wages = "not_working", 0, false, 0
+		}
 		y.statuses = append(y.statuses, status)
 		y.salary += status.Salary
 		y.wages += wages
 		y.flatSalary += flat
+		y.perEarnerFlat = append(y.perEarnerFlat, flat)
 		if status.Retired {
 			y.retiredCount++
 			y.retiredShare += f.shares[i]
 		}
-		t := forecastTaxAccounts(e, year, wages)
+		var t forecastTaxSplit
+		if !dead {
+			t = forecastTaxAccounts(e, year, wages)
+		}
 		y.perEarnerTax = append(y.perEarnerTax, t)
 		y.tax.Taxable += t.Taxable
 		y.tax.Roth += t.Roth
@@ -420,7 +439,7 @@ func (f *forecastFamily) brokerage(year int, age float64) (stocks, cash float64)
 	cash = f.input.obj("cash").f("monthlyContribution")
 	if len(f.earners) > 0 {
 		factor := 1.0
-		y := f.at(year)
+		y := f.monthState(int(math.Round((age - f.age) * 12)))
 		if len(f.events) > 0 && y.flatSalary > 0 {
 			factor = max(0, y.salary/y.flatSalary)
 		}
