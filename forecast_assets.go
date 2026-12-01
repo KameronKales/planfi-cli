@@ -58,6 +58,7 @@ type forecastIncome struct {
 	social     []forecastObject
 	windows    []projection.BenefitWindow
 	guaranteed forecastObject
+	payment    projection.GuaranteedPayment
 	care       projection.CareSchedule
 }
 
@@ -78,6 +79,7 @@ func (v forecastIncome) ongoing(age float64, state *forecastYear) float64 {
 		prefix = "pension"
 	}
 	start := g.f(prefix + "StartAge")
+	age = v.payment.RecipientAge(age)
 	if age >= start {
 		total += multiply(g.f(prefix+"Monthly")*12, jsPow(1+g.f(prefix+"Cola"), math.Floor(age-start)))
 	}

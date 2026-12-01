@@ -343,6 +343,7 @@ var routineNames = []string{"accumulation-cone-calculator.calculateAccumulationC
 
 type evaluation struct {
 	enteredSalary      bool
+	paymentCache       map[*object]projection.GuaranteedPayment
 	benefitWindowCache map[*object][]projection.BenefitWindow
 	careScheduleCache  map[*object]projection.CareSchedule
 	environment
@@ -6159,6 +6160,9 @@ func (ctx *evaluation) shared_model_getGuaranteedIncome(arguments ...value) valu
 	_ = v_gi
 	if truth(!truth(v_gi)) {
 		return float64(0)
+	}
+	if !nullish(get(v_gi, "earnerIndex")) {
+		v_age = ctx.guaranteedPayment(v_input).RecipientAge(number(v_age))
 	}
 	var v_startAge value = func() value {
 		if truth(equal(readProperty(v_gi, "mode"), "pension")) {

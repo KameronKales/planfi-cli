@@ -386,6 +386,7 @@ guaranteedIncome.currentAge	number
 guaranteedIncome.desiredAnnualSpend	usd
 guaranteedIncome.discountRate	number
 guaranteedIncome.diyReturn	number
+guaranteedIncome.earnerIndex	number
 guaranteedIncome.lifeExpectancy	number
 guaranteedIncome.lumpSum	usd
 guaranteedIncome.otherTaxableIncome	usd

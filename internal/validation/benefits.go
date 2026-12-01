@@ -6,6 +6,11 @@ import "fmt"
 // supplied fields; repeats and saved forecasts resolve against the same plan.
 func resolveBenefitOwners(plan map[string]any, path string) error {
 	earners, _ := plan["earners"].([]any)
+	if income, ok := plan["guaranteedIncome"].(map[string]any); ok {
+		if owner, ok := income["earnerIndex"].(float64); ok && owner >= float64(len(earners)) {
+			return invalid(childPath(path, "guaranteedIncome.earnerIndex"), "does not identify an earner in this plan")
+		}
+	}
 	benefits, _ := plan["socialSecurity"].([]any)
 	for i, item := range benefits {
 		b := item.(map[string]any)

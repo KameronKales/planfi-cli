@@ -8,6 +8,26 @@ type BenefitWindow struct{ Start, End float64 }
 
 func (w BenefitWindow) Active(age float64) bool { return age+1e-9 >= w.Start && age+1e-9 < w.End }
 
+// GuaranteedPayment expresses the recipient's payment ages on the household clock.
+type GuaranteedPayment struct {
+	ageOffset float64
+}
+
+// NewGuaranteedPayment receives validated household fields. Unassigned income
+// follows the legacy household age clock.
+func NewGuaranteedPayment(income map[string]any, members []any, householdAge float64) GuaranteedPayment {
+	index, assigned := income["earnerIndex"].(float64)
+	if !assigned {
+		return GuaranteedPayment{}
+	}
+	owner := members[int(index)].(map[string]any)
+	return GuaranteedPayment{ageOffset: owner["age"].(float64) - householdAge}
+}
+
+func (p GuaranteedPayment) RecipientAge(householdAge float64) float64 {
+	return householdAge + p.ageOffset
+}
+
 // BenefitWindows takes the normalized household input, which resolved each
 // multi-earner benefit to an earner index during validation.
 func BenefitWindows(plan map[string]any) []BenefitWindow {

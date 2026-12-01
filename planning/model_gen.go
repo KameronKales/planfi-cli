@@ -1060,6 +1060,7 @@ type GuaranteedIncome struct {
 	DiscountRate       *float64                  `json:"discountRate,omitempty"`
 	Swr                *float64                  `json:"swr,omitempty"`
 	TaxYear            *Integer                  `json:"taxYear,omitempty"`
+	EarnerIndex        *Integer                  `json:"earnerIndex,omitempty"`
 }
 
 type GuaranteedIncomeModeKind string
