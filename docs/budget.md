@@ -4,7 +4,7 @@ Budget is a local cash-flow planner. It schedules income and bills, projects cas
 
 ## Start with the binary
 
-These commands assume PlanFi is on your PATH. From an extracted ZIP, use `./planfi` on macOS or Linux and `.\planfi.exe` in PowerShell. [First session](start.md)
+These commands assume PlanFi is on your PATH. From an extracted ZIP, use `./planfi` on macOS or Linux and `.\planfi.exe` in PowerShell. [First session](README.md)
 
 ```sh
 planfi budget

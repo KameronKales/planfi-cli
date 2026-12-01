@@ -34,3 +34,20 @@ The demos above run in memory. Choose a separate database to try the guided work
 - **Explore a saved plan.** Run `planfi guide invest` for scenario comparisons or `planfi guide budget` for cash-flow forecasts.
 - **Use the engine from code.** Run `planfi --json demo budget`. In the default sample, `result.rent_day_closing_cents` is −20000. Budget JSON amounts use integer USD cents. [Developer quickstart](integration.md)
 - **Find a command.** Run `planfi invest help`, `planfi budget help save-entry`, or `planfi guide`. Every guide listed by the last command is included in the binary.
+
+## Try both apps together
+
+Follow a single cash balance through a Budget forecast, an Invest scenario and a saved monthly review. The walkthrough uses a separate practice file and shows the exact balances to expect before and after unlinking. Run `planfi guide walkthrough` offline. [Follow one cash balance](walkthrough.md)
+
+## Guide directory
+
+| Looking for | Read |
+| --- | --- |
+| A download, upgrade or PATH help | [Installation](install.md) |
+| Forecasts, scenarios or historical withdrawals | [Invest](invest.md) |
+| Bill timing, cards or monthly reconciliation | [Budget](budget.md) |
+| Brokerage balances or transfers between accounts | [Accounts and transfers](accounts.md) |
+| A check-in you can reproduce | [Monthly reviews](review.md) |
+| A subprocess example and the JSON contract | [App integration](integration.md) |
+| Data provenance, providers or updates | [Data sources](data-sources.md) · [Market data](market-data.md) |
+| Moving a household or verifying a build | [Storage and backups](storage.md) · [Releases](releases.md) |

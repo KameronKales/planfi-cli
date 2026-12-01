@@ -25,6 +25,7 @@ cmd/planfi/welcome.go
 debt.go
 decision_goals.go
 decision_sequence.go
+docs/README.md
 docs/accounts.md
 docs/assets/planfi-demo.gif
 docs/budget.md
@@ -36,8 +37,8 @@ docs/invest.md
 docs/market-data.md
 docs/releases.md
 docs/review.md
-docs/start.md
 docs/storage.md
+docs/walkthrough.md
 examples/forecast.py
 examples/plan.go
 examples/plan.json

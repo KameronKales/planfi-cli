@@ -4,7 +4,7 @@ Use the investing and retirement planner to create a financial plan, project net
 
 ## Start with the binary
 
-These commands assume PlanFi is on your PATH. From an extracted ZIP, use `./planfi` on macOS or Linux and `.\planfi.exe` in PowerShell. [First session](start.md)
+These commands assume PlanFi is on your PATH. From an extracted ZIP, use `./planfi` on macOS or Linux and `.\planfi.exe` in PowerShell. [First session](README.md)
 
 ```sh
 planfi invest

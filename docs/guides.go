@@ -26,14 +26,22 @@ func Show(args []string, out io.Writer) error {
 				return err
 			}
 			title, _, _ := strings.Cut(string(page), "\n")
-			fmt.Fprintf(out, "  %-14s %s\n", strings.TrimSuffix(entry.Name(), ".md"), strings.TrimPrefix(title, "# "))
+			topic := strings.TrimSuffix(entry.Name(), ".md")
+			if topic == "README" {
+				topic = "start"
+			}
+			fmt.Fprintf(out, "  %-14s %s\n", topic, strings.TrimPrefix(title, "# "))
 		}
 		return nil
 	}
 	if len(args) != 1 || !fs.ValidPath(args[0]) || strings.Contains(args[0], "/") {
 		return fmt.Errorf("choose one topic from planfi guide")
 	}
-	page, err := guides.ReadFile(args[0] + ".md")
+	filename := args[0] + ".md"
+	if args[0] == "start" {
+		filename = "README.md"
+	}
+	page, err := guides.ReadFile(filename)
 	if err != nil {
 		return fmt.Errorf("unknown guide %q; run planfi guide to list topics", args[0])
 	}

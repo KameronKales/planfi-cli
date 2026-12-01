@@ -2,7 +2,7 @@
 
 A local financial planning engine for two questions that run on different clocks: **will the rent clear before payday, and what will today’s savings change in ten years?** Use PlanFi in a terminal or call it from your own app. One Go executable includes Budget, Invest, historical returns and a versioned JSON interface.
 
-[Get PlanFi](https://github.com/KameronKales/planfi-cli/releases) · [First session](docs/start.md) · [Developer quickstart](docs/integration.md) · [Data and assumptions](docs/data-sources.md)
+[Get PlanFi](https://github.com/KameronKales/planfi-cli/releases) · [First session](docs/README.md) · [Developer quickstart](docs/integration.md) · [Data and assumptions](docs/data-sources.md)
 
 ## Try it with sample money
 
@@ -51,7 +51,7 @@ Run `planfi` for the welcome menu, or open either app directly.
 - **`planfi invest`** — Enter a baseline plan, change one assumption in a separate scenario, and compare the projections. Budget setup is optional. [Invest guide](docs/invest.md)
 - **`planfi review`** — Revisit a saved scenario, check where its balances came from, and save a dated review you can replay. [Monthly reviews](docs/review.md)
 
-Both apps can use the same local SQLite file. You choose whether to link Budget cash to an investment scenario. Run `planfi guide` for the guides built into your copy of PlanFi. [First session](docs/start.md) · [Accounts and transfers](docs/accounts.md) · [Storage and backups](docs/storage.md)
+Both apps can use the same local SQLite file. You choose whether to link Budget cash to an investment scenario. Run `planfi guide` for the guides built into your copy of PlanFi. [First session](docs/README.md) · [Walk through a linked household](docs/walkthrough.md) · [Accounts and transfers](docs/accounts.md) · [Storage and backups](docs/storage.md)
 
 ## Put a forecast in your app
 

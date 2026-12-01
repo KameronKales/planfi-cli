@@ -85,7 +85,7 @@ def main():
         if "$30,873" not in run("demo"):
             raise ValueError("The demo no longer matches the published ten-year example")
         for topic, contents in guide_pages.items():
-            if run("--db", str(demo_db), "guide", topic) != contents:
+            if run("--db", str(demo_db), "guide", "start" if topic == "README" else topic) != contents:
                 raise ValueError(f"Offline guide differs from archived guide: {topic}")
         for day, expected in [(15, -20000), (3, 130000), (5, 130000)]:
             result = json.loads(run("--json", "--db", str(demo_db), "demo", "budget", "-payday", str(day)))["result"]
