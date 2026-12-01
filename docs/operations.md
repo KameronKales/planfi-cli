@@ -241,6 +241,10 @@ planfi --json ops forecast < home.json
 planfi invest forecast home.json
 ```
 
+For a pension or annuity paid to one household member, set `guaranteedIncome.earnerIndex` to that member’s zero-based position in `earners`. Payments start at the recipient’s specified start age and COLAs accrue on payment anniversaries. For example, a 64-year-old with a $500.25 monthly pension starting at 65 first receives it in month 13, even if the other member is already 70. Omitting the index uses the household age.
+
+For a joint-and-survivor pension already in payment, set `guaranteedIncome.survivorEarnerIndex` to the beneficiary and `survivorPct` to the elected fraction (0 to 1). A $500 monthly pension with a 50% election pays $250 per month after the owner’s death while the beneficiary lives. COLAs continue on the original schedule. A linked single-life payment stops at the owner’s death. Model pre-commencement death benefits and annuity guarantees separately according to the contract.
+
 For existing debts and an owner-occupied mortgage, include the scheduled payments in retirement spending and use contributions after required payments during working years. In the example, $1,000 monthly spending includes $100 principal on each of two zero-interest loans. A $500.25 pension reduces the brokerage draw to $499.75. Debt drops by $200, so net worth moves from $201,800.00 to $201,500.25. The financed vehicle in the [worked cases](financial-cases.md) uses a separate purchase schedule and charges its installment to cash.
 
 For a future purchase under `realEstate`, PlanFi pays the difference between the purchase price and the new mortgage from household cash in the closing month. A $200,000 purchase with a $150,000 mortgage uses $50,000 of cash and leaves net worth unchanged at closing. An existing home enters at its opening equity. Supply any outside funds as a dated cash inflow. When a closing lacks cash, the forecast returns `invalid_input` with the property index, month, required equity and cash available. Unfunded net rental expenses and underwater sale proceeds also require household cash.

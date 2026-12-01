@@ -419,3 +419,152 @@ func TestFundingOperations(t *testing.T) {
 		t.Fatal(string(result))
 	}
 }
+
+func pensionHousehold(full bool) planning.Plan {
+	p := testPlan()
+	p.Years = 3
+	p.DesiredAnnualSpend = new(planning.USDFromCents(1200000))
+	p.Stocks = planning.Stocks{}
+	p.Cash = &planning.Cash{}
+	p.Earners = []planning.Earner{}
+	for _, age := range []float64{70, 64} {
+		p.Earners = append(p.Earners, planning.Earner{Name: new("Member"), Age: age, RetirementAge: new(60.0), AnnualSalary: new(planning.USD{}), AnnualSalaryGrowthRate: new(0.0), WorkStatus: new(planning.EarnersWorkStatusKindFullTime)})
+	}
+	if full {
+		p.MortgagePrepay = &planning.MortgagePrepay{}
+	}
+	p.GuaranteedIncome = &planning.GuaranteedIncome{Mode: new(planning.GuaranteedIncomeModeKindPension), PensionMonthly: new(planning.USDFromCents(50025)), PensionStartAge: new(planning.Integer(65)), PensionCOLA: new(0.04), EarnerIndex: new(planning.Integer(1))}
+	return p
+}
+
+// Exercise the in-process, stateless JSON and saved SQLite entry points against
+// the same independently computed monthly cash flow.
+func checkGuaranteedFunding(t *testing.T, p planning.Plan, months int, want func(int) int64) {
+	t.Helper()
+	c := isolatedCLI(t)
+	rows, err := planning.Forecast(t.Context(), p, months)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marshal := func(v any) string {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	request := marshal(map[string]any{"plan": p, "months": months})
+	operationResult(t, c, marshal(map[string]any{"scenario": "pension", "plan": p}), "ops", "create-scenario")
+	for _, result := range []json.RawMessage{operationResult(t, c, request, "ops", "forecast"), operationResult(t, c, marshal(map[string]any{"scenario": "pension", "months": months}), "ops", "saved-forecast")} {
+		var wire []planning.MonthBalance
+		if err := json.Unmarshal(result, &wire); err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != months+1 || len(wire) != len(rows) {
+			t.Fatal("unexpected horizon")
+		}
+		for m := 1; m <= months; m++ {
+			funded := want(m)
+			s := rows[m].RetirementSpending
+			if !wire[m].Equal(rows[m]) || s.Funded.Cents() != funded || s.Unmet.Cents() != 100000-funded {
+				t.Fatalf("month %d: got %+v want %d funded cents", m, s, funded)
+			}
+		}
+	}
+}
+
+func TestGuaranteedIncomeRecipientClock(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		for _, annuity := range []bool{false, true} {
+			p := pensionHousehold(full)
+			if annuity {
+				g := p.GuaranteedIncome
+				g.Mode = new(planning.GuaranteedIncomeModeKindAnnuity)
+				g.AnnuityStartAge, g.AnnuityMonthly, g.AnnuityCOLA = g.PensionStartAge, g.PensionMonthly, g.PensionCOLA
+			}
+			checkGuaranteedFunding(t, p, 25, func(m int) int64 {
+				if m <= 12 {
+					return 0
+				}
+				if m <= 24 {
+					return 50025
+				}
+				return 52026
+			})
+		}
+	}
+	p := pensionHousehold(false)
+	p.GuaranteedIncome.EarnerIndex = nil
+	p.GuaranteedIncome.PensionCOLA = new(0.0)
+	checkGuaranteedFunding(t, p, 1, func(int) int64 { return 50025 })
+	p.GuaranteedIncome.EarnerIndex = new(planning.Integer(2))
+	if _, err := planning.Forecast(t.Context(), p, 1); err == nil {
+		t.Fatal("accepted missing pension owner")
+	}
+}
+
+func TestPensionSurvivorFunding(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		for _, tc := range []struct {
+			name                                string
+			start                               int
+			ownerDeath, survivorDeath, fraction float64
+			after                               int64
+		}{
+			{"half", 63, .5, 1, .5, 25000}, {"full", 63, .5, 1, 1, 50000}, {"single life", 63, .5, 1, 0, 0},
+			{"beneficiary dies first", 63, .5, .25, .5, 0}, {"simultaneous", 63, .5, .5, .5, 0},
+			{"death before commencement", 65, .5, 1, .5, 0}, {"death at commencement", 65, 1, 2, .5, 0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				p := pensionHousehold(full)
+				g := p.GuaranteedIncome
+				g.PensionMonthly = new(planning.USDFromCents(50000))
+				g.PensionStartAge = new(planning.Integer(tc.start))
+				g.PensionCOLA = new(0.0)
+				g.SurvivorPct = new(tc.fraction)
+				if tc.fraction > 0 {
+					g.SurvivorEarnerIndex = new(planning.Integer(0))
+				}
+				p.LifeEvents = []planning.LifeEvent{{Type: planning.LifeEventsTypeKindEarnerDeath, EarnerIndex: 0, Year: tc.survivorDeath}, {Type: planning.LifeEventsTypeKindEarnerDeath, EarnerIndex: 1, Year: tc.ownerDeath}}
+				checkGuaranteedFunding(t, p, 14, func(m int) int64 {
+					elapsed := float64(m-1) / 12
+					if 64+elapsed < float64(tc.start) {
+						return 0
+					}
+					if elapsed < tc.ownerDeath {
+						return 50000
+					}
+					if elapsed >= tc.survivorDeath {
+						return 0
+					}
+					return tc.after
+				})
+			})
+		}
+	}
+}
+
+func TestRejectInvalidPensionSurvivor(t *testing.T) {
+	for _, tc := range []struct {
+		owner, survivor int
+		annuity         bool
+	}{{1, 1, false}, {1, 2, false}, {-1, 0, false}, {1, -1, false}, {1, 0, true}} {
+		p := pensionHousehold(false)
+		g := p.GuaranteedIncome
+		g.SurvivorPct = new(.5)
+		if tc.owner < 0 {
+			g.EarnerIndex = nil
+		}
+		if tc.survivor >= 0 {
+			g.SurvivorEarnerIndex = new(planning.Integer(tc.survivor))
+		}
+		if tc.annuity {
+			g.Mode = new(planning.GuaranteedIncomeModeKindAnnuity)
+			g.AnnuityMonthly = g.PensionMonthly
+		}
+		_, err := planning.Forecast(t.Context(), p, 1)
+		if ptr, _ := planning.InputPointer(err); ptr != "/guaranteedIncome/survivorEarnerIndex" {
+			t.Fatal(tc, ptr, err)
+		}
+	}
+}

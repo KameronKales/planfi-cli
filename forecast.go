@@ -279,6 +279,10 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 	}
 	income := forecastIncome{social: in.arr("socialSecurity"), windows: projection.BenefitWindows(in), guaranteed: in.obj("guaranteedIncome"), care: projection.CareFromInput(in.obj("longTermCare"))}
 
+	members, _ := in["earners"].([]any)
+	events, _ := in["lifeEvents"].([]any)
+	income.payment = projection.NewGuaranteedPayment(income.guaranteed, members, events, f.age)
+
 	debts, _ := in["debts"].([]any)
 	debtAssets := 0.0
 	for _, d := range in.arr("debts") {

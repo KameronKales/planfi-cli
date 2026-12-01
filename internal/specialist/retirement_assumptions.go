@@ -31,6 +31,22 @@ func specialistBridgePremium(input, elapsed value) float64 {
 	return total
 }
 
+func (ctx *evaluation) guaranteedPayment(plan value) projection.GuaranteedPayment {
+	key := plan.(*object)
+	if payment, ok := ctx.paymentCache[key]; ok {
+		return payment
+	}
+	income := plain(get(plan, "guaranteedIncome")).(map[string]any)
+	members := plain(get(plan, "earners")).([]any)
+	events, _ := plain(get(plan, "lifeEvents")).([]any)
+	payment := projection.NewGuaranteedPayment(income, members, events, number(ctx.household_calculations_getEffectiveAge(plan)))
+	if ctx.paymentCache == nil {
+		ctx.paymentCache = make(map[*object]projection.GuaranteedPayment)
+	}
+	ctx.paymentCache[key] = payment
+	return payment
+}
+
 func (ctx *evaluation) benefitWindows(input value) []projection.BenefitWindow {
 	key := input.(*object)
 	if w, ok := ctx.benefitWindowCache[key]; ok {

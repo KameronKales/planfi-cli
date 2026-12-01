@@ -343,6 +343,7 @@ var routineNames = []string{"accumulation-cone-calculator.calculateAccumulationC
 
 type evaluation struct {
 	enteredSalary      bool
+	paymentCache       map[*object]projection.GuaranteedPayment
 	benefitWindowCache map[*object][]projection.BenefitWindow
 	careScheduleCache  map[*object]projection.CareSchedule
 	environment
@@ -6166,7 +6167,12 @@ func (ctx *evaluation) shared_model_getGuaranteedIncome(arguments ...value) valu
 		}
 		return readProperty(v_gi, "annuityStartAge")
 	}()
-	_ = v_startAge
+	fraction := 1.0
+	if !nullish(get(v_gi, "earnerIndex")) {
+		payment := ctx.guaranteedPayment(v_input)
+		fraction = payment.Fraction(number(v_age), number(v_startAge))
+		v_age = payment.RecipientAge(number(v_age))
+	}
 	if truth(less(v_age, v_startAge)) {
 		return float64(0)
 	}
@@ -6187,7 +6193,7 @@ func (ctx *evaluation) shared_model_getGuaranteedIncome(arguments ...value) valu
 		return readProperty(v_gi, "annuityCola")
 	}()
 	_ = v_realCola
-	return call(ctx.guaranteed_income_annualGuaranteedPayment, v_monthly, v_startAge, v_age, coalesce(v_realCola, func() value { return float64(0) }))
+	return fraction * number(call(ctx.guaranteed_income_annualGuaranteedPayment, v_monthly, v_startAge, v_age, coalesce(v_realCola, func() value { return float64(0) })))
 }
 
 // src/lib/defined-benefit.ts — pvAnnuity
