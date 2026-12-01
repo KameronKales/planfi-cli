@@ -42,6 +42,7 @@ decision_goals.go
 decision_sequence.go
 docs/README.md
 docs/accounts.md
+docs/assets/first-forecast.png
 docs/assets/planfi-demo.gif
 docs/budget.md
 docs/cash-calendar.md

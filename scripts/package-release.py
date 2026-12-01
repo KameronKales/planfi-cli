@@ -69,7 +69,7 @@ def binary(task):
     members = [(executable, (target / executable).read_bytes(), 0o755),
                ("RUNTIME-NOTICES.txt", license_notices(source, ENTRY, env), 0o644)]
     # The staging tree only contains files approved by release-files.txt.
-    documents = sorted((source / "docs").rglob("*.md")) + sorted((source / "docs/assets").glob("*.gif"))
+    documents = sorted((source / "docs").rglob("*.md")) + sorted((source / "docs/assets").iterdir())
     examples = sorted((source / "examples").glob("*.json")) + [source / "examples/forecast.py", source / "examples/go-household/main.go"]
     examples += sorted((source / "examples/financial-cases").iterdir())
     references = ["LICENSE", "README.md", "CONTRIBUTING.md", "THIRD-PARTY-NOTICES", "go.mod",

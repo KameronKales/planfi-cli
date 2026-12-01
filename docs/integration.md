@@ -2,6 +2,37 @@
 
 Go applications can call the engine directly with the public `planning` package. [Go example and operation contracts](operations.md)
 
+## Run a first forecast
+
+Start with a fresh directory and a PlanFi executable on your PATH. The first command generates a complete, editable plan using only the binary.
+
+**macOS or Linux**
+
+```sh
+planfi invest example plan > plan.json
+planfi --json ops forecast < plan.json
+```
+
+**Windows PowerShell**
+
+```powershell
+$plan = planfi invest example plan | Out-String
+[IO.File]::WriteAllText((Join-Path $PWD plan.json), $plan)
+Get-Content -Raw plan.json | planfi --json ops forecast
+```
+
+A bare plan requests twelve months. For a different horizon send `{"plan": ..., "months": 120}`. Each approach uses the same plan fields. After a successful call, read `result[12].netWorth` for `{"currency":"USD","amount":"36187.26"}`. Row zero holds the opening balance of $30,000. To get $38,641.78 at month twelve, change only `stocks.monthlyContribution.amount` from `"300.00"` to `"500.00"`.
+
+### Which interface should my app use?
+
+| Your runtime | Call | Handle the result |
+| --- | --- | --- |
+| Go | Decode the bare plan into `planning.Plan`, then call `planning.Forecast(ctx, plan, 12)`. The engine runs in your process. | Check `err`, then use `rows[12].NetWorth.String()` for decimal dollars or `.Cents()` for integer cents. |
+| Any runtime with subprocess support | Execute `planfi --json ops forecast` and send the file contents on stdin. | Decode the JSON envelope, check exit status and `ok`, then read `result`. Keep the decimal amount and currency together. |
+| Interactive terminal | Run `planfi invest forecast -monthly -months 12 plan.json` for the detailed Invest report. | Use the typed operation above for an application that consumes monthly rows. |
+
+The public quickstart includes complete Go and Python programs that accept the same downloaded plan. Both run locally. From a source checkout or a full release ZIP, `python3 examples/forecast.py ./planfi` runs the bundled Python integration trial using a temporary database. A saved household is optional for a standalone forecast. [Runnable examples](https://planfi.app/articles/getting-started/quick-start/#integrate) · [Typed operations and storage adapters](operations.md)
+
 ## Discover, validate and run from another language
 
 The binary can describe its own application interface offline. Read the `result` of `planfi --json ops catalog` to choose an operation and determine whether it uses a household. Read `planfi --json ops schema forecast` for standalone JSON Schema request and result documents. A Python, JavaScript or Rust app can use these schemas with its preferred Draft 2020-12 validator.
@@ -15,22 +46,6 @@ planfi --json ops forecast < request.json
 For this sample the validation result is `{"valid":true,"months":12,"notes":[]}`. For other inputs, read each note’s `field` and `message` before displaying results. To see error recovery, replace the sample’s `stocks.initialValue` object with the number `25000` and validate again. The CLI exits 1 and returns `error.code` equal to `invalid_input` and `error.path` equal to `stocks.initialValue`. Restore `{"currency":"USD","amount":"25000.00"}` and retry. Parse the amount as a decimal string and branch on error codes or available field paths. Keep the human-readable message for display.
 
 To chain commands in a program, decode the `--json` envelope and pass only its successful `result` as the next request. For example, the result from `ops example` is a complete request for `ops validate-forecast` or `ops forecast`. The result from `ops saved-forecast-receipt` is a complete request for `ops replay-forecast`. [Detailed operation contracts](operations.md#discover-the-application-operations)
-
-## Run a first forecast
-
-Send the plan itself for a twelve-month application forecast, or wrap it in `{"plan": ..., "months": 120}` to choose another horizon. Both forms use the same plan fields.
-
-The sample starts with $25,000 in stocks and $5,000 in cash. The first command prints the plan and a 12-month forecast horizon. The second reads that request on stdin and writes a JSON response.
-
-```sh
-planfi ops example | planfi --json ops forecast
-```
-
-To use your own plan, save `planfi invest example plan > my-plan.json`, edit the file, then run `planfi --json ops forecast < my-plan.json`. For the detailed Invest report over the same twelve months run `planfi invest forecast -monthly -months 12 my-plan.json`. Balances such as `cash.initialValue` use `{"currency":"USD","amount":"5000.00"}`. The growth rate `cash.annualAppreciationRate` is a number, with `0.01` representing 1% per year. [Editable sample plan](../examples/plan.json)
-
-Read `result[0].netWorth.amount` for opening net worth and `result[12].netWorth.amount` for month twelve. The sample returns "30000.00" and "36187.26", each with currency "USD". Use a decimal type for monetary arithmetic. Budget, Invest and Review share this representation in `ops`.
-
-The [runnable Python forecast](../examples/forecast.py) uses only the standard library. From a source checkout or extracted release, run `python3 examples/forecast.py` with PlanFi on your PATH. To use the executable in the extracted folder, run `python3 examples/forecast.py ./planfi`; in Windows PowerShell use `py -3 examples/forecast.py .\planfi.exe`. It uses its own temporary household directory. Replace the sample input in the example to project a plan from your app.
 
 ## Compare two retirement plans from the binary
 
