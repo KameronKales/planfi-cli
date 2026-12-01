@@ -68,7 +68,20 @@ fmt.Printf("%d months sooner, $%.2f less interest\n", result.MonthsSaved, result
 
 ## Put a forecast in your app
 
-Go applications can import `github.com/KameronKales/planfi-cli/planning`. Call `planning.Forecast(ctx, plan, 12)` for typed monthly balances, or open a household to query the same budget and scenarios as the CLI. Embed an existing store with `planning.WithStore`. [Runnable Go program](examples/go-household/main.go) · [Operation contracts and money units](docs/operations.md)
+For a standalone projection, call `planning.Forecast(ctx, plan, 12)`. For a household that lives in your Go process, import the memory adapter and pass it to `planning.WithStore`:
+
+```go
+import (
+    "github.com/KameronKales/planfi-cli/household/memory"
+    "github.com/KameronKales/planfi-cli/planning"
+)
+
+func newHousehold() (*planning.Household, error) {
+    return planning.WithStore(memory.New())
+}
+```
+
+Keep the returned household for the session and call `h.Close()` when finished. Each `memory.New()` starts empty. To keep data across restarts, use `planning.Open(ctx, pathOrPostgresURL)`. From a checkout, run `go run ./examples/go-household` to create an in-memory household, link a Budget month and capture a forecast. [Runnable Go program](examples/go-household/main.go) · [Operation contracts and money units](docs/operations.md)
 
 This pipeline sends a complete sample plan to the engine and returns a year of monthly balances as JSON.
 
@@ -78,7 +91,7 @@ planfi ops example | planfi --json ops forecast
 
 Each amount in these operations carries its USD currency and decimal string. An unavailable Budget balance has an explicit unknown state. The response has 13 rows. Row zero holds the opening balance. Row twelve holds the projection after one year. Pass your own JSON on stdin to use the same command with your app. Choose a database per household with `--db FILE`. [Runnable Python example](examples/forecast.py) · [Inputs, units and error handling](docs/integration.md)
 
-To use a Budget month in a saved forecast, call `h.UseBudgetCash` in Go or `planfi --json ops use-budget-cash` from a subprocess. You can link a month, copy it once, or keep Invest independent. [Select cash and capture a forecast receipt](docs/operations.md#keep-a-forecast-receipt)
+To use a Budget month in a saved forecast, call `h.UseBudgetCash` in Go or `planfi --json ops use-budget-cash` from a subprocess. You can link a month, copy it once, or keep Invest independent. With `--json`, save the capture response’s `result` object as the receipt and send that object to `ops replay-forecast`. [Shell capture and replay](docs/operations.md#keep-a-forecast-receipt)
 
 ## Inspect the engine
 

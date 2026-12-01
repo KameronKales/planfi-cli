@@ -15,7 +15,7 @@ go test ./...
 go vet ./...
 ```
 
-The sample returns 13 rows. Month 0 opens at $30,000.00 and month 12 closes at $36,187.26. Run `go run ./examples/go-household` to exercise the public library against a disposable SQLite household. Run `go test -race ./...` for changes to shared state or concurrent operations.
+The sample returns 13 rows. Month 0 opens at $30,000.00 and month 12 closes at $36,187.26. Run `go run ./examples/go-household` to exercise the public library with an in-memory household. Run `go test -race ./...` for changes to shared state or concurrent operations.
 
 ## Find the implementation
 
