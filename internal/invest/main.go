@@ -42,7 +42,7 @@ var helpEntries = []commandHelp{
 	{"compare [-decision [-text]] [-market FILE] FILE|@ID FILE|@ID", "Compare net worth or retirement decisions for two scenarios.", "planfi invest compare -decision @default @higher-saving"},
 	{"quote [-as-of DATE] SYMBOL PRICE", "Save a local stock or ETF price in USD.", "planfi invest quote EXAMPLE 25"},
 	{"fields [-search TEXT | -schema] [NAME]", "Browse editable fields, or export the full machine-readable schema.", "planfi invest fields -search stocks.initialValue"},
-	{"calculators", "List specialist calculators.", "planfi invest calculators"},
+	{"calculators [-search TEXT]", "Find specialist calculators by name or input field.", "planfi invest calculators -search pension"},
 	{"example NAME", "Print a working calculator input or use plan for the demo forecast.", "planfi invest example emergency-fund"},
 	{"calculate [-market FILE] [-rental-location CITY] NAME [INPUT.json|-]", "Run a calculator with a JSON object.", "planfi invest example emergency-fund | planfi invest calculate emergency-fund -"},
 	{"routines [NAME]", "List financial routines or a routine's positional arguments.", "planfi invest routines debt-model.debtPayoffMonths"},
@@ -292,7 +292,7 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 	}
 	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprintf(flags.Output(), "planfi invest %s\n%s", cmd, usage); flags.PrintDefaults() }
-	var market, selection, rentalLocation string
+	var market, selection, rentalLocation, search string
 	var monthly, saved bool
 	var months int
 	switch cmd {
@@ -304,7 +304,15 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 		flags.StringVar(&selection, "plan", "", "Model ID in a backup")
 	case "plans":
 		flags.BoolVar(&saved, "saved", false, "List scenarios in the selected database")
-	case "example", "calculate", "routine", "calculators", "routines", "backtest":
+	case "calculators":
+		flags.Func("search", "Find calculator names and input paths containing text", func(query string) error {
+			search = strings.TrimSpace(query)
+			if search == "" {
+				return errors.New("supply a calculator name or input field to search")
+			}
+			return nil
+		})
+	case "example", "calculate", "routine", "routines", "backtest":
 	default:
 		return nil, fmt.Errorf("unknown command %q (use planfi invest help)", cmd)
 	}
@@ -354,6 +362,9 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 		}
 		if cmd == "routines" {
 			return engine.RoutineNames(), nil
+		}
+		if search != "" {
+			return searchCalculators(search)
 		}
 		return validation.CalculatorNames(), nil
 	case "example":
