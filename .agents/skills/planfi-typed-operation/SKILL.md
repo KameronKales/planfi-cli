@@ -1,6 +1,6 @@
 ---
 name: planfi-typed-operation
-description: Maintain a PlanFi Go planning operation and its JSON CLI contract. Use when changing money types, adding operations, diagnosing API differences or testing saved state and optional data providers.
+description: Maintain a PlanFi Go planning operation and its JSON CLI contract. Use when changing money types, adding operations, diagnosing Go/JSON differences or testing how callers pass optional inputs and handle failed writes.
 ---
 
 # Maintain a PlanFi operation

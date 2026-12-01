@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Data Sources"
+  short_description: "Trace vendor inputs and verify offline calculations"
+  default_prompt: "Use $planfi-data-sources to verify a feed change and replay a forecast offline."

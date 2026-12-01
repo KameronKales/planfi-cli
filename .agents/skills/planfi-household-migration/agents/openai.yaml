@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Household Migration"
+  short_description: "Verify household imports, copies and storage upgrades"
+  default_prompt: "Use $planfi-household-migration to rehearse a household migration with synthetic data."
