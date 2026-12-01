@@ -1,0 +1,26 @@
+name: Report a calculation discrepancy
+description: Reproduce a difference in a forecast, cash balance, tax estimate or backtest.
+title: "[Calculation] "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: PlanFi version
+      description: Paste the output of planfi version.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Smallest example that reproduces the result
+      description: Include the command and invented inputs. Keep household exports, account numbers and credentials private.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: difference
+    attributes:
+      label: Expected and observed results
+      description: Include units and how you obtained the expected value. For tax or market data, include the year, jurisdiction or dataset where relevant.
+    validations:
+      required: true

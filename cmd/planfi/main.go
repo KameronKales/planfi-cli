@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/KameronKales/planfi-cli/docs"
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/cli"
 	"github.com/KameronKales/planfi-cli/internal/invest"
@@ -24,7 +25,8 @@ var releaseVersion string
 
 const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db FILE] COMMAND
 
-  demo     See what an extra $200 a month could change over ten years. Try planfi demo -extra 100.
+  demo     Compare saving more (planfi demo) or moving payday (planfi demo budget).
+  guide    Read the offline guides. Start with planfi guide start.
   welcome  Choose a guided session or learn how to call PlanFi from an app.
   invest   Create a financial plan, project investments and test retirement spending.
   budget   Schedule income and bills, track cards and forecast cash.
@@ -149,7 +151,7 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 			return welcome(ctx, o, in, out)
 		}
 		if o.mode == cli.JSON {
-			return json.NewEncoder(out).Encode(map[string]any{"commands": []string{"demo", "invest", "budget", "review", "data", "version"}, "input": "Use - for a JSON document on stdin.", "help": "Run planfi --json invest help or planfi --json budget help."})
+			return json.NewEncoder(out).Encode(map[string]any{"commands": []string{"demo", "guide", "invest", "budget", "review", "data", "version"}, "input": "Use - for a JSON document on stdin.", "help": "Run planfi --json invest help or planfi --json budget help."})
 		}
 		_, err := io.WriteString(out, "Welcome to PlanFi. Plan your investments and household cash flow locally.\n\n"+usage)
 		return err
@@ -162,7 +164,12 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 		}
 	}
 	switch cmd {
+	case "guide":
+		return docs.Show(rest, out)
 	case "demo":
+		if len(rest) > 0 && rest[0] == "budget" {
+			return budget.Demo(rest[1:], out, o.mode == cli.JSON)
+		}
 		return invest.Demo(rest, out, o.mode == cli.JSON)
 	case "version", "--version", "-V":
 		if len(rest) != 0 {

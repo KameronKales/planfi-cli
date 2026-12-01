@@ -4,32 +4,32 @@ Use the investing and retirement planner to create a financial plan, project net
 
 ## Start with the binary
 
-Unzip the release for your operating system and processor. In a terminal in that folder, start Invest. On Windows use `.\planfi.exe invest`.
+These commands assume PlanFi is on your PATH. From an extracted ZIP, use `./planfi` on macOS or Linux and `.\planfi.exe` in PowerShell. [First session](start.md)
 
 ```sh
-./planfi invest
+planfi invest
 ```
 
-Enter your age, retirement horizon, balances and contributions. Enter an annual investment return after inflation. For example, type `5` for a 5% real return. The starter projection reports balances and spending in today’s dollars. PlanFi prints projected net worth today, at retirement and at five-year intervals. Invest saves the scenario in the shared SQLite database. Run the binary again to reopen it, or use `./planfi invest start -plan second` to create another scenario. You can use Invest without entering any Budget data.
+Enter your age, retirement horizon, balances and contributions. Enter an annual investment return after inflation. For example, type `5` for a 5% real return. The starter projection reports balances and spending in today’s dollars. PlanFi prints projected net worth today, at retirement and at five-year intervals. Invest saves the scenario in the shared SQLite database. Run the binary again to reopen it, or use `planfi invest start -plan second` to create another scenario. You can use Invest without entering any Budget data.
 
 ## Change assumptions and compare scenarios
 
 ```sh
-./planfi invest edit stocks.monthlyContribution 450
-./planfi invest edit -as higher-saving stocks.monthlyContribution 600
-./planfi invest compare @default @higher-saving
-./planfi invest forecast -monthly -months 24 @higher-saving
+planfi invest edit stocks.monthlyContribution 450
+planfi invest edit -as higher-saving stocks.monthlyContribution 600
+planfi invest compare @default @higher-saving
+planfi invest forecast -monthly -months 24 @higher-saving
 ```
 
-The first edit updates your saved plan. The second creates an independent scenario from the assumptions used by the current forecast. If cash is linked to Budget, the new scenario freezes the amount and records its source and date. `-out FILE` does the same for a JSON file. Editing the linked scenario itself keeps its link. `@default` selects the scenario named default. A bare `@` selects the default or the only scenario. Use `planfi data list` to find imported IDs. Compare reports annual net worth and the difference over the years both plans cover. Use dotted paths for nested objects and zero-based array positions. Values are JSON. Use `./planfi invest fields` to list top-level inputs. Use `./planfi invest fields -search stocks` or `./planfi invest fields -search earners.0` for nested paths, types, units and examples. `./planfi invest fields -schema` prints the full JSON schema description. Monetary model inputs are US dollars. A growth rate of `0.05` means 5%.
+The first edit updates your saved plan. The second creates an independent scenario from the assumptions used by the current forecast. If cash is linked to Budget, the new scenario freezes the amount and records its source and date. `-out FILE` does the same for a JSON file. Editing the linked scenario itself keeps its link. `@default` selects the scenario named default. A bare `@` selects the default or the only scenario. Use `planfi data list` to find imported IDs. Compare reports annual net worth and the difference over the years both plans cover. Use dotted paths for nested objects and zero-based array positions. Values are JSON. Use `planfi invest fields` to list top-level inputs. Use `planfi invest fields -search stocks` or `planfi invest fields -search earners.0` for nested paths, types, units and examples. `planfi invest fields -schema` prints the full JSON schema description. Monetary model inputs are US dollars. A growth rate of `0.05` means 5%.
 
 ## Compare retirement decisions
 
 Use a named scenario or a plan file for each side. Add `-text` for a readable report, or omit it to get JSON with the same results.
 
 ```sh
-./planfi invest compare -decision -text @default @higher-saving
-./planfi invest compare -decision @default @higher-saving
+planfi invest compare -decision -text @default @higher-saving
+planfi invest compare -decision @default @higher-saving
 ```
 
 The report finds the first month with retirement spending left unpaid after withdrawals from investments and cash. It also shows the lowest monthly liquid net worth, including debt. Month 0 is the opening balance. At full retirement, the report compares recurring income plus liquid assets times the selected withdrawal rate with the annual spending goal. It also counts the subsequent months in which the household projection covered all planned retirement spending.
@@ -51,10 +51,10 @@ Invest uses the starting cash you enter until you explicitly choose a Budget sou
 After a transfer between Budget and brokerage, choose a Budget balance that covers the posting. For example, a November 20 transfer needs the November closing balance or a later one. The October close still belongs in the saved October review. An opening balance precedes postings made on its date.
 
 ```sh
-./planfi invest use-budget-cash -month 2024-01
-./planfi invest use-budget-cash -plan higher-saving -month latest -link
-./planfi invest use-budget-cash -plan higher-saving -status
-./planfi invest use-budget-cash -plan higher-saving -unlink
+planfi invest use-budget-cash -month 2024-01
+planfi invest use-budget-cash -plan higher-saving -month latest -link
+planfi invest use-budget-cash -plan higher-saving -status
+planfi invest use-budget-cash -plan higher-saving -unlink
 ```
 
 | Month selector | Balance used |
@@ -69,15 +69,15 @@ The guided projection reports the amount, date and source. Effective plan JSON s
 ## Calculators and retirement backtests
 
 ```sh
-./planfi invest calculators
-./planfi invest example emergency-fund | ./planfi invest calculate emergency-fund
-./planfi invest fields emergency-fund
-./planfi invest routines debt-model.debtPayoffMonths
-echo '[10000,0.06,250]' | ./planfi invest routine debt-model.debtPayoffMonths
-echo '{"retirementBalance":500000,"annualSpending":20000,"currentAge":65,"lifeExpectancy":90}' | ./planfi invest backtest
+planfi invest calculators
+planfi invest example emergency-fund | planfi invest calculate emergency-fund
+planfi invest fields emergency-fund
+planfi invest routines debt-model.debtPayoffMonths
+echo '[10000,0.06,250]' | planfi invest routine debt-model.debtPayoffMonths
+echo '{"retirementBalance":500000,"annualSpending":20000,"currentAge":65,"lifeExpectancy":90}' | planfi invest backtest
 ```
 
-At a terminal, `./planfi invest forecast` opens the default or only scenario and `./planfi invest plans` lists saved IDs. Use `./planfi invest plans -saved` in scripts to select the database explicitly. Supplying a JSON file, piping JSON, or passing `-` continues to read the supplied input.
+At a terminal, `planfi invest forecast` opens the default or only scenario and `planfi invest plans` lists saved IDs. Use `planfi invest plans -saved` in scripts to select the database explicitly. Supplying a JSON file, piping JSON, or passing `-` continues to read the supplied input.
 
 Every one of the 61 calculators has an executable example. The 103 additional routines accept positional JSON arguments. Commands accept a file or read JSON from standard input. The historical backtest evaluates rolling monthly windows. It includes real equity returns and an approximation of real bond interest income. Projection results depend on the assumptions and tax years implemented by the selected model. The data source, date range and return calculations are described in THIRD-PARTY-NOTICES.
 
@@ -85,13 +85,13 @@ Each window applies the real monthly return, then pays one twelfth of annual spe
 
 ## Individual holdings and existing plans
 
-For plans using share counts, record a price in dollars for each symbol, for example `./planfi invest quote EXAMPLE 25`. Prices are saved locally with a source and an observation time. Run `./planfi data quotes -symbols EXAMPLE` to inspect them. A missing price for a nonzero holding stops the calculation and identifies the ticker. See the [market data guide](market-data.md) to import browser data, switch vendors or refresh in the foreground. You can also pass `-market FILE` before the calculator or routine name, or before a forecast or backtest input. A file containing only `{"prices":{"EXAMPLE":25}}` supplies the prices for that run and uses the active history. A custom history takes `monthlyReturns`, `yearlyDates` and optional `bondMonthlyReturns` and `prices`. Returns are fractions. Year labels start with the year of the first twelve-month block.
+For plans using share counts, record a price in dollars for each symbol, for example `planfi invest quote EXAMPLE 25`. Prices are saved locally with a source and an observation time. Run `planfi data quotes -symbols EXAMPLE` to inspect them. A missing price for a nonzero holding stops the calculation and identifies the ticker. See the [market data guide](market-data.md) to import browser data, switch vendors or refresh in the foreground. You can also pass `-market FILE` before the calculator or routine name, or before a forecast or backtest input. A file containing only `{"prices":{"EXAMPLE":25}}` supplies the prices for that run and uses the active history. A custom history takes `monthlyReturns`, `yearlyDates` and optional `bondMonthlyReturns` and `prices`. Returns are fractions. Year labels start with the year of the first twelve-month block.
 
 ```sh
-./planfi invest plans backup.json
-./planfi invest extract -plan MODEL_ID backup.json > imported-plan.json
-./planfi invest forecast imported-plan.json
-./planfi invest records netWorthHistory backup.json
+planfi invest plans backup.json
+planfi invest extract -plan MODEL_ID backup.json > imported-plan.json
+planfi invest forecast imported-plan.json
+planfi invest records netWorthHistory backup.json
 ```
 
 Use a fresh output filename when extracting. The other available backup sections are `strProperties` and `snapshots`. Plain plan files and imported backup contents stay on your computer.

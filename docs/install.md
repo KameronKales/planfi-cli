@@ -1,5 +1,24 @@
 # Install PlanFi
 
+For the private preview, sign in to GitHub with an account that has access. The ZIP contains the executable, examples and guides. Installing from a ZIP requires no Go, Homebrew or GitHub CLI.
+
+## Download the right ZIP
+
+Open [PlanFi Releases](https://github.com/KameronKales/planfi-cli/releases), expand **Assets**, and select the ZIP whose name ends with the suffix below.
+
+| Computer | ZIP suffix | First command after extracting |
+| --- | --- | --- |
+| Mac with Apple Silicon | `darwin-arm64.zip` | `./planfi demo` |
+| Intel Mac | `darwin-amd64.zip` | `./planfi demo` |
+| Linux on Intel or AMD | `linux-amd64.zip` | `./planfi demo` |
+| Linux on ARM64 | `linux-arm64.zip` | `./planfi demo` |
+| Windows on Intel or AMD | `windows-amd64.zip` | `.\planfi.exe demo` |
+| Windows on ARM64 | `windows-arm64.zip` | `.\planfi.exe demo` |
+
+On macOS or Linux, `uname -m` in a native terminal usually reports `arm64`, `aarch64` or `x86_64`. On Windows, check **Settings → System → About → System type**. Open a terminal in the extracted directory before running the first command. The `source.zip` archive is for building the program yourself.
+
+To use `planfi` from any folder, place the executable in a directory on your PATH. With a working install, `planfi guide start` opens the first-session guide offline. To upgrade a ZIP install, replace the executable with the one for your platform from the new release. The default household database lives in your user configuration directory. [Verify a download](releases.md) · [Back up your household](storage.md)
+
 ## Homebrew on macOS or Linux
 
 ```sh
@@ -21,10 +40,6 @@ planfi version
 ```
 
 Use a release tag in place of `latest` to pin a build. Go writes the binary to the directory reported by `go env GOBIN`, or to the first GOPATH entry’s `bin` directory when GOBIN is empty. Add that directory to your PATH. Running the command again installs the selected version.
-
-## Standalone downloads including Windows
-
-Download your platform ZIP from [GitHub Releases](https://github.com/KameronKales/planfi-cli/releases). Choose `darwin`, `linux` or `windows`, and choose `arm64` for ARM or `amd64` for Intel/AMD 64-bit processors. Extract it and run `./planfi demo` from that directory, or `.\planfi.exe demo` in PowerShell. Put the executable in a directory on your PATH to use `planfi` anywhere. The release includes its SHA256SUMS file alongside the ZIPs. See the [verification guide](releases.md).
 
 ## While the repositories are private
 

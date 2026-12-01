@@ -1,6 +1,16 @@
 # Run PlanFi from a terminal or an application
 
-Try `planfi --json demo -extra 100` to receive a complete response for a ten-year projection, using synthetic inputs and no household database. To forecast your own plan, pass its JSON on stdin with `planfi --json invest forecast -`. A frontend can show the resulting monthly or annual series and let its users change assumptions. For persistent data, the example below creates a household, writes a balance and reads a budget forecast.
+## Run a first forecast
+
+Pass a plan as JSON on stdin and read the projection from stdout. This example uses the bundled plan, so there are no keys, accounts or household inputs to prepare.
+
+```sh
+planfi invest example plan | planfi --json invest forecast -monthly -months 12 -
+```
+
+Read `result.data.summary` from the reply. Index 0 contains the opening balance and indices 1 through 12 contain the monthly projections. Use `_num.totalNetWorth` for charting or arithmetic. The sample opens at $30,000.00 and reaches $36,181.77 at month 12 under its assumptions. Invest values here are USD. Budget fields ending in `_cents` are integer USD cents.
+
+The [runnable Python forecast](../examples/forecast.py) uses only the standard library. From a source checkout or extracted release, run `python3 examples/forecast.py` with PlanFi on your PATH. To use the executable in the extracted folder, run `python3 examples/forecast.py ./planfi`; in Windows PowerShell use `py -3 examples/forecast.py .\planfi.exe`. It uses its own temporary household directory. Replace the sample input in the example to project a plan from your app.
 
 ## Guided sessions
 
@@ -10,18 +20,18 @@ When launching a guided session from a frontend that supplies input and output s
 
 ## Use the binary in another app
 
-Launch the matching platform binary as a subprocess. Pass arguments as an array, put `--json` before the command, and use `--db FILE` to choose your application’s database. Use a different database path per household. The binary handles the SQLite schema and upgrades.
+Use `planfi` in the examples below when it is on your PATH. Launch the matching platform binary as a subprocess. Pass arguments as an array, put `--json` before the command, and use `--db FILE` to choose your application’s database. Use a different database path per household. The binary handles the SQLite schema and upgrades.
 
 ```sh
-./planfi --json version
-./planfi invest example plan | ./planfi --json --db household.sqlite data migrate -
-./planfi --json --db household.sqlite invest forecast -monthly -months 12 @default
-./planfi --json --db household.sqlite review
+planfi --json version
+planfi invest example plan | planfi --json --db household.sqlite data migrate -
+planfi --json --db household.sqlite invest forecast -monthly -months 12 @default
+planfi --json --db household.sqlite review
 ```
 
 Every installation includes this synthetic plan. Run `planfi invest example plan` to inspect or adapt the inputs. Your app can also send its own plan with `data migrate -`. Repeating the same import is safe. To project an unsaved scenario, use `invest forecast -` with a plan on stdin. Use `budget set-starting-cash -` to initialize Budget independently. Budget JSON amounts are integer USD cents. Invest plan amounts are USD.
 
-The following Python example uses only the standard library. It creates a temporary household, sends an opening balance to Budget, and reads the forecast back. Set the binary path to your extracted executable.
+The following Python example uses only the standard library. It creates a temporary household, sends an opening balance to Budget, and reads the forecast back. Set `binary` to the executable path if you extracted a ZIP.
 
 ```python
 import json
@@ -29,7 +39,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
-binary = Path("./planfi").resolve()  # Use planfi.exe on Windows.
+binary = "planfi"  # Or the full path to the extracted executable.
 
 def planfi(database, *args, body=None):
     process = subprocess.run(
@@ -58,10 +68,10 @@ with TemporaryDirectory() as directory:
 
 ### Response contract, version 1
 
-`--json` implies `--non-interactive`. A completed invocation writes one UTF-8 JSON document to stdout. Exit status 0 indicates success. A rejected command exits 1. Stderr can contain diagnostics. Parse stdout for the result.
+`--json` implies `--non-interactive`. A completed invocation writes one UTF-8 JSON document to stdout. Exit status 0 indicates success. A rejected command exits 1. Stderr can contain diagnostics. Parse stdout for the result. The following success response is from `planfi --json demo -extra 0`.
 
 ```json
-{"apiVersion":1,"ok":true,"result":{"version":"0.1.0-rc.4"}}
+{"apiVersion":1,"ok":true,"result":{"years":10,"currency":"USD","baseline_monthly_contribution":300,"extra_monthly_contribution":0,"baseline_net_worth":105109.07973627685,"alternative_net_worth":105109.07973627685,"difference":0}}
 ```
 
 ```json
@@ -75,8 +85,8 @@ Structured commands retain their result objects or arrays. Help and other expres
 Use `--non-interactive` for the normal output format with prompts disabled. Both prompt-free modes use the default saved scenario for bare `invest forecast` or `invest extract`; `invest plans` lists saved scenarios. A calculation requiring a document accepts a filename or an explicit `-`. Close the stdin pipe after sending one document. Guided-only commands fail before opening a session.
 
 ```sh
-./planfi --non-interactive invest example emergency-fund | \
-  ./planfi --non-interactive invest calculate emergency-fund -
+planfi --non-interactive invest example emergency-fund | \
+  planfi --non-interactive invest calculate emergency-fund -
 ```
 
 For a continuous vendor update, use `--non-interactive data quotes ... -watch 15m`. Each refresh can emit its own update. The single-response `--json` mode accepts one-shot refreshes.

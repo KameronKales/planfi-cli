@@ -1,51 +1,70 @@
 # PlanFi
 
-PlanFi is an open-source financial planning engine you can run in a terminal or call from an app. Use it to see whether cash will cover next month’s bills, compare two retirement plans, or test withdrawals against historical market returns. One Go binary contains Invest, Budget, and the data needed for offline planning. Each household can keep its plan in a local SQLite file.
+A local financial planning engine for two questions that run on different clocks: **will the rent clear before payday, and what will today’s savings change in ten years?** Use PlanFi in a terminal or call it from your own app. One Go executable includes Budget, Invest, historical returns and a versioned JSON interface.
 
-## Try a plan before entering your own numbers
+[Get PlanFi](https://github.com/KameronKales/planfi-cli/releases) · [First session](docs/start.md) · [Developer quickstart](docs/integration.md) · [Data and assumptions](docs/data-sources.md)
+
+## Try it with sample money
+
+Download the ZIP for your computer, extract it, then run `./planfi demo` from that directory (`.\planfi.exe demo` in Windows PowerShell). During the private preview, sign in to GitHub with an account that has repository access. Homebrew and direct Go installation are also available. [Install and upgrade](docs/install.md)
+
+<details>
+<summary>Install from a terminal</summary>
+
+**Homebrew on macOS or Linux**
 
 ```sh
 brew install KameronKales/tap/planfi
-planfi demo
 ```
 
-If Homebrew requests trust, run `brew trust --formula kameronkales/tap/planfi` and retry. On Windows, download a release ZIP, extract it and run `.\planfi.exe demo`. Go developers can install with `go install github.com/KameronKales/planfi-cli/cmd/planfi@latest`. Private preview users need the authentication steps in the install guide. [Download binaries](https://github.com/KameronKales/planfi-cli/releases) · [Installation and upgrades](docs/install.md)
+**Go on macOS, Linux or Windows**
 
-**What could another $200 a month change?** The demo starts with $25,000 in stocks and $5,000 in cash. It compares investing $300 and $500 a month, assuming 5% annual stock growth. Both scenarios add $100 a month to cash at 1% annual growth.
-
-```text
-Projected net worth in 10 years, in today's dollars:
-  $300/month into stocks    $105,109
-  $500/month into stocks    $135,982
-  Difference               $30,873
+```sh
+go install github.com/KameronKales/planfi-cli/cmd/planfi@latest
 ```
 
-Run `planfi demo -extra 100` to change the contribution. The demo computes both projections in memory. It works offline and leaves your household database alone. [Inspect the sample assumptions](examples/plan.json)
+During the private preview, use the [authenticated install instructions](docs/install.md#while-the-repositories-are-private).
 
-## Plan your own finances
+</details>
 
-| Question | Where to start |
-| --- | --- |
-| Will cash last until the next paycheck? | Run `planfi budget` to enter opening cash, schedule income and bills, and inspect cash by date. [Budget guide](docs/budget.md) |
-| What changes if I save more or retire later? | Run `planfi invest` to create a baseline, then compare a second scenario or backtest withdrawals. [Invest guide](docs/invest.md) |
-| How does this month compare with my plan? | Run `planfi review` after creating a scenario. Save a dated snapshot to revisit the assumptions and balances behind it. [Monthly reviews](docs/review.md) |
+With `planfi` on your PATH, try either experiment. Both run offline and leave your household data alone.
 
-Invest works independently. If you also use Budget, you can copy a month’s cash balance into Invest or save a link to refresh it when projecting. [Accounts and transfers](docs/accounts.md)
+| Run | What you’ll see | Change one thing |
+| --- | --- | --- |
+| `planfi demo budget` | A sample month closes at **$1,300**, but cash is **$200 short** when rent posts on the 5th. | Run `planfi demo budget -payday 3`. The closing balance stays the same. Rent day now ends at $1,300. |
+| `planfi demo` | Investing $500 instead of $300 a month adds **$30,873** to projected net worth after ten years under the sample assumptions. | Run `planfi demo -extra 100` to halve the additional contribution. |
 
-## Build financial planning into an app
+<details>
+<summary>Watch the investment example run</summary>
 
-Call the executable as a subprocess from any language. `--json` disables prompts and returns one versioned JSON response. Use `--db FILE` to choose a database per household. This example pipes the bundled plan into the engine and returns a 12-month projection. It works from any install.
+![Two terminal runs compare a $200 and a $100 increase in monthly contributions.](docs/assets/planfi-demo.gif)
+
+The example starts with $25,000 in stocks and $5,000 in cash. Both scenarios add $100 a month to cash. The assumed annual growth rates are 5% for stocks and 1% for cash. [Inspect the input](examples/plan.json)
+
+</details>
+
+## Start a household
+
+Run `planfi` for the welcome menu, or open either app directly.
+
+- **`planfi budget`** — Enter opening cash, income and bills, then inspect a month and reconcile it against your actual balance. [Budget guide](docs/budget.md)
+- **`planfi invest`** — Enter a baseline plan, change one assumption in a separate scenario, and compare the projections. Budget setup is optional. [Invest guide](docs/invest.md)
+- **`planfi review`** — Revisit a saved scenario, check where its balances came from, and save a dated review you can replay. [Monthly reviews](docs/review.md)
+
+Both apps can use the same local SQLite file. You choose whether to link Budget cash to an investment scenario. Run `planfi guide` for the guides built into your copy of PlanFi. [First session](docs/start.md) · [Accounts and transfers](docs/accounts.md) · [Storage and backups](docs/storage.md)
+
+## Put a forecast in your app
+
+This pipeline sends a complete sample plan to the engine and returns a year of monthly balances as JSON.
 
 ```sh
 planfi invest example plan | planfi --json invest forecast -monthly -months 12 -
 ```
 
-In your app, pass your own plan on stdin to `planfi --json invest forecast -`. The integration guide includes a runnable Python example, money units, error codes, and exit status. [Build with PlanFi](docs/integration.md)
+The response has 13 rows. Row zero holds the opening balance. Row twelve holds the projection after one year. Pass your own JSON on stdin to use the same command with your app. Choose a database per household with `--db FILE`. [Runnable Python example](examples/forecast.py) · [Inputs, units and error handling](docs/integration.md)
 
-## See how results are calculated
+## Inspect the engine
 
-Historical equity returns and estimated bond income, cited U.S. tax tables, and dated rental-market estimates ship in the binary. Inspect them with `planfi data sources`. Live stock quotes are optional. Supply prices yourself or select a provider such as Alpaca. [Data sources and coverage](docs/data-sources.md) · [Quote providers](docs/market-data.md)
-
-Plan files, database migrations and backups are documented. Formula contributions use synthetic inputs and independently calculated expected results. [Storage and migrations](docs/storage.md) · [Contributing](CONTRIBUTING.md) · [Release verification](docs/releases.md)
-
-PlanFi code is available under the [MIT license](LICENSE). Bundled data and dependencies have their own [notices](THIRD-PARTY-NOTICES).
+- **Backtesting and source data** — Inspect bundled market history, cited U.S. tax tables and dated rental-market estimates with `planfi data sources`. Individual stock quotes can come from a file, manual input or an optional provider. [Data coverage](docs/data-sources.md) · [Market data and updates](docs/market-data.md)
+- **Check a calculation** — Reproduce a result with synthetic inputs, compare it to an independently derived expectation and report a discrepancy. [Contributor guide](CONTRIBUTING.md) · [Open an issue](https://github.com/KameronKales/planfi-cli/issues/new/choose)
+- **License and builds** — PlanFi code is MIT-licensed. Bundled data and dependencies have separate notices. [License](LICENSE) · [Notices](THIRD-PARTY-NOTICES) · [Reproduce a release](docs/releases.md)

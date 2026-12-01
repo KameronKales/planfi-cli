@@ -26,15 +26,19 @@ debt.go
 decision_goals.go
 decision_sequence.go
 docs/accounts.md
+docs/assets/planfi-demo.gif
 docs/budget.md
 docs/data-sources.md
+docs/guides.go
 docs/install.md
 docs/integration.md
 docs/invest.md
 docs/market-data.md
 docs/releases.md
 docs/review.md
+docs/start.md
 docs/storage.md
+examples/forecast.py
 examples/plan.go
 examples/plan.json
 examples/quotes.json
@@ -56,6 +60,7 @@ internal/budget/cards.go
 internal/budget/cards_test.go
 internal/budget/comparison.go
 internal/budget/comparison_test.go
+internal/budget/demo.go
 internal/budget/explanation.go
 internal/budget/history.go
 internal/budget/main.go

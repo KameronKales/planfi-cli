@@ -4,30 +4,30 @@ Budget is a local cash-flow planner. It schedules income and bills, projects cas
 
 ## Start with the binary
 
-Unzip the release for your operating system and processor. Open a terminal in that folder and run the following command. On Windows use `.\planfi.exe budget`.
+These commands assume PlanFi is on your PATH. From an extracted ZIP, use `./planfi` on macOS or Linux and `.\planfi.exe` in PowerShell. [First session](start.md)
 
 ```sh
-./planfi budget
+planfi budget
 ```
 
-Enter the opening cash balance and its date. Add income and bills from the menu, then select a month to see projected closing cash. For a completed month, choose **Confirm selected month-end** and enter the actual closing cash. The report shows the original projection, confirmed balance and signed variance. You can correct that month by choosing the same action again. The prompts accept dollars and cents. Reopen the binary to resume. Budget and Invest use the same private SQLite file. Run `./planfi data list` to see its path. Use `./planfi budget -db another.sqlite` to open a separate database. The [storage guide](storage.md) explains upgrades and backups.
+Enter the opening cash balance and its date. Add income and bills from the menu, then select a month to see projected closing cash. For a completed month, choose **Confirm selected month-end** and enter the actual closing cash. The report shows the original projection, confirmed balance and signed variance. You can correct that month by choosing the same action again. The prompts accept dollars and cents. Reopen the binary to resume. Budget and Invest use the same private SQLite file. Run `planfi data list` to see its path. Use `planfi budget -db another.sqlite` to open a separate database. The [storage guide](storage.md) explains upgrades and backups.
 
 ## Work from the command line
 
 ```sh
-./planfi budget help
-./planfi budget help save-entry
-./planfi budget list-plan
-echo '{"month":"2030-01"}' | ./planfi budget month-calendar -
-echo '{"through":"2030-06-30"}' | ./planfi budget forecast-cash -
+planfi budget help
+planfi budget help save-entry
+planfi budget list-plan
+echo '{"month":"2030-01"}' | planfi budget month-calendar -
+echo '{"through":"2030-06-30"}' | planfi budget forecast-cash -
 ```
 
 The command interface accepts a JSON file or `-` for standard input. Results are JSON and failed commands exit nonzero. JSON amounts are **integer USD cents**. Dates use YYYY-MM-DD and months use YYYY-MM. Relative forecasts use your local calendar. To try a separate sample budget, run these commands in a writable directory.
 
 ```sh
-echo '{"as_of":"2030-01-01","cash_cents":100000}' | ./planfi budget -db demo.sqlite set-starting-cash -
-echo '{"id":"rent","name":"Rent","kind":"expense","amount_cents":40000,"frequency":"monthly","start_date":"2030-01-05"}' | ./planfi budget -db demo.sqlite save-entry -
-echo '{"through":"2030-01-31"}' | ./planfi budget -db demo.sqlite forecast-cash -
+echo '{"as_of":"2030-01-01","cash_cents":100000}' | planfi budget -db demo.sqlite set-starting-cash -
+echo '{"id":"rent","name":"Rent","kind":"expense","amount_cents":40000,"frequency":"monthly","start_date":"2030-01-05"}' | planfi budget -db demo.sqlite save-entry -
+echo '{"through":"2030-01-31"}' | planfi budget -db demo.sqlite forecast-cash -
 ```
 
 The sample closes January with 60,000 cents. Specify `-db` before the command each time to work on the same alternate database.

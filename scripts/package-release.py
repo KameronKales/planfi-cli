@@ -68,11 +68,13 @@ def binary(task):
         "-o", str(target / executable), ENTRY], source, env)
     members = [(executable, (target / executable).read_bytes(), 0o755),
                ("RUNTIME-NOTICES.txt", license_notices(source, ENTRY, env), 0o644)]
-    for file in ["LICENSE", "README.md", "THIRD-PARTY-NOTICES", "docs/invest.md", "docs/budget.md", "docs/storage.md",
-                 "CONTRIBUTING.md", "docs/releases.md", "docs/market-data.md", "docs/data-sources.md", "docs/review.md", "docs/accounts.md",
-                 "docs/integration.md", "docs/install.md", "examples/plan.json", "examples/quotes.json", "examples/rentals.json"]:
-        if (source / file).exists():
-            members.append((file, (source / file).read_bytes(), 0o644))
+    # The staging tree only contains files approved by release-files.txt.
+    documents = sorted((source / "docs").rglob("*.md")) + sorted((source / "docs/assets").glob("*.gif"))
+    examples = sorted((source / "examples").glob("*.json")) + [source / "examples/forecast.py"]
+    references = ["LICENSE", "README.md", "CONTRIBUTING.md", "THIRD-PARTY-NOTICES", "go.mod",
+                  "internal/specialist/tax-rules-2026.json", "testdata/tax-conformance.json"]
+    for path in [*(source / name for name in references), *documents, *examples]:
+        members.append((path.relative_to(source).as_posix(), path.read_bytes(), 0o644))
     archive(work / "dist" / f"{name}-{version}-{system}-{arch}.zip", members)
     print(f"Built {name} for {system}/{arch}", flush=True)
 
