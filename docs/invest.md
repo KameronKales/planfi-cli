@@ -76,7 +76,7 @@ planfi invest example emergency-fund | planfi invest calculate emergency-fund
 planfi invest fields emergency-fund
 planfi invest routines debt-model.debtPayoffMonths
 echo '[10000,0.06,250]' | planfi invest routine debt-model.debtPayoffMonths
-echo '{"retirementBalance":500000,"annualSpending":20000,"currentAge":65,"lifeExpectancy":90}' | planfi invest backtest
+echo '{"retirementBalance":500000,"annualSpending":20000,"currentAge":65,"lifeExpectancy":90}' | planfi --json invest backtest -
 ```
 
 At a terminal, `planfi invest forecast` opens the default or only scenario and `planfi invest plans` lists saved IDs. Use `planfi invest plans -saved` in scripts to select the database explicitly. Supplying a JSON file, piping JSON, or passing `-` continues to read the supplied input.

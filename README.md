@@ -43,6 +43,8 @@ The example starts with $25,000 in stocks and $5,000 in cash. Both scenarios add
 
 </details>
 
+Run `planfi ops examples` to find an editable forecast. Try `planfi ops example retire-and-buy | planfi --json ops forecast` to follow a financed car through retirement and its first installment. The `mortgage-and-pension` example models a home, mortgage, pension income and a separate debt. [Edit an assumption and compare plans](docs/integration.md#compare-two-retirement-plans-from-the-binary)
+
 **Verify the math.** Follow a $2,000 down payment through a car purchase, or check how retirement spending and the first loan installment affect different accounts. The six worked cases include inputs, arithmetic, and a verifier you can run against your binary. [Worked financial cases](docs/financial-cases.md)
 
 ## Start a household

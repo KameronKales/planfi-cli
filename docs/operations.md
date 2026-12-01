@@ -47,6 +47,8 @@ With `--json ops forecast`, read `result[12].netWorth` for the typed USD amount.
 {"currency":"USD","amount":"36187.26"}
 ```
 
+Run `planfi ops examples` to list bundled scenarios and `planfi ops example NAME` to print a ready-to-run request. The retire-and-buy example includes the first month after the purchase. [Edit an input and compare forecasts](integration.md#compare-two-retirement-plans-from-the-binary)
+
 From a checkout, run `go run ./examples/go-household` for a complete in-memory household. It imports `github.com/KameronKales/planfi-cli/household/memory` and opens the household with `planning.WithStore(memory.New())`. [Go program](../examples/go-household/main.go) · [Python subprocess example](../examples/forecast.py)
 
 ```text
@@ -190,8 +192,9 @@ Replay uses the captured inputs even after a quote, Budget balance or scenario c
 A pension under `guaranteedIncome` supplies a monthly benefit, starting age and annual cost-of-living adjustment. Each item in `debts` supplies a balance, rate and monthly minimum payment. Each home under `realEstate` has its own value and mortgage. The same file works for both forecast reports. [Complete pension, debt and mortgage example](../examples/advanced-plan.json)
 
 ```sh
-planfi --json ops forecast < examples/advanced-plan.json
-planfi invest forecast examples/advanced-plan.json
+planfi ops example mortgage-and-pension > home.json
+planfi --json ops forecast < home.json
+planfi invest forecast home.json
 ```
 
 For existing debts and an owner-occupied mortgage, include the scheduled payments in retirement spending and use contributions after required payments during working years. In the example, $1,000 monthly spending includes $100 principal on each of two zero-interest loans. A $500.25 pension reduces the brokerage draw to $499.75. Debt drops by $200, so net worth moves from $201,800.00 to $201,500.25. The financed vehicle in the [worked cases](financial-cases.md) uses a separate purchase schedule and charges its installment to cash.

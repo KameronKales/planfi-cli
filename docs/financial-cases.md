@@ -6,7 +6,7 @@ Each case includes the synthetic input, posting order, expected result and comma
 python3 examples/financial-cases/verify.py ./planfi
 ```
 
-On Windows, run `py -3 examples/financial-cases/verify.py .\planfi.exe`. For the individual commands below, put PlanFi on PATH and change into `examples/financial-cases`. All figures are USD. Each plan file works with both forecast commands. For example, `planfi --json ops forecast < car.json` returns the same opening and month-12 net worth as the detailed Invest report below. The debt calculator, standalone backtest and market history files use their respective command formats. The examples use flat returns and zero inflation except where specified. Expected values were derived separately from the implementation. They cover these inputs and timing assumptions.
+On Windows, run `py -3 examples/financial-cases/verify.py .\planfi.exe`. Put PlanFi on PATH for the commands below. The retirement-and-car case also runs directly from the binary in any directory. For commands with fixture filenames, change into `examples/financial-cases`. All figures are USD. Each plan file works with both forecast commands. For example, `planfi --json ops forecast < car.json` returns the same opening and month-12 net worth as the detailed Invest report below. The debt calculator, standalone backtest and market history files use their respective command formats. The examples use flat returns and zero inflation except where specified. Expected values were derived separately from the implementation. They cover these inputs and timing assumptions.
 
 ## 1. A down payment buys equity
 
@@ -71,6 +71,13 @@ planfi invest backtest -market flat.json direct.json
 
 The installment reduces cash and principal equally. The $100 withdrawal explains the entire decrease in net worth. Values are rounded at display.
 
+Run this case from any directory using only the installed binary. The request selects 13 months, so each forecast returns the opening row and 13 monthly rows.
+
 ```sh
-planfi invest forecast -monthly -months 13 retire-and-buy.json
+planfi ops example retire-and-buy | planfi --json ops forecast
+planfi ops example retire-and-buy | planfi --json invest forecast -
 ```
+
+In the first response, read `result[13].cash.amount` and `result[13].netWorth.amount` for the closing balances in USD. In the detailed Invest response, `result.data.summary[12]._num.debtBalance` is the $8,000 loan at purchase. The first installment reduces `result.data.summary[13]._num.debtBalance` to $7,866.67 rounded to cents. In those same rows, `cashValue`, `stockValue`, `lifestyleGoalValue` and `totalNetWorth` under `_num` give the other four columns above in dollars.
+
+To change annual spending and compare two versions of this household, run `planfi guide integration`. [Edit an assumption and compare the plans](integration.md#compare-two-retirement-plans-from-the-binary)

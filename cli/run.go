@@ -29,7 +29,7 @@ var releaseVersion = engine.Version()
 const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db TARGET] COMMAND
 
   demo     Compare saving more (planfi demo) or moving payday (planfi demo budget).
-  ops      Use typed USD inputs and results from an application. Run planfi ops help.
+  ops      Run planfi ops examples for sample forecasts or planfi ops help for typed operations.
   guide    Read the offline guides. Start with planfi guide start.
   welcome  Choose a guided session or learn how to call PlanFi from an app.
   invest   Create a financial plan, project investments and test retirement spending.
