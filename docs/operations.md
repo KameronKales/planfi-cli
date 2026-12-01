@@ -24,7 +24,7 @@ In a new directory, initialize your application and pin the PlanFi module. Durin
 
 ```sh
 go mod init example.org/myplanner
-go get github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.23
+go get github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.24
 ```
 
 To try an unpublished checkout, use its local path in your application's `go.mod`. From your application directory, run `go mod edit -require=github.com/KameronKales/planfi-cli@v0.0.0 -replace=github.com/KameronKales/planfi-cli=/absolute/path/to/planfi-cli`. After adding your import, run `go mod tidy`. An offline build needs the checkout’s dependencies in your Go module cache.
