@@ -10,6 +10,7 @@ import (
 
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
@@ -115,83 +116,115 @@ func (a app) useBudgetCash(args []string, out io.Writer) error {
 	if flags.NArg() != 0 || *unlink && (*link || *month != "" || *status) || *status && (*link || *month != "") {
 		return errors.New("usage: planfi invest use-budget-cash [-plan ID] [-month YYYY-MM|latest|current|opening] [-link] | -unlink | -status")
 	}
-	if *month == "" {
-		*month = "latest"
+	action := "copy"
+	switch {
+	case *link:
+		action = "link"
+	case *unlink:
+		action = "unlink"
+	case *status:
+		action = "status"
 	}
-	var message string
-	var receipt struct {
-		Scenario    string           `json:"scenario"`
-		Linked      bool             `json:"linked"`
-		Observation *cashObservation `json:"observation"`
-	}
+	var result CashSelection
 	err := a.transaction(func(tx storage.Writer) error {
-		scenario, err := storage.Resolve(tx, *id)
-		if err != nil {
-			return err
-		}
-		s, err := storage.Read(tx, scenario)
-		if errors.Is(err, storage.ErrNotFound) {
-			return errors.New("create or import the Invest scenario first")
-		}
-		if err != nil {
-			return err
-		}
-		receipt.Scenario = s.ID
-		receipt.Observation = observationFrom(s.Input)
-		if *unlink {
-			if err := checkBudgetSnapshot(tx, s); err != nil {
-				return err
-			}
-			if err = storage.Link(tx, s.ID, ""); err != nil {
-				return err
-			}
-			message = fmt.Sprintf("Scenario %s uses its own cash assumption.", s.ID)
-			return nil
-		}
-		if *status {
-			if s.CashSource == "" {
-				message = fmt.Sprintf("Scenario %s uses its own cash assumption.", s.ID)
-				if evidence := observationFrom(s.Input); evidence != nil {
-					if err := checkBudgetAlignment(tx, s, evidence.Kind, evidence.AsOf); err != nil {
-						return err
-					}
-					message = fmt.Sprintf("Scenario %s uses a snapshot of %s.", s.ID, evidence)
-				}
-				return nil
-			}
-			*month = s.CashSource
-		}
-		obs, err := budget.CashAt(tx, *month, time.Now())
-		if err != nil {
-			return fmt.Errorf("Budget cash (%s): %w", *month, err)
-		}
-		if err = applyCash(tx, &s, *month, obs); err != nil {
-			return err
-		}
-		var action string
-		switch {
-		case *status:
-			action = "Linked"
-		case *link:
-			err = storage.Link(tx, s.ID, *month)
-			action = "Linked"
-		default:
-			s.CashSource = ""
-			err = storage.Write(tx, s, "")
-			action = "Copied"
-		}
-		receipt.Observation = observationFrom(s.Input)
-		receipt.Linked = *link || *status
-		message = fmt.Sprintf("%s %s Budget cash of $%s as of %s for scenario %s (selection %s).", action, obs.Kind, cashAmount(obs.Cents), obs.AsOf, s.ID, *month)
+		var err error
+		result, err = SelectBudgetCash(tx, *id, action, *month, time.Now())
 		return err
 	})
-	if err == nil {
-		if a.mode == cli.JSON {
-			return json.NewEncoder(out).Encode(receipt)
-		}
-		_, err = fmt.Fprintln(out, message)
+	if err != nil {
+		return err
 	}
+	if a.mode == cli.JSON {
+		return json.NewEncoder(out).Encode(result)
+	}
+	_, err = fmt.Fprintln(out, result.message(action))
 	return err
+}
+
+// CashSelection preserves the original Invest report format.
+type CashSelection struct {
+	Scenario    string           `json:"scenario"`
+	Linked      bool             `json:"linked"`
+	Observation *cashObservation `json:"observation"`
+}
+
+func (s CashSelection) message(action string) string {
+	if s.Linked || action == "copy" {
+		verb := "Copied"
+		if s.Linked {
+			verb = "Linked"
+		}
+		o := s.Observation
+		return fmt.Sprintf("%s %s Budget cash of $%s as of %s for scenario %s (selection %s).", verb, o.Kind, cashAmount(o.Cents), o.AsOf, s.Scenario, o.Selector)
+	}
+	if s.Observation != nil {
+		return fmt.Sprintf("Scenario %s uses a snapshot of %s.", s.Scenario, s.Observation)
+	}
+	return fmt.Sprintf("Scenario %s uses its own cash assumption.", s.Scenario)
+}
+
+// SelectBudgetCash resolves the evidence and applies the choice in the caller's transaction.
+// Status reads through the current link. Copy freezes the selected amount in the scenario.
+func SelectBudgetCash(tx storage.Writer, id, action, selector string, now time.Time) (CashSelection, error) {
+	switch action {
+	case "link", "copy":
+		if selector == "" {
+			selector = "latest"
+		}
+		switch selector {
+		case "latest", "opening", "current":
+		default:
+			month, err := time.Parse("2006-01", selector)
+			if err != nil || month.Year() < 1900 || month.Year() > 2199 {
+				return CashSelection{}, contractjson.Invalid(errors.New("month must be YYYY-MM from 1900 through 2199, latest, current or opening"))
+			}
+		}
+	case "unlink", "status":
+		if selector != "" {
+			return CashSelection{}, contractjson.Invalid(fmt.Errorf("%s does not take a month", action))
+		}
+	default:
+		return CashSelection{}, contractjson.Invalid(errors.New("action must be link, copy, unlink or status"))
+	}
+	s, err := resolvedScenarioAt(tx, id, false, now)
+	if err != nil {
+		return CashSelection{}, err
+	}
+	result := CashSelection{Scenario: s.ID, Observation: observationFrom(s.Input)}
+	if action == "unlink" || action == "status" && s.CashSource == "" {
+		if err := checkBudgetSnapshot(tx, s); err != nil {
+			return CashSelection{}, err
+		}
+		if action == "unlink" {
+			if err := storage.Link(tx, s.ID, ""); err != nil {
+				return CashSelection{}, err
+			}
+		}
+		return result, nil
+	}
+	if action == "status" {
+		selector = s.CashSource
+	}
+	obs, err := budget.CashAt(tx, selector, now)
+	if err != nil {
+		return CashSelection{}, fmt.Errorf("Budget cash (%s): %w", selector, err)
+	}
+	if err := applyCash(tx, &s, selector, obs); err != nil {
+		return CashSelection{}, err
+	}
+	switch action {
+	case "link":
+		err = storage.Link(tx, s.ID, selector)
+	case "copy":
+		s.CashSource = ""
+		err = storage.Write(tx, s, "")
+	}
+	if err != nil {
+		return CashSelection{}, err
+	}
+	result.Linked = action != "copy"
+	result.Observation = observationFrom(s.Input)
+	return result, nil
 }
 
 // The observation travels with the effective cash assumption in JSON exports

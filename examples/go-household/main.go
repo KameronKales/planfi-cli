@@ -61,5 +61,15 @@ func example(ctx context.Context) error {
 		return err
 	}
 	fmt.Printf("Review on %s: $%s cash (%s)\n", review.AsOf, review.Cash, review.CashSource)
+	if _, err := household.UseBudgetCash(ctx, planning.BudgetCashRequest{
+		Scenario: "baseline", Action: planning.LinkBudgetCash, Month: "2024-01",
+	}); err != nil {
+		return err
+	}
+	receipt, err := household.ForecastWithReceipt(ctx, "baseline", 12)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Captured January Budget cash: $%s\n", receipt.Rows[0].Cash)
 	return nil
 }

@@ -17,6 +17,8 @@ const maxReceiptBytes = 64 << 20
 const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   example           Print a typed sample request for forecast.
   forecast          Project a supplied plan, without a household database.
+  use-budget-cash   Link, copy, unlink or inspect Budget cash for a saved scenario.
+                    Example: {"scenario":"baseline","action":"link","month":"2024-01"}
   saved-forecast    Project a saved household scenario.
   saved-forecast-receipt  Forecast a scenario and capture its portable replay inputs.
   replay-forecast    Verify a forecast receipt without a database.
@@ -89,6 +91,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (any, erro
 			return nil, err
 		}
 		return planning.Forecast(ctx, q.Plan, q.Months)
+	case "use-budget-cash":
+		var q planning.BudgetCashRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.UseBudgetCash(ctx, q) })
 	case "saved-forecast", "saved-forecast-receipt":
 		var q savedForecastRequest
 		if err := contractjson.Object(raw, &q); err != nil {
@@ -167,6 +175,16 @@ type revisionReceipt struct {
 func operations(ctx context.Context, path string, args []string, in io.Reader, out io.Writer) error {
 	if len(args) == 0 || len(args) == 1 && (args[0] == "help" || args[0] == "--help") {
 		_, err := io.WriteString(out, opsUsage)
+		return err
+	}
+	if len(args) == 2 && args[0] == "use-budget-cash" && (args[1] == "--help" || args[1] == "-h") {
+		_, err := io.WriteString(out, `Usage: planfi --db TARGET ops use-budget-cash
+Read a JSON request on stdin, for example {"scenario":"baseline","action":"link","month":"2024-01"}.
+Use link to refresh Budget cash on forecast or copy to store the amount once.
+Select YYYY-MM, opening, current, or latest (default: latest reconciled month).
+Use unlink to resume the stored assumption or status to inspect the source. Omit month for both.
+The result contains linked and observation, with a dated USD amount when known.
+`)
 		return err
 	}
 	if len(args) != 1 {
