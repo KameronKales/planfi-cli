@@ -23,11 +23,12 @@ func parseSchema(name string, v value, safe bool) value {
 
 // Calculate accepts a normalized JSON value and returns a JSON-compatible result.
 func Calculate(name string, input any) (any, error) {
-	return CalculateWithMarket(name, input, MarketData{})
+	return CalculateWithMarket(name, input, MarketData{}, false)
 }
-func CalculateWithMarket(name string, input any, market MarketData) (result any, err error) {
+func CalculateWithMarket(name string, input any, market MarketData, enteredSalary bool) (result any, err error) {
 	defer recoverFailure(&err)
 	ctx := newEvaluation(withMarket(market))
+	ctx.enteredSalary = enteredSalary
 	fn := ctx.calculator(name)
 	if fn == nil {
 		return nil, fmt.Errorf("unknown specialist calculator %q", name)
@@ -61,9 +62,10 @@ func recoverFailure(err *error) {
 func RoutineNames() []string { return append([]string(nil), routineNames...) }
 
 // Routine keeps the positional arguments, optional results and defaults of the original function.
-func Routine(name string, args []any, market MarketData) (result any, err error) {
+func Routine(name string, args []any, market MarketData, enteredSalary bool) (result any, err error) {
 	defer recoverFailure(&err)
 	ctx := newEvaluation(withMarket(market))
+	ctx.enteredSalary = enteredSalary
 	fn := ctx.routine(name)
 	if fn == nil {
 		return nil, fmt.Errorf("unknown financial routine %q", name)

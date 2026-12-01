@@ -160,6 +160,27 @@ func TestMortgageFundingSources(t *testing.T) {
 			if err := json.Unmarshal(res.Result, &rows); err != nil {
 				t.Fatal(err)
 			}
+			if tc.name == "entered zero earnings" || tc.name == "missing earnings assume net savings" {
+				// The comprehensive calculator also projects its embedded plan through
+				// the full engine after applying the calculator's own input defaults.
+				body, err := json.Marshal(map[string]any{"model": p})
+				if err != nil {
+					t.Fatal(err)
+				}
+				report, err := command(t, cli.Config{}, db, string(body), "invest", "calculate", "comprehensive-plan", "-")
+				if err != nil {
+					t.Fatal(err)
+				}
+				var summary struct {
+					Retirement struct{ FinalNetWorth float64 }
+				}
+				if err := json.Unmarshal(report.Result, &summary); err != nil {
+					t.Fatal(err)
+				}
+				if summary.Retirement.FinalNetWorth != float64(rows[len(rows)-1].NetWorth.Cents())/100 {
+					t.Fatalf("calculator %s: net worth %v, expected %s", tc.name, summary.Retirement.FinalNetWorth, rows[len(rows)-1].NetWorth)
+				}
+			}
 			last := rows[len(rows)-1]
 			if last.DebtBalance.String() != tc.debt || last.MortgageArrears.String() != tc.arrears || last.NetWorth.String() != tc.worth {
 				t.Errorf("%s full=%v: debt %s arrears %s worth %s", tc.name, full, last.DebtBalance, last.MortgageArrears, last.NetWorth)
