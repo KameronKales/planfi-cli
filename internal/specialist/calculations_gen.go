@@ -13627,11 +13627,11 @@ func (ctx *evaluation) cash_ladder_analyzeCashLadder(arguments ...value) value {
 	var v_ee value = undefined
 	_ = v_ee
 	if truth(v_usesIbond) {
-		var v_compositeRate value = add(add(v_ibondFixedRate, mul(float64(2), v_ibondSemiInflation)), mul(v_ibondFixedRate, v_ibondSemiInflation))
+		var v_compositeRate value = iBondRate(number(v_ibondFixedRate), number(v_ibondSemiInflation))
 		_ = v_compositeRate
-		var v_valueAtHold value = mul(v_ibondPurchase, method(builtin("Math"), "pow", add(float64(1), v_compositeRate), v_holdYears))
+		var v_valueAtHold value = iBondAccrued(number(v_ibondPurchase), number(v_compositeRate), int(number(v_holdYears))*12)
 		_ = v_valueAtHold
-		v_ibond = objectOf(entry{"purchase", v_ibondPurchase}, entry{"compositeRate", v_compositeRate}, entry{"valueAtHold", v_valueAtHold}, entry{"overCap", greater(v_ibondPurchase, v_capAmount)}, entry{"capAmount", v_capAmount})
+		v_ibond = objectOf(entry{"purchase", v_ibondPurchase}, entry{"compositeRate", v_compositeRate}, entry{"valueAtHold", v_valueAtHold}, entry{"redemptionValueNet", iBondRedemption(number(v_ibondPurchase), number(v_compositeRate), int(number(v_holdYears))*12)}, entry{"overCap", greater(v_ibondPurchase, v_capAmount)}, entry{"capAmount", v_capAmount})
 		_ = method(v_assumptions, "push", "I-Bond composite rate = fixedRate + 2·semiInflation + fixedRate·semiInflation; the variable (inflation) component resets every 6 months, so a fixed composite here is a planning approximation.")
 		_ = method(v_assumptions, "push", "I-Bonds redeemed before 5 years forfeit the most recent 3 months of interest; they cannot be redeemed at all in the first 12 months.")
 		if truth(readProperty(v_ibond, "overCap")) {
@@ -16824,9 +16824,9 @@ func (ctx *evaluation) ibond_ladder_analyzeIbondLadder(arguments ...value) value
 	_ = v_overCapAmount
 	var v_semiannualInflation value = div(v_assumedInflation, float64(2))
 	_ = v_semiannualInflation
-	var v_compositeRate value = add(add(v_ibondFixedRate, mul(float64(2), v_semiannualInflation)), mul(v_ibondFixedRate, v_semiannualInflation))
+	var v_compositeRate value = iBondRate(number(v_ibondFixedRate), number(v_semiannualInflation))
 	_ = v_compositeRate
-	_ = method(v_assumptions, "push", "I-bond value uses an annual-compounding planning approximation: value(t) = purchased·(1 + compositeRate)^t. Treasury accrues monthly with a 6-month rate-reset cadence; this simplification ignores intra-year reset timing.")
+	_ = method(v_assumptions, "push", "The projection holds the assumed composite rate constant, floors it at zero and compounds semiannually. Electronic values use the $100 denomination and stop earning at 30 years.")
 	_ = method(v_assumptions, "push", concat("Composite rate held flat at ", method(mul(v_compositeRate, float64(100)), "toFixed", float64(2)), "% for the projection — in reality it resets every 6 months as CPI moves. Semiannual inflation = annual CPI / 2."))
 	var v_ladder value = arrayOf()
 	_ = v_ladder
@@ -16845,11 +16845,11 @@ func (ctx *evaluation) ibond_ladder_analyzeIbondLadder(arguments ...value) value
 		var v_t value = float64(1)
 		_ = v_t
 		for ; truth(lessEqual(v_t, v_ladderYears)); v_t = add(v_t, float64(1)) {
-			var v_ibondValue value = mul(v_purchasedPerYear, method(builtin("Math"), "pow", add(float64(1), v_compositeRate), v_t))
+			var v_ibondValue value = iBondAccrued(number(v_purchasedPerYear), number(v_compositeRate), int(number(v_t))*12)
 			_ = v_ibondValue
 			var v_accruedInterest value = sub(v_ibondValue, v_purchasedPerYear)
 			_ = v_accruedInterest
-			var v_lockedNotRedeemable value = lessEqual(v_t, v_minHoldYears)
+			var v_lockedNotRedeemable value = less(v_t, v_minHoldYears)
 			_ = v_lockedNotRedeemable
 			var v_redemptionValueGross value = v_ibondValue
 			_ = v_redemptionValueGross
@@ -16863,16 +16863,16 @@ func (ctx *evaluation) ibond_ladder_analyzeIbondLadder(arguments ...value) value
 				v_redemptionValueNet = float64(0)
 			} else {
 				if truth(less(v_t, tax_limits_IBOND_NO_PENALTY_YEARS)) {
-					v_earlyPenalty = mul(mul(v_ibondValue, v_compositeRate), div(tax_limits_IBOND_EARLY_REDEMPTION_PENALTY_MONTHS, ibond_ladder_MONTHS_PER_YEAR))
-					v_redemptionValueNet = sub(v_redemptionValueGross, v_earlyPenalty)
+					v_redemptionValueNet = iBondRedemption(number(v_purchasedPerYear), number(v_compositeRate), int(number(v_t))*12)
+					v_earlyPenalty = sub(v_redemptionValueGross, v_redemptionValueNet)
 				}
 			}
 			_ = method(v_accrual, "push", objectOf(entry{"year", v_t}, entry{"ibondValue", v_ibondValue}, entry{"accruedInterest", v_accruedInterest}, entry{"redemptionValueGross", v_redemptionValueGross}, entry{"earlyPenalty", v_earlyPenalty}, entry{"redemptionValueNet", v_redemptionValueNet}, entry{"lockedNotRedeemable", v_lockedNotRedeemable}))
 		}
 	}
-	var v_redeemYear value = coalesce(v_redeemAtYear, func() value { return v_ladderYears })
+	var v_redeemYear value = coalesce(v_redeemAtYear, func() value { return get(v_parsed, "holdYears") })
 	_ = v_redeemYear
-	var v_valueAtRedeem value = mul(v_purchasedPerYear, method(builtin("Math"), "pow", add(float64(1), v_compositeRate), v_redeemYear))
+	var v_valueAtRedeem value = iBondRedemption(number(v_purchasedPerYear), number(v_compositeRate), int(number(v_redeemYear))*12)
 	_ = v_valueAtRedeem
 	var v_ibondInterestAtRedeem value = sub(v_valueAtRedeem, v_purchasedPerYear)
 	_ = v_ibondInterestAtRedeem
