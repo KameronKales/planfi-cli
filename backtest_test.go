@@ -231,3 +231,43 @@ func TestBacktestRequiresCompleteHistory(t *testing.T) {
 		t.Fatalf("exact eleven-month period rejected: %v", r)
 	}
 }
+
+func TestHistoricalMedianAndContract(t *testing.T) {
+	// In the first two-month window both $100 withdrawals clear. The next
+	// window loses its remaining $100 before the second payment.
+	life := 65 + 2.0/12
+	h := History{MonthlyReturns: []float64{0, 0, -1}, YearlyDates: []string{"2000-01-01"}}
+	in := BacktestInput{RetirementBalance: 200, AnnualSpending: 1200, CurrentAge: 65, LifeExpectancy: &life}
+	result := h.Backtest(in)
+	if result == nil || result.SuccessfulScenarios != 1 || result.MedianYearsLasted != 1.5/12 {
+		t.Fatalf("expected a median of 1.5 funded months, got %+v", result)
+	}
+	for _, invalid := range []*BacktestResult{nil, {RequestedMonths: 4}} {
+		if _, err := h.PoorOpening(in, invalid); err == nil {
+			t.Fatal("expected an error for a missing or incompatible result")
+		}
+	}
+	badShare := 60.0
+	for _, tc := range []struct {
+		field  string
+		change func(*BacktestInput)
+	}{
+		{"annualSpending", func(q *BacktestInput) { q.AnnualSpending = -1 }},
+		{"retirementBalance", func(q *BacktestInput) { q.RetirementBalance = math.NaN() }},
+		{"cashFraction", func(q *BacktestInput) { q.Options.CashFraction = 2 }},
+		{"annualFee", func(q *BacktestInput) { q.Options.AnnualFee = math.Inf(1) }},
+		{"equityAllocation", func(q *BacktestInput) { q.Options.EquityAllocation = &badShare }},
+	} {
+		q := in
+		tc.change(&q)
+		if _, err := h.BacktestJSON(q); err == nil || !strings.Contains(err.Error(), tc.field) {
+			t.Errorf("%s: got %v", tc.field, err)
+		}
+	}
+	for _, r := range []float64{-1.01, math.NaN(), math.Inf(1)} {
+		h.MonthlyReturns[1] = r
+		if _, err := h.BacktestJSON(in); err == nil || !strings.Contains(err.Error(), "monthlyReturns[1]") {
+			t.Errorf("return %v: got %v", r, err)
+		}
+	}
+}

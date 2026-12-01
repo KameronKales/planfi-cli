@@ -72,19 +72,34 @@ type BacktestResult struct {
 }
 
 func (h History) growthFactors(options BacktestOptions) ([]float64, error) {
+	if !finite(options.CashFraction) || options.CashFraction < 0 || options.CashFraction > 1 {
+		return nil, fmt.Errorf("cashFraction must be between 0 and 1")
+	}
+	if !finite(options.AnnualFee) || options.AnnualFee < 0 {
+		return nil, fmt.Errorf("annualFee must be finite and nonnegative")
+	}
 	equity := 1.0
 	if options.EquityAllocation != nil {
-		equity = min(1, max(0, *options.EquityAllocation))
+		equity = *options.EquityAllocation
+		if !finite(equity) || equity < 0 || equity > 1 {
+			return nil, fmt.Errorf("equityAllocation must be between 0 and 1")
+		}
 	}
-	invested := 1 - min(1, max(0, options.CashFraction))
+	invested := 1 - options.CashFraction
 	bonds := invested > 0 && equity < 1
 	if bonds && len(h.BondReturns) != len(h.MonthlyReturns) {
 		return nil, &quotes.MarketDataError{Message: "this portfolio uses bonds; supply one bondMonthlyReturns value per equity month or use an equity-only allocation"}
 	}
-	fee := jsPow(1+max(0, options.AnnualFee), 1.0/12) - 1
+	fee := jsPow(1+options.AnnualFee, 1.0/12) - 1
 	factors := make([]float64, len(h.MonthlyReturns))
 	for i, r := range h.MonthlyReturns {
+		if !finite(r) || r < -1 {
+			return nil, fmt.Errorf("monthlyReturns[%d] must be a finite return of at least -1", i)
+		}
 		if bonds {
+			if !finite(h.BondReturns[i]) || h.BondReturns[i] < -1 {
+				return nil, fmt.Errorf("bondMonthlyReturns[%d] must be a finite return of at least -1", i)
+			}
 			r = equity*r + (1-equity)*h.BondReturns[i]
 		}
 		r -= fee
@@ -194,7 +209,20 @@ func (h History) Backtest(input BacktestInput) *BacktestResult {
 	return r
 }
 
+func (input BacktestInput) validateAmounts() error {
+	if !finite(input.RetirementBalance) || input.RetirementBalance < 0 {
+		return fmt.Errorf("retirementBalance must be finite and nonnegative")
+	}
+	if !finite(input.AnnualSpending) || input.AnnualSpending < 0 {
+		return fmt.Errorf("annualSpending must be finite and nonnegative")
+	}
+	return nil
+}
+
 func (h History) backtest(ctx context.Context, input BacktestInput) (*BacktestResult, error) {
+	if err := input.validateAmounts(); err != nil {
+		return nil, err
+	}
 	if input.Options.ScenarioCount != nil && *input.Options.ScenarioCount <= 0 {
 		return nil, fmt.Errorf("scenarioCount must be at least 1")
 	}
@@ -278,7 +306,7 @@ func (h History) backtest(ctx context.Context, input BacktestInput) (*BacktestRe
 	}
 	result.AverageYearsLasted /= float64(count)
 	result.FailureRate = float64(count-result.SuccessfulScenarios) / float64(count) * 100
-	result.MedianYearsLasted = years[count/2]
+	result.MedianYearsLasted = (years[(count-1)/2] + years[count/2]) / 2
 	result.WorstCaseYears = years[0]
 	result.BestCaseYears = years[count-1]
 	result.Confidence95Years = years[int(float64(count)*0.05)]
