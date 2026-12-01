@@ -10,7 +10,7 @@ These commands assume PlanFi is on your PATH. From an extracted ZIP, use `./plan
 planfi invest
 ```
 
-Enter your age, retirement horizon, balances and contributions. Enter an annual investment return after inflation. For example, type `5` for a 5% real return. The starter projection reports balances and spending in today’s dollars. PlanFi prints projected net worth today, at retirement and at five-year intervals. Invest saves the scenario in the selected household store. Run the binary again to reopen it, or use `planfi invest start -plan second` to create another scenario. You can use Invest without entering any Budget data.
+Enter your age, retirement horizon, balances and contributions. Enter an annual investment return after inflation. For example, type `5` for a 5% real return or `-20` for a 20% loss. Plan files express those percentages as `0.05` and `-0.20`. The starter projection reports balances and spending in today’s dollars. PlanFi prints projected net worth today, at retirement and at five-year intervals. Invest saves the scenario in the selected household store. Run the binary again to reopen it, or use `planfi invest start -plan second` to create another scenario. You can use Invest without entering any Budget data.
 
 ## Change assumptions and compare scenarios
 
