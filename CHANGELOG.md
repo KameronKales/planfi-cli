@@ -1,5 +1,11 @@
 # PlanFi CLI
 
+## 0.1.0-rc.13
+
+### Patch Changes
+
+- 59d4395: Show the memory adapter in the Go quickstart and runnable household example. The CLI help and offline guides now show how to capture a JSON receipt, persist the result object, and replay every row from shell or Python.
+
 ## 0.1.0-rc.12
 
 ### Minor Changes
