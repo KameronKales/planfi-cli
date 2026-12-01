@@ -51,11 +51,11 @@ Run `planfi` for the welcome menu, or open either app directly.
 - **`planfi invest`** — Enter a baseline plan, change one assumption in a separate scenario, and compare the projections. Budget setup is optional. [Invest guide](docs/invest.md)
 - **`planfi review`** — Revisit a saved scenario, check where its balances came from, and save a dated review you can replay. [Monthly reviews](docs/review.md)
 
-Both apps can use the same local SQLite file. You choose whether to link Budget cash to an investment scenario. Run `planfi guide` for the guides built into your copy of PlanFi. [First session](docs/README.md) · [Walk through a linked household](docs/walkthrough.md) · [Accounts and transfers](docs/accounts.md) · [Storage and backups](docs/storage.md)
+Both apps share a household store. SQLite works out of the box. Set `PLANFI_DB` to a PostgreSQL URL to use a server, or supply your own store from Go. You choose whether to link Budget cash to an investment scenario. Run `planfi guide` for the guides built into your copy of PlanFi. [First session](docs/README.md) · [Walk through a linked household](docs/walkthrough.md) · [Accounts and transfers](docs/accounts.md) · [Storage and backups](docs/storage.md)
 
 ## Put a forecast in your app
 
-Go applications can import `github.com/KameronKales/planfi-cli/planning`. Call `planning.Forecast(ctx, plan, 12)` for typed monthly balances, or open a household to query the same SQLite budget and scenarios as the CLI. [Runnable Go program](examples/go-household/main.go) · [Operation contracts and money units](docs/operations.md)
+Go applications can import `github.com/KameronKales/planfi-cli/planning`. Call `planning.Forecast(ctx, plan, 12)` for typed monthly balances, or open a household to query the same budget and scenarios as the CLI. Embed an existing store with `planning.WithStore`. [Runnable Go program](examples/go-household/main.go) · [Operation contracts and money units](docs/operations.md)
 
 This pipeline sends a complete sample plan to the engine and returns a year of monthly balances as JSON.
 

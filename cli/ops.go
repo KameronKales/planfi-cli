@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"context"
@@ -6,12 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
-const opsUsage = `Usage: planfi [--json] [--db FILE] ops COMMAND
+const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   example           Print a typed sample request for forecast.
   forecast          Project a supplied plan, without a household database.
   saved-forecast    Project a saved household scenario.
@@ -21,7 +22,7 @@ const opsUsage = `Usage: planfi [--json] [--db FILE] ops COMMAND
   save-entry        Create or revise scheduled income or an expense.
   create-scenario   Save a new investment scenario.
 
-Supply one JSON document on stdin. Household operations require --db FILE.
+Supply one JSON document on stdin. Choose the household with --db TARGET or PLANFI_DB.
 Run planfi guide operations for the request fields, examples and money contract.
 `
 
@@ -62,7 +63,10 @@ func exampleForecast() forecastRequest {
 
 func withHousehold(ctx context.Context, path string, fn func(*planning.Household) (any, error)) (any, error) {
 	if path == "" {
-		return nil, errors.New("supply --db FILE for this household operation")
+		path = os.Getenv("PLANFI_DB")
+	}
+	if path == "" {
+		return nil, errors.New("supply --db or PLANFI_DB for this household operation")
 	}
 	h, err := planning.Open(ctx, path)
 	if err != nil {

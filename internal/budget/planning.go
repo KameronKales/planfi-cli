@@ -227,6 +227,6 @@ func (s budgetService) confirmMonthEnd(ctx context.Context, i closeInput) (Month
 		return MonthClose{}, err
 	}
 	// Capture the forecast and the new checkpoint against the very same plan.
-	close.Revision, err = s.saveSnapshot(ctx, "@close/"+i.Month, i.Revision, close, &p.snapshot)
+	close.Revision, err = s.save(ctx, "@close/"+i.Month, i.Revision, close)
 	return close, err
 }

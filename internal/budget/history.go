@@ -5,16 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"strconv"
 	"time"
-)
 
-func (s store) edit(ctx context.Context, query string, args ...any) (result, error) {
-	results, err := s.batch(ctx, false, [][]any{append([]any{query}, args...), {"UPDATE plan_history SET actor=?, at_ms=max(?,coalesce((SELECT at_ms FROM plan_history ORDER BY seq DESC LIMIT 1 OFFSET 1),(SELECT since_ms FROM history_start))) WHERE seq=(SELECT max(seq) FROM plan_history) AND changes()=1", "local", time.Now().UnixMilli()}})
-	if err != nil {
-		return result{}, err
-	}
-	return results[0], nil
-}
+	"github.com/KameronKales/planfi-cli/internal/storage"
+)
 
 type historyInput struct {
 	Month string `json:"month" jsonschema:"Month whose closing cash to explain, YYYY-MM."`
@@ -49,11 +44,9 @@ func historyClosing(records map[string]string, month string) (*int64, error) {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	rows := make([][]json.RawMessage, 0, len(ids))
+	rows := make([]planRow, 0, len(ids))
 	for _, id := range ids {
-		key, _ := json.Marshal(id)
-		payload, _ := json.Marshal(records[id])
-		rows = append(rows, []json.RawMessage{key, json.RawMessage(`""`), payload})
+		rows = append(rows, planRow{id, record{Payload: records[id]}})
 	}
 	p, err := decodePlan(rows)
 	if err != nil {
@@ -87,58 +80,79 @@ func (s budgetService) forecastHistory(ctx context.Context, i historyInput) (For
 			return ForecastHistory{}, errors.New("since must include a date, time and UTC offset")
 		}
 	}
-	// Read the boundary, records at that boundary, and the next page atomically.
-	// For a changed record its first subsequent OLD value is its boundary value.
-	boundary := "(SELECT coalesce(max(seq),0) FROM plan_history WHERE at_ms<=?)"
-	var arg any = cutoff.UnixMilli()
-	if i.After != nil {
-		boundary = "?"
-		arg = *i.After
+	start, err := storage.Get[inception](s.tx, storage.K("start", "1"))
+	if errors.Is(err, storage.ErrNotFound) {
+		start.Since = time.Now().UnixMilli()
+	} else if err != nil {
+		return ForecastHistory{}, err
 	}
-	startSQL := `WITH later AS (SELECT id,min(seq) AS first FROM plan_history WHERE seq>` + boundary + ` GROUP BY id)
-	SELECT id,payload FROM plan WHERE id NOT IN (SELECT id FROM later)
-	UNION ALL SELECT h.id,h.old_payload FROM later JOIN plan_history h ON h.seq=later.first WHERE h.old_payload IS NOT NULL`
-	res, err := s.batch(ctx, true, [][]any{
-		{"SELECT since_ms," + boundary + ",(SELECT coalesce(max(seq),0) FROM plan_history) FROM history_start", arg},
-		{startSQL, arg},
-		{"SELECT seq,at_ms,actor,id,old_payload,new_payload FROM plan_history WHERE seq>" + boundary + " ORDER BY seq LIMIT ?", arg, i.Limit + 1},
-	})
+	history, err := storage.Scan(s.tx, "history")
 	if err != nil {
 		return ForecastHistory{}, err
 	}
-	var start, seq, latest int64
-	meta := res[0].Values
-	if len(meta) != 1 || len(meta[0]) != 3 || json.Unmarshal(meta[0][0], &start) != nil || json.Unmarshal(meta[0][1], &seq) != nil || json.Unmarshal(meta[0][2], &latest) != nil {
-		return ForecastHistory{}, errDatabase
+	var seq, latest int64
+	if i.After != nil {
+		seq = *i.After
+	}
+	records := map[string]string{}
+	current, err := storage.Scan(s.tx, "budget")
+	if err != nil {
+		return ForecastHistory{}, err
+	}
+	for _, row := range current {
+		var v record
+		if err := json.Unmarshal(row.Value, &v); err != nil {
+			return ForecastHistory{}, err
+		}
+		records[row.Parts[0]] = v.Payload
+	}
+	type change struct {
+		seq int64
+		e   audit
+	}
+	var pending []change
+	for _, row := range history {
+		n, err := strconv.ParseInt(row.Parts[0], 10, 64)
+		if err != nil {
+			return ForecastHistory{}, err
+		}
+		latest = n
+		var e audit
+		if err := json.Unmarshal(row.Value, &e); err != nil {
+			return ForecastHistory{}, err
+		}
+		if i.After == nil && e.At <= cutoff.UnixMilli() {
+			seq = n
+			pending = pending[:0]
+		}
+		if n > seq {
+			pending = append(pending, change{n, e})
+		}
 	}
 	if seq > latest {
 		return ForecastHistory{}, errors.New("sequence is ahead of the saved plan")
 	}
-	out := ForecastHistory{Month: i.Month, TrackingSince: time.UnixMilli(start).UTC().Format(time.RFC3339Nano), Next: seq, Changes: []ForecastChange{}}
-	records := map[string]string{}
-	for _, row := range res[1].Values {
-		var id, data string
-		if len(row) != 2 || json.Unmarshal(row[0], &id) != nil || json.Unmarshal(row[1], &data) != nil {
-			return ForecastHistory{}, errDatabase
+	for j := len(pending) - 1; j >= 0; j-- {
+		e := pending[j].e
+		if e.Old == nil {
+			delete(records, e.ID)
+		} else {
+			records[e.ID] = *e.Old
 		}
-		records[id] = data
 	}
+	out := ForecastHistory{Month: i.Month, TrackingSince: time.UnixMilli(start.Since).UTC().Format(time.RFC3339Nano), Next: seq, Changes: []ForecastChange{}}
 	out.Start, err = historyClosing(records, i.Month)
 	if err != nil {
 		return ForecastHistory{}, err
 	}
 	out.End = out.Start
-	for n, row := range res[2].Values {
+	for n, item := range pending {
 		if n == i.Limit {
 			out.More = true
 			break
 		}
-		var c ForecastChange
-		var at int64
-		var old, next *string
-		if len(row) != 6 || json.Unmarshal(row[0], &c.Sequence) != nil || json.Unmarshal(row[1], &at) != nil || json.Unmarshal(row[2], &c.Actor) != nil || json.Unmarshal(row[3], &c.ID) != nil || json.Unmarshal(row[4], &old) != nil || json.Unmarshal(row[5], &next) != nil {
-			return ForecastHistory{}, errDatabase
-		}
+		c := ForecastChange{Sequence: item.seq, ID: item.e.ID, Actor: item.e.Actor}
+		at, old, next := item.e.At, item.e.Old, item.e.New
 		c.At = time.UnixMilli(at).UTC().Format(time.RFC3339Nano)
 		c.Operation = "create"
 		if old != nil {

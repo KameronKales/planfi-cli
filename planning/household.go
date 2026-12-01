@@ -2,13 +2,13 @@ package planning
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
 	"time"
 
 	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/invest"
@@ -20,11 +20,11 @@ import (
 var ErrRevisionConflict = budget.ErrRevisionConflict
 
 // ErrScenarioNotFound is returned by Review when the selected scenario is missing.
-var ErrScenarioNotFound = sql.ErrNoRows
+var ErrScenarioNotFound = household.ErrNotFound
 
-// Household is a local SQLite household. Use one explicit path per household.
+// Household runs financial operations against one transactional store.
 type Household struct {
-	db   *sql.DB
+	db   household.Store
 	path string
 }
 
@@ -34,33 +34,39 @@ func Open(ctx context.Context, path string) (*Household, error) {
 		return nil, err
 	}
 	if strings.TrimSpace(path) == "" {
-		return nil, errors.New("supply a household database path")
+		return nil, errors.New("supply a household file path or store URL")
 	}
-	db, err := storage.Open(ctx, path)
+	db, err := storage.OpenStore(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	return &Household{db: db, path: path}, nil
+	return &Household{db: db, path: storage.Display(path)}, nil
 }
 
 // Close releases this household's database connections.
 func (h *Household) Close() error { return h.db.Close() }
 
-func transaction[T any](ctx context.Context, db *sql.DB, fn func(*sql.Tx) (T, error)) (T, error) {
-	var zero T
-	tx, err := db.BeginTx(ctx, nil)
+// WithStore attaches a caller-supplied store. The household takes ownership of Close.
+func WithStore(s household.Store) (*Household, error) {
+	if s == nil {
+		return nil, errors.New("supply a household store")
+	}
+	return &Household{db: s, path: "injected"}, nil
+}
+
+// RegisterStore makes an application-defined URL scheme available to Open.
+func RegisterStore(scheme string, open func(context.Context, string) (household.Store, error)) error {
+	return storage.Register(scheme, open)
+}
+
+func transaction[T any, Tx any](ctx context.Context, run func(context.Context, func(Tx) error) error, fn func(Tx) (T, error)) (T, error) {
+	var result T
+	err := run(ctx, func(tx Tx) error { var e error; result, e = fn(tx); return e })
 	if err != nil {
+		var zero T
 		return zero, err
 	}
-	defer tx.Rollback()
-	v, err := fn(tx)
-	if err != nil {
-		return zero, err
-	}
-	if err = tx.Commit(); err != nil {
-		return zero, err
-	}
-	return v, nil
+	return result, nil
 }
 
 // CreateScenario saves a new baseline. Reusing an existing ID returns an error.
@@ -80,7 +86,7 @@ func (h *Household) CreateScenarioDocument(ctx context.Context, id string, plan 
 	if _, err := validation.Parse("NetWorthInputSchema", plan); err != nil {
 		return err
 	}
-	_, err := transaction(ctx, h.db, func(tx *sql.Tx) (struct{}, error) {
+	_, err := transaction(ctx, h.db.Update, func(tx household.Writer) (struct{}, error) {
 		return struct{}{}, storage.Write(tx, storage.Scenario{ID: id, Input: plan}, id)
 	})
 	return err
@@ -89,7 +95,7 @@ func (h *Household) CreateScenarioDocument(ctx context.Context, id string, plan 
 // SetOpeningCash sets cash before the date's scheduled postings. Pass an empty
 // revision to create, or the last returned revision to replace an existing balance.
 func (h *Household) SetOpeningCash(ctx context.Context, date string, amount USD, revision string) (string, error) {
-	return transaction(ctx, h.db, func(tx *sql.Tx) (string, error) {
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (string, error) {
 		return budget.OpeningCash(ctx, tx, budget.Balance{Date: date, Cents: amount.Cents()}, revision)
 	})
 }
@@ -133,7 +139,7 @@ func (e *Entry) UnmarshalJSON(b []byte) error {
 
 // SaveEntry creates or revises a schedule. Supply its returned revision when editing it.
 func (h *Household) SaveEntry(ctx context.Context, e Entry, revision string) (string, error) {
-	return transaction(ctx, h.db, func(tx *sql.Tx) (string, error) {
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (string, error) {
 		return budget.WriteEntry(ctx, tx, budget.Entry{
 			ID: e.ID, Name: e.Name, Kind: string(e.Kind), Frequency: string(e.Frequency),
 			Start: e.StartDate, End: e.EndDate, Amount: e.Amount.Cents(), PayDays: e.PayDays,
@@ -157,7 +163,7 @@ func (h *Household) MonthlyBudget(ctx context.Context, month string) (BudgetMont
 	if _, err := time.Parse("2006-01", month); err != nil {
 		return BudgetMonth{}, errors.New("month must be YYYY-MM")
 	}
-	return transaction(ctx, h.db, func(tx *sql.Tx) (BudgetMonth, error) {
+	return transaction(ctx, h.db.View, func(tx household.Reader) (BudgetMonth, error) {
 		m, err := budget.Overview(ctx, tx, month)
 		return BudgetMonth{Month: m.Month, Opening: observed(m.Opening), Closing: observed(m.Closing), Income: USDFromCents(m.Income), Expenses: USDFromCents(m.Expenses), NetChange: USDFromCents(m.Net)}, err
 	})
@@ -182,7 +188,7 @@ func (h *Household) Review(ctx context.Context, scenario, asOf string) (Review, 
 	if strings.TrimSpace(scenario) == "" {
 		return Review{}, errors.New("scenario is required")
 	}
-	return transaction(ctx, h.db, func(tx *sql.Tx) (Review, error) {
+	return transaction(ctx, h.db.View, func(tx household.Reader) (Review, error) {
 		r, err := invest.PreviewReview(tx, h.path, scenario, asOf, engine.Version())
 		if err != nil {
 			return Review{}, err
@@ -216,7 +222,7 @@ func (h *Household) Forecast(ctx context.Context, scenario string, months int) (
 		plan    json.RawMessage
 		history engine.History
 	}
-	snapshot, err := transaction(ctx, h.db, func(tx *sql.Tx) (inputs, error) {
+	snapshot, err := transaction(ctx, h.db.View, func(tx household.Reader) (inputs, error) {
 		plan, history, err := invest.ScenarioInputs(tx, h.path, scenario)
 		return inputs{plan, history}, err
 	})

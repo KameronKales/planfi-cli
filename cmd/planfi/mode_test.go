@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/KameronKales/planfi-cli/cli"
 )
 
 type unreadableInput struct{ t *testing.T }
@@ -42,7 +44,7 @@ func TestPromptFreeCommandsDoNotReadOrCreateHousehold(t *testing.T) {
 	} {
 		var out bytes.Buffer
 		args := append([]string{"--json", "--db", db}, tc.args...)
-		err := run(context.Background(), args, unreadableInput{t}, &out)
+		err := cli.Run(context.Background(), args, unreadableInput{t}, &out)
 		var e envelope
 		if dec := json.Unmarshal(out.Bytes(), &e); dec != nil || e.APIVersion != 1 || e.OK != tc.ok || (err == nil) != tc.ok || !tc.ok && (e.Error == nil || e.Error.Code != tc.code) {
 			t.Fatalf("%v: %v %s", tc.args, err, out.String())

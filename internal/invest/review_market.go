@@ -2,7 +2,6 @@ package invest
 
 import (
 	"crypto/sha256"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
@@ -55,7 +55,7 @@ func heldSymbols(plan []byte) ([]string, error) {
 	return out, nil
 }
 
-func captureReviewMarket(tx *sql.Tx, r *review, date time.Time, maxAge int) (engine.History, []byte, error) {
+func captureReviewMarket(tx storage.Reader, r *review, date time.Time, maxAge int) (engine.History, []byte, error) {
 	var h engine.History
 	symbols, err := heldSymbols(r.Input)
 	if err != nil {
@@ -63,8 +63,10 @@ func captureReviewMarket(tx *sql.Tx, r *review, date time.Time, maxAge int) (eng
 	}
 	for _, sym := range symbols {
 		q := quoteObservation{Symbol: sym}
-		err = tx.QueryRow("SELECT price_usd,as_of,source FROM quote WHERE symbol=?", sym).Scan(&q.Price, &q.AsOf, &q.Source)
-		if errors.Is(err, sql.ErrNoRows) {
+		saved, e := storage.Get[storage.Quote](tx, storage.K("quote", sym))
+		err = e
+		q.Price, q.AsOf, q.Source = saved.Price, saved.AsOf, saved.Source
+		if errors.Is(err, storage.ErrNotFound) {
 			return h, nil, fmt.Errorf("missing quote for %s; record a dated price with planfi invest quote -as-of DATE %s PRICE", sym, sym)
 		}
 		if err != nil {
@@ -88,9 +90,10 @@ func captureReviewMarket(tx *sql.Tx, r *review, date time.Time, maxAge int) (eng
 		}
 		r.Quotes = append(r.Quotes, q)
 	}
-	var raw []byte
-	err = tx.QueryRow("SELECT provider,payload FROM reference_data WHERE kind='history'").Scan(&r.HistorySource, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
+	ref, err := storage.Get[storage.Reference](tx, storage.K("reference", "history"))
+	raw := ref.Payload
+	r.HistorySource = ref.Provider
+	if errors.Is(err, storage.ErrNotFound) {
 		raw = bundledMarket
 		r.HistorySource = "bundled"
 	} else if err != nil {

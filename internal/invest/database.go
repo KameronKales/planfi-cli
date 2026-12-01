@@ -2,7 +2,7 @@ package invest
 
 import (
 	"context"
-	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,31 +15,26 @@ import (
 )
 
 type app struct {
+	ctx    context.Context
 	dbPath string
 	mode   cli.Mode
 }
 
-func (a app) transaction(fn func(*sql.Tx) error) error {
-	ctx := context.Background()
-	db, err := storage.Open(ctx, a.dbPath)
+func (a app) transaction(fn func(storage.Writer) error) error {
+	return storage.Update(a.ctx, a.dbPath, fn)
+}
+
+func (a app) view(fn func(storage.Reader) error) error {
+	db, err := storage.OpenStore(a.ctx, a.dbPath)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err = fn(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return db.View(a.ctx, fn)
 }
-
 func (a app) load(id string, resolveCash bool) (storage.Scenario, error) {
 	var s storage.Scenario
-	err := a.transaction(func(tx *sql.Tx) error {
+	err := a.view(func(tx storage.Reader) error {
 		var err error
 		s, err = resolvedScenario(tx, id, resolveCash)
 		return err
@@ -47,13 +42,13 @@ func (a app) load(id string, resolveCash bool) (storage.Scenario, error) {
 	return s, err
 }
 
-func resolvedScenario(tx *sql.Tx, id string, resolveCash bool) (storage.Scenario, error) {
+func resolvedScenario(tx storage.Reader, id string, resolveCash bool) (storage.Scenario, error) {
 	resolved, err := storage.Resolve(tx, id)
 	if err != nil {
 		return storage.Scenario{}, err
 	}
 	s, err := storage.Read(tx, resolved)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, storage.ErrNotFound) {
 		return s, &missingScenario{id: resolved}
 	}
 	if err != nil || !resolveCash {
@@ -71,7 +66,7 @@ func resolvedScenario(tx *sql.Tx, id string, resolveCash bool) (storage.Scenario
 }
 
 func (a app) save(s storage.Scenario) error {
-	return a.transaction(func(tx *sql.Tx) error { return storage.Write(tx, s, s.ID) })
+	return a.transaction(func(tx storage.Writer) error { return storage.Write(tx, s, s.ID) })
 }
 
 func legacyFile(name string) (string, error) {
@@ -99,15 +94,15 @@ func (a app) checkLegacy(name string) error {
 	return err
 }
 
-func (a app) checkLegacyPrices(tx *sql.Tx) error {
+func (a app) checkLegacyPrices(tx storage.Reader) error {
 	if a.dbPath != "" || os.Getenv("PLANFI_DB") != "" {
 		return nil
 	}
-	var imported bool
-	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM import_receipt WHERE kind='prices')").Scan(&imported); err != nil {
+	rows, err := tx.Scan("v1/receipt", storage.ScanOptions{Prefix: []string{"prices"}, Limit: 1})
+	if err != nil {
 		return err
 	}
-	if imported {
+	if len(rows) > 0 {
 		return nil
 	}
 	return a.checkLegacy("prices.json")
@@ -115,7 +110,7 @@ func (a app) checkLegacyPrices(tx *sql.Tx) error {
 
 type missingScenario struct{ id string }
 
-func (e *missingScenario) Unwrap() error { return sql.ErrNoRows }
+func (e *missingScenario) Unwrap() error { return storage.ErrNotFound }
 
 func (e *missingScenario) Error() string {
 	return fmt.Sprintf("scenario %q was not found; use planfi data list to see saved IDs or planfi invest start to create a plan", e.id)
@@ -123,20 +118,19 @@ func (e *missingScenario) Error() string {
 
 func (a app) plans() ([]model, error) {
 	plans := []model{}
-	err := a.transaction(func(tx *sql.Tx) error {
-		rows, err := tx.Query("SELECT id,name FROM scenario ORDER BY id")
+	err := a.view(func(tx storage.Reader) error {
+		rows, err := storage.Scan(tx, "scenario")
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var m model
-			if err := rows.Scan(&m.ID, &m.Name); err != nil {
+		for _, r := range rows {
+			var h storage.ScenarioHeader
+			if err := json.Unmarshal(r.Value, &h); err != nil {
 				return err
 			}
-			plans = append(plans, m)
+			plans = append(plans, model{ID: r.Parts[0], Name: h.Name})
 		}
-		return rows.Err()
+		return nil
 	})
 	return plans, err
 }

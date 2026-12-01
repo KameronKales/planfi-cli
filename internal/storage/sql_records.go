@@ -1,0 +1,238 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/KameronKales/planfi-cli/household"
+)
+
+// The SQLite adapter maps logical records to the existing relational schema.
+// Column names are static; all key components and values are bound parameters.
+type relation struct {
+	table        string
+	keys, fields []string
+	blobs        string
+}
+
+func table(name, keys, values, blobs string) relation {
+	return relation{name, strings.Fields(keys), strings.Fields(values), blobs}
+}
+
+var relations = map[string]relation{
+	"v1/scenario":   table("scenario", "id", "name revision budget_cash_source", ""),
+	"v1/assumption": table("scenario_assumption", "scenario_id field", "value", ""),
+	"v1/account":    table("scenario_account", "scenario_id kind", "assumptions", ""),
+	"v1/budget":     table("plan", "id", "revision payload", ""),
+	"v1/start":      table("history_start", "singleton", "since_ms", ""),
+	"v1/history":    table("plan_history", "seq", "at_ms actor id old_payload new_payload", ""),
+	"v1/quote":      table("quote", "symbol", "price_usd as_of source", ""),
+	"v1/reference":  table("reference_data", "kind", "provider loaded_at payload", "payload"),
+	"v1/receipt":    table("import_receipt", "kind target sha256", "", ""),
+	"v1/original":   table("browser_backup", "sha256", "original", "original"),
+	"v1/dataset":    table("review_dataset", "digest", "payload", "payload"),
+	"v1/review":     table("household_review", "scenario_id as_of", "history_digest report", "report"),
+	"v1/transfer":   table("account_transfer", "id", "scenario_id posted_on from_account to_account amount_cents", ""),
+	"v1/statement":  table("brokerage_statement", "scenario_id as_of", "statement_json", ""),
+}
+
+type sqliteStore struct{ db *sql.DB }
+
+func (s *sqliteStore) Close() error { return s.db.Close() }
+func (s *sqliteStore) View(ctx context.Context, fn func(Reader) error) error {
+	return s.run(ctx, func(t sqliteRecords) error { return fn(struct{ Reader }{t}) })
+}
+func (s *sqliteStore) Update(ctx context.Context, fn func(Writer) error) error {
+	return s.run(ctx, func(t sqliteRecords) error { return fn(t) })
+}
+func (s *sqliteStore) run(ctx context.Context, fn func(sqliteRecords) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = fn(sqliteRecords{tx, ctx, Version}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type sqliteRecords struct {
+	tx      *sql.Tx
+	ctx     context.Context
+	version int
+}
+
+func conditions(keys []string, n int) string {
+	if n == 0 {
+		return ""
+	}
+	return " WHERE " + strings.Join(keys[:n], "=? AND ") + "=?"
+}
+func arguments(parts []string) []any {
+	a := make([]any, len(parts))
+	for i := range parts {
+		a[i] = parts[i]
+	}
+	return a
+}
+func (t sqliteRecords) Get(k Key) ([]byte, error) {
+	r, ok := relations[k.Collection]
+	if !ok || len(k.Parts) != len(r.keys) {
+		return nil, errors.New("invalid household key")
+	}
+	rows, err := t.Scan(k.Collection, ScanOptions{Prefix: k.Parts, Limit: 1})
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, ErrNotFound
+	}
+	return rows[0].Value, nil
+}
+func (t sqliteRecords) Scan(name string, o ScanOptions) ([]household.Record, error) {
+	prefix, reverse, limit := o.Prefix, o.Reverse, o.Limit
+	r, ok := relations[name]
+	if !ok || len(prefix) > len(r.keys) || limit < 0 || len(o.After) != 0 && len(o.After) != len(r.keys) {
+		return nil, errors.New("invalid household scan")
+	}
+	direction := " ASC"
+	if reverse {
+		direction = " DESC"
+	}
+	columns := append(append([]string{}, r.keys...), r.fields...)
+	selectCols := append([]string(nil), columns...)
+	if name == "v1/scenario" && t.version < 2 {
+		selectCols[len(selectCols)-1] = "NULL"
+	}
+	if name == "v1/quote" && t.version < 3 {
+		selectCols[len(selectCols)-2] = "NULL"
+		selectCols[len(selectCols)-1] = "'legacy'"
+	}
+	q := "SELECT " + strings.Join(selectCols, ",") + " FROM " + r.table + conditions(r.keys, len(prefix))
+	args := arguments(prefix)
+	if len(o.After) > 0 {
+		join := " WHERE "
+		if len(prefix) > 0 {
+			join = " AND "
+		}
+		op := ">"
+		if reverse {
+			op = "<"
+		}
+		q += join + "(" + strings.Join(r.keys, ",") + ")" + op + "(" + strings.TrimSuffix(strings.Repeat("?,", len(r.keys)), ",") + ")"
+		args = append(args, arguments(o.After)...)
+	}
+	q += " ORDER BY " + strings.Join(r.keys, direction+",") + direction
+	if limit > 0 {
+		q += " LIMIT " + strconv.Itoa(limit)
+	}
+	rows, err := t.tx.QueryContext(t.ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Record{}
+	for rows.Next() {
+		cells := make([]any, len(columns))
+		ptr := make([]any, len(columns))
+		for i := range cells {
+			ptr[i] = &cells[i]
+		}
+		if err = rows.Scan(ptr...); err != nil {
+			return nil, err
+		}
+		parts := make([]string, len(r.keys))
+		for i := range parts {
+			parts[i] = fmt.Sprint(cells[i])
+		}
+		if name == "v1/history" {
+			parts[0] = fmt.Sprintf("%020d", cells[0])
+		}
+		fields := make(map[string]any, len(r.fields))
+		for i, f := range r.fields {
+			fields[f] = cells[len(parts)+i]
+		}
+		value, err := json.Marshal(fields)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Record{Parts: parts, Value: value})
+	}
+	return out, rows.Err()
+}
+func (t sqliteRecords) Put(k Key, value []byte) error {
+	r, ok := relations[k.Collection]
+	if !ok || len(k.Parts) != len(r.keys) {
+		return errors.New("invalid household key")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(value, &fields); err != nil {
+		return err
+	}
+	cols := append(append([]string{}, r.keys...), r.fields...)
+	args := arguments(k.Parts)
+	updates := []string{}
+	for _, f := range r.fields {
+		var v any
+		if raw := fields[f]; raw != nil {
+			if f == r.blobs {
+				var b []byte
+				if err := json.Unmarshal(raw, &b); err != nil {
+					return err
+				}
+				v = b
+			} else {
+				d := json.NewDecoder(strings.NewReader(string(raw)))
+				d.UseNumber()
+				if err := d.Decode(&v); err != nil {
+					return err
+				}
+				if n, ok := v.(json.Number); ok {
+					v = n.String()
+				}
+			}
+		}
+		args = append(args, v)
+		updates = append(updates, f+"=excluded."+f)
+	}
+	q := "INSERT INTO " + r.table + "(" + strings.Join(cols, ",") + ") VALUES(" + strings.TrimSuffix(strings.Repeat("?,", len(cols)), ",") + ") ON CONFLICT(" + strings.Join(r.keys, ",") + ") DO "
+	if len(updates) == 0 {
+		q += "NOTHING"
+	} else {
+		q += "UPDATE SET " + strings.Join(updates, ",")
+	}
+	return t.execRecord(k, q, args...)
+}
+func (t sqliteRecords) Delete(k Key) error {
+	r, ok := relations[k.Collection]
+	if !ok || len(k.Parts) != len(r.keys) {
+		return errors.New("invalid household key")
+	}
+	return t.execRecord(k, "DELETE FROM "+r.table+conditions(r.keys, len(k.Parts)), arguments(k.Parts)...)
+}
+
+// Legacy SQLite files audit direct table edits with triggers. Store operations
+// write the portable audit record in the same transaction. Remove the implicit
+// row produced by this statement so one record write changes exactly one key.
+func (t sqliteRecords) execRecord(k Key, q string, args ...any) error {
+	var before int64
+	if k.Collection == "v1/budget" {
+		if err := t.tx.QueryRowContext(t.ctx, "SELECT coalesce(max(seq),0) FROM plan_history").Scan(&before); err != nil {
+			return err
+		}
+	}
+	if _, err := t.tx.ExecContext(t.ctx, q, args...); err != nil {
+		return err
+	}
+	if k.Collection == "v1/budget" {
+		_, err := t.tx.ExecContext(t.ctx, "DELETE FROM plan_history WHERE seq>?", before)
+		return err
+	}
+	return nil
+}

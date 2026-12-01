@@ -39,6 +39,9 @@ func Path(path string) (string, error) {
 	if path == "" {
 		path = os.Getenv("PLANFI_DB")
 	}
+	if Scheme(path) != "" {
+		return path, nil
+	}
 	if path != "" {
 		return filepath.Abs(path)
 	}
@@ -60,6 +63,9 @@ func Path(path string) (string, error) {
 }
 
 func Open(ctx context.Context, path string) (*sql.DB, error) {
+	if Scheme(path) != "" {
+		return nil, errors.New("a SQLite file path is required")
+	}
 	absolute, err := Path(path)
 	if err != nil {
 		return nil, err

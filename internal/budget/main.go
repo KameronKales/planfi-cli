@@ -9,11 +9,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"github.com/KameronKales/planfi-cli/internal/cli"
-	"github.com/KameronKales/planfi-cli/internal/storage"
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 type command struct {
@@ -84,7 +85,7 @@ func RunMode(ctx context.Context, args []string, stdin io.Reader, out io.Writer,
 		flags.SetOutput(out)
 	}
 	flags.Usage = func() { help(flags.Output()) }
-	dbPath := flags.String("db", "", "Local SQLite database")
+	dbPath := flags.String("db", "", "Household file path or PostgreSQL URL")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -146,22 +147,13 @@ func RunMode(ctx context.Context, args []string, stdin io.Reader, out io.Writer,
 	if len(raw) == 0 || raw[0] != '{' || !json.Valid(raw) {
 		return errors.New("expected one JSON object")
 	}
-	db, err := storage.Open(ctx, *dbPath)
+	var value any
+	err = storage.Update(ctx, *dbPath, func(tx storage.Writer) error {
+		var e error
+		value, e = cmd.call(ctx, budgetService{store{tx}}, raw)
+		return e
+	})
 	if err != nil {
-		return err
-	}
-	defer db.Close()
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	service := budgetService{store{tx}}
-	value, err := cmd.call(ctx, service, raw)
-	if err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
 		return err
 	}
 	enc := json.NewEncoder(out)

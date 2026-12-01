@@ -21,9 +21,9 @@ The sample returns 13 rows. Month 0 opens at $30,000.00 and month 12 closes at $
 
 | Change | Start here | Check |
 | --- | --- | --- |
-| A command or application-facing operation | `cmd/planfi/main.go` dispatches commands. `cmd/planfi/ops.go` decodes typed requests and calls the public `planning` package. | `cmd/planfi/operations_test.go` exercises real commands, writes and projections. |
+| A command or application-facing operation | `cli/run.go` dispatches commands. `cli/ops.go` decodes typed requests and calls the public `planning` package. | `cmd/planfi/operations_test.go` exercises real commands, writes and projections. |
 | Investment forecasts or specialist calculations | The module root contains the forecast engine. `internal/invest` loads scenario, quote and history inputs. Follow the formula workflow in [CONTRIBUTING.md](CONTRIBUTING.md). | Check opening and projected values against independently calculated examples. |
-| Bills, income or reconciliation | `internal/budget` owns schedules, monthly balances and revision checks. `internal/storage` owns the shared SQLite schema. | Exercise missing cash, known zero, month boundaries and stale revisions where relevant. |
+| Bills, income or reconciliation | `internal/budget` owns schedules, monthly balances and revision checks. `household/store.go` defines the transactional storage contract. SQLite and PostgreSQL are adapters. | Exercise missing cash, known zero, month boundaries and stale revisions where relevant. |
 | A quote provider | Implement `quotes.Provider` in an adapter. See `internal/marketdata/providers.go` and `cmd/planfi/provider_contract_test.go`. | Use a local fake provider and verify saved observations work offline. |
 
 ## Add a planning feature
@@ -31,7 +31,7 @@ The sample returns 13 rows. Month 0 opens at $30,000.00 and month 12 closes at $
 1. Identify the owning package in the table. Keep the calculation there so the Go library and CLI use the same implementation.
 2. For new typed operations, use `planning.USD` for monetary inputs and outputs. Use `planning.Balance` when a balance can be unknown. Keep zero observable. The wire formats, rounding rule and legacy report units are in [docs/operations.md](docs/operations.md).
 3. Test an independently derived result at the public entry point. For a change spanning Budget and Invest, pass the same non-round dollar amount through a stored household, CLI JSON and the Go API. Check an invalid request as well.
-4. For a schema upgrade, register the next ordered SQL migration in `internal/storage/db.go` and exercise an existing database in `internal/storage/db_test.go`. Invest can run independently of Budget.
+4. Keep financial calculations in the engine. Exercise a storage change with the memory, SQLite and PostgreSQL household tests in `cmd/planfi/store_test.go`. Set `PLANFI_TEST_POSTGRES` to run against a test server with database creation rights. For a SQLite schema upgrade, register the next ordered SQL migration in `internal/storage/db.go` and exercise an existing database in `internal/storage/db_test.go`. Invest can run independently of Budget.
 5. Update the relevant offline guide in `docs` and its runnable example when behavior changes. Add new distributable source files, test fixtures and docs to `release-files.txt`. Use the Changesets process in [CONTRIBUTING.md](CONTRIBUTING.md) for user-facing changes.
 
 ## Focused checks

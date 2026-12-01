@@ -1,7 +1,6 @@
 package invest
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -24,12 +23,16 @@ func cashAmount(cents int64) string {
 
 // The ledger covers transfers posted here. Brokerage inputs retain the latest
 // posting date when a scenario is forked or exported without its ledger.
-func checkBudgetAlignment(tx *sql.Tx, s storage.Scenario, kind, asOf string) error {
-	var recorded string
-	err := tx.QueryRow(`SELECT coalesce(max(posted_on),'') FROM account_transfer
-		WHERE scenario_id=? AND (from_account='budget' OR to_account='budget')`, s.ID).Scan(&recorded)
+func checkBudgetAlignment(tx storage.Reader, s storage.Scenario, kind, asOf string) error {
+	rows, err := transfers(tx, s.ID)
 	if err != nil {
 		return err
+	}
+	var recorded string
+	for _, t := range rows {
+		if t.From == "budget" || t.To == "budget" {
+			recorded = max(recorded, t.Date)
+		}
 	}
 	var plan struct {
 		Stocks struct{ BudgetTransferAsOf string }
@@ -52,7 +55,7 @@ func checkBudgetAlignment(tx *sql.Tx, s storage.Scenario, kind, asOf string) err
 	return nil
 }
 
-func checkBudgetSnapshot(tx *sql.Tx, s storage.Scenario) error {
+func checkBudgetSnapshot(tx storage.Reader, s storage.Scenario) error {
 	if snapshot := observationFrom(s.Input); snapshot != nil {
 		return checkBudgetAlignment(tx, s, snapshot.Kind, snapshot.AsOf)
 	}
@@ -61,7 +64,7 @@ func checkBudgetSnapshot(tx *sql.Tx, s storage.Scenario) error {
 
 // A forecast gets an in-memory override. The saved independent assumption
 // survives linking and unlinking, including unrelated edits made while linked.
-func applyCash(tx *sql.Tx, s *storage.Scenario, selector string, obs budget.CashObservation) error {
+func applyCash(tx storage.Reader, s *storage.Scenario, selector string, obs budget.CashObservation) error {
 	if err := checkBudgetAlignment(tx, *s, obs.Kind, obs.AsOf); err != nil {
 		return err
 	}
@@ -121,13 +124,13 @@ func (a app) useBudgetCash(args []string, out io.Writer) error {
 		Linked      bool             `json:"linked"`
 		Observation *cashObservation `json:"observation"`
 	}
-	err := a.transaction(func(tx *sql.Tx) error {
+	err := a.transaction(func(tx storage.Writer) error {
 		scenario, err := storage.Resolve(tx, *id)
 		if err != nil {
 			return err
 		}
 		s, err := storage.Read(tx, scenario)
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, storage.ErrNotFound) {
 			return errors.New("create or import the Invest scenario first")
 		}
 		if err != nil {
@@ -139,7 +142,7 @@ func (a app) useBudgetCash(args []string, out io.Writer) error {
 			if err := checkBudgetSnapshot(tx, s); err != nil {
 				return err
 			}
-			if _, err = tx.Exec("UPDATE scenario SET budget_cash_source=NULL,revision=revision+1 WHERE id=? AND budget_cash_source IS NOT NULL", s.ID); err != nil {
+			if err = storage.Link(tx, s.ID, ""); err != nil {
 				return err
 			}
 			message = fmt.Sprintf("Scenario %s uses its own cash assumption.", s.ID)
@@ -170,7 +173,7 @@ func (a app) useBudgetCash(args []string, out io.Writer) error {
 		case *status:
 			action = "Linked"
 		case *link:
-			_, err = tx.Exec("UPDATE scenario SET budget_cash_source=?,revision=revision+1 WHERE id=?", *month, s.ID)
+			err = storage.Link(tx, s.ID, *month)
 			action = "Linked"
 		default:
 			s.CashSource = ""

@@ -42,7 +42,6 @@ type SavedBalance struct {
 type Plan struct {
 	Transfers  []Transfer `json:"transfers,omitempty"`
 	cursor     int64
-	snapshot   string
 	Closes     []MonthClose    `json:"month_end_checks"`
 	Allowances []CardAllowance `json:"card_allowances"`
 	Cards      []SavedCard     `json:"cards"`

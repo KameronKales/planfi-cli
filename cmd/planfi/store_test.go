@@ -1,0 +1,219 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/household/postgres"
+	"github.com/KameronKales/planfi-cli/household/storetest"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+// Only the database created by this test is removed. The supplied database
+// is used solely as the administrative connection for CREATE/DROP DATABASE.
+func disposablePostgres(t *testing.T) string {
+	t.Helper()
+	target := os.Getenv("PLANFI_TEST_POSTGRES")
+	if target == "" {
+		t.Skip("set PLANFI_TEST_POSTGRES to run against a disposable PostgreSQL server")
+	}
+	u, err := url.Parse(target)
+	if err != nil {
+		t.Fatal("invalid test PostgreSQL URL")
+	}
+	admin, err := sql.Open("postgres", target)
+	if err != nil {
+		t.Fatal("invalid test PostgreSQL connection")
+	}
+	t.Cleanup(func() { admin.Close() })
+	var suffix [10]byte
+	rand.Read(suffix[:])
+	name := "planfi_contract_" + hex.EncodeToString(suffix[:])
+	if _, err := admin.ExecContext(t.Context(), "CREATE DATABASE "+name); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := admin.Exec("DROP DATABASE " + name); err != nil {
+			t.Error(err)
+		}
+	})
+	u.Path = "/" + name
+	return u.String()
+}
+func TestPostgresStoreContract(t *testing.T) {
+	db, err := postgres.Open(t.Context(), disposablePostgres(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	storetest.Run(t, db)
+}
+
+type borrowed struct{ household.Store }
+
+func (b borrowed) Close() error { return nil }
+
+func TestHouseholdBackends(t *testing.T) {
+	for _, backend := range []string{"sqlite", "memory", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			c := isolatedCLI(t)
+			target := os.Getenv("PLANFI_DB")
+			ctx := t.Context()
+			var h *planning.Household
+			var err error
+			switch backend {
+			case "postgres":
+				target = disposablePostgres(t)
+			case "memory":
+				store := memory.New()
+				defer store.Close()
+				var suffix [6]byte
+				rand.Read(suffix[:])
+				scheme := "test" + hex.EncodeToString(suffix[:])
+				target = scheme + "://example"
+				if err := planning.RegisterStore(scheme, func(context.Context, string) (household.Store, error) { return borrowed{store}, nil }); err != nil {
+					t.Fatal(err)
+				}
+				h, err = planning.WithStore(borrowed{store})
+			}
+			t.Setenv("PLANFI_DB", target)
+			if h == nil {
+				h, err = planning.Open(ctx, target)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+			if _, err := h.SetOpeningCash(ctx, "2024-02-01", planning.USDFromCents(100005), ""); err != nil {
+				t.Fatal(err)
+			}
+			entry := planning.Entry{ID: "pay", Name: "Pay", Kind: planning.Income, Frequency: planning.Once, StartDate: "2024-02-29", Amount: planning.USDFromCents(10002)}
+			rev, err := h.SaveEntry(ctx, entry, "")
+			if err != nil || rev == "" {
+				t.Fatal(rev, err)
+			}
+			if _, err := h.SaveEntry(ctx, entry, "stale"); !errors.Is(err, planning.ErrRevisionConflict) {
+				t.Fatal("stale write", err)
+			}
+			if err := h.CreateScenario(ctx, "base", testPlan()); err != nil {
+				t.Fatal(err)
+			}
+			c.must("", "invest", "use-budget-cash", "-plan", "base", "-month", "2024-02", "-link")
+			rows, err := h.Forecast(ctx, "base", 1)
+			if err != nil || rows[0].Cash.Cents() != 110007 {
+				t.Fatal(rows, err)
+			}
+			review, err := h.Review(ctx, "base", "2024-02-29")
+			if err != nil || review.Cash.Cents() != 110007 {
+				t.Fatal(review, err)
+			}
+			// A transfer touches the scenario, the Budget ledger and its audit trail.
+			args := []string{"invest", "transfer", "-plan", "base", "-id", "move-7", "-on", "2024-02-02", "-from", "budget", "-to", "brokerage", "-amount", "0.07"}
+			c.must("", args...)
+			c.must("", args...)
+			moved, err := h.Forecast(ctx, "base", 1)
+			if err != nil || moved[0].Cash.Cents() != 110000 {
+				t.Fatal(moved, err)
+			}
+			c.must("", "invest", "quote", "-as-of", "2024-02-01", "EXAMPLE", "12.34")
+			saved := operationResult(t, c, "", "review", "-plan", "base", "-as-of", "2024-02-29", "-save")
+			overview := operationResult(t, c, `{"month":"2024-02"}`, "ops", "budget-month")
+			history := operationResult(t, c, `{"month":"2024-02","after_sequence":0}`, "budget", "forecast-history", "-")
+			if field[int64](t, history, "next_sequence") != 3 {
+				t.Fatal(string(history))
+			}
+			prices := operationResult(t, c, "", "data", "quotes")
+			ledger := operationResult(t, c, "", "invest", "transfer", "-plan", "base", "-list")
+			check := func(c cliTest) {
+				t.Helper()
+				for _, pair := range [][2]json.RawMessage{
+					{prices, operationResult(t, c, "", "data", "quotes")},
+					{ledger, operationResult(t, c, "", "invest", "transfer", "-plan", "base", "-list")},
+					{saved, operationResult(t, c, "", "review", "-plan", "base", "-replay", "2024-02-29")},
+					{overview, operationResult(t, c, `{"month":"2024-02"}`, "ops", "budget-month")},
+					{history, operationResult(t, c, `{"month":"2024-02","after_sequence":0}`, "budget", "forecast-history", "-")},
+				} {
+					var want, got any
+					if json.Unmarshal(pair[0], &want) != nil || json.Unmarshal(pair[1], &got) != nil || !reflect.DeepEqual(want, got) {
+						t.Fatal("household changed during copy or replay")
+					}
+				}
+			}
+			check(c)
+			if strings.Contains(c.must("", "data", "list"), "sslmode=") {
+				t.Fatal("connection string leaked")
+			}
+			dest := filepath.Join(c.dir, "copy.sqlite")
+			c.must("", "data", "copy", dest)
+			if _, err := c.call("", "data", "copy", dest); err == nil {
+				t.Fatal("replaced populated destination")
+			}
+			snap := filepath.Join(c.dir, "backup.sqlite")
+			c.must("", "data", "backup", snap)
+			c.must("", "data", "verify")
+			for _, path := range []string{dest, snap} {
+				t.Setenv("PLANFI_DB", path)
+				check(c)
+			}
+			if backend == "postgres" {
+				fresh := disposablePostgres(t)
+				t.Setenv("PLANFI_DEST_DB", fresh)
+				c.must("", "data", "copy")
+				t.Setenv("PLANFI_DB", fresh)
+				check(c)
+			}
+		})
+	}
+}
+
+func TestPostgresHouseholdIsolation(t *testing.T) {
+	root, err := url.Parse(disposablePostgres(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(scope string) *planning.Household {
+		t.Helper()
+		q := root.Query()
+		q.Set("household", scope)
+		root.RawQuery = q.Encode()
+		h, err := planning.Open(t.Context(), root.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { h.Close() })
+		return h
+	}
+	a, b := open("a"), open("ab")
+	if _, err := a.SetOpeningCash(t.Context(), "2024-01-01", planning.USDFromCents(12345), ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.CreateScenario(t.Context(), "base", testPlan()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Forecast(t.Context(), "base", 1); !errors.Is(err, planning.ErrScenarioNotFound) {
+		t.Fatal(err)
+	}
+	m, err := b.MonthlyBudget(t.Context(), "2024-01")
+	if _, known := m.Closing.Value(); err != nil || known {
+		t.Fatal(m, err)
+	}
+	if _, err := b.SetOpeningCash(t.Context(), "2024-01-01", planning.USDFromCents(0), ""); err != nil {
+		t.Fatal(err)
+	}
+	again, err := a.MonthlyBudget(t.Context(), "2024-01")
+	if v, k := again.Closing.Value(); err != nil || !k || v.Cents() != 12345 {
+		t.Fatal(again, err)
+	}
+}

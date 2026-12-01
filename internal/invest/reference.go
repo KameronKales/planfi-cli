@@ -3,7 +3,6 @@ package invest
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -84,7 +83,7 @@ func (a app) referenceCommand(ctx context.Context, kind string, args []string, o
 		if hasSource || o.watch != 0 {
 			return errors.New("-reset cannot be combined with a source or -watch")
 		}
-		err := a.transaction(func(tx *sql.Tx) error { _, err := tx.Exec("DELETE FROM reference_data WHERE kind=?", kind); return err })
+		err := a.transaction(func(tx storage.Writer) error { return tx.Delete(storage.K("reference", kind)) })
 		if err != nil {
 			return err
 		}
@@ -214,8 +213,8 @@ func (a app) updater(o referenceOptions, resolve quotes.Resolver) (func(context.
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		err = a.transaction(func(tx *sql.Tx) error {
-			_, err := tx.Exec(`INSERT INTO reference_data(kind,provider,loaded_at,payload) VALUES(?,?,?,?) ON CONFLICT(kind) DO UPDATE SET provider=excluded.provider,loaded_at=excluded.loaded_at,payload=excluded.payload`, o.kind, label, time.Now().UTC().Format(time.RFC3339Nano), raw)
+		err = a.transaction(func(tx storage.Writer) error {
+			err := storage.Put(tx, storage.K("reference", o.kind), storage.Reference{Provider: label, Loaded: time.Now().UTC().Format(time.RFC3339Nano), Payload: raw})
 			return err
 		})
 		if err != nil {
@@ -227,20 +226,16 @@ func (a app) updater(o referenceOptions, resolve quotes.Resolver) (func(context.
 
 func (a app) saveQuotes(ctx context.Context, rows []quotes.Quote) (int, error) {
 	count := 0
-	err := a.transaction(func(tx *sql.Tx) error {
+	err := a.transaction(func(tx storage.Writer) error {
 		for _, q := range rows {
 			asOf := q.AsOf.UTC().Format("2006-01-02T15:04:05.000000000Z")
-			res, err := tx.ExecContext(ctx, `INSERT INTO quote(symbol,price_usd,as_of,source) VALUES(?,?,?,?)
-				ON CONFLICT(symbol) DO UPDATE SET price_usd=excluded.price_usd,as_of=excluded.as_of,source=excluded.source
-				WHERE quote.as_of IS NULL OR quote.as_of<excluded.as_of OR (quote.as_of=excluded.as_of AND (quote.price_usd!=excluded.price_usd OR quote.source!=excluded.source))`, q.Symbol, q.Price, asOf, q.Source)
+			changed, err := putQuote(tx, q.Symbol, storage.Quote{Price: q.Price, AsOf: &asOf, Source: q.Source}, false)
 			if err != nil {
 				return err
 			}
-			n, err := res.RowsAffected()
-			if err != nil {
-				return err
+			if changed {
+				count++
 			}
-			count += int(n)
 		}
 		return nil
 	})
@@ -270,14 +265,17 @@ func (a app) referenceStatus(ctx context.Context, o referenceOptions, out io.Wri
 	if err != nil {
 		return err
 	}
-	if _, err = os.Stat(path); err == nil {
-		err = storage.Inspect(ctx, path, func(tx *sql.Tx, version int) error {
+	if err = storage.Available(path); err == nil {
+		err = storage.InspectRecords(ctx, path, func(tx storage.Reader, version int) error {
 			if o.kind != "quotes" {
 				if version < 3 {
 					return nil
 				}
-				err := tx.QueryRowContext(ctx, "SELECT provider,loaded_at,payload FROM reference_data WHERE kind=?", o.kind).Scan(&provider, &loadedAt, &raw)
-				if errors.Is(err, sql.ErrNoRows) {
+				ref, err := storage.Get[storage.Reference](tx, storage.K("reference", o.kind))
+				if err == nil {
+					provider, loadedAt, raw = ref.Provider, &ref.Loaded, ref.Payload
+				}
+				if errors.Is(err, storage.ErrNotFound) {
 					return nil
 				}
 				return err
@@ -285,27 +283,24 @@ func (a app) referenceStatus(ctx context.Context, o referenceOptions, out io.Wri
 			if version == 0 {
 				return nil
 			}
-			query := "SELECT symbol,price_usd,NULL,'legacy' FROM quote ORDER BY symbol"
-			if version >= 3 {
-				query = "SELECT symbol,price_usd,as_of,source FROM quote ORDER BY symbol"
-			}
-			rows, err := tx.QueryContext(ctx, query)
+			rows, err := storage.Scan(tx, "quote")
 			if err != nil {
 				return err
 			}
-			defer rows.Close()
-			for rows.Next() {
-				var q quoteInfo
-				if err := rows.Scan(&q.Symbol, &q.Price, &q.AsOf, &q.Source); err != nil {
+			for _, row := range rows {
+				var item storage.Quote
+				if err = json.Unmarshal(row.Value, &item); err != nil {
 					return err
 				}
+				q := quoteInfo{row.Parts[0], item.Price, item.AsOf, item.Source}
 				if len(filter) == 0 || filter[q.Symbol] {
 					prices = append(prices, q)
 				}
 			}
-			return rows.Err()
+			return nil
 		})
-	} else if errors.Is(err, os.ErrNotExist) {
+	}
+	if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
 	if err != nil {
@@ -356,4 +351,17 @@ func (a app) referenceStatus(ctx context.Context, o referenceOptions, out io.Wri
 		info["bundled_markets"] = 108
 	}
 	return enc.Encode(info)
+}
+
+func putQuote(tx storage.Writer, symbol string, q storage.Quote, statement bool) (bool, error) {
+	key := storage.K("quote", symbol)
+	old, err := storage.Get[storage.Quote](tx, key)
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return false, err
+	}
+	if err == nil && old.AsOf != nil && (*old.AsOf > *q.AsOf || *old.AsOf == *q.AsOf && ((statement && old.Source != "brokerage-statement") || (old.Source == q.Source && old.Price == q.Price))) {
+		return false, nil
+	}
+	err = storage.Put(tx, key, q)
+	return err == nil, err
 }

@@ -2,7 +2,6 @@ package invest
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/quotes"
 )
 
@@ -43,7 +43,7 @@ func (a app) quote(args []string, out io.Writer) error {
 			return errors.New("use RFC3339 or YYYY-MM-DD for -as-of")
 		}
 	}
-	if err = a.transaction(func(tx *sql.Tx) error { return a.checkLegacyPrices(tx) }); err != nil {
+	if err = a.view(func(tx storage.Reader) error { return a.checkLegacyPrices(tx) }); err != nil {
 		return err
 	}
 	n, err := a.saveQuotes(context.Background(), []quotes.Quote{{Symbol: symbol, Price: price, AsOf: stamp, Source: "manual"}})

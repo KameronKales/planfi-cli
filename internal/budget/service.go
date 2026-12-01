@@ -102,7 +102,7 @@ func (s budgetService) setStartingCash(ctx context.Context, i balanceInput) (rec
 			return receipt{}, errors.New("opening cash date must include each confirmed month")
 		}
 	}
-	rev, err := s.saveSnapshot(ctx, "@cash", i.Revision, i.Balance, &p.snapshot)
+	rev, err := s.save(ctx, "@cash", i.Revision, i.Balance)
 	return receipt{"starting_cash", rev}, err
 }
 
@@ -110,10 +110,7 @@ func (s budgetService) removeEntry(ctx context.Context, i deleteInput) (receipt,
 	if (!slug.MatchString(i.ID) && !statementID.MatchString(i.ID)) || i.Revision == "" {
 		return receipt{}, errors.New("valid entry ID and revision are required")
 	}
-	r, err := s.edit(ctx, "DELETE FROM plan WHERE id=? AND revision=?", i.ID, i.Revision)
-	if err == nil && r.Affected != 1 {
-		err = ErrRevisionConflict
-	}
+	err := s.change(i.ID, i.Revision, nil)
 	return receipt{ID: i.ID}, err
 }
 

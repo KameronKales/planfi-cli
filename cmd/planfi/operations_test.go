@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	engine "github.com/KameronKales/planfi-cli"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -160,7 +161,7 @@ func TestBudgetAndReviewOperationsV1(t *testing.T) {
 		}
 		raw := operationResult(t, c, "", "review", "-plan", "base", "-as-of", "2024-02-29")
 		b := field[json.RawMessage](t, raw, "openingBalancesUSD")
-		if r.Scenario != "base" || r.AsOf != "2024-02-29" || r.EngineVersion != releaseVersion || r.Cash.Cents() != cents || r.Stocks.Cents() != 120000 || r.NetWorth.Cents() != 120000+cents ||
+		if r.Scenario != "base" || r.AsOf != "2024-02-29" || r.EngineVersion != engine.Version() || r.Cash.Cents() != cents || r.Stocks.Cents() != 120000 || r.NetWorth.Cents() != 120000+cents ||
 			math.Abs(field[float64](t, b, "totalNetWorth")-float64(r.NetWorth.Cents())/100) > 1e-9 || field[float64](t, b, "cashValue") != cash || field[string](t, raw, "cashSource") != r.CashSource || r.CashSource == "" {
 			t.Fatalf("unexpected review %+v", r)
 		}

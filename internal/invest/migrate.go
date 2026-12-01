@@ -3,7 +3,6 @@ package invest
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -27,6 +26,7 @@ const dataHelp = `Usage: planfi data [-db FILE] COMMAND
   tax [FIGURE YEAR [QUALIFIER [INCOME]]]  Show reviewed tax rules or a cited figure.
   migrate [-plan ID] [-prices PRICES.json] [PLAN.json | BACKUP.json | -]
        With no inputs, import plan.json and prices.json from the old Invest directory.
+  copy [DEST]          Copy all records into an empty store (or use PLANFI_DEST_DB).
   backup FILE          Write a private, verified snapshot to a new file.
   verify [FILE]        Check an existing database read-only and report record counts.
   list                 Show database path, schema version, scenario IDs and original backup hashes.
@@ -42,7 +42,7 @@ func DataMode(ctx context.Context, args []string, in io.Reader, out io.Writer, r
 		f.SetOutput(out)
 	}
 	f.Usage = func() { fmt.Fprint(f.Output(), dataHelp) }
-	path := f.String("db", "", "Shared SQLite database")
+	path := f.String("db", "", "Household file path or PostgreSQL URL")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
@@ -51,7 +51,7 @@ func DataMode(ctx context.Context, args []string, in io.Reader, out io.Writer, r
 		_, err := io.WriteString(out, dataHelp)
 		return err
 	}
-	a := app{dbPath: *path, mode: mode}
+	a := app{ctx: ctx, dbPath: *path, mode: mode}
 	switch args[0] {
 	case "tax":
 		return taxCommand(args[1:], out)
@@ -63,6 +63,18 @@ func DataMode(ctx context.Context, args []string, in io.Reader, out io.Writer, r
 		}
 		_, err := io.WriteString(out, sourcesHelp)
 		return err
+	case "copy":
+		if len(args) > 2 {
+			return errors.New("usage: planfi data copy [destination]")
+		}
+		dest := os.Getenv("PLANFI_DEST_DB")
+		if len(args) == 2 {
+			dest = args[1]
+		}
+		if err := storage.Copy(ctx, *path, dest); err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(map[string]string{"destination": storage.Display(dest)})
 	case "backup", "verify":
 		var report storage.Verification
 		var err error
@@ -106,60 +118,53 @@ func DataMode(ctx context.Context, args []string, in io.Reader, out io.Writer, r
 		scenarios := []entry{}
 		hashes := []string{}
 		var version int
-		err = storage.Inspect(ctx, resolved, func(tx *sql.Tx, v int) error {
+		err = storage.InspectRecords(ctx, resolved, func(tx storage.Reader, v int) error {
 			version = v
 			if v == 0 {
 				return nil
 			}
-			sourceColumn := "''"
-			if v >= 2 {
-				sourceColumn = "coalesce(budget_cash_source,'')"
-			}
-			rows, err := tx.Query("SELECT id,name,revision," + sourceColumn + " FROM scenario ORDER BY id")
+			rows, err := storage.Scan(tx, "scenario")
 			if err != nil {
 				return err
 			}
-			defer rows.Close()
-			for rows.Next() {
-				var e entry
-				if err := rows.Scan(&e.ID, &e.Name, &e.Revision, &e.CashSource); err != nil {
+			for _, row := range rows {
+				var h storage.ScenarioHeader
+				if err := json.Unmarshal(row.Value, &h); err != nil {
 					return err
+				}
+				e := entry{ID: row.Parts[0], Name: h.Name, Revision: h.Revision}
+				if h.CashSource != nil {
+					e.CashSource = *h.CashSource
 				}
 				scenarios = append(scenarios, e)
 			}
-			if err = rows.Err(); err != nil {
-				return err
-			}
-			backups, err := tx.Query("SELECT sha256 FROM browser_backup ORDER BY sha256")
+			originals, err := storage.Scan(tx, "original")
 			if err != nil {
 				return err
 			}
-			defer backups.Close()
-			for backups.Next() {
-				var hash string
-				if err := backups.Scan(&hash); err != nil {
-					return err
-				}
-				hashes = append(hashes, hash)
+			for _, row := range originals {
+				hashes = append(hashes, row.Parts[0])
 			}
-			return backups.Err()
+			return nil
 		})
 		if err != nil {
 			return err
 		}
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
-		return enc.Encode(map[string]any{"path": resolved, "schema_version": version, "scenarios": scenarios, "browser_backups": hashes})
+		return enc.Encode(map[string]any{"path": storage.Display(resolved), "schema_version": version, "scenarios": scenarios, "browser_backups": hashes})
 	case "original":
 		if len(args) != 2 {
 			return errors.New("usage: planfi data original SHA256")
 		}
 		var raw []byte
-		err := storage.Inspect(ctx, *path, func(tx *sql.Tx, version int) error {
+		err := storage.InspectRecords(ctx, *path, func(tx storage.Reader, version int) error {
 			if version == 0 {
 				return errors.New("this Budget database contains no browser backups")
 			}
-			return tx.QueryRow("SELECT original FROM browser_backup WHERE sha256=?", args[1]).Scan(&raw)
+			o, err := storage.Get[storage.Original](tx, storage.K("original", args[1]))
+			raw = o.Data
+			return err
 		})
 		if err != nil {
 			return err
@@ -240,7 +245,7 @@ func (a app) importFiles(args []string, in io.Reader, out io.Writer) error {
 		return errors.New("no legacy files found; pass a plan or backup JSON path")
 	}
 	var imported, skipped int
-	err := a.transaction(func(tx *sql.Tx) error {
+	err := a.transaction(func(tx storage.Writer) error {
 		for _, file := range files {
 			done, err := file.apply(tx)
 			if err != nil {
@@ -263,18 +268,18 @@ func (a app) importFiles(args []string, in io.Reader, out io.Writer) error {
 	return err
 }
 
-func (file importFile) apply(tx *sql.Tx) (bool, error) {
+func (file importFile) apply(tx storage.Writer) (bool, error) {
 	hash := fmt.Sprintf("%x", sha256.Sum256(file.raw))
 	target := file.target
 	if file.kind == "plan" && target == "" {
 		target = "default"
 	}
-	result, err := tx.Exec("INSERT OR IGNORE INTO import_receipt VALUES(?,?,?)", file.kind, target, hash)
-	if err != nil {
+	key := storage.K("receipt", file.kind, target, hash)
+	exists, err := storage.Exists(tx, key)
+	if err != nil || exists {
 		return false, err
 	}
-	n, err := result.RowsAffected()
-	if err != nil || n == 0 {
+	if err = storage.Put(tx, key, struct{}{}); err != nil {
 		return false, err
 	}
 	if file.kind == "prices" {
@@ -299,7 +304,7 @@ func (file importFile) apply(tx *sql.Tx) (bool, error) {
 			return false, errors.New("-plan applies to a single plain plan; browser models keep their IDs")
 		}
 		models = backup.Data.Models
-		if _, err = tx.Exec("INSERT INTO browser_backup VALUES(?,?)", hash, file.raw); err != nil {
+		if err = storage.Put(tx, storage.K("original", hash), storage.Original{Data: file.raw}); err != nil {
 			return false, err
 		}
 	}
@@ -317,7 +322,7 @@ func (file importFile) apply(tx *sql.Tx) (bool, error) {
 	return true, nil
 }
 
-func importPrices(tx *sql.Tx, raw []byte) error {
+func importPrices(tx storage.Writer, raw []byte) error {
 	var prices map[string]float64
 	if err := json.Unmarshal(raw, &prices); err != nil {
 		return err
@@ -329,16 +334,19 @@ func importPrices(tx *sql.Tx, raw []byte) error {
 		if symbol != strings.ToUpper(strings.TrimSpace(symbol)) || symbol == "" || len(symbol) > 10 || strings.ContainsAny(symbol, " \t\r\n") || price <= 0 {
 			return errors.New("invalid ticker or price")
 		}
-		res, err := tx.Exec("INSERT INTO quote(symbol,price_usd) VALUES(?,?) ON CONFLICT(symbol) DO UPDATE SET price_usd=excluded.price_usd WHERE price_usd=excluded.price_usd", symbol, price)
-		if err != nil {
+		key := storage.K("quote", symbol)
+		q, err := storage.Get[storage.Quote](tx, key)
+		if err == nil {
+			if q.Price != price {
+				return fmt.Errorf("existing quote differs for %s", symbol)
+			}
+			continue
+		}
+		if !errors.Is(err, storage.ErrNotFound) {
 			return err
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
+		if err = storage.Put(tx, key, storage.Quote{Price: price, Source: "legacy"}); err != nil {
 			return err
-		}
-		if n != 1 {
-			return fmt.Errorf("existing quote differs for %s", symbol)
 		}
 	}
 	return nil
