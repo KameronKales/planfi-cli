@@ -1,5 +1,19 @@
 # PlanFi CLI
 
+## 0.1.0-rc.14
+
+### Minor Changes
+
+- 5b4ddcc: **Breaking**. Use one Invest plan across the CLI, Go library and typed operations. Monetary inputs use USD decimal strings, per-unit prices support subcent precision, and public plan fields cover all 96 Invest sections. Forecast receipt format 2 carries the canonical effective plan. See the Invest operations guide for the updated fields and migration examples.
+
+  Calculation impact: Equivalent inputs reproduce the same monthly balances. The synthetic $30,000 sample reaches $36,187.26 in month 12 and the financed-home and pension case opens at $201,800.00. Inputs that would lose precision now report an error before calculation.
+
+### Patch Changes
+
+- 5b4ddcc: Use one editable typed forecast request for the investment demo and ops example. Show how to reproduce the ten-year comparison from the API. Extend the Go household example through a Budget edit and receipt replay.
+
+  Calculation impact: The shared sample gives the same ten-year net worth in both entry points, $105,166.52 at $300 per month and $136,039.15 at $500 per month.
+
 ## 0.1.0-rc.13
 
 ### Patch Changes

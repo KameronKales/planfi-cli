@@ -6,7 +6,9 @@
   },
   "changesets": [
     "document-receipt-workflows",
+    "identify-forecast-input",
     "typed-budget-cash",
-    "typed-household-cases"
+    "typed-household-cases",
+    "unified-invest-format"
   ]
 }
