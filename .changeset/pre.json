@@ -5,6 +5,7 @@
     "planfi-cli": "0.1.0-rc.10"
   },
   "changesets": [
+    "typed-budget-cash",
     "typed-household-cases"
   ]
 }
