@@ -14,7 +14,7 @@ The first command emits an editable request containing `plan` and `months`. The 
 {"currency":"USD","amount":"36181.77"}
 ```
 
-For Go, add `github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.9` with `go get`. Private preview collaborators need authenticated Git access and `GOPRIVATE=github.com/KameronKales/planfi-cli`. From a checkout, run `go run ./examples/go-household` for a complete worked household. [Go program](../examples/go-household/main.go) · [Python subprocess example](../examples/forecast.py)
+For Go, add `github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.10` with `go get`. Private preview collaborators need authenticated Git access and `GOPRIVATE=github.com/KameronKales/planfi-cli`. From a checkout, run `go run ./examples/go-household` for a complete worked household. [Go program](../examples/go-household/main.go) · [Python subprocess example](../examples/forecast.py)
 
 ```text
 Month 12 net worth: $36181.77

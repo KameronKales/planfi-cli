@@ -1,5 +1,11 @@
 # PlanFi CLI
 
+## 0.1.0-rc.10
+
+### Patch Changes
+
+- 797efa3: Document how to pin the calculation engine, reproduce a saved result and interpret calculation changes in future releases. The release workflow keeps the documented Go install pin in sync. Calculation changes now require an impact note on the core engine paths.
+
 ## 0.1.0-rc.9
 
 ### Minor Changes
