@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Onboarding Trial"
+  short_description: "Reproduce a developer’s first result from shipped examples"
+  default_prompt: "Use $planfi-onboarding-trial to test a new developer’s first PlanFi forecast from the supplied files."

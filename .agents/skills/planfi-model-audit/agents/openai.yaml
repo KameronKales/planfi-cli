@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Model Audit"
+  short_description: "Check PlanFi calculations against independent ledgers"
+  default_prompt: "Use $planfi-model-audit to verify a PlanFi result against an independent calculation."

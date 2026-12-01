@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Release Audit"
+  short_description: "Check release contents against the reviewed checkout"
+  default_prompt: "Use $planfi-release-audit to audit the contents and provenance of a PlanFi release candidate."

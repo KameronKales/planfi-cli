@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Typed Operation"
+  short_description: "Maintain the Go API and JSON operation contract"
+  default_prompt: "Use $planfi-typed-operation to test a PlanFi operation through both Go and the JSON CLI."
