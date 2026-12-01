@@ -25,7 +25,7 @@ func table(name, keys, values, blobs string) relation {
 }
 
 var relations = map[string]relation{
-	"v1/scenario":   table("scenario", "id", "name revision budget_cash_source", ""),
+	"v1/scenario":   table("scenario", "id", "name revision budget_cash_source archived_at", ""),
 	"v1/assumption": table("scenario_assumption", "scenario_id field", "value", ""),
 	"v1/account":    table("scenario_account", "scenario_id kind", "assumptions", ""),
 	"v1/budget":     table("plan", "id", "revision payload", ""),
@@ -107,8 +107,11 @@ func (t sqliteRecords) Scan(name string, o ScanOptions) ([]household.Record, err
 	}
 	columns := append(append([]string{}, r.keys...), r.fields...)
 	selectCols := append([]string(nil), columns...)
-	if name == "v1/scenario" && t.version < 2 {
+	if name == "v1/scenario" && t.version < 6 {
 		selectCols[len(selectCols)-1] = "NULL"
+		if t.version < 2 {
+			selectCols[len(selectCols)-2] = "NULL"
+		}
 	}
 	if name == "v1/quote" && t.version < 3 {
 		selectCols[len(selectCols)-2] = "NULL"

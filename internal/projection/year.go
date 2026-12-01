@@ -19,7 +19,7 @@ func (y *Year) Include(month int, row, numeric map[string]any) bool {
 	if y.flows == nil {
 		y.flows = make(map[string]float64)
 	}
-	for _, key := range []string{"investmentGrowth", "recurringInvestmentDeposits", "debtPaymentRollover", "debtExtraPayments", "retirementCashDraw", "unfundedRetirementSpending", "advancedTaxesPaid"} {
+	for _, key := range []string{"investmentGrowth", "recurringInvestmentDeposits", "debtPaymentRollover", "debtExtraPayments", "retirementCashDraw", "requiredRetirementSpending", "unfundedRetirementSpending", "advancedTaxesPaid"} {
 		if amount, present := numeric[key].(float64); present {
 			y.flows[key] += amount
 		}

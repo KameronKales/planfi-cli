@@ -20,6 +20,10 @@ planfi demo -extra 100
 
 The first projection compares $300 and $500 in monthly stock contributions for the same sample household. The ten-year difference is $30,873 in today’s dollars. Halving the extra contribution gives a difference of $15,436, rounded to whole dollars. Both scenarios assume 5% annual stock growth and 1% cash growth. Run `planfi invest example plan` to inspect the plan. Piping its output to `planfi --json ops forecast` projects the first 12 months with the same assumptions.
 
+## Can two people retire in different years?
+
+Run `planfi ops example staggered-retirement | planfi --json ops forecast-summary` to test an early stock loss, bridge premiums and delayed Social Security. Run `planfi guide staggered-retirement` for the inputs, monthly funding and alternative retirement dates.
+
 ## Start your own plan
 
 | Start with | Have these numbers ready | Your first result |

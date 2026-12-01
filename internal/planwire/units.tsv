@@ -216,6 +216,8 @@ divorceQdro.taxYear	number
 earners[].age	number
 earners[].annualSalary	usd
 earners[].annualSalaryGrowthRate	number
+earners[].healthCoverageBridge.endAgeExclusive	number
+earners[].healthCoverageBridge.monthlyPremium	usd
 earners[].partTimePercent	number
 earners[].retirementAge	number
 earners[].taxAdvantagedAccounts.afterTax401kContribution	usd
@@ -766,6 +768,7 @@ stockConcentration.taxLots[].marketValue	usd
 stockConcentration.taxLots[].shares	number
 stockConcentration.warningThresholdPercent	number
 stocks.annualAppreciationRate	number
+stocks.annualReturns[]	number
 stocks.contributionSchedule[].amount	usd
 stocks.contributionSchedule[].startAge	number
 stocks.individualHoldings[].shares	number

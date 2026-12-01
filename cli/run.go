@@ -20,6 +20,7 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/invest"
 	"github.com/KameronKales/planfi-cli/internal/marketdata"
 	"github.com/KameronKales/planfi-cli/internal/planwire"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 	"github.com/KameronKales/planfi-cli/planning"
 	"github.com/KameronKales/planfi-cli/quotes"
 )
@@ -175,7 +176,12 @@ func (c Config) Run(ctx context.Context, args []string, in io.Reader, out io.Wri
 		case errors.Is(err, cli.ErrInput):
 			code = "input_required"
 		}
-		response["error"] = map[string]string{"code": code, "message": err.Error()}
+		detail := map[string]string{"code": code, "message": err.Error()}
+		var inputError *validation.Error
+		if errors.As(err, &inputError) && inputError.Path != "" {
+			detail["path"] = inputError.Path
+		}
+		response["error"] = detail
 	}
 	if writeErr := json.NewEncoder(out).Encode(response); writeErr != nil {
 		return writeErr

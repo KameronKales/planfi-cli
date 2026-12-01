@@ -8,10 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
@@ -72,29 +72,30 @@ func FromEngine(raw []byte) (json.RawMessage, error) { return convert(raw, false
 func convert(raw []byte, toEngine bool) (json.RawMessage, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
-	obj, err := readValue(d, 0)
+	obj, err := contractjson.ReadValue(d)
 	if err != nil {
 		return nil, contractjson.Invalid(err)
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return nil, contractjson.Invalid(errors.New("expected one JSON plan"))
 	}
 	if _, ok := obj.(map[string]any); !ok {
 		return nil, contractjson.Invalid(errors.New("expected a plan object"))
 	}
 	validate := func(engine []byte) error {
-		normalized, err := validation.Parse(schema, engine)
+		var years []int
+		if toEngine {
+			years = specialist.SupportedTaxYears()
+		}
+		normalized, err := validation.Parse(schema, engine, years...)
 		if err != nil {
 			return err
 		}
-		return checkKeys(obj, normalized, "")
+		return checkKeys(obj, normalized, "", "")
 	}
 	if !toEngine {
 		if err := validate(raw); err != nil {
 			return nil, contractjson.Invalid(err)
 		}
 	}
-	result, err := transform(obj, "", toEngine)
+	result, err := transform(obj, "", "", toEngine)
 	if err != nil {
 		return nil, contractjson.Invalid(err)
 	}
@@ -110,53 +111,6 @@ func convert(raw []byte, toEngine bool) (json.RawMessage, error) {
 	return output, nil
 }
 
-// readValue rejects duplicate names (encoding/json otherwise keeps the last value).
-func readValue(d *json.Decoder, depth int) (any, error) {
-	if depth > 128 {
-		return nil, errors.New("plan exceeds 128 levels of nesting")
-	}
-	t, err := d.Token()
-	if err != nil {
-		return nil, err
-	}
-	switch t {
-	case json.Delim('{'):
-		m := map[string]any{}
-		for d.More() {
-			k, err := d.Token()
-			if err != nil {
-				return nil, err
-			}
-			key, ok := k.(string)
-			if !ok {
-				return nil, errors.New("invalid object key")
-			}
-			if _, found := m[key]; found {
-				return nil, fmt.Errorf("duplicate field %q", key)
-			}
-			m[key], err = readValue(d, depth+1)
-			if err != nil {
-				return nil, err
-			}
-		}
-		_, err = d.Token()
-		return m, err
-	case json.Delim('['):
-		a := make([]any, 0)
-		for d.More() {
-			v, err := readValue(d, depth+1)
-			if err != nil {
-				return nil, err
-			}
-			a = append(a, v)
-		}
-		_, err = d.Token()
-		return a, err
-	default:
-		return t, nil
-	}
-}
-
 func join(path, key string) string {
 	if path == "" {
 		return key
@@ -164,9 +118,16 @@ func join(path, key string) string {
 	return path + "." + key
 }
 
-func transform(v any, path string, toEngine bool) (any, error) {
+func transform(v any, path, fieldPath string, toEngine bool) (any, error) {
 	if unit := units[path]; unit == "usd" || unit == "price" {
-		return money(v, path, unit, toEngine)
+		if fields, ok := v.(map[string]any); toEngine && ok {
+			for key := range fields {
+				if key != "currency" && key != "amount" {
+					return nil, &validation.Error{Path: join(fieldPath, key), Message: "unknown monetary field"}
+				}
+			}
+		}
+		return money(v, fieldPath, unit, toEngine)
 	}
 	switch value := v.(type) {
 	case map[string]any:
@@ -174,7 +135,7 @@ func transform(v any, path string, toEngine bool) (any, error) {
 			if strings.ContainsAny(name, ".[]") {
 				return nil, fmt.Errorf("invalid plan field name %q", name)
 			}
-			out, err := transform(child, join(path, name), toEngine)
+			out, err := transform(child, join(path, name), join(fieldPath, name), toEngine)
 			if err != nil {
 				return nil, err
 			}
@@ -182,7 +143,7 @@ func transform(v any, path string, toEngine bool) (any, error) {
 		}
 	case []any:
 		for i, child := range value {
-			out, err := transform(child, path+"[]", toEngine)
+			out, err := transform(child, path+"[]", fmt.Sprintf("%s[%d]", fieldPath, i), toEngine)
 			if err != nil {
 				return nil, fmt.Errorf("item %d: %w", i, err)
 			}
@@ -202,7 +163,7 @@ func transform(v any, path string, toEngine bool) (any, error) {
 
 // The engine tolerates unrecognized keys in some objects. At the public boundary
 // every supplied assumption must be recognized by the selected schema variant.
-func checkKeys(value, normalized any, path string) error {
+func checkKeys(value, normalized any, path, fieldPath string) error {
 	if _, scalar := units[path]; scalar {
 		return nil
 	}
@@ -219,9 +180,9 @@ func checkKeys(value, normalized any, path string) error {
 					}
 					continue
 				}
-				return fmt.Errorf("unknown plan field %s", child)
+				return &validation.Error{Path: join(fieldPath, key), Message: "unknown plan field"}
 			}
-			if err := checkKeys(v, other, child); err != nil {
+			if err := checkKeys(v, other, child, join(fieldPath, key)); err != nil {
 				return err
 			}
 		}
@@ -229,7 +190,7 @@ func checkKeys(value, normalized any, path string) error {
 		items, _ := normalized.([]any)
 		for i, v := range actual {
 			if i < len(items) {
-				if err := checkKeys(v, items[i], path+"[]"); err != nil {
+				if err := checkKeys(v, items[i], path+"[]", fmt.Sprintf("%s[%d]", fieldPath, i)); err != nil {
 					return err
 				}
 			}
@@ -248,7 +209,7 @@ func ImportLegacy(raw []byte) (json.RawMessage, error) {
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
-	original, err := readValue(d, 0)
+	original, err := contractjson.ReadValue(d)
 	if err != nil {
 		return nil, contractjson.Invalid(err)
 	}

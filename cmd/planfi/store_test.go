@@ -314,3 +314,111 @@ func TestCopyRollbackAcrossPages(t *testing.T) {
 		t.Fatalf("copied %d of %d quotes", got, len(prices))
 	}
 }
+
+// Exercise the entire scenario lifecycle against each supported store, including a contested write.
+func TestScenarioLifecycleBackends(t *testing.T) {
+	for _, backend := range []string{"sqlite", "memory", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			var h *planning.Household
+			var err error
+			switch backend {
+			case "memory":
+				h, err = planning.WithStore(memory.New())
+			case "sqlite":
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "household.sqlite"))
+			case "postgres":
+				h, err = planning.Open(ctx, disposablePostgres(t))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+			empty, err := h.ListScenarios(ctx, false)
+			if err != nil || empty == nil || len(empty) != 0 {
+				t.Fatal(empty, err)
+			}
+			if err = h.CreateScenario(ctx, "baseline", testPlan()); err != nil {
+				t.Fatal(err)
+			}
+			cashRev, err := h.SetOpeningCash(ctx, "2024-02-01", planning.USDFromCents(98765), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "baseline", Action: planning.LinkBudgetCash, Month: "opening"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			base, err := h.GetScenario(ctx, "baseline")
+			if err != nil || base.Revision != 2 || base.BudgetCashSource != "opening" || base.Plan.Cash.InitialValue.Cents() != 90000 {
+				t.Fatal(base, err)
+			}
+			effective, err := h.ExtractScenario(ctx, "baseline")
+			if err != nil || effective.Cash.InitialValue.Cents() != 98765 || effective.Cash.BudgetObservation == nil {
+				t.Fatal(effective.Cash, err)
+			}
+			fork, err := h.ForkScenario(ctx, "baseline", "alternative", base.Revision)
+			if err != nil || fork.Revision != 1 || fork.BudgetCashSource != "" {
+				t.Fatal(fork, err)
+			}
+			if _, err = h.SetOpeningCash(ctx, "2024-02-01", planning.USDFromCents(100000), cashRev); err != nil {
+				t.Fatal(err)
+			}
+			alternative, err := h.GetScenario(ctx, "alternative")
+			if err != nil || alternative.Plan.Cash.InitialValue.Cents() != 98765 || alternative.Plan.Cash.BudgetObservation == nil {
+				t.Fatal(alternative, err)
+			}
+			if _, err = h.EditScenario(ctx, "alternative", 1, "cash.initialValue", float64(1)); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatal(err)
+			}
+			// Exactly one contender commits, independent of changes to the source household.
+			outcomes := make(chan error, 2)
+			for range 2 {
+				go func() {
+					_, err := h.EditScenario(ctx, "alternative", 1, "cash.initialValue", planning.USDFromCents(150007))
+					outcomes <- err
+				}()
+			}
+			first, second := <-outcomes, <-outcomes
+			if !(first == nil && errors.Is(second, planning.ErrRevisionConflict) || second == nil && errors.Is(first, planning.ErrRevisionConflict)) {
+				t.Fatal(first, second)
+			}
+			current, err := h.GetScenario(ctx, "alternative")
+			if err != nil || current.Revision != 2 || current.Plan.Cash.BudgetObservation != nil || current.Plan.Cash.InitialValue.Cents() != 150007 {
+				t.Fatal(current, err)
+			}
+			comparison, err := h.CompareScenarios(ctx, "baseline", "alternative", 1)
+			if err != nil || comparison.Difference.ClosingNetWorth.Cents() != 50007 {
+				t.Fatal(comparison, err)
+			}
+			if _, err = h.ArchiveScenario(ctx, "alternative", 1); !errors.Is(err, planning.ErrRevisionConflict) {
+				t.Fatal(err)
+			}
+			archived, err := h.ArchiveScenario(ctx, "alternative", 2)
+			if err != nil || !archived.Archived || archived.Revision != 3 {
+				t.Fatal(archived, err)
+			}
+			active, err := h.ListScenarios(ctx, false)
+			if err != nil || len(active) != 1 || active[0].Scenario != "baseline" || active[0].Revision != 2 {
+				t.Fatal(active, err)
+			}
+			all, err := h.ListScenarios(ctx, true)
+			if err != nil || len(all) != 2 || all[0] != archived {
+				t.Fatal(all, err)
+			}
+			record, err := h.GetScenario(ctx, "alternative")
+			if err != nil || record.ScenarioInfo != archived || record.Plan.Cash.InitialValue.Cents() != 150007 {
+				t.Fatal(record, err)
+			}
+			if _, err = h.Forecast(ctx, "alternative", 1); !errors.Is(err, planning.ErrScenarioNotFound) {
+				t.Fatal(err)
+			}
+			if _, err = h.EditScenario(ctx, "alternative", 3, "years", 2); !errors.Is(err, planning.ErrScenarioNotFound) {
+				t.Fatal(err)
+			}
+			if _, err = h.ForkScenario(ctx, "baseline", "alternative", 2); !errors.Is(err, planning.ErrScenarioExists) {
+				t.Fatal(err)
+			}
+		})
+	}
+}

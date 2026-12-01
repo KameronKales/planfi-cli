@@ -84,7 +84,7 @@ func resolveAccountScenario(tx storage.Reader, id string) (storage.Scenario, err
 		return storage.Scenario{}, err
 	}
 	s, err := storage.Read(tx, resolved)
-	if errors.Is(err, storage.ErrNotFound) {
+	if errors.Is(err, storage.ErrNotFound) && !errors.Is(err, storage.ErrScenarioArchived) {
 		return s, &missingScenario{id: resolved}
 	}
 	return s, err

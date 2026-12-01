@@ -3,6 +3,7 @@
 package validation
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -37,15 +38,16 @@ func (f *field) UnmarshalJSON(data []byte) error {
 }
 
 type node struct {
-	Kind     string
-	Fields   []field
-	Inner    int
-	Children []int
-	Default  any
-	IDPrefix string
-	Catchall *int
-	Values   []any
-	Checks   []check
+	fieldNames map[string]bool
+	Kind       string
+	Fields     []field
+	Inner      int
+	Children   []int
+	Default    any
+	IDPrefix   string
+	Catchall   *int
+	Values     []any
+	Checks     []check
 }
 type check struct {
 	Kind      string
@@ -64,6 +66,15 @@ var schemas struct {
 func init() {
 	if err := json.Unmarshal(snapshot, &schemas); err != nil {
 		panic(err)
+	}
+	for i := range schemas.Nodes {
+		n := &schemas.Nodes[i]
+		if n.Kind == "object" {
+			n.fieldNames = make(map[string]bool, len(n.Fields))
+			for _, field := range n.Fields {
+				n.fieldNames[field.Name] = true
+			}
+		}
 	}
 }
 
@@ -91,23 +102,27 @@ func IsCalculator(name string) bool {
 }
 
 // Parse validates raw JSON and returns a fresh, normalized JSON-compatible value.
-func Parse(name string, raw json.RawMessage) (any, error) {
+func Parse(name string, raw json.RawMessage, supportedTaxYears ...int) (any, error) {
 	var input any
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return nil, &Error{"", err.Error()}
 	}
-	return Normalize(name, input)
+	return (parser{supportedTaxYears: supportedTaxYears}).normalize(name, input)
 }
 
 // Normalize accepts values produced by encoding/json (numbers are float64).
 // Optional fields are absent, declared defaults are applied only when a field
 // is missing and unrecognized keys are stripped or rejected per source schema.
 func Normalize(name string, input any) (any, error) {
+	return (parser{}).normalize(name, input)
+}
+
+func (p parser) normalize(name string, input any) (any, error) {
 	id, ok := schemas.Names[name]
 	if !ok {
 		return nil, fmt.Errorf("unknown PlanFi schema %q", name)
 	}
-	return parseNode(id, input, true, "")
+	return p.node(id, input, true, "")
 }
 
 func childPath(path, key string) string {
@@ -137,18 +152,52 @@ func copyDefault(v any) any {
 
 type absent struct{}
 
-func parseNode(id int, v any, present bool, path string) (any, error) {
+// Calculator inputs are closed objects. Internal model normalization retains its
+// source-schema key policy for legacy imports and internal calculation calls.
+type parser struct {
+	calculator        bool
+	supportedTaxYears []int
+}
+
+func ParseCalculator(name string, raw json.RawMessage, supportedTaxYears []int) (any, error) {
+	if !IsCalculator(name) {
+		return nil, invalid("", "unknown calculator %q", name)
+	}
+	input, err := contractjson.ReadValue(json.NewDecoder(bytes.NewReader(raw)))
+	if err != nil {
+		return nil, err
+	}
+	return (parser{calculator: true, supportedTaxYears: supportedTaxYears}).node(schemas.Names[name], input, true, "")
+}
+
+// CalculatorTaxYearField returns the declared name of the calculator's tax
+// year selector. A fixed-schedule calculator has no selector.
+func CalculatorTaxYearField(name string) string {
+	for _, field := range schemas.Nodes[schemas.Names[name]].Fields {
+		if field.Name == "taxYear" || field.Name == "tax_year" {
+			return field.Name
+		}
+	}
+	return ""
+}
+
+func (p parser) node(id int, v any, present bool, path string) (any, error) {
+	// Embedded plans used the canonical plan decoder before reaching this
+	// parser, including its validation of optional evidence records.
+	if p.calculator && id == schemas.Names["NetWorthInputSchema"] {
+		p.calculator = false
+	}
 	s := &schemas.Nodes[id]
 	switch s.Kind {
 	case "optional":
 		if !present {
 			// ZodOptional forwards an absent value to an inner default.
 			if schemas.Nodes[s.Inner].Kind == "default" {
-				return parseNode(s.Inner, nil, false, path)
+				return p.node(s.Inner, nil, false, path)
 			}
 			return absent{}, nil
 		}
-		return parseNode(s.Inner, v, true, path)
+		return p.node(s.Inner, v, true, path)
 	case "default":
 		if !present {
 			if s.IDPrefix != "" {
@@ -158,12 +207,12 @@ func parseNode(id int, v any, present bool, path string) (any, error) {
 			}
 			return copyDefault(s.Default), nil
 		}
-		return parseNode(s.Inner, v, true, path)
+		return p.node(s.Inner, v, true, path)
 	case "nullable":
 		if present && v == nil {
 			return nil, nil
 		}
-		return parseNode(s.Inner, v, present, path)
+		return p.node(s.Inner, v, present, path)
 	}
 	if !present {
 		return nil, invalid(path, "Required input is missing")
@@ -176,33 +225,40 @@ func parseNode(id int, v any, present bool, path string) (any, error) {
 			return nil, invalid(path, "Expected object")
 		}
 		o := make(map[string]any, len(s.Fields))
+		if p.calculator || s.Catchall != nil {
+			var unknown []string
+			for key := range m {
+				if !s.fieldNames[key] {
+					unknown = append(unknown, key)
+				}
+			}
+			sort.Strings(unknown)
+			for _, key := range unknown {
+				fieldPath := childPath(path, key)
+				if s.Catchall == nil || schemas.Nodes[*s.Catchall].Kind == "never" {
+					return nil, invalid(fieldPath, "unrecognized field %q", key)
+				}
+				el, err := p.node(*s.Catchall, m[key], true, fieldPath)
+				if err != nil {
+					return nil, err
+				}
+				o[key] = el
+			}
+		}
 		for _, f := range s.Fields {
 			e, found := m[f.Name]
-			parsed, err := parseNode(f.Schema, e, found, childPath(path, f.Name))
+			parsed, err := p.node(f.Schema, e, found, childPath(path, f.Name))
 			if err != nil {
 				return nil, err
 			}
 			if _, empty := parsed.(absent); !empty {
+				if len(p.supportedTaxYears) > 0 && (f.Name == "taxYear" || f.Name == "tax_year") {
+					year := parsed.(float64)
+					if year != float64(int(year)) || !slices.Contains(p.supportedTaxYears, int(year)) {
+						return nil, invalid(childPath(path, f.Name), "unsupported calculation year %g; supported years: %v", year, p.supportedTaxYears)
+					}
+				}
 				o[f.Name] = parsed
-			}
-		}
-		if s.Catchall != nil {
-			var unknown []string
-			for k := range m {
-				if _, ok := o[k]; !ok {
-					unknown = append(unknown, k)
-				}
-			}
-			sort.Strings(unknown)
-			for _, k := range unknown {
-				if schemas.Nodes[*s.Catchall].Kind == "never" {
-					return nil, invalid(path, "Unrecognized key: %q", k)
-				}
-				el, err := parseNode(*s.Catchall, m[k], true, childPath(path, k))
-				if err != nil {
-					return nil, err
-				}
-				o[k] = el
 			}
 		}
 		result = o
@@ -220,7 +276,7 @@ func parseNode(id int, v any, present bool, path string) (any, error) {
 			if s.Kind == "tuple" {
 				schema = s.Children[i]
 			}
-			el, err := parseNode(schema, val, true, fmt.Sprintf("%s[%d]", path, i))
+			el, err := p.node(schema, val, true, fmt.Sprintf("%s[%d]", path, i))
 			if err != nil {
 				return nil, err
 			}
@@ -267,11 +323,20 @@ func parseNode(id int, v any, present bool, path string) (any, error) {
 		}
 		result = v
 	case "union":
+		var matchErr error
 		for _, option := range s.Children {
-			el, err := parseNode(option, v, true, path)
+			el, err := p.node(option, v, true, path)
 			if err == nil {
 				return el, nil
 			}
+			if p.calculator && matchErr == nil {
+				if _, lenientErr := (parser{}).node(option, v, true, path); lenientErr == nil {
+					matchErr = err
+				}
+			}
+		}
+		if matchErr != nil {
+			return nil, matchErr
 		}
 		return nil, invalid(path, "Invalid union input")
 	case "unknown":

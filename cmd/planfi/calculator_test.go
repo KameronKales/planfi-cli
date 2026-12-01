@@ -2,7 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
+
+	"github.com/KameronKales/planfi-cli/internal/specialist"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 func TestEmergencyFundRunway(t *testing.T) {
@@ -18,5 +23,130 @@ func TestEmergencyFundRunway(t *testing.T) {
 	}
 	if answer.Crisis != 6 || answer.Normal != 4 {
 		t.Fatalf("got crisis runway %v and normal runway %v, want 6 and 4 months", answer.Crisis, answer.Normal)
+	}
+}
+
+func TestCalculatorInputContracts(t *testing.T) {
+	c := isolatedCLI(t)
+	rules := specialist.TaxRulesInfo()
+	for _, name := range validation.CalculatorNames() {
+		t.Run(name, func(t *testing.T) {
+			var example map[string]any
+			if err := json.Unmarshal([]byte(c.must("", "invest", "example", name)), &example); err != nil {
+				t.Fatal(err)
+			}
+			calculate := func(input any) (envelope, error) {
+				t.Helper()
+				b, err := json.Marshal(input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				out, callErr := c.call(string(b), "--json", "invest", "calculate", name, "-")
+				var result envelope
+				if err := json.Unmarshal([]byte(out), &result); err != nil {
+					t.Fatal(out, err)
+				}
+				return result, callErr
+			}
+			reject := func(path string) {
+				t.Helper()
+				r, err := calculate(example)
+				if err == nil || r.OK || r.Error == nil || r.Error.Code != "invalid_input" || r.Error.Path != path {
+					t.Fatalf("expected invalid_input at %q, got %+v (%v)", path, r.Error, err)
+				}
+			}
+			base, err := calculate(example)
+			if err != nil || !base.OK {
+				t.Fatalf("documented example failed: %s", err)
+			}
+
+			// Mutate each structured object in the published example separately.
+			var probe func(any, string)
+			probe = func(value any, path string) {
+				switch obj := value.(type) {
+				case map[string]any:
+					const bad = "unknownAssumption"
+					obj[bad] = 1
+					reject(path + bad)
+					delete(obj, bad)
+					for k, v := range obj {
+						probe(v, path+k+".")
+					}
+				case []any:
+					for i, v := range obj {
+						probe(v, fmt.Sprintf("%s[%d].", strings.TrimSuffix(path, "."), i))
+					}
+				}
+			}
+			probe(example, "")
+
+			yearField := validation.CalculatorTaxYearField(name)
+			if yearField == "" {
+				example["taxYear"] = 2099
+				reject("taxYear")
+			} else {
+				example[yearField] = 2099
+				reject(yearField)
+				example[yearField] = rules.DefaultTaxYear
+				result, err := calculate(example)
+				var out struct {
+					Meta struct {
+						Year    int    `json:"tax_year"`
+						Version string `json:"rules_version"`
+					} `json:"meta"`
+				}
+				if err != nil || json.Unmarshal(result.Result, &out) != nil || out.Meta.Year != rules.DefaultTaxYear || out.Meta.Version != rules.RulesVersion {
+					t.Fatalf("supported year missing its source edition: %s (%v)", result.Result, err)
+				}
+			}
+			if name == "state-tax" {
+				var out struct {
+					Meta map[string]any `json:"meta"`
+				}
+				if err := json.Unmarshal(base.Result, &out); err != nil || out.Meta["state_rules_version"] != "state-estimates-v1" || out.Meta["tax_year"] != nil {
+					t.Fatalf("fixed schedule metadata: %s (%v)", base.Result, err)
+				}
+			}
+		})
+	}
+}
+
+func TestNestedCalculationYearAcrossPublicForecasts(t *testing.T) {
+	c := isolatedCLI(t)
+	var plan map[string]any
+	if err := json.Unmarshal([]byte(c.must("", "invest", "example", "plan")), &plan); err != nil {
+		t.Fatal(err)
+	}
+	rmd := map[string]any{"taxYear": 2099, "currentAge": 73, "traditionalBalance": map[string]string{"currency": "USD", "amount": "50000.00"}}
+	plan["rmd"] = rmd
+	plan["years"] = 1
+	for _, tc := range []struct {
+		args    []string
+		request any
+		path    string
+	}{
+		{[]string{"ops", "forecast"}, map[string]any{"plan": plan, "months": 1}, "rmd.taxYear"},
+		{[]string{"invest", "forecast", "-"}, plan, "rmd.taxYear"},
+		{[]string{"invest", "calculate", "comprehensive-plan", "-"}, map[string]any{"model": plan}, "model.rmd.taxYear"},
+	} {
+		for _, year := range []int{2099, specialist.TaxRulesInfo().DefaultTaxYear} {
+			rmd["taxYear"] = year
+			body, err := json.Marshal(tc.request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, callErr := c.call(string(body), append([]string{"--json"}, tc.args...)...)
+			var result envelope
+			if err := json.Unmarshal([]byte(out), &result); err != nil {
+				t.Fatal(err)
+			}
+			if year == 2099 {
+				if callErr == nil || result.Error == nil || result.Error.Code != "invalid_input" || result.Error.Path != tc.path {
+					t.Fatalf("%v: unsupported nested year: %+v (%v)", tc.args, result.Error, callErr)
+				}
+			} else if callErr != nil || !result.OK {
+				t.Fatalf("%v: supported year: %+v (%v)", tc.args, result.Error, callErr)
+			}
+		}
 	}
 }

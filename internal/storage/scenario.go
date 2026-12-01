@@ -15,6 +15,7 @@ type ScenarioHeader struct {
 	Name       string  `json:"name"`
 	Revision   int64   `json:"revision"`
 	CashSource *string `json:"budget_cash_source"`
+	ArchivedAt *string `json:"archived_at"`
 }
 type assumption struct {
 	Value string `json:"value"`
@@ -27,10 +28,12 @@ func Resolve(r Reader, id string) (string, error) {
 	if id != "" {
 		return id, nil
 	}
-	if ok, err := Exists(r, K("scenario", "default")); err != nil || ok {
-		return "default", err
+	if header, err := Get[ScenarioHeader](r, K("scenario", "default")); err == nil && header.ArchivedAt == nil {
+		return "default", nil
+	} else if err != nil && !errors.Is(err, ErrNotFound) {
+		return "", err
 	}
-	rows, err := r.Scan("v1/scenario", ScanOptions{Limit: 2})
+	rows, err := ScenarioHeaders(r, false)
 	if err != nil {
 		return "", err
 	}
@@ -38,17 +41,53 @@ func Resolve(r Reader, id string) (string, error) {
 	case 0:
 		return "default", nil
 	case 1:
-		return rows[0].Parts[0], nil
+		return rows[0].ID, nil
 	default:
 		return "", errors.New("multiple scenarios available; use -plan ID (planfi data list shows IDs)")
 	}
 }
+
+type NamedScenarioHeader struct {
+	ID string
+	ScenarioHeader
+}
+
+func ScenarioHeaders(r Reader, includeArchived bool) ([]NamedScenarioHeader, error) {
+	rows, err := Scan(r, "scenario")
+	if err != nil {
+		return nil, err
+	}
+	result := make([]NamedScenarioHeader, 0, len(rows))
+	for _, row := range rows {
+		var h ScenarioHeader
+		if err := json.Unmarshal(row.Value, &h); err != nil {
+			return nil, err
+		}
+		if includeArchived || h.ArchivedAt == nil {
+			result = append(result, NamedScenarioHeader{row.Parts[0], h})
+		}
+	}
+	return result, nil
+}
+
+// ErrScenarioArchived identifies an existing read-only scenario no longer available to active operations.
+var ErrScenarioArchived = fmt.Errorf("%w: scenario is archived", ErrNotFound)
+
 func Read(r Reader, id string) (Scenario, error) {
-	s := Scenario{ID: id}
 	h, err := Get[ScenarioHeader](r, K("scenario", id))
 	if err != nil {
-		return s, err
+		return Scenario{ID: id}, err
 	}
+	if h.ArchivedAt != nil {
+		return Scenario{ID: id}, fmt.Errorf("%w: %q", ErrScenarioArchived, id)
+	}
+	return ReadWithHeader(r, id, h)
+}
+
+// ReadWithHeader also supports inspection of archived inputs in the same snapshot.
+func ReadWithHeader(r Reader, id string, h ScenarioHeader) (Scenario, error) {
+	s := Scenario{ID: id}
+	var err error
 	s.Revision = h.Revision
 	if h.CashSource != nil {
 		s.CashSource = *h.CashSource
@@ -80,6 +119,8 @@ func Read(r Reader, id string) (Scenario, error) {
 	return s, err
 }
 
+var ErrRevisionConflict = errors.New("record changed or already exists; read its current revision and retry")
+
 var ErrScenarioExists = errors.New("scenario already exists")
 
 func Write(w Writer, s Scenario, name string) error {
@@ -103,7 +144,9 @@ func Write(w Writer, s Scenario, name string) error {
 	} else if err != nil {
 		return err
 	} else if h.Revision != s.Revision {
-		return errors.New("scenario changed during edit; reopen it and retry")
+		return fmt.Errorf("%w: scenario %q", ErrRevisionConflict, s.ID)
+	} else if h.ArchivedAt != nil {
+		return fmt.Errorf("%w: %q", ErrScenarioArchived, s.ID)
 	}
 	h.Revision++
 	h.CashSource = nil
@@ -145,6 +188,9 @@ func Link(w Writer, id, source string) error {
 	h, err := Get[ScenarioHeader](w, key)
 	if err != nil {
 		return err
+	}
+	if h.ArchivedAt != nil {
+		return fmt.Errorf("%w: %q", ErrScenarioArchived, id)
 	}
 	if source == "" && h.CashSource == nil {
 		return nil

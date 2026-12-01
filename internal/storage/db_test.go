@@ -55,7 +55,7 @@ func TestUpgradeLegacyThenVersionOne(t *testing.T) {
 		t.Fatal(revision, seq, who, since, rows, err)
 	}
 	// Simulate a database created by the first migration, then reopen it.
-	if _, err = db.Exec("DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
+	if _, err = db.Exec("DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -92,5 +92,55 @@ func TestRefuseForeignAndFutureDatabase(t *testing.T) {
 			t.Fatal("modified foreign db", err)
 		}
 		db.Close()
+	}
+}
+
+func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "existing.sqlite")
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('default','Saved',4,'opening');
+ INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('default','years','10');
+ ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Read-only inspection of old files must work without upgrading them.
+	err = InspectRecords(ctx, path, func(r Reader, v int) error {
+		if v != 5 {
+			t.Fatalf("expected v5, got %d", v)
+		}
+		rows, err := ScenarioHeaders(r, false)
+		if err != nil {
+			return err
+		}
+		if len(rows) != 1 || rows[0].Revision != 4 || rows[0].ArchivedAt != nil {
+			t.Fatalf("old list %+v", rows)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenStore(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	err = store.View(ctx, func(r Reader) error {
+		s, err := Read(r, "default")
+		if err == nil && (s.Revision != 4 || s.CashSource != "opening" || string(s.Input) != `{"years":10}`) {
+			t.Fatalf("upgraded input %+v", s)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

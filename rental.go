@@ -1,10 +1,12 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/rental"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
@@ -29,19 +31,19 @@ func (h History) CalculateRental(location string, raw json.RawMessage) (any, err
 		return nil, err
 	}
 	inputs := v.(map[string]any)
-	var property map[string]json.RawMessage
-	if err = json.Unmarshal(raw, &property); err != nil {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	record, err := contractjson.ReadValue(d)
+	if err != nil {
 		return nil, err
 	}
-	if property == nil {
-		return nil, errors.New("expected a rental property object")
+	property, ok := record.(map[string]any)
+	if !ok {
+		return nil, contractjson.Invalid(errors.New("expected a rental property object"))
 	}
 	for _, k := range []string{"nightlyRate", "occupancyRate", "propertyType"} {
 		if value, ok := inputs[k]; ok {
-			property[k], err = json.Marshal(value)
-			if err != nil {
-				return nil, err
-			}
+			property[k] = value
 		}
 	}
 	raw, err = json.Marshal(property)

@@ -2,7 +2,6 @@ package invest
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -52,7 +51,7 @@ func resolvedScenarioAt(tx storage.Reader, id string, resolveCash bool, asOf tim
 		return storage.Scenario{}, err
 	}
 	s, err := storage.Read(tx, resolved)
-	if errors.Is(err, storage.ErrNotFound) {
+	if errors.Is(err, storage.ErrNotFound) && !errors.Is(err, storage.ErrScenarioArchived) {
 		return s, &missingScenario{id: resolved}
 	}
 	if err != nil || !resolveCash {
@@ -123,18 +122,29 @@ func (e *missingScenario) Error() string {
 func (a app) plans() ([]model, error) {
 	plans := []model{}
 	err := a.view(func(tx storage.Reader) error {
-		rows, err := storage.Scan(tx, "scenario")
+		rows, err := storage.ScenarioHeaders(tx, false)
 		if err != nil {
 			return err
 		}
 		for _, r := range rows {
-			var h storage.ScenarioHeader
-			if err := json.Unmarshal(r.Value, &h); err != nil {
-				return err
-			}
-			plans = append(plans, model{ID: r.Parts[0], Name: h.Name})
+			plans = append(plans, model{ID: r.ID, Name: r.Name})
 		}
 		return nil
 	})
 	return plans, err
+}
+
+// EffectiveScenario resolves the cash source without loading unrelated market data.
+func EffectiveScenario(tx storage.Reader, id string, asOf time.Time) (storage.Scenario, error) {
+	return resolvedScenarioAt(tx, id, true, asOf)
+}
+
+// ForkScenario saves current assumptions and effective cash as an independent scenario.
+// The caller owns the transaction and any optimistic source revision check.
+func ForkScenario(tx storage.Writer, source, target string, asOf time.Time) error {
+	original, err := resolvedScenarioAt(tx, source, true, asOf)
+	if err != nil {
+		return err
+	}
+	return storage.Write(tx, storage.Scenario{ID: target, Input: original.Input}, target)
 }

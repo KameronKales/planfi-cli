@@ -38,3 +38,4 @@ __pycache__/
 !/examples/financial-cases/flat.json
 !/examples/financial-cases/history.json
 !/examples/financial-cases/retire-and-buy.json
+!/examples/staggered-retirement.json

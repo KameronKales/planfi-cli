@@ -214,7 +214,7 @@
 {"kind":"optional","inner":211},
 {"kind":"object","fields":[["has401k",24],["employee401kContribution",13],["employerMatch401k",13],["employerMatchFormula",202],["scale401k",204],["schedule401k",208],["hasIRA",24],["iraType",210],["iraContribution",13],["scaleIRA",204],["scheduleIRA",208],["hasHSA",24],["hsaCoverageType",212],["hsaContribution",13],["scaleHSA",204],["scheduleHSA",208],["hasAfterTax401k",24],["afterTax401kContribution",13],["afterTax401kAutoConvert",127],["scaleAfterTax401k",204],["scheduleAfterTax401k",208],["enableBackdoorRoth",24],["estimatedMAGI",31],["existingPretaxIRABalance",13],["existingNondeductibleIRABasis",13]]},
 {"kind":"optional","inner":213},
-{"kind":"object","fields":[["id",193],["name",195],["age",82],["retirementAge",196],["annualSalary",13],["annualSalaryGrowthRate",197],["workStatus",199],["partTimePercent",200],["taxAdvantagedAccounts",214]]},
+{"kind":"object","fields":[["id",193],["name",195],["age",82],["retirementAge",196],["annualSalary",13],["annualSalaryGrowthRate",197],["workStatus",199],["partTimePercent",200],["taxAdvantagedAccounts",214],["healthCoverageBridge",931]]},
 {"kind":"array","inner":215,"checks":[{"kind":"min_length","value":1},{"kind":"max_length","value":4}]},
 {"kind":"optional","inner":216},
 {"kind":"default","inner":80,"idPrefix":"event"},
@@ -260,7 +260,7 @@
 {"kind":"array","inner":257},
 {"kind":"optional","inner":258},
 {"kind":"default","inner":259,"default":[]},
-{"kind":"object","fields":[["initialValue",12],["monthlyContribution",12],["annualAppreciationRate",929],["scaleBackAfterYears",255],["scaleBackMonthlyContribution",31],["contributionSchedule",208],["advancedMode",246],["individualHoldings",260]]},
+{"kind":"object","fields":[["initialValue",12],["monthlyContribution",12],["annualAppreciationRate",929],["scaleBackAfterYears",255],["scaleBackMonthlyContribution",31],["contributionSchedule",208],["advancedMode",246],["individualHoldings",260],["annualReturns",933]]},
 {"kind":"object","fields":[["initialValue",12],["monthlyContribution",12],["annualAppreciationRate",63],["contributionSchedule",208]]},
 {"kind":"optional","inner":262},
 {"kind":"number","checks":[{"kind":"number_format"},{"kind":"greater_than","value":1900,"inclusive":true},{"kind":"less_than","value":2200,"inclusive":true}]},
@@ -928,5 +928,9 @@
 {"kind":"object","fields":[["filingStatus",54],["ordinaryTaxableIncome",12],["ordinaryGrossIncome",31],["useStandardDeduction",205],["magi",31],["lots",925],["realizedShortTermGain",332],["realizedLongTermGain",332],["shortTermLossCarryforward",13],["longTermLossCarryforward",13],["harvestDate",243],["age",31],["taxYear",8]]},
 {"kind":"array","inner":532,"checks":[{"kind":"min_length","value":1}]},
 {"kind":"object","fields":[["assetType",531],["filingStatus",54],["ordinaryTaxableIncome",12],["magi",31],["lots",927],["saleQuantity",0],["currentPrice",12],["saleDate",243],["method",536],["specificLotIds",524],["recentPurchases",539],["applyCryptoWashSale",24],["taxYear",8]]},
-{"kind":"number","checks":[{"kind":"greater_than","value":-1,"inclusive":true,"message":"use a decimal annual stock return from -1 to 1 inclusive (for a 20% loss, enter -0.20)"},{"kind":"less_than","value":1,"inclusive":true,"message":"use a decimal annual stock return from -1 to 1 inclusive (for a 20% loss, enter -0.20)"}]}
+{"kind":"number","checks":[{"kind":"greater_than","value":-1,"inclusive":true,"message":"use a decimal annual stock return from -1 to 1 inclusive (for a 20% loss, enter -0.20)"},{"kind":"less_than","value":1,"inclusive":true,"message":"use a decimal annual stock return from -1 to 1 inclusive (for a 20% loss, enter -0.20)"}]},
+{"kind":"object","fields":[["monthlyPremium",12],["endAgeExclusive",82]]},
+{"kind":"optional","inner":930},
+{"kind":"array","inner":929,"checks":[{"kind":"max_length","value":100}]},
+{"kind":"optional","inner":932}
 ]}

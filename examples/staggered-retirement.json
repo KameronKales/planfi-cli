@@ -1,0 +1,89 @@
+{
+  "age": 62,
+  "retirementAge": 65,
+  "years": 33,
+  "lifeExpectancy": 95,
+  "desiredAnnualSpend": {
+    "currency": "USD",
+    "amount": "72000.00"
+  },
+  "safeWithdrawalRate": 0.075,
+  "inflationRate": 0,
+  "earners": [
+    {
+      "name": "Alex",
+      "age": 62,
+      "retirementAge": 62,
+      "annualSalary": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualSalaryGrowthRate": 0,
+      "workStatus": "full_time",
+      "healthCoverageBridge": {
+        "monthlyPremium": {
+          "currency": "USD",
+          "amount": "650.00"
+        },
+        "endAgeExclusive": 65
+      }
+    },
+    {
+      "name": "Blair",
+      "age": 62,
+      "retirementAge": 65,
+      "annualSalary": {
+        "currency": "USD",
+        "amount": "70000.00"
+      },
+      "annualSalaryGrowthRate": 0,
+      "workStatus": "full_time"
+    }
+  ],
+  "spendingAllocation": {
+    "method": "equal"
+  },
+  "stocks": {
+    "initialValue": {
+      "currency": "USD",
+      "amount": "825000.00"
+    },
+    "monthlyContribution": {
+      "currency": "USD",
+      "amount": "700.00"
+    },
+    "annualAppreciationRate": 0.035,
+    "annualReturns": [
+      -0.2
+    ]
+  },
+  "cash": {
+    "initialValue": {
+      "currency": "USD",
+      "amount": "25000.00"
+    },
+    "monthlyContribution": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "annualAppreciationRate": 0
+  },
+  "socialSecurity": [
+    {
+      "name": "Alex",
+      "monthlyAmount": {
+        "currency": "USD",
+        "amount": "2200.00"
+      },
+      "startAge": 70
+    },
+    {
+      "name": "Blair",
+      "monthlyAmount": {
+        "currency": "USD",
+        "amount": "2000.00"
+      },
+      "startAge": 70
+    }
+  ]
+}
