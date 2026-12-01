@@ -4,5 +4,7 @@
   "initialVersions": {
     "planfi-cli": "0.1.0-rc.10"
   },
-  "changesets": []
+  "changesets": [
+    "typed-household-cases"
+  ]
 }
