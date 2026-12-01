@@ -1115,6 +1115,18 @@
       2026,
       null,
       24480
+    ],
+    [
+      "electronic_savings_bond_limit",
+      2026,
+      null,
+      10000
+    ],
+    [
+      "ibond_paper_refund_limit",
+      2026,
+      null,
+      0
     ]
   ],
   "RMD_GOLDEN": [

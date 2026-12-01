@@ -833,7 +833,7 @@ func init() {
 	cash_flow_SS_EMPLOYEE_RATE = div(readProperty(tax_limits_SE_TAX_2026, "oasdiRate"), float64(2))
 	cash_flow_MEDICARE_EMPLOYEE_RATE = div(readProperty(tax_limits_SE_TAX_2026, "medicareRate"), float64(2))
 	auto_purchase_DEFAULTS = objectOf(entry{"vehiclePrice", float64(40000)}, entry{"salesTaxRate", float64(0.07)}, entry{"feesUpfront", float64(500)}, entry{"downPaymentPercent", float64(0.1)}, entry{"loanRate", float64(0.06)}, entry{"loanTermMonths", float64(60)}, entry{"leaseMonthlyPayment", float64(400)}, entry{"leaseTermMonths", float64(36)}, entry{"leaseDriveOff", float64(3000)}, entry{"holdYears", float64(5)}, entry{"depreciationRateAnnual", float64(0.15)}, entry{"indexReturnReal", float64(0.05)}, entry{"inflationRate", float64(0.03)}, entry{"insuranceMaintAnnual", float64(0)})
-	tax_limits_SAVINGS_BOND_ANNUAL_LIMIT_2026 = float64(10000)
+	tax_limits_SAVINGS_BOND_ANNUAL_LIMIT_2026 = get(ctx.tax_figures_getTaxFigure("electronic_savings_bond_limit", float64(2026)), "value")
 	tax_limits_FAFSA_SAI_2026 = objectOf(entry{"incomeProtectionAllowance", objectOf(entry{"1", float64(13390)}, entry{"2", float64(21300)}, entry{"3", float64(25820)}, entry{"4", float64(31870)}, entry{"5", float64(36150)}, entry{"6", float64(42290)})}, entry{"incomeProtectionPerAdditional", float64(6140)}, entry{"employmentExpenseRate", float64(0.35)}, entry{"employmentExpenseCap", float64(4700)}, entry{"ficaSsRate", float64(0.0765)}, entry{"ficaMedicareRate", float64(0.0145)}, entry{"assetConversionRate", float64(0.0564)}, entry{"assetProtectionAllowance", objectOf(entry{"25", float64(0)}, entry{"40", float64(0)}, entry{"45", float64(1400)}, entry{"50", float64(2500)}, entry{"55", float64(3800)}, entry{"60", float64(5300)}, entry{"65", float64(7100)})}, entry{"aaiSchedule", arrayOf(objectOf(entry{"upTo", float64(18300)}, entry{"rate", float64(0.22)}, entry{"base", float64(0)}, entry{"floor", float64(0)}), objectOf(entry{"upTo", float64(22900)}, entry{"rate", float64(0.25)}, entry{"base", float64(4026)}, entry{"floor", float64(18300)}), objectOf(entry{"upTo", float64(27500)}, entry{"rate", float64(0.29)}, entry{"base", float64(5176)}, entry{"floor", float64(22900)}), objectOf(entry{"upTo", float64(32100)}, entry{"rate", float64(0.34)}, entry{"base", float64(6510)}, entry{"floor", float64(27500)}), objectOf(entry{"upTo", float64(36700)}, entry{"rate", float64(0.4)}, entry{"base", float64(8074)}, entry{"floor", float64(32100)}), objectOf(entry{"upTo", float64(45400)}, entry{"rate", float64(0.47)}, entry{"base", float64(9914)}, entry{"floor", float64(36700)}), objectOf(entry{"upTo", positiveInfinity}, entry{"rate", float64(0.47)}, entry{"base", float64(13003)}, entry{"floor", float64(45400)}))}, entry{"studentIncomeProtectionAllowance", float64(11510)}, entry{"studentIncomeRate", float64(0.5)}, entry{"studentAssetRate", float64(0.2)}, entry{"autoZeroThreshold", float64(29000)}, entry{"simplifiedNeedsThreshold", float64(60000)}, entry{"saiFloor", (-number(float64(1500)))})
 	estate_tax_calculator_FEDERAL_ESTATE_EXEMPTION_SUNSET = float64(7000000)
 	estate_tax_calculator_FEDERAL_ESTATE_RATE = float64(0.4)
@@ -869,7 +869,7 @@ func init() {
 	healthcare_calculator_SUBSIDY_TIERS_2025 = arrayOf(objectOf(entry{"maxFPL", float64(150)}, entry{"contributionPercent", float64(0)}), objectOf(entry{"maxFPL", float64(200)}, entry{"contributionPercent", float64(0.02)}), objectOf(entry{"maxFPL", float64(250)}, entry{"contributionPercent", float64(0.04)}), objectOf(entry{"maxFPL", float64(300)}, entry{"contributionPercent", float64(0.06)}), objectOf(entry{"maxFPL", positiveInfinity}, entry{"contributionPercent", float64(0.085)}))
 	healthcare_calculator_HSA_LIMITS_2026 = objectOf(entry{"individual", float64(4400)}, entry{"family", float64(8750)}, entry{"catchup", float64(1000)}, entry{"hdhpMinDeductible", objectOf(entry{"individual", float64(1650)}, entry{"family", float64(3300)})}, entry{"hdhpMaxOOP", objectOf(entry{"individual", float64(8300)}, entry{"family", float64(16600)})})
 	healthcare_calculator_CACHE_SIZE_LIMIT = float64(50)
-	tax_limits_PAPER_IBOND_REFUND_LIMIT_2026 = float64(5000)
+	tax_limits_PAPER_IBOND_REFUND_LIMIT_2026 = get(ctx.tax_figures_getTaxFigure("ibond_paper_refund_limit", float64(2026)), "value")
 	tax_limits_IBOND_MIN_HOLD_MONTHS = float64(12)
 	ibond_ladder_MONTHS_PER_YEAR = float64(12)
 	tax_limits_IBOND_NO_PENALTY_YEARS = float64(5)
@@ -16947,9 +16947,9 @@ func (ctx *evaluation) ibond_ladder_analyzeIbondLadder(arguments ...value) value
 	_ = v_suggestedAnnualPurchase
 	var v_suggestedSpread value = func() value {
 		if truth(greater(v_spouses, float64(1))) {
-			return concat("Split purchases across ", v_spouses, " TreasuryDirect accounts (one per spouse) and stagger over ", v_ladderYears, " years to build the ladder under the annual cap; use the $", method(tax_limits_PAPER_IBOND_REFUND_LIMIT_2026, "toLocaleString"), " paper-refund channel if you need to exceed the electronic limit.")
+			return concat("Split electronic purchases across ", v_spouses, " TreasuryDirect accounts, one per owner, and stagger purchases over ", v_ladderYears, " years.")
 		}
-		return concat("Buy up to the $", method(v_totalPerYear, "toLocaleString"), " annual ceiling (electronic + paper refund) and stagger over ", v_ladderYears, " years to ladder maturities and the 12-month lockups.")
+		return concat("Buy up to the $", method(v_totalPerYear, "toLocaleString"), " annual electronic ceiling and stagger over ", v_ladderYears, " years to ladder maturities and the 12-month lockups.")
 	}()
 	_ = v_suggestedSpread
 	var v_headline value = add(concat("At a ", method(mul(v_compositeRate, float64(100)), "toFixed", float64(2)), "% composite rate, buy about $", method(method(builtin("Math"), "round", v_suggestedAnnualPurchase), "toLocaleString"), "/yr in I-bonds under the cap"), func() value {

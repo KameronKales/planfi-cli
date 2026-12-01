@@ -236,3 +236,16 @@ func TestMortgageFinalInstallment(t *testing.T) {
 		})
 	}
 }
+
+func TestIBondPurchaseLimit(t *testing.T) {
+	for _, tc := range []struct{ owners, target, bought, excess int }{{1, 15000, 10000, 5000}, {2, 21000, 20000, 1000}, {1, 9999, 9999, 0}} {
+		q := fmt.Sprintf(`{"spouses":%d,"annualPurchaseTarget":%d,"holdYears":5}`, tc.owners, tc.target)
+		checkSpecialist(t, "ibond-ladder", q, func(r map[string]any) {
+			cap := r["cap"].(map[string]any)
+			rung := r["ladder"].([]any)[0].(map[string]any)
+			if cap["paperPerYear"] != 0.0 || cap["totalPerYear"] != float64(10000*tc.owners) || rung["purchased"] != float64(tc.bought) || rung["overCapAmount"] != float64(tc.excess) || strings.Contains(r["recommendation"].(map[string]any)["suggestedSpread"].(string), "paper") {
+				t.Fatal(r)
+			}
+		})
+	}
+}

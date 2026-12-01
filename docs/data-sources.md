@@ -72,7 +72,7 @@ planfi data tax rmd_uniform_lifetime 2025 75
 planfi data tax savers_credit 2026 single 30000
 ```
 
-The release reports rules version `2026.0` and calculation year 2026. Some individual statutory figures also have entries for 2024, 2025, 2030 or 2033. Check the specific parameter and year you intend to use. Each lookup returns the value, its statutory status, the citation and a source locator. Bracket lookups also return the selected range. Their lower bound is inclusive, their upper bound exclusive, and a null upper bound means unbounded.
+The release reports rules version `2026.1` and calculation year 2026. Some individual statutory figures also have entries for 2024, 2025, 2030 or 2033. Check the specific parameter and year you intend to use. Each lookup returns the value, its statutory status, the citation and a source locator. Bracket lookups also return the selected range. Their lower bound is inclusive, their upper bound exclusive, and a null upper bound means unbounded.
 
 The federal registry traces figures to IRS revenue procedures and notices, statutes, SSA and CMS publications. For example, federal ordinary-income brackets and deductions use the IRS annual inflation adjustment, retirement contributions use the applicable IRS notice, and the Uniform Lifetime Table comes from IRS Publication 590-B. The original PlanFi implementation kept source locators and separately verified numerical fixtures in `tax-figures-sources.ts` and `tax-figures-conformance.test.ts`. [IRS Revenue Procedure 2025-32](https://www.irs.gov/pub/irs-drop/rp-25-32.pdf) · [IRS Notice 2025-67](https://www.irs.gov/pub/irs-drop/n-25-67.pdf) · [IRS Publication 590-B, Appendix B](https://www.irs.gov/publications/p590b)
 
