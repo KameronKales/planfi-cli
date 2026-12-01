@@ -205,3 +205,7 @@ For an early retirement, check which account will supply the withdrawal. Before 
 ### Mortgage prepayment interest
 
 The mortgage-prepay calculator charges interest on the outstanding balance before each monthly payment. The last installment clears only the amount due. For a $201 loan over two months at 12% APR, a $50 extra first payment lowers final-month interest from $1.01 to $0.51 and saves $0.50. An opening lump sum reduces principal before the first month.
+
+### Annual I bond purchases
+
+The 2026 I-bond ladder caps electronic purchases at $10,000 per individual owner per calendar year. One owner targeting $15,000 has $5,000 over the limit. Treasury ended paper refund purchases on January 1, 2025. [TreasuryDirect purchase limits](https://www.treasurydirect.gov/savings-bonds/i-bonds/)
