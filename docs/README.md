@@ -2,6 +2,24 @@
 
 These examples use `planfi` on your PATH. If you extracted a ZIP, open a terminal in the extracted folder and use `./planfi` on macOS or Linux, or `.\planfi.exe` in Windows PowerShell. Run `planfi version` to check the installation. [Install guide](install.md)
 
+## Get a result with the binary alone
+
+Run the sample plan through the application interface. This pipeline works in a POSIX shell and in Windows PowerShell when `planfi` is on your PATH.
+
+```sh
+planfi invest example plan | planfi --json ops forecast
+```
+
+The sample opens with $25,000 in stocks and $5,000 in cash. It invests $300 and deposits $100 into cash each month. Look up the following rows in the response.
+
+| Field | Expected USD amount | Meaning |
+| --- | ---: | --- |
+| `result[0].netWorth.amount` | `"30000.00"` | Opening household balance |
+| `result[6].netWorth.amount` | `"33061.99"` | Balance after six months |
+| `result[12].netWorth.amount` | `"36187.26"` | $30,000 opening balance + $4,800 deposits + $1,387.26 modeled growth |
+
+To see what another $200 a month changes, set `stocks.monthlyContribution.amount` to `"500.00"`. Month 12 becomes `"38641.78"`. The online guide supplies both plan files and their complete JSON responses. From the binary, run `planfi guide integration` for the file workflow, error handling and code examples. [Explore the first forecast](https://planfi.app/articles/getting-started/quick-start/#first-result)
+
 ## Will cash cover rent before payday?
 
 ```sh
@@ -33,7 +51,7 @@ Run `planfi ops example staggered-retirement | planfi --json ops forecast-summar
 
 The demos above run in memory. Choose a separate database to try the guided workflows with invented amounts. For example, run `planfi --db practice.sqlite budget` from a writable directory. Continue using `--db practice.sqlite` to reopen that practice household. For your normal household, run `planfi data list` to see the default database path. [Storage guide](storage.md)
 
-## Where to go next
+## Choose your next step
 
 - **Explore a saved plan.** Run `planfi guide invest` for scenario comparisons or `planfi guide budget` for cash-flow forecasts.
 - **Use the engine from code.** Run `planfi ops example | planfi --json ops forecast`. The sample returns an opening net worth of $30,000.00. Each amount includes its currency and decimal string. [Developer quickstart](integration.md)
@@ -44,13 +62,13 @@ The demos above run in memory. Choose a separate database to try the guided work
 
 Follow a single cash balance through a Budget forecast, an Invest scenario and a saved monthly review. The walkthrough uses a separate practice file and shows the exact balances to expect before and after unlinking. Run `planfi guide walkthrough` offline. [Follow one cash balance](walkthrough.md)
 
-## Guide directory
+## Find a guide by task
 
 | Looking for | Read |
 | --- | --- |
 | A download, upgrade or PATH help | [Installation](install.md) |
-| Forecasts, scenarios or historical withdrawals | [Invest](invest.md) |
-| Bill timing, cards or monthly reconciliation | [Budget](budget.md) |
+| Forecasts, scenarios or historical withdrawals | [Invest](invest.md) · [Choose a calculation](scenario-guide.md) |
+| Bill timing, cards or monthly reconciliation | [Budget](budget.md) · [Daily cash calendar](cash-calendar.md) |
 | Brokerage balances or transfers between accounts | [Accounts and transfers](accounts.md) |
 | A check-in you can reproduce | [Monthly reviews](review.md) |
 | In-process Go calls, contract fields and compatibility | [Planning operations](operations.md) |
