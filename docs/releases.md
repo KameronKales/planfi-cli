@@ -10,6 +10,22 @@ After publication, the Homebrew job reads SHA256SUMS from that GitHub Release an
 
 The initial release channel is `rc`. Changesets increments the release candidate and GitHub marks it as a prerelease. To move to stable, run `npm exec -- changeset pre exit` and merge the changed prerelease state. Review the stable version pull request it generates. Retry a failed release from its original Actions run to use the same commit.
 
+## Calculation compatibility
+
+The engine, Go packages and CLI ship as one Go module. Pin the Git tag for the release you use. The root package's `engine.Version()` and `planfi version` report its embedded release number. The JSON envelope's `apiVersion`, storage layout and tax rules have their own meanings. A local edit or fork can retain the embedded number, so record the exact source revision and any local changes when distributing a custom build.
+
+| Change to a released calculation | Changeset |
+| --- | --- |
+| A correction makes an existing calculation match its documented behavior | Patch. Identify the affected inputs and show the old and corrected results. |
+| An optional method or assumption adds a capability and preserves existing calls and defaults | Minor. Show how to opt in and how the result changes when selected. |
+| A change alters documented units, meaning, or the default calculation method for existing callers | Breaking. From v1 onward, use a major bump and provide a migration example. While targeting v0, select a minor bump and label the change **Breaking** in the release notes, including during the RC cycle. Reserve a major bump for a deliberate move to v1. |
+
+A change to bundled rates, rules or market history can move results with identical caller inputs. Identify the old and new editions, affected dates and plans, and show a representative result. Use the same compatibility test above when the change also modifies the method or its defaults.
+
+Every calculation changeset must answer **“Could this upgrade change a user's answer?”** in its published summary. Start the paragraph with `Calculation impact:`. CI checks for this paragraph in a changed, pending note when a PR touches the core calculation paths. Reviewers verify the numerical claim and apply the same convention to changes elsewhere that affect results. If yes, identify the affected plans, supply a worked before-and-after using synthetic inputs, and explain any action callers should take. If no, say which behavior stays equivalent and how it was checked. An independently derived regression test should cover the worked case. Review the generated Changesets release PR for the intended version and the calculation notes before tagging.
+
+For example, a hypothetical correction to a documented monthly fee could use the following wording. “Calculation impact: Plans with a $5 monthly fee previously deducted $55 across twelve charged months. They now deduct $60. Recalculate saved forecasts that include the fee.” A patch is appropriate because twelve charges were already the documented behavior.
+
 ## Build all six targets
 
 Use Python 3.9 or later and the exact Go patch version in `go.mod`. Go needs access to the dependencies pinned in `go.sum` during the first source build. A populated module cache supports offline rebuilding with `GOPROXY=off`. The runtime executable needs only the extracted binary.
@@ -29,10 +45,10 @@ To compare two builds, use the same Go, target settings, Python and compression 
 Copy the release directory and extracted source to the target host. Run the following command with the release directory as its argument.
 
 ```sh
-python3 scripts/smoke-release.py dist/0.1.0-rc.4
+python3 scripts/smoke-release.py "dist/$(cat cmd/planfi/VERSION)"
 ```
 
-On Windows, use `py -3 scripts/smoke-release.py dist/0.1.0-rc.4`. The script selects the native OS and CPU, verifies the archive against `SHA256SUMS`, extracts the binary and checks its release version. It creates an isolated temporary household, starts Invest, creates a Budget balance, links it to an Invest scenario, forecasts, unlinks and verifies the original assumption. It also verifies a private household backup and confirms that checking a missing backup fails without creating a file. Run it separately on each native target. An Apple silicon Mac with Intel translation installed can also exercise the Intel archive with `--arch amd64`.
+In Windows PowerShell, use `py -3 scripts/smoke-release.py "dist/$(Get-Content cmd/planfi/VERSION)"`. The script selects the native OS and CPU, verifies the archive against `SHA256SUMS`, extracts the binary and checks its release version. It creates an isolated temporary household, starts Invest, creates a Budget balance, links it to an Invest scenario, forecasts, unlinks and verifies the original assumption. It also verifies a private household backup and confirms that checking a missing backup fails without creating a file. Run it separately on each native target. An Apple silicon Mac with Intel translation installed can also exercise the Intel archive with `--arch amd64`.
 
 On macOS, Linux or another host with the corresponding utilities, verify all seven archive checksums from within the release directory.
 
