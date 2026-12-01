@@ -17,7 +17,8 @@ def check_forecast_examples(run, home):
     if json.loads(run("--json", "ops", "examples"))["result"] != catalog:
         raise ValueError("Plain and JSON example catalogs differ")
     expected = {"monthly-saving": (12, "36187.26"), "mortgage-and-pension": (12, "198203.00"),
-                "retire-and-buy": (13, "5900.00"), "one-year-stock-loss": (12, "25000.00")}
+                "retire-and-buy": (13, "5900.00"), "one-year-stock-loss": (12, "25000.00"),
+                "staggered-retirement": (396, "0.00")}
     if sorted(entry["name"] for entry in catalog) != sorted(expected):
         raise ValueError(f"Unexpected forecast examples: {catalog}")
     for entry in catalog:
@@ -119,6 +120,14 @@ def main():
             return result.stdout
 
         check_forecast_examples(run, home)
+        decisions = json.loads(subprocess.check_output(
+            [sys.executable, str(work / "examples/financial-cases/staggered_retirement.py"), str(exe)],
+            env=env, cwd=home, timeout=120))
+        base = decisions["retire-62-65"]
+        later = decisions["retire-62-67"]
+        if (base["firstCashDrawMonth"], base["firstShortfallMonth"], base["retirementSpending"]["unmet"]["amount"],
+            later["monthsWithShortfall"], later["closingNetWorth"]["amount"]) != (345, 359, "67053.01", 0, "166515.73"):
+            raise ValueError("Packaged scenario workflow disagrees with the retirement guide")
         subprocess.run([sys.executable, str(work / "examples/financial-cases/verify.py"), str(exe)],
                        env=env, cwd=home, check=True, timeout=120)
         if run("version").strip() != f"planfi {version}":
