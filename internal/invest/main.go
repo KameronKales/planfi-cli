@@ -1,0 +1,530 @@
+package invest
+
+import (
+	"bytes"
+	"database/sql"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"planfi/internal/cli"
+
+	engine "planfi"
+	"planfi/internal/rental"
+	"planfi/internal/storage"
+	"planfi/internal/validation"
+)
+
+//go:embed examples.json
+var examples []byte
+
+//go:embed arguments.json
+var arguments []byte
+
+//go:embed market.json
+var bundledMarket []byte
+
+type commandHelp struct{ syntax, description, example string }
+
+var helpEntries = []commandHelp{
+	{"start [-plan ID | -file FILE] [-accounts]", "Create or reopen a plan interactively.", "planfi invest start -plan baseline"},
+	{"edit [-plan ID | -file FILE] [-as NEW_ID | -out FILE] field.path JSON_VALUE", "Edit a saved plan or create an independent scenario.", "planfi invest edit -as higher-saving stocks.monthlyContribution 600"},
+	{"accounts [setup] [-plan ID] [-statement USD -as-of DATE [-holdings FILE]]", "Inspect cash ownership, list shares or reconcile a brokerage statement.", "planfi invest accounts setup"},
+	{"transfer [-plan ID] [-list | -id REF -on DATE -from ACCOUNT -to ACCOUNT -amount USD]", "Post a balanced, dated transfer between checking cash and brokerage.", "planfi invest transfer -id deposit-1 -on 2024-01-15 -from cash -to brokerage -amount 500"},
+	{"use-budget-cash [-plan ID] [-month YYYY-MM|latest|current|opening] [-link | -unlink | -status]", "Copy, link, inspect or unlink Budget cash.", "planfi invest use-budget-cash -month latest -link"},
+	{"compare [-decision [-text]] [-market FILE] FILE|@ID FILE|@ID", "Compare net worth or retirement decisions for two scenarios.", "planfi invest compare -decision @default @higher-saving"},
+	{"quote [-as-of DATE] SYMBOL PRICE", "Save a local stock or ETF price in USD.", "planfi invest quote EXAMPLE 25"},
+	{"fields [-search TEXT | -schema] [NAME]", "Browse editable fields, or export the full machine-readable schema.", "planfi invest fields -search stocks.initialValue"},
+	{"calculators", "List specialist calculators.", "planfi invest calculators"},
+	{"example NAME", "Print a working calculator input.", "planfi invest example emergency-fund"},
+	{"calculate [-market FILE] [-rental-location CITY] NAME [INPUT.json|-]", "Run a calculator with a JSON object.", "planfi invest example emergency-fund | planfi invest calculate emergency-fund -"},
+	{"routines [NAME]", "List financial routines or a routine's positional arguments.", "planfi invest routines debt-model.debtPayoffMonths"},
+	{"routine [-market FILE] NAME [INPUT.json|-]", "Run a routine with a JSON array of arguments.", "planfi invest routine debt-model.debtPayoffMonths args.json"},
+	{"forecast [-monthly] [-months N] [-market FILE] [-plan ID] [@ID|FILE|-]", "Project a stored scenario or a plan from a JSON document.", "planfi invest forecast -monthly -months 24 @"},
+	{"backtest [-market FILE] [INPUT.json|-]", "Test retirement spending against historical monthly returns.", "planfi invest backtest retirement.json"},
+	{"plans [-saved] [BACKUP.json|-]", "List stored scenario IDs or models in a JSON backup.", "planfi invest plans -saved"},
+	{"records SECTION [BACKUP.json|-]", "Read netWorthHistory, strProperties or snapshots from a backup.", "planfi invest records snapshots backup.json"},
+	{"extract [-plan ID] [@ID|BACKUP.json|-]", "Print a scenario's effective input or a model from a backup.", "planfi invest extract @default"},
+}
+
+var usage = func() string {
+	var b strings.Builder
+	b.WriteString("Usage: planfi invest [-db FILE] COMMAND [options]\n\n")
+	for _, entry := range helpEntries {
+		name, _, _ := strings.Cut(entry.syntax, " ")
+		fmt.Fprintf(&b, "  %-16s %s\n", name, entry.description)
+	}
+	b.WriteString("\nRun planfi invest help COMMAND for options and an example.\nUse @ID for a stored scenario or @ for the default. In a terminal, forecast and extract open your saved plan and plans lists saved IDs. Pipe JSON, name a file, or use - to read stdin.\nHistorical market returns are built in.\n")
+	return b.String()
+}()
+
+func printHelp(command string, out io.Writer) error {
+	if command == "" {
+		_, err := io.WriteString(out, usage)
+		return err
+	}
+	for _, entry := range helpEntries {
+		name, _, _ := strings.Cut(entry.syntax, " ")
+		if name == command {
+			_, err := fmt.Fprintf(out, "Usage: planfi invest [-db FILE] %s\n\n%s\n\n%s\n", entry.syntax, entry.description, entry.example)
+			return err
+		}
+	}
+	return fmt.Errorf("unknown Invest command %q; run planfi invest help", command)
+}
+
+type model struct {
+	ID    string          `json:"id"`
+	Name  string          `json:"name"`
+	Input json.RawMessage `json:"input,omitempty"`
+}
+
+func modelInputs(raw json.RawMessage, selection string, command string) (json.RawMessage, []model, error) {
+	var doc struct {
+		Data struct {
+			Models []model `json:"models"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, nil, err
+	}
+	models := doc.Data.Models
+	if models == nil {
+		if command != "forecast" || selection != "" {
+			return nil, nil, errors.New("expected a PlanFi backup with data.models")
+		}
+		return raw, nil, nil
+	}
+	if command == "plans" {
+		for i := range models {
+			models[i].Input = nil
+		}
+		return nil, models, nil
+	}
+	if selection == "" && len(models) == 1 {
+		return models[0].Input, nil, nil
+	}
+	for _, m := range models {
+		if selection != "" && m.ID == selection {
+			return m.Input, nil, nil
+		}
+	}
+	return nil, nil, errors.New("select a model with -plan ID (use planfi invest plans to list IDs)")
+}
+
+func (a app) loadMarket(path string) (engine.History, error) {
+	var h engine.History
+	var explicitPrices map[string]float64
+	if path != "" {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return h, err
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return h, err
+		}
+		if prices, ok := fields["prices"]; ok {
+			if err := json.Unmarshal(prices, &explicitPrices); err != nil {
+				return h, err
+			}
+			if err := engine.ValidatePrices(explicitPrices); err != nil {
+				return h, err
+			}
+			if len(fields) == 1 && len(explicitPrices) == 0 {
+				return h, errors.New("a prices-only market file needs at least one ticker and USD price")
+			}
+		}
+		if len(fields) != 1 || fields["prices"] == nil {
+			h, err = engine.DecodeHistory(raw)
+			if err != nil {
+				return h, err
+			}
+		}
+	}
+	var historyBytes []byte
+	var rentals []rental.Record
+	prices := explicitPrices
+	dbPath, err := storage.Path(a.dbPath)
+	if err != nil {
+		return h, err
+	}
+	if _, err = os.Stat(dbPath); err == nil {
+		err = a.transaction(func(tx *sql.Tx) error {
+			if len(h.MonthlyReturns) == 0 {
+				err := tx.QueryRow("SELECT payload FROM reference_data WHERE kind='history'").Scan(&historyBytes)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+			}
+			var data []byte
+			err := tx.QueryRow("SELECT payload FROM reference_data WHERE kind='rentals'").Scan(&data)
+			if err == nil {
+				rentals, err = rental.Decode(data)
+			}
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if prices != nil {
+				return nil
+			}
+			if err := a.checkLegacyPrices(tx); err != nil {
+				return err
+			}
+			rows, err := tx.Query("SELECT symbol,price_usd FROM quote")
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			prices = make(map[string]float64)
+			for rows.Next() {
+				var symbol string
+				var price float64
+				if err := rows.Scan(&symbol, &price); err != nil {
+					return err
+				}
+				prices[symbol] = price
+			}
+			return rows.Err()
+		})
+	} else if errors.Is(err, os.ErrNotExist) {
+		err = nil
+		if prices == nil {
+			err = a.checkLegacy("prices.json")
+		}
+	}
+	if err != nil {
+		return h, err
+	}
+	if len(h.MonthlyReturns) == 0 {
+		if historyBytes == nil {
+			historyBytes = bundledMarket
+		}
+		h, err = engine.DecodeHistory(historyBytes)
+		if err != nil {
+			return h, err
+		}
+	}
+	h.RentalMarkets, h.Prices = rentals, prices
+	return h, engine.ValidatePrices(h.Prices)
+}
+
+func (a app) readInput(args []string, stdin io.Reader) (json.RawMessage, error) {
+	var raw []byte
+	var err error
+	switch {
+	case len(args) > 1:
+		return nil, errors.New("expected a single JSON file or -")
+	case len(args) == 0 && a.mode.NoPrompts():
+		return nil, cli.ErrInput
+	case len(args) == 0 || args[0] == "-":
+		if stdin == nil {
+			return nil, errors.New("supply a JSON document on stdin or pass a filename")
+		}
+		raw, err = io.ReadAll(stdin)
+	default:
+		raw, err = os.ReadFile(args[0])
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(raw) {
+		return nil, errors.New("expected one valid JSON document")
+	}
+	return bytes.TrimSpace(raw), nil
+}
+
+func (a app) execute(args []string, stdin io.Reader) (any, error) {
+	cmd := args[0]
+	if cmd == "records" {
+		if len(args) < 2 {
+			return nil, errors.New("usage: planfi invest records SECTION [BACKUP.json|-]")
+		}
+		section := args[1]
+		if section != "netWorthHistory" && section != "strProperties" && section != "snapshots" {
+			return nil, errors.New("unknown backup section")
+		}
+		raw, err := a.readInput(args[2:], stdin)
+		if err != nil {
+			return nil, err
+		}
+		var doc struct{ Data map[string]json.RawMessage }
+		if err = json.Unmarshal(raw, &doc); err != nil {
+			return nil, err
+		}
+		if doc.Data["models"] == nil {
+			return nil, errors.New("expected a PlanFi backup")
+		}
+		if value := doc.Data[section]; value != nil {
+			return value, nil
+		}
+		if section == "snapshots" {
+			return map[string]any{}, nil
+		}
+		return []any{}, nil
+	}
+	if cmd == "compare" {
+		return a.compare(args[1:])
+	}
+	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	flags.Usage = func() { fmt.Fprintf(flags.Output(), "planfi invest %s\n%s", cmd, usage); flags.PrintDefaults() }
+	var market, selection, rentalLocation string
+	var monthly, saved bool
+	var months int
+	switch cmd {
+	case "forecast":
+		flags.BoolVar(&monthly, "monthly", false, "Return monthly projection rows")
+		flags.IntVar(&months, "months", 0, "Monthly horizon (default: years in the model × 12)")
+		fallthrough
+	case "extract":
+		flags.StringVar(&selection, "plan", "", "Model ID in a backup")
+	case "plans":
+		flags.BoolVar(&saved, "saved", false, "List scenarios in the selected database")
+	case "example", "calculate", "routine", "calculators", "routines", "backtest":
+	default:
+		return nil, fmt.Errorf("unknown command %q (use planfi invest help)", cmd)
+	}
+	switch cmd {
+	case "calculate", "routine", "forecast", "backtest":
+		flags.StringVar(&market, "market", "", "Market JSON file")
+	}
+	if cmd == "calculate" {
+		flags.Func("rental-location", "Apply a market's nightly rate and occupancy to str-calculator", func(s string) error {
+			rentalLocation = strings.TrimSpace(s)
+			if rentalLocation == "" {
+				return errors.New("supply a rental city and state")
+			}
+			return nil
+		})
+	}
+	if err := flags.Parse(args[1:]); err != nil {
+		return nil, err
+	}
+	args = flags.Args()
+	useSaved := a.mode != cli.Auto || stdin == nil || cli.Terminal(stdin)
+	if cmd == "plans" && (saved || (len(args) == 0 && useSaved)) {
+		if len(args) != 0 {
+			return nil, errors.New("choose -saved or a JSON backup")
+		}
+		return a.plans()
+	}
+	if (cmd == "forecast" || cmd == "extract") && len(args) == 0 && useSaved {
+		args = []string{"@" + selection}
+		selection = ""
+	}
+	switch cmd {
+	case "calculators", "routines":
+		if cmd == "routines" && len(args) == 1 {
+			var names map[string][]string
+			if err := json.Unmarshal(arguments, &names); err != nil {
+				return nil, err
+			}
+			params, ok := names[args[0]]
+			if !ok {
+				return nil, fmt.Errorf("unknown routine %q", args[0])
+			}
+			return params, nil
+		}
+		if len(args) != 0 {
+			return nil, fmt.Errorf("%s takes no arguments", cmd)
+		}
+		if cmd == "routines" {
+			return engine.RoutineNames(), nil
+		}
+		return validation.CalculatorNames(), nil
+	case "example":
+		if len(args) != 1 {
+			return nil, errors.New("usage: planfi invest example NAME")
+		}
+		var inputs map[string]json.RawMessage
+		if err := json.Unmarshal(examples, &inputs); err != nil {
+			return nil, err
+		}
+		input, ok := inputs[args[0]]
+		if !ok {
+			return nil, fmt.Errorf("unknown calculator %q", args[0])
+		}
+		return input, nil
+	}
+	name := ""
+	if cmd == "calculate" || cmd == "routine" {
+		if len(args) == 0 {
+			return nil, fmt.Errorf("%s requires a name", cmd)
+		}
+		name, args = args[0], args[1:]
+		if rentalLocation != "" && name != "str-calculator" {
+			return nil, errors.New("-rental-location applies to str-calculator")
+		}
+		if cmd == "calculate" && !validation.IsCalculator(name) {
+			return nil, fmt.Errorf("unknown calculator %q", name)
+		}
+	}
+	var h engine.History
+	var err error
+	if cmd != "plans" && cmd != "extract" {
+		h, err = a.loadMarket(market)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if cmd == "backtest" && len(h.MonthlyReturns) == 0 {
+		return nil, errors.New("backtest requires -market FILE with monthly returns")
+	}
+	var raw json.RawMessage
+	if (cmd == "forecast" || cmd == "extract") && len(args) == 1 && strings.HasPrefix(args[0], "@") {
+		if selection != "" {
+			return nil, errors.New("-plan is for selecting a model in a backup")
+		}
+		s, err := a.load(strings.TrimPrefix(args[0], "@"), true)
+		if err != nil {
+			return nil, err
+		}
+		if cmd == "extract" {
+			return s.Input, nil
+		}
+		raw = s.Input
+	} else {
+		raw, err = a.readInput(args, stdin)
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch cmd {
+	case "calculate":
+		if rentalLocation != "" {
+			return h.CalculateRental(rentalLocation, raw)
+		}
+		return h.Calculate(name, raw)
+	case "routine":
+		return engine.Routine(name, raw, h)
+	case "backtest":
+		var request struct {
+			engine.BacktestInput
+			Balance  *float64 `json:"retirementBalance"`
+			Spending *float64 `json:"annualSpending"`
+		}
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&request); err != nil {
+			return nil, err
+		}
+		if request.Spending == nil {
+			return nil, errors.New("annualSpending is required (enter 0 for no withdrawals)")
+		}
+		if request.Balance == nil {
+			return nil, errors.New("retirementBalance is required (enter 0 for no starting reserve)")
+		}
+		input := request.BacktestInput
+		input.RetirementBalance, input.AnnualSpending = *request.Balance, *request.Spending
+		if input.RetirementBalance < 0 || input.AnnualSpending < 0 || input.CurrentAge <= 0 {
+			return nil, errors.New("provide nonnegative retirementBalance and annualSpending, and positive currentAge")
+		}
+		return h.BacktestJSON(input)
+	}
+	input, models, err := modelInputs(raw, selection, cmd)
+	if err != nil {
+		return nil, err
+	}
+	if cmd == "plans" {
+		return models, nil
+	}
+	if _, err := validation.Parse("NetWorthInputSchema", input); err != nil {
+		return nil, fmt.Errorf("invalid plan: %w", err)
+	}
+	if cmd == "extract" {
+		return input, nil
+	}
+	var plan struct {
+		Years int `json:"years"`
+	}
+	if err := json.Unmarshal(input, &plan); err != nil {
+		return nil, err
+	}
+	if months < 0 || months > 1440 {
+		return nil, errors.New("months must be between 0 and 1440")
+	}
+	if months != 0 && !monthly {
+		return nil, errors.New("-months requires -monthly")
+	}
+	if months == 0 {
+		months = plan.Years * 12
+	}
+
+	return engine.Forecast(input, monthly, months, len(h.MonthlyReturns) > 0, h)
+}
+
+func Run(args []string, stdin io.Reader, out io.Writer) error {
+	return RunMode(args, stdin, out, cli.Auto)
+}
+func RunMode(args []string, stdin io.Reader, out io.Writer, mode cli.Mode) error {
+	flags := flag.NewFlagSet("invest", flag.ContinueOnError)
+	if mode == cli.JSON {
+		flags.SetOutput(out)
+	}
+	flags.Usage = func() { fmt.Fprint(flags.Output(), usage) }
+	path := flags.String("db", "", "Shared SQLite database")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	args = flags.Args()
+	a := app{dbPath: *path, mode: mode}
+	if len(args) > 0 && args[0] == "help" {
+		switch len(args) {
+		case 1:
+			return printHelp("", out)
+		case 2:
+			return printHelp(args[1], out)
+		default:
+			return errors.New("usage: planfi invest help [COMMAND]")
+		}
+	}
+	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
+		return printHelp(args[0], out)
+	}
+	if len(args) == 0 && mode.NoPrompts() {
+		return printHelp("", out)
+	}
+	if len(args) == 0 || args[0] == "start" {
+		if mode.NoPrompts() {
+			return fmt.Errorf("%w; create a scenario with planfi data migrate -", cli.ErrInteractive)
+		}
+		if len(args) > 0 {
+			args = args[1:]
+		}
+		return a.start(args, stdin, out)
+	}
+	if args[0] == "accounts" {
+		return a.accounts(args[1:], stdin, out)
+	}
+	if args[0] == "transfer" {
+		return a.transfer(args[1:], out)
+	}
+	if args[0] == "use-budget-cash" {
+		return a.useBudgetCash(args[1:], out)
+	}
+	if args[0] == "fields" {
+		return fields(args[1:], out)
+	}
+	if args[0] == "quote" {
+		return a.quote(args[1:], out)
+	}
+	if args[0] == "edit" {
+		return a.edit(args[1:], out)
+	}
+	value, err := a.execute(args, stdin)
+	if err != nil {
+		return err
+	}
+	if summary, ok := value.(decisionText); ok {
+		_, err := io.WriteString(out, string(summary))
+		return err
+	}
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(value)
+}

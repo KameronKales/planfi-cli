@@ -1,0 +1,50 @@
+internal/jsmath contains code adapted from fdlibm and V8.
+The fdlibm notices appear in the source files.
+
+Copyright 2014, the V8 project authors. All rights reserved.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+      copyright notice, this list of conditions and the following
+      disclaimer in the documentation and/or other materials provided
+      with the distribution.
+    * Neither the name of Google Inc. nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Historical market data
+
+The monthly series derives from the datasets/s-and-p-500 edition of Robert
+Shiller’s historical market data. The database is provided under ODC-PDDL-1.0.
+Source: https://github.com/datasets/s-and-p-500/tree/7c9b5917d33c49f282456357583f9a96749ecf6e
+License: https://opendatacommons.org/licenses/pddl/1-0/
+
+Observations span January 1871 through 2026-10-01. From each previous price P,
+annual dividend D, next price Q, and monthly CPI growth factor I, the real
+equity return is (Q + D/12)/P/I - 1. The bond estimate uses the previous
+annual 10-year yield Y in percent: (1 + Y/1200)/I - 1. It approximates
+inflation-adjusted interest income and excludes Treasury price changes.
+
+Short-term rental market observations
+
+The original PlanFi project compiled estimates for 108 US markets from public
+reports including AirROI, AirDNA, Rabbu and Airbtics. Individual records retain
+their source attribution, observation date and any supplied report URL. See
+docs/data-sources.md for how to inspect a record or supply your own observations.
+Consult each upstream publisher's terms when redistributing its data.

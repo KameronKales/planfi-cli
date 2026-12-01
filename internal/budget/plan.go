@@ -1,0 +1,332 @@
+package budget
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+	_ "time/tzdata"
+)
+
+// All currency is integer USD cents. All dates are civil dates, parsed at UTC
+// midnight so that an interval of 14 days stays 14 days across DST changes.
+type Entry struct {
+	CardID          string `json:"card_id,omitempty" jsonschema:"For a monthly expense charged to a saved card: start_date is the first charge date; cash leaves on the card payment date."`
+	ID              string `json:"id" jsonschema:"Stable lowercase slug, e.g. rent or primary-pay. Reuse it when editing."`
+	Category        string `json:"category,omitempty" jsonschema:"Optional lowercase grouping such as credit-card, paycheck, or childcare"`
+	PayDays         []int  `json:"pay_days,omitempty" jsonschema:"For semimonthly income only: two distinct nominal days in ascending order, e.g. [15,30]"`
+	PreviousWeekday bool   `json:"previous_weekday,omitempty" jsonschema:"For monthly or semimonthly only: move Saturday or Sunday back to Friday after clamping to month end. No holiday adjustments."`
+	Name            string `json:"name"`
+	Kind            string `json:"kind" jsonschema:"income or expense"`
+	Amount          int64  `json:"amount_cents" jsonschema:"Positive USD cents per occurrence"`
+	Frequency       string `json:"frequency" jsonschema:"once or monthly; income can also be biweekly or semimonthly"`
+	Start           string `json:"start_date" jsonschema:"First nominal date eligible, YYYY-MM-DD; for monthly and biweekly this also anchors the schedule"`
+	End             string `json:"end_date,omitempty" jsonschema:"Optional last eligible date inclusive"`
+}
+type Balance struct {
+	Date  string `json:"as_of" jsonschema:"YYYY-MM-DD. Opening cash before that day's planned income and bills."`
+	Cents int64  `json:"cash_cents" jsonschema:"Total household opening cash in signed USD cents"`
+}
+type SavedEntry struct {
+	Overrides map[string]int64 `json:"monthly_bill_overrides,omitempty"`
+	Entry
+	Statement *Statement `json:"statement,omitempty"`
+	Revision  string     `json:"revision"`
+}
+type SavedBalance struct {
+	Balance
+	Revision string `json:"revision"`
+}
+type Plan struct {
+	Transfers  []Transfer `json:"transfers,omitempty"`
+	cursor     int64
+	snapshot   string
+	Closes     []MonthClose    `json:"month_end_checks"`
+	Allowances []CardAllowance `json:"card_allowances"`
+	Cards      []SavedCard     `json:"cards"`
+	Balance    *SavedBalance   `json:"starting_cash"`
+	Entries    []SavedEntry    `json:"entries"`
+}
+type CashFlow struct {
+	Transfers int64 `json:"net_transfer_cents,omitempty"`
+	Income    int64 `json:"income_cents"`
+	Expenses  int64 `json:"expense_cents"`
+	Net       int64 `json:"net_change_cents"`
+}
+type Month struct {
+	CashAvailability
+	Check *MonthClose `json:"month_end_check,omitempty"`
+	CashFlow
+	Month   string `json:"month"`
+	Opening int64  `json:"opening_cents"`
+	Closing int64  `json:"closing_cents"`
+}
+type Forecast struct {
+	CashAvailability
+	From    string  `json:"from"`
+	Through string  `json:"through"`
+	Ending  int64   `json:"cash_on_hand_cents"`
+	Months  []Month `json:"monthly"`
+}
+
+var slug = regexp.MustCompile("^[a-z0-9][a-z0-9-]{0,63}$")
+
+const maxAmount = 100_000_000_00
+
+func date(s string) (time.Time, error) {
+	d, err := time.Parse(time.DateOnly, s)
+	if err != nil || d.Year() < 1900 || d.Year() > 2199 {
+		return time.Time{}, errors.New("use a calendar date YYYY-MM-DD from 1900 through 2199")
+	}
+	return d, nil
+}
+func (b Balance) validate() error {
+	if _, err := date(b.Date); err != nil {
+		return err
+	}
+	if b.Cents < -maxAmount || b.Cents > maxAmount {
+		return errors.New("opening cash is outside the supported range")
+	}
+	return nil
+}
+func (e Entry) validate() error {
+	if !slug.MatchString(e.ID) || strings.TrimSpace(e.Name) == "" || len(e.Name) > 160 {
+		return errors.New("provide a lowercase slug ID and a name of 1–160 bytes")
+	}
+	if e.Kind != "income" && e.Kind != "expense" {
+		return errors.New("kind must be income or expense")
+	}
+	if e.Amount <= 0 || e.Amount > maxAmount {
+		return errors.New("amount_cents must be positive and at most 10 billion cents")
+	}
+	if e.CardID != "" && (!slug.MatchString(e.CardID) || e.Kind != "expense" || e.Frequency != "monthly") {
+		return errors.New("card_id requires a monthly expense and a valid saved card ID")
+	}
+	if e.Category != "" && !slug.MatchString(e.Category) {
+		return errors.New("category must be a lowercase slug")
+	}
+	switch e.Frequency {
+	case "once", "monthly":
+	case "biweekly", "semimonthly":
+		if e.Kind != "income" {
+			return errors.New("biweekly and semimonthly are income schedules")
+		}
+	default:
+		return errors.New("unsupported frequency")
+	}
+	if e.Frequency == "semimonthly" {
+		if len(e.PayDays) != 2 || e.PayDays[0] < 1 || e.PayDays[1] > 31 || e.PayDays[0] >= e.PayDays[1] {
+			return errors.New("provide two ascending pay_days from 1 to 31")
+		}
+	} else if len(e.PayDays) != 0 {
+		return errors.New("pay_days is for semimonthly income")
+	}
+	if e.PreviousWeekday && e.Frequency != "monthly" && e.Frequency != "semimonthly" {
+		return errors.New("previous_weekday requires a monthly or semimonthly schedule")
+	}
+	if _, err := date(e.Start); err != nil {
+		return err
+	}
+	if e.End != "" {
+		if _, err := date(e.End); err != nil {
+			return err
+		}
+		if e.End < e.Start {
+			return errors.New("end_date precedes start_date")
+		}
+	}
+	return nil
+}
+func monthStart(d time.Time) time.Time {
+	return time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+// Clamp in the destination month without changing the original day anchor.
+func shiftMonth(d time.Time, n int) time.Time {
+	first := monthStart(d).AddDate(0, n, 0)
+	last := first.AddDate(0, 1, -1).Day()
+	return first.AddDate(0, 0, min(d.Day(), last)-1)
+}
+
+// dueDates returns actual posting dates, after applying nominal schedule bounds.
+func dueDates(e Entry, lo, hi time.Time) []time.Time {
+	var results []time.Time
+	eachOccurrence(e, lo, hi, func(_, posted time.Time) { results = append(results, posted) })
+	return results
+}
+func eachOccurrence(e Entry, lo, hi time.Time, visit func(nominal, posted time.Time)) {
+	first, _ := date(e.Start)
+	add := func(nominal time.Time) {
+		if nominal.Before(first) || (e.End != "" && nominal.Format(time.DateOnly) > e.End) {
+			return
+		}
+		due := nominal
+		if e.PreviousWeekday {
+			switch due.Weekday() {
+			case time.Saturday:
+				due = due.AddDate(0, 0, -1)
+			case time.Sunday:
+				due = due.AddDate(0, 0, -2)
+			}
+		}
+		if !due.Before(lo) && !due.After(hi) {
+			visit(nominal, due)
+		}
+	}
+	switch e.Frequency {
+	case "once":
+		add(first)
+	case "biweekly":
+		days := max(0, int((lo.Unix()-first.Unix())/86400))
+		for d := first.AddDate(0, 0, 14*((days+13)/14)); !d.After(hi); d = d.AddDate(0, 0, 14) {
+			add(d)
+		}
+	case "monthly", "semimonthly":
+		days := e.PayDays
+		if e.Frequency == "monthly" {
+			days = []int{first.Day()}
+		}
+		// A nominal date early next month can move into the requested month.
+		limit := hi
+		if e.PreviousWeekday {
+			limit = hi.AddDate(0, 0, 2)
+		}
+		for m := monthStart(lo); !m.After(limit); m = m.AddDate(0, 1, 0) {
+			last := m.AddDate(0, 1, -1).Day()
+			for _, day := range days {
+				add(m.AddDate(0, 0, min(day, last)-1))
+			}
+		}
+	}
+}
+
+type Event struct {
+	Adjustment *BillAdjustment `json:"bill_adjustment,omitempty"`
+	Date       string          `json:"date"`
+	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	Kind       string          `json:"kind"`
+	Category   string          `json:"category,omitempty"`
+	Amount     int64           `json:"amount_cents"`
+}
+type Calendar struct {
+	Allowance AllowanceUsage `json:"card_allowance"`
+	CashFlow
+	CardPayments []CardPayment `json:"card_payments"`
+	CardTotal    int64         `json:"card_total_cents"`
+	Month        string        `json:"month"`
+	Events       []Event       `json:"events"`
+}
+
+func calendar(p Plan, month string) (Calendar, error) {
+	lo, err := date(month + "-01")
+	if err != nil {
+		return Calendar{}, errors.New("month must be YYYY-MM")
+	}
+	return calendarRange(p, lo, lo.AddDate(0, 1, -1)), nil
+}
+
+// periodFlow accounts for each posting exactly once. Calendar readers also collect its detail.
+const estimateID = "@ordinary-card-estimate"
+
+// Callers pass a single (possibly partial) calendar month.
+func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) CashFlow {
+	var flow CashFlow
+	for _, e := range p.Entries {
+		if e.CardID != "" || e.Statement != nil {
+			continue
+		}
+		eachOccurrence(e.Entry, lo, hi, func(nominal, posted time.Time) {
+			event := e.scheduledEvent(nominal, posted)
+			if e.Kind == "income" {
+				flow.Income += event.Amount
+			} else {
+				flow.Expenses += event.Amount
+			}
+			if visit != nil {
+				visit(event)
+			}
+		})
+	}
+	for _, pay := range cards.payments {
+		if !pay.inRange(lo, hi) || (!pay.Entered && pay.Amount == 0) {
+			continue
+		}
+		flow.Expenses += pay.Amount
+		if visit != nil {
+			visit(Event{Date: pay.Due, ID: "@statement/" + pay.CardID + "/" + cards.month, Name: pay.Name, Kind: "expense", Category: "credit-card", Amount: pay.Amount})
+		}
+	}
+	// Only the unfilled portion is projected, at the end of its payment month.
+	if last := monthStart(lo).AddDate(0, 1, -1); hi.Equal(last) {
+		amount := cards.allowance.Remaining
+		flow.Expenses += amount
+		if amount > 0 && visit != nil {
+			visit(Event{Date: last.Format(time.DateOnly), ID: estimateID, Name: "Remaining ordinary card estimate", Category: "card-estimate", Kind: "expense", Amount: amount})
+		}
+	}
+	from, through := lo.Format(time.DateOnly), hi.Format(time.DateOnly)
+	for _, t := range p.Transfers {
+		if t.Date < from || t.Date > through {
+			continue
+		}
+		flow.Transfers += t.CashChange
+		if visit != nil {
+			visit(Event{Date: t.Date, ID: "@transfer/" + t.ID, Name: "Brokerage transfer · " + t.Scenario, Kind: "transfer", Category: "internal-transfer", Amount: t.CashChange})
+		}
+	}
+	flow.Net = flow.Income - flow.Expenses + flow.Transfers
+	return flow
+}
+func calendarRange(p Plan, lo, hi time.Time) Calendar {
+	out := Calendar{Month: lo.Format("2006-01"), Events: []Event{}, CardPayments: []CardPayment{}}
+	cards := p.cardMonth(monthStart(lo))
+	out.Allowance = cards.allowance
+	out.CashFlow = periodFlow(p, lo, hi, cards, func(e Event) {
+		out.Events = append(out.Events, e)
+	})
+	for _, payment := range cards.payments {
+		if !payment.inRange(lo, hi) {
+			payment.Amount, payment.Extraordinary, payment.EstimateRemainder, payment.Entered, payment.Recurring = 0, 0, 0, false, nil
+		}
+		out.CardPayments = append(out.CardPayments, payment)
+		out.CardTotal += payment.Amount
+	}
+	sort.SliceStable(out.CardPayments, func(i, j int) bool { return out.CardPayments[i].Due < out.CardPayments[j].Due })
+	sort.SliceStable(out.Events, func(i, j int) bool { return out.Events[i].Date < out.Events[j].Date })
+	return out
+}
+func forecast(p Plan, through time.Time) (Forecast, error) {
+	if p.Balance == nil {
+		return Forecast{}, errors.New("set starting cash and its opening date first")
+	}
+	start, err := date(p.Balance.Date)
+	if err != nil {
+		return Forecast{}, err
+	}
+	if through.Before(start) || through.After(shiftMonth(start, 120)) {
+		return Forecast{}, fmt.Errorf("forecast through date must lie within ten years of opening cash on %s", p.Balance.Date)
+	}
+	f := Forecast{From: p.Balance.Date, Through: through.Format(time.DateOnly), Ending: p.Balance.Cents}
+	for lo := start; !lo.After(through); lo = monthStart(lo).AddDate(0, 1, 0) {
+		hi := monthStart(lo).AddDate(0, 1, -1)
+		if hi.After(through) {
+			hi = through
+		}
+		flow := periodFlow(p, lo, hi, p.cardMonth(monthStart(lo)), nil)
+		m := Month{CashFlow: flow, Month: lo.Format("2006-01"), Opening: f.Ending, Closing: f.Ending + flow.Net}
+		if hi.Equal(monthStart(lo).AddDate(0, 1, -1)) {
+			m.Check = p.closeFor(m.Month)
+			if m.Check != nil {
+				m.Closing = m.Check.Actual
+			}
+		}
+		m.CashAvailability = availability(p, hi.Format(time.DateOnly), m.Closing)
+		f.CashAvailability = m.CashAvailability
+		f.Ending = m.Closing
+		f.Months = append(f.Months, m)
+	}
+	return f, nil
+}

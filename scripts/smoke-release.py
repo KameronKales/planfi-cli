@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Check an extracted release binary on the current OS using a temporary household."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import tempfile
+from zipfile import ZipFile
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("release", type=Path, help="Directory containing SHA256SUMS and release ZIPs")
+    parser.add_argument("--arch", choices=["amd64", "arm64"], help="Override for translated execution on the same OS")
+    parser.add_argument("--assess-publisher", action="store_true",
+                        help="Also require platform publisher acceptance on macOS or Windows")
+    args = parser.parse_args()
+    system = {"Darwin": "darwin", "Linux": "linux", "Windows": "windows"}.get(platform.system())
+    arch = args.arch or {"arm64": "arm64", "aarch64": "arm64", "amd64": "amd64",
+                         "x86_64": "amd64"}.get(platform.machine().lower())
+    if not system or not arch:
+        parser.error("unsupported native OS or processor")
+    version = (Path(__file__).resolve().parents[1] / "cmd/planfi/VERSION").read_text().strip()
+    name = f"planfi-{version}-{system}-{arch}.zip"
+    checksums = dict(line.split("  ", 1)[::-1] for line in (args.release / "SHA256SUMS").read_text().splitlines())
+    archive = args.release / name
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != checksums.get(name):
+        raise ValueError(f"Checksum mismatch for {name}")
+    with tempfile.TemporaryDirectory(prefix="planfi-smoke-") as directory:
+        work = Path(directory)
+        home = work / "home"
+        bin_dir = work / "bin"
+        home.mkdir()
+        bin_dir.mkdir()
+        exe = bin_dir / ("planfi.exe" if system == "windows" else "planfi")
+        with ZipFile(archive) as bundle:
+            exe.write_bytes(bundle.read(exe.name))
+        exe.chmod(0o700)
+        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home),
+                   APPDATA=str(home), LOCALAPPDATA=str(home))
+        env.pop("PLANFI_DB", None)
+        if args.assess_publisher:
+            if system == "darwin":
+                subprocess.run(["spctl", "--assess", "--type", "execute", str(exe)], check=True)
+            elif system == "windows":
+                # The literal path is carried in the environment so PowerShell does not parse it as code.
+                policy = ("$s = Get-AuthenticodeSignature -LiteralPath $env:PLANFI_SMOKE_EXE; "
+                          "Write-Output $s.Status; if ($s.Status -ne 'Valid') { exit 1 }")
+                subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", policy],
+                               env=dict(env, PLANFI_SMOKE_EXE=str(exe)), check=True)
+            else:
+                parser.error("--assess-publisher supports macOS and Windows")
+
+
+        def run(*cmd, body=""):
+            result = subprocess.run([str(exe), *cmd], input=body, text=True, encoding="utf-8",
+                                    cwd=home, env=env, capture_output=True, timeout=60)
+            if result.returncode:
+                raise RuntimeError(f"{cmd[0]} exited {result.returncode}: {result.stderr.strip()}")
+            return result.stdout
+
+        if run("version").strip() != f"planfi {version}":
+            raise ValueError("Executable and archive release versions differ")
+        welcome = run("--interactive", body="4\n5\n")
+        if "Welcome to PlanFi" not in welcome or "--json version" not in welcome:
+            raise ValueError("Guided launcher did not show app instructions")
+        reply = json.loads(run("--json", "version"))
+        if reply != {"apiVersion": 1, "ok": True, "result": {"version": version}}:
+            raise ValueError("Unexpected application contract")
+        blocked = subprocess.run([str(exe), "--json", "budget", "start"], input="",
+                                 text=True, cwd=home, env=env, capture_output=True, timeout=5)
+        if blocked.returncode != 1 or json.loads(blocked.stdout)["error"]["code"] != "interactive_required":
+            raise ValueError("Machine invocation failed to reject a guided command")
+        bundled = json.loads(run("data", "history"))
+        if bundled["provider"] != "bundled" or bundled["equity_months"] != bundled["bond_months"] or bundled["equity_months"] < 1800:
+            raise ValueError("Packaged stock and bond history is incomplete")
+        run("invest", "quote", "-as-of", "2024-04-15", "EXAMPLE", "42.50")
+        quote = json.loads(run("data", "quotes", "-symbols", "EXAMPLE"))[0]
+        if quote["price"] != 42.5 or quote["source"] != "manual" or not quote["asOf"].startswith("2024-04-15T"):
+            raise ValueError("Dated stock valuation did not persist")
+        if not json.loads(run("data", "tax"))["supportedTaxYears"]:
+            raise ValueError("Packaged tax rules missing")
+        run("invest", "start", body="40\n65\n90\n25000\n5000\n300\n36000\n5\n2\n")
+        def cash():
+            return json.loads(run("invest", "extract", "@"))["cash"]["initialValue"]
+        if cash() != 5000:
+            raise ValueError("Independent Invest scenario did not reopen")
+        run("budget", "set-starting-cash", "-", body='{"as_of":"2024-01-01","cash_cents":12345}')
+        run("invest", "use-budget-cash", "-month", "opening", "-link")
+        if cash() != 123.45:
+            raise ValueError("Budget and Invest did not share the selected balance")
+        run("invest", "forecast", "@")
+        run("invest", "use-budget-cash", "-unlink")
+        if cash() != 5000:
+            raise ValueError("Unlink did not restore the independent balance")
+        saved = json.loads(run("review", "-save", "-as-of", "2024-04-30", "-cash", "5500", "-format", "json"))
+        if saved["openingBalancesUSD"]["cashValue"] != 5500:
+            raise ValueError("Review did not capture the cash observation")
+        if json.loads(run("review", "-replay", "2024-04-30", "-format", "json")) != saved:
+            raise ValueError("Replay differed from captured household review")
+        backup = home / "household backup.sqlite"
+        receipt = json.loads(run("data", "backup", str(backup)))
+        verified = json.loads(run("data", "verify", str(backup)))
+        if receipt != verified or verified["records"]["scenario"] != 1 or verified["records"]["plan"] < 1:
+            raise ValueError("Household backup verification did not preserve both apps")
+        if system != "windows" and backup.stat().st_mode & 0o777 != 0o600:
+            raise ValueError("Backup access is not restricted to its owner")
+        missing = home / "absent.sqlite"
+        probe = subprocess.run([str(exe), "data", "verify", str(missing)], cwd=home, env=env,
+                               capture_output=True, timeout=60)
+        if probe.returncode == 0 or missing.exists():
+            raise ValueError("Verification accepted or created a missing backup")
+        # Insist the test household was stored in this run's private directory.
+        db = Path(json.loads(run("data", "list"))["path"])
+        if not db.is_file() or home.resolve() not in db.resolve().parents:
+            raise ValueError("Unexpected smoke-test database path")
+    print(f"Passed {system}/{arch} packaged first-run smoke test ({version})")
+
+
+if __name__ == "__main__":
+    main()

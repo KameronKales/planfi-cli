@@ -1,0 +1,6 @@
+{
+  "currency": "USD",
+  "quotes": [
+    {"symbol": "EXAMPLE", "price": 42.5, "asOf": "2024-04-15T19:59:00Z", "source": "synthetic-example"}
+  ]
+}

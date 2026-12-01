@@ -1,0 +1,518 @@
+package engine
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+
+	"planfi/internal/projection"
+	"planfi/internal/validation"
+)
+
+type forecastInvestmentPeriod struct{ balance, growth, deposits, rollover, extra, cashNeed float64 }
+
+func forecastWithdrawal(f *forecastFamily, state *forecastYear, intervalAge float64) string {
+	if len(f.earners) == 0 {
+		if intervalAge >= f.retirement {
+			return "full"
+		}
+		return "none"
+	}
+	if state.retiredCount == len(f.earners) {
+		return "full"
+	}
+	if state.retiredCount > 0 {
+		return "partial"
+	}
+	return "none"
+}
+
+// Each step represents the interval ending at the displayed age. Contributions
+// use the employment status at its beginning; discrete events land at its end.
+func forecastInvestment(f *forecastFamily, goals *forecastGoals, income forecastIncome, debts []forecastDebt, lumps map[float64][]forecastLump, props []forecastPropertyPeriod, step int, extraTax, holdings float64, phases []forecastMove, self []float64, observeGoals bool) ([]forecastInvestmentPeriod, float64) {
+	rows := make([]forecastInvestmentPeriod, len(props))
+	stocks := f.input.obj("stocks")
+	row := &rows[0]
+	for _, l := range lumps[0] {
+		row.balance += multiply(l.amount, l.pct) / 100
+	}
+	row.balance = stocks.f("initialValue") + holdings + row.balance
+	paid := min(extraTax, row.balance)
+	row.balance -= paid
+	growth := jsPow(1+stocks.f("annualAppreciationRate"), float64(step)/12)
+	swr := f.input.f("safeWithdrawalRate")
+	for i := 1; i < len(rows); i++ {
+		r := &rows[i]
+		value := rows[i-1].balance
+		year := i * step / 12
+		if i == 1 && f.input.obj("educationAccount").b("enabled") && f.input.obj("educationAccount").s("netWorthTreatment") == "separate" {
+			events := goals.events(0)
+			for j := range events {
+				if events[j].Type == "college" {
+					value = events[j].debit(value, observeGoals)
+				}
+			}
+		}
+		before := value
+		value = multiply(value, growth)
+		r.growth = value - before
+		start := (i - 1) * step
+		intervalYear := start / 12
+		intervalAge := f.age + float64(start)/12
+		state := f.at(intervalYear)
+		status := forecastWithdrawal(f, state, intervalAge)
+		move := forecastMoveSavings(phases, intervalAge)
+		withdraw := 0.0
+		if status != "none" {
+			need := max(0, state.spend-income.ongoing(intervalAge, state)-move+income.careCost(intervalAge))
+			if status == "partial" {
+				portion := 0.0
+				for index, earner := range state.statuses {
+					if earner.Retired {
+						portion += multiply(need, f.shares[index])
+					}
+				}
+				need = min(portion, multiply(value, swr))
+			}
+			withdraw = max(0, need) * float64(step) / 12
+			value -= withdraw
+		}
+		if status != "full" {
+			if move != 0 {
+				workingShare := 1.0
+				if status == "partial" {
+					workingShare = 0
+					for index, earner := range state.statuses {
+						if !earner.Retired {
+							workingShare += f.shares[index]
+						}
+					}
+				}
+				value += multiply(move, workingShare) * float64(step) / 12
+			}
+			monthly, _ := f.brokerage(intervalYear, intervalAge)
+			monthly += state.taxMonthly
+			if self != nil {
+				monthly += self[intervalYear]
+			}
+			r.rollover, r.extra = forecastPaymentFlows(debts, float64(start), float64(step))
+			r.deposits = multiply(monthly, float64(step))
+			value += r.deposits + (r.rollover - r.extra)
+		}
+		if i*step%12 == 0 {
+			for _, l := range lumps[float64(year)] {
+				value += multiply(l.amount, l.pct/100)
+			}
+			events := goals.events(year)
+			for j := range events {
+				value = events[j].debit(value, observeGoals)
+			}
+		}
+		value += props[i].BrokerageDeposit
+		r.cashNeed = min(withdraw, max(0, -value))
+		r.balance = max(0, value)
+	}
+	return rows, extraTax - paid
+}
+
+type forecastHistoryCache struct {
+	values map[[5]float64]*BacktestResult
+	keys   [][5]float64
+}
+
+func (c *forecastHistoryCache) at(h History, f *forecastFamily, liquid, annualSpend, cashFraction, age float64, year int) *BacktestResult {
+	if liquid < 10000 || len(h.MonthlyReturns) == 0 {
+		return nil
+	}
+	life := f.input.f("lifeExpectancy", 90)
+	effectiveAge := age
+	if len(f.earners) > 1 {
+		effectiveAge = math.Inf(1)
+		for _, e := range f.earners {
+			effectiveAge = min(effectiveAge, e.f("age")+float64(year))
+		}
+	}
+	if effectiveAge >= life {
+		return nil
+	}
+	maxSpending := math.Floor(age) == f.retirement
+	key := [5]float64{math.Floor(liquid/10000 + .5), math.Floor(annualSpend/1000 + .5), math.Floor(effectiveAge), math.Floor(max(0, min(1, cashFraction))*100 + .5)}
+	if maxSpending {
+		key[4] = 1
+	}
+	if value := c.values[key]; value != nil {
+		return value
+	}
+	result, err := h.BacktestJSON(BacktestInput{RetirementBalance: liquid, AnnualSpending: annualSpend, CurrentAge: effectiveAge, LifeExpectancy: &life, Options: BacktestOptions{CashFraction: cashFraction, IncludeMaxSafeSpending: maxSpending}})
+	if err != nil {
+		return nil
+	}
+	value, _ := result.(*BacktestResult)
+	if value != nil {
+		if len(c.keys) == 1000 {
+			delete(c.values, c.keys[0])
+			c.keys = c.keys[1:]
+		}
+		c.keys = append(c.keys, key)
+		c.values[key] = value
+	}
+	return value
+}
+
+// Forecast runs the annual or monthly household projection and emits the
+// planner's numeric fields and formatted display rows from the same balances.
+func Forecast(raw json.RawMessage, monthly bool, months int, includeBacktesting bool, history History) (any, error) {
+	return forecast(raw, monthly, months, includeBacktesting, history, nil)
+}
+
+func forecast(raw json.RawMessage, monthly bool, months int, includeBacktesting bool, history History, outcomes *[]PlannedGoalFunding) (any, error) {
+	normalized, err := validation.Parse("NetWorthInputSchema", raw)
+	if err != nil {
+		return nil, fmt.Errorf("invalid plan: %w", err)
+	}
+	in := forecastObject(normalized.(map[string]any))
+	if !fastForecastInput(in) {
+		result, err := generatedForecast(in, raw, monthly, months, includeBacktesting, history)
+		if err == nil && outcomes != nil {
+			horizon := months
+			if !monthly {
+				horizon = int(in.f("years") * 12)
+			}
+			*outcomes, err = summarizePlannedGoals(in, nil, horizon)
+		}
+		return result, err
+	}
+	f := newForecastFamily(in)
+	years := int(in.f("years"))
+	periods := months
+	if !monthly {
+		periods = years * 12
+	}
+	const step = 1
+	if periods < 0 {
+		return nil, forecastUnknown("negative forecast horizon")
+	}
+	props, err := forecastProperties(in, periods, true, f.age, f.retirement)
+	if err != nil {
+		return nil, err
+	}
+	goals, err := newForecastGoals(in, f.age, max(years, (periods*step+11)/12))
+	if err != nil {
+		return nil, err
+	}
+	income := forecastIncome{social: in.arr("socialSecurity"), guaranteed: in.obj("guaranteedIncome"), ltc: in.obj("longTermCare")}
+
+	debts := []forecastDebt{}
+	debtAssets := 0.0
+	for _, d := range in.arr("debts") {
+		debt := forecastDebt{balance: d.f("balance"), rate: d.f("rate"), minimum: d.f("minPayment"), extra: d.f("extraPayment")}
+		debt.payoff = payoffMonths(debt.balance, debt.rate, debt.minimum+debt.extra)
+		debts = append(debts, debt)
+		debtAssets += d.f("assetValue")
+	}
+	lumps := forecastLumps(in)
+	phases, err := forecastMoves(in, f.retirement)
+	if err != nil {
+		return nil, err
+	}
+	self, err := forecastSelfEmployed(&f, max(years, (periods*step+11)/12))
+	if err != nil {
+		return nil, err
+	}
+	moveTax := 0.0
+	if tx := in.obj("multiStatePartYearTax"); tx != nil {
+		r, err := forecastSpecialist("multi-state-tax", tx)
+		if err != nil {
+			return nil, err
+		}
+		moveTax = max(0, -r.f("netVsNaive"))
+	}
+	holdings, err := history.HoldingsValue(in.obj("stocks"))
+	if err != nil {
+		return nil, err
+	}
+	stocks, moveTaxAfterStocks := forecastInvestment(&f, goals, income, debts, lumps, props, step, moveTax, holdings, phases, self, outcomes != nil)
+	if outcomes != nil {
+		*outcomes, err = summarizePlannedGoals(in, goals, periods)
+		if err != nil {
+			return nil, err
+		}
+	}
+	unpaidMoveTax := moveTaxAfterStocks
+	moveCash, depositsPrior, depositsCurrent := 0.0, 0.0, 0.0
+	payTaxFromDeposits := false
+	cash := in.obj("cash")
+	cashRate := cash.f("annualAppreciationRate")
+	cashGrowth := jsPow(1+cashRate, float64(step)/12)
+	swr := in.f("safeWithdrawalRate")
+	lifeCash, allDraws, lumpCash, previous := 0.0, 0.0, 0.0, 0.0
+	advancedTaxes := 0.0
+	metadata := forecastObject{"totalYears": years}
+	rows := make([]forecastObject, 0, periods+1)
+	cache := forecastHistoryCache{values: make(map[[5]float64]*BacktestResult)}
+	speculative := in.arr("speculativeInvestments")
+	cashIncomes := in.arr("cashFlowIncomes")
+	var annual projection.Year
+	for i := 0; i <= periods; i++ {
+		y, m := i*step/12, i*step%12
+		t := float64(y) + float64(m)/12
+		age := f.age + float64(y) + float64(m)/12
+		state := f.at(y)
+		st := stocks[i]
+		prop := props[i]
+		row := forecastObject{"year": i, "age": math.Floor(age), "propertyDetails": prop.Details, "backtestingResults": nil}
+		childcare, costAfterOffsets := 0.0, 0.0
+		if m == 0 {
+			if events := goals.events(y); len(events) > 0 {
+				list := make([]any, 0, len(events))
+				for _, e := range events {
+					list = append(list, forecastObject{"name": e.Name, "amount": e.Amount, "type": e.Type})
+					if e.Type == "childcare" {
+						childcare += e.Amount
+						costAfterOffsets += e.Deduction
+					}
+				}
+				row["familyGoalEvents"] = list
+			}
+			if list := lumps[float64(y)]; len(list) > 0 {
+				events := make([]any, 0, len(list))
+				for _, l := range list {
+					toStocks := multiply(l.amount, l.pct/100)
+					toCash := l.amount - toStocks
+					lumpCash += toCash
+					events = append(events, forecastObject{"name": l.name, "amount": l.amount, "type": l.kind, "toStocks": toStocks, "toCash": toCash})
+				}
+				row["incomeEvents"] = events
+			}
+		}
+		specValue, sales, details := forecastSpeculative(speculative, float64(i*step)/12, cashRate)
+		if len(details) > 0 {
+			row["speculativeDetails"] = details
+			row["speculativeValue"] = forecastMoney(specValue)
+		}
+		cashBase := forecastCashBalance(cash, t, f.age, max(0, f.retirement-f.age))
+		if payTaxFromDeposits && cash != nil {
+			startYear := (i - 1) * step / 12
+			scheduled := 0.0
+			if float64(startYear) < max(0, f.retirement-f.age) {
+				scheduled, _ = forecastMonthly(cash, startYear, f.age+float64(startYear))
+			}
+			deposit := multiply(scheduled, float64(step))
+			toTax := min(deposit, unpaidMoveTax)
+			unpaidMoveTax -= toTax
+			depositsCurrent += deposit - toTax
+			depositsPrior = multiply(depositsPrior, cashGrowth)
+			if m == 0 {
+				depositsPrior += depositsCurrent
+				depositsCurrent = 0
+			}
+			cashBase = multiply(cash.f("initialValue"), jsPow(1+cashRate, t)) + depositsPrior + depositsCurrent
+		}
+		if i > 0 {
+			moveCash = multiply(moveCash, cashGrowth)
+			allDraws = multiply(allDraws, cashGrowth)
+		}
+		advancedTaxes -= prop.DepreciationShelter
+		available := max(0, cashBase+sales+prop.CashReserve+lumpCash+lifeCash-advancedTaxes-moveCash-allDraws)
+		payment := min(unpaidMoveTax, available)
+		unpaidMoveTax -= payment
+		moveCash += payment
+		if i == 0 {
+			payTaxFromDeposits = unpaidMoveTax > 0
+		}
+		available -= payment
+		draw := min(available, st.cashNeed)
+		allDraws += draw
+		cashValue := available - draw
+		lifeValue, equityBoost, flow, lifeDetails := goals.lifestyle(t, true)
+		lifeCash += flow
+		equity := prop.Equity + equityBoost
+		if len(lifeDetails) > 0 {
+			row["lifestyleGoalDetails"] = lifeDetails
+		}
+		balance := 0.0
+		for _, d := range debts {
+			balance += d.remaining(math.Floor(t*12 + .5))
+		}
+		balance += unpaidMoveTax
+		edu, separate := goals.educationBalance(y, m)
+		total := equity + st.balance + cashValue + specValue + lifeValue + debtAssets - balance + edu
+		liquid := st.balance + cashValue - balance
+		growth := jsPow(1+in.f("annualSalaryGrowthRate"), float64(y))
+		salary := multiply(in.f("annualSalary"), growth)
+		projectedSalary := salary
+		if len(f.earners) > 0 {
+			salary = state.salary
+		}
+		bench := forecastBench(int(math.Floor(age)))
+		behind := false
+		if bench > 0 && salary > 0 {
+			target := multiply(salary, bench)
+			row["retirementBenchmarkTarget"] = forecastMoney(target)
+			behind = liquid < target
+		}
+		row["isBehindRetirementBenchmark"] = behind
+		change := total - previous
+		previous = total
+		if i == 0 {
+			change = 0
+			row["netWorthChange"] = "N/A"
+		} else {
+			row["netWorthChange"] = forecastMoney(change)
+		}
+		ongoing := income.ongoing(age, state)
+		care := income.careCost(age)
+		move := forecastMoveSavings(phases, age)
+		baseSpend := state.spend
+		if len(f.earners) == 0 {
+			baseSpend = in.f("desiredAnnualSpend")
+		}
+		spending := max(0, baseSpend+care-move)
+		need := max(0, spending-ongoing)
+		target := need / swr
+		covered := baseSpend > 0 && spending > 0 && ongoing >= spending
+		fire := 0.0
+		if target > 0 {
+			fire = (liquid / target) * 100
+		} else if covered {
+			fire = 100
+		}
+		achieved := covered || (target > 0 && liquid >= target)
+		if achieved && metadata["fireYear"] == nil {
+			metadata["fireYear"] = y
+			metadata["fireAge"] = math.Floor(age)
+		}
+		capacity := multiply(max(0, liquid), swr) + ongoing
+		coverage := 0.0
+		if spending > 0 {
+			coverage = 100 * capacity / spending
+		}
+		future := multiply(st.balance, jsPow(1+in.obj("stocks").f("annualAppreciationRate"), max(0, f.retirement-math.Floor(age))))
+		coastTarget := need * (1 / swr)
+		coast := 0.0
+		if coastTarget > 0 {
+			coast = (future / coastTarget) * 100
+		} else if covered {
+			coast = 100
+		}
+		rentIn := 0.0
+		for _, entry := range cashIncomes {
+			if float64(y) >= entry.f("startYear") && float64(y) <= entry.f("endYear") {
+				rentIn += entry.f("monthlyAmount")
+			}
+		}
+		rentIn += prop.Rent
+		cashOut := prop.MortgagePayments + prop.Expenses
+		broker, cashContrib, tax, freed, extra := 0.0, 0.0, 0.0, 0.0, 0.0
+		if age < f.retirement {
+			broker, _ = f.brokerage(y, age)
+			tax = state.taxMonthly
+			freed = prop.Freed
+			extra = prop.Extra
+			v, grows := forecastMonthly(cash, y, age)
+			cashContrib = v
+			if grows {
+				cashContrib *= growth
+			}
+		}
+		totalContrib := broker + cashContrib + tax + freed + extra
+		num := forecastObject{
+			"realEstateEquity":            equity,
+			"stockValue":                  st.balance,
+			"cashValue":                   cashValue,
+			"speculativeValue":            specValue,
+			"lifestyleGoalValue":          lifeValue,
+			"totalNetWorth":               total,
+			"liquidNetWorth":              liquid,
+			"debtBalance":                 balance,
+			"debtAssetValue":              debtAssets,
+			"annualRetirementSpending":    spending,
+			"annualRetirementIncome":      ongoing,
+			"financialIndependenceTarget": target,
+			"investmentGrowth":            st.growth,
+			"recurringInvestmentDeposits": st.deposits,
+			"debtPaymentRollover":         st.rollover,
+			"debtExtraPayments":           st.extra,
+			"childcareCost":               childcare,
+			"childcareNet":                costAfterOffsets,
+			"netWorthChange":              change,
+			"firePct":                     fire,
+			"coastPct":                    coast,
+			"portfolioIncomeCoveragePct":  coverage,
+			"totalMonthlyContributions":   totalContrib,
+		}
+		if moveTaxAfterStocks > 0 {
+			num["unpaidMoveTax"] = unpaidMoveTax
+		}
+		if draw > 0 {
+			num["retirementCashDraw"] = draw
+		}
+		if short := st.cashNeed - draw; short > .005 {
+			num["unfundedRetirementSpending"] = short
+		}
+		if separate {
+			num["educationBalance"] = edu
+			row["educationBalance"] = forecastMoney(edu)
+		}
+		row["_num"] = num
+		row["contributionBreakdown"] = forecastObject{"brokerage": broker, "cash": cashContrib, "taxAdvantaged": tax, "freedMortgage": freed, "extraPrincipal": extra}
+		row["realEstateEquity"] = forecastMoney(equity)
+		row["stockValue"] = forecastMoney(st.balance)
+		row["totalNetWorth"] = forecastMoney(total)
+		row["liquidNetWorth"] = forecastMoney(liquid)
+		row["futureValue"] = forecastMoney(future)
+		row["futureIncome"] = forecastMoney(future * swr)
+		row["monthlyCashFlow"] = forecastMoney(rentIn - cashOut)
+		row["monthlyCashFlowIn"] = forecastMoney(rentIn)
+		row["monthlyCashFlowOut"] = forecastMoney(cashOut)
+		row["totalMonthlyContributions"] = forecastMoney(totalContrib)
+		row["freedUpCashFlow"] = forecastMoney(prop.Freed)
+		row["baseMonthlyContributions"] = forecastMoney(broker + cashContrib)
+		row["monthlyRentalExpenses"] = forecastMoney(prop.Expenses)
+		row["totalRentalCashFlow"] = forecastMoney(prop.TotalRentalCashFlow)
+		if cash != nil {
+			row["cashValue"] = forecastMoney(cashValue)
+		}
+		if len(debts) > 0 || moveTaxAfterStocks > 0 {
+			row["debtBalance"] = forecastMoney(balance)
+		}
+		row["firePct"] = forecastPercent(fire)
+		row["coastPct"] = forecastPercent(coast)
+		row["portfolioIncomeCoveragePct"] = forecastPercent(coverage)
+		if in.f("annualSalaryGrowthRate") > 0 {
+			row["projectedSalary"] = forecastMoney(projectedSalary)
+			row["contributionGrowthFactor"] = growth
+		}
+		if len(f.earners) > 0 {
+			status := forecastWithdrawal(&f, state, age)
+			row["earnerStatuses"] = state.statuses
+			row["combinedSalary"] = forecastMoney(salary)
+			row["hasPartialRetirement"] = status == "partial"
+			row["isFullyRetired"] = status == "full"
+			row["activeLifeEvents"] = state.events
+			row["withdrawalStatus"] = status
+		}
+		if includeBacktesting && achieved && (monthly || m == 0) {
+			fraction := 0.0
+			if st.balance+cashValue > 0 {
+				fraction = cashValue / (st.balance + cashValue)
+			}
+			row["backtestingResults"] = cache.at(history, &f, max(0, liquid), max(0, baseSpend-(ongoing+move-care)), fraction, age, y)
+		}
+		if monthly || annual.Include(i, row, num) {
+			rows = append(rows, row)
+		}
+	}
+	if len(f.earners) > 0 {
+		sum := forecastTaxSplit{}
+		for year := 0; year < years; year++ {
+			s := f.at(year).tax
+			sum.Taxable += s.Taxable
+			sum.Traditional += s.Traditional
+			sum.Roth += s.Roth
+		}
+		metadata["contributionsByTreatment"] = sum
+	}
+	metadata["finalNetWorth"] = rows[len(rows)-1]["totalNetWorth"]
+	return forecastObject{"success": true, "data": forecastObject{"summary": rows, "monthly": monthly, "months": months, "input": raw, "metadata": metadata}}, nil
+}

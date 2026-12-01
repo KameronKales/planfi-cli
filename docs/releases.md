@@ -1,0 +1,51 @@
+# Build and verify a release
+
+The source ZIP includes the complete CLI, its dependency checksums, tests, release scripts, and the list of files included in distribution. Extract the source archive and enter the `planfi` directory.
+
+## Build all six targets
+
+Use Python 3.9 or later and the exact Go patch version in `go.mod`. Go needs access to the dependencies pinned in `go.sum` during the first source build. A populated module cache supports offline rebuilding with `GOPROXY=off`. The runtime executable needs only the extracted binary.
+
+```sh
+python3 scripts/package-release.py
+```
+
+The script stages the files named in `release-files.txt`, runs tests and vet, and builds for macOS, Linux and Windows on amd64 and arm64 with CGO disabled. The bundled version comes from `cmd/planfi/VERSION`. The version appears in archive names and in the output of `planfi version`.
+
+The packager runs a first-launch test of the executable for the build host. All archives and `SHA256SUMS` appear in `dist/<version>/` when that test passes. Use `--output DIRECTORY` to choose another parent. Rebuilding the same version into an existing directory checks that the files agree. A different candidate can be built in a fresh output directory.
+
+To compare two builds, use the same Go, target settings, Python and compression library. ZIPs have fixed metadata and sorted entries. Binaries omit local source paths, repository information and build IDs.
+
+## Test a packaged binary on each OS
+
+Copy the release directory and extracted source to the target host. Run the following command with the release directory as its argument.
+
+```sh
+python3 scripts/smoke-release.py dist/0.1.0-rc.4
+```
+
+On Windows, use `py -3 scripts/smoke-release.py dist/0.1.0-rc.4`. The script selects the native OS and CPU, verifies the archive against `SHA256SUMS`, extracts the binary and checks its release version. It creates an isolated temporary household, starts Invest, creates a Budget balance, links it to an Invest scenario, forecasts, unlinks and verifies the original assumption. It also verifies a private household backup and confirms that checking a missing backup fails without creating a file. Run it separately on each native target. An Apple silicon Mac with Intel translation installed can also exercise the Intel archive with `--arch amd64`.
+
+On macOS, Linux or another host with the corresponding utilities, verify all seven archive checksums from within the release directory.
+
+```sh
+shasum -a 256 -c SHA256SUMS
+```
+
+On Linux, `sha256sum -c SHA256SUMS` is equivalent. For one archive on Windows, use `Get-FileHash -Algorithm SHA256 <archive.zip>` in PowerShell and compare it to the matching entry in `SHA256SUMS`.
+
+## Optional project signatures
+
+A release maintainer with a project-owned SSH release key can sign the checksum manifest locally. The project can publish its public key under a project label without embedding a personal name in the signature. Keep the private key outside the source and release directories.
+
+```sh
+python3 scripts/package-release.py --sign-key /path/to/project-release-key
+```
+
+This adds `SHA256SUMS.sig` using OpenSSH’s `planfi-release` signature namespace. To verify, obtain the project’s public key through a trusted channel. Create an `allowed_signers` file with a line containing `planfi-release`, a space, the key type and the public key. Run the verification command from the release directory.
+
+```sh
+ssh-keygen -Y verify -f allowed_signers -I planfi-release -n planfi-release -s SHA256SUMS.sig < SHA256SUMS
+```
+
+Run the checksum check after verifying the signature. The checksum signature authenticates archives to users who trust that project key. macOS Gatekeeper and Windows publisher verification use separate platform credentials. During local testing, the Go-built macOS arm64 binary had an ad-hoc signature. Run the smoke test with `--assess-publisher` on macOS and Windows to require Gatekeeper acceptance or a valid Authenticode signature. Before public distribution, also launch a browser-downloaded archive on a fresh host to exercise the OS download and quarantine experience.

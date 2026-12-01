@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "markets": [
+    {"city": "Example City", "state": "CO", "adr": 150, "occupancy": 0.6, "asOf": "2024-04", "source": "synthetic-example"}
+  ]
+}

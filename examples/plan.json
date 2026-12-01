@@ -1,0 +1,19 @@
+{
+  "age": 40,
+  "retirementAge": 65,
+  "years": 30,
+  "lifeExpectancy": 90,
+  "desiredAnnualSpend": 36000,
+  "safeWithdrawalRate": 0.04,
+  "inflationRate": 0.02,
+  "stocks": {
+    "initialValue": 25000,
+    "monthlyContribution": 300,
+    "annualAppreciationRate": 0.05
+  },
+  "cash": {
+    "initialValue": 5000,
+    "monthlyContribution": 100,
+    "annualAppreciationRate": 0.01
+  }
+}

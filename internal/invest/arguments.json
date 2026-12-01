@@ -1,0 +1,425 @@
+{
+  "accumulation-cone-calculator.calculateAccumulationCone": [
+    "input",
+    "monthlyReturns"
+  ],
+  "accumulation-cone-calculator.deriveFiTarget": [
+    "annualSpending",
+    "safeWithdrawalRate"
+  ],
+  "already-won-calculator.computeAlreadyWon": [
+    "input"
+  ],
+  "cash-flow.planCashFlowArgs": [
+    "input",
+    "budget"
+  ],
+  "childcare-calculator.evaluateSecondIncomeTradeoff": [
+    "familyGoals",
+    "baseAge",
+    "years",
+    "secondGrossIncome",
+    "effectiveTaxRate",
+    "totalOffsets"
+  ],
+  "childcare-calculator.generateChildcareSchedule": [
+    "familyGoals",
+    "baseAge",
+    "years"
+  ],
+  "concentration-calculator.analyzeConcentration": [
+    "config",
+    "input"
+  ],
+  "contribution-schedule-utils.resolveStocksMonthlyContribution": [
+    "stocks",
+    "year",
+    "currentAge"
+  ],
+  "debt-model.debtPayoffMonths": [
+    "balance",
+    "annualRate",
+    "monthlyPayment"
+  ],
+  "education-account.projectPlanEducation": [
+    "input",
+    "baseAge",
+    "years"
+  ],
+  "equity-comp-calculator.projectEquityCompensation": [
+    "comp"
+  ],
+  "estate-tax-calculator.analyzeEstateExposure": [
+    "input"
+  ],
+  "federal-tax.amtTax": [
+    "regularTaxableIncome",
+    "isoBargainElement",
+    "status",
+    "opts"
+  ],
+  "federal-tax.federalTax": [
+    "taxableIncome",
+    "status"
+  ],
+  "federal-tax.niitTax": [
+    "netInvestmentIncome",
+    "magi",
+    "status"
+  ],
+  "federal-tax.stateTax": [
+    "taxableIncome",
+    "flatRate"
+  ],
+  "fire-benchmark.computeFireBenchmark": [
+    "input"
+  ],
+  "fire-benchmark.getSavingsPercentileBand": [
+    "savingsRate"
+  ],
+  "fire-benchmark.yearsToFI": [
+    "annualSavings",
+    "annualSpend",
+    "currentBalance",
+    "realReturn",
+    "swr"
+  ],
+  "fire-benchmark.yearsToFIFromZero": [
+    "savingsRate",
+    "realReturn",
+    "swr"
+  ],
+  "funding-waterfall.generateFundingWaterfall": [
+    "raw"
+  ],
+  "healthcare-calculator.calculateFPLPercent": [
+    "magi",
+    "householdSize",
+    "state"
+  ],
+  "healthcare-calculator.deriveHSADataFromEarners": [
+    "earners"
+  ],
+  "household-calculations.calculateMonthlyContribution": [
+    "earners",
+    "year",
+    "lifeEvents",
+    "householdSavings",
+    "equityWithholdingShortfallAnnual",
+    "stocksFixedMonthlyOverride"
+  ],
+  "household-calculations.getCombinedSalary": [
+    "earners",
+    "year",
+    "lifeEvents"
+  ],
+  "household-calculations.getEffectiveAge": [
+    "input"
+  ],
+  "household-calculations.getEffectiveAnnualSalary": [
+    "input",
+    "year"
+  ],
+  "household-calculations.getEffectiveRetirementAge": [
+    "input"
+  ],
+  "household-calculations.getSpendingPercentages": [
+    "earners",
+    "allocation"
+  ],
+  "household-calculations.usesFamilyPlanning": [
+    "input"
+  ],
+  "insights/calculations.computeDerivedMetrics": [
+    "summary",
+    "input"
+  ],
+  "insights/calculations.getRowFirePct": [
+    "row"
+  ],
+  "insights/calculations.getRowLiquidNetWorth": [
+    "row"
+  ],
+  "insights/calculations.investmentChangeAfterPlannedContributions": [
+    "start",
+    "end",
+    "brokerage",
+    "retirement"
+  ],
+  "insights/impact-calculator.calculate15YearRefinanceStrategy": [
+    "principal",
+    "currentRate",
+    "currentYears",
+    "newRate",
+    "closingCosts"
+  ],
+  "insights/impact-calculator.calculate30YearRefinanceStrategy": [
+    "principal",
+    "currentRate",
+    "currentYears",
+    "newRate",
+    "closingCosts"
+  ],
+  "insights/impact-calculator.calculateAssetAllocationImpact": [
+    "ctx",
+    "targetStockPct"
+  ],
+  "insights/impact-calculator.calculateCashAPYImpact": [
+    "ctx",
+    "newAPY"
+  ],
+  "insights/impact-calculator.calculateMortgagePayment": [
+    "principal",
+    "annualRate",
+    "years"
+  ],
+  "insights/impact-calculator.calculateMortgageRefinanceImpact": [
+    "ctx",
+    "propertyIndex",
+    "newRate"
+  ],
+  "insights/impact-calculator.calculateSavingsRateImpact": [
+    "ctx",
+    "targetSavingsRate"
+  ],
+  "insights/impact-calculator.calculateScaleBackImpact": [
+    "ctx",
+    "newMonthlyContribution"
+  ],
+  "insights/impact-calculator.calculateTotalInterest": [
+    "principal",
+    "annualRate",
+    "years"
+  ],
+  "insights/trend-analyzer.analyzeTrend": [
+    "current",
+    "historical"
+  ],
+  "insights/trend-analyzer.calculateExpectedGrowth": [
+    "current",
+    "timeframeDays",
+    "assumedAnnualReturn"
+  ],
+  "insights/trend-analyzer.detectOutperformance": [
+    "actual",
+    "expected",
+    "threshold"
+  ],
+  "insights/trend-analyzer.detectSignificantChanges": [
+    "current",
+    "historical",
+    "thresholds"
+  ],
+  "insights/trend-analyzer.predictFutureTrajectory": [
+    "snapshots",
+    "currentMetrics"
+  ],
+  "iso-amt-crossover.solveIsoAmtCrossover": [
+    "input"
+  ],
+  "multi-year-tax-optimizer.optimizeMultiYearTax": [
+    "params"
+  ],
+  "plan-chat/home-purchase.evaluateHomePurchase": [
+    "input",
+    "terms",
+    "rows"
+  ],
+  "portfolio-strategy.applyGlidepath": [
+    "strategy",
+    "targetEquity",
+    "yearsToRetirement"
+  ],
+  "portfolio-strategy.resolveTargetEquityAllocation": [
+    "strategy"
+  ],
+  "refinance-calculator.analyzeRefinance": [
+    "params"
+  ],
+  "refinance-calculator.monthlyPI": [
+    "principal",
+    "annualRate",
+    "termMonths"
+  ],
+  "relocation.relocationPhases": [
+    "input",
+    "retirementAge"
+  ],
+  "relocation.summarizeRelocation": [
+    "phases",
+    "currentAge",
+    "years"
+  ],
+  "retirement-account-defaults.balancesAfterMemberRemoval": [
+    "balances",
+    "removedId"
+  ],
+  "retirement-account-defaults.balancesWithOwners": [
+    "balances",
+    "owners"
+  ],
+  "retirement-account-defaults.retirementAccountDefaults": [
+    "input"
+  ],
+  "retirement-account-defaults.savedTraditionalOwners": [
+    "input"
+  ],
+  "rmd.requiredDistribution": [
+    "age",
+    "priorYearEndBalance",
+    "rmdStartAge"
+  ],
+  "rmd.rmdAgeForBirthYear": [
+    "birthYear"
+  ],
+  "roth-conversion-calculator.analyzeRothConversion": [
+    "params"
+  ],
+  "smart-defaults.deriveTaxRates": [
+    "grossIncome",
+    "filingStatus"
+  ],
+  "smart-defaults.householdGrossIncome": [
+    "input"
+  ],
+  "social-security-optimizer.optimizeClaiming": [
+    "input",
+    "lifeExpectancy"
+  ],
+  "speculative-investment.investmentExitYear": [
+    "holding"
+  ],
+  "speculative-investment.valueSpeculativeInvestment": [
+    "holding",
+    "year"
+  ],
+  "state-tax.bracketTableExists": [
+    "stateCode"
+  ],
+  "state-tax.stateIncomeTax": [
+    "ordinaryTaxableIncome",
+    "longTermGains",
+    "status",
+    "stateCode"
+  ],
+  "str-calculator.calculateScenarioMetrics": [
+    "property",
+    "scenario"
+  ],
+  "str-calculator.mapSTRToRealEstate": [
+    "property",
+    "metrics"
+  ],
+  "str-market-data.lookupSTRMarket": [
+    "location"
+  ],
+  "str-market-data.marketToStrInputs": [
+    "record",
+    "matchType"
+  ],
+  "survivor-stress-test.runSurvivorStressTest": [
+    "input",
+    "config"
+  ],
+  "tax-advantaged-calculations.analyzeBackdoorRoth": [
+    "earner",
+    "filingStatus"
+  ],
+  "tax-advantaged-calculations.calculateEmployerMatch": [
+    "salary",
+    "employeeContribution",
+    "matchFormula"
+  ],
+  "tax-advantaged-calculations.checkMissedMatch": [
+    "salary",
+    "employeeContribution",
+    "matchFormula",
+    "currentMatch"
+  ],
+  "tax-advantaged-calculations.getAmountForFullMatch": [
+    "salary",
+    "matchFormula"
+  ],
+  "tax-advantaged-calculations.getAnnualTaxAdvantagedForYear": [
+    "earners",
+    "year",
+    "lifeEvents"
+  ],
+  "tax-advantaged-calculations.getHouseholdTaxAdvantaged": [
+    "earners",
+    "lifeEvents"
+  ],
+  "tax-advantaged-calculations.getMaxEmployerMatch": [
+    "salary",
+    "matchFormula"
+  ],
+  "tax-advantaged-calculations.getMegaBackdoorContribution": [
+    "earner"
+  ],
+  "tax-advantaged-calculations.getMegaBackdoorSpace": [
+    "earner"
+  ],
+  "tax-advantaged-calculations.getTotalTaxAdvantagedWithMatch": [
+    "earner"
+  ],
+  "tax-advantaged-calculations.householdAnnualContributions": [
+    "input"
+  ],
+  "tax-advantaged-calculations.householdContributionSources": [
+    "input"
+  ],
+  "tax-advantaged-calculations.saversCreditDeposits": [
+    "earner",
+    "earnerIndex",
+    "lifeEvents"
+  ],
+  "tax-advantaged-calculations.scaleEarnersTaxAdvantaged": [
+    "earners",
+    "scaleFactor"
+  ],
+  "tax-advantaged-calculations.scaleInvestmentContributions": [
+    "input",
+    "factor"
+  ],
+  "tax-advantaged-calculations.validate401k": [
+    "contribution",
+    "age"
+  ],
+  "tax-advantaged-calculations.validateAfterTax401k": [
+    "earner"
+  ],
+  "tax-advantaged-calculations.validateHSA": [
+    "contribution",
+    "coverageType",
+    "age"
+  ],
+  "tax-advantaged-calculations.validateIRA": [
+    "contribution",
+    "age"
+  ],
+  "tax-limits.get401kLimit": [
+    "age"
+  ],
+  "tax-limits.getHSALimit": [
+    "coverageType",
+    "age"
+  ],
+  "tax-limits.getIRALimit": [
+    "age"
+  ],
+  "tax-limits.is401kCatchUpEligible": [
+    "age"
+  ],
+  "tax-limits.isHSACatchUpEligible": [
+    "age"
+  ],
+  "tax-optimization-calculator.calculateTaxOptimization": [
+    "o"
+  ],
+  "tv-earner-strip.computeBridgePeriod": [
+    "earners"
+  ],
+  "withdrawal-strategy-calculator.analyzeWithdrawalStrategy": [
+    "params"
+  ]
+}

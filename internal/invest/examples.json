@@ -1,0 +1,980 @@
+{
+  "72t-sepp": {
+    "accountBalance": 1000000,
+    "age": 18,
+    "method": "rmd"
+  },
+  "account-529-optimization": {
+    "accountOpenYears": 10,
+    "beneficiaryEarnedIncome": 10000,
+    "leftover529Balance": 35000,
+    "mode": "rollover",
+    "recentContributions5yr": 10000,
+    "rollYears": 10,
+    "rothGrowthRate": 0
+  },
+  "annuity-products": {
+    "assumedIndexReturn": -0.1,
+    "capRate": 0.06,
+    "currentAge": 64,
+    "participationRate": 1,
+    "payoutStartAge": 65,
+    "premium": 100000,
+    "productType": "FIA"
+  },
+  "auto-purchase": {
+    "depreciationRateAnnual": 0.08,
+    "holdYears": 8,
+    "loanTermMonths": 60
+  },
+  "bond-ladder": {
+    "annualSpend": 1,
+    "ladderType": "tips",
+    "realYield": 0,
+    "spendSchedule": [
+      30000,
+      60000
+    ],
+    "years": 2
+  },
+  "cash-flow": {
+    "discretionary": 1000,
+    "groceries": 1000,
+    "grossAnnualWages": 60000,
+    "housing": 4000,
+    "stateCode": "CA"
+  },
+  "cash-ladder": {
+    "amountPerRung": 1000,
+    "apySchedule": [
+      0.03,
+      0.04,
+      0.05
+    ],
+    "rungs": 3,
+    "vehicle": "cd"
+  },
+  "charitable-giving": {
+    "taxYear": 2026
+  },
+  "childcare-tax-offsets": {
+    "annualChildcareCost": 0,
+    "dependentCareFSAContribution": 0,
+    "ficaRate": 0.0765,
+    "filingStatus": "married_joint",
+    "householdAGI": 150000,
+    "marginalFedRate": 0.22,
+    "numChildrenUnder13": 2,
+    "numChildrenUnder17": 2
+  },
+  "college-aid-efc": {
+    "householdSize": 4,
+    "olderParentAge": 50,
+    "ownership529": "student",
+    "parentAGI": 120000,
+    "parentFilingStatus": "married_joint",
+    "parentIncomeTaxPaid": 9000,
+    "parentReportableAssets": 40000,
+    "studentAssets": 5000,
+    "studentIncome": 3000
+  },
+  "comprehensive-plan": {
+    "model": {
+      "age": 40,
+      "annualSalary": 0,
+      "annualSalaryGrowthRate": 0,
+      "cash": {
+        "annualAppreciationRate": 0.02,
+        "initialValue": 25000,
+        "monthlyContribution": 0
+      },
+      "cashFlowIncomes": [],
+      "debts": [],
+      "desiredAnnualSpend": 100000,
+      "effectiveTaxRate": 0.15,
+      "hasBonus": false,
+      "hasInheritance": false,
+      "inflationRate": 0.03,
+      "inheritanceAmount": 0,
+      "inheritanceStocksPct": 100,
+      "inheritanceYear": 5,
+      "lifeEvents": [],
+      "lifeExpectancy": 90,
+      "lumpSumIncomes": [],
+      "marginalTaxRate": 0.37,
+      "realEstate": [],
+      "retirementAge": 65,
+      "safeWithdrawalRate": 0.04,
+      "selfEmployed": {
+        "enabled": false
+      },
+      "socialSecurity": [],
+      "speculativeInvestments": [],
+      "stocks": {
+        "advancedMode": false,
+        "annualAppreciationRate": 0.07,
+        "individualHoldings": [],
+        "initialValue": 200000,
+        "monthlyContribution": 2000
+      },
+      "studentLoans": {
+        "enabled": false,
+        "loans": []
+      },
+      "years": 25
+    }
+  },
+  "cost-segregation": {
+    "annualAppreciation": -0.4,
+    "applyBonus": true,
+    "fifteenYearPercent": 0.1,
+    "filingStatus": "married_joint",
+    "fiveYearPercent": 0.2,
+    "holdYears": 1,
+    "landValuePercent": 0.2,
+    "magi": 0,
+    "ordinaryTaxableIncome": 400000,
+    "placedInServiceYear": 2026,
+    "propertyType": "residential",
+    "purchasePrice": 1000000,
+    "stateMarginalRate": 0
+  },
+  "debt-consolidation": {
+    "balance_transfer": {
+      "finance_fee": false,
+      "go_to_apr": 0.2,
+      "intro_months": 12,
+      "transfer_fee_pct": 0.04
+    },
+    "balances": [
+      {
+        "apr": 0.24,
+        "balance": 12000
+      }
+    ],
+    "monthly_payment": 500,
+    "personal_loan": {
+      "finance_fee": false,
+      "origination_fee_pct": 0.05,
+      "rate": 0.11,
+      "term_months": 36
+    }
+  },
+  "debt-payoff": {
+    "debts": [
+      {
+        "balance": 10000,
+        "min_payment": 0,
+        "name": "Loan",
+        "rate": 0
+      }
+    ],
+    "extraMonthlyPayment": 500
+  },
+  "deferred-comp": {
+    "bridgeOtherTaxableIncome": 0,
+    "currentAge": 50,
+    "deferralAmount": 400000,
+    "deferralReturn": 0.05,
+    "discountRate": 0.03,
+    "distributionMode": "lump",
+    "distributionStartAge": 58,
+    "employerCreditRating": "distressed",
+    "filingStatus": "married_joint",
+    "installmentYears": 1,
+    "yearsDeferring": 1
+  },
+  "defined-benefit": {
+    "claimAge": 50,
+    "earlyReductionPerYear": 0.1,
+    "lifeExpectancy": 90,
+    "normalRetirementAge": 65,
+    "singleLifeMonthly": 2000
+  },
+  "disability-income": {
+    "aime": 0,
+    "benefitContinuesUnderAnyOcc": true,
+    "blind": false,
+    "currentMonthlyGrossIncome": 9000,
+    "currentMonthlySpending": 6000,
+    "earnedIncomeWhileDisabled": 0,
+    "filingStatus": "single",
+    "fra": 67,
+    "ltdDefinition": "own-occ",
+    "ltdEliminationMonths": 5,
+    "ltdPremiumPayer": "employer",
+    "ltdReplacementPct": 0.6,
+    "monthlyHealthcareCost": 700,
+    "ownOccMonths": 24,
+    "ssdiTaxable": false,
+    "targetReplacementPct": 0.8,
+    "taxableIncome": 0
+  },
+  "divorce-qdro": {
+    "accounts": [
+      {
+        "balance": 100000,
+        "basis": 40000,
+        "label": "Brokerage",
+        "owner": "B",
+        "recipient": "B",
+        "splitPct": 0.25,
+        "type": "taxable"
+      }
+    ],
+    "spouseB": {
+      "otherTaxableIncome": 60000
+    }
+  },
+  "education-credits": {
+    "filingStatus": "married_joint",
+    "magi": 100000,
+    "students": [
+      {
+        "expensesPaidBy529": 4000,
+        "isUndergradFirst4Years": true,
+        "qualifiedExpenses": 4000
+      }
+    ]
+  },
+  "emergency-fund": {
+    "cashAPY": 0,
+    "currentLiquidSavings": 0,
+    "dependents": 0,
+    "expectedInvestReturn": 0.07,
+    "hasDisabilityInsurance": false,
+    "incomeStreams": "dual",
+    "incomeVariability": "stable",
+    "jobStability": "average",
+    "monthlyEssentialExpenses": 0,
+    "monthlyVariableExpenses": 0
+  },
+  "estimated-quarterly-tax": {
+    "entity": "s_corp",
+    "filingStatus": "married_joint",
+    "netBusinessIncome": 150000,
+    "wWages": 60000
+  },
+  "estimated-tax-annualized": {
+    "cumulativeIncomeByPeriod": [
+      -5000,
+      18000,
+      9000,
+      30000
+    ]
+  },
+  "exchange-1031": {
+    "deferralHorizonYears": 1,
+    "discountRate": 0.02,
+    "filingStatus": "married_joint",
+    "futureBasisRecoveryYears": 40,
+    "ordinaryTaxableIncome": 600000,
+    "relinquishedAccumulatedDepreciation": 80000,
+    "relinquishedAdjustedBasis": 300000,
+    "relinquishedMortgagePayoff": 200000,
+    "relinquishedSalePrice": 600000,
+    "relinquishedSellingCostPercent": 0.06,
+    "replacementMortgage": 336000,
+    "replacementPurchasePrice": 700000,
+    "saleDateISO": "2026-03-01"
+  },
+  "fire-variants": {
+    "annualSavings": 0,
+    "barista": {
+      "baristaEndAge": 45,
+      "otherTaxableIncome": 0,
+      "partTimeAnnualIncome": 20000
+    },
+    "baseAnnualSpend": 60000,
+    "currentAge": 35,
+    "filingStatus": "single",
+    "liquidNetWorth": 0,
+    "realReturn": 0,
+    "safeWithdrawalRate": 0.04
+  },
+  "gain-harvesting": {
+    "age": 50,
+    "filingStatus": "single",
+    "ordinaryTaxableIncome": 40000,
+    "targetMaxLtcgRate": 0,
+    "unrealizedLtGain": 30000
+  },
+  "goal-solver": {
+    "input": {
+      "age": 35,
+      "desiredAnnualSpend": 80000,
+      "realEstate": [],
+      "retirementAge": 55,
+      "safeWithdrawalRate": 0.04,
+      "stocks": {
+        "annualAppreciationRate": 0.07,
+        "initialValue": 400000,
+        "monthlyContribution": 3000
+      },
+      "years": 40
+    },
+    "targetFireAge": 51
+  },
+  "guaranteed-income": {
+    "annuityCola": 0.02,
+    "annuityMonthly": 1000,
+    "annuityStartAge": 65,
+    "currentAge": 67,
+    "discountRate": 0,
+    "lifeExpectancy": 69,
+    "mode": "annuity"
+  },
+  "healthcare-calculator": {
+    "annualOutOfPocketMedical": 2000,
+    "assumeSubsidyExtension": true,
+    "cobraAvailable": false,
+    "currentAge": 65,
+    "currentHSABalance": 0,
+    "hasExistingHSA": false,
+    "householdSize": 1,
+    "hsaCoverageType": "individual",
+    "hsaInvestmentReturn": 0.07,
+    "includeRothConversions": false,
+    "marginalTaxRate": 0.24,
+    "medicalInflationRate": 0.05,
+    "medicareEligibilityAge": 65,
+    "planToContributeToHSA": false,
+    "projectedMAGI": 40000,
+    "retirementAge": 65,
+    "state": "CA",
+    "tobaccoUser": false
+  },
+  "home-equity-extraction": {
+    "borrowerAge": 65,
+    "expectedRate": 0.08,
+    "homeValue": 400000,
+    "inflationRate": 0.01,
+    "lifeExpectancy": 105,
+    "mode": "reverse_mortgage",
+    "payoutType": "lump_sum"
+  },
+  "ibond-ladder": {
+    "annualPurchaseTarget": 10000,
+    "assumedInflation": 0.0344,
+    "filingStatus": "single",
+    "holdYears": 5,
+    "ibondFixedRate": 0.013,
+    "ladderYears": 3,
+    "otherTaxableIncome": 120000,
+    "redeemAtYear": 3
+  },
+  "inherited-ira": {
+    "accountType": "traditional",
+    "balance": 100000,
+    "beneficiaryAge": 55,
+    "filingStatus": "single",
+    "otherTaxableIncome": 0,
+    "ownerReachedRBD": false,
+    "taxYear": 2026
+  },
+  "insurance-needs": {
+    "age": 40,
+    "annualSalary": 0,
+    "annualSalaryGrowthRate": 0,
+    "cash": {
+      "annualAppreciationRate": 0.02,
+      "initialValue": 25000,
+      "monthlyContribution": 0
+    },
+    "cashFlowIncomes": [],
+    "debts": [],
+    "desiredAnnualSpend": 100000,
+    "effectiveTaxRate": 0.15,
+    "hasBonus": false,
+    "hasInheritance": false,
+    "inflationRate": 0.03,
+    "inheritanceAmount": 0,
+    "inheritanceStocksPct": 100,
+    "inheritanceYear": 5,
+    "lifeEvents": [],
+    "lifeExpectancy": 90,
+    "lumpSumIncomes": [],
+    "marginalTaxRate": 0.37,
+    "realEstate": [],
+    "retirementAge": 65,
+    "safeWithdrawalRate": 0.04,
+    "selfEmployed": {
+      "enabled": false
+    },
+    "socialSecurity": [],
+    "speculativeInvestments": [],
+    "stocks": {
+      "advancedMode": false,
+      "annualAppreciationRate": 0.07,
+      "individualHoldings": [],
+      "initialValue": 200000,
+      "monthlyContribution": 2000
+    },
+    "studentLoans": {
+      "enabled": false,
+      "loans": []
+    },
+    "years": 25
+  },
+  "irmaa-tiers": {
+    "filingStatus": "married_joint",
+    "magi": 280000
+  },
+  "kiddie-tax": {
+    "appreciatedStockBasis": 10000,
+    "appreciatedStockGifted": 30000,
+    "childOtherTaxableIncome": 0,
+    "filingStatus": "married_joint",
+    "parentTaxableIncome": 250000
+  },
+  "long-term-care": {
+    "agi": 100000,
+    "annualCareCostToday": 30000,
+    "careDurationYears": 1,
+    "careInflationRealRate": 0,
+    "currentAge": 70,
+    "discountRate": 0,
+    "filingStatus": "head_of_household"
+  },
+  "medicare-enrollment": {
+    "contributingToHSA": true,
+    "currentAge": 64
+  },
+  "mortgage-prepay": {
+    "expectedInvestmentReturn": 0.07,
+    "extraMonthly": 500,
+    "itemizesDeductions": false,
+    "marginalTaxRate": 0.32,
+    "mortgageRate": 0.06,
+    "principal": 100000,
+    "remainingMonths": 360
+  },
+  "multi-state-tax": {
+    "capitalGains": 0,
+    "capitalGainsRealizedWhileOldResident": false,
+    "daysInNewState": 0,
+    "daysInOldState": 100,
+    "deferredComp": 0,
+    "deferredCompSourceState": "old",
+    "domicileInOldState": false,
+    "equityVestValue": 0,
+    "filingStatus": "single",
+    "newState": "CA",
+    "oldState": "PA",
+    "otherOrdinaryIncome": 36500,
+    "reciprocity": false,
+    "totalWorkdays": 260,
+    "wages": 0
+  },
+  "nua-employer-stock": {
+    "ageAtDistribution": 52,
+    "applyNIIT": true,
+    "costBasis": 100000,
+    "currentMarketValue": 1000000,
+    "expectedHoldYears": 0,
+    "filingStatus": "married_joint",
+    "futureGrowthRate": 0,
+    "iraFutureOrdinaryRate": 0.32,
+    "ordinaryTaxableIncomeThisYear": 250000,
+    "separatedFromService": true,
+    "stateRate": 0
+  },
+  "opportunity-zone": {
+    "eligibleGain": 0,
+    "filingStatus": "single",
+    "ordinaryTaxableIncome": 50000
+  },
+  "owner-cash-balance-db": {
+    "entity": "sole_prop",
+    "filingStatus": "single",
+    "netBusinessIncome": 200000,
+    "normalRetirementAge": 62,
+    "ownerAge": 40
+  },
+  "passive-losses": {
+    "activelyParticipates": false,
+    "currentYearPassiveLoss": 20000,
+    "magi": 80000,
+    "ordinaryTaxableIncome": 80000
+  },
+  "portfolio-rebalance": {
+    "avoidShortTermGains": false,
+    "filingStatus": "single",
+    "harvestLosses": false,
+    "holdings": [
+      {
+        "account": "taxable",
+        "assetClass": "us_equity",
+        "costBasis": 11000,
+        "marketValue": 10000,
+        "term": "short"
+      },
+      {
+        "account": "taxable",
+        "assetClass": "us_equity",
+        "costBasis": 6000,
+        "marketValue": 10000,
+        "term": "short"
+      },
+      {
+        "account": "taxable",
+        "assetClass": "bonds",
+        "costBasis": 80000,
+        "marketValue": 80000
+      }
+    ],
+    "ordinaryTaxableIncome": 100000,
+    "rebalanceBandPct": 0.05,
+    "rebalanceDate": "2026-01-01",
+    "targets": [
+      {
+        "assetClass": "us_equity",
+        "targetPct": 0.1
+      },
+      {
+        "assetClass": "bonds",
+        "targetPct": 0.9
+      }
+    ]
+  },
+  "property-return": {
+    "annualAppreciation": 0.01,
+    "annualNetCashFlow": 0,
+    "closingCostsPercent": 0.03,
+    "downPaymentPercent": 0.2,
+    "holdYears": 10,
+    "indexReturn": 0.07,
+    "mortgageRate": 0.065,
+    "mortgageTermYears": 30,
+    "purchasePrice": 500000,
+    "sellingCostPct": 0.07
+  },
+  "protection-estate-calculator": {
+    "age": 40,
+    "annualSalary": 0,
+    "annualSalaryGrowthRate": 0,
+    "cash": {
+      "annualAppreciationRate": 0.02,
+      "initialValue": 25000,
+      "monthlyContribution": 0
+    },
+    "cashFlowIncomes": [],
+    "debts": [],
+    "desiredAnnualSpend": 100000,
+    "effectiveTaxRate": 0.15,
+    "hasBonus": false,
+    "hasInheritance": false,
+    "inflationRate": 0.03,
+    "inheritanceAmount": 0,
+    "inheritanceStocksPct": 100,
+    "inheritanceYear": 5,
+    "lifeEvents": [],
+    "lifeExpectancy": 90,
+    "lumpSumIncomes": [],
+    "marginalTaxRate": 0.37,
+    "protectionEstate": {
+      "beneficiariesReviewed": false,
+      "guardianshipNamed": false,
+      "healthcareDirective": false,
+      "powerOfAttorney": false,
+      "umbrellaCoverage": 2000000,
+      "underlyingLiabilityLimit": 500000,
+      "willTrustStatus": "none"
+    },
+    "realEstate": [],
+    "retirementAge": 65,
+    "safeWithdrawalRate": 0.04,
+    "selfEmployed": {
+      "enabled": false
+    },
+    "socialSecurity": [],
+    "speculativeInvestments": [],
+    "stocks": {
+      "advancedMode": false,
+      "annualAppreciationRate": 0.07,
+      "individualHoldings": [],
+      "initialValue": 200000,
+      "monthlyContribution": 2000
+    },
+    "studentLoans": {
+      "enabled": false,
+      "loans": []
+    },
+    "years": 25
+  },
+  "relocation": {
+    "annualBaselineSpend": 0,
+    "annualLongTermGains": 10000,
+    "annualOrdinaryIncome": 50000,
+    "from": {
+      "colIndex": 100,
+      "stateCode": "ZZ"
+    },
+    "homeValue": 0,
+    "to": {
+      "colIndex": 100,
+      "stateCode": "FL"
+    },
+    "yearsInRetirement": 1
+  },
+  "rent-vs-buy": {
+    "closingCostsPercent": 0.03,
+    "currentBalance": 598000,
+    "currentHomeValue": 842000,
+    "downPaymentPercent": 0.2,
+    "filingStatus": "married_joint",
+    "homeAppreciationReal": 0.01,
+    "horizons": [
+      5,
+      10,
+      20,
+      35
+    ],
+    "indexReturnReal": 0.07,
+    "inflationRate": 0.03,
+    "magi": 297000,
+    "monthlyRent": 4000,
+    "mortgageRate": 0.07,
+    "mortgageTermYears": 30,
+    "propertyTaxInsuranceMaintAnnual": 15501.439999999999,
+    "purchasePrice": 775000,
+    "rentGrowthReal": 0.01,
+    "sellingCostPct": 0.06,
+    "yearsAlreadyOwned": 2
+  },
+  "rental-property-tax": {
+    "annualAppreciation": 0.03,
+    "annualHOA": 0,
+    "annualInsurance": 1500,
+    "annualMaintenance": 2000,
+    "annualPropertyTax": 4000,
+    "closingCostsPercent": 0.03,
+    "downPaymentPercent": 0.2,
+    "filingStatus": "single",
+    "holdYears": 10,
+    "landValuePercent": 0.2,
+    "magi": 60000,
+    "managementFeePercent": 0.08,
+    "monthlyRent": 3000,
+    "mortgageRate": 0.065,
+    "mortgageTermYears": 30,
+    "ordinaryTaxableIncome": 50000,
+    "purchasePrice": 500000,
+    "vacancyRate": 0.05
+  },
+  "rmd-projection": {
+    "birthYear": 1953,
+    "currentAge": 73,
+    "filingStatus": "single",
+    "growthRate": 0,
+    "otherTaxableIncome": 0,
+    "traditionalBalance": 50000
+  },
+  "savers-credit": {
+    "age": 17,
+    "agi": 10000,
+    "iraContributions": 2000
+  },
+  "self-employed-retirement": {
+    "age": 40,
+    "employeeCount": 0,
+    "entity": "sole_prop",
+    "existingElectiveDeferrals": 0,
+    "filingStatus": "single",
+    "isSSTB": false,
+    "netBusinessIncome": 200000,
+    "otherTaxableIncome": 0,
+    "spouseOnPayroll": false,
+    "taxYear": 2026,
+    "ubia": 0
+  },
+  "social-security-optimizer": {
+    "birthYear": 1964,
+    "claimAge": 62,
+    "earningsHistory": [
+      {
+        "earnings": 40000,
+        "year": 1990
+      },
+      {
+        "earnings": 40000,
+        "year": 1991
+      },
+      {
+        "earnings": 40000,
+        "year": 1992
+      },
+      {
+        "earnings": 40000,
+        "year": 1993
+      },
+      {
+        "earnings": 40000,
+        "year": 1994
+      },
+      {
+        "earnings": 40000,
+        "year": 1995
+      },
+      {
+        "earnings": 40000,
+        "year": 1996
+      },
+      {
+        "earnings": 40000,
+        "year": 1997
+      },
+      {
+        "earnings": 40000,
+        "year": 1998
+      },
+      {
+        "earnings": 40000,
+        "year": 1999
+      },
+      {
+        "earnings": 40000,
+        "year": 2000
+      },
+      {
+        "earnings": 40000,
+        "year": 2001
+      },
+      {
+        "earnings": 40000,
+        "year": 2002
+      },
+      {
+        "earnings": 40000,
+        "year": 2003
+      },
+      {
+        "earnings": 40000,
+        "year": 2004
+      },
+      {
+        "earnings": 40000,
+        "year": 2005
+      },
+      {
+        "earnings": 40000,
+        "year": 2006
+      },
+      {
+        "earnings": 40000,
+        "year": 2007
+      },
+      {
+        "earnings": 40000,
+        "year": 2008
+      },
+      {
+        "earnings": 40000,
+        "year": 2009
+      },
+      {
+        "earnings": 40000,
+        "year": 2010
+      },
+      {
+        "earnings": 40000,
+        "year": 2011
+      },
+      {
+        "earnings": 40000,
+        "year": 2012
+      },
+      {
+        "earnings": 40000,
+        "year": 2013
+      },
+      {
+        "earnings": 40000,
+        "year": 2014
+      },
+      {
+        "earnings": 40000,
+        "year": 2015
+      },
+      {
+        "earnings": 40000,
+        "year": 2016
+      },
+      {
+        "earnings": 40000,
+        "year": 2017
+      },
+      {
+        "earnings": 40000,
+        "year": 2018
+      },
+      {
+        "earnings": 40000,
+        "year": 2019
+      },
+      {
+        "earnings": 40000,
+        "year": 2020
+      },
+      {
+        "earnings": 40000,
+        "year": 2021
+      },
+      {
+        "earnings": 40000,
+        "year": 2022
+      },
+      {
+        "earnings": 40000,
+        "year": 2023
+      },
+      {
+        "earnings": 20000,
+        "year": 2024
+      }
+    ]
+  },
+  "spending-strategy": {
+    "birthYear": 1950,
+    "cashBufferYears": 2,
+    "currentAge": 73,
+    "cutPct": 0.1,
+    "filingStatus": "single",
+    "inflation": 0,
+    "initialWithdrawalRate": 0.02,
+    "lifeExpectancy": 95,
+    "lowerGuardrail": 0.2,
+    "portfolioValue": 1000000,
+    "raisePct": 0.1,
+    "realReturn": 0.05,
+    "refillThreshold": 0,
+    "smileDeclineRate": 0.01,
+    "smileLateRiseAge": 80,
+    "smileLateRisePct": 0.02,
+    "strategy": "constant_pct",
+    "upperGuardrail": 0.2,
+    "vpwReturn": 0.05
+  },
+  "ss-tax-torpedo": {
+    "additionalCapitalGains": 20000,
+    "otherOrdinaryIncome": 20000,
+    "ssBenefit": 30000
+  },
+  "startup-equity": {
+    "acquisitionDate": "2024-01-01",
+    "annualGrowthRate": 0,
+    "cliffYears": 1,
+    "electing83b": true,
+    "electionWithinWindow": true,
+    "expectedSalePricePerShare": 10,
+    "filingStatus": "single",
+    "fmvAtExercise": 1,
+    "grantType": "NSO",
+    "grossAssetsUnder50M": true,
+    "holdingYears": 4,
+    "isQualifiedCcorp": true,
+    "originalIssuance": true,
+    "otherOrdinaryTaxableIncome": 0,
+    "qsbsEligible": true,
+    "shares": 1000,
+    "stateConformsToQsbs": false,
+    "strikePricePerShare": 1,
+    "vestingYears": 4
+  },
+  "state-tax": {
+    "filingStatus": "married_joint",
+    "longTermGains": 0,
+    "ordinaryTaxableIncome": 318000,
+    "stateCode": "TX"
+  },
+  "str-calculator": {
+    "annualMaintenancePercent": 0.005,
+    "appreciationRate": 0,
+    "avgBookingLength": 3,
+    "cleaningFee": 0,
+    "closingCostsPercent": 0.03,
+    "downPaymentPercent": 1,
+    "furnitureCost": 15000,
+    "id": "retained-rental",
+    "managementFeePercent": 0.2,
+    "monthlyHOA": 0,
+    "monthlyInsurance": 50,
+    "monthlyPropertyTax": 100,
+    "monthlyUtilities": 50,
+    "mortgageRate": 0.07,
+    "mortgageTerm": 30,
+    "name": "New Property",
+    "nightlyRate": 200,
+    "occupancyRate": 0.02,
+    "platformFeePercent": 0.1,
+    "propertyType": "city",
+    "purchasePrice": 120000
+  },
+  "str-tax-loophole": {
+    "anyOtherIndividualMaxHours": 0,
+    "averageStayNights": 14,
+    "filingStatus": "married_joint",
+    "firstYearLoss": 120000,
+    "ordinaryTaxableIncome": 300000,
+    "ownerHours": 600,
+    "providesSubstantialServices": false
+  },
+  "student-loans": {
+    "agi": 15000,
+    "householdSize": 1,
+    "loans": [
+      {
+        "balance": 50000,
+        "loanType": "federal",
+        "rate": 0.06
+      }
+    ]
+  },
+  "tax-loss-harvesting": {
+    "filingStatus": "married_joint",
+    "harvestDate": "2026-01-01",
+    "longTermLossCarryforward": 0,
+    "lots": [
+      {
+        "costBasis": 20000,
+        "marketValue": 0,
+        "term": "long"
+      }
+    ],
+    "magi": 300000,
+    "ordinaryTaxableIncome": 300000,
+    "realizedLongTermGain": 20000,
+    "realizedShortTermGain": 0,
+    "shortTermLossCarryforward": 0
+  },
+  "tax-lots": {
+    "applyCryptoWashSale": false,
+    "assetType": "crypto",
+    "currentPrice": 70,
+    "filingStatus": "single",
+    "lots": [
+      {
+        "acquireDate": "2024-01-01",
+        "costBasis": 5000,
+        "id": "L1",
+        "quantity": 100
+      },
+      {
+        "acquireDate": "2025-12-01",
+        "costBasis": 9000,
+        "id": "L2",
+        "quantity": 100
+      }
+    ],
+    "method": "HIFO",
+    "ordinaryTaxableIncome": 50000,
+    "recentPurchases": [
+      {
+        "date": "2026-06-10",
+        "quantity": 100
+      }
+    ],
+    "saleDate": "2026-06-01",
+    "saleQuantity": 100
+  }
+}
