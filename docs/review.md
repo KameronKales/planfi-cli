@@ -1,0 +1,35 @@
+# Household reviews
+
+Run `planfi review` to see the current scenario's net worth, cash and investments, changes since the previous check-in, goals and decisions to consider. It uses the local database and works with an Invest scenario alone. Start with `planfi invest start` if you have no scenario. Use `-plan ID` when working with several scenarios.
+
+## Save two monthly reviews
+
+The following examples use an existing scenario called `default`. Use your own dates and balances. Preview a date before saving it.
+
+```sh
+planfi review -plan default -as-of 2026-10-31 -cash 5000
+planfi review -plan default -as-of 2026-10-31 -cash 5000 -save
+planfi review -plan default -as-of 2026-11-30 -cash 5250 -save
+planfi review -plan default -list
+planfi review -plan default -show 2026-10-31
+planfi review -plan default -replay 2026-10-31
+```
+
+A preview leaves the scenario balances alone. Saving an independent cash observation updates the scenario’s opening cash and dates the amount. A backdated cash entry cannot replace a newer saved observation. To use a reconciled Budget amount for one review, substitute `-budget-month latest` or `-budget-month 2026-11` for `-cash 5250`. With `latest`, PlanFi selects the latest closed month ending on or before the review date. A stored Budget link is used automatically when you choose neither flag. A projected balance is labeled as such. For an in-progress review month, the live projection stops on the review date. A later month’s closing balance cannot supply opening cash for an earlier review. If a Budget transfer has already increased brokerage, select a Budget balance that includes the same posting. Your saved independent assumption survives a Budget-based review.
+
+Gather the household’s balances for the same date. Enter a brokerage statement with `planfi invest accounts` and record transfers with `planfi invest transfer`. Review uses the scenario’s currently recorded age, retirement date, assets, liabilities and goals. Update these when circumstances change. A newly entered backdated review uses the current scenario assumptions and the available history edition. Use a saved review to see what was actually recorded on a previous date.
+
+## Read the result
+
+- **Balances.** Opening net worth and liquid net worth are the forecast’s month-zero values. The screen shows the origin of the cash balance. Undated balances and prices are flagged. Cash and statement evidence older than 90 days is flagged. The default age threshold for a quote is 30 calendar days, adjustable with `-max-quote-days`.
+- **Changes.** Each review compares with the most recent earlier review for that scenario. It identifies changes in balance categories, prices, plan inputs, transfers and goals. If at least one whole model month elapsed, the report also compares today's net worth with the previous plan’s projection at that month. This comparison requires matching engine and rules versions and a date within the earlier projection.
+- **Goals.** The monthly baseline counts funded retirement spending months and identifies the first shortfall and minimum liquid net worth. A separate historical withdrawal test gives the number of fully funded windows and dates of the hardest window. The report shows dedicated funding where available and identifies goals that still need assessment. See the [Invest guide](invest.md) for calculation assumptions and scenario comparisons.
+- **Decisions.** The review highlights any modeled spending gap, a tested annual withdrawal change when applicable, and data worth updating before making a decision. The command never adjusts projected spending automatically.
+
+Add `-format json` to inspect the effective plan, assumptions with defaults, held-share prices with sources and dates, history fingerprint, active tax rules version, scenario revision and PlanFi version.
+
+## Reopen or reproduce a saved result
+
+Each scenario can save one immutable review per date. A second save for that date returns an error. A saved review records its own results plus the inputs used to compute them. A later change to a quote, cash link, scenario, or historical dataset cannot rewrite that record. Historical returns used in a review end on or before its date. A quote or already-posted account transaction dated after the check-in prevents creating a backdated valuation from the current balance.
+
+`-show` reads the stored result. `-replay` runs the calculation against the frozen inputs and verifies the balances and decision results. Replay requires the recorded release and tax rules version. Replay compares USD amounts at cent precision (decimal half away from zero), rates and coverage percentages within 1e-12 in their reported units, and all other fields exactly, including dates, decisions and counts. A saved review from an older release still requires its matching engine and rules to recalculate. Use `-show` to read the original recorded result. The snapshot includes the history series it used. Identical history content is stored once per database. `planfi data backup` and `planfi data verify` cover household reviews, account records and their datasets.

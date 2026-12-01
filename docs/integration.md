@@ -1,0 +1,95 @@
+# Run PlanFi from a terminal or an application
+
+Go applications can call the engine directly with the public `planning` package. [Go example and operation contracts](operations.md)
+
+## Run a first forecast
+
+Pass a plan as JSON on stdin and read the projection from stdout. This example uses the bundled plan, so there are no keys, accounts or household inputs to prepare.
+
+```sh
+planfi ops example | planfi --json ops forecast
+```
+
+Read `result[0].netWorth.amount` for opening net worth and `result[12].netWorth.amount` for month twelve. The sample returns "30000.00" and "36187.26", each with currency "USD". Use a decimal type for monetary arithmetic. Budget, Invest and Review share this representation in `ops`.
+
+The [runnable Python forecast](../examples/forecast.py) uses only the standard library. From a source checkout or extracted release, run `python3 examples/forecast.py` with PlanFi on your PATH. To use the executable in the extracted folder, run `python3 examples/forecast.py ./planfi`; in Windows PowerShell use `py -3 examples/forecast.py .\planfi.exe`. It uses its own temporary household directory. Replace the sample input in the example to project a plan from your app.
+
+## Guided sessions
+
+Run `./planfi` in a terminal (or `.\planfi.exe` on Windows) to see the welcome menu. Choose Invest to create or reopen a plan, Budget to schedule income and bills, or Review to check a saved scenario. The menu stays available when the selected session finishes. Choose Exit to leave. Opening and quitting the menu does not create a household.
+
+When launching a guided session from a frontend that supplies input and output streams, pass `--interactive` explicitly. A bare invocation with redirected input or output prints the getting-started help and exits. Existing commands such as `invest start` and `budget start` still support guided input directly.
+
+## Existing detailed CLI reports
+
+Use `planfi` in the examples below when it is on your PATH. Launch the matching platform binary as a subprocess. Pass arguments as an array, put `--json` before the command, and use `--db FILE` to choose your application’s database. A path selects SQLite. A PostgreSQL URL selects a server and can specify a household within its database. The binary handles the storage schema. [Household stores](storage.md)
+
+```sh
+planfi --json version
+planfi invest example plan | planfi --json --db household.sqlite data migrate -
+planfi --json --db household.sqlite invest forecast -monthly -months 12 @default
+planfi --json --db household.sqlite review
+```
+
+Every installation includes this synthetic plan. Run `planfi invest example plan` to inspect or adapt the inputs. Your app can also send its own plan with `data migrate -`. Repeating the same import is safe. To project an unsaved scenario, use `invest forecast -` with a plan on stdin. Use `budget set-starting-cash -` to initialize Budget independently. Budget JSON amounts are integer USD cents. Invest plan amounts are USD.
+
+The following Python example uses only the standard library. It creates a temporary household, sends an opening balance to Budget, and reads the forecast back. Set `binary` to the executable path if you extracted a ZIP.
+
+```python
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+binary = "planfi"  # Or the full path to the extracted executable.
+
+def planfi(database, *args, body=None):
+    process = subprocess.run(
+        [str(binary), "--json", "--db", str(database), *args],
+        input="" if body is None else json.dumps(body),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+    reply = json.loads(process.stdout)
+    if reply["apiVersion"] != 1:
+        raise RuntimeError("Unsupported PlanFi response version")
+    if process.returncode or not reply["ok"]:
+        raise RuntimeError(reply["error"]["message"])
+    return reply["result"]
+
+with TemporaryDirectory() as directory:
+    household = Path(directory) / "household.sqlite"
+    planfi(household, "ops", "set-opening-cash",
+           body={"date": "2026-01-01", "amount": {"currency": "USD", "amount": "1250.00"}})
+    month = planfi(household, "ops", "budget-month",
+                   body={"month": "2026-01"})
+    if month["closing"]["status"] == "known":
+        print(month["closing"]["value"]["amount"])  # 1250.00
+```
+
+### Response contract, version 1
+
+`--json` implies `--non-interactive`. A completed invocation writes one UTF-8 JSON document to stdout. Exit status 0 indicates success. A rejected command exits 1. Stderr can contain diagnostics. Parse stdout for the result. The following success response is from `planfi --json demo -extra 0`.
+
+```json
+{"apiVersion":1,"ok":true,"result":{"years":10,"currency":"USD","baseline_monthly_contribution":300,"extra_monthly_contribution":0,"baseline_net_worth":105109.07973627685,"alternative_net_worth":105109.07973627685,"difference":0}}
+```
+
+```json
+{"apiVersion":1,"ok":false,"error":{"code":"input_required","message":"pass a JSON filename or - to read stdin"}}
+```
+
+Structured commands retain their result objects or arrays. Help and other expressly textual results use a JSON string. Errors use `interactive_required` for guided-only commands, `input_required` for omitted input where a document is required, and additional domain codes for typed operations. For example, a stale `ops save-entry` returns `revision_conflict`. Remaining command failures use `command_failed`. [Operation codes and conflict recovery](operations.md#validation-errors-and-compatibility) A caller can branch on the code and display the message. Pin the binary version when your app depends on the precise financial output of a calculation.
+
+### Use the native command output in scripts
+
+Use `--non-interactive` for the normal output format with prompts disabled. Both prompt-free modes use the default saved scenario for bare `invest forecast` or `invest extract`; `invest plans` lists saved scenarios. A calculation requiring a document accepts a filename or an explicit `-`. Close the stdin pipe after sending one document. Guided-only commands fail before opening a session.
+
+```sh
+planfi --non-interactive invest example emergency-fund | \
+  planfi --non-interactive invest calculate emergency-fund -
+```
+
+For a continuous vendor update, use `--non-interactive data quotes ... -watch 15m`. Each refresh can emit its own update. The single-response `--json` mode accepts one-shot refreshes.

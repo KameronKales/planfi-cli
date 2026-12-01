@@ -1,0 +1,197 @@
+package budget
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+)
+
+type store struct{ tx storage.Reader }
+type record struct {
+	Revision string `json:"revision"`
+	Payload  string `json:"payload"`
+}
+type planRow struct {
+	id string
+	record
+}
+
+type audit struct {
+	At    int64   `json:"at_ms"`
+	Actor string  `json:"actor"`
+	ID    string  `json:"id"`
+	Old   *string `json:"old_payload"`
+	New   *string `json:"new_payload"`
+}
+type inception struct {
+	Since int64 `json:"since_ms"`
+}
+
+func (s store) latest() (int64, int64, error) {
+	rows, err := s.tx.Scan("v1/history", storage.ScanOptions{Reverse: true, Limit: 1})
+	if err != nil || len(rows) == 0 {
+		return 0, 0, err
+	}
+	seq, err := strconv.ParseInt(rows[0].Parts[0], 10, 64)
+	if err != nil {
+		return 0, 0, err
+	}
+	var event audit
+	err = json.Unmarshal(rows[0].Value, &event)
+	return seq, event.At, err
+}
+func (s store) load(ctx context.Context) (Plan, error) {
+	rows, err := storage.Scan(s.tx, "budget")
+	if err != nil {
+		return Plan{}, err
+	}
+	input := make([]planRow, 0, len(rows))
+	for _, r := range rows {
+		var entry record
+		if err := json.Unmarshal(r.Value, &entry); err != nil {
+			return Plan{}, err
+		}
+		input = append(input, planRow{r.Parts[0], entry})
+	}
+	p, err := decodePlan(input)
+	if err != nil {
+		return p, err
+	}
+	p.cursor, _, err = s.latest()
+	return p, err
+}
+func decodePlan(rows []planRow) (Plan, error) {
+	p := Plan{Closes: []MonthClose{}, Allowances: []CardAllowance{}, Entries: []SavedEntry{}, Cards: []SavedCard{}}
+	for _, row := range rows {
+		id, rev, payload := row.id, row.Revision, row.Payload
+		if strings.HasPrefix(id, "@transfer/") {
+			var t Transfer
+			if err := json.Unmarshal([]byte(payload), &t); err != nil {
+				return p, err
+			}
+			p.Transfers = append(p.Transfers, t)
+		} else if strings.HasPrefix(id, "@close/") {
+			var c MonthClose
+			if err := json.Unmarshal([]byte(payload), &c); err != nil {
+				return p, err
+			}
+			c.Revision = rev
+			p.Closes = append(p.Closes, c)
+		} else if strings.HasPrefix(id, "@allowance/") {
+			var a CardAllowance
+			if err := json.Unmarshal([]byte(payload), &a); err != nil {
+				return p, err
+			}
+			a.Revision = rev
+			p.Allowances = append(p.Allowances, a)
+		} else if id == "@cash" {
+			b := SavedBalance{Revision: rev}
+			if err := json.Unmarshal([]byte(payload), &b.Balance); err != nil {
+				return p, err
+			}
+			p.Balance = &b
+		} else if strings.HasPrefix(id, "@card/") {
+			c := SavedCard{Revision: rev}
+			if err := json.Unmarshal([]byte(payload), &c.Card); err != nil {
+				return p, err
+			}
+			p.Cards = append(p.Cards, c)
+		} else {
+			var e SavedEntry
+			if err := json.Unmarshal([]byte(payload), &e); err != nil {
+				return p, err
+			}
+			e.Revision = rev
+			p.Entries = append(p.Entries, e)
+		}
+	}
+	return p, nil
+}
+
+// ErrRevisionConflict identifies a stale write or duplicate creation.
+var ErrRevisionConflict = errors.New("record changed or already exists; list the plan and use its current revision")
+
+func (s store) save(ctx context.Context, id, previous string, value any) (string, error) {
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	var b [16]byte
+	rand.Read(b[:])
+	rev := hex.EncodeToString(b[:])
+	item := record{rev, string(payload)}
+	if err := s.change(id, previous, &item); err != nil {
+		return "", err
+	}
+	return rev, nil
+}
+
+// Update serializes the complete validation and edit, including the audit row.
+func (s store) change(id, previous string, next *record) error {
+	w, ok := s.tx.(storage.Writer)
+	if !ok {
+		return errors.New("read-only household")
+	}
+	key := storage.K("budget", id)
+	old, err := storage.Get[record](w, key)
+	var before, after *string
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		if previous != "" || next == nil {
+			return ErrRevisionConflict
+		}
+	case err != nil:
+		return err
+	default:
+		if previous == "" || old.Revision != previous {
+			return ErrRevisionConflict
+		}
+		before = &old.Payload
+	}
+	if before == nil && id != "@cash" && !strings.HasPrefix(id, "@transfer/") {
+		rows, err := storage.Scan(w, "budget")
+		if err != nil {
+			return err
+		}
+		count := 0
+		for _, row := range rows {
+			if row.Parts[0] != "@cash" && !strings.HasPrefix(row.Parts[0], "@transfer/") {
+				count++
+			}
+		}
+		if count >= 1000 {
+			return contractjson.Invalid(errors.New("household supports at most 1000 Budget records"))
+		}
+	}
+	since, err := storage.Get[inception](w, storage.K("start", "1"))
+	if errors.Is(err, storage.ErrNotFound) {
+		since.Since = time.Now().UnixMilli()
+		err = storage.Put(w, storage.K("start", "1"), since)
+	}
+	if err != nil {
+		return err
+	}
+	seq, last, err := s.latest()
+	if err != nil {
+		return err
+	}
+	if next == nil {
+		err = w.Delete(key)
+	} else {
+		after = &next.Payload
+		err = storage.Put(w, key, *next)
+	}
+	if err != nil {
+		return err
+	}
+	return storage.Put(w, storage.K("history", fmt.Sprintf("%020d", seq+1)), audit{max(time.Now().UnixMilli(), since.Since, last), "local", id, before, after})
+}

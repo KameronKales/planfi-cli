@@ -1,0 +1,83 @@
+# PlanFi
+
+A local financial planning engine for two questions that run on different clocks: **will the rent clear before payday, and what will today’s savings change in ten years?** Use PlanFi in a terminal or call it from your own app. One Go executable includes Budget, Invest, historical returns and a versioned JSON interface.
+
+[Get PlanFi](https://github.com/KameronKales/planfi-cli/releases) · [First session](docs/README.md) · [Developer quickstart](docs/integration.md) · [Data and assumptions](docs/data-sources.md)
+
+## Try it with sample money
+
+Download the ZIP for your computer, extract it, then run `./planfi demo` from that directory (`.\planfi.exe demo` in Windows PowerShell). During the private preview, sign in to GitHub with an account that has repository access. Homebrew and direct Go installation are also available. [Install and upgrade](docs/install.md)
+
+<details>
+<summary>Install from a terminal</summary>
+
+**Homebrew on macOS or Linux**
+
+```sh
+brew install KameronKales/tap/planfi
+```
+
+**Go on macOS, Linux or Windows**
+
+```sh
+go install github.com/KameronKales/planfi-cli/cmd/planfi@latest
+```
+
+During the private preview, use the [authenticated install instructions](docs/install.md#while-the-repositories-are-private).
+
+</details>
+
+With `planfi` on your PATH, try either experiment. Both run offline and leave your household data alone.
+
+| Run | What you’ll see | Change one thing |
+| --- | --- | --- |
+| `planfi demo budget` | A sample month closes at **$1,300**, but cash is **$200 short** when rent posts on the 5th. | Run `planfi demo budget -payday 3`. The closing balance stays the same. Rent day now ends at $1,300. |
+| `planfi demo` | Investing $500 instead of $300 a month adds **$30,873** to projected net worth after ten years under the sample assumptions. | Run `planfi demo -extra 100` to halve the additional contribution. |
+
+<details>
+<summary>Watch the investment example run</summary>
+
+![Two terminal runs compare a $200 and a $100 increase in monthly contributions.](docs/assets/planfi-demo.gif)
+
+The example starts with $25,000 in stocks and $5,000 in cash. Both scenarios add $100 a month to cash. The assumed annual growth rates are 5% for stocks and 1% for cash. [Inspect the input](examples/plan.json)
+
+</details>
+
+## Start a household
+
+Run `planfi` for the welcome menu, or open either app directly.
+
+- **`planfi budget`** — Enter opening cash, income and bills, then inspect a month and reconcile it against your actual balance. [Budget guide](docs/budget.md)
+- **`planfi invest`** — Enter a baseline plan, change one assumption in a separate scenario, and compare the projections. Budget setup is optional. [Invest guide](docs/invest.md)
+- **`planfi review`** — Revisit a saved scenario, check where its balances came from, and save a dated review you can replay. [Monthly reviews](docs/review.md)
+
+Both apps share a household store. SQLite works out of the box. Set `PLANFI_DB` to a PostgreSQL URL to use a server, or supply your own store from Go. You choose whether to link Budget cash to an investment scenario. Run `planfi guide` for the guides built into your copy of PlanFi. [First session](docs/README.md) · [Walk through a linked household](docs/walkthrough.md) · [Accounts and transfers](docs/accounts.md) · [Storage and backups](docs/storage.md)
+
+## Use PlanFi from Go
+
+A mortgage with $120,000 remaining at 5% over 240 months pays off 42 months sooner with an extra $100 per month. The engine calculates $13,461.77 in interest savings. Import the module root as `engine "github.com/KameronKales/planfi-cli"` and call it directly.
+
+```go
+result := engine.MortgagePrepay(engine.MortgageInput{
+    Principal: 120000, Rate: 0.05, Months: 240, Extra: 100,
+})
+fmt.Printf("%d months sooner, $%.2f less interest\n", result.MonthsSaved, result.InterestSaved)
+```
+
+## Put a forecast in your app
+
+Go applications can import `github.com/KameronKales/planfi-cli/planning`. Call `planning.Forecast(ctx, plan, 12)` for typed monthly balances, or open a household to query the same budget and scenarios as the CLI. Embed an existing store with `planning.WithStore`. [Runnable Go program](examples/go-household/main.go) · [Operation contracts and money units](docs/operations.md)
+
+This pipeline sends a complete sample plan to the engine and returns a year of monthly balances as JSON.
+
+```sh
+planfi ops example | planfi --json ops forecast
+```
+
+Each amount in these operations carries its USD currency and decimal string. An unavailable Budget balance has an explicit unknown state. The response has 13 rows. Row zero holds the opening balance. Row twelve holds the projection after one year. Pass your own JSON on stdin to use the same command with your app. Choose a database per household with `--db FILE`. [Runnable Python example](examples/forecast.py) · [Inputs, units and error handling](docs/integration.md)
+
+## Inspect the engine
+
+- **Backtesting and source data** — Inspect bundled market history, cited U.S. tax tables and a fictional rental example and importable market observations with `planfi data sources`. Individual stock quotes can come from a file, manual input or an optional provider. [Data coverage](docs/data-sources.md) · [Market data and updates](docs/market-data.md)
+- **Check a calculation** — Reproduce a result with synthetic inputs, compare it to an independently derived expectation and report a discrepancy. [Contributor guide](CONTRIBUTING.md) · [Open an issue](https://github.com/KameronKales/planfi-cli/issues/new/choose)
+- **License and builds** — PlanFi code is MIT-licensed. Bundled data and dependencies have separate notices. [License](LICENSE) · [Notices](THIRD-PARTY-NOTICES) · [Reproduce a release](docs/releases.md)

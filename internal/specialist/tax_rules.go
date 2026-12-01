@@ -1,0 +1,163 @@
+package specialist
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+)
+
+//go:embed tax-rules-2026.json
+var taxRuleData []byte
+
+type taxRules struct {
+	SchemaVersion          int               `json:"schemaVersion"`
+	RulesVersion           string            `json:"rulesVersion"`
+	DefaultTaxYear         int               `json:"defaultTaxYear"`
+	SupportedTaxYears      []int             `json:"supportedTaxYears"`
+	Sources                map[string]string `json:"sources"`
+	Figures                map[string]any    `json:"figures"`
+	OrdinaryIncomeBrackets map[string]any    `json:"ordinaryIncomeBrackets"`
+	UniformLifetime        struct {
+		Years []int
+		Ages  map[string]any
+	} `json:"uniformLifetime"`
+}
+
+type RuleInfo struct {
+	RulesVersion      string   `json:"rulesVersion"`
+	DefaultTaxYear    int      `json:"defaultTaxYear"`
+	SupportedTaxYears []int    `json:"supportedTaxYears"`
+	FigureYears       []int    `json:"figureYears"`
+	Parameters        []string `json:"parameters"`
+}
+
+var ruleInfo RuleInfo
+var taxSources map[string]string
+
+// TaxRulesInfo describes the reviewed rule tables compiled into this binary.
+func TaxRulesInfo() RuleInfo {
+	info := ruleInfo
+	info.SupportedTaxYears = append([]int(nil), info.SupportedTaxYears...)
+	info.FigureYears = append([]int(nil), info.FigureYears...)
+	info.Parameters = append([]string(nil), info.Parameters...)
+	return info
+}
+
+// JSON uses a null upper bound for the open-ended final bracket.
+func expandTaxBounds(node any) {
+	switch n := node.(type) {
+	case map[string]any:
+		for key, entry := range n {
+			if entry == nil && (key == "upTo" || key == "high") {
+				n[key] = positiveInfinity
+			} else {
+				expandTaxBounds(entry)
+			}
+		}
+	case []any:
+		for _, entry := range n {
+			expandTaxBounds(entry)
+		}
+	}
+}
+
+func loadTaxRules() {
+	var rules taxRules
+	if err := json.Unmarshal(taxRuleData, &rules); err != nil {
+		panic(err)
+	}
+	if rules.SchemaVersion != 1 {
+		panic("unsupported embedded tax rule format")
+	}
+	ruleInfo = RuleInfo{RulesVersion: rules.RulesVersion, DefaultTaxYear: rules.DefaultTaxYear, SupportedTaxYears: rules.SupportedTaxYears}
+	supported := arrayOf()
+	for _, year := range rules.SupportedTaxYears {
+		supported.items = append(supported.items, float64(year))
+	}
+	engine_meta_SUPPORTED_TAX_YEARS = supported
+	engine_meta_DEFAULT_TAX_YEAR = float64(rules.DefaultTaxYear)
+	engine_meta_RULES_VERSION = rules.RulesVersion
+	rmd := map[string]any{}
+	for _, year := range rules.UniformLifetime.Years {
+		rmd[strconv.Itoa(year)] = rules.UniformLifetime.Ages
+	}
+	rules.Figures["rmd_uniform_lifetime"] = rmd
+	seen := map[int]bool{}
+	taxSources = rules.Sources
+	for name, param := range rules.Figures {
+		ruleInfo.Parameters = append(ruleInfo.Parameters, name)
+		for y := range param.(map[string]any) {
+			year, err := strconv.Atoi(y)
+			if err != nil {
+				panic(err)
+			}
+			if !seen[year] {
+				ruleInfo.FigureYears = append(ruleInfo.FigureYears, year)
+				seen[year] = true
+			}
+		}
+	}
+	sort.Ints(ruleInfo.FigureYears)
+	sort.Strings(ruleInfo.Parameters)
+	expandTaxBounds(rules.Figures)
+	expandTaxBounds(rules.OrdinaryIncomeBrackets)
+	tax_figures_TAX_FIGURES = fromPlain(rules.Figures)
+	federal_tax_BRACKETS_2026 = fromPlain(rules.OrdinaryIncomeBrackets)
+}
+
+// TaxFigure returns a fresh JSON-compatible description including its source
+// locator. Bracket incomes use inclusive lower and exclusive upper bounds.
+func TaxFigure(parameter string, year int, qualifier string, income *float64) (map[string]any, error) {
+	if income != nil && (math.IsNaN(*income) || math.IsInf(*income, 0) || *income < 0) {
+		return nil, errors.New("income must be a nonnegative finite number")
+	}
+	parameterData := get(tax_figures_TAX_FIGURES, parameter)
+	if nullish(parameterData) {
+		return nil, fmt.Errorf("unknown tax figure %q; run planfi data tax to list parameters", parameter)
+	}
+	record := get(parameterData, strconv.Itoa(year))
+	if nullish(record) {
+		return nil, fmt.Errorf("no published %s entry in this release for %d", parameter, year)
+	}
+	if isUndefined(get(record, "value")) {
+		if qualifier == "" {
+			return nil, fmt.Errorf("choose a qualifier from %v", keys(record))
+		}
+		record = get(record, qualifier)
+		if nullish(record) {
+			return nil, fmt.Errorf("no %s entry for %s in %d", parameter, qualifier, year)
+		}
+	} else if qualifier != "" {
+		return nil, errors.New("this scalar figure takes no qualifier")
+	}
+	if rows, ok := record.(*array); ok {
+		if income == nil {
+			return nil, errors.New("supply an income to select a bracket")
+		}
+		var selected value = undefined
+		for _, row := range rows.items {
+			if number(get(row, "low")) <= *income && *income < number(get(row, "high")) {
+				selected = row
+				break
+			}
+		}
+		if nullish(selected) {
+			return nil, errors.New("income lies outside the available brackets")
+		}
+		record = selected
+	} else if income != nil {
+		return nil, errors.New("income is only used for bracket tables")
+	}
+	out := plain(record).(map[string]any)
+	out["sourceLocator"] = taxSources[text(get(record, "citation"))]
+	out["parameter"] = parameter
+	out["year"] = year
+	if qualifier != "" {
+		out["qualifier"] = qualifier
+	}
+	return out, nil
+}

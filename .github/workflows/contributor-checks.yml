@@ -1,0 +1,46 @@
+name: Contributor checks
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: planfi
+          POSTGRES_PASSWORD: planfi_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      PLANFI_TEST_POSTGRES: postgresql://planfi:planfi_test@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check calculation release notes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/check-calculation-note.py "$BASE_SHA"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - name: Validate agent instructions
+        run: npm run lint:agents
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Test the CLI and library
+        run: go test ./...
+      - name: Verify the SQLite-free build
+        run: |
+          go test -tags planfi_nosqlite ./household/... ./cmd/planfi -run '^(TestPostgresStoreContract|TestStore|TestWithoutSQLite)$'
+          go list -tags planfi_nosqlite -deps ./planning ./cmd/planfi > "$RUNNER_TEMP/planfi-deps"
+          ! grep -Fx modernc.org/sqlite "$RUNNER_TEMP/planfi-deps"
+      - name: Check Go source
+        run: go vet ./...

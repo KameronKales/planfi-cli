@@ -1,0 +1,54 @@
+# Your first session
+
+These examples use `planfi` on your PATH. If you extracted a ZIP, open a terminal in the extracted folder and use `./planfi` on macOS or Linux, or `.\planfi.exe` in Windows PowerShell. Run `planfi version` to check the installation. [Install guide](install.md)
+
+## Will cash cover rent before payday?
+
+```sh
+planfi demo budget
+planfi demo budget -payday 3
+```
+
+The sample starts January with $1,000. Rent of $1,200 posts on January 5. A single $1,500 paycheck arrives on January 15. Cash ends rent day at −$200 even though the month closes at $1,300. The second command moves payday to January 3. Rent day then ends at $1,300. These are end-of-day balances for the entered items. The example includes no other spending or overdraft fees.
+
+## What changes if I invest another $200 a month?
+
+```sh
+planfi demo
+planfi demo -extra 100
+```
+
+The first projection compares $300 and $500 in monthly stock contributions for the same sample household. The ten-year difference is $30,873 in today’s dollars. Halving the extra contribution gives a difference of $15,436, rounded to whole dollars. Both scenarios assume 5% annual stock growth and 1% cash growth. Run `planfi invest example plan` to see the balances, rates, horizon and retirement assumptions behind the comparison.
+
+## Start your own plan
+
+| Start with | Have these numbers ready | Your first result |
+| --- | --- | --- |
+| `planfi budget` | Cash balance at the start of a date, a paycheck amount and date, and one upcoming bill | Choose **Add income** and **Add bill**, then **Show month** to see projected closing cash. |
+| `planfi invest` | Current and retirement ages, cash and brokerage balances, monthly savings, spending and return assumptions | The guided setup saves a baseline and prints a projection. Reopen it with the same command. |
+
+The demos above run in memory. Choose a separate database to try the guided workflows with invented amounts. For example, run `planfi --db practice.sqlite budget` from a writable directory. Continue using `--db practice.sqlite` to reopen that practice household. For your normal household, run `planfi data list` to see the default database path. [Storage guide](storage.md)
+
+## Where to go next
+
+- **Explore a saved plan.** Run `planfi guide invest` for scenario comparisons or `planfi guide budget` for cash-flow forecasts.
+- **Use the engine from code.** Run `planfi ops example | planfi --json ops forecast`. The sample returns an opening net worth of $30,000.00. Each amount includes its currency and decimal string. [Developer quickstart](integration.md)
+- **Find a command.** Run `planfi invest help`, `planfi budget help save-entry`, or `planfi guide`. Every guide listed by the last command is included in the binary.
+
+## Try both apps together
+
+Follow a single cash balance through a Budget forecast, an Invest scenario and a saved monthly review. The walkthrough uses a separate practice file and shows the exact balances to expect before and after unlinking. Run `planfi guide walkthrough` offline. [Follow one cash balance](walkthrough.md)
+
+## Guide directory
+
+| Looking for | Read |
+| --- | --- |
+| A download, upgrade or PATH help | [Installation](install.md) |
+| Forecasts, scenarios or historical withdrawals | [Invest](invest.md) |
+| Bill timing, cards or monthly reconciliation | [Budget](budget.md) |
+| Brokerage balances or transfers between accounts | [Accounts and transfers](accounts.md) |
+| A check-in you can reproduce | [Monthly reviews](review.md) |
+| In-process Go calls, contract fields and compatibility | [Planning operations](operations.md) |
+| A subprocess example and the JSON contract | [App integration](integration.md) |
+| Data provenance, providers or updates | [Data sources](data-sources.md) · [Market data](market-data.md) |
+| Moving a household or verifying a build | [Storage and backups](storage.md) · [Releases](releases.md) |

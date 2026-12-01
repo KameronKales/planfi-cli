@@ -1,0 +1,151 @@
+name: Release CLI
+on:
+  push:
+    branches: [main]
+    paths: ['cmd/planfi/VERSION']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cli-main
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Check release metadata
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json, re
+          version = Path('cmd/planfi/VERSION').read_text().strip()
+          if version != json.loads(Path('package.json').read_text())['version']:
+              raise SystemExit('CLI and Changesets versions differ')
+          changelog = Path('CHANGELOG.md').read_text()
+          entry = re.search(r'^## ' + re.escape(version) + r'\s*\n(.*?)(?=^## |\Z)', changelog, re.M | re.S)
+          if not entry or not entry[1].strip():
+              raise SystemExit('Missing Changesets release notes for ' + version)
+          PY
+      - name: Test and build the release archives
+        run: python3 scripts/package-release.py
+      - name: Stage immutable archives for native tests
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: planfi-release
+          path: dist/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  native:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: planfi-release
+          path: checked
+      - name: Launch the packaged binary and exercise a synthetic household
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python scripts/smoke-release.py "checked/$(cat cmd/planfi/VERSION)"
+          else
+            python3 scripts/smoke-release.py "checked/$(cat cmd/planfi/VERSION)"
+          fi
+
+  release:
+    needs: native
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: planfi-release
+          path: dist
+      - name: Publish verified archives to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version=$(cat cmd/planfi/VERSION)
+          tag="v$version"
+          awk -v version="$version" '$0 == "## " version { found=1; next } found && /^## / { exit } found { print }' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          cd "dist/$version"
+          sha256sum --check SHA256SUMS
+          if release=$(gh release view "$tag" --json isDraft,targetCommitish); then
+            if [[ $(jq -r .isDraft <<< "$release") == false ]]; then
+              [[ $(git rev-parse "$tag^{commit}") == "$GITHUB_SHA" ]]
+              echo "$tag is already published."
+              exit 0
+            fi
+            [[ $(jq -r .targetCommitish <<< "$release") == "$GITHUB_SHA" ]]
+          else
+            flags=(--draft)
+            if [[ "$version" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$tag" "${flags[@]}" --target "$GITHUB_SHA" \
+              --title "PlanFi CLI $version" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+          gh release upload "$tag" ./*.zip SHA256SUMS --clobber
+          gh release edit "$tag" --draft=false
+
+  homebrew:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: KameronKales/homebrew-tap
+          ref: main
+          path: tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+      - name: Update the tap from published release checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(cat cmd/planfi/VERSION)
+          if [[ -f tap/Formula/planfi.rb ]]; then
+            previous=$(sed -n 's/^  version "\([^"]*\)"$/\1/p' tap/Formula/planfi.rb)
+            if ruby -rrubygems -e 'exit(Gem::Version.new(ARGV[0]) > Gem::Version.new(ARGV[1]) ? 0 : 1)' "$previous" "$version"; then
+              echo "The tap already points to a later release."
+              exit 0
+            fi
+          fi
+          gh release download "v$version" --pattern SHA256SUMS --dir "$RUNNER_TEMP"
+          mkdir -p tap/Formula
+          python3 scripts/homebrew-formula.py "$version" "$RUNNER_TEMP/SHA256SUMS" > tap/Formula/planfi.rb
+          ruby -c tap/Formula/planfi.rb
+          cd tap
+          git add Formula/planfi.rb
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Release PlanFi $version"
+            git push origin HEAD:main
+          fi

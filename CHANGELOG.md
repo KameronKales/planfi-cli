@@ -1,0 +1,27 @@
+# PlanFi CLI
+
+## 0.1.0-rc.10
+
+### Minor Changes
+
+- Calculation impact: Reload editable Budget records and their current revisions in Go or JSON. Typed operation failures now distinguish invalid input, revision conflicts and missing scenarios. Capture a forecast receipt and replay it offline with frozen assumptions, prices, returns and the matching engine release. Custom Go CLIs can add quote providers alongside the built-in adapters. These interfaces preserve the existing forecast result format. An external-package test compares the original and replayed monthly balances after the live quote changes.
+- **Breaking for integrations that require numeric durations on incomplete payoff plans.** Check `paid_off` before reading `months_to_debt_free` or `years_to_debt_free`. Accept null for those fields and for `interest_saved_avalanche_vs_snowball` when a comparison cannot finish. Completed plans retain numeric results.
+
+  **Could this upgrade change a user's answer?** Yes. Recalculate cash projections, embedded historical results and debt-payoff comparisons made with earlier releases.
+
+  - Cash contributions post at each month-end. Starting from zero with $100 monthly deposits, 12% effective annual growth and no withdrawals, month one changes from $94.89 to $100.00 and month twelve from $1,200.00 to $1,264.65. The twelve-month sample household net worth changes from $36,181.77 to $36,187.26.
+  - Debt-payoff strategies allocate the full household payment budget across all outstanding debts, including accounts whose minimum payment alone cannot cover interest. A $1,000 payment that finishes a zero-interest $1,000 loan frees the next month's budget for a second $100 loan at 12% APR with a zero minimum. The payoff estimate changes from one month and $0 interest to two months and $2.01 interest. Check each strategy's `paid_off` or `status` before using its duration. Incomplete strategies return null for the months and years to debt freedom. The savings comparison is null unless both strategies finish.
+  - Each forecast row now uses its own remaining retirement months, balance, spending, and allocation for historical windows. With twelve flat market observations, eleven months into a one-year retirement, the embedded test now evaluates twelve one-month windows. It previously reused the opening result with one twelve-month window.
+
+- **Breaking during the private preview.**
+
+  Calculation impact: real-city rental lookups now require a caller-supplied observation. The offline example "Sample Harbor, NC" assumes $100 a night and 50% occupancy, producing $18,250 gross revenue over 365 nights. A previously bundled real-city lookup now returns a missing-market error until you import that city's rate and occupancy. Forecasts using explicit property assumptions keep their inputs. The data guide includes the import format.
+
+### Patch Changes
+
+- Document how to pin the calculation engine, reproduce a saved result and interpret calculation changes in future releases. The release workflow keeps the documented Go install pin in sync. Calculation changes now require an impact note on the core engine paths.
+- Calculation impact: Correct financial projections for lifestyle purchases, including scheduled vehicles, vacation properties and boats. A household with $2,000 in brokerage that buys a $20,000 car using an $18,000 loan previously showed $20,000 net worth at closing. It now shows $2,000, with $18,000 outstanding. Loan principal, interest and actual cash payments are tracked through payoff, including zero-interest financing.
+
+  A household starting retirement with $1,200 can fund twelve $100 monthly withdrawals. Previously a $100 boat scheduled after the final withdrawal appeared as an asset and made the last retirement payment look unpaid. Now all twelve withdrawals are funded and the boat purchase is skipped. Re-run affected forecasts and compare the updated balances, goal funding and retirement shortfalls before relying on a previously saved result.
+
+- Calculation impact: saved balances and forecasts are unchanged. A matching review previously rejected on Intel because a return fraction differed by 0.0000000000000000555 now verifies. USD amounts must agree to the cent, continuous rates to 1e-12 in their reported units, and dates, counts and decisions exactly.

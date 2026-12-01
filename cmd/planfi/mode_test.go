@@ -1,0 +1,110 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/cli"
+)
+
+type unreadableInput struct{ t *testing.T }
+
+func (r unreadableInput) Read([]byte) (int, error) { r.t.Fatal("unexpected stdin read"); return 0, nil }
+
+type envelope struct {
+	APIVersion int                             `json:"apiVersion"`
+	OK         bool                            `json:"ok"`
+	Result     json.RawMessage                 `json:"result"`
+	Error      *struct{ Code, Message string } `json:"error"`
+}
+
+func TestPromptFreeCommandsDoNotReadOrCreateHousehold(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "never-created.sqlite")
+	for _, tc := range []struct {
+		args []string
+		ok   bool
+		code string
+	}{
+		{nil, true, ""},
+		{[]string{"welcome"}, true, ""},
+		{[]string{"invest"}, true, ""},
+		{[]string{"budget"}, true, ""},
+		{[]string{"invest", "start"}, false, "interactive_required"},
+		{[]string{"budget", "start"}, false, "interactive_required"},
+		{[]string{"invest", "accounts", "setup"}, false, "interactive_required"},
+		{[]string{"invest", "backtest"}, false, "input_required"},
+		{[]string{"invest", "calculate", "emergency-fund"}, false, "input_required"},
+		{[]string{"data", "quotes", "-watch", "10s"}, false, "command_failed"},
+		{[]string{"--interactive"}, false, "command_failed"},
+	} {
+		var out bytes.Buffer
+		args := append([]string{"--json", "--db", db}, tc.args...)
+		err := cli.Run(context.Background(), args, unreadableInput{t}, &out)
+		var e envelope
+		if dec := json.Unmarshal(out.Bytes(), &e); dec != nil || e.APIVersion != 1 || e.OK != tc.ok || (err == nil) != tc.ok || !tc.ok && (e.Error == nil || e.Error.Code != tc.code) {
+			t.Fatalf("%v: %v %s", tc.args, err, out.String())
+		}
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatal("created household", err)
+	}
+}
+
+func TestWelcomeAndGuidedSessionsShareBufferedInput(t *testing.T) {
+	c := isolatedCLI(t)
+	// One stream contains the launcher choices, all guided answers and quit.
+	answers := "oops\n4\n1\n40\n65\n90\n25000\n5000\n300\n36000\n5\n2\n2\n2026-01-01\n4500\n4\n3\n5\n"
+	got := c.must(answers, "--interactive", "welcome")
+	for _, want := range []string{"Welcome to PlanFi.", "Enter a number", "--json version", "Saved scenario: default", "PlanFi Budget", "Household review"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("did not find %q in %s", want, got)
+		}
+	}
+	if got := c.must("", "--non-interactive", "invest", "extract"); !json.Valid([]byte(got)) {
+		t.Fatal(got)
+	}
+}
+
+func TestAppInvocationWithOwnDatabase(t *testing.T) {
+	c := isolatedCLI(t)
+	db := filepath.Join(c.dir, "app database.sqlite")
+	call := func(body string, args ...string) envelope {
+		t.Helper()
+		out := c.must(body, append([]string{"--db", db, "--json"}, args...)...)
+		var e envelope
+		if err := json.Unmarshal([]byte(out), &e); err != nil || !e.OK || e.APIVersion != 1 {
+			t.Fatal(out, err)
+		}
+		return e
+	}
+	p := example(t)
+	for i := 0; i < 2; i++ {
+		var receipt struct {
+			Imported        int
+			AlreadyImported int `json:"alreadyImported"`
+		}
+		e := call(p, "data", "migrate", "-")
+		if err := json.Unmarshal(e.Result, &receipt); err != nil || receipt.Imported != 1-i || receipt.AlreadyImported != i {
+			t.Fatal(string(e.Result), err)
+		}
+	}
+	call("", "invest", "edit", "stocks.monthlyContribution", "10")
+	call("", "invest", "forecast", "-monthly", "-months", "2", "@default")
+	call(`{"as_of":"2024-06-01","cash_cents":1000}`, "budget", "set-starting-cash", "-")
+	e := call("", "invest", "use-budget-cash", "-month", "opening", "-link")
+	if !strings.Contains(string(e.Result), `"linked":true`) {
+		t.Fatal(string(e.Result))
+	}
+	e = call("", "review", "-as-of", "2024-06-30")
+	if !strings.Contains(string(e.Result), `"cashValue":10`) {
+		t.Fatal(string(e.Result))
+	}
+	if _, err := os.Stat(os.Getenv("PLANFI_DB")); !os.IsNotExist(err) {
+		t.Fatal("wrote to default household", err)
+	}
+}

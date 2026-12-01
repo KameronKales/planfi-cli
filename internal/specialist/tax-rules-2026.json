@@ -1,0 +1,2008 @@
+{
+  "schemaVersion": 1,
+  "rulesVersion": "2026.0",
+  "defaultTaxYear": 2026,
+  "supportedTaxYears": [
+    2026
+  ],
+  "sources": {
+    "IRS Rev. Proc. 2023-34": "IRS Rev. Proc. 2023-34 (tax year 2024), sec. 2.15/2.29/2.41 — https://www.irs.gov/pub/irs-drop/rp-23-34.pdf",
+    "IRS Rev. Proc. 2024-40": "IRS Rev. Proc. 2024-40 (tax year 2025), sec. 2.06/2.15/2.29 — https://www.irs.gov/pub/irs-drop/rp-24-40.pdf",
+    "IRS Rev. Proc. 2024-40 §2.11": "IRS Rev. Proc. 2024-40 (tax year 2025) sec. 2.11 (AMT exemption) — https://www.irs.gov/pub/irs-drop/rp-24-40.pdf",
+    "IRS Rev. Proc. 2025-32": "IRS Rev. Proc. 2025-32 (tax year 2026), sec. 2.06/2.15/2.29/4.14 — https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+    "IRS Rev. Proc. 2025-32; OBBBA (2025)": "IRS Rev. Proc. 2025-32 sec. 2.11 (AMT exemption, tax year 2026); OBBBA (Pub. L. 119-21) reset — https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+    "IRS Rev. Proc. 2025-32 §4.14(2); IRC §63(c)(5)": "IRS Rev. Proc. 2025-32 sec. 4.14 (dependent standard-deduction floor, tax year 2026); IRC Sec. 63(c)(5) — https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+    "OBBBA (2025) §70102": "OBBBA (Pub. L. 119-21) Sec. 70102 (2025 standard deduction) — https://www.congress.gov/bill/119th-congress/house-bill/1",
+    "OBBBA (2025) §70106; IRS Rev. Proc. 2025-32": "OBBBA (Pub. L. 119-21) Sec. 70106 (estate/gift basic exclusion); IRS Rev. Proc. 2025-32 — https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+    "IRC §63(c)(5); OBBBA (2025) §70102": "IRC Sec. 63(c)(5) (dependent standard-deduction floor, tax year 2025); OBBBA Sec. 70102 — https://www.irs.gov/pub/irs-drop/rp-24-40.pdf",
+    "IRS Notice 2023-75": "IRS Notice 2023-75 (tax year 2024 retirement limits) — https://www.irs.gov/pub/irs-drop/n-23-75.pdf",
+    "IRS Notice 2024-80": "IRS Notice 2024-80 (tax year 2025 retirement limits) — https://www.irs.gov/pub/irs-drop/n-24-80.pdf",
+    "IRS Notice 2025-67": "IRS Notice 2025-67 (tax year 2026 retirement limits) — https://www.irs.gov/pub/irs-drop/n-25-67.pdf",
+    "IRS Rev. Proc. 2023-23": "IRS Rev. Proc. 2023-23 (2024 HSA/HDHP amounts) sec. 2.01 — https://www.irs.gov/pub/irs-drop/rp-23-23.pdf",
+    "IRS Rev. Proc. 2024-25": "IRS Rev. Proc. 2024-25 (2025 HSA/HDHP amounts) sec. 2.01 — https://www.irs.gov/pub/irs-drop/rp-24-25.pdf",
+    "IRS Rev. Proc. 2025-19": "IRS Rev. Proc. 2025-19 (2026 HSA/HDHP amounts) sec. 2.01 — https://www.irs.gov/pub/irs-drop/rp-25-19.pdf",
+    "SECURE 2.0 Act of 2022, §107": "SECURE 2.0 Act of 2022 (Pub. L. 117-328, Div. T) Sec. 107 (RMD applicable age); IRC Sec. 401(a)(9)(C)(v) — https://www.congress.gov/bill/117th-congress/house-bill/2617",
+    "SECURE 2.0 Act of 2022, §603; IRS Notice 2024-80": "SECURE 2.0 Act of 2022 Sec. 603 (super catch-up, ages 60-63); IRS Notice 2024-80 (2025 amount) — https://www.irs.gov/pub/irs-drop/n-24-80.pdf",
+    "SECURE 2.0 Act of 2022, §603; IRS Notice 2025-67": "SECURE 2.0 Act of 2022 Sec. 603 (super catch-up, ages 60-63); IRS Notice 2025-67 (2026 amount) — https://www.irs.gov/pub/irs-drop/n-25-67.pdf",
+    "IRC §223(b)(3)": "IRC Sec. 223(b)(3) (HSA additional / catch-up contribution, age 55+) — https://www.law.cornell.edu/uscode/text/26/223",
+    "IRC §1411": "IRC Sec. 1411(a)-(b) (Net Investment Income Tax rate and threshold amount) — https://www.law.cornell.edu/uscode/text/26/1411",
+    "IRC §164(b)(6) (TCJA)": "IRC Sec. 164(b)(6) (SALT deduction cap, as enacted by the Tax Cuts and Jobs Act) — https://www.law.cornell.edu/uscode/text/26/164",
+    "IRC §1211(b)": "IRC Sec. 1211(b) (capital loss limitation against ordinary income; carryover Sec. 1212) — https://www.law.cornell.edu/uscode/text/26/1211",
+    "IRC §1(g)": "IRC Sec. 1(g) (tax on a child's unearned income, \"kiddie tax\") + Rev. Proc. 2023-34/2024-40/2025-32 §1(g) — https://www.law.cornell.edu/uscode/text/26/1",
+    "IRC §408(d)(8) (SECURE 2.0 §307)": "IRC Sec. 408(d)(8) (qualified charitable distribution annual limit, indexed by SECURE 2.0 §307) — https://www.law.cornell.edu/uscode/text/26/408",
+    "IRC §4974(a),(e)": "IRC Sec. 4974(a) and (e) (excise tax on a missed required minimum distribution; SECURE 2.0 §302) — https://www.law.cornell.edu/uscode/text/26/4974",
+    "SSA retirement earnings test": "SSA retirement earnings test annual exempt amounts (2025 & 2026 COLA fact sheets) — https://www.ssa.gov/oact/cola/rtea.html",
+    "IRC §164(b)(7) (OBBBA 2025)": "IRC Sec. 164(b)(7) (SALT \"applicable limitation amount\" and high-earner phase-down, added by OBBBA / P.L. 119-21 §70120) — https://www.law.cornell.edu/uscode/text/26/164",
+    "IRC §86(b)(1)(A)": "IRC Sec. 86(c)(1) (Social Security benefit-taxability base amount, single/MFS/HoH) — https://www.law.cornell.edu/uscode/text/26/86",
+    "IRC §86(b)(1)(C)": "IRC Sec. 86(c)(1)(B) (Social Security benefit-taxability base amount, MFJ) — https://www.law.cornell.edu/uscode/text/26/86",
+    "IRS Pub. 590-B (2025), App. B, Table III": "IRS Pub. 590-B (2025), Appendix B, Table III (Uniform Lifetime), p. 67 — https://www.irs.gov/pub/irs-pdf/p590b.pdf",
+    "IRS Form 8880 (2025)": "IRS Form 8880 (2025), line 9 \"applicable decimal amount\" table (Saver's Credit rate 0.5/0.2/0.1 = 50%/20%/10%) — https://www.irs.gov/pub/irs-pdf/f8880.pdf",
+    "CMS 2025 Medicare Parts B Fact Sheet": "CMS \"2025 Medicare Parts A & B Premiums and Deductibles\" fact sheet — https://www.cms.gov/newsroom/fact-sheets/2025-medicare-parts-b-premiums-and-deductibles",
+    "CMS 2026 Medicare Parts B Fact Sheet": "CMS \"2026 Medicare Parts B Premiums and Deductibles\" fact sheet — https://www.cms.gov/newsroom/fact-sheets/2026-medicare-parts-b-premiums-deductibles",
+    "SSA 2024 Cost-of-Living Fact Sheet": "SSA 2024 Cost-of-Living Adjustment fact sheet; Contribution and Benefit Base — https://www.ssa.gov/oact/cola/cbb.html",
+    "SSA 2025 Cost-of-Living Fact Sheet": "SSA 2025 Cost-of-Living Adjustment fact sheet; Contribution and Benefit Base — https://www.ssa.gov/oact/cola/cbb.html",
+    "SSA 2026 Cost-of-Living Fact Sheet": "SSA 2026 Cost-of-Living Adjustment fact sheet — https://www.ssa.gov/news/en/cola/factsheets/2026.html ; Contribution and Benefit Base — https://www.ssa.gov/oact/cola/cbb.html"
+  },
+  "figures": {
+    "standard_deduction": {
+      "2024": {
+        "single": {
+          "value": 14600,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-34"
+        },
+        "mfj": {
+          "value": 29200,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-34"
+        },
+        "mfs": {
+          "value": 14600,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-34"
+        },
+        "hoh": {
+          "value": 21900,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-34"
+        }
+      },
+      "2025": {
+        "single": {
+          "value": 15750,
+          "status": "enacted",
+          "citation": "OBBBA (2025) §70102",
+          "note": "post-OBBBA; pre-OBBBA Rev. Proc. 2024-40 was 15,000"
+        },
+        "mfj": {
+          "value": 31500,
+          "status": "enacted",
+          "citation": "OBBBA (2025) §70102",
+          "note": "post-OBBBA; pre-OBBBA Rev. Proc. 2024-40 was 30,000"
+        },
+        "mfs": {
+          "value": 15750,
+          "status": "enacted",
+          "citation": "OBBBA (2025) §70102",
+          "note": "post-OBBBA; pre-OBBBA Rev. Proc. 2024-40 was 15,000"
+        },
+        "hoh": {
+          "value": 23625,
+          "status": "enacted",
+          "citation": "OBBBA (2025) §70102",
+          "note": "post-OBBBA; pre-OBBBA Rev. Proc. 2024-40 was 22,500"
+        }
+      },
+      "2026": {
+        "single": {
+          "value": 16100,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        },
+        "mfj": {
+          "value": 32200,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        },
+        "mfs": {
+          "value": 16100,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        },
+        "hoh": {
+          "value": 24150,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        }
+      }
+    },
+    "ira_contribution_limit": {
+      "2024": {
+        "value": 7000,
+        "status": "enacted",
+        "citation": "IRS Notice 2023-75"
+      },
+      "2025": {
+        "value": 7000,
+        "status": "enacted",
+        "citation": "IRS Notice 2024-80"
+      },
+      "2026": {
+        "value": 7500,
+        "status": "enacted",
+        "citation": "IRS Notice 2025-67"
+      }
+    },
+    "ira_catchup": {
+      "2024": {
+        "value": 1000,
+        "status": "enacted",
+        "citation": "IRS Notice 2023-75",
+        "note": "age 50+"
+      },
+      "2025": {
+        "value": 1000,
+        "status": "enacted",
+        "citation": "IRS Notice 2024-80",
+        "note": "age 50+"
+      },
+      "2026": {
+        "value": 1100,
+        "status": "enacted",
+        "citation": "IRS Notice 2025-67",
+        "note": "age 50+ (SECURE 2.0 indexing)"
+      }
+    },
+    "elective_deferral_401k": {
+      "2024": {
+        "value": 23000,
+        "status": "enacted",
+        "citation": "IRS Notice 2023-75"
+      },
+      "2025": {
+        "value": 23500,
+        "status": "enacted",
+        "citation": "IRS Notice 2024-80"
+      },
+      "2026": {
+        "value": 24500,
+        "status": "enacted",
+        "citation": "IRS Notice 2025-67"
+      }
+    },
+    "catchup_401k": {
+      "2024": {
+        "value": 7500,
+        "status": "enacted",
+        "citation": "IRS Notice 2023-75",
+        "note": "age 50+"
+      },
+      "2025": {
+        "value": 7500,
+        "status": "enacted",
+        "citation": "IRS Notice 2024-80",
+        "note": "age 50+"
+      },
+      "2026": {
+        "value": 8000,
+        "status": "enacted",
+        "citation": "IRS Notice 2025-67",
+        "note": "age 50+"
+      }
+    },
+    "super_catchup_401k_60_63": {
+      "2025": {
+        "value": 11250,
+        "status": "enacted",
+        "citation": "SECURE 2.0 Act of 2022, §603; IRS Notice 2024-80",
+        "note": "ages 60-63; replaces the age-50 catch-up that year"
+      },
+      "2026": {
+        "value": 11250,
+        "status": "enacted",
+        "citation": "SECURE 2.0 Act of 2022, §603; IRS Notice 2025-67",
+        "note": "ages 60-63; held flat at 11,250"
+      }
+    },
+    "hsa_contribution_limit": {
+      "2024": {
+        "self_only": {
+          "value": 4150,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-23"
+        },
+        "family": {
+          "value": 8300,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-23"
+        }
+      },
+      "2025": {
+        "self_only": {
+          "value": 4300,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-25"
+        },
+        "family": {
+          "value": 8550,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-25"
+        }
+      },
+      "2026": {
+        "self_only": {
+          "value": 4400,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-19"
+        },
+        "family": {
+          "value": 8750,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-19"
+        }
+      }
+    },
+    "hdhp_min_deductible": {
+      "2024": {
+        "self_only": {
+          "value": 1600,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-23"
+        },
+        "family": {
+          "value": 3200,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-23"
+        }
+      },
+      "2025": {
+        "self_only": {
+          "value": 1650,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-25"
+        },
+        "family": {
+          "value": 3300,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-25"
+        }
+      },
+      "2026": {
+        "self_only": {
+          "value": 1700,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-19"
+        },
+        "family": {
+          "value": 3400,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-19"
+        }
+      }
+    },
+    "hdhp_oop_max": {
+      "2024": {
+        "self_only": {
+          "value": 8050,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-23"
+        },
+        "family": {
+          "value": 16100,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-23"
+        }
+      },
+      "2025": {
+        "self_only": {
+          "value": 8300,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-25"
+        },
+        "family": {
+          "value": 16600,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-25"
+        }
+      },
+      "2026": {
+        "self_only": {
+          "value": 8500,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-19"
+        },
+        "family": {
+          "value": 17000,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-19"
+        }
+      }
+    },
+    "hsa_catchup": {
+      "2024": {
+        "value": 1000,
+        "status": "enacted",
+        "citation": "IRC §223(b)(3)",
+        "note": "age 55+; statutory, not indexed"
+      },
+      "2025": {
+        "value": 1000,
+        "status": "enacted",
+        "citation": "IRC §223(b)(3)",
+        "note": "age 55+; statutory, not indexed"
+      },
+      "2026": {
+        "value": 1000,
+        "status": "enacted",
+        "citation": "IRC §223(b)(3)",
+        "note": "age 55+; statutory, not indexed"
+      }
+    },
+    "annual_gift_exclusion": {
+      "2024": {
+        "value": 18000,
+        "status": "enacted",
+        "citation": "IRS Rev. Proc. 2023-34"
+      },
+      "2025": {
+        "value": 19000,
+        "status": "enacted",
+        "citation": "IRS Rev. Proc. 2024-40"
+      },
+      "2026": {
+        "value": 19000,
+        "status": "enacted",
+        "citation": "IRS Rev. Proc. 2025-32"
+      }
+    },
+    "estate_exclusion": {
+      "2024": {
+        "value": 13610000,
+        "status": "enacted",
+        "citation": "IRS Rev. Proc. 2023-34"
+      },
+      "2025": {
+        "value": 13990000,
+        "status": "enacted",
+        "citation": "IRS Rev. Proc. 2024-40"
+      },
+      "2026": {
+        "value": 15000000,
+        "status": "enacted",
+        "citation": "OBBBA (2025) §70106; IRS Rev. Proc. 2025-32",
+        "note": "OBBBA permanently set the 2026 basic exclusion to $15M (indexed thereafter), replacing the scheduled TCJA sunset to ~$7M"
+      }
+    },
+    "ltcg_0_bracket_top": {
+      "2024": {
+        "single": {
+          "value": 47025,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-34"
+        },
+        "mfj": {
+          "value": 94050,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-34"
+        },
+        "mfs": {
+          "value": 47025,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-34"
+        },
+        "hoh": {
+          "value": 63000,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-34"
+        }
+      },
+      "2025": {
+        "single": {
+          "value": 48350,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40"
+        },
+        "mfj": {
+          "value": 96700,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40"
+        },
+        "mfs": {
+          "value": 48350,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40"
+        },
+        "hoh": {
+          "value": 64750,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40"
+        }
+      },
+      "2026": {
+        "single": {
+          "value": 49450,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        },
+        "mfj": {
+          "value": 98900,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        },
+        "mfs": {
+          "value": 49450,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        },
+        "hoh": {
+          "value": 66200,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        }
+      }
+    },
+    "ltcg_15_bracket_top": {
+      "2024": {
+        "single": {
+          "value": 518900,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-34"
+        },
+        "mfj": {
+          "value": 583750,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-34"
+        },
+        "mfs": {
+          "value": 291850,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-34"
+        },
+        "hoh": {
+          "value": 551350,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2023-34"
+        }
+      },
+      "2025": {
+        "single": {
+          "value": 533400,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40"
+        },
+        "mfj": {
+          "value": 600050,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40"
+        },
+        "mfs": {
+          "value": 300000,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40"
+        },
+        "hoh": {
+          "value": 566700,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40"
+        }
+      },
+      "2026": {
+        "single": {
+          "value": 545500,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        },
+        "mfj": {
+          "value": 613700,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        },
+        "mfs": {
+          "value": 306850,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        },
+        "hoh": {
+          "value": 579600,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        }
+      }
+    },
+    "ss_wage_base": {
+      "2024": {
+        "value": 168600,
+        "status": "enacted",
+        "citation": "SSA 2024 Cost-of-Living Fact Sheet"
+      },
+      "2025": {
+        "value": 176100,
+        "status": "enacted",
+        "citation": "SSA 2025 Cost-of-Living Fact Sheet"
+      },
+      "2026": {
+        "value": 184500,
+        "status": "enacted",
+        "citation": "SSA 2026 Cost-of-Living Fact Sheet"
+      }
+    },
+    "rmd_beginning_age": {
+      "2024": {
+        "value": 73,
+        "status": "enacted",
+        "citation": "SECURE 2.0 Act of 2022, §107"
+      },
+      "2025": {
+        "value": 73,
+        "status": "enacted",
+        "citation": "SECURE 2.0 Act of 2022, §107"
+      },
+      "2026": {
+        "value": 73,
+        "status": "enacted",
+        "citation": "SECURE 2.0 Act of 2022, §107",
+        "note": "RMD beginning age is birth-year dependent: 73 for those born 1951–1959, 75 for those born 1960 or later (age 72 applied to those born 1950 or earlier). The value 73 is the age for those first subject to RMDs under current years."
+      },
+      "2033": {
+        "value": 75,
+        "status": "scheduled",
+        "citation": "SECURE 2.0 Act of 2022, §107",
+        "note": "RMD beginning age is 75 for those born 1960 or later (they attain age 74 after 2032)."
+      }
+    },
+    "niit_threshold": {
+      "2024": {
+        "single": {
+          "value": 200000,
+          "status": "enacted",
+          "citation": "IRC §1411",
+          "note": "not inflation-indexed"
+        },
+        "mfj": {
+          "value": 250000,
+          "status": "enacted",
+          "citation": "IRC §1411",
+          "note": "not inflation-indexed"
+        },
+        "mfs": {
+          "value": 125000,
+          "status": "enacted",
+          "citation": "IRC §1411",
+          "note": "not inflation-indexed"
+        },
+        "hoh": {
+          "value": 200000,
+          "status": "enacted",
+          "citation": "IRC §1411",
+          "note": "not inflation-indexed"
+        }
+      },
+      "2025": {
+        "single": {
+          "value": 200000,
+          "status": "enacted",
+          "citation": "IRC §1411",
+          "note": "not inflation-indexed"
+        },
+        "mfj": {
+          "value": 250000,
+          "status": "enacted",
+          "citation": "IRC §1411",
+          "note": "not inflation-indexed"
+        },
+        "mfs": {
+          "value": 125000,
+          "status": "enacted",
+          "citation": "IRC §1411",
+          "note": "not inflation-indexed"
+        },
+        "hoh": {
+          "value": 200000,
+          "status": "enacted",
+          "citation": "IRC §1411",
+          "note": "not inflation-indexed"
+        }
+      },
+      "2026": {
+        "single": {
+          "value": 200000,
+          "status": "enacted",
+          "citation": "IRC §1411",
+          "note": "not inflation-indexed"
+        },
+        "mfj": {
+          "value": 250000,
+          "status": "enacted",
+          "citation": "IRC §1411",
+          "note": "not inflation-indexed"
+        },
+        "mfs": {
+          "value": 125000,
+          "status": "enacted",
+          "citation": "IRC §1411",
+          "note": "not inflation-indexed"
+        },
+        "hoh": {
+          "value": 200000,
+          "status": "enacted",
+          "citation": "IRC §1411",
+          "note": "not inflation-indexed"
+        }
+      }
+    },
+    "salt_cap": {
+      "2024": {
+        "single": {
+          "value": 10000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(6) (TCJA)"
+        },
+        "mfj": {
+          "value": 10000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(6) (TCJA)"
+        },
+        "hoh": {
+          "value": 10000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(6) (TCJA)"
+        },
+        "mfs": {
+          "value": 5000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(6) (TCJA)"
+        }
+      },
+      "2025": {
+        "single": {
+          "value": 40000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)",
+          "note": "before the high-earner phase-down; TCJA cap was $10,000"
+        },
+        "mfj": {
+          "value": 40000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)",
+          "note": "before the high-earner phase-down; TCJA cap was $10,000"
+        },
+        "hoh": {
+          "value": 40000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)",
+          "note": "before the high-earner phase-down; TCJA cap was $10,000"
+        },
+        "mfs": {
+          "value": 20000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)",
+          "note": "half the applicable limitation amount"
+        }
+      },
+      "2026": {
+        "single": {
+          "value": 40400,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)",
+          "note": "101% of the 2025 amount"
+        },
+        "mfj": {
+          "value": 40400,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)",
+          "note": "101% of the 2025 amount"
+        },
+        "hoh": {
+          "value": 40400,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)",
+          "note": "101% of the 2025 amount"
+        },
+        "mfs": {
+          "value": 20200,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)",
+          "note": "half the applicable limitation amount"
+        }
+      },
+      "2030": {
+        "single": {
+          "value": 10000,
+          "status": "sunset",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)",
+          "note": "the $40,000 cap applies 2025–2029, then reverts to $10,000"
+        },
+        "mfj": {
+          "value": 10000,
+          "status": "sunset",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)",
+          "note": "the $40,000 cap applies 2025–2029, then reverts to $10,000"
+        },
+        "hoh": {
+          "value": 10000,
+          "status": "sunset",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)",
+          "note": "the $40,000 cap applies 2025–2029, then reverts to $10,000"
+        },
+        "mfs": {
+          "value": 5000,
+          "status": "sunset",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        }
+      }
+    },
+    "salt_phaseout_threshold": {
+      "2025": {
+        "single": {
+          "value": 500000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        },
+        "mfj": {
+          "value": 500000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        },
+        "hoh": {
+          "value": 500000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        },
+        "mfs": {
+          "value": 250000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        }
+      },
+      "2026": {
+        "single": {
+          "value": 505000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        },
+        "mfj": {
+          "value": 505000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        },
+        "hoh": {
+          "value": 505000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        },
+        "mfs": {
+          "value": 252500,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        }
+      }
+    },
+    "salt_phaseout_floor": {
+      "2025": {
+        "single": {
+          "value": 10000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        },
+        "mfj": {
+          "value": 10000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        },
+        "hoh": {
+          "value": 10000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        },
+        "mfs": {
+          "value": 5000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        }
+      },
+      "2026": {
+        "single": {
+          "value": 10000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        },
+        "mfj": {
+          "value": 10000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        },
+        "hoh": {
+          "value": 10000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        },
+        "mfs": {
+          "value": 5000,
+          "status": "enacted",
+          "citation": "IRC §164(b)(7) (OBBBA 2025)"
+        }
+      }
+    },
+    "salt_phaseout_rate": {
+      "2025": {
+        "value": 30,
+        "status": "enacted",
+        "citation": "IRC §164(b)(7) (OBBBA 2025)",
+        "note": "percent of MAGI over the threshold"
+      },
+      "2026": {
+        "value": 30,
+        "status": "enacted",
+        "citation": "IRC §164(b)(7) (OBBBA 2025)",
+        "note": "percent of MAGI over the threshold"
+      }
+    },
+    "niit_rate": {
+      "2024": {
+        "value": 3.8,
+        "status": "enacted",
+        "citation": "IRC §1411",
+        "note": "not inflation-indexed; effective since 2013"
+      },
+      "2025": {
+        "value": 3.8,
+        "status": "enacted",
+        "citation": "IRC §1411",
+        "note": "not inflation-indexed; effective since 2013"
+      },
+      "2026": {
+        "value": 3.8,
+        "status": "enacted",
+        "citation": "IRC §1411",
+        "note": "not inflation-indexed; effective since 2013"
+      }
+    },
+    "capital_loss_ordinary_limit": {
+      "2024": {
+        "single": {
+          "value": 3000,
+          "status": "enacted",
+          "citation": "IRC §1211(b)",
+          "note": "excess carries forward (§1212); not inflation-indexed"
+        },
+        "mfj": {
+          "value": 3000,
+          "status": "enacted",
+          "citation": "IRC §1211(b)",
+          "note": "excess carries forward (§1212); not inflation-indexed"
+        },
+        "hoh": {
+          "value": 3000,
+          "status": "enacted",
+          "citation": "IRC §1211(b)",
+          "note": "excess carries forward (§1212); not inflation-indexed"
+        },
+        "mfs": {
+          "value": 1500,
+          "status": "enacted",
+          "citation": "IRC §1211(b)",
+          "note": "half for married filing separately"
+        }
+      },
+      "2025": {
+        "single": {
+          "value": 3000,
+          "status": "enacted",
+          "citation": "IRC §1211(b)",
+          "note": "excess carries forward (§1212); not inflation-indexed"
+        },
+        "mfj": {
+          "value": 3000,
+          "status": "enacted",
+          "citation": "IRC §1211(b)",
+          "note": "excess carries forward (§1212); not inflation-indexed"
+        },
+        "hoh": {
+          "value": 3000,
+          "status": "enacted",
+          "citation": "IRC §1211(b)",
+          "note": "excess carries forward (§1212); not inflation-indexed"
+        },
+        "mfs": {
+          "value": 1500,
+          "status": "enacted",
+          "citation": "IRC §1211(b)",
+          "note": "half for married filing separately"
+        }
+      },
+      "2026": {
+        "single": {
+          "value": 3000,
+          "status": "enacted",
+          "citation": "IRC §1211(b)",
+          "note": "excess carries forward (§1212); not inflation-indexed"
+        },
+        "mfj": {
+          "value": 3000,
+          "status": "enacted",
+          "citation": "IRC §1211(b)",
+          "note": "excess carries forward (§1212); not inflation-indexed"
+        },
+        "hoh": {
+          "value": 3000,
+          "status": "enacted",
+          "citation": "IRC §1211(b)",
+          "note": "excess carries forward (§1212); not inflation-indexed"
+        },
+        "mfs": {
+          "value": 1500,
+          "status": "enacted",
+          "citation": "IRC §1211(b)",
+          "note": "half for married filing separately"
+        }
+      }
+    },
+    "kiddie_tax_threshold": {
+      "2024": {
+        "value": 2600,
+        "status": "enacted",
+        "citation": "IRC §1(g)",
+        "note": "2× the $1,300 dependent std-deduction floor"
+      },
+      "2025": {
+        "value": 2700,
+        "status": "enacted",
+        "citation": "IRC §1(g)",
+        "note": "2× the $1,350 dependent std-deduction floor"
+      },
+      "2026": {
+        "value": 2700,
+        "status": "enacted",
+        "citation": "IRC §1(g)",
+        "note": "2× the $1,350 dependent std-deduction floor; unchanged from 2025"
+      }
+    },
+    "qcd_annual_limit": {
+      "2024": {
+        "value": 105000,
+        "status": "enacted",
+        "citation": "IRC §408(d)(8) (SECURE 2.0 §307)"
+      },
+      "2025": {
+        "value": 108000,
+        "status": "enacted",
+        "citation": "IRC §408(d)(8) (SECURE 2.0 §307)"
+      },
+      "2026": {
+        "value": 111000,
+        "status": "enacted",
+        "citation": "IRC §408(d)(8) (SECURE 2.0 §307)",
+        "note": "Rev. Proc. 2025-32 inflation adjustment"
+      }
+    },
+    "rmd_excise_penalty": {
+      "2024": {
+        "value": 25,
+        "status": "enacted",
+        "citation": "IRC §4974(a),(e)",
+        "note": "reduced to 10% if corrected within the correction window"
+      },
+      "2025": {
+        "value": 25,
+        "status": "enacted",
+        "citation": "IRC §4974(a),(e)",
+        "note": "reduced to 10% if corrected within the correction window"
+      },
+      "2026": {
+        "value": 25,
+        "status": "enacted",
+        "citation": "IRC §4974(a),(e)",
+        "note": "reduced to 10% if corrected within the correction window"
+      }
+    },
+    "ss_earnings_test_exempt": {
+      "2025": {
+        "value": 23400,
+        "status": "enacted",
+        "citation": "SSA retirement earnings test",
+        "note": "below FRA; in the year you reach FRA the limit is $62,160 ($1 withheld per $3)"
+      },
+      "2026": {
+        "value": 24480,
+        "status": "enacted",
+        "citation": "SSA retirement earnings test",
+        "note": "below FRA; in the year you reach FRA the limit is $65,160 ($1 withheld per $3)"
+      }
+    },
+    "irmaa_part_b": {
+      "2025": {
+        "single": [
+          {
+            "low": 0,
+            "high": 106001,
+            "value": 185,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet",
+            "note": "standard premium"
+          },
+          {
+            "low": 106001,
+            "high": 133001,
+            "value": 259,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 133001,
+            "high": 167001,
+            "value": 370,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 167001,
+            "high": 200001,
+            "value": 480.9,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 200001,
+            "high": 500000,
+            "value": 591.9,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 500000,
+            "high": null,
+            "value": 628.9,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet"
+          }
+        ],
+        "mfj": [
+          {
+            "low": 0,
+            "high": 212001,
+            "value": 185,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet",
+            "note": "standard premium"
+          },
+          {
+            "low": 212001,
+            "high": 266001,
+            "value": 259,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 266001,
+            "high": 334001,
+            "value": 370,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 334001,
+            "high": 400001,
+            "value": 480.9,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 400001,
+            "high": 750000,
+            "value": 591.9,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 750000,
+            "high": null,
+            "value": 628.9,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet"
+          }
+        ],
+        "mfs": [
+          {
+            "low": 0,
+            "high": 106001,
+            "value": 185,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet",
+            "note": "standard premium"
+          },
+          {
+            "low": 106001,
+            "high": 400000,
+            "value": 591.9,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet",
+            "note": "MFS skips tiers 1-3"
+          },
+          {
+            "low": 400000,
+            "high": null,
+            "value": 628.9,
+            "status": "enacted",
+            "citation": "CMS 2025 Medicare Parts B Fact Sheet"
+          }
+        ]
+      },
+      "2026": {
+        "single": [
+          {
+            "low": 0,
+            "high": 109001,
+            "value": 202.9,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet",
+            "note": "standard premium"
+          },
+          {
+            "low": 109001,
+            "high": 137001,
+            "value": 284.1,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 137001,
+            "high": 171001,
+            "value": 405.8,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 171001,
+            "high": 205001,
+            "value": 527.5,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 205001,
+            "high": 500000,
+            "value": 649.2,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 500000,
+            "high": null,
+            "value": 689.9,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet"
+          }
+        ],
+        "mfj": [
+          {
+            "low": 0,
+            "high": 218001,
+            "value": 202.9,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet",
+            "note": "standard premium"
+          },
+          {
+            "low": 218001,
+            "high": 274001,
+            "value": 284.1,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 274001,
+            "high": 342001,
+            "value": 405.8,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 342001,
+            "high": 410001,
+            "value": 527.5,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 410001,
+            "high": 750000,
+            "value": 649.2,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 750000,
+            "high": null,
+            "value": 689.9,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet"
+          }
+        ],
+        "mfs": [
+          {
+            "low": 0,
+            "high": 109001,
+            "value": 202.9,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet",
+            "note": "standard premium"
+          },
+          {
+            "low": 109001,
+            "high": 391000,
+            "value": 649.2,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet",
+            "note": "MFS skips tiers 1-3"
+          },
+          {
+            "low": 391000,
+            "high": null,
+            "value": 689.9,
+            "status": "enacted",
+            "citation": "CMS 2026 Medicare Parts B Fact Sheet"
+          }
+        ]
+      }
+    },
+    "savers_credit": {
+      "2025": {
+        "single": [
+          {
+            "low": 0,
+            "high": 23751,
+            "value": 50,
+            "status": "enacted",
+            "citation": "IRS Form 8880 (2025)",
+            "note": "50% credit rate"
+          },
+          {
+            "low": 23751,
+            "high": 25501,
+            "value": 20,
+            "status": "enacted",
+            "citation": "IRS Form 8880 (2025)",
+            "note": "20% credit rate"
+          },
+          {
+            "low": 25501,
+            "high": 39501,
+            "value": 10,
+            "status": "enacted",
+            "citation": "IRS Form 8880 (2025)",
+            "note": "10% credit rate"
+          },
+          {
+            "low": 39501,
+            "high": null,
+            "value": 0,
+            "status": "enacted",
+            "citation": "IRS Form 8880 (2025)",
+            "note": "0% — no credit above the AGI ceiling"
+          }
+        ],
+        "mfj": [
+          {
+            "low": 0,
+            "high": 47501,
+            "value": 50,
+            "status": "enacted",
+            "citation": "IRS Form 8880 (2025)",
+            "note": "50% credit rate"
+          },
+          {
+            "low": 47501,
+            "high": 51001,
+            "value": 20,
+            "status": "enacted",
+            "citation": "IRS Form 8880 (2025)",
+            "note": "20% credit rate"
+          },
+          {
+            "low": 51001,
+            "high": 79001,
+            "value": 10,
+            "status": "enacted",
+            "citation": "IRS Form 8880 (2025)",
+            "note": "10% credit rate"
+          },
+          {
+            "low": 79001,
+            "high": null,
+            "value": 0,
+            "status": "enacted",
+            "citation": "IRS Form 8880 (2025)",
+            "note": "0% — no credit above the AGI ceiling"
+          }
+        ],
+        "hoh": [
+          {
+            "low": 0,
+            "high": 35626,
+            "value": 50,
+            "status": "enacted",
+            "citation": "IRS Form 8880 (2025)",
+            "note": "50% credit rate"
+          },
+          {
+            "low": 35626,
+            "high": 38251,
+            "value": 20,
+            "status": "enacted",
+            "citation": "IRS Form 8880 (2025)",
+            "note": "20% credit rate"
+          },
+          {
+            "low": 38251,
+            "high": 59251,
+            "value": 10,
+            "status": "enacted",
+            "citation": "IRS Form 8880 (2025)",
+            "note": "10% credit rate"
+          },
+          {
+            "low": 59251,
+            "high": null,
+            "value": 0,
+            "status": "enacted",
+            "citation": "IRS Form 8880 (2025)",
+            "note": "0% — no credit above the AGI ceiling"
+          }
+        ]
+      },
+      "2026": {
+        "single": [
+          {
+            "low": 0,
+            "high": 24251,
+            "value": 50,
+            "status": "enacted",
+            "citation": "IRS Rev. Proc. 2025-32",
+            "note": "50% credit rate"
+          },
+          {
+            "low": 24251,
+            "high": 26251,
+            "value": 20,
+            "status": "enacted",
+            "citation": "IRS Rev. Proc. 2025-32",
+            "note": "20% credit rate"
+          },
+          {
+            "low": 26251,
+            "high": 40251,
+            "value": 10,
+            "status": "enacted",
+            "citation": "IRS Rev. Proc. 2025-32",
+            "note": "10% credit rate"
+          },
+          {
+            "low": 40251,
+            "high": null,
+            "value": 0,
+            "status": "enacted",
+            "citation": "IRS Rev. Proc. 2025-32",
+            "note": "0% — no credit above the AGI ceiling"
+          }
+        ],
+        "mfj": [
+          {
+            "low": 0,
+            "high": 48501,
+            "value": 50,
+            "status": "enacted",
+            "citation": "IRS Rev. Proc. 2025-32",
+            "note": "50% credit rate"
+          },
+          {
+            "low": 48501,
+            "high": 52501,
+            "value": 20,
+            "status": "enacted",
+            "citation": "IRS Rev. Proc. 2025-32",
+            "note": "20% credit rate"
+          },
+          {
+            "low": 52501,
+            "high": 80501,
+            "value": 10,
+            "status": "enacted",
+            "citation": "IRS Rev. Proc. 2025-32",
+            "note": "10% credit rate"
+          },
+          {
+            "low": 80501,
+            "high": null,
+            "value": 0,
+            "status": "enacted",
+            "citation": "IRS Rev. Proc. 2025-32",
+            "note": "0% — no credit above the AGI ceiling"
+          }
+        ],
+        "hoh": [
+          {
+            "low": 0,
+            "high": 36376,
+            "value": 50,
+            "status": "enacted",
+            "citation": "IRS Rev. Proc. 2025-32",
+            "note": "50% credit rate"
+          },
+          {
+            "low": 36376,
+            "high": 39376,
+            "value": 20,
+            "status": "enacted",
+            "citation": "IRS Rev. Proc. 2025-32",
+            "note": "20% credit rate"
+          },
+          {
+            "low": 39376,
+            "high": 60376,
+            "value": 10,
+            "status": "enacted",
+            "citation": "IRS Rev. Proc. 2025-32",
+            "note": "10% credit rate"
+          },
+          {
+            "low": 60376,
+            "high": null,
+            "value": 0,
+            "status": "enacted",
+            "citation": "IRS Rev. Proc. 2025-32",
+            "note": "0% — no credit above the AGI ceiling"
+          }
+        ]
+      }
+    },
+    "ss_taxability_base": {
+      "2024": {
+        "single": {
+          "value": 25000,
+          "status": "enacted",
+          "citation": "IRC §86(b)(1)(A)",
+          "note": "not inflation-indexed; unchanged since 1994"
+        },
+        "mfj": {
+          "value": 32000,
+          "status": "enacted",
+          "citation": "IRC §86(b)(1)(C)",
+          "note": "not inflation-indexed; unchanged since 1994"
+        },
+        "mfs": {
+          "value": 25000,
+          "status": "enacted",
+          "citation": "IRC §86(b)(1)(A)",
+          "note": "not inflation-indexed; unchanged since 1994"
+        },
+        "hoh": {
+          "value": 25000,
+          "status": "enacted",
+          "citation": "IRC §86(b)(1)(A)",
+          "note": "not inflation-indexed; unchanged since 1994"
+        }
+      },
+      "2025": {
+        "single": {
+          "value": 25000,
+          "status": "enacted",
+          "citation": "IRC §86(b)(1)(A)",
+          "note": "not inflation-indexed; unchanged since 1994"
+        },
+        "mfj": {
+          "value": 32000,
+          "status": "enacted",
+          "citation": "IRC §86(b)(1)(C)",
+          "note": "not inflation-indexed; unchanged since 1994"
+        },
+        "mfs": {
+          "value": 25000,
+          "status": "enacted",
+          "citation": "IRC §86(b)(1)(A)",
+          "note": "not inflation-indexed; unchanged since 1994"
+        },
+        "hoh": {
+          "value": 25000,
+          "status": "enacted",
+          "citation": "IRC §86(b)(1)(A)",
+          "note": "not inflation-indexed; unchanged since 1994"
+        }
+      },
+      "2026": {
+        "single": {
+          "value": 25000,
+          "status": "enacted",
+          "citation": "IRC §86(b)(1)(A)",
+          "note": "not inflation-indexed; unchanged since 1994"
+        },
+        "mfj": {
+          "value": 32000,
+          "status": "enacted",
+          "citation": "IRC §86(b)(1)(C)",
+          "note": "not inflation-indexed; unchanged since 1994"
+        },
+        "mfs": {
+          "value": 25000,
+          "status": "enacted",
+          "citation": "IRC §86(b)(1)(A)",
+          "note": "not inflation-indexed; unchanged since 1994"
+        },
+        "hoh": {
+          "value": 25000,
+          "status": "enacted",
+          "citation": "IRC §86(b)(1)(A)",
+          "note": "not inflation-indexed; unchanged since 1994"
+        }
+      }
+    },
+    "amt_exemption": {
+      "2025": {
+        "single": {
+          "value": 88100,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40 §2.11",
+          "note": "phaseout begins at $626,350 AMTI (25% rate)"
+        },
+        "mfj": {
+          "value": 137000,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40 §2.11",
+          "note": "phaseout begins at $1,252,700 AMTI (25% rate)"
+        },
+        "mfs": {
+          "value": 68500,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40 §2.11",
+          "note": "phaseout begins at $626,350 AMTI (25% rate)"
+        },
+        "hoh": {
+          "value": 88100,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40 §2.11",
+          "note": "HoH uses the single amount; phaseout at $626,350"
+        }
+      },
+      "2026": {
+        "single": {
+          "value": 90100,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32; OBBBA (2025)",
+          "note": "OBBBA reset: phaseout begins at $500,000 AMTI (50% rate)"
+        },
+        "mfj": {
+          "value": 140200,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32; OBBBA (2025)",
+          "note": "OBBBA reset: phaseout begins at $1,000,000 AMTI (50% rate)"
+        },
+        "mfs": {
+          "value": 70100,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32; OBBBA (2025)",
+          "note": "OBBBA reset: phaseout begins at $500,000 AMTI (50% rate)"
+        },
+        "hoh": {
+          "value": 90100,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32; OBBBA (2025)",
+          "note": "HoH uses the single amount; phaseout at $500,000"
+        }
+      }
+    },
+    "eitc_max_credit": {
+      "2025": {
+        "0": {
+          "value": 649,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40",
+          "note": "no qualifying children"
+        },
+        "1": {
+          "value": 4328,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40",
+          "note": "1 qualifying child"
+        },
+        "2": {
+          "value": 7152,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40",
+          "note": "2 qualifying children"
+        },
+        "3_or_more": {
+          "value": 8046,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2024-40",
+          "note": "3 or more qualifying children"
+        }
+      },
+      "2026": {
+        "0": {
+          "value": 664,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32",
+          "note": "no qualifying children"
+        },
+        "1": {
+          "value": 4427,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32",
+          "note": "1 qualifying child"
+        },
+        "2": {
+          "value": 7316,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32",
+          "note": "2 qualifying children"
+        },
+        "3_or_more": {
+          "value": 8231,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32",
+          "note": "3 or more qualifying children"
+        }
+      }
+    },
+    "dependent_std_deduction": {
+      "2025": {
+        "value": 1350,
+        "status": "enacted",
+        "citation": "IRC §63(c)(5); OBBBA (2025) §70102",
+        "note": "floor; actual = greater of $1,350 or $450 + earned income, capped at the regular std deduction"
+      },
+      "2026": {
+        "value": 1350,
+        "status": "enacted",
+        "citation": "IRS Rev. Proc. 2025-32 §4.14(2); IRC §63(c)(5)",
+        "note": "floor; actual = greater of $1,350 or $450 + earned income, capped at the regular std deduction"
+      }
+    }
+  },
+  "uniformLifetime": {
+    "years": [
+      2024,
+      2025,
+      2026
+    ],
+    "ages": {
+      "72": {
+        "value": 27.4,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "73": {
+        "value": 26.5,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "74": {
+        "value": 25.5,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "75": {
+        "value": 24.6,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "76": {
+        "value": 23.7,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "77": {
+        "value": 22.9,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "78": {
+        "value": 22,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "79": {
+        "value": 21.1,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "80": {
+        "value": 20.2,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "81": {
+        "value": 19.4,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "82": {
+        "value": 18.5,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "83": {
+        "value": 17.7,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "84": {
+        "value": 16.8,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "85": {
+        "value": 16,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "86": {
+        "value": 15.2,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "87": {
+        "value": 14.4,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "88": {
+        "value": 13.7,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "89": {
+        "value": 12.9,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "90": {
+        "value": 12.2,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "91": {
+        "value": 11.5,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "92": {
+        "value": 10.8,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "93": {
+        "value": 10.1,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "94": {
+        "value": 9.5,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "95": {
+        "value": 8.9,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "96": {
+        "value": 8.4,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "97": {
+        "value": 7.8,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "98": {
+        "value": 7.3,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "99": {
+        "value": 6.8,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "100": {
+        "value": 6.4,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "101": {
+        "value": 6,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "102": {
+        "value": 5.6,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "103": {
+        "value": 5.2,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "104": {
+        "value": 4.9,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "105": {
+        "value": 4.6,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "106": {
+        "value": 4.3,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "107": {
+        "value": 4.1,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "108": {
+        "value": 3.9,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "109": {
+        "value": 3.7,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "110": {
+        "value": 3.5,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "111": {
+        "value": 3.4,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "112": {
+        "value": 3.3,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "113": {
+        "value": 3.1,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "114": {
+        "value": 3,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "115": {
+        "value": 2.9,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "116": {
+        "value": 2.8,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "117": {
+        "value": 2.7,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "118": {
+        "value": 2.5,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "119": {
+        "value": 2.3,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III"
+      },
+      "120": {
+        "value": 2,
+        "status": "enacted",
+        "citation": "IRS Pub. 590-B (2025), App. B, Table III",
+        "note": "120 and over"
+      }
+    }
+  },
+  "ordinaryIncomeBrackets": {
+    "single": [
+      {
+        "upTo": 12400.0,
+        "rate": 0.1
+      },
+      {
+        "upTo": 50400.0,
+        "rate": 0.12
+      },
+      {
+        "upTo": 105700.0,
+        "rate": 0.22
+      },
+      {
+        "upTo": 201775.0,
+        "rate": 0.24
+      },
+      {
+        "upTo": 256225.0,
+        "rate": 0.32
+      },
+      {
+        "upTo": 640600.0,
+        "rate": 0.35
+      },
+      {
+        "upTo": null,
+        "rate": 0.37
+      }
+    ],
+    "head_of_household": [
+      {
+        "upTo": 17700.0,
+        "rate": 0.1
+      },
+      {
+        "upTo": 67450.0,
+        "rate": 0.12
+      },
+      {
+        "upTo": 105700.0,
+        "rate": 0.22
+      },
+      {
+        "upTo": 201750.0,
+        "rate": 0.24
+      },
+      {
+        "upTo": 256200.0,
+        "rate": 0.32
+      },
+      {
+        "upTo": 640600.0,
+        "rate": 0.35
+      },
+      {
+        "upTo": null,
+        "rate": 0.37
+      }
+    ],
+    "married_joint": [
+      {
+        "upTo": 24800.0,
+        "rate": 0.1
+      },
+      {
+        "upTo": 100800.0,
+        "rate": 0.12
+      },
+      {
+        "upTo": 211400.0,
+        "rate": 0.22
+      },
+      {
+        "upTo": 403550.0,
+        "rate": 0.24
+      },
+      {
+        "upTo": 512450.0,
+        "rate": 0.32
+      },
+      {
+        "upTo": 768700.0,
+        "rate": 0.35
+      },
+      {
+        "upTo": null,
+        "rate": 0.37
+      }
+    ]
+  }
+}

@@ -1,0 +1,446 @@
+// Package validation applies the same input defaults, type checks, and object
+// key policy of the PlanFi model and calculator schemas in schemas.json.
+package validation
+
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf16"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+)
+
+//go:embed schemas.json
+var snapshot []byte
+
+type field struct {
+	Name   string
+	Schema int
+}
+
+func (f *field) UnmarshalJSON(data []byte) error {
+	var pair [2]json.RawMessage
+	if err := json.Unmarshal(data, &pair); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(pair[0], &f.Name); err != nil {
+		return err
+	}
+	return json.Unmarshal(pair[1], &f.Schema)
+}
+
+type node struct {
+	Kind     string
+	Fields   []field
+	Inner    int
+	Children []int
+	Default  any
+	IDPrefix string
+	Catchall *int
+	Values   []any
+	Checks   []check
+}
+type check struct {
+	Kind      string
+	Value     float64
+	Inclusive bool
+	Message   string
+	Path      []string
+}
+
+var schemas struct {
+	Calculators []string
+	Names       map[string]int
+	Nodes       []node
+}
+
+func init() {
+	if err := json.Unmarshal(snapshot, &schemas); err != nil {
+		panic(err)
+	}
+}
+
+// Error represents an invalid caller input. The household API maps a schema
+// error to HTTP 400, independently of the error's more detailed field path.
+type Error struct{ Path, Message string }
+
+func (e *Error) Is(target error) bool { return target == contractjson.ErrInvalidInput }
+
+func (e *Error) Error() string {
+	if e.Path == "" {
+		return e.Message
+	}
+	return e.Path + ": " + e.Message
+}
+func invalid(path, format string, args ...any) error {
+	return &Error{path, fmt.Sprintf(format, args...)}
+}
+
+// IsCalculator distinguishes the public calculation registry from the named
+// internal schemas used to validate nested model and routine inputs.
+func IsCalculator(name string) bool {
+	_, present := slices.BinarySearch(schemas.Calculators, name)
+	return present
+}
+
+// Parse validates raw JSON and returns a fresh, normalized JSON-compatible value.
+func Parse(name string, raw json.RawMessage) (any, error) {
+	var input any
+	if err := json.Unmarshal(raw, &input); err != nil {
+		return nil, &Error{"", err.Error()}
+	}
+	return Normalize(name, input)
+}
+
+// Normalize accepts values produced by encoding/json (numbers are float64).
+// Optional fields are absent, declared defaults are applied only when a field
+// is missing and unrecognized keys are stripped or rejected per source schema.
+func Normalize(name string, input any) (any, error) {
+	id, ok := schemas.Names[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown PlanFi schema %q", name)
+	}
+	return parseNode(id, input, true, "")
+}
+
+func childPath(path, key string) string {
+	if path == "" {
+		return key
+	}
+	return path + "." + key
+}
+func copyDefault(v any) any {
+	switch x := v.(type) {
+	case []any:
+		out := make([]any, len(x))
+		for i, el := range x {
+			out[i] = copyDefault(el)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, el := range x {
+			out[k] = copyDefault(el)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+type absent struct{}
+
+func parseNode(id int, v any, present bool, path string) (any, error) {
+	s := &schemas.Nodes[id]
+	switch s.Kind {
+	case "optional":
+		if !present {
+			// ZodOptional forwards an absent value to an inner default.
+			if schemas.Nodes[s.Inner].Kind == "default" {
+				return parseNode(s.Inner, nil, false, path)
+			}
+			return absent{}, nil
+		}
+		return parseNode(s.Inner, v, true, path)
+	case "default":
+		if !present {
+			if s.IDPrefix != "" {
+				// Nine random base-36 digits, including any leading zeros.
+				id := strconv.FormatUint(rand.Uint64N(101559956668416), 36)
+				return s.IDPrefix + "-" + strings.Repeat("0", 9-len(id)) + id, nil
+			}
+			return copyDefault(s.Default), nil
+		}
+		return parseNode(s.Inner, v, true, path)
+	case "nullable":
+		if present && v == nil {
+			return nil, nil
+		}
+		return parseNode(s.Inner, v, present, path)
+	}
+	if !present {
+		return nil, invalid(path, "Required input is missing")
+	}
+	var result any
+	switch s.Kind {
+	case "object":
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, invalid(path, "Expected object")
+		}
+		o := make(map[string]any, len(s.Fields))
+		for _, f := range s.Fields {
+			e, found := m[f.Name]
+			parsed, err := parseNode(f.Schema, e, found, childPath(path, f.Name))
+			if err != nil {
+				return nil, err
+			}
+			if _, empty := parsed.(absent); !empty {
+				o[f.Name] = parsed
+			}
+		}
+		if s.Catchall != nil {
+			var unknown []string
+			for k := range m {
+				if _, ok := o[k]; !ok {
+					unknown = append(unknown, k)
+				}
+			}
+			sort.Strings(unknown)
+			for _, k := range unknown {
+				if schemas.Nodes[*s.Catchall].Kind == "never" {
+					return nil, invalid(path, "Unrecognized key: %q", k)
+				}
+				el, err := parseNode(*s.Catchall, m[k], true, childPath(path, k))
+				if err != nil {
+					return nil, err
+				}
+				o[k] = el
+			}
+		}
+		result = o
+	case "array", "tuple":
+		a, ok := v.([]any)
+		if !ok {
+			return nil, invalid(path, "Expected array")
+		}
+		if s.Kind == "tuple" && len(a) != len(s.Children) {
+			return nil, invalid(path, "Expected tuple of length %d", len(s.Children))
+		}
+		out := make([]any, len(a))
+		for i, val := range a {
+			schema := s.Inner
+			if s.Kind == "tuple" {
+				schema = s.Children[i]
+			}
+			el, err := parseNode(schema, val, true, fmt.Sprintf("%s[%d]", path, i))
+			if err != nil {
+				return nil, err
+			}
+			out[i] = el
+		}
+		result = out
+	case "number":
+		n, ok := v.(float64)
+		if !ok || math.IsNaN(n) || math.IsInf(n, 0) {
+			return nil, invalid(path, "Expected finite number")
+		}
+		result = n
+	case "string":
+		t, ok := v.(string)
+		if !ok {
+			return nil, invalid(path, "Expected string")
+		}
+		result = t
+	case "boolean":
+		b, ok := v.(bool)
+		if !ok {
+			return nil, invalid(path, "Expected boolean")
+		}
+		result = b
+	case "enum", "literal":
+		found := false
+		for _, allowed := range s.Values {
+			switch t := v.(type) {
+			case string:
+				found = t == allowed
+			case bool:
+				found = t == allowed
+			case float64:
+				found = t == allowed
+			case nil:
+				found = allowed == nil
+			}
+			if found {
+				break
+			}
+		}
+		if !found {
+			return nil, invalid(path, "Invalid value, expected one of %v", s.Values)
+		}
+		result = v
+	case "union":
+		for _, option := range s.Children {
+			el, err := parseNode(option, v, true, path)
+			if err == nil {
+				return el, nil
+			}
+		}
+		return nil, invalid(path, "Invalid union input")
+	case "unknown":
+		result = v
+	default:
+		return nil, fmt.Errorf("unsupported PlanFi schema kind %q", s.Kind)
+	}
+	for _, c := range s.Checks {
+		if err := applyCheck(c, result, path); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+func applyCheck(c check, v any, path string) error {
+	var ok bool
+	switch c.Kind {
+	case "greater_than", "less_than":
+		n := v.(float64)
+		if c.Kind == "greater_than" {
+			ok = n > c.Value || c.Inclusive && n == c.Value
+		} else {
+			ok = n < c.Value || c.Inclusive && n == c.Value
+		}
+	case "number_format":
+		n := v.(float64)
+		ok = math.Trunc(n) == n && math.Abs(n) <= 9007199254740991
+	case "min_length", "max_length", "length_equals":
+		length := 0
+		switch x := v.(type) {
+		case string:
+			length = len(utf16.Encode([]rune(x)))
+		case []any:
+			length = len(x)
+		}
+		switch c.Kind {
+		case "min_length":
+			ok = float64(length) >= c.Value
+		case "max_length":
+			ok = float64(length) <= c.Value
+		default:
+			ok = float64(length) == c.Value
+		}
+	case "custom":
+		accepted, err := refine(c.Message, v.(map[string]any))
+		if err != nil {
+			return err
+		}
+		ok = accepted
+	case "phaseOrder":
+		items := v.([]any)
+		for i := 1; i < len(items); i++ {
+			previous := items[i-1].(map[string]any)["startAge"].(float64)
+			age := items[i].(map[string]any)["startAge"].(float64)
+			if age <= previous {
+				return invalid(fmt.Sprintf("%s[%d].startAge", path, i), "Contribution schedule phases must have strictly ascending startAge (phase %d startAge %g <= phase %d startAge %g)", i, age, i-1, previous)
+			}
+		}
+		return nil
+	case "moveOrder":
+		m := v.(map[string]any)
+		before, hasBefore := m["moveAge"].(float64)
+		rows, _ := m["followingMoves"].([]any)
+		for i, row := range rows {
+			age := row.(map[string]any)["age"].(float64)
+			if hasBefore && age <= before {
+				return invalid(fmt.Sprintf("%s.followingMoves[%d].age", path, i), "Choose a later age for each move.")
+			}
+			before, hasBefore = age, true
+		}
+		return nil
+	default:
+		return fmt.Errorf("unsupported PlanFi schema check %q", c.Kind)
+	}
+	if ok {
+		return nil
+	}
+	msg := c.Message
+	if msg == "" {
+		msg = c.Kind + " constraint " + strconv.FormatFloat(c.Value, 'g', -1, 64) + " failed"
+	}
+	if len(c.Path) > 0 {
+		path = childPath(path, strings.Join(c.Path, "."))
+	}
+	return invalid(path, "%s", msg)
+}
+
+func refine(message string, m map[string]any) (bool, error) {
+	number := func(k string) float64 { v, _ := m[k].(float64); return v }
+	has := func(k string) bool { _, ok := m[k]; return ok }
+	switch message {
+	case "At least one consolidation option required":
+		return has("personal_loan") || has("balance_transfer"), nil
+	case "Pension mode requires lumpSum or pensionMonthly.":
+		return m["mode"] != "pension" || has("lumpSum") || has("pensionMonthly"), nil
+	case "Annuity mode requires premium or annuityMonthly.":
+		return m["mode"] != "annuity" || has("premium") || has("annuityMonthly"), nil
+	case "QLAC requires annuityStartAge >= currentAge (max 85).":
+		return m["isQLAC"] != true || number("annuityStartAge") >= number("currentAge"), nil
+	case "lifeExpectancy must exceed claimAge":
+		return number("lifeExpectancy") > number("claimAge"), nil
+	case "payoutStartAge must be >= currentAge":
+		return number("payoutStartAge") >= number("currentAge"), nil
+	case "MYGA requires mygaRate":
+		return m["productType"] != "MYGA" || has("mygaRate"), nil
+	case "FIA/RILA requires capRate or participationRate":
+		return !slices.Contains([]any{"FIA", "RILA"}, m["productType"]) || has("capRate") || has("participationRate"), nil
+	case "Cash-out refinance requires newRate and newTermMonths.":
+		return m["mode"] != "cash_out_refi" || has("newRate") && has("newTermMonths"), nil
+	case "Reverse mortgage requires lifeExpectancy > borrowerAge.":
+		return m["mode"] != "reverse_mortgage" || number("lifeExpectancy") > number("borrowerAge"), nil
+	case "spendSchedule length must equal years":
+		return !has("spendSchedule") || float64(len(m["spendSchedule"].([]any))) == number("years"), nil
+	case "apySchedule length must equal rungs":
+		return !has("apySchedule") || float64(len(m["apySchedule"].([]any))) == number("rungs"), nil
+	case "retirementAge must be greater than currentAge":
+		return number("retirementAge") > number("currentAge"), nil
+	case "distributionStartAge must be >= currentAge.":
+		return number("distributionStartAge") >= number("currentAge"), nil
+	case "Target allocation percentages must sum to ~1 (100%).":
+		total := 0.0
+		for _, target := range m["targets"].([]any) {
+			total += target.(map[string]any)["targetPct"].(float64)
+		}
+		return math.Abs(total-1) <= 0.001, nil
+	case "fiveYearPercent + fifteenYearPercent must be <= 1":
+		return number("fiveYearPercent")+number("fifteenYearPercent") <= 1, nil
+	default:
+		return false, fmt.Errorf("unsupported PlanFi refinement %q", message)
+	}
+}
+
+// CalculatorNames lists the supported calculators in alphabetical order.
+func CalculatorNames() []string { return slices.Clone(schemas.Calculators) }
+
+// Describe returns the reachable field definitions, bounds, and defaults. Node
+// references follow the same indices that Parse uses during validation.
+func Describe(name string) (any, error) {
+	id, ok := schemas.Names[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown input schema %q", name)
+	}
+	var raw struct{ Nodes []json.RawMessage }
+	if err := json.Unmarshal(snapshot, &raw); err != nil {
+		return nil, err
+	}
+	definitions := map[int]json.RawMessage{}
+	var visit func(int)
+	visit = func(i int) {
+		if _, ok := definitions[i]; ok {
+			return
+		}
+		definitions[i] = raw.Nodes[i]
+		n := schemas.Nodes[i]
+		switch n.Kind {
+		case "array", "optional", "default", "nullable":
+			visit(n.Inner)
+		}
+		for _, f := range n.Fields {
+			visit(f.Schema)
+		}
+		for _, child := range n.Children {
+			visit(child)
+		}
+		if n.Catchall != nil {
+			visit(*n.Catchall)
+		}
+	}
+	visit(id)
+	return map[string]any{"name": name, "root": id, "definitions": definitions}, nil
+}

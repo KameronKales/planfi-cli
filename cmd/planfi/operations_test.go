@@ -1,0 +1,356 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+
+	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+func operationResult(t *testing.T, c cliTest, body string, args ...string) json.RawMessage {
+	t.Helper()
+	out := c.must(body, append([]string{"--json"}, args...)...)
+	var e envelope
+	if err := json.Unmarshal([]byte(out), &e); err != nil || !e.OK || e.APIVersion != 1 || e.Error != nil || len(e.Result) == 0 {
+		t.Fatalf("%v: invalid success envelope %s", args, out)
+	}
+	return e.Result
+}
+
+func field[T any](t *testing.T, object json.RawMessage, name string) T {
+	t.Helper()
+	var fields map[string]json.RawMessage
+	var value T
+	if err := json.Unmarshal(object, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(fields[name], &value); err != nil {
+		t.Fatalf("field %s absent or wrong type: %v", name, err)
+	}
+	return value
+}
+
+func testPlan() planning.Plan {
+	return planning.Plan{Age: 40, RetirementAge: 65, Years: 10, LifeExpectancy: 90, AnnualSpending: planning.USDFromCents(3600000), WithdrawalRate: .04, InflationRate: .02,
+		Stocks: planning.Account{Initial: planning.USDFromCents(120000), MonthlyContribution: planning.USDFromCents(7500)}, Cash: planning.Account{Initial: planning.USDFromCents(90000), MonthlyContribution: planning.USDFromCents(2500)}}
+}
+
+func TestForecastOperationV1(t *testing.T) {
+	c := isolatedCLI(t)
+	plan := testPlan()
+	input, err := plan.Document()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := planning.Forecast(t.Context(), plan, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := operationResult(t, c, string(input), "invest", "forecast", "-monthly", "-months", "12", "-")
+	data := field[json.RawMessage](t, report, "data")
+	wire := field[[]json.RawMessage](t, data, "summary")
+	if len(rows) != 13 || len(wire) != 13 {
+		t.Fatalf("rows Go %d CLI %d", len(rows), len(wire))
+	}
+	for i, row := range rows {
+		// Zero growth and $100 in contributions per month make this independent of the engine.
+		want := 2100 + i*100
+		cash := 900 + i*25
+		num := field[json.RawMessage](t, wire[i], "_num")
+		if row.Month != i || row.NetWorth.Cents() != int64(want*100) || row.LiquidNetWorth.Cents() != int64(want*100) || row.Cash.Cents() != int64(cash*100) ||
+			field[float64](t, num, "totalNetWorth") != float64(want) || field[float64](t, num, "liquidNetWorth") != float64(want) || field[float64](t, num, "cashValue") != float64(cash) {
+			t.Fatalf("month %d: Go %+v, CLI %s", i, row, num)
+		}
+	}
+	if _, err := os.Stat(os.Getenv("PLANFI_DB")); !os.IsNotExist(err) {
+		t.Fatalf("stateless forecast touched the household database: %v", err)
+	}
+	for _, months := range []int{-1, 0, 1441} {
+		if _, err := planning.Forecast(t.Context(), plan, months); err == nil {
+			t.Fatalf("accepted horizon %d", months)
+		}
+	}
+	if _, err := planning.ForecastDocument(t.Context(), json.RawMessage(`{"age":"forty"}`), 1); err == nil {
+		t.Fatal("accepted invalid plan")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := planning.Forecast(ctx, plan, 12); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation: %v", err)
+	}
+}
+
+func TestBudgetAndReviewOperationsV1(t *testing.T) {
+	c := isolatedCLI(t)
+	ctx := t.Context()
+	h, err := planning.Open(ctx, os.Getenv("PLANFI_DB"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.Close() })
+	month, err := h.MonthlyBudget(ctx, "2024-02")
+	if err != nil || month.Opening != (planning.Balance{}) || month.Closing != (planning.Balance{}) {
+		t.Fatalf("empty month %+v, %v", month, err)
+	}
+	empty := operationResult(t, c, `{"month":"2024-02"}`, "budget", "monthly-overview", "-")
+	if string(field[json.RawMessage](t, empty, "closing_cents")) != "null" {
+		t.Fatal("missing cash must be null")
+	}
+	rev, err := h.SetOpeningCash(ctx, "2024-02-01", planning.USDFromCents(100005), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2024-02-01", planning.USDFromCents(0), "stale"); !errors.Is(err, planning.ErrRevisionConflict) {
+		t.Fatalf("stale revision: %v", err)
+	}
+	// A monthly bill anchored on Jan 31 posts on leap day. Keep the odd cents to catch rounding.
+	for _, entry := range []planning.Entry{
+		{ID: "bill", Name: "Bill", Kind: "expense", StartDate: "2024-01-31", Amount: planning.USDFromCents(20007), Frequency: "monthly"},
+		{ID: "pay", Name: "Pay", Kind: "income", StartDate: "2024-02-02", Amount: planning.USDFromCents(30009), Frequency: "once"},
+	} {
+		if _, err := h.SaveEntry(ctx, entry, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := h.MonthlyBudget(ctx, "2024-02")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := operationResult(t, c, `{"month":"2024-02"}`, "budget", "monthly-overview", "-")
+	opening, hasOpening := m.Opening.Value()
+	closing, hasClosing := m.Closing.Value()
+	if !hasOpening || !hasClosing {
+		t.Fatalf("missing balances: %+v", m)
+	}
+	checks := []struct {
+		key           string
+		goValue, want int64
+	}{
+		{"opening_cents", opening.Cents(), 100005}, {"income_cents", m.Income.Cents(), 30009}, {"expense_cents", m.Expenses.Cents(), 20007},
+		{"net_change_cents", m.NetChange.Cents(), 10002}, {"closing_cents", closing.Cents(), 110007},
+	}
+	for _, check := range checks {
+		if got := field[int64](t, wire, check.key); got != check.want || check.goValue != check.want {
+			t.Fatalf("%s: CLI %d, Go %d, want %d", check.key, got, check.goValue, check.want)
+		}
+	}
+	if err := h.CreateScenario(ctx, "base", testPlan()); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.CreateScenario(ctx, "base", testPlan()); err == nil {
+		t.Fatal("duplicate scenario overwrote a plan")
+	}
+	if _, err := h.Review(ctx, "absent", "2024-02-29"); !errors.Is(err, planning.ErrScenarioNotFound) {
+		t.Fatalf("missing scenario: %v", err)
+	}
+	if _, err := h.Review(ctx, "base", "2999-01-01"); err == nil {
+		t.Fatal("accepted future review")
+	}
+	checkReview := func(cents int64) {
+		t.Helper()
+		cash := float64(cents) / 100
+		r, err := h.Review(ctx, "base", "2024-02-29")
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw := operationResult(t, c, "", "review", "-plan", "base", "-as-of", "2024-02-29")
+		b := field[json.RawMessage](t, raw, "openingBalancesUSD")
+		if r.Scenario != "base" || r.AsOf != "2024-02-29" || r.EngineVersion != engine.Version() || r.Cash.Cents() != cents || r.Stocks.Cents() != 120000 || r.NetWorth.Cents() != 120000+cents ||
+			math.Abs(field[float64](t, b, "totalNetWorth")-float64(r.NetWorth.Cents())/100) > 1e-9 || field[float64](t, b, "cashValue") != cash || field[string](t, raw, "cashSource") != r.CashSource || r.CashSource == "" {
+			t.Fatalf("unexpected review %+v", r)
+		}
+	}
+	checkProjection := func(cents int64) {
+		t.Helper()
+		wantCash := float64(cents) / 100
+		rows, err := h.Forecast(ctx, "base", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := operationResult(t, c, "", "invest", "forecast", "-monthly", "-months", "1", "@base")
+		points := field[[]json.RawMessage](t, field[json.RawMessage](t, r, "data"), "summary")
+		if len(points) != 2 || len(rows) != 2 || rows[0].Cash.Cents() != cents || rows[0].NetWorth.Cents() != cents+120000 ||
+			field[float64](t, field[json.RawMessage](t, points[0], "_num"), "cashValue") != wantCash {
+			t.Fatalf("saved forecast for $%v: %+v", wantCash, rows)
+		}
+	}
+	checkReview(90000)
+	checkProjection(90000)
+	c.must("", "invest", "use-budget-cash", "-plan", "base", "-month", "2024-02", "-link")
+	checkReview(110007)
+	if _, err := h.SetOpeningCash(ctx, "2024-02-01", planning.USDFromCents(101005), rev); err != nil {
+		t.Fatal(err)
+	}
+	checkReview(111007)
+	checkProjection(111007)
+	dates := operationResult(t, c, "", "review", "-plan", "base", "-list")
+	if string(dates) != "[]" {
+		t.Fatalf("preview saved a review: %s", dates)
+	}
+}
+
+func TestOperationFailuresV1(t *testing.T) {
+	c := isolatedCLI(t)
+	for _, tc := range []struct {
+		args []string
+		body string
+	}{
+		{[]string{"invest", "forecast", "-monthly", "-months", "1441", "-"}, string(mustPlanJSON(t))},
+		{[]string{"budget", "monthly-overview", "-"}, `{"month":"2024-13"}`},
+		{[]string{"review", "-plan", "missing", "-as-of", "2024-02-29"}, ""},
+	} {
+		out, err := c.call(tc.body, append([]string{"--json"}, tc.args...)...)
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.APIVersion != 1 || e.Error == nil || e.Error.Code != "command_failed" || len(e.Result) != 0 {
+			t.Fatalf("%v: %s, %v", tc.args, out, err)
+		}
+	}
+	if _, err := planning.Open(t.Context(), ""); err == nil {
+		t.Fatal("library implicitly opened default household")
+	}
+	h, err := planning.Open(t.Context(), filepath.Join(c.dir, "other.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if _, err := h.MonthlyBudget(t.Context(), "2024-13"); err == nil {
+		t.Fatal("accepted invalid month")
+	}
+}
+
+func mustPlanJSON(t *testing.T) []byte {
+	t.Helper()
+	raw, err := testPlan().Document()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func TestAdvancedForecastDocumentAndZeroCash(t *testing.T) {
+	c := isolatedCLI(t)
+	ctx := t.Context()
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(mustPlanJSON(t), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["debts"] = json.RawMessage(`[{"name":"Loan","balance":250,"rate":0,"minPayment":10,"extraPayment":0,"assetValue":0}]`)
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := planning.ForecastDocument(ctx, raw, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].NetWorth.Cents() != 185000 {
+		t.Fatalf("debt omitted: %+v", rows[0])
+	}
+	h, err := planning.Open(ctx, os.Getenv("PLANFI_DB"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if err := h.CreateScenarioDocument(ctx, "loan", raw); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := h.Forecast(ctx, "loan", 1)
+	if err != nil || saved[0] != rows[0] {
+		t.Fatalf("saved advanced plan: %+v, %v", saved, err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(0), ""); err != nil {
+		t.Fatal(err)
+	}
+	m, err := h.MonthlyBudget(ctx, "2024-01")
+	closing, known := m.Closing.Value()
+	if err != nil || !known || closing.Cents() != 0 {
+		t.Fatalf("known zero %+v, %v", m, err)
+	}
+	// A second household opened alongside this one cannot see its saved plan or cash.
+	other, err := planning.Open(ctx, filepath.Join(c.dir, "independent.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if _, err := other.Forecast(ctx, "loan", 1); !errors.Is(err, planning.ErrScenarioNotFound) {
+		t.Fatalf("independent household: %v", err)
+	}
+	if m, err := other.MonthlyBudget(ctx, "2024-01"); err != nil || m.Closing != (planning.Balance{}) {
+		t.Fatalf("unexpected other balance: %+v, %v", m, err)
+	}
+}
+
+func TestTypedOperationsWire(t *testing.T) {
+	c := isolatedCLI(t)
+	db := filepath.Join(c.dir, "typed.sqlite")
+	call := func(op, body string) json.RawMessage { return operationResult(t, c, body, "--db", db, "ops", op) }
+	usd := func(amount string) string { return `{"currency":"USD","amount":"` + amount + `"}` }
+	mustMoney := func(raw json.RawMessage, key, want string) {
+		t.Helper()
+		v := field[json.RawMessage](t, raw, key)
+		if string(v) != usd(want) {
+			t.Fatalf("%s: %s, want %s", key, v, want)
+		}
+	}
+	example := c.must("", "ops", "example")
+	forecast := call("forecast", example)
+	var rows []json.RawMessage
+	if err := json.Unmarshal(forecast, &rows); err != nil || len(rows) != 13 {
+		t.Fatalf("forecast: %s", forecast)
+	}
+	mustMoney(rows[0], "netWorth", "30000.00")
+	mustMoney(rows[12], "netWorth", "36187.26")
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatal("standalone forecast touched household")
+	}
+	month := func() json.RawMessage { return call("budget-month", `{"month":"2024-02"}`) }
+	empty := month()
+	if string(field[json.RawMessage](t, empty, "closing")) != `{"status":"unknown"}` {
+		t.Fatalf("empty: %s", empty)
+	}
+	mustMoney(empty, "netChange", "0.00")
+	rev := field[string](t, call("set-opening-cash", `{"date":"2024-02-01","amount":`+usd("0.00")+`}`), "revision")
+	if rev == "" {
+		t.Fatal("missing write revision")
+	}
+	known := field[json.RawMessage](t, month(), "closing")
+	if field[string](t, known, "status") != "known" {
+		t.Fatalf("zero: %s", known)
+	}
+	mustMoney(known, "value", "0.00")
+	call("set-opening-cash", `{"date":"2024-02-01","amount":`+usd("1000.05")+`,"revision":"`+rev+`"}`)
+	call("save-entry", `{"entry":{"id":"pay","kind":"income","name":"Pay","frequency":"once","startDate":"2024-02-29","amount":`+usd("100.02")+`}}`)
+	mustMoney(field[json.RawMessage](t, month(), "closing"), "value", "1100.07")
+	plan := field[json.RawMessage](t, json.RawMessage(example), "plan")
+	call("create-scenario", `{"scenario":"baseline","plan":`+string(plan)+`}`)
+	review := func() json.RawMessage { return call("review", `{"scenario":"baseline","asOf":"2024-02-29"}`) }
+	mustMoney(review(), "cash", "5000.00")
+	c.must("", "--db", db, "invest", "use-budget-cash", "-plan", "baseline", "-month", "2024-02", "-link")
+	mustMoney(review(), "cash", "1100.07")
+	saved := call("saved-forecast", `{"scenario":"baseline","months":1}`)
+	if err := json.Unmarshal(saved, &rows); err != nil || len(rows) != 2 {
+		t.Fatalf("saved forecast: %s", saved)
+	}
+	mustMoney(rows[0], "cash", "1100.07")
+	for _, tc := range []struct{ op, body string }{
+		{"set-opening-cash", `{"date":"2024-02-01"}`}, {"set-opening-cash", `{"date":"2024-02-01","amount":null}`},
+		{"set-opening-cash", `{"date":"2024-02-01","amount":100005}`}, {"set-opening-cash", `{"date":"2024-02-01","amount":{"currency":"USD","amount":"1.001"}}`},
+		{"set-opening-cash", `{"date":"2024-02-01","amount":{"currency":"EUR","amount":"50.00"}}`},
+		{"set-opening-cash", `{"date":"2024-02-01","amount":` + usd("0.00") + `,"revision":"stale"}`},
+		{"budget-month", `{"month":"2024-02","Month":"2025-01"}`}, {"budget-month", `{"month":"2024-02"} {}`},
+		{"forecast", `{"months":2,"plan":{}}`}, {"review", `{"scenario":"","asOf":"2024-02-29"}`},
+	} {
+		out, err := c.call(tc.body, "--json", "--db", db, "ops", tc.op)
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || len(e.Result) != 0 {
+			t.Fatalf("accepted %s %s: %s", tc.op, tc.body, out)
+		}
+	}
+	mustMoney(field[json.RawMessage](t, month(), "closing"), "value", "1100.07")
+}
