@@ -183,6 +183,7 @@ internal/validation/validation.go
 market.go
 mortgage.go
 planning/assets.go
+planning/budget_cash.go
 planning/forecast.go
 planning/household.go
 planning/money.go

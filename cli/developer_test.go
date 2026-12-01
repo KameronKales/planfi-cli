@@ -236,3 +236,86 @@ func TestForecastReceiptUsesOneHouseholdSnapshot(t *testing.T) {
 		t.Fatalf("replay views=%d err=%v", s.views, err)
 	}
 }
+
+func TestBudgetCashActions(t *testing.T) {
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "trial.sqlite")
+	example := mustCommand(t, cfg, db, "", "ops", "example")
+	var q struct{ Plan planning.Plan }
+	if err := json.Unmarshal(example, &q); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]any{"scenario": "sample", "plan": q.Plan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustCommand(t, cfg, db, string(body), "ops", "create-scenario")
+	selectCash := func(action, month string) planning.BudgetCashSelection {
+		t.Helper()
+		payload, err := json.Marshal(planning.BudgetCashRequest{Scenario: "sample", Action: planning.BudgetCashAction(action), Month: month})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sel planning.BudgetCashSelection
+		if err := json.Unmarshal(mustCommand(t, cfg, db, string(payload), "ops", "use-budget-cash"), &sel); err != nil {
+			t.Fatal(err)
+		}
+		return sel
+	}
+	check := func(sel planning.BudgetCashSelection, linked bool, cents int64) {
+		t.Helper()
+		v, known := sel.Observation.Value()
+		if !known || sel.Linked != linked || v.Amount.Cents() != cents || v.AsOf != "2024-01-31" {
+			t.Fatal(sel)
+		}
+	}
+	if _, known := selectCash("status", "").Observation.Value(); known {
+		t.Fatal("absent cash reported as known")
+	}
+	h, err := planning.Open(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	rev, err := h.SetOpeningCash(t.Context(), "2024-01-01", planning.USDFromCents(0), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(selectCash("link", "2024-01"), true, 0)
+	rev, err = h.SetOpeningCash(t.Context(), "2024-01-01", planning.USDFromCents(127543), rev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(selectCash("status", ""), true, 127543)
+	for _, bad := range []string{
+		`{"scenario":"sample","action":"bad"}`, `{"scenario":"sample","action":"unlink","month":"opening"}`,
+		`{"scenario":"sample","action":"copy","month":"2024-13"}`, `{"scenario":"sample","action":"link","month":null}`,
+	} {
+		r, err := command(t, cfg, db, bad, "ops", "use-budget-cash")
+		if err == nil || r.Error == nil || r.Error.Code != "invalid_input" {
+			t.Fatal(bad, r, err)
+		}
+	}
+	check(selectCash("status", ""), true, 127543)
+	r, err := command(t, cfg, db, `{"scenario":"missing","action":"link","month":"opening"}`, "ops", "use-budget-cash")
+	if err == nil || r.Error == nil || r.Error.Code != "not_found" {
+		t.Fatal(r, err)
+	}
+	unlinked := selectCash("unlink", "")
+	if _, known := unlinked.Observation.Value(); unlinked.Linked || known {
+		t.Fatal(unlinked)
+	}
+	rows, err := h.Forecast(t.Context(), "sample", 1)
+	if err != nil || rows[0].Cash != q.Plan.Cash.Initial {
+		t.Fatal(rows, err)
+	}
+	check(selectCash("copy", "2024-01"), false, 127543)
+	if _, err = h.SetOpeningCash(t.Context(), "2024-01-01", planning.USDFromCents(200000), rev); err != nil {
+		t.Fatal(err)
+	}
+	check(selectCash("status", ""), false, 127543)
+	rows, err = h.Forecast(t.Context(), "sample", 1)
+	if err != nil || rows[0].Cash.Cents() != 127543 {
+		t.Fatal(rows, err)
+	}
+}

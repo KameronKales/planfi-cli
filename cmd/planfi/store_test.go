@@ -111,7 +111,11 @@ func TestHouseholdBackends(t *testing.T) {
 			if err := h.CreateScenario(ctx, "base", testPlan()); err != nil {
 				t.Fatal(err)
 			}
-			c.must("", "invest", "use-budget-cash", "-plan", "base", "-month", "2024-02", "-link")
+			selection, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "base", Action: planning.LinkBudgetCash, Month: "2024-02"})
+			evidence, known := selection.Observation.Value()
+			if err != nil || !known || !selection.Linked || evidence.Kind != "projected" || evidence.AsOf != "2024-02-29" || evidence.Amount.Cents() != 110007 {
+				t.Fatal(selection, err)
+			}
 			rows, err := h.Forecast(ctx, "base", 1)
 			if err != nil || rows[0].Cash.Cents() != 110007 {
 				t.Fatal(rows, err)

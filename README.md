@@ -78,6 +78,8 @@ planfi ops example | planfi --json ops forecast
 
 Each amount in these operations carries its USD currency and decimal string. An unavailable Budget balance has an explicit unknown state. The response has 13 rows. Row zero holds the opening balance. Row twelve holds the projection after one year. Pass your own JSON on stdin to use the same command with your app. Choose a database per household with `--db FILE`. [Runnable Python example](examples/forecast.py) · [Inputs, units and error handling](docs/integration.md)
 
+To use a Budget month in a saved forecast, call `h.UseBudgetCash` in Go or `planfi --json ops use-budget-cash` from a subprocess. You can link a month, copy it once, or keep Invest independent. [Select cash and capture a forecast receipt](docs/operations.md#keep-a-forecast-receipt)
+
 ## Inspect the engine
 
 - **Backtesting and source data** — Inspect bundled market history, cited U.S. tax tables and a fictional rental example and importable market observations with `planfi data sources`. Individual stock quotes can come from a file, manual input or an optional provider. [Data coverage](docs/data-sources.md) · [Market data and updates](docs/market-data.md)

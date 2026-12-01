@@ -49,6 +49,7 @@ From a checkout, run `go run ./examples/go-household` for a complete worked hous
 Month 12 net worth: $36187.26
 January closing cash: $1250.00
 Review on 2024-01-31: $5000.00 cash (scenario assumption)
+Captured January Budget cash: $1250.00
 ```
 
 ## Money and missing balances
@@ -87,6 +88,7 @@ The February closing balance is known at $1,100.07. Each write returns a revisio
 | --- | --- | --- | --- |
 | `forecast` | `plan`, `months` | `planning.Forecast(ctx, plan, months)` | Monthly rows with `month`, `netWorth`, `liquidNetWorth`, `cash` |
 | `create-scenario` | `scenario`, `plan` | `h.CreateScenario(ctx, id, plan)` | CLI returns the new scenario ID |
+| `use-budget-cash` | `scenario`, `action`, optional `month` | `h.UseBudgetCash(ctx, request)` | Link state and dated Budget cash evidence in typed USD |
 | `saved-forecast` | `scenario`, `months` | `h.Forecast(ctx, id, months)` | Same monthly row type, with saved quotes, history and any linked Budget cash |
 | `set-opening-cash` | `date`, `amount`, optional `revision` | `h.SetOpeningCash(ctx, date, amount, revision)` | Write revision |
 | `save-entry` | `entry`, optional `revision` | `h.SaveEntry(ctx, entry, revision)` | Write revision |
@@ -137,6 +139,30 @@ The module tag identifies the official engine release. In Go, import the module 
 ## Keep a forecast receipt
 
 Use `saved-forecast-receipt` when the app needs to reproduce the precise rows it stored. The result contains the scenario revision, effective plan (including resolved Budget cash), frozen UTC calculation time, engine and tax rules versions, normalized return history, held-share prices and sources, and imported rental observations. It contains private household data. Saving is the caller's choice.
+
+For a saved scenario that should refresh from January Budget cash, select the month before capturing the receipt. Use the same household for both commands. In this example the scenario is named `default` and Budget already has an opening balance.
+
+```sh
+echo '{"scenario":"default","action":"link","month":"2024-01"}' |
+  planfi --json --db household.sqlite ops use-budget-cash
+```
+
+Go callers can make the same selection on their existing household, including one created with `planning.WithStore`.
+
+```go
+selection, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{
+    Scenario: "default", Action: planning.LinkBudgetCash, Month: "2024-01",
+})
+if err != nil { return err }
+if observation, known := selection.Observation.Value(); known {
+    fmt.Println(observation.Kind, observation.AsOf, observation.Amount)
+}
+receipt, err := h.ForecastWithReceipt(ctx, "default", 12)
+```
+
+Choose `copy` for a one-time snapshot. A `link` refreshes on each forecast and preserves the stored independent assumption. Use `unlink` to resume the stored assumption or `status` to inspect the selection. Omit `month` for those two actions. For link or copy, a month can also be `opening`, `current` or `latest` (latest reconciled month, the default). A known observation supplies the selector, kind, as-of date and USD amount. An independent scenario without Budget evidence returns `{"status":"unknown"}`. Inspecting or unlinking an independent scenario works without setting up Budget.
+
+Capture the effective inputs, then replay them offline.
 
 ```sh
 echo '{"scenario":"default","months":12}' |
