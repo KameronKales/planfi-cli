@@ -8,6 +8,8 @@ go build -o planfi ./cmd/planfi
 ./planfi invest -db trial.sqlite start
 ```
 
+For a map of the codebase and focused feature tests, read [AGENTS.md](AGENTS.md). In a Git checkout, run `npm run lint:agents` to check that guide with the pinned agnix linter.
+
 ## Report a calculation you cannot reproduce
 
 Open a GitHub issue with the PlanFi version, the command, a small synthetic input and the expected and observed results. For tax or historical-data discrepancies, include the year, jurisdiction or dataset edition and the source you checked. Use invented balances and names in examples. For a feature request, describe the financial decision you are trying to make and the output your household or app needs.
