@@ -25,6 +25,7 @@ var releaseVersion = engine.Version()
 const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db FILE] COMMAND
 
   demo     Compare saving more (planfi demo) or moving payday (planfi demo budget).
+  ops      Use typed USD inputs and results from an application. Run planfi ops help.
   guide    Read the offline guides. Start with planfi guide start.
   welcome  Choose a guided session or learn how to call PlanFi from an app.
   invest   Create a financial plan, project investments and test retirement spending.
@@ -150,7 +151,7 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 			return welcome(ctx, o, in, out)
 		}
 		if o.mode == cli.JSON {
-			return json.NewEncoder(out).Encode(map[string]any{"commands": []string{"demo", "guide", "invest", "budget", "review", "data", "version"}, "input": "Use - for a JSON document on stdin.", "help": "Run planfi --json invest help or planfi --json budget help."})
+			return json.NewEncoder(out).Encode(map[string]any{"commands": []string{"demo", "guide", "ops", "invest", "budget", "review", "data", "version"}, "input": "Use - for a JSON document on stdin.", "help": "Run planfi --json invest help or planfi --json budget help."})
 		}
 		_, err := io.WriteString(out, "Welcome to PlanFi. Plan your investments and household cash flow locally.\n\n"+usage)
 		return err
@@ -163,6 +164,8 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 		}
 	}
 	switch cmd {
+	case "ops":
+		return operations(ctx, o.path, rest, in, out)
 	case "guide":
 		return docs.Show(rest, out)
 	case "demo":

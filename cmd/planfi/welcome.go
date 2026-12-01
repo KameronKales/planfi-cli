@@ -37,7 +37,7 @@ func welcome(ctx context.Context, o options, in io.Reader, out io.Writer) error 
 		case "3", "review":
 			cmd = "review"
 		case "4", "app", "script":
-			fmt.Fprintln(out, "Run planfi --json version to check the integration. Use --json before a command for one JSON response, and - for JSON input. Try planfi --json demo budget. Read the contract with planfi guide integration.")
+			fmt.Fprintln(out, "Run planfi --json version to check the integration. For typed money, try planfi ops example | planfi --json ops forecast. Read the contract with planfi guide operations.")
 			continue
 		case "5", "q", "quit", "exit":
 			return nil

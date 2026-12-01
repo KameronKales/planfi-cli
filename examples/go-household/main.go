@@ -20,15 +20,15 @@ func main() {
 func example(ctx context.Context) error {
 	plan := planning.Plan{
 		Age: 40, RetirementAge: 65, LifeExpectancy: 90, Years: 30,
-		AnnualSpendingUSD: 36000, WithdrawalRate: 0.04, InflationRate: 0.02,
-		Stocks: planning.Account{InitialUSD: 25000, MonthlyContributionUSD: 300, AnnualGrowthRate: 0.05},
-		Cash:   planning.Account{InitialUSD: 5000, MonthlyContributionUSD: 100, AnnualGrowthRate: 0.01},
+		AnnualSpending: planning.USDFromCents(3600000), WithdrawalRate: 0.04, InflationRate: 0.02,
+		Stocks: planning.Account{Initial: planning.USDFromCents(2500000), MonthlyContribution: planning.USDFromCents(30000), AnnualGrowthRate: 0.05},
+		Cash:   planning.Account{Initial: planning.USDFromCents(500000), MonthlyContribution: planning.USDFromCents(10000), AnnualGrowthRate: 0.01},
 	}
 	rows, err := planning.Forecast(ctx, plan, 12)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Month %d net worth: $%.2f\n", rows[12].Month, rows[12].NetWorthUSD)
+	fmt.Printf("Month %d net worth: $%s\n", rows[12].Month, rows[12].NetWorth)
 	dir, err := os.MkdirTemp("", "planfi-example-")
 	if err != nil {
 		return err
@@ -39,10 +39,10 @@ func example(ctx context.Context) error {
 		return err
 	}
 	defer household.Close()
-	if _, err = household.SetOpeningCash(ctx, "2024-01-01", 150000, ""); err != nil {
+	if _, err = household.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(150000), ""); err != nil {
 		return err
 	}
-	_, err = household.SaveEntry(ctx, planning.Entry{ID: "utilities", Name: "Utilities", Kind: "expense", Frequency: "monthly", StartDate: "2024-01-05", AmountCents: 25000}, "")
+	_, err = household.SaveEntry(ctx, planning.Entry{ID: "utilities", Name: "Utilities", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2024-01-05", Amount: planning.USDFromCents(25000)}, "")
 	if err != nil {
 		return err
 	}
@@ -50,8 +50,8 @@ func example(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if budget.ClosingCents != nil {
-		fmt.Printf("January closing cash: %d cents\n", *budget.ClosingCents)
+	if closing, known := budget.Closing.Value(); known {
+		fmt.Printf("January closing cash: $%s\n", closing)
 	}
 	if err := household.CreateScenario(ctx, "baseline", plan); err != nil {
 		return err
@@ -60,6 +60,6 @@ func example(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Review on %s: $%.2f cash (%s)\n", review.AsOf, review.CashUSD, review.CashSource)
+	fmt.Printf("Review on %s: $%s cash (%s)\n", review.AsOf, review.Cash, review.CashSource)
 	return nil
 }

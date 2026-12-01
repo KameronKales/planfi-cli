@@ -97,9 +97,37 @@ def main():
                                      env=env, cwd=home, capture_output=True, text=True, timeout=60, check=True)
         if integration.stdout.splitlines() != ["Opening net worth: $30,000.00", "After 12 months:   $36,181.77"]:
             raise ValueError("Packaged Python example differs from the developer quickstart")
+        # Exercise the public typed contract through a real installed executable.
+        typed_db = home / "typed.sqlite"
+        def typed(operation, request):
+            result = json.loads(run("--json", "--db", str(typed_db), "ops", operation, body=json.dumps(request)))
+            if result["apiVersion"] != 1 or not result["ok"]:
+                raise ValueError(f"Invalid typed response for {operation}")
+            return result["result"]
+
+        period = {"month": "2024-02"}
+        if typed("budget-month", period)["closing"] != {"status": "unknown"}:
+            raise ValueError("Unknown opening cash became a monetary value")
+        def usd(amount):
+            return {"currency": "USD", "amount": amount}
+        typed("set-opening-cash", {"date": "2024-02-01", "amount": usd("0.00")})
+        if typed("budget-month", period)["closing"] != {"status": "known", "value": usd("0.00")}:
+            raise ValueError("Observed zero was lost")
+        typed("save-entry", {"entry": {"id": "pay", "name": "Pay", "frequency": "once", "kind": "income",
+                                       "startDate": "2024-02-29", "amount": usd("1100.07")}})
+        sample = json.loads(run("ops", "example"))
+        typed("create-scenario", {"scenario": "base", "plan": sample["plan"]})
+        run("--db", str(typed_db), "invest", "use-budget-cash", "-plan", "base", "-month", "2024-02", "-link")
+        closing = typed("budget-month", period)["closing"]
+        review_cash = typed("review", {"scenario": "base", "asOf": "2024-02-29"})["cash"]
+        saved_cash = typed("saved-forecast", {"scenario": "base", "months": 1})[0]["cash"]
+        if closing != {"status": "known", "value": usd("1100.07")} or review_cash != saved_cash or saved_cash != closing["value"]:
+            raise ValueError("Linked cash changed units between operations")
         # Errors must be machine-readable even when the caller only has the installed executable.
         for operation, body in [
             (["invest", "forecast", "-monthly", "-months", "1", "-"], '{"age":"forty"}'),
+            (["ops", "set-opening-cash"], '{"date":"2024-02-01","amount":null}'),
+            (["ops", "set-opening-cash"], '{"date":"2024-02-01","amount":{"currency":"USD","amount":"1.005"}}'),
             (["budget", "monthly-overview", "-"], '{"month":"2024-13"}'),
             (["review", "-plan", "missing", "-as-of", "2024-01-31"], ""),
         ]:

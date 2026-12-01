@@ -7,10 +7,10 @@ Go applications can call the engine directly with the public `planning` package.
 Pass a plan as JSON on stdin and read the projection from stdout. This example uses the bundled plan, so there are no keys, accounts or household inputs to prepare.
 
 ```sh
-planfi invest example plan | planfi --json invest forecast -monthly -months 12 -
+planfi ops example | planfi --json ops forecast
 ```
 
-Read `result.data.summary` from the reply. Index 0 contains the opening balance and indices 1 through 12 contain the monthly projections. Use `_num.totalNetWorth` for charting or arithmetic. The sample opens at $30,000.00 and reaches $36,181.77 at month 12 under its assumptions. Invest values here are USD. Budget fields ending in `_cents` are integer USD cents.
+Read `result[0].netWorth.amount` for opening net worth and `result[12].netWorth.amount` for month twelve. The sample returns "30000.00" and "36181.77", each with currency "USD". Use a decimal type for monetary arithmetic. Budget, Invest and Review share this representation in `ops`.
 
 The [runnable Python forecast](../examples/forecast.py) uses only the standard library. From a source checkout or extracted release, run `python3 examples/forecast.py` with PlanFi on your PATH. To use the executable in the extracted folder, run `python3 examples/forecast.py ./planfi`; in Windows PowerShell use `py -3 examples/forecast.py .\planfi.exe`. It uses its own temporary household directory. Replace the sample input in the example to project a plan from your app.
 
@@ -20,7 +20,7 @@ Run `./planfi` in a terminal (or `.\planfi.exe` on Windows) to see the welcome m
 
 When launching a guided session from a frontend that supplies input and output streams, pass `--interactive` explicitly. A bare invocation with redirected input or output prints the getting-started help and exits. Existing commands such as `invest start` and `budget start` still support guided input directly.
 
-## Use the binary in another app
+## Existing detailed CLI reports
 
 Use `planfi` in the examples below when it is on your PATH. Launch the matching platform binary as a subprocess. Pass arguments as an array, put `--json` before the command, and use `--db FILE` to choose your application’s database. Use a different database path per household. The binary handles the SQLite schema and upgrades.
 
@@ -61,11 +61,12 @@ def planfi(database, *args, body=None):
 
 with TemporaryDirectory() as directory:
     household = Path(directory) / "household.sqlite"
-    planfi(household, "budget", "set-starting-cash", "-",
-           body={"as_of": "2026-01-01", "cash_cents": 125000})
-    month = planfi(household, "budget", "monthly-overview", "-",
+    planfi(household, "ops", "set-opening-cash",
+           body={"date": "2026-01-01", "amount": {"currency": "USD", "amount": "1250.00"}})
+    month = planfi(household, "ops", "budget-month",
                    body={"month": "2026-01"})
-    print(month["closing_cents"])  # 125000
+    if month["closing"]["status"] == "known":
+        print(month["closing"]["value"]["amount"])  # 1250.00
 ```
 
 ### Response contract, version 1

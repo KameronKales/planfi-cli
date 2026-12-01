@@ -8,6 +8,6 @@ func Example() {
 	}
 	// Output:
 	// Month 12 net worth: $36181.77
-	// January closing cash: 125000 cents
+	// January closing cash: $1250.00
 	// Review on 2024-01-31: $5000.00 cash (scenario assumption)
 }

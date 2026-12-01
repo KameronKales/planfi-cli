@@ -60,10 +60,10 @@ Go applications can import `github.com/KameronKales/planfi-cli/planning`. Call `
 This pipeline sends a complete sample plan to the engine and returns a year of monthly balances as JSON.
 
 ```sh
-planfi invest example plan | planfi --json invest forecast -monthly -months 12 -
+planfi ops example | planfi --json ops forecast
 ```
 
-The response has 13 rows. Row zero holds the opening balance. Row twelve holds the projection after one year. Pass your own JSON on stdin to use the same command with your app. Choose a database per household with `--db FILE`. [Runnable Python example](examples/forecast.py) · [Inputs, units and error handling](docs/integration.md)
+Each amount in these operations carries its USD currency and decimal string. An unavailable Budget balance has an explicit unknown state. The response has 13 rows. Row zero holds the opening balance. Row twelve holds the projection after one year. Pass your own JSON on stdin to use the same command with your app. Choose a database per household with `--db FILE`. [Runnable Python example](examples/forecast.py) · [Inputs, units and error handling](docs/integration.md)
 
 ## Inspect the engine
 

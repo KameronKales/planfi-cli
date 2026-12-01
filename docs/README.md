@@ -32,7 +32,7 @@ The demos above run in memory. Choose a separate database to try the guided work
 ## Where to go next
 
 - **Explore a saved plan.** Run `planfi guide invest` for scenario comparisons or `planfi guide budget` for cash-flow forecasts.
-- **Use the engine from code.** Run `planfi --json demo budget`. In the default sample, `result.rent_day_closing_cents` is −20000. Budget JSON amounts use integer USD cents. [Developer quickstart](integration.md)
+- **Use the engine from code.** Run `planfi ops example | planfi --json ops forecast`. The sample returns an opening net worth of $30,000.00. Each amount includes its currency and decimal string. [Developer quickstart](integration.md)
 - **Find a command.** Run `planfi invest help`, `planfi budget help save-entry`, or `planfi guide`. Every guide listed by the last command is included in the binary.
 
 ## Try both apps together

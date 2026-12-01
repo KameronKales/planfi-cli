@@ -167,7 +167,7 @@ func reviewResults(raw json.RawMessage, h engine.History) (map[string]float64, D
 	var result struct {
 		Data struct {
 			Summary []struct {
-				Numeric map[string]float64 `json:"_num"`
+				Numeric map[string]*float64 `json:"_num"`
 			}
 		}
 	}
@@ -180,7 +180,15 @@ func reviewResults(raw json.RawMessage, h engine.History) (map[string]float64, D
 	balances := map[string]float64{}
 	row := result.Data.Summary[0].Numeric
 	for _, k := range []string{"totalNetWorth", "liquidNetWorth", "cashValue", "stockValue", "realEstateEquity", "debtBalance", "debtAssetValue", "educationBalance", "lifestyleGoalValue", "speculativeValue"} {
-		balances[k] = row[k]
+		if row[k] == nil {
+			// The engine omits educationBalance when education is included in other assets.
+			if k == "educationBalance" {
+				balances[k] = 0
+				continue
+			}
+			return nil, d, fmt.Errorf("missing opening balance %s", k)
+		}
+		balances[k] = *row[k]
 	}
 	d, err = AnalyzeDecision(raw, h)
 	return balances, d, err

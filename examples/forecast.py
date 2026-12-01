@@ -1,4 +1,5 @@
 """Project the bundled sample plan. Run python3 forecast.py [path-to-planfi]."""
+from decimal import Decimal
 import json
 from pathlib import Path
 import subprocess
@@ -24,11 +25,13 @@ def main():
     binary = sys.argv[1] if len(sys.argv) > 1 else "planfi"
     with TemporaryDirectory() as work:
         db = Path(work) / "sample.sqlite"
-        plan = call(binary, db, "invest", "example", "plan")
-        forecast = call(binary, db, "invest", "forecast", "-monthly", "-months", "12", "-", body=plan)
-        rows = forecast["data"]["summary"]
-        print(f"Opening net worth: ${rows[0]['_num']['totalNetWorth']:,.2f}")
-        print(f"After 12 months:   ${rows[12]['_num']['totalNetWorth']:,.2f}")
+        request = call(binary, db, "ops", "example")
+        rows = call(binary, db, "ops", "forecast", body=request)
+        for label, row in [("Opening net worth:", rows[0]), ("After 12 months:  ", rows[12])]:
+            money = row["netWorth"]
+            if money["currency"] != "USD":
+                raise ValueError("Expected a USD forecast")
+            print(f"{label} ${Decimal(money['amount']):,.2f}")
 
 
 if __name__ == "__main__":

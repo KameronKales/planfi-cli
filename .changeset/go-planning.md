@@ -2,4 +2,4 @@
 "planfi-cli": patch
 ---
 
-Embed monthly investment forecasts, budget overviews and dated household reviews directly in Go with the planning package. The offline operations guide documents CLI v1 fields and money units, and the public example runs all three operations.
+Embed forecasts, monthly budgets and dated reviews directly in Go or use the same types via `planfi --json ops`. Monetary inputs and results carry USD and exact decimal amounts. Budget distinguishes unknown balances from known zero. Includes runnable Go and Python examples and an offline operations guide.

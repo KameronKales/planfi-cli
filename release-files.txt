@@ -17,6 +17,7 @@ cmd/planfi/financial_acceptance_test.go
 cmd/planfi/main.go
 cmd/planfi/mode_test.go
 cmd/planfi/operations_test.go
+cmd/planfi/ops.go
 cmd/planfi/provider_contract_test.go
 cmd/planfi/reference_test.go
 cmd/planfi/rental_tax_test.go
@@ -84,6 +85,7 @@ internal/budget/start.go
 internal/budget/store.go
 internal/budget/transfer.go
 internal/cli/mode.go
+internal/contractjson/object.go
 internal/invest/accounts.go
 internal/invest/arguments.json
 internal/invest/budget_cash.go
@@ -150,6 +152,8 @@ market.go
 mortgage.go
 planning/forecast.go
 planning/household.go
+planning/money.go
+planning/money_test.go
 pow.go
 quotes/provider.go
 quotes/valuation.go

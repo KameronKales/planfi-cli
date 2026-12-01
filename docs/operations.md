@@ -1,79 +1,73 @@
-# Embed PlanFi in an application
+# Use PlanFi in your app
 
-Use the `github.com/KameronKales/planfi-cli/planning` package for in-process Go calls. Other runtimes can invoke the standalone CLI with `--json`. Both paths run locally. Pin the same PlanFi release when comparing results across them.
+A Go app can call the `planning` package in process. Any app that can launch a binary can send the same inputs and receive the same result types with `planfi --json ops`. Both run on the local machine. A standalone forecast needs only a plan. A saved forecast, monthly budget or dated review uses the household SQLite file you select.
 
-## Run a complete example
-
-From a source checkout with the Go toolchain from `go.mod`, run:
+## Run a forecast
 
 ```sh
-go run ./examples/go-household
+planfi ops example | planfi --json ops forecast
 ```
 
-The example forecasts a sample investment plan, creates a temporary household, schedules an expense, reads a budget overview and reviews a saved scenario. Expected output:
+The first command emits an editable request containing `plan` and `months`. The response contains 13 rows under `result`. Row 0 is the opening balance. Row 12 is the projection after twelve months. Here is that row’s net worth:
+
+```json
+{"currency":"USD","amount":"36181.77"}
+```
+
+For Go, add `github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.8` with `go get`. Private preview collaborators need authenticated Git access and `GOPRIVATE=github.com/KameronKales/planfi-cli`. From a checkout, run `go run ./examples/go-household` for a complete worked household. [Go program](../examples/go-household/main.go) · [Python subprocess example](../examples/forecast.py)
 
 ```text
 Month 12 net worth: $36181.77
-January closing cash: 125000 cents
+January closing cash: $1250.00
 Review on 2024-01-31: $5000.00 cash (scenario assumption)
 ```
 
-In an existing Go module, add the dependency with `go get github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.8`. Private preview collaborators need authenticated Git access and `GOPRIVATE=github.com/KameronKales/planfi-cli` as described in the install guide. Import the package and use the [complete Go program](../examples/go-household/main.go) as a starting point. A separate [Python example](../examples/forecast.py) calls the CLI using the standard library.
+## Money and missing balances
 
-## Monthly investment forecast
+Every monetary input and result in the typed operations uses `planning.USD`. On the wire its currency is always `"USD"` and its amount is a dollar decimal **string**. Results always include two fractional digits. Inputs accept an optional minus sign and zero, one or two fractional digits. Extra precision, exponents, bare numbers, null and other currencies produce errors. Go can use `planning.ParseUSD("1100.07")` or explicitly construct the same amount with `planning.USDFromCents(110007)`. Use `m.String()` for decimal dollars and `m.Cents()` for exact integer arithmetic. Other languages can parse the amount with their decimal type or retain the string for display.
 
-**Go:** `planning.Forecast(ctx, plan, months)` takes a typed cash-and-investments plan. Rates are fractions and money is USD. Use `planning.ForecastDocument` to preserve fields such as pensions, debts or property from an existing full plan. These standalone functions use bundled reference data. For a saved scenario with linked Budget cash, local quotes or a saved market edition, use `household.Forecast(ctx, scenarioID, months)`.
+Budget posts exact whole cents. The investment engine compounds with its existing floating-point precision and rounds each reported balance once, to the nearest cent, with half-cent ties away from zero. The displayed monthly balances are never fed back into subsequent projections. Results at or beyond 2⁴⁶ dollars in magnitude return an error because the engine loses cent resolution there. Rates are fractional numbers, so 5% is `0.05`.
 
-**CLI:** pass the plan on stdin or select a saved scenario. A standalone forecast invoked via the CLI can also use reference data from its selected database.
+A new Budget household has known zero scheduled income and expenses. Its opening and closing balances need a cash observation. Those two fields have an explicit availability state.
 
-```sh
-planfi invest example plan | planfi --json invest forecast -monthly -months 12 -
-planfi --json --db household.sqlite invest forecast -monthly -months 12 "@baseline"
-```
+| Situation | JSON balance |
+| --- | --- |
+| No balance available | `{"status":"unknown"}` |
+| Known zero | `{"status":"known","value":{"currency":"USD","amount":"0.00"}}` |
+| Known overdraft | `{"status":"known","value":{"currency":"USD","amount":"-200.07"}}` |
 
-For an explicit horizon of 1–1440 months, both interfaces return the opening row followed by one row per month. In Go, read `rows[n].Month`, `NetWorthUSD`, `LiquidNetWorthUSD` and `CashUSD`. In CLI API v1, read `result.data.summary[n]._num` and its numeric fields `totalNetWorth`, `liquidNetWorth` and `cashValue`. Monetary values may contain fractional cents. Round at presentation time. The CLI also supports an omitted horizon to use the plan duration.
+In Go, read `amount, known := month.Closing.Value()` and check `known` before displaying cash. A required forecast or review balance missing from the engine produces an error.
 
-## Monthly Budget overview
+## Read and write a household
 
-Open a household with `planning.Open(ctx, path)` and close it when finished. Pass an explicit path per household. Initialize it with `SetOpeningCash` and add bills or income with `SaveEntry`. Each write returns a revision. Pass that revision to replace the record. A duplicate create or stale write returns an error matching `planning.ErrRevisionConflict`.
-
-```sh
-echo '{"month":"2024-02"}' | planfi --json --db household.sqlite budget monthly-overview -
-```
-
-The corresponding Go call is `household.MonthlyBudget(ctx, "2024-02")`. Use an explicit calendar month. Monetary fields are **integer USD cents**.
-
-| Meaning | Go field | CLI v1 field on `result` |
-| --- | --- | --- |
-| Opening and closing balances | `OpeningCents`, `ClosingCents` | `opening_cents`, `closing_cents` |
-| Scheduled income and expenses | `IncomeCents`, `ExpenseCents` | `income_cents`, `expense_cents` |
-| Net cash movement | `NetChangeCents` | `net_change_cents` |
-
-An unavailable balance is a nil pointer in Go and JSON null on the CLI. A known zero is an actual monetary value. Positive expense amounts represent outflows. A reconciled month can close at its observed balance. For example, opening with 100005 cents and posting 30009 cents of income and 20007 cents of bills gives 110007 cents of projected closing cash.
-
-## Dated household review
-
-Create a baseline with `household.CreateScenario(ctx, "baseline", plan)` or use an existing CLI database. Use `CreateScenarioDocument` for a full plan document. Creating the same ID twice fails without replacing the scenario.
+A local app supplies an explicit writable database path for each household. The first household operation creates or opens the SQLite file and applies migrations. Each CLI operation takes a single JSON object on stdin. The standalone sample and forecast work without a database.
 
 ```sh
-planfi --json --db household.sqlite review -plan baseline -as-of 2024-02-29
+echo '{"date":"2024-02-01","amount":{"currency":"USD","amount":"1000.05"}}' |
+  planfi --json --db household.sqlite ops set-opening-cash
+
+echo '{"entry":{"id":"pay","name":"Pay","kind":"income","frequency":"once","startDate":"2024-02-29","amount":{"currency":"USD","amount":"100.02"}}}' |
+  planfi --json --db household.sqlite ops save-entry
+
+echo '{"month":"2024-02"}' | planfi --json --db household.sqlite ops budget-month
 ```
 
-Use `household.Review(ctx, "baseline", "2024-02-29")` to preview the same review in Go. Supply a calendar date through today. The preview reads the currently saved scenario and any linked cash evidence appropriate to that date. A saved historical snapshot has separate show and replay commands. [Review and replay](review.md)
+The February closing balance is known at $1,100.07. Each write returns a revision. Supply it as the optional top-level `revision` field to edit that record. Duplicate creation and stale revisions fail. Use positive amounts for both income and expenses. The entry kind determines the direction.
 
-| Meaning | Go field | CLI v1 field on `result` |
-| --- | --- | --- |
-| Identity and date | `Scenario`, `AsOf`, `EngineVersion` | `scenario`, `asOf`, `engineVersion` |
-| Source of cash | `CashSource` | `cashSource` |
-| Opening balances in USD | `NetWorthUSD`, `LiquidNetWorthUSD`, `CashUSD`, `StocksUSD` | `openingBalancesUSD.totalNetWorth`, `liquidNetWorth`, `cashValue`, `stockValue` inside that balance object |
-| Inputs needing attention | `Warnings` | `attention` |
+| Operation | Request fields | Go call | Result |
+| --- | --- | --- | --- |
+| `forecast` | `plan`, `months` | `planning.Forecast(ctx, plan, months)` | Monthly rows with `month`, `netWorth`, `liquidNetWorth`, `cash` |
+| `create-scenario` | `scenario`, `plan` | `h.CreateScenario(ctx, id, plan)` | CLI returns the new scenario ID |
+| `saved-forecast` | `scenario`, `months` | `h.Forecast(ctx, id, months)` | Same monthly row type, with saved quotes, history and any linked Budget cash |
+| `set-opening-cash` | `date`, `amount`, optional `revision` | `h.SetOpeningCash(ctx, date, amount, revision)` | Write revision |
+| `save-entry` | `entry`, optional `revision` | `h.SaveEntry(ctx, entry, revision)` | Write revision |
+| `budget-month` | `month` | `h.MonthlyBudget(ctx, month)` | `month`, `opening`, `closing`, `income`, `expenses`, `netChange` |
+| `review` | `scenario`, `asOf` | `h.Review(ctx, id, date)` | `scenario`, `asOf`, `engineVersion`, `cashSource`, `netWorth`, `liquidNetWorth`, `cash`, `stocks`, `warnings` |
 
-An independent Invest scenario uses its own cash assumption even if Budget has a balance. A saved link uses the selected Budget balance, converting cents to dollars. Check the cash source and warnings before presenting a balance to a user.
+Use `planning.Open(ctx, path)` to obtain `h` and call `h.Close()` when finished. Forecast horizons are 1–1440 months. Dates use YYYY-MM-DD, budget months use YYYY-MM, and review dates run through today. A review previews the scenario and identifies the source of its opening cash. Frozen reviews have separate save, show and replay commands. Invest uses its own cash assumption until the user chooses to copy or link Budget cash. [Review and replay](review.md)
 
-## Errors and compatibility
+## Validation, errors and compatibility
 
-Go calls return errors. Use `errors.Is` for a missing selected scenario (`planning.ErrScenarioNotFound`), a Budget revision conflict, or a canceled context. Invalid plans, invalid dates, invalid horizons and storage failures also return errors. Forecast computations check cancellation at operation boundaries. Callers needing an interruptible process can put a timeout on the CLI subprocess.
+On success the CLI exits 0 and writes one `{"apiVersion":1,"ok":true,"result":...}` object to stdout. Failures exit 1 and carry `error.code` and `error.message`. The typed operations require the fields shown in the example and reject explicit nulls, duplicate keys, unknown input fields and trailing documents. Go returns errors and supports `errors.Is` for revision conflicts, missing scenarios and canceled contexts. Forecasts check cancellation at operation boundaries.
 
-For these CLI operations, successful JSON has `apiVersion: 1`, `ok: true` and `result`, and exits 0. Failure has `ok: false`, `error.code` and `error.message`, and exits 1. Omitted required documents can return `input_required`; rejected operations such as an invalid date or missing scenario return `command_failed`. See the [subprocess guide](integration.md) for guided-only errors and stderr handling.
-
-The fields, units, nullability and opening-row convention documented above are the supported CLI v1 contract for these operations. Additional fields may appear. Consumers should ignore unknown fields and treat error messages and formatted strings as display text. A breaking change to these promises requires a new API version. Financial rules and datasets can change between releases; pin the executable or Go module version for reproducible projections.
+Use `ops` for the typed money contract. Existing `invest forecast`, `budget monthly-overview` and `review` commands continue to emit their original detailed reports, including fractional USD values, integer `_cents` fields or nullable balances where each report specifies them. Advanced plan documents with pensions, property or debt can go into `planning.ForecastDocument` or `h.CreateScenarioDocument` in the original Invest input format. Their Go forecast results still use typed USD. Pin your module or binary version for reproducible calculations. [Integration guide](integration.md)
