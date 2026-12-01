@@ -22,9 +22,9 @@ The engine, Go packages and CLI ship as one Go module. Pin the Git tag for the r
 
 A change to bundled rates, rules or market history can move results with identical caller inputs. Identify the old and new editions, affected dates and plans, and show a representative result. Use the same compatibility test above when the change also modifies the method or its defaults.
 
-Every calculation changeset must answer **“Could this upgrade change a user's answer?”** in its published summary. If yes, identify the affected plans, supply a worked before-and-after using synthetic inputs, and explain any action callers should take. If no, say which behavior stays equivalent and how it was checked. An independently derived regression test should cover the worked case. Review the generated Changesets release PR for the intended version and the calculation notes before tagging.
+Every calculation changeset must answer **“Could this upgrade change a user's answer?”** in its published summary. Start the paragraph with `Calculation impact:`. CI checks for this paragraph in a changed, pending note when a PR touches the core calculation paths. Reviewers verify the numerical claim and apply the same convention to changes elsewhere that affect results. If yes, identify the affected plans, supply a worked before-and-after using synthetic inputs, and explain any action callers should take. If no, say which behavior stays equivalent and how it was checked. An independently derived regression test should cover the worked case. Review the generated Changesets release PR for the intended version and the calculation notes before tagging.
 
-For example, a hypothetical correction to a documented monthly fee could use the following wording. “Plans with a $5 monthly fee previously deducted $55 across twelve charged months. They now deduct $60. Recalculate saved forecasts that include the fee.” A patch is appropriate because twelve charges were already the documented behavior.
+For example, a hypothetical correction to a documented monthly fee could use the following wording. “Calculation impact: Plans with a $5 monthly fee previously deducted $55 across twelve charged months. They now deduct $60. Recalculate saved forecasts that include the fee.” A patch is appropriate because twelve charges were already the documented behavior.
 
 ## Build all six targets
 
