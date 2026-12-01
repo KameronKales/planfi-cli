@@ -1,0 +1,77 @@
+{
+  "plan": {
+    "age": 65,
+    "retirementAge": 65,
+    "years": 1,
+    "lifeExpectancy": 80,
+    "annualSpending": {
+      "currency": "USD",
+      "amount": "12000.00"
+    },
+    "withdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initial": {
+        "currency": "USD",
+        "amount": "10000.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualGrowthRate": 0
+    },
+    "cash": {
+      "initial": {
+        "currency": "USD",
+        "amount": "5000.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualGrowthRate": 0
+    },
+    "pension": {
+      "startAge": 65,
+      "monthly": {
+        "currency": "USD",
+        "amount": "500.25"
+      },
+      "annualCOLA": 0
+    },
+    "debts": [
+      {
+        "name": "Loan",
+        "balance": {
+          "currency": "USD",
+          "amount": "1200.00"
+        },
+        "minimumPayment": {
+          "currency": "USD",
+          "amount": "100.00"
+        },
+        "apr": 0
+      }
+    ],
+    "properties": [
+      {
+        "name": "Home",
+        "value": {
+          "currency": "USD",
+          "amount": "200000.00"
+        },
+        "annualGrowthRate": 0,
+        "mortgage": {
+          "principal": {
+            "currency": "USD",
+            "amount": "12000.00"
+          },
+          "apr": 0,
+          "remainingYears": 10
+        }
+      }
+    ]
+  },
+  "months": 12
+}

@@ -55,7 +55,8 @@ func TestPublicBudgetReadAndEdit(t *testing.T) {
 	defer h.Close()
 	cfg := cli.Config{}
 	empty, err := h.BudgetRecords(ctx)
-	if err != nil || empty.OpeningCash != nil || len(empty.Entries) != 0 {
+	_, known := empty.OpeningCash.Value()
+	if err != nil || known || len(empty.Entries) != 0 {
 		t.Fatal(empty, err)
 	}
 	rev, err := h.SetOpeningCash(ctx, "2024-02-01", planning.USDFromCents(0), "")
@@ -72,7 +73,8 @@ func TestPublicBudgetReadAndEdit(t *testing.T) {
 	if err := json.Unmarshal(view, &records); err != nil {
 		t.Fatal(err)
 	}
-	if records.OpeningCash == nil || records.OpeningCash.Amount.Cents() != 0 || records.OpeningCash.Revision != rev || len(records.Entries) != 1 || records.Entries[0].Revision != entryRev || len(records.Entries[0].Entry.PayDays) != 2 || !records.Entries[0].Entry.PreviousWeekday {
+	opening, known := records.OpeningCash.Value()
+	if !known || opening.Amount.Cents() != 0 || opening.Revision != rev || len(records.Entries) != 1 || records.Entries[0].Revision != entryRev || len(records.Entries[0].Entry.PayDays) != 2 || !records.Entries[0].Entry.PreviousWeekday {
 		t.Fatal(string(view))
 	}
 	edit := records.Entries[0]

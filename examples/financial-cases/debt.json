@@ -1,0 +1,17 @@
+{
+  "debts": [
+    {
+      "name": "A",
+      "balance": 1000,
+      "min_payment": 1000,
+      "rate": 0
+    },
+    {
+      "name": "B",
+      "balance": 100,
+      "min_payment": 0,
+      "rate": 0.12
+    }
+  ],
+  "extraMonthlyPayment": 0
+}

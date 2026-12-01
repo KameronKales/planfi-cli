@@ -1,0 +1,36 @@
+{
+  "age": 64,
+  "retirementAge": 65,
+  "lifeExpectancy": 66,
+  "years": 2,
+  "desiredAnnualSpend": 1200,
+  "safeWithdrawalRate": 0.04,
+  "inflationRate": 0,
+  "stocks": {
+    "initialValue": 5000,
+    "annualAppreciationRate": 0,
+    "monthlyContribution": 0
+  },
+  "cash": {
+    "initialValue": 1000,
+    "annualAppreciationRate": 0,
+    "monthlyContribution": 0
+  },
+  "familyGoals": {
+    "lifestyleGoals": [
+      {
+        "id": "car",
+        "name": "Car",
+        "type": "vehicle",
+        "totalCost": 10000,
+        "downPayment": 2000,
+        "tradeInValue": 0,
+        "annualInsuranceMaintenance": 0,
+        "purchaseAge": 65,
+        "loanRate": 0,
+        "loanTermYears": 5,
+        "depreciationRate": 0
+      }
+    ]
+  }
+}

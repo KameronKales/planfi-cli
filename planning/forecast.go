@@ -25,17 +25,20 @@ func (a *Account) UnmarshalJSON(b []byte) error {
 	return contractjson.Object(b, (*fields)(a))
 }
 
-// Plan describes a cash-and-investments scenario. Rates are fractions.
+// Plan describes a forecast with optional pension income, debts and owned homes. Rates are fractions.
 type Plan struct {
-	Age            float64 `json:"age"`
-	RetirementAge  float64 `json:"retirementAge"`
-	Years          int     `json:"years"`
-	LifeExpectancy float64 `json:"lifeExpectancy"`
-	AnnualSpending USD     `json:"annualSpending"`
-	WithdrawalRate float64 `json:"withdrawalRate"`
-	InflationRate  float64 `json:"inflationRate"`
-	Stocks         Account `json:"stocks"`
-	Cash           Account `json:"cash"`
+	Pension        *Pension   `json:"pension,omitempty"`
+	Debts          []Debt     `json:"debts,omitempty"`
+	Properties     []Property `json:"properties,omitempty"`
+	Age            float64    `json:"age"`
+	RetirementAge  float64    `json:"retirementAge"`
+	Years          int        `json:"years"`
+	LifeExpectancy float64    `json:"lifeExpectancy"`
+	AnnualSpending USD        `json:"annualSpending"`
+	WithdrawalRate float64    `json:"withdrawalRate"`
+	InflationRate  float64    `json:"inflationRate"`
+	Stocks         Account    `json:"stocks"`
+	Cash           Account    `json:"cash"`
 }
 
 func (p *Plan) UnmarshalJSON(b []byte) error {
@@ -46,24 +49,17 @@ func (p *Plan) UnmarshalJSON(b []byte) error {
 // Document exports the full-plan input format understood by Invest and ForecastDocument.
 // The calculation engine accepts numeric dollars. Reject amounts it cannot round-trip.
 func (p Plan) Document() (json.RawMessage, error) {
-	for _, m := range []USD{p.AnnualSpending, p.Stocks.Initial, p.Stocks.MonthlyContribution, p.Cash.Initial, p.Cash.MonthlyContribution} {
-		n, err := json.Number(m.String()).Float64()
-		if err != nil {
-			return nil, err
-		}
-		back, err := projectedUSD(n)
-		if err != nil || back != m {
-			return nil, contractjson.Invalid(fmt.Errorf("engine cannot represent USD amount %s to the cent", m))
-		}
-	}
 	account := func(a Account) map[string]any {
-		return map[string]any{"initialValue": json.Number(a.Initial.String()), "monthlyContribution": json.Number(a.MonthlyContribution.String()), "annualAppreciationRate": a.AnnualGrowthRate}
+		return map[string]any{"initialValue": documentUSD(a.Initial), "monthlyContribution": documentUSD(a.MonthlyContribution), "annualAppreciationRate": a.AnnualGrowthRate}
 	}
-	return json.Marshal(map[string]any{
+	doc := map[string]any{
 		"age": p.Age, "retirementAge": p.RetirementAge, "years": p.Years, "lifeExpectancy": p.LifeExpectancy,
-		"desiredAnnualSpend": json.Number(p.AnnualSpending.String()), "safeWithdrawalRate": p.WithdrawalRate,
+		"desiredAnnualSpend": documentUSD(p.AnnualSpending), "safeWithdrawalRate": p.WithdrawalRate,
 		"inflationRate": p.InflationRate, "stocks": account(p.Stocks), "cash": account(p.Cash),
-	})
+	}
+	p.addAssets(doc)
+	b, err := json.Marshal(doc)
+	return b, contractjson.Invalid(err)
 }
 
 // MonthBalance uses month 0 for opening balances and month N for the Nth projection.

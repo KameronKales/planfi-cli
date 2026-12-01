@@ -244,6 +244,11 @@ type OpeningCashRecord struct {
 	Revision string `json:"revision"`
 }
 
+func (r *OpeningCashRecord) UnmarshalJSON(b []byte) error {
+	type fields OpeningCashRecord
+	return contractjson.Object(b, (*fields)(r))
+}
+
 // EntryRecord contains all editable schedule fields and their current revision.
 type EntryRecord struct {
 	Entry    Entry  `json:"entry"`
@@ -251,10 +256,10 @@ type EntryRecord struct {
 }
 
 // BudgetRecords contains editable Budget inputs from one read.
-// OpeningCash is nil when the household has no starting observation.
+// OpeningCash is unknown until the household records a starting balance.
 type BudgetRecords struct {
-	OpeningCash *OpeningCashRecord `json:"openingCash"`
-	Entries     []EntryRecord      `json:"entries"`
+	OpeningCash Observation[OpeningCashRecord] `json:"openingCash"`
+	Entries     []EntryRecord                  `json:"entries"`
 }
 
 // BudgetRecords reads opening cash and user-editable scheduled entries, with their revisions.
@@ -266,7 +271,7 @@ func (h *Household) BudgetRecords(ctx context.Context) (BudgetRecords, error) {
 		}
 		out := BudgetRecords{Entries: make([]EntryRecord, 0, len(p.Entries))}
 		if b := p.Balance; b != nil {
-			out.OpeningCash = &OpeningCashRecord{b.Date, USDFromCents(b.Cents), b.Revision}
+			out.OpeningCash = Observation[OpeningCashRecord]{OpeningCashRecord{b.Date, USDFromCents(b.Cents), b.Revision}, true}
 		}
 		for _, e := range p.Entries {
 			// Booked card statements have their own command and revision lifecycle.

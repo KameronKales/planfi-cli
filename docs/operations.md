@@ -104,7 +104,7 @@ Use `planning.Open(ctx, path)` to obtain `h` and call `h.Close()` when finished.
 echo '{}' | planfi --json --db household.sqlite ops budget-records
 ```
 
-The list covers scheduled income and expenses. Booked card statements use the separate Budget statement commands. Each item in `result.entries` contains `entry` and `revision` and can be edited and sent directly to `save-entry`. The optional opening observation appears under `openingCash` with `date`, `amount` and `revision`. A null opening observation means the household has not set one. A recorded zero has an amount of `"0.00"`.
+The list covers scheduled income and expenses. Booked card statements use the separate Budget statement commands. Each item in `result.entries` contains `entry` and `revision` and can be edited and sent directly to `save-entry`. An empty household returns `"openingCash":{"status":"unknown"}`. Once recorded, the shape is `{"status":"known","value":{"date":"2024-02-01","amount":{"currency":"USD","amount":"0.00"},"revision":"…"}}`. In Go, `record, known := records.OpeningCash.Value()` distinguishes a missing observation from a recorded zero. When upgrading from rc.10, replace a nil or JSON null check with this presence check, and read the record under `value`. The JSON envelope remains version 1.
 
 In a Go editor, use the revision from the user's original read. On conflict, reload the record, show the current values and let the user resolve their edits before saving again.
 
@@ -128,7 +128,7 @@ On success, retain the new revision for the next edit. On conflict, the caller r
 
 On success the CLI exits 0 and writes one `{"apiVersion":1,"ok":true,"result":...}` object to stdout. Failures exit 1 and carry `error.code` and `error.message`. The typed operations require the fields shown in the example and reject explicit nulls, duplicate keys, unknown input fields and trailing documents. Go returns errors and supports `errors.Is` for revision conflicts, missing scenarios and canceled contexts. Forecasts check cancellation at operation boundaries. For `ops` responses, `invalid_input` identifies a rejected request, `revision_conflict` an outdated Budget write, `already_exists` a duplicate scenario, `not_found` a missing scenario, `incompatible_version` an unsupported forecast receipt and `canceled` a canceled operation. Other failures use `command_failed`.
 
-Use `ops` for the typed money contract. Existing `invest forecast`, `budget monthly-overview` and `review` commands continue to emit their original detailed reports, including fractional USD values, integer `_cents` fields or nullable balances where each report specifies them. Advanced plan documents with pensions, property or debt can go into `planning.ForecastDocument` or `h.CreateScenarioDocument` in the original Invest input format. Their Go forecast results still use typed USD. [Integration guide](integration.md)
+Use `ops` for the typed money contract. Existing `invest forecast`, `budget monthly-overview` and `review` commands continue to emit their original detailed reports, including fractional USD values, integer `_cents` fields or nullable balances where each report specifies them. The typed plan accepts one pension, existing debts and owner-occupied homes with optional mortgages. Rental property and other advanced plan documents can go into `planning.ForecastDocument` or `h.CreateScenarioDocument` in the original Invest input format. Their Go forecast results still use typed USD. [Integration guide](integration.md)
 
 ## Recording the version of a result
 
@@ -145,3 +145,25 @@ planfi --json ops replay-forecast < forecast-receipt.json
 ```
 
 The first command writes the raw receipt. When using `--json` at capture, save its `result` object. Replay uses the captured inputs even after a quote, Budget balance or scenario changes. It checks the engine and rules versions and compares every monthly balance. The CLI accepts receipts up to 64 MiB. An application can also use `h.ForecastWithReceipt(ctx, id, months)`, serialize the returned `planning.ForecastReceipt`, and later call `planning.ReplayForecast(ctx, receipt)` without opening a store. A matching result verifies the financial calculation. A signature from a trusted party is a separate requirement for authenticating a receipt's origin.
+
+
+## Add a pension, debt or home to a typed forecast
+
+These optional fields work with both a standalone forecast and a saved scenario. A pension's monthly amount offsets retirement spending from its start age. APR, growth and annual COLA use fractions. Use the outstanding principal and remaining term for an existing mortgage.
+
+```go
+plan.Pension = &planning.Pension{StartAge: 65, Monthly: planning.USDFromCents(100000), AnnualCOLA: 0.02}
+plan.Debts = []planning.Debt{{Name: "Loan", Balance: planning.USDFromCents(500000), APR: 0.06, MinimumPayment: planning.USDFromCents(15000)}}
+plan.Properties = []planning.Property{{
+    Name: "Home", Value: planning.USDFromCents(25000000), AnnualGrowthRate: 0.02,
+    Mortgage: &planning.Mortgage{Principal: planning.USDFromCents(10000000), APR: 0.04, RemainingYears: 15},
+}}
+```
+
+Omit the mortgage on a paid-off home. The CLI uses the same fields in camel case. Run the complete synthetic request from an extracted archive or checkout.
+
+```sh
+planfi --json ops forecast < examples/advanced-plan.json
+```
+
+For existing debts and an owner-occupied mortgage, include the scheduled payments in retirement spending and use contributions after required payments during working years. In the example, $1,000 monthly spending includes $100 principal on each of two zero-interest loans. A $500.25 pension reduces the brokerage draw to $499.75. Debt drops by $200, so net worth moves from $201,800.00 to $201,500.25. The financed vehicle in the [worked cases](financial-cases.md) uses a separate purchase schedule and charges its installment to cash.

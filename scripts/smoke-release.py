@@ -45,6 +45,9 @@ def main():
                     raise ValueError("Packaged math attribution is incomplete")
             exe.write_bytes(bundle.read(exe.name))
             forecast_example = Path(bundle.extract("examples/forecast.py", work))
+            for member in bundle.namelist():
+                if member.startswith("examples/financial-cases/"):
+                    bundle.extract(member, work)
             guide_pages = {Path(name).stem: bundle.read(name).decode("utf-8")
                            for name in bundle.namelist() if name.startswith("docs/") and name.endswith(".md")}
         exe.chmod(0o700)
@@ -71,6 +74,8 @@ def main():
                 raise RuntimeError(f"{cmd[0]} exited {result.returncode}: {result.stderr.strip()}")
             return result.stdout
 
+        subprocess.run([sys.executable, str(work / "examples/financial-cases/verify.py"), str(exe)],
+                       env=env, cwd=home, check=True, timeout=120)
         if run("version").strip() != f"planfi {version}":
             raise ValueError("Executable and archive release versions differ")
         welcome = run("--interactive", body="4\n5\n")
@@ -111,6 +116,9 @@ def main():
             return result["result"]
 
         period = {"month": "2024-02"}
+        empty_records = typed("budget-records", {})
+        if empty_records != {"openingCash": {"status": "unknown"}, "entries": []}:
+            raise ValueError("Missing opening cash must be explicitly unknown")
         if typed("budget-month", period)["closing"] != {"status": "unknown"}:
             raise ValueError("Unknown opening cash became a monetary value")
         def usd(amount):
@@ -118,6 +126,10 @@ def main():
         typed("set-opening-cash", {"date": "2024-02-01", "amount": usd("0.00")})
         if typed("budget-month", period)["closing"] != {"status": "known", "value": usd("0.00")}:
             raise ValueError("Observed zero was lost")
+        recorded = typed("budget-records", {})["openingCash"]
+        if (recorded["status"] != "known" or recorded["value"]["amount"] != usd("0.00")
+                or not recorded["value"]["revision"] or recorded["value"]["date"] != "2024-02-01"):
+            raise ValueError("Recorded opening zero lost its evidence")
         typed("save-entry", {"entry": {"id": "pay", "name": "Pay", "frequency": "once", "kind": "income",
                                        "startDate": "2024-02-29", "amount": usd("1100.07")}})
         sample = json.loads(run("ops", "example"))
