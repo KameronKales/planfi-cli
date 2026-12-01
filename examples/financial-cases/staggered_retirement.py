@@ -31,8 +31,10 @@ def run_case(binary):
 
         return {
             base: call("saved-forecast-summary", scenario=base, months=sample["months"]),
-            "retire-62-62": variation("retire-62-62", {"earners.1.retirementAge": 62}),
-            "retire-62-67": variation("retire-62-67", {"earners.1.retirementAge": 67}),
+            **{
+                f"retire-62-{age}": variation(f"retire-62-{age}", {"earners.1.retirementAge": age})
+                for age in (62, 63, 64, 66, 67)
+            },
             "steady-returns": variation("steady-returns", {"stocks.annualReturns": []}),
             "loss-in-year-two": variation("loss-in-year-two", {"stocks.annualReturns": [0.035, -0.20]}),
             "no-bridge-premium": variation("no-bridge-premium", {"earners.0.healthCoverageBridge.monthlyPremium": usd("0.00")}),

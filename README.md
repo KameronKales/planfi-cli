@@ -55,7 +55,7 @@ Run a 33-year household projection with a first-year stock loss, temporary healt
 planfi ops example staggered-retirement | planfi --json ops forecast-summary
 ```
 
-Retiring at 62 and 65 leaves $67,053.01 of spending unmet in this fictional plan. Changing the second retirement age to 67 funds all 396 months. The example uses the same APIs available to an app. [See the assumptions and reproduce seven comparisons](docs/staggered-retirement.md)
+Retiring at 62 and 65 leaves $67,053.01 of spending unmet in this fictional plan. Changing the second retirement age to 66 funds all 396 months and leaves $48,325.47. The example uses the same APIs available to an app. [See the assumptions and reproduce all ten scenarios](docs/staggered-retirement.md)
 
 ## Start a household
 

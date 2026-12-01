@@ -124,9 +124,9 @@ def main():
             [sys.executable, str(work / "examples/financial-cases/staggered_retirement.py"), str(exe)],
             env=env, cwd=home, timeout=120))
         base = decisions["retire-62-65"]
-        later = decisions["retire-62-67"]
+        later = decisions["retire-62-66"]
         if (base["firstCashDrawMonth"], base["firstShortfallMonth"], base["retirementSpending"]["unmet"]["amount"],
-            later["monthsWithShortfall"], later["closingNetWorth"]["amount"]) != (345, 359, "67053.01", 0, "166515.73"):
+            later["monthsWithShortfall"], later["closingNetWorth"]["amount"]) != (345, 359, "67053.01", 0, "48325.47"):
             raise ValueError("Packaged scenario workflow disagrees with the retirement guide")
         subprocess.run([sys.executable, str(work / "examples/financial-cases/verify.py"), str(exe)],
                        env=env, cwd=home, check=True, timeout=120)

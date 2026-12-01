@@ -1,6 +1,6 @@
 # Can we retire in different years after a stock loss?
 
-Alex and Blair both turn 62 on January 1, 2027. They want retirement spending of $6,000 a month through their 95th birthday. Alex retires immediately. Blair can retire at 62, 65 or 67. Under the assumptions below, working until 67 funds every modeled month. Working until 65 leaves $67,053.01 of spending unpaid.
+Alex and Blair both turn 62 on January 1, 2027. They want retirement spending of $6,000 a month through their 95th birthday. Alex retires immediately. We tried each whole-year retirement age for Blair from 62 through 67. Under the assumptions below, 66 is the earliest that funds every modeled month. Working until 65 leaves $67,053.01 of spending unpaid.
 
 Run the 62/65 case directly from the binary, offline, without setting up Budget or a database.
 
@@ -8,7 +8,7 @@ Run the 62/65 case directly from the binary, offline, without setting up Budget 
 planfi ops example staggered-retirement | planfi --json ops forecast-summary
 ```
 
-Use `ops forecast` in place of `ops forecast-summary` to see all 397 rows, including opening balances. The extracted release includes a Python example that runs the seven comparisons below. It creates a temporary SQLite household, forks the baseline, edits the relevant assumptions with revision checks and asks the engine to compare spending outcomes.
+Use `ops forecast` in place of `ops forecast-summary` to see all 397 rows, including opening balances. The extracted release includes a Python example that runs the ten scenarios below. It creates a temporary SQLite household, forks the baseline, edits the relevant assumptions with revision checks and asks the engine to compare spending outcomes.
 
 ```sh
 python3 examples/financial-cases/staggered_retirement.py ./planfi
@@ -27,7 +27,10 @@ python3 examples/financial-cases/staggered_retirement.py ./planfi
 | Retirement ages | First retirement cash draw | First missed spending | Months with a shortfall | Total unmet | Ending investments and cash |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 62 and 62 | 199 | 213 | 184 | $330,467.56 | $0.00 |
+| 62 and 63 | 239 | 253 | 144 | $257,755.83 | $0.00 |
+| 62 and 64 | 289 | 303 | 94 | $167,987.14 | $0.00 |
 | 62 and 65 | 345 | 359 | 38 | $67,053.01 | $0.00 |
+| 62 and 66 | None | None | 0 | $0.00 | $48,325.47 |
 | 62 and 67 | None | None | 0 | $0.00 | $166,515.73 |
 
 For the 62/65 plan, January 2027 is month 1. During months 1–36 Alex needs $3,650 a month. In month 37 Blair retires and the bridge premium ends, so retirement spending rises to $6,000. Benefits begin in month 97 and cover $4,200 of the monthly requirement. The remaining $1,800 comes from investments and then cash. The first retirement draw on cash occurs in September 2055. The first unpaid spending occurs in November 2056. Of $2,291,400 required across all retired months, $2,224,346.99 is funded.
