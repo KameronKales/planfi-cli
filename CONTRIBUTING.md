@@ -10,6 +10,8 @@ go build -o planfi ./cmd/planfi
 
 For a map of the codebase and focused feature tests, read [AGENTS.md](AGENTS.md). In a Git checkout, run `npm run lint:agents` to check that guide with the pinned agnix linter.
 
+Start every change with the [ticket-to-PR shipping workflow](https://github.com/KameronKales/planfi-cli/blob/main/.agents/skills/planfi-ship-work/SKILL.md). It covers acceptance criteria, implementation, tests, offline documentation, the companion website and pull requests.
+
 ## Report a calculation you cannot reproduce
 
 Open a GitHub issue with the PlanFi version, the command, a small synthetic input and the expected and observed results. For tax or historical-data discrepancies, include the year, jurisdiction or dataset edition and the source you checked. Use invented balances and names in examples. For a feature request, describe the financial decision you are trying to make and the output your household or app needs.
