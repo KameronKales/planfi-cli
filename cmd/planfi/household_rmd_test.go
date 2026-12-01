@@ -1,0 +1,114 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+func TestHouseholdIRALedger(t *testing.T) {
+	c := isolatedCLI(t)
+	raw, err := os.ReadFile("../../examples/household-rmd.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan planning.Plan
+	if err = json.Unmarshal(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := planning.Forecast(t.Context(), plan, 13)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, _ := json.Marshal(map[string]any{"plan": plan, "months": 13})
+	var wire []planning.MonthBalance
+	if err = json.Unmarshal(operationResult(t, c, string(request), "ops", "forecast"), &wire); err != nil {
+		t.Fatal(err)
+	}
+	if len(wire) != len(rows) || len(rows) != 14 {
+		t.Fatal("unexpected projection horizon")
+	}
+	for m, row := range rows {
+		if !row.Equal(wire[m]) {
+			t.Fatalf("Go and CLI disagree in month %d", m)
+		}
+		flow := row.RMD
+		if flow == nil || flow.Gross.Cents() != flow.FederalTax.Cents()+flow.Spending.Cents()+flow.CashDeposit.Cents() {
+			t.Fatalf("unreconciled month %d: %+v", m, flow)
+		}
+		// Annual balances, federal tax and twelve monthly draws are calculated by hand.
+		cash, ira, gross := 0, 26500000, 0
+		if m > 0 {
+			cash = 880000 - 50000*m
+			ira = 25500000
+		}
+		if m == 1 || m == 13 {
+			gross = 1000000
+		}
+		if m == 13 {
+			cash += 880000
+			ira -= 1000000
+		}
+		if row.Cash.Cents() != int64(cash) || flow.AccountBalance.Cents() != int64(ira) || flow.Gross.Cents() != int64(gross) || row.NetWorth.Cents() != int64(cash+ira) {
+			t.Fatalf("month %d: %+v", m, row)
+		}
+	}
+	annual := operationResult(t, c, string(raw), "invest", "forecast", "-")
+	var report struct {
+		Data struct {
+			Summary []struct {
+				N map[string]float64 `json:"_num"`
+			}
+		}
+	}
+	if err = json.Unmarshal(annual, &report); err != nil {
+		t.Fatal(err)
+	}
+	y := report.Data.Summary[1].N
+	if y["rmdGross"] != 10000 || y["rmdFederalTax"] != 1200 || y["rmdSpending"] != 500 || y["rmdCashDeposit"] != 8300 || y["totalNetWorth"] != 257800 {
+		t.Fatal(y)
+	}
+	// A second owner born in 1960 first distributes in 2035. Its prior
+	// December 31 balance includes a full year of compound growth.
+	plan.HouseholdRMD.FirstCalendarYear = 2034
+	plan.HouseholdRMD.Accounts = []planning.HouseholdIRA{{BirthYear: 1960, PriorDecemberBalance: planning.USDFromCents(24600000), AnnualReturn: 0.1}}
+	rows, err = planning.Forecast(t.Context(), plan, 13)
+	if err != nil || rows[1].RMD.Gross.Cents() != 0 || rows[13].RMD.Gross.Cents() != 1100000 {
+		t.Fatal("cohort eligibility or prior December balance", err)
+	}
+}
+
+func TestNestedErrorPointers(t *testing.T) {
+	c := isolatedCLI(t)
+	original := `{"date":"2026-01-01","amount":{"currency":"USD","amount":"0.00"}}`
+	c.must(original, "--json", "ops", "set-opening-cash")
+	for _, tc := range []struct{ op, body, pointer string }{
+		{"set-opening-cash", `{"date":"2026-01-01","amount":{"currency":"USD","amount":"10.007"}}`, "/amount/amount"},
+		{"set-opening-cash", `{"date":"2026-01-01","amount":{"currency":"GBP","amount":"0"}}`, "/amount/currency"},
+		{"set-opening-cash", `{"date":"2026-01-01","amount":{"currency":"USD"}}`, "/amount/amount"},
+		{"set-opening-cash", `{"a~/b":false}`, "/a~0~1b"},
+		{"project-cash-calendar", `{"month":"2026-01","reserveFloor":{"currency":"USD","amount":"0"},"entries":[{"id":"a","name":"A","kind":"income","startDate":"2026-01-01","frequency":"once","amount":{"currency":"USD","amount":"1"}},{"id":"b","name":"B","kind":"income","startDate":"2026-01-01","frequency":"once","amount":{"currency":"USD","amount":"2.001"}}]}`, "/entries/1/amount/amount"},
+		{"forecast", `{"plan":{"stocks":{"initialValue":{"amount":"0.001","currency":"USD"}}},"months":1}`, "/plan/stocks/initialValue/amount"},
+	} {
+		output, err := c.call(tc.body, "--json", "ops", tc.op)
+		if err == nil {
+			t.Fatal("accepted invalid request")
+		}
+		var response struct {
+			Error struct{ Code, Pointer string }
+		}
+		if json.Unmarshal([]byte(output), &response) != nil || response.Error.Pointer != tc.pointer || response.Error.Code != "invalid_input" {
+			t.Fatalf("%s: %s", tc.pointer, output)
+		}
+	}
+	var q planning.CashCalendarRequest
+	err := json.Unmarshal([]byte(`{"month":"2026-01","reserveFloor":{"amount":"7.003","currency":"USD"},"entries":[]}`), &q)
+	ptr, ok := planning.InputPointer(fmt.Errorf("request: %w", err))
+	if !ok || ptr != "/reserveFloor/amount" || !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("wrapped Go error %v, %q", err, ptr)
+	}
+}

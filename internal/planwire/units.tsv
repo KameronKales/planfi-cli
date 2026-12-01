@@ -446,6 +446,11 @@ householdCashFlow.stateFlatRateOverride	number
 householdCashFlow.taxYear	number
 householdCashFlow.taxableContributions	usd
 householdCashFlow.utilities	usd
+householdRmd.accounts[].annualReturn	number
+householdRmd.accounts[].birthYear	number
+householdRmd.accounts[].priorDecemberBalance	usd
+householdRmd.firstCalendarYear	number
+householdRmd.otherOrdinaryIncome	usd
 householdSavings.averageEffectiveTaxRate	number
 householdSavings.fixedMonthlyCash	usd
 householdSavings.fixedMonthlyStocks	usd

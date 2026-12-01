@@ -23,6 +23,9 @@ var retireAndBuy string
 //go:embed one-year-stock-loss.json
 var oneYearStockLoss string
 
+//go:embed household-rmd.json
+var householdRMD string
+
 //go:embed staggered-retirement.json
 var staggeredRetirement string
 
@@ -49,6 +52,7 @@ func ForecastExamples() []ForecastExample {
 		{"care-and-debt", "Follow an uninsured care episode, an owner-occupied mortgage and a consumer loan through three months without wages.", careAndDebt},
 		{"mortgage-and-pension", "Project 12 months of retirement spending with a pension, a mortgaged home and a separate loan.", mortgageAndPension},
 		{"one-year-stock-loss", "Project a 20% stock loss over one year with flat cash and no new contributions.", forecastRequest(oneYearStockLoss, 12)},
+		{"household-rmd", "Trace a traditional IRA distribution into federal tax, retirement spending and cash.", forecastRequest(householdRMD, 12)},
 		{"staggered-retirement", "Compare retirement dates with a first-year stock loss, temporary coverage and delayed benefits through age 95.", forecastRequest(staggeredRetirement, 396)},
 		{"retire-and-buy", "Finance a car at retirement in month 12 and see the first loan payment and retirement withdrawal in month 13.", forecastRequest(retireAndBuy, 13)},
 	}

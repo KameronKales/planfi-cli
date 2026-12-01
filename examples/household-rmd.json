@@ -1,0 +1,52 @@
+{
+  "age": 73,
+  "retirementAge": 73,
+  "years": 3,
+  "lifeExpectancy": 90,
+  "desiredAnnualSpend": {
+    "currency": "USD",
+    "amount": "6000"
+  },
+  "safeWithdrawalRate": 0.04,
+  "inflationRate": 0,
+  "stocks": {
+    "initialValue": {
+      "currency": "USD",
+      "amount": "0"
+    },
+    "monthlyContribution": {
+      "currency": "USD",
+      "amount": "0"
+    },
+    "annualAppreciationRate": 0
+  },
+  "cash": {
+    "initialValue": {
+      "currency": "USD",
+      "amount": "0"
+    },
+    "monthlyContribution": {
+      "currency": "USD",
+      "amount": "0"
+    },
+    "annualAppreciationRate": 0
+  },
+  "householdRmd": {
+    "firstCalendarYear": 2026,
+    "filingStatus": "single",
+    "otherOrdinaryIncome": {
+      "currency": "USD",
+      "amount": "55000"
+    },
+    "accounts": [
+      {
+        "birthYear": 1953,
+        "annualReturn": 0,
+        "priorDecemberBalance": {
+          "currency": "USD",
+          "amount": "265000"
+        }
+      }
+    ]
+  }
+}

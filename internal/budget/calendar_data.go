@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
@@ -16,7 +17,7 @@ func CashSchedule(ctx context.Context, opening *Balance, entries []Entry) (Plan,
 	var p Plan
 	if opening != nil {
 		if err := opening.validate(); err != nil {
-			return Plan{}, contractjson.Invalid(fmt.Errorf("openingCash: %w", err))
+			return Plan{}, contractjson.At("openingCash", fmt.Errorf("openingCash: %w", err))
 		}
 		p.Balance = &SavedBalance{Balance: *opening}
 	}
@@ -26,7 +27,7 @@ func CashSchedule(ctx context.Context, opening *Balance, entries []Entry) (Plan,
 			return Plan{}, err
 		}
 		if err := e.validate(); err != nil {
-			return Plan{}, contractjson.Invalid(fmt.Errorf("entries[%d]: %w", i, err))
+			return Plan{}, contractjson.At("entries", contractjson.At(strconv.Itoa(i), fmt.Errorf("entries[%d]: %w", i, err)))
 		}
 		if ids[e.ID] {
 			return Plan{}, contractjson.Invalid(fmt.Errorf("entries[%d]: duplicate ID %q", i, e.ID))
@@ -52,14 +53,14 @@ type CalendarWindow struct {
 func ProjectCalendarWindow(ctx context.Context, p Plan, month, throughMonth string) (CalendarWindow, error) {
 	first, err := date(month + "-01")
 	if err != nil {
-		return CalendarWindow{}, contractjson.Invalid(errors.New("month must be YYYY-MM from 1900 through 2199"))
+		return CalendarWindow{}, contractjson.At("month", errors.New("month must be YYYY-MM from 1900 through 2199"))
 	}
 	if throughMonth == "" {
 		throughMonth = month
 	}
 	last, err := date(throughMonth + "-01")
 	if err != nil || last.Before(first) || last.After(first.AddDate(0, 120, 0)) {
-		return CalendarWindow{}, contractjson.Invalid(errors.New("throughMonth must be a valid calendar month within 120 months after month"))
+		return CalendarWindow{}, contractjson.At("throughMonth", errors.New("throughMonth must be a valid calendar month within 120 months after month"))
 	}
 	end := last.AddDate(0, 1, -1)
 	window := CalendarWindow{Start: first, End: end, Closes: make(map[string]MonthClose)}

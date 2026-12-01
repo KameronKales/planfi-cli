@@ -3,6 +3,7 @@ package budget
 import (
 	"errors"
 	"fmt"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"regexp"
 	"sort"
 	"strings"
@@ -83,57 +84,60 @@ func date(s string) (time.Time, error) {
 }
 func (b Balance) validate() error {
 	if _, err := date(b.Date); err != nil {
-		return err
+		return contractjson.At("date", err)
 	}
 	if b.Cents < -maxAmount || b.Cents > maxAmount {
-		return errors.New("opening cash is outside the supported range")
+		return contractjson.At("amount", errors.New("opening cash is outside the supported range"))
 	}
 	return nil
 }
 func (e Entry) validate() error {
-	if !slug.MatchString(e.ID) || strings.TrimSpace(e.Name) == "" || len(e.Name) > 160 {
-		return errors.New("provide a lowercase slug ID and a name of 1–160 bytes")
+	if !slug.MatchString(e.ID) {
+		return contractjson.At("id", errors.New("provide a lowercase slug ID"))
+	}
+	if strings.TrimSpace(e.Name) == "" || len(e.Name) > 160 {
+		return contractjson.At("name", errors.New("provide a lowercase slug ID and a name of 1–160 bytes"))
 	}
 	if e.Kind != "income" && e.Kind != "expense" {
-		return errors.New("kind must be income or expense")
+		return contractjson.At("kind", errors.New("kind must be income or expense"))
 	}
 	if e.Amount <= 0 || e.Amount > maxAmount {
-		return errors.New("amount_cents must be positive and at most 10 billion cents")
+		return contractjson.At("amount", errors.New("amount_cents must be positive and at most 10 billion cents"))
 	}
 	if e.CardID != "" && (!slug.MatchString(e.CardID) || e.Kind != "expense" || e.Frequency != "monthly") {
-		return errors.New("card_id requires a monthly expense and a valid saved card ID")
+		return contractjson.At("cardId", errors.New("card_id requires a monthly expense and a valid saved card ID"))
 	}
 	if e.Category != "" && !slug.MatchString(e.Category) {
-		return errors.New("category must be a lowercase slug")
+		return contractjson.At("category", errors.New("category must be a lowercase slug"))
 	}
 	switch e.Frequency {
 	case "once", "monthly":
 	case "biweekly", "semimonthly":
 		if e.Kind != "income" {
-			return errors.New("biweekly and semimonthly are income schedules")
+			return contractjson.At("frequency", errors.New("biweekly and semimonthly are income schedules"))
 		}
 	default:
-		return errors.New("unsupported frequency")
+		return contractjson.At("frequency", errors.New("unsupported frequency"))
 	}
 	if e.Frequency == "semimonthly" {
 		if len(e.PayDays) != 2 || e.PayDays[0] < 1 || e.PayDays[1] > 31 || e.PayDays[0] >= e.PayDays[1] {
-			return errors.New("provide two ascending pay_days from 1 to 31")
+			return contractjson.At("payDays", errors.New("provide two ascending pay_days from 1 to 31"))
 		}
 	} else if len(e.PayDays) != 0 {
-		return errors.New("pay_days is for semimonthly income")
+		return contractjson.At("payDays", errors.New("pay_days is for semimonthly income"))
 	}
 	if e.PreviousWeekday && e.Frequency != "monthly" && e.Frequency != "semimonthly" {
-		return errors.New("previous_weekday requires a monthly or semimonthly schedule")
+		return contractjson.At("previousWeekday", errors.New("previous_weekday requires a monthly or semimonthly schedule"))
 	}
 	if _, err := date(e.Start); err != nil {
-		return err
+		return contractjson.At("startDate", err)
 	}
 	if e.End != "" {
 		if _, err := date(e.End); err != nil {
-			return err
+			return contractjson.At("endDate", err)
 		}
 		if e.End < e.Start {
-			return errors.New("end_date precedes start_date")
+			return contractjson.At("endDate", errors.New("end_date precedes start_date"))
 		}
 	}
 	return nil

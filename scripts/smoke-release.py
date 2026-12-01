@@ -16,7 +16,7 @@ def check_forecast_examples(run, home):
     catalog = json.loads(run("ops", "examples"))
     if json.loads(run("--json", "ops", "examples"))["result"] != catalog:
         raise ValueError("Plain and JSON example catalogs differ")
-    expected = {"care-and-debt": (3, "187090.10"), "monthly-saving": (12, "36187.26"), "mortgage-and-pension": (12, "198203.00"),
+    expected = {"household-rmd": (12, "257800.00"), "care-and-debt": (3, "187090.10"), "monthly-saving": (12, "36187.26"), "mortgage-and-pension": (12, "198203.00"),
                 "retire-and-buy": (13, "5900.00"), "one-year-stock-loss": (12, "25000.00"),
                 "staggered-retirement": (396, "0.00")}
     if sorted(entry["name"] for entry in catalog) != sorted(expected):

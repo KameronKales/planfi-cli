@@ -131,7 +131,7 @@ func withHousehold(ctx context.Context, path string, fn func(*planning.Household
 	return fn(h)
 }
 
-func typedOperation(ctx context.Context, path, op string, raw []byte) (any, error) {
+func typedOperation(ctx context.Context, path, op string, raw []byte) (result any, failure error) {
 	switch op {
 	case "forecast", "forecast-summary", "validate-forecast":
 		document, requestedMonths, err := planwire.Unwrap(raw)
@@ -140,6 +140,11 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (any, erro
 		}
 		months := 12
 		if requestedMonths != nil {
+			defer func() {
+				if _, ok := planning.InputPointer(failure); ok {
+					failure = contractjson.At("plan", failure)
+				}
+			}()
 			months = *requestedMonths
 		}
 		if op == "validate-forecast" {
@@ -236,6 +241,9 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (any, erro
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
 			r, err := h.SaveEntry(ctx, q.Entry, q.Revision)
+			if _, ok := planning.InputPointer(err); ok {
+				err = contractjson.At("entry", err)
+			}
 			return revisionReceipt{r}, err
 		})
 	case "list-scenarios":
@@ -290,6 +298,9 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (any, erro
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
 			err := h.CreateScenarioDocument(ctx, q.Scenario, q.Plan)
+			if _, ok := planning.InputPointer(err); ok {
+				err = contractjson.At("plan", err)
+			}
 			return scenarioRevisionRequest{q.Scenario, 1}, err
 		})
 	default:

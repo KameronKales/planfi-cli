@@ -256,3 +256,11 @@ Use `ops list-scenarios` to discover scenario IDs and revisions. Fetch a plan, f
 The `loanArrears` object in `forecast-summary` and each `compare-plans` scenario reports the first past-due month, peak past-due USD balance and closing past-due USD balance. A later cure preserves the first month and peak. See [how loan arrears relate to spending coverage](spending-funding.md#read-loan-arrears-alongside-spending-coverage).
 
 Read `retirementSpending` and `workingCareSpending` on each forecast row or request `ops forecast-summary` for totals and the first missed month in each category. Use `ops compare-plans` for a full decision report on two supplied plans. Use `ops compare-scenarios` to compare saved assumptions and current household data over the same horizon. [Monthly spending and decision contracts](spending-funding.md) · [Saved scenario lifecycle](scenario-workflow.md) · [Staggered retirement after a 20% loss](staggered-retirement.md)
+
+## Locate an invalid field
+
+For a field-specific failure, read the optional `error.pointer` as an RFC 6901 JSON Pointer into the submitted request. For example, submitting `{"date":"2026-01-01","amount":{"currency":"USD","amount":"10.007"}}` to `set-opening-cash` returns `invalid_input` with `pointer: "/amount/amount"`. An invalid second entry can point to `/entries/1/amount/amount`. Bare and wrapped forecast inputs use their respective roots. Preserve the error message for display and handle errors without a pointer at the form level. Existing schema errors may also carry the original display-oriented `path`.
+
+In Go use `pointer, ok := planning.InputPointer(err)`. The accessor supports wrapped errors. Use `errors.Is(err, planning.ErrInvalidInput)` to classify rejected inputs.
+
+The optional `MonthBalance.RMD` (JSON `rmd`) carries exact USD fields when a household elects traditional IRA distributions. See the [worked distribution and tax ledger](invest.md#fund-retirement-spending-with-required-distributions).

@@ -17,10 +17,11 @@ import (
 
 // MonthBalance uses month 0 for opening balances and month N for the Nth projection.
 type MonthBalance struct {
-	Month          int `json:"month"`
-	NetWorth       USD `json:"netWorth"`
-	LiquidNetWorth USD `json:"liquidNetWorth"`
-	Cash           USD `json:"cash"`
+	RMD            *DistributionFunding `json:"rmd,omitempty"`
+	Month          int                  `json:"month"`
+	NetWorth       USD                  `json:"netWorth"`
+	LiquidNetWorth USD                  `json:"liquidNetWorth"`
+	Cash           USD                  `json:"cash"`
 	// DebtBalance includes property mortgages, other modeled debts and unpaid move tax.
 	DebtBalance USD `json:"debtBalance"`
 	// MortgageArrears is the past-due portion already included in DebtBalance.
@@ -32,6 +33,19 @@ type MonthBalance struct {
 	RetirementSpending SpendingFunding `json:"retirementSpending"`
 	// WorkingCareSpending is the working share of explicitly modeled care costs and policy premiums.
 	WorkingCareSpending SpendingFunding `json:"workingCareSpending"`
+}
+
+// DistributionFunding reconciles a month of separately modeled traditional IRA assets.
+type DistributionFunding struct {
+	AccountBalance USD `json:"accountBalance"`
+	Gross          USD `json:"gross"`
+	FederalTax     USD `json:"federalTax"`
+	Spending       USD `json:"spending"`
+	CashDeposit    USD `json:"cashDeposit"`
+}
+
+func sameDistribution(a, b *DistributionFunding) bool {
+	return a == b || (a != nil && b != nil && *a == *b)
 }
 
 // DebtService reports end-of-period balances and cash flows for modeled consumer debts.
@@ -54,7 +68,7 @@ type PurchaseLoan struct {
 
 // Equal compares the reported balances and each purchase loan in plan order.
 func (r MonthBalance) Equal(other MonthBalance) bool {
-	return r.Month == other.Month && r.NetWorth == other.NetWorth &&
+	return sameDistribution(r.RMD, other.RMD) && r.Month == other.Month && r.NetWorth == other.NetWorth &&
 		r.LiquidNetWorth == other.LiquidNetWorth && r.Cash == other.Cash &&
 		r.DebtService == other.DebtService && r.DebtBalance == other.DebtBalance && r.MortgageArrears == other.MortgageArrears && r.RetirementSpending == other.RetirementSpending && r.WorkingCareSpending == other.WorkingCareSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
 }
@@ -77,6 +91,16 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 	result, err := balances(row.Numeric, index)
 	if err != nil {
 		return MonthBalance{}, err
+	}
+	if row.Numeric["rmdAccountBalance"] != nil {
+		flow := new(DistributionFunding)
+		for key, dst := range map[string]*USD{"rmdAccountBalance": &flow.AccountBalance, "rmdGross": &flow.Gross, "rmdFederalTax": &flow.FederalTax, "rmdSpending": &flow.Spending, "rmdCashDeposit": &flow.CashDeposit} {
+			*dst, err = rowMoney(row.Numeric, key)
+			if err != nil {
+				return MonthBalance{}, err
+			}
+		}
+		result.RMD = flow
 	}
 	debt := row.Numeric["debtBalance"]
 	if debt == nil {
@@ -264,7 +288,7 @@ func project(ctx context.Context, plan json.RawMessage, months int, history engi
 
 func validateMonths(months int) error {
 	if months < 1 || months > 1440 {
-		return contractjson.Invalid(errors.New("months must be between 1 and 1440"))
+		return contractjson.At("months", errors.New("months must be between 1 and 1440"))
 	}
 	return nil
 }

@@ -181,6 +181,9 @@ func (c Config) Run(ctx context.Context, args []string, in io.Reader, out io.Wri
 		if errors.As(err, &inputError) && inputError.Path != "" {
 			detail["path"] = inputError.Path
 		}
+		if pointer, ok := planning.InputPointer(err); ok {
+			detail["pointer"] = pointer
+		}
 		response["error"] = detail
 	}
 	if writeErr := json.NewEncoder(out).Encode(response); writeErr != nil {

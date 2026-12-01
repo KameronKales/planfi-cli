@@ -56,13 +56,13 @@ func (m *USD) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	if w.Currency != "USD" {
-		return contractjson.Invalid(fmt.Errorf("expected currency USD, got %q", w.Currency))
+		return contractjson.At("currency", fmt.Errorf("expected currency USD, got %q", w.Currency))
 	}
 	v, err := ParseUSD(w.Amount)
 	if err == nil {
 		*m = v
 	}
-	return err
+	return contractjson.At("amount", err)
 }
 
 // projectedUSD quantizes the engine's shortest round-trip decimal once, at the
@@ -118,3 +118,7 @@ func observed(cents *int64) Balance {
 	}
 	return Balance{USDFromCents(*cents), true}
 }
+
+// InputPointer locates a field-specific input error using RFC 6901 JSON Pointer.
+// The boolean is false for errors without a specific request field.
+func InputPointer(err error) (string, bool) { return contractjson.Pointer(err) }

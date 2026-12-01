@@ -124,7 +124,7 @@ func calendarFor(ctx context.Context, p budget.Plan, month, throughMonth string,
 		return CashCalendar{}, err
 	}
 	if floor.cents < 0 {
-		return CashCalendar{}, contractjson.Invalid(errors.New("reserveFloor must be nonnegative"))
+		return CashCalendar{}, contractjson.At("reserveFloor", errors.New("reserveFloor must be nonnegative"))
 	}
 	window, err := budget.ProjectCalendarWindow(ctx, p, month, throughMonth)
 	if err != nil {

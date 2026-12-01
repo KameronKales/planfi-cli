@@ -1,0 +1,59 @@
+name: Anonymous public install rehearsal
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Released version to verify against the current Homebrew formula (without v)
+        required: true
+        type: string
+
+permissions: {}
+jobs:
+  install:
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ inputs.version }}
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+      GOPROXY: https://proxy.golang.org
+      GOSUMDB: sum.golang.org
+      GOPRIVATE: ''
+      HOMEBREW_NO_ANALYTICS: '1'
+    steps:
+      - name: Verify anonymous repository and release access
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          curl -qfsSL https://api.github.com/repos/KameronKales/planfi-cli | jq -e '.private == false and .homepage == "https://planfi.app"'
+          curl -qfsSL https://api.github.com/repos/KameronKales/homebrew-tap | jq -e '.private == false'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Install the ZIP, Go command and Homebrew formula without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN HOMEBREW_GITHUB_API_TOKEN
+          export GOBIN="$RUNNER_TEMP/go-bin" PLANFI_DB="$RUNNER_TEMP/synthetic.sqlite"
+          arch=$(uname -m)
+          [[ "$arch" != x86_64 ]] || arch=amd64
+          asset="planfi-${VERSION}-darwin-${arch}.zip"
+          base="https://github.com/KameronKales/planfi-cli/releases/download/v$VERSION"
+          curl -qfsSLO "$base/$asset"
+          curl -qfsSLO "$base/SHA256SUMS"
+          awk -v name="$asset" '$2 == name {print; count++} END {exit count != 1}' SHA256SUMS > selected.sha256
+          shasum -a 256 -c selected.sha256
+          unzip -q "$asset" -d "$RUNNER_TEMP/from-zip"
+          go install "github.com/KameronKales/planfi-cli/cmd/planfi@v$VERSION"
+          brew tap KameronKales/tap
+          brew trust --formula kameronkales/tap/planfi
+          brew install KameronKales/tap/planfi
+          for binary in "$RUNNER_TEMP/from-zip/planfi" "$GOBIN/planfi" "$(brew --prefix planfi)/bin/planfi"; do
+            [[ "$("$binary" version)" == "planfi $VERSION" ]]
+            "$binary" invest example plan | "$binary" --json ops forecast > result.json
+            jq -e '.ok and (.result | length == 13) and .result[12].netWorth == {"currency":"USD","amount":"36187.26"}' result.json
+          done

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"strconv"
 	"strings"
 )
 
@@ -30,10 +31,14 @@ func Object(data []byte, dst any) error {
 func decodeObject(data []byte, dst any) error {
 	t := reflect.TypeOf(dst).Elem()
 	fields := make(map[string]bool, t.NumField())
+	index := make(map[string]int, t.NumField())
+	value := reflect.New(t).Elem()
+	value.Set(reflect.ValueOf(dst).Elem())
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
 		fields[name] = opts != "omitempty"
+		index[name] = i
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
@@ -46,7 +51,7 @@ func decodeObject(data []byte, dst any) error {
 		}
 		key, ok := tok.(string)
 		if _, exists := fields[key]; !ok || !exists {
-			return fmt.Errorf("unknown or repeated field %q", key)
+			return At(key, fmt.Errorf("unknown or repeated field %q", key))
 		}
 		delete(fields, key)
 		var raw json.RawMessage
@@ -54,16 +59,26 @@ func decodeObject(data []byte, dst any) error {
 			return err
 		}
 		if string(raw) == "null" {
-			return fmt.Errorf("%s cannot be null", key)
+			return At(key, fmt.Errorf("%s cannot be null", key))
 		}
+		if err := decodeField(raw, value.Field(index[key])); err != nil {
+			return At(key, err)
+		}
+	}
+	if _, err := d.Token(); err != nil {
+		return err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return errors.New("expected one JSON document")
 	}
 	for i := 0; i < t.NumField(); i++ {
 		key, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
 		if fields[key] {
-			return fmt.Errorf("missing required field %q", key)
+			return At(key, fmt.Errorf("missing required field %q", key))
 		}
 	}
-	return json.Unmarshal(data, dst)
+	reflect.ValueOf(dst).Elem().Set(value)
+	return nil
 }
 
 // ReadValue decodes exactly one JSON value and rejects duplicate object keys.
@@ -101,11 +116,11 @@ func readValue(d *json.Decoder, depth int) (any, error) {
 				return nil, errors.New("invalid object key")
 			}
 			if _, found := m[key]; found {
-				return nil, fmt.Errorf("duplicate field %q", key)
+				return nil, At(key, fmt.Errorf("duplicate field %q", key))
 			}
 			m[key], err = readValue(d, depth+1)
 			if err != nil {
-				return nil, err
+				return nil, At(key, err)
 			}
 		}
 		_, err = d.Token()
@@ -115,7 +130,7 @@ func readValue(d *json.Decoder, depth int) (any, error) {
 		for d.More() {
 			v, err := readValue(d, depth+1)
 			if err != nil {
-				return nil, err
+				return nil, At(strconv.Itoa(len(a)), err)
 			}
 			a = append(a, v)
 		}

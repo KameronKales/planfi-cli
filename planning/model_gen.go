@@ -102,6 +102,7 @@ type Plan struct {
 	InsightsConfig         *InsightsConfig         `json:"insightsConfig,omitempty"`
 	TaxOptimization        *TaxOptimization        `json:"taxOptimization,omitempty"`
 	HouseholdShape         *HouseholdShape         `json:"householdShape,omitempty"`
+	HouseholdRMD           *HouseholdRMD           `json:"householdRmd,omitempty"`
 }
 
 type AccountBalances struct {
@@ -1215,6 +1216,19 @@ type HouseholdCashFlow struct {
 	TaxableContributions       *USD          `json:"taxableContributions,omitempty"`
 	FireRequiredSavingsRatePct *float64      `json:"fireRequiredSavingsRatePct,omitempty"`
 	TaxYear                    *float64      `json:"taxYear,omitempty"`
+}
+
+type HouseholdIRA struct {
+	BirthYear            Integer `json:"birthYear"`
+	PriorDecemberBalance USD     `json:"priorDecemberBalance"`
+	AnnualReturn         float64 `json:"annualReturn"`
+}
+
+type HouseholdRMD struct {
+	FirstCalendarYear   Integer        `json:"firstCalendarYear"`
+	FilingStatus        FilingStatus   `json:"filingStatus"`
+	OtherOrdinaryIncome USD            `json:"otherOrdinaryIncome"`
+	Accounts            []HouseholdIRA `json:"accounts"`
 }
 
 type HouseholdSavings struct {

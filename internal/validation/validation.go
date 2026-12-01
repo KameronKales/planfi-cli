@@ -82,6 +82,20 @@ func init() {
 // error to HTTP 400, independently of the error's more detailed field path.
 type Error struct{ Path, Message string }
 
+// InputPointer translates the schema's field and array indices for API callers.
+func (e *Error) InputPointer() string {
+	if e.Path == "" {
+		return ""
+	}
+	fields := strings.FieldsFunc(e.Path, func(r rune) bool { return r == '.' || r == '[' || r == ']' })
+	var pointer strings.Builder
+	for _, field := range fields {
+		pointer.WriteByte('/')
+		pointer.WriteString(contractjson.Escape(field))
+	}
+	return pointer.String()
+}
+
 func (e *Error) Is(target error) bool { return target == contractjson.ErrInvalidInput }
 
 func (e *Error) Error() string {
@@ -262,6 +276,13 @@ func (p parser) node(id int, v any, present bool, path string) (any, error) {
 			}
 		}
 		if id == schemas.Names["NetWorthInputSchema"] {
+			if rmd, ok := o["householdRmd"].(map[string]any); ok {
+				for i, raw := range rmd["accounts"].([]any) {
+					if raw.(map[string]any)["birthYear"].(float64) > rmd["firstCalendarYear"].(float64) {
+						return nil, invalid(childPath(path, fmt.Sprintf("householdRmd.accounts[%d].birthYear", i)), "owner must be born by the first projection year")
+					}
+				}
+			}
 			if err := resolveBenefitOwners(o, path); err != nil {
 				return nil, err
 			}

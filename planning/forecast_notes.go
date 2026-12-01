@@ -25,7 +25,9 @@ func ForecastNotes(plan Plan) []ForecastNote {
 			notes = append(notes, ForecastNote{"care_policy_comparison", "longTermCare", "The household cash flows use the episode costs, premiums and payable benefits. Discounting, tax and survivor comparisons are available in the specialist analysis.", "long-term-care"})
 		}
 	}
-	if plan.RMD != nil || plan.SpendingStrategy != nil {
+	if plan.HouseholdRMD != nil {
+		notes = append(notes, ForecastNote{"household_ira_distributions", "householdRmd", "Separately entered traditional IRAs distribute each January using the Uniform Lifetime Table. The forecast estimates incremental federal ordinary tax using the bundled schedule, funds retirement spending, and deposits the excess in cash.", "rmd-projection"})
+	} else if plan.RMD != nil || plan.SpendingStrategy != nil {
 		field := "spendingStrategy"
 		if plan.RMD != nil {
 			field = "rmd"

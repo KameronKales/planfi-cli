@@ -73,3 +73,7 @@ ssh-keygen -Y verify -f allowed_signers -I planfi-release -n planfi-release -s S
 ```
 
 Run the checksum check after verifying the signature. The checksum signature authenticates archives to users who trust that project key. macOS Gatekeeper and Windows publisher verification use separate platform credentials. During local testing, the Go-built macOS arm64 binary had an ad-hoc signature. Run the smoke test with `--assess-publisher` on macOS and Windows to require Gatekeeper acceptance or a valid Authenticode signature. Before public distribution, also launch a browser-downloaded archive on a fresh host to exercise the OS download and quarantine experience.
+
+## Rehearse public installation
+
+After the CLI and Homebrew tap are public and the formula points at the intended tag, run the **Anonymous public install rehearsal** workflow on main. Enter the release version without its leading `v`. The job uses a fresh macOS runner, checks the anonymous repository metadata and website link, verifies the ZIP checksum, installs the pinned Go module through the public proxy, and installs the tap formula. Each binary must report the same version and reproduce the README forecast. Keep the successful run URL with the release. During private preview the anonymous repository check is expected to fail.

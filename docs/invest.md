@@ -122,7 +122,7 @@ An embedded historical result uses the displayed month’s balance, assumptions 
 
 The spending strategy sets the household’s consumption target. It uses the selected withdrawal policy and portfolio balance. Turning 73 does not turn a required minimum distribution (RMD) into an additional living expense. For example, a retired household electing a fixed $20,000 annual withdrawal spends $20,000 over a flat year when its portfolio can fund that amount.
 
-Use `planfi invest calculate rmd-projection` to project required distributions and estimated federal tax for an owner’s traditional retirement balance. For a first-year estimate, enter the eligible prior December 31 balance. At age 73, a $265,000 eligible balance divided by 26.5 produces a $10,000 RMD under the Uniform Lifetime Table. A separate taxable brokerage balance is outside that calculation. The household spending projection does not automatically route excess distributions into cash or model the tax on that transfer. [IRS Publication 590-B](https://www.irs.gov/publications/p590b)
+Use `planfi invest calculate rmd-projection` to project required distributions and estimated federal tax for an owner’s traditional retirement balance. For a first-year estimate, enter the eligible prior December 31 balance. At age 73, a $265,000 eligible balance divided by 26.5 produces a $10,000 RMD under the Uniform Lifetime Table. A separate taxable brokerage balance is outside that calculation. To post those transfers and taxes to a household forecast, supply the separate traditional IRA accounts described below. [IRS Publication 590-B](https://www.irs.gov/publications/p590b)
 
 ## Selling tax lots
 
@@ -131,3 +131,15 @@ Run `planfi invest example tax-lots` for a complete sale. Each entry in `lots` d
 Set `ordinaryTaxableIncome` to ordinary taxable income before the sale. The federal estimate taxes a net short-term gain across the applicable income brackets and stacks a net long-term gain above ordinary income and the net taxable short-term gain. For the net investment income tax, supply post-sale `magi` when available. Otherwise the estimate uses ordinary taxable income plus net taxable gains as a proxy. [IRS Publication 505](https://www.irs.gov/publications/p505)
 
 For wash-sale analysis, list substantially identical replacement shares in taxable accounts under `recentPurchases`, with a date, quantity and optionally the total purchase `costBasis` in USD. Supply purchases through 30 days after the sale for a complete window. The calculator matches replacement purchases in acquisition order. Each `replacementAdjustments` row identifies the zero-based purchase index, matched quantity and disallowed loss added to its basis. When a purchase cost is supplied, `adjustedReplacementBasis` reports the adjusted basis of that entire purchase. For example, a $250 disallowed loss and an $800 replacement purchase produce $1,050 basis. Purchases in an IRA or Roth IRA require separate treatment. [IRS Publication 550](https://www.irs.gov/publications/p550)
+
+## Fund retirement spending with required distributions
+
+```sh
+planfi ops example household-rmd | planfi --json ops forecast
+```
+
+The sample starts January 2026 with $265,000 in a traditional IRA, zero cash, zero investment return and $500 monthly spending. The owner turns 73 that year. Dividing the previous December balance by 26.5 produces a $10,000 January distribution. With $55,000 of other ordinary income before the standard deduction, the additional federal tax is $1,200. January spending uses $500 and the remaining $8,300 enters cash. December closes with $255,000 in the IRA and $2,800 in cash. The other income is a tax assumption. Enter spendable income separately in the household.
+
+Supply `householdRmd.firstCalendarYear`, `filingStatus` (single or married_joint), `otherOrdinaryIncome` and one entry in `accounts` per IRA. Each account takes its owner's birth year, its own prior December 31 balance and a decimal annual return. Enter these assets once, separately from brokerage. Read `result[month].rmd` for the closing account balance, gross transfer, estimated federal tax, spending paid directly and excess cash deposited. The IRA contributes to total net worth. Liquid balances used for discretionary withdrawals exclude the retained IRA principal.
+
+This election models fully taxable, owner-held traditional IRAs using the Uniform Lifetime Table and a January lump sum. Each owner ages separately. Subsequent distributions use the previous December close, after investment growth. The tax estimate combines the household's January distributions using the bundled 2026 ordinary brackets and base standard deduction throughout the projection. State tax, additional deductions, inherited accounts, basis, joint-life tables, first-year deferral and elective IRA draws require separate assumptions or calculations. [IRS lifetime distribution tables](https://www.irs.gov/publications/p590b)
