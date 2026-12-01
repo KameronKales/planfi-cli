@@ -39,7 +39,7 @@ planfi invest forecast baseline.json
 planfi invest compare -decision -text baseline.json higher-spending.json
 ```
 
-The edited plan ends month 13 with $5,800.00 in net worth. The detailed Invest forecast reads the original request directly and shows the brokerage, car and loan separately. Decision comparison uses each plan’s `years` field. Across the full two years, higher spending lowers minimum liquid net worth by $1,200. Omit `-text` and add the global `--json` flag to get the comparison as a structured result.
+The edited plan ends month 13 with $5,800.00 in net worth. The detailed Invest forecast reads the original request directly and shows the brokerage, car and loan separately. With `planfi --json invest forecast baseline.json`, read `result.data.summary[13]._num.debtBalance` for the remaining loan of $7,866.67 rounded to cents. Decision comparison uses each plan’s `years` field. Across the full two years, higher spending lowers minimum liquid net worth by $1,200. Omit `-text` and add the global `--json` flag to get the comparison as a structured result.
 
 For scheduled bills and payday timing, run `planfi demo budget`. For a historical retirement spending test, `planfi --json invest backtest -` reads its own withdrawal assumptions and uses the bundled return history in a fresh household. [Backtest inputs and methodology](invest.md#calculators-and-retirement-backtests)
 
