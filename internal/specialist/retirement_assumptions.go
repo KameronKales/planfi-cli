@@ -102,7 +102,7 @@ func (ctx *evaluation) monthlyAdjustedSpend(base, year, elapsed, events value) f
 	return s
 }
 
-func (ctx *evaluation) monthlyTaxContributions(earners, year, elapsed, events value) float64 {
+func (ctx *evaluation) monthlyTaxContributions(earners, year, elapsed, events, plan value) float64 {
 	if isUndefined(events) {
 		events = arrayOf()
 	}
@@ -114,7 +114,38 @@ func (ctx *evaluation) monthlyTaxContributions(earners, year, elapsed, events va
 			total -= number(ctx.tax_advantaged_calculations_getTaxAdvantagedForEarnerYear(member, year, wages)) / 12
 		}
 	}
+	// Move the original employee deferral and employer match out of the aggregate
+	// portfolio for explicitly linked traditional workplace accounts. Keep IRA,
+	// HSA and after-tax contributions in their existing calculation.
+	if cfg := get(plan, "householdRmd"); !nullish(cfg) {
+		for _, a := range elements(get(cfg, "accounts")) {
+			id := get(a, "sourceEarnerId")
+			if nullish(id) {
+				continue
+			}
+			for index, member := range elements(earners) {
+				if get(member, "id") != id {
+					continue
+				}
+				employee, employer, _ := ctx.linkedWorkplace(member, index, number(year), number(elapsed), events)
+				total -= (employee + employer) / 12
+				break
+			}
+		}
+	}
 	return max(0, total)
+}
+
+func (ctx *evaluation) linkedWorkplace(member value, index int, year, elapsed float64, events value) (employee, employer float64, working bool) {
+	if elapsed+1e-9 >= number(get(member, "retirementAge"))-number(get(member, "age")) || specialistDeceased(events, index, elapsed) {
+		return 0, 0, false
+	}
+	wages := get(ctx.household_calculations_getEarnerEarningsAtYear(member, float64(index), year, events), "payrollWages")
+	if number(wages) <= 0 {
+		return 0, 0, false
+	}
+	pair := ctx.tax_advantaged_calculations_workplaceDeferralAndMatch(member, year, wages)
+	return number(get(pair, "deferral")), number(get(pair, "match")), true
 }
 
 func (ctx *evaluation) workingMortgageIncome(input value, month int) float64 {

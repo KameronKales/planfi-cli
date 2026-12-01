@@ -1,0 +1,98 @@
+{
+  "age": 72,
+  "retirementAge": 73,
+  "years": 5,
+  "lifeExpectancy": 90,
+  "desiredAnnualSpend": {
+    "currency": "USD",
+    "amount": "12000.00"
+  },
+  "safeWithdrawalRate": 0.04,
+  "inflationRate": 0,
+  "stocks": {
+    "initialValue": {
+      "currency": "USD",
+      "amount": "0"
+    },
+    "monthlyContribution": {
+      "currency": "USD",
+      "amount": "0"
+    },
+    "annualAppreciationRate": 0
+  },
+  "cash": {
+    "initialValue": {
+      "currency": "USD",
+      "amount": "0"
+    },
+    "monthlyContribution": {
+      "currency": "USD",
+      "amount": "0"
+    },
+    "annualAppreciationRate": 0
+  },
+  "householdRmd": {
+    "firstCalendarYear": 2032,
+    "filingStatus": "married_joint",
+    "otherOrdinaryIncome": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "accounts": [
+      {
+        "id": "a-traditional",
+        "birthYear": 1960,
+        "priorDecemberBalance": {
+          "currency": "USD",
+          "amount": "30000.00"
+        },
+        "annualReturn": 0,
+        "contributions": [
+          {
+            "startYear": 2032,
+            "endYear": 2032,
+            "annualEmployee": {
+              "currency": "USD",
+              "amount": "4800.00"
+            },
+            "annualEmployer": {
+              "currency": "USD",
+              "amount": "1800.00"
+            }
+          }
+        ]
+      },
+      {
+        "id": "b-traditional",
+        "birthYear": 1961,
+        "priorDecemberBalance": {
+          "currency": "USD",
+          "amount": "30000.00"
+        },
+        "annualReturn": 0,
+        "contributions": [
+          {
+            "startYear": 2032,
+            "endYear": 2032,
+            "annualEmployee": {
+              "currency": "USD",
+              "amount": "4800.00"
+            },
+            "annualEmployer": {
+              "currency": "USD",
+              "amount": "1800.00"
+            }
+          }
+        ]
+      }
+    ],
+    "withdrawals": {
+      "startYear": 2033,
+      "endYear": 2036,
+      "annualGrossTarget": {
+        "currency": "USD",
+        "amount": "12000.00"
+      }
+    }
+  }
+}

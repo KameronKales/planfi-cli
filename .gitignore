@@ -42,3 +42,4 @@ __pycache__/
 !/examples/financial-cases/retire-and-buy.json
 !/examples/staggered-retirement.json
 !/examples/household-rmd.json
+!/examples/retirement-account-lifecycle.json

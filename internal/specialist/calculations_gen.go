@@ -8793,7 +8793,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 						return undefined
 					}()
 					_ = v_stocksOverride
-					v_monthlyContribution = add(readProperty(call(ctx.household_calculations_calculateMonthlyContribution, v_earners, v_intervalYear, v_lifeEvents, v_householdSavings, float64(0), v_stocksOverride, v_intervalStart), "stocks"), ctx.monthlyTaxContributions(v_earners, v_intervalYear, v_intervalStart, v_lifeEvents))
+					v_monthlyContribution = add(readProperty(call(ctx.household_calculations_calculateMonthlyContribution, v_earners, v_intervalYear, v_lifeEvents, v_householdSavings, float64(0), v_stocksOverride, v_intervalStart), "stocks"), ctx.monthlyTaxContributions(v_earners, v_intervalYear, v_intervalStart, v_lifeEvents, v_input))
 				} else {
 					if truth(readProperty(v_brokerage, "applyGrowth")) {
 						v_monthlyContribution = mul(v_monthlyContribution, ctx.shared_model_NetWorthCalculator_getContributionGrowthFactor(v_input, v_intervalYear))
@@ -12583,7 +12583,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 							var v_monthlyContrib value = call(ctx.household_calculations_calculateMonthlyContribution, readProperty(v_input, "earners"), v_year, or(readProperty(v_input, "lifeEvents"), func() value { return arrayOf() }), v_householdSavings, float64(0), v_stocksSchedOverride, v_elapsedYears)
 							_ = v_monthlyContrib
 							v_brokerageMonthly = readProperty(v_monthlyContrib, "stocks")
-							v_taxAdvantagedMonthly = ctx.monthlyTaxContributions(readProperty(v_input, "earners"), v_year, v_elapsedYears, readProperty(v_input, "lifeEvents"))
+							v_taxAdvantagedMonthly = ctx.monthlyTaxContributions(readProperty(v_input, "earners"), v_year, v_elapsedYears, readProperty(v_input, "lifeEvents"), v_input)
 						} else {
 							var v_resolved value = call(ctx.contribution_schedule_utils_resolveStocksMonthlyContribution, readProperty(v_input, "stocks"), v_year, v_currentAge)
 							_ = v_resolved
@@ -12995,12 +12995,12 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 						return undefined
 					}()}, spread{v_familyPlanningFields})
 					if iraMonths != nil {
-						numeric := get(row, "_num").(*object)
-						set(numeric, "rmdAccountBalance", ira.balance)
-						set(numeric, "rmdGross", ira.gross)
-						set(numeric, "rmdFederalTax", ira.tax)
-						set(numeric, "rmdSpending", ira.spending)
-						set(numeric, "rmdCashDeposit", ira.deposit)
+						index := int(number(v_i))
+						start := index
+						if !monthlyOutput && index > 0 && index%12 == 0 {
+							start = index - 11
+						}
+						ira.writeForecast(row, iraMonths[start:index+1])
 					}
 					if monthlyOutput || annual.Include(int(number(v_i)), row.fields, get(row, "_num").(*object).fields) {
 						_ = method(v_summary, "push", row)

@@ -1219,16 +1219,20 @@ type HouseholdCashFlow struct {
 }
 
 type HouseholdIRA struct {
-	BirthYear            Integer `json:"birthYear"`
-	PriorDecemberBalance USD     `json:"priorDecemberBalance"`
-	AnnualReturn         float64 `json:"annualReturn"`
+	BirthYear            Integer                          `json:"birthYear"`
+	PriorDecemberBalance USD                              `json:"priorDecemberBalance"`
+	AnnualReturn         float64                          `json:"annualReturn"`
+	ID                   *string                          `json:"id,omitempty"`
+	Contributions        []RetirementContributionSchedule `json:"contributions,omitzero"`
+	SourceEarnerID       *string                          `json:"sourceEarnerId,omitempty"`
 }
 
 type HouseholdRMD struct {
-	FirstCalendarYear   Integer        `json:"firstCalendarYear"`
-	FilingStatus        FilingStatus   `json:"filingStatus"`
-	OtherOrdinaryIncome USD            `json:"otherOrdinaryIncome"`
-	Accounts            []HouseholdIRA `json:"accounts"`
+	FirstCalendarYear   Integer                       `json:"firstCalendarYear"`
+	FilingStatus        FilingStatus                  `json:"filingStatus"`
+	OtherOrdinaryIncome USD                           `json:"otherOrdinaryIncome"`
+	Accounts            []HouseholdIRA                `json:"accounts"`
+	Withdrawals         *RetirementWithdrawalSchedule `json:"withdrawals,omitempty"`
 }
 
 type HouseholdSavings struct {
@@ -1778,6 +1782,21 @@ type RenovationGoal struct {
 	FundingSource        *FamilyGoalsLifestyleGoalsFundingSourceKind `json:"fundingSource,omitempty"`
 	IncreasesHomeValue   *bool                                       `json:"increasesHomeValue,omitempty"`
 	HomeValueIncreasePct *float64                                    `json:"homeValueIncreasePct,omitempty"`
+}
+
+type RetirementContributionSchedule struct {
+	StartYear          Integer  `json:"startYear"`
+	EndYear            Integer  `json:"endYear"`
+	AnnualEmployee     USD      `json:"annualEmployee"`
+	AnnualEmployer     USD      `json:"annualEmployer"`
+	AnnualIncreaseRate *float64 `json:"annualIncreaseRate,omitempty"`
+	AmountBaseYear     *Integer `json:"amountBaseYear,omitempty"`
+}
+
+type RetirementWithdrawalSchedule struct {
+	StartYear         Integer `json:"startYear"`
+	EndYear           Integer `json:"endYear"`
+	AnnualGrossTarget USD     `json:"annualGrossTarget"`
 }
 
 type STRTaxLoophole struct {
