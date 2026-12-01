@@ -568,3 +568,74 @@ func TestRejectInvalidPensionSurvivor(t *testing.T) {
 		}
 	}
 }
+
+func TestBrokerageAnnualFee(t *testing.T) {
+	for _, path := range []string{"fast", "full"} {
+		t.Run(path, func(t *testing.T) {
+			c := isolatedCLI(t)
+			p := testPlan()
+			p.Cash = &planning.Cash{}
+			p.Stocks = planning.Stocks{InitialValue: planning.USDFromCents(1000000)}
+			if path == "full" {
+				p.MortgagePrepay = &planning.MortgagePrepay{}
+			}
+			forecast := func(months int) []planning.MonthBalance {
+				t.Helper()
+				rows, err := planning.Forecast(t.Context(), p, months)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return rows
+			}
+			legacy := forecast(12)
+			p.Stocks.AnnualFee = new(0.0)
+			for i, row := range forecast(12) {
+				if !row.Equal(legacy[i]) {
+					t.Fatalf("zero fee changed month %d", i)
+				}
+			}
+			p.Stocks.AnnualFee = new(0.01)
+			p.Stocks.AnnualReturns = []float64{0.10}
+			rows := forecast(24)
+			// 10,000 × 1.10 × 0.99, then another year at zero gross growth.
+			if rows[0].LiquidNetWorth.Cents() != 1000000 || rows[12].LiquidNetWorth.Cents() != 1089000 || rows[24].LiquidNetWorth.Cents() != 1078110 {
+				t.Fatalf("override and ongoing: %s, %s", rows[12].LiquidNetWorth, rows[24].LiquidNetWorth)
+			}
+			p.Stocks.AnnualReturns = nil
+			rows = forecast(12)
+			if rows[12].LiquidNetWorth.Cents() != 990000 {
+				t.Fatal(rows[12])
+			}
+			create, err := json.Marshal(map[string]any{"scenario": "fee", "plan": p})
+			if err != nil {
+				t.Fatal(err)
+			}
+			operationResult(t, c, string(create), "ops", "create-scenario")
+			saved := operationResult(t, c, `{"scenario":"fee","months":12}`, "ops", "saved-forecast")
+			var savedRows []planning.MonthBalance
+			if err := json.Unmarshal(saved, &savedRows); err != nil || len(savedRows) != 13 {
+				t.Fatalf("saved forecast: %v", err)
+			}
+			report := operationResult(t, c, "", "invest", "forecast", "-monthly", "-months", "12", "@fee")
+			summary := field[[]json.RawMessage](t, field[json.RawMessage](t, report, "data"), "summary")
+			for i, row := range rows {
+				num := field[json.RawMessage](t, summary[i], "_num")
+				cents := int64(math.Round(field[float64](t, num, "liquidNetWorth") * 100))
+				if !savedRows[i].Equal(row) || cents != row.LiquidNetWorth.Cents() {
+					t.Fatalf("month %d: CLI %d, Go %s", i, cents, row.LiquidNetWorth)
+				}
+			}
+			p.Stocks.AnnualFee = new(1.0)
+			p.Stocks.MonthlyContribution = planning.USDFromCents(1007)
+			if got := forecast(2)[2].LiquidNetWorth.Cents(); got != 1007 {
+				t.Fatalf("month-end deposit: %d", got)
+			}
+			for _, fee := range []float64{-0.01, 1.01} {
+				p.Stocks.AnnualFee = &fee
+				if _, err := planning.Forecast(t.Context(), p, 1); err == nil {
+					t.Fatalf("accepted fee %g", fee)
+				}
+			}
+		})
+	}
+}

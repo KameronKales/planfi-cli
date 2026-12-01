@@ -9,6 +9,9 @@ func stockReturns(input value) projection.StockReturns {
 	stocks := get(input, "stocks")
 	overrides, _ := get(stocks, "annualReturns").(*array)
 	rates := projection.StockReturns{Ongoing: number(get(stocks, "annualAppreciationRate"))}
+	if fee := get(stocks, "annualFee"); !nullish(fee) {
+		rates.AnnualFee = number(fee)
+	}
 	if overrides != nil {
 		rates.Annual = overrides.items
 	}

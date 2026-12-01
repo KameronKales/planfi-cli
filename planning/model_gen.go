@@ -2027,6 +2027,7 @@ type Stocks struct {
 	AdvancedMode                 *bool               `json:"advancedMode,omitempty"`
 	IndividualHoldings           []Holding           `json:"individualHoldings,omitzero"`
 	AnnualReturns                []float64           `json:"annualReturns,omitzero"`
+	AnnualFee                    *float64            `json:"annualFee,omitempty"`
 	Statement                    *BrokerageStatement `json:"statement,omitempty"`
 	BudgetTransferAsOf           *string             `json:"budgetTransferAsOf,omitempty"`
 }

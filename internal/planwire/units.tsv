@@ -778,6 +778,7 @@ stockConcentration.taxLots[].marketValue	usd
 stockConcentration.taxLots[].shares	number
 stockConcentration.warningThresholdPercent	number
 stocks.annualAppreciationRate	number
+stocks.annualFee	number
 stocks.annualReturns[]	number
 stocks.contributionSchedule[].amount	usd
 stocks.contributionSchedule[].startAge	number
