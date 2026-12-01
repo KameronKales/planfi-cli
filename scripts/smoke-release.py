@@ -17,7 +17,7 @@ def check_forecast_examples(run, home):
     if json.loads(run("--json", "ops", "examples"))["result"] != catalog:
         raise ValueError("Plain and JSON example catalogs differ")
     expected = {"monthly-saving": (12, "36187.26"), "mortgage-and-pension": (12, "198203.00"),
-                "retire-and-buy": (13, "5900.00")}
+                "retire-and-buy": (13, "5900.00"), "one-year-stock-loss": (12, "25000.00")}
     if sorted(entry["name"] for entry in catalog) != sorted(expected):
         raise ValueError(f"Unexpected forecast examples: {catalog}")
     for entry in catalog:
@@ -31,6 +31,11 @@ def check_forecast_examples(run, home):
         months, closing = expected[name]
         if len(rows) != months + 1 or rows[-1]["month"] != months or rows[-1]["netWorth"]["amount"] != closing:
             raise ValueError(f"Incorrect final balance for {name}: {rows[-1]}")
+        if name == "retire-and-buy":
+            balance = {"currency": "USD", "amount": "7866.67"}
+            expected_loan = {"goalId": "car", "name": "Car", "balance": balance}
+            if rows[-1]["debtBalance"] != balance or rows[-1]["purchaseLoans"] != [expected_loan]:
+                raise ValueError("Typed forecast missed the remaining car loan")
     if run("ops", "example", "monthly-saving") != run("ops", "example"):
         raise ValueError("Named savings sample differs from the default")
 

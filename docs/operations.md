@@ -59,6 +59,28 @@ Captured January Budget cash: $1250.00
 After editing Budget: $1550.00 live, $1250.00 in the 13 replayed rows
 ```
 
+## Model a losing stock year
+
+```sh
+planfi ops example one-year-stock-loss | planfi --json ops forecast
+```
+
+The shared plan accepts an effective annual stock return from −100% to +100% inclusive. Set `stocks.annualAppreciationRate` to `-0.20` in JSON or `plan.Stocks.AnnualAppreciationRate = -0.20` in Go. With no deposits, $25,000 in stocks ends twelve months at $20,000. The sample has another $5,000 in cash, so closing net worth is $25,000. The rate applies to every projected year. Both forecast commands return `invalid_input` with the field path and accepted range when a return is out of bounds.
+
+## Read outstanding debt
+
+`result[month].debtBalance` (Go `MonthBalance.DebtBalance`) is total modeled debt, including outstanding property mortgages and unpaid move tax. The detailed report’s `_num.debtBalance` excludes the mortgages already reflected in property equity. Adding the typed total to the property mortgage balances would count mortgages twice.
+
+Use `purchaseLoans` (Go `MonthBalance.PurchaseLoans`) to follow a financed purchase by its plan goal ID. A car appears when the purchase closes. It remains with a zero balance after payoff. Before closing, or if there are no financed purchases, the list is empty. Each entry contains `goalId`, `name`, and a typed USD `balance`.
+
+```go
+for _, loan := range rows[13].PurchaseLoans {
+    if loan.GoalID == "car" {
+        fmt.Println(loan.Balance.String()) // 7866.67 in retire-and-buy
+    }
+}
+```
+
 ## Money and missing balances
 
 Dollar balances, contributions and spending use `{"currency":"USD","amount":"1100.07"}`. The amount is a dollar decimal **string** with an optional minus sign and up to two fractional digits. Reported balances always have two fractional digits. Unit prices use the same currency and decimal-string fields and can carry subcent precision, for example `{"currency":"USD","amount":"42.125"}` per share. Use `planning.ParseUnitPrice("42.125")` to construct that value in Go. Share quantities, ages and rates are JSON numbers. Run `planfi invest fields -search stocks` to inspect a field and its units. Go can use `planning.ParseUSD("1100.07")` or explicitly construct the same amount with `planning.USDFromCents(110007)`. Use `m.String()` for decimal dollars and `m.Cents()` for exact integer arithmetic. Other languages can parse the amount with their decimal type or retain the string for display.

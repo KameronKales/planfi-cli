@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	engine "github.com/KameronKales/planfi-cli"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
@@ -20,6 +21,70 @@ type MonthBalance struct {
 	NetWorth       USD `json:"netWorth"`
 	LiquidNetWorth USD `json:"liquidNetWorth"`
 	Cash           USD `json:"cash"`
+	// DebtBalance includes property mortgages, other modeled debts and unpaid move tax.
+	DebtBalance USD `json:"debtBalance"`
+	// PurchaseLoans lists financed purchases from closing onward, including paid-off loans.
+	PurchaseLoans []PurchaseLoan `json:"purchaseLoans"`
+}
+
+// PurchaseLoan identifies a financed lifestyle goal in the plan.
+type PurchaseLoan struct {
+	GoalID  string `json:"goalId"`
+	Name    string `json:"name"`
+	Balance USD    `json:"balance"`
+}
+
+// Equal compares the reported balances and each purchase loan in plan order.
+func (r MonthBalance) Equal(other MonthBalance) bool {
+	return r.Month == other.Month && r.NetWorth == other.NetWorth &&
+		r.LiquidNetWorth == other.LiquidNetWorth && r.Cash == other.Cash &&
+		r.DebtBalance == other.DebtBalance && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
+}
+
+type forecastReportRow struct {
+	Numeric    map[string]*float64 `json:"_num"`
+	Properties []struct {
+		Mortgage *float64 `json:"mortgageBalance"`
+	} `json:"propertyDetails"`
+	Goals []struct {
+		ID          string   `json:"id"`
+		Name        string   `json:"name"`
+		Outstanding *float64 `json:"outstandingLoan"`
+	} `json:"lifestyleGoalDetails"`
+}
+
+func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
+	result, err := balances(row.Numeric, index)
+	if err != nil {
+		return MonthBalance{}, err
+	}
+	debt := row.Numeric["debtBalance"]
+	if debt == nil {
+		return MonthBalance{}, errors.New("missing debt balance")
+	}
+	total := *debt
+	for _, property := range row.Properties {
+		if property.Mortgage == nil {
+			return MonthBalance{}, errors.New("missing property mortgage balance")
+		}
+		total += *property.Mortgage
+	}
+	result.DebtBalance, err = projectedUSD(total)
+	if err != nil {
+		return MonthBalance{}, fmt.Errorf("debt balance: %w", err)
+	}
+	result.PurchaseLoans = make([]PurchaseLoan, 0, len(row.Goals))
+	for _, goal := range row.Goals {
+		if goal.Outstanding == nil {
+			continue
+		}
+		balance, err := projectedUSD(*goal.Outstanding)
+		if err != nil {
+			return MonthBalance{}, fmt.Errorf("purchase %q: %w", goal.ID, err)
+		}
+		result.PurchaseLoans = append(result.PurchaseLoans, PurchaseLoan{GoalID: goal.ID, Name: goal.Name, Balance: balance})
+	}
+	return result, nil
 }
 
 func rowMoney(row map[string]*float64, key string) (USD, error) {
@@ -99,9 +164,7 @@ func project(ctx context.Context, plan json.RawMessage, months int, history engi
 	}
 	var wire struct {
 		Data struct {
-			Summary []struct {
-				Numeric map[string]*float64 `json:"_num"`
-			}
+			Summary []forecastReportRow
 		}
 	}
 	if err := json.Unmarshal(raw, &wire); err != nil {
@@ -112,7 +175,7 @@ func project(ctx context.Context, plan json.RawMessage, months int, history engi
 	}
 	result := make([]MonthBalance, len(wire.Data.Summary))
 	for i, row := range wire.Data.Summary {
-		result[i], err = balances(row.Numeric, i)
+		result[i], err = row.monthBalance(i)
 		if err != nil {
 			return nil, fmt.Errorf("month %d: %w", i, err)
 		}

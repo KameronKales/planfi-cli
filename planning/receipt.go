@@ -119,7 +119,7 @@ func ReplayForecast(ctx context.Context, r ForecastReceipt) ([]MonthBalance, err
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Equal(rows, r.Rows) {
+	if !slices.EqualFunc(rows, r.Rows, MonthBalance.Equal) {
 		return nil, contractjson.Invalid(errors.New("recalculated balances differ from the forecast receipt"))
 	}
 	return rows, nil

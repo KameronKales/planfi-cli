@@ -3,6 +3,7 @@ package cli_test
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -64,6 +65,129 @@ func TestAdvancedPlanAcrossGoCLIAndSavedHousehold(t *testing.T) {
 		r, err := command(t, cfg, db, strings.Replace(string(payload), item.old, item.new, 1), "ops", "forecast")
 		if !errors.Is(err, planning.ErrInvalidInput) || r.Error == nil || r.Error.Code != "invalid_input" {
 			t.Errorf("%q: %v %+v", item.new, err, r)
+		}
+	}
+}
+
+func TestStockReturnBoundsAcrossForecasts(t *testing.T) {
+	sample, err := os.ReadFile("../examples/one-year-stock-loss.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(t.TempDir(), "example.sqlite")
+	cfg := cli.Config{}
+	for _, tc := range []struct {
+		rate    float64
+		closing string
+	}{
+		{-1, "5000.00"}, {-.2, "25000.00"}, {0, "30000.00"}, {1, "55000.00"},
+	} {
+		var plan planning.Plan
+		if err := json.Unmarshal(sample, &plan); err != nil {
+			t.Fatal(err)
+		}
+		plan.Stocks.AnnualAppreciationRate = tc.rate
+		for _, full := range []bool{false, true} {
+			if full {
+				plan.MortgagePrepay = &planning.MortgagePrepay{}
+			}
+			goRows, err := planning.Forecast(t.Context(), plan, 12)
+			if err != nil {
+				t.Fatal(tc.rate, full, err)
+			}
+			raw, err := json.Marshal(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var typed []planning.MonthBalance
+			if err = json.Unmarshal(mustCommand(t, cfg, db, string(raw), "ops", "forecast"), &typed); err != nil {
+				t.Fatal(err)
+			}
+			var detail struct {
+				Data struct {
+					Summary []struct {
+						Numeric struct {
+							Stocks float64 `json:"stockValue"`
+						} `json:"_num"`
+					}
+				}
+			}
+			if err = json.Unmarshal(mustCommand(t, cfg, db, string(raw), "invest", "forecast", "-monthly", "-months", "12", "-"), &detail); err != nil {
+				t.Fatal(err)
+			}
+			if len(typed) != 13 || len(detail.Data.Summary) != 13 || !reflect.DeepEqual(goRows, typed) || typed[12].NetWorth.String() != tc.closing {
+				t.Fatal(tc.rate, full, typed)
+			}
+			for month, row := range typed {
+				if math.Abs(detail.Data.Summary[month].Numeric.Stocks+5000-float64(row.NetWorth.Cents())/100) > .005001 {
+					t.Fatal(tc.rate, full, month, row)
+				}
+			}
+			if typed[12].PurchaseLoans == nil || typed[12].DebtBalance.Cents() != 0 {
+				t.Fatal(typed[12])
+			}
+		}
+	}
+	for _, rate := range []string{"-1.01", "1.01"} {
+		bad := strings.Replace(string(sample), "-0.2", rate, 1)
+		var messages []string
+		for _, cmd := range [][]string{{"ops", "forecast"}, {"invest", "forecast", "-monthly", "-"}} {
+			res, err := command(t, cfg, db, bad, cmd...)
+			if !errors.Is(err, planning.ErrInvalidInput) || res.Error == nil || res.Error.Code != "invalid_input" || !strings.Contains(res.Error.Message, "stocks.annualAppreciationRate") || !strings.Contains(res.Error.Message, "-0.20") {
+				t.Fatal(cmd, rate, res, err)
+			}
+			messages = append(messages, res.Error.Message)
+		}
+		if messages[0] != messages[1] {
+			t.Fatal(messages)
+		}
+	}
+}
+
+func TestCarLoanAlongsideOtherDebts(t *testing.T) {
+	car, err := os.ReadFile("../examples/financial-cases/retire-and-buy.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan planning.Plan
+	if err = json.Unmarshal(car, &plan); err != nil {
+		t.Fatal(err)
+	}
+	advanced, err := os.ReadFile("../examples/advanced-plan.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var home struct{ Plan planning.Plan }
+	if err = json.Unmarshal(advanced, &home); err != nil {
+		t.Fatal(err)
+	}
+	plan.RealEstate = home.Plan.RealEstate
+	plan.Debts = home.Plan.Debts
+	// Let the installment loan stay outstanding, alongside the car and mortgage.
+	plan.Debts[0].Balance = planning.USDFromCents(300000)
+	for _, full := range []bool{false, true} {
+		if full {
+			plan.MortgagePrepay = &planning.MortgagePrepay{}
+		}
+		rows, err := planning.Forecast(t.Context(), plan, 13)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			m          int
+			total, car string
+		}{{0, "15000.00", ""}, {12, "20600.00", "8000.00"}, {13, "20266.67", "7866.67"}} {
+			row := rows[tc.m]
+			if row.DebtBalance.String() != tc.total {
+				t.Fatal(full, tc, row)
+			}
+			if tc.car == "" {
+				if row.PurchaseLoans == nil || len(row.PurchaseLoans) != 0 {
+					t.Fatal(row)
+				}
+			} else if len(row.PurchaseLoans) != 1 || row.PurchaseLoans[0].GoalID != "car" || row.PurchaseLoans[0].Balance.String() != tc.car {
+				t.Fatal(row)
+			}
 		}
 	}
 }

@@ -64,6 +64,7 @@ examples/financial-cases/verify.py
 examples/forecast.py
 examples/go-household/main.go
 examples/go-household/main_test.go
+examples/one-year-stock-loss.json
 examples/plan.go
 examples/plan.json
 examples/quotes.json
