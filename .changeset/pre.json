@@ -7,6 +7,7 @@
   "changesets": [
     "bundled-forecast-examples",
     "document-receipt-workflows",
+    "downside-and-debt",
     "identify-forecast-input",
     "typed-budget-cash",
     "typed-household-cases",
