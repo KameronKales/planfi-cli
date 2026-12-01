@@ -1,5 +1,11 @@
 # PlanFi CLI
 
+## 0.1.0-rc.7
+
+### Patch Changes
+
+- a1742aa: Try rent and payday scenarios in memory with `planfi demo budget`, read the guides offline with `planfi guide`, and run a complete Python forecast example from the release archive.
+
 ## 0.1.0-rc.6
 
 ### Patch Changes

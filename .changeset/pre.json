@@ -6,6 +6,7 @@
   },
   "changesets": [
     "install-and-demo",
+    "offline-onboarding",
     "release-binaries"
   ]
 }
