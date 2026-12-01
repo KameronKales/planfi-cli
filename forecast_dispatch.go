@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 
@@ -67,7 +68,10 @@ func fastForecastInput(input forecastObject) bool {
 
 // SpecialistMarket supplies the same quotes and backtest history to the complete model.
 func (h History) SpecialistMarket() specialist.MarketData {
-	m := specialist.MarketData{AsOf: h.AsOf, Prices: h.Prices, RentalMarkets: h.RentalMarkets}
+	return h.specialistMarket(context.Background())
+}
+func (h History) specialistMarket(ctx context.Context) specialist.MarketData {
+	m := specialist.MarketData{Context: ctx, AsOf: h.AsOf, Prices: h.Prices, RentalMarkets: h.RentalMarkets}
 	if len(h.MonthlyReturns) == 0 {
 		return m
 	}
@@ -80,7 +84,7 @@ func (h History) SpecialistMarket() specialist.MarketData {
 		if err = json.Unmarshal(data, &request); err != nil {
 			return nil, err
 		}
-		result, err := h.BacktestJSON(request)
+		result, err := h.BacktestJSONContext(ctx, request)
 		if err != nil || result == nil {
 			return result, err
 		}
@@ -109,10 +113,16 @@ func (h History) SpecialistMarket() specialist.MarketData {
 	return m
 }
 func generatedForecast(input forecastObject, raw json.RawMessage, monthly bool, months int, includeBacktesting bool, h History) (any, error) {
-	return generatedWithMarket(input, raw, monthly, months, includeBacktesting, h.SpecialistMarket())
+	var request struct {
+		AnnualSalary json.RawMessage `json:"annualSalary"`
+	}
+	if err := json.Unmarshal(raw, &request); err != nil {
+		return nil, err
+	}
+	return generatedWithMarket(input, raw, monthly, months, includeBacktesting, h.SpecialistMarket(), len(request.AnnualSalary) > 0)
 }
-func generatedWithMarket(input forecastObject, raw json.RawMessage, monthly bool, months int, includeBacktesting bool, market specialist.MarketData) (any, error) {
-	result, err := specialist.Forecast(map[string]any(input), monthly, months, includeBacktesting, market)
+func generatedWithMarket(input forecastObject, raw json.RawMessage, monthly bool, months int, includeBacktesting bool, market specialist.MarketData, enteredSalary bool) (any, error) {
+	result, err := specialist.Forecast(map[string]any(input), monthly, months, includeBacktesting, market, enteredSalary)
 	if err != nil {
 		return nil, err
 	}

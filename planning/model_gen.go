@@ -1719,8 +1719,9 @@ type RebalancingTargets struct {
 }
 
 type RecentPurchase struct {
-	Date     string  `json:"date"`
-	Quantity float64 `json:"quantity"`
+	Date      string  `json:"date"`
+	Quantity  float64 `json:"quantity"`
+	CostBasis *USD    `json:"costBasis,omitempty"`
 }
 
 type Relocation struct {
@@ -1851,6 +1852,7 @@ type SocialSecurity struct {
 	FRA             *float64         `json:"fra,omitempty"`
 	ClaimAge        *float64         `json:"claimAge,omitempty"`
 	IsSpouse        *bool            `json:"isSpouse,omitempty"`
+	EarnerIndex     *Integer         `json:"earnerIndex,omitempty"`
 	EarningsHistory []EarningsRecord `json:"earningsHistory,omitzero"`
 }
 

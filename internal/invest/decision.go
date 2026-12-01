@@ -1,6 +1,7 @@
 package invest
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,7 +69,14 @@ type decisionRow struct {
 // AnalyzeDecision projects the household month by month and evaluates the
 // first full-retirement balance using all available historical start months.
 func AnalyzeDecision(raw json.RawMessage, h engine.History) (DecisionReport, error) {
+	return AnalyzeDecisionContext(context.Background(), raw, h)
+}
+
+func AnalyzeDecisionContext(ctx context.Context, raw json.RawMessage, h engine.History) (DecisionReport, error) {
 	var out DecisionReport
+	if err := ctx.Err(); err != nil {
+		return out, err
+	}
 	parsed, err := validation.Parse("NetWorthInputSchema", raw)
 	if err != nil {
 		return out, err
@@ -79,23 +87,13 @@ func AnalyzeDecision(raw json.RawMessage, h engine.History) (DecisionReport, err
 	if err != nil {
 		return out, err
 	}
-	value, goals, err := engine.ForecastWithGoalOutcomes(canonical, out.HorizonMonths, h)
+	value, goals, err := engine.ForecastWithGoalOutcomesContext(ctx, canonical, out.HorizonMonths, h)
 	if err != nil {
 		return out, err
 	}
-	enc, err := json.Marshal(value)
+	rows, err := engine.DecodeMonthlyRows[decisionRow](ctx, value, out.HorizonMonths)
 	if err != nil {
 		return out, err
-	}
-	var result struct {
-		Data struct{ Summary []decisionRow }
-	}
-	if err = json.Unmarshal(enc, &result); err != nil {
-		return out, err
-	}
-	rows := result.Data.Summary
-	if len(rows) != out.HorizonMonths+1 {
-		return out, errors.New("forecast did not return all requested decision months")
 	}
 	baseAge, _ := plan["age"].(float64)
 	earners, _ := plan["earners"].([]any)
@@ -116,6 +114,9 @@ func AnalyzeDecision(raw json.RawMessage, h engine.History) (DecisionReport, err
 	retireMonth := -1
 	out.MinimumLiquidity = DecisionPoint{0, baseAge, rows[0].Numeric.LiquidNetWorth}
 	for month, r := range rows {
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
 		age := baseAge + float64(month)/12
 		p := DecisionPoint{month, age, r.Numeric.LiquidNetWorth}
 		if p.AmountUSD < out.MinimumLiquidity.AmountUSD {
@@ -158,10 +159,10 @@ func AnalyzeDecision(raw json.RawMessage, h engine.History) (DecisionReport, err
 		out.HistoricalUnavailable = fmt.Sprintf("This projection requires %d retirement months and history supplies %d.", goal.RetirementMonths, len(h.MonthlyReturns))
 		return out, nil
 	}
-	return assessRetirementHistory(out, r.CashValue, r.StockValue, r.LiquidNetWorth, plan, h)
+	return assessRetirementHistory(ctx, out, r.CashValue, r.StockValue, r.LiquidNetWorth, plan, h)
 }
 
-func assessRetirementHistory(out DecisionReport, cashValue, stockValue, liquid float64, plan map[string]any, h engine.History) (DecisionReport, error) {
+func assessRetirementHistory(ctx context.Context, out DecisionReport, cashValue, stockValue, liquid float64, plan map[string]any, h engine.History) (DecisionReport, error) {
 	goal := out.RetirementGoalCoverage
 	cash := 0.
 	if total := cashValue + stockValue; total > 0 {
@@ -184,7 +185,7 @@ func assessRetirementHistory(out DecisionReport, cashValue, stockValue, liquid f
 	yearsToTest := float64(goal.RetirementMonths) / 12
 	in := engine.BacktestInput{RetirementBalance: max(0, liquid), AnnualSpending: spend, CurrentAge: 0, LifeExpectancy: &yearsToTest,
 		Options: engine.BacktestOptions{CashFraction: cash, EquityAllocation: &equity, AnnualFee: fee, IncludeMaxSafeSpending: true}}
-	back, err := h.BacktestJSON(in)
+	back, err := h.BacktestJSONContext(ctx, in)
 	if err != nil {
 		return out, err
 	}
@@ -192,7 +193,7 @@ func assessRetirementHistory(out DecisionReport, cashValue, stockValue, liquid f
 	if !ok || b.TotalScenarios == 0 {
 		return out, errors.New("expected tested retirement windows")
 	}
-	early, err := h.PoorOpening(in, b)
+	early, err := h.PoorOpeningContext(ctx, in, b)
 	if err != nil {
 		return out, err
 	}
@@ -205,7 +206,7 @@ func assessRetirementHistory(out DecisionReport, cashValue, stockValue, liquid f
 			req := in
 			req.Options.IncludeMaxSafeSpending = false
 			req.AnnualSpending = max(0, spend-float64(cut))
-			report, err := h.Summary().BacktestJSON(req)
+			report, err := h.Summary().BacktestJSONContext(ctx, req)
 			if err != nil {
 				return false, err
 			}
@@ -243,11 +244,14 @@ type decisionComparison struct {
 
 // CompareDecisions evaluates the full deterministic and historical decision reports for two engine documents.
 func CompareDecisions(inputs [2]json.RawMessage, h engine.History) (*decisionComparison, error) {
-	b, err := AnalyzeDecision(inputs[0], h)
+	return CompareDecisionsContext(context.Background(), inputs, h)
+}
+func CompareDecisionsContext(ctx context.Context, inputs [2]json.RawMessage, h engine.History) (*decisionComparison, error) {
+	b, err := AnalyzeDecisionContext(ctx, inputs[0], h)
 	if err != nil {
 		return nil, fmt.Errorf("baseline: %w", err)
 	}
-	s, err := AnalyzeDecision(inputs[1], h)
+	s, err := AnalyzeDecisionContext(ctx, inputs[1], h)
 	if err != nil {
 		return nil, fmt.Errorf("scenario: %w", err)
 	}

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -10,18 +11,21 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
-type forecastInvestmentPeriod struct{ balance, growth, deposits, rollover, extra, cashNeed, requiredSpending, policyGap float64 }
+type forecastInvestmentPeriod struct{ balance, growth, deposits, rollover, extra, cashNeed, requiredSpending, policyGap, retiredShare float64 }
 
 func forecastStockReturns(stocks forecastObject) projection.StockReturns {
 	rates, _ := stocks["annualReturns"].([]any)
 	return projection.StockReturns{Ongoing: stocks.f("annualAppreciationRate"), Annual: rates}
 }
 
-func (f *forecastFamily) bridgePremium(intervalYear int) float64 {
+func (f *forecastFamily) bridgePremium(elapsed float64) float64 {
 	total := 0.0
-	for _, earner := range f.earners {
+	for index, earner := range f.earners {
+		if f.deceased(index, elapsed) {
+			continue
+		}
 		bridge := earner.obj("healthCoverageBridge")
-		total += projection.BridgePremium(earner.f("age")+float64(intervalYear), earner.f("retirementAge"), bridge.f("endAgeExclusive"), bridge.f("monthlyPremium"))
+		total += projection.BridgePremium(earner.f("age")+elapsed, earner.f("retirementAge"), bridge.f("endAgeExclusive"), bridge.f("monthlyPremium"))
 	}
 	return total
 }
@@ -44,7 +48,7 @@ func forecastWithdrawal(f *forecastFamily, state *forecastYear, intervalAge floa
 
 // Each step represents the interval ending at the displayed age. Contributions
 // use the employment status at its beginning; discrete events land at its end.
-func forecastInvestment(f *forecastFamily, goals *forecastGoals, income forecastIncome, debts []forecastDebt, lumps map[float64][]forecastLump, props []forecastPropertyPeriod, step int, extraTax, holdings float64, phases []forecastMove, self []float64, observeGoals bool) ([]forecastInvestmentPeriod, float64) {
+func forecastInvestment(ctx context.Context, f *forecastFamily, goals *forecastGoals, income forecastIncome, debts []forecastDebt, lumps map[float64][]forecastLump, props []forecastPropertyPeriod, step int, extraTax, holdings float64, phases []forecastMove, self []float64, observeGoals bool) ([]forecastInvestmentPeriod, float64, error) {
 	rows := make([]forecastInvestmentPeriod, len(props))
 	stocks := f.input.obj("stocks")
 	row := &rows[0]
@@ -57,6 +61,9 @@ func forecastInvestment(f *forecastFamily, goals *forecastGoals, income forecast
 	rates := forecastStockReturns(stocks)
 	swr := f.input.f("safeWithdrawalRate")
 	for i := 1; i < len(rows); i++ {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
 		r := &rows[i]
 		value := rows[i-1].balance
 		year := i * step / 12
@@ -74,7 +81,7 @@ func forecastInvestment(f *forecastFamily, goals *forecastGoals, income forecast
 		start := (i - 1) * step
 		intervalYear := start / 12
 		intervalAge := f.age + float64(start)/12
-		state := f.at(intervalYear)
+		state := f.monthState(start)
 		status := forecastWithdrawal(f, state, intervalAge)
 		move := forecastMoveSavings(phases, intervalAge)
 		withdraw := 0.0
@@ -89,9 +96,10 @@ func forecastInvestment(f *forecastFamily, goals *forecastGoals, income forecast
 				}
 				cap = multiply(value, swr)
 			}
+			r.retiredShare = share
 			r.requiredSpending, withdraw, r.policyGap = projection.RetirementSpending(
-				state.spend-move+income.careCost(intervalAge), income.ongoing(intervalAge, state),
-				share, f.bridgePremium(intervalYear), cap, float64(step))
+				state.spend-move+12*income.care.MonthlyCost(income.care.CurrentAge+float64(start)/12), income.ongoing(intervalAge, state),
+				share, f.bridgePremium(float64(start)/12), cap, float64(step))
 			value -= withdraw
 		}
 		if status != "full" {
@@ -109,7 +117,7 @@ func forecastInvestment(f *forecastFamily, goals *forecastGoals, income forecast
 			}
 			monthly, _ := f.brokerage(intervalYear, intervalAge)
 			monthly += state.taxMonthly
-			if self != nil {
+			if self != nil && !f.deceased(0, float64(start)/12) && (len(f.earners) == 0 || !state.statuses[0].Retired) {
 				monthly += self[intervalYear]
 			}
 			r.rollover, r.extra = forecastPaymentFlows(debts, float64(start), float64(step))
@@ -134,10 +142,10 @@ func forecastInvestment(f *forecastFamily, goals *forecastGoals, income forecast
 		r.cashNeed = min(withdraw, max(0, -value))
 		r.balance = max(0, value)
 	}
-	return rows, extraTax - paid
+	return rows, extraTax - paid, nil
 }
 
-func forecastHistoryRow(h History, f *forecastFamily, liquid, annualSpend, cashFraction, age, elapsedYears float64) *BacktestResult {
+func forecastHistoryRow(ctx context.Context, h History, f *forecastFamily, liquid, annualSpend, cashFraction, age, elapsedYears float64) *BacktestResult {
 	if liquid < 10000 || len(h.MonthlyReturns) == 0 {
 		return nil
 	}
@@ -153,7 +161,7 @@ func forecastHistoryRow(h History, f *forecastFamily, liquid, annualSpend, cashF
 		return nil
 	}
 	maxSpending := math.Floor(age) == f.retirement
-	result, err := h.BacktestJSON(BacktestInput{RetirementBalance: liquid, AnnualSpending: annualSpend, CurrentAge: effectiveAge, LifeExpectancy: &life, Options: BacktestOptions{CashFraction: cashFraction, IncludeMaxSafeSpending: maxSpending}})
+	result, err := h.BacktestJSONContext(ctx, BacktestInput{RetirementBalance: liquid, AnnualSpending: annualSpend, CurrentAge: effectiveAge, LifeExpectancy: &life, Options: BacktestOptions{CashFraction: cashFraction, IncludeMaxSafeSpending: maxSpending}})
 	if err != nil {
 		return nil
 	}
@@ -173,22 +181,36 @@ func Forecast(raw json.RawMessage, monthly bool, months int, includeBacktesting 
 
 // Project runs an internal projection. Applications supply a public plan to Forecast.
 func Project(input planwire.Projection, monthly bool, months int, includeBacktesting bool, history History) (any, error) {
-	return forecast(input.Numeric, input.Reported, monthly, months, includeBacktesting, history, nil)
+	return ProjectContext(context.Background(), input, monthly, months, includeBacktesting, history)
 }
 
-func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, includeBacktesting bool, history History, outcomes *[]PlannedGoalFunding) (any, error) {
-	normalized, err := validation.Parse("NetWorthInputSchema", raw)
+// ProjectContext checks cancellation during projection and historical simulations.
+func ProjectContext(ctx context.Context, input planwire.Projection, monthly bool, months int, includeBacktesting bool, history History) (any, error) {
+	return forecast(ctx, input.Numeric, input.Reported, monthly, months, includeBacktesting, history, nil)
+}
+
+func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly bool, months int, includeBacktesting bool, history History, outcomes *[]PlannedGoalFunding) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var requested any
+	if err := json.Unmarshal(raw, &requested); err != nil {
+		return nil, &validation.Error{Message: err.Error()}
+	}
+	requestedPlan, _ := requested.(map[string]any)
+	_, enteredSalary := requestedPlan["annualSalary"]
+	normalized, err := validation.Normalize("NetWorthInputSchema", requested)
 	if err != nil {
 		return nil, fmt.Errorf("invalid plan: %w", err)
 	}
 	in := forecastObject(normalized.(map[string]any))
 	if !fastForecastInput(in) {
-		market := history.SpecialistMarket()
+		market := history.specialistMarket(ctx)
 		var purchases *projection.Purchases
 		if outcomes != nil {
 			market.PurchaseEvidence = func(p *projection.Purchases) { purchases = p }
 		}
-		result, err := generatedWithMarket(in, reportedInput, monthly, months, includeBacktesting, market)
+		result, err := generatedWithMarket(in, reportedInput, monthly, months, includeBacktesting, market, enteredSalary)
 		if err == nil && outcomes != nil {
 			horizon := months
 			if !monthly {
@@ -203,9 +225,13 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 			}
 			*outcomes, err = summarizePlannedGoals(in, schedule, horizon)
 		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		return result, err
 	}
 	f := newForecastFamily(in)
+	f.enteredSalary = enteredSalary
 	years := int(in.f("years"))
 	periods := months
 	if !monthly {
@@ -215,15 +241,25 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 	if periods < 0 {
 		return nil, forecastUnknown("negative forecast horizon")
 	}
-	props, err := forecastProperties(in, periods, true, f.age, f.retirement)
+	props, err := forecastProperties(ctx, in, periods, true, f.age, f.retirement)
 	if err != nil {
 		return nil, err
+	}
+	properties, _ := in["realEstate"].([]any)
+	if len(properties) > 0 && (len(f.earners) > 0 || enteredSalary) {
+		limits := projection.NewHousing(properties).WorkingRollovers(periods+1, f.workingMortgageIncome)
+		for i := range props {
+			ownerDeposit := props[i].BrokerageDeposit - props[i].RentalDeposit
+			props[i].BrokerageDeposit = props[i].RentalDeposit + min(ownerDeposit, limits[i])
+			ownerNext := props[i].Freed - props[i].RentalFreed
+			props[i].Freed = props[i].RentalFreed + min(ownerNext, limits[i+1])
+		}
 	}
 	goals, err := newForecastGoals(in, f.age, max(years, (periods*step+11)/12))
 	if err != nil {
 		return nil, err
 	}
-	income := forecastIncome{social: in.arr("socialSecurity"), guaranteed: in.obj("guaranteedIncome"), ltc: in.obj("longTermCare")}
+	income := forecastIncome{social: in.arr("socialSecurity"), windows: projection.BenefitWindows(in), guaranteed: in.obj("guaranteedIncome"), care: projection.CareFromInput(in.obj("longTermCare"))}
 
 	debts := []forecastDebt{}
 	debtAssets := 0.0
@@ -254,7 +290,10 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 	if err != nil {
 		return nil, err
 	}
-	stocks, moveTaxAfterStocks := forecastInvestment(&f, goals, income, debts, lumps, props, step, moveTax, holdings, phases, self, outcomes != nil)
+	stocks, moveTaxAfterStocks, err := forecastInvestment(ctx, &f, goals, income, debts, lumps, props, step, moveTax, holdings, phases, self, outcomes != nil)
+	if err != nil {
+		return nil, err
+	}
 	if outcomes != nil {
 		*outcomes, err = summarizePlannedGoals(in, goals, periods)
 		if err != nil {
@@ -276,12 +315,16 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 	speculative := in.arr("speculativeInvestments")
 	cashIncomes := in.arr("cashFlowIncomes")
 	rates := forecastStockReturns(in.obj("stocks"))
+	housing := projection.NewHousing(properties)
 	var annual projection.Year
 	for i := 0; i <= periods; i++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		y, m := i*step/12, i*step%12
 		t := float64(y) + float64(m)/12
 		age := f.age + float64(y) + float64(m)/12
-		state := f.at(y)
+		state := f.monthState(i * step)
 		st := stocks[i]
 		prop := props[i]
 		row := forecastObject{"year": i, "age": math.Floor(age), "propertyDetails": prop.Details, "backtestingResults": nil}
@@ -333,7 +376,10 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 			allDraws = multiply(allDraws, cashGrowth)
 		}
 		advancedTaxes -= prop.DepreciationShelter
-		available := max(0, cashBase+sales+prop.CashReserve+lumpCash+lifeCash-advancedTaxes-moveCash-allDraws)
+		available, err := projection.PropertyCash(i, cashBase+sales+prop.CashReserve+lumpCash+lifeCash-advancedTaxes-moveCash-allDraws, prop.CashReserve)
+		if err != nil {
+			return nil, err
+		}
 		payment := min(unpaidMoveTax, available)
 		unpaidMoveTax -= payment
 		moveCash += payment
@@ -344,6 +390,25 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 		draw := min(available, st.cashNeed)
 		allDraws += draw
 		cashValue := available - draw
+		settlement, err := housing.Month(i, st.retiredShare, max(0, st.requiredSpending-st.policyGap-st.cashNeed+draw), cashValue, f.workingMortgageIncome(max(0, i-1)))
+		if err != nil {
+			return nil, err
+		}
+		cashValue -= settlement.CashPaid
+		allDraws += settlement.CashPaid
+		for _, adjustment := range settlement.Loans {
+			for _, item := range prop.Details {
+				detail := item.(forecastObject)
+				if detail["planIndex"] != adjustment.Index {
+					continue
+				}
+				prop.Equity -= adjustment.Balance - detail.f("mortgageBalance")
+				detail["mortgageBalance"] = adjustment.Balance
+				detail["remainingBalance"] = forecastMoney(adjustment.Balance)
+				detail["mortgageArrears"] = adjustment.Arrears
+				detail["isPaidOff"] = adjustment.Balance <= 0
+			}
+		}
 		purchases := goals.purchases.Month(i, cashValue)
 		lifeValue := purchases.Value
 		cashValue -= purchases.CashPayment
@@ -384,13 +449,13 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 			row["netWorthChange"] = forecastMoney(change)
 		}
 		ongoing := income.ongoing(age, state)
-		care := income.careCost(age)
+		care := 12 * income.care.MonthlyCost(income.care.CurrentAge+t)
 		move := forecastMoveSavings(phases, age)
 		baseSpend := state.spend
 		if len(f.earners) == 0 {
 			baseSpend = in.f("desiredAnnualSpend")
 		}
-		spending := max(0, baseSpend+care-move) + 12*f.bridgePremium(y)
+		spending := max(0, baseSpend+care-move) + 12*f.bridgePremium(t)
 		need := max(0, spending-ongoing)
 		target := need / swr
 		covered := baseSpend > 0 && spending > 0 && ongoing >= spending
@@ -450,7 +515,7 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 			"debtBalance":                 balance,
 			"debtAssetValue":              debtAssets,
 			"annualRetirementSpending":    spending,
-			"requiredRetirementSpending": st.requiredSpending,
+			"requiredRetirementSpending":  st.requiredSpending,
 			"annualRetirementIncome":      ongoing,
 			"financialIndependenceTarget": target,
 			"investmentGrowth":            st.growth,
@@ -521,7 +586,7 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 			if st.balance+cashValue > 0 {
 				fraction = cashValue / (st.balance + cashValue)
 			}
-			row["backtestingResults"] = forecastHistoryRow(history, &f, max(0, liquid), max(0, baseSpend-(ongoing+move-care)), fraction, age, t)
+			row["backtestingResults"] = forecastHistoryRow(ctx, history, &f, max(0, liquid), need, fraction, age, t)
 		}
 		if monthly || annual.Include(i, row, num) {
 			rows = append(rows, row)
@@ -537,6 +602,51 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 		}
 		metadata["contributionsByTreatment"] = sum
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	metadata["finalNetWorth"] = rows[len(rows)-1]["totalNetWorth"]
 	return forecastObject{"success": true, "data": forecastObject{"summary": rows, "monthly": monthly, "months": months, "input": reportedInput, "metadata": metadata}}, nil
+}
+
+// DecodeMonthlyRows reads one report row at a time so a caller can cancel a
+// long projection during conversion and avoid encoding the entire report twice.
+func DecodeMonthlyRows[T any](ctx context.Context, report any, months int) ([]T, error) {
+	var count int
+	var rowAt func(int) any
+	switch r := report.(type) {
+	case forecastObject:
+		data, _ := r["data"].(forecastObject)
+		rows, _ := data["summary"].([]forecastObject)
+		count = len(rows)
+		rowAt = func(i int) any { return rows[i] }
+	case map[string]any:
+		data, _ := r["data"].(map[string]any)
+		rows, _ := data["summary"].([]any)
+		count = len(rows)
+		rowAt = func(i int) any { return rows[i] }
+	}
+	if count != months+1 {
+		return nil, fmt.Errorf("incomplete monthly forecast: received %d rows, expected %d", count, months+1)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]T, count)
+	for i := range out {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(rowAt(i))
+		if err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal(raw, &out[i]); err != nil {
+			return nil, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

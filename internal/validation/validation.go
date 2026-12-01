@@ -261,6 +261,11 @@ func (p parser) node(id int, v any, present bool, path string) (any, error) {
 				o[f.Name] = parsed
 			}
 		}
+		if id == schemas.Names["NetWorthInputSchema"] {
+			if err := resolveBenefitOwners(o, path); err != nil {
+				return nil, err
+			}
+		}
 		result = o
 	case "array", "tuple":
 		a, ok := v.([]any)
@@ -397,6 +402,8 @@ func applyCheck(c check, v any, path string) error {
 			}
 		}
 		return nil
+	case "taxLotSale":
+		return CheckTaxLotSale(v.(map[string]any), path, "")
 	case "moveOrder":
 		m := v.(map[string]any)
 		before, hasBefore := m["moveAge"].(float64)

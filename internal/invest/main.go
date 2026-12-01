@@ -38,7 +38,7 @@ var helpEntries = []commandHelp{
 	{"edit [-plan ID | -file FILE] [-as NEW_ID | -out FILE] field.path JSON_VALUE", "Edit a saved plan or create an independent scenario.", "planfi invest edit -as higher-saving stocks.monthlyContribution.amount '\"600.00\"'"},
 	{"accounts [setup] [-plan ID] [-statement USD -as-of DATE [-holdings FILE]]", "Inspect cash ownership, list shares or reconcile a brokerage statement.", "planfi invest accounts setup"},
 	{"transfer [-plan ID] [-list | -id REF -on DATE -from ACCOUNT -to ACCOUNT -amount USD]", "Post a balanced, dated transfer between checking cash and brokerage.", "planfi invest transfer -id deposit-1 -on 2024-01-15 -from cash -to brokerage -amount 500"},
-	{"use-budget-cash [-plan ID] [-month YYYY-MM|latest|current|opening] [-link | -unlink | -status]", "Copy, link, inspect or unlink Budget cash.", "planfi invest use-budget-cash -month latest -link"},
+	{"use-budget-cash [-plan ID] [-revision N] [-month YYYY-MM|latest|current|opening] [-link | -unlink | -status]", "Copy, link, inspect or unlink Budget cash.", "planfi invest use-budget-cash -month latest -link"},
 	{"compare [-decision [-text]] [-market FILE] FILE|@ID FILE|@ID", "Compare net worth or retirement decisions for two scenarios.", "planfi invest compare -decision @default @higher-saving"},
 	{"quote [-as-of DATE] SYMBOL PRICE", "Save a local stock or ETF price in USD.", "planfi invest quote EXAMPLE 25"},
 	{"fields [-search TEXT | -schema] [NAME]", "Browse editable fields, or export the full machine-readable schema.", "planfi invest fields -search stocks.initialValue"},

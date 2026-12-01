@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"github.com/KameronKales/planfi-cli/internal/jsmath"
 	"github.com/KameronKales/planfi-cli/internal/projection"
@@ -12,10 +13,10 @@ import (
 // mortgage payments are monthly snapshots. CashReserve carries actual cash
 // receipts, debt service and one-time sale proceeds through this period.
 type forecastPropertyPeriod struct {
-	BrokerageDeposit, Equity, Rent, Expenses, MortgagePayments float64
-	Freed, Extra, TotalRentalCashFlow, CashReserve             float64
-	DepreciationShelter                                        float64
-	Details                                                    []any
+	BrokerageDeposit, RentalDeposit, Equity, Rent, Expenses, MortgagePayments float64
+	Freed, RentalFreed, Extra, TotalRentalCashFlow, CashReserve               float64
+	DepreciationShelter                                                       float64
+	Details                                                                   []any
 }
 
 type forecastLoan struct {
@@ -145,9 +146,12 @@ func rentalTax(property forecastObject, status string, sale forecastObject) fore
 	return result
 }
 
-func forecastProperties(input forecastObject, periods int, monthly bool, age, retirementAge float64) ([]forecastPropertyPeriod, error) {
+func forecastProperties(ctx context.Context, input forecastObject, periods int, monthly bool, age, retirementAge float64) ([]forecastPropertyPeriod, error) {
 	rows := make([]forecastPropertyPeriod, periods+1)
 	for i := range rows {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		rows[i].Details = []any{}
 	}
 	step := 12
@@ -191,12 +195,16 @@ func forecastProperties(input forecastObject, periods int, monthly bool, age, re
 			rows[m/step+1].BrokerageDeposit += freed
 			if prop.rental {
 				fromRent[m/step+1] += freed
+				rows[m/step+1].RentalDeposit += freed
 			}
 		}
 	}
 	cash := 0.0
 	cashGrowth := jsPow(1+input.obj("cash").f("annualAppreciationRate"), float64(step)/12)
 	for i := range rows {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		row := &rows[i]
 		if i > 0 {
 			cash = multiply(cash, cashGrowth) - fromRent[i]
@@ -264,6 +272,9 @@ func forecastProperties(input forecastObject, periods int, monthly bool, age, re
 			row.Extra += max(0, next-(l.scheduled-s.obj("mortgage").f("extraMonthlyPayment")))
 			if l.principal > 0 && age+float64(elapsed/12)+float64(elapsed%12)/12 < retirementAge {
 				row.Freed += l.scheduled - next
+				if p.rental {
+					row.RentalFreed += l.scheduled - next
+				}
 			}
 		}
 		row.CashReserve = cash

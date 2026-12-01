@@ -12,7 +12,21 @@ import (
 // Calculate validates the caller's JSON before applying declared defaults
 // and dispatching to the financial calculation.
 func (h History) Calculate(name string, raw json.RawMessage) (any, error) {
-	raw, err := planwire.CalculatorPlan(name, raw, planwire.ToEngine)
+	enteredSalary := false
+	raw, err := planwire.CalculatorPlan(name, raw, func(plan []byte) (json.RawMessage, error) {
+		numeric, err := planwire.ToEngine(plan)
+		if err != nil {
+			return nil, err
+		}
+		var fields struct {
+			AnnualSalary json.RawMessage `json:"annualSalary"`
+		}
+		if err := json.Unmarshal(plan, &fields); err != nil {
+			return nil, err
+		}
+		enteredSalary = fields.AnnualSalary != nil
+		return numeric, nil
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +49,7 @@ func (h History) Calculate(name string, raw json.RawMessage) (any, error) {
 		}
 		return DebtPayoff(input), nil
 	default:
-		result, err := specialist.CalculateWithMarket(name, normalized, h.SpecialistMarket())
+		result, err := specialist.CalculateWithMarket(name, normalized, h.SpecialistMarket(), enteredSalary)
 		if err != nil {
 			return nil, err
 		}

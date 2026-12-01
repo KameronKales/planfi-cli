@@ -2,6 +2,7 @@
 package specialist
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"github.com/KameronKales/planfi-cli/internal/jsmath"
@@ -16,6 +17,7 @@ import (
 // MarketData installs optional data for a single request. The callback receives the
 // same shape as the backtest API, with all values normalized to JSON primitives.
 type MarketData struct {
+	Context          context.Context
 	PurchaseEvidence func(*projection.Purchases)
 	AsOf             time.Time
 	RentalMarkets    []rental.Record
@@ -34,6 +36,16 @@ type historical struct {
 }
 
 func withMarket(m MarketData) environment { return environment{m, historical{m.Backtest}} }
+
+type canceledCalculation struct{ err error }
+
+func (e environment) checkContext() {
+	if e.Context != nil {
+		if err := e.Context.Err(); err != nil {
+			panic(canceledCalculation{err})
+		}
+	}
+}
 func (e environment) now() value {
 	if !e.AsOf.IsZero() {
 		return float64(e.AsOf.UnixMilli())
@@ -121,6 +133,9 @@ func forecastMethod(recv value, name string, args ...value) value {
 			}
 			result, e := x.run(map[string]any{"retirementBalance": plain(a), "annualSpending": plain(argument(args, 1)), "currentAge": plain(argument(args, 2)), "lifeExpectancy": plain(argument(args, 3)), "options": plain(argument(args, 4))})
 			if e != nil {
+				if errors.Is(e, context.Canceled) || errors.Is(e, context.DeadlineExceeded) {
+					panic(canceledCalculation{e})
+				}
 				var unavailable *quotes.MarketDataError
 				if errors.As(e, &unavailable) {
 					panic(unavailable)
@@ -185,8 +200,9 @@ func forecastMethod(recv value, name string, args ...value) value {
 }
 
 // Forecast evaluates the full household model, including optional specialist inputs.
-func Forecast(input any, monthly bool, months int, includeBacktesting bool, market MarketData) (result any, err error) {
+func Forecast(input any, monthly bool, months int, includeBacktesting bool, market MarketData, enteredSalary bool) (result any, err error) {
 	ctx := newEvaluation(withMarket(market))
+	ctx.enteredSalary = enteredSalary
 	defer recoverFailure(&err)
 	return plain(ctx.shared_model_NetWorthCalculator_calculateNetWorth(fromPlain(input), monthly, float64(months), includeBacktesting)), nil
 }

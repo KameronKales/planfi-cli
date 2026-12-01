@@ -114,7 +114,7 @@ func ComparePlans(ctx context.Context, baseline, alternative Plan) (DecisionComp
 	if err != nil {
 		return DecisionComparison{}, err
 	}
-	c, err := invest.CompareDecisions(inputs, history)
+	c, err := invest.CompareDecisionsContext(ctx, inputs, history)
 	if err != nil {
 		return DecisionComparison{}, err
 	}
@@ -188,6 +188,9 @@ func ComparePlans(ctx context.Context, baseline, alternative Plan) (DecisionComp
 	result := DecisionComparison{report(c.Baseline), report(c.Scenario), DecisionDifference{money(d.MinimumLiquidityUSD), d.FirstShortfallMonths, d.CoveragePoints, d.PassRatePoints}}
 	if conversionErr != nil {
 		return DecisionComparison{}, fmt.Errorf("decision report: %w", conversionErr)
+	}
+	if err := ctx.Err(); err != nil {
+		return DecisionComparison{}, err
 	}
 	return result, nil
 }

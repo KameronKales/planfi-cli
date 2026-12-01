@@ -1,0 +1,88 @@
+package specialist
+
+import (
+	"math"
+	"sort"
+	"time"
+
+	"github.com/KameronKales/planfi-cli/internal/validation"
+)
+
+func validateDatedLotSale(input value, day string) {
+	if err := validation.CheckTaxLotSale(plain(input).(map[string]any), "", day); err != nil {
+		panic(err)
+	}
+}
+
+func longTermLot(acquired, sold string) bool {
+	purchase, _ := time.Parse(time.DateOnly, acquired) // validated before lot selection
+	anniversary := purchase.AddDate(1, 0, 0)
+	// A Feb 29 holding crosses one year on March 1 of the following year.
+	if anniversary.Month() != purchase.Month() {
+		anniversary = anniversary.AddDate(0, 0, -1)
+	}
+	return sold > anniversary.Format(time.DateOnly)
+}
+
+type washReplacement struct {
+	index                           int
+	date                            string
+	quantity, remaining, adjustment float64
+	basis                           value // undefined when the buyer did not supply the replacement cost
+}
+
+func (ctx *evaluation) tax_lots_applyWashSale(args ...value) value {
+	consumed, purchases, saleDate, applies := argument(args, 0), argument(args, 1), argument(args, 2), argument(args, 3)
+	replacements := []washReplacement{}
+	if truth(applies) && !isUndefined(purchases) {
+		for i, p := range elements(purchases) {
+			if math.Abs(number(call(ctx.tax_lots_dayDiff, get(p, "date"), saleDate))) <= 30 {
+				q := number(get(p, "quantity"))
+				replacements = append(replacements, washReplacement{i, text(get(p, "date")), q, q, 0, get(p, "costBasis")})
+			}
+		}
+		sort.SliceStable(replacements, func(i, j int) bool { return replacements[i].date < replacements[j].date })
+	}
+	// Match the earliest purchases first. Costs belong to the replacement
+	// position; the basis of the disposed lot determines only its loss.
+	output := arrayOf()
+	total := 0.0
+	next := 0
+	round := func(n float64) value { return call(ctx.tax_lots_round, n) }
+	for _, lot := range elements(consumed) {
+		q, gain := number(get(lot, "quantity")), number(get(lot, "gainLoss"))
+		remaining, disallowed := q, 0.0
+		for gain < 0 && remaining > 0 && next < len(replacements) {
+			p := &replacements[next]
+			matched := math.Min(remaining, p.remaining)
+			loss := -gain * matched / q
+			disallowed += loss
+			p.adjustment += loss
+			p.remaining -= matched
+			remaining -= matched
+			if p.remaining == 0 {
+				next++
+			}
+		}
+		prior := number(round(total))
+		total += disallowed
+		allocated := round(number(round(total)) - prior)
+		output.items = append(output.items, objectOf(spread{lot}, entry{"costBasis", round(number(get(lot, "costBasis")))}, entry{"proceeds", round(number(get(lot, "proceeds")))}, entry{"gainLoss", round(gain)}, entry{"washSaleDisallowed", allocated}))
+	}
+	adjustments := arrayOf()
+	allocatedTotal := 0.0
+	for _, p := range replacements {
+		if p.remaining == p.quantity {
+			continue
+		}
+		prior := number(round(allocatedTotal))
+		allocatedTotal += p.adjustment
+		allocated := round(number(round(allocatedTotal)) - prior)
+		row := objectOf(entry{"purchaseIndex", float64(p.index)}, entry{"date", p.date}, entry{"matchedQuantity", p.quantity - p.remaining}, entry{"basisAdjustment", allocated})
+		if !isUndefined(p.basis) {
+			set(row, "adjustedReplacementBasis", round(number(p.basis)+number(allocated)))
+		}
+		adjustments.items = append(adjustments.items, row)
+	}
+	return objectOf(entry{"disallowedLoss", round(total)}, entry{"basisAdjustment", round(total)}, entry{"lots", output}, entry{"replacementAdjustments", adjustments})
+}

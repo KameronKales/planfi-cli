@@ -23,6 +23,8 @@ type MonthBalance struct {
 	Cash           USD `json:"cash"`
 	// DebtBalance includes property mortgages, other modeled debts and unpaid move tax.
 	DebtBalance USD `json:"debtBalance"`
+	// MortgageArrears is the past-due portion already included in DebtBalance.
+	MortgageArrears USD `json:"mortgageArrears"`
 	// PurchaseLoans lists financed purchases from closing onward, including paid-off loans.
 	PurchaseLoans      []PurchaseLoan  `json:"purchaseLoans"`
 	RetirementSpending SpendingFunding `json:"retirementSpending"`
@@ -39,13 +41,14 @@ type PurchaseLoan struct {
 func (r MonthBalance) Equal(other MonthBalance) bool {
 	return r.Month == other.Month && r.NetWorth == other.NetWorth &&
 		r.LiquidNetWorth == other.LiquidNetWorth && r.Cash == other.Cash &&
-		r.DebtBalance == other.DebtBalance && r.RetirementSpending == other.RetirementSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
+		r.DebtBalance == other.DebtBalance && r.MortgageArrears == other.MortgageArrears && r.RetirementSpending == other.RetirementSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
 }
 
 type forecastReportRow struct {
 	Numeric    map[string]*float64 `json:"_num"`
 	Properties []struct {
 		Mortgage *float64 `json:"mortgageBalance"`
+		Arrears  float64  `json:"mortgageArrears"`
 	} `json:"propertyDetails"`
 	Goals []struct {
 		ID          string   `json:"id"`
@@ -64,11 +67,17 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 		return MonthBalance{}, errors.New("missing debt balance")
 	}
 	total := *debt
+	arrears := 0.0
 	for _, property := range row.Properties {
 		if property.Mortgage == nil {
 			return MonthBalance{}, errors.New("missing property mortgage balance")
 		}
 		total += *property.Mortgage
+		arrears += property.Arrears
+	}
+	result.MortgageArrears, err = projectedUSD(arrears)
+	if err != nil {
+		return MonthBalance{}, fmt.Errorf("mortgage arrears: %w", err)
 	}
 	result.DebtBalance, err = projectedUSD(total)
 	if err != nil {
@@ -136,6 +145,9 @@ func balances(row map[string]*float64, index int) (MonthBalance, error) {
 // Forecast returns opening balances and one row per requested month, using only
 // the supplied plan and bundled data. It never opens the user's database.
 func Forecast(ctx context.Context, plan Plan, months int) ([]MonthBalance, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	raw, err := plan.engineDocument()
 	if err != nil {
 		return nil, err
@@ -173,34 +185,29 @@ func forecastEnginePlan(ctx context.Context, plan json.RawMessage, months int) (
 func project(ctx context.Context, plan json.RawMessage, months int, history engine.History) ([]MonthBalance, error) {
 	// The typed monthly forecast excludes historical windows, which do not
 	// contribute to balances and can dominate runtime for a retired household.
-	report, err := engine.Project(planwire.Projection{Numeric: plan, Reported: plan}, true, months, false, history)
+	report, err := engine.ProjectContext(ctx, planwire.Projection{Numeric: plan, Reported: plan}, true, months, false, history)
 	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	raw, err := json.Marshal(report)
+	rows, err := engine.DecodeMonthlyRows[forecastReportRow](ctx, report, months)
 	if err != nil {
 		return nil, err
 	}
-	var wire struct {
-		Data struct {
-			Summary []forecastReportRow
+	result := make([]MonthBalance, len(rows))
+	for i, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-	}
-	if err := json.Unmarshal(raw, &wire); err != nil {
-		return nil, err
-	}
-	if len(wire.Data.Summary) != months+1 {
-		return nil, errors.New("incomplete monthly forecast")
-	}
-	result := make([]MonthBalance, len(wire.Data.Summary))
-	for i, row := range wire.Data.Summary {
 		result[i], err = row.monthBalance(i)
 		if err != nil {
 			return nil, fmt.Errorf("month %d: %w", i, err)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return result, nil
 }

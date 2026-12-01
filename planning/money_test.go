@@ -82,3 +82,45 @@ func TestBalanceStates(t *testing.T) {
 		}
 	}
 }
+
+func TestReceiptDigestBindsExactPlanNumbers(t *testing.T) {
+	base := ForecastReceipt{History: json.RawMessage(`{"monthlyReturns":[0.0000200]}`), EffectivePlan: json.RawMessage(`{"inputs":[9007199254740993,1.25],"z":0}`)}
+	original, err := base.digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.EffectivePlan = json.RawMessage(`{ "z": -0.0, "inputs": [90071992547409930e-1, 125e-2] }`)
+	alternate, err := base.digest()
+	if err != nil || alternate != original {
+		t.Fatal(alternate, original, err)
+	}
+	base.EffectivePlan = json.RawMessage(`{"inputs":[9007199254740992,1.25],"z":0}`)
+	altered, err := base.digest()
+	if err != nil || altered == original {
+		t.Fatal(altered, original, err)
+	}
+}
+
+func TestRecomputedReceiptRequiresIndependentDigestForTrust(t *testing.T) {
+	h, err := Open(t.Context(), t.TempDir()+"/synthetic.sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if err := h.CreateScenario(t.Context(), "verified", retirementFixture(50000, 100000, 5000, false)); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := h.ForecastWithReceipt(t.Context(), "verified", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted := receipt.IntegrityDigest
+	receipt.Scenario = "relabeled"
+	receipt.IntegrityDigest, err = receipt.digest()
+	if err != nil || receipt.IntegrityDigest == trusted {
+		t.Fatal(trusted, receipt.IntegrityDigest, err)
+	}
+	if _, err := ReplayForecast(t.Context(), receipt); err != nil {
+		t.Fatalf("self-consistent inputs still reproduce the same rows: %v", err)
+	}
+}

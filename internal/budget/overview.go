@@ -29,6 +29,7 @@ type MonthPosition struct {
 	Closing *int64 `json:"closing_cents"`
 }
 type MonthSummary struct {
+	CalendarFlow     CashFlow        `json:"-"`
 	Explanation      CashExplanation `json:"cash_explanation"`
 	AllowanceExpense int64           `json:"allowance_expense_cents"`
 	MonthPosition
@@ -161,7 +162,12 @@ func monthSummaries(p Plan, selection string, today time.Time, count int) ([]Mon
 		}
 		activity := calendarRange(p, lo, hi)
 		pos.CashFlow = activity.CashFlow
-		summary := MonthSummary{MonthPosition: pos, Bills: groupedLines(activity.Events, "expense"), IncomeSources: groupedLines(activity.Events, "income"), Cards: activity.CardPayments, CardTotal: activity.CardTotal, Allowance: activity.Allowance}
+		calendarFlow := activity.CashFlow
+		if lo.Day() != 1 || hi.AddDate(0, 0, 1).Day() != 1 {
+			start := monthStart(lo)
+			calendarFlow = calendarRange(p, start, start.AddDate(0, 1, -1)).CashFlow
+		}
+		summary := MonthSummary{CalendarFlow: calendarFlow, MonthPosition: pos, Bills: groupedLines(activity.Events, "expense"), IncomeSources: groupedLines(activity.Events, "income"), Cards: activity.CardPayments, CardTotal: activity.CardTotal, Allowance: activity.Allowance}
 		for _, bill := range summary.Bills {
 			summary.BillTotal += bill.Amount
 		}

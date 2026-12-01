@@ -87,7 +87,7 @@ Dollar balances, contributions and spending use `{"currency":"USD","amount":"110
 
 Budget posts exact whole cents. The investment engine compounds with its existing floating-point precision and rounds each reported balance once, to the nearest cent, with half-cent ties away from zero. The displayed monthly balances are never fed back into subsequent projections. Results at or beyond 2⁴⁶ dollars in magnitude return an error because the engine loses cent resolution there. Annual account growth is a fraction, so 5% is `0.05`. Follow each field’s documented convention for other percentages.
 
-A new Budget household has known zero scheduled income and expenses. Its opening and closing balances need a cash observation. Those two fields have an explicit availability state.
+A new Budget household has known zero scheduled income and expenses. Its opening and closing balances need a cash observation. Income, expenses, transfers and net change describe the whole calendar month. Opening is known only if the first day is covered. Closing is known only if the final day is covered or reconciled. The optional `coverage` object gives the exact dates, balances and scheduled flows for the covered interval, including a partial first or last month. `closingSource` is `unknown`, `projected` or `reconciled`. A confirmed month also includes `reconciliation.originalProjection`, `actual` and `variance`. Net change describes scheduled flows, so a reconciliation can cause the change in observed cash to differ from net change.
 
 | Situation | JSON balance |
 | --- | --- |
@@ -117,11 +117,11 @@ The February closing balance is known at $1,100.07. Each write returns a revisio
 | --- | --- | --- | --- |
 | `forecast` | Bare plan (12 months), or `plan` and `months` | `planning.Forecast(ctx, plan, months)` | Monthly rows with `month`, `netWorth`, `liquidNetWorth`, `cash` |
 | `create-scenario` | `scenario`, `plan` | `h.CreateScenario(ctx, id, plan)` | CLI returns the new scenario ID |
-| `use-budget-cash` | `scenario`, `action`, optional `month` | `h.UseBudgetCash(ctx, request)` | Link state and dated Budget cash evidence in typed USD |
+| `use-budget-cash` | `scenario`, `action`, current `revision` for changes, optional `month` | `h.UseBudgetCash(ctx, request)` | Committed scenario revision, link state and dated Budget cash evidence in typed USD |
 | `saved-forecast` | `scenario`, `months` | `h.Forecast(ctx, id, months)` | Same monthly row type, with saved quotes, history and any linked Budget cash |
 | `set-opening-cash` | `date`, `amount`, optional `revision` | `h.SetOpeningCash(ctx, date, amount, revision)` | Write revision |
 | `save-entry` | `entry`, optional `revision` | `h.SaveEntry(ctx, entry, revision)` | Write revision |
-| `budget-month` | `month` | `h.MonthlyBudget(ctx, month)` | `month`, `opening`, `closing`, `income`, `expenses`, `netChange` |
+| `budget-month` | `month` | `h.MonthlyBudget(ctx, month)` | Calendar flows, opening, closing, closing source, covered interval and optional reconciliation |
 | `budget-records` | `{}` | `h.BudgetRecords(ctx)` | Opening cash and schedules with their current write revisions |
 | `saved-forecast-receipt` | `scenario`, `months` | `h.ForecastWithReceipt(ctx, id, months)` | Monthly rows plus the inputs and versions used |
 | `replay-forecast` | Raw forecast receipt | `planning.ReplayForecast(ctx, receipt)` | Verified monthly rows, recalculated offline |
@@ -157,7 +157,7 @@ On success, retain the new revision for the next edit. On conflict, the caller r
 
 ## Validation, errors and compatibility
 
-On success the CLI exits 0 and writes one `{"apiVersion":1,"ok":true,"result":...}` object to stdout. Failures exit 1 and carry `error.code` and `error.message`. The operation envelope defines its required fields. The plan schema defines required and optional fields for Invest. Omit an optional value when it is unavailable. Unknown plan fields produce an error. Use `planfi invest fields -schema` to inspect it. Go returns errors and supports `errors.Is` for revision conflicts, missing scenarios and canceled contexts. Forecasts check cancellation at operation boundaries. For `ops` responses, `invalid_input` identifies a rejected request, `revision_conflict` an outdated Budget write, `already_exists` a duplicate scenario, `not_found` a missing scenario, `incompatible_version` an unsupported forecast receipt and `canceled` a canceled operation. Other failures use `command_failed`.
+On success the CLI exits 0 and writes one `{"apiVersion":1,"ok":true,"result":...}` object to stdout. Failures exit 1 and carry `error.code` and `error.message`. The operation envelope defines its required fields. The plan schema defines required and optional fields for Invest. Omit an optional value when it is unavailable. Unknown plan fields produce an error. Use `planfi invest fields -schema` to inspect it. Go returns errors and supports `errors.Is` for revision conflicts, missing scenarios and canceled contexts. Forecasts check the context while projecting monthly results and comparing historical windows. Cancellation discards partial results. For `ops` responses, `invalid_input` identifies a rejected request, `revision_conflict` an outdated Budget or scenario write, `already_exists` a duplicate scenario, `not_found` a missing scenario, `incompatible_version` an unsupported forecast receipt and `canceled` a canceled operation. Other failures use `command_failed`.
 
 All 96 top-level Invest fields are available to the CLI and the Go planning API, including rental property, holdings, contribution schedules and family goals. Unmarshal a plan document into `planning.Plan` for `planning.Forecast` and `h.CreateScenario`, or pass the document bytes to `planning.ForecastDocument` and `h.CreateScenarioDocument`. Monthly balances from `ops forecast` use typed USD. Detailed reports such as `invest forecast`, `budget monthly-overview` and `review` provide additional fields in their documented units. [Integration guide](integration.md)
 
@@ -167,12 +167,14 @@ The module tag identifies the official engine release. In Go, import the module 
 
 ## Keep a forecast receipt
 
-Use `saved-forecast-receipt` when the app needs to reproduce the precise rows it stored. Receipt format 2 stores the effective plan under `effectivePlan` in the same format as the input to either forecast command, with linked Budget cash resolved for this projection. The receipt also contains the scenario revision, frozen UTC calculation time, engine and tax rules versions, normalized return history, held-share prices and sources, and imported rental observations. It contains private household data. Saving is the caller's choice.
+For a Budget cash link, copy or unlink, supply the revision returned by `get-scenario` or a previous `use-budget-cash`. A competing write returns `revision_conflict`. Inspect the latest selection before retrying. The `status` action takes only the scenario and action.
+
+Use `saved-forecast-receipt` when the app needs to reproduce the precise rows it stored. Receipt format 3 stores the effective plan under `effectivePlan` in the same format as the input to either forecast command, with linked Budget cash resolved for this projection. The receipt also contains the scenario revision, frozen UTC calculation time, engine and tax rules versions, normalized return history, held-share prices and sources, and imported rental observations. It contains private household data. Saving is the caller's choice.
 
 For a saved scenario that should refresh from January Budget cash, select the month before capturing the receipt. Use the same household for both commands. In this example the scenario is named `default` and Budget already has an opening balance.
 
 ```sh
-echo '{"scenario":"default","action":"link","month":"2024-01"}' |
+echo '{"scenario":"default","revision":1,"action":"link","month":"2024-01"}' |
   planfi --json --db household.sqlite ops use-budget-cash
 ```
 
@@ -180,7 +182,7 @@ Go callers can make the same selection on their existing household, including on
 
 ```go
 selection, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{
-    Scenario: "default", Action: planning.LinkBudgetCash, Month: "2024-01",
+    Scenario: "default", Revision: 1, Action: planning.LinkBudgetCash, Month: "2024-01",
 })
 if err != nil { return err }
 if observation, known := selection.Observation.Value(); known {
@@ -206,7 +208,9 @@ planfi --json ops replay-forecast < forecast-receipt.json |
 
 A successful comparison prints `true` for all 13 rows together. To capture without jq, omit `--json` from the capture command and redirect its stdout straight to the receipt file. Both capture forms yield the same receipt structure. [Python capture and replay](integration.md#capture-and-replay-a-receipt-in-python)
 
-Replay uses the captured inputs even after a quote, Budget balance or scenario changes. It checks the engine and rules versions and compares every monthly balance. The CLI accepts receipts up to 64 MiB. An application can also use `h.ForecastWithReceipt(ctx, id, months)`, serialize the returned `planning.ForecastReceipt`, and later call `planning.ReplayForecast(ctx, receipt)` without opening a store. A matching result verifies the financial calculation. A signature from a trusted party is a separate requirement for authenticating a receipt's origin.
+Replay uses the captured inputs even after a quote, Budget balance or scenario changes. It checks the engine and rules versions and compares every monthly balance. The CLI accepts receipts up to 64 MiB. An application can also use `h.ForecastWithReceipt(ctx, id, months)`, serialize the returned `planning.ForecastReceipt`, and later call `planning.ReplayForecast(ctx, receipt)` without opening a store. The `integrityDigest` field binds the scenario label, revision, time, effective plan, market evidence and monthly rows using SHA-256. Replay checks this digest before recalculating. Whitespace and JSON object order may change.
+
+For a trusted audit trail, record the digest separately at capture time in an access-controlled audit store. On replay, compare the receipt’s `integrityDigest` against that retained value, then call replay. In Go, compare `receipt.IntegrityDigest` with the saved string. From the CLI, read it with `jq -er .integrityDigest forecast-receipt.json`. A party able to replace the receipt can also recompute its digest. Applications that require proof of authorship must authenticate their retained digest or sign receipts with their own keys. Format 2 receipts require their original engine.
 
 
 ## Add a pension, debt or home to a typed forecast
@@ -220,6 +224,10 @@ planfi invest forecast home.json
 ```
 
 For existing debts and an owner-occupied mortgage, include the scheduled payments in retirement spending and use contributions after required payments during working years. In the example, $1,000 monthly spending includes $100 principal on each of two zero-interest loans. A $500.25 pension reduces the brokerage draw to $499.75. Debt drops by $200, so net worth moves from $201,800.00 to $201,500.25. The financed vehicle in the [worked cases](financial-cases.md) uses a separate purchase schedule and charges its installment to cash.
+
+For a future purchase under `realEstate`, PlanFi pays the difference between the purchase price and the new mortgage from household cash in the closing month. A $200,000 purchase with a $150,000 mortgage uses $50,000 of cash and leaves net worth unchanged at closing. An existing home enters at its opening equity. Supply any outside funds as a dated cash inflow. When a closing lacks cash, the forecast returns `invalid_input` with the property index, month, required equity and cash available. Unfunded net rental expenses and underwater sale proceeds also require household cash.
+
+Within retirement spending, PlanFi allocates funded dollars to owner-occupied mortgage installments in property order. The working share of an installment is paid from earnings before contributions. Remaining cash can cover an installment or catch up on past-due payments. Payments cover outstanding interest first. Unpaid principal continues to accrue interest at the loan rate. The amount past due appears in `mortgageArrears` and is included in `debtBalance`. For a $12,000 zero-interest mortgage with $100 due monthly, a year with no payment leaves $12,000 owed, including $1,200 past due. This model excludes lender fees, foreclosure and loan modifications.
 
 ## Manage saved alternatives
 

@@ -18,7 +18,7 @@ type RentalMarket = rental.Record
 // str-calculator used for manual assumptions and returns the inputs it used.
 func (h History) CalculateRental(location string, raw json.RawMessage) (any, error) {
 	market := h.SpecialistMarket()
-	v, err := specialist.Routine("str-market-data.lookupSTRMarket", []any{location}, market)
+	v, err := specialist.Routine("str-market-data.lookupSTRMarket", []any{location}, market, false)
 	if err != nil {
 		return nil, err
 	}
@@ -26,7 +26,7 @@ func (h History) CalculateRental(location string, raw json.RawMessage) (any, err
 	if match["found"] != true {
 		return nil, fmt.Errorf("rental market %q: %s; use a covered city and state or supply property assumptions without -rental-location", location, match["reason"])
 	}
-	v, err = specialist.Routine("str-market-data.marketToStrInputs", []any{match["record"], match["matchType"]}, market)
+	v, err = specialist.Routine("str-market-data.marketToStrInputs", []any{match["record"], match["matchType"]}, market, false)
 	if err != nil {
 		return nil, err
 	}

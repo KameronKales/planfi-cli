@@ -12,7 +12,7 @@ import (
 // RoutineNames lists the standalone calculations used by the planner UI.
 func RoutineNames() []string { return specialist.RoutineNames() }
 
-func evaluateRoutine(name string, raw json.RawMessage, history History) (any, error) {
+func evaluateRoutine(name string, raw json.RawMessage, history History, enteredSalary bool) (any, error) {
 	var args []any
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return nil, fmt.Errorf("routine arguments: %w", err)
@@ -20,7 +20,7 @@ func evaluateRoutine(name string, raw json.RawMessage, history History) (any, er
 	if args == nil {
 		return nil, fmt.Errorf("routine arguments must be an array")
 	}
-	return specialist.Routine(name, args, history.SpecialistMarket())
+	return specialist.Routine(name, args, history.SpecialistMarket(), enteredSalary)
 }
 
 // Routine arguments have their own positional schemas. These positions accept
@@ -51,14 +51,14 @@ func Routine(name string, raw json.RawMessage, h History) (any, error) {
 	index, planArgument := routinePlanArgument[name]
 	impactContext := strings.HasPrefix(name, "insights/impact-calculator.") && strings.HasSuffix(name, "Impact")
 	if !planArgument && !impactContext {
-		return evaluateRoutine(name, raw, h)
+		return evaluateRoutine(name, raw, h, false)
 	}
 	var args []json.RawMessage
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return nil, err
 	}
 	if len(args) <= index {
-		return evaluateRoutine(name, raw, h)
+		return evaluateRoutine(name, raw, h, false)
 	}
 	plan := args[index]
 	var context map[string]json.RawMessage
@@ -68,9 +68,9 @@ func Routine(name string, raw json.RawMessage, h History) (any, error) {
 		}
 		plan = context["input"]
 	}
-	var shape struct{ Stocks, Years json.RawMessage }
+	var shape struct{ Stocks, Years, AnnualSalary json.RawMessage }
 	if len(plan) == 0 || json.Unmarshal(plan, &shape) != nil || shape.Stocks == nil || shape.Years == nil {
-		return evaluateRoutine(name, raw, h)
+		return evaluateRoutine(name, raw, h, false)
 	}
 	doc, err := planwire.ToEngine(plan)
 	if err != nil {
@@ -88,7 +88,7 @@ func Routine(name string, raw json.RawMessage, h History) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := evaluateRoutine(name, raw, h)
+	result, err := evaluateRoutine(name, raw, h, shape.AnnualSalary != nil)
 	if err != nil || name != "tax-advantaged-calculations.scaleInvestmentContributions" {
 		return result, err
 	}

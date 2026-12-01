@@ -106,6 +106,7 @@ func applyCash(tx storage.Reader, s *storage.Scenario, selector string, obs budg
 func (a app) useBudgetCash(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("use-budget-cash", flag.ContinueOnError)
 	id := flags.String("plan", "", "Database scenario ID")
+	revision := flags.Int64("revision", 0, "Require this scenario revision when changing a cash selection")
 	month := flags.String("month", "", "Budget month: YYYY-MM, latest (last reconciled), current, or opening")
 	link := flags.Bool("link", false, "Refresh this balance every time a projection runs")
 	unlink := flags.Bool("unlink", false, "Restore the scenario's independent assumption")
@@ -113,8 +114,17 @@ func (a app) useBudgetCash(args []string, out io.Writer) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	providedRevision := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "revision" {
+			providedRevision = true
+		}
+	})
+	if providedRevision && (*revision <= 0 || *status) {
+		return contractjson.Invalid(errors.New("-revision must be positive and used with link, copy or unlink"))
+	}
 	if flags.NArg() != 0 || *unlink && (*link || *month != "" || *status) || *status && (*link || *month != "") {
-		return errors.New("usage: planfi invest use-budget-cash [-plan ID] [-month YYYY-MM|latest|current|opening] [-link] | -unlink | -status")
+		return errors.New("usage: planfi invest use-budget-cash [-plan ID] [-revision N] [-month YYYY-MM|latest|current|opening] [-link] | -unlink | -status")
 	}
 	action := "copy"
 	switch {
@@ -128,7 +138,7 @@ func (a app) useBudgetCash(args []string, out io.Writer) error {
 	var result CashSelection
 	err := a.transaction(func(tx storage.Writer) error {
 		var err error
-		result, err = SelectBudgetCash(tx, *id, action, *month, time.Now())
+		result, err = SelectBudgetCash(tx, *id, action, *month, time.Now(), *revision)
 		return err
 	})
 	if err != nil {
@@ -143,6 +153,7 @@ func (a app) useBudgetCash(args []string, out io.Writer) error {
 
 // CashSelection preserves the original Invest report format.
 type CashSelection struct {
+	Revision    int64            `json:"revision"`
 	Scenario    string           `json:"scenario"`
 	Linked      bool             `json:"linked"`
 	Observation *cashObservation `json:"observation"`
@@ -165,7 +176,20 @@ func (s CashSelection) message(action string) string {
 
 // SelectBudgetCash resolves the evidence and applies the choice in the caller's transaction.
 // Status reads through the current link. Copy freezes the selected amount in the scenario.
-func SelectBudgetCash(tx storage.Writer, id, action, selector string, now time.Time) (CashSelection, error) {
+func SelectBudgetCash(tx storage.Writer, id, action, selector string, now time.Time, expectedRevision int64) (CashSelection, error) {
+	result, err := selectBudgetCash(tx, id, action, selector, now, expectedRevision)
+	if err != nil {
+		return CashSelection{}, err
+	}
+	header, err := storage.Get[storage.ScenarioHeader](tx, storage.K("scenario", result.Scenario))
+	if err != nil {
+		return CashSelection{}, err
+	}
+	result.Revision = header.Revision
+	return result, nil
+}
+
+func selectBudgetCash(tx storage.Writer, id, action, selector string, now time.Time, expectedRevision int64) (CashSelection, error) {
 	switch action {
 	case "link", "copy":
 		if selector == "" {
@@ -189,6 +213,9 @@ func SelectBudgetCash(tx storage.Writer, id, action, selector string, now time.T
 	s, err := resolvedScenarioAt(tx, id, false, now)
 	if err != nil {
 		return CashSelection{}, err
+	}
+	if expectedRevision > 0 && s.Revision != expectedRevision {
+		return CashSelection{}, fmt.Errorf("%w: scenario %q is now revision %d", storage.ErrRevisionConflict, s.ID, s.Revision)
 	}
 	result := CashSelection{Scenario: s.ID, Observation: observationFrom(s.Input)}
 	if action == "unlink" || action == "status" && s.CashSource == "" {

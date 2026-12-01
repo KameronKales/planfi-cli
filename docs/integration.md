@@ -102,7 +102,7 @@ with TemporaryDirectory() as directory:
            body={"date": "2026-01-01", "amount": {"currency": "USD", "amount": "1250.00"}})
     month = planfi(household, "ops", "budget-month", body={"month": "2026-01"})
     selection = planfi(household, "ops", "use-budget-cash",
-                       body={"scenario": "sample", "action": "link", "month": "2026-01"})
+                       body={"scenario": "sample", "action": "link", "revision": 1, "month": "2026-01"})
     assert selection["observation"]["value"]["amount"] == month["closing"]["value"]
 
     # planfi() checks the response and returns reply["result"].
@@ -110,8 +110,11 @@ with TemporaryDirectory() as directory:
                      body={"scenario": "sample", "months": 12})
     path = Path(directory) / "receipt.json"
     path.write_text(json.dumps(receipt), encoding="utf-8")
+    captured_digest = receipt["integrityDigest"]  # Persist separately for later audit.
 
     saved = json.loads(path.read_text(encoding="utf-8"))
+    if saved["integrityDigest"] != captured_digest:
+        raise ValueError("Receipt differs from the captured audit digest")
     rows = planfi(None, "ops", "replay-forecast", body=saved)
     assert rows == saved["rows"]
     print(f"Verified {len(rows)} monthly rows")  # 13, including month zero

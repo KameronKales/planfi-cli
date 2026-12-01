@@ -206,8 +206,8 @@ def main():
                     if usd(f"{native[source]:.2f}") != row[target]:
                         raise ValueError(f"Forecasts differ in {target} at month {row['month']}")
         typed("create-scenario", {"scenario": "base", "plan": sample["plan"]})
-        link = typed("use-budget-cash", {"scenario": "base", "action": "link", "month": "2024-02"})
-        if link != {"scenario": "base", "linked": True, "observation": {"status": "known", "value": {
+        link = typed("use-budget-cash", {"scenario": "base", "action": "link", "month": "2024-02", "revision": 1})
+        if link != {"revision": 2, "scenario": "base", "linked": True, "observation": {"status": "known", "value": {
                 "kind": "projected", "selector": "2024-02", "asOf": "2024-02-29", "amount": usd("1100.07")}}}:
             raise ValueError("Budget link lost its dated cash evidence")
         closing = typed("budget-month", period)["closing"]
@@ -216,7 +216,7 @@ def main():
         if closing != {"status": "known", "value": usd("1100.07")} or review_cash != saved_cash or saved_cash != closing["value"]:
             raise ValueError("Linked cash changed units between operations")
         capture = typed("saved-forecast-receipt", {"scenario": "base", "months": 12})
-        if capture["receiptVersion"] != 2 or capture["effectivePlan"]["cash"]["initialValue"] != usd("1100.07"):
+        if capture["receiptVersion"] != 3 or not capture["integrityDigest"].startswith("sha256:") or capture["effectivePlan"]["cash"]["initialValue"] != usd("1100.07"):
             raise ValueError("Receipt lacks the effective canonical plan and linked cash")
         typed("set-opening-cash", {"date": "2024-02-01", "amount": usd("10.00"),
                                    "revision": recorded["value"]["revision"]})
