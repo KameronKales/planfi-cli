@@ -1,0 +1,24 @@
+---
+name: planfi-ship-work
+description: Ship a PlanFi change from a GitHub ticket with acceptance criteria through implementation, passing tests, documentation, website updates and a linked pull request. Use for every piece of PlanFi development work, including fixes, features and contributor workflows.
+---
+
+# Ship a PlanFi change
+
+## 1. Write the ticket
+
+Find the existing GitHub issue or open one before implementation. Describe the decision or problem from the caller's perspective. Write observable acceptance criteria. Include a runnable example, expected outcome and relevant failure cases. For a financial change specify amounts, units, timing and rounding. Identify affected interfaces, offline docs and pages on planfi.app. Work through one ticket at a time.
+
+## 2. Implement the criteria
+
+Use a topic branch. Follow AGENTS.md and CONTRIBUTING.md. Keep calculations in their owning package and use the same implementation at public CLI and library entry points. Use the repository's specialist workflows for model audits, typed operations, data, migrations and releases when applicable.
+
+Update the affected CLI help, Go API documentation, offline guides, examples and release note with the implementation. Check the companion website's tools, articles, downloads and onboarding examples against the change. Edit affected pages in the website's source repository and link its issue and PR to the CLI ticket. Use the website's generator when it owns the displayed values. For an internal change with no website impact, record which surface you checked and why its published instructions still hold. Match public availability claims to the released version. Keep preview work at the repository visibility selected for it.
+
+## 3. Verify before opening the PR
+
+Map each acceptance criterion to a test or a reproducible check. Exercise the normal public entry points end to end, including a changed assumption and relevant errors. For a calculation, derive at least one numerical expectation independently. Run the repo's full test suite and applicable generation, vet, lint, migration and packaging checks. For a docs-only change, validate links and run the documented commands or appropriate linter. Exercise updated website examples against the built binary, run the site's checks and verify the rendered page when available. Fix failures and rerun the affected checks.
+
+## 4. Open and follow the PR
+
+After local checks pass, open a focused PR that closes the ticket. Include the user-visible outcome, acceptance evidence, test commands and results, documentation changes, and the companion website PR or the reason existing pages remain accurate. Identify any unavailable check or dependency and keep its status visible. Follow CI and review feedback, fix failures, and verify the current commit before marking the work ready. Merge when authorized, verify the merge, and report the actual status of the code, docs and website.

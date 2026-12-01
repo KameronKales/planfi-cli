@@ -1,5 +1,7 @@
 # Working on PlanFi
 
+Use the [PlanFi shipping skill](.agents/skills/planfi-ship-work/SKILL.md) for each change.
+
 ## Project overview
 
 PlanFi is a local-first Go financial planning engine. One binary runs Invest, Budget and dated household reviews. Use synthetic households in tests, docs and examples. Use a database inside `t.TempDir()` or an explicit temporary `--db FILE` for manual runs. The default path can contain a real household.

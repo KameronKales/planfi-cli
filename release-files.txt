@@ -1,3 +1,4 @@
+.agents/skills/planfi-ship-work/SKILL.md
 .gitignore
 AGENTS.md
 CHANGELOG.md
