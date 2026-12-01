@@ -17,10 +17,10 @@ type unreadableInput struct{ t *testing.T }
 func (r unreadableInput) Read([]byte) (int, error) { r.t.Fatal("unexpected stdin read"); return 0, nil }
 
 type envelope struct {
-	APIVersion int                                   `json:"apiVersion"`
-	OK         bool                                  `json:"ok"`
-	Result     json.RawMessage                       `json:"result"`
-	Error      *struct{ Code, Message, Path string } `json:"error"`
+	APIVersion int                                            `json:"apiVersion"`
+	OK         bool                                           `json:"ok"`
+	Result     json.RawMessage                                `json:"result"`
+	Error      *struct{ Code, Message, Path, Pointer string } `json:"error"`
 }
 
 func TestPromptFreeCommandsDoNotReadOrCreateHousehold(t *testing.T) {

@@ -83,6 +83,7 @@ examples/forecast.py
 examples/go-household/main.go
 examples/go-household/main_test.go
 examples/household-rmd.json
+examples/investment-target.json
 examples/one-year-stock-loss.json
 examples/plan.go
 examples/plan.json
@@ -238,6 +239,8 @@ planning/funding.go
 planning/funding_test.go
 planning/household.go
 planning/household_benefits_test.go
+planning/investment_target.go
+planning/investment_target_test.go
 planning/model.go
 planning/model_gen.go
 planning/model_test.go

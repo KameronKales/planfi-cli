@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	engine "github.com/KameronKales/planfi-cli"
@@ -637,5 +638,32 @@ func TestBrokerageAnnualFee(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestInvestmentTargetOperation(t *testing.T) {
+	c := isolatedCLI(t)
+	input := c.must("", "invest", "example", "investment-target")
+	result := operationResult(t, c, input, "ops", "investment-target")
+	if got := field[planning.USD](t, result, "monthlyContribution"); got.Cents() != 33334 {
+		t.Fatal(got)
+	}
+	if got := field[planning.USD](t, result, "projectedBalance"); got.Cents() != 200002 {
+		t.Fatal(got)
+	}
+	for _, tc := range []struct{ body, path string }{
+		{`{}`, "/initialBalance"},
+		{strings.Replace(input, "USD", "EUR", 1), "/initialBalance/currency"},
+		{strings.Replace(input, `"months": 3`, `"months": 3,"months": 3`, 1), "/months"},
+		{strings.Replace(input, `"annualFee": 0`, `"annualFee": 1.1`, 1), "/annualFee"},
+	} {
+		out, err := c.call(tc.body, "--json", "ops", "investment-target")
+		var reply envelope
+		if json.Unmarshal([]byte(out), &reply) != nil || err == nil || reply.OK || reply.APIVersion != 1 || reply.Error == nil || reply.Error.Code != "invalid_input" || reply.Error.Pointer != tc.path {
+			t.Fatalf("want invalid_input at %s, got %s (%v)", tc.path, out, err)
+		}
+	}
+	if _, err := os.Stat(os.Getenv("PLANFI_DB")); !os.IsNotExist(err) {
+		t.Fatalf("stateless operation opened a database: %v", err)
 	}
 }

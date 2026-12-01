@@ -27,6 +27,16 @@ planfi invest forecast -monthly -months 24 @higher-saving
 
 The first edit updates your saved plan. The second creates an independent scenario from the assumptions used by the current forecast. If cash is linked to Budget, the new scenario freezes the amount and records its source and date. `-out FILE` does the same for a JSON file. Editing the linked scenario itself keeps its link. `@default` selects the scenario named default. A bare `@` selects the default or the only scenario. Use `planfi data list` to find imported IDs. Compare reports annual net worth and the difference over the years both plans cover. Use dotted paths for nested objects and zero-based array positions. Values are JSON. Use `planfi invest fields` to list top-level inputs. Use `planfi invest fields -search stocks` or `planfi invest fields -search earners.0` for nested paths, types, units and examples. `planfi invest fields -schema` prints the full JSON schema description. Dollar balances use currency and a decimal string, for example `{"currency":"USD","amount":"450.00"}`. Annual account growth of `0.05` means 5%. The same plan file can be edited, forecast and sent to another application. [Sample input](../examples/plan.json)
 
+## How much should I invest each month?
+
+Pipe the bundled goal into the calculator. Change the opening balance, target or deadline to try your own goal.
+
+```sh
+planfi invest example investment-target | planfi --json ops investment-target
+```
+
+Starting with $1,000 and aiming for $2,000 in three months at 0% requires $333.34 at each month-end. The account closes at $2,000.02. Investing $333.33 would leave $1,999.99. Use the same dollar basis for your balance, target and return. For a target in today's dollars, enter a return after inflation. [Request fields and Go API](operations.md#investment-target)
+
 ## Include a brokerage fee
 
 Set `stocks.annualFee` to the effective annual fraction charged on invested assets. For example, run `planfi invest edit -as with-fee stocks.annualFee 0.01` for a 1% fee, then `planfi invest compare @default @with-fee`. Enter the investment return before this fee. If your return already includes all fees, leave this field at zero. Each month the forecast applies growth and the monthly equivalent of fee retention to the invested balance before adding the new contribution. On $10,000, a flat year with a 1% fee closes at $9,900. A 10% gross year closes at $10,890. The fee applies to both ongoing and year-specific stock returns. Use `portfolioStrategy.annualFee` separately for historical spending tests.

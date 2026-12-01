@@ -49,6 +49,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.Plan, planning.ForecastSummary]("forecast-summary", "Summarize funding and liquidity for a supplied plan.", "none"),
 	operation[forkScenarioRequest, planning.ScenarioInfo]("fork-scenario", "Create an independent alternative from a saved revision.", "write"),
 	operation[scenarioIDRequest, planning.ScenarioRecord]("get-scenario", "Read a saved plan, revision and selected cash source.", "read"),
+	operation[planning.InvestmentTargetRequest, planning.InvestmentTargetResult]("investment-target", "Find the minimum monthly deposit for an investment goal.", "none"),
 	operation[listScenariosRequest, []planning.ScenarioInfo]("list-scenarios", "List active scenarios or include archived scenarios.", "read"),
 	operation[planning.CashCalendarRequest, planning.CashCalendar]("project-cash-calendar", "Project daily cash and reserve breaches from a supplied schedule.", "none"),
 	operation[planning.ForecastReceipt, []planning.MonthBalance]("replay-forecast", "Verify captured inputs and reproduce their monthly balances.", "none"),
@@ -221,7 +222,11 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 	case owner == reflect.TypeFor[planning.ForecastReceipt]() && key == "history":
 		returns := schema{"type": "array", "minItems": 1, "items": schema{"type": "number", "minimum": -1}}
 		return objectSchema(schema{"monthlyReturns": returns, "bondMonthlyReturns": returns, "yearlyDates": schema{"type": "array", "minItems": 1, "items": schema{"type": "string"}}}, "monthlyReturns", "yearlyDates")
-	case key == "reserveFloor":
+	case owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && key == "annualReturn":
+		return schema{"type": "number", "minimum": -1, "maximum": 1}
+	case owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && key == "annualFee":
+		return schema{"type": "number", "minimum": 0, "maximum": 1}
+	case key == "reserveFloor" || (owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && (key == "initialBalance" || key == "targetBalance")):
 		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}}
 	case owner == reflect.TypeFor[planning.DatedCash]() && key == "date":
 		return schema{"type": "string", "format": "date"}

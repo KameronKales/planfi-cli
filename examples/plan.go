@@ -66,3 +66,8 @@ func ForecastExamples() []ForecastExample {
 //
 //go:embed cash-calendar.json
 var CashCalendar string
+
+// InvestmentTarget is the three-month saving goal for ops investment-target.
+//
+//go:embed investment-target.json
+var InvestmentTarget string
