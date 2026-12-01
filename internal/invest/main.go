@@ -475,7 +475,7 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("invalid plan: %w", err)
+		return nil, err
 	}
 	if cmd == "extract" {
 		return reported, nil

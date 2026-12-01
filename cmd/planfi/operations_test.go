@@ -261,7 +261,7 @@ func TestAdvancedForecastDocumentAndZeroCash(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved, err := h.Forecast(ctx, "loan", 1)
-	if err != nil || saved[0] != rows[0] {
+	if err != nil || !saved[0].Equal(rows[0]) {
 		t.Fatalf("saved advanced plan: %+v, %v", saved, err)
 	}
 	if _, err := h.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(0), ""); err != nil {

@@ -191,7 +191,7 @@ func TestExternalQuoteResolverAndPortableForecastReceipt(t *testing.T) {
 	t.Setenv("PLANFI_DB", "unknown-store://offline")
 	replayed := mustCommand(t, cfg, "", string(raw), "ops", "replay-forecast")
 	var rows []planning.MonthBalance
-	if err := json.Unmarshal(replayed, &rows); err != nil || rows[0] != receipt.Rows[0] || feed.calls != 2 {
+	if err := json.Unmarshal(replayed, &rows); err != nil || !rows[0].Equal(receipt.Rows[0]) || feed.calls != 2 {
 		t.Fatal(err, rows, feed.calls)
 	}
 	receipt.Rows[0].Cash = planning.USDFromCents(1)

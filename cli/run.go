@@ -163,13 +163,13 @@ func (c Config) Run(ctx context.Context, args []string, in io.Reader, out io.Wri
 				code = "incompatible_version"
 			case errors.Is(err, planning.ErrScenarioExists):
 				code = "already_exists"
-			case errors.Is(err, planning.ErrInvalidInput):
-				code = "invalid_input"
 			case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 				code = "canceled"
 			}
 		}
 		switch {
+		case errors.Is(err, planning.ErrInvalidInput):
+			code = "invalid_input"
 		case errors.Is(err, cli.ErrInteractive):
 			code = "interactive_required"
 		case errors.Is(err, cli.ErrInput):

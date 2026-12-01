@@ -78,6 +78,6 @@ planfi ops example retire-and-buy | planfi --json ops forecast
 planfi ops example retire-and-buy | planfi --json invest forecast -
 ```
 
-In the first response, read `result[13].cash.amount` and `result[13].netWorth.amount` for the closing balances in USD. In the detailed Invest response, `result.data.summary[12]._num.debtBalance` is the $8,000 loan at purchase. The first installment reduces `result.data.summary[13]._num.debtBalance` to $7,866.67 rounded to cents. In those same rows, `cashValue`, `stockValue`, `lifestyleGoalValue` and `totalNetWorth` under `_num` give the other four columns above in dollars.
+In the typed response, read `result[13].cash.amount` and `result[13].netWorth.amount` for the closing balances. Find the entry with `goalId` equal to `car` in each month’s `purchaseLoans`. Its USD balance goes from $8,000 at closing to $7,866.67 after the first payment. In a household with other loans, `debtBalance` includes those too. The detailed report also shows the brokerage and vehicle values.
 
 To change annual spending and compare two versions of this household, run `planfi guide integration`. [Edit an assumption and compare the plans](integration.md#compare-two-retirement-plans-from-the-binary)
