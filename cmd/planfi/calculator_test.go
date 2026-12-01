@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -148,5 +149,51 @@ func TestNestedCalculationYearAcrossPublicForecasts(t *testing.T) {
 				t.Fatalf("%v: supported year: %+v (%v)", tc.args, result.Error, callErr)
 			}
 		}
+	}
+}
+
+func TestFindCalculatorAndRunExample(t *testing.T) {
+	c := isolatedCLI(t)
+	var names []string
+	if err := json.Unmarshal([]byte(c.must("", "invest", "calculators")), &names); err != nil || !slices.Equal(names, validation.CalculatorNames()) {
+		t.Fatalf("catalog: %v %v", names, err)
+	}
+	if help := c.must("", "invest", "help", "calculators"); !strings.Contains(help, "-search") {
+		t.Fatal(help)
+	}
+	for _, query := range []string{"PENSION", "guaranteed-income"} {
+		var matches []struct {
+			Name           string
+			MatchingFields []string
+			ExampleCommand string
+		}
+		if err := json.Unmarshal([]byte(c.must("", "invest", "calculators", "-search", query)), &matches); err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, match := range matches {
+			if match.Name != "guaranteed-income" {
+				continue
+			}
+			found = true
+			if query == "PENSION" && !slices.Contains(match.MatchingFields, "pensionMonthly") {
+				t.Fatal(match)
+			}
+			left, right, ok := strings.Cut(match.ExampleCommand, " | ")
+			if !ok {
+				t.Fatal(match.ExampleCommand)
+			}
+			example := c.must("", strings.Fields(left)[1:]...)
+			c.must(example, strings.Fields(right)[1:]...)
+		}
+		if !found {
+			t.Fatalf("missing guaranteed-income for %q", query)
+		}
+	}
+	if got := strings.TrimSpace(c.must("", "invest", "calculators", "-search", "noSuchFieldXYZ")); got != "[]" {
+		t.Fatal(got)
+	}
+	if _, err := c.call("", "invest", "calculators", "-search", " "); err == nil {
+		t.Fatal("accepted empty search")
 	}
 }
