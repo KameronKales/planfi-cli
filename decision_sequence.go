@@ -25,8 +25,17 @@ func (h History) PoorOpening(input BacktestInput, result *BacktestResult) (*Earl
 
 // PoorOpeningContext allows cancellation between historical windows.
 func (h History) PoorOpeningContext(ctx context.Context, input BacktestInput, result *BacktestResult) (*EarlySequence, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if result == nil {
+		return nil, errors.New("sequence comparison requires a historical backtest result")
+	}
+	if err := input.validateAmounts(); err != nil {
+		return nil, err
+	}
 	months := result.RequestedMonths
-	if months < 1 || len(result.Scenarios) != len(h.MonthlyReturns)-months+1 {
+	if months < 1 || months > len(h.MonthlyReturns) || len(result.Scenarios) != len(h.MonthlyReturns)-months+1 {
 		return nil, errors.New("sequence comparison requires every full historical window")
 	}
 	factors, err := h.growthFactors(input.Options)
