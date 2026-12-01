@@ -70,6 +70,10 @@ The guided projection reports the amount, date and source. Effective plan JSON s
 
 ## Calculators and retirement backtests
 
+Start with `planfi invest example NAME` for an editable input or inspect the accepted fields with `planfi invest fields NAME`. Calculator objects accept their documented field names, including within arrays. With `--json`, an unknown field produces exit status 1, `error.code` of `invalid_input`, and the rejected `error.path`. A mortgage prepayment entered as `extraMontly` fails at that field. Use `extraMonthly` for the monthly USD amount.
+
+For a calculator with a tax-year selector, find its spelling in the field guide, including `tax_year` on some calculators. The result records `meta.tax_year` and `meta.rules_version`. An unsupported tax year fails before calculation. A state income-tax estimate uses a separately versioned fixed schedule. See [tax coverage and citations](data-sources.md#inspect-tax-coverage-and-citations).
+
 ```sh
 planfi invest calculators
 planfi invest example emergency-fund | planfi invest calculate emergency-fund

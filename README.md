@@ -47,6 +47,16 @@ Run `planfi ops examples` to find an editable forecast. Try `planfi ops example 
 
 **Verify the math.** Follow a $2,000 down payment through a car purchase, or check how retirement spending and the first loan installment affect different accounts. The six worked cases include inputs, arithmetic, and a verifier you can run against your binary. [Worked financial cases](docs/financial-cases.md)
 
+## Can two people retire in different years?
+
+Run a 33-year household projection with a first-year stock loss, temporary health coverage and delayed Social Security.
+
+```sh
+planfi ops example staggered-retirement | planfi --json ops forecast-summary
+```
+
+Retiring at 62 and 65 leaves $67,053.01 of spending unmet in this fictional plan. Changing the second retirement age to 66 funds all 396 months and leaves $48,325.47. The example uses the same APIs available to an app. [See the assumptions and reproduce all ten scenarios](docs/staggered-retirement.md)
+
 ## Start a household
 
 Run `planfi` for the welcome menu, or open either app directly.

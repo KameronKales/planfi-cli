@@ -10,7 +10,21 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
-type forecastInvestmentPeriod struct{ balance, growth, deposits, rollover, extra, cashNeed float64 }
+type forecastInvestmentPeriod struct{ balance, growth, deposits, rollover, extra, cashNeed, requiredSpending, policyGap float64 }
+
+func forecastStockReturns(stocks forecastObject) projection.StockReturns {
+	rates, _ := stocks["annualReturns"].([]any)
+	return projection.StockReturns{Ongoing: stocks.f("annualAppreciationRate"), Annual: rates}
+}
+
+func (f *forecastFamily) bridgePremium(intervalYear int) float64 {
+	total := 0.0
+	for _, earner := range f.earners {
+		bridge := earner.obj("healthCoverageBridge")
+		total += projection.BridgePremium(earner.f("age")+float64(intervalYear), earner.f("retirementAge"), bridge.f("endAgeExclusive"), bridge.f("monthlyPremium"))
+	}
+	return total
+}
 
 func forecastWithdrawal(f *forecastFamily, state *forecastYear, intervalAge float64) string {
 	if len(f.earners) == 0 {
@@ -40,7 +54,7 @@ func forecastInvestment(f *forecastFamily, goals *forecastGoals, income forecast
 	row.balance = stocks.f("initialValue") + holdings + row.balance
 	paid := min(extraTax, row.balance)
 	row.balance = goals.purchases.Close(0, row.balance-paid)
-	growth := jsPow(1+stocks.f("annualAppreciationRate"), float64(step)/12)
+	rates := forecastStockReturns(stocks)
 	swr := f.input.f("safeWithdrawalRate")
 	for i := 1; i < len(rows); i++ {
 		r := &rows[i]
@@ -55,7 +69,7 @@ func forecastInvestment(f *forecastFamily, goals *forecastGoals, income forecast
 			}
 		}
 		before := value
-		value = multiply(value, growth)
+		value = multiply(value, rates.Growth(float64((i-1)*step)/12, float64(step)/12))
 		r.growth = value - before
 		start := (i - 1) * step
 		intervalYear := start / 12
@@ -65,17 +79,19 @@ func forecastInvestment(f *forecastFamily, goals *forecastGoals, income forecast
 		move := forecastMoveSavings(phases, intervalAge)
 		withdraw := 0.0
 		if status != "none" {
-			need := max(0, state.spend-income.ongoing(intervalAge, state)-move+income.careCost(intervalAge))
+			share, cap := 1.0, math.Inf(1)
 			if status == "partial" {
-				portion := 0.0
+				share = 0
 				for index, earner := range state.statuses {
 					if earner.Retired {
-						portion += multiply(need, f.shares[index])
+						share += f.shares[index]
 					}
 				}
-				need = min(portion, multiply(value, swr))
+				cap = multiply(value, swr)
 			}
-			withdraw = max(0, need) * float64(step) / 12
+			r.requiredSpending, withdraw, r.policyGap = projection.RetirementSpending(
+				state.spend-move+income.careCost(intervalAge), income.ongoing(intervalAge, state),
+				share, f.bridgePremium(intervalYear), cap, float64(step))
 			value -= withdraw
 		}
 		if status != "full" {
@@ -259,6 +275,7 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 
 	speculative := in.arr("speculativeInvestments")
 	cashIncomes := in.arr("cashFlowIncomes")
+	rates := forecastStockReturns(in.obj("stocks"))
 	var annual projection.Year
 	for i := 0; i <= periods; i++ {
 		y, m := i*step/12, i*step%12
@@ -373,7 +390,7 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 		if len(f.earners) == 0 {
 			baseSpend = in.f("desiredAnnualSpend")
 		}
-		spending := max(0, baseSpend+care-move)
+		spending := max(0, baseSpend+care-move) + 12*f.bridgePremium(y)
 		need := max(0, spending-ongoing)
 		target := need / swr
 		covered := baseSpend > 0 && spending > 0 && ongoing >= spending
@@ -393,7 +410,7 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 		if spending > 0 {
 			coverage = 100 * capacity / spending
 		}
-		future := multiply(st.balance, jsPow(1+in.obj("stocks").f("annualAppreciationRate"), max(0, f.retirement-math.Floor(age))))
+		future := multiply(st.balance, rates.Growth(t, max(0, f.retirement-math.Floor(age))))
 		coastTarget := need * (1 / swr)
 		coast := 0.0
 		if coastTarget > 0 {
@@ -433,6 +450,7 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 			"debtBalance":                 balance,
 			"debtAssetValue":              debtAssets,
 			"annualRetirementSpending":    spending,
+			"requiredRetirementSpending": st.requiredSpending,
 			"annualRetirementIncome":      ongoing,
 			"financialIndependenceTarget": target,
 			"investmentGrowth":            st.growth,
@@ -453,7 +471,7 @@ func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, incl
 		if draw > 0 {
 			num["retirementCashDraw"] = draw
 		}
-		if short := st.cashNeed - draw; short > .005 {
+		if short := st.policyGap + (st.cashNeed - draw); short >= .005 {
 			num["unfundedRetirementSpending"] = short
 		}
 		if separate {

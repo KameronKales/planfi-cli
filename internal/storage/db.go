@@ -28,7 +28,10 @@ var schemaV4 string
 //go:embed 005.sql
 var schemaV5 string
 
-var migrations = [...]string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5}
+//go:embed 006.sql
+var schemaV6 string
+
+var migrations = [...]string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6}
 
 var errNoSQLite = errors.New("this build omits SQLite; select a registered household store or use the standard binary for SQLite files")
 

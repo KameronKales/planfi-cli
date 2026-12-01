@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"strings"
 )
@@ -63,4 +64,64 @@ func decodeObject(data []byte, dst any) error {
 		}
 	}
 	return json.Unmarshal(data, dst)
+}
+
+// ReadValue decodes exactly one JSON value and rejects duplicate object keys.
+// A caller may use Decoder.UseNumber to preserve decimal inputs.
+func ReadValue(d *json.Decoder) (any, error) {
+	v, err := readValue(d, 0)
+	if err != nil {
+		return nil, Invalid(err)
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return nil, Invalid(errors.New("expected one JSON document"))
+	}
+	return v, nil
+}
+
+// readValue rejects duplicate names (encoding/json otherwise keeps the last value).
+func readValue(d *json.Decoder, depth int) (any, error) {
+	if depth > 128 {
+		return nil, errors.New("input exceeds 128 levels of nesting")
+	}
+	t, err := d.Token()
+	if err != nil {
+		return nil, err
+	}
+	switch t {
+	case json.Delim('{'):
+		m := map[string]any{}
+		for d.More() {
+			k, err := d.Token()
+			if err != nil {
+				return nil, err
+			}
+			key, ok := k.(string)
+			if !ok {
+				return nil, errors.New("invalid object key")
+			}
+			if _, found := m[key]; found {
+				return nil, fmt.Errorf("duplicate field %q", key)
+			}
+			m[key], err = readValue(d, depth+1)
+			if err != nil {
+				return nil, err
+			}
+		}
+		_, err = d.Token()
+		return m, err
+	case json.Delim('['):
+		a := make([]any, 0)
+		for d.More() {
+			v, err := readValue(d, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			a = append(a, v)
+		}
+		_, err = d.Token()
+		return a, err
+	default:
+		return t, nil
+	}
 }

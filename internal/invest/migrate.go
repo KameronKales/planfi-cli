@@ -124,16 +124,12 @@ func DataMode(ctx context.Context, args []string, in io.Reader, out io.Writer, r
 			if v == 0 {
 				return nil
 			}
-			rows, err := storage.Scan(tx, "scenario")
+			rows, err := storage.ScenarioHeaders(tx, false)
 			if err != nil {
 				return err
 			}
-			for _, row := range rows {
-				var h storage.ScenarioHeader
-				if err := json.Unmarshal(row.Value, &h); err != nil {
-					return err
-				}
-				e := entry{ID: row.Parts[0], Name: h.Name, Revision: h.Revision}
+			for _, h := range rows {
+				e := entry{ID: h.ID, Name: h.Name, Revision: h.Revision}
 				if h.CashSource != nil {
 					e.CashSource = *h.CashSource
 				}

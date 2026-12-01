@@ -392,3 +392,30 @@ func TestInvestmentDemoUsesPackagedForecastRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestFundingOperations(t *testing.T) {
+	c := isolatedCLI(t)
+	p := planning.Plan{Age: new(65.0), RetirementAge: new(65.0), Years: 1, LifeExpectancy: new(66.0), DesiredAnnualSpend: new(planning.USDFromCents(120000)), SafeWithdrawalRate: new(0.04), Stocks: planning.Stocks{InitialValue: planning.USDFromCents(10000)}, Cash: &planning.Cash{}}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := operationResult(t, c, string(raw), "ops", "forecast-summary")
+	if field[int](t, r, "firstShortfallMonth") != 2 || field[planning.SpendingFunding](t, r, "retirementSpending").Unmet.Cents() != 110000 {
+		t.Fatal(string(r))
+	}
+	alternative := p
+	alternative.DesiredAnnualSpend = new(planning.USDFromCents(240000))
+	q, err := json.Marshal(map[string]planning.Plan{"baseline": p, "alternative": alternative})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := operationResult(t, c, string(q), "ops", "compare-plans")
+	var out planning.DecisionComparison
+	if err := json.Unmarshal(result, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Baseline.FirstSpendingShortfall == nil || out.Baseline.FirstSpendingShortfall.Month != 2 || out.Alternative.FirstSpendingShortfall == nil || out.Alternative.FirstSpendingShortfall.Month != 1 || out.Alternative.FirstSpendingShortfall.Amount.Cents() != 10000 || out.Difference.FirstShortfallMonthsLater == nil || *out.Difference.FirstShortfallMonthsLater != -1 || out.Baseline.Historical == nil || out.Baseline.Historical.TotalWindows == 0 {
+		t.Fatal(string(result))
+	}
+}

@@ -118,7 +118,7 @@ func decodePlan(rows []planRow) (Plan, error) {
 }
 
 // ErrRevisionConflict identifies a stale write or duplicate creation.
-var ErrRevisionConflict = errors.New("record changed or already exists; list the plan and use its current revision")
+var ErrRevisionConflict = storage.ErrRevisionConflict
 
 func (s store) save(ctx context.Context, id, previous string, value any) (string, error) {
 	payload, err := json.Marshal(value)

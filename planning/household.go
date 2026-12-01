@@ -19,7 +19,7 @@ import (
 // ErrScenarioExists identifies an attempt to create an existing scenario.
 var ErrScenarioExists = storage.ErrScenarioExists
 
-// ErrRevisionConflict means a Budget write used a stale revision or tried to create an existing record.
+// ErrRevisionConflict identifies a stale scenario or Budget revision, or duplicate Budget creation.
 var ErrRevisionConflict = budget.ErrRevisionConflict
 
 // ErrScenarioNotFound is returned by Review when the selected scenario is missing.
@@ -91,8 +91,8 @@ func (h *Household) CreateScenarioDocument(ctx context.Context, id string, plan 
 }
 
 func (h *Household) createEngineScenario(ctx context.Context, id string, plan json.RawMessage) error {
-	if strings.TrimSpace(id) == "" {
-		return contractjson.Invalid(errors.New("scenario ID is required"))
+	if err := validScenarioID(id); err != nil {
+		return err
 	}
 	_, err := transaction(ctx, h.db.Update, func(tx household.Writer) (struct{}, error) {
 		return struct{}{}, storage.Write(tx, storage.Scenario{ID: id, Input: plan}, id)

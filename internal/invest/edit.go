@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
@@ -90,48 +91,10 @@ func (a app) edit(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var doc map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(wire))
-	decoder.UseNumber()
-	if err = decoder.Decode(&doc); err != nil {
-		return err
-	}
 	field := flags.Arg(0)
-	value := json.RawMessage(flags.Arg(1))
-	if !json.Valid(value) {
-		return errors.New("invalid JSON value")
-	}
-	if err = setValue(doc, field, value); err != nil {
-		return err
-	}
-	wire, err = json.Marshal(doc)
+	raw, err := EditPlanField(wire, field, json.RawMessage(flags.Arg(1)))
 	if err != nil {
 		return err
-	}
-	raw, err := planwire.ToEngine(wire)
-	if err != nil {
-		return err
-	}
-	changedCash := field == "cash" || field == "cash.initialValue" || strings.HasPrefix(field, "cash.initialValue.")
-	if changedCash {
-		var parts map[string]json.RawMessage
-		if err = json.Unmarshal(raw, &parts); err != nil {
-			return err
-		}
-		var cash map[string]json.RawMessage
-		if err = json.Unmarshal(parts["cash"], &cash); err != nil {
-			return err
-		}
-		delete(cash, "budgetObservation")
-		delete(cash, "manualObservation")
-		parts["cash"], err = json.Marshal(cash)
-		if err != nil {
-			return err
-		}
-		raw, err = json.Marshal(parts)
-		if err != nil {
-			return err
-		}
 	}
 	if *output != "" || (path != "" && *as == "") {
 		wire, err = planwire.FromEngine(raw)
@@ -175,7 +138,7 @@ func (a app) edit(args []string, out io.Writer) error {
 			if evidence := observationFrom(raw); evidence != nil {
 				fmt.Fprintf(out, "Starting cash snapshot: %s.\n", evidence)
 			}
-		} else if stored.CashSource != "" && changedCash {
+		} else if stored.CashSource != "" && changesOpeningCash(field) {
 			fmt.Fprintln(out, "Updated the independent assumption. Forecasts use linked Budget cash until you run use-budget-cash -unlink.")
 		}
 		return nil
@@ -189,6 +152,55 @@ func (a app) edit(args []string, out io.Writer) error {
 	fmt.Fprintln(out, "Updated", path)
 	return nil
 }
+func changesOpeningCash(field string) bool {
+	return field == "cash" || field == "cash.initialValue" || strings.HasPrefix(field, "cash.initialValue.")
+}
+
+// EditPlanField applies one canonical field edit and returns the validated engine document.
+func EditPlanField(wire json.RawMessage, field string, value json.RawMessage) (json.RawMessage, error) {
+	var doc map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(wire))
+	decoder.UseNumber()
+	if err := decoder.Decode(&doc); err != nil {
+		return nil, err
+	}
+	if !json.Valid(value) {
+		return nil, contractjson.Invalid(errors.New("invalid JSON value"))
+	}
+	if err := setValue(doc, field, value); err != nil {
+		return nil, contractjson.Invalid(err)
+	}
+	wire, err := json.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := planwire.ToEngine(wire)
+	if err != nil {
+		return nil, err
+	}
+	if changesOpeningCash(field) {
+		var parts map[string]json.RawMessage
+		if err = json.Unmarshal(raw, &parts); err != nil {
+			return nil, err
+		}
+		var cash map[string]json.RawMessage
+		if err = json.Unmarshal(parts["cash"], &cash); err != nil {
+			return nil, err
+		}
+		delete(cash, "budgetObservation")
+		delete(cash, "manualObservation")
+		parts["cash"], err = json.Marshal(cash)
+		if err != nil {
+			return nil, err
+		}
+		raw, err = json.Marshal(parts)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return raw, nil
+}
+
 func replacePlan(path string, original, raw []byte) error {
 	// Hold the lock only during compare-and-replace, never during a prompt.
 	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)

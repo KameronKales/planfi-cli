@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"maps"
 
 	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
@@ -15,7 +16,8 @@ func (h History) Calculate(name string, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	normalized, err := validation.Parse(name, raw)
+	rules := specialist.TaxRulesInfo()
+	normalized, err := validation.ParseCalculator(name, raw, rules.SupportedTaxYears)
 	if err != nil {
 		return nil, err
 	}
@@ -33,6 +35,50 @@ func (h History) Calculate(name string, raw json.RawMessage) (any, error) {
 		}
 		return DebtPayoff(input), nil
 	default:
-		return specialist.CalculateWithMarket(name, normalized, h.SpecialistMarket())
+		result, err := specialist.CalculateWithMarket(name, normalized, h.SpecialistMarket())
+		if err != nil {
+			return nil, err
+		}
+		meta := calculatorRuleMetadata(name, normalized.(map[string]any), rules)
+		if len(meta) > 0 {
+			object := result.(map[string]any)
+			if existing, ok := object["meta"].(map[string]any); ok {
+				maps.Copy(existing, meta)
+			} else {
+				object["meta"] = meta
+			}
+		}
+		return result, nil
 	}
+}
+
+// The state bracket estimates and healthcare assumptions are independent of
+// the reviewed federal tax year. Composite results can use both data sources.
+func calculatorRuleMetadata(name string, input map[string]any, rules specialist.RuleInfo) map[string]any {
+	meta := map[string]any{}
+	field := validation.CalculatorTaxYearField(name)
+	fixedFederal := name == "rent-vs-buy" || name == "disability-income" || name == "comprehensive-plan" || name == "goal-solver"
+	if field != "" || fixedFederal {
+		year := rules.DefaultTaxYear
+		if v, supplied := input[field].(float64); supplied {
+			year = int(v)
+		}
+		meta["tax_year"] = year
+		meta["rules_version"] = rules.RulesVersion
+	}
+	switch name {
+	case "state-tax", "multi-state-tax", "relocation", "cash-flow", "comprehensive-plan", "goal-solver":
+		meta["state_rules_version"] = "state-estimates-v1"
+	}
+	switch name {
+	case "state-tax":
+		meta["year_basis"] = "fixed_schedule"
+	case "social-security-optimizer":
+		meta["year_basis"] = "eligibility_year"
+		meta["rules_version"] = "social-security-estimates-v1"
+	case "healthcare-calculator":
+		meta["year_basis"] = "mixed_schedule"
+		meta["rules_version"] = "healthcare-estimates-v1"
+	}
+	return meta
 }

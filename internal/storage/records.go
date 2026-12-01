@@ -16,7 +16,7 @@ import (
 
 // CurrentModel is the logical collection layout available to new stores. Older
 // SQLite files expose the subsets they supported when opened for inspection.
-const CurrentModel = 5
+const CurrentModel = Version
 
 type ScanOptions = household.ScanOptions
 type Reader = household.Reader

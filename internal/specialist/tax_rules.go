@@ -38,10 +38,13 @@ type RuleInfo struct {
 var ruleInfo RuleInfo
 var taxSources map[string]string
 
+// SupportedTaxYears returns the calculation years reviewed for this binary.
+func SupportedTaxYears() []int { return append([]int(nil), ruleInfo.SupportedTaxYears...) }
+
 // TaxRulesInfo describes the reviewed rule tables compiled into this binary.
 func TaxRulesInfo() RuleInfo {
 	info := ruleInfo
-	info.SupportedTaxYears = append([]int(nil), info.SupportedTaxYears...)
+	info.SupportedTaxYears = SupportedTaxYears()
 	info.FigureYears = append([]int(nil), info.FigureYears...)
 	info.Parameters = append([]string(nil), info.Parameters...)
 	return info

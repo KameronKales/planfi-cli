@@ -121,7 +121,7 @@ func AnalyzeDecision(raw json.RawMessage, h engine.History) (DecisionReport, err
 		if p.AmountUSD < out.MinimumLiquidity.AmountUSD {
 			out.MinimumLiquidity = p
 		}
-		if r.Numeric.UnfundedRetirementSpending > .005 && out.FirstSpendingShortfall == nil {
+		if r.Numeric.UnfundedRetirementSpending >= .005 && out.FirstSpendingShortfall == nil {
 			out.FirstSpendingShortfall = &DecisionPoint{month, age, r.Numeric.UnfundedRetirementSpending}
 		}
 		if retireMonth < 0 && ((len(earners) == 0 && age >= retire) || (len(earners) > 0 && r.IsFullyRetired)) {
@@ -145,7 +145,7 @@ func AnalyzeDecision(raw json.RawMessage, h engine.History) (DecisionReport, err
 		goal.CoveragePercent = &pct
 	}
 	for _, later := range rows[retireMonth+1:] {
-		if later.Numeric.UnfundedRetirementSpending <= .005 {
+		if later.Numeric.UnfundedRetirementSpending < .005 {
 			goal.FullyFundedMonths++
 		}
 	}
@@ -241,7 +241,8 @@ type decisionComparison struct {
 	Difference decisionDelta  `json:"scenario_minus_baseline"`
 }
 
-func compareDecisions(inputs [2]json.RawMessage, h engine.History) (*decisionComparison, error) {
+// CompareDecisions evaluates the full deterministic and historical decision reports for two engine documents.
+func CompareDecisions(inputs [2]json.RawMessage, h engine.History) (*decisionComparison, error) {
 	b, err := AnalyzeDecision(inputs[0], h)
 	if err != nil {
 		return nil, fmt.Errorf("baseline: %w", err)

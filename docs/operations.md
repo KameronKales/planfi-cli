@@ -220,3 +220,11 @@ planfi invest forecast home.json
 ```
 
 For existing debts and an owner-occupied mortgage, include the scheduled payments in retirement spending and use contributions after required payments during working years. In the example, $1,000 monthly spending includes $100 principal on each of two zero-interest loans. A $500.25 pension reduces the brokerage draw to $499.75. Debt drops by $200, so net worth moves from $201,800.00 to $201,500.25. The financed vehicle in the [worked cases](financial-cases.md) uses a separate purchase schedule and charges its installment to cash.
+
+## Manage saved alternatives
+
+Use `ops list-scenarios` to discover scenario IDs and revisions. Fetch a plan, fork an alternative, edit one assumption, compare the results and archive the alternative using either Go or JSON. The offline walkthrough is available with `planfi guide scenario-workflow`. [Saved scenario workflow](scenario-workflow.md)
+
+## Retirement decisions and scenario editing
+
+Read monthly `retirementSpending` on each forecast row or request `ops forecast-summary` for totals and the first missed month. Use `ops compare-plans` for a full decision report on two supplied plans. Use `ops compare-scenarios` to compare saved assumptions and current household data over the same horizon. [Monthly spending and decision contracts](spending-funding.md) · [Saved scenario lifecycle](scenario-workflow.md) · [Staggered retirement after a 20% loss](staggered-retirement.md)

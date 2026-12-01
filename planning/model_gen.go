@@ -652,6 +652,7 @@ type Earner struct {
 	WorkStatus             *EarnersWorkStatusKind        `json:"workStatus,omitempty"`
 	PartTimePercent        *float64                      `json:"partTimePercent,omitempty"`
 	TaxAdvantagedAccounts  *EarnersTaxAdvantagedAccounts `json:"taxAdvantagedAccounts,omitempty"`
+	HealthCoverageBridge   *HealthCoverageBridge         `json:"healthCoverageBridge,omitempty"`
 }
 
 type EarnersTaxAdvantagedAccounts struct {
@@ -1103,6 +1104,11 @@ type HarvestLot struct {
 	MarketValue         USD                           `json:"marketValue"`
 	Term                TaxLossHarvestingLotsTermKind `json:"term"`
 	RecentPurchaseDates []string                      `json:"recentPurchaseDates,omitzero"`
+}
+
+type HealthCoverageBridge struct {
+	MonthlyPremium  USD     `json:"monthlyPremium"`
+	EndAgeExclusive float64 `json:"endAgeExclusive"`
 }
 
 type HealthcareBridge struct {
@@ -1976,6 +1982,7 @@ type Stocks struct {
 	ContributionSchedule         []ContributionPhase `json:"contributionSchedule,omitzero"`
 	AdvancedMode                 *bool               `json:"advancedMode,omitempty"`
 	IndividualHoldings           []Holding           `json:"individualHoldings,omitzero"`
+	AnnualReturns                []float64           `json:"annualReturns,omitzero"`
 	Statement                    *BrokerageStatement `json:"statement,omitempty"`
 	BudgetTransferAsOf           *string             `json:"budgetTransferAsOf,omitempty"`
 }

@@ -101,7 +101,7 @@ func (a app) compare(args []string) (any, error) {
 		}
 	}
 	if *decision {
-		report, err := compareDecisions(inputs, h)
+		report, err := CompareDecisions(inputs, h)
 		if err != nil {
 			return nil, err
 		}

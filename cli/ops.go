@@ -21,6 +21,9 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   example [NAME]    Print a forecast request. Defaults to monthly-saving.
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   forecast          Project a supplied plan, without a household database.
+  compare-plans     Compare two supplied plans, including historical decision analysis.
+  forecast-summary  Summarize monthly retirement funding and liquidity.
+  saved-forecast-summary  Summarize a saved scenario's funding and liquidity.
   use-budget-cash   Link, copy, unlink or inspect Budget cash for a saved scenario.
                     Example: {"scenario":"baseline","action":"link","month":"2024-01"}
   saved-forecast    Project a saved household scenario.
@@ -33,6 +36,13 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   set-opening-cash  Create or revise an opening cash balance.
   save-entry        Create or revise scheduled income or an expense.
   create-scenario   Save a new investment scenario.
+  list-scenarios    List IDs and revisions. Pass {"includeArchived":true} for archived scenarios.
+  get-scenario      Read stored assumptions, the selected cash source and the scenario revision.
+  extract-scenario  Export a portable plan including effective Budget cash.
+  fork-scenario     Freeze a source scenario into an independent alternative.
+  edit-scenario     Change one canonical field using its dotted path, value and scenario revision.
+  compare-scenarios Compare two saved scenarios over the same number of months.
+  archive-scenario  Retain a read-only scenario and hide it from active lists.
 
 For operations that take input, supply one JSON document on stdin. Choose the household with --db TARGET or PLANFI_DB.
 Run planfi guide operations for the request fields, examples and money contract.
@@ -77,7 +87,7 @@ func withHousehold(ctx context.Context, path string, fn func(*planning.Household
 
 func typedOperation(ctx context.Context, path, op string, raw []byte) (any, error) {
 	switch op {
-	case "forecast":
+	case "forecast", "forecast-summary":
 		document, requestedMonths, err := planwire.Unwrap(raw)
 		if err != nil {
 			return nil, err
@@ -86,14 +96,27 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (any, erro
 		if requestedMonths != nil {
 			months = *requestedMonths
 		}
-		return planning.ForecastDocument(ctx, document, months)
+		rows, err := planning.ForecastDocument(ctx, document, months)
+		if err == nil && op == "forecast-summary" {
+			return planning.SummarizeForecast(rows)
+		}
+		return rows, err
+	case "compare-plans":
+		var q struct {
+			Baseline    planning.Plan `json:"baseline"`
+			Alternative planning.Plan `json:"alternative"`
+		}
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return planning.ComparePlans(ctx, q.Baseline, q.Alternative)
 	case "use-budget-cash":
 		var q planning.BudgetCashRequest
 		if err := contractjson.Object(raw, &q); err != nil {
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.UseBudgetCash(ctx, q) })
-	case "saved-forecast", "saved-forecast-receipt":
+	case "saved-forecast", "saved-forecast-summary", "saved-forecast-receipt":
 		var q savedForecastRequest
 		if err := contractjson.Object(raw, &q); err != nil {
 			return nil, err
@@ -102,7 +125,11 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (any, erro
 			if op == "saved-forecast-receipt" {
 				return h.ForecastWithReceipt(ctx, q.Scenario, q.Months)
 			}
-			return h.Forecast(ctx, q.Scenario, q.Months)
+			rows, err := h.Forecast(ctx, q.Scenario, q.Months)
+			if err == nil && op == "saved-forecast-summary" {
+				return planning.SummarizeForecast(rows)
+			}
+			return rows, err
 		})
 	case "replay-forecast":
 		var receipt planning.ForecastReceipt
@@ -148,6 +175,71 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (any, erro
 			r, err := h.SaveEntry(ctx, q.Entry, q.Revision)
 			return revisionReceipt{r}, err
 		})
+	case "list-scenarios":
+		var q struct {
+			IncludeArchived bool `json:"includeArchived,omitempty"`
+		}
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ListScenarios(ctx, q.IncludeArchived) })
+	case "get-scenario", "extract-scenario":
+		var q struct {
+			Scenario string `json:"scenario"`
+		}
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
+			if op == "extract-scenario" {
+				return h.ExtractScenario(ctx, q.Scenario)
+			}
+			return h.GetScenario(ctx, q.Scenario)
+		})
+	case "fork-scenario":
+		var q struct {
+			Source   string `json:"source"`
+			Target   string `json:"target"`
+			Revision int64  `json:"revision"`
+		}
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ForkScenario(ctx, q.Source, q.Target, q.Revision) })
+	case "edit-scenario":
+		var q struct {
+			Scenario string          `json:"scenario"`
+			Revision int64           `json:"revision"`
+			Path     string          `json:"path"`
+			Value    json.RawMessage `json:"value"`
+		}
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
+			return h.EditScenario(ctx, q.Scenario, q.Revision, q.Path, q.Value)
+		})
+	case "compare-scenarios":
+		var q struct {
+			Baseline    string `json:"baseline"`
+			Alternative string `json:"alternative"`
+			Months      int    `json:"months"`
+		}
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
+			return h.CompareScenarios(ctx, q.Baseline, q.Alternative, q.Months)
+		})
+	case "archive-scenario":
+		var q struct {
+			Scenario string `json:"scenario"`
+			Revision int64  `json:"revision"`
+		}
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ArchiveScenario(ctx, q.Scenario, q.Revision) })
 	case "create-scenario":
 		var q scenarioRequest
 		if err := contractjson.Object(raw, &q); err != nil {
@@ -157,7 +249,8 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (any, erro
 			err := h.CreateScenarioDocument(ctx, q.Scenario, q.Plan)
 			return struct {
 				Scenario string `json:"scenario"`
-			}{q.Scenario}, err
+				Revision int64  `json:"revision"`
+			}{q.Scenario, 1}, err
 		})
 	default:
 		return nil, contractjson.Invalid(fmt.Errorf("unknown operation %q; run planfi ops help", op))

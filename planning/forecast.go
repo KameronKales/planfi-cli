@@ -24,7 +24,8 @@ type MonthBalance struct {
 	// DebtBalance includes property mortgages, other modeled debts and unpaid move tax.
 	DebtBalance USD `json:"debtBalance"`
 	// PurchaseLoans lists financed purchases from closing onward, including paid-off loans.
-	PurchaseLoans []PurchaseLoan `json:"purchaseLoans"`
+	PurchaseLoans      []PurchaseLoan  `json:"purchaseLoans"`
+	RetirementSpending SpendingFunding `json:"retirementSpending"`
 }
 
 // PurchaseLoan identifies a financed lifestyle goal in the plan.
@@ -38,7 +39,7 @@ type PurchaseLoan struct {
 func (r MonthBalance) Equal(other MonthBalance) bool {
 	return r.Month == other.Month && r.NetWorth == other.NetWorth &&
 		r.LiquidNetWorth == other.LiquidNetWorth && r.Cash == other.Cash &&
-		r.DebtBalance == other.DebtBalance && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
+		r.DebtBalance == other.DebtBalance && r.RetirementSpending == other.RetirementSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
 }
 
 type forecastReportRow struct {
@@ -83,6 +84,27 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 			return MonthBalance{}, fmt.Errorf("purchase %q: %w", goal.ID, err)
 		}
 		result.PurchaseLoans = append(result.PurchaseLoans, PurchaseLoan{GoalID: goal.ID, Name: goal.Name, Balance: balance})
+	}
+	funding := &result.RetirementSpending
+	funding.Required, err = rowMoney(row.Numeric, "requiredRetirementSpending")
+	if err != nil {
+		return MonthBalance{}, err
+	}
+	if short := row.Numeric["unfundedRetirementSpending"]; short != nil {
+		funding.Unmet, err = projectedUSD(*short)
+		if err != nil {
+			return MonthBalance{}, err
+		}
+	}
+	funding.Funded = USDFromCents(funding.Required.cents - funding.Unmet.cents)
+	if draw := row.Numeric["retirementCashDraw"]; draw != nil {
+		cashDraw, err := projectedUSD(*draw)
+		if err != nil {
+			return MonthBalance{}, err
+		}
+		// Required and unmet are rounded independently. Allocate the display
+		// cent to unmet first, so cash never exceeds funded spending.
+		funding.CashDraw = USDFromCents(min(funding.Funded.cents, cashDraw.cents))
 	}
 	return result, nil
 }
@@ -149,7 +171,7 @@ func forecastEnginePlan(ctx context.Context, plan json.RawMessage, months int) (
 }
 
 func project(ctx context.Context, plan json.RawMessage, months int, history engine.History) ([]MonthBalance, error) {
-	// The typed report returns balances only. Historical windows do not
+	// The typed monthly forecast excludes historical windows, which do not
 	// contribute to balances and can dominate runtime for a retired household.
 	report, err := engine.Project(planwire.Projection{Numeric: plan, Reported: plan}, true, months, false, history)
 	if err != nil {

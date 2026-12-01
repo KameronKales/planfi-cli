@@ -104,6 +104,7 @@ The binary applies ordered SQL migrations in a transaction and records the curre
 | Invest | Named `scenario` rows, one `scenario_assumption` row per top-level assumption, and `scenario_account` rows for cash and stocks. Account balances, contributions and growth rates are queryable columns. Nested model inputs retain their original JSON values. |
 | Prices | One `quote` row per ticker, in USD. Schema version 3 adds its source and observation time. Migrated undated prices retain an unknown observation time. |
 | Household reviews | Schema version 4 stores dated results, effective scenarios and quote observations. Frozen historical datasets are referenced by SHA-256. |
+| Scenario archives | Schema version 6 stores an optional archive timestamp. Every existing scenario starts active. |
 | Account records | Schema version 5 records dated transfers and brokerage statements by scenario. |
 | Market snapshots | Schema version 3 stores the selected historical-return and rental overrides in `reference_data`, including provider and import time. A reset selects the embedded dataset. |
 | Cash sources | `cash_balance` exposes Budget opening cash and Invest’s independent cash assumptions in USD. From schema version 2, a scenario may also select a Budget cash source for projections. |

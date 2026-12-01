@@ -3,7 +3,12 @@ package planwire
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 // Calculators whose schema is, or contains, a full Invest plan. Other
@@ -33,7 +38,7 @@ func CalculatorPlan(name string, raw json.RawMessage, convert func([]byte) (json
 	}
 	// Read keys before decoding the wrapper into a map so a repeated plan or
 	// option cannot silently replace an earlier JSON member.
-	if _, err := readValue(json.NewDecoder(bytes.NewReader(raw)), 0); err != nil {
+	if _, err := contractjson.ReadValue(json.NewDecoder(bytes.NewReader(raw))); err != nil {
 		return nil, err
 	}
 	var document map[string]json.RawMessage
@@ -42,6 +47,10 @@ func CalculatorPlan(name string, raw json.RawMessage, convert func([]byte) (json
 	}
 	plan, err := convert(document[field])
 	if err != nil {
+		var p *validation.Error
+		if errors.As(err, &p) {
+			return nil, &validation.Error{Path: strings.TrimSuffix(join(field, p.Path), "."), Message: p.Message}
+		}
 		return nil, fmt.Errorf("%s: %w", field, err)
 	}
 	document[field] = plan

@@ -20,6 +20,9 @@ var retireAndBuy string
 //go:embed one-year-stock-loss.json
 var oneYearStockLoss string
 
+//go:embed staggered-retirement.json
+var staggeredRetirement string
+
 func forecastRequest(plan string, months int) string {
 	return "{\"plan\":" + plan + ",\"months\":" + strconv.Itoa(months) + "}\n"
 }
@@ -42,6 +45,7 @@ func ForecastExamples() []ForecastExample {
 		{"monthly-saving", "Project monthly stock and cash contributions over 12 months.", ForecastRequest()},
 		{"mortgage-and-pension", "Project 12 months of retirement spending with a pension, a mortgaged home and a separate loan.", mortgageAndPension},
 		{"one-year-stock-loss", "Project a 20% stock loss over one year with flat cash and no new contributions.", forecastRequest(oneYearStockLoss, 12)},
+		{"staggered-retirement", "Compare retirement dates with a first-year stock loss, temporary coverage and delayed benefits through age 95.", forecastRequest(staggeredRetirement, 396)},
 		{"retire-and-buy", "Finance a car at retirement in month 12 and see the first loan payment and retirement withdrawal in month 13.", forecastRequest(retireAndBuy, 13)},
 	}
 }
