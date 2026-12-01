@@ -63,6 +63,14 @@ Before retirement, omitting salary models savings contributions after scheduled 
 
 The automatic brokerage contribution after payoff is limited to mortgage payments released from the modeled wages. If cash covers an earnings shortfall, the forecast conservatively waits until the wages-only schedule releases the payment before increasing that contribution.
 
+## Read loan arrears alongside spending coverage
+
+Read `loanArrears` on `ops forecast-summary` and on both sides of `ops compare-plans`. `firstPastDueMonth` is the first month ending with at least one cent overdue. It is omitted when all modeled payments stay current. `peak` is the largest combined past-due balance at any month-end. `closing` is the amount still past due at the final month-end. A positive peak and zero closing show that the household caught up.
+
+For example, a pension can cover the household’s entire $100 monthly spending target while a separate $50 loan minimum remains unpaid. After 12 such months, spending is fully funded and loan arrears are $600 if at least that much remains outstanding. The spending-shortfall fields continue to describe spending.
+
+Each snapshot combines owner-occupied mortgage arrears, past-due consumer and specialist loan payments in `debtService.arrears`, and arrears on financed lifestyle purchases in `purchaseLoans[].arrears`. These overdue amounts are already included in the corresponding loan balances. Rental-property mortgages use the rental cash-flow and sale-settlement model. Unpaid taxes and other expenses have separate reporting.
+
 ## Follow consumer debt through a shortfall
 
 The monthly Go and JSON forecasts expose `debtService` for `debts[]` and any student, consolidation, home-equity or auto loan a specialist panel converts to the same repayment model. `balance` includes accrued interest and is already included in household `debtBalance`. `paid` includes catch-up payments and `extraPaid`. `arrears` is the overdue portion of the outstanding balance. Property mortgages and lifestyle purchase loans have their own reporting.

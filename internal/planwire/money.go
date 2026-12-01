@@ -2,6 +2,7 @@ package planwire
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -80,4 +81,26 @@ func equalDecimal(left, right string) bool {
 	a, ok := new(big.Rat).SetString(left)
 	b, valid := new(big.Rat).SetString(right)
 	return ok && valid && a.Cmp(b) == 0
+}
+
+// ProjectedCents rounds the engine's shortest decimal representation to cents,
+// half away from zero. Beyond this range, adjacent cents are indistinguishable.
+func ProjectedCents(n float64) (int64, error) {
+	if math.IsNaN(n) || math.IsInf(n, 0) || math.Abs(n) >= 1<<46 {
+		return 0, errors.New("projection outside cent-resolution range")
+	}
+	s := strconv.FormatFloat(math.Abs(n), 'f', -1, 64)
+	whole, frac, _ := strings.Cut(s, ".")
+	digits := frac + "000"
+	cents, err := strconv.ParseInt(whole+digits[:2], 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	if digits[2] >= '5' {
+		cents++
+	}
+	if n < 0 {
+		cents = -cents
+	}
+	return cents, nil
 }

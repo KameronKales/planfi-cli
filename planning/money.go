@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 )
 
 // USD is an exact signed amount in US dollars, stored in whole cents.
@@ -68,23 +68,8 @@ func (m *USD) UnmarshalJSON(b []byte) error {
 // projectedUSD quantizes the engine's shortest round-trip decimal once, at the
 // output boundary. At 2^46 dollars binary64 spacing exceeds one cent.
 func projectedUSD(n float64) (USD, error) {
-	if math.IsNaN(n) || math.IsInf(n, 0) || math.Abs(n) >= 1<<46 {
-		return USD{}, errors.New("projection outside cent-resolution range")
-	}
-	s := strconv.FormatFloat(math.Abs(n), 'f', -1, 64)
-	whole, frac, _ := strings.Cut(s, ".")
-	digits := frac + "000"
-	m, err := ParseUSD(whole + "." + digits[:2])
-	if err != nil {
-		return USD{}, err
-	}
-	if digits[2] >= '5' {
-		m.cents++
-	}
-	if n < 0 {
-		m.cents = -m.cents
-	}
-	return m, nil
+	cents, err := planwire.ProjectedCents(n)
+	return USDFromCents(cents), err
 }
 
 // Observation distinguishes a missing record from a known value, including zero.

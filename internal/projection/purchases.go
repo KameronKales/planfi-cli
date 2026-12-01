@@ -157,6 +157,7 @@ func (p *Purchases) Month(month int, cash float64) PurchaseMonth {
 		}
 		if g.principal > 0 {
 			d["outstandingLoan"] = g.balance
+			d["loanArrears"] = g.arrears
 		}
 		var value float64
 		switch g.kind {

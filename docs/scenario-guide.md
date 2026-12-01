@@ -20,7 +20,7 @@ planfi ops example care-and-debt | planfi --json ops forecast
 
 The homeowner has $140 invested, $195 in cash and no wages during the example. Each month requires $215 for uninsured care, $100 for the mortgage and $100 for a consumer loan. In month one, investments pay $140 toward care and cash pays the remaining $75. The last $120 pays the mortgage and $20 of the loan minimum. The loan accrues $10 interest and closes at $990 with $80 past due. The home’s value stays at $200,000.
 
-Read `workingCareSpending` and `debtService` separately. The first month’s care is fully funded. In month two, care goes unpaid, the consumer loan accrues another $9.90, and net worth closes at $187,100.10. This household still has home equity while lacking cash for care.
+Read `workingCareSpending` and `debtService` separately. The first month’s care is fully funded. In month two, care goes unpaid, the consumer loan accrues another $9.90, and net worth closes at $187,100.10. This household still has home equity while lacking cash for care. Read `loanArrears.firstPastDueMonth`, `loanArrears.peak` and `loanArrears.closing` in the forecast summary to see both missed payments and any later catch-up.
 
 ## Discover a contract from the binary
 

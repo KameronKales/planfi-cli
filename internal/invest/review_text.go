@@ -43,6 +43,10 @@ func printReview(out io.Writer, r review, o reviewOptions) error {
 	}
 	fmt.Fprintln(&b, "\nDecisions to consider")
 	actions := 0
+	if d.LoanArrears.FirstPastDueMonth != nil {
+		d.LoanArrears.writeText(&b)
+		actions++
+	}
 	if point := d.FirstSpendingShortfall; point != nil {
 		fmt.Fprintf(&b, "  Review the $%.2f spending shortfall in month %d (age %.1f).\n", point.AmountUSD, point.Month, point.Age)
 		actions++

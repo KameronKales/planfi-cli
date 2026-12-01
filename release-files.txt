@@ -166,6 +166,7 @@ internal/planwire/money.go
 internal/planwire/plan.go
 internal/planwire/plan_test.go
 internal/planwire/units.tsv
+internal/projection/arrears.go
 internal/projection/care.go
 internal/projection/cash.go
 internal/projection/household_income.go

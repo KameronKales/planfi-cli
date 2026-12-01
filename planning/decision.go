@@ -23,6 +23,7 @@ type DecisionDifference struct {
 	HistoricalFundingPercentagePoints  *float64 `json:"historicalFundingPercentagePoints,omitempty"`
 }
 type DecisionReport struct {
+	LoanArrears            LoanArrears        `json:"loanArrears"`
 	HorizonMonths          int                `json:"horizonMonths"`
 	FirstSpendingShortfall *DecisionPoint     `json:"firstSpendingShortfall,omitempty"`
 	MinimumLiquidity       DecisionPoint      `json:"minimumLiquidity"`
@@ -147,6 +148,7 @@ func ComparePlans(ctx context.Context, baseline, alternative Plan) (DecisionComp
 	point := func(p invest.DecisionPoint) DecisionPoint { return DecisionPoint{p.Month, p.Age, money(p.AmountUSD)} }
 	report := func(r invest.DecisionReport) DecisionReport {
 		out := DecisionReport{HorizonMonths: r.HorizonMonths, MinimumLiquidity: point(r.MinimumLiquidity), HistoricalUnavailable: r.HistoricalUnavailable, OtherGoals: make([]DecisionGoal, 0, len(r.OtherGoals))}
+		out.LoanArrears = LoanArrears{r.LoanArrears.FirstPastDueMonth, money(r.LoanArrears.PeakUSD), money(r.LoanArrears.ClosingUSD)}
 		if p := r.FirstSpendingShortfall; p != nil {
 			v := point(*p)
 			out.FirstSpendingShortfall = &v
