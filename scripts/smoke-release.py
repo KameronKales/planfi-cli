@@ -12,6 +12,44 @@ import tempfile
 from zipfile import ZipFile
 
 
+def check_forecast_examples(run, home):
+    catalog = json.loads(run("ops", "examples"))
+    if json.loads(run("--json", "ops", "examples"))["result"] != catalog:
+        raise ValueError("Plain and JSON example catalogs differ")
+    expected = {"monthly-saving": (12, "36187.26"), "mortgage-and-pension": (12, "198203.00"),
+                "retire-and-buy": (13, "5900.00")}
+    if sorted(entry["name"] for entry in catalog) != sorted(expected):
+        raise ValueError(f"Unexpected forecast examples: {catalog}")
+    for entry in catalog:
+        name = entry["name"]
+        if not entry["description"] or "plan" in entry or "request" in entry:
+            raise ValueError(f"Invalid example listing: {entry}")
+        body = run("ops", "example", name)
+        if json.loads(run("--json", "ops", "example", name))["result"] != json.loads(body):
+            raise ValueError(f"Envelope for {name} differs from the raw request")
+        rows = json.loads(run("--json", "ops", "forecast", body=body))["result"]
+        months, closing = expected[name]
+        if len(rows) != months + 1 or rows[-1]["month"] != months or rows[-1]["netWorth"]["amount"] != closing:
+            raise ValueError(f"Incorrect final balance for {name}: {rows[-1]}")
+    if run("ops", "example", "monthly-saving") != run("ops", "example"):
+        raise ValueError("Named savings sample differs from the default")
+
+    baseline = home / "baseline.json"
+    variant = home / "higher-spending.json"
+    baseline.write_text(run("ops", "example", "retire-and-buy"), encoding="utf-8")
+    report = json.loads(run("--json", "invest", "forecast", str(baseline)))["result"]["data"]["summary"]
+    last = report[13]["_num"]
+    if (len(report), round(last["cashValue"], 2), round(last["debtBalance"], 2)) != (14, 866.67, 7866.67):
+        raise ValueError("Invest forecast missed the first car installment")
+    run("invest", "edit", "-file", str(baseline), "-out", str(variant), "desiredAnnualSpend.amount", '"2400.00"')
+    rows = json.loads(run("--json", "ops", "forecast", body=variant.read_text(encoding="utf-8")))["result"]
+    if len(rows) != 14 or rows[-1]["netWorth"]["amount"] != "5800.00":
+        raise ValueError("Edited spending scenario differs from the integration guide")
+    comparison = json.loads(run("--json", "invest", "compare", "-decision", str(baseline), str(variant)))["result"]
+    if comparison["scenario_minus_baseline"]["minimum_liquidity_usd"] != -1200:
+        raise ValueError("Decision comparison differs from the integration guide")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path, help="Directory containing SHA256SUMS and release ZIPs")
@@ -75,6 +113,7 @@ def main():
                 raise RuntimeError(f"{cmd} exited {result.returncode}: {result.stdout.strip()} {result.stderr.strip()}")
             return result.stdout
 
+        check_forecast_examples(run, home)
         subprocess.run([sys.executable, str(work / "examples/financial-cases/verify.py"), str(exe)],
                        env=env, cwd=home, check=True, timeout=120)
         if run("version").strip() != f"planfi {version}":

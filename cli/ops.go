@@ -17,7 +17,9 @@ import (
 const maxReceiptBytes = 64 << 20
 
 const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
-  example           Print a typed sample request for forecast.
+  examples          List bundled synthetic forecast requests by name.
+  example [NAME]    Print a forecast request. Defaults to monthly-saving.
+                    Try: planfi ops example retire-and-buy | planfi --json ops forecast
   forecast          Project a supplied plan, without a household database.
   use-budget-cash   Link, copy, unlink or inspect Budget cash for a saved scenario.
                     Example: {"scenario":"baseline","action":"link","month":"2024-01"}
@@ -32,7 +34,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   save-entry        Create or revise scheduled income or an expense.
   create-scenario   Save a new investment scenario.
 
-Supply one JSON document on stdin. Choose the household with --db TARGET or PLANFI_DB.
+For operations that take input, supply one JSON document on stdin. Choose the household with --db TARGET or PLANFI_DB.
 Run planfi guide operations for the request fields, examples and money contract.
 `
 
@@ -181,12 +183,30 @@ The result contains linked and observation, with a dated USD amount when known.
 `)
 		return err
 	}
+	if args[0] == "example" {
+		switch len(args) {
+		case 1:
+			_, err := io.WriteString(out, samples.ForecastRequest())
+			return err
+		case 2:
+			for _, example := range samples.ForecastExamples() {
+				if example.Name == args[1] {
+					_, err := io.WriteString(out, example.Request)
+					return err
+				}
+			}
+			return contractjson.Invalid(fmt.Errorf("unknown forecast example %q; run planfi ops examples", args[1]))
+		default:
+			return contractjson.Invalid(errors.New("expected at most one example name; run planfi ops examples"))
+		}
+	}
 	if len(args) != 1 {
 		return contractjson.Invalid(errors.New("expected one operation name; run planfi ops help"))
 	}
-	if args[0] == "example" {
-		_, err := io.WriteString(out, samples.ForecastRequest())
-		return err
+	if args[0] == "examples" {
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		return enc.Encode(samples.ForecastExamples())
 	}
 	var limit int64 = 4 << 20
 	if args[0] == "replay-forecast" {

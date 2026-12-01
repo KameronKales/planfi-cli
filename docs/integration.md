@@ -18,6 +18,31 @@ Read `result[0].netWorth.amount` for opening net worth and `result[12].netWorth.
 
 The [runnable Python forecast](../examples/forecast.py) uses only the standard library. From a source checkout or extracted release, run `python3 examples/forecast.py` with PlanFi on your PATH. To use the executable in the extracted folder, run `python3 examples/forecast.py ./planfi`; in Windows PowerShell use `py -3 examples/forecast.py .\planfi.exe`. It uses its own temporary household directory. Replace the sample input in the example to project a plan from your app.
 
+## Compare two retirement plans from the binary
+
+List the bundled synthetic forecasts, then choose one by name. The plain example command prints the input document. For an application, `planfi --json ops examples` returns a `result` array of names and descriptions. With `--json ops example NAME`, the forecast request is in `result`.
+
+```sh
+planfi ops examples
+planfi ops example retire-and-buy | planfi --json ops forecast
+```
+
+This household buys a $10,000 car in month 12 as it reaches retirement. Month 13 includes a $100 retirement withdrawal and the first loan payment. Read `result[13].cash.amount` for the $866.67 cash balance and `result[13].netWorth.amount` for the $5,900.00 net worth. Use `mortgage-and-pension` to model retirement with a pension, a mortgaged home and a second loan. The default `monthly-saving` is available with `planfi ops example`.
+
+In a fresh directory, save the retirement-and-car request and double its annual spending from $1,200 to $2,400. The file edit keeps the 13-month forecast horizon.
+
+```sh
+planfi ops example retire-and-buy > baseline.json
+planfi invest edit -file baseline.json -out higher-spending.json desiredAnnualSpend.amount '"2400.00"'
+planfi --json ops forecast < higher-spending.json
+planfi invest forecast baseline.json
+planfi invest compare -decision -text baseline.json higher-spending.json
+```
+
+The edited plan ends month 13 with $5,800.00 in net worth. The detailed Invest forecast reads the original request directly and shows the brokerage, car and loan separately. Decision comparison uses each plan’s `years` field. Across the full two years, higher spending lowers minimum liquid net worth by $1,200. Omit `-text` and add the global `--json` flag to get the comparison as a structured result.
+
+For scheduled bills and payday timing, run `planfi demo budget`. For a historical retirement spending test, `planfi --json invest backtest -` reads its own withdrawal assumptions and uses the bundled return history in a fresh household. [Backtest inputs and methodology](invest.md#calculators-and-retirement-backtests)
+
 ## Upgrade an existing forecast input
 
 For an application using the RC13 `ops` request, keep `plan` and `months` at the top level. Inside the plan, change the following field names. Keep the dollar objects, ages and rate values.

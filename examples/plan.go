@@ -1,14 +1,43 @@
 // Package examples contains synthetic inputs distributed with PlanFi.
 package examples
 
-import _ "embed"
+import (
+	_ "embed"
+	"strconv"
+)
 
 // Plan is the canonical sample document printed by invest example plan.
 //
 //go:embed plan.json
 var Plan string
 
+//go:embed advanced-plan.json
+var mortgageAndPension string
+
+//go:embed financial-cases/retire-and-buy.json
+var retireAndBuy string
+
+func forecastRequest(plan string, months int) string {
+	return "{\"plan\":" + plan + ",\"months\":" + strconv.Itoa(months) + "}\n"
+}
+
 // ForecastRequest wraps the sample plan with a twelve-month projection horizon.
 func ForecastRequest() string {
-	return "{\"plan\":" + Plan + ",\"months\":12}\n"
+	return forecastRequest(Plan, 12)
+}
+
+// ForecastExample describes a bundled synthetic forecast and its ready-to-run request.
+type ForecastExample struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Request     string `json:"-"`
+}
+
+// ForecastExamples returns the scenarios offered by ops examples in display order.
+func ForecastExamples() []ForecastExample {
+	return []ForecastExample{
+		{"monthly-saving", "Project monthly stock and cash contributions over 12 months.", ForecastRequest()},
+		{"mortgage-and-pension", "Project 12 months of retirement spending with a pension, a mortgaged home and a separate loan.", mortgageAndPension},
+		{"retire-and-buy", "Finance a car at retirement in month 12 and see the first loan payment and retirement withdrawal in month 13.", forecastRequest(retireAndBuy, 13)},
+	}
 }
