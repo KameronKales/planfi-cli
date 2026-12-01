@@ -39,7 +39,7 @@ With `planfi` on your PATH, try either experiment. Both run offline and leave yo
 
 ![Two terminal runs compare a $200 and a $100 increase in monthly contributions.](docs/assets/planfi-demo.gif)
 
-The example starts with $25,000 in stocks and $5,000 in cash. Both scenarios add $100 a month to cash. The assumed annual growth rates are 5% for stocks and 1% for cash. [Inspect the input](examples/plan.json)
+The example starts with $25,000 in stocks and $5,000 in cash. Both scenarios add $100 a month to cash. The assumed annual growth rates are 5% for stocks and 1% for cash. For an editable request to send to the typed forecast API, run `planfi ops example > forecast.json`. [Inspect the Invest demo plan](examples/plan.json)
 
 </details>
 
