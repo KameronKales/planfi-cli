@@ -73,3 +73,9 @@ Read `result.accounts.checking.reserve.breaches` for the gap and recovery date. 
 Set an entry’s `frequency` to `weekly`, `quarterly` or `annual` for either income or expenses. Weekly repeats every seven days from `startDate`. Quarterly and annual repeat every three or twelve calendar months. January 31 quarterly posts on April 30 and July 31. February 29 annually posts on February 28 in a non-leap year and returns to February 29 in a leap year.
 
 For these schedules, `previousWeekday: true` moves a weekend occurrence to Friday. Start and end dates are inclusive and apply to the nominal date before the adjustment. For example, a quarterly bill starting March 1, 2024 and ending June 1 posts on March 1 and May 31 with the adjustment. Enter the amount per occurrence. The same rule applies in the Go API, saved Budget plans and both standalone calendars.
+
+## How much can I spend before payday?
+
+Each eligible day includes `spendingCapacity.amount`, the extra one-time amount you could spend after that day’s scheduled postings while keeping all remaining daily closes at or above the reserve through the requested end month. `limitingDate` is the first date with the lowest remaining close. With $1,000 in checking, a $700.07 bill tomorrow and a $200 floor, today’s capacity is $99.93. Spending $99.94 would leave tomorrow’s balance one cent below the floor.
+
+Choose an end month that includes the bills you need to cover. The estimate assumes the supplied schedule settles as projected. Each day answers a separate purchase decision. After choosing a purchase, add it to the schedule and rerun before planning another. A known baseline at or below the floor returns zero. The field is omitted for closed Budget months and when any remaining daily close lacks coverage. The same calculation is available per account in `project-account-cash`.

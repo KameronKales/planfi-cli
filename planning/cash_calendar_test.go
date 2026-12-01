@@ -170,3 +170,51 @@ func TestWeeklyQuarterlyAnnualSchedules(t *testing.T) {
 		t.Fatal("saved and standalone calendars differ", err)
 	}
 }
+
+func TestOneTimeSpendingCapacity(t *testing.T) {
+	q := calendarSample(t)
+	q.ReserveFloor = planning.USDFromCents(20000)
+	q.Entries[0].Amount = planning.USDFromCents(70007)
+	q.Entries[0].Frequency = planning.Once
+	project := func() planning.CashCalendar {
+		got, err := planning.ProjectCashCalendar(t.Context(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	c := project()
+	for _, n := range []struct {
+		day    int
+		amount int64
+		limit  string
+	}{
+		{0, 9993, "2030-01-05"}, {4, 9993, "2030-01-05"}, {5, 9993, "2030-01-06"}, {14, 159993, "2030-01-15"},
+	} {
+		got := c.Days[n.day].SpendingCapacity
+		if got == nil || got.Amount.Cents() != n.amount || got.LimitingDate != n.limit {
+			t.Fatal(n, got)
+		}
+	}
+	q.Entries = append(q.Entries, planning.Entry{ID: "purchase", Name: "Purchase", Amount: planning.USDFromCents(9993), Kind: planning.Expense, Frequency: planning.Once, StartDate: "2030-01-02"})
+	if r := project().Reserve; r.DaysBelow != 0 || r.LowestCash.Cents() != 20000 {
+		t.Fatal(r)
+	}
+	q.Entries[2].Amount = planning.USDFromCents(9994)
+	c = project()
+	if c.Reserve.Breaches[0].PeakGap.Cents() != 1 || c.Days[0].SpendingCapacity.Amount.Cents() != 0 {
+		t.Fatal(c.Reserve)
+	}
+	q.OpeningCash.Date = "2030-01-03"
+	c = project()
+	if c.Days[0].SpendingCapacity != nil || c.Days[2].SpendingCapacity == nil {
+		t.Fatal("partial opening coverage")
+	}
+	q.OpeningCash.Date = "2020-01-15"
+	c = project()
+	for _, d := range c.Days {
+		if d.SpendingCapacity != nil {
+			t.Fatal("incomplete horizon produced a capacity", d.Date)
+		}
+	}
+}
