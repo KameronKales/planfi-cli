@@ -58,7 +58,7 @@ func Unwrap(raw []byte) (json.RawMessage, *int, error) {
 		return nil, nil, err
 	}
 	if request.Months < 1 || request.Months > 1440 {
-		return nil, nil, contractjson.Invalid(errors.New("months must be between 1 and 1440"))
+		return nil, nil, &validation.Error{Path: "months", Message: "must be between 1 and 1440"}
 	}
 	return request.Plan, &request.Months, nil
 }
@@ -152,11 +152,11 @@ func transform(v any, path, fieldPath string, toEngine bool) (any, error) {
 	case json.Number:
 		if units[path] == "number" {
 			if _, err := ExactNumber(value.String()); err != nil {
-				return nil, fmt.Errorf("%s: %w", path, err)
+				return nil, &validation.Error{Path: fieldPath, Message: err.Error()}
 			}
 		}
 	case nil:
-		return nil, fmt.Errorf("%s cannot be null; omit optional fields", path)
+		return nil, &validation.Error{Path: fieldPath, Message: "cannot be null; omit optional fields"}
 	}
 	return v, nil
 }

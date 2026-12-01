@@ -1,0 +1,96 @@
+{
+  "plan": {
+    "age": 65,
+    "retirementAge": 70,
+    "years": 1,
+    "lifeExpectancy": 80,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "140.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "195.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualAppreciationRate": 0
+    },
+    "debts": [
+      {
+        "name": "Loan",
+        "balance": {
+          "currency": "USD",
+          "amount": "1000.00"
+        },
+        "minPayment": {
+          "currency": "USD",
+          "amount": "100.00"
+        },
+        "rate": 0.12,
+        "extraPayment": {
+          "currency": "USD",
+          "amount": "25.00"
+        }
+      }
+    ],
+    "realEstate": [
+      {
+        "name": "Home",
+        "initialValue": {
+          "currency": "USD",
+          "amount": "200000.00"
+        },
+        "annualAppreciationRate": 0,
+        "mortgage": {
+          "principal": {
+            "currency": "USD",
+            "amount": "12000.00"
+          },
+          "annualInterestRate": 0,
+          "years": 10,
+          "extraMonthlyPayment": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        },
+        "rentalIncome": {
+          "currency": "USD",
+          "amount": "0.00"
+        }
+      }
+    ],
+    "annualSalary": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "longTermCare": {
+      "currentAge": 65,
+      "careStartAge": 65,
+      "careDurationYears": 1,
+      "annualCareCostToday": {
+        "currency": "USD",
+        "amount": "2580.00"
+      },
+      "careInflationRealRate": 0,
+      "probabilityNeedCare": 1
+    }
+  },
+  "months": 3
+}

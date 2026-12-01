@@ -2,6 +2,20 @@
 
 Go applications can call the engine directly with the public `planning` package. [Go example and operation contracts](operations.md)
 
+## Discover, validate and run from another language
+
+The binary can describe its own application interface offline. Read the `result` of `planfi --json ops catalog` to choose an operation and determine whether it uses a household. Read `planfi --json ops schema forecast` for standalone JSON Schema request and result documents. A Python, JavaScript or Rust app can use these schemas with its preferred Draft 2020-12 validator.
+
+```sh
+planfi ops example monthly-saving > request.json
+planfi --json ops validate-forecast < request.json
+planfi --json ops forecast < request.json
+```
+
+For this sample the validation result is `{"valid":true,"months":12,"notes":[]}`. For other inputs, read each note’s `field` and `message` before displaying results. To see error recovery, replace the sample’s `stocks.initialValue` object with the number `25000` and validate again. The CLI exits 1 and returns `error.code` equal to `invalid_input` and `error.path` equal to `stocks.initialValue`. Restore `{"currency":"USD","amount":"25000.00"}` and retry. Parse the amount as a decimal string and branch on error codes or available field paths. Keep the human-readable message for display.
+
+To chain commands in a program, decode the `--json` envelope and pass only its successful `result` as the next request. For example, the result from `ops example` is a complete request for `ops validate-forecast` or `ops forecast`. The result from `ops saved-forecast-receipt` is a complete request for `ops replay-forecast`. [Detailed operation contracts](operations.md#discover-the-application-operations)
+
 ## Run a first forecast
 
 Send the plan itself for a twelve-month application forecast, or wrap it in `{"plan": ..., "months": 120}` to choose another horizon. Both forms use the same plan fields.

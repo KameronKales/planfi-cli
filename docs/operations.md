@@ -2,6 +2,22 @@
 
 A Go app can call the `planning` package in process. Any app that can launch a binary can send the same inputs and receive the same result types with `planfi --json ops`. Both run on the local machine. A standalone forecast needs only a plan. A saved forecast, monthly budget or dated review uses your selected household store. Choose SQLite or PostgreSQL with `planning.Open`, or inject a custom implementation with `planning.WithStore`. [Store selection and adapter contract](storage.md)
 
+## Discover the application operations
+
+Run `planfi --json ops catalog` to list the operations that read JSON from stdin. Each entry includes a name, description and `householdAccess` value. `none` runs without storage, `read` reads a selected household, and `write` can commit a change. `use-budget-cash` reports `action-dependent` because inspection reads and link, copy or unlink can write.
+
+Run `planfi --json ops schema NAME` for a self-contained JSON Schema Draft 2020-12 request and result contract. Pass `result.requestSchema` to your input validator and `result.resultSchema` to your successful response validator. Validate the value inside the success envelope’s `result`. The schemas include the canonical plan wherever an operation accepts one. Runtime checks additionally enforce household revisions, cross-field financial rules and numeric precision.
+
+```sh
+planfi --json ops catalog
+planfi --json ops schema forecast | jq '.result.requestSchema' > forecast.schema.json
+planfi ops example monthly-saving > request.json
+planfi --json ops validate-forecast < request.json
+planfi --json ops forecast < request.json
+```
+
+`validate-forecast` accepts a bare plan for a twelve-month horizon or `{"plan": ..., "months": 24}`. It checks the input using the engine’s plan rules before any projection or household read. Its result includes `valid`, `months` and a `notes` array of method limits for the selected inputs. Each note provides a stable `code`, a plan-relative `field`, a `message` and an optional `calculator`. The monthly-saving example has an empty notes array. A successful validation still leaves funding, account balances, missing observations and other projection outcomes to the forecast itself.
+
 ## Call a calculator from Go
 
 In a new directory, initialize your application and pin the PlanFi module. During the private preview, authenticate Git and set `GOPRIVATE=github.com/KameronKales/planfi-cli` in your environment before running these commands.
@@ -169,7 +185,7 @@ The module tag identifies the official engine release. In Go, import the module 
 
 For a Budget cash link, copy or unlink, supply the revision returned by `get-scenario` or a previous `use-budget-cash`. A competing write returns `revision_conflict`. Inspect the latest selection before retrying. The `status` action takes only the scenario and action.
 
-Use `saved-forecast-receipt` when the app needs to reproduce the precise rows it stored. Receipt format 3 stores the effective plan under `effectivePlan` in the same format as the input to either forecast command, with linked Budget cash resolved for this projection. The receipt also contains the scenario revision, frozen UTC calculation time, engine and tax rules versions, normalized return history, held-share prices and sources, and imported rental observations. It contains private household data. Saving is the caller's choice.
+Use `saved-forecast-receipt` when the app needs to reproduce the precise rows it stored. Receipt format 4 stores the effective plan under `effectivePlan` in the same format as the input to either forecast command, with linked Budget cash resolved for this projection. The receipt also contains the scenario revision, frozen UTC calculation time, engine and tax rules versions, normalized return history, held-share prices and sources, and imported rental observations. It contains private household data. Saving is the caller's choice.
 
 For a saved scenario that should refresh from January Budget cash, select the month before capturing the receipt. Use the same household for both commands. In this example the scenario is named `default` and Budget already has an opening balance.
 
@@ -235,4 +251,4 @@ Use `ops list-scenarios` to discover scenario IDs and revisions. Fetch a plan, f
 
 ## Retirement decisions and scenario editing
 
-Read monthly `retirementSpending` on each forecast row or request `ops forecast-summary` for totals and the first missed month. Use `ops compare-plans` for a full decision report on two supplied plans. Use `ops compare-scenarios` to compare saved assumptions and current household data over the same horizon. [Monthly spending and decision contracts](spending-funding.md) · [Saved scenario lifecycle](scenario-workflow.md) · [Staggered retirement after a 20% loss](staggered-retirement.md)
+Read `retirementSpending` and `workingCareSpending` on each forecast row or request `ops forecast-summary` for totals and the first missed month in each category. Use `ops compare-plans` for a full decision report on two supplied plans. Use `ops compare-scenarios` to compare saved assumptions and current household data over the same horizon. [Monthly spending and decision contracts](spending-funding.md) · [Saved scenario lifecycle](scenario-workflow.md) · [Staggered retirement after a 20% loss](staggered-retirement.md)

@@ -11,7 +11,10 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
-type forecastInvestmentPeriod struct{ balance, growth, deposits, rollover, extra, cashNeed, requiredSpending, policyGap, retiredShare float64 }
+type forecastInvestmentPeriod struct {
+	care                                                                                            projection.CareFunding
+	balance, growth, deposits, rollover, extra, cashNeed, requiredSpending, policyGap, retiredShare float64
+}
 
 func forecastStockReturns(stocks forecastObject) projection.StockReturns {
 	rates, _ := stocks["annualReturns"].([]any)
@@ -48,7 +51,7 @@ func forecastWithdrawal(f *forecastFamily, state *forecastYear, intervalAge floa
 
 // Each step represents the interval ending at the displayed age. Contributions
 // use the employment status at its beginning; discrete events land at its end.
-func forecastInvestment(ctx context.Context, f *forecastFamily, goals *forecastGoals, income forecastIncome, debts []forecastDebt, lumps map[float64][]forecastLump, props []forecastPropertyPeriod, step int, extraTax, holdings float64, phases []forecastMove, self []float64, observeGoals bool) ([]forecastInvestmentPeriod, float64, error) {
+func forecastInvestment(ctx context.Context, f *forecastFamily, goals *forecastGoals, income forecastIncome, loans *projection.HouseholdLoans, lumps map[float64][]forecastLump, props []forecastPropertyPeriod, step int, extraTax, holdings float64, phases []forecastMove, self []float64, observeGoals bool) ([]forecastInvestmentPeriod, float64, error) {
 	rows := make([]forecastInvestmentPeriod, len(props))
 	stocks := f.input.obj("stocks")
 	row := &rows[0]
@@ -85,8 +88,9 @@ func forecastInvestment(ctx context.Context, f *forecastFamily, goals *forecastG
 		status := forecastWithdrawal(f, state, intervalAge)
 		move := forecastMoveSavings(phases, intervalAge)
 		withdraw := 0.0
+		share, cap := 0.0, math.Inf(1)
 		if status != "none" {
-			share, cap := 1.0, math.Inf(1)
+			share = 1
 			if status == "partial" {
 				share = 0
 				for index, earner := range state.statuses {
@@ -96,12 +100,17 @@ func forecastInvestment(ctx context.Context, f *forecastFamily, goals *forecastG
 				}
 				cap = multiply(value, swr)
 			}
-			r.retiredShare = share
+		}
+		r.retiredShare = share
+		elapsed := float64(start) / 12
+		r.care = projection.MonthlyCareFunding(income.care.MonthlyCost(income.care.CurrentAge+elapsed), f.bridgePremium(elapsed), share)
+		if status != "none" {
 			r.requiredSpending, withdraw, r.policyGap = projection.RetirementSpending(
-				state.spend-move+12*income.care.MonthlyCost(income.care.CurrentAge+float64(start)/12), income.ongoing(intervalAge, state),
-				share, f.bridgePremium(float64(start)/12), cap, float64(step))
+				state.spend-move, income.ongoing(intervalAge, state),
+				share, r.care.RetiredHealth, cap, float64(step))
 			value -= withdraw
 		}
+
 		if status != "full" {
 			if move != 0 {
 				workingShare := 1.0
@@ -120,15 +129,24 @@ func forecastInvestment(ctx context.Context, f *forecastFamily, goals *forecastG
 			if self != nil && !f.deceased(0, float64(start)/12) && (len(f.earners) == 0 || !state.statuses[0].Retired) {
 				monthly += self[intervalYear]
 			}
-			r.rollover, r.extra = forecastPaymentFlows(debts, float64(start), float64(step))
 			r.deposits = multiply(monthly, float64(step))
-			value += r.deposits + (r.rollover - r.extra)
+			value += r.deposits
 		}
 		if i*step%12 == 0 {
 			for _, l := range lumps[float64(year)] {
 				value += multiply(l.amount, l.pct/100)
 			}
 		}
+		value = r.care.Reserve(value)
+		// Reserve electives only after known care funding. A working debt
+		// schedule can release only earnings left after contractual service.
+		flows := loans.WorkingPayments(i, r.retiredShare, f.workingMortgageIncome(start), value)
+		r.rollover, r.extra = flows.DebtRollover, flows.BrokeragePayment
+		value += r.rollover - r.extra
+		owner := props[i].BrokerageDeposit - props[i].RentalDeposit
+		props[i].BrokerageDeposit = props[i].RentalDeposit + min(owner, flows.HomeRollover)
+		ownerNext := props[i-1].Freed - props[i-1].RentalFreed
+		props[i-1].Freed = props[i-1].RentalFreed + min(ownerNext, flows.HomeRollover)
 		value = goals.purchases.Close(i*step, value)
 		if i*step%12 == 0 {
 			events := goals.events(year)
@@ -247,7 +265,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 	}
 	properties, _ := in["realEstate"].([]any)
 	if len(properties) > 0 && (len(f.earners) > 0 || enteredSalary) {
-		limits := projection.NewHousing(properties).WorkingRollovers(periods+1, f.workingMortgageIncome)
+		limits := projection.NewHouseholdLoans(properties, nil).WorkingRollovers(periods+1, f.workingMortgageIncome)
 		for i := range props {
 			ownerDeposit := props[i].BrokerageDeposit - props[i].RentalDeposit
 			props[i].BrokerageDeposit = props[i].RentalDeposit + min(ownerDeposit, limits[i])
@@ -261,12 +279,9 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 	}
 	income := forecastIncome{social: in.arr("socialSecurity"), windows: projection.BenefitWindows(in), guaranteed: in.obj("guaranteedIncome"), care: projection.CareFromInput(in.obj("longTermCare"))}
 
-	debts := []forecastDebt{}
+	debts, _ := in["debts"].([]any)
 	debtAssets := 0.0
 	for _, d := range in.arr("debts") {
-		debt := forecastDebt{balance: d.f("balance"), rate: d.f("rate"), minimum: d.f("minPayment"), extra: d.f("extraPayment")}
-		debt.payoff = payoffMonths(debt.balance, debt.rate, debt.minimum+debt.extra)
-		debts = append(debts, debt)
 		debtAssets += d.f("assetValue")
 	}
 	lumps := forecastLumps(in)
@@ -290,7 +305,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 	if err != nil {
 		return nil, err
 	}
-	stocks, moveTaxAfterStocks, err := forecastInvestment(ctx, &f, goals, income, debts, lumps, props, step, moveTax, holdings, phases, self, outcomes != nil)
+	stocks, moveTaxAfterStocks, err := forecastInvestment(ctx, &f, goals, income, projection.NewHouseholdLoans(properties, debts), lumps, props, step, moveTax, holdings, phases, self, outcomes != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +330,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 	speculative := in.arr("speculativeInvestments")
 	cashIncomes := in.arr("cashFlowIncomes")
 	rates := forecastStockReturns(in.obj("stocks"))
-	housing := projection.NewHousing(properties)
+	housing := projection.NewHouseholdLoans(properties, debts)
 	var annual projection.Year
 	for i := 0; i <= periods; i++ {
 		if err := ctx.Err(); err != nil {
@@ -389,8 +404,10 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		available -= payment
 		draw := min(available, st.cashNeed)
 		allDraws += draw
-		cashValue := available - draw
-		settlement, err := housing.Month(i, st.retiredShare, max(0, st.requiredSpending-st.policyGap-st.cashNeed+draw), cashValue, f.workingMortgageIncome(max(0, i-1)))
+		workingCareDraw := min(available-draw, st.care.CashNeed)
+		allDraws += workingCareDraw
+		cashValue := available - draw - workingCareDraw
+		settlement, err := housing.Month(i, st.retiredShare, max(0, st.requiredSpending-st.policyGap-st.cashNeed+draw-st.care.RetiredHealth), cashValue, f.workingMortgageIncome(max(0, i-1)), st.extra)
 		if err != nil {
 			return nil, err
 		}
@@ -418,11 +435,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		if len(purchases.Details) > 0 {
 			row["lifestyleGoalDetails"] = purchases.Details
 		}
-		balance := 0.0
-		for _, d := range debts {
-			balance += d.remaining(math.Floor(t*12 + .5))
-		}
-		balance += unpaidMoveTax + purchases.Debt
+		balance := settlement.DebtBalance + unpaidMoveTax + purchases.Debt
 		edu, separate := goals.educationBalance(y, m)
 		total := equity + st.balance + cashValue + specValue + lifeValue + debtAssets - balance + edu
 		liquid := st.balance + cashValue - balance
@@ -516,12 +529,19 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 			"debtAssetValue":              debtAssets,
 			"annualRetirementSpending":    spending,
 			"requiredRetirementSpending":  st.requiredSpending,
+			"requiredWorkingCareSpending": st.care.Working,
+			"workingCareCashDraw":         workingCareDraw,
+			"unfundedWorkingCareSpending": st.care.CashNeed - workingCareDraw,
 			"annualRetirementIncome":      ongoing,
 			"financialIndependenceTarget": target,
 			"investmentGrowth":            st.growth,
 			"recurringInvestmentDeposits": st.deposits,
 			"debtPaymentRollover":         st.rollover,
-			"debtExtraPayments":           st.extra,
+			"debtExtraPayments":           settlement.DebtExtraPaid,
+			"debtPayments":                settlement.DebtPaid,
+			"installmentDebtArrears":      settlement.DebtArrears,
+			"installmentDebtBalance":      settlement.DebtBalance,
+			"installmentDebtInterest":     settlement.DebtInterest,
 			"childcareCost":               childcare,
 			"childcareNet":                costAfterOffsets,
 			"netWorthChange":              change,

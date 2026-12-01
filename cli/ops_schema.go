@@ -1,0 +1,235 @@
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+	"time"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+type forecastValidation struct {
+	Valid  bool                    `json:"valid"`
+	Months int                     `json:"months"`
+	Notes  []planning.ForecastNote `json:"notes"`
+}
+
+type operationInfo struct {
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	HouseholdAccess string `json:"householdAccess"`
+}
+
+type operationDefinition struct {
+	operationInfo
+	input, output reflect.Type
+}
+
+func operation[I, O any](name, description, access string) operationDefinition {
+	return operationDefinition{operationInfo{name, description, access}, reflect.TypeFor[I](), reflect.TypeFor[O]()}
+}
+
+// The catalog contains the JSON document operations. Catalog, schema, example
+// and examples take command-line arguments and never consume an input document.
+var operationDefinitions = []operationDefinition{
+	operation[scenarioRevisionRequest, planning.ScenarioInfo]("archive-scenario", "Archive a saved scenario at its observed revision.", "write"),
+	operation[monthRequest, planning.BudgetMonth]("budget-month", "Read scheduled calendar flows, covered balances and reconciliation.", "read"),
+	operation[struct{}, planning.BudgetRecords]("budget-records", "Read opening cash, scheduled entries and their revisions.", "read"),
+	operation[comparePlansRequest, planning.DecisionComparison]("compare-plans", "Compare two supplied plans and their historical retirement outcomes.", "none"),
+	operation[compareScenariosRequest, planning.ForecastComparison]("compare-scenarios", "Compare two saved scenarios over the same horizon.", "read"),
+	operation[scenarioRequest, scenarioRevisionRequest]("create-scenario", "Create an investment scenario with a canonical plan.", "write"),
+	operation[editScenarioRequest, planning.ScenarioInfo]("edit-scenario", "Edit one plan field at the observed scenario revision.", "write"),
+	operation[scenarioIDRequest, planning.Plan]("extract-scenario", "Export a plan with its current effective cash.", "read"),
+	operation[planning.Plan, []planning.MonthBalance]("forecast", "Project a supplied plan with bundled data.", "none"),
+	operation[planning.Plan, planning.ForecastSummary]("forecast-summary", "Summarize funding and liquidity for a supplied plan.", "none"),
+	operation[forkScenarioRequest, planning.ScenarioInfo]("fork-scenario", "Create an independent alternative from a saved revision.", "write"),
+	operation[scenarioIDRequest, planning.ScenarioRecord]("get-scenario", "Read a saved plan, revision and selected cash source.", "read"),
+	operation[listScenariosRequest, []planning.ScenarioInfo]("list-scenarios", "List active scenarios or include archived scenarios.", "read"),
+	operation[planning.ForecastReceipt, []planning.MonthBalance]("replay-forecast", "Verify captured inputs and reproduce their monthly balances.", "none"),
+	operation[reviewRequest, planning.Review]("review", "Preview a dated household review.", "read"),
+	operation[entryRequest, revisionReceipt]("save-entry", "Create or revise a scheduled Budget entry.", "write"),
+	operation[savedForecastRequest, []planning.MonthBalance]("saved-forecast", "Project a saved scenario with its household inputs.", "read"),
+	operation[savedForecastRequest, planning.ForecastReceipt]("saved-forecast-receipt", "Capture a saved forecast and portable replay inputs.", "read"),
+	operation[savedForecastRequest, planning.ForecastSummary]("saved-forecast-summary", "Summarize funding and liquidity for a saved scenario.", "read"),
+	operation[cashRequest, revisionReceipt]("set-opening-cash", "Create or revise dated opening cash.", "write"),
+	operation[planning.BudgetCashRequest, planning.BudgetCashSelection]("use-budget-cash", "Inspect, link, copy or unlink Budget cash for a scenario.", "action-dependent"),
+	operation[planning.Plan, forecastValidation]("validate-forecast", "Check a supplied plan and projection horizon without calculating balances.", "none"),
+}
+
+func listOperations() []operationInfo {
+	items := make([]operationInfo, len(operationDefinitions))
+	for i, op := range operationDefinitions {
+		items[i] = op.operationInfo
+	}
+	return items
+}
+
+type schema = map[string]any
+type operationContract struct {
+	operationInfo
+	Request schema `json:"requestSchema"`
+	Result  schema `json:"resultSchema"`
+}
+
+func findOperation(name string) (operationDefinition, bool) {
+	for _, op := range operationDefinitions {
+		if op.Name == name {
+			return op, true
+		}
+	}
+	return operationDefinition{}, false
+}
+func unknownOperation(name string) error {
+	return contractjson.Invalid(fmt.Errorf("unknown operation %q; run planfi ops catalog", name))
+}
+func describeOperation(name string) (operationContract, error) {
+	op, ok := findOperation(name)
+	if !ok {
+		return operationContract{}, unknownOperation(name)
+	}
+	request, err := operationSchema(op.input, name, true)
+	if err != nil {
+		return operationContract{}, err
+	}
+	result, err := operationSchema(op.output, name, false)
+	return operationContract{op.operationInfo, request, result}, err
+}
+
+func objectSchema(props schema, required ...string) schema {
+	out := schema{"type": "object", "additionalProperties": false, "properties": props}
+	if len(required) > 0 {
+		out["required"] = required
+	}
+	return out
+}
+
+const schemaDraft = "https://json-schema.org/draft/2020-12/schema"
+
+var monthsSchema = schema{"type": "integer", "minimum": 1, "maximum": 1440}
+var planRef = schema{"$ref": "#/$defs/Plan"}
+
+type wireSchema struct{ hasPlan bool }
+
+func operationSchema(t reflect.Type, name string, request bool) (schema, error) {
+	w := wireSchema{}
+	root := w.describe(t)
+	if request {
+		switch name {
+		case "forecast", "forecast-summary", "validate-forecast":
+			root = schema{"oneOf": []schema{planRef, objectSchema(schema{"plan": planRef, "months": monthsSchema}, "plan", "months")}}
+		case "use-budget-cash":
+			// The Go request treats empty selectors and a zero inspection revision
+			// as omitted. Actual writes always require a positive saved revision.
+			revision := schema{"type": "integer", "minimum": 1}
+			emptyMonth := schema{"const": ""}
+			root["oneOf"] = []schema{
+				{"properties": schema{"action": schema{"const": "status"}, "month": emptyMonth, "revision": schema{"const": 0}}},
+				{"properties": schema{"action": schema{"const": "unlink"}, "month": emptyMonth, "revision": revision}, "required": []string{"revision"}},
+				{"properties": schema{"action": schema{"enum": []string{"link", "copy"}}, "revision": revision,
+					"month": schema{"type": "string", "pattern": "^(|opening|current|latest|(19[0-9]{2}|20[0-9]{2}|21[0-9]{2})-(0[1-9]|1[0-2]))$"}}, "required": []string{"revision"}},
+			}
+		}
+	}
+	// Never add document keywords to a shared field schema.
+	doc := schema{}
+	for k, v := range root {
+		doc[k] = v
+	}
+	doc["$schema"] = schemaDraft
+	if w.hasPlan {
+		plan, err := planwire.DescribeFor("NetWorthInputSchema")
+		if err != nil {
+			return nil, err
+		}
+		doc["$defs"] = schema{"Plan": plan}
+	}
+	return doc, nil
+}
+
+func (w *wireSchema) describe(t reflect.Type) schema {
+	if t.Kind() == reflect.Pointer {
+		return w.describe(t.Elem())
+	}
+	switch t {
+	case reflect.TypeFor[planning.Plan]():
+		w.hasPlan = true
+		return planRef
+	case reflect.TypeFor[planning.USD]():
+		return planwire.USDSchema()
+	case reflect.TypeFor[time.Time]():
+		return schema{"type": "string", "format": "date-time"}
+	case reflect.TypeFor[json.RawMessage]():
+		return schema{"not": schema{"type": "null"}}
+	case reflect.TypeFor[planning.EntryKind]():
+		return schema{"enum": []planning.EntryKind{planning.Income, planning.Expense}}
+	case reflect.TypeFor[planning.Frequency]():
+		return schema{"enum": []planning.Frequency{planning.Once, planning.Monthly, planning.Biweekly, planning.Semimonthly}}
+	}
+	if t.PkgPath() == reflect.TypeFor[planning.USD]().PkgPath() && strings.HasPrefix(t.Name(), "Observation[") {
+		method, _ := t.MethodByName("Value")
+		return schema{"oneOf": []schema{
+			objectSchema(schema{"status": schema{"const": "unknown"}}, "status"),
+			objectSchema(schema{"status": schema{"const": "known"}, "value": w.describe(method.Type.Out(0))}, "status", "value"),
+		}}
+	}
+	switch t.Kind() {
+	case reflect.Struct:
+		props := schema{}
+		required := []string{}
+		for _, f := range reflect.VisibleFields(t) {
+			if !f.IsExported() {
+				continue
+			}
+			key, options, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if key == "" || key == "-" {
+				continue
+			}
+			props[key] = w.field(t, key, f.Type)
+			if !strings.Contains(options, "omitempty") {
+				required = append(required, key)
+			}
+		}
+		return objectSchema(props, required...)
+	case reflect.Map:
+		return schema{"type": "object", "additionalProperties": w.describe(t.Elem())}
+	case reflect.Slice:
+		return schema{"type": "array", "items": w.describe(t.Elem())}
+	case reflect.String:
+		return schema{"type": "string"}
+	case reflect.Int, reflect.Int64:
+		return schema{"type": "integer"}
+	case reflect.Float64:
+		return schema{"type": "number"}
+	case reflect.Bool:
+		return schema{"type": "boolean"}
+	default:
+		panic(fmt.Sprintf("unsupported public operation field type %s", t))
+	}
+}
+
+func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schema {
+	switch {
+	case (owner == reflect.TypeFor[scenarioRequest]() && key == "plan") || (owner == reflect.TypeFor[planning.ForecastReceipt]() && key == "effectivePlan"):
+		w.hasPlan = true
+		return planRef
+	case owner == reflect.TypeFor[planning.ForecastReceipt]() && key == "history":
+		returns := schema{"type": "array", "minItems": 1, "items": schema{"type": "number", "minimum": -1}}
+		return objectSchema(schema{"monthlyReturns": returns, "bondMonthlyReturns": returns, "yearlyDates": schema{"type": "array", "minItems": 1, "items": schema{"type": "string"}}}, "monthlyReturns", "yearlyDates")
+	case key == "months":
+		return monthsSchema
+	case key == "revision" && owner == reflect.TypeFor[planning.BudgetCashRequest]():
+		return schema{"type": "integer", "minimum": 0}
+	case key == "revision" && t.Kind() == reflect.Int64:
+		return schema{"type": "integer", "minimum": 1}
+	case key == "month" && owner == reflect.TypeFor[monthRequest]():
+		return schema{"type": "string", "pattern": "^(19[0-9]{2}|20[0-9]{2}|21[0-9]{2})-(0[1-9]|1[0-2])$"}
+	case (owner == reflect.TypeFor[reviewRequest]() && key == "asOf") || (owner == reflect.TypeFor[cashRequest]() && key == "date"):
+		return schema{"type": "string", "format": "date"}
+	default:
+		return w.describe(t)
+	}
+}

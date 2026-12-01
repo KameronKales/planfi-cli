@@ -11,6 +11,9 @@ import (
 //go:embed plan.json
 var Plan string
 
+//go:embed care-and-debt.json
+var careAndDebt string
+
 //go:embed advanced-plan.json
 var mortgageAndPension string
 
@@ -43,6 +46,7 @@ type ForecastExample struct {
 func ForecastExamples() []ForecastExample {
 	return []ForecastExample{
 		{"monthly-saving", "Project monthly stock and cash contributions over 12 months.", ForecastRequest()},
+		{"care-and-debt", "Follow an uninsured care episode, an owner-occupied mortgage and a consumer loan through three months without wages.", careAndDebt},
 		{"mortgage-and-pension", "Project 12 months of retirement spending with a pension, a mortgaged home and a separate loan.", mortgageAndPension},
 		{"one-year-stock-loss", "Project a 20% stock loss over one year with flat cash and no new contributions.", forecastRequest(oneYearStockLoss, 12)},
 		{"staggered-retirement", "Compare retirement dates with a first-year stock loss, temporary coverage and delayed benefits through age 95.", forecastRequest(staggeredRetirement, 396)},

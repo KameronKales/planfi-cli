@@ -2,7 +2,7 @@
 
 A local financial planning engine for two questions that run on different clocks: **will the rent clear before payday, and what will today’s savings change in ten years?** Use PlanFi in a terminal or call it from your own app. One Go executable includes Budget, Invest, historical returns and a versioned JSON interface.
 
-[Get PlanFi](https://github.com/KameronKales/planfi-cli/releases) · [First session](docs/README.md) · [Developer quickstart](docs/integration.md) · [Data and assumptions](docs/data-sources.md)
+[Get PlanFi](https://github.com/KameronKales/planfi-cli/releases) · [First session](docs/README.md) · [Developer quickstart](docs/integration.md) · [Choose a calculation](docs/scenario-guide.md) · [Data and assumptions](docs/data-sources.md)
 
 ## Try it with sample money
 

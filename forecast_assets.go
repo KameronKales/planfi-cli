@@ -5,37 +5,6 @@ import (
 	"math"
 )
 
-type forecastDebt struct{ balance, rate, minimum, extra, payoff float64 }
-
-func (d forecastDebt) remaining(months float64) float64 {
-	if months <= 0 || d.balance <= 0 {
-		return max(0, d.balance)
-	}
-	payment := d.minimum + d.extra
-	r := d.rate / 12
-	if payment <= 0 {
-		return multiply(d.balance, jsPow(1+r, months))
-	}
-	if r <= 0 {
-		return max(0, d.balance-multiply(payment, months))
-	}
-	factor := jsPow(1+r, months)
-	return max(0, multiply(d.balance, factor)-multiply(payment, (factor-1)/r))
-}
-
-func forecastPaymentFlows(debts []forecastDebt, start, months float64) (rollover, extra float64) {
-	for _, d := range debts {
-		active := min(months, max(0, d.payoff-start))
-		payment := d.minimum + d.extra
-		rollover += multiply(months-active, payment)
-		extra += multiply(active, d.extra)
-		if start < d.payoff && d.payoff <= start+months {
-			rollover += max(0, payment-multiply(d.remaining(d.payoff-1), 1+d.rate/12))
-		}
-	}
-	return
-}
-
 type forecastLump struct {
 	name, kind  string
 	amount, pct float64

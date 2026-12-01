@@ -20,7 +20,7 @@ import (
 
 type reply struct {
 	Result json.RawMessage
-	Error  *struct{ Code, Message string }
+	Error  *struct{ Code, Message, Path string }
 }
 
 func command(t *testing.T, cfg cli.Config, db, body string, args ...string) (reply, error) {
@@ -199,6 +199,7 @@ func TestExternalQuoteResolverAndPortableForecastReceipt(t *testing.T) {
 		edit func(map[string]any)
 	}{
 		{"missing zero debt", func(row map[string]any) { delete(row, "debtBalance") }},
+		{"missing working care", func(row map[string]any) { delete(row, "workingCareSpending") }},
 		{"missing zero required retirement spending", func(row map[string]any) { delete(row["retirementSpending"].(map[string]any), "required") }},
 		{"null purchase loans", func(row map[string]any) { row["purchaseLoans"] = nil }},
 		{"unknown row key", func(row map[string]any) { row["unrecognized"] = 0 }},
@@ -262,7 +263,9 @@ func TestExternalQuoteResolverAndPortableForecastReceipt(t *testing.T) {
 	if err := json.Unmarshal(bad, &older); err != nil {
 		t.Fatal(err)
 	}
-	delete(older["rows"].([]any)[0].(map[string]any), "retirementSpending")
+	older["receiptVersion"] = 3
+	older["engineVersion"] = "0.1.0-rc.19"
+	delete(older["rows"].([]any)[0].(map[string]any), "workingCareSpending")
 	bad, err = json.Marshal(older)
 	if err != nil {
 		t.Fatal(err)

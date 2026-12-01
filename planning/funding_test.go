@@ -100,7 +100,7 @@ func TestSpendingCashDrawRounding(t *testing.T) {
 	// required and unmet round to one cent each, leaving no payable full cent.
 	row := forecastReportRow{Numeric: map[string]*float64{
 		"totalNetWorth": new(0.0), "liquidNetWorth": new(0.0), "cashValue": new(0.0), "debtBalance": new(0.0),
-		"requiredRetirementSpending": new(.014), "unfundedRetirementSpending": new(.006), "retirementCashDraw": new(.008),
+		"requiredWorkingCareSpending": new(0.0), "requiredRetirementSpending": new(.014), "unfundedRetirementSpending": new(.006), "retirementCashDraw": new(.008),
 	}}
 	r, err := row.monthBalance(1)
 	if err != nil || r.RetirementSpending != (SpendingFunding{Required: USDFromCents(1), Unmet: USDFromCents(1)}) {

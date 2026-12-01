@@ -25,9 +25,23 @@ type MonthBalance struct {
 	DebtBalance USD `json:"debtBalance"`
 	// MortgageArrears is the past-due portion already included in DebtBalance.
 	MortgageArrears USD `json:"mortgageArrears"`
+	// DebtService records this period’s funding of modeled installment and revolving debts.
+	DebtService DebtService `json:"debtService"`
 	// PurchaseLoans lists financed purchases from closing onward, including paid-off loans.
 	PurchaseLoans      []PurchaseLoan  `json:"purchaseLoans"`
 	RetirementSpending SpendingFunding `json:"retirementSpending"`
+	// WorkingCareSpending is the working share of explicitly modeled care costs and policy premiums.
+	WorkingCareSpending SpendingFunding `json:"workingCareSpending"`
+}
+
+// DebtService reports end-of-period balances and cash flows for modeled consumer debts.
+// Paid includes ExtraPaid. Arrears are already included in Balance, and Balance in DebtBalance.
+type DebtService struct {
+	Balance   USD `json:"balance"`
+	Paid      USD `json:"paid"`
+	ExtraPaid USD `json:"extraPaid"`
+	Interest  USD `json:"interest"`
+	Arrears   USD `json:"arrears"`
 }
 
 // PurchaseLoan identifies a financed lifestyle goal in the plan.
@@ -41,7 +55,7 @@ type PurchaseLoan struct {
 func (r MonthBalance) Equal(other MonthBalance) bool {
 	return r.Month == other.Month && r.NetWorth == other.NetWorth &&
 		r.LiquidNetWorth == other.LiquidNetWorth && r.Cash == other.Cash &&
-		r.DebtBalance == other.DebtBalance && r.MortgageArrears == other.MortgageArrears && r.RetirementSpending == other.RetirementSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
+		r.DebtService == other.DebtService && r.DebtBalance == other.DebtBalance && r.MortgageArrears == other.MortgageArrears && r.RetirementSpending == other.RetirementSpending && r.WorkingCareSpending == other.WorkingCareSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
 }
 
 type forecastReportRow struct {
@@ -83,6 +97,23 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 	if err != nil {
 		return MonthBalance{}, fmt.Errorf("debt balance: %w", err)
 	}
+	for _, field := range []struct {
+		key    string
+		output *USD
+	}{
+		{"installmentDebtBalance", &result.DebtService.Balance},
+		{"debtPayments", &result.DebtService.Paid},
+		{"debtExtraPayments", &result.DebtService.ExtraPaid},
+		{"installmentDebtInterest", &result.DebtService.Interest},
+		{"installmentDebtArrears", &result.DebtService.Arrears},
+	} {
+		if value := row.Numeric[field.key]; value != nil {
+			*field.output, err = projectedUSD(*value)
+			if err != nil {
+				return MonthBalance{}, fmt.Errorf("%s: %w", field.key, err)
+			}
+		}
+	}
 	result.PurchaseLoans = make([]PurchaseLoan, 0, len(row.Goals))
 	for _, goal := range row.Goals {
 		if goal.Outstanding == nil {
@@ -94,28 +125,41 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 		}
 		result.PurchaseLoans = append(result.PurchaseLoans, PurchaseLoan{GoalID: goal.ID, Name: goal.Name, Balance: balance})
 	}
-	funding := &result.RetirementSpending
-	funding.Required, err = rowMoney(row.Numeric, "requiredRetirementSpending")
+	result.RetirementSpending, err = row.spending("requiredRetirementSpending", "unfundedRetirementSpending", "retirementCashDraw")
 	if err != nil {
 		return MonthBalance{}, err
 	}
-	if short := row.Numeric["unfundedRetirementSpending"]; short != nil {
+	result.WorkingCareSpending, err = row.spending("requiredWorkingCareSpending", "unfundedWorkingCareSpending", "workingCareCashDraw")
+	if err != nil {
+		return MonthBalance{}, err
+	}
+	return result, nil
+}
+
+func (row forecastReportRow) spending(required, unmet, cashDrawKey string) (SpendingFunding, error) {
+	var funding SpendingFunding
+	var err error
+	funding.Required, err = rowMoney(row.Numeric, required)
+	if err != nil {
+		return SpendingFunding{}, err
+	}
+	if short := row.Numeric[unmet]; short != nil {
 		funding.Unmet, err = projectedUSD(*short)
 		if err != nil {
-			return MonthBalance{}, err
+			return SpendingFunding{}, err
 		}
 	}
 	funding.Funded = USDFromCents(funding.Required.cents - funding.Unmet.cents)
-	if draw := row.Numeric["retirementCashDraw"]; draw != nil {
+	if draw := row.Numeric[cashDrawKey]; draw != nil {
 		cashDraw, err := projectedUSD(*draw)
 		if err != nil {
-			return MonthBalance{}, err
+			return SpendingFunding{}, err
 		}
 		// Required and unmet are rounded independently. Allocate the display
 		// cent to unmet first, so cash never exceeds funded spending.
 		funding.CashDraw = USDFromCents(min(funding.Funded.cents, cashDraw.cents))
 	}
-	return result, nil
+	return funding, nil
 }
 
 func rowMoney(row map[string]*float64, key string) (USD, error) {

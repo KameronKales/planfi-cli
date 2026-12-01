@@ -9,9 +9,12 @@ backtest.go
 backtest_test.go
 calculator.go
 cli/advanced_test.go
+cli/debt_service_test.go
 cli/developer_test.go
 cli/housing_test.go
 cli/ops.go
+cli/ops_schema.go
+cli/ops_schema_test.go
 cli/run.go
 cli/scenarios_test.go
 cli/welcome.go
@@ -52,12 +55,14 @@ docs/market-data.md
 docs/operations.md
 docs/releases.md
 docs/review.md
+docs/scenario-guide.md
 docs/scenario-workflow.md
 docs/spending-funding.md
 docs/staggered-retirement.md
 docs/storage.md
 docs/walkthrough.md
 examples/advanced-plan.json
+examples/care-and-debt.json
 examples/financial-cases/boat.json
 examples/financial-cases/car.json
 examples/financial-cases/cash.json
@@ -213,6 +218,8 @@ mortgage.go
 planning/budget_cash.go
 planning/decision.go
 planning/forecast.go
+planning/forecast_notes.go
+planning/forecast_notes_test.go
 planning/funding.go
 planning/funding_test.go
 planning/household.go

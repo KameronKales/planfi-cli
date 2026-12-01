@@ -62,7 +62,7 @@ type DecisionReport struct {
 type decisionRow struct {
 	IsFullyRetired bool
 	Numeric        struct {
-		LiquidNetWorth, UnfundedRetirementSpending, AnnualRetirementSpending, AnnualRetirementIncome, StockValue, CashValue float64
+		LiquidNetWorth, UnfundedRetirementSpending, UnfundedWorkingCareSpending, AnnualRetirementSpending, AnnualRetirementIncome, StockValue, CashValue float64
 	} `json:"_num"`
 }
 
@@ -122,8 +122,8 @@ func AnalyzeDecisionContext(ctx context.Context, raw json.RawMessage, h engine.H
 		if p.AmountUSD < out.MinimumLiquidity.AmountUSD {
 			out.MinimumLiquidity = p
 		}
-		if r.Numeric.UnfundedRetirementSpending >= .005 && out.FirstSpendingShortfall == nil {
-			out.FirstSpendingShortfall = &DecisionPoint{month, age, r.Numeric.UnfundedRetirementSpending}
+		if short := r.Numeric.UnfundedRetirementSpending + r.Numeric.UnfundedWorkingCareSpending; short >= .005 && out.FirstSpendingShortfall == nil {
+			out.FirstSpendingShortfall = &DecisionPoint{month, age, short}
 		}
 		if retireMonth < 0 && ((len(earners) == 0 && age >= retire) || (len(earners) > 0 && r.IsFullyRetired)) {
 			retireMonth = month

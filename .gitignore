@@ -12,6 +12,7 @@
 !/internal/invest/arguments.json
 !/internal/invest/examples.json
 !/internal/invest/market.json
+!/examples/care-and-debt.json
 !/examples/one-year-stock-loss.json
 !/examples/plan.json
 !/internal/validation/schemas.json
