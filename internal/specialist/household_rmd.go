@@ -94,12 +94,15 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 		rows[0].balance += a.balance
 	}
 
-	status := get(cfg, "filingStatus")
-	ordinary := number(get(cfg, "otherOrdinaryIncome")) - number(get(federal_tax_STANDARD_DEDUCTION_2026, status))
+	assumptions := map[int]value{}
+	for _, item := range elements(get(cfg, "annualTaxAssumptions")) {
+		assumptions[int(number(get(item, "year")))] = item
+	}
+	var status value
+	var ordinary, baseTax float64
 	tax := func(distributions float64) float64 {
 		return number(call(ctx.federal_tax_federalTax, math.Max(0, ordinary+distributions), status))
 	}
-	baseTax := tax(0)
 	var distributedYTD, taxYTD, rmdCredit float64
 	for m := 1; m <= months; m++ {
 		ctx.checkContext()
@@ -109,6 +112,18 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 		row.calendarYear = year
 		inflationFactor := math.Pow(1+inflation, float64(yearIndex))
 		if month == 1 {
+			status = get(cfg, "filingStatus")
+			other := get(cfg, "otherOrdinaryIncome")
+			if override, ok := assumptions[year]; ok {
+				if s := get(override, "filingStatus"); !nullish(s) {
+					status = s
+				}
+				if amount := get(override, "otherOrdinaryIncome"); !nullish(amount) {
+					other = amount
+				}
+			}
+			ordinary = number(other) - number(get(federal_tax_STANDARD_DEDUCTION_2026, status))
+			baseTax = tax(0)
 			distributedYTD, taxYTD, rmdCredit = 0, 0, 0
 		}
 		row.accounts = make([]iraAccountMonth, len(accounts))
