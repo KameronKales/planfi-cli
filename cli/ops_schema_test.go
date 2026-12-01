@@ -1,0 +1,159 @@
+package cli_test
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/cli"
+	"github.com/google/jsonschema-go/jsonschema"
+)
+
+// Exercise the public subprocess wire format without importing a planning type.
+// The independent Draft 2020-12 validator is a test dependency only.
+func TestOperationContracts(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "synthetic.sqlite")
+	cfg := cli.Config{}
+	var catalog []struct{ Name, Description, HouseholdAccess string }
+	if err := json.Unmarshal(mustCommand(t, cfg, db, "", "ops", "catalog"), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	type schemas struct{ request, result *jsonschema.Resolved }
+	contracts := map[string]schemas{}
+	for _, entry := range catalog {
+		var spec struct{ RequestSchema, ResultSchema jsonschema.Schema }
+		if err := json.Unmarshal(mustCommand(t, cfg, db, "", "ops", "schema", entry.Name), &spec); err != nil {
+			t.Fatal(entry.Name, err)
+		}
+		req, err := spec.RequestSchema.Resolve(nil)
+		if err != nil {
+			t.Fatal(entry.Name, "request", err)
+		}
+		result, err := spec.ResultSchema.Resolve(nil)
+		if err != nil {
+			t.Fatal(entry.Name, "result", err)
+		}
+		if _, found := contracts[entry.Name]; found || entry.Description == "" || entry.HouseholdAccess == "" {
+			t.Fatalf("invalid catalog entry %+v", entry)
+		}
+		contracts[entry.Name] = schemas{req, result}
+	}
+	visited := map[string]bool{}
+	decode := func(raw []byte) any {
+		t.Helper()
+		var result any
+		if err := json.Unmarshal(raw, &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	run := func(name string, body any) any {
+		t.Helper()
+		c, ok := contracts[name]
+		if !ok {
+			t.Fatal("operation missing from catalog", name)
+		}
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.request.Validate(decode(raw)); err != nil {
+			t.Fatal(name, "request", err)
+		}
+		result := decode(mustCommand(t, cfg, db, string(raw), "ops", name))
+		if err := c.result.Validate(result); err != nil {
+			t.Fatal(name, "result", err)
+		}
+		visited[name] = true
+		return result
+	}
+	type object = map[string]any
+	example := decode(mustCommand(t, cfg, db, "", "ops", "example")).(object)
+	plan := example["plan"]
+	run("forecast", plan)
+	run("forecast", example)
+	v := run("validate-forecast", example).(object)
+	if notes, ok := v["notes"].([]any); !ok || len(notes) != 0 {
+		t.Fatal(v)
+	}
+	casePlan := decode(mustCommand(t, cfg, db, "", "ops", "example", "retire-and-buy")).(object)
+	run("validate-forecast", casePlan)
+	careRequest := decode(mustCommand(t, cfg, db, "", "ops", "example")).(object)
+	careRequest["plan"].(object)["longTermCare"] = object{"currentAge": 40, "probabilityNeedCare": 0.4}
+	care := run("validate-forecast", careRequest).(object)
+	notes := care["notes"].([]any)
+	if len(notes) != 1 {
+		t.Fatal(care)
+	}
+	note := notes[0].(object)
+	if note["field"] != "longTermCare.probabilityNeedCare" || note["calculator"] != "long-term-care" || note["code"] != "specified_care_episode" {
+		t.Fatal(note)
+	}
+
+	run("forecast-summary", example)
+	run("compare-plans", object{"baseline": plan, "alternative": plan})
+	empty := object{}
+	run("budget-records", empty)
+	emptyMonth := run("budget-month", object{"month": "2024-02"}).(object)
+	for _, v := range []any{nil, object{"status": "unknown", "value": nil}, object{"status": "unknown", "value": object{"currency": "USD", "amount": "0.00"}}, object{"status": "known"}} {
+		emptyMonth["opening"] = v
+		if err := contracts["budget-month"].result.Validate(emptyMonth); err == nil {
+			t.Fatalf("schema accepted invalid opening: %+v", v)
+		}
+	}
+	usd := object{"currency": "USD", "amount": "100.01"}
+	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})
+	run("save-entry", object{"entry": object{"id": "pay", "name": "Synthetic pay", "kind": "income", "frequency": "monthly", "startDate": "2024-02-01", "amount": usd}})
+	run("budget-records", empty)
+	run("budget-month", object{"month": "2024-02"})
+	id := object{"scenario": "base"}
+	initial := run("create-scenario", object{"scenario": "base", "plan": plan}).(object)
+	run("get-scenario", id)
+	run("extract-scenario", id)
+	run("list-scenarios", empty)
+	link := run("use-budget-cash", object{"scenario": "base", "action": "link", "month": "2024-02", "revision": initial["revision"]}).(object)
+	run("review", object{"scenario": "base", "asOf": "2024-02-29"})
+	months := object{"scenario": "base", "months": 2}
+	run("saved-forecast", months)
+	run("saved-forecast-summary", months)
+	receipt := run("saved-forecast-receipt", months)
+	run("replay-forecast", receipt)
+	fork := run("fork-scenario", object{"source": "base", "target": "alt", "revision": link["revision"]}).(object)
+	edit := run("edit-scenario", object{"scenario": "alt", "revision": fork["revision"], "path": "stocks.annualAppreciationRate", "value": 0.02}).(object)
+	run("compare-scenarios", object{"baseline": "base", "alternative": "alt", "months": 2})
+	run("archive-scenario", object{"scenario": "alt", "revision": edit["revision"]})
+	for op := range contracts {
+		if !visited[op] {
+			t.Errorf("no fixture for published operation %s", op)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		body any
+	}{
+		{"set-opening-cash", object{"date": "2024-02-01", "amount": object{"currency": "USD", "amount": 0}}},
+		{"set-opening-cash", object{"date": "2024-02-01", "amount": object{"currency": "USD"}}},
+		{"set-opening-cash", object{"date": "2024-02-01", "amount": usd, "revision": nil}},
+		{"forecast", object{"plan": plan, "months": 0}},
+		{"forecast", object{"plan": plan}},
+		{"forecast", object{"plan": plan, "months": 1, "unexpected": true}},
+		{"use-budget-cash", object{"scenario": "base", "action": "unlink"}},
+	} {
+		if err := contracts[tc.name].request.Validate(tc.body); err == nil {
+			t.Fatalf("%s schema accepted malformed request %+v", tc.name, tc.body)
+		}
+	}
+	for _, tc := range []struct {
+		body any
+		path string
+	}{
+		{object{"plan": plan, "months": 0}, "months"},
+		{object{"plan": object{"stocks": object{"initialValue": 1200}}, "months": 1}, "stocks.initialValue"},
+	} {
+		raw, _ := json.Marshal(tc.body)
+		r, err := command(t, cfg, db, string(raw), "ops", "validate-forecast")
+		if err == nil || r.Error == nil || r.Error.Code != "invalid_input" || r.Error.Path != tc.path {
+			t.Fatalf("unexpected diagnostic %+v: %v", r.Error, err)
+		}
+	}
+}

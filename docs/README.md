@@ -59,3 +59,5 @@ Follow a single cash balance through a Budget forecast, an Invest scenario and a
 | Moving a household or verifying a build | [Storage and backups](storage.md) · [Releases](releases.md) |
 
 [Verify six worked financial cases](financial-cases.md) · [Try the developer integration exercise](developer-trial.md)
+
+Developers can use the [scenario guide](scenario-guide.md) to choose an operation, inspect its machine-readable contract and validate a plan before forecasting. Run `planfi guide scenario-guide` to read it offline.

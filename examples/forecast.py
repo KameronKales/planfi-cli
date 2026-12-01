@@ -17,7 +17,9 @@ def call(binary, database, *args, body=None):
     if reply["apiVersion"] != 1:
         raise RuntimeError("Unsupported PlanFi response version")
     if process.returncode or not reply["ok"]:
-        raise RuntimeError(reply["error"]["message"])
+        error = reply["error"]
+        field = f" ({error['path']})" if "path" in error else ""
+        raise RuntimeError(f"{error['code']}{field}: {error['message']}")
     return reply["result"]
 
 
@@ -25,8 +27,11 @@ def main():
     binary = sys.argv[1] if len(sys.argv) > 1 else "planfi"
     with TemporaryDirectory() as work:
         db = Path(work) / "sample.sqlite"
-        plan = call(binary, db, "invest", "example", "plan")
-        rows = call(binary, db, "ops", "forecast", body={"plan": plan, "months": 12})
+        request = call(binary, db, "ops", "example", "monthly-saving")
+        validation = call(binary, db, "ops", "validate-forecast", body=request)
+        for note in validation["notes"]:
+            print(f"{note['field']}: {note['message']}", file=sys.stderr)
+        rows = call(binary, db, "ops", "forecast", body=request)
         for label, row in [("Opening net worth:", rows[0]), ("After 12 months:  ", rows[12])]:
             money = row["netWorth"]
             if money["currency"] != "USD":

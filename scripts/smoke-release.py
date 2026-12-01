@@ -16,7 +16,7 @@ def check_forecast_examples(run, home):
     catalog = json.loads(run("ops", "examples"))
     if json.loads(run("--json", "ops", "examples"))["result"] != catalog:
         raise ValueError("Plain and JSON example catalogs differ")
-    expected = {"monthly-saving": (12, "36187.26"), "mortgage-and-pension": (12, "198203.00"),
+    expected = {"care-and-debt": (3, "187090.10"), "monthly-saving": (12, "36187.26"), "mortgage-and-pension": (12, "198203.00"),
                 "retire-and-buy": (13, "5900.00"), "one-year-stock-loss": (12, "25000.00"),
                 "staggered-retirement": (396, "0.00")}
     if sorted(entry["name"] for entry in catalog) != sorted(expected):
@@ -32,6 +32,11 @@ def check_forecast_examples(run, home):
         months, closing = expected[name]
         if len(rows) != months + 1 or rows[-1]["month"] != months or rows[-1]["netWorth"]["amount"] != closing:
             raise ValueError(f"Incorrect final balance for {name}: {rows[-1]}")
+        if name == "care-and-debt":
+            first, second = rows[1:3]
+            if (first["workingCareSpending"]["funded"]["amount"], first["debtService"]["paid"]["amount"],
+                first["debtService"]["arrears"]["amount"], second["workingCareSpending"]["unmet"]["amount"]) != ("215.00", "20.00", "80.00", "215.00"):
+                raise ValueError("Care and debt payments differ from the worked ledger")
         if name == "retire-and-buy":
             balance = {"currency": "USD", "amount": "7866.67"}
             expected_loan = {"goalId": "car", "name": "Car", "balance": balance}
@@ -216,7 +221,7 @@ def main():
         if closing != {"status": "known", "value": usd("1100.07")} or review_cash != saved_cash or saved_cash != closing["value"]:
             raise ValueError("Linked cash changed units between operations")
         capture = typed("saved-forecast-receipt", {"scenario": "base", "months": 12})
-        if capture["receiptVersion"] != 3 or not capture["integrityDigest"].startswith("sha256:") or capture["effectivePlan"]["cash"]["initialValue"] != usd("1100.07"):
+        if capture["receiptVersion"] != 4 or not capture["integrityDigest"].startswith("sha256:") or capture["effectivePlan"]["cash"]["initialValue"] != usd("1100.07"):
             raise ValueError("Receipt lacks the effective canonical plan and linked cash")
         typed("set-opening-cash", {"date": "2024-02-01", "amount": usd("10.00"),
                                    "revision": recorded["value"]["revision"]})

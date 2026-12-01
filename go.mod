@@ -3,6 +3,7 @@ module github.com/KameronKales/planfi-cli
 go 1.26.5
 
 require (
+	github.com/google/jsonschema-go v0.4.3
 	github.com/lib/pq v1.12.3
 	github.com/mattn/go-isatty v0.0.20
 	golang.org/x/sys v0.44.0

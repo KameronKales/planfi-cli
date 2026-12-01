@@ -48,7 +48,7 @@ type ForecastReceipt struct {
 	Rows             []MonthBalance           `json:"rows"`
 }
 
-const forecastReceiptVersion = 3
+const forecastReceiptVersion = 4
 
 // Normalize raw plan and history JSON before hashing. Struct field order in the
 // typed receipt is fixed, maps are sorted by encoding/json, and array order stays

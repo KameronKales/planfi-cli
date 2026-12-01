@@ -3,14 +3,19 @@ package projection
 import (
 	"fmt"
 	"math"
+	"math/big"
+	"strconv"
 
 	"github.com/KameronKales/planfi-cli/internal/jsmath"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
-// Housing posts cash at future closings and reconciles owner-occupied loans
-// against the retirement spending that actually cleared in each interval.
-type Housing struct{ homes []homeLoan }
+// HouseholdLoans settles owner-occupied mortgages and consumer debts against
+// the same monthly funds, then posts any cash needed for a property closing.
+type HouseholdLoans struct {
+	homes []homeLoan
+	debts []installmentDebt
+}
 
 type homeLoan struct {
 	index, purchase, sale, term                 int
@@ -25,12 +30,13 @@ type MortgageAdjustment struct {
 	Balance, Arrears float64
 }
 type HousingMonth struct {
-	CashPaid float64
-	Loans    []MortgageAdjustment
+	CashPaid                                                        float64
+	DebtBalance, DebtArrears, DebtPaid, DebtExtraPaid, DebtInterest float64
+	Loans                                                           []MortgageAdjustment
 }
 
-func NewHousing(properties []any) *Housing {
-	h := &Housing{}
+func NewHouseholdLoans(properties, debts []any) *HouseholdLoans {
+	h := &HouseholdLoans{}
 	for i, item := range properties {
 		p, _ := item.(map[string]any)
 		m, _ := p["mortgage"].(map[string]any)
@@ -58,6 +64,14 @@ func NewHousing(properties []any) *Housing {
 			scheduled: principal, balance: principal,
 		})
 	}
+	for _, item := range debts {
+		d, _ := item.(map[string]any)
+		if balance := amount(d, "balance"); balance > 0 {
+			annualRate, _ := new(big.Rat).SetString(strconv.FormatFloat(amount(d, "rate"), 'g', -1, 64))
+			monthlyRate := annualRate.Quo(annualRate, big.NewRat(12, 1))
+			h.debts = append(h.debts, installmentDebt{balance: debtMoney(balance), monthlyRate: monthlyRate, minimum: debtMoney(amount(d, "minPayment")), extra: debtMoney(amount(d, "extraPayment"))})
+		}
+	}
 	return h
 }
 
@@ -75,17 +89,51 @@ func (l *homeLoan) apply(payment float64) {
 	l.balance = max(0, l.balance-(payment-interest))
 }
 
-// payLoans funds all contractual installments before any voluntary extra principal.
-// The wage ceiling and available spending/cash are shared across the household.
-func (h *Housing) payLoans(month int, retiredShare, fundedSpending, cash, earnings float64) (cashPaid, wageRollover float64) {
-	fund := func(target float64) float64 {
+func debtMoney(n float64) float64 { return math.Round(n*100) / 100 }
+
+// A fractional income allocation can cover only whole cents of consumer debt.
+func fundedDebtMoney(n float64) float64 { return math.Floor(n*100+1e-9) / 100 }
+
+type installmentDebt struct {
+	balance, minimum, extra, arrears float64
+	monthlyRate                      *big.Rat
+}
+
+// Interest is posted in cents. Use the decimal APR to distinguish $0.015
+// from a binary approximation just below the half-cent rounding boundary.
+func (d installmentDebt) interest() float64 {
+	if d.balance == 0 || d.monthlyRate.Sign() == 0 {
+		return 0
+	}
+	cents := new(big.Rat).SetFloat64(math.Round(d.balance * 100))
+	cents.Mul(cents, d.monthlyRate)
+	cents.Add(cents, big.NewRat(1, 2))
+	rounded := new(big.Int).Quo(cents.Num(), cents.Denom())
+	dollars, _ := new(big.Rat).SetFrac(rounded, big.NewInt(100)).Float64()
+	return dollars
+}
+
+type LoanPayments struct {
+	HomeRollover, DebtRollover, BrokeragePayment float64
+	cashPaid, debtPaid, debtExtra, interest      float64
+}
+
+func (h *HouseholdLoans) payLoans(month int, retiredShare, fundedSpending, cash, earnings, broker float64) LoanPayments {
+	var payments LoanPayments
+	fund := func(target float64, postCents bool) float64 {
 		working := min(earnings, target*(1-retiredShare))
-		earnings -= working
 		retired := min(fundedSpending, target*retiredShare)
+		availableCash := max(0, cash-payments.cashPaid)
+		paid := min(target, working+retired+availableCash)
+		if postCents {
+			paid = fundedDebtMoney(paid)
+		}
+		working = min(working, paid)
+		retired = min(retired, max(0, paid-working))
+		earnings -= working
 		fundedSpending -= retired
-		fromCash := min(max(0, cash-cashPaid), max(0, target-working-retired))
-		cashPaid += fromCash
-		return working + retired + fromCash
+		payments.cashPaid += max(0, paid-working-retired)
+		return paid
 	}
 	for i := range h.homes {
 		l := &h.homes[i]
@@ -99,12 +147,26 @@ func (h *Housing) payLoans(month int, retiredShare, fundedSpending, cash, earnin
 		if month-l.purchase >= l.term {
 			due = owed
 		}
-		paid := fund(due)
+		paid := fund(due, false)
 		l.apply(paid)
 		l.arrears = max(0, due-paid)
-		// At payoff only the unused portion of an installment is released.
 		if owed <= due {
-			wageRollover += max(0, l.installment-due)
+			payments.HomeRollover += max(0, l.installment-due)
+		}
+	}
+	// Each obligation gets its minimum before any receives elective principal.
+	for i := range h.debts {
+		d := &h.debts[i]
+		interest := d.interest()
+		payments.interest += interest
+		d.balance = debtMoney(d.balance + interest)
+		due := min(d.balance, d.minimum+d.arrears)
+		paid := fund(due, true)
+		d.balance = debtMoney(d.balance - paid)
+		d.arrears = debtMoney(max(0, due-paid))
+		payments.debtPaid += paid
+		if d.balance <= 1e-8 {
+			payments.DebtRollover += max(0, d.minimum-due)
 		}
 	}
 	for i := range h.homes {
@@ -113,31 +175,69 @@ func (h *Housing) payLoans(month int, retiredShare, fundedSpending, cash, earnin
 			continue
 		}
 		due := min(l.extra, l.balance+l.unpaidInterest)
-		l.apply(fund(due))
+		l.apply(fund(due, false))
 		if l.balance+l.unpaidInterest <= 1e-8 {
-			wageRollover += max(0, l.extra-due)
+			payments.HomeRollover += max(0, l.extra-due)
 		}
 		if l.balance+l.unpaidInterest-l.scheduled > 1e-8 {
 			l.diverged = true
 		}
 	}
-	return cashPaid, min(wageRollover, earnings)
+	for i := range h.debts {
+		d := &h.debts[i]
+		due := min(d.balance, d.extra)
+		// While working, voluntary payments may divert available investments.
+		// Retired household members pay from already funded spending or cash.
+		invested := min(broker-payments.BrokeragePayment, due*(1-retiredShare))
+		retired := min(fundedSpending, due*retiredShare)
+		paid := fundedDebtMoney(min(due, invested+retired+max(0, cash-payments.cashPaid)))
+		invested = min(invested, paid)
+		retired = min(retired, max(0, paid-invested))
+		payments.BrokeragePayment += invested
+		fundedSpending -= retired
+		payments.cashPaid += max(0, paid-invested-retired)
+		d.balance = debtMoney(max(0, d.balance-paid))
+		catchup := min(d.arrears, paid)
+		d.arrears -= catchup
+		payments.debtPaid += paid
+		payments.debtExtra += paid - catchup
+	}
+	payments.HomeRollover = min(earnings, payments.HomeRollover*(1-retiredShare))
+	payments.DebtRollover = min(earnings-payments.HomeRollover, payments.DebtRollover*(1-retiredShare))
+	return payments
+}
+
+// WorkingPayments generates a conservative savings schedule without assuming
+// retirement income or cash will later be available. Brokerage is an actual
+// available balance, so a selected extra cannot create an unfunded withdrawal.
+func (h *HouseholdLoans) WorkingPayments(month int, retiredShare, earnings, brokerage float64) LoanPayments {
+	return h.payLoans(month, retiredShare, 0, 0, earnings, max(0, brokerage))
 }
 
 // WorkingRollovers limits automatic brokerage deposits to released mortgage
 // payments supported by the entered wages. Cash-funded early payoff does not
 // produce an additional wage-funded contribution before this schedule releases it.
-func (h *Housing) WorkingRollovers(periods int, monthlyEarnings func(int) float64) []float64 {
+func (h *HouseholdLoans) WorkingRollovers(periods int, monthlyEarnings func(int) float64) []float64 {
 	limits := make([]float64, periods+1)
 	for m := 1; m <= periods; m++ {
-		_, limits[m] = h.payLoans(m, 0, 0, 0, monthlyEarnings(m-1))
+		limits[m] = h.WorkingPayments(m, 0, monthlyEarnings(m-1), 0).HomeRollover
 	}
 	return limits
 }
 
-func (h *Housing) Month(month int, retiredShare, fundedSpending, cash, earnings float64) (HousingMonth, error) {
+func (h *HouseholdLoans) Month(month int, retiredShare, fundedSpending, cash, earnings, brokeragePayment float64) (HousingMonth, error) {
 	var result HousingMonth
-	result.CashPaid, _ = h.payLoans(month, retiredShare, fundedSpending, cash, earnings)
+	if month > 0 {
+		p := h.payLoans(month, retiredShare, fundedSpending, cash, earnings, brokeragePayment)
+		// A cash-funded earlier payoff can leave part of the working
+		// savings diversion unused. Return it to the household exactly once.
+		result.CashPaid = p.cashPaid - (brokeragePayment - p.BrokeragePayment)
+		result.DebtPaid, result.DebtExtraPaid, result.DebtInterest = p.debtPaid, p.debtExtra, p.interest
+	}
+	for _, d := range h.debts {
+		result.DebtBalance += d.balance
+		result.DebtArrears += d.arrears
+	}
 	for i := range h.homes {
 		l := &h.homes[i]
 		if !l.diverged || !l.active(month) {

@@ -8,11 +8,11 @@ import (
 func TestSameMonthCashClosingsShareOneBalance(t *testing.T) {
 	home := map[string]any{"purchaseYearsFromNow": 1.0, "initialValue": 100000.0, "mortgage": map[string]any{"principal": 75000.0, "years": 10.0}}
 	properties := []any{home, home}
-	_, err := NewHousing(properties).Month(12, 0, 0, 49999.99, 0)
+	_, err := NewHouseholdLoans(properties, nil).Month(12, 0, 0, 49999.99, 0, 0)
 	if err == nil || !strings.Contains(err.Error(), "realEstate[1]") || !strings.Contains(err.Error(), "24999.99 USD available") {
 		t.Fatal(err)
 	}
-	r, err := NewHousing(properties).Month(12, 0, 0, 50000, 0)
+	r, err := NewHouseholdLoans(properties, nil).Month(12, 0, 0, 50000, 0, 0)
 	if err != nil || r.CashPaid != 50000 {
 		t.Fatal(r, err)
 	}

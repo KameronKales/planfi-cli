@@ -79,3 +79,23 @@ func (c CareSchedule) MonthlyCost(age float64) float64 {
 	}
 	return max(0, roundCents(cost))
 }
+
+// CareFunding allocates one month's uncovered care and policy premiums once.
+// The working share is a separate incremental expense; the retired share and
+// bridge premiums are fixed obligations outside the ordinary withdrawal cap.
+type CareFunding struct {
+	Working, RetiredHealth, CashNeed float64
+}
+
+func MonthlyCareFunding(cost, bridge, retiredShare float64) CareFunding {
+	working := math.Round(cost*(1-retiredShare)*100) / 100
+	return CareFunding{Working: working, RetiredHealth: cost - working + bridge}
+}
+
+// Reserve takes the working share from available investments before optional
+// goals. Any remainder can draw household cash after retirement spending.
+func (c *CareFunding) Reserve(investments float64) float64 {
+	paid := min(c.Working, max(0, investments))
+	c.CashNeed = c.Working - paid
+	return investments - paid
+}

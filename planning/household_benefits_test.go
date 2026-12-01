@@ -242,3 +242,105 @@ func TestLongTermCareForecastAndSpecialist(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkingCareFundingAcrossRetirement(t *testing.T) {
+	const annual = int64(1200000)
+	for _, full := range []bool{false, true} {
+		p := retirementFixture(200000, 1000000, 0, full)
+		p.Years = 2
+		p.Earners = []Earner{benefitEarner("First", 60, 60.5), benefitEarner("Second", 60, 61)}
+		for i := range p.Earners {
+			p.Earners[i].AnnualSalary = new(USDFromCents(4800000))
+		}
+		p.LongTermCare = &LongTermCare{CurrentAge: 60, CareStartAge: new(Integer(60)), CareDurationYears: new(1.5), AnnualCareCostToday: new(USDFromCents(annual)), CareInflationRealRate: new(0.0), ProbabilityNeedCare: new(0.0)}
+		rows, err := Forecast(t.Context(), p, 19)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for m, row := range rows {
+			wantWorking, wantRetired := int64(0), int64(0)
+			switch {
+			case m >= 1 && m <= 6:
+				wantWorking = 100000
+			case m >= 7 && m <= 12:
+				wantWorking, wantRetired = 50000, 50000
+			case m >= 13 && m <= 18:
+				wantRetired = 100000
+			}
+			w, r := row.WorkingCareSpending, row.RetirementSpending
+			wantWorkingDraw := wantWorking
+			if m <= 2 {
+				wantWorkingDraw = 0
+			}
+			if w.Required.Cents() != wantWorking || w.Funded.Cents() != wantWorking || w.CashDraw.Cents() != wantWorkingDraw || r.Required.Cents() != wantRetired || (m <= 12 && r.Funded.Cents() != wantRetired) || (m >= 13 && r.Unmet.Cents() != wantRetired) {
+				t.Fatalf("full=%v month %d working %+v retired %+v", full, m, w, r)
+			}
+		}
+		s, err := SummarizeForecast(rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.WorkingCareSpending.Funded.Cents() != 900000 || s.WorkingCareSpending.CashDraw.Cents() != 700000 || s.RetirementSpending.Funded.Cents() != 300000 || s.FirstWorkingCareCashDrawMonth == nil || *s.FirstWorkingCareCashDrawMonth != 3 || s.FirstWorkingCareShortfallMonth != nil || *s.FirstShortfallMonth != 13 {
+			t.Fatalf("full=%v summary %+v", full, s)
+		}
+
+		// Working salaries are already reflected in the supplied savings. A
+		// household without savings cannot fund a $1,000 month from gross pay.
+		p.Stocks.InitialValue = USD{}
+		p.Cash.InitialValue = USD{}
+		p.Earners[0].RetirementAge = new(65.0)
+		p.Earners[1].RetirementAge = new(65.0)
+		unpaid, err := Forecast(t.Context(), p, 19)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, err := SummarizeForecast(unpaid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u.FirstWorkingCareShortfallMonth == nil || *u.FirstWorkingCareShortfallMonth != 1 || u.FirstShortfallMonth != nil || u.WorkingCareSpending.Unmet.Cents() != 1800000 {
+			t.Fatalf("full=%v unfunded %+v", full, u)
+		}
+		c, err := CompareForecasts(rows, unpaid)
+		if err != nil || c.Difference.UnmetWorkingCareSpending.Cents() != 1800000 {
+			t.Fatal(c.Difference, err)
+		}
+		independent := p
+		independent.LongTermCare = nil
+		decision, err := ComparePlans(t.Context(), independent, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := decision.Alternative.FirstSpendingShortfall
+		if decision.Baseline.FirstSpendingShortfall != nil || d == nil || d.Month != 1 || d.Amount.Cents() != 100000 {
+			t.Fatalf("full=%v decision %+v", full, d)
+		}
+	}
+}
+
+func TestWorkingCareInsuranceAndFractionalShares(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		p := retirementFixture(0, 200000, 0, full)
+		p.Earners = []Earner{benefitEarner("First", 60, 60), benefitEarner("Second", 60, 65)}
+		p.LongTermCare = &LongTermCare{CurrentAge: 60, CareStartAge: new(Integer(61)), CareDurationYears: new(1.0), AnnualCareCostToday: new(USDFromCents(1200000)), CareInflationRealRate: new(0.0), Strategy: new(LongTermCareStrategyKindTraditional), Policy: &LongTermCarePolicy{AnnualPremium: new(USDFromCents(120012)), PremiumPayYears: new(Integer(1)), AnnualBenefit: new(USDFromCents(1200000)), BenefitPeriodYears: new(.5), EliminationPeriodDays: new(0.0)}}
+		rows, err := Forecast(t.Context(), p, 19)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// $100.01 premiums divide to exact cents in both ledgers. Benefits
+		// then pay the full first six months of care and expire in month 19.
+		for i := 1; i <= 12; i++ {
+			if rows[i].WorkingCareSpending.Required.Cents() != 5001 || rows[i].RetirementSpending.Required.Cents() != 5000 {
+				t.Fatal(i, rows[i])
+			}
+		}
+		for i := 13; i <= 18; i++ {
+			if rows[i].WorkingCareSpending.Required.Cents() != 0 || rows[i].RetirementSpending.Required.Cents() != 0 {
+				t.Fatal(i, rows[i])
+			}
+		}
+		if rows[19].WorkingCareSpending.Required.Cents() != 50000 || rows[19].RetirementSpending.Required.Cents() != 50000 {
+			t.Fatal(rows[19])
+		}
+	}
+}

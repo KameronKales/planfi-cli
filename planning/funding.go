@@ -8,8 +8,8 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 )
 
-// SpendingFunding covers retired household members' allocated spending, including
-// their health coverage bridge. CashDraw is the amount taken from modeled cash,
+// SpendingFunding accounts for one category of required expenses.
+// CashDraw is the amount taken from modeled cash,
 // already included in Funded. Funded + Unmet always equals Required.
 type SpendingFunding struct {
 	Required USD `json:"required"`
@@ -21,14 +21,17 @@ type SpendingFunding struct {
 // ForecastSummary describes what happens within the projected months. A missing
 // first month means the event did not occur in this horizon.
 type ForecastSummary struct {
-	Months                int             `json:"months"`
-	RetirementSpending    SpendingFunding `json:"retirementSpending"`
-	FirstShortfallMonth   *int            `json:"firstShortfallMonth,omitempty"`
-	FirstCashDrawMonth    *int            `json:"firstCashDrawMonth,omitempty"`
-	MonthsWithShortfall   int             `json:"monthsWithShortfall"`
-	MinimumLiquidityMonth int             `json:"minimumLiquidityMonth"`
-	MinimumLiquidNetWorth USD             `json:"minimumLiquidNetWorth"`
-	ClosingNetWorth       USD             `json:"closingNetWorth"`
+	Months                         int             `json:"months"`
+	RetirementSpending             SpendingFunding `json:"retirementSpending"`
+	WorkingCareSpending            SpendingFunding `json:"workingCareSpending"`
+	FirstWorkingCareShortfallMonth *int            `json:"firstWorkingCareShortfallMonth,omitempty"`
+	FirstWorkingCareCashDrawMonth  *int            `json:"firstWorkingCareCashDrawMonth,omitempty"`
+	FirstShortfallMonth            *int            `json:"firstShortfallMonth,omitempty"`
+	FirstCashDrawMonth             *int            `json:"firstCashDrawMonth,omitempty"`
+	MonthsWithShortfall            int             `json:"monthsWithShortfall"`
+	MinimumLiquidityMonth          int             `json:"minimumLiquidityMonth"`
+	MinimumLiquidNetWorth          USD             `json:"minimumLiquidNetWorth"`
+	ClosingNetWorth                USD             `json:"closingNetWorth"`
 }
 
 func addMoney(a, b USD) (USD, error) {
@@ -45,23 +48,23 @@ func SummarizeForecast(rows []MonthBalance) (ForecastSummary, error) {
 		return ForecastSummary{}, contractjson.Invalid(errors.New("expected opening balances and 1 to 1440 monthly rows"))
 	}
 	s := ForecastSummary{Months: len(rows) - 1, ClosingNetWorth: rows[len(rows)-1].NetWorth, MinimumLiquidNetWorth: rows[0].LiquidNetWorth}
-	var err error
 	for i, row := range rows {
 		if row.Month != i {
 			return ForecastSummary{}, contractjson.Invalid(fmt.Errorf("expected consecutive month %d, got %d", i, row.Month))
 		}
 		f := row.RetirementSpending
-		if f.Unmet.cents < 0 || f.Unmet.cents > f.Required.cents || f.Funded.cents != f.Required.cents-f.Unmet.cents || f.CashDraw.cents < 0 || f.CashDraw.cents > f.Funded.cents || i == 0 && f != (SpendingFunding{}) {
-			return ForecastSummary{}, contractjson.Invalid(fmt.Errorf("invalid retirement spending in month %d", i))
-		}
-		if s.RetirementSpending.Required, err = addMoney(s.RetirementSpending.Required, f.Required); err != nil {
+		if err := accumulateFunding(&s.RetirementSpending, f, i, "retirement spending"); err != nil {
 			return ForecastSummary{}, err
 		}
-		if s.RetirementSpending.Unmet, err = addMoney(s.RetirementSpending.Unmet, f.Unmet); err != nil {
+		w := row.WorkingCareSpending
+		if err := accumulateFunding(&s.WorkingCareSpending, w, i, "working care spending"); err != nil {
 			return ForecastSummary{}, err
 		}
-		if s.RetirementSpending.CashDraw, err = addMoney(s.RetirementSpending.CashDraw, f.CashDraw); err != nil {
-			return ForecastSummary{}, err
+		if w.Unmet.cents > 0 && s.FirstWorkingCareShortfallMonth == nil {
+			s.FirstWorkingCareShortfallMonth = &i
+		}
+		if w.CashDraw.cents > 0 && s.FirstWorkingCareCashDrawMonth == nil {
+			s.FirstWorkingCareCashDrawMonth = &i
 		}
 		if f.Unmet.cents > 0 {
 			s.MonthsWithShortfall++
@@ -76,14 +79,32 @@ func SummarizeForecast(rows []MonthBalance) (ForecastSummary, error) {
 			s.MinimumLiquidNetWorth, s.MinimumLiquidityMonth = row.LiquidNetWorth, i
 		}
 	}
-	s.RetirementSpending.Funded = USDFromCents(s.RetirementSpending.Required.cents - s.RetirementSpending.Unmet.cents)
 	return s, nil
 }
 
+func accumulateFunding(total *SpendingFunding, f SpendingFunding, i int, label string) error {
+	var err error
+	if f.Unmet.cents < 0 || f.Unmet.cents > f.Required.cents || f.Funded.cents != f.Required.cents-f.Unmet.cents || f.CashDraw.cents < 0 || f.CashDraw.cents > f.Funded.cents || i == 0 && f != (SpendingFunding{}) {
+		return contractjson.Invalid(fmt.Errorf("invalid %s in month %d", label, i))
+	}
+	if total.Required, err = addMoney(total.Required, f.Required); err != nil {
+		return err
+	}
+	if total.Unmet, err = addMoney(total.Unmet, f.Unmet); err != nil {
+		return err
+	}
+	if total.CashDraw, err = addMoney(total.CashDraw, f.CashDraw); err != nil {
+		return err
+	}
+	total.Funded = USDFromCents(total.Required.cents - total.Unmet.cents)
+	return nil
+}
+
 type ForecastDifference struct {
-	UnmetSpending         USD `json:"unmetSpending"`
-	ClosingNetWorth       USD `json:"closingNetWorth"`
-	MinimumLiquidNetWorth USD `json:"minimumLiquidNetWorth"`
+	UnmetWorkingCareSpending USD `json:"unmetWorkingCareSpending"`
+	UnmetSpending            USD `json:"unmetSpending"`
+	ClosingNetWorth          USD `json:"closingNetWorth"`
+	MinimumLiquidNetWorth    USD `json:"minimumLiquidNetWorth"`
 }
 
 type ForecastComparison struct {
@@ -114,6 +135,9 @@ func CompareForecasts(baseline, alternative []MonthBalance) (ForecastComparison,
 	}
 	var d ForecastDifference
 	if d.UnmetSpending, err = moneyDifference(a.RetirementSpending.Unmet, b.RetirementSpending.Unmet); err != nil {
+		return ForecastComparison{}, err
+	}
+	if d.UnmetWorkingCareSpending, err = moneyDifference(a.WorkingCareSpending.Unmet, b.WorkingCareSpending.Unmet); err != nil {
 		return ForecastComparison{}, err
 	}
 	if d.ClosingNetWorth, err = moneyDifference(a.ClosingNetWorth, b.ClosingNetWorth); err != nil {

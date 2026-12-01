@@ -8493,46 +8493,6 @@ func (ctx *evaluation) shared_model_getMonthlySelfEmployedContribution(arguments
 	return undefined
 }
 
-// src/lib/debt-model.ts — debtPaymentFlows
-func (ctx *evaluation) debt_model_debtPaymentFlows(arguments ...value) value {
-	var v_debts value = argument(arguments, 0)
-	_ = v_debts
-	var v_yearsFromNow value = argument(arguments, 1)
-	_ = v_yearsFromNow
-	var v_months value = argument(arguments, 2)
-	_ = v_months
-	var v_rollover value = float64(0)
-	_ = v_rollover
-	var v_extraPayments value = float64(0)
-	_ = v_extraPayments
-	var v_startMonth value = method(builtin("Math"), "round", mul(v_yearsFromNow, float64(12)))
-	_ = v_startMonth
-	for _, _item116 := range elements(coalesce(v_debts, func() value { return arrayOf() })) {
-		var v_debt value = _item116
-		_ = v_debt
-		{
-			var v_extra value = coalesce(readProperty(v_debt, "extraPayment"), func() value { return float64(0) })
-			_ = v_extra
-			var v_payment value = add(readProperty(v_debt, "minPayment"), v_extra)
-			_ = v_payment
-			var v_payoff value = call(ctx.debt_model_debtPayoffMonths, readProperty(v_debt, "balance"), readProperty(v_debt, "rate"), v_payment)
-			_ = v_payoff
-			var v_activeMonths value = method(builtin("Math"), "min", v_months, method(builtin("Math"), "max", float64(0), sub(v_payoff, v_startMonth)))
-			_ = v_activeMonths
-			v_rollover = add(v_rollover, mul(sub(v_months, v_activeMonths), v_payment))
-			v_extraPayments = add(v_extraPayments, mul(v_activeMonths, v_extra))
-			if truth(and(less(v_startMonth, v_payoff), func() value { return lessEqual(v_payoff, add(v_startMonth, v_months)) })) {
-				var v_beforeFinalPayment value = call(ctx.debt_model_remainingDebtBalance, v_debt, sub(v_payoff, float64(1)))
-				_ = v_beforeFinalPayment
-				var v_finalPayment value = mul(v_beforeFinalPayment, add(float64(1), div(readProperty(v_debt, "rate"), float64(12))))
-				_ = v_finalPayment
-				v_rollover = add(v_rollover, method(builtin("Math"), "max", float64(0), sub(v_payment, v_finalPayment)))
-			}
-		}
-	}
-	return objectOf(entry{"rollover", v_rollover}, entry{"extraPayments", v_extraPayments})
-}
-
 // src/lib/shared-model.ts — NetWorthCalculator_calculateAllStockValues
 func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(arguments ...value) value {
 	var v_input value = argument(arguments, 0)
@@ -8557,7 +8517,9 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 	_ = v_debtExtraPayments
 	requiredSpending := make([]float64, int(number(v_periods))+1)
 	policyGaps := make([]float64, len(requiredSpending))
+	care := make([]projection.CareFunding, len(requiredSpending))
 	retiredShares := make([]float64, len(requiredSpending))
+	ownerRelease := make([]float64, len(requiredSpending))
 	var v_retirementCashNeeds value = forecastMethod(forecastConstruct("Array", add(v_periods, float64(1))), "fill", float64(0))
 	_ = v_retirementCashNeeds
 	var v_stockValues value = forecastConstruct("Array", add(v_periods, float64(1)))
@@ -8643,7 +8605,10 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 		}
 		return arrayOf()
 	}()})
-	_ = v_allDebts
+	debtRows, _ := plain(v_allDebts).([]any)
+	propertyRows, _ := plain(get(v_input, "realEstate")).([]any)
+	loanSchedule := projection.NewHouseholdLoans(propertyRows, debtRows)
+	rentalDeposits := argument(arguments, 7)
 	var v_equityByYear value = readProperty(call(ctx.equity_comp_calculator_projectEquityCompensation, readProperty(v_input, "equityCompensation")), "byYear")
 	_ = v_equityByYear
 	var v_hsaRetirementByYear value = construct("Map")
@@ -8761,12 +8726,15 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 			_ = v_moveSavings
 			var v_periodWithdrawal value = float64(0)
 			_ = v_periodWithdrawal
+			careCost := number(call(ctx.long_term_care_getLongTermCareCost, v_input, v_intervalAge, v_intervalYear)) / 12
+			careMonth := &care[int(number(v_i))]
+			*careMonth = projection.MonthlyCareFunding(careCost, 0, 0)
 			if truth(!equal(v_withdrawalStatus, "none")) {
 				var v_annualSpend value = coalesce(call(ctx.shared_model_getSpendingForYear, v_input, v_intervalAge, v_value), func() value {
 					return ctx.monthlyAdjustedSpend(coalesce(readProperty(v_input, "desiredAnnualSpend"), func() value { return float64(50000) }), v_intervalYear, v_intervalStart, v_lifeEvents)
 				})
 				_ = v_annualSpend
-				expense := number(v_annualSpend) - number(v_moveSavings) + number(call(ctx.long_term_care_getLongTermCareCost, v_input, v_intervalAge, v_intervalYear)) + number(call(ctx.medicare_enrollment_getMedicareEnrollmentPenaltyCost, v_input, v_intervalAge, v_intervalYear))
+				expense := number(v_annualSpend) - number(v_moveSavings) + number(call(ctx.medicare_enrollment_getMedicareEnrollmentPenaltyCost, v_input, v_intervalAge, v_intervalYear))
 				income := number(call(ctx.shared_model_getOngoingRetirementIncome, v_input, v_intervalAge, v_intervalYear)) + number(call(ctx.shared_model_getTemporaryRetirementIncome, v_input, v_intervalAge, v_intervalYear, v_retirementAge))
 				share, cap := 1.0, number(positiveInfinity)
 				if v_withdrawalStatus == "partial" {
@@ -8779,7 +8747,8 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 					}
 					cap = number(mul(v_value, readProperty(v_input, "safeWithdrawalRate")))
 				}
-				required, withdrawal, gap := projection.RetirementSpending(expense, income, share, specialistBridgePremium(v_input, v_intervalStart), cap, number(v_monthsInPeriod))
+				*careMonth = projection.MonthlyCareFunding(careCost, specialistBridgePremium(v_input, v_intervalStart), share)
+				required, withdrawal, gap := projection.RetirementSpending(expense, income, share, careMonth.RetiredHealth, cap, number(v_monthsInPeriod))
 				requiredSpending[int(number(v_i))] = required
 				policyGaps[int(number(v_i))] = gap
 				retiredShares[int(number(v_i))] = share
@@ -8846,12 +8815,8 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 				})) {
 					v_monthlyContribution = add(v_monthlyContribution, call(ctx.shared_model_getMonthlySelfEmployedContribution, readProperty(v_input, "selfEmployed"), v_ownerAge))
 				}
-				var v_payments value = call(ctx.debt_model_debtPaymentFlows, v_allDebts, v_intervalStart, v_monthsInPeriod)
-				_ = v_payments
-				set(v_debtPaymentRollover, v_i, readProperty(v_payments, "rollover"))
-				set(v_debtExtraPayments, v_i, readProperty(v_payments, "extraPayments"))
 				set(v_recurringInvestmentDeposits, v_i, mul(v_monthlyContribution, v_monthsInPeriod))
-				v_value = add(v_value, add(readProperty(v_recurringInvestmentDeposits, v_i), sub(readProperty(v_payments, "rollover"), readProperty(v_payments, "extraPayments"))))
+				v_value = add(v_value, readProperty(v_recurringInvestmentDeposits, v_i))
 			}
 			if truth(or(!truth(v_monthly), func() value { return equal(v_month, float64(0)) })) {
 				if truth(!truth(method(v_lumpSumsAppliedForYear, "has", v_year))) {
@@ -8905,6 +8870,17 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 					_ = method(v_equityAppliedForYear, "add", v_year)
 				}
 			}
+			v_value = careMonth.Reserve(number(v_value))
+			period := int(number(v_i))
+			loanFlows := loanSchedule.WorkingPayments(period, retiredShares[period], ctx.workingMortgageIncome(v_input, period-1), number(v_value))
+			ownerRelease[period] = loanFlows.HomeRollover
+			set(v_debtPaymentRollover, v_i, loanFlows.DebtRollover)
+			set(v_debtExtraPayments, v_i, loanFlows.BrokeragePayment)
+			v_value = number(v_value) + (loanFlows.DebtRollover - loanFlows.BrokeragePayment)
+			rentalDeposit := number(get(rentalDeposits, v_i))
+			ownerDeposit := number(get(v_mortgageDeposits, v_i)) - rentalDeposit
+			set(v_mortgageDeposits, v_i, rentalDeposit+min(ownerDeposit, loanFlows.HomeRollover))
+
 			v_value = purchases.Close(int(number(v_i)), number(v_value))
 			if truth(or(!truth(v_monthly), func() value { return equal(v_month, float64(0)) })) {
 				if truth(!truth(method(v_goalEventsAppliedForYear, "has", v_year))) {
@@ -8927,7 +8903,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 			set(v_stockValues, v_i, method(builtin("Math"), "max", float64(0), v_value))
 		}
 	}
-	return objectOf(entry{"stockValues", v_stockValues}, entry{"requiredSpending", requiredSpending}, entry{"policyGaps", policyGaps}, entry{"retiredShares", retiredShares}, entry{"retirementCashNeeds", v_retirementCashNeeds}, entry{"moveTaxAfterStocks", v_moveTaxAfterStocks}, entry{"investmentGrowth", v_investmentGrowth}, entry{"recurringInvestmentDeposits", v_recurringInvestmentDeposits}, entry{"debtPaymentRollover", v_debtPaymentRollover}, entry{"debtExtraPayments", v_debtExtraPayments})
+	return objectOf(entry{"stockValues", v_stockValues}, entry{"ownerRelease", ownerRelease}, entry{"requiredSpending", requiredSpending}, entry{"careFunding", care}, entry{"policyGaps", policyGaps}, entry{"retiredShares", retiredShares}, entry{"retirementCashNeeds", v_retirementCashNeeds}, entry{"moveTaxAfterStocks", v_moveTaxAfterStocks}, entry{"investmentGrowth", v_investmentGrowth}, entry{"recurringInvestmentDeposits", v_recurringInvestmentDeposits}, entry{"debtPaymentRollover", v_debtPaymentRollover}, entry{"debtExtraPayments", v_debtExtraPayments})
 }
 
 // src/lib/speculative-investment.ts — investmentExitYear
@@ -10894,26 +10870,6 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_cashContributionFV(argume
 	return projection.CashDeposits(number(readProperty(cash, "annualAppreciationRate")), years, age, monthly, schedule)
 }
 
-// src/lib/debt-model.ts — totalDebtBalance
-func (ctx *evaluation) debt_model_totalDebtBalance(arguments ...value) value {
-	var v_debts value = argument(arguments, 0)
-	_ = v_debts
-	var v_years value = argument(arguments, 1)
-	_ = v_years
-	if truth(or(!truth(v_debts), func() value { return equal(readProperty(v_debts, "length"), float64(0)) })) {
-		return float64(0)
-	}
-	var v_months value = method(builtin("Math"), "round", mul(v_years, float64(12)))
-	_ = v_months
-	return method(v_debts, "reduce", func(arguments ...value) value {
-		var v_sum value = argument(arguments, 0)
-		_ = v_sum
-		var v_d value = argument(arguments, 1)
-		_ = v_d
-		return add(v_sum, call(ctx.debt_model_remainingDebtBalance, v_d, v_months))
-	}, float64(0))
-}
-
 // src/lib/debt-model.ts — totalDebtAssetValue
 func (ctx *evaluation) debt_model_totalDebtAssetValue(arguments ...value) value {
 	var v_debts value = argument(arguments, 0)
@@ -11965,7 +11921,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 			properties, _ := plain(get(v_input, "realEstate")).([]any)
 			var rolloverLimits []float64
 			if len(properties) > 0 && (ctx.enteredSalary || truth(get(get(v_input, "earners"), "length"))) {
-				rolloverLimits = projection.NewHousing(properties).WorkingRollovers(int(number(v_periods))+1, func(month int) float64 { return ctx.workingMortgageIncome(v_input, month) })
+				rolloverLimits = projection.NewHouseholdLoans(properties, nil).WorkingRollovers(int(number(v_periods))+1, func(month int) float64 { return ctx.workingMortgageIncome(v_input, month) })
 				brokerage, rentals := get(v_transfers, "toBrokerage"), get(v_transfers, "fromRentalCash")
 				for i, limit := range rolloverLimits[:len(rolloverLimits)-1] {
 					k := float64(i)
@@ -11976,14 +11932,16 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 			purchaseItems, _ := plain(get(get(v_input, "familyGoals"), "lifestyleGoals")).([]any)
 			homeGrowth := number(coalesce(get(get(get(v_input, "realEstate"), float64(0)), "annualAppreciationRate"), func() value { return .03 }))
 			purchases := projection.NewPurchases(purchaseItems, number(call(ctx.household_calculations_getEffectiveAge, v_input)), homeGrowth)
-			var _unpack117 value = ctx.shared_model_NetWorthCalculator_calculateAllStockValues(v_input, v_periods, v_monthly, v_lumpSumsByYear, v_goalEventsByYear, readProperty(v_transfers, "toBrokerage"), purchases)
+			var _unpack117 value = ctx.shared_model_NetWorthCalculator_calculateAllStockValues(v_input, v_periods, v_monthly, v_lumpSumsByYear, v_goalEventsByYear, readProperty(v_transfers, "toBrokerage"), purchases, readProperty(v_transfers, "fromRentalCash"))
 			_ = _unpack117
 			var v_stockValues value = get(_unpack117, "stockValues")
 			_ = v_stockValues
 			requiredSpending := get(_unpack117, "requiredSpending").([]float64)
+			care := get(_unpack117, "careFunding").([]projection.CareFunding)
 			policyGaps := get(_unpack117, "policyGaps").([]float64)
 			retiredShares := get(_unpack117, "retiredShares").([]float64)
-			housing := projection.NewHousing(properties)
+			ownerRelease := get(_unpack117, "ownerRelease").([]float64)
+
 			var v_retirementCashNeeds value = get(_unpack117, "retirementCashNeeds")
 			_ = v_retirementCashNeeds
 			var v_moveTaxAfterStocks value = get(_unpack117, "moveTaxAfterStocks")
@@ -12046,7 +12004,8 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 				}
 				return arrayOf()
 			}()})
-			_ = v_allDebtsForLiability
+			debtRows, _ := plain(v_allDebtsForLiability).([]any)
+			housing := projection.NewHouseholdLoans(properties, debtRows)
 
 			{
 				var v_i value = float64(0)
@@ -12581,7 +12540,9 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 							}
 						}
 					}
-					if rolloverLimits != nil {
+					if next := int(number(v_i)) + 1; next < len(ownerRelease) {
+						v_freedUpCashFlow = rentalFreed + min(number(v_freedUpCashFlow)-rentalFreed, ownerRelease[next])
+					} else if rolloverLimits != nil {
 						v_freedUpCashFlow = rentalFreed + min(number(v_freedUpCashFlow)-rentalFreed, rolloverLimits[int(number(v_i))+1])
 					}
 					var v_stockValue value = readProperty(v_stockValues, v_i)
@@ -12722,7 +12683,10 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 					var v_cashValue value = sub(sub(v_availableCash, v_taxPayment), v_retirementCashDraw)
 					_ = v_cashValue
 					monthIndex := int(number(v_i))
-					settlement, err := housing.Month(monthIndex, retiredShares[monthIndex], max(0, requiredSpending[monthIndex]-number(v_unfundedRetirementSpending)), number(v_cashValue), ctx.workingMortgageIncome(v_input, max(0, monthIndex-1)))
+					workingCareDraw := min(number(v_cashValue), care[monthIndex].CashNeed)
+					v_cashValue = sub(v_cashValue, workingCareDraw)
+					v_accumulatedRetirementCashDraws = add(v_accumulatedRetirementCashDraws, workingCareDraw)
+					settlement, err := housing.Month(monthIndex, retiredShares[monthIndex], max(0, requiredSpending[monthIndex]-number(v_unfundedRetirementSpending)-care[monthIndex].RetiredHealth), number(v_cashValue), ctx.workingMortgageIncome(v_input, max(0, monthIndex-1)), number(get(v_debtExtraPayments, v_i)))
 					if err != nil {
 						panic(err)
 					}
@@ -12768,7 +12732,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 							}
 						}
 					}
-					var v_debtBalance value = add(call(ctx.debt_model_totalDebtBalance, v_allDebtsForLiability, add(v_year, div(v_month, float64(12)))), add(v_unpaidMoveTax, purchasePeriod.Debt))
+					var v_debtBalance value = add(settlement.DebtBalance, add(v_unpaidMoveTax, purchasePeriod.Debt))
 					_ = v_debtBalance
 					var v_debtAssetValue value = call(ctx.debt_model_totalDebtAssetValue, readProperty(v_input, "debts"))
 					_ = v_debtAssetValue
@@ -12972,7 +12936,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 							return objectOf()
 						}
 						return objectOf(entry{"educationBalance", v_educationBalance})
-					}()}, entry{"totalNetWorth", v_totalNetWorth}, entry{"liquidNetWorth", v_liquidNetWorth}, entry{"debtBalance", v_debtBalance}, entry{"debtAssetValue", v_debtAssetValue}, spread{and(greater(v_moveTaxAfterStocks, float64(0)), func() value { return objectOf(entry{"unpaidMoveTax", v_unpaidMoveTax}) })}, spread{and(greater(v_retirementCashDraw, float64(0)), func() value { return objectOf(entry{"retirementCashDraw", v_retirementCashDraw}) })}, entry{"requiredRetirementSpending", requiredSpending[int(number(v_i))]}, spread{and(greaterEqual(v_unfundedRetirementSpending, float64(0.005)), func() value { return objectOf(entry{"unfundedRetirementSpending", v_unfundedRetirementSpending}) })}, entry{"annualRetirementSpending", v_annualRetirementSpending}, entry{"annualRetirementIncome", v_retirementIncome}, entry{"financialIndependenceTarget", v_requiredNetWorth}, entry{"investmentGrowth", readProperty(v_investmentGrowth, v_i)}, entry{"recurringInvestmentDeposits", readProperty(v_recurringInvestmentDeposits, v_i)}, entry{"debtPaymentRollover", readProperty(v_debtPaymentRollover, v_i)}, entry{"debtExtraPayments", readProperty(v_debtExtraPayments, v_i)}, entry{"childcareCost", v_childcareCost}, entry{"childcareNet", v_childcareNet}, entry{"netWorthChange", v_netWorthChangeNum}, entry{"firePct", v_firePctNum}, entry{"coastPct", v_coastPctNum}, entry{"portfolioIncomeCoveragePct", v_portfolioIncomeCoveragePctNum}, entry{"totalMonthlyContributions", v_totalMonthlyContributions}, entry{"advancedTaxesPaid", func() value {
+					}()}, entry{"totalNetWorth", v_totalNetWorth}, entry{"liquidNetWorth", v_liquidNetWorth}, entry{"debtBalance", v_debtBalance}, entry{"debtAssetValue", v_debtAssetValue}, spread{and(greater(v_moveTaxAfterStocks, float64(0)), func() value { return objectOf(entry{"unpaidMoveTax", v_unpaidMoveTax}) })}, spread{and(greater(v_retirementCashDraw, float64(0)), func() value { return objectOf(entry{"retirementCashDraw", v_retirementCashDraw}) })}, entry{"requiredRetirementSpending", requiredSpending[int(number(v_i))]}, entry{"requiredWorkingCareSpending", care[monthIndex].Working}, entry{"workingCareCashDraw", workingCareDraw}, entry{"unfundedWorkingCareSpending", care[monthIndex].CashNeed - workingCareDraw}, spread{and(greaterEqual(v_unfundedRetirementSpending, float64(0.005)), func() value { return objectOf(entry{"unfundedRetirementSpending", v_unfundedRetirementSpending}) })}, entry{"annualRetirementSpending", v_annualRetirementSpending}, entry{"annualRetirementIncome", v_retirementIncome}, entry{"financialIndependenceTarget", v_requiredNetWorth}, entry{"investmentGrowth", readProperty(v_investmentGrowth, v_i)}, entry{"recurringInvestmentDeposits", readProperty(v_recurringInvestmentDeposits, v_i)}, entry{"debtPaymentRollover", readProperty(v_debtPaymentRollover, v_i)}, entry{"debtExtraPayments", settlement.DebtExtraPaid}, entry{"debtPayments", settlement.DebtPaid}, entry{"installmentDebtArrears", settlement.DebtArrears}, entry{"installmentDebtBalance", settlement.DebtBalance}, entry{"installmentDebtInterest", settlement.DebtInterest}, entry{"childcareCost", v_childcareCost}, entry{"childcareNet", v_childcareNet}, entry{"netWorthChange", v_netWorthChangeNum}, entry{"firePct", v_firePctNum}, entry{"coastPct", v_coastPctNum}, entry{"portfolioIncomeCoveragePct", v_portfolioIncomeCoveragePctNum}, entry{"totalMonthlyContributions", v_totalMonthlyContributions}, entry{"advancedTaxesPaid", func() value {
 						if truth(v_taxSettings) {
 							return v_advancedTaxesThisPeriod
 						}
