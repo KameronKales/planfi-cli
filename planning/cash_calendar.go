@@ -86,19 +86,23 @@ func ProjectCashCalendar(ctx context.Context, q CashCalendarRequest) (CashCalend
 	if err := ctx.Err(); err != nil {
 		return CashCalendar{}, err
 	}
-	var opening *budget.Balance
-	if q.OpeningCash != nil {
-		opening = &budget.Balance{Date: q.OpeningCash.Date, Cents: q.OpeningCash.Amount.cents}
-	}
-	entries := make([]budget.Entry, len(q.Entries))
-	for i, e := range q.Entries {
-		entries[i] = e.budgetEntry()
-	}
-	p, err := budget.CashSchedule(ctx, opening, entries)
+	p, err := cashSchedule(ctx, q.OpeningCash, q.Entries)
 	if err != nil {
 		return CashCalendar{}, err
 	}
 	return calendarFor(ctx, p, q.Month, q.ThroughMonth, q.ReserveFloor)
+}
+
+func cashSchedule(ctx context.Context, cash *DatedCash, schedule []Entry) (budget.Plan, error) {
+	var opening *budget.Balance
+	if cash != nil {
+		opening = &budget.Balance{Date: cash.Date, Cents: cash.Amount.cents}
+	}
+	entries := make([]budget.Entry, len(schedule))
+	for i, e := range schedule {
+		entries[i] = e.budgetEntry()
+	}
+	return budget.CashSchedule(ctx, opening, entries)
 }
 
 // CashCalendarPeriod selects calendar months and a nonnegative day-end reserve floor.

@@ -35,6 +35,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   replay-forecast    Read that receipt on stdin and return the verified rows.
   budget-records    Read editable opening cash, entries and write revisions.
   budget-month      Read a monthly Budget overview.
+  project-account-cash  Forecast daily cash by account with same-day transfers and household totals.
   project-cash-calendar  Project daily cash and reserve breaches from a supplied schedule, offline.
   budget-calendar   Read the daily cash calendar for a saved household.
   review            Preview a dated household review.
@@ -159,6 +160,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return planning.SummarizeForecast(rows)
 		}
 		return rows, err
+	case "project-account-cash":
+		var q planning.AccountCashRequest
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, err
+		}
+		return planning.ProjectAccountCash(ctx, q)
 	case "project-cash-calendar":
 		var q planning.CashCalendarRequest
 		if err := json.Unmarshal(raw, &q); err != nil {

@@ -66,7 +66,7 @@ var commands = map[string]command{
 }
 
 func help(w io.Writer) {
-	fmt.Fprintln(w, "Usage: planfi budget [-db FILE] COMMAND [INPUT.json|-]\n       planfi budget help [COMMAND]\n       planfi budget example cash-calendar\n       planfi budget [-db FILE] start\n\nUse - to read JSON from stdin. Omit the input to use {}.")
+	fmt.Fprintln(w, "Usage: planfi budget [-db FILE] COMMAND [INPUT.json|-]\n       planfi budget help [COMMAND]\n       planfi budget example cash-calendar|account-cash\n       planfi budget [-db FILE] start\n\nUse - to read JSON from stdin. Omit the input to use {}.")
 	names := make([]string, 0, len(commands))
 	for name := range commands {
 		names = append(names, name)
@@ -109,8 +109,12 @@ func RunMode(ctx context.Context, args []string, stdin io.Reader, out io.Writer,
 		args = []string{"help", args[0]}
 	}
 	if args[0] == "example" {
+		if len(args) == 2 && args[1] == "account-cash" {
+			_, err := io.WriteString(out, examples.AccountCash)
+			return err
+		}
 		if len(args) != 2 || args[1] != "cash-calendar" {
-			return errors.New("usage: planfi budget example cash-calendar")
+			return errors.New("usage: planfi budget example cash-calendar|account-cash")
 		}
 		_, err := io.WriteString(out, examples.CashCalendar)
 		return err

@@ -59,3 +59,11 @@ if r := calendar.Reserve; r != nil {
 ```
 
 A saved household offers `h.CashCalendar(ctx, planning.CashCalendarPeriod{Month: request.Month, ThroughMonth: request.ThroughMonth, ReserveFloor: request.ReserveFloor})`. Both interfaces return the same calendar type. [Cash scheduling and reconciliation](budget.md) · [JSON operations](operations.md)
+
+## Will the account paying rent have enough cash?
+
+`planfi budget example account-cash | planfi --json ops project-account-cash` runs a two-account forecast offline. In Go, call `planning.ProjectAccountCash(ctx, request)` with a `planning.AccountCashRequest`. Each account has an ID, reserve floor, optional opening observation and its own income and expense schedule. Supply each planned transfer once with an ID, source, destination, positive USD amount and posting date.
+
+Checking starts with $300 and savings with $2,000. Rent of $800.07 on January 5 leaves checking at −$500.07, even though the household has $1,499.93. Moving $600 from savings on January 7 brings checking to $99.93. Move the transfer to January 5 to eliminate the two-day overdraft. Both dates give the same household closing balance.
+
+Read `result.accounts.checking.reserve.breaches` for the gap and recovery date. Each account shows its signed transfer leg under the same posting ID. Household `netChange` counts external movements, and `closing` becomes known when all accounts have a covered closing balance. The forecast assumes transfers settle in both accounts on the specified date and measures cash after all postings that day. Applications can store these inputs and run alternatives without writing to the saved Budget household.

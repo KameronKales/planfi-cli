@@ -277,7 +277,11 @@ func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) Ca
 		}
 		flow.Transfers += t.CashChange
 		if visit != nil {
-			visit(Event{Date: t.Date, ID: "@transfer/" + t.ID, Name: "Brokerage transfer · " + t.Scenario, Kind: "transfer", Category: "internal-transfer", Amount: t.CashChange})
+			name := t.label
+			if name == "" {
+				name = "Brokerage transfer · " + t.Scenario
+			}
+			visit(Event{Date: t.Date, ID: "@transfer/" + t.ID, Name: name, Kind: "transfer", Category: "internal-transfer", Amount: t.CashChange})
 		}
 	}
 	flow.Net = flow.Income - flow.Expenses + flow.Transfers
