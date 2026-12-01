@@ -9,7 +9,7 @@ brew install KameronKales/tap/planfi
 planfi demo
 ```
 
-On Windows, download a release ZIP, extract it and run `.\planfi.exe demo`. Go developers can install with `go install github.com/KameronKales/planfi-cli/cmd/planfi@latest`. Private preview users need the authentication steps in the install guide. [Download binaries](https://github.com/KameronKales/planfi-cli/releases) · [Installation and upgrades](docs/install.md)
+If Homebrew requests trust, run `brew trust --formula kameronkales/tap/planfi` and retry. On Windows, download a release ZIP, extract it and run `.\planfi.exe demo`. Go developers can install with `go install github.com/KameronKales/planfi-cli/cmd/planfi@latest`. Private preview users need the authentication steps in the install guide. [Download binaries](https://github.com/KameronKales/planfi-cli/releases) · [Installation and upgrades](docs/install.md)
 
 **What could another $200 a month change?** The demo starts with $25,000 in stocks and $5,000 in cash. It compares investing $300 and $500 a month, assuming 5% annual stock growth. Both scenarios add $100 a month to cash at 1% annual growth.
 

@@ -7,6 +7,8 @@ brew install KameronKales/tap/planfi
 planfi demo
 ```
 
+If Homebrew asks for tap trust, run `brew trust --formula kameronkales/tap/planfi` and repeat the install. This grants trust to the PlanFi formula.
+
 Homebrew selects the binary for Apple Silicon, Intel Mac, Linux ARM64 or Linux x86-64 and checks its SHA-256 digest. Update with `brew update && brew upgrade planfi`. The tap tracks the latest PlanFi release, including release candidates. Homebrew installs the standalone executable and puts the sample files under `$(brew --prefix planfi)/share/planfi/examples`.
 
 ## Direct Go installation
@@ -34,7 +36,7 @@ gh auth setup-git
 GOPRIVATE=github.com/KameronKales/planfi-cli go install github.com/KameronKales/planfi-cli/cmd/planfi@latest
 ```
 
-For Homebrew, authenticate Git as above and cache the release asset through GitHub CLI. Homebrew verifies that asset against the formula when installing. The regular Homebrew install command at the top works by itself once both repositories are public.
+For Homebrew, authenticate Git as above. On Homebrew versions that require tap trust, run `brew trust --formula kameronkales/tap/planfi` before looking up the cache path. Then cache the release asset through GitHub CLI. Homebrew verifies that asset against the formula when installing. The regular Homebrew install command at the top works by itself once both repositories are public.
 
 ```sh
 brew tap KameronKales/tap
