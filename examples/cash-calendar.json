@@ -1,0 +1,38 @@
+{
+  "month": "2030-01",
+  "reserveFloor": {
+    "currency": "USD",
+    "amount": "500.00"
+  },
+  "openingCash": {
+    "date": "2030-01-01",
+    "amount": {
+      "currency": "USD",
+      "amount": "1000.00"
+    }
+  },
+  "entries": [
+    {
+      "id": "rent",
+      "name": "Rent",
+      "kind": "expense",
+      "amount": {
+        "currency": "USD",
+        "amount": "1200.00"
+      },
+      "frequency": "monthly",
+      "startDate": "2030-01-05"
+    },
+    {
+      "id": "pay",
+      "name": "Paycheck",
+      "kind": "income",
+      "amount": {
+        "currency": "USD",
+        "amount": "1500.00"
+      },
+      "frequency": "monthly",
+      "startDate": "2030-01-15"
+    }
+  ]
+}
