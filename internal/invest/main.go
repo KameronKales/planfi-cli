@@ -360,6 +360,9 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 		if len(args) != 1 {
 			return nil, errors.New("usage: planfi invest example NAME")
 		}
+		if args[0] == "investment-target" {
+			return json.RawMessage(samples.InvestmentTarget), nil
+		}
 		if args[0] == "plan" {
 			return json.RawMessage(samples.Plan), nil
 		}

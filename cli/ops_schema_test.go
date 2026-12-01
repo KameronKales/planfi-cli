@@ -102,6 +102,7 @@ func TestOperationContracts(t *testing.T) {
 		}
 	}
 	usd := object{"currency": "USD", "amount": "100.01"}
+	run("investment-target", decode(mustCommand(t, cfg, db, "", "invest", "example", "investment-target")))
 	run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{}})
 	run("budget-calendar", object{"month": "2024-02", "reserveFloor": usd})
 	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})

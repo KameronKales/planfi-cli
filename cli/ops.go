@@ -25,6 +25,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   forecast          Project a supplied plan, without a household database.
   compare-plans     Compare two supplied plans, including historical decision analysis.
+  investment-target   Find the monthly deposit needed to reach a target balance.
   forecast-summary  Summarize monthly retirement funding and liquidity.
   saved-forecast-summary  Summarize a saved scenario's funding and liquidity.
   use-budget-cash   Link, copy, unlink or inspect Budget cash for a saved scenario.
@@ -159,6 +160,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return planning.SummarizeForecast(rows)
 		}
 		return rows, err
+	case "investment-target":
+		var q planning.InvestmentTargetRequest
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, err
+		}
+		return planning.InvestmentTarget(ctx, q)
 	case "project-cash-calendar":
 		var q planning.CashCalendarRequest
 		if err := json.Unmarshal(raw, &q); err != nil {

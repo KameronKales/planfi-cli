@@ -18,6 +18,19 @@ planfi --json ops forecast < request.json
 
 `validate-forecast` accepts a bare plan for a twelve-month horizon or `{"plan": ..., "months": 24}`. It checks the input using the engine’s plan rules before any projection or household read. Its result includes `valid`, `months` and a `notes` array of method limits for the selected inputs. Each note provides a stable `code`, a plan-relative `field`, a `message` and an optional `calculator`. The monthly-saving example has an empty notes array. A successful validation still leaves funding, account balances, missing observations and other projection outcomes to the forecast itself.
 
+## Investment target
+
+Use `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{...})` or `planfi --json ops investment-target` to solve for a constant monthly investment. Both return `monthlyContribution` and `projectedBalance` in USD. The operation runs offline and requires no household. Inspect its contract with `planfi --json ops schema investment-target`.
+
+| Input | Meaning |
+| --- | --- |
+| `initialBalance`, `targetBalance` | Nonnegative USD amounts in the same dollar basis. |
+| `months` | Number of month-end deposits, from 1 through 1,440. |
+| `annualReturn` | Constant effective gross return from −1 to 1. Enter 0.05 for 5%. |
+| `annualFee` | Optional effective annual fraction of assets charged, from 0 to 1. Defaults to zero. |
+
+Each month the account compounds by the monthly equivalents of the gross return and fee retention, then receives the contribution. The solver finds the smallest whole-cent deposit that reaches the target when the final balance rounds to cents. An opening balance that reaches the target on its own requires $0.00 per month. The calculation assumes steady returns and excludes taxes, withdrawals and contribution limits. [Runnable three-month example](invest.md#how-much-should-i-invest-each-month)
+
 ## Call a calculator from Go
 
 In a new directory, initialize your application and pin the PlanFi module. During the private preview, authenticate Git and set `GOPRIVATE=github.com/KameronKales/planfi-cli` in your environment before running these commands.
