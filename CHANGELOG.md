@@ -1,5 +1,11 @@
 # PlanFi CLI
 
+## 0.1.0-rc.8
+
+### Patch Changes
+
+- 07dfe0f: Embed forecasts, monthly budgets and dated reviews directly in Go or use the same types via `planfi --json ops`. Monetary inputs and results carry USD and exact decimal amounts. Budget distinguishes unknown balances from known zero. Includes runnable Go and Python examples and an offline operations guide.
+
 ## 0.1.0-rc.7
 
 ### Patch Changes
