@@ -119,7 +119,7 @@ func (s budgetSession) addEntry(kind string) error {
 	if err != nil {
 		return err
 	}
-	options := "once/monthly"
+	options := "once/weekly/monthly/quarterly/annual"
 	if kind == "income" {
 		options += "/biweekly/semimonthly"
 	}

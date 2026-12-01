@@ -121,3 +121,52 @@ func TestCashCalendarValidationAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWeeklyQuarterlyAnnualSchedules(t *testing.T) {
+	q := planning.CashCalendarRequest{Month: "2024-02", ThroughMonth: "2025-04", OpeningCash: &planning.DatedCash{Date: "2024-01-01", Amount: planning.USDFromCents(100000)}}
+	entry := func(id string, f planning.Frequency, start, end string, cents int64, weekend bool) planning.Entry {
+		return planning.Entry{ID: id, Name: id, Kind: planning.Expense, Frequency: f, StartDate: start, EndDate: end, Amount: planning.USDFromCents(cents), PreviousWeekday: weekend}
+	}
+	q.Entries = []planning.Entry{
+		entry("weekly", planning.Weekly, "2024-02-17", "2024-03-02", 1007, true),
+		entry("quarterly", planning.Quarterly, "2024-01-31", "2024-10-31", 1500, false),
+		entry("annual", planning.Annual, "2024-02-29", "2025-02-28", 2000, false),
+		entry("cross-month", planning.Quarterly, "2024-03-01", "2024-06-01", 400, true),
+	}
+	c, err := planning.ProjectCashCalendar(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for _, day := range c.Days {
+		for _, post := range day.Postings {
+			got[post.ID] = append(got[post.ID], day.Date)
+		}
+	}
+	want := map[string][]string{"weekly": {"2024-02-16", "2024-02-23", "2024-03-01"}, "quarterly": {"2024-04-30", "2024-07-31", "2024-10-31"}, "annual": {"2024-02-29", "2025-02-28"}, "cross-month": {"2024-03-01", "2024-05-31"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
+	}
+	last, ok := c.Days[len(c.Days)-1].Closing.Value()
+	// Starting cash includes January's $15 quarterly payment before the displayed months.
+	if !ok || last.Cents() != 100000-3*1007-4*1500-2*2000-2*400 {
+		t.Fatal(last)
+	}
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if _, err := h.SetOpeningCash(t.Context(), q.OpeningCash.Date, q.OpeningCash.Amount, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range q.Entries {
+		if _, err := h.SaveEntry(t.Context(), e, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved, err := h.CashCalendar(t.Context(), planning.CashCalendarPeriod{Month: q.Month, ThroughMonth: q.ThroughMonth})
+	if err != nil || !reflect.DeepEqual(saved, c) {
+		t.Fatal("saved and standalone calendars differ", err)
+	}
+}

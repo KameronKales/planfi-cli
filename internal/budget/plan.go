@@ -18,11 +18,11 @@ type Entry struct {
 	ID              string `json:"id" jsonschema:"Stable lowercase slug, e.g. rent or primary-pay. Reuse it when editing."`
 	Category        string `json:"category,omitempty" jsonschema:"Optional lowercase grouping such as credit-card, paycheck, or childcare"`
 	PayDays         []int  `json:"pay_days,omitempty" jsonschema:"For semimonthly income only: two distinct nominal days in ascending order, e.g. [15,30]"`
-	PreviousWeekday bool   `json:"previous_weekday,omitempty" jsonschema:"For monthly or semimonthly only: move Saturday or Sunday back to Friday after clamping to month end. No holiday adjustments."`
+	PreviousWeekday bool   `json:"previous_weekday,omitempty" jsonschema:"For weekly or calendar-month schedules: move Saturday or Sunday back to Friday after clamping to month end. No holiday adjustments."`
 	Name            string `json:"name"`
 	Kind            string `json:"kind" jsonschema:"income or expense"`
 	Amount          int64  `json:"amount_cents" jsonschema:"Positive USD cents per occurrence"`
-	Frequency       string `json:"frequency" jsonschema:"once or monthly; income can also be biweekly or semimonthly"`
+	Frequency       string `json:"frequency" jsonschema:"once, weekly, monthly, quarterly or annual; income can also be biweekly or semimonthly"`
 	Start           string `json:"start_date" jsonschema:"First nominal date eligible, YYYY-MM-DD; for monthly and biweekly this also anchors the schedule"`
 	End             string `json:"end_date,omitempty" jsonschema:"Optional last eligible date inclusive"`
 }
@@ -111,7 +111,7 @@ func (e Entry) validate() error {
 		return contractjson.At("category", errors.New("category must be a lowercase slug"))
 	}
 	switch e.Frequency {
-	case "once", "monthly":
+	case "once", "weekly", "monthly", "quarterly", "annual":
 	case "biweekly", "semimonthly":
 		if e.Kind != "income" {
 			return contractjson.At("frequency", errors.New("biweekly and semimonthly are income schedules"))
@@ -126,8 +126,8 @@ func (e Entry) validate() error {
 	} else if len(e.PayDays) != 0 {
 		return contractjson.At("payDays", errors.New("pay_days is for semimonthly income"))
 	}
-	if e.PreviousWeekday && e.Frequency != "monthly" && e.Frequency != "semimonthly" {
-		return contractjson.At("previousWeekday", errors.New("previous_weekday requires a monthly or semimonthly schedule"))
+	if e.PreviousWeekday && (e.Frequency == "once" || e.Frequency == "biweekly") {
+		return contractjson.At("previousWeekday", errors.New("previous_weekday requires a weekly or calendar-month schedule"))
 	}
 	if _, err := date(e.Start); err != nil {
 		return contractjson.At("startDate", err)
@@ -178,25 +178,41 @@ func eachOccurrence(e Entry, lo, hi time.Time, visit func(nominal, posted time.T
 			visit(nominal, due)
 		}
 	}
+	// A weekend posting can fall into the requested window from the next month.
+	limit := hi
+	if e.PreviousWeekday {
+		limit = hi.AddDate(0, 0, 2)
+	}
 	switch e.Frequency {
 	case "once":
 		add(first)
-	case "biweekly":
+	case "weekly", "biweekly":
+		interval := 7
+		if e.Frequency == "biweekly" {
+			interval = 14
+		}
 		days := max(0, int((lo.Unix()-first.Unix())/86400))
-		for d := first.AddDate(0, 0, 14*((days+13)/14)); !d.After(hi); d = d.AddDate(0, 0, 14) {
+		offset := interval * ((days + interval - 1) / interval)
+		for d := first.AddDate(0, 0, offset); !d.After(limit); d = d.AddDate(0, 0, interval) {
 			add(d)
 		}
-	case "monthly", "semimonthly":
+	case "monthly", "semimonthly", "quarterly", "annual":
+		interval := 1
+		switch e.Frequency {
+		case "quarterly":
+			interval = 3
+		case "annual":
+			interval = 12
+		}
 		days := e.PayDays
-		if e.Frequency == "monthly" {
+		if e.Frequency != "semimonthly" {
 			days = []int{first.Day()}
 		}
-		// A nominal date early next month can move into the requested month.
-		limit := hi
-		if e.PreviousWeekday {
-			limit = hi.AddDate(0, 0, 2)
-		}
 		for m := monthStart(lo); !m.After(limit); m = m.AddDate(0, 1, 0) {
+			monthsSinceStart := 12*(m.Year()-first.Year()) + int(m.Month()) - int(first.Month())
+			if monthsSinceStart < 0 || monthsSinceStart%interval != 0 {
+				continue
+			}
 			last := m.AddDate(0, 1, -1).Day()
 			for _, day := range days {
 				add(m.AddDate(0, 0, min(day, last)-1))

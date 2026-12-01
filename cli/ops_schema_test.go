@@ -108,6 +108,9 @@ func TestOperationContracts(t *testing.T) {
 	if reserve["daysBelow"] != 2.0 || reserve["lowestCash"].(object)["amount"] != "-500.07" {
 		t.Fatal(reserve)
 	}
+	for _, frequency := range []string{"weekly", "quarterly", "annual"} {
+		run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{object{"id": "bill", "name": "Bill", "amount": usd, "kind": "expense", "frequency": frequency, "startDate": "2024-02-29"}}})
+	}
 	run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{}})
 	run("budget-calendar", object{"month": "2024-02", "reserveFloor": usd})
 	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})

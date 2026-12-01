@@ -120,6 +120,9 @@ type Frequency string
 
 const (
 	Once        Frequency = "once"
+	Weekly      Frequency = "weekly"
+	Quarterly   Frequency = "quarterly"
+	Annual      Frequency = "annual"
 	Monthly     Frequency = "monthly"
 	Biweekly    Frequency = "biweekly"
 	Semimonthly Frequency = "semimonthly"

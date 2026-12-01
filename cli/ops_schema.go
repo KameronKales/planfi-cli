@@ -170,7 +170,7 @@ func (w *wireSchema) describe(t reflect.Type) schema {
 	case reflect.TypeFor[planning.EntryKind]():
 		return schema{"enum": []planning.EntryKind{planning.Income, planning.Expense}}
 	case reflect.TypeFor[planning.Frequency]():
-		return schema{"enum": []planning.Frequency{planning.Once, planning.Monthly, planning.Biweekly, planning.Semimonthly}}
+		return schema{"enum": []planning.Frequency{planning.Once, planning.Weekly, planning.Monthly, planning.Quarterly, planning.Annual, planning.Biweekly, planning.Semimonthly}}
 	}
 	if t.PkgPath() == reflect.TypeFor[planning.USD]().PkgPath() && strings.HasPrefix(t.Name(), "Observation[") {
 		method, _ := t.MethodByName("Value")
