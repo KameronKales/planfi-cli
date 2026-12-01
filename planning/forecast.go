@@ -49,6 +49,7 @@ type PurchaseLoan struct {
 	GoalID  string `json:"goalId"`
 	Name    string `json:"name"`
 	Balance USD    `json:"balance"`
+	Arrears USD    `json:"arrears"`
 }
 
 // Equal compares the reported balances and each purchase loan in plan order.
@@ -68,6 +69,7 @@ type forecastReportRow struct {
 		ID          string   `json:"id"`
 		Name        string   `json:"name"`
 		Outstanding *float64 `json:"outstandingLoan"`
+		Arrears     float64  `json:"loanArrears"`
 	} `json:"lifestyleGoalDetails"`
 }
 
@@ -123,7 +125,11 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 		if err != nil {
 			return MonthBalance{}, fmt.Errorf("purchase %q: %w", goal.ID, err)
 		}
-		result.PurchaseLoans = append(result.PurchaseLoans, PurchaseLoan{GoalID: goal.ID, Name: goal.Name, Balance: balance})
+		arrears, err := projectedUSD(goal.Arrears)
+		if err != nil {
+			return MonthBalance{}, fmt.Errorf("purchase %q arrears: %w", goal.ID, err)
+		}
+		result.PurchaseLoans = append(result.PurchaseLoans, PurchaseLoan{GoalID: goal.ID, Name: goal.Name, Balance: balance, Arrears: arrears})
 	}
 	result.RetirementSpending, err = row.spending("requiredRetirementSpending", "unfundedRetirementSpending", "retirementCashDraw")
 	if err != nil {

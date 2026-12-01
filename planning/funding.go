@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/projection"
 )
 
 // SpendingFunding accounts for one category of required expenses.
@@ -18,9 +19,18 @@ type SpendingFunding struct {
 	CashDraw USD `json:"cashDraw"`
 }
 
+// LoanArrears summarizes past-due owner mortgages, modeled consumer debts and
+// financed lifestyle purchases. Peak and Closing are outstanding amounts.
+type LoanArrears struct {
+	FirstPastDueMonth *int `json:"firstPastDueMonth,omitempty"`
+	Peak              USD  `json:"peak"`
+	Closing           USD  `json:"closing"`
+}
+
 // ForecastSummary describes what happens within the projected months. A missing
 // first month means the event did not occur in this horizon.
 type ForecastSummary struct {
+	LoanArrears                    LoanArrears     `json:"loanArrears"`
 	Months                         int             `json:"months"`
 	RetirementSpending             SpendingFunding `json:"retirementSpending"`
 	WorkingCareSpending            SpendingFunding `json:"workingCareSpending"`
@@ -32,6 +42,30 @@ type ForecastSummary struct {
 	MinimumLiquidityMonth          int             `json:"minimumLiquidityMonth"`
 	MinimumLiquidNetWorth          USD             `json:"minimumLiquidNetWorth"`
 	ClosingNetWorth                USD             `json:"closingNetWorth"`
+}
+
+func monthLoanArrears(row MonthBalance) (USD, error) {
+	total := USD{}
+	add := func(amount USD) error {
+		if amount.cents < 0 {
+			return contractjson.Invalid(errors.New("loan arrears must be nonnegative"))
+		}
+		var err error
+		total, err = addMoney(total, amount)
+		return err
+	}
+	if err := add(row.MortgageArrears); err != nil {
+		return USD{}, err
+	}
+	if err := add(row.DebtService.Arrears); err != nil {
+		return USD{}, err
+	}
+	for _, p := range row.PurchaseLoans {
+		if err := add(p.Arrears); err != nil {
+			return USD{}, err
+		}
+	}
+	return total, nil
 }
 
 func addMoney(a, b USD) (USD, error) {
@@ -48,10 +82,16 @@ func SummarizeForecast(rows []MonthBalance) (ForecastSummary, error) {
 		return ForecastSummary{}, contractjson.Invalid(errors.New("expected opening balances and 1 to 1440 monthly rows"))
 	}
 	s := ForecastSummary{Months: len(rows) - 1, ClosingNetWorth: rows[len(rows)-1].NetWorth, MinimumLiquidNetWorth: rows[0].LiquidNetWorth}
+	var arrears projection.Arrears
 	for i, row := range rows {
 		if row.Month != i {
 			return ForecastSummary{}, contractjson.Invalid(fmt.Errorf("expected consecutive month %d, got %d", i, row.Month))
 		}
+		pastDue, err := monthLoanArrears(row)
+		if err != nil {
+			return ForecastSummary{}, err
+		}
+		arrears.Observe(i, pastDue.cents)
 		f := row.RetirementSpending
 		if err := accumulateFunding(&s.RetirementSpending, f, i, "retirement spending"); err != nil {
 			return ForecastSummary{}, err
@@ -79,6 +119,7 @@ func SummarizeForecast(rows []MonthBalance) (ForecastSummary, error) {
 			s.MinimumLiquidNetWorth, s.MinimumLiquidityMonth = row.LiquidNetWorth, i
 		}
 	}
+	s.LoanArrears = LoanArrears{arrears.FirstPastDueMonth, USDFromCents(arrears.PeakCents), USDFromCents(arrears.ClosingCents)}
 	return s, nil
 }
 

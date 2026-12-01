@@ -1,10 +1,13 @@
 package cli_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/cli"
@@ -170,6 +173,115 @@ func TestDebtServiceAnnualReconcilesToTypedMonths(t *testing.T) {
 			if got := int64(math.Round(n[key] * 100)); got != want {
 				t.Fatalf("full=%v %s got %d want %d", full, key, got, want)
 			}
+		}
+	}
+}
+
+func TestLoanArrearsAcrossPublicReports(t *testing.T) {
+	folder := t.TempDir()
+	db := filepath.Join(folder, "arrears.sqlite")
+	usd := func(cents int64) planning.USD { return planning.USDFromCents(cents) }
+	for _, full := range []bool{false, true} {
+		var p planning.Plan
+		data, err := os.ReadFile("../examples/advanced-plan.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sample struct{ Plan planning.Plan }
+		if err = json.Unmarshal(data, &sample); err != nil {
+			t.Fatal(err)
+		}
+		p = sample.Plan
+		p.Stocks.InitialValue = usd(0)
+		p.Cash.InitialValue = usd(0)
+		p.DesiredAnnualSpend = new(usd(120000))
+		p.GuaranteedIncome.PensionMonthly = new(usd(10000))
+		p.Debts[0].MinPayment = usd(5000)
+		if full {
+			p.MortgagePrepay = &planning.MortgagePrepay{}
+		}
+		// Finance a $1,200 purchase at zero interest with twelve $100 installments.
+		if err = json.Unmarshal([]byte(`{"lifestyleGoals":[{"id":"car","name":"Car","type":"vehicle","totalCost":{"currency":"USD","amount":"1200.00"},"downPayment":{"currency":"USD","amount":"0.00"},"annualInsuranceMaintenance":{"currency":"USD","amount":"0.00"},"purchaseAge":65,"loanRate":0,"loanTermYears":1,"depreciationRate":0}]}`), &p.FamilyGoals); err != nil {
+			t.Fatal(err)
+		}
+		// A $100 monthly pension funds all $100 of spending and the plan applies
+		// it to the mortgage. Consumer and vehicle loans fall behind $150/month.
+		cured := p
+		cured.LumpSumIncomes = []planning.LumpSumIncome{{Name: "cash at year end", Year: 1, Amount: usd(180000), StocksPercent: new(0.0)}}
+		type scenario struct {
+			p             planning.Plan
+			peak, closing int64
+		}
+		for i, c := range []scenario{{p, 180000, 180000}, {cured, 165000, 0}} {
+			rows, err := planning.Forecast(t.Context(), c.p, 12)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows[1].PurchaseLoans) != 1 || rows[1].PurchaseLoans[0].Arrears.Cents() != 10000 || rows[1].DebtService.Arrears.Cents() != 5000 || rows[1].MortgageArrears.Cents() != 0 {
+				t.Fatal(full, rows[1])
+			}
+			summary, err := planning.SummarizeForecast(rows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(c.p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sa := mustCommand(t, cli.Config{}, db, string(raw), "ops", "forecast-summary")
+			var wire planning.ForecastSummary
+			if err = json.Unmarshal(sa, &wire); err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range []planning.ForecastSummary{summary, wire} {
+				a := s.LoanArrears
+				if s.RetirementSpending.Required.Cents() != 120000 || s.RetirementSpending.Unmet.Cents() != 0 || s.FirstShortfallMonth != nil || a.FirstPastDueMonth == nil || *a.FirstPastDueMonth != 1 || a.Peak.Cents() != c.peak || a.Closing.Cents() != c.closing {
+					t.Fatal(full, i, s)
+				}
+			}
+			if err = os.WriteFile(filepath.Join(folder, fmt.Sprintf("case%d.json", i)), raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		payload, err := json.Marshal(map[string]any{"baseline": p, "alternative": cured})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res := mustCommand(t, cli.Config{}, db, string(payload), "ops", "compare-plans")
+		var output planning.DecisionComparison
+		if err = json.Unmarshal(res, &output); err != nil {
+			t.Fatal(err)
+		}
+		for i, r := range []planning.DecisionReport{output.Baseline, output.Alternative} {
+			a := r.LoanArrears
+			if r.FirstSpendingShortfall != nil || r.RetirementGoal == nil || r.RetirementGoal.FullyFundedMonths != 12 || a.FirstPastDueMonth == nil || *a.FirstPastDueMonth != 1 || a.Peak.Cents() != []int64{180000, 165000}[i] || a.Closing.Cents() != []int64{180000, 0}[i] {
+				t.Fatal(full, i, r)
+			}
+		}
+		// With no spending or cash to service the mortgage, the $100
+		// installment joins the $50 consumer and $100 vehicle installments.
+		zero := p
+		zero.GuaranteedIncome = nil
+		zero.DesiredAnnualSpend = new(usd(0))
+		zeroRows, err := planning.Forecast(t.Context(), zero, 12)
+		if err != nil {
+			t.Fatal(err)
+		}
+		zeroSummary, err := planning.SummarizeForecast(zeroRows)
+		if err != nil || zeroSummary.FirstShortfallMonth != nil || zeroSummary.LoanArrears.Closing.Cents() != 300000 || zeroRows[12].MortgageArrears.Cents() != 120000 {
+			t.Fatal(full, zeroSummary, err)
+		}
+		clear := p
+		clear.Cash = new(*p.Cash)
+		clear.Cash.InitialValue = usd(180000)
+		current, err := planning.ComparePlans(t.Context(), clear, zero)
+		if err != nil || current.Baseline.LoanArrears.FirstPastDueMonth != nil || current.Baseline.LoanArrears.Peak.Cents() != 0 || current.Alternative.LoanArrears.Peak.Cents() != 300000 || current.Alternative.FirstSpendingShortfall != nil {
+			t.Fatal(full, current, err)
+		}
+		var text bytes.Buffer
+		err = (cli.Config{}).Run(t.Context(), []string{"--db", db, "invest", "compare", "-decision", "-text", filepath.Join(folder, "case0.json"), filepath.Join(folder, "case1.json")}, strings.NewReader(""), &text)
+		if err != nil || !strings.Contains(text.String(), "Peak arrears $1800.00. Closing arrears $1800.00.") || !strings.Contains(text.String(), "Peak arrears $1650.00. Closing arrears $0.00.") {
+			t.Fatal(err, text.String())
 		}
 	}
 }

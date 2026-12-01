@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 
 	engine "github.com/KameronKales/planfi-cli"
 	"github.com/KameronKales/planfi-cli/internal/planwire"
+	"github.com/KameronKales/planfi-cli/internal/projection"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
@@ -48,7 +50,18 @@ type HistoricalDecision struct {
 	PoorOpening            *engine.EarlySequence `json:"poor_opening_vs_matched_baseline"`
 }
 
+type LoanArrearsReport struct {
+	FirstPastDueMonth *int    `json:"first_past_due_month,omitempty"`
+	PeakUSD           float64 `json:"peak_usd"`
+	ClosingUSD        float64 `json:"closing_usd"`
+}
+
+func (a LoanArrearsReport) writeText(w io.Writer) {
+	fmt.Fprintf(w, "  Loan payments first past due in month %d. Peak arrears $%.2f. Closing arrears $%.2f.\n", *a.FirstPastDueMonth, a.PeakUSD, a.ClosingUSD)
+}
+
 type DecisionReport struct {
+	LoanArrears            LoanArrearsReport           `json:"loan_arrears"`
 	HorizonMonths          int                         `json:"horizon_months"`
 	FirstSpendingShortfall *DecisionPoint              `json:"first_spending_shortfall"`
 	MinimumLiquidity       DecisionPoint               `json:"minimum_liquid_net_worth"`
@@ -60,10 +73,49 @@ type DecisionReport struct {
 }
 
 type decisionRow struct {
+	Properties []struct {
+		Arrears float64 `json:"mortgageArrears"`
+	} `json:"propertyDetails"`
+	Purchases []struct {
+		Arrears float64 `json:"loanArrears"`
+	} `json:"lifestyleGoalDetails"`
 	IsFullyRetired bool
 	Numeric        struct {
-		LiquidNetWorth, UnfundedRetirementSpending, UnfundedWorkingCareSpending, AnnualRetirementSpending, AnnualRetirementIncome, StockValue, CashValue float64
+		InstallmentDebtArrears, LiquidNetWorth, UnfundedRetirementSpending, UnfundedWorkingCareSpending, AnnualRetirementSpending, AnnualRetirementIncome, StockValue, CashValue float64
 	} `json:"_num"`
+}
+
+// Match the public month's rounding: owner mortgages are reported as one
+// amount, consumer debts as one amount, and each purchase loan separately.
+func (r decisionRow) arrearsCents() (int64, error) {
+	mortgages := 0.0
+	for _, p := range r.Properties {
+		mortgages += p.Arrears
+	}
+	total := int64(0)
+	add := func(amount float64) error {
+		cents, err := planwire.ProjectedCents(amount)
+		if err != nil {
+			return err
+		}
+		if cents < 0 || total > math.MaxInt64-cents {
+			return errors.New("loan arrears outside supported range")
+		}
+		total += cents
+		return nil
+	}
+	if err := add(mortgages); err != nil {
+		return 0, err
+	}
+	if err := add(r.Numeric.InstallmentDebtArrears); err != nil {
+		return 0, err
+	}
+	for _, p := range r.Purchases {
+		if err := add(p.Arrears); err != nil {
+			return 0, err
+		}
+	}
+	return total, nil
 }
 
 // AnalyzeDecision projects the household month by month and evaluates the
@@ -113,10 +165,16 @@ func AnalyzeDecisionContext(ctx context.Context, raw json.RawMessage, h engine.H
 	}
 	retireMonth := -1
 	out.MinimumLiquidity = DecisionPoint{0, baseAge, rows[0].Numeric.LiquidNetWorth}
+	var arrears projection.Arrears
 	for month, r := range rows {
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
+		total, err := r.arrearsCents()
+		if err != nil {
+			return out, fmt.Errorf("month %d loan arrears: %w", month, err)
+		}
+		arrears.Observe(month, total)
 		age := baseAge + float64(month)/12
 		p := DecisionPoint{month, age, r.Numeric.LiquidNetWorth}
 		if p.AmountUSD < out.MinimumLiquidity.AmountUSD {
@@ -129,6 +187,7 @@ func AnalyzeDecisionContext(ctx context.Context, raw json.RawMessage, h engine.H
 			retireMonth = month
 		}
 	}
+	out.LoanArrears = LoanArrearsReport{arrears.FirstPastDueMonth, float64(arrears.PeakCents) / 100, float64(arrears.ClosingCents) / 100}
 	out.OtherGoals = goals
 	if retireMonth < 0 {
 		out.HistoricalUnavailable = "Full retirement falls beyond this projection."

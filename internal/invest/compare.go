@@ -140,6 +140,11 @@ func (r decisionComparison) text(first, second string) decisionText {
 		} else {
 			fmt.Fprintln(&b, "  Projected retirement spending has no unfunded withdrawal in this horizon.")
 		}
+		if past := d.LoanArrears; past.FirstPastDueMonth != nil {
+			past.writeText(&b)
+		} else {
+			fmt.Fprintln(&b, "  No modeled loan payments were past due.")
+		}
 		p := d.MinimumLiquidity
 		fmt.Fprintf(&b, "  Lowest liquid net worth $%.2f in month %d.\n", p.AmountUSD, p.Month)
 		if g := d.RetirementGoalCoverage; g != nil {
