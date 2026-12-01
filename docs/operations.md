@@ -11,6 +11,8 @@ go mod init example.org/myplanner
 go get github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.13
 ```
 
+To try an unpublished checkout, use its local path in your application's `go.mod`. From your application directory, run `go mod edit -require=github.com/KameronKales/planfi-cli@v0.0.0 -replace=github.com/KameronKales/planfi-cli=/absolute/path/to/planfi-cli`. After adding your import, run `go mod tidy`. An offline build needs the checkout’s dependencies in your Go module cache.
+
 Save this program as `main.go` and run `go run .`.
 
 ```go
@@ -37,7 +39,9 @@ The result is `42 months sooner, $13461.77 less interest`. The mortgage calculat
 planfi ops example | planfi --json ops forecast
 ```
 
-`ops example` wraps the sample plan in a forecast request with `months` set to 12. Both `ops forecast` and `invest forecast` accept this request or the plan itself. For a bare plan, `ops forecast` projects 12 months. Use `invest forecast -monthly -months 12` to get a detailed report for that same period. The investment demo projects the same plan over 120 months. [Sample plan](../examples/plan.json) The response contains 13 rows under `result`. Row 0 is the opening balance. Row 12 is the projection after twelve months. Here is that row’s net worth:
+`ops example` wraps the sample plan in a forecast request with `months` set to 12. Both `ops forecast` and `invest forecast` accept this request or the plan itself. For a bare plan, `ops forecast` projects 12 months. Use `invest forecast -monthly -months 12` to get a detailed report for that same period. The investment demo projects the same plan over 120 months. Row 0 holds the opening balance and row 12 holds the balance after twelve months. [Sample plan](../examples/plan.json)
+
+With `--json ops forecast`, read `result[12].netWorth` for the typed USD amount. With `--json invest forecast -monthly -months 12`, read `result.data.summary[12]._num.totalNetWorth` for the detailed report’s numeric dollars. The typed sample returns this value at month 12.
 
 ```json
 {"currency":"USD","amount":"36187.26"}

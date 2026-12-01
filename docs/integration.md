@@ -4,6 +4,8 @@ Go applications can call the engine directly with the public `planning` package.
 
 ## Run a first forecast
 
+Send the plan itself for a twelve-month application forecast, or wrap it in `{"plan": ..., "months": 120}` to choose another horizon. Both forms use the same plan fields.
+
 The sample starts with $25,000 in stocks and $5,000 in cash. The first command prints the plan and a 12-month forecast horizon. The second reads that request on stdin and writes a JSON response.
 
 ```sh
