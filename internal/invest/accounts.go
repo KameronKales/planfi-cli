@@ -2,7 +2,6 @@ package invest
 
 import (
 	"bufio"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -45,7 +44,7 @@ func readAccountData(raw []byte) (accountData, error) {
 	}
 	return a, nil
 }
-func (a accountData) write(tx *sql.Tx, s storage.Scenario) error {
+func (a accountData) write(tx storage.Writer, s storage.Scenario) error {
 	var err error
 	if a.document["cash"], err = json.Marshal(a.cash); err != nil {
 		return err
@@ -62,13 +61,13 @@ func (a accountData) write(tx *sql.Tx, s storage.Scenario) error {
 	return storage.Write(tx, s, "")
 }
 
-func resolveAccountScenario(tx *sql.Tx, id string) (storage.Scenario, error) {
+func resolveAccountScenario(tx storage.Reader, id string) (storage.Scenario, error) {
 	resolved, err := storage.Resolve(tx, id)
 	if err != nil {
 		return storage.Scenario{}, err
 	}
 	s, err := storage.Read(tx, resolved)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, storage.ErrNotFound) {
 		return s, &missingScenario{id: resolved}
 	}
 	return s, err
@@ -145,25 +144,28 @@ func readPositions(raw []byte) ([]position, error) {
 	return positions, nil
 }
 
-func valuePositions(tx *sql.Tx, items []position, asOf string) ([]pricedPosition, int64, error) {
+func valuePositions(tx storage.Reader, items []position, asOf string) ([]pricedPosition, int64, error) {
 	result := []pricedPosition{}
 	var total float64
 	seen := map[string]float64{}
 	for _, p := range items {
 		row := pricedPosition{Ticker: p.Ticker, Shares: *p.Shares}
 		if row.Shares > 0 {
-			var date sql.NullString
+
 			if p.Price != nil && asOf != "" {
 				row.Price, row.QuoteAsOf = *p.Price, asOf
 			} else {
-				err := tx.QueryRow("SELECT price_usd,as_of FROM quote WHERE symbol=?", row.Ticker).Scan(&row.Price, &date)
-				if errors.Is(err, sql.ErrNoRows) {
+				q, err := storage.Get[storage.Quote](tx, storage.K("quote", row.Ticker))
+				row.Price = q.Price
+				if errors.Is(err, storage.ErrNotFound) {
 					return nil, 0, fmt.Errorf("missing quote for %s; enter a price on the holding or run planfi invest quote", p.Ticker)
 				}
 				if err != nil {
 					return nil, 0, err
 				}
-				row.QuoteAsOf = date.String
+				if q.AsOf != nil {
+					row.QuoteAsOf = *q.AsOf
+				}
 				if asOf != "" && !strings.HasPrefix(row.QuoteAsOf, asOf) {
 					return nil, 0, fmt.Errorf("%s needs a statement price for %s; pass -holdings with price or enter a quote dated that day", p.Ticker, asOf)
 				}
@@ -240,15 +242,16 @@ func (a accountData) inheritedBudgetTransferDate() (string, error) {
 	return date, nil
 }
 
-func reconcileStatement(tx *sql.Tx, s storage.Scenario, a accountData, date string, total int64, holdings []byte) (statement, error) {
+func reconcileStatement(tx storage.Writer, s storage.Scenario, a accountData, date string, total int64, holdings []byte) (statement, error) {
 	var obs statement
 	if err := postingDate(date); err != nil {
 		return obs, err
 	}
-	var latest string
-	if err := tx.QueryRow(`SELECT max(coalesce((SELECT max(as_of) FROM brokerage_statement WHERE scenario_id=?),''),coalesce((SELECT max(posted_on) FROM account_transfer WHERE scenario_id=?),''))`, s.ID, s.ID).Scan(&latest); err != nil {
+	stmt, tr, err := postingDates(tx, s.ID)
+	if err != nil {
 		return obs, err
 	}
+	latest := max(stmt, tr)
 	posting, err := a.inheritedBudgetTransferDate()
 	if err != nil {
 		return obs, err
@@ -290,7 +293,8 @@ func reconcileStatement(tx *sql.Tx, s storage.Scenario, a accountData, date stri
 		clean := make([]position, len(items))
 		for i, p := range items {
 			if p.Price != nil && *p.Shares > 0 {
-				_, err = tx.Exec(`INSERT INTO quote(symbol,price_usd,as_of,source) VALUES (?,?,?,'brokerage-statement') ON CONFLICT(symbol) DO UPDATE SET price_usd=excluded.price_usd,as_of=excluded.as_of,source=excluded.source WHERE quote.as_of IS NULL OR quote.as_of<excluded.as_of OR (quote.as_of=excluded.as_of AND quote.source='brokerage-statement')`, p.Ticker, *p.Price, date+"T00:00:00.000000000Z")
+				asOf := date + "T00:00:00.000000000Z"
+				_, err = putQuote(tx, p.Ticker, storage.Quote{Price: *p.Price, AsOf: &asOf, Source: "brokerage-statement"}, true)
 				if err != nil {
 					return obs, err
 				}
@@ -303,7 +307,7 @@ func reconcileStatement(tx *sql.Tx, s storage.Scenario, a accountData, date stri
 			return obs, err
 		}
 	}
-	if _, err = tx.Exec(`INSERT INTO brokerage_statement VALUES (?,?,?) ON CONFLICT(scenario_id,as_of) DO UPDATE SET statement_json=excluded.statement_json`, s.ID, date, string(raw)); err != nil {
+	if err = storage.Put(tx, storage.K("statement", s.ID, date), storage.Statement{JSON: string(raw)}); err != nil {
 		return obs, err
 	}
 	return obs, nil
@@ -359,7 +363,7 @@ func (a app) accounts(args []string, in io.Reader, out io.Writer) error {
 		return a.statement(*id, *date, total, holdings, out, nil)
 	}
 	var report map[string]any
-	err := a.transaction(func(tx *sql.Tx) error {
+	err := a.transaction(func(tx storage.Writer) error {
 		s, err := resolveAccountScenario(tx, *id)
 		if err != nil {
 			return err
@@ -416,7 +420,7 @@ func (a app) accounts(args []string, in io.Reader, out io.Writer) error {
 
 func (a app) statement(id, date string, total int64, holdings []byte, out io.Writer, seed *storage.Scenario) error {
 	var obs statement
-	err := a.transaction(func(tx *sql.Tx) error {
+	err := a.transaction(func(tx storage.Writer) error {
 		if seed != nil {
 			if err := storage.Write(tx, *seed, seed.ID); err != nil {
 				return err

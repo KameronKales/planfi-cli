@@ -1,69 +1,85 @@
 package storage
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 )
 
 type Scenario struct {
-	ID         string
-	CashSource string
-	Revision   int64
-	Input      json.RawMessage
+	ID, CashSource string
+	Revision       int64
+	Input          json.RawMessage
+}
+type ScenarioHeader struct {
+	Name       string  `json:"name"`
+	Revision   int64   `json:"revision"`
+	CashSource *string `json:"budget_cash_source"`
+}
+type assumption struct {
+	Value string `json:"value"`
+}
+type account struct {
+	Value string `json:"assumptions"`
 }
 
-// Resolve chooses the default scenario, or the only imported scenario.
-func Resolve(tx *sql.Tx, id string) (string, error) {
+func Resolve(r Reader, id string) (string, error) {
 	if id != "" {
 		return id, nil
 	}
-	var count int
-	var first sql.NullString
-	var hasDefault int
-	if err := tx.QueryRow("SELECT count(*), min(id), count(*) FILTER (WHERE id='default') FROM scenario").Scan(&count, &first, &hasDefault); err != nil {
+	if ok, err := Exists(r, K("scenario", "default")); err != nil || ok {
+		return "default", err
+	}
+	rows, err := r.Scan("v1/scenario", ScanOptions{Limit: 2})
+	if err != nil {
 		return "", err
 	}
-	switch {
-	case count == 0 || hasDefault > 0:
+	switch len(rows) {
+	case 0:
 		return "default", nil
-	case count == 1:
-		return first.String, nil
+	case 1:
+		return rows[0].Parts[0], nil
 	default:
 		return "", errors.New("multiple scenarios available; use -plan ID (planfi data list shows IDs)")
 	}
 }
-
-func Read(tx *sql.Tx, id string) (Scenario, error) {
+func Read(r Reader, id string) (Scenario, error) {
 	s := Scenario{ID: id}
-	if err := tx.QueryRow("SELECT revision,coalesce(budget_cash_source,'') FROM scenario WHERE id=?", id).Scan(&s.Revision, &s.CashSource); err != nil {
-		return s, err
-	}
-	rows, err := tx.Query(`SELECT field,value FROM scenario_assumption WHERE scenario_id=?
-	UNION ALL SELECT kind,assumptions FROM scenario_account WHERE scenario_id=?`, id, id)
+	h, err := Get[ScenarioHeader](r, K("scenario", id))
 	if err != nil {
 		return s, err
 	}
-	defer rows.Close()
+	s.Revision = h.Revision
+	if h.CashSource != nil {
+		s.CashSource = *h.CashSource
+	}
 	fields := map[string]json.RawMessage{}
-	for rows.Next() {
-		var key string
-		var raw []byte
-		if err := rows.Scan(&key, &raw); err != nil {
+	for _, bucket := range []string{"assumption", "account"} {
+		rows, err := Scan(r, bucket, id)
+		if err != nil {
 			return s, err
 		}
-		fields[key] = raw
-	}
-	if err = rows.Err(); err != nil {
-		return s, err
+		for _, row := range rows {
+			var v string
+			if bucket == "account" {
+				var a account
+				err = json.Unmarshal(row.Value, &a)
+				v = a.Value
+			} else {
+				var a assumption
+				err = json.Unmarshal(row.Value, &a)
+				v = a.Value
+			}
+			if err != nil {
+				return s, err
+			}
+			fields[row.Parts[1]] = json.RawMessage(v)
+		}
 	}
 	s.Input, err = json.Marshal(fields)
 	return s, err
 }
-
-// Write creates a scenario at revision zero or replaces exactly the version read.
-func Write(tx *sql.Tx, s Scenario, name string) error {
+func Write(w Writer, s Scenario, name string) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(s.Input, &fields); err != nil {
 		return err
@@ -71,36 +87,94 @@ func Write(tx *sql.Tx, s Scenario, name string) error {
 	if fields == nil {
 		return errors.New("expected a plan object")
 	}
+	key := K("scenario", s.ID)
+	h, err := Get[ScenarioHeader](w, key)
 	if s.Revision == 0 {
-		if _, err := tx.Exec("INSERT INTO scenario(id,name) VALUES(?,?)", s.ID, name); err != nil {
-			return fmt.Errorf("create scenario %q: %w", s.ID, err)
+		if err == nil {
+			return fmt.Errorf("scenario %q already exists", s.ID)
 		}
-	} else {
-		res, err := tx.Exec("UPDATE scenario SET revision=revision+1,budget_cash_source=nullif(?,'') WHERE id=? AND revision=?", s.CashSource, s.ID, s.Revision)
-		if err != nil {
+		if !errors.Is(err, ErrNotFound) {
 			return err
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n != 1 {
-			return errors.New("scenario changed during edit; reopen it and retry")
-		}
-		for _, q := range []string{"DELETE FROM scenario_account WHERE scenario_id=?", "DELETE FROM scenario_assumption WHERE scenario_id=?"} {
-			if _, err := tx.Exec(q, s.ID); err != nil {
+		h.Name = name
+	} else if err != nil {
+		return err
+	} else if h.Revision != s.Revision {
+		return errors.New("scenario changed during edit; reopen it and retry")
+	}
+	h.Revision++
+	h.CashSource = nil
+	if s.CashSource != "" {
+		h.CashSource = &s.CashSource
+	}
+	if err := Put(w, key, h); err != nil {
+		return err
+	}
+	for _, bucket := range []string{"account", "assumption"} {
+		if s.Revision > 0 {
+			rows, err := Scan(w, bucket, s.ID)
+			if err != nil {
 				return err
+			}
+			for _, row := range rows {
+				if _, ok := fields[row.Parts[1]]; !ok {
+					if err := w.Delete(K(bucket, row.Parts...)); err != nil {
+						return err
+					}
+				}
 			}
 		}
 	}
 	for field, v := range fields {
-		q := "INSERT INTO scenario_assumption(scenario_id,field,value) VALUES(?,?,?)"
-		if field == "cash" || field == "stocks" {
-			q = "INSERT INTO scenario_account(scenario_id,kind,assumptions) VALUES(?,?,?)"
+		if field == "stocks" || field == "cash" {
+			err = Put(w, K("account", s.ID, field), account{string(v)})
+		} else {
+			err = Put(w, K("assumption", s.ID, field), assumption{string(v)})
 		}
-		if _, err := tx.Exec(q, s.ID, field, string(v)); err != nil {
+		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+func Link(w Writer, id, source string) error {
+	key := K("scenario", id)
+	h, err := Get[ScenarioHeader](w, key)
+	if err != nil {
+		return err
+	}
+	if source == "" && h.CashSource == nil {
+		return nil
+	}
+	h.Revision++
+	if source == "" {
+		h.CashSource = nil
+	} else {
+		h.CashSource = &source
+	}
+	return Put(w, key, h)
+}
+
+type Quote struct {
+	Price  float64 `json:"price_usd"`
+	AsOf   *string `json:"as_of"`
+	Source string  `json:"source"`
+}
+type Reference struct {
+	Provider string `json:"provider"`
+	Loaded   string `json:"loaded_at"`
+	Payload  []byte `json:"payload"`
+}
+type Dataset struct {
+	Payload []byte `json:"payload"`
+}
+type SavedReview struct {
+	Digest string `json:"history_digest"`
+	Report []byte `json:"report"`
+}
+type Statement struct {
+	JSON string `json:"statement_json"`
+}
+type Original struct {
+	Data []byte `json:"original"`
 }

@@ -1,16 +1,17 @@
 package invest
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"regexp"
+	"sort"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/internal/budget"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 type accountTransfer struct {
@@ -22,13 +23,49 @@ type accountTransfer struct {
 	Amount   int64  `json:"amount_cents"`
 }
 
-const transferColumns = "id,scenario_id,posted_on,from_account,to_account,amount_cents"
+type storedTransfer struct {
+	Scenario string `json:"scenario_id"`
+	Date     string `json:"posted_on"`
+	From     string `json:"from_account"`
+	To       string `json:"to_account"`
+	Amount   int64  `json:"amount_cents"`
+}
+
+func transfers(tx storage.Reader, scenario string) ([]accountTransfer, error) {
+	rows, err := storage.Scan(tx, "transfer")
+	if err != nil {
+		return nil, err
+	}
+	out := []accountTransfer{}
+	for _, r := range rows {
+		var t storedTransfer
+		if err := json.Unmarshal(r.Value, &t); err != nil {
+			return nil, err
+		}
+		if t.Scenario == scenario {
+			out = append(out, accountTransfer{r.Parts[0], scenario, t.Date, t.From, t.To, t.Amount})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Date < out[j].Date })
+	return out, nil
+}
+func postingDates(tx storage.Reader, id string) (string, string, error) {
+	rows, err := tx.Scan("v1/statement", storage.ScanOptions{Prefix: []string{id}, Reverse: true, Limit: 1})
+	if err != nil {
+		return "", "", err
+	}
+	var statement, transfer string
+	if len(rows) > 0 {
+		statement = rows[0].Parts[1]
+	}
+	list, err := transfers(tx, id)
+	if len(list) > 0 {
+		transfer = list[len(list)-1].Date
+	}
+	return statement, transfer, err
+}
 
 var transferID = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
-
-func (t *accountTransfer) scan(r interface{ Scan(...any) error }) error {
-	return r.Scan(&t.ID, &t.Scenario, &t.Date, &t.From, &t.To, &t.Amount)
-}
 
 func (a app) transfer(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("transfer", flag.ContinueOnError)
@@ -72,14 +109,14 @@ func (a app) transfer(args []string, out io.Writer) error {
 	}
 	t.Amount = cents
 	already := false
-	err = a.transaction(func(tx *sql.Tx) error {
+	err = a.transaction(func(tx storage.Writer) error {
 		s, err := resolveAccountScenario(tx, id)
 		if err != nil {
 			return err
 		}
 		t.Scenario = s.ID
-		var prior accountTransfer
-		err = prior.scan(tx.QueryRow("SELECT "+transferColumns+" FROM account_transfer WHERE id=?", t.ID))
+		rec, err := storage.Get[storedTransfer](tx, storage.K("transfer", t.ID))
+		prior := accountTransfer{t.ID, rec.Scenario, rec.Date, rec.From, rec.To, rec.Amount}
 		if err == nil {
 			if prior != t {
 				return errors.New("transfer ID is already used for different terms; inspect transfer -list")
@@ -87,11 +124,11 @@ func (a app) transfer(args []string, out io.Writer) error {
 			already = true
 			return nil
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
+		if !errors.Is(err, storage.ErrNotFound) {
 			return err
 		}
-		var lastStatement, lastTransfer string
-		if err = tx.QueryRow(`SELECT coalesce((SELECT max(as_of) FROM brokerage_statement WHERE scenario_id=?),''),coalesce((SELECT max(posted_on) FROM account_transfer WHERE scenario_id=?),'')`, s.ID, s.ID).Scan(&lastStatement, &lastTransfer); err != nil {
+		lastStatement, lastTransfer, err := postingDates(tx, s.ID)
+		if err != nil {
 			return err
 		}
 		data, err := readAccountData(s.Input)
@@ -167,7 +204,7 @@ func (a app) transfer(args []string, out io.Writer) error {
 		if err = data.write(tx, s); err != nil {
 			return err
 		}
-		_, err = tx.Exec("INSERT INTO account_transfer("+transferColumns+") VALUES(?,?,?,?,?,?)", t.ID, t.Scenario, t.Date, t.From, t.To, t.Amount)
+		err = storage.Put(tx, storage.K("transfer", t.ID), storedTransfer{t.Scenario, t.Date, t.From, t.To, t.Amount})
 		return err
 	})
 	if err != nil {
@@ -181,24 +218,13 @@ func (a app) transfer(args []string, out io.Writer) error {
 
 func (a app) listTransfers(id string, out io.Writer) error {
 	result := []accountTransfer{}
-	err := a.transaction(func(tx *sql.Tx) error {
+	err := a.view(func(tx storage.Reader) error {
 		s, err := resolveAccountScenario(tx, id)
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query("SELECT "+transferColumns+" FROM account_transfer WHERE scenario_id=? ORDER BY posted_on,id", s.ID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var item accountTransfer
-			if err = item.scan(rows); err != nil {
-				return err
-			}
-			result = append(result, item)
-		}
-		return rows.Err()
+		result, err = transfers(tx, s.ID)
+		return err
 	})
 	if err != nil {
 		return err

@@ -2,7 +2,7 @@ package invest
 
 import (
 	"bytes"
-	"database/sql"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -12,10 +12,9 @@ import (
 	"os"
 	"strings"
 
+	engine "github.com/KameronKales/planfi-cli"
 	samples "github.com/KameronKales/planfi-cli/examples"
 	"github.com/KameronKales/planfi-cli/internal/cli"
-
-	engine "github.com/KameronKales/planfi-cli"
 	"github.com/KameronKales/planfi-cli/internal/rental"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/internal/validation"
@@ -152,7 +151,7 @@ func (a app) loadMarket(path string) (engine.History, error) {
 	if err != nil {
 		return h, err
 	}
-	if _, err = os.Stat(dbPath); errors.Is(err, os.ErrNotExist) {
+	if err = storage.Available(dbPath); errors.Is(err, os.ErrNotExist) {
 		if explicitPrices == nil {
 			if err := a.checkLegacy("prices.json"); err != nil {
 				return h, err
@@ -168,7 +167,7 @@ func (a app) loadMarket(path string) (engine.History, error) {
 	} else if err != nil {
 		return h, err
 	}
-	err = a.transaction(func(tx *sql.Tx) error {
+	err = a.view(func(tx storage.Reader) error {
 		var readErr error
 		h, readErr = a.marketFromTx(tx, h, explicitPrices)
 		return readErr
@@ -176,11 +175,11 @@ func (a app) loadMarket(path string) (engine.History, error) {
 	return h, err
 }
 
-func (a app) marketFromTx(tx *sql.Tx, h engine.History, prices map[string]float64) (engine.History, error) {
+func (a app) marketFromTx(tx storage.Reader, h engine.History, prices map[string]float64) (engine.History, error) {
 	if len(h.MonthlyReturns) == 0 {
-		var raw []byte
-		err := tx.QueryRow("SELECT payload FROM reference_data WHERE kind='history'").Scan(&raw)
-		if errors.Is(err, sql.ErrNoRows) {
+		ref, err := storage.Get[storage.Reference](tx, storage.K("reference", "history"))
+		raw := ref.Payload
+		if errors.Is(err, storage.ErrNotFound) {
 			raw = bundledMarket
 		} else if err != nil {
 			return h, err
@@ -190,34 +189,29 @@ func (a app) marketFromTx(tx *sql.Tx, h engine.History, prices map[string]float6
 			return h, err
 		}
 	}
-	var raw []byte
-	err := tx.QueryRow("SELECT payload FROM reference_data WHERE kind='rentals'").Scan(&raw)
+	ref, err := storage.Get[storage.Reference](tx, storage.K("reference", "rentals"))
+	raw := ref.Payload
 	if err == nil {
 		h.RentalMarkets, err = rental.Decode(raw)
 	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return h, err
 	}
 	if prices == nil {
 		if err := a.checkLegacyPrices(tx); err != nil {
 			return h, err
 		}
-		rows, err := tx.Query("SELECT symbol,price_usd FROM quote")
+		rows, err := storage.Scan(tx, "quote")
 		if err != nil {
 			return h, err
 		}
-		defer rows.Close()
-		prices = make(map[string]float64)
-		for rows.Next() {
-			var symbol string
-			var price float64
-			if err := rows.Scan(&symbol, &price); err != nil {
+		prices = make(map[string]float64, len(rows))
+		for _, r := range rows {
+			var q storage.Quote
+			if err := json.Unmarshal(r.Value, &q); err != nil {
 				return h, err
 			}
-			prices[symbol] = price
-		}
-		if err := rows.Err(); err != nil {
-			return h, err
+			prices[r.Parts[0]] = q.Price
 		}
 	}
 	h.Prices = prices
@@ -475,17 +469,20 @@ func Run(args []string, stdin io.Reader, out io.Writer) error {
 	return RunMode(args, stdin, out, cli.Auto)
 }
 func RunMode(args []string, stdin io.Reader, out io.Writer, mode cli.Mode) error {
+	return RunContext(context.Background(), args, stdin, out, mode)
+}
+func RunContext(ctx context.Context, args []string, stdin io.Reader, out io.Writer, mode cli.Mode) error {
 	flags := flag.NewFlagSet("invest", flag.ContinueOnError)
 	if mode == cli.JSON {
 		flags.SetOutput(out)
 	}
 	flags.Usage = func() { fmt.Fprint(flags.Output(), usage) }
-	path := flags.String("db", "", "Shared SQLite database")
+	path := flags.String("db", "", "Household file path or PostgreSQL URL")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	args = flags.Args()
-	a := app{dbPath: *path, mode: mode}
+	a := app{ctx: ctx, dbPath: *path, mode: mode}
 	if len(args) > 0 && args[0] == "help" {
 		switch len(args) {
 		case 1:
@@ -546,7 +543,7 @@ func RunMode(args []string, stdin io.Reader, out io.Writer, mode cli.Mode) error
 func BundledHistory() (engine.History, error) { return engine.DecodeHistory(bundledMarket) }
 
 // ScenarioInputs reads the effective saved plan, Budget link and market snapshot in a single transaction.
-func ScenarioInputs(tx *sql.Tx, path, id string) (json.RawMessage, engine.History, error) {
+func ScenarioInputs(tx storage.Reader, path, id string) (json.RawMessage, engine.History, error) {
 	s, err := resolvedScenario(tx, id, true)
 	if err != nil {
 		return nil, engine.History{}, err

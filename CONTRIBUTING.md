@@ -33,7 +33,9 @@ Tax figure changes also update a cited rule table and independently checked expe
 
 ## Storage and release changes
 
-Schema upgrades are ordered SQL files in `internal/storage`. Preserve the previous migration files when adding a version and test opening an older database with synthetic records. For a new source file that belongs in the release, add its path to `release-files.txt`. Build distributions using the [release guide](docs/releases.md).
+Use the public `household.Store` contract for financial features. The application owns the logical records. `household/storetest` checks a candidate adapter, and `cmd/planfi/store_test.go` checks full household workflows. Set `PLANFI_TEST_POSTGRES` to a test server URL with permission to create disposable databases. [Storage guide](docs/storage.md)
+
+SQLite schema upgrades are ordered SQL files in `internal/storage`. Preserve the previous migration files when adding a version and test opening an older database with synthetic records. For a new source file that belongs in the release, add its path to `release-files.txt`. Build distributions using the [release guide](docs/releases.md).
 
 ## Record a release note
 

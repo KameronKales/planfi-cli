@@ -1,0 +1,221 @@
+// Package cli provides the PlanFi command entry point for custom builds.
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/docs"
+	"github.com/KameronKales/planfi-cli/internal/budget"
+	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/invest"
+	"github.com/KameronKales/planfi-cli/internal/marketdata"
+)
+
+var releaseVersion = engine.Version()
+
+const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db TARGET] COMMAND
+
+  demo     Compare saving more (planfi demo) or moving payday (planfi demo budget).
+  ops      Use typed USD inputs and results from an application. Run planfi ops help.
+  guide    Read the offline guides. Start with planfi guide start.
+  welcome  Choose a guided session or learn how to call PlanFi from an app.
+  invest   Create a financial plan, project investments and test retirement spending.
+  budget   Schedule income and bills, track cards and forecast cash.
+  review   Review household progress and save or replay a dated snapshot.
+  data     Manage local data, backups and optional vendor updates.
+  version  Print the PlanFi release version.
+
+In a terminal, run planfi to open the welcome menu. For scripts, --non-interactive
+disables prompts. For applications, --json returns one versioned JSON response.
+Set PLANFI_DB or --db to a household file or PostgreSQL URL.
+Use - for JSON input on stdin. Run planfi invest help or planfi budget help for commands.
+`
+
+type options struct {
+	mode cli.Mode
+	path string
+}
+
+func globalOptions(args []string) (options, []string, error) {
+	var o options
+	var interactive, batch, machine bool
+	var parseErr error
+parse:
+	for len(args) > 0 {
+		arg := args[0]
+		switch {
+		case arg == "--interactive":
+			interactive = true
+		case arg == "--non-interactive":
+			batch = true
+		case arg == "--json":
+			machine = true
+		case arg == "--db" || arg == "-db":
+			if len(args) < 2 || args[1] == "" {
+				parseErr = errors.New("--db requires a household path or URL")
+				break parse
+			}
+			o.path = args[1]
+			args = args[1:]
+		case strings.HasPrefix(arg, "--db="):
+			o.path = strings.TrimPrefix(arg, "--db=")
+			if o.path == "" {
+				parseErr = errors.New("--db requires a household path or URL")
+			}
+		case arg == "--":
+			args = args[1:]
+			break parse
+		default:
+			break parse
+		}
+		args = args[1:]
+	}
+	switch {
+	case machine:
+		o.mode = cli.JSON
+	case batch:
+		o.mode = cli.Batch
+	case interactive:
+		o.mode = cli.Interactive
+	}
+	if interactive && (batch || machine) {
+		parseErr = errors.New("--interactive conflicts with --non-interactive and --json")
+	}
+	return o, args, parseErr
+}
+
+// Run executes a command using caller-provided streams. A nil input is an empty stream.
+func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
+	if in == nil {
+		in = strings.NewReader("")
+	}
+	o, args, err := globalOptions(args)
+	if o.mode != cli.JSON {
+		if err != nil {
+			return err
+		}
+		return dispatch(ctx, o, args, in, out)
+	}
+	var result bytes.Buffer
+	if err == nil {
+		err = dispatch(ctx, o, args, in, &result)
+	}
+	if errors.Is(err, flag.ErrHelp) {
+		err = nil
+	}
+	response := map[string]any{"apiVersion": 1, "ok": err == nil}
+	if err == nil {
+		raw := bytes.TrimSpace(result.Bytes())
+		switch {
+		case len(raw) == 0:
+			response["result"] = nil
+		case json.Valid(raw):
+			response["result"] = json.RawMessage(raw)
+		default:
+			response["result"] = strings.TrimSuffix(result.String(), "\n")
+		}
+	} else {
+		code := "command_failed"
+		switch {
+		case errors.Is(err, cli.ErrInteractive):
+			code = "interactive_required"
+		case errors.Is(err, cli.ErrInput):
+			code = "input_required"
+		}
+		response["error"] = map[string]string{"code": code, "message": err.Error()}
+	}
+	if writeErr := json.NewEncoder(out).Encode(response); writeErr != nil {
+		return writeErr
+	}
+	if err != nil {
+		return &reportedError{err}
+	}
+	return nil
+}
+
+// The JSON error has already been delivered to stdout for the calling app.
+type reportedError struct{ error }
+
+func (e *reportedError) Unwrap() error { return e.error }
+
+func dispatch(ctx context.Context, o options, args []string, in io.Reader, out io.Writer) error {
+	if len(args) == 0 || args[0] == "welcome" {
+		if len(args) > 1 {
+			return errors.New("usage: planfi welcome")
+		}
+		if o.mode == cli.Interactive || o.mode == cli.Auto && cli.Terminal(in) && cli.Terminal(out) {
+			return welcome(ctx, o, in, out)
+		}
+		if o.mode == cli.JSON {
+			return json.NewEncoder(out).Encode(map[string]any{"commands": []string{"demo", "guide", "ops", "invest", "budget", "review", "data", "version"}, "input": "Use - for a JSON document on stdin.", "help": "Run planfi --json invest help or planfi --json budget help."})
+		}
+		_, err := io.WriteString(out, "Welcome to PlanFi. Plan your investments and household cash flow locally.\n\n"+usage)
+		return err
+	}
+	cmd, rest := args[0], args[1:]
+	if o.path != "" {
+		switch cmd {
+		case "review", "data", "invest", "budget":
+			rest = append([]string{"-db", o.path}, rest...)
+		}
+	}
+	switch cmd {
+	case "ops":
+		return operations(ctx, o.path, rest, in, out)
+	case "guide":
+		return docs.Show(rest, out)
+	case "demo":
+		if len(rest) > 0 && rest[0] == "budget" {
+			return budget.Demo(rest[1:], out, o.mode == cli.JSON)
+		}
+		return invest.Demo(rest, out, o.mode == cli.JSON)
+	case "version", "--version", "-V":
+		if len(rest) != 0 {
+			return errors.New("usage: planfi version")
+		}
+		version := strings.TrimSpace(releaseVersion)
+		if o.mode == cli.JSON {
+			return json.NewEncoder(out).Encode(map[string]string{"version": version})
+		}
+		_, err := fmt.Fprintln(out, "planfi", version)
+		return err
+	case "review":
+		if o.mode == cli.JSON {
+			rest = append([]string{"-format", "json"}, rest...)
+		}
+		return invest.Review(ctx, rest, out, strings.TrimSpace(releaseVersion))
+	case "data":
+		return invest.DataMode(ctx, rest, in, out, marketdata.OpenQuoteProvider, o.mode)
+	case "invest":
+		return invest.RunContext(ctx, rest, in, out, o.mode)
+	case "budget":
+		return budget.RunMode(ctx, rest, in, out, o.mode)
+	case "--help", "-h", "help":
+		_, err := io.WriteString(out, usage)
+		return err
+	default:
+		return fmt.Errorf("unknown command %q; run planfi help", cmd)
+	}
+}
+
+// Main runs the command with process streams and returns its exit code.
+func Main() int {
+	err := Run(context.Background(), os.Args[1:], os.Stdin, os.Stdout)
+	if err == nil || errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	var reported *reportedError
+	if !errors.As(err, &reported) {
+		fmt.Fprintln(os.Stderr, "planfi:", err)
+	}
+	return 1
+}

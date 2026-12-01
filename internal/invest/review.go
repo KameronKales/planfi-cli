@@ -3,7 +3,6 @@ package invest
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -62,7 +61,7 @@ func Review(ctx context.Context, args []string, out io.Writer, version string) e
 	var o reviewOptions
 	f := flag.NewFlagSet("review", flag.ContinueOnError)
 	f.SetOutput(out)
-	f.StringVar(&o.path, "db", "", "Shared SQLite database")
+	f.StringVar(&o.path, "db", "", "Household file path or PostgreSQL URL")
 	f.StringVar(&o.plan, "plan", "", "Saved scenario ID")
 	f.StringVar(&o.date, "as-of", "", "Review date, YYYY-MM-DD (default today)")
 	f.BoolVar(&o.save, "save", false, "Save an immutable dated review")
@@ -108,7 +107,7 @@ func Review(ctx context.Context, args []string, out io.Writer, version string) e
 		}
 	}
 	if historical > 0 {
-		return storage.Inspect(ctx, o.path, func(tx *sql.Tx, schema int) error {
+		return storage.InspectRecords(ctx, o.path, func(tx storage.Reader, schema int) error {
 			if schema < 4 {
 				if o.list {
 					return listReviewDates(nil, o.plan, o.format, out)
@@ -125,28 +124,26 @@ func Review(ctx context.Context, args []string, out io.Writer, version string) e
 			return openReview(ctx, tx, id, o, version, out)
 		})
 	}
-	db, err := storage.Open(ctx, o.path)
+	var r review
+	run := func(tx storage.Reader, w storage.Writer) error {
+		id, err := storage.Resolve(tx, o.plan)
+		if err != nil {
+			return err
+		}
+		r, err = captureReview(tx, w, id, o, version, d)
+		return err
+	}
+	db, err := storage.OpenStore(ctx, o.path)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	tx, err := db.BeginTx(ctx, nil)
+	if o.save {
+		err = db.Update(ctx, func(w storage.Writer) error { return run(w, w) })
+	} else {
+		err = db.View(ctx, func(r storage.Reader) error { return run(r, nil) })
+	}
 	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	id, err := storage.Resolve(tx, o.plan)
-	if err != nil {
-		return err
-	}
-	r, err := captureReview(tx, id, o, version, d)
-	if err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
 		return err
 	}
 	return writeReview(out, r, o)
@@ -160,27 +157,17 @@ func writeReview(out io.Writer, r review, o reviewOptions) error {
 	return printReview(out, r, o)
 }
 
-func listReviewDates(tx *sql.Tx, id, format string, out io.Writer) error {
+func listReviewDates(tx storage.Reader, id, format string, out io.Writer) error {
 	dates := []string{}
 	var err error
 	if tx != nil {
-		rows, err := tx.Query("SELECT as_of FROM household_review WHERE scenario_id=? ORDER BY as_of DESC", id)
+		rows, err := tx.Scan("v1/review", storage.ScanOptions{Prefix: []string{id}, Reverse: true})
 		if err != nil {
 			return err
 		}
-		for rows.Next() {
-			var date string
-			if err := rows.Scan(&date); err != nil {
-				rows.Close()
-				return err
-			}
-			dates = append(dates, date)
+		for _, row := range rows {
+			dates = append(dates, row.Parts[1])
 		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return err
-		}
-		rows.Close()
 	}
 	if format == "json" {
 		return json.NewEncoder(out).Encode(dates)
@@ -193,15 +180,16 @@ func listReviewDates(tx *sql.Tx, id, format string, out io.Writer) error {
 	return err
 }
 
-func openReview(ctx context.Context, tx *sql.Tx, id string, o reviewOptions, version string, out io.Writer) error {
+func openReview(ctx context.Context, tx storage.Reader, id string, o reviewOptions, version string, out io.Writer) error {
 	date := o.show
 	if date == "" {
 		date = o.replay
 	}
 	if o.show != "" && o.format == "json" {
-		var raw json.RawMessage
-		if err := tx.QueryRowContext(ctx, "SELECT report FROM household_review WHERE scenario_id=? AND as_of=?", id, date).Scan(&raw); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
+		item, err := storage.Get[storage.SavedReview](tx, storage.K("review", id, date))
+		raw := json.RawMessage(item.Report)
+		if err != nil {
+			if errors.Is(err, storage.ErrNotFound) {
 				return fmt.Errorf("no saved review for %s on %s; see planfi review -list", id, date)
 			}
 			return err
@@ -221,11 +209,11 @@ func openReview(ctx context.Context, tx *sql.Tx, id string, o reviewOptions, ver
 	}
 	return writeReview(out, r, o)
 }
-func readReview(tx *sql.Tx, id, date string) (review, error) {
+func readReview(tx storage.Reader, id, date string) (review, error) {
 	var r review
-	var raw []byte
-	err := tx.QueryRow("SELECT report FROM household_review WHERE scenario_id=? AND as_of=?", id, date).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
+	item, err := storage.Get[storage.SavedReview](tx, storage.K("review", id, date))
+	raw := item.Report
+	if errors.Is(err, storage.ErrNotFound) {
 		return r, fmt.Errorf("no saved review for %s on %s; see planfi review -list", id, date)
 	}
 	if err != nil {
@@ -235,12 +223,12 @@ func readReview(tx *sql.Tx, id, date string) (review, error) {
 	return r, err
 }
 
-func captureReview(tx *sql.Tx, id string, o reviewOptions, version string, date time.Time) (review, error) {
+func captureReview(tx storage.Reader, w storage.Writer, id string, o reviewOptions, version string, date time.Time) (review, error) {
 	rules := specialist.TaxRulesInfo()
 	r := review{Scenario: id, AsOf: o.date, Captured: time.Now().UTC().Format(time.RFC3339Nano), EngineVersion: version, RulesVersion: rules.RulesVersion, TaxYear: rules.DefaultTaxYear, CashSource: "scenario assumption", Warnings: []string{}, Changes: []string{}, Quotes: []quoteObservation{}}
 	s, err := storage.Read(tx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return r, fmt.Errorf("create a scenario first with planfi invest start -plan %s: %w", id, sql.ErrNoRows)
+	if errors.Is(err, storage.ErrNotFound) {
+		return r, fmt.Errorf("create a scenario first with planfi invest start -plan %s: %w", id, storage.ErrNotFound)
 	}
 	if err != nil {
 		return r, err
@@ -249,8 +237,8 @@ func captureReview(tx *sql.Tx, id string, o reviewOptions, version string, date 
 		return r, err
 	}
 	if o.save {
-		var exists bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM household_review WHERE scenario_id=? AND as_of=?)", id, o.date).Scan(&exists); err != nil {
+		exists, err := storage.Exists(tx, storage.K("review", id, o.date))
+		if err != nil {
 			return r, err
 		}
 		if exists {
@@ -271,10 +259,11 @@ func captureReview(tx *sql.Tx, id string, o reviewOptions, version string, date 
 			return r, err
 		}
 		if o.save {
-			var newer bool
-			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM household_review WHERE scenario_id=? AND as_of>?)", id, o.date).Scan(&newer); err != nil {
+			rows, err := tx.Scan("v1/review", storage.ScanOptions{Prefix: []string{id}, Reverse: true, Limit: 1})
+			if err != nil {
 				return r, err
 			}
+			newer := len(rows) > 0 && rows[0].Parts[1] > o.date
 			var previous struct{ AsOf string }
 			if entry := accounts.cash["manualObservation"]; len(entry) > 0 {
 				if err := json.Unmarshal(entry, &previous); err != nil {
@@ -300,7 +289,7 @@ func captureReview(tx *sql.Tx, id string, o reviewOptions, version string, date 
 			return r, err
 		}
 		if o.save {
-			if err := storage.Write(tx, s, ""); err != nil {
+			if err := storage.Write(w, s, ""); err != nil {
 				return r, err
 			}
 			s.Revision++
@@ -384,10 +373,13 @@ func captureReview(tx *sql.Tx, id string, o reviewOptions, version string, date 
 	if err != nil {
 		return r, err
 	}
-	var prev string
-	err = tx.QueryRow("SELECT as_of FROM household_review WHERE scenario_id=? AND as_of<? ORDER BY as_of DESC LIMIT 1", id, o.date).Scan(&prev)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	rows, err := tx.Scan("v1/review", storage.ScanOptions{Prefix: []string{id}, After: []string{id, o.date}, Reverse: true, Limit: 1})
+	if err != nil {
 		return r, err
+	}
+	var prev string
+	if len(rows) > 0 {
+		prev = rows[0].Parts[1]
 	}
 	r.Previous = prev
 	if err = reviewLedger(tx, &r); err != nil {
@@ -407,26 +399,34 @@ func captureReview(tx *sql.Tx, id string, o reviewOptions, version string, date 
 		}
 	}
 	if o.save {
-		if _, err = tx.Exec("INSERT INTO review_dataset(digest,payload) VALUES(?,?) ON CONFLICT(digest) DO NOTHING", r.HistoryDigest, raw); err != nil {
+		key := storage.K("dataset", r.HistoryDigest)
+		ok, err := storage.Exists(w, key)
+		if err != nil {
 			return r, err
+		}
+		if !ok {
+			if err := storage.Put(w, key, storage.Dataset{Payload: raw}); err != nil {
+				return r, err
+			}
 		}
 		blob, err := json.Marshal(r)
 		if err != nil {
 			return r, err
 		}
-		if _, err = tx.Exec("INSERT INTO household_review(scenario_id,as_of,history_digest,report) VALUES(?,?,?,?)", id, o.date, r.HistoryDigest, blob); err != nil {
+		if err = storage.Put(w, storage.K("review", id, o.date), storage.SavedReview{Digest: r.HistoryDigest, Report: blob}); err != nil {
 			return r, err
 		}
 	}
 	return r, nil
 }
 
-func replayReview(tx *sql.Tx, r review, version string) error {
+func replayReview(tx storage.Reader, r review, version string) error {
 	if r.EngineVersion != version || specialist.TaxRulesInfo().RulesVersion != r.RulesVersion {
 		return fmt.Errorf("recalculation requires PlanFi %s and rules %s; -show displays the original result on this version", r.EngineVersion, r.RulesVersion)
 	}
-	var raw []byte
-	if err := tx.QueryRow("SELECT payload FROM review_dataset WHERE digest=?", r.HistoryDigest).Scan(&raw); err != nil {
+	ds, err := storage.Get[storage.Dataset](tx, storage.K("dataset", r.HistoryDigest))
+	raw := ds.Payload
+	if err != nil {
 		return err
 	}
 	if digest(raw) != r.HistoryDigest {
@@ -452,7 +452,7 @@ func replayReview(tx *sql.Tx, r review, version string) error {
 }
 
 // PreviewReview captures the CLI's current review using the supplied transaction without saving it.
-func PreviewReview(tx *sql.Tx, path, scenario, asOf, version string) (review, error) {
+func PreviewReview(tx storage.Reader, path, scenario, asOf, version string) (review, error) {
 	d, err := reviewDate(asOf)
 	if err != nil {
 		return review{}, err
@@ -461,7 +461,7 @@ func PreviewReview(tx *sql.Tx, path, scenario, asOf, version string) (review, er
 	if err != nil {
 		return review{}, err
 	}
-	return captureReview(tx, id, reviewOptions{path: path, plan: id, date: asOf, quoteDays: 30}, version, d)
+	return captureReview(tx, nil, id, reviewOptions{path: path, plan: id, date: asOf, quoteDays: 30}, version, d)
 }
 
 func reviewDate(asOf string) (time.Time, error) {

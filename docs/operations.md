@@ -1,6 +1,6 @@
 # Use PlanFi in your app
 
-A Go app can call the `planning` package in process. Any app that can launch a binary can send the same inputs and receive the same result types with `planfi --json ops`. Both run on the local machine. A standalone forecast needs only a plan. A saved forecast, monthly budget or dated review uses the household SQLite file you select.
+A Go app can call the `planning` package in process. Any app that can launch a binary can send the same inputs and receive the same result types with `planfi --json ops`. Both run on the local machine. A standalone forecast needs only a plan. A saved forecast, monthly budget or dated review uses your selected household store. Choose SQLite or PostgreSQL with `planning.Open`, or inject a custom implementation with `planning.WithStore`. [Store selection and adapter contract](storage.md)
 
 ## Run a forecast
 
@@ -14,7 +14,7 @@ The first command emits an editable request containing `plan` and `months`. The 
 {"currency":"USD","amount":"36181.77"}
 ```
 
-For Go, add `github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.8` with `go get`. Private preview collaborators need authenticated Git access and `GOPRIVATE=github.com/KameronKales/planfi-cli`. From a checkout, run `go run ./examples/go-household` for a complete worked household. [Go program](../examples/go-household/main.go) · [Python subprocess example](../examples/forecast.py)
+For Go, add `github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.9` with `go get`. Private preview collaborators need authenticated Git access and `GOPRIVATE=github.com/KameronKales/planfi-cli`. From a checkout, run `go run ./examples/go-household` for a complete worked household. [Go program](../examples/go-household/main.go) · [Python subprocess example](../examples/forecast.py)
 
 ```text
 Month 12 net worth: $36181.77
@@ -40,7 +40,7 @@ In Go, read `amount, known := month.Closing.Value()` and check `known` before di
 
 ## Read and write a household
 
-A local app supplies an explicit writable database path for each household. The first household operation creates or opens the SQLite file and applies migrations. Each CLI operation takes a single JSON object on stdin. The standalone sample and forecast work without a database.
+Select a household using `--db` or `PLANFI_DB`. A path opens a SQLite file. A PostgreSQL URL connects to the selected database and household. Each CLI operation takes a single JSON object on stdin. The standalone sample and forecast work without a database.
 
 ```sh
 echo '{"date":"2024-02-01","amount":{"currency":"USD","amount":"1000.05"}}' |

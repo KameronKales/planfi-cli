@@ -12,6 +12,9 @@ import (
 // Inspect opens one consistent read-only snapshot. It can also inspect the
 // original Budget format before a user chooses to upgrade it.
 func Inspect(ctx context.Context, path string, inspect func(*sql.Tx, int) error) error {
+	if !sqliteEnabled {
+		return errNoSQLite
+	}
 	absolute, err := Path(path)
 	if err != nil {
 		return err
@@ -69,6 +72,9 @@ type Verification struct {
 }
 
 func Verify(ctx context.Context, path string) (Verification, error) {
+	if Scheme(path) != "" {
+		return VerifyStore(ctx, path)
+	}
 	absolute, err := Path(path)
 	if err != nil {
 		return Verification{}, err
@@ -118,6 +124,12 @@ func Verify(ctx context.Context, path string) (Verification, error) {
 // Backup snapshots committed data, including data in a WAL. Verify the completed
 // snapshot before publishing it under the requested, previously unused name.
 func Backup(ctx context.Context, source, destination string) (Verification, error) {
+	if !sqliteEnabled {
+		return Verification{}, errNoSQLite
+	}
+	if Scheme(destination) != "" {
+		return Verification{}, errors.New("backup requires a new local file; use data copy to move between stores")
+	}
 	src, err := Path(source)
 	if err != nil {
 		return Verification{}, err
@@ -133,10 +145,11 @@ func Backup(ctx context.Context, source, destination string) (Verification, erro
 	}
 	// Check the source identity before copying anything; verification of the
 	// completed backup below also detects changes during setup.
-	if err = Inspect(ctx, src, func(*sql.Tx, int) error { return nil }); err != nil {
-		return Verification{}, err
+	if Scheme(src) == "" {
+		if err = Inspect(ctx, src, func(*sql.Tx, int) error { return nil }); err != nil {
+			return Verification{}, err
+		}
 	}
-
 	stage, err := os.MkdirTemp(filepath.Dir(dest), ".planfi-backup-*")
 	if err != nil {
 		return Verification{}, err
@@ -151,13 +164,19 @@ func Backup(ctx context.Context, source, destination string) (Verification, erro
 	if err = protectBackup(file); err != nil {
 		return Verification{}, fmt.Errorf("protect backup: %w", err)
 	}
-	db, err := connect(src, true)
-	if err != nil {
-		return Verification{}, err
-	}
-	defer db.Close()
-	if _, err = db.ExecContext(ctx, "VACUUM INTO ?", tmp); err != nil {
-		return Verification{}, fmt.Errorf("snapshot database: %w", err)
+	if Scheme(src) != "" {
+		if err := Copy(ctx, src, tmp); err != nil {
+			return Verification{}, err
+		}
+	} else {
+		db, err := connect(src, true)
+		if err != nil {
+			return Verification{}, err
+		}
+		defer db.Close()
+		if _, err = db.ExecContext(ctx, "VACUUM INTO ?", tmp); err != nil {
+			return Verification{}, fmt.Errorf("snapshot database: %w", err)
+		}
 	}
 	if err = file.Sync(); err != nil {
 		return Verification{}, err

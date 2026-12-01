@@ -1,7 +1,6 @@
 package invest
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 type reviewTransfer struct {
@@ -25,34 +25,32 @@ type reviewTransfer struct {
 
 // A scenario stores current balances. Subsequent posted transfers or statement
 // reconciliations cannot safely be unwound to invent a historical balance.
-func reviewLedger(tx *sql.Tx, r *review) error {
-	var latest sql.NullString
-	if err := tx.QueryRow(`SELECT max(d) FROM (SELECT max(posted_on) d FROM account_transfer WHERE scenario_id=? UNION ALL SELECT max(as_of) FROM brokerage_statement WHERE scenario_id=?)`, r.Scenario, r.Scenario).Scan(&latest); err != nil {
-		return err
-	}
-	if latest.Valid && latest.String > r.AsOf {
-		return fmt.Errorf("the scenario includes an account posting dated %s after the review date; reopen a saved review with -show", latest.String)
-	}
-	var data string
-	err := tx.QueryRow("SELECT statement_json FROM brokerage_statement WHERE scenario_id=? AND as_of<=? ORDER BY as_of DESC LIMIT 1", r.Scenario, r.AsOf).Scan(&data)
-	if err == nil {
-		r.Statement = json.RawMessage(data)
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	rows, err := tx.Query("SELECT id,posted_on,from_account,to_account,amount_cents FROM account_transfer WHERE scenario_id=? AND posted_on>? AND posted_on<=? ORDER BY posted_on,id", r.Scenario, r.Previous, r.AsOf)
+func reviewLedger(tx storage.Reader, r *review) error {
+	statement, transfer, err := postingDates(tx, r.Scenario)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var t reviewTransfer
-		if err := rows.Scan(&t.ID, &t.Date, &t.From, &t.To, &t.Cents); err != nil {
+	latest := max(statement, transfer)
+	if latest > r.AsOf {
+		return fmt.Errorf("the scenario includes an account posting dated %s after the review date; reopen a saved review with -show", latest)
+	}
+	if statement != "" {
+		st, err := storage.Get[storage.Statement](tx, storage.K("statement", r.Scenario, statement))
+		if err != nil {
 			return err
 		}
-		r.Transfers = append(r.Transfers, t)
+		r.Statement = json.RawMessage(st.JSON)
 	}
-	return rows.Err()
+	list, err := transfers(tx, r.Scenario)
+	if err != nil {
+		return err
+	}
+	for _, t := range list {
+		if t.Date > r.Previous && t.Date <= r.AsOf {
+			r.Transfers = append(r.Transfers, reviewTransfer{t.ID, t.Date, t.From, t.To, t.Amount})
+		}
+	}
+	return nil
 }
 
 func signedUSD(n float64) string {
@@ -221,7 +219,7 @@ func changedPaths(path string, a, b any, out *[]string) {
 
 // Compare actual opening values with the projection stored at the last review.
 // Only complete model months are compared; dates at two month ends align.
-func compareExpected(tx *sql.Tx, p review, r *review) error {
+func compareExpected(tx storage.Reader, p review, r *review) error {
 	then, _ := time.Parse(time.DateOnly, p.AsOf)
 	now, _ := time.Parse(time.DateOnly, r.AsOf)
 	m := (now.Year()-then.Year())*12 + int(now.Month()-then.Month())
@@ -238,8 +236,9 @@ func compareExpected(tx *sql.Tx, p review, r *review) error {
 	if m > horizon.Years*12 {
 		return nil
 	}
-	var raw []byte
-	if err := tx.QueryRow("SELECT payload FROM review_dataset WHERE digest=?", p.HistoryDigest).Scan(&raw); err != nil {
+	dataset, err := storage.Get[storage.Dataset](tx, storage.K("dataset", p.HistoryDigest))
+	raw := dataset.Payload
+	if err != nil {
 		return err
 	}
 	if digest(raw) != p.HistoryDigest {

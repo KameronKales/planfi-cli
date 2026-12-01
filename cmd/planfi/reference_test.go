@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KameronKales/planfi-cli/cli"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/quotes"
 )
@@ -179,7 +180,7 @@ func TestForegroundQuoteWatchRetriesAndStops(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	out := &cancelOnOutput{cancel: cancel}
-	if err := run(ctx, []string{"data", "quotes", "-provider", "json", "-url", s.URL, "-symbols", "SYNA", "-watch", "1s"}, nil, out); err != nil {
+	if err := cli.Run(ctx, []string{"data", "quotes", "-provider", "json", "-url", s.URL, "-symbols", "SYNA", "-watch", "1s"}, nil, out); err != nil {
 		t.Fatal(err)
 	}
 	if attempts.Load() != 2 || ctx.Err() != context.Canceled {
@@ -193,7 +194,7 @@ func TestForegroundQuoteWatchRetriesAndStops(t *testing.T) {
 	if len(prices) != 1 || prices[0].Price != 88 {
 		t.Fatal(prices)
 	}
-	if err := run(ctx, []string{"data", "quotes", "-provider", "json", "-url", s.URL, "-symbols", "SYNA", "-watch", "1s"}, nil, io.Discard); err != nil {
+	if err := cli.Run(ctx, []string{"data", "quotes", "-provider", "json", "-url", s.URL, "-symbols", "SYNA", "-watch", "1s"}, nil, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if attempts.Load() != 2 {

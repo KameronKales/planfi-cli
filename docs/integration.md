@@ -22,7 +22,7 @@ When launching a guided session from a frontend that supplies input and output s
 
 ## Existing detailed CLI reports
 
-Use `planfi` in the examples below when it is on your PATH. Launch the matching platform binary as a subprocess. Pass arguments as an array, put `--json` before the command, and use `--db FILE` to choose your application’s database. Use a different database path per household. The binary handles the SQLite schema and upgrades.
+Use `planfi` in the examples below when it is on your PATH. Launch the matching platform binary as a subprocess. Pass arguments as an array, put `--json` before the command, and use `--db FILE` to choose your application’s database. A path selects SQLite. A PostgreSQL URL selects a server and can specify a household within its database. The binary handles the storage schema. [Household stores](storage.md)
 
 ```sh
 planfi --json version

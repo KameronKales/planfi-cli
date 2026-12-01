@@ -2,9 +2,10 @@ package budget
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"time"
+
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 // CashObservation is the dated Budget balance selected by an Invest scenario.
@@ -14,16 +15,16 @@ type CashObservation struct {
 	Cents int64
 }
 
-func CashAt(tx *sql.Tx, selector string, now time.Time) (CashObservation, error) {
+func CashAt(tx storage.Reader, selector string, now time.Time) (CashObservation, error) {
 	return cashAt(tx, selector, now, "")
 }
 
 // CashForReview selects the most recent eligible close for a dated review.
-func CashForReview(tx *sql.Tx, selector string, asOf time.Time) (CashObservation, error) {
+func CashForReview(tx storage.Reader, selector string, asOf time.Time) (CashObservation, error) {
 	return cashAt(tx, selector, asOf, asOf.Format(time.DateOnly))
 }
 
-func cashAt(tx *sql.Tx, selector string, now time.Time, cutoff string) (CashObservation, error) {
+func cashAt(tx storage.Reader, selector string, now time.Time, cutoff string) (CashObservation, error) {
 	p, err := (store{tx}).load(context.Background())
 	if err != nil {
 		return CashObservation{}, err

@@ -2,8 +2,9 @@ package budget
 
 import (
 	"context"
-	"database/sql"
 	"errors"
+
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 // Transfer is one protected, signed cash leg in the Budget forecast and audit log.
@@ -15,7 +16,7 @@ type Transfer struct {
 }
 
 // PostTransfer participates in the caller's transaction with the matching brokerage leg.
-func PostTransfer(tx *sql.Tx, t Transfer) error {
+func PostTransfer(tx storage.Writer, t Transfer) error {
 	s := store{tx}
 	p, err := s.load(context.Background())
 	if err != nil {

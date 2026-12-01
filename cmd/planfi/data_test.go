@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/KameronKales/planfi-cli/cli"
 )
 
 type cliTest struct {
@@ -25,7 +27,7 @@ func isolatedCLI(t *testing.T) cliTest {
 }
 func (c cliTest) call(body string, args ...string) (string, error) {
 	var out bytes.Buffer
-	err := run(context.Background(), args, strings.NewReader(body), &out)
+	err := cli.Run(context.Background(), args, strings.NewReader(body), &out)
 	return out.String(), err
 }
 func (c cliTest) must(body string, args ...string) string {

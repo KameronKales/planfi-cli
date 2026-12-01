@@ -1,8 +1,63 @@
-# Local data and migration
+# Household stores, backups and migration
 
-New installations store Invest scenarios, quotes, Budget records and Budget change history in `planfi/planfi.sqlite` under the operating system’s user configuration directory. If the new file is absent and the previous default `budget/budget.sqlite` exists, both apps use and upgrade that database in place. Run `planfi data list` to see the active path and schema version.
+By default, new installations store Invest scenarios, quotes, Budget records and Budget change history in `planfi/planfi.sqlite` under the operating system’s user configuration directory. If the new file is absent and the previous default `budget/budget.sqlite` exists, both apps use and upgrade that database in place. Run `planfi data list` to see the active path and schema version.
 
 Set `PLANFI_DB` to choose a shared database for all commands, or pass `-db FILE` immediately after `data`, `invest` or `budget`. If you previously used a custom Budget path, continue selecting it with either option.
+
+## Choose a household store
+
+SQLite is the zero-setup default. A file path selects SQLite. A `postgres://` or `postgresql://` URL selects PostgreSQL in the same binary. The planning inputs, USD results and CLI commands are the same for both. Only operations that use the selected household connect to it.
+
+For PostgreSQL, supply an existing database and credentials through your environment. The first household write or `planning.Open` initializes the `planfi` schema, so the provisioning role needs permission to create a schema in that database. The application role needs schema usage and read/write access to the PlanFi tables. PostgreSQL connection options, including TLS verification, pass through to the driver. Supply `PGPASSWORD` from your application's secret manager or use standard PostgreSQL authentication. The URL below shows an example host and database.
+
+```sh
+export PLANFI_DB='postgresql://planfi@db.example.org/finance?sslmode=verify-full&household=sample'
+echo '{"date":"2024-02-01","amount":{"currency":"USD","amount":"1100.07"}}' |
+  planfi --json ops set-opening-cash
+echo '{"month":"2024-02"}' | planfi --json ops budget-month
+```
+
+PostgreSQL stores each logical record in an indexed row. The optional `household` parameter selects a separate household inside the same database and defaults to `default`. Reads see one consistent snapshot and conflicting updates serialize per household. Applications control authorization to select a household. PostgreSQL roles with direct table access can see the rows their database grants allow.
+
+### Move an existing household
+
+Use `data copy` with an empty destination. The following command reads the existing SQLite file and writes its records to the PostgreSQL household already selected in `PLANFI_DB`.
+
+```sh
+PLANFI_DEST_DB="$PLANFI_DB" planfi --db household.sqlite data copy
+planfi data verify
+```
+
+The source stays intact. The copy preserves scenario revisions, Budget history, cash links, price observations, imported originals, transfers, and saved reviews with their frozen datasets. A failed copy rolls back all financial records at the destination. To move back to a file, run `planfi data copy new-household.sqlite`. To create a verified local backup from either backend, run `planfi data backup backup.sqlite`. PostgreSQL verification reads the household and reports logical record counts. SQLite file verification also checks database integrity and foreign keys.
+
+### Supply your own Go store
+
+Implement the version 1 `household.Store` interface. Each store represents one household. Its `View` method supplies a snapshot reader. Its `Update` method supplies an atomic, isolated writer. The adapter handles keyed bytes, prefix scans and transactions. PlanFi owns the record formats, migrations of financial data, validation, forecasts and accounting. New collections use the same operations.
+
+```go
+s := memory.New() // github.com/KameronKales/planfi-cli/household/memory
+h, err := planning.WithStore(s)
+if err != nil {
+    return err
+}
+defer h.Close()
+month, err := h.MonthlyBudget(ctx, "2024-02")
+```
+
+Pass your adapter instance in place of `s`. The household takes ownership of closing it. Test your implementation with `storetest.Run(t, isolatedStore)` from `github.com/KameronKales/planfi-cli/household/storetest`. The in-memory adapter is a complete non-SQL reference implementation. If your application uses PostgreSQL or another adapter exclusively, build it with `go build -tags planfi_nosqlite` to leave the SQLite driver out of the executable. The same tag works with `./cmd/planfi`. Use the standard binary for SQLite files and SQLite-format backups. For the supplied persistent adapters, use `planning.Open(ctx, target)`.
+
+To ship the standard CLI with a third-party adapter, register its opener in a small Go main and delegate to the public entry point. Your opener receives the caller's context and full URL and returns a new handle for that household. The stock binary includes SQLite and PostgreSQL.
+
+```go
+func main() {
+    if err := planning.RegisterStore("mydb", myadapter.Open); err != nil {
+        log.Fatal(err)
+    }
+    os.Exit(cli.Main()) // github.com/KameronKales/planfi-cli/cli
+}
+```
+
+Call that build with `PLANFI_DB=mydb://example`. Embedded applications can also call `cli.Run(ctx, args, stdin, stdout)` or use the typed Go library directly.
 
 ## Bring over existing data
 
@@ -39,7 +94,7 @@ Backup captures committed transactions from both apps, including any SQLite writ
 
 Verification opens the specified file read-only and checks its PlanFi identity, schema version, SQLite integrity and foreign keys. The JSON result includes record counts for comparison with the backup receipt. A missing file exits with an error. To resume from a backup, make a working copy and select that copy with `PLANFI_DB` or `-db FILE`.
 
-## Schema
+## SQLite schema
 
 The binary applies ordered SQL migrations in a transaction and records the current version in SQLite’s `user_version`. It checks the PlanFi application ID and recognizes the previous unversioned Budget schema. The migration preserves Budget revision IDs and history cursors.
 
