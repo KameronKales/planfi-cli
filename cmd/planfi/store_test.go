@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -215,5 +216,97 @@ func TestPostgresHouseholdIsolation(t *testing.T) {
 	again, err := a.MonthlyBudget(t.Context(), "2024-01")
 	if v, k := again.Closing.Value(); err != nil || !k || v.Cents() != 12345 {
 		t.Fatal(again, err)
+	}
+}
+
+func TestWithoutSQLite(t *testing.T) {
+	for _, target := range []string{"memory", "postgres"} {
+		t.Run(target, func(t *testing.T) {
+			ctx := t.Context()
+			var h *planning.Household
+			var err error
+			if target == "postgres" {
+				h, err = planning.Open(ctx, disposablePostgres(t))
+			} else {
+				h, err = planning.WithStore(memory.New())
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+			if _, err := h.SetOpeningCash(ctx, "2024-02-01", planning.USDFromCents(10007), ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.CreateScenario(ctx, "independent", testPlan()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.Forecast(ctx, "independent", 1); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+type interruptedCopy struct {
+	borrowed
+	fail bool
+}
+
+func (s *interruptedCopy) Update(ctx context.Context, fn func(household.Writer) error) error {
+	return s.Store.Update(ctx, func(w household.Writer) error {
+		if s.fail {
+			return fn(&limitedWriter{Writer: w, remaining: 130})
+		}
+		return fn(w)
+	})
+}
+
+type limitedWriter struct {
+	household.Writer
+	remaining int
+}
+
+func (w *limitedWriter) Put(k household.Key, v []byte) error {
+	if w.remaining == 0 {
+		return errors.New("simulated storage failure")
+	}
+	w.remaining--
+	return w.Writer.Put(k, v)
+}
+
+func TestCopyRollbackAcrossPages(t *testing.T) {
+	c := isolatedCLI(t)
+	prices := map[string]int{}
+	for i := 0; i < 200; i++ {
+		prices[fmt.Sprintf("S%03d", i)] = i + 1
+	}
+	raw, err := json.Marshal(prices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(c.dir, "prices.json")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.must("", "data", "migrate", "-prices", path)
+	store := memory.New()
+	defer store.Close()
+	dest := &interruptedCopy{borrowed: borrowed{store}, fail: true}
+	var suffix [6]byte
+	rand.Read(suffix[:])
+	scheme := "paged" + hex.EncodeToString(suffix[:])
+	if err := planning.RegisterStore(scheme, func(context.Context, string) (household.Store, error) { return dest, nil }); err != nil {
+		t.Fatal(err)
+	}
+	target := scheme + "://household"
+	if _, err := c.call("", "data", "copy", target); err == nil || !strings.Contains(err.Error(), "simulated storage failure") {
+		t.Fatal("expected destination failure", err)
+	}
+	dest.fail = false
+	c.must("", "data", "copy", target)
+	t.Setenv("PLANFI_DB", target)
+	verified := operationResult(t, c, "", "data", "verify")
+	if got := field[map[string]int](t, verified, "records")["quote"]; got != len(prices) {
+		t.Fatalf("copied %d of %d quotes", got, len(prices))
 	}
 }

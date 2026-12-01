@@ -155,6 +155,8 @@ internal/storage/private_windows.go
 internal/storage/records.go
 internal/storage/scenario.go
 internal/storage/sql_records.go
+internal/storage/sqlite_disabled.go
+internal/storage/sqlite_enabled.go
 internal/validation/fields.go
 internal/validation/schemas.json
 internal/validation/validation.go

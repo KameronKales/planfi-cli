@@ -61,7 +61,7 @@ parse:
 			machine = true
 		case arg == "--db" || arg == "-db":
 			if len(args) < 2 || args[1] == "" {
-				parseErr = errors.New("--db requires a database path")
+				parseErr = errors.New("--db requires a household path or URL")
 				break parse
 			}
 			o.path = args[1]
@@ -69,7 +69,7 @@ parse:
 		case strings.HasPrefix(arg, "--db="):
 			o.path = strings.TrimPrefix(arg, "--db=")
 			if o.path == "" {
-				parseErr = errors.New("--db requires a database path")
+				parseErr = errors.New("--db requires a household path or URL")
 			}
 		case arg == "--":
 			args = args[1:]
@@ -93,8 +93,11 @@ parse:
 	return o, args, parseErr
 }
 
-// Run executes a command using caller-provided streams.
+// Run executes a command using caller-provided streams. A nil input is an empty stream.
 func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
+	if in == nil {
+		in = strings.NewReader("")
+	}
 	o, args, err := globalOptions(args)
 	if o.mode != cli.JSON {
 		if err != nil {

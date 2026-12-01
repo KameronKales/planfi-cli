@@ -44,7 +44,7 @@ defer h.Close()
 month, err := h.MonthlyBudget(ctx, "2024-02")
 ```
 
-Pass your adapter instance in place of `s`. The household takes ownership of closing it. Test your implementation with `storetest.Run(t, isolatedStore)` from `github.com/KameronKales/planfi-cli/household/storetest`. The in-memory adapter is a complete non-SQL reference implementation. For the supplied persistent adapters, use `planning.Open(ctx, target)`.
+Pass your adapter instance in place of `s`. The household takes ownership of closing it. Test your implementation with `storetest.Run(t, isolatedStore)` from `github.com/KameronKales/planfi-cli/household/storetest`. The in-memory adapter is a complete non-SQL reference implementation. If your application uses PostgreSQL or another adapter exclusively, build it with `go build -tags planfi_nosqlite` to leave the SQLite driver out of the executable. The same tag works with `./cmd/planfi`. Use the standard binary for SQLite files and SQLite-format backups. For the supplied persistent adapters, use `planning.Open(ctx, target)`.
 
 To ship the standard CLI with a third-party adapter, register its opener in a small Go main and delegate to the public entry point. Your opener receives the caller's context and full URL and returns a new handle for that household. The stock binary includes SQLite and PostgreSQL.
 

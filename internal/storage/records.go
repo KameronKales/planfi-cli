@@ -64,7 +64,7 @@ var openers = struct {
 }{m: map[string]Opener{"postgres": postgres.Open, "postgresql": postgres.Open}}
 
 func Register(scheme string, open Opener) error {
-	if scheme == "" || strings.Trim(scheme, "abcdefghijklmnopqrstuvwxyz0123456789+-.") != "" || scheme[0] < 'a' || scheme[0] > 'z' || open == nil {
+	if !validScheme(scheme) || open == nil {
 		return errors.New("invalid store scheme or opener")
 	}
 	openers.Lock()
@@ -81,10 +81,14 @@ func Target(target string) string {
 	}
 	return target
 }
+func validScheme(s string) bool {
+	return s != "" && s[0] >= 'a' && s[0] <= 'z' && strings.Trim(s, "abcdefghijklmnopqrstuvwxyz0123456789+-.") == ""
+}
 func Scheme(target string) string {
 	s, _, ok := strings.Cut(Target(target), "://")
-	if ok {
-		return strings.ToLower(s)
+	s = strings.ToLower(s)
+	if ok && validScheme(s) {
+		return s
 	}
 	return ""
 }

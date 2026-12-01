@@ -12,6 +12,9 @@ import (
 // Inspect opens one consistent read-only snapshot. It can also inspect the
 // original Budget format before a user chooses to upgrade it.
 func Inspect(ctx context.Context, path string, inspect func(*sql.Tx, int) error) error {
+	if !sqliteEnabled {
+		return errNoSQLite
+	}
 	absolute, err := Path(path)
 	if err != nil {
 		return err
@@ -121,6 +124,9 @@ func Verify(ctx context.Context, path string) (Verification, error) {
 // Backup snapshots committed data, including data in a WAL. Verify the completed
 // snapshot before publishing it under the requested, previously unused name.
 func Backup(ctx context.Context, source, destination string) (Verification, error) {
+	if !sqliteEnabled {
+		return Verification{}, errNoSQLite
+	}
 	if Scheme(destination) != "" {
 		return Verification{}, errors.New("backup requires a new local file; use data copy to move between stores")
 	}

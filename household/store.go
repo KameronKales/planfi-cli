@@ -13,7 +13,7 @@ const Version = 1
 // ErrNotFound identifies a missing key.
 var ErrNotFound = errors.New("household record not found")
 
-// Key identifies a value inside a versioned collection. Components are UTF-8 strings without NUL. Empty components are valid.
+// Key identifies a value inside a versioned collection. Keys have one or more parts. Components are UTF-8 strings without NUL. Empty components are valid.
 type Key struct {
 	Collection string
 	Parts      []string
@@ -37,10 +37,13 @@ type ScanOptions struct {
 // Reader provides point reads and prefix scans. Scan matches whole key components,
 // orders keys lexicographically by UTF-8 bytes and returns an empty slice on no matches.
 // A positive limit caps the results; zero means unlimited. Reverse changes sort order.
+// Get returns an owned copy or an error matching ErrNotFound.
 type Reader interface {
 	Get(Key) ([]byte, error)
 	Scan(collection string, options ScanOptions) ([]Record, error)
 }
+
+// Writer replaces or inserts a value with Put. It retains its own copy of the supplied bytes.
 type Writer interface {
 	Reader
 	Put(Key, []byte) error

@@ -11,8 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	_ "modernc.org/sqlite"
 )
 
 //go:embed 001.sql
@@ -31,6 +29,8 @@ var schemaV4 string
 var schemaV5 string
 
 var migrations = [...]string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5}
+
+var errNoSQLite = errors.New("this build omits SQLite; select a registered household store or use the standard binary for SQLite files")
 
 const applicationID = 0x504c4649 // PLFI
 const Version = len(migrations)
@@ -63,6 +63,9 @@ func Path(path string) (string, error) {
 }
 
 func Open(ctx context.Context, path string) (*sql.DB, error) {
+	if !sqliteEnabled {
+		return nil, errNoSQLite
+	}
 	if Scheme(path) != "" {
 		return nil, errors.New("a SQLite file path is required")
 	}
