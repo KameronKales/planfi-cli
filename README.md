@@ -4,7 +4,7 @@ One offline executable includes two financial planning apps. **Invest** models i
 
 ## Run
 
-Extract the archive for your operating system and processor. Open a terminal in that folder and run `./planfi` for the welcome menu. On Windows, run `.\planfi.exe`. To go directly to either app, use the commands below.
+Download the ZIP for your operating system and processor from [GitHub Releases](https://github.com/KameronKales/planfi-cli/releases) and extract it. Open a terminal in that folder and run `./planfi` for the welcome menu. On Windows, run `.\planfi.exe`. To go directly to either app, use the commands below.
 
 ```sh
 ./planfi invest

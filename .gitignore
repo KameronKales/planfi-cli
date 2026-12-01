@@ -22,3 +22,9 @@ __pycache__/
 !/examples/rentals.json
 !/internal/specialist/tax-rules-2026.json
 !/testdata/tax-conformance.json
+
+/node_modules/
+!/package.json
+!/package-lock.json
+!/.changeset/config.json
+!/.changeset/pre.json

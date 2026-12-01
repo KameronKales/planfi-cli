@@ -1,0 +1,8 @@
+{
+  "mode": "pre",
+  "tag": "rc",
+  "initialVersions": {
+    "planfi-cli": "0.1.0-rc.4"
+  },
+  "changesets": []
+}

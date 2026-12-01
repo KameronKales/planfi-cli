@@ -1,0 +1,12 @@
+{
+  "name": "planfi-cli",
+  "version": "0.1.0-rc.4",
+  "private": true,
+  "scripts": {
+    "changeset": "changeset",
+    "version:cli": "changeset version && node scripts/sync-version.cjs && npm install --package-lock-only --ignore-scripts --no-audit --no-fund"
+  },
+  "devDependencies": {
+    "@changesets/cli": "2.31.1"
+  }
+}

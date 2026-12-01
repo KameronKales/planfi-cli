@@ -2,6 +2,12 @@
 
 The source ZIP includes the complete CLI, its dependency checksums, tests, release scripts, and the list of files included in distribution. Extract the source archive and enter the `planfi` directory.
 
+## Release on GitHub
+
+Merge a change with its changeset into `main`. The Changesets workflow opens or updates a release pull request with the next version, changelog, package lock and embedded CLI version. Merge that pull request to start the Release CLI workflow. It tests, builds, verifies and publishes six binary ZIPs, the manifest-selected source ZIP and `SHA256SUMS` on the repository’s Releases page. Releases of a private repository follow repository access. Node.js is used for release maintenance. The CLI runs as a standalone Go executable.
+
+The initial release channel is `rc`. Changesets increments the release candidate and GitHub marks it as a prerelease. To move to stable, run `npm exec -- changeset pre exit` and merge the changed prerelease state. Review the stable version pull request it generates. Retry a failed release from its original Actions run to use the same commit.
+
 ## Build all six targets
 
 Use Python 3.9 or later and the exact Go patch version in `go.mod`. Go needs access to the dependencies pinned in `go.sum` during the first source build. A populated module cache supports offline rebuilding with `GOPROXY=off`. The runtime executable needs only the extracted binary.
