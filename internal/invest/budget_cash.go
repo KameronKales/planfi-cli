@@ -82,7 +82,7 @@ func applyCash(tx storage.Reader, s *storage.Scenario, selector string, obs budg
 		}
 	}
 	if cash == nil {
-		cash = map[string]json.RawMessage{}
+		cash = zeroCashAccount()
 	}
 	cash["initialValue"] = json.RawMessage(cashAmount(obs.Cents))
 	evidence := cashObservation{Selector: selector, Kind: obs.Kind, AsOf: obs.AsOf, Cents: obs.Cents}

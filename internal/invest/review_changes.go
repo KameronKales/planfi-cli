@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"math"
 	"reflect"
 	"sort"
@@ -229,11 +230,11 @@ func compareExpected(tx storage.Reader, p review, r *review) error {
 	if m <= 0 || p.EngineVersion != r.EngineVersion || p.RulesVersion != r.RulesVersion {
 		return nil
 	}
-	var horizon struct{ Years int }
-	if err := json.Unmarshal(p.Input, &horizon); err != nil {
+	horizon, err := planMonths(p.Input)
+	if err != nil {
 		return err
 	}
-	if m > horizon.Years*12 {
+	if m > horizon {
 		return nil
 	}
 	dataset, err := storage.Get[storage.Dataset](tx, storage.K("dataset", p.HistoryDigest))
@@ -248,7 +249,7 @@ func compareExpected(tx storage.Reader, p review, r *review) error {
 	if err != nil {
 		return err
 	}
-	forecast, err := engine.Forecast(p.Input, true, m, false, h)
+	forecast, err := engine.Project(planwire.Projection{Numeric: p.Input, Reported: p.Input}, true, m, false, h)
 	if err != nil {
 		return err
 	}

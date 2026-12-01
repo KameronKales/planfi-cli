@@ -4,14 +4,14 @@
     "retirementAge": 65,
     "years": 1,
     "lifeExpectancy": 80,
-    "annualSpending": {
+    "desiredAnnualSpend": {
       "currency": "USD",
       "amount": "12000.00"
     },
-    "withdrawalRate": 0.04,
+    "safeWithdrawalRate": 0.04,
     "inflationRate": 0,
     "stocks": {
-      "initial": {
+      "initialValue": {
         "currency": "USD",
         "amount": "10000.00"
       },
@@ -19,10 +19,10 @@
         "currency": "USD",
         "amount": "0.00"
       },
-      "annualGrowthRate": 0
+      "annualAppreciationRate": 0
     },
     "cash": {
-      "initial": {
+      "initialValue": {
         "currency": "USD",
         "amount": "5000.00"
       },
@@ -30,15 +30,7 @@
         "currency": "USD",
         "amount": "0.00"
       },
-      "annualGrowthRate": 0
-    },
-    "pension": {
-      "startAge": 65,
-      "monthly": {
-        "currency": "USD",
-        "amount": "500.25"
-      },
-      "annualCOLA": 0
+      "annualAppreciationRate": 0
     },
     "debts": [
       {
@@ -47,28 +39,49 @@
           "currency": "USD",
           "amount": "1200.00"
         },
-        "minimumPayment": {
+        "minPayment": {
           "currency": "USD",
           "amount": "100.00"
         },
-        "apr": 0
+        "rate": 0,
+        "extraPayment": {
+          "currency": "USD",
+          "amount": "0.00"
+        }
       }
     ],
-    "properties": [
+    "guaranteedIncome": {
+      "mode": "pension",
+      "pensionStartAge": 65,
+      "pensionMonthly": {
+        "currency": "USD",
+        "amount": "500.25"
+      },
+      "pensionCola": 0
+    },
+    "realEstate": [
       {
         "name": "Home",
-        "value": {
+        "initialValue": {
           "currency": "USD",
           "amount": "200000.00"
         },
-        "annualGrowthRate": 0,
+        "annualAppreciationRate": 0,
         "mortgage": {
           "principal": {
             "currency": "USD",
             "amount": "12000.00"
           },
-          "apr": 0,
-          "remainingYears": 10
+          "annualInterestRate": 0,
+          "years": 10,
+          "extraMonthlyPayment": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        },
+        "rentalIncome": {
+          "currency": "USD",
+          "amount": "0.00"
         }
       }
     ]

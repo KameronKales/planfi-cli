@@ -19,10 +19,10 @@ func main() {
 
 func example(ctx context.Context) error {
 	plan := planning.Plan{
-		Age: 40, RetirementAge: 65, LifeExpectancy: 90, Years: 30,
-		AnnualSpending: planning.USDFromCents(3600000), WithdrawalRate: 0.04, InflationRate: 0.02,
-		Stocks: planning.Account{Initial: planning.USDFromCents(2500000), MonthlyContribution: planning.USDFromCents(30000), AnnualGrowthRate: 0.05},
-		Cash:   planning.Account{Initial: planning.USDFromCents(500000), MonthlyContribution: planning.USDFromCents(10000), AnnualGrowthRate: 0.01},
+		Age: new(40.0), RetirementAge: new(65.0), LifeExpectancy: new(90.0), Years: 30,
+		DesiredAnnualSpend: new(planning.USDFromCents(3600000)), SafeWithdrawalRate: new(0.04), InflationRate: new(0.02),
+		Stocks: planning.Stocks{InitialValue: planning.USDFromCents(2500000), MonthlyContribution: planning.USDFromCents(30000), AnnualAppreciationRate: 0.05},
+		Cash:   &planning.Cash{InitialValue: planning.USDFromCents(500000), MonthlyContribution: planning.USDFromCents(10000), AnnualAppreciationRate: 0.01},
 	}
 	rows, err := planning.Forecast(ctx, plan, 12)
 	if err != nil {

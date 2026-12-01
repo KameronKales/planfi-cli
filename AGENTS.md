@@ -15,6 +15,8 @@ go test ./...
 go vet ./...
 ```
 
+Use the complete Invest plan schema for plan inputs in Go, Invest commands and `ops`. The shared sample lives in `examples/plan.json`. Both forecast commands accept this document directly or inside a request with `plan` and `months`.
+
 The sample returns 13 rows. Month 0 opens at $30,000.00 and month 12 closes at $36,187.26. Run `go run ./examples/go-household` to exercise the public library with an in-memory household. Run `go test -race ./...` for changes to shared state or concurrent operations.
 
 ## Find the implementation
@@ -33,6 +35,8 @@ The sample returns 13 rows. Month 0 opens at $30,000.00 and month 12 closes at $
 3. Test an independently derived result at the public entry point. For a change spanning Budget and Invest, pass the same non-round dollar amount through a stored household, CLI JSON and the Go API. Check an invalid request as well.
 4. Keep financial calculations in the engine. Exercise a storage change with the memory, SQLite and PostgreSQL household tests in `cmd/planfi/store_test.go`. Set `PLANFI_TEST_POSTGRES` to run against a test server with database creation rights. For a SQLite schema upgrade, register the next ordered SQL migration in `internal/storage/db.go` and exercise an existing database in `internal/storage/db_test.go`. Invest can run independently of Budget.
 5. Update the relevant offline guide in `docs` and its runnable example when behavior changes. Add new distributable source files, test fixtures and docs to `release-files.txt`. Use the Changesets process in [CONTRIBUTING.md](CONTRIBUTING.md) for user-facing changes. For calculation changes, document the numerical impact and use the bump rules in [the release guide](docs/releases.md#calculation-compatibility).
+
+When changing Invest plan fields, update the validation schema and classify each new numeric path in `internal/planwire/units.tsv`. Run `go generate ./planning` to regenerate the Go model. The units test checks every numeric path in the schema, including nested arrays. Run `go test ./internal/planwire ./planning` before exercising the same saved plan through both CLI forecast commands.
 
 ## Focused checks
 

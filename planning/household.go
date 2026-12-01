@@ -12,12 +12,9 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/invest"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/storage"
-	"github.com/KameronKales/planfi-cli/internal/validation"
 )
-
-// ErrInvalidInput identifies a malformed or unsupported operation request.
-var ErrInvalidInput = contractjson.ErrInvalidInput
 
 // ErrScenarioExists identifies an attempt to create an existing scenario.
 var ErrScenarioExists = storage.ErrScenarioExists
@@ -77,20 +74,25 @@ func transaction[T any, Tx any](ctx context.Context, run func(context.Context, f
 
 // CreateScenario saves a new baseline. Reusing an existing ID returns an error.
 func (h *Household) CreateScenario(ctx context.Context, id string, plan Plan) error {
-	raw, err := plan.Document()
+	raw, err := plan.engineDocument()
 	if err != nil {
 		return err
 	}
-	return h.CreateScenarioDocument(ctx, id, raw)
+	return h.createEngineScenario(ctx, id, raw)
 }
 
-// CreateScenarioDocument preserves additional fields from a full PlanFi plan.
+// CreateScenarioDocument saves a scenario from the same canonical JSON used by Invest.
 func (h *Household) CreateScenarioDocument(ctx context.Context, id string, plan json.RawMessage) error {
+	raw, err := planwire.ToEngine(plan)
+	if err != nil {
+		return err
+	}
+	return h.createEngineScenario(ctx, id, raw)
+}
+
+func (h *Household) createEngineScenario(ctx context.Context, id string, plan json.RawMessage) error {
 	if strings.TrimSpace(id) == "" {
 		return contractjson.Invalid(errors.New("scenario ID is required"))
-	}
-	if _, err := validation.Parse("NetWorthInputSchema", plan); err != nil {
-		return err
 	}
 	_, err := transaction(ctx, h.db.Update, func(tx household.Writer) (struct{}, error) {
 		return struct{}{}, storage.Write(tx, storage.Scenario{ID: id, Input: plan}, id)

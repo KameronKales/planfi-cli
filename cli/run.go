@@ -19,6 +19,7 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/cli"
 	"github.com/KameronKales/planfi-cli/internal/invest"
 	"github.com/KameronKales/planfi-cli/internal/marketdata"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/planning"
 	"github.com/KameronKales/planfi-cli/quotes"
 )
@@ -220,11 +221,7 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 		if len(rest) > 0 && rest[0] == "budget" {
 			return budget.Demo(rest[1:], out, o.mode == cli.JSON)
 		}
-		var sample forecastRequest
-		if err := json.Unmarshal([]byte(samples.ForecastRequest()), &sample); err != nil {
-			return err
-		}
-		doc, err := sample.Plan.Document()
+		doc, err := planwire.ToEngine([]byte(samples.Plan))
 		if err != nil {
 			return err
 		}

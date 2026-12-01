@@ -15,13 +15,13 @@ Enter your age, retirement horizon, balances and contributions. Enter an annual 
 ## Change assumptions and compare scenarios
 
 ```sh
-planfi invest edit stocks.monthlyContribution 450
-planfi invest edit -as higher-saving stocks.monthlyContribution 600
+planfi invest edit stocks.monthlyContribution '{"currency":"USD","amount":"450.00"}'
+planfi invest edit -as higher-saving stocks.monthlyContribution '{"currency":"USD","amount":"600.00"}'
 planfi invest compare @default @higher-saving
 planfi invest forecast -monthly -months 24 @higher-saving
 ```
 
-The first edit updates your saved plan. The second creates an independent scenario from the assumptions used by the current forecast. If cash is linked to Budget, the new scenario freezes the amount and records its source and date. `-out FILE` does the same for a JSON file. Editing the linked scenario itself keeps its link. `@default` selects the scenario named default. A bare `@` selects the default or the only scenario. Use `planfi data list` to find imported IDs. Compare reports annual net worth and the difference over the years both plans cover. Use dotted paths for nested objects and zero-based array positions. Values are JSON. Use `planfi invest fields` to list top-level inputs. Use `planfi invest fields -search stocks` or `planfi invest fields -search earners.0` for nested paths, types, units and examples. `planfi invest fields -schema` prints the full JSON schema description. Monetary model inputs are US dollars. A growth rate of `0.05` means 5%.
+The first edit updates your saved plan. The second creates an independent scenario from the assumptions used by the current forecast. If cash is linked to Budget, the new scenario freezes the amount and records its source and date. `-out FILE` does the same for a JSON file. Editing the linked scenario itself keeps its link. `@default` selects the scenario named default. A bare `@` selects the default or the only scenario. Use `planfi data list` to find imported IDs. Compare reports annual net worth and the difference over the years both plans cover. Use dotted paths for nested objects and zero-based array positions. Values are JSON. Use `planfi invest fields` to list top-level inputs. Use `planfi invest fields -search stocks` or `planfi invest fields -search earners.0` for nested paths, types, units and examples. `planfi invest fields -schema` prints the full JSON schema description. Dollar balances use currency and a decimal string, for example `{"currency":"USD","amount":"450.00"}`. Annual account growth of `0.05` means 5%. The same plan file can be edited, forecast and sent to another application. [Sample input](../examples/plan.json)
 
 ## Compare retirement decisions
 

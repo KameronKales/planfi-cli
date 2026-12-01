@@ -76,9 +76,9 @@ planfi invest start -plan baseline
 planfi invest forecast @baseline
 ```
 
-A plain plan defaults to the ID `default`. Browser models retain their IDs and names. The converter verifies model inputs and preserves additional fields. A conflicting scenario ID or price rolls back the entire import. An identical file imported again for the same destination is skipped, including after you edit the imported scenario. To try the conversion on a new database, use `planfi data -db trial.sqlite migrate saved-plan.json`.
+The importer reads current plan documents and older Invest files with numeric dollar amounts. A plain plan defaults to the ID `default`. Browser models retain their IDs and names. The converter validates the recognized Invest fields for the live scenario. It archives the exact original bytes of each imported legacy plan and browser backup, including unknown extension values. The canonical plan accepts recognized fields only. An account amount that cannot be represented to the cent, such as `100.005`, fails the entire import. Supported unit prices retain subcent precision. A conflicting scenario ID or price rolls back the entire import. An identical file imported again for the same destination is skipped, including after you edit the imported scenario. To try the conversion on a new database, use `planfi data -db trial.sqlite migrate saved-plan.json`.
 
-An imported browser backup also keeps an exact copy of the original export, including snapshots, net worth history, properties and preferences. To export a scenario’s current effective inputs, run `planfi invest extract @baseline`. To recover the original browser export, run `planfi data original SHA256` using a hash from `planfi data list`. Both commands write to standard output.
+The archived browser export includes snapshots, net worth history, properties and preferences. To write the scenario’s effective inputs in the shared plan format, run `planfi invest extract @baseline > converted-plan.json` with a fresh filename. Run `planfi --json ops forecast < converted-plan.json` to check the opening balance and twelve-month result. To recover a legacy plan or browser backup byte for byte, run `planfi data original SHA256` with its hash from `planfi data list`. A database created by an earlier prerelease can contain unsupported extensions in its saved scenarios. Exporting one of those scenarios may report an unknown-field error.
 
 ## Back up both apps
 
@@ -107,6 +107,6 @@ The binary applies ordered SQL migrations in a transaction and records the curre
 | Account records | Schema version 5 records dated transfers and brokerage statements by scenario. |
 | Market snapshots | Schema version 3 stores the selected historical-return and rental overrides in `reference_data`, including provider and import time. A reset selects the embedded dataset. |
 | Cash sources | `cash_balance` exposes Budget opening cash and Invest’s independent cash assumptions in USD. From schema version 2, a scenario may also select a Budget cash source for projections. |
-| Imports | `import_receipt` records content hashes. `browser_backup` preserves complete browser exports. The `imported_net_worth` and `imported_check_in` views expose historical observations from those exports. |
+| Imports | `import_receipt` records content hashes. `browser_backup` preserves imported legacy plan files and complete browser exports. The `imported_net_worth` and `imported_check_in` views expose historical observations from those exports. |
 
 The calculator input definitions are embedded in the executable. The database holds saved household data. See the [Invest guide](invest.md) for monthly balance selection and linking.

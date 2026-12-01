@@ -5,6 +5,8 @@ import (
 	"math"
 	"strconv"
 	"testing"
+
+	"github.com/KameronKales/planfi-cli/planning"
 )
 
 type purchaseProjectionRow struct {
@@ -17,11 +19,15 @@ type purchaseProjectionRow struct {
 	} `json:"lifestyleGoalDetails"`
 }
 
-func purchaseFixture(age, stock, cash float64, goals ...map[string]any) map[string]any {
-	account := func(amount float64) map[string]any {
-		return map[string]any{"initialValue": amount, "annualAppreciationRate": 0, "monthlyContribution": 0}
+func purchaseDollars(dollars int64) planning.USD {
+	return planning.USDFromCents(dollars * 100)
+}
+
+func purchaseFixture(age float64, stock, cash int64, goals ...map[string]any) map[string]any {
+	account := func(amount int64) map[string]any {
+		return map[string]any{"initialValue": purchaseDollars(amount), "annualAppreciationRate": 0, "monthlyContribution": purchaseDollars(0)}
 	}
-	return map[string]any{"age": age, "retirementAge": 65, "years": 3, "lifeExpectancy": 90, "desiredAnnualSpend": 0, "safeWithdrawalRate": .04, "stocks": account(stock), "cash": account(cash), "familyGoals": map[string]any{"lifestyleGoals": goals}}
+	return map[string]any{"age": age, "retirementAge": 65, "years": 3, "lifeExpectancy": 90, "desiredAnnualSpend": purchaseDollars(0), "safeWithdrawalRate": .04, "stocks": account(stock), "cash": account(cash), "familyGoals": map[string]any{"lifestyleGoals": goals}}
 }
 
 func purchaseProjection(c cliTest, plan map[string]any, months int, advanced bool) []purchaseProjectionRow {
@@ -46,11 +52,11 @@ func purchaseProjection(c cliTest, plan map[string]any, months int, advanced boo
 func TestLifestyleFinancingAtPublicCLI(t *testing.T) {
 	for _, advanced := range []bool{false, true} {
 		c := isolatedCLI(t)
-		car := map[string]any{"type": "vehicle", "id": "car", "purchaseAge": 41, "totalCost": 20000, "downPayment": 2000, "tradeInValue": 0, "loanTermYears": 1, "loanRate": .12, "depreciationRate": 0, "annualInsuranceMaintenance": 0}
+		car := map[string]any{"type": "vehicle", "id": "car", "purchaseAge": 41, "totalCost": purchaseDollars(20000), "downPayment": purchaseDollars(2000), "tradeInValue": purchaseDollars(0), "loanTermYears": 1, "loanRate": .12, "depreciationRate": 0, "annualInsuranceMaintenance": purchaseDollars(0)}
 		for _, kind := range []string{"vehicle", "vacation_property"} {
 			goal := car
 			if kind == "vacation_property" {
-				goal = map[string]any{"type": kind, "id": "home", "purchaseAge": 41, "totalCost": 20000, "downPaymentSavings": 2000, "loanTermYears": 1, "loanRate": .12, "annualAppreciationRate": 0, "fixedCosts": 0, "grossRevenueBase": 0}
+				goal = map[string]any{"type": kind, "id": "home", "purchaseAge": 41, "totalCost": purchaseDollars(20000), "downPaymentSavings": purchaseDollars(2000), "loanTermYears": 1, "loanRate": .12, "annualAppreciationRate": 0, "fixedCosts": purchaseDollars(0), "grossRevenueBase": purchaseDollars(0)}
 			}
 			rows := purchaseProjection(c, purchaseFixture(40, 2000, 25000, goal), 24, advanced)
 			start, first, end := rows[12], rows[13], rows[24]
@@ -85,9 +91,9 @@ func TestLifestyleFinancingAtPublicCLI(t *testing.T) {
 func TestUnfundedLifestylePurchaseAtPublicCLI(t *testing.T) {
 	for _, advanced := range []bool{false, true} {
 		c := isolatedCLI(t)
-		boat := map[string]any{"type": "boat", "id": "boat", "totalCost": 100, "purchaseAge": 66, "annualRunningCosts": 120, "depreciationRate": 0}
+		boat := map[string]any{"type": "boat", "id": "boat", "totalCost": purchaseDollars(100), "purchaseAge": 66, "annualRunningCosts": purchaseDollars(120), "depreciationRate": 0}
 		plan := purchaseFixture(65, 1200, 0, boat)
-		plan["desiredAnnualSpend"] = 1200
+		plan["desiredAnnualSpend"] = purchaseDollars(1200)
 		rows := purchaseProjection(c, plan, 12, advanced)
 		end := rows[12]
 		if rows[11].Numeric.StockValue != 100 || end.Numeric.UnfundedRetirementSpending != 0 || end.Numeric.TotalNetWorth != 0 || end.Numeric.LifestyleGoalValue != 0 || end.Details[0].IsOwned {
@@ -96,7 +102,7 @@ func TestUnfundedLifestylePurchaseAtPublicCLI(t *testing.T) {
 		// $75 cannot buy the first $100 item; all $75 remains for the next
 		// $60 purchase. No costs from the skipped boat are posted next month.
 		boat["purchaseAge"] = 65
-		second := map[string]any{"type": "boat", "id": "second", "purchaseAge": 65, "totalCost": 60, "annualRunningCosts": 0, "depreciationRate": 0}
+		second := map[string]any{"type": "boat", "id": "second", "purchaseAge": 65, "totalCost": purchaseDollars(60), "annualRunningCosts": purchaseDollars(0), "depreciationRate": 0}
 		rows = purchaseProjection(c, purchaseFixture(65, 75, 200, boat, second), 1, advanced)
 		start := rows[0]
 		if start.Details[0].IsOwned || start.Details[0].BrokerageAvailableBefore != 75 || start.Details[0].PurchaseCashPaid != 0 || !start.Details[1].IsOwned || start.Details[1].PurchaseCashPaid != 60 || start.Numeric.StockValue != 15 || rows[1].Numeric.CashValue != 200 || start.Numeric.TotalNetWorth != 275 {

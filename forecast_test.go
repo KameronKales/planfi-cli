@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"math"
 	"math/rand"
 	"os"
@@ -23,7 +24,7 @@ func compareForecastPaths(t *testing.T, raw json.RawMessage, monthly bool, month
 		t.Fatal(err)
 	}
 	input := forecastObject(normalized.(map[string]any))
-	fast, err := Forecast(raw, monthly, months, true, history)
+	fast, err := Project(planwire.Projection{Numeric: raw, Reported: raw}, monthly, months, true, history)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +133,9 @@ func TestCashFlowsAtReportingBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	calculators := map[string]func(bool, int) (any, error){
-		"typed": func(monthly bool, months int) (any, error) { return Forecast(raw, monthly, months, false, History{}) },
+		"typed": func(monthly bool, months int) (any, error) {
+			return Project(planwire.Projection{Numeric: raw, Reported: raw}, monthly, months, false, History{})
+		},
 		"specialist": func(monthly bool, months int) (any, error) {
 			return generatedForecast(forecastObject(normalized.(map[string]any)), raw, monthly, months, false, History{})
 		},
@@ -213,7 +216,7 @@ func TestGoalAndRetirementPostingDates(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, monthly := range []bool{false, true} {
-		typed, err := Forecast(raw, monthly, 24, false, History{})
+		typed, err := Project(planwire.Projection{Numeric: raw, Reported: raw}, monthly, 24, false, History{})
 		if err != nil {
 			t.Fatal(err)
 		}

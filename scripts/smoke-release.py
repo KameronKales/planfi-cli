@@ -45,6 +45,7 @@ def main():
                     raise ValueError("Packaged math attribution is incomplete")
             exe.write_bytes(bundle.read(exe.name))
             forecast_example = Path(bundle.extract("examples/forecast.py", work))
+            sample_plan = json.loads(bundle.read("examples/plan.json"))
             for member in bundle.namelist():
                 if member.startswith("examples/financial-cases/"):
                     bundle.extract(member, work)
@@ -71,7 +72,7 @@ def main():
             result = subprocess.run([str(exe), *cmd], input=body, text=True, encoding="utf-8",
                                     cwd=home, env=env, capture_output=True, timeout=60)
             if result.returncode:
-                raise RuntimeError(f"{cmd[0]} exited {result.returncode}: {result.stderr.strip()}")
+                raise RuntimeError(f"{cmd} exited {result.returncode}: {result.stdout.strip()} {result.stderr.strip()}")
             return result.stdout
 
         subprocess.run([sys.executable, str(work / "examples/financial-cases/verify.py"), str(exe)],
@@ -133,6 +134,24 @@ def main():
         typed("save-entry", {"entry": {"id": "pay", "name": "Pay", "frequency": "once", "kind": "income",
                                        "startDate": "2024-02-29", "amount": usd("1100.07")}})
         sample = json.loads(run("ops", "example"))
+        if json.loads(run("invest", "example", "plan")) != sample_plan or sample != {"plan": sample_plan, "months": 12}:
+            raise ValueError("Packaged plan, Invest example and application example disagree")
+        bare_rows = typed("forecast", sample_plan)
+        if len(bare_rows) != 13 or bare_rows != typed("forecast", sample):
+            raise ValueError("Bare and wrapped forecast inputs produced different rows")
+        if bare_rows[0]["netWorth"] != usd("30000.00") or bare_rows[-1]["netWorth"] != usd("36187.26"):
+            raise ValueError("Packaged sample balances differ from the quickstart")
+        for request, flags in [(sample_plan, ["-monthly", "-months", "12"]), (sample, [])]:
+            report = json.loads(run("--json", "--db", str(typed_db), "invest", "forecast", *flags, "-",
+                                    body=json.dumps(request)))["result"]
+            values = [row["_num"] for row in report["data"]["summary"]]
+            if len(values) != len(bare_rows):
+                raise ValueError("Invest forecast horizon differs from ops forecast")
+            for native, row in zip(values, bare_rows):
+                for source, target in [("cashValue", "cash"), ("totalNetWorth", "netWorth"),
+                                       ("liquidNetWorth", "liquidNetWorth")]:
+                    if usd(f"{native[source]:.2f}") != row[target]:
+                        raise ValueError(f"Forecasts differ in {target} at month {row['month']}")
         typed("create-scenario", {"scenario": "base", "plan": sample["plan"]})
         link = typed("use-budget-cash", {"scenario": "base", "action": "link", "month": "2024-02"})
         if link != {"scenario": "base", "linked": True, "observation": {"status": "known", "value": {
@@ -143,6 +162,16 @@ def main():
         saved_cash = typed("saved-forecast", {"scenario": "base", "months": 1})[0]["cash"]
         if closing != {"status": "known", "value": usd("1100.07")} or review_cash != saved_cash or saved_cash != closing["value"]:
             raise ValueError("Linked cash changed units between operations")
+        capture = typed("saved-forecast-receipt", {"scenario": "base", "months": 12})
+        if capture["receiptVersion"] != 2 or capture["effectivePlan"]["cash"]["initialValue"] != usd("1100.07"):
+            raise ValueError("Receipt lacks the effective canonical plan and linked cash")
+        typed("set-opening-cash", {"date": "2024-02-01", "amount": usd("10.00"),
+                                   "revision": recorded["value"]["revision"]})
+        if typed("saved-forecast", {"scenario": "base", "months": 12})[0]["cash"] != usd("1110.07"):
+            raise ValueError("The live forecast did not reflect the Budget edit")
+        replay = json.loads(run("--json", "ops", "replay-forecast", body=json.dumps(capture)))["result"]
+        if len(replay) != 13 or replay != capture["rows"]:
+            raise ValueError("Replayed balances differ from the original capture")
         # Errors must be machine-readable even when the caller only has the installed executable.
         for operation, body, expected_code in [
             (["invest", "forecast", "-monthly", "-months", "1", "-"], '{"age":"forty"}', "command_failed"),
@@ -169,15 +198,15 @@ def main():
         run("invest", "start", body="40\n65\n90\n25000\n5000\n300\n36000\n5\n2\n")
         def cash():
             return json.loads(run("invest", "extract", "@"))["cash"]["initialValue"]
-        if cash() != 5000:
+        if cash() != usd("5000.00"):
             raise ValueError("Independent Invest scenario did not reopen")
         run("budget", "set-starting-cash", "-", body='{"as_of":"2024-01-01","cash_cents":12345}')
         run("invest", "use-budget-cash", "-month", "opening", "-link")
-        if cash() != 123.45:
+        if cash() != usd("123.45"):
             raise ValueError("Budget and Invest did not share the selected balance")
         run("invest", "forecast", "@")
         run("invest", "use-budget-cash", "-unlink")
-        if cash() != 5000:
+        if cash() != usd("5000.00"):
             raise ValueError("Unlink did not restore the independent balance")
         saved = json.loads(run("review", "-save", "-as-of", "2024-04-30", "-cash", "5500", "-format", "json"))
         if saved["openingBalancesUSD"]["cashValue"] != 5500:

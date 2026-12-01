@@ -3,13 +3,12 @@ package examples
 
 import _ "embed"
 
-// Plan is the full Invest document printed by invest example plan.
+// Plan is the canonical sample document printed by invest example plan.
 //
 //go:embed plan.json
 var Plan string
 
-//go:embed forecast.json
-var forecast string
-
-// ForecastRequest returns the typed request shared by the investment demo and ops example.
-func ForecastRequest() string { return forecast }
+// ForecastRequest wraps the sample plan with a twelve-month projection horizon.
+func ForecastRequest() string {
+	return "{\"plan\":" + Plan + ",\"months\":12}\n"
+}

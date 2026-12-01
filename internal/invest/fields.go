@@ -8,6 +8,8 @@ import (
 	"io"
 	"text/tabwriter"
 
+	samples "github.com/KameronKales/planfi-cli/examples"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
@@ -40,8 +42,14 @@ func fields(args []string, out io.Writer) error {
 	if f.NArg() == 1 {
 		name = f.Arg(0)
 	}
+	describe := validation.Describe
+	guide := validation.FieldGuide
+	if planwire.HasCalculatorPlan(name) {
+		describe = planwire.DescribeFor
+		guide = planwire.FieldGuideFor
+	}
 	if *schema {
-		defs, err := validation.Describe(name)
+		defs, err := describe(name)
 		if err != nil {
 			return err
 		}
@@ -51,19 +59,23 @@ func fields(args []string, out io.Writer) error {
 	}
 	var sample any
 	if name == "NetWorthInputSchema" {
-		sample = map[string]any{"age": 40, "years": 30, "retirementAge": 65, "lifeExpectancy": 90, "desiredAnnualSpend": 36000, "safeWithdrawalRate": 0.04, "inflationRate": 0.02,
-			"stocks": map[string]any{"initialValue": 25000, "monthlyContribution": 300, "annualAppreciationRate": 0.05},
-			"cash":   map[string]any{"initialValue": 5000, "monthlyContribution": 100, "annualAppreciationRate": 0.01}}
+		if err := json.Unmarshal([]byte(samples.Plan), &sample); err != nil {
+			return err
+		}
 	} else if validation.IsCalculator(name) {
 		var inputs map[string]json.RawMessage
 		if err := json.Unmarshal(examples, &inputs); err != nil {
 			return err
 		}
-		if err := json.Unmarshal(inputs[name], &sample); err != nil {
+		public, err := planwire.CalculatorPlan(name, inputs[name], planwire.FromEngine)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(public, &sample); err != nil {
 			return err
 		}
 	}
-	rows, err := validation.FieldGuide(name, *query, sample)
+	rows, err := guide(name, *query, sample)
 	if err != nil {
 		return err
 	}

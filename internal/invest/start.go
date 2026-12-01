@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
@@ -44,14 +45,32 @@ func (p prompts) number(label string, minValue, maxValue float64, integer bool) 
 	}
 }
 
+// Starter plans must be representable by the same USD contract as files.
+func (p prompts) dollars(label string, minimum, maximum int64) (float64, error) {
+	for {
+		fmt.Fprintf(p.out, "%s: ", label)
+		if !p.scanner.Scan() {
+			if err := p.scanner.Err(); err != nil {
+				return 0, err
+			}
+			return 0, io.EOF
+		}
+		cents, err := dollarsToCents(strings.TrimSpace(p.scanner.Text()))
+		if err == nil && cents >= minimum*100 && cents <= maximum*100 {
+			return float64(cents) / 100, nil
+		}
+		fmt.Fprintf(p.out, "Enter dollars from %d to %d with up to two decimal places.\n", minimum, maximum)
+	}
+}
+
 // A numeric answer keeps the historical scripted setup. Typing "statement"
 // selects an all-in balance without asking the new user to subtract holdings.
 func (p prompts) investedAmount(allowStatement bool, useStatement *bool) (float64, error) {
 	if *useStatement {
-		return p.number("Total brokerage statement value, including tracked shares, in dollars", 0, 1e12, false)
+		return p.dollars("Total brokerage statement value, including tracked shares, in dollars", 0, 1e12)
 	}
 	if !allowStatement {
-		return p.number("Brokerage balance in dollars excluding separately tracked holdings", 0, 1e12, false)
+		return p.dollars("Brokerage balance in dollars excluding separately tracked holdings", 0, 1e12)
 	}
 	for {
 		fmt.Fprint(p.out, "Enter brokerage dollars excluding separately tracked shares, or type statement to use an all-in brokerage statement: ")
@@ -64,13 +83,13 @@ func (p prompts) investedAmount(allowStatement bool, useStatement *bool) (float6
 		answer := strings.TrimSpace(p.scanner.Text())
 		if strings.EqualFold(answer, "statement") {
 			*useStatement = true
-			return p.number("Total brokerage statement value including tracked shares in dollars", 0, 1e12, false)
+			return p.dollars("Total brokerage statement value including tracked shares in dollars", 0, 1e12)
 		}
-		value, err := strconv.ParseFloat(answer, 64)
-		if err == nil && value >= 0 && value <= 1e12 {
-			return value, nil
+		cents, err := dollarsToCents(answer)
+		if err == nil {
+			return float64(cents) / 100, nil
 		}
-		fmt.Fprintln(p.out, "Enter an amount from 0 to 1000000000000, or type statement.")
+		fmt.Fprintln(p.out, "Enter dollars from 0 to 1000000000000 with up to two decimal places, or type statement.")
 	}
 }
 func createPlan(p prompts, allowStatement bool, useStatement *bool) (json.RawMessage, error) {
@@ -90,15 +109,15 @@ func createPlan(p prompts, allowStatement bool, useStatement *bool) (json.RawMes
 	if err != nil {
 		return nil, err
 	}
-	cash, err := p.number("Checking and savings in dollars outside the brokerage account", 0, 1e12, false)
+	cash, err := p.dollars("Checking and savings in dollars outside the brokerage account", 0, 1e12)
 	if err != nil {
 		return nil, err
 	}
-	contribution, err := p.number("Monthly investment contribution in dollars", 0, 1e9, false)
+	contribution, err := p.dollars("Monthly investment contribution in dollars", 0, 1e9)
 	if err != nil {
 		return nil, err
 	}
-	spending, err := p.number("Annual retirement spending in today's dollars", 1, 1e10, false)
+	spending, err := p.dollars("Annual retirement spending in today's dollars", 1, 1e10)
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +159,9 @@ func (a app) start(args []string, stdin io.Reader, out io.Writer) error {
 	var missing *missingScenario
 	if *path != "" {
 		raw, err = os.ReadFile(*path)
+		if err == nil {
+			raw, err = authorPlan(raw)
+		}
 	} else {
 		stored, err = a.load(*id, true)
 		raw = stored.Input
@@ -205,7 +227,11 @@ func (a app) start(args []string, stdin io.Reader, out io.Writer) error {
 	}
 	if newPlan {
 		if *path != "" {
-			err = saveNewPlan(*path, raw)
+			var wire json.RawMessage
+			wire, err = planwire.FromEngine(raw)
+			if err == nil {
+				err = saveNewPlan(*path, wire)
+			}
 		} else {
 			stored.Input = raw
 			err = a.save(stored)
@@ -244,7 +270,7 @@ func saveNewPlan(path string, raw []byte) error {
 }
 
 func (a app) printProjection(raw []byte, out io.Writer) error {
-	var input struct{ Age, RetirementAge, Years int }
+	var input struct{ Age, RetirementAge float64 }
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return err
 	}
@@ -258,7 +284,7 @@ func (a app) printProjection(raw []byte, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "\nProjected balances in today's dollars\n%-7s %17s %17s\n", "Year", "Net worth ($)", "Liquid worth ($)")
 	for year, row := range rows {
-		if year == 0 || year%5 == 0 || year == len(rows)-1 || year == input.RetirementAge-input.Age {
+		if year == 0 || year%5 == 0 || year == len(rows)-1 || float64(year) == input.RetirementAge-input.Age {
 			fmt.Fprintf(out, "%-7d %17.2f %17.2f\n", year, row.Numeric.TotalNetWorth, row.Numeric.LiquidNetWorth)
 		}
 	}

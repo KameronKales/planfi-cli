@@ -16,6 +16,7 @@ import (
 	engine "github.com/KameronKales/planfi-cli"
 	samples "github.com/KameronKales/planfi-cli/examples"
 	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/rental"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/internal/validation"
@@ -34,7 +35,7 @@ type commandHelp struct{ syntax, description, example string }
 
 var helpEntries = []commandHelp{
 	{"start [-plan ID | -file FILE] [-accounts]", "Create or reopen a plan interactively.", "planfi invest start -plan baseline"},
-	{"edit [-plan ID | -file FILE] [-as NEW_ID | -out FILE] field.path JSON_VALUE", "Edit a saved plan or create an independent scenario.", "planfi invest edit -as higher-saving stocks.monthlyContribution 600"},
+	{"edit [-plan ID | -file FILE] [-as NEW_ID | -out FILE] field.path JSON_VALUE", "Edit a saved plan or create an independent scenario.", "planfi invest edit -as higher-saving stocks.monthlyContribution.amount '\"600.00\"'"},
 	{"accounts [setup] [-plan ID] [-statement USD -as-of DATE [-holdings FILE]]", "Inspect cash ownership, list shares or reconcile a brokerage statement.", "planfi invest accounts setup"},
 	{"transfer [-plan ID] [-list | -id REF -on DATE -from ACCOUNT -to ACCOUNT -amount USD]", "Post a balanced, dated transfer between checking cash and brokerage.", "planfi invest transfer -id deposit-1 -on 2024-01-15 -from cash -to brokerage -amount 500"},
 	{"use-budget-cash [-plan ID] [-month YYYY-MM|latest|current|opening] [-link | -unlink | -status]", "Copy, link, inspect or unlink Budget cash.", "planfi invest use-budget-cash -month latest -link"},
@@ -46,7 +47,7 @@ var helpEntries = []commandHelp{
 	{"calculate [-market FILE] [-rental-location CITY] NAME [INPUT.json|-]", "Run a calculator with a JSON object.", "planfi invest example emergency-fund | planfi invest calculate emergency-fund -"},
 	{"routines [NAME]", "List financial routines or a routine's positional arguments.", "planfi invest routines debt-model.debtPayoffMonths"},
 	{"routine [-market FILE] NAME [INPUT.json|-]", "Run a routine with a JSON array of arguments.", "planfi invest routine debt-model.debtPayoffMonths args.json"},
-	{"forecast [-monthly] [-months N] [-market FILE] [-plan ID] [@ID|FILE|-]", "Project a stored scenario or a plan from a JSON document.", "planfi invest forecast -monthly -months 24 @"},
+	{"forecast [-monthly] [-months N] [-market FILE] [-plan ID] [@ID|FILE|-]", "Project a stored scenario, a USD plan, or a forecast request with a monthly horizon.", "planfi invest forecast -monthly -months 24 @"},
 	{"backtest [-market FILE] [INPUT.json|-]", "Test retirement spending against historical monthly returns.", "planfi invest backtest retirement.json"},
 	{"plans [-saved] [BACKUP.json|-]", "List stored scenario IDs or models in a JSON backup.", "planfi invest plans -saved"},
 	{"records SECTION [BACKUP.json|-]", "Read netWorthHistory, strProperties or snapshots from a backup.", "planfi invest records snapshots backup.json"},
@@ -87,7 +88,8 @@ type model struct {
 
 func modelInputs(raw json.RawMessage, selection string, command string) (json.RawMessage, []model, error) {
 	var doc struct {
-		Data struct {
+		Plan, Stocks, Years json.RawMessage
+		Data                struct {
 			Models []model `json:"models"`
 		} `json:"data"`
 	}
@@ -95,6 +97,9 @@ func modelInputs(raw json.RawMessage, selection string, command string) (json.Ra
 		return nil, nil, err
 	}
 	models := doc.Data.Models
+	if models != nil && (doc.Plan != nil || doc.Stocks != nil || doc.Years != nil) {
+		return nil, nil, errors.New("a plan cannot include a browser backup")
+	}
 	if models == nil {
 		if command != "forecast" || selection != "" {
 			return nil, nil, errors.New("expected a PlanFi backup with data.models")
@@ -108,11 +113,11 @@ func modelInputs(raw json.RawMessage, selection string, command string) (json.Ra
 		return nil, models, nil
 	}
 	if selection == "" && len(models) == 1 {
-		return models[0].Input, nil, nil
+		return models[0].Input, models, nil
 	}
 	for _, m := range models {
 		if selection != "" && m.ID == selection {
-			return m.Input, nil, nil
+			return m.Input, models, nil
 		}
 	}
 	return nil, nil, errors.New("select a model with -plan ID (use planfi invest plans to list IDs)")
@@ -366,7 +371,7 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 		if !ok {
 			return nil, fmt.Errorf("unknown calculator %q", args[0])
 		}
-		return input, nil
+		return planwire.CalculatorPlan(args[0], input, planwire.FromEngine)
 	}
 	name := ""
 	if cmd == "calculate" || cmd == "routine" {
@@ -393,6 +398,7 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 		return nil, errors.New("backtest requires -market FILE with monthly returns")
 	}
 	var raw json.RawMessage
+	savedScenario := false
 	if (cmd == "forecast" || cmd == "extract") && len(args) == 1 && strings.HasPrefix(args[0], "@") {
 		if selection != "" {
 			return nil, errors.New("-plan is for selecting a model in a backup")
@@ -402,8 +408,9 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 			return nil, err
 		}
 		if cmd == "extract" {
-			return s.Input, nil
+			return planwire.FromEngine(s.Input)
 		}
+		savedScenario = true
 		raw = s.Input
 	} else {
 		raw, err = a.readInput(args, stdin)
@@ -450,17 +457,28 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 	if cmd == "plans" {
 		return models, nil
 	}
-	if _, err := validation.Parse("NetWorthInputSchema", input); err != nil {
+	var reported json.RawMessage
+	if models != nil || savedScenario {
+		// Browser backups and saved records contain engine documents.
+		reported, err = planwire.FromEngine(input)
+	} else {
+		var horizon *int
+		reported, horizon, err = planwire.Unwrap(input)
+		if err == nil {
+			input, err = planwire.ToEngine(reported)
+		}
+		if horizon != nil {
+			monthly = true
+			if months == 0 {
+				months = *horizon
+			}
+		}
+	}
+	if err != nil {
 		return nil, fmt.Errorf("invalid plan: %w", err)
 	}
 	if cmd == "extract" {
-		return input, nil
-	}
-	var plan struct {
-		Years int `json:"years"`
-	}
-	if err := json.Unmarshal(input, &plan); err != nil {
-		return nil, err
+		return reported, nil
 	}
 	if months < 0 || months > 1440 {
 		return nil, errors.New("months must be between 0 and 1440")
@@ -469,10 +487,13 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 		return nil, errors.New("-months requires -monthly")
 	}
 	if months == 0 {
-		months = plan.Years * 12
+		months, err = planMonths(input)
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	return engine.Forecast(input, monthly, months, len(h.MonthlyReturns) > 0, h)
+	return engine.Project(planwire.Projection{Numeric: input, Reported: reported}, monthly, months, len(h.MonthlyReturns) > 0, h)
 }
 
 func Run(args []string, stdin io.Reader, out io.Writer) error {

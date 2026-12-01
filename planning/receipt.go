@@ -12,6 +12,7 @@ import (
 	engine "github.com/KameronKales/planfi-cli"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/invest"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
@@ -64,9 +65,13 @@ func (h *Household) ForecastWithReceipt(ctx context.Context, scenario string, mo
 	if err != nil {
 		return ForecastReceipt{}, err
 	}
-	r := ForecastReceipt{ReceiptVersion: 1, EngineVersion: engine.Version(), TaxRulesVersion: specialist.TaxRulesInfo().RulesVersion,
+	public, err := planwire.FromEngine(inputs.Scenario.Input)
+	if err != nil {
+		return ForecastReceipt{}, err
+	}
+	r := ForecastReceipt{ReceiptVersion: 2, EngineVersion: engine.Version(), TaxRulesVersion: specialist.TaxRulesInfo().RulesVersion,
 		CalculatedAt: history.AsOf, Scenario: inputs.Scenario.ID, ScenarioRevision: inputs.Scenario.Revision,
-		Months: months, EffectivePlan: inputs.Scenario.Input, HistorySource: evidence.HistorySource, History: raw,
+		Months: months, EffectivePlan: public, HistorySource: evidence.HistorySource, History: raw,
 		RentalMarkets: history.RentalMarkets, Quotes: make(map[string]ForecastQuote, len(evidence.Quotes)), Rows: rows}
 	for symbol, q := range evidence.Quotes {
 		r.Quotes[symbol] = ForecastQuote{q.Price, q.AsOf, q.Source}
@@ -84,7 +89,7 @@ func ReplayForecast(ctx context.Context, r ForecastReceipt) ([]MonthBalance, err
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if r.ReceiptVersion != 1 || r.EngineVersion != engine.Version() || r.TaxRulesVersion != specialist.TaxRulesInfo().RulesVersion {
+	if r.ReceiptVersion != 2 || r.EngineVersion != engine.Version() || r.TaxRulesVersion != specialist.TaxRulesInfo().RulesVersion {
 		return nil, fmt.Errorf("%w: requires format %d, PlanFi %s and tax rules %s", ErrIncompatibleReceipt, r.ReceiptVersion, r.EngineVersion, r.TaxRulesVersion)
 	}
 	if err := validateMonths(r.Months); err != nil {
@@ -106,7 +111,11 @@ func ReplayForecast(ctx context.Context, r ForecastReceipt) ([]MonthBalance, err
 	if err := engine.ValidatePrices(history.Prices); err != nil {
 		return nil, contractjson.Invalid(err)
 	}
-	rows, err := project(ctx, r.EffectivePlan, r.Months, history)
+	document, err := planwire.ToEngine(r.EffectivePlan)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := project(ctx, document, r.Months, history)
 	if err != nil {
 		return nil, err
 	}

@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/cli"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
+	"github.com/KameronKales/planfi-cli/planning"
 )
 
 type cliTest struct {
@@ -57,10 +59,10 @@ func example(t *testing.T) string {
 func (c cliTest) cash(want float64) {
 	c.t.Helper()
 	var plan struct {
-		Cash struct{ InitialValue float64 }
+		Cash struct{ InitialValue planning.USD }
 	}
 	s := c.must("", "invest", "extract", "@")
-	if err := json.Unmarshal([]byte(s), &plan); err != nil || plan.Cash.InitialValue != want {
+	if err := json.Unmarshal([]byte(s), &plan); err != nil || plan.Cash.InitialValue.String() != fmt.Sprintf("%.2f", want) {
 		c.t.Fatalf("cash %v, want %v (%v)", plan.Cash.InitialValue, want, err)
 	}
 }
@@ -100,7 +102,7 @@ func TestIndependentAndLinkedMonthlyCash(t *testing.T) {
 	c.cash(901.24)
 	c.must(`{"month":"2024-02","actual_cash_cents":78999}`, "budget", "confirm-month-end", "-")
 	c.cash(789.99)
-	c.must("", "invest", "edit", "stocks.monthlyContribution", "400")
+	c.must("", "invest", "edit", "stocks.monthlyContribution.amount", `"400.00"`)
 	if got := c.must("", "invest", "use-budget-cash", "-status"); !strings.Contains(got, "reconciled Budget cash of $789.99 as of 2024-02-29") {
 		t.Fatal(got)
 	}
@@ -119,8 +121,11 @@ func TestIndependentAndLinkedMonthlyCash(t *testing.T) {
 }
 func TestImportAtomicRoundTrip(t *testing.T) {
 	c := isolatedCLI(t)
-	base := example(t)
-	plan := strings.Replace(base, `"age":`, `"extension":{"v":9007199254740993,"optional":null,"list":[]}, "age":`, 1)
+	base, err := planwire.ToEngine([]byte(example(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := strings.Replace(string(base), `"age":`, `"extension":{"v":9007199254740993,"optional":null,"list":[]}, "age":`, 1)
 	file := c.write("individual.json", plan)
 	prices := c.write("prices.json", `{"EXAMPLE":-3}`)
 	if _, err := c.call("", "data", "migrate", "-prices", prices, file); err == nil {
@@ -132,8 +137,12 @@ func TestImportAtomicRoundTrip(t *testing.T) {
 	c.write("prices.json", `{"EXAMPLE":25}`)
 	c.must("", "data", "migrate", "-prices", prices, file)
 	c.must("", "invest", "edit", "age", "41")
-	if got := c.must("", "invest", "extract", "@"); !strings.Contains(got, "9007199254740993") {
-		t.Fatal("lost precision")
+	if got := c.must("", "invest", "extract", "@"); strings.Contains(got, "extension") {
+		t.Fatal("unknown historical extension leaked into the public plan")
+	}
+	originalHash := fmt.Sprintf("%x", sha256.Sum256([]byte(plan)))
+	if got := c.must("", "data", "original", originalHash); got != plan {
+		t.Fatal("historical input, including the exact extension integer, was not archived")
 	}
 	backup := func(last string) string {
 		return fmt.Sprintf(`{"version":"1.1.0","data":{"models":[{"id":"one","name":"Baseline","input":%s},{"id":%q,"name":"Other","input":%s}],"snapshots":{"one":[]},"netWorthHistory":[],"theme":{"mode":"light"}}}`, plan, last, plan)

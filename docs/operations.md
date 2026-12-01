@@ -37,7 +37,7 @@ The result is `42 months sooner, $13461.77 less interest`. The mortgage calculat
 planfi ops example | planfi --json ops forecast
 ```
 
-The first command emits the [sample forecast request](../examples/forecast.json) containing `plan` and `months`. The investment demo uses the same plan over 120 months. The response contains 13 rows under `result`. Row 0 is the opening balance. Row 12 is the projection after twelve months. Here is that row’s net worth:
+`ops example` wraps the sample plan in a forecast request with `months` set to 12. Both `ops forecast` and `invest forecast` accept this request or the plan itself. For a bare plan, `ops forecast` projects 12 months. Use `invest forecast -monthly -months 12` to get a detailed report for that same period. The investment demo projects the same plan over 120 months. [Sample plan](../examples/plan.json) The response contains 13 rows under `result`. Row 0 is the opening balance. Row 12 is the projection after twelve months. Here is that row’s net worth:
 
 ```json
 {"currency":"USD","amount":"36187.26"}
@@ -55,9 +55,9 @@ After editing Budget: $1550.00 live, $1250.00 in the 13 replayed rows
 
 ## Money and missing balances
 
-Every monetary input and result in the typed operations uses `planning.USD`. On the wire its currency is always `"USD"` and its amount is a dollar decimal **string**. Results always include two fractional digits. Inputs accept an optional minus sign and zero, one or two fractional digits. Extra precision, exponents, bare numbers, null and other currencies produce errors. Go can use `planning.ParseUSD("1100.07")` or explicitly construct the same amount with `planning.USDFromCents(110007)`. Use `m.String()` for decimal dollars and `m.Cents()` for exact integer arithmetic. Other languages can parse the amount with their decimal type or retain the string for display.
+Dollar balances, contributions and spending use `{"currency":"USD","amount":"1100.07"}`. The amount is a dollar decimal **string** with an optional minus sign and up to two fractional digits. Reported balances always have two fractional digits. Unit prices use the same currency and decimal-string fields and can carry subcent precision, for example `{"currency":"USD","amount":"42.125"}` per share. Use `planning.ParseUnitPrice("42.125")` to construct that value in Go. Share quantities, ages and rates are JSON numbers. Run `planfi invest fields -search stocks` to inspect a field and its units. Go can use `planning.ParseUSD("1100.07")` or explicitly construct the same amount with `planning.USDFromCents(110007)`. Use `m.String()` for decimal dollars and `m.Cents()` for exact integer arithmetic. Other languages can parse the amount with their decimal type or retain the string for display.
 
-Budget posts exact whole cents. The investment engine compounds with its existing floating-point precision and rounds each reported balance once, to the nearest cent, with half-cent ties away from zero. The displayed monthly balances are never fed back into subsequent projections. Results at or beyond 2⁴⁶ dollars in magnitude return an error because the engine loses cent resolution there. Rates are fractional numbers, so 5% is `0.05`.
+Budget posts exact whole cents. The investment engine compounds with its existing floating-point precision and rounds each reported balance once, to the nearest cent, with half-cent ties away from zero. The displayed monthly balances are never fed back into subsequent projections. Results at or beyond 2⁴⁶ dollars in magnitude return an error because the engine loses cent resolution there. Annual account growth is a fraction, so 5% is `0.05`. Follow each field’s documented convention for other percentages.
 
 A new Budget household has known zero scheduled income and expenses. Its opening and closing balances need a cash observation. Those two fields have an explicit availability state.
 
@@ -87,7 +87,7 @@ The February closing balance is known at $1,100.07. Each write returns a revisio
 
 | Operation | Request fields | Go call | Result |
 | --- | --- | --- | --- |
-| `forecast` | `plan`, `months` | `planning.Forecast(ctx, plan, months)` | Monthly rows with `month`, `netWorth`, `liquidNetWorth`, `cash` |
+| `forecast` | Bare plan (12 months), or `plan` and `months` | `planning.Forecast(ctx, plan, months)` | Monthly rows with `month`, `netWorth`, `liquidNetWorth`, `cash` |
 | `create-scenario` | `scenario`, `plan` | `h.CreateScenario(ctx, id, plan)` | CLI returns the new scenario ID |
 | `use-budget-cash` | `scenario`, `action`, optional `month` | `h.UseBudgetCash(ctx, request)` | Link state and dated Budget cash evidence in typed USD |
 | `saved-forecast` | `scenario`, `months` | `h.Forecast(ctx, id, months)` | Same monthly row type, with saved quotes, history and any linked Budget cash |
@@ -129,9 +129,9 @@ On success, retain the new revision for the next edit. On conflict, the caller r
 
 ## Validation, errors and compatibility
 
-On success the CLI exits 0 and writes one `{"apiVersion":1,"ok":true,"result":...}` object to stdout. Failures exit 1 and carry `error.code` and `error.message`. The typed operations require the fields shown in the example and reject explicit nulls, duplicate keys, unknown input fields and trailing documents. Go returns errors and supports `errors.Is` for revision conflicts, missing scenarios and canceled contexts. Forecasts check cancellation at operation boundaries. For `ops` responses, `invalid_input` identifies a rejected request, `revision_conflict` an outdated Budget write, `already_exists` a duplicate scenario, `not_found` a missing scenario, `incompatible_version` an unsupported forecast receipt and `canceled` a canceled operation. Other failures use `command_failed`.
+On success the CLI exits 0 and writes one `{"apiVersion":1,"ok":true,"result":...}` object to stdout. Failures exit 1 and carry `error.code` and `error.message`. The operation envelope defines its required fields. The plan schema defines required and optional fields for Invest. Omit an optional value when it is unavailable. Unknown plan fields produce an error. Use `planfi invest fields -schema` to inspect it. Go returns errors and supports `errors.Is` for revision conflicts, missing scenarios and canceled contexts. Forecasts check cancellation at operation boundaries. For `ops` responses, `invalid_input` identifies a rejected request, `revision_conflict` an outdated Budget write, `already_exists` a duplicate scenario, `not_found` a missing scenario, `incompatible_version` an unsupported forecast receipt and `canceled` a canceled operation. Other failures use `command_failed`.
 
-Use `ops` for the typed money contract. Existing `invest forecast`, `budget monthly-overview` and `review` commands continue to emit their original detailed reports, including fractional USD values, integer `_cents` fields or nullable balances where each report specifies them. The typed plan accepts one pension, existing debts and owner-occupied homes with optional mortgages. Rental property and other advanced plan documents can go into `planning.ForecastDocument` or `h.CreateScenarioDocument` in the original Invest input format. Their Go forecast results still use typed USD. [Integration guide](integration.md)
+All 96 top-level Invest fields are available to the CLI and the Go planning API, including rental property, holdings, contribution schedules and family goals. Unmarshal a plan document into `planning.Plan` for `planning.Forecast` and `h.CreateScenario`, or pass the document bytes to `planning.ForecastDocument` and `h.CreateScenarioDocument`. Monthly balances from `ops forecast` use typed USD. Detailed reports such as `invest forecast`, `budget monthly-overview` and `review` provide additional fields in their documented units. [Integration guide](integration.md)
 
 ## Recording the version of a result
 
@@ -139,7 +139,7 @@ The module tag identifies the official engine release. In Go, import the module 
 
 ## Keep a forecast receipt
 
-Use `saved-forecast-receipt` when the app needs to reproduce the precise rows it stored. The result contains the scenario revision, effective plan (including resolved Budget cash), frozen UTC calculation time, engine and tax rules versions, normalized return history, held-share prices and sources, and imported rental observations. It contains private household data. Saving is the caller's choice.
+Use `saved-forecast-receipt` when the app needs to reproduce the precise rows it stored. Receipt format 2 stores the effective plan under `effectivePlan` in the same format as the input to either forecast command, with linked Budget cash resolved for this projection. The receipt also contains the scenario revision, frozen UTC calculation time, engine and tax rules versions, normalized return history, held-share prices and sources, and imported rental observations. It contains private household data. Saving is the caller's choice.
 
 For a saved scenario that should refresh from January Budget cash, select the month before capturing the receipt. Use the same household for both commands. In this example the scenario is named `default` and Budget already has an opening balance.
 
@@ -183,21 +183,11 @@ Replay uses the captured inputs even after a quote, Budget balance or scenario c
 
 ## Add a pension, debt or home to a typed forecast
 
-These optional fields work with both a standalone forecast and a saved scenario. A pension's monthly amount offsets retirement spending from its start age. APR, growth and annual COLA use fractions. Use the outstanding principal and remaining term for an existing mortgage.
-
-```go
-plan.Pension = &planning.Pension{StartAge: 65, Monthly: planning.USDFromCents(100000), AnnualCOLA: 0.02}
-plan.Debts = []planning.Debt{{Name: "Loan", Balance: planning.USDFromCents(500000), APR: 0.06, MinimumPayment: planning.USDFromCents(15000)}}
-plan.Properties = []planning.Property{{
-    Name: "Home", Value: planning.USDFromCents(25000000), AnnualGrowthRate: 0.02,
-    Mortgage: &planning.Mortgage{Principal: planning.USDFromCents(10000000), APR: 0.04, RemainingYears: 15},
-}}
-```
-
-Omit the mortgage on a paid-off home. The CLI uses the same fields in camel case. Run the complete synthetic request from an extracted archive or checkout.
+A pension under `guaranteedIncome` supplies a monthly benefit, starting age and annual cost-of-living adjustment. Each item in `debts` supplies a balance, rate and monthly minimum payment. Each home under `realEstate` has its own value and mortgage. The same file works for both forecast reports. [Complete pension, debt and mortgage example](../examples/advanced-plan.json)
 
 ```sh
 planfi --json ops forecast < examples/advanced-plan.json
+planfi invest forecast examples/advanced-plan.json
 ```
 
 For existing debts and an owner-occupied mortgage, include the scheduled payments in retirement spending and use contributions after required payments during working years. In the example, $1,000 monthly spending includes $100 principal on each of two zero-interest loans. A $500.25 pension reduces the brokerage draw to $499.75. Debt drops by $200, so net worth moves from $201,800.00 to $201,500.25. The financed vehicle in the [worked cases](financial-cases.md) uses a separate purchase schedule and charges its installment to cash.

@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/projection"
 	"slices"
 )
@@ -39,16 +40,24 @@ func plannedCoverage(name, kind string, month int, target, funded float64, basis
 // ForecastWithGoalOutcomes returns the monthly projection and the evidence for each
 // goal charged to its portfolio. Both outputs use the same prices and event order.
 func ForecastWithGoalOutcomes(raw json.RawMessage, months int, history History) (any, []PlannedGoalFunding, error) {
+	numeric, err := planwire.ToEngine(raw)
+	if err != nil {
+		return nil, nil, err
+	}
 	var goals []PlannedGoalFunding
-	result, err := forecast(raw, true, months, false, history, &goals)
+	result, err := forecast(numeric, raw, true, months, false, history, &goals)
 	return result, goals, err
 }
 
 // PlannedGoalOutcomes projects the complete plan horizon without historical tests.
 // Use ForecastWithGoalOutcomes to supply share prices for individual holdings.
 func PlannedGoalOutcomes(raw json.RawMessage) ([]PlannedGoalFunding, error) {
+	numeric, err := planwire.ToEngine(raw)
+	if err != nil {
+		return nil, err
+	}
 	var goals []PlannedGoalFunding
-	_, err := forecast(raw, false, 0, false, History{}, &goals)
+	_, err = forecast(numeric, raw, false, 0, false, History{}, &goals)
 	return goals, err
 }
 

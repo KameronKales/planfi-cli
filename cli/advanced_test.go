@@ -49,16 +49,16 @@ func TestAdvancedPlanAcrossGoCLIAndSavedHousehold(t *testing.T) {
 	if err := json.Unmarshal(mustCommand(t, cfg, db, `{"scenario":"advanced","months":12}`, "ops", "saved-forecast"), &rows); err != nil || !reflect.DeepEqual(result, rows) {
 		t.Fatal(rows, err)
 	}
-	// Omitting the mortgage creates no debt and preserves cent precision.
-	request.Plan.Properties[0].Mortgage = nil
-	request.Plan.Properties[0].Value = planning.USDFromCents(20000007)
+	// Paying off the mortgage leaves no debt and preserves cent precision.
+	request.Plan.RealEstate[0].Mortgage.Principal = planning.USDFromCents(0)
+	request.Plan.RealEstate[0].InitialValue = planning.USDFromCents(20000007)
 	rows, err = planning.Forecast(t.Context(), request.Plan, 1)
 	if err != nil || rows[0].NetWorth.String() != "213800.07" {
 		t.Fatal(rows, err)
 	}
 	for _, item := range []struct{ old, new string }{
-		{`"500.25"`, `"500.251"`}, {`"remainingYears": 10`, `"remainingYears": 0`},
-		{`"annualCOLA": 0`, `"annualCOLA": null`}, {`"apr": 0`, `"apr": 0, "unknown": 3`},
+		{`"500.25"`, `"500.251"`}, {`"years": 10`, `"years": 0`},
+		{`"pensionCola": 0`, `"pensionCola": null`}, {`"rate": 0`, `"rate": 0, "unknown": 3`},
 		{`"200000.00"`, `"9007199254740992.01"`},
 	} {
 		r, err := command(t, cfg, db, strings.Replace(string(payload), item.old, item.new, 1), "ops", "forecast")

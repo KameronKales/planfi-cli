@@ -38,7 +38,7 @@ func TestExactUSD(t *testing.T) {
 			t.Errorf("accepted %s", s)
 		}
 	}
-	if _, err := (Plan{AnnualSpending: USDFromCents(math.MaxInt64)}).Document(); err == nil {
+	if _, err := (Plan{Years: 1, DesiredAnnualSpend: new(USDFromCents(math.MaxInt64))}).engineDocument(); err == nil {
 		t.Fatal("lost input cents")
 	}
 }

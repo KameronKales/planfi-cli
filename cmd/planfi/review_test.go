@@ -29,7 +29,7 @@ func readCheckedReview(t *testing.T, raw string) reviewResult {
 
 func TestMonthlyReviewFrozenAcrossQuotesPlansHistoryAndBackup(t *testing.T) {
 	c := isolatedCLI(t)
-	plan := strings.Replace(example(t), `"initialValue": 25000`, `"initialValue": 25000, "individualHoldings":[{"ticker":"DEMO","shares":10}]`, 1)
+	plan := sampleWithHolding(t, "DEMO", 10)
 	c.must("", "data", "migrate", c.write("base.json", plan))
 	c.must("", "invest", "quote", "-as-of", "2024-09-01", "DEMO", "10")
 	r1 := c.must("", "review", "-as-of", "2024-10-31", "-cash", "5100", "-save", "-format", "json")
@@ -53,7 +53,7 @@ func TestMonthlyReviewFrozenAcrossQuotesPlansHistoryAndBackup(t *testing.T) {
 		t.Fatal(b)
 	}
 	c.must("", "invest", "quote", "-as-of", "2025-01-01", "DEMO", "70")
-	c.must("", "invest", "edit", "stocks.monthlyContribution", "3")
+	c.must("", "invest", "edit", "stocks.monthlyContribution", `{"currency":"USD","amount":"3.00"}`)
 	c.must("", "data", "history", "-file", c.write("short.json", `{"monthlyReturns":[0.1],"yearlyDates":["2020-01"]}`))
 	check := func() {
 		t.Helper()
@@ -76,7 +76,7 @@ func TestMonthlyReviewFrozenAcrossQuotesPlansHistoryAndBackup(t *testing.T) {
 
 func TestReviewRejectsFutureEvidenceAndPreservesPreview(t *testing.T) {
 	c := isolatedCLI(t)
-	p := strings.Replace(example(t), `"initialValue": 25000`, `"initialValue":25000,"individualHoldings":[{"ticker":"DEMO","shares":1}]`, 1)
+	p := sampleWithHolding(t, "DEMO", 1)
 	c.must("", "data", "migrate", c.write("base.json", p))
 	c.must("", "invest", "quote", "-as-of", "2024-12-01", "DEMO", "10")
 	before := c.must("", "invest", "extract", "@")

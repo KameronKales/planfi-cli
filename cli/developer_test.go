@@ -142,8 +142,16 @@ func TestExternalQuoteResolverAndPortableForecastReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := strings.Replace(string(plan), `"initialValue": 25000`, `"initialValue": 25000, "individualHoldings":[{"ticker":"EXAMPLE","shares":10}]`, 1)
-	mustCommand(t, cfg, db, doc, "data", "migrate", "-")
+	var input planning.Plan
+	if err := json.Unmarshal(plan, &input); err != nil {
+		t.Fatal(err)
+	}
+	input.Stocks.IndividualHoldings = []planning.Holding{{Ticker: "EXAMPLE", Shares: 10}}
+	doc, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustCommand(t, cfg, db, string(doc), "data", "migrate", "-")
 	series := filepath.Join(dir, "series.json")
 	if err := os.WriteFile(series, []byte(`{"monthlyReturns":[0.01,0.02,-0.01],"yearlyDates":["2024-01"]}`), 0600); err != nil {
 		t.Fatal(err)
@@ -306,7 +314,7 @@ func TestBudgetCashActions(t *testing.T) {
 		t.Fatal(unlinked)
 	}
 	rows, err := h.Forecast(t.Context(), "sample", 1)
-	if err != nil || rows[0].Cash != q.Plan.Cash.Initial {
+	if err != nil || rows[0].Cash != q.Plan.Cash.InitialValue {
 		t.Fatal(rows, err)
 	}
 	check(selectCash("copy", "2024-01"), false, 127543)

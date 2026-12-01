@@ -2,14 +2,15 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/internal/invest"
+	"github.com/KameronKales/planfi-cli/planning"
 	"github.com/KameronKales/planfi-cli/quotes"
 )
 
@@ -34,12 +35,26 @@ func (p offlineTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, fmt.Errorf("network disabled for contract test")
 }
 
+func sampleWithHolding(t *testing.T, ticker string, shares float64) string {
+	t.Helper()
+	var plan planning.Plan
+	if err := json.Unmarshal([]byte(example(t)), &plan); err != nil {
+		t.Fatal(err)
+	}
+	plan.Stocks.IndividualHoldings = []planning.Holding{{Ticker: ticker, Shares: shares}}
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
 func TestInterchangeableQuoteProvidersAndOfflineForecast(t *testing.T) {
 	c := isolatedCLI(t)
 	previous := http.DefaultTransport
 	http.DefaultTransport = offlineTransport{t}
 	defer func() { http.DefaultTransport = previous }()
-	plan := strings.Replace(example(t), `"initialValue": 25000`, `"initialValue": 25000, "individualHoldings": [{"ticker":"HELD","shares":3}]`, 1)
+	plan := sampleWithHolding(t, "HELD", 3)
 	c.must("", "data", "migrate", c.write("holdings.json", plan))
 	stamp := time.Date(2024, 6, 7, 20, 0, 0, 0, time.UTC)
 	newProvider := func(source string, price float64, date time.Time) *fixedQuoteProvider {
