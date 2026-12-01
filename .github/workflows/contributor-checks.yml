@@ -48,3 +48,6 @@ jobs:
           ! grep -Fx modernc.org/sqlite "$RUNNER_TEMP/planfi-deps"
       - name: Check Go source
         run: go vet ./...
+      - name: Build and smoke-test the proposed release archives
+        if: github.head_ref == 'changeset-release/main'
+        run: python3 scripts/package-release.py --output "$RUNNER_TEMP/proposed-release"
