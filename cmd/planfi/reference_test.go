@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"planfi/internal/storage"
-	"planfi/quotes"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+	"github.com/KameronKales/planfi-cli/quotes"
 )
 
 func parseReference[T any](t *testing.T, raw string) T {

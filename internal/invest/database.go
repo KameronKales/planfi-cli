@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"planfi/internal/budget"
-	"planfi/internal/cli"
-	"planfi/internal/storage"
+	"github.com/KameronKales/planfi-cli/internal/budget"
+	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 type app struct {

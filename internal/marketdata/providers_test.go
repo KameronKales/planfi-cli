@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"planfi/quotes"
+	"github.com/KameronKales/planfi-cli/quotes"
 )
 
 const fixtureTime = "2024-04-15T14:30:00.123456789Z"

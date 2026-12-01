@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"planfi/internal/budget"
-	"planfi/internal/specialist"
-	"planfi/internal/storage"
-	"planfi/internal/validation"
+	"github.com/KameronKales/planfi-cli/internal/budget"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 type reviewOptions struct {

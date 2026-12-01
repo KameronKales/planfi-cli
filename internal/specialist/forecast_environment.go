@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"planfi/internal/jsmath"
-	"planfi/internal/rental"
-	"planfi/quotes"
+	"github.com/KameronKales/planfi-cli/internal/jsmath"
+	"github.com/KameronKales/planfi-cli/internal/rental"
+	"github.com/KameronKales/planfi-cli/quotes"
 	"strings"
 	"time"
 )

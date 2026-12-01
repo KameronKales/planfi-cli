@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"time"
 
-	"planfi/internal/cli"
-	"planfi/quotes"
+	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/quotes"
 )
 
 func (a app) quote(args []string, out io.Writer) error {

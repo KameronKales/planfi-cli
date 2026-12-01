@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"planfi/internal/specialist"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
 // RoutineNames lists the standalone calculations used by the planner UI.

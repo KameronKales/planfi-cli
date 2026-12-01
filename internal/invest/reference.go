@@ -15,12 +15,12 @@ import (
 	"syscall"
 	"time"
 
-	engine "planfi"
-	"planfi/internal/cli"
-	"planfi/internal/marketdata"
-	"planfi/internal/rental"
-	"planfi/internal/storage"
-	"planfi/quotes"
+	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/marketdata"
+	"github.com/KameronKales/planfi-cli/internal/rental"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+	"github.com/KameronKales/planfi-cli/quotes"
 )
 
 const sourcesHelp = `Equity and bond history: built-in Shiller-derived real monthly returns, Jan 1871–Oct 2026 observations.

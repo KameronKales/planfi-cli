@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"planfi/internal/storage"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 func TestBackupAndRestoreHousehold(t *testing.T) {

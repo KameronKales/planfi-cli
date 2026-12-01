@@ -1,41 +1,51 @@
 # PlanFi
 
-One offline executable includes two financial planning apps. **Invest** models investment growth, compares scenarios and tests retirement spending against historical returns. **Budget** schedules income and bills, reconciles credit cards and forecasts cash.
+PlanFi is an open-source financial planning engine you can run in a terminal or call from an app. Use it to see whether cash will cover next month’s bills, compare two retirement plans, or test withdrawals against historical market returns. One Go binary contains Invest, Budget, and the data needed for offline planning. Each household can keep its plan in a local SQLite file.
 
-## Run
-
-Download the ZIP for your operating system and processor from [GitHub Releases](https://github.com/KameronKales/planfi-cli/releases) and extract it. Open a terminal in that folder and run `./planfi` for the welcome menu. On Windows, run `.\planfi.exe`. To go directly to either app, use the commands below.
+## Try a plan before entering your own numbers
 
 ```sh
-./planfi invest
-./planfi budget
+brew install KameronKales/tap/planfi
+planfi demo
 ```
 
-On Windows, run `.\planfi.exe invest` or `.\planfi.exe budget` in PowerShell. If the executable is on your PATH, use `planfi invest` and `planfi budget` from any folder.
+On Windows, download a release ZIP, extract it and run `.\planfi.exe demo`. Go developers can install with `go install github.com/KameronKales/planfi-cli/cmd/planfi@latest`. Private preview users need the authentication steps in the install guide. [Download binaries](https://github.com/KameronKales/planfi-cli/releases) · [Installation and upgrades](docs/install.md)
 
-For scripts, use `--non-interactive`. For an app integration, use `./planfi --json --db household.sqlite COMMAND` to get a versioned JSON result or error. [Integration guide and working Python example](docs/integration.md)
+**What could another $200 a month change?** The demo starts with $25,000 in stocks and $5,000 in cash. It compares investing $300 and $500 a month, assuming 5% annual stock growth. Both scenarios add $100 a month to cash at 1% annual growth.
 
-Run `./planfi version` to check which release you have. Both commands start guided sessions. Invest and Budget share one versioned SQLite database. Each works on its own. Invest includes historical market returns and can optionally use Budget’s monthly cash balance. Use `planfi invest help` or `planfi budget help` to see the available operations.
+```text
+Projected net worth in 10 years, in today's dollars:
+  $300/month into stocks    $105,109
+  $500/month into stocks    $135,982
+  Difference               $30,873
+```
 
-Use a brokerage statement to enter an all-in balance with its tracked shares. Post a dated transfer to move money between cash and brokerage. [Accounts and transfers](docs/accounts.md)
+Run `planfi demo -extra 100` to change the contribution. The demo computes both projections in memory. It works offline and leaves your household database alone. [Inspect the sample assumptions](examples/plan.json)
 
-After creating an Invest scenario, run `planfi review` for household balances, progress and goal coverage. Save a dated review with `planfi review -save` and reopen it offline. [Monthly review guide](docs/review.md)
+## Plan your own finances
 
-To bring over a previous installation, run `planfi data migrate`. To import a plan or a browser backup from another location, run `planfi data migrate path/to/plan.json`. Run `planfi data list` to see the database path and saved scenarios. The [storage guide](docs/storage.md) covers migration, backups and schema versions.
+| Question | Where to start |
+| --- | --- |
+| Will cash last until the next paycheck? | Run `planfi budget` to enter opening cash, schedule income and bills, and inspect cash by date. [Budget guide](docs/budget.md) |
+| What changes if I save more or retire later? | Run `planfi invest` to create a baseline, then compare a second scenario or backtest withdrawals. [Invest guide](docs/invest.md) |
+| How does this month compare with my plan? | Run `planfi review` after creating a scenario. Save a dated snapshot to revisit the assumptions and balances behind it. [Monthly reviews](docs/review.md) |
 
-Run `planfi data sources` for the bundled datasets and optional updates. To value individual holdings, enter a price with `planfi invest quote SYMBOL USD_PRICE`, import a supplied snapshot, or select a quote provider. [Market data and updates](docs/market-data.md) · [Tax and rental sources](docs/data-sources.md)
+Invest works independently. If you also use Budget, you can copy a month’s cash balance into Invest or save a link to refresh it when projecting. [Accounts and transfers](docs/accounts.md)
 
-See the [Invest guide](docs/invest.md) and [Budget guide](docs/budget.md) for calculator examples, cash forecasts and storage details.
+## Build financial planning into an app
 
-## Build
-
-Use Go 1.26.5 or later from the source directory.
+Call the executable as a subprocess from any language. `--json` disables prompts and returns one versioned JSON response. Use `--db FILE` to choose a database per household. This example pipes the bundled plan into the engine and returns a 12-month projection. It works from any install.
 
 ```sh
-go test ./...
-go build -trimpath -buildvcs=false -o planfi ./cmd/planfi
+planfi invest example plan | planfi --json invest forecast -monthly -months 12 -
 ```
 
-For formula changes, see the [contributor guide](CONTRIBUTING.md). The [release guide](docs/releases.md) covers building, verifying and smoke-testing the six platform archives.
+In your app, pass your own plan on stdin to `planfi --json invest forecast -`. The integration guide includes a runnable Python example, money units, error codes, and exit status. [Build with PlanFi](docs/integration.md)
 
-PlanFi code is MIT-licensed. See LICENSE and THIRD-PARTY-NOTICES for terms and data attribution.
+## See how results are calculated
+
+Historical equity returns and estimated bond income, cited U.S. tax tables, and dated rental-market estimates ship in the binary. Inspect them with `planfi data sources`. Live stock quotes are optional. Supply prices yourself or select a provider such as Alpaca. [Data sources and coverage](docs/data-sources.md) · [Quote providers](docs/market-data.md)
+
+Plan files, database migrations and backups are documented. Formula contributions use synthetic inputs and independently calculated expected results. [Storage and migrations](docs/storage.md) · [Contributing](CONTRIBUTING.md) · [Release verification](docs/releases.md)
+
+PlanFi code is available under the [MIT license](LICENSE). Bundled data and dependencies have their own [notices](THIRD-PARTY-NOTICES).

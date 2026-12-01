@@ -9,10 +9,10 @@ import (
 	"io"
 	"time"
 
-	"planfi/internal/budget"
-	"planfi/internal/cli"
-	"planfi/internal/storage"
-	"planfi/internal/validation"
+	"github.com/KameronKales/planfi-cli/internal/budget"
+	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 func cashAmount(cents int64) string {

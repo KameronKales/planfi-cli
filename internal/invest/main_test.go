@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"planfi/internal/validation"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 func TestCalculatorExamples(t *testing.T) {

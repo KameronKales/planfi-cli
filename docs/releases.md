@@ -6,6 +6,8 @@ The source ZIP includes the complete CLI, its dependency checksums, tests, relea
 
 Merge a change with its changeset into `main`. The Changesets workflow opens or updates a release pull request with the next version, changelog, package lock and embedded CLI version. Merge that pull request to start the Release CLI workflow. It tests, builds, verifies and publishes six binary ZIPs, the manifest-selected source ZIP and `SHA256SUMS` on the repository’s Releases page. Releases of a private repository follow repository access. Node.js is used for release maintenance. The CLI runs as a standalone Go executable.
 
+After publication, the Homebrew job reads SHA256SUMS from that GitHub Release and updates the four macOS and Linux downloads in `KameronKales/homebrew-tap`. Its write deploy key is scoped to that tap. The repository secret is `HOMEBREW_TAP_DEPLOY_KEY`. A retry of the Homebrew job reads the published checksums again. Direct Go installs use the same Git tag and repository module path.
+
 The initial release channel is `rc`. Changesets increments the release candidate and GitHub marks it as a prerelease. To move to stable, run `npm exec -- changeset pre exit` and merge the changed prerelease state. Review the stable version pull request it generates. Retry a failed release from its original Actions run to use the same commit.
 
 ## Build all six targets

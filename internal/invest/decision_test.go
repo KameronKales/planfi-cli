@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	engine "planfi"
+	engine "github.com/KameronKales/planfi-cli"
 )
 
 func decisionFixture(t *testing.T, stocks, annualSpend float64, extras map[string]any) json.RawMessage {

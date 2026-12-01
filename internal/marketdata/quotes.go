@@ -10,7 +10,7 @@ import (
 	"slices"
 	"time"
 
-	"planfi/quotes"
+	"github.com/KameronKales/planfi-cli/quotes"
 )
 
 func requestedSymbols(raw []string) ([]string, error) {

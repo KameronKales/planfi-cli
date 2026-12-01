@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"time"
 
-	"planfi/internal/budget"
+	"github.com/KameronKales/planfi-cli/internal/budget"
 )
 
 type accountTransfer struct {

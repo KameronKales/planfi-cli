@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"math"
 
-	"planfi/internal/specialist"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
 // The typed projection handles these household inputs directly. Other panels

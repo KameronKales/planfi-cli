@@ -8,6 +8,10 @@ go build -o planfi ./cmd/planfi
 ./planfi invest -db trial.sqlite start
 ```
 
+## Report a calculation you cannot reproduce
+
+Open a GitHub issue with the PlanFi version, the command, a small synthetic input and the expected and observed results. For tax or historical-data discrepancies, include the year, jurisdiction or dataset edition and the source you checked. Use invented balances and names in examples. For a feature request, describe the financial decision you are trying to make and the output your household or app needs.
+
 ## Change a formula
 
 1. Locate the public command in `internal/invest/main.go`. Specialist calculators enter through `History.Calculate` in `calculator.go`. Follow the switch keyed by the CLI calculator name in `internal/specialist/calculations_gen.go` to its implementation. The filename records the original TypeScript port. Edit the checked-in Go implementation directly. All builds and tests run from this tree.

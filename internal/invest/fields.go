@@ -8,7 +8,7 @@ import (
 	"io"
 	"text/tabwriter"
 
-	"planfi/internal/validation"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 // These units follow the inputs of the named model or calculator. Other

@@ -12,12 +12,13 @@ import (
 	"os"
 	"strings"
 
-	"planfi/internal/cli"
+	samples "github.com/KameronKales/planfi-cli/examples"
+	"github.com/KameronKales/planfi-cli/internal/cli"
 
-	engine "planfi"
-	"planfi/internal/rental"
-	"planfi/internal/storage"
-	"planfi/internal/validation"
+	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/internal/rental"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 //go:embed examples.json
@@ -41,7 +42,7 @@ var helpEntries = []commandHelp{
 	{"quote [-as-of DATE] SYMBOL PRICE", "Save a local stock or ETF price in USD.", "planfi invest quote EXAMPLE 25"},
 	{"fields [-search TEXT | -schema] [NAME]", "Browse editable fields, or export the full machine-readable schema.", "planfi invest fields -search stocks.initialValue"},
 	{"calculators", "List specialist calculators.", "planfi invest calculators"},
-	{"example NAME", "Print a working calculator input.", "planfi invest example emergency-fund"},
+	{"example NAME", "Print a working calculator input or use plan for the demo forecast.", "planfi invest example emergency-fund"},
 	{"calculate [-market FILE] [-rental-location CITY] NAME [INPUT.json|-]", "Run a calculator with a JSON object.", "planfi invest example emergency-fund | planfi invest calculate emergency-fund -"},
 	{"routines [NAME]", "List financial routines or a routine's positional arguments.", "planfi invest routines debt-model.debtPayoffMonths"},
 	{"routine [-market FILE] NAME [INPUT.json|-]", "Run a routine with a JSON array of arguments.", "planfi invest routine debt-model.debtPayoffMonths args.json"},
@@ -340,6 +341,9 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 	case "example":
 		if len(args) != 1 {
 			return nil, errors.New("usage: planfi invest example NAME")
+		}
+		if args[0] == "plan" {
+			return json.RawMessage(samples.Plan), nil
 		}
 		var inputs map[string]json.RawMessage
 		if err := json.Unmarshal(examples, &inputs); err != nil {

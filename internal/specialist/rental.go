@@ -1,7 +1,7 @@
 package specialist
 
 import (
-	"planfi/internal/rental"
+	"github.com/KameronKales/planfi-cli/internal/rental"
 )
 
 // An imported market replaces the bundled record for its city/state. Build a

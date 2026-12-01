@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"planfi/internal/jsmath"
+	"github.com/KameronKales/planfi-cli/internal/jsmath"
 )
 
 type date struct {

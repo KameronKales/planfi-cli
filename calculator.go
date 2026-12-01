@@ -2,8 +2,8 @@ package engine
 
 import (
 	"encoding/json"
-	"planfi/internal/specialist"
-	"planfi/internal/validation"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 // Calculate validates the caller's JSON before applying declared defaults

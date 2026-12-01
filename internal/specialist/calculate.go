@@ -2,8 +2,8 @@ package specialist
 
 import (
 	"fmt"
-	"planfi/internal/validation"
-	"planfi/quotes"
+	"github.com/KameronKales/planfi-cli/internal/validation"
+	"github.com/KameronKales/planfi-cli/quotes"
 )
 
 func parseSchema(name string, v value, safe bool) value {

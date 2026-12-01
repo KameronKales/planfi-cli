@@ -2,7 +2,7 @@
 // originated in the PlanFi TypeScript engine. See CONTRIBUTING.md for the edit and test workflow.
 package specialist
 
-import "planfi/internal/projection"
+import "github.com/KameronKales/planfi-cli/internal/projection"
 
 func (ctx *evaluation) calculator(name string) func(...value) value {
 	switch name {

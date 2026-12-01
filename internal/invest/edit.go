@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 
-	"planfi/internal/cli"
-	"planfi/internal/storage"
-	"planfi/internal/validation"
+	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 // An edit may address an array element or add a model field, for example

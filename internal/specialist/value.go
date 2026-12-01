@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"planfi/internal/jsmath"
+	"github.com/KameronKales/planfi-cli/internal/jsmath"
 )
 
 // JavaScript distinguishes a missing property (omitted by JSON.stringify)

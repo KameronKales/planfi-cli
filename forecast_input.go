@@ -3,7 +3,7 @@ package engine
 import (
 	"fmt"
 	"math"
-	"planfi/internal/jsmath"
+	"github.com/KameronKales/planfi-cli/internal/jsmath"
 	"strconv"
 	"strings"
 )

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"planfi/quotes"
+	"github.com/KameronKales/planfi-cli/quotes"
 )
 
 const alpacaLatestTrades = "https://data.alpaca.markets/v2/stocks/trades/latest"

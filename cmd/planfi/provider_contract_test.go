@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"planfi/internal/invest"
-	"planfi/quotes"
+	"github.com/KameronKales/planfi-cli/internal/invest"
+	"github.com/KameronKales/planfi-cli/quotes"
 )
 
 // This adapter needs only the public quotes package.

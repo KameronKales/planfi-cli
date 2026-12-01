@@ -13,10 +13,10 @@ import (
 	"os"
 	"strings"
 
-	"planfi/internal/budget"
-	"planfi/internal/cli"
-	"planfi/internal/invest"
-	"planfi/internal/marketdata"
+	"github.com/KameronKales/planfi-cli/internal/budget"
+	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/invest"
+	"github.com/KameronKales/planfi-cli/internal/marketdata"
 )
 
 //go:embed VERSION
@@ -24,6 +24,7 @@ var releaseVersion string
 
 const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db FILE] COMMAND
 
+  demo     See what an extra $200 a month could change over ten years. Try planfi demo -extra 100.
   welcome  Choose a guided session or learn how to call PlanFi from an app.
   invest   Create a financial plan, project investments and test retirement spending.
   budget   Schedule income and bills, track cards and forecast cash.
@@ -148,7 +149,7 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 			return welcome(ctx, o, in, out)
 		}
 		if o.mode == cli.JSON {
-			return json.NewEncoder(out).Encode(map[string]any{"commands": []string{"invest", "budget", "review", "data", "version"}, "input": "Use - for a JSON document on stdin.", "help": "Run planfi --json invest help or planfi --json budget help."})
+			return json.NewEncoder(out).Encode(map[string]any{"commands": []string{"demo", "invest", "budget", "review", "data", "version"}, "input": "Use - for a JSON document on stdin.", "help": "Run planfi --json invest help or planfi --json budget help."})
 		}
 		_, err := io.WriteString(out, "Welcome to PlanFi. Plan your investments and household cash flow locally.\n\n"+usage)
 		return err
@@ -161,6 +162,8 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 		}
 	}
 	switch cmd {
+	case "demo":
+		return invest.Demo(rest, out, o.mode == cli.JSON)
 	case "version", "--version", "-V":
 		if len(rest) != 0 {
 			return errors.New("usage: planfi version")

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"time"
 
-	"planfi/quotes"
+	"github.com/KameronKales/planfi-cli/quotes"
 )
 
 // History accepts the optimized Shiller file used by the planner. BondReturns

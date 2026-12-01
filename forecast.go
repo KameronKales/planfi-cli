@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"math"
 
-	"planfi/internal/projection"
-	"planfi/internal/validation"
+	"github.com/KameronKales/planfi-cli/internal/projection"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 type forecastInvestmentPeriod struct{ balance, growth, deposits, rollover, extra, cashNeed float64 }

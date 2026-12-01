@@ -28,12 +28,14 @@ decision_sequence.go
 docs/accounts.md
 docs/budget.md
 docs/data-sources.md
+docs/install.md
 docs/integration.md
 docs/invest.md
 docs/market-data.md
 docs/releases.md
 docs/review.md
 docs/storage.md
+examples/plan.go
 examples/plan.json
 examples/quotes.json
 examples/rentals.json
@@ -78,6 +80,7 @@ internal/invest/compare.go
 internal/invest/database.go
 internal/invest/decision.go
 internal/invest/decision_test.go
+internal/invest/demo.go
 internal/invest/edit.go
 internal/invest/examples.json
 internal/invest/experience_test.go
@@ -140,6 +143,7 @@ quotes/valuation.go
 release-files.txt
 rental.go
 routines.go
+scripts/homebrew-formula.py
 scripts/package-release.py
 scripts/smoke-release.py
 testdata/forecast-history.jsonl

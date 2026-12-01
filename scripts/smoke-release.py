@@ -74,6 +74,12 @@ def main():
                                  text=True, cwd=home, env=env, capture_output=True, timeout=5)
         if blocked.returncode != 1 or json.loads(blocked.stdout)["error"]["code"] != "interactive_required":
             raise ValueError("Machine invocation failed to reject a guided command")
+        demo_db = home / "demo-must-not-create.sqlite"
+        demo = json.loads(run("--json", "--db", str(demo_db), "demo", "-extra", "0"))
+        if demo_db.exists() or not demo["ok"] or demo["result"]["difference"] != 0:
+            raise ValueError("The sample projection must run independently of a household")
+        if "$30,873" not in run("demo"):
+            raise ValueError("The demo no longer matches the published ten-year example")
         bundled = json.loads(run("data", "history"))
         if bundled["provider"] != "bundled" or bundled["equity_months"] != bundled["bond_months"] or bundled["equity_months"] < 1800:
             raise ValueError("Packaged stock and bond history is incomplete")

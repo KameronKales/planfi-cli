@@ -1,5 +1,7 @@
 # Run PlanFi from a terminal or an application
 
+Try `planfi --json demo -extra 100` to receive a complete response for a ten-year projection, using synthetic inputs and no household database. To forecast your own plan, pass its JSON on stdin with `planfi --json invest forecast -`. A frontend can show the resulting monthly or annual series and let its users change assumptions. For persistent data, the example below creates a household, writes a balance and reads a budget forecast.
+
 ## Guided sessions
 
 Run `./planfi` in a terminal (or `.\planfi.exe` on Windows) to see the welcome menu. Choose Invest to create or reopen a plan, Budget to schedule income and bills, or Review to check a saved scenario. The menu stays available when the selected session finishes. Choose Exit to leave. Opening and quitting the menu does not create a household.
@@ -12,12 +14,12 @@ Launch the matching platform binary as a subprocess. Pass arguments as an array,
 
 ```sh
 ./planfi --json version
-./planfi --json --db household.sqlite data migrate examples/plan.json
+./planfi invest example plan | ./planfi --json --db household.sqlite data migrate -
 ./planfi --json --db household.sqlite invest forecast -monthly -months 12 @default
 ./planfi --json --db household.sqlite review
 ```
 
-Every binary archive includes the synthetic plan above. Your app can also send its own plan with `data migrate -`. Repeating the same import is safe. To project an unsaved scenario, use `invest forecast -` with a plan on stdin. Use `budget set-starting-cash -` to initialize Budget independently. Budget JSON amounts are integer USD cents. Invest plan amounts are USD.
+Every installation includes this synthetic plan. Run `planfi invest example plan` to inspect or adapt the inputs. Your app can also send its own plan with `data migrate -`. Repeating the same import is safe. To project an unsaved scenario, use `invest forecast -` with a plan on stdin. Use `budget set-starting-cash -` to initialize Budget independently. Budget JSON amounts are integer USD cents. Invest plan amounts are USD.
 
 The following Python example uses only the standard library. It creates a temporary household, sends an opening balance to Budget, and reads the forecast back. Set the binary path to your extracted executable.
 

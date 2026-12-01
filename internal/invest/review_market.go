@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	engine "planfi"
+	engine "github.com/KameronKales/planfi-cli"
 )
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }

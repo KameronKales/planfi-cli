@@ -70,7 +70,7 @@ def binary(task):
                ("RUNTIME-NOTICES.txt", license_notices(source, ENTRY, env), 0o644)]
     for file in ["LICENSE", "README.md", "THIRD-PARTY-NOTICES", "docs/invest.md", "docs/budget.md", "docs/storage.md",
                  "CONTRIBUTING.md", "docs/releases.md", "docs/market-data.md", "docs/data-sources.md", "docs/review.md", "docs/accounts.md",
-                 "docs/integration.md", "examples/plan.json", "examples/quotes.json", "examples/rentals.json"]:
+                 "docs/integration.md", "docs/install.md", "examples/plan.json", "examples/quotes.json", "examples/rentals.json"]:
         if (source / file).exists():
             members.append((file, (source / file).read_bytes(), 0o644))
     archive(work / "dist" / f"{name}-{version}-{system}-{arch}.zip", members)

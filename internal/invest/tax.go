@@ -6,7 +6,7 @@ import (
 	"io"
 	"strconv"
 
-	"planfi/internal/specialist"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
 func taxCommand(args []string, out io.Writer) error {

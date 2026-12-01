@@ -1,6 +1,6 @@
 package engine
 
-import "planfi/quotes"
+import "github.com/KameronKales/planfi-cli/quotes"
 
 // HoldingsValue prices every held share against the supplied quote snapshot.
 func (h History) HoldingsValue(stocks forecastObject) (float64, error) {

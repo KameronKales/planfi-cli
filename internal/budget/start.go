@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"planfi/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/cli"
 )
 
 type budgetSession struct {

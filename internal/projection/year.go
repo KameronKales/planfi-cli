@@ -1,7 +1,7 @@
 // Package projection groups monthly model outputs for annual presentation.
 package projection
 
-import "planfi/internal/jsmath"
+import "github.com/KameronKales/planfi-cli/internal/jsmath"
 
 // Year aggregates interval flows. Balances, rates and monthly run rates are
 // point-in-time values and come from the final month in the displayed year.

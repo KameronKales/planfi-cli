@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	engine "planfi"
-	"planfi/internal/marketdata"
+	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/internal/marketdata"
 )
 
 func TestShillerCSVKeepsLastComputableMonthlyReturn(t *testing.T) {

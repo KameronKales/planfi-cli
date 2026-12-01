@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"math"
 
-	engine "planfi"
-	"planfi/internal/validation"
+	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 type DecisionPoint struct {

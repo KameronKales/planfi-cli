@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"planfi/internal/budget"
+	"github.com/KameronKales/planfi-cli/internal/budget"
 )
 
 func TestLinkedForksFreezeEffectiveCash(t *testing.T) {

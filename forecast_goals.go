@@ -4,8 +4,8 @@ import (
 	"math"
 	"strconv"
 
-	"planfi/internal/specialist"
-	"planfi/internal/validation"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 type forecastGoalEvent struct {

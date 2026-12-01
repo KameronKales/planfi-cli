@@ -7,14 +7,14 @@ import (
 	"io"
 	"strings"
 
-	"planfi/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/cli"
 )
 
 func welcome(ctx context.Context, o options, in io.Reader, out io.Writer) error {
 	session := cli.NewSession(in)
 	lines := cli.Lines(session)
 	fmt.Fprintln(out, "Welcome to PlanFi.")
-	fmt.Fprintln(out, "Start with either app. Invest and Budget save to the same local household database.")
+	fmt.Fprintln(out, "Start with either app. Invest and Budget save to the same local household database. Type demo to try a sample plan.")
 	for {
 		fmt.Fprint(out, "\n1  Invest · create or reopen a financial plan\n2  Budget · plan income, bills and cash flow\n3  Review · check progress on a saved plan\n4  Use PlanFi in an app or script\n5  Exit\n\nChoose [1–5]: ")
 		if !lines.Scan() {
@@ -23,6 +23,8 @@ func welcome(ctx context.Context, o options, in io.Reader, out io.Writer) error 
 		}
 		var cmd string
 		switch strings.ToLower(strings.TrimSpace(lines.Text())) {
+		case "demo":
+			cmd = "demo"
 		case "1", "invest":
 			cmd = "invest"
 		case "2", "budget":

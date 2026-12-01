@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"testing"
 
-	"planfi/internal/validation"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 // Compare the optimized execution path to the complete generated projection.

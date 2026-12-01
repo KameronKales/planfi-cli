@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"planfi/internal/rental"
-	"planfi/internal/specialist"
+	"github.com/KameronKales/planfi-cli/internal/rental"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
 // RentalMarket is one observed US short-term rental market.

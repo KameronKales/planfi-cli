@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"planfi/internal/storage"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 func TestBudgetCashCoversPostedBrokerageTransfers(t *testing.T) {

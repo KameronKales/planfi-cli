@@ -1,4 +1,4 @@
-module planfi
+module github.com/KameronKales/planfi-cli
 
 go 1.26.5
 
