@@ -201,12 +201,12 @@ func reconcile(p Plan, i closeInput, now time.Time) (MonthClose, error) {
 	var projected int64
 	if prev != nil {
 		if i.Revision != prev.Revision {
-			return MonthClose{}, conflict
+			return MonthClose{}, ErrRevisionConflict
 		}
 		projected = prev.Projected
 	} else {
 		if i.Revision != "" {
-			return MonthClose{}, conflict
+			return MonthClose{}, ErrRevisionConflict
 		}
 		f, err := forecast(p, end)
 		if err != nil {

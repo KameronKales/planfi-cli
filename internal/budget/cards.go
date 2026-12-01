@@ -93,7 +93,7 @@ func (i statementInput) booked(p Plan) (SavedEntry, error) {
 	for _, e := range p.Entries {
 		if e.ID == id {
 			if i.Revision != e.Revision {
-				return SavedEntry{}, conflict
+				return SavedEntry{}, ErrRevisionConflict
 			}
 			if i.Purchase != "" && (e.Statement == nil || i.Purchase != e.Statement.Purchase) {
 				return SavedEntry{}, errors.New("a total update preserves the original purchase and billing dates")

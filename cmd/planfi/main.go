@@ -4,7 +4,6 @@ package main
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -13,6 +12,7 @@ import (
 	"os"
 	"strings"
 
+	engine "github.com/KameronKales/planfi-cli"
 	"github.com/KameronKales/planfi-cli/docs"
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/cli"
@@ -20,8 +20,7 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/marketdata"
 )
 
-//go:embed VERSION
-var releaseVersion string
+var releaseVersion = engine.Version()
 
 const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db FILE] COMMAND
 

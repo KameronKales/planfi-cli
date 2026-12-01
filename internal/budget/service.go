@@ -112,7 +112,7 @@ func (s budgetService) removeEntry(ctx context.Context, i deleteInput) (receipt,
 	}
 	r, err := s.edit(ctx, "DELETE FROM plan WHERE id=? AND revision=?", i.ID, i.Revision)
 	if err == nil && r.Affected != 1 {
-		err = conflict
+		err = ErrRevisionConflict
 	}
 	return receipt{ID: i.ID}, err
 }

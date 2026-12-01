@@ -46,7 +46,7 @@ func (s budgetService) setBillOverride(ctx context.Context, i billOverrideInput)
 			return receipt{e.ID, e.Revision}, nil
 		}
 		if i.Revision != e.Revision {
-			return receipt{}, conflict
+			return receipt{}, ErrRevisionConflict
 		}
 		if i.Clear {
 			delete(e.Overrides, i.Month)

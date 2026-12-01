@@ -96,9 +96,9 @@ func Review(ctx context.Context, args []string, out io.Writer, version string) e
 	if o.date == "" {
 		o.date = today
 	}
-	d, err := time.Parse(time.DateOnly, o.date)
-	if err != nil || d.Year() < 1 || o.date > today {
-		return errors.New("-as-of requires a review date through today, YYYY-MM-DD")
+	d, err := reviewDate(o.date)
+	if err != nil {
+		return err
 	}
 	for _, s := range []string{o.show, o.replay} {
 		if s != "" {
@@ -240,7 +240,7 @@ func captureReview(tx *sql.Tx, id string, o reviewOptions, version string, date 
 	r := review{Scenario: id, AsOf: o.date, Captured: time.Now().UTC().Format(time.RFC3339Nano), EngineVersion: version, RulesVersion: rules.RulesVersion, TaxYear: rules.DefaultTaxYear, CashSource: "scenario assumption", Warnings: []string{}, Changes: []string{}, Quotes: []quoteObservation{}}
 	s, err := storage.Read(tx, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return r, fmt.Errorf("create a scenario first with planfi invest start -plan %s", id)
+		return r, fmt.Errorf("create a scenario first with planfi invest start -plan %s: %w", id, sql.ErrNoRows)
 	}
 	if err != nil {
 		return r, err
@@ -449,4 +449,25 @@ func replayReview(tx *sql.Tx, r review, version string) error {
 		return errors.New("replayed results differ from saved review")
 	}
 	return nil
+}
+
+// PreviewReview captures the CLI's current review using the supplied transaction without saving it.
+func PreviewReview(tx *sql.Tx, path, scenario, asOf, version string) (review, error) {
+	d, err := reviewDate(asOf)
+	if err != nil {
+		return review{}, err
+	}
+	id, err := storage.Resolve(tx, scenario)
+	if err != nil {
+		return review{}, err
+	}
+	return captureReview(tx, id, reviewOptions{path: path, plan: id, date: asOf, quoteDays: 30}, version, d)
+}
+
+func reviewDate(asOf string) (time.Time, error) {
+	d, err := time.Parse(time.DateOnly, asOf)
+	if err != nil || d.Year() < 1 || asOf > time.Now().Format(time.DateOnly) {
+		return time.Time{}, errors.New("-as-of requires a review date through today, YYYY-MM-DD")
+	}
+	return d, nil
 }

@@ -148,71 +148,80 @@ func (a app) loadMarket(path string) (engine.History, error) {
 			}
 		}
 	}
-	var historyBytes []byte
-	var rentals []rental.Record
-	prices := explicitPrices
 	dbPath, err := storage.Path(a.dbPath)
 	if err != nil {
 		return h, err
 	}
-	if _, err = os.Stat(dbPath); err == nil {
-		err = a.transaction(func(tx *sql.Tx) error {
-			if len(h.MonthlyReturns) == 0 {
-				err := tx.QueryRow("SELECT payload FROM reference_data WHERE kind='history'").Scan(&historyBytes)
-				if err != nil && !errors.Is(err, sql.ErrNoRows) {
-					return err
-				}
+	if _, err = os.Stat(dbPath); errors.Is(err, os.ErrNotExist) {
+		if explicitPrices == nil {
+			if err := a.checkLegacy("prices.json"); err != nil {
+				return h, err
 			}
-			var data []byte
-			err := tx.QueryRow("SELECT payload FROM reference_data WHERE kind='rentals'").Scan(&data)
-			if err == nil {
-				rentals, err = rental.Decode(data)
-			}
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			if prices != nil {
-				return nil
-			}
-			if err := a.checkLegacyPrices(tx); err != nil {
-				return err
-			}
-			rows, err := tx.Query("SELECT symbol,price_usd FROM quote")
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			prices = make(map[string]float64)
-			for rows.Next() {
-				var symbol string
-				var price float64
-				if err := rows.Scan(&symbol, &price); err != nil {
-					return err
-				}
-				prices[symbol] = price
-			}
-			return rows.Err()
-		})
-	} else if errors.Is(err, os.ErrNotExist) {
-		err = nil
-		if prices == nil {
-			err = a.checkLegacy("prices.json")
 		}
-	}
-	if err != nil {
+		if len(h.MonthlyReturns) == 0 {
+			h, err = BundledHistory()
+		} else {
+			err = nil
+		}
+		h.Prices = explicitPrices
+		return h, err
+	} else if err != nil {
 		return h, err
 	}
+	err = a.transaction(func(tx *sql.Tx) error {
+		var readErr error
+		h, readErr = a.marketFromTx(tx, h, explicitPrices)
+		return readErr
+	})
+	return h, err
+}
+
+func (a app) marketFromTx(tx *sql.Tx, h engine.History, prices map[string]float64) (engine.History, error) {
 	if len(h.MonthlyReturns) == 0 {
-		if historyBytes == nil {
-			historyBytes = bundledMarket
+		var raw []byte
+		err := tx.QueryRow("SELECT payload FROM reference_data WHERE kind='history'").Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			raw = bundledMarket
+		} else if err != nil {
+			return h, err
 		}
-		h, err = engine.DecodeHistory(historyBytes)
+		h, err = engine.DecodeHistory(raw)
 		if err != nil {
 			return h, err
 		}
 	}
-	h.RentalMarkets, h.Prices = rentals, prices
-	return h, engine.ValidatePrices(h.Prices)
+	var raw []byte
+	err := tx.QueryRow("SELECT payload FROM reference_data WHERE kind='rentals'").Scan(&raw)
+	if err == nil {
+		h.RentalMarkets, err = rental.Decode(raw)
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return h, err
+	}
+	if prices == nil {
+		if err := a.checkLegacyPrices(tx); err != nil {
+			return h, err
+		}
+		rows, err := tx.Query("SELECT symbol,price_usd FROM quote")
+		if err != nil {
+			return h, err
+		}
+		defer rows.Close()
+		prices = make(map[string]float64)
+		for rows.Next() {
+			var symbol string
+			var price float64
+			if err := rows.Scan(&symbol, &price); err != nil {
+				return h, err
+			}
+			prices[symbol] = price
+		}
+		if err := rows.Err(); err != nil {
+			return h, err
+		}
+	}
+	h.Prices = prices
+	return h, engine.ValidatePrices(prices)
 }
 
 func (a app) readInput(args []string, stdin io.Reader) (json.RawMessage, error) {
@@ -531,4 +540,17 @@ func RunMode(args []string, stdin io.Reader, out io.Writer, mode cli.Mode) error
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
 	return enc.Encode(value)
+}
+
+// BundledHistory returns an independent copy of the monthly history shipped with the CLI.
+func BundledHistory() (engine.History, error) { return engine.DecodeHistory(bundledMarket) }
+
+// ScenarioInputs reads the effective saved plan, Budget link and market snapshot in a single transaction.
+func ScenarioInputs(tx *sql.Tx, path, id string) (json.RawMessage, engine.History, error) {
+	s, err := resolvedScenario(tx, id, true)
+	if err != nil {
+		return nil, engine.History{}, err
+	}
+	h, err := (app{dbPath: path}).marketFromTx(tx, engine.History{}, nil)
+	return s.Input, h, err
 }

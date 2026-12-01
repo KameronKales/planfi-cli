@@ -93,7 +93,7 @@ func TestCardCalendarsAndCash(t *testing.T) {
 	p.Cards[0].DueDay = 23
 	p.Cards[0].CloseDay = 21
 	edit := statementInput{CardID: "travel", Month: "2027-01", Amount: 470}
-	if _, err := edit.booked(p); err != conflict {
+	if _, err := edit.booked(p); err != ErrRevisionConflict {
 		t.Fatal(err)
 	}
 	edit.Revision = "original"

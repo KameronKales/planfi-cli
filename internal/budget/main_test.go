@@ -48,7 +48,7 @@ func TestLocalBudget(t *testing.T) {
 		}()
 	}
 	first, second := <-errs, <-errs
-	if !((first == nil && errors.Is(second, conflict)) || (second == nil && errors.Is(first, conflict))) {
+	if !((first == nil && errors.Is(second, ErrRevisionConflict)) || (second == nil && errors.Is(first, ErrRevisionConflict))) {
 		t.Fatalf("concurrent revisions: %v, %v", first, second)
 	}
 	must("save-card", `{"id":"card","name":"Card","closing_day":10,"payment_day":5}`)

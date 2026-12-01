@@ -55,6 +55,8 @@ Both apps can use the same local SQLite file. You choose whether to link Budget 
 
 ## Put a forecast in your app
 
+Go applications can import `github.com/KameronKales/planfi-cli/planning`. Call `planning.Forecast(ctx, plan, 12)` for typed monthly balances, or open a household to query the same SQLite budget and scenarios as the CLI. [Runnable Go program](examples/go-household/main.go) · [Operation contracts and money units](docs/operations.md)
+
 This pipeline sends a complete sample plan to the engine and returns a year of monthly balances as JSON.
 
 ```sh

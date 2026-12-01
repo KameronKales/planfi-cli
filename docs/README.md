@@ -48,6 +48,7 @@ Follow a single cash balance through a Budget forecast, an Invest scenario and a
 | Bill timing, cards or monthly reconciliation | [Budget](budget.md) |
 | Brokerage balances or transfers between accounts | [Accounts and transfers](accounts.md) |
 | A check-in you can reproduce | [Monthly reviews](review.md) |
+| In-process Go calls, contract fields and compatibility | [Planning operations](operations.md) |
 | A subprocess example and the JSON contract | [App integration](integration.md) |
 | Data provenance, providers or updates | [Data sources](data-sources.md) · [Market data](market-data.md) |
 | Moving a household or verifying a build | [Storage and backups](storage.md) · [Releases](releases.md) |

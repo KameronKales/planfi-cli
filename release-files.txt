@@ -16,6 +16,7 @@ cmd/planfi/data_test.go
 cmd/planfi/financial_acceptance_test.go
 cmd/planfi/main.go
 cmd/planfi/mode_test.go
+cmd/planfi/operations_test.go
 cmd/planfi/provider_contract_test.go
 cmd/planfi/reference_test.go
 cmd/planfi/rental_tax_test.go
@@ -35,11 +36,14 @@ docs/install.md
 docs/integration.md
 docs/invest.md
 docs/market-data.md
+docs/operations.md
 docs/releases.md
 docs/review.md
 docs/storage.md
 docs/walkthrough.md
 examples/forecast.py
+examples/go-household/main.go
+examples/go-household/main_test.go
 examples/plan.go
 examples/plan.json
 examples/quotes.json
@@ -66,6 +70,7 @@ internal/budget/explanation.go
 internal/budget/history.go
 internal/budget/main.go
 internal/budget/main_test.go
+internal/budget/operations.go
 internal/budget/overrides.go
 internal/budget/overview.go
 internal/budget/plan.go
@@ -143,6 +148,8 @@ internal/validation/schemas.json
 internal/validation/validation.go
 market.go
 mortgage.go
+planning/forecast.go
+planning/household.go
 pow.go
 quotes/provider.go
 quotes/valuation.go
@@ -154,3 +161,4 @@ scripts/package-release.py
 scripts/smoke-release.py
 testdata/forecast-history.jsonl
 testdata/tax-conformance.json
+version.go

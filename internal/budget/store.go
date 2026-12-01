@@ -80,7 +80,8 @@ func decodePlan(rows [][]json.RawMessage) (Plan, error) {
 	return p, nil
 }
 
-var conflict = errors.New("record changed or already exists; list the plan and use its current revision")
+// ErrRevisionConflict identifies a stale write or duplicate creation.
+var ErrRevisionConflict = errors.New("record changed or already exists; list the plan and use its current revision")
 
 func (s store) save(ctx context.Context, id, previous string, value any) (string, error) {
 	return s.saveSnapshot(ctx, id, previous, value, nil)
@@ -114,7 +115,7 @@ func (s store) saveSnapshot(ctx context.Context, id, previous string, value any,
 		return "", err
 	}
 	if r.Affected != 1 {
-		return "", conflict
+		return "", ErrRevisionConflict
 	}
 	return rev, nil
 }

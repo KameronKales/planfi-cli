@@ -40,26 +40,33 @@ func (a app) transaction(fn func(*sql.Tx) error) error {
 func (a app) load(id string, resolveCash bool) (storage.Scenario, error) {
 	var s storage.Scenario
 	err := a.transaction(func(tx *sql.Tx) error {
-		resolved, err := storage.Resolve(tx, id)
-		if err != nil {
-			return err
-		}
-		s, err = storage.Read(tx, resolved)
-		if errors.Is(err, sql.ErrNoRows) {
-			return &missingScenario{id: resolved}
-		}
-		if err != nil || !resolveCash {
-			return err
-		}
-		if s.CashSource == "" {
-			return checkBudgetSnapshot(tx, s)
-		}
-		obs, err := budget.CashAt(tx, s.CashSource, time.Now())
-		if err != nil {
-			return fmt.Errorf("linked Budget cash (%s): %w", s.CashSource, err)
-		}
-		return applyCash(tx, &s, s.CashSource, obs)
+		var err error
+		s, err = resolvedScenario(tx, id, resolveCash)
+		return err
 	})
+	return s, err
+}
+
+func resolvedScenario(tx *sql.Tx, id string, resolveCash bool) (storage.Scenario, error) {
+	resolved, err := storage.Resolve(tx, id)
+	if err != nil {
+		return storage.Scenario{}, err
+	}
+	s, err := storage.Read(tx, resolved)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, &missingScenario{id: resolved}
+	}
+	if err != nil || !resolveCash {
+		return s, err
+	}
+	if s.CashSource == "" {
+		return s, checkBudgetSnapshot(tx, s)
+	}
+	obs, err := budget.CashAt(tx, s.CashSource, time.Now())
+	if err != nil {
+		return s, fmt.Errorf("linked Budget cash (%s): %w", s.CashSource, err)
+	}
+	err = applyCash(tx, &s, s.CashSource, obs)
 	return s, err
 }
 
@@ -107,6 +114,8 @@ func (a app) checkLegacyPrices(tx *sql.Tx) error {
 }
 
 type missingScenario struct{ id string }
+
+func (e *missingScenario) Unwrap() error { return sql.ErrNoRows }
 
 func (e *missingScenario) Error() string {
 	return fmt.Sprintf("scenario %q was not found; use planfi data list to see saved IDs or planfi invest start to create a plan", e.id)

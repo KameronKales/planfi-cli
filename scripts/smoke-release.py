@@ -97,6 +97,18 @@ def main():
                                      env=env, cwd=home, capture_output=True, text=True, timeout=60, check=True)
         if integration.stdout.splitlines() != ["Opening net worth: $30,000.00", "After 12 months:   $36,181.77"]:
             raise ValueError("Packaged Python example differs from the developer quickstart")
+        # Errors must be machine-readable even when the caller only has the installed executable.
+        for operation, body in [
+            (["invest", "forecast", "-monthly", "-months", "1", "-"], '{"age":"forty"}'),
+            (["budget", "monthly-overview", "-"], '{"month":"2024-13"}'),
+            (["review", "-plan", "missing", "-as-of", "2024-01-31"], ""),
+        ]:
+            process = subprocess.run([str(exe), "--json", "--db", str(home / "contract.sqlite"), *operation],
+                                     input=body, capture_output=True, encoding="utf-8", env=env, cwd=home, timeout=30)
+            fault = json.loads(process.stdout)
+            if (process.returncode != 1 or fault["apiVersion"] != 1 or fault["ok"] is not False
+                    or fault["error"]["code"] != "command_failed" or "result" in fault):
+                raise ValueError(f"Invalid failure contract for {operation[0]}")
         bundled = json.loads(run("data", "history"))
         if bundled["provider"] != "bundled" or bundled["equity_months"] != bundled["bond_months"] or bundled["equity_months"] < 1800:
             raise ValueError("Packaged stock and bond history is incomplete")

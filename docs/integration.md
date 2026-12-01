@@ -1,5 +1,7 @@
 # Run PlanFi from a terminal or an application
 
+Go applications can call the engine directly with the public `planning` package. [Go example and operation contracts](operations.md)
+
 ## Run a first forecast
 
 Pass a plan as JSON on stdin and read the projection from stdout. This example uses the bundled plan, so there are no keys, accounts or household inputs to prepare.
