@@ -21,7 +21,8 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
                     Example: {"scenario":"baseline","action":"link","month":"2024-01"}
   saved-forecast    Project a saved household scenario.
   saved-forecast-receipt  Forecast a scenario and capture its portable replay inputs.
-  replay-forecast    Verify a forecast receipt without a database.
+                    With --json, save the result object as the receipt.
+  replay-forecast    Read that receipt on stdin and return the verified rows.
   budget-records    Read editable opening cash, entries and write revisions.
   budget-month      Read a monthly Budget overview.
   review            Preview a dated household review.

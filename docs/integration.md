@@ -14,6 +14,63 @@ Read `result[0].netWorth.amount` for opening net worth and `result[12].netWorth.
 
 The [runnable Python forecast](../examples/forecast.py) uses only the standard library. From a source checkout or extracted release, run `python3 examples/forecast.py` with PlanFi on your PATH. To use the executable in the extracted folder, run `python3 examples/forecast.py ./planfi`; in Windows PowerShell use `py -3 examples/forecast.py .\planfi.exe`. It uses its own temporary household directory. Replace the sample input in the example to project a plan from your app.
 
+## Capture and replay a receipt in Python
+
+A successful `--json` capture puts the receipt in `reply["result"]`. Save that object. Pass that saved object to replay. Replay's `result` contains the monthly rows.
+
+Run this example with Python 3 and PlanFi on your PATH. It creates a synthetic scenario in a temporary directory, saves a receipt, reloads it from disk and verifies every row offline. The scenario uses January’s projected closing cash of $1,250.00. [Select cash and capture a receipt in shell](operations.md#keep-a-forecast-receipt)
+
+```python
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+binary = "planfi"  # Or the full path to the extracted executable.
+
+def planfi(database, *args, body=None):
+    command = [str(binary), "--json"]
+    if database is not None:
+        command.extend(["--db", str(database)])
+    process = subprocess.run(
+        [*command, *args],
+        input="" if body is None else json.dumps(body),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+    reply = json.loads(process.stdout)
+    if reply["apiVersion"] != 1:
+        raise RuntimeError("Unsupported PlanFi response version")
+    if process.returncode or not reply["ok"]:
+        raise RuntimeError(reply["error"]["message"])
+    return reply["result"]
+
+with TemporaryDirectory() as directory:
+    household = Path(directory) / "household.sqlite"
+    plan = planfi(household, "ops", "example")["plan"]
+    planfi(household, "ops", "create-scenario", body={"scenario": "sample", "plan": plan})
+
+    planfi(household, "ops", "set-opening-cash",
+           body={"date": "2026-01-01", "amount": {"currency": "USD", "amount": "1250.00"}})
+    month = planfi(household, "ops", "budget-month", body={"month": "2026-01"})
+    selection = planfi(household, "ops", "use-budget-cash",
+                       body={"scenario": "sample", "action": "link", "month": "2026-01"})
+    assert selection["observation"]["value"]["amount"] == month["closing"]["value"]
+
+    # planfi() checks the response and returns reply["result"].
+    receipt = planfi(household, "ops", "saved-forecast-receipt",
+                     body={"scenario": "sample", "months": 12})
+    path = Path(directory) / "receipt.json"
+    path.write_text(json.dumps(receipt), encoding="utf-8")
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    rows = planfi(None, "ops", "replay-forecast", body=saved)
+    assert rows == saved["rows"]
+    print(f"Verified {len(rows)} monthly rows")  # 13, including month zero
+```
+
 ## Guided sessions
 
 Run `./planfi` in a terminal (or `.\planfi.exe` on Windows) to see the welcome menu. Choose Invest to create or reopen a plan, Budget to schedule income and bills, or Review to check a saved scenario. The menu stays available when the selected session finishes. Choose Exit to leave. Opening and quitting the menu does not create a household.
@@ -32,42 +89,6 @@ planfi --json --db household.sqlite review
 ```
 
 Every installation includes this synthetic plan. Run `planfi invest example plan` to inspect or adapt the inputs. Your app can also send its own plan with `data migrate -`. Repeating the same import is safe. To project an unsaved scenario, use `invest forecast -` with a plan on stdin. Use `budget set-starting-cash -` to initialize Budget independently. Budget JSON amounts are integer USD cents. Invest plan amounts are USD.
-
-The following Python example uses only the standard library. It creates a temporary household, sends an opening balance to Budget, and reads the forecast back. Set `binary` to the executable path if you extracted a ZIP.
-
-```python
-import json
-from pathlib import Path
-import subprocess
-from tempfile import TemporaryDirectory
-
-binary = "planfi"  # Or the full path to the extracted executable.
-
-def planfi(database, *args, body=None):
-    process = subprocess.run(
-        [str(binary), "--json", "--db", str(database), *args],
-        input="" if body is None else json.dumps(body),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=30,
-    )
-    reply = json.loads(process.stdout)
-    if reply["apiVersion"] != 1:
-        raise RuntimeError("Unsupported PlanFi response version")
-    if process.returncode or not reply["ok"]:
-        raise RuntimeError(reply["error"]["message"])
-    return reply["result"]
-
-with TemporaryDirectory() as directory:
-    household = Path(directory) / "household.sqlite"
-    planfi(household, "ops", "set-opening-cash",
-           body={"date": "2026-01-01", "amount": {"currency": "USD", "amount": "1250.00"}})
-    month = planfi(household, "ops", "budget-month",
-                   body={"month": "2026-01"})
-    if month["closing"]["status"] == "known":
-        print(month["closing"]["value"]["amount"])  # 1250.00
-```
 
 ### Response contract, version 1
 

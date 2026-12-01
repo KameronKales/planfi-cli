@@ -5,9 +5,8 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"os"
-	"path/filepath"
 
+	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -29,12 +28,7 @@ func example(ctx context.Context) error {
 		return err
 	}
 	fmt.Printf("Month %d net worth: $%s\n", rows[12].Month, rows[12].NetWorth)
-	dir, err := os.MkdirTemp("", "planfi-example-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	household, err := planning.Open(ctx, filepath.Join(dir, "household.sqlite"))
+	household, err := planning.WithStore(memory.New())
 	if err != nil {
 		return err
 	}

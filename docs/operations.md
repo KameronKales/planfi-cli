@@ -43,7 +43,7 @@ The first command emits an editable request containing `plan` and `months`. The 
 {"currency":"USD","amount":"36187.26"}
 ```
 
-From a checkout, run `go run ./examples/go-household` for a complete worked household. [Go program](../examples/go-household/main.go) · [Python subprocess example](../examples/forecast.py)
+From a checkout, run `go run ./examples/go-household` for a complete in-memory household. It imports `github.com/KameronKales/planfi-cli/household/memory` and opens the household with `planning.WithStore(memory.New())`. [Go program](../examples/go-household/main.go) · [Python subprocess example](../examples/forecast.py)
 
 ```text
 Month 12 net worth: $36187.26
@@ -162,15 +162,22 @@ receipt, err := h.ForecastWithReceipt(ctx, "default", 12)
 
 Choose `copy` for a one-time snapshot. A `link` refreshes on each forecast and preserves the stored independent assumption. Use `unlink` to resume the stored assumption or `status` to inspect the selection. Omit `month` for those two actions. For link or copy, a month can also be `opening`, `current` or `latest` (latest reconciled month, the default). A known observation supplies the selector, kind, as-of date and USD amount. An independent scenario without Budget evidence returns `{"status":"unknown"}`. Inspecting or unlinking an independent scenario works without setting up Budget.
 
-Capture the effective inputs, then replay them offline.
+**With `--json`, save the capture response’s `result` object.** It contains both the original rows and the inputs that replay needs. Replay reads that object on stdin and returns the verified rows in its own `result` array.
+
+This shell example uses jq and the saved `default` scenario from above. Run it in a private working directory using a fresh receipt filename.
 
 ```sh
 echo '{"scenario":"default","months":12}' |
-  planfi --db household.sqlite ops saved-forecast-receipt > forecast-receipt.json
-planfi --json ops replay-forecast < forecast-receipt.json
+  planfi --json --db household.sqlite ops saved-forecast-receipt |
+  jq -e 'if .ok then .result else error(.error.message) end' > forecast-receipt.json
+
+planfi --json ops replay-forecast < forecast-receipt.json |
+  jq -e --slurpfile saved forecast-receipt.json 'if .ok then .result == $saved[0].rows else error(.error.message) end'
 ```
 
-The first command writes the raw receipt. When using `--json` at capture, save its `result` object. Replay uses the captured inputs even after a quote, Budget balance or scenario changes. It checks the engine and rules versions and compares every monthly balance. The CLI accepts receipts up to 64 MiB. An application can also use `h.ForecastWithReceipt(ctx, id, months)`, serialize the returned `planning.ForecastReceipt`, and later call `planning.ReplayForecast(ctx, receipt)` without opening a store. A matching result verifies the financial calculation. A signature from a trusted party is a separate requirement for authenticating a receipt's origin.
+A successful comparison prints `true` for all 13 rows together. To capture without jq, omit `--json` from the capture command and redirect its stdout straight to the receipt file. Both capture forms yield the same receipt structure. [Python capture and replay](integration.md#capture-and-replay-a-receipt-in-python)
+
+Replay uses the captured inputs even after a quote, Budget balance or scenario changes. It checks the engine and rules versions and compares every monthly balance. The CLI accepts receipts up to 64 MiB. An application can also use `h.ForecastWithReceipt(ctx, id, months)`, serialize the returned `planning.ForecastReceipt`, and later call `planning.ReplayForecast(ctx, receipt)` without opening a store. A matching result verifies the financial calculation. A signature from a trusted party is a separate requirement for authenticating a receipt's origin.
 
 
 ## Add a pension, debt or home to a typed forecast
