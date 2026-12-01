@@ -6,6 +6,7 @@
   },
   "changesets": [
     "bundled-forecast-examples",
+    "daily-cash-calendar",
     "developer-contracts-and-household-funding",
     "document-receipt-workflows",
     "downside-and-debt",
