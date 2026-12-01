@@ -13,6 +13,7 @@
 !/internal/invest/examples.json
 !/internal/invest/market.json
 !/examples/plan.json
+!/examples/forecast.json
 !/internal/validation/schemas.json
 !/testdata/forecast-history.jsonl
 

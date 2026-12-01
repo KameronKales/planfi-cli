@@ -61,6 +61,7 @@ examples/financial-cases/flat.json
 examples/financial-cases/history.json
 examples/financial-cases/retire-and-buy.json
 examples/financial-cases/verify.py
+examples/forecast.json
 examples/forecast.py
 examples/go-household/main.go
 examples/go-household/main_test.go

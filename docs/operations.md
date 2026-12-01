@@ -37,7 +37,7 @@ The result is `42 months sooner, $13461.77 less interest`. The mortgage calculat
 planfi ops example | planfi --json ops forecast
 ```
 
-The first command emits an editable request containing `plan` and `months`. The response contains 13 rows under `result`. Row 0 is the opening balance. Row 12 is the projection after twelve months. Here is that row’s net worth:
+The first command emits the [sample forecast request](../examples/forecast.json) containing `plan` and `months`. The investment demo uses the same plan over 120 months. The response contains 13 rows under `result`. Row 0 is the opening balance. Row 12 is the projection after twelve months. Here is that row’s net worth:
 
 ```json
 {"currency":"USD","amount":"36187.26"}
@@ -50,6 +50,7 @@ Month 12 net worth: $36187.26
 January closing cash: $1250.00
 Review on 2024-01-31: $5000.00 cash (scenario assumption)
 Captured January Budget cash: $1250.00
+After editing Budget: $1550.00 live, $1250.00 in the 13 replayed rows
 ```
 
 ## Money and missing balances

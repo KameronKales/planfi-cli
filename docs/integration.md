@@ -95,7 +95,7 @@ Every installation includes this synthetic plan. Run `planfi invest example plan
 `--json` implies `--non-interactive`. A completed invocation writes one UTF-8 JSON document to stdout. Exit status 0 indicates success. A rejected command exits 1. Stderr can contain diagnostics. Parse stdout for the result. The following success response is from `planfi --json demo -extra 0`.
 
 ```json
-{"apiVersion":1,"ok":true,"result":{"years":10,"currency":"USD","baseline_monthly_contribution":300,"extra_monthly_contribution":0,"baseline_net_worth":105109.07973627685,"alternative_net_worth":105109.07973627685,"difference":0}}
+{"apiVersion":1,"ok":true,"result":{"years":10,"currency":"USD","baseline_monthly_contribution":300,"extra_monthly_contribution":0,"baseline_net_worth":105166.51852588242,"alternative_net_worth":105166.51852588242,"difference":0}}
 ```
 
 ```json

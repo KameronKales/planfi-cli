@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 
+	samples "github.com/KameronKales/planfi-cli/examples"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/planning"
 )
@@ -58,15 +59,6 @@ type entryRequest struct {
 type scenarioRequest struct {
 	Scenario string        `json:"scenario"`
 	Plan     planning.Plan `json:"plan"`
-}
-
-func exampleForecast() forecastRequest {
-	return forecastRequest{Months: 12, Plan: planning.Plan{
-		Age: 40, RetirementAge: 65, Years: 30, LifeExpectancy: 90, WithdrawalRate: .04, InflationRate: .02,
-		AnnualSpending: planning.USDFromCents(3600000),
-		Stocks:         planning.Account{Initial: planning.USDFromCents(2500000), MonthlyContribution: planning.USDFromCents(30000), AnnualGrowthRate: .05},
-		Cash:           planning.Account{Initial: planning.USDFromCents(500000), MonthlyContribution: planning.USDFromCents(10000), AnnualGrowthRate: .01},
-	}}
 }
 
 func withHousehold(ctx context.Context, path string, fn func(*planning.Household) (any, error)) (any, error) {
@@ -192,7 +184,8 @@ The result contains linked and observation, with a dated USD amount when known.
 		return contractjson.Invalid(errors.New("expected one operation name; run planfi ops help"))
 	}
 	if args[0] == "example" {
-		return json.NewEncoder(out).Encode(exampleForecast())
+		_, err := io.WriteString(out, samples.ForecastRequest())
+		return err
 	}
 	var limit int64 = 4 << 20
 	if args[0] == "replay-forecast" {

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 
@@ -33,7 +34,8 @@ func example(ctx context.Context) error {
 		return err
 	}
 	defer household.Close()
-	if _, err = household.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(150000), ""); err != nil {
+	revision, err := household.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(150000), "")
+	if err != nil {
 		return err
 	}
 	_, err = household.SaveEntry(ctx, planning.Entry{ID: "utilities", Name: "Utilities", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2024-01-05", Amount: planning.USDFromCents(25000)}, "")
@@ -65,5 +67,26 @@ func example(ctx context.Context) error {
 		return err
 	}
 	fmt.Printf("Captured January Budget cash: $%s\n", receipt.Rows[0].Cash)
+	saved, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	if _, err := household.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(180000), revision); err != nil {
+		return err
+	}
+	live, err := household.Forecast(ctx, "baseline", 12)
+	if err != nil {
+		return err
+	}
+	var original planning.ForecastReceipt
+	if err := json.Unmarshal(saved, &original); err != nil {
+		return err
+	}
+	// ReplayForecast checks every row against the receipt without opening a household.
+	replayed, err := planning.ReplayForecast(ctx, original)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("After editing Budget: $%s live, $%s in the %d replayed rows\n", live[0].Cash, replayed[0].Cash, len(replayed))
 	return nil
 }

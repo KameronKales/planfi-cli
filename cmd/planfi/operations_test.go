@@ -354,3 +354,41 @@ func TestTypedOperationsWire(t *testing.T) {
 	}
 	mustMoney(field[json.RawMessage](t, month(), "closing"), "value", "1100.07")
 }
+
+func TestInvestmentDemoUsesPackagedForecastRequest(t *testing.T) {
+	c := isolatedCLI(t)
+	raw, err := os.ReadFile("../../examples/forecast.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request struct {
+		Plan   planning.Plan `json:"plan"`
+		Months int           `json:"months"`
+	}
+	if err := json.Unmarshal(raw, &request); err != nil {
+		t.Fatal(err)
+	}
+	demo := operationResult(t, c, "", "demo")
+	request.Months = 120
+	for _, tc := range []struct {
+		contribution planning.USD
+		result       string
+	}{
+		{request.Plan.Stocks.MonthlyContribution, "baseline_net_worth"},
+		{planning.USDFromCents(request.Plan.Stocks.MonthlyContribution.Cents() + 20000), "alternative_net_worth"},
+	} {
+		request.Plan.Stocks.MonthlyContribution = tc.contribution
+		input, err := json.Marshal(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []planning.MonthBalance
+		if err := json.Unmarshal(operationResult(t, c, string(input), "ops", "forecast"), &rows); err != nil {
+			t.Fatal(err)
+		}
+		want := int64(math.Round(field[float64](t, demo, tc.result) * 100))
+		if len(rows) != 121 || rows[120].NetWorth.Cents() != want {
+			t.Fatalf("typed forecast did not reproduce demo %s at month 120", tc.result)
+		}
+	}
+}
