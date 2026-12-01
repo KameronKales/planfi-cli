@@ -10,7 +10,7 @@ A fictional household starts with $25,000 invested and $5,000 in cash. Each mont
 
 [![One-year forecast. The $30,000 opening balance, $4,800 of deposits and $1,387.26 of modeled growth produce $36,187.26.](docs/assets/first-forecast.png)](https://planfi.app/articles/getting-started/quick-start/#first-result)
 
-**Run it with just the binary.** During the private preview, collaborators can sign in to GitHub and download the ZIP for their platform. Extract it and open a terminal in that directory. [Release downloads](https://github.com/KameronKales/planfi-cli/releases) · [Homebrew and Go installation](docs/install.md)
+**Run it with just the binary.** During the private preview, collaborators can sign in to GitHub and download the ZIP for their platform. Extract the ZIP, then open a terminal in the extracted folder. [Release downloads](https://github.com/KameronKales/planfi-cli/releases) · [Homebrew and Go installation](docs/install.md)
 
 **macOS or Linux**
 
