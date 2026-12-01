@@ -39,7 +39,8 @@ def check_forecast_examples(run, home):
                 raise ValueError("Care and debt payments differ from the worked ledger")
         if name == "retire-and-buy":
             balance = {"currency": "USD", "amount": "7866.67"}
-            expected_loan = {"goalId": "car", "name": "Car", "balance": balance}
+            expected_loan = {"goalId": "car", "name": "Car", "balance": balance,
+                             "arrears": {"currency": "USD", "amount": "0.00"}}
             if rows[-1]["debtBalance"] != balance or rows[-1]["purchaseLoans"] != [expected_loan]:
                 raise ValueError("Typed forecast missed the remaining car loan")
     if run("ops", "example", "monthly-saving") != run("ops", "example"):
