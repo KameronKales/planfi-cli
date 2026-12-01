@@ -195,3 +195,62 @@ func TestWorkplaceContributionsFundOneAccount(t *testing.T) {
 		t.Fatalf("invalid earner: %s, %v", ptr, err)
 	}
 }
+
+func TestDistributionTaxCalendarYears(t *testing.T) {
+	raw, err := os.ReadFile("../../examples/household-rmd.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p planning.Plan
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	p.HouseholdRMD.AnnualTaxAssumptions = []planning.DistributionTaxYear{
+		{Year: 2027, OtherOrdinaryIncome: new(planning.USD{})},
+	}
+	// With a $10,000 distribution, no other income and the $16,100 base
+	// standard deduction, taxable ordinary income is zero in 2027. The next
+	// year reverts to 12% on $245,000 / 24.6, or $1,195.12 in tax.
+	rows := lifecycleForecast(t, p, 25)
+	if rows[1].RMD.FederalTax.Cents() != 120000 || rows[13].RMD.FederalTax.Cents() != 0 || rows[13].RMD.CashDeposit.Cents() != 950000 || rows[25].RMD.FederalTax.Cents() != 119512 {
+		t.Fatal(rows[1].RMD, rows[13].RMD, rows[25].RMD)
+	}
+	// Single with $30,000 other income puts this full $10,000 in the 12%
+	// bracket. For a joint return only $7,800 exceeds the $32,200 deduction.
+	p.HouseholdRMD.OtherOrdinaryIncome = planning.USDFromCents(3000000)
+	p.HouseholdRMD.AnnualTaxAssumptions[0] = planning.DistributionTaxYear{Year: 2027, FilingStatus: new(planning.FilingStatusMarriedJoint)}
+	rows = lifecycleForecast(t, p, 13)
+	if rows[1].RMD.FederalTax.Cents() != 120000 || rows[13].RMD.FederalTax.Cents() != 78000 {
+		t.Fatal(rows[1].RMD, rows[13].RMD)
+	}
+	c := isolatedCLI(t)
+	request, err := json.Marshal(map[string]any{"scenario": "survivor", "plan": p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	operationResult(t, c, string(request), "ops", "create-scenario")
+	var saved []planning.MonthBalance
+	err = json.Unmarshal(operationResult(t, c, `{"scenario":"survivor","months":13}`, "ops", "saved-forecast"), &saved)
+	if err != nil || len(saved) != len(rows) {
+		t.Fatal(err, len(saved))
+	}
+	for m, row := range rows {
+		if !row.Equal(saved[m]) {
+			t.Fatal("saved forecast differed in month", m)
+		}
+	}
+	for _, tc := range []struct {
+		years   []planning.DistributionTaxYear
+		pointer string
+	}{
+		{[]planning.DistributionTaxYear{{Year: 2027}}, "/householdRmd/annualTaxAssumptions/0"},
+		{[]planning.DistributionTaxYear{{Year: 2025, OtherOrdinaryIncome: new(planning.USD{})}}, "/householdRmd/annualTaxAssumptions/0/year"},
+		{[]planning.DistributionTaxYear{{Year: 2027, OtherOrdinaryIncome: new(planning.USD{})}, {Year: 2027, OtherOrdinaryIncome: new(planning.USD{})}}, "/householdRmd/annualTaxAssumptions/1/year"},
+	} {
+		p.HouseholdRMD.AnnualTaxAssumptions = tc.years
+		_, err := planning.Forecast(t.Context(), p, 1)
+		if ptr, _ := planning.InputPointer(err); ptr != tc.pointer {
+			t.Fatal(ptr, err)
+		}
+	}
+}

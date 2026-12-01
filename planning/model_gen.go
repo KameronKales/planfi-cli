@@ -561,6 +561,12 @@ const (
 	DisabilityIncomeLTDPremiumPayerKindEmployee DisabilityIncomeLTDPremiumPayerKind = "employee"
 )
 
+type DistributionTaxYear struct {
+	Year                Integer       `json:"year"`
+	FilingStatus        *FilingStatus `json:"filingStatus,omitempty"`
+	OtherOrdinaryIncome *USD          `json:"otherOrdinaryIncome,omitempty"`
+}
+
 type DivorceQDRO struct {
 	Enabled           *bool                 `json:"enabled,omitempty"`
 	Accounts          []DivorceQDROAccounts `json:"accounts,omitzero"`
@@ -1230,11 +1236,12 @@ type HouseholdIRA struct {
 }
 
 type HouseholdRMD struct {
-	FirstCalendarYear   Integer                       `json:"firstCalendarYear"`
-	FilingStatus        FilingStatus                  `json:"filingStatus"`
-	OtherOrdinaryIncome USD                           `json:"otherOrdinaryIncome"`
-	Accounts            []HouseholdIRA                `json:"accounts"`
-	Withdrawals         *RetirementWithdrawalSchedule `json:"withdrawals,omitempty"`
+	FirstCalendarYear    Integer                       `json:"firstCalendarYear"`
+	FilingStatus         FilingStatus                  `json:"filingStatus"`
+	OtherOrdinaryIncome  USD                           `json:"otherOrdinaryIncome"`
+	Accounts             []HouseholdIRA                `json:"accounts"`
+	Withdrawals          *RetirementWithdrawalSchedule `json:"withdrawals,omitempty"`
+	AnnualTaxAssumptions []DistributionTaxYear         `json:"annualTaxAssumptions,omitzero"`
 }
 
 type HouseholdSavings struct {

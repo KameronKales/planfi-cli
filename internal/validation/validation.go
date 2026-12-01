@@ -545,6 +545,20 @@ func validateHouseholdRMD(rmd, plan map[string]any, path string) error {
 		}
 		return nil
 	}
+	years := make(map[float64]bool)
+	overrides, _ := rmd["annualTaxAssumptions"].([]any)
+	for i, item := range overrides {
+		row := item.(map[string]any)
+		year := row["year"].(float64)
+		field := fmt.Sprintf("%s.annualTaxAssumptions[%d]", path, i)
+		if year < rmd["firstCalendarYear"].(float64) || years[year] {
+			return invalid(childPath(field, "year"), "select a unique year on or after the first projection year")
+		}
+		if row["filingStatus"] == nil && row["otherOrdinaryIncome"] == nil {
+			return invalid(field, "supply the filing status or other ordinary income for this year")
+		}
+		years[year] = true
+	}
 	seen := make(map[string]bool)
 	links := make(map[string]bool)
 	earners, _ := plan["earners"].([]any)

@@ -451,6 +451,8 @@ householdCashFlow.utilities	usd
 householdRmd.accounts[].annualReturn	number
 householdRmd.accounts[].birthYear	number
 householdRmd.accounts[].priorDecemberBalance	usd
+householdRmd.annualTaxAssumptions[].year	number
+householdRmd.annualTaxAssumptions[].otherOrdinaryIncome	usd
 householdRmd.firstCalendarYear	number
 householdRmd.otherOrdinaryIncome	usd
 householdSavings.averageEffectiveTaxRate	number
