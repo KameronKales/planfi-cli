@@ -38,16 +38,33 @@ func readAccountData(raw []byte) (accountData, error) {
 				return a, err
 			}
 		}
-		if *part == nil {
+		if *part == nil && key == "stocks" {
 			*part = map[string]json.RawMessage{}
 		}
 	}
 	return a, nil
 }
+
+// A missing cash account has no investment assumptions. Create it only when
+// an observation or transfer actually introduces a cash balance.
+func zeroCashAccount() map[string]json.RawMessage {
+	return map[string]json.RawMessage{
+		"initialValue": json.RawMessage("0"), "monthlyContribution": json.RawMessage("0"), "annualAppreciationRate": json.RawMessage("0"),
+	}
+}
+
+func (a *accountData) ensureCash() {
+	if a.cash == nil {
+		a.cash = zeroCashAccount()
+	}
+}
+
 func (a accountData) write(tx storage.Writer, s storage.Scenario) error {
 	var err error
-	if a.document["cash"], err = json.Marshal(a.cash); err != nil {
-		return err
+	if a.cash != nil {
+		if a.document["cash"], err = json.Marshal(a.cash); err != nil {
+			return err
+		}
 	}
 	if a.document["stocks"], err = json.Marshal(a.stocks); err != nil {
 		return err

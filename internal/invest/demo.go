@@ -9,12 +9,11 @@ import (
 	"math"
 
 	engine "github.com/KameronKales/planfi-cli"
-	samples "github.com/KameronKales/planfi-cli/examples"
 	"github.com/KameronKales/planfi-cli/internal/jsmath"
 )
 
 // Demo runs two projections in memory using the same synthetic household and market data.
-func Demo(args []string, out io.Writer, machine bool) error {
+func Demo(baseline json.RawMessage, args []string, out io.Writer, machine bool) error {
 	flags := flag.NewFlagSet("demo", flag.ContinueOnError)
 	flags.SetOutput(out)
 	extra := flags.Int("extra", 200, "additional monthly stock contribution in whole USD")
@@ -29,7 +28,7 @@ func Demo(args []string, out io.Writer, machine bool) error {
 		return err
 	}
 	var plan map[string]any
-	if err := json.Unmarshal([]byte(samples.Plan), &plan); err != nil {
+	if err := json.Unmarshal(baseline, &plan); err != nil {
 		return err
 	}
 	stocks := plan["stocks"].(map[string]any)
@@ -50,7 +49,7 @@ func Demo(args []string, out io.Writer, machine bool) error {
 		}
 		return rows[year].Numeric.TotalNetWorth, nil
 	}
-	base, err := project([]byte(samples.Plan))
+	base, err := project(baseline)
 	if err != nil {
 		return err
 	}

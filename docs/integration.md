@@ -4,15 +4,36 @@ Go applications can call the engine directly with the public `planning` package.
 
 ## Run a first forecast
 
-Pass a plan as JSON on stdin and read the projection from stdout. This example uses the bundled plan, so there are no keys, accounts or household inputs to prepare.
+Send the plan itself for a twelve-month application forecast, or wrap it in `{"plan": ..., "months": 120}` to choose another horizon. Both forms use the same plan fields.
+
+The sample starts with $25,000 in stocks and $5,000 in cash. The first command prints the plan and a 12-month forecast horizon. The second reads that request on stdin and writes a JSON response.
 
 ```sh
 planfi ops example | planfi --json ops forecast
 ```
 
+To use your own plan, save `planfi invest example plan > my-plan.json`, edit the file, then run `planfi --json ops forecast < my-plan.json`. For the detailed Invest report over the same twelve months run `planfi invest forecast -monthly -months 12 my-plan.json`. Balances such as `cash.initialValue` use `{"currency":"USD","amount":"5000.00"}`. The growth rate `cash.annualAppreciationRate` is a number, with `0.01` representing 1% per year. [Editable sample plan](../examples/plan.json)
+
 Read `result[0].netWorth.amount` for opening net worth and `result[12].netWorth.amount` for month twelve. The sample returns "30000.00" and "36187.26", each with currency "USD". Use a decimal type for monetary arithmetic. Budget, Invest and Review share this representation in `ops`.
 
 The [runnable Python forecast](../examples/forecast.py) uses only the standard library. From a source checkout or extracted release, run `python3 examples/forecast.py` with PlanFi on your PATH. To use the executable in the extracted folder, run `python3 examples/forecast.py ./planfi`; in Windows PowerShell use `py -3 examples/forecast.py .\planfi.exe`. It uses its own temporary household directory. Replace the sample input in the example to project a plan from your app.
+
+## Upgrade an existing forecast input
+
+For an application using the RC13 `ops` request, keep `plan` and `months` at the top level. Inside the plan, change the following field names. Keep the dollar objects, ages and rate values.
+
+| RC13 application input | Shared Invest input |
+| --- | --- |
+| `annualSpending`, `withdrawalRate` | `desiredAnnualSpend`, `safeWithdrawalRate` |
+| `stocks.initial`, `cash.initial` | `stocks.initialValue`, `cash.initialValue` |
+| `stocks.annualGrowthRate`, `cash.annualGrowthRate` | `stocks.annualAppreciationRate`, `cash.annualAppreciationRate` |
+| `pension` | `guaranteedIncome` with `mode: "pension"`, `pensionMonthly`, `pensionStartAge` and `pensionCola` |
+| `debts[].apr`, `debts[].minimumPayment` | `debts[].rate`, `debts[].minPayment` |
+| `properties[]` | `realEstate[]` with `initialValue`, `annualAppreciationRate`, `rentalIncome` and `mortgage` |
+
+The advanced sample shows the complete set of keys for a debt, pension and mortgaged home. For a paid-off home previously entered without a mortgage, use a zero-principal mortgage with zero interest and a one-year term. [Complete advanced request](../examples/advanced-plan.json)
+
+For an older Invest or browser export with raw numeric dollars, import it into a fresh SQLite file. Extracting the named scenario writes a current plan that either forecast command can read. Browser imports keep the IDs in the original backup. The original bytes, including unknown extension values, are available through `data original`. An unrepresentable subcent account amount stops the entire import. [Import and export commands](storage.md#bring-over-existing-data)
 
 ## Capture and replay a receipt in Python
 
@@ -88,14 +109,14 @@ planfi --json --db household.sqlite invest forecast -monthly -months 12 @default
 planfi --json --db household.sqlite review
 ```
 
-Every installation includes this synthetic plan. Run `planfi invest example plan` to inspect or adapt the inputs. Your app can also send its own plan with `data migrate -`. Repeating the same import is safe. To project an unsaved scenario, use `invest forecast -` with a plan on stdin. Use `budget set-starting-cash -` to initialize Budget independently. Budget JSON amounts are integer USD cents. Invest plan amounts are USD.
+Every installation includes this synthetic plan. Run `planfi invest example plan` to inspect or adapt the inputs. Your app can also send its own plan with `data migrate -`. Repeating the same import is safe. To project an unsaved scenario, use `invest forecast -` with a plan on stdin. Use `budget set-starting-cash -` to initialize Budget independently. The native Budget command uses integer USD cents. The shared Invest plan uses explicit USD objects. Standalone calculator and backtest inputs are documented under their own commands.
 
 ### Response contract, version 1
 
 `--json` implies `--non-interactive`. A completed invocation writes one UTF-8 JSON document to stdout. Exit status 0 indicates success. A rejected command exits 1. Stderr can contain diagnostics. Parse stdout for the result. The following success response is from `planfi --json demo -extra 0`.
 
 ```json
-{"apiVersion":1,"ok":true,"result":{"years":10,"currency":"USD","baseline_monthly_contribution":300,"extra_monthly_contribution":0,"baseline_net_worth":105109.07973627685,"alternative_net_worth":105109.07973627685,"difference":0}}
+{"apiVersion":1,"ok":true,"result":{"years":10,"currency":"USD","baseline_monthly_contribution":300,"extra_monthly_contribution":0,"baseline_net_worth":105166.51852588242,"alternative_net_worth":105166.51852588242,"difference":0}}
 ```
 
 ```json

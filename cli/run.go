@@ -14,10 +14,12 @@ import (
 
 	engine "github.com/KameronKales/planfi-cli"
 	"github.com/KameronKales/planfi-cli/docs"
+	samples "github.com/KameronKales/planfi-cli/examples"
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/cli"
 	"github.com/KameronKales/planfi-cli/internal/invest"
 	"github.com/KameronKales/planfi-cli/internal/marketdata"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/planning"
 	"github.com/KameronKales/planfi-cli/quotes"
 )
@@ -219,7 +221,11 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 		if len(rest) > 0 && rest[0] == "budget" {
 			return budget.Demo(rest[1:], out, o.mode == cli.JSON)
 		}
-		return invest.Demo(rest, out, o.mode == cli.JSON)
+		doc, err := planwire.ToEngine([]byte(samples.Plan))
+		if err != nil {
+			return err
+		}
+		return invest.Demo(doc, rest, out, o.mode == cli.JSON)
 	case "version", "--version", "-V":
 		if len(rest) != 0 {
 			return errors.New("usage: planfi version")

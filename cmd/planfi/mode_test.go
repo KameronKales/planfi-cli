@@ -93,7 +93,7 @@ func TestAppInvocationWithOwnDatabase(t *testing.T) {
 			t.Fatal(string(e.Result), err)
 		}
 	}
-	call("", "invest", "edit", "stocks.monthlyContribution", "10")
+	call("", "invest", "edit", "stocks.monthlyContribution", `{"currency":"USD","amount":"10.00"}`)
 	call("", "invest", "forecast", "-monthly", "-months", "2", "@default")
 	call(`{"as_of":"2024-06-01","cash_cents":1000}`, "budget", "set-starting-cash", "-")
 	e := call("", "invest", "use-budget-cash", "-month", "opening", "-link")

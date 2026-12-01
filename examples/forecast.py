@@ -25,8 +25,8 @@ def main():
     binary = sys.argv[1] if len(sys.argv) > 1 else "planfi"
     with TemporaryDirectory() as work:
         db = Path(work) / "sample.sqlite"
-        request = call(binary, db, "ops", "example")
-        rows = call(binary, db, "ops", "forecast", body=request)
+        plan = call(binary, db, "invest", "example", "plan")
+        rows = call(binary, db, "ops", "forecast", body={"plan": plan, "months": 12})
         for label, row in [("Opening net worth:", rows[0]), ("After 12 months:  ", rows[12])]:
             money = row["netWorth"]
             if money["currency"] != "USD":

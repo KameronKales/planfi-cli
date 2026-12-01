@@ -37,6 +37,9 @@ def verify(binary, home):
           tuple(closing[k] for k in ("stockValue", "lifestyleGoalValue", "debtBalance", "totalNetWorth")),
           (0, 20000, 18000, 2000))
 
+    car_rows = run("ops", "forecast", body=(CASES / "car.json").read_text())
+    check("Same financed car plan through ops", car_rows[12]["netWorth"], {"currency": "USD", "amount": "2000.00"})
+
     spending = run("invest", "compare", "-decision", "boat.json", "boat.json")["baseline"]["retirement_spending_goal"]
     boat = rows("boat.json", 12)
     check("Twelve monthly withdrawals", [r["_num"]["stockValue"] for r in boat],

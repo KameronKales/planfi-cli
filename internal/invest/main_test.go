@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
@@ -38,7 +39,7 @@ func TestGuidedPlanAndScenario(t *testing.T) {
 	if err := Run([]string{"start", "-file", base}, strings.NewReader("40\n65\n90\n25000\n5000\n300\n36000\n5\n2\n"), io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := Run([]string{"edit", "-file", base, "-out", scenario, "stocks.initialValue", "30000"}, nil, io.Discard); err != nil {
+	if err := Run([]string{"edit", "-file", base, "-out", scenario, "stocks.initialValue.amount", `"30000.00"`}, nil, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if err := Run([]string{"edit", "-file", base, "-out", scenario, "age", "42"}, nil, io.Discard); err == nil {
@@ -56,6 +57,10 @@ func TestGuidedPlanAndScenario(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	raw, err = planwire.ToEngine(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
 	backup := `{"data":{"models":[{"id":"sample","name":"Example","input":` + string(raw) + `}]}}`
 	if err = Run([]string{"extract", "-plan", "sample"}, strings.NewReader(backup), io.Discard); err != nil {
 		t.Fatal(err)
@@ -63,7 +68,7 @@ func TestGuidedPlanAndScenario(t *testing.T) {
 	if err = Run([]string{"edit", "-file", base, "stocks.typo", "5"}, nil, io.Discard); err == nil {
 		t.Fatal("unrecognized field accepted")
 	}
-	if err = Run([]string{"edit", "-file", base, "cash.initialValue", "42"}, nil, io.Discard); err != nil {
+	if err = Run([]string{"edit", "-file", base, "cash.initialValue", `{"currency":"USD","amount":"42.00"}`}, nil, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if err = Run([]string{"start", "-file", base}, nil, io.Discard); err != nil {
@@ -111,9 +116,9 @@ func TestAllProjectionEntryPointsRequireMarketInputs(t *testing.T) {
 	if err = json.Unmarshal(doc, &plan); err != nil {
 		t.Fatal(err)
 	}
-	plan["age"], plan["retirementAge"], plan["years"], plan["lifeExpectancy"], plan["desiredAnnualSpend"] = 65, 65, 1, 66, 1000
+	plan["age"], plan["retirementAge"], plan["years"], plan["lifeExpectancy"], plan["desiredAnnualSpend"] = 65, 65, 1, 66, map[string]string{"currency": "USD", "amount": "1000.00"}
 	stocks := plan["stocks"].(map[string]any)
-	stocks["initialValue"] = 100000
+	stocks["initialValue"] = map[string]string{"currency": "USD", "amount": "100000.00"}
 	stocks["individualHoldings"] = []any{map[string]any{"ticker": "HELD", "shares": 2}}
 	filename := filepath.Join(dir, "history.json")
 	writeMarket := func(prices map[string]float64, bonds bool) {

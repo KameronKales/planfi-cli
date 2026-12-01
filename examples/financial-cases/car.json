@@ -3,18 +3,33 @@
   "retirementAge": 65,
   "lifeExpectancy": 90,
   "years": 1,
-  "desiredAnnualSpend": 0,
+  "desiredAnnualSpend": {
+    "currency": "USD",
+    "amount": "0.00"
+  },
   "safeWithdrawalRate": 0.04,
   "inflationRate": 0,
   "stocks": {
-    "initialValue": 2000,
+    "initialValue": {
+      "currency": "USD",
+      "amount": "2000.00"
+    },
     "annualAppreciationRate": 0,
-    "monthlyContribution": 0
+    "monthlyContribution": {
+      "currency": "USD",
+      "amount": "0.00"
+    }
   },
   "cash": {
-    "initialValue": 0,
+    "initialValue": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
     "annualAppreciationRate": 0,
-    "monthlyContribution": 0
+    "monthlyContribution": {
+      "currency": "USD",
+      "amount": "0.00"
+    }
   },
   "familyGoals": {
     "lifestyleGoals": [
@@ -22,10 +37,22 @@
         "id": "car",
         "name": "Car",
         "type": "vehicle",
-        "totalCost": 20000,
-        "downPayment": 2000,
-        "tradeInValue": 0,
-        "annualInsuranceMaintenance": 0,
+        "totalCost": {
+          "currency": "USD",
+          "amount": "20000.00"
+        },
+        "downPayment": {
+          "currency": "USD",
+          "amount": "2000.00"
+        },
+        "tradeInValue": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "annualInsuranceMaintenance": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
         "purchaseAge": 41,
         "loanRate": 0.06,
         "loanTermYears": 5

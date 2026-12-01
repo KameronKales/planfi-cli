@@ -6,7 +6,7 @@ Each case includes the synthetic input, posting order, expected result and comma
 python3 examples/financial-cases/verify.py ./planfi
 ```
 
-On Windows, run `py -3 examples/financial-cases/verify.py .\planfi.exe`. For the individual commands below, put PlanFi on PATH and change into `examples/financial-cases`. All figures are USD. The examples use flat returns and zero inflation except where specified. Expected values were derived separately from the implementation. They cover these inputs and timing assumptions.
+On Windows, run `py -3 examples/financial-cases/verify.py .\planfi.exe`. For the individual commands below, put PlanFi on PATH and change into `examples/financial-cases`. All figures are USD. Each plan file works with both forecast commands. For example, `planfi --json ops forecast < car.json` returns the same opening and month-12 net worth as the detailed Invest report below. The debt calculator, standalone backtest and market history files use their respective command formats. The examples use flat returns and zero inflation except where specified. Expected values were derived separately from the implementation. They cover these inputs and timing assumptions.
 
 ## 1. A down payment buys equity
 

@@ -195,6 +195,7 @@ func (a app) transfer(args []string, out io.Writer) error {
 					}
 				}
 			}
+			data.ensureCash()
 			if err = shiftBalance(data.cash, -brokerDelta); err != nil {
 				return fmt.Errorf("cash: %w", err)
 			}

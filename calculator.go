@@ -2,6 +2,8 @@ package engine
 
 import (
 	"encoding/json"
+
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
@@ -9,6 +11,10 @@ import (
 // Calculate validates the caller's JSON before applying declared defaults
 // and dispatching to the financial calculation.
 func (h History) Calculate(name string, raw json.RawMessage) (any, error) {
+	raw, err := planwire.CalculatorPlan(name, raw, planwire.ToEngine)
+	if err != nil {
+		return nil, err
+	}
 	normalized, err := validation.Parse(name, raw)
 	if err != nil {
 		return nil, err

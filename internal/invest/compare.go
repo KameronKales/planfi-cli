@@ -5,10 +5,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
 	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
@@ -21,11 +23,11 @@ func annualProjection(raw []byte, h engine.History) ([]projectionRow, error) {
 		return nil, err
 	}
 
-	var plan struct{ Years int }
-	if err := json.Unmarshal(raw, &plan); err != nil {
+	months, err := planMonths(raw)
+	if err != nil {
 		return nil, err
 	}
-	value, err := engine.Forecast(raw, false, plan.Years*12, true, h.Summary())
+	value, err := engine.Project(planwire.Projection{Numeric: raw, Reported: raw}, false, months, true, h.Summary())
 	if err != nil {
 		return nil, err
 	}
@@ -45,6 +47,15 @@ func annualProjection(raw []byte, h engine.History) ([]projectionRow, error) {
 	return report.Data.Summary, nil
 }
 
+// Decision reports measure a fractional year to the nearest whole month.
+func planMonths(raw json.RawMessage) (int, error) {
+	var plan struct{ Years float64 }
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		return 0, err
+	}
+	return int(math.Round(plan.Years * 12)), nil
+}
+
 type comparison struct {
 	Year       int     `json:"year"`
 	Baseline   float64 `json:"baseline_net_worth"`
@@ -57,7 +68,11 @@ func (a app) comparisonInput(ref string) ([]byte, error) {
 		s, err := a.load(ref[1:], true)
 		return s.Input, err
 	}
-	return os.ReadFile(ref)
+	raw, err := os.ReadFile(ref)
+	if err != nil {
+		return nil, err
+	}
+	return authorPlan(raw)
 }
 
 func (a app) compare(args []string) (any, error) {
@@ -159,4 +174,14 @@ func (r decisionComparison) text(first, second string) decisionText {
 	}
 	fmt.Fprintln(&b)
 	return decisionText(b.String())
+}
+
+// authorPlan accepts either a plan file or the same plan inside an ops request.
+// Commands operating on the plan itself do not use a forecast horizon.
+func authorPlan(raw []byte) (json.RawMessage, error) {
+	plan, _, err := planwire.Unwrap(raw)
+	if err != nil {
+		return nil, err
+	}
+	return planwire.ToEngine(plan)
 }

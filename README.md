@@ -39,7 +39,7 @@ With `planfi` on your PATH, try either experiment. Both run offline and leave yo
 
 ![Two terminal runs compare a $200 and a $100 increase in monthly contributions.](docs/assets/planfi-demo.gif)
 
-The example starts with $25,000 in stocks and $5,000 in cash. Both scenarios add $100 a month to cash. The assumed annual growth rates are 5% for stocks and 1% for cash. [Inspect the input](examples/plan.json)
+The example starts with $25,000 in stocks and $5,000 in cash. Both scenarios add $100 a month to cash. The assumed annual growth rates are 5% for stocks and 1% for cash. The demo uses the same plan you can edit in Invest or send from your app. Run `planfi ops example > forecast.json` to save it with a 12-month horizon. To reproduce the demo’s ten-year baseline, set `months` to `120` and run `planfi --json ops forecast < forecast.json`. [Inspect the sample plan](examples/plan.json)
 
 </details>
 
@@ -83,13 +83,15 @@ func newHousehold() (*planning.Household, error) {
 
 Keep the returned household for the session and call `h.Close()` when finished. Each `memory.New()` starts empty. To keep data across restarts, use `planning.Open(ctx, pathOrPostgresURL)`. From a checkout, run `go run ./examples/go-household` to create an in-memory household, link a Budget month and capture a forecast. [Runnable Go program](examples/go-household/main.go) · [Operation contracts and money units](docs/operations.md)
 
-This pipeline sends a complete sample plan to the engine and returns a year of monthly balances as JSON.
+Invest and the application API read the same plan document. Save the sample to a new file and run it through both forecasts.
 
 ```sh
-planfi ops example | planfi --json ops forecast
+planfi invest example plan > my-plan.json
+planfi --json ops forecast < my-plan.json
+planfi invest forecast -monthly -months 12 my-plan.json
 ```
 
-Each amount in these operations carries its USD currency and decimal string. An unavailable Budget balance has an explicit unknown state. The response has 13 rows. Row zero holds the opening balance. Row twelve holds the projection after one year. Pass your own JSON on stdin to use the same command with your app. Choose a database per household with `--db FILE`. [Runnable Python example](examples/forecast.py) · [Inputs, units and error handling](docs/integration.md)
+To change the initial investment, edit `stocks.initialValue.amount` in the file, for example from `"25000.00"` to `"26000.00"`. Balances use an explicit USD currency and decimal string. An unavailable Budget balance has an explicit unknown state. The `ops forecast` response’s `result` is an array of 13 rows. Read `result[12].netWorth.amount` for the final balance. Row zero holds the opening balance. Row twelve holds the projection after one year. Pass your own JSON on stdin to use the same command with your app. Choose a database per household with `--db FILE`. [Runnable Python example](examples/forecast.py) · [Inputs, units and error handling](docs/integration.md)
 
 To use a Budget month in a saved forecast, call `h.UseBudgetCash` in Go or `planfi --json ops use-budget-cash` from a subprocess. You can link a month, copy it once, or keep Invest independent. With `--json`, save the capture response’s `result` object as the receipt and send that object to `ops replay-forecast`. [Shell capture and replay](docs/operations.md#keep-a-forecast-receipt)
 

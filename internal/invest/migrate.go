@@ -1,6 +1,7 @@
 package invest
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -12,8 +13,8 @@ import (
 	"strings"
 
 	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/storage"
-	"github.com/KameronKales/planfi-cli/internal/validation"
 	"github.com/KameronKales/planfi-cli/quotes"
 )
 
@@ -29,8 +30,8 @@ const dataHelp = `Usage: planfi data [-db FILE] COMMAND
   copy [DEST]          Copy all records into an empty store (or use PLANFI_DEST_DB).
   backup FILE          Write a private, verified snapshot to a new file.
   verify [FILE]        Check an existing database read-only and report record counts.
-  list                 Show database path, schema version, scenario IDs and original backup hashes.
-  original SHA256      Write an imported browser backup verbatim to stdout.
+  list                 Show database path, schema version, scenario IDs and original import hashes.
+  original SHA256      Write an imported legacy file or browser backup verbatim to stdout.
 `
 
 func DataContext(ctx context.Context, args []string, out io.Writer, resolve quotes.Resolver) error {
@@ -160,7 +161,7 @@ func DataMode(ctx context.Context, args []string, in io.Reader, out io.Writer, r
 		var raw []byte
 		err := storage.InspectRecords(ctx, *path, func(tx storage.Reader, version int) error {
 			if version == 0 {
-				return errors.New("this Budget database contains no browser backups")
+				return errors.New("this Budget database contains no original Invest imports")
 			}
 			o, err := storage.Get[storage.Original](tx, storage.K("original", args[1]))
 			raw = o.Data
@@ -290,9 +291,11 @@ func (file importFile) apply(tx storage.Writer) (bool, error) {
 		return false, err
 	}
 	models := []model{{target, target, file.raw}}
-	var data map[string]json.RawMessage
-	_ = json.Unmarshal(envelope["data"], &data)
-	if data["models"] != nil || (envelope["data"] != nil && (envelope["exportDate"] != nil || envelope["age"] == nil)) {
+	archiveOriginal := false
+	if envelope["data"] != nil && envelope["plan"] == nil && envelope["stocks"] == nil {
+		if envelope["years"] != nil {
+			return false, errors.New("a plan cannot include a browser backup")
+		}
 		var backup struct{ Data struct{ Models []model } }
 		if err = json.Unmarshal(file.raw, &backup); err != nil {
 			return false, err
@@ -304,18 +307,38 @@ func (file importFile) apply(tx storage.Writer) (bool, error) {
 			return false, errors.New("-plan applies to a single plain plan; browser models keep their IDs")
 		}
 		models = backup.Data.Models
-		if err = storage.Put(tx, storage.K("original", hash), storage.Original{Data: file.raw}); err != nil {
-			return false, err
-		}
+		archiveOriginal = true
 	}
+	// A numeric stocks.initialValue is required by the old engine schema.
+	// Only this import command accepts those documents. Canonical and wrapped
+	// requests go through the strict decoder, including mixed-format errors.
 	for _, m := range models {
 		if strings.TrimSpace(m.ID) == "" {
 			return false, errors.New("model has an empty ID")
 		}
-		if _, err = validation.Parse("NetWorthInputSchema", m.Input); err != nil {
+		var shape struct {
+			Plan   json.RawMessage
+			Stocks struct{ InitialValue json.RawMessage }
+		}
+		if err = json.Unmarshal(m.Input, &shape); err != nil {
+			return false, err
+		}
+		initial := bytes.TrimSpace(shape.Stocks.InitialValue)
+		if shape.Plan == nil && len(initial) > 0 && (initial[0] == '-' || initial[0] >= '0' && initial[0] <= '9') {
+			archiveOriginal = true
+			m.Input, err = planwire.ImportLegacy(m.Input)
+		} else {
+			m.Input, err = authorPlan(m.Input)
+		}
+		if err != nil {
 			return false, fmt.Errorf("scenario %q: %w", m.ID, err)
 		}
 		if err = storage.Write(tx, storage.Scenario{ID: m.ID, Input: m.Input}, m.Name); err != nil {
+			return false, err
+		}
+	}
+	if archiveOriginal {
+		if err := storage.Put(tx, storage.K("original", hash), storage.Original{Data: file.raw}); err != nil {
 			return false, err
 		}
 	}

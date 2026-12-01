@@ -13,8 +13,8 @@ import (
 	"strings"
 
 	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/storage"
-	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 // An edit may address an array element or add a model field, for example
@@ -77,52 +77,77 @@ func (a app) edit(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var doc map[string]any
-	if !json.Valid(original) {
-		return errors.New("expected one valid plan object")
+	var wire json.RawMessage
+	var horizon *int
+	if path == "" {
+		wire, err = planwire.FromEngine(original)
+	} else {
+		wire, horizon, err = planwire.Unwrap(original)
+		if err == nil {
+			_, err = planwire.ToEngine(wire)
+		}
 	}
-	decoder := json.NewDecoder(bytes.NewReader(original))
+	if err != nil {
+		return err
+	}
+	var doc map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(wire))
 	decoder.UseNumber()
 	if err = decoder.Decode(&doc); err != nil {
 		return err
 	}
-	if doc == nil {
-		return errors.New("expected a plan object")
-	}
-	var value any
-	if !json.Valid([]byte(flags.Arg(1))) {
+	field := flags.Arg(0)
+	value := json.RawMessage(flags.Arg(1))
+	if !json.Valid(value) {
 		return errors.New("invalid JSON value")
 	}
-	decoder = json.NewDecoder(strings.NewReader(flags.Arg(1)))
-	decoder.UseNumber()
-	if err = decoder.Decode(&value); err != nil {
-		return fmt.Errorf("invalid JSON value: %w", err)
-	}
-	field := flags.Arg(0)
-
 	if err = setValue(doc, field, value); err != nil {
 		return err
 	}
-	if field == "cash" || field == "cash.initialValue" {
-		if cash, ok := doc["cash"].(map[string]any); ok {
-			delete(cash, "budgetObservation")
-			delete(cash, "manualObservation")
+	wire, err = json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	raw, err := planwire.ToEngine(wire)
+	if err != nil {
+		return err
+	}
+	changedCash := field == "cash" || field == "cash.initialValue" || strings.HasPrefix(field, "cash.initialValue.")
+	if changedCash {
+		var parts map[string]json.RawMessage
+		if err = json.Unmarshal(raw, &parts); err != nil {
+			return err
+		}
+		var cash map[string]json.RawMessage
+		if err = json.Unmarshal(parts["cash"], &cash); err != nil {
+			return err
+		}
+		delete(cash, "budgetObservation")
+		delete(cash, "manualObservation")
+		parts["cash"], err = json.Marshal(cash)
+		if err != nil {
+			return err
+		}
+		raw, err = json.Marshal(parts)
+		if err != nil {
+			return err
 		}
 	}
-	raw, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
-		return err
-	}
-	normalized, err := validation.Parse("NetWorthInputSchema", raw)
-	if err != nil {
-		return err
-	}
-	// Reject a typo that the schema would silently strip.
-	if !hasModelPath(normalized, strings.Split(flags.Arg(0), ".")) {
-		return errors.New("unrecognized model field")
+	if *output != "" || (path != "" && *as == "") {
+		wire, err = planwire.FromEngine(raw)
+		if err != nil {
+			return err
+		}
+		// An edited request keeps its horizon in a new file or in place.
+		if horizon != nil {
+			wire, err = json.Marshal(map[string]any{"plan": wire, "months": *horizon})
+			if err != nil {
+				return err
+			}
+		}
 	}
 	if *output != "" {
-		if err = saveNewPlan(*output, raw); err != nil {
+		if err = saveNewPlan(*output, wire); err != nil {
 			return err
 		}
 		if a.mode == cli.JSON {
@@ -150,12 +175,12 @@ func (a app) edit(args []string, out io.Writer) error {
 			if evidence := observationFrom(raw); evidence != nil {
 				fmt.Fprintf(out, "Starting cash snapshot: %s.\n", evidence)
 			}
-		} else if stored.CashSource != "" && (field == "cash" || field == "cash.initialValue") {
+		} else if stored.CashSource != "" && changedCash {
 			fmt.Fprintln(out, "Updated the independent assumption. Forecasts use linked Budget cash until you run use-budget-cash -unlink.")
 		}
 		return nil
 	}
-	if err = replacePlan(path, original, raw); err != nil {
+	if err = replacePlan(path, original, wire); err != nil {
 		return err
 	}
 	if a.mode == cli.JSON {
@@ -164,28 +189,6 @@ func (a app) edit(args []string, out io.Writer) error {
 	fmt.Fprintln(out, "Updated", path)
 	return nil
 }
-func hasModelPath(v any, parts []string) bool {
-	for _, p := range parts {
-		switch node := v.(type) {
-		case map[string]any:
-			var ok bool
-			v, ok = node[p]
-			if !ok {
-				return false
-			}
-		case []any:
-			i, err := strconv.Atoi(p)
-			if err != nil || i < 0 || i >= len(node) {
-				return false
-			}
-			v = node[i]
-		default:
-			return false
-		}
-	}
-	return true
-}
-
 func replacePlan(path string, original, raw []byte) error {
 	// Hold the lock only during compare-and-replace, never during a prompt.
 	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)

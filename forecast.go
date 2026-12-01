@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/projection"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
@@ -147,10 +148,19 @@ func forecastHistoryRow(h History, f *forecastFamily, liquid, annualSpend, cashF
 // Forecast runs the annual or monthly household projection and emits the
 // planner's numeric fields and formatted display rows from the same balances.
 func Forecast(raw json.RawMessage, monthly bool, months int, includeBacktesting bool, history History) (any, error) {
-	return forecast(raw, monthly, months, includeBacktesting, history, nil)
+	numeric, err := planwire.ToEngine(raw)
+	if err != nil {
+		return nil, err
+	}
+	return Project(planwire.Projection{Numeric: numeric, Reported: raw}, monthly, months, includeBacktesting, history)
 }
 
-func forecast(raw json.RawMessage, monthly bool, months int, includeBacktesting bool, history History, outcomes *[]PlannedGoalFunding) (any, error) {
+// Project runs an internal projection. Applications supply a public plan to Forecast.
+func Project(input planwire.Projection, monthly bool, months int, includeBacktesting bool, history History) (any, error) {
+	return forecast(input.Numeric, input.Reported, monthly, months, includeBacktesting, history, nil)
+}
+
+func forecast(raw, reportedInput json.RawMessage, monthly bool, months int, includeBacktesting bool, history History, outcomes *[]PlannedGoalFunding) (any, error) {
 	normalized, err := validation.Parse("NetWorthInputSchema", raw)
 	if err != nil {
 		return nil, fmt.Errorf("invalid plan: %w", err)
@@ -162,7 +172,7 @@ func forecast(raw json.RawMessage, monthly bool, months int, includeBacktesting 
 		if outcomes != nil {
 			market.PurchaseEvidence = func(p *projection.Purchases) { purchases = p }
 		}
-		result, err := generatedWithMarket(in, raw, monthly, months, includeBacktesting, market)
+		result, err := generatedWithMarket(in, reportedInput, monthly, months, includeBacktesting, market)
 		if err == nil && outcomes != nil {
 			horizon := months
 			if !monthly {
@@ -510,5 +520,5 @@ func forecast(raw json.RawMessage, monthly bool, months int, includeBacktesting 
 		metadata["contributionsByTreatment"] = sum
 	}
 	metadata["finalNetWorth"] = rows[len(rows)-1]["totalNetWorth"]
-	return forecastObject{"success": true, "data": forecastObject{"summary": rows, "monthly": monthly, "months": months, "input": raw, "metadata": metadata}}, nil
+	return forecastObject{"success": true, "data": forecastObject{"summary": rows, "monthly": monthly, "months": months, "input": reportedInput, "metadata": metadata}}, nil
 }

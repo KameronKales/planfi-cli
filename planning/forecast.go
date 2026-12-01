@@ -11,56 +11,8 @@ import (
 	engine "github.com/KameronKales/planfi-cli"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/invest"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 )
-
-// Account holds USD balances and a fractional annual growth rate (0.05 means 5%).
-type Account struct {
-	Initial             USD     `json:"initial"`
-	MonthlyContribution USD     `json:"monthlyContribution"`
-	AnnualGrowthRate    float64 `json:"annualGrowthRate"`
-}
-
-func (a *Account) UnmarshalJSON(b []byte) error {
-	type fields Account
-	return contractjson.Object(b, (*fields)(a))
-}
-
-// Plan describes a forecast with optional pension income, debts and owned homes. Rates are fractions.
-type Plan struct {
-	Pension        *Pension   `json:"pension,omitempty"`
-	Debts          []Debt     `json:"debts,omitempty"`
-	Properties     []Property `json:"properties,omitempty"`
-	Age            float64    `json:"age"`
-	RetirementAge  float64    `json:"retirementAge"`
-	Years          int        `json:"years"`
-	LifeExpectancy float64    `json:"lifeExpectancy"`
-	AnnualSpending USD        `json:"annualSpending"`
-	WithdrawalRate float64    `json:"withdrawalRate"`
-	InflationRate  float64    `json:"inflationRate"`
-	Stocks         Account    `json:"stocks"`
-	Cash           Account    `json:"cash"`
-}
-
-func (p *Plan) UnmarshalJSON(b []byte) error {
-	type fields Plan
-	return contractjson.Object(b, (*fields)(p))
-}
-
-// Document exports the full-plan input format understood by Invest and ForecastDocument.
-// The calculation engine accepts numeric dollars. Reject amounts it cannot round-trip.
-func (p Plan) Document() (json.RawMessage, error) {
-	account := func(a Account) map[string]any {
-		return map[string]any{"initialValue": documentUSD(a.Initial), "monthlyContribution": documentUSD(a.MonthlyContribution), "annualAppreciationRate": a.AnnualGrowthRate}
-	}
-	doc := map[string]any{
-		"age": p.Age, "retirementAge": p.RetirementAge, "years": p.Years, "lifeExpectancy": p.LifeExpectancy,
-		"desiredAnnualSpend": documentUSD(p.AnnualSpending), "safeWithdrawalRate": p.WithdrawalRate,
-		"inflationRate": p.InflationRate, "stocks": account(p.Stocks), "cash": account(p.Cash),
-	}
-	p.addAssets(doc)
-	b, err := json.Marshal(doc)
-	return b, contractjson.Invalid(err)
-}
 
 // MonthBalance uses month 0 for opening balances and month N for the Nth projection.
 type MonthBalance struct {
@@ -97,16 +49,27 @@ func balances(row map[string]*float64, index int) (MonthBalance, error) {
 // Forecast returns opening balances and one row per requested month, using only
 // the supplied plan and bundled data. It never opens the user's database.
 func Forecast(ctx context.Context, plan Plan, months int) ([]MonthBalance, error) {
-	raw, err := plan.Document()
+	raw, err := plan.engineDocument()
 	if err != nil {
 		return nil, err
 	}
-	return ForecastDocument(ctx, raw, months)
+	return forecastEnginePlan(ctx, raw, months)
 }
 
-// ForecastDocument accepts full investment-plan JSON and uses bundled reference data.
+// ForecastDocument accepts canonical plan JSON and uses bundled reference data.
 // Use Household.Forecast for saved quotes, custom history and Budget links.
 func ForecastDocument(ctx context.Context, plan json.RawMessage, months int) ([]MonthBalance, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	enginePlan, err := planwire.ToEngine(plan)
+	if err != nil {
+		return nil, err
+	}
+	return forecastEnginePlan(ctx, enginePlan, months)
+}
+
+func forecastEnginePlan(ctx context.Context, plan json.RawMessage, months int) ([]MonthBalance, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -123,7 +86,7 @@ func ForecastDocument(ctx context.Context, plan json.RawMessage, months int) ([]
 func project(ctx context.Context, plan json.RawMessage, months int, history engine.History) ([]MonthBalance, error) {
 	// The typed report returns balances only. Historical windows do not
 	// contribute to balances and can dominate runtime for a retired household.
-	report, err := engine.Forecast(plan, true, months, false, history)
+	report, err := engine.Project(planwire.Projection{Numeric: plan, Reported: plan}, true, months, false, history)
 	if err != nil {
 		return nil, err
 	}

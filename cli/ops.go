@@ -8,7 +8,9 @@ import (
 	"io"
 	"os"
 
+	samples "github.com/KameronKales/planfi-cli/examples"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -34,10 +36,6 @@ Supply one JSON document on stdin. Choose the household with --db TARGET or PLAN
 Run planfi guide operations for the request fields, examples and money contract.
 `
 
-type forecastRequest struct {
-	Plan   planning.Plan `json:"plan"`
-	Months int           `json:"months"`
-}
 type savedForecastRequest struct {
 	Scenario string `json:"scenario"`
 	Months   int    `json:"months"`
@@ -56,17 +54,8 @@ type entryRequest struct {
 	Revision string         `json:"revision,omitempty"`
 }
 type scenarioRequest struct {
-	Scenario string        `json:"scenario"`
-	Plan     planning.Plan `json:"plan"`
-}
-
-func exampleForecast() forecastRequest {
-	return forecastRequest{Months: 12, Plan: planning.Plan{
-		Age: 40, RetirementAge: 65, Years: 30, LifeExpectancy: 90, WithdrawalRate: .04, InflationRate: .02,
-		AnnualSpending: planning.USDFromCents(3600000),
-		Stocks:         planning.Account{Initial: planning.USDFromCents(2500000), MonthlyContribution: planning.USDFromCents(30000), AnnualGrowthRate: .05},
-		Cash:           planning.Account{Initial: planning.USDFromCents(500000), MonthlyContribution: planning.USDFromCents(10000), AnnualGrowthRate: .01},
-	}}
+	Scenario string          `json:"scenario"`
+	Plan     json.RawMessage `json:"plan"`
 }
 
 func withHousehold(ctx context.Context, path string, fn func(*planning.Household) (any, error)) (any, error) {
@@ -87,11 +76,15 @@ func withHousehold(ctx context.Context, path string, fn func(*planning.Household
 func typedOperation(ctx context.Context, path, op string, raw []byte) (any, error) {
 	switch op {
 	case "forecast":
-		var q forecastRequest
-		if err := contractjson.Object(raw, &q); err != nil {
+		document, requestedMonths, err := planwire.Unwrap(raw)
+		if err != nil {
 			return nil, err
 		}
-		return planning.Forecast(ctx, q.Plan, q.Months)
+		months := 12
+		if requestedMonths != nil {
+			months = *requestedMonths
+		}
+		return planning.ForecastDocument(ctx, document, months)
 	case "use-budget-cash":
 		var q planning.BudgetCashRequest
 		if err := contractjson.Object(raw, &q); err != nil {
@@ -159,7 +152,7 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (any, erro
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
-			err := h.CreateScenario(ctx, q.Scenario, q.Plan)
+			err := h.CreateScenarioDocument(ctx, q.Scenario, q.Plan)
 			return struct {
 				Scenario string `json:"scenario"`
 			}{q.Scenario}, err
@@ -192,7 +185,8 @@ The result contains linked and observation, with a dated USD amount when known.
 		return contractjson.Invalid(errors.New("expected one operation name; run planfi ops help"))
 	}
 	if args[0] == "example" {
-		return json.NewEncoder(out).Encode(exampleForecast())
+		_, err := io.WriteString(out, samples.ForecastRequest())
+		return err
 	}
 	var limit int64 = 4 << 20
 	if args[0] == "replay-forecast" {

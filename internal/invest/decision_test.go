@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 )
 
 func decisionFixture(t *testing.T, stocks, annualSpend float64, extras map[string]any) json.RawMessage {
@@ -189,7 +190,11 @@ func TestCompareDecisionAndLegacyOutput(t *testing.T) {
 	t.Setenv("PLANFI_DB", filepath.Join(dir, "finance.sqlite"))
 	first, second := filepath.Join(dir, "base.json"), filepath.Join(dir, "alternative.json")
 	for path, raw := range map[string][]byte{first: decisionFixture(t, 150, 1200, nil), second: decisionFixture(t, 1200, 1200, nil)} {
-		if err := os.WriteFile(path, raw, 0600); err != nil {
+		wire, err := planwire.FromEngine(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, wire, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}

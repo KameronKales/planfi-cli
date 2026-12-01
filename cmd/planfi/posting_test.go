@@ -9,11 +9,11 @@ import (
 	"testing"
 )
 
-const postedCashPlan = `"age":40,"retirementAge":41,"lifeExpectancy":90,"years":2,"desiredAnnualSpend":0,"safeWithdrawalRate":0.04,"inflationRate":0,"cash":{"initialValue":0,"monthlyContribution":100,"annualAppreciationRate":0.12%s},"stocks":{"initialValue":0,"monthlyContribution":100,"annualAppreciationRate":0.12}`
+const postedCashPlan = `"age":40,"retirementAge":41,"lifeExpectancy":90,"years":2,"desiredAnnualSpend":{"currency":"USD","amount":"0.00"},"safeWithdrawalRate":0.04,"inflationRate":0,"cash":{"initialValue":{"currency":"USD","amount":"0.00"},"monthlyContribution":{"currency":"USD","amount":"100.00"},"annualAppreciationRate":0.12%s},"stocks":{"initialValue":{"currency":"USD","amount":"0.00"},"monthlyContribution":{"currency":"USD","amount":"100.00"},"annualAppreciationRate":0.12}`
 
 func TestCashDepositsPostAtMonthEnd(t *testing.T) {
 	c := isolatedCLI(t)
-	for _, schedule := range []string{"", `,"contributionSchedule":[{"startAge":40,"amount":1200}]`, `,"contributionSchedule":[{"startAge":40.5,"stop":true}]`} {
+	for _, schedule := range []string{"", `,"contributionSchedule":[{"startAge":40,"amount":{"currency":"USD","amount":"1200.00"}}]`, `,"contributionSchedule":[{"startAge":40.5,"stop":true}]`} {
 		lastCashDeposit := 12
 		if strings.Contains(schedule, "40.5") {
 			lastCashDeposit = 6
@@ -58,8 +58,8 @@ func TestCashDepositsPostAtMonthEnd(t *testing.T) {
 func TestEmbeddedBacktestUsesExactRemainingMonths(t *testing.T) {
 	c := isolatedCLI(t)
 	market := c.write("flat.json", `{"monthlyReturns":[0,0,0,0,0,0,0,0,0,0,0,0],"yearlyDates":["2000-01"]}`)
-	base := `"age":65,"retirementAge":65,"lifeExpectancy":66,"years":1,"desiredAnnualSpend":1200,"safeWithdrawalRate":0.04,"inflationRate":0,"stocks":{"initialValue":40000,"annualAppreciationRate":0,"monthlyContribution":0},"cash":{"initialValue":0,"annualAppreciationRate":0,"monthlyContribution":0}`
-	for _, family := range []string{"", `,"earners":[{"id":"one","name":"One","age":67,"retirementAge":67,"annualSalary":0,"workStatus":"not_working"},{"id":"two","name":"Two","age":65,"retirementAge":65,"annualSalary":0,"workStatus":"not_working"}]`} {
+	base := `"age":65,"retirementAge":65,"lifeExpectancy":66,"years":1,"desiredAnnualSpend":{"currency":"USD","amount":"1200.00"},"safeWithdrawalRate":0.04,"inflationRate":0,"stocks":{"initialValue":{"currency":"USD","amount":"40000.00"},"annualAppreciationRate":0,"monthlyContribution":{"currency":"USD","amount":"0.00"}},"cash":{"initialValue":{"currency":"USD","amount":"0.00"},"annualAppreciationRate":0,"monthlyContribution":{"currency":"USD","amount":"0.00"}}`
+	for _, family := range []string{"", `,"earners":[{"id":"one","name":"One","age":67,"retirementAge":67,"annualSalary":{"currency":"USD","amount":"0.00"},"workStatus":"not_working"},{"id":"two","name":"Two","age":65,"retirementAge":65,"annualSalary":{"currency":"USD","amount":"0.00"},"workStatus":"not_working"}]`} {
 		for _, specialist := range []string{"", `,"portfolioStrategy":{"useTargetAllocation":false}`} {
 			out := c.must("{"+base+family+specialist+"}", "invest", "forecast", "-market", market, "-monthly", "-months", "11", "-")
 			type hist struct {

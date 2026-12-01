@@ -35,6 +35,10 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
+      - name: Verify the generated public plan matches the schema
+        run: |
+          go generate ./planning
+          git diff --exit-code -- planning/model_gen.go
       - name: Test the CLI and library
         run: go test ./...
       - name: Verify the SQLite-free build

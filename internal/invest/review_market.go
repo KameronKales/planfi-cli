@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"sort"
 	"strings"
 	"time"
@@ -159,7 +160,7 @@ func decodeReviewMarket(raw []byte, qs []quoteObservation, asOf string) (engine.
 
 func reviewResults(raw json.RawMessage, h engine.History) (map[string]float64, DecisionReport, error) {
 	var d DecisionReport
-	v, err := engine.Forecast(raw, true, 0, false, h)
+	v, err := engine.Project(planwire.Projection{Numeric: raw, Reported: raw}, true, 0, false, h)
 	if err != nil {
 		return nil, d, err
 	}

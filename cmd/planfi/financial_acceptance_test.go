@@ -54,7 +54,7 @@ func TestRetirementFundingAtPublicCLI(t *testing.T) {
 	if _, err := c.call(backtest, "invest", "backtest", "-market", history, "-"); err == nil || !strings.Contains(err.Error(), "300 months required, 12 available") {
 		t.Fatalf("insufficient history: %v", err)
 	}
-	const plan = `{"age":65,"retirementAge":65,"years":1,"lifeExpectancy":90,"desiredAnnualSpend":1200,"safeWithdrawalRate":0.04,"inflationRate":0,"stocks":{"initialValue":100000,"monthlyContribution":0,"annualAppreciationRate":0},"cash":{"initialValue":0,"monthlyContribution":0,"annualAppreciationRate":0}}`
+	const plan = `{"age":65,"retirementAge":65,"years":1,"lifeExpectancy":90,"desiredAnnualSpend":{"currency":"USD","amount":"1200.00"},"safeWithdrawalRate":0.04,"inflationRate":0,"stocks":{"initialValue":{"currency":"USD","amount":"100000.00"},"monthlyContribution":{"currency":"USD","amount":"0.00"},"annualAppreciationRate":0},"cash":{"initialValue":{"currency":"USD","amount":"0.00"},"monthlyContribution":{"currency":"USD","amount":"0.00"},"annualAppreciationRate":0}}`
 	out := c.must(plan, "invest", "forecast", "-market", history, "-")
 	var projection struct {
 		Data struct {
@@ -102,7 +102,7 @@ func TestTaxAndDebtAtPublicCLI(t *testing.T) {
 func TestSurvivorAtPublicCLI(t *testing.T) {
 	c := isolatedCLI(t)
 	t.Setenv("HOME", c.dir)
-	const couple = `{"age":60,"retirementAge":61,"years":2,"lifeExpectancy":63,"desiredAnnualSpend":10000,"safeWithdrawalRate":0.04,"inflationRate":0,"stocks":{"initialValue":100000,"monthlyContribution":0,"annualAppreciationRate":0},"cash":{"initialValue":0,"monthlyContribution":0,"annualAppreciationRate":0},"earners":[{"id":"first","name":"First","age":60,"retirementAge":61,"annualSalary":0,"annualSalaryGrowthRate":0,"workStatus":"full_time"},{"id":"second","name":"Second","age":60,"retirementAge":61,"annualSalary":0,"annualSalaryGrowthRate":0,"workStatus":"full_time"}]}`
+	const couple = `{"age":60,"retirementAge":61,"years":2,"lifeExpectancy":63,"desiredAnnualSpend":{"currency":"USD","amount":"10000.00"},"safeWithdrawalRate":0.04,"inflationRate":0,"stocks":{"initialValue":{"currency":"USD","amount":"100000.00"},"monthlyContribution":{"currency":"USD","amount":"0.00"},"annualAppreciationRate":0},"cash":{"initialValue":{"currency":"USD","amount":"0.00"},"monthlyContribution":{"currency":"USD","amount":"0.00"},"annualAppreciationRate":0},"earners":[{"id":"first","name":"First","age":60,"retirementAge":61,"annualSalary":{"currency":"USD","amount":"0.00"},"annualSalaryGrowthRate":0,"workStatus":"full_time"},{"id":"second","name":"Second","age":60,"retirementAge":61,"annualSalary":{"currency":"USD","amount":"0.00"},"annualSalaryGrowthRate":0,"workStatus":"full_time"}]}`
 	// $100,000 / ($10,000 / .04) starts at 40% of the retirement target.
 	// On death, $100,000 of insurance pays once and spending drops to $5,000.
 	for _, tc := range []struct {

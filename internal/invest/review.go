@@ -12,6 +12,7 @@ import (
 
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/internal/validation"
@@ -125,12 +126,20 @@ func Review(ctx context.Context, args []string, out io.Writer, version string) e
 		})
 	}
 	var r review
+	var public json.RawMessage
 	run := func(tx storage.Reader, w storage.Writer) error {
 		id, err := storage.Resolve(tx, o.plan)
 		if err != nil {
 			return err
 		}
 		r, err = captureReview(tx, w, id, o, version, d)
+		if err == nil && o.format == "json" {
+			// Fail inside the transaction if the requested export cannot represent a legacy input.
+			public, err = json.Marshal(r)
+			if err == nil {
+				public, err = publicReview(public)
+			}
+		}
 		return err
 	}
 	db, err := storage.OpenStore(ctx, o.path)
@@ -146,15 +155,35 @@ func Review(ctx context.Context, args []string, out io.Writer, version string) e
 	if err != nil {
 		return err
 	}
-	return writeReview(out, r, o)
-}
-func writeReview(out io.Writer, r review, o reviewOptions) error {
 	if o.format == "json" {
-		e := json.NewEncoder(out)
-		e.SetIndent("", "  ")
-		return e.Encode(r)
+		return encodeReview(out, public)
 	}
 	return printReview(out, r, o)
+}
+
+// Convert only the embedded plans. Preserve the rest of an archived report,
+// including exact numeric literals and fields introduced by its originating version.
+func publicReview(raw json.RawMessage) (json.RawMessage, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	for _, name := range []string{"effectivePlan", "assumptionsWithDefaults"} {
+		if plan, ok := fields[name]; ok {
+			converted, err := planwire.FromEngine(plan)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+			fields[name] = converted
+		}
+	}
+	return json.Marshal(fields)
+}
+
+func encodeReview(out io.Writer, raw json.RawMessage) error {
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(raw)
 }
 
 func listReviewDates(tx storage.Reader, id, format string, out io.Writer) error {
@@ -185,29 +214,32 @@ func openReview(ctx context.Context, tx storage.Reader, id string, o reviewOptio
 	if date == "" {
 		date = o.replay
 	}
-	if o.show != "" && o.format == "json" {
-		item, err := storage.Get[storage.SavedReview](tx, storage.K("review", id, date))
-		raw := json.RawMessage(item.Report)
-		if err != nil {
-			if errors.Is(err, storage.ErrNotFound) {
-				return fmt.Errorf("no saved review for %s on %s; see planfi review -list", id, date)
-			}
-			return err
-		}
-		enc := json.NewEncoder(out)
-		enc.SetIndent("", "  ")
-		return enc.Encode(raw)
+	item, err := storage.Get[storage.SavedReview](tx, storage.K("review", id, date))
+	if errors.Is(err, storage.ErrNotFound) {
+		return fmt.Errorf("no saved review for %s on %s; see planfi review -list", id, date)
 	}
-	r, err := readReview(tx, id, date)
 	if err != nil {
 		return err
 	}
-	if o.replay != "" {
-		if err = replayReview(tx, r, version); err != nil {
+	var r review
+	if o.replay != "" || o.format != "json" {
+		if err := json.Unmarshal(item.Report, &r); err != nil {
 			return err
 		}
+		if o.replay != "" {
+			if err := replayReview(tx, r, version); err != nil {
+				return err
+			}
+		}
 	}
-	return writeReview(out, r, o)
+	if o.format == "json" {
+		public, err := publicReview(item.Report)
+		if err != nil {
+			return err
+		}
+		return encodeReview(out, public)
+	}
+	return printReview(out, r, o)
 }
 func readReview(tx storage.Reader, id, date string) (review, error) {
 	var r review
@@ -274,6 +306,7 @@ func captureReview(tx storage.Reader, w storage.Writer, id string, o reviewOptio
 				return r, errors.New("a newer review or cash observation exists; a backdated save cannot replace current cash")
 			}
 		}
+		accounts.ensureCash()
 		delete(accounts.cash, "budgetObservation")
 		accounts.cash["initialValue"] = json.RawMessage(cashAmount(cents))
 		accounts.cash["manualObservation"], err = json.Marshal(map[string]any{"asOf": o.date, "amountUSD": amount})

@@ -37,14 +37,14 @@ func field[T any](t *testing.T, object json.RawMessage, name string) T {
 }
 
 func testPlan() planning.Plan {
-	return planning.Plan{Age: 40, RetirementAge: 65, Years: 10, LifeExpectancy: 90, AnnualSpending: planning.USDFromCents(3600000), WithdrawalRate: .04, InflationRate: .02,
-		Stocks: planning.Account{Initial: planning.USDFromCents(120000), MonthlyContribution: planning.USDFromCents(7500)}, Cash: planning.Account{Initial: planning.USDFromCents(90000), MonthlyContribution: planning.USDFromCents(2500)}}
+	return planning.Plan{Age: new(40.0), RetirementAge: new(65.0), Years: 10, LifeExpectancy: new(90.0), DesiredAnnualSpend: new(planning.USDFromCents(3600000)), SafeWithdrawalRate: new(0.04), InflationRate: new(0.02),
+		Stocks: planning.Stocks{InitialValue: planning.USDFromCents(120000), MonthlyContribution: planning.USDFromCents(7500)}, Cash: &planning.Cash{InitialValue: planning.USDFromCents(90000), MonthlyContribution: planning.USDFromCents(2500)}}
 }
 
 func TestForecastOperationV1(t *testing.T) {
 	c := isolatedCLI(t)
 	plan := testPlan()
-	input, err := plan.Document()
+	input, err := json.Marshal(plan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestOperationFailuresV1(t *testing.T) {
 
 func mustPlanJSON(t *testing.T) []byte {
 	t.Helper()
-	raw, err := testPlan().Document()
+	raw, err := json.Marshal(testPlan())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestAdvancedForecastDocumentAndZeroCash(t *testing.T) {
 	if err := json.Unmarshal(mustPlanJSON(t), &doc); err != nil {
 		t.Fatal(err)
 	}
-	doc["debts"] = json.RawMessage(`[{"name":"Loan","balance":250,"rate":0,"minPayment":10,"extraPayment":0,"assetValue":0}]`)
+	doc["debts"] = json.RawMessage(`[{"name":"Loan","balance":{"currency":"USD","amount":"250.00"},"rate":0,"minPayment":{"currency":"USD","amount":"10.00"},"extraPayment":{"currency":"USD","amount":"0.00"},"assetValue":{"currency":"USD","amount":"0.00"}}]`)
 	raw, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -353,4 +353,42 @@ func TestTypedOperationsWire(t *testing.T) {
 		}
 	}
 	mustMoney(field[json.RawMessage](t, month(), "closing"), "value", "1100.07")
+}
+
+func TestInvestmentDemoUsesPackagedForecastRequest(t *testing.T) {
+	c := isolatedCLI(t)
+	raw, err := os.ReadFile("../../examples/plan.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request struct {
+		Plan   planning.Plan `json:"plan"`
+		Months int           `json:"months"`
+	}
+	if err := json.Unmarshal(raw, &request.Plan); err != nil {
+		t.Fatal(err)
+	}
+	demo := operationResult(t, c, "", "demo")
+	request.Months = 120
+	for _, tc := range []struct {
+		contribution planning.USD
+		result       string
+	}{
+		{request.Plan.Stocks.MonthlyContribution, "baseline_net_worth"},
+		{planning.USDFromCents(request.Plan.Stocks.MonthlyContribution.Cents() + 20000), "alternative_net_worth"},
+	} {
+		request.Plan.Stocks.MonthlyContribution = tc.contribution
+		input, err := json.Marshal(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []planning.MonthBalance
+		if err := json.Unmarshal(operationResult(t, c, string(input), "ops", "forecast"), &rows); err != nil {
+			t.Fatal(err)
+		}
+		want := int64(math.Round(field[float64](t, demo, tc.result) * 100))
+		if len(rows) != 121 || rows[120].NetWorth.Cents() != want {
+			t.Fatalf("typed forecast did not reproduce demo %s at month 120", tc.result)
+		}
+	}
 }

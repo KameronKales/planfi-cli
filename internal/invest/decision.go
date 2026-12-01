@@ -7,6 +7,7 @@ import (
 	"math"
 
 	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
@@ -74,7 +75,11 @@ func AnalyzeDecision(raw json.RawMessage, h engine.History) (DecisionReport, err
 	}
 	plan := parsed.(map[string]any)
 	out.HorizonMonths = int(math.Round(plan["years"].(float64) * 12))
-	value, goals, err := engine.ForecastWithGoalOutcomes(raw, out.HorizonMonths, h)
+	canonical, err := planwire.FromEngine(raw)
+	if err != nil {
+		return out, err
+	}
+	value, goals, err := engine.ForecastWithGoalOutcomes(canonical, out.HorizonMonths, h)
 	if err != nil {
 		return out, err
 	}
