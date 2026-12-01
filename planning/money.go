@@ -87,45 +87,49 @@ func projectedUSD(n float64) (USD, error) {
 	return m, nil
 }
 
-// Balance represents either a known monetary value or unavailable evidence.
-// The zero value is unknown. Use Value to distinguish an observed $0.00.
-type Balance struct {
-	value USD
+// Observation distinguishes a missing record from a known value, including zero.
+// Its zero value is unknown. Value returns the evidence and whether it exists.
+type Observation[T any] struct {
+	value T
 	known bool
 }
+
+func (o Observation[T]) Value() (T, bool) { return o.value, o.known }
+
+type wireObservation[T any] struct {
+	Status string `json:"status"`
+	Value  *T     `json:"value,omitempty"`
+}
+
+func (o Observation[T]) MarshalJSON() ([]byte, error) {
+	if !o.known {
+		return json.Marshal(wireObservation[T]{Status: "unknown"})
+	}
+	return json.Marshal(wireObservation[T]{Status: "known", Value: &o.value})
+}
+
+func (o *Observation[T]) UnmarshalJSON(raw []byte) error {
+	var w wireObservation[T]
+	if err := contractjson.Object(raw, &w); err != nil {
+		return err
+	}
+	switch {
+	case w.Status == "unknown" && w.Value == nil:
+		*o = Observation[T]{}
+	case w.Status == "known" && w.Value != nil:
+		*o = Observation[T]{*w.Value, true}
+	default:
+		return contractjson.Invalid(errors.New("observation must be unknown without a value, or known with a value"))
+	}
+	return nil
+}
+
+// Balance represents a known USD amount or unavailable evidence.
+type Balance = Observation[USD]
 
 func observed(cents *int64) Balance {
 	if cents == nil {
 		return Balance{}
 	}
 	return Balance{USDFromCents(*cents), true}
-}
-
-func (b Balance) Value() (USD, bool) { return b.value, b.known }
-
-type wireBalance struct {
-	Status string `json:"status"`
-	Value  *USD   `json:"value,omitempty"`
-}
-
-func (b Balance) MarshalJSON() ([]byte, error) {
-	if !b.known {
-		return json.Marshal(wireBalance{Status: "unknown"})
-	}
-	return json.Marshal(wireBalance{Status: "known", Value: &b.value})
-}
-func (b *Balance) UnmarshalJSON(raw []byte) error {
-	var w wireBalance
-	if err := contractjson.Object(raw, &w); err != nil {
-		return err
-	}
-	switch {
-	case w.Status == "unknown" && w.Value == nil:
-		*b = Balance{}
-	case w.Status == "known" && w.Value != nil:
-		*b = Balance{*w.Value, true}
-	default:
-		return errors.New("balance must have status unknown without a value, or known with a USD value")
-	}
-	return nil
 }

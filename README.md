@@ -43,6 +43,8 @@ The example starts with $25,000 in stocks and $5,000 in cash. Both scenarios add
 
 </details>
 
+**Verify the math.** Follow a $2,000 down payment through a car purchase, or check how retirement spending and the first loan installment affect different accounts. The six worked cases include inputs, arithmetic, and a verifier you can run against your binary. [Worked financial cases](docs/financial-cases.md)
+
 ## Start a household
 
 Run `planfi` for the welcome menu, or open either app directly.

@@ -8,6 +8,7 @@ THIRD-PARTY-NOTICES
 backtest.go
 backtest_test.go
 calculator.go
+cli/advanced_test.go
 cli/developer_test.go
 cli/ops.go
 cli/run.go
@@ -38,6 +39,8 @@ docs/accounts.md
 docs/assets/planfi-demo.gif
 docs/budget.md
 docs/data-sources.md
+docs/developer-trial.md
+docs/financial-cases.md
 docs/guides.go
 docs/install.md
 docs/integration.md
@@ -48,6 +51,16 @@ docs/releases.md
 docs/review.md
 docs/storage.md
 docs/walkthrough.md
+examples/advanced-plan.json
+examples/financial-cases/boat.json
+examples/financial-cases/car.json
+examples/financial-cases/cash.json
+examples/financial-cases/debt.json
+examples/financial-cases/direct.json
+examples/financial-cases/flat.json
+examples/financial-cases/history.json
+examples/financial-cases/retire-and-buy.json
+examples/financial-cases/verify.py
 examples/forecast.py
 examples/go-household/main.go
 examples/go-household/main_test.go
@@ -169,6 +182,7 @@ internal/validation/schemas.json
 internal/validation/validation.go
 market.go
 mortgage.go
+planning/assets.go
 planning/forecast.go
 planning/household.go
 planning/money.go

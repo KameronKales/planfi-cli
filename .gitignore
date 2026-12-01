@@ -28,3 +28,12 @@ __pycache__/
 !/package-lock.json
 !/.changeset/config.json
 !/.changeset/pre.json
+!/examples/advanced-plan.json
+!/examples/financial-cases/boat.json
+!/examples/financial-cases/car.json
+!/examples/financial-cases/cash.json
+!/examples/financial-cases/debt.json
+!/examples/financial-cases/direct.json
+!/examples/financial-cases/flat.json
+!/examples/financial-cases/history.json
+!/examples/financial-cases/retire-and-buy.json

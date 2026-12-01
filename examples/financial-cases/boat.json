@@ -1,0 +1,31 @@
+{
+  "age": 65,
+  "retirementAge": 65,
+  "lifeExpectancy": 66,
+  "years": 1,
+  "desiredAnnualSpend": 1200,
+  "safeWithdrawalRate": 0.04,
+  "inflationRate": 0,
+  "stocks": {
+    "initialValue": 1200,
+    "annualAppreciationRate": 0,
+    "monthlyContribution": 0
+  },
+  "cash": {
+    "initialValue": 0,
+    "annualAppreciationRate": 0,
+    "monthlyContribution": 0
+  },
+  "familyGoals": {
+    "lifestyleGoals": [
+      {
+        "id": "boat",
+        "name": "Boat",
+        "type": "boat",
+        "totalCost": 100,
+        "purchaseAge": 66,
+        "annualRunningCosts": 0
+      }
+    ]
+  }
+}
