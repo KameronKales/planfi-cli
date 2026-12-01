@@ -6,6 +6,7 @@
   },
   "changesets": [
     "go-planning",
+    "household-stores",
     "install-and-demo",
     "offline-onboarding",
     "release-binaries"

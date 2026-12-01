@@ -1,5 +1,11 @@
 # PlanFi CLI
 
+## 0.1.0-rc.9
+
+### Minor Changes
+
+- 47523a1: Run Budget, Invest, reviews and data commands on PostgreSQL or the existing SQLite file. Go applications can inject any transactional household store, test an adapter against the public contract, and build the CLI with their own URL scheme. Build applications with the `planfi_nosqlite` tag to omit the SQLite driver entirely. Copy a household between stores in one destination transaction.
+
 ## 0.1.0-rc.8
 
 ### Patch Changes
