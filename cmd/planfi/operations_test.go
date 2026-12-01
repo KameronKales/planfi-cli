@@ -502,3 +502,69 @@ func TestGuaranteedIncomeRecipientClock(t *testing.T) {
 		t.Fatal("accepted missing pension owner")
 	}
 }
+
+func TestPensionSurvivorFunding(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		for _, tc := range []struct {
+			name                                string
+			start                               int
+			ownerDeath, survivorDeath, fraction float64
+			after                               int64
+		}{
+			{"half", 63, .5, 1, .5, 25000}, {"full", 63, .5, 1, 1, 50000}, {"single life", 63, .5, 1, 0, 0},
+			{"beneficiary dies first", 63, .5, .25, .5, 0}, {"simultaneous", 63, .5, .5, .5, 0},
+			{"death before commencement", 65, .5, 1, .5, 0}, {"death at commencement", 65, 1, 2, .5, 0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				p := pensionHousehold(full)
+				g := p.GuaranteedIncome
+				g.PensionMonthly = new(planning.USDFromCents(50000))
+				g.PensionStartAge = new(planning.Integer(tc.start))
+				g.PensionCOLA = new(0.0)
+				g.SurvivorPct = new(tc.fraction)
+				if tc.fraction > 0 {
+					g.SurvivorEarnerIndex = new(planning.Integer(0))
+				}
+				p.LifeEvents = []planning.LifeEvent{{Type: planning.LifeEventsTypeKindEarnerDeath, EarnerIndex: 0, Year: tc.survivorDeath}, {Type: planning.LifeEventsTypeKindEarnerDeath, EarnerIndex: 1, Year: tc.ownerDeath}}
+				checkGuaranteedFunding(t, p, 14, func(m int) int64 {
+					elapsed := float64(m-1) / 12
+					if 64+elapsed < float64(tc.start) {
+						return 0
+					}
+					if elapsed < tc.ownerDeath {
+						return 50000
+					}
+					if elapsed >= tc.survivorDeath {
+						return 0
+					}
+					return tc.after
+				})
+			})
+		}
+	}
+}
+
+func TestRejectInvalidPensionSurvivor(t *testing.T) {
+	for _, tc := range []struct {
+		owner, survivor int
+		annuity         bool
+	}{{1, 1, false}, {1, 2, false}, {-1, 0, false}, {1, -1, false}, {1, 0, true}} {
+		p := pensionHousehold(false)
+		g := p.GuaranteedIncome
+		g.SurvivorPct = new(.5)
+		if tc.owner < 0 {
+			g.EarnerIndex = nil
+		}
+		if tc.survivor >= 0 {
+			g.SurvivorEarnerIndex = new(planning.Integer(tc.survivor))
+		}
+		if tc.annuity {
+			g.Mode = new(planning.GuaranteedIncomeModeKindAnnuity)
+			g.AnnuityMonthly = g.PensionMonthly
+		}
+		_, err := planning.Forecast(t.Context(), p, 1)
+		if ptr, _ := planning.InputPointer(err); ptr != "/guaranteedIncome/survivorEarnerIndex" {
+			t.Fatal(tc, ptr, err)
+		}
+	}
+}

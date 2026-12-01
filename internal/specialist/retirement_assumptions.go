@@ -38,7 +38,8 @@ func (ctx *evaluation) guaranteedPayment(plan value) projection.GuaranteedPaymen
 	}
 	income := plain(get(plan, "guaranteedIncome")).(map[string]any)
 	members := plain(get(plan, "earners")).([]any)
-	payment := projection.NewGuaranteedPayment(income, members, number(ctx.household_calculations_getEffectiveAge(plan)))
+	events, _ := plain(get(plan, "lifeEvents")).([]any)
+	payment := projection.NewGuaranteedPayment(income, members, events, number(ctx.household_calculations_getEffectiveAge(plan)))
 	if ctx.paymentCache == nil {
 		ctx.paymentCache = make(map[*object]projection.GuaranteedPayment)
 	}

@@ -394,6 +394,7 @@ guaranteedIncome.pensionCola	number
 guaranteedIncome.pensionMonthly	usd
 guaranteedIncome.pensionStartAge	number
 guaranteedIncome.premium	usd
+guaranteedIncome.survivorEarnerIndex	number
 guaranteedIncome.survivorPct	number
 guaranteedIncome.swr	number
 guaranteedIncome.taxYear	number

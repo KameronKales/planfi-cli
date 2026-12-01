@@ -79,9 +79,10 @@ func (v forecastIncome) ongoing(age float64, state *forecastYear) float64 {
 		prefix = "pension"
 	}
 	start := g.f(prefix + "StartAge")
+	fraction := v.payment.Fraction(age, start)
 	age = v.payment.RecipientAge(age)
 	if age >= start {
-		total += multiply(g.f(prefix+"Monthly")*12, jsPow(1+g.f(prefix+"Cola"), math.Floor(age-start)))
+		total += fraction * multiply(g.f(prefix+"Monthly")*12, jsPow(1+g.f(prefix+"Cola"), math.Floor(age-start)))
 	}
 	return total
 }

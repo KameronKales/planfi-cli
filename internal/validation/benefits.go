@@ -7,7 +7,15 @@ import "fmt"
 func resolveBenefitOwners(plan map[string]any, path string) error {
 	earners, _ := plan["earners"].([]any)
 	if income, ok := plan["guaranteedIncome"].(map[string]any); ok {
-		if owner, ok := income["earnerIndex"].(float64); ok && owner >= float64(len(earners)) {
+		owner, assigned := income["earnerIndex"].(float64)
+		if survivor, ok := income["survivorEarnerIndex"].(float64); ok {
+			if income["mode"] != "pension" || !assigned || survivor == owner || survivor >= float64(len(earners)) {
+				return invalid(childPath(path, "guaranteedIncome.survivorEarnerIndex"), "identify a different household earner as the survivor of an assigned pension")
+			}
+		} else if assigned && income["mode"] == "pension" && income["survivorPct"].(float64) > 0 {
+			return invalid(childPath(path, "guaranteedIncome.survivorEarnerIndex"), "identify the survivor for the elected pension percentage")
+		}
+		if assigned && owner >= float64(len(earners)) {
 			return invalid(childPath(path, "guaranteedIncome.earnerIndex"), "does not identify an earner in this plan")
 		}
 	}

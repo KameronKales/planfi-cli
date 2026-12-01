@@ -1039,28 +1039,29 @@ type GoalAllocation struct {
 }
 
 type GuaranteedIncome struct {
-	Mode               *GuaranteedIncomeModeKind `json:"mode,omitempty"`
-	CurrentAge         *Integer                  `json:"currentAge,omitempty"`
-	BirthYear          *Integer                  `json:"birthYear,omitempty"`
-	LifeExpectancy     *float64                  `json:"lifeExpectancy,omitempty"`
-	FilingStatus       *FilingStatus             `json:"filingStatus,omitempty"`
-	OtherTaxableIncome *USD                      `json:"otherTaxableIncome,omitempty"`
-	DesiredAnnualSpend *USD                      `json:"desiredAnnualSpend,omitempty"`
-	LumpSum            *USD                      `json:"lumpSum,omitempty"`
-	PensionMonthly     *USD                      `json:"pensionMonthly,omitempty"`
-	PensionStartAge    *Integer                  `json:"pensionStartAge,omitempty"`
-	SurvivorPct        *float64                  `json:"survivorPct,omitempty"`
-	PensionCOLA        *float64                  `json:"pensionCola,omitempty"`
-	Premium            *USD                      `json:"premium,omitempty"`
-	AnnuityMonthly     *USD                      `json:"annuityMonthly,omitempty"`
-	AnnuityStartAge    *Integer                  `json:"annuityStartAge,omitempty"`
-	IsQLAC             *bool                     `json:"isQLAC,omitempty"`
-	AnnuityCOLA        *float64                  `json:"annuityCola,omitempty"`
-	DiyReturn          *float64                  `json:"diyReturn,omitempty"`
-	DiscountRate       *float64                  `json:"discountRate,omitempty"`
-	Swr                *float64                  `json:"swr,omitempty"`
-	TaxYear            *Integer                  `json:"taxYear,omitempty"`
-	EarnerIndex        *Integer                  `json:"earnerIndex,omitempty"`
+	Mode                *GuaranteedIncomeModeKind `json:"mode,omitempty"`
+	CurrentAge          *Integer                  `json:"currentAge,omitempty"`
+	BirthYear           *Integer                  `json:"birthYear,omitempty"`
+	LifeExpectancy      *float64                  `json:"lifeExpectancy,omitempty"`
+	FilingStatus        *FilingStatus             `json:"filingStatus,omitempty"`
+	OtherTaxableIncome  *USD                      `json:"otherTaxableIncome,omitempty"`
+	DesiredAnnualSpend  *USD                      `json:"desiredAnnualSpend,omitempty"`
+	LumpSum             *USD                      `json:"lumpSum,omitempty"`
+	PensionMonthly      *USD                      `json:"pensionMonthly,omitempty"`
+	PensionStartAge     *Integer                  `json:"pensionStartAge,omitempty"`
+	SurvivorPct         *float64                  `json:"survivorPct,omitempty"`
+	PensionCOLA         *float64                  `json:"pensionCola,omitempty"`
+	Premium             *USD                      `json:"premium,omitempty"`
+	AnnuityMonthly      *USD                      `json:"annuityMonthly,omitempty"`
+	AnnuityStartAge     *Integer                  `json:"annuityStartAge,omitempty"`
+	IsQLAC              *bool                     `json:"isQLAC,omitempty"`
+	AnnuityCOLA         *float64                  `json:"annuityCola,omitempty"`
+	DiyReturn           *float64                  `json:"diyReturn,omitempty"`
+	DiscountRate        *float64                  `json:"discountRate,omitempty"`
+	Swr                 *float64                  `json:"swr,omitempty"`
+	TaxYear             *Integer                  `json:"taxYear,omitempty"`
+	EarnerIndex         *Integer                  `json:"earnerIndex,omitempty"`
+	SurvivorEarnerIndex *Integer                  `json:"survivorEarnerIndex,omitempty"`
 }
 
 type GuaranteedIncomeModeKind string
