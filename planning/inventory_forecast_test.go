@@ -2,8 +2,12 @@ package planning_test
 
 import (
 	"encoding/json"
+	"errors"
+	"github.com/KameronKales/planfi-cli/household/memory"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/planning"
@@ -122,5 +126,95 @@ func TestForecastWithAccountStatementSelection(t *testing.T) {
 	}
 	if _, err = selectAccounts("posted-transfer", "maple"); err == nil {
 		t.Fatal("discarded separately posted brokerage transfers")
+	}
+}
+
+func TestDatedInventoryCashAndReceipt(t *testing.T) {
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	ctx := t.Context()
+	data, err := os.ReadFile("../examples/plan.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.CreateScenarioDocument(ctx, "finch", data); err != nil {
+		t.Fatal(err)
+	}
+	opening, err := h.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(100000), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = h.ImportBankStatement(ctx, planning.BankStatementRequest{BankID: "demo", AccountID: "A", Destination: "checking", Statement: `<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF><BANKACCTFROM><BANKID>demo</BANKID><ACCTID>A</ACCTID><ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20240202</DTPOSTED><TRNAMT>-500.00</TRNAMT><FITID>wire1</FITID><NAME>Broker funding</NAME></STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := planning.InvestmentAccount{ID: "broker", Kind: "brokerage", Name: "Broker", Owners: []string{"Finch"}, Institution: "Test", AsOf: "2024-02-29", Balance: planning.KnownBalance(planning.USDFromCents(50000))}
+	detail, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: account})
+	if err != nil {
+		t.Fatal(err)
+	}
+	selectCash := func(action planning.BudgetCashAction, month string) {
+		t.Helper()
+		sc, err := h.GetScenario(ctx, "finch")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "finch", Revision: sc.Revision, Action: action, Month: month})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := planning.InventoryForecastRequest{Scenario: "finch", AccountIDs: []string{"broker"}, Months: 12}
+	for _, action := range []planning.BudgetCashAction{planning.CopyBudgetCash, planning.LinkBudgetCash} {
+		selectCash(action, "2024-01")
+		_, err = h.ForecastWithAccountsReceipt(ctx, q)
+		if !errors.Is(err, planning.ErrInvalidInput) || !strings.Contains(err.Error(), "2024-01-31") || !strings.Contains(err.Error(), "2024-02-29") {
+			t.Fatalf("%s: %v", action, err)
+		}
+	}
+	selectCash(planning.LinkBudgetCash, "2024-02")
+	correct, err := h.ForecastWithAccounts(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if correct.Rows[0].NetWorth.Cents() != 100000 || correct.BudgetCashSource.Amount.Cents() != 50000 || correct.BudgetCashSource.Revision == "" {
+		t.Fatal(correct)
+	}
+	account.Balance = planning.KnownBalance(planning.USDFromCents(80000))
+	detail, err = h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: account, Revision: detail.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	captured, err := h.ForecastWithAccountsReceipt(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if captured.Rows[0].NetWorth.Cents() != 130000 || captured.ReceiptVersion != 5 || captured.AccountSources[0].Revision != detail.Revision || *captured.BudgetCashSource != *correct.BudgetCashSource {
+		t.Fatal(captured.AccountSources)
+	}
+	if _, err = h.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(50000), opening); err != nil {
+		t.Fatal(err)
+	}
+	account.Balance = planning.KnownBalance(planning.USDFromCents(0))
+	if _, err = h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: account, Revision: detail.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	live, err := h.ForecastWithAccounts(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live.Rows[0].NetWorth.Cents() != 0 || live.BudgetCashSource == nil || live.BudgetCashSource.Amount.Cents() != 0 || live.BudgetCashSource.Revision == captured.BudgetCashSource.Revision {
+		t.Fatal(live)
+	}
+	replay, err := planning.ReplayForecast(ctx, captured)
+	if err != nil || len(replay) != 13 || !slices.EqualFunc(replay, captured.Rows, planning.MonthBalance.Equal) {
+		t.Fatalf("replay: %v", err)
+	}
+	captured.AccountSources[0].Revision++
+	if _, err = planning.ReplayForecast(ctx, captured); err == nil {
+		t.Fatal("accepted altered inventory evidence")
 	}
 }
