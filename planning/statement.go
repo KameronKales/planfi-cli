@@ -148,18 +148,6 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			report.Rows = append(report.Rows, row)
 			continue
 		}
-		if previous, ok := corrections[r.id]; ok {
-			row.Status = "conflict"
-			row.Reason = "this FITID identifies an existing bank correction"
-			if previous.Action == "REPLACE" && r.date == previous.Date && r.name == previous.Name && r.amount.Cents() == previous.Cents && r.kind == previous.Kind {
-				row.Status = "duplicate"
-				row.Reason = ""
-			} else {
-				report.Ready = false
-			}
-			report.Rows = append(report.Rows, row)
-			continue
-		}
 		selection, selectedTransfer := q.Transfers[r.id]
 		_, selectedSchedule := q.Matches[r.id]
 		key := fmt.Sprintf("%x", sha256.Sum256([]byte(q.BankID+"\x00"+q.AccountID+"\x00"+r.id)))
@@ -175,12 +163,24 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			}
 			row.Allocations = allocations
 		}
+		if previous, ok := corrections[r.id]; ok {
+			row.Status = "conflict"
+			row.Reason = "this FITID identifies an existing bank correction"
+			if previous.Action == "REPLACE" && r.date == previous.Date && r.name == previous.Name && r.amount.Cents() == previous.Cents && r.kind == previous.Kind && !selectedTransfer && !selectedSchedule && (!attributed || slices.Equal(p.Allocations, previous.Allocations)) {
+				row.Status = "duplicate"
+				row.Reason = ""
+			} else {
+				report.Ready = false
+			}
+			report.Rows = append(report.Rows, row)
+			continue
+		}
 		if old, ok := known[r.id]; ok {
 			if old.LastCorrectionID != "" {
 				row.Status = "conflict"
 				row.Reason = "this bank FITID has a recorded correction"
 				for _, c := range corrections {
-					if c.Target == r.id && c.Original == r.id && c.BeforeDate == r.date && c.BeforeName == r.name && c.BeforeCents == r.amount.Cents() && (c.BeforeKind == "" || c.BeforeKind == r.kind) && !selectedTransfer && !selectedSchedule {
+					if c.Target == r.id && c.Original == r.id && c.BeforeDate == r.date && c.BeforeName == r.name && c.BeforeCents == r.amount.Cents() && (c.BeforeKind == "" || c.BeforeKind == r.kind) && !selectedTransfer && (!selectedSchedule || q.Matches[r.id] == old.Schedule || old.Schedule == "" && q.Matches[r.id] == "separate") && (!attributed || slices.Equal(p.Allocations, c.BeforeAllocations)) {
 						row.Status = "duplicate"
 						row.Reason = "the original posting has a recorded correction"
 						break

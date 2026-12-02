@@ -244,6 +244,23 @@ func TestBankCorrectionCategories(t *testing.T) {
 		}
 	}
 	report(7050)
+	if _, err = h.ImportBankStatement(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	original.Allocations["JUN-02"] = parts(4999, 2551)
+	if _, err = h.ImportBankStatement(ctx, original); err == nil {
+		t.Fatal("accepted different splits for corrected original FITID")
+	}
+	plain := replace
+	plain.ConfirmCorrections = nil
+	plain.Statement = strings.Replace(plain.Statement, "<CORRECTFITID>JUN-02<CORRECTACTION>REPLACE", "", 1)
+	if _, err = h.ImportBankStatement(ctx, plain); err != nil {
+		t.Fatal(err)
+	}
+	plain.Transfers = map[string]planning.BankTransferSelection{"JUN-R1": {ID: "other", Counterparty: "savings"}}
+	if _, err = h.ImportBankStatement(ctx, plain); err == nil {
+		t.Fatal("accepted transfer instructions on replacement replay")
+	}
 	del := bankFixture[planning.BankStatementRequest](t, "bank-correction-delete")
 	r, err = h.PreviewBankStatement(ctx, del)
 	if err != nil {
