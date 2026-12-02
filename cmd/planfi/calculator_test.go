@@ -796,3 +796,12 @@ func TestInclusiveRebalancingBands(t *testing.T) {
 		})
 	}
 }
+
+func TestSeppRatePermittedAboveTenPercent(t *testing.T) {
+	input := `{"accountBalance":100000,"age":50,"method":"amortization","interestRate":0.101,"priorMonth120PercentMidtermRate":0.101,"secondPriorMonth120PercentMidtermRate":0.1}`
+	checkSpecialist(t, "72t-sepp", input, func(r map[string]any) {
+		if r["interestRateOk"] != true || r["maxInterestRate"] != 0.101 {
+			t.Fatal(r)
+		}
+	})
+}
