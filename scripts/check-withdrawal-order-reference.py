@@ -23,7 +23,7 @@ for reverse in (False, True):
     amounts = {"roth": Decimal(cfg["rothAccounts"][0]["openingBalance"]["amount"]),
                "traditional": Decimal(cfg["accounts"][0]["priorDecemberBalance"]["amount"])}
     rows = json.loads(subprocess.check_output(
-        [sys.argv[1], "ops", "forecast"], input=json.dumps(request), text=True))["result"]
+        [sys.argv[1], "--json", "ops", "forecast"], input=json.dumps(request), text=True))["result"]
     spend = Decimal(request["plan"]["desiredAnnualSpend"]["amount"]) / 12
     for month, row in enumerate(rows[1:], 1):
         # Variables: preferred draw, secondary draw, unmet spending. Funding

@@ -18336,7 +18336,7 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 						if truth(lessEqual(v_toSell, float64(0.5))) {
 							break
 						}
-						var v_sellAmt value = method(builtin("Math"), "min", readProperty(v_lot, "marketValue"), v_toSell)
+						var v_sellAmt value = saleWithinHolding(number(v_toSell), number(readProperty(v_lot, "marketValue")))
 						_ = v_sellAmt
 						if truth(lessEqual(v_sellAmt, float64(0))) {
 							continue

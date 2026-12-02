@@ -9,6 +9,7 @@ import (
 type BankPosting struct {
 	Bank, Account, Destination, FITID string
 	Date, Name, Schedule, Key         string
+	Allocations                       []PostingAllocation `json:",omitempty"`
 	Cents                             int64
 	Revision                          string `json:"-"`
 	TransferID                        string `json:",omitempty"`

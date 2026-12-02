@@ -33,6 +33,7 @@ const accountUsage = `Usage: planfi invest accounts COMMAND
   history ID                   Show retained statements and corrections.
   flow [REQUEST.json|-]        Record a deposit, withdrawal or transfer.
   performance [REQUEST.json|-] Measure growth and time-weighted returns.
+  rebalance [REQUEST.json|-]   Preview target allocation and trades from selected account holdings.
   forecast [REQUEST.json|-]    Project selected brokerage, IRA, pretax 401(k), or HSA balances in a saved scenario.
 
 For example, run planfi invest accounts list --owner Finch or
@@ -69,8 +70,11 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 			op = "save-investment-flow"
 		}
 		return operations(ctx, path, append([]string{op}, args...), in, out)
-	case "save", "forecast":
+	case "save", "forecast", "rebalance":
 		op := "save-investment-account"
+		if action == "rebalance" {
+			op = "rebalance-with-accounts"
+		}
 		if action == "forecast" {
 			op = "forecast-with-accounts"
 		}

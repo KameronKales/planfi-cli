@@ -339,6 +339,8 @@ Get the packaged [account request](../examples/investment-account.json) using `p
 
 The development `forecast-with-accounts` operation accepts an optional `expectedRevisions` map from selected inventory ID to required revision. It can supply known prior-December balances for distinct modeled workplace plans and HSAs. The public Go call is `Household.ForecastWithAccounts`. The [account guide](invest.md#project-workplace-accounts-and-medical-savings) includes a complete plan, mapping and expected results.
 
+`Household.RebalanceWithAccounts(ctx, request)` and `ops rebalance-with-accounts` preview trades from the same snapshot of selected inventory accounts. Read `sources`, followed by `proposal.allocation` and `proposal.trades`. An incomplete position breakdown returns `missing` and omits the proposal. [Runnable example and account fields](accounts.md#rebalance-the-accounts-on-your-statements).
+
 
 ### Capture selected accounts and Budget cash together
 
@@ -353,3 +355,34 @@ Run `python3 examples/dated_household.py ./planfi` with a development build whos
 Call `Household.InvestmentValuations(ctx, id)` or `ops investment-valuations` for every retained statement revision. `Household.SaveInvestmentFlow` / `ops save-investment-flow` takes a stable ID, date, positive USD amount and source and/or destination account ID. For example, record `{"id":"feb-deposit","date":"2026-02-01","toAccount":"birch","amount":{"currency":"USD","amount":"500.00"}}`. `Household.PortfolioPerformance` / `ops portfolio-performance` takes `accountIds`, `from` and `through`. Its household and account reports distinguish known USD gain from an unavailable cumulative return. See the [worked example and flow conventions](invest.md#how-much-of-my-balance-growth-came-from-investing).
 
 The named IRA example uses `planfi ops forecast < examples/withdrawal-order.json`. Inspect each month’s `rmd.orderedDraws` and `retirementSpending.unmet`; saved household forecasts and offline receipts preserve the same account order and posted cash.
+
+## Split a bank purchase or record a refund
+
+In a development build, download [the invented split/refund request](../examples/split-refund.json). On a fresh household with $1,000 of opening cash on January 1, 2024, it imports $200 of wages, one $75.50 purchase and a $10 food refund. The statement closes at $1,134.50. Grouping the purchase by purpose leaves $40 net food and $25.50 household spending.
+
+```sh
+planfi --db family.sqlite ops preview-bank-statement split-refund.json
+planfi --db family.sqlite ops import-bank-statement split-refund.json
+printf '%s\n' '{"month":"2024-01"}' | planfi --db family.sqlite ops category-spending
+```
+
+In a statement request, `allocations` maps a bank FITID to an array of positive USD amounts and distinct lowercase category IDs. The amounts must sum to the absolute bank amount. Allocating a credit designates a refund. Ordinary unallocated credits continue to represent income. Owned-account transfers cannot carry spending splits. A debit matched to a scheduled bill inherits its category until you explicitly split it.
+
+`category-spending` shows gross purchases, gross refunds, net spending and the underlying signed bank observations. Purchases without a category appear in the empty-category bucket. A later-month refund reduces spending in its posting month, including to a negative net. Use `attribute-bank-posting` with `destination`, `fitId`, the current posting `revision` and a new `allocations` array to replace a split. An empty array clears the explicit allocation. Reading the original unannotated statement again retains saved edits. One bank observation remains one cash movement throughout.
+
+Go applications call `Household.PreviewBankStatement`, `ImportBankStatement`, `CategorySpending` and `AttributeBankPosting` against the same household.
+
+## Give existing cash a purpose
+
+Use a development build and a household with an opening Budget balance. `ops move-category-funds` changes what existing cash is reserved for. Use a unique move ID and a date. Omit `from` to assign unassigned cash, omit `to` to release funds, or name both endpoints to move money between categories. Read the result at any date with `ops category-envelopes`. Go applications use `Household.MoveCategoryFunds` and `Household.CategoryEnvelopes`.
+
+```sh
+echo '{"date":"2024-01-01","amount":{"currency":"USD","amount":"1000.00"}}' | planfi --db purposes.sqlite ops set-opening-cash
+echo '{"id":"repairs","date":"2024-01-01","to":"car","amount":{"currency":"USD","amount":"300.00"}}' | planfi --db purposes.sqlite ops move-category-funds
+echo '{"id":"food","date":"2024-01-01","to":"groceries","amount":{"currency":"USD","amount":"200.00"}}' | planfi --db purposes.sqlite ops move-category-funds
+echo '{"date":"2024-01-31"}' | planfi --db purposes.sqlite ops category-envelopes
+```
+
+The [full example](../examples/category-envelopes.json) also imports a $150 grocery debit. January closes at $850, with $300 for car repairs, $50 for groceries and $500 unassigned. On February 1 a $25 move from car to groceries leaves $275, $75 and $500. Repeating the same move ID and details has no further effect.
+
+Envelope reports use closing cash from the household Budget calendar, starting at its opening observation and including that day's postings before assignments. Income becomes available on its posting date. Explicit bank allocations, matched bill categories and categorized scheduled expenses affect the named purpose. Uncategorized purchases reduce unassigned cash. Owned-account transfers preserve the household total. Positive balances and deficits both carry forward. A later refund replenishes its category on its posting date. A category can show a deficit after overspending. `availableToAssign` protects cash already promised to positive categories, so new assignments cannot spend the missing money again. You can move unassigned money to cover the deficit. Calendar closes and linked Invest forecasts use the original household cash.

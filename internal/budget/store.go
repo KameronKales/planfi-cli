@@ -73,13 +73,31 @@ func decodePlan(rows []planRow) (Plan, error) {
 	p := Plan{Closes: []MonthClose{}, Allowances: []CardAllowance{}, Entries: []SavedEntry{}, Cards: []SavedCard{}}
 	for _, row := range rows {
 		id, rev, payload := row.id, row.Revision, row.Payload
-		if strings.HasPrefix(id, "@bank/") {
+		if strings.HasPrefix(id, "@bank-balance/") {
+			var b BankLedgerBalance
+			if err := json.Unmarshal([]byte(payload), &b); err != nil {
+				return p, err
+			}
+			p.BankLedgerBalances = append(p.BankLedgerBalances, b)
+		} else if strings.HasPrefix(id, "@bank-close/") {
+			var b BankClose
+			if err := json.Unmarshal([]byte(payload), &b); err != nil {
+				return p, err
+			}
+			p.BankCloses = append(p.BankCloses, b)
+		} else if strings.HasPrefix(id, "@bank/") {
 			var posting BankPosting
 			if err := json.Unmarshal([]byte(payload), &posting); err != nil {
 				return p, err
 			}
 			posting.Revision = rev
 			p.BankPostings = append(p.BankPostings, posting)
+		} else if strings.HasPrefix(id, "@envelope/") {
+			var m EnvelopeMove
+			if err := json.Unmarshal([]byte(payload), &m); err != nil {
+				return p, err
+			}
+			p.EnvelopeMoves = append(p.EnvelopeMoves, m)
 		} else if strings.HasPrefix(id, "@transfer/") {
 			var t Transfer
 			if err := json.Unmarshal([]byte(payload), &t); err != nil {

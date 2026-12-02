@@ -41,14 +41,17 @@ type SavedBalance struct {
 	Revision string `json:"revision"`
 }
 type Plan struct {
-	BankPostings []BankPosting `json:"-"`
-	Transfers    []Transfer    `json:"transfers,omitempty"`
-	cursor       int64
-	Closes       []MonthClose    `json:"month_end_checks"`
-	Allowances   []CardAllowance `json:"card_allowances"`
-	Cards        []SavedCard     `json:"cards"`
-	Balance      *SavedBalance   `json:"starting_cash"`
-	Entries      []SavedEntry    `json:"entries"`
+	EnvelopeMoves      []EnvelopeMove      `json:"-"`
+	BankLedgerBalances []BankLedgerBalance `json:"-"`
+	BankCloses         []BankClose         `json:"-"`
+	BankPostings       []BankPosting       `json:"-"`
+	Transfers          []Transfer          `json:"transfers,omitempty"`
+	cursor             int64
+	Closes             []MonthClose    `json:"month_end_checks"`
+	Allowances         []CardAllowance `json:"card_allowances"`
+	Cards              []SavedCard     `json:"cards"`
+	Balance            *SavedBalance   `json:"starting_cash"`
+	Entries            []SavedEntry    `json:"entries"`
 }
 type CashFlow struct {
 	Transfers int64 `json:"net_transfer_cents,omitempty"`
@@ -277,6 +280,9 @@ func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) Ca
 		if b.Cents < 0 {
 			event.Kind, event.Amount = "expense", -b.Cents
 			flow.Expenses += event.Amount
+		} else if len(b.Allocations) > 0 {
+			event.Kind = "refund"
+			flow.Expenses -= event.Amount
 		} else {
 			flow.Income += event.Amount
 		}

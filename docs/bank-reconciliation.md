@@ -1,0 +1,21 @@
+# Reconcile a deposit account
+
+Import readiness tells you whether a file can post to Budget. Reconciliation checks a specific owned account against its bank's closing balance. Use the same destination label you assigned during import. Bank openings and completed receipts are separate from the aggregate household opening cash used by Invest.
+
+Start in a clean directory with the [initial statement](../examples/bank-reconciliation-statement.json), [reconciliation request](../examples/bank-reconciliation.json) and [subsequent deposit](../examples/bank-reconciliation-deposit.json).
+
+```sh
+planfi --db trial.sqlite --json ops import-bank-statement bank-reconciliation-statement.json
+planfi --db trial.sqlite --json ops preview-bank-reconciliation bank-reconciliation.json
+planfi --db trial.sqlite --json ops import-bank-statement bank-reconciliation-deposit.json
+planfi --db trial.sqlite --json ops finish-bank-reconciliation bank-reconciliation.json
+echo '{"destination":"checking"}' | planfi --db trial.sqlite --json ops bank-reconciliations
+```
+
+An opening of $1,000 plus $200 income less $75.50 gives $1,124.50. The imported ledger close of $1,134.50 exceeds that total by $10. The review lists the actual FITIDs and dates. Only importing the independently confirmed $10 deposit changes cash. Completion at zero difference stores an immutable receipt. A repeated finish returns that receipt. [GnuCash 5 account reconciliation](https://gnucash.org/docs/v5/C/gnucash-manual/acct-reconcile.html)
+
+Supply the balance before postings on the first opening date. Later statements use the previous completed close. By default, the request selects eligible bank postings through the end date. Supply `clearedFitIds` to choose the bank items explicitly. An empty selection clears none. Unselected eligible postings appear under `outstanding` and can clear on a later statement, even when their original dates precede that later period. A transfer contributes its signed leg to this account's register. Future postings, scheduled activity and other accounts stay outside the calculation.
+
+A missing opening or closing balance is reported as unknown. Importing older files again retains their ledger close. For a manually observed close or a legacy file without saved ledger evidence, supply `bankClose` as a USD amount. Multiple imported closes on the same date require selecting a reported value. Finishing requires a known zero difference and creates no cash flow or Invest adjustment.
+
+In Go, call `Household.PreviewBankReconciliation`, `Household.FinishBankReconciliation` and `Household.BankReconciliations`. The JSON and Go interfaces share the same transaction and monetary calculations.
