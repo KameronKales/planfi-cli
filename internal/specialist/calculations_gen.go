@@ -6712,7 +6712,7 @@ func (ctx *evaluation) annuity_products_analyzeAnnuityProducts(arguments ...valu
 		_ = v_payoutYears
 		var v_lifetimeIncome value = mul(v_guaranteedAnnualWithdrawal, v_payoutYears)
 		_ = v_lifetimeIncome
-		v_glwb = objectOf(entry{"benefitBase", v_benefitBase}, entry{"guaranteedAnnualWithdrawal", v_guaranteedAnnualWithdrawal}, entry{"lifetimeIncome", v_lifetimeIncome})
+		v_glwb = objectOf(entry{"benefitBase", v_base}, entry{"rollupBase", v_benefitBase}, entry{"guaranteedAnnualWithdrawal", v_guaranteedAnnualWithdrawal}, entry{"lifetimeIncome", v_lifetimeIncome})
 		_ = method(v_assumptions, "push", "GLWB benefit base grows at a compound rollup rate during deferral; step-up locks in the greater of base and account value at payout.")
 	}
 	var v_exchange1035 value = undefined
