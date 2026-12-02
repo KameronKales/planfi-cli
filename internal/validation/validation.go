@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf16"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
@@ -274,6 +275,22 @@ func (p parser) node(id int, v any, present bool, path string) (any, error) {
 					}
 				}
 				o[f.Name] = parsed
+			}
+		}
+		if payments, ok := o["estimatedPayments"].([]any); ok {
+			if _, present := o["paymentsMade"]; present {
+				return nil, invalid(childPath(path, "paymentsMade"), "supply dated payments or an aggregate, not both")
+			}
+			year := 2026
+			if supplied, ok := o["taxYear"].(float64); ok {
+				year = int(supplied)
+			}
+			for i, item := range payments {
+				p := item.(map[string]any)
+				date, err := time.Parse(time.DateOnly, p["date"].(string))
+				if err != nil || date.Year() < year {
+					return nil, invalid(childPath(path, fmt.Sprintf("estimatedPayments[%d].date", i)), "supply a valid date on or after January 1 of the tax year")
+				}
 			}
 		}
 		if id == schemas.Names["NetWorthInputSchema"] {

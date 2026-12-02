@@ -15600,16 +15600,18 @@ func (ctx *evaluation) estimated_quarterly_tax_analyzeEstimatedQuarterlyTax(argu
 	}
 	var v_underpaymentToCover value = method(builtin("Math"), "max", float64(0), sub(v_requiredAnnualPayment, v_expectedWithholding))
 	_ = v_underpaymentToCover
-	var v_perQuarter value = div(method(builtin("Math"), "round", mul(div(v_underpaymentToCover, float64(4)), float64(100))), float64(100))
-	_ = v_perQuarter
-	var v_dueDates value = readProperty(tax_limits_SAFE_HARBOR_2026, "dueDates")
-	_ = v_dueDates
-	var v_quarters value = method(v_dueDates, "map", func(arguments ...value) value {
-		var v_dueDate value = argument(arguments, 0)
-		_ = v_dueDate
-		return objectOf(entry{"dueDate", v_dueDate}, entry{"amount", v_perQuarter})
-	})
-	_ = v_quarters
+	dates := elements(readProperty(tax_limits_SAFE_HARBOR_2026, "dueDates"))
+	dated := get(v_parsed, "estimatedPayments")
+	var paid float64
+	if !nullish(dated) {
+		for _, p := range elements(dated) {
+			paid += number(get(p, "amount"))
+		}
+	} else if !nullish(v_paymentsMade) {
+		paid = number(v_paymentsMade)
+	}
+	v_paymentsMade = quotedCents(paid)
+	v_quarters, timing := installmentCoverage(int(number(v_taxYear)), dates, number(v_requiredAnnualPayment), number(v_expectedWithholding), dated, paid)
 	var v_totalEstimatedPayments value = v_underpaymentToCover
 	_ = v_totalEstimatedPayments
 	var v_remainingPerQuarter value = method(builtin("Math"), "max", float64(0), div(method(builtin("Math"), "round", mul(div(sub(v_underpaymentToCover, v_paymentsMade), float64(4)), float64(100))), float64(100)))
@@ -15620,12 +15622,21 @@ func (ctx *evaluation) estimated_quarterly_tax_analyzeEstimatedQuarterlyTax(argu
 	_ = v_covered
 	var v_shortfall value = method(builtin("Math"), "max", float64(0), sub(v_requiredAnnualPayment, v_totalCredited))
 	_ = v_shortfall
-	var v_underpaymentRisk value = objectOf(entry{"covered", v_covered}, entry{"shortfall", v_shortfall}, entry{"note", func() value {
+	var covered value = v_covered
+	note := "The annual payment total is known. Supply dated estimated payments to check individual deadlines."
+	switch timing {
+	case "unknown":
 		if truth(v_covered) {
-			return "Expected withholding plus payments already made meet the required annual payment — no underpayment penalty expected."
+			covered = nil
 		}
-		return concat("Pay the safe-harbor amount ($", method(method(builtin("Math"), "round", v_requiredAnnualPayment), "toLocaleString"), ") across the four installments to avoid the underpayment penalty entirely.")
-	}()})
+	case "met":
+		covered = true
+		note = "Projected withholding and dated payments cover every installment by its due date."
+	case "shortfall":
+		covered = false
+		note = "At least one installment is short on its due date. A later payment can meet the annual target while an earlier shortfall remains relevant to Form 2210."
+	}
+	v_underpaymentRisk := objectOf(entry{"covered", covered}, entry{"annualCovered", v_covered}, entry{"timeliness", timing}, entry{"shortfall", v_shortfall}, entry{"note", note})
 	_ = v_underpaymentRisk
 	_ = method(v_assumptions, "push", concat("2026 tax year; ", func() value {
 		if truth(greater(v_itemizedDeductions, float64(0))) {
@@ -15633,7 +15644,7 @@ func (ctx *evaluation) estimated_quarterly_tax_analyzeEstimatedQuarterlyTax(argu
 		}
 		return concat("standard deduction $", method(v_deduction, "toLocaleString"), " (", v_status, ")")
 	}(), "."), "Withholding is treated as paid evenly across the four installment periods (IRC §6654 default).")
-	var v_disclosures value = arrayOf("Planning estimate only — not tax advice. Reasonable-compensation and facts-and-circumstances rules are not modeled.", "The annualized-income installment method (Form 2210 Schedule AI), which can lower early-quarter payments for uneven income, is out of scope.", "The exact underpayment penalty dollar amount is out of scope; pay the safe-harbor amount to avoid the penalty entirely.")
+	var v_disclosures value = arrayOf("Planning estimate only — not tax advice. Reasonable-compensation and facts-and-circumstances rules are not modeled.", "The annualized-income installment method (Form 2210 Schedule AI), which can lower early-quarter payments for uneven income, is out of scope.", "The exact penalty is outside this estimate. Check installment deadlines and any applicable exception using Form 2210.")
 	_ = v_disclosures
 	return objectOf(entry{"currentYear", objectOf(entry{"seTax", v_seTaxTotal}, entry{"incomeTax", v_incomeTax}, entry{"niit", v_niit}, entry{"stateTax", v_stateTax}, entry{"totalTax", v_totalTax}, entry{"taxableIncome", v_ordinaryTaxableIncome}, entry{"qbiDeduction", v_qbiDeduction})}, entry{"safeHarbor", objectOf(entry{"currentYearTarget", v_currentYearTarget}, entry{"priorYearTarget", v_priorYearTarget}, entry{"priorYearPct", v_priorYearPct}, entry{"highIncome", v_highIncome}, entry{"requiredAnnualPayment", v_requiredAnnualPayment}, entry{"bindingMethod", v_bindingMethod}, entry{"reason", v_reason})}, entry{"expectedWithholding", v_expectedWithholding}, entry{"underpaymentToCover", v_underpaymentToCover}, entry{"quarters", v_quarters}, entry{"totalEstimatedPayments", v_totalEstimatedPayments}, entry{"remainingPerQuarter", v_remainingPerQuarter}, entry{"underpaymentRisk", v_underpaymentRisk}, entry{"assumptions", v_assumptions}, entry{"disclosures", v_disclosures}, entry{"tax_year", v_taxYear})
 }

@@ -69,3 +69,20 @@ func TestReplacementLotResale(t *testing.T) {
 		t.Fatal("accepted holding start after actual purchase")
 	}
 }
+
+func TestAggregateTaxPaymentTiming(t *testing.T) {
+	base := `{"entity":"s_corp","filingStatus":"single","netBusinessIncome":150000,"wWages":60000,"priorYearReturnFiled":true,"priorYearTotalTax":8000,"priorYearAGI":100000,`
+	r, err := (History{}).Calculate("estimated-quarterly-tax", json.RawMessage(base+`"paymentsMade":8000}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	risk := r.(map[string]any)["underpaymentRisk"].(map[string]any)
+	if risk["annualCovered"] != true || risk["timeliness"] != "unknown" || risk["covered"] != nil {
+		t.Fatal(risk)
+	}
+	for _, fields := range []string{`"paymentsMade":0,"estimatedPayments":[]}`, `"estimatedPayments":[{"date":"2026-02-30","amount":100}]}`} {
+		if _, err = (History{}).Calculate("estimated-quarterly-tax", json.RawMessage(base+fields)); err == nil {
+			t.Fatal(fields)
+		}
+	}
+}

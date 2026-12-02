@@ -1026,6 +1026,114 @@
           }
         }
       ]
+    },
+    {
+      "id": "estimate-deadlines",
+      "kind": "statute",
+      "edition": "2026 US federal rules",
+      "scope": "United States, synthetic household",
+      "units": "Nominal USD, amounts compared to cents unless stated otherwise",
+      "authority": [
+        "https://www.irs.gov/instructions/i2210 (installment deadlines)"
+      ],
+      "derivation": "$8,000 prior-year target divided into $2,000 installments; credit each payment through its actual date.",
+      "assumptions": "Calendar-year filer with even income, zero withholding and no exceptions.",
+      "command": [
+        "invest",
+        "calculate",
+        "estimated-quarterly-tax",
+        "-"
+      ],
+      "input": {
+        "entity": "s_corp",
+        "filingStatus": "single",
+        "netBusinessIncome": 150000,
+        "wWages": 60000,
+        "priorYearReturnFiled": true,
+        "priorYearAGI": 100000,
+        "priorYearTotalTax": 8000,
+        "expectedWithholding": 0,
+        "estimatedPayments": [
+          {
+            "date": "2027-01-15",
+            "amount": 8000
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "late",
+          "changes": {
+            "/estimatedPayments": [
+              {
+                "date": "2027-01-15",
+                "amount": 8000
+              }
+            ]
+          },
+          "expected": {
+            "/underpaymentRisk/annualCovered": true,
+            "/underpaymentRisk/timeliness": "shortfall",
+            "/underpaymentRisk/covered": false,
+            "/quarters/0/shortfallAtDeadline": 2000,
+            "/quarters/1/shortfallAtDeadline": 4000,
+            "/quarters/2/shortfallAtDeadline": 6000,
+            "/quarters/3/shortfallAtDeadline": 0
+          }
+        },
+        {
+          "id": "timely",
+          "changes": {
+            "/estimatedPayments": [
+              {
+                "date": "2026-04-15",
+                "amount": 2000
+              },
+              {
+                "date": "2026-06-15",
+                "amount": 2000
+              },
+              {
+                "date": "2026-09-15",
+                "amount": 2000
+              },
+              {
+                "date": "2027-01-15",
+                "amount": 2000
+              }
+            ]
+          },
+          "expected": {
+            "/underpaymentRisk/annualCovered": true,
+            "/underpaymentRisk/timeliness": "met",
+            "/underpaymentRisk/covered": true,
+            "/quarters/0/shortfallAtDeadline": 0,
+            "/quarters/1/shortfallAtDeadline": 0,
+            "/quarters/2/shortfallAtDeadline": 0,
+            "/quarters/3/shortfallAtDeadline": 0
+          }
+        },
+        {
+          "id": "prepaid",
+          "changes": {
+            "/estimatedPayments": [
+              {
+                "date": "2026-04-15",
+                "amount": 8000
+              }
+            ]
+          },
+          "expected": {
+            "/underpaymentRisk/annualCovered": true,
+            "/underpaymentRisk/timeliness": "met",
+            "/underpaymentRisk/covered": true,
+            "/quarters/0/shortfallAtDeadline": 0,
+            "/quarters/1/shortfallAtDeadline": 0,
+            "/quarters/2/shortfallAtDeadline": 0,
+            "/quarters/3/shortfallAtDeadline": 0
+          }
+        }
+      ]
     }
   ]
 }

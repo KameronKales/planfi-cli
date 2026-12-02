@@ -901,24 +901,25 @@ const (
 )
 
 type EstimatedTax struct {
-	Enabled              *bool                         `json:"enabled,omitempty"`
-	Entity               *OwnerCashBalanceDBEntityKind `json:"entity,omitempty"`
-	NetBusinessIncome    *USD                          `json:"netBusinessIncome,omitempty"`
-	WWages               *USD                          `json:"wWages,omitempty"`
-	FilingStatus         *FilingStatus                 `json:"filingStatus,omitempty"`
-	Age                  *Integer                      `json:"age,omitempty"`
-	OtherTaxableIncome   *USD                          `json:"otherTaxableIncome,omitempty"`
-	DeductibleRetirement *USD                          `json:"deductibleRetirement,omitempty"`
-	QBIEligible          *bool                         `json:"qbiEligible,omitempty"`
-	IsSSTB               *bool                         `json:"isSSTB,omitempty"`
-	UBIA                 *USD                          `json:"ubia,omitempty"`
-	ItemizedDeductions   *USD                          `json:"itemizedDeductions,omitempty"`
-	ExpectedWithholding  *USD                          `json:"expectedWithholding,omitempty"`
-	PriorYearTotalTax    *USD                          `json:"priorYearTotalTax,omitempty"`
-	PriorYearAGI         *USD                          `json:"priorYearAGI,omitempty"`
-	PriorYearReturnFiled *bool                         `json:"priorYearReturnFiled,omitempty"`
-	PaymentsMade         *USD                          `json:"paymentsMade,omitempty"`
-	StateTaxRate         *float64                      `json:"stateTaxRate,omitempty"`
+	Enabled              *bool                           `json:"enabled,omitempty"`
+	Entity               *OwnerCashBalanceDBEntityKind   `json:"entity,omitempty"`
+	NetBusinessIncome    *USD                            `json:"netBusinessIncome,omitempty"`
+	WWages               *USD                            `json:"wWages,omitempty"`
+	FilingStatus         *FilingStatus                   `json:"filingStatus,omitempty"`
+	Age                  *Integer                        `json:"age,omitempty"`
+	OtherTaxableIncome   *USD                            `json:"otherTaxableIncome,omitempty"`
+	DeductibleRetirement *USD                            `json:"deductibleRetirement,omitempty"`
+	QBIEligible          *bool                           `json:"qbiEligible,omitempty"`
+	IsSSTB               *bool                           `json:"isSSTB,omitempty"`
+	UBIA                 *USD                            `json:"ubia,omitempty"`
+	ItemizedDeductions   *USD                            `json:"itemizedDeductions,omitempty"`
+	ExpectedWithholding  *USD                            `json:"expectedWithholding,omitempty"`
+	PriorYearTotalTax    *USD                            `json:"priorYearTotalTax,omitempty"`
+	PriorYearAGI         *USD                            `json:"priorYearAGI,omitempty"`
+	PriorYearReturnFiled *bool                           `json:"priorYearReturnFiled,omitempty"`
+	PaymentsMade         *USD                            `json:"paymentsMade,omitempty"`
+	EstimatedPayments    []EstimatedTaxEstimatedPayments `json:"estimatedPayments,omitzero"`
+	StateTaxRate         *float64                        `json:"stateTaxRate,omitempty"`
 }
 
 type EstimatedTaxAnnualized struct {
@@ -948,6 +949,11 @@ const (
 	EstimatedTaxAnnualizedEntityKindSCorp       EstimatedTaxAnnualizedEntityKind = "s_corp"
 	EstimatedTaxAnnualizedEntityKindPartnership EstimatedTaxAnnualizedEntityKind = "partnership"
 )
+
+type EstimatedTaxEstimatedPayments struct {
+	Date   string `json:"date"`
+	Amount USD    `json:"amount"`
+}
 
 type Exchange1031 struct {
 	RelinquishedSalePrice               USD           `json:"relinquishedSalePrice"`

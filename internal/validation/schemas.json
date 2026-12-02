@@ -723,7 +723,7 @@
 {"kind":"object","fields":[["enabled",24],["entity",325],["netBusinessIncome",13],["wWages",31],["distributions",31],["employeeCount",406],["spouseOnPayroll",24],["filingStatus",55],["otherTaxableIncome",332],["isSSTB",24],["existingElectiveDeferrals",13],["ubia",13]]},
 {"kind":"optional","inner":721},
 {"kind":"default","inner":20,"default":45},
-{"kind":"object","fields":[["enabled",24],["entity",325],["netBusinessIncome",13],["wWages",13],["filingStatus",55],["age",723],["otherTaxableIncome",332],["deductibleRetirement",13],["qbiEligible",127],["isSSTB",24],["ubia",13],["itemizedDeductions",13],["expectedWithholding",13],["priorYearTotalTax",31],["priorYearAGI",31],["priorYearReturnFiled",205],["paymentsMade",13],["stateTaxRate",160]]},
+{"kind":"object","fields":[["enabled",24],["entity",325],["netBusinessIncome",13],["wWages",13],["filingStatus",55],["age",723],["otherTaxableIncome",332],["deductibleRetirement",13],["qbiEligible",127],["isSSTB",24],["ubia",13],["itemizedDeductions",13],["expectedWithholding",13],["priorYearTotalTax",31],["priorYearAGI",31],["priorYearReturnFiled",205],["paymentsMade",31],["estimatedPayments",960],["stateTaxRate",160]]},
 {"kind":"optional","inner":724},
 {"kind":"enum","values":["sole_prop","s_corp","partnership"]},
 {"kind":"default","inner":726,"default":"sole_prop"},
@@ -814,7 +814,7 @@
 {"kind":"object","fields":[["year",57],["cutPct",811]]},
 {"kind":"optional","inner":812},
 {"kind":"object","fields":[["birthYear",805],["earningsHistory",808],["claimAge",302],["fra",303],["currentYear",671],["colaRate",809],["nawiGrowthRate",810],["trustFundDepletion",813]]},
-{"kind":"object","fields":[["entity",325],["netBusinessIncome",12],["wWages",13],["filingStatus",55],["age",723],["otherTaxableIncome",332],["deductibleRetirement",13],["qbiEligible",127],["isSSTB",24],["ubia",13],["itemizedDeductions",13],["expectedWithholding",13],["priorYearTotalTax",31],["priorYearAGI",31],["priorYearReturnFiled",205],["paymentsMade",13],["stateTaxRate",160],["taxYear",8]]},
+{"kind":"object","fields":[["entity",325],["netBusinessIncome",12],["wWages",13],["filingStatus",55],["age",723],["otherTaxableIncome",332],["deductibleRetirement",13],["qbiEligible",127],["isSSTB",24],["ubia",13],["itemizedDeductions",13],["expectedWithholding",13],["priorYearTotalTax",31],["priorYearAGI",31],["priorYearReturnFiled",205],["paymentsMade",31],["estimatedPayments",960],["stateTaxRate",160],["taxYear",8]]},
 {"kind":"object","fields":[["entity",727],["filingStatus",155],["age",556],["qbiEligible",24],["isSSTB",24],["ubia",13],["itemizedDeductions",13],["withholding",13],["priorYearTotalTax",31],["priorYearAGI",31],["priorYearReturnFiled",205],["stateTaxRate",160],["cumulativeIncomeByPeriod",728],["cumulativeOtherIncomeByPeriod",729],["paymentsByPeriod",731],["taxYear",58]]},
 {"kind":"default","inner":0,"default":0.04},
 {"kind":"object","fields":[["partTimeAnnualIncome",12],["baristaEndAge",82],["otherTaxableIncome",13]]},
@@ -956,5 +956,8 @@
 {"kind":"enum","values":["taxable","traditional_ira","roth_ira"]},
 {"kind":"default","inner":954,"default":"taxable"},
 {"kind":"number","checks":[{"kind":"greater_than","value":-1,"inclusive":true}]},
-{"kind":"optional","inner":956}
+{"kind":"optional","inner":956},
+{"kind":"object","fields":[["date",80],["amount",12]]},
+{"kind":"array","inner":958},
+{"kind":"optional","inner":959}
 ]}

@@ -294,3 +294,7 @@ For the ten-year inherited-IRA specialist, enter `balance` as the prior December
 ## Resell a wash-sale replacement
 
 Supply the acquisition cost for each taxable replacement. Copy its `replacementAdjustments[].replacementLots` into the next sale’s `lots`. Each segment keeps its actual `acquireDate`, its adjusted basis, and any earlier `holdingPeriodStart` used for gain character. Partial purchases can produce several segments. IRA replacements continue to report a permanently disallowed loss. [IRS Publication 550, wash sales](https://www.irs.gov/publications/p550)
+
+## Check estimated payments by their due dates
+
+Supply `estimatedPayments` as an array of dated USD payments (numeric dollars in the specialist). Each installment reports its full `date`, cumulative estimated target and `shortfallAtDeadline`. Four $2,000 timely payments meet an $8,000 target. One $8,000 January payment leaves gaps of $2,000, $4,000 and $6,000 at the earlier deadlines. With only aggregate `paymentsMade`, `annualCovered` can be true while `timeliness` is unknown and `covered` is null. Withholding is spread evenly. For uneven income, use the separate `estimated-tax-annualized` calculator. [Form 2210 instructions](https://www.irs.gov/instructions/i2210)
