@@ -46,6 +46,8 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   budget-month      Read a monthly Budget overview.
   project-account-cash  Forecast daily cash by account with same-day transfers and household totals.
   project-cash-calendar  Project daily cash and reserve breaches from a supplied schedule, offline.
+  attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
+  category-spending   Inspect gross bank purchases, refunds and net spending by category.
   bank-transfers     List paired and pending transfers between owned deposit accounts.
   preview-bank-statement  Review posted OFX/QFX transactions and schedule matches.
   import-bank-statement   Apply a reviewed statement to household cash.
@@ -214,6 +216,18 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return planning.ProjectCashCalendar(ctx, q)
+	case "attribute-bank-posting":
+		var q planning.AttributeBankPostingRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.AttributeBankPosting(ctx, q) })
+	case "category-spending":
+		var q planning.CategorySpendingRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CategorySpending(ctx, q) })
 	case "bank-transfers":
 		var q struct{}
 		if err := contractjson.Object(raw, &q); err != nil {

@@ -18,10 +18,13 @@ type BankStatementRequest struct {
 	Statement   string `json:"statement"`
 	// Matches selects a schedule occurrence by entry ID, or "separate" to post independently.
 	Matches map[string]string `json:"matches,omitempty"`
+	// Allocations distributes a debit among categories or explicitly attributes a credit as a refund.
+	Allocations map[string][]PostingAllocation `json:"allocations,omitempty"`
 	// Transfers confirms the opposing household account and a shared ID for both bank legs.
 	Transfers map[string]BankTransferSelection `json:"transfers,omitempty"`
 }
 type BankStatementRow struct {
+	Allocations        []PostingAllocation    `json:"allocations,omitempty"`
 	TransferCandidates []string               `json:"transferCandidates,omitempty"`
 	Reclassified       bool                   `json:"reclassified,omitempty"`
 	Transfer           *BankTransferSelection `json:"transfer,omitempty"`
@@ -111,11 +114,22 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		_, selectedSchedule := q.Matches[r.id]
 		key := fmt.Sprintf("%x", sha256.Sum256([]byte(q.BankID+"\x00"+q.AccountID+"\x00"+r.id)))
 		p := budget.BankPosting{Bank: q.BankID, Account: q.AccountID, Destination: q.Destination, FITID: r.id, Date: r.date, Name: r.name, Cents: r.amount.cents, Key: key, BankKind: r.kind}
+		allocations, attributed := q.Allocations[r.id]
+		if attributed {
+			p.Allocations, err = bankAllocations(allocations, p.Cents)
+			if err != nil {
+				return report, nil, fmt.Errorf("FITID %q: %w", r.id, err)
+			}
+			if selectedTransfer || r.kind == "XFER" || (p.Cents > 0 && selectedSchedule && q.Matches[r.id] != "separate") {
+				return report, nil, fmt.Errorf("FITID %q: select a spending allocation or transfer/income match", r.id)
+			}
+			row.Allocations = allocations
+		}
 		if old, ok := known[r.id]; ok {
 			same := old.Date == p.Date && old.Cents == p.Cents && old.Name == p.Name && (old.BankKind == p.BankKind || old.BankKind == "" && r.kind != "XFER")
 			// A confirmed correction can promote one previously unmatched ordinary
 			// posting. The same bank record and its audit history are retained.
-			if same && selectedTransfer && old.TransferID == "" && old.Schedule == "" && !selectedSchedule {
+			if same && selectedTransfer && old.TransferID == "" && old.Schedule == "" && len(old.Allocations) == 0 && !selectedSchedule {
 				p.Revision = old.Revision
 				row.Reclassified = true
 			} else {
@@ -125,6 +139,12 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 					row.Transfer = &BankTransferSelection{ID: old.TransferID, Counterparty: old.Counterparty}
 				}
 				changedSelection := selectedTransfer && (old.TransferID == "" || selection.ID != old.TransferID || selection.Counterparty != old.Counterparty)
+				row.Allocations = presentAllocations(old.Allocations)
+				if attributed && !slices.Equal(old.Allocations, p.Allocations) || attributed && old.TransferID != "" {
+					row.Status = "conflict"
+					row.Reason = "use attribute-bank-posting with the saved revision to change allocations"
+					report.Ready = false
+				}
 				if !same || changedSelection || selectedSchedule && old.TransferID != "" {
 					row.Status = "conflict"
 					row.Reason = "the stored transaction has different details or transfer instructions"
@@ -157,7 +177,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		} else if len(row.TransferCandidates) > 0 && !selectedSchedule {
 			row.Status = "conflict"
 			row.Reason = "choose the matching transfer ID and counterparty, or use matches for this FITID to confirm a schedule or separate cash flow"
-		} else {
+		} else if !(attributed && p.Cents > 0) {
 			if err := reviewSchedule(ctx, plan, months, claimed, q, r, &row); err != nil {
 				return report, nil, err
 			}
@@ -170,6 +190,11 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		known[r.id] = p
 		postings = append(postings, p)
 		report.Rows = append(report.Rows, row)
+	}
+	for id := range q.Allocations {
+		if !seen[id] {
+			return report, nil, fmt.Errorf("allocations reference unknown FITID %q", id)
+		}
 	}
 	for id := range q.Transfers {
 		if !seen[id] {

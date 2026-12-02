@@ -336,3 +336,19 @@ Open a household with `planning.Open` or `planning.WithStore`. Use the same requ
 Get the packaged [account request](../examples/investment-account.json) using `planfi invest accounts example`. In Go, `planning.KnownBalance(planning.USDFromCents(0))` records an observed zero. A zero-value `planning.Balance` records an unknown amount. In a list result, `knownBalanceTotal` sums recorded balances and `unknownBalanceCount` reports missing amounts. Each itemized account has `itemizedValue` and `unitemizedBalance`; an unknown balance yields an unknown difference.
 
 The development `forecast-with-accounts` operation accepts an optional `expectedRevisions` map from selected inventory ID to required revision. It can supply known prior-December balances for distinct modeled workplace plans and HSAs. The public Go call is `Household.ForecastWithAccounts`. The [account guide](invest.md#project-workplace-accounts-and-medical-savings) includes a complete plan, mapping and expected results.
+
+## Split a bank purchase or record a refund
+
+In a development build, download [the invented split/refund request](../examples/split-refund.json). On a fresh household with $1,000 of opening cash on January 1, 2024, it imports $200 of wages, one $75.50 purchase and a $10 food refund. The statement closes at $1,134.50. Grouping the purchase by purpose leaves $40 net food and $25.50 household spending.
+
+```sh
+planfi --db family.sqlite ops preview-bank-statement split-refund.json
+planfi --db family.sqlite ops import-bank-statement split-refund.json
+printf '%s\n' '{"month":"2024-01"}' | planfi --db family.sqlite ops category-spending
+```
+
+In a statement request, `allocations` maps a bank FITID to an array of positive USD amounts and distinct lowercase category IDs. The amounts must sum to the absolute bank amount. Allocating a credit designates a refund. Ordinary unallocated credits continue to represent income. Owned-account transfers cannot carry spending splits. A debit matched to a scheduled bill inherits its category until you explicitly split it.
+
+`category-spending` shows gross purchases, gross refunds, net spending and the underlying signed bank observations. Purchases without a category appear in the empty-category bucket. A later-month refund reduces spending in its posting month, including to a negative net. Use `attribute-bank-posting` with `destination`, `fitId`, the current posting `revision` and a new `allocations` array to replace a split. An empty array clears the explicit allocation. Reading the original unannotated statement again retains saved edits. One bank observation remains one cash movement throughout.
+
+Go applications call `Household.PreviewBankStatement`, `ImportBankStatement`, `CategorySpending` and `AttributeBankPosting` against the same household.
