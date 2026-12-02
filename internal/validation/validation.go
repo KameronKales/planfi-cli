@@ -558,12 +558,36 @@ func Describe(name string) (any, error) {
 
 // Contributions and withdrawals use inclusive calendar-year ranges. Earlier
 // start dates are allowed when the household has already begun a schedule.
+func validateSeniorFilers(policy, status any, year float64, path string) error {
+	if policy == nil {
+		return nil
+	}
+	dates := policy.(map[string]any)["taxpayerBirthDates"].([]any)
+	want := 1
+	if status == "married_joint" {
+		want = 2
+	}
+	if len(dates) != want {
+		return invalid(path+".taxpayerBirthDates", "enter %d taxpayer birth date(s) for this filing status", want)
+	}
+	for i, v := range dates {
+		date, err := time.Parse("2006-01-02", v.(string))
+		if err != nil || date.Year() < 1 || date.Year() > int(year) {
+			return invalid(fmt.Sprintf("%s.taxpayerBirthDates[%d]", path, i), "enter a valid birth date by the tax year")
+		}
+	}
+	return nil
+}
+
 func validateHouseholdRMD(rmd, plan map[string]any, path string) error {
 	checkRange := func(schedule map[string]any, schedulePath string) error {
 		if schedule["endYear"].(float64) < schedule["startYear"].(float64) {
 			return invalid(childPath(schedulePath, "endYear"), "end year must be at or after start year")
 		}
 		return nil
+	}
+	if err := validateSeniorFilers(rmd["seniorDeductions"], rmd["filingStatus"], rmd["firstCalendarYear"].(float64), path+".seniorDeductions"); err != nil {
+		return err
 	}
 	years := make(map[float64]bool)
 	overrides, _ := rmd["annualTaxAssumptions"].([]any)
@@ -574,8 +598,19 @@ func validateHouseholdRMD(rmd, plan map[string]any, path string) error {
 		if year < rmd["firstCalendarYear"].(float64) || years[year] {
 			return invalid(childPath(field, "year"), "select a unique year on or after the first projection year")
 		}
-		if row["filingStatus"] == nil && row["otherOrdinaryIncome"] == nil {
-			return invalid(field, "supply the filing status or other ordinary income for this year")
+		status := row["filingStatus"]
+		if status == nil {
+			status = rmd["filingStatus"]
+		}
+		policy := row["seniorDeductions"]
+		if policy == nil {
+			policy = rmd["seniorDeductions"]
+		}
+		if err := validateSeniorFilers(policy, status, year, field+".seniorDeductions"); err != nil {
+			return err
+		}
+		if row["filingStatus"] == nil && row["otherOrdinaryIncome"] == nil && row["seniorDeductions"] == nil {
+			return invalid(field, "supply filing status, ordinary income or senior deductions for this year")
 		}
 		years[year] = true
 	}

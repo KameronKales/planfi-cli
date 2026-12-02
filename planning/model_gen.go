@@ -563,9 +563,10 @@ const (
 )
 
 type DistributionTaxYear struct {
-	Year                Integer       `json:"year"`
-	FilingStatus        *FilingStatus `json:"filingStatus,omitempty"`
-	OtherOrdinaryIncome *USD          `json:"otherOrdinaryIncome,omitempty"`
+	Year                Integer           `json:"year"`
+	FilingStatus        *FilingStatus     `json:"filingStatus,omitempty"`
+	OtherOrdinaryIncome *USD              `json:"otherOrdinaryIncome,omitempty"`
+	SeniorDeductions    *SeniorDeductions `json:"seniorDeductions,omitempty"`
 }
 
 type DivorceQDRO struct {
@@ -1250,6 +1251,7 @@ type HouseholdRMD struct {
 	Accounts             []HouseholdIRA                `json:"accounts"`
 	Withdrawals          *RetirementWithdrawalSchedule `json:"withdrawals,omitempty"`
 	AnnualTaxAssumptions []DistributionTaxYear         `json:"annualTaxAssumptions,omitzero"`
+	SeniorDeductions     *SeniorDeductions             `json:"seniorDeductions,omitempty"`
 }
 
 type HouseholdSavings struct {
@@ -1893,6 +1895,11 @@ type SelfEmployed struct {
 	IsSSTB                    *bool                         `json:"isSSTB,omitempty"`
 	ExistingElectiveDeferrals *USD                          `json:"existingElectiveDeferrals,omitempty"`
 	UBIA                      *USD                          `json:"ubia,omitempty"`
+}
+
+type SeniorDeductions struct {
+	TaxpayerBirthDates []string `json:"taxpayerBirthDates"`
+	OtherMAGI          *USD     `json:"otherMagi,omitempty"`
 }
 
 type SocialSecurity struct {

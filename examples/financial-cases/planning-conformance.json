@@ -4,7 +4,7 @@
     {
       "id": "wash",
       "kind": "statute",
-      "edition": "US federal tax 2026 / 2026.2",
+      "edition": "US federal tax 2026 / 2026.3",
       "scope": "US federal, December 2026 sale and purchases across the 2026/2027 year boundary",
       "authority": [
         "https://www.irs.gov/pub/irs-drop/rr-08-05.pdf (facts and holding)",
@@ -59,7 +59,7 @@
             "/basisAdjustment": 400,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.2"
+            "/meta/rules_version": "2026.3"
           }
         },
         {
@@ -75,7 +75,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.2"
+            "/meta/rules_version": "2026.3"
           }
         },
         {
@@ -91,7 +91,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.2"
+            "/meta/rules_version": "2026.3"
           }
         },
         {
@@ -107,7 +107,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.2"
+            "/meta/rules_version": "2026.3"
           }
         },
         {
@@ -123,7 +123,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.2"
+            "/meta/rules_version": "2026.3"
           }
         },
         {
@@ -139,7 +139,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 100,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.2"
+            "/meta/rules_version": "2026.3"
           }
         },
         {
@@ -155,7 +155,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.2"
+            "/meta/rules_version": "2026.3"
           }
         }
       ]
@@ -417,7 +417,7 @@
             "/afterTaxProceeds": 1925,
             "/realizedLongTermGain": 1000,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.2"
+            "/meta/rules_version": "2026.3"
           },
           "reference": {
             "wages": 65050,
@@ -435,7 +435,7 @@
             "/afterTaxProceeds": 1850,
             "/realizedLongTermGain": 1000,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.2"
+            "/meta/rules_version": "2026.3"
           },
           "reference": {
             "wages": 80000,
@@ -1280,6 +1280,245 @@
           "expected": {
             "/12/retirementSpending/funded/amount": "3600.00",
             "/13/retirementSpending/funded/amount": "1200.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "senior-distribution-tax",
+      "kind": "statute",
+      "edition": "2026 US federal rules",
+      "scope": "United States, synthetic household",
+      "units": "Nominal USD, amounts compared to cents unless stated otherwise",
+      "authority": [
+        "https://www.irs.gov/newsroom/one-big-beautiful-bill-provisions-individuals-and-workers"
+      ],
+      "derivation": "2026 single standard deduction $16,100 plus $2,050 for age and up to $6,000 temporary deduction. Each eligible filer loses six cents per dollar above the threshold. The unmodified external reference checks incremental ordinary tax before and after a $10,000 IRA distribution.",
+      "assumptions": "Standard deduction, valid taxpayer SSNs, fully taxable IRA, no credits or itemization. Fixed 2026 brackets and standard deductions in all years. Tax-year eligibility and 2028 expiration follow statute.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 73,
+          "retirementAge": 73,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "6000"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "60000"
+            },
+            "accounts": [
+              {
+                "birthYear": 1953,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "265000"
+                }
+              }
+            ],
+            "seniorDeductions": {
+              "taxpayerBirthDates": [
+                "1953-06-15"
+              ]
+            }
+          }
+        },
+        "months": 1
+      },
+      "cases": [
+        {
+          "id": "eligible-single",
+          "changes": {},
+          "expected": {
+            "/1/rmd/federalTax/amount": "1200.00",
+            "/1/rmd/taxTreatment": "age_aware_2026"
+          },
+          "reference": {
+            "ages": [
+              73
+            ],
+            "wages": 60000
+          }
+        },
+        {
+          "id": "base-only",
+          "changes": {},
+          "expected": {
+            "/1/rmd/federalTax/amount": "1550.00",
+            "/1/rmd/taxTreatment": "base_only_2026"
+          },
+          "omit": [
+            "/plan/householdRmd/seniorDeductions"
+          ]
+        },
+        {
+          "id": "before-65",
+          "changes": {
+            "/plan/householdRmd/seniorDeductions/taxpayerBirthDates": [
+              "1962-01-02"
+            ]
+          },
+          "expected": {
+            "/1/rmd/federalTax/amount": "1550.00",
+            "/1/rmd/taxTreatment": "age_aware_2026"
+          },
+          "reference": {
+            "ages": [
+              64
+            ],
+            "wages": 60000
+          }
+        },
+        {
+          "id": "january-first-birthday",
+          "changes": {
+            "/plan/householdRmd/seniorDeductions/taxpayerBirthDates": [
+              "1962-01-01"
+            ]
+          },
+          "expected": {
+            "/1/rmd/federalTax/amount": "1200.00",
+            "/1/rmd/taxTreatment": "age_aware_2026"
+          },
+          "reference": {
+            "ages": [
+              65
+            ],
+            "wages": 60000
+          }
+        },
+        {
+          "id": "crosses-phaseout",
+          "changes": {
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "70000"
+          },
+          "expected": {
+            "/1/rmd/federalTax/amount": "1811.00",
+            "/1/rmd/taxTreatment": "age_aware_2026"
+          },
+          "reference": {
+            "ages": [
+              73
+            ],
+            "wages": 70000
+          }
+        },
+        {
+          "id": "two-seniors",
+          "changes": {
+            "/plan/householdRmd/filingStatus": "married_joint",
+            "/plan/householdRmd/seniorDeductions/taxpayerBirthDates": [
+              "1953-06-15",
+              "1953-09-01"
+            ],
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "150000"
+          },
+          "expected": {
+            "/1/rmd/federalTax/amount": "2464.00",
+            "/1/rmd/taxTreatment": "age_aware_2026"
+          },
+          "reference": {
+            "ages": [
+              73,
+              73
+            ],
+            "wages": 150000
+          }
+        },
+        {
+          "id": "one-senior",
+          "changes": {
+            "/plan/householdRmd/filingStatus": "married_joint",
+            "/plan/householdRmd/seniorDeductions/taxpayerBirthDates": [
+              "1953-06-15",
+              "1966-09-01"
+            ],
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "150000"
+          },
+          "expected": {
+            "/1/rmd/federalTax/amount": "2332.00",
+            "/1/rmd/taxTreatment": "age_aware_2026"
+          },
+          "reference": {
+            "ages": [
+              73,
+              60
+            ],
+            "wages": 150000
+          }
+        },
+        {
+          "id": "payment-year-2028",
+          "changes": {
+            "/plan/householdRmd/firstCalendarYear": 2028,
+            "/plan/householdRmd/accounts/0/birthYear": 1955
+          },
+          "expected": {
+            "/1/rmd/federalTax/amount": "1200.00",
+            "/1/rmd/taxTreatment": "age_aware_2026"
+          }
+        },
+        {
+          "id": "payment-year-2029",
+          "changes": {
+            "/plan/householdRmd/firstCalendarYear": 2029,
+            "/plan/householdRmd/accounts/0/birthYear": 1956
+          },
+          "expected": {
+            "/1/rmd/federalTax/amount": "1345.00",
+            "/1/rmd/taxTreatment": "age_aware_2026"
+          }
+        },
+        {
+          "id": "fully-phased-out",
+          "changes": {
+            "/plan/householdRmd/seniorDeductions": {
+              "taxpayerBirthDates": [
+                "1953-06-15"
+              ],
+              "otherMagi": {
+                "currency": "USD",
+                "amount": "180000"
+              }
+            }
+          },
+          "expected": {
+            "/1/rmd/federalTax/amount": "1345.00",
+            "/1/rmd/taxTreatment": "age_aware_2026"
           }
         }
       ]

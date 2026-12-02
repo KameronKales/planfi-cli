@@ -37,6 +37,8 @@ type MonthBalance struct {
 
 // DistributionFunding reconciles a month of separately modeled traditional IRA assets.
 type DistributionFunding struct {
+	// TaxTreatment identifies the fixed federal assumptions used in the payment year.
+	TaxTreatment string `json:"taxTreatment"`
 	// Obligations reports each elected account's amounts by distribution year.
 	// Applied includes withdrawals already counted in Gross or VoluntaryWithdrawal.
 	Obligations           []RMDObligation          `json:"obligations,omitempty"`
@@ -82,7 +84,7 @@ func sameDistribution(a, b *DistributionFunding) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.CalendarYear == b.CalendarYear && a.AccountBalance == b.AccountBalance &&
+	return a.TaxTreatment == b.TaxTreatment && a.CalendarYear == b.CalendarYear && a.AccountBalance == b.AccountBalance &&
 		a.Gross == b.Gross && a.GrossToday == b.GrossToday && a.VoluntaryWithdrawal == b.VoluntaryWithdrawal &&
 		a.UnmetWithdrawalTarget == b.UnmetWithdrawalTarget && a.EmployeeContribution == b.EmployeeContribution &&
 		a.EmployerContribution == b.EmployerContribution && a.FederalTax == b.FederalTax &&
@@ -115,8 +117,9 @@ func (r MonthBalance) Equal(other MonthBalance) bool {
 }
 
 type forecastReportRow struct {
-	Numeric        map[string]*float64 `json:"_num"`
-	RMDObligations []struct {
+	RMDTaxTreatment string              `json:"rmdTaxTreatment"`
+	Numeric         map[string]*float64 `json:"_num"`
+	RMDObligations  []struct {
 		AccountIndex, DistributionYear int
 		DueDate                        string
 		Amount, Applied, Remaining     float64
@@ -144,7 +147,7 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 		return MonthBalance{}, err
 	}
 	if row.Numeric["rmdAccountBalance"] != nil {
-		flow := new(DistributionFunding)
+		flow := &DistributionFunding{TaxTreatment: row.RMDTaxTreatment}
 		if year := row.Numeric["rmdCalendarYear"]; year != nil {
 			flow.CalendarYear = int(*year)
 		} else {

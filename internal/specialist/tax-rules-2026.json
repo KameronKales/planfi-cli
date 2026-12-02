@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "rulesVersion": "2026.2",
+  "rulesVersion": "2026.3",
   "defaultTaxYear": 2026,
   "supportedTaxYears": [
     2026
@@ -43,7 +43,8 @@
     "SSA 2025 Cost-of-Living Fact Sheet": "SSA 2025 Cost-of-Living Adjustment fact sheet; Contribution and Benefit Base — https://www.ssa.gov/oact/cola/cbb.html",
     "SSA 2026 Cost-of-Living Fact Sheet": "SSA 2026 Cost-of-Living Adjustment fact sheet — https://www.ssa.gov/news/en/cola/factsheets/2026.html ; Contribution and Benefit Base — https://www.ssa.gov/oact/cola/cbb.html",
     "12 USC 1821(a)(1)": "Federal Deposit Insurance Act, standard maximum deposit insurance amount and account aggregation — https://www.govinfo.gov/link/uscode/12/1821",
-    "TreasuryDirect Series I savings bonds": "TreasuryDirect, Series I savings bonds, electronic purchases and annual limit — https://www.treasurydirect.gov/savings-bonds/i-bonds/"
+    "TreasuryDirect Series I savings bonds": "TreasuryDirect, Series I savings bonds, electronic purchases and annual limit — https://www.treasurydirect.gov/savings-bonds/i-bonds/",
+    "Pub. L. 119-21 §70103": "IRC §151(d)(5)(C), tax years 2025 through 2028 — https://www.govinfo.gov/content/pkg/PLAW-119publ21/pdf/PLAW-119publ21.pdf"
   },
   "figures": {
     "standard_deduction": {
@@ -1678,6 +1679,48 @@
         "value": 0,
         "status": "enacted",
         "citation": "TreasuryDirect Series I savings bonds"
+      }
+    },
+    "additional_aged_standard_deduction": {
+      "2026": {
+        "single": {
+          "value": 2050,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        },
+        "mfj": {
+          "value": 1650,
+          "status": "enacted",
+          "citation": "IRS Rev. Proc. 2025-32"
+        }
+      }
+    },
+    "enhanced_senior_deduction": {
+      "2026": {
+        "value": 6000,
+        "status": "enacted",
+        "citation": "Pub. L. 119-21 §70103"
+      }
+    },
+    "senior_deduction_phaseout_start": {
+      "2026": {
+        "single": {
+          "value": 75000,
+          "status": "enacted",
+          "citation": "Pub. L. 119-21 §70103"
+        },
+        "mfj": {
+          "value": 150000,
+          "status": "enacted",
+          "citation": "Pub. L. 119-21 §70103"
+        }
+      }
+    },
+    "senior_deduction_phaseout_rate": {
+      "2026": {
+        "value": 0.06,
+        "status": "enacted",
+        "citation": "Pub. L. 119-21 §70103"
       }
     }
   },

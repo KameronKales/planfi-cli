@@ -1133,6 +1133,42 @@
       2026,
       null,
       0
+    ],
+    [
+      "additional_aged_standard_deduction",
+      2026,
+      "single",
+      2050
+    ],
+    [
+      "additional_aged_standard_deduction",
+      2026,
+      "mfj",
+      1650
+    ],
+    [
+      "enhanced_senior_deduction",
+      2026,
+      null,
+      6000
+    ],
+    [
+      "senior_deduction_phaseout_start",
+      2026,
+      "single",
+      75000
+    ],
+    [
+      "senior_deduction_phaseout_start",
+      2026,
+      "mfj",
+      150000
+    ],
+    [
+      "senior_deduction_phaseout_rate",
+      2026,
+      null,
+      0.06
     ]
   ],
   "RMD_GOLDEN": [
