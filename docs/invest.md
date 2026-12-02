@@ -233,3 +233,7 @@ Sale-funded buys in `portfolio-rebalance` use cash in the selling account. With 
 Run `planfi invest calculate cash-ladder -` with `{"vehicle":"cd","rungs":3,"amountPerRung":100000,"otherDepositsAtBank":60000}`. At one insured issuing bank, the $60,000 of other deposits leaves $190,000 of coverage for $300,000 of new CD principal. Read `fdicCoverage.insuredPrincipal` and `uninsuredPrincipal` ($110,000). The estimate treats all rungs as one depositor in a single ownership category. Include other deposits and their accrued interest at the same bank. Interest accruing after purchase can increase exposure. Brokered CDs require qualifying pass-through coverage at the issuing bank. Treasury savings bonds are excluded and a savings-bonds-only ladder returns null coverage. [Federal Deposit Insurance Act, 12 USC § 1821(a)](https://www.govinfo.gov/link/uscode/12/1821)
 
 In an embedded household plan, supply `cashLadder.otherDepositsAtBank` as a tagged USD amount, for example `{"currency":"USD","amount":"60000.00"}`.
+
+### Export the investment calculator catalog
+
+`planfi --json invest calculators -catalog` returns every specialist with its public input paths and a runnable example. For a smaller result, use `planfi --json invest calculators -search holdings.0.recentPurchaseDates`. The `portfolio-rebalance` result identifies the lot's replacement-purchase dates. Array index `0` represents the first item. The [web directory](https://planfi.app/tools/) also accepts input paths.
