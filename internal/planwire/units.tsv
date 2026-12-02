@@ -301,6 +301,7 @@ estateTax.estimatedGrowthRate	number
 estateTax.federalExemptionOverride	usd
 estimatedTax.age	number
 estimatedTax.deductibleRetirement	usd
+estimatedTax.estimatedPayments[].amount	usd
 estimatedTax.expectedWithholding	usd
 estimatedTax.itemizedDeductions	usd
 estimatedTax.netBusinessIncome	usd
