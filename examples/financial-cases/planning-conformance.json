@@ -1576,6 +1576,81 @@
           }
         }
       ]
+    },
+    {
+      "id": "calculator-audit-nua-niit",
+      "kind": "statute",
+      "edition": "2026 planning edition",
+      "scope": "Synthetic US household",
+      "authority": [
+        "26 CFR 1.1411-8(b)(4)(ii) — https://www.law.cornell.edu/cfr/text/26/1.1411-8"
+      ],
+      "assumptions": "On a qualifying employer-stock sale, only appreciation after distribution enters net investment income. Enter otherSaleYearMagi before the modeled distribution and sale income; the default uses the entered ordinary income as a proxy. A zero holding period assumes both occur in the same tax year.",
+      "units": "USD, years or months as labeled; reported precision",
+      "derivation": "An immediate sale of $1 million with $100,000 plan basis has $900,000 of plan appreciation and $0 NIIT. At a later sale for $1.01 million, the maximum NIIT on the extra $10,000 is $380.",
+      "command": [
+        "invest",
+        "calculate",
+        "nua-employer-stock",
+        "-"
+      ],
+      "input": {
+        "ageAtDistribution": 52,
+        "applyNIIT": true,
+        "costBasis": 100000,
+        "currentMarketValue": 1000000,
+        "expectedHoldYears": 0,
+        "filingStatus": "married_joint",
+        "futureGrowthRate": 0,
+        "iraFutureOrdinaryRate": 0.32,
+        "ordinaryTaxableIncomeThisYear": 250000,
+        "separatedFromService": true,
+        "stateRate": 0,
+        "otherSaleYearMagi": 250000
+      },
+      "cases": [
+        {
+          "id": "same-value-sale",
+          "changes": {},
+          "expected": {
+            "/niitOnNua": 0
+          }
+        },
+        {
+          "id": "later-gain",
+          "changes": {
+            "/futureGrowthRate": 0.01,
+            "/expectedHoldYears": 1
+          },
+          "expected": {
+            "/niitOnNua": 380
+          }
+        },
+        {
+          "id": "election-off",
+          "changes": {
+            "/futureGrowthRate": 0.01,
+            "/expectedHoldYears": 1,
+            "/applyNIIT": false
+          },
+          "expected": {
+            "/niitOnNua": 0
+          }
+        },
+        {
+          "id": "below-threshold",
+          "changes": {
+            "/costBasis": 100000,
+            "/currentMarketValue": 100000,
+            "/otherSaleYearMagi": 0,
+            "/futureGrowthRate": 0.1,
+            "/expectedHoldYears": 1
+          },
+          "expected": {
+            "/niitOnNua": 0
+          }
+        }
+      ]
     }
   ]
 }

@@ -314,3 +314,7 @@ For a single 73-year-old with $60,000 other ordinary income, a $10,000 taxable I
 ## Identify an unreachable debt payoff
 
 When every supplied payoff option is unreachable, the recommendation has option `none` and a null total cost. A $12 payment on $1,200 at 12% APR covers the monthly interest. After one interest-free payment on a transfer, 24% APR charges $23.76 on the remaining $1,188. Run `planfi invest fields debt-consolidation` for the input contract.
+
+## Separate plan appreciation from investment income
+
+On a qualifying employer-stock sale, only appreciation after distribution enters net investment income. Enter otherSaleYearMagi before the modeled distribution and sale income; the default uses the entered ordinary income as a proxy. A zero holding period assumes both occur in the same tax year. An immediate sale of $1 million with $100,000 plan basis has $900,000 of plan appreciation and $0 NIIT. At a later sale for $1.01 million, the maximum NIIT on the extra $10,000 is $380. Run `planfi invest fields nua-employer-stock` for the input contract.

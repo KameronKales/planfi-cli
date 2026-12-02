@@ -1572,6 +1572,7 @@ type NUA struct {
 	IRAFutureOrdinaryRate         *float64     `json:"iraFutureOrdinaryRate,omitempty"`
 	StateRate                     *float64     `json:"stateRate,omitempty"`
 	ApplyNIIT                     *bool        `json:"applyNIIT,omitempty"`
+	OtherSaleYearMAGI             *USD         `json:"otherSaleYearMagi,omitempty"`
 	RothConversionAmount          *USD         `json:"rothConversionAmount,omitempty"`
 	TaxYear                       *float64     `json:"taxYear,omitempty"`
 }

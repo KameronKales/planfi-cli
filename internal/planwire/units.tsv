@@ -593,6 +593,7 @@ multiYearTax.targetMagiCeiling	usd
 multiYearTax.totalRothToConvert	usd
 nua.ageAtDistribution	number
 nua.costBasis	usd
+nua.otherSaleYearMagi	usd
 nua.currentMarketValue	usd
 nua.expectedHoldYears	number
 nua.futureGrowthRate	number
