@@ -334,8 +334,8 @@ func operationHelp(name string, out io.Writer) error {
 		return unknownOperation(name)
 	}
 	if name == "use-budget-cash" {
-		if _, err := io.WriteString(out, `Usage: planfi --db TARGET ops use-budget-cash
-Read a JSON request on stdin, for example {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}.
+		if _, err := io.WriteString(out, `Usage: planfi --db TARGET ops use-budget-cash [REQUEST.json|-]
+Supply a JSON request, for example {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}.
 Use link to refresh Budget cash on forecast or copy to store the amount once.
 Select YYYY-MM, opening, current, or latest (default: latest reconciled month).
 Use unlink to resume the stored assumption or status to inspect the source. Omit month for both.
