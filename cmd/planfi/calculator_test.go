@@ -548,3 +548,31 @@ func TestMortgageAlternativeUsesActualPrepayments(t *testing.T) {
 		})
 	}
 }
+
+func TestRebalanceCumulativeTax(t *testing.T) {
+	for _, tc := range []struct {
+		term, account      string
+		income, magi, want int
+	}{{"short", "taxable", 12000, 0, 352}, {"long", "taxable", 0, 199000, 76}, {"short", "taxable", 12000, 199000, 428}, {"long", "traditional_ira", 0, 199000, 0}} {
+		q := fmt.Sprintf(`{"filingStatus":"single","ordinaryTaxableIncome":%d,"magi":%d,"holdings":[{"assetClass":"us_equity","account":%q,"marketValue":8000,"costBasis":0,"term":%q},{"assetClass":"bonds","account":"taxable","marketValue":2000,"costBasis":2000}],"targets":[{"assetClass":"us_equity","targetPct":0.5},{"assetClass":"bonds","targetPct":0.5}]}`, tc.income, tc.magi, tc.account, tc.term)
+		checkSpecialist(t, "portfolio-rebalance", q, func(r map[string]any) {
+			if r["estimated_tax_cost"] != float64(tc.want) {
+				t.Fatal(r)
+			}
+		})
+	}
+	for _, wash := range []bool{false, true} {
+		dates := "[]"
+		want := 0.
+		if wash {
+			dates = `["2026-01-10"]`
+			want = 352
+		}
+		q := fmt.Sprintf(`{"rebalanceDate":"2026-01-20","filingStatus":"single","ordinaryTaxableIncome":12000,"holdings":[{"assetClass":"us_equity","account":"taxable","marketValue":3000,"costBasis":0,"term":"short"},{"assetClass":"us_equity","account":"taxable","marketValue":3000,"costBasis":6000,"term":"long","recentPurchaseDates":%s}],"targets":[{"assetClass":"bonds","targetPct":1}]}`, dates)
+		checkSpecialist(t, "portfolio-rebalance", q, func(r map[string]any) {
+			if r["estimated_tax_cost"] != want {
+				t.Fatal(r)
+			}
+		})
+	}
+}
