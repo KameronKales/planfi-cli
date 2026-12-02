@@ -203,4 +203,18 @@ func TestNamedHSAConflictsWithAggregateHSABalance(t *testing.T) {
 	if pointer, _ := planning.InputPointer(err); pointer != "/householdBenefits/accounts/2/kind" {
 		t.Fatalf("overlap should identify named HSA, got %q: %v", pointer, err)
 	}
+	// The legacy aggregate is a projection to retirement, with its balance
+	// transferred into brokerage at the retirement transition. Named accounts
+	// instead carry statement principal from opening month zero.
+	plan.HouseholdBenefits = nil
+	plan.Age, plan.RetirementAge = new(46.0), new(47.0)
+	plan.DesiredAnnualSpend = new(planning.USDFromCents(0))
+	rows, err := planning.Forecast(t.Context(), plan, 13)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].NetWorth.Cents() != 25000 || rows[11].NetWorth.Cents() != 25000 || rows[12].NetWorth.Cents() != 255000 || rows[13].NetWorth.Cents() != 255000 {
+		t.Fatal(rows[0], rows[11], rows[12], rows[13])
+	}
+
 }

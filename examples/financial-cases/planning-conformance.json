@@ -4,7 +4,7 @@
     {
       "id": "wash",
       "kind": "statute",
-      "edition": "US federal tax 2026 / 2026.5",
+      "edition": "US federal tax 2026 / 2026.6",
       "scope": "US federal, December 2026 sale and purchases across the 2026/2027 year boundary",
       "authority": [
         "https://www.irs.gov/pub/irs-drop/rr-08-05.pdf (facts and holding)",
@@ -59,7 +59,7 @@
             "/basisAdjustment": 400,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.5"
+            "/meta/rules_version": "2026.6"
           }
         },
         {
@@ -75,7 +75,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.5"
+            "/meta/rules_version": "2026.6"
           }
         },
         {
@@ -91,7 +91,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.5"
+            "/meta/rules_version": "2026.6"
           }
         },
         {
@@ -107,7 +107,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.5"
+            "/meta/rules_version": "2026.6"
           }
         },
         {
@@ -123,7 +123,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.5"
+            "/meta/rules_version": "2026.6"
           }
         },
         {
@@ -139,7 +139,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 100,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.5"
+            "/meta/rules_version": "2026.6"
           }
         },
         {
@@ -155,7 +155,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.5"
+            "/meta/rules_version": "2026.6"
           }
         }
       ]
@@ -417,7 +417,7 @@
             "/afterTaxProceeds": 1925,
             "/realizedLongTermGain": 1000,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.5"
+            "/meta/rules_version": "2026.6"
           },
           "reference": {
             "wages": 65050,
@@ -435,7 +435,7 @@
             "/afterTaxProceeds": 1850,
             "/realizedLongTermGain": 1000,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.5"
+            "/meta/rules_version": "2026.6"
           },
           "reference": {
             "wages": 80000,
@@ -3706,6 +3706,183 @@
             "/1/benefits/accounts/0/tax/amount": "0.00",
             "/1/cash/amount": "14880.00",
             "/1/netWorth/amount": "43380.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "benefits-funded-income-tax",
+      "kind": "statute",
+      "edition": "U.S. federal 2026",
+      "scope": "Single age-65 filer with traditional IRA, Roth IRA and HSA",
+      "authority": [
+        "IRS 2026 ordinary brackets and standard deduction, Rev. Proc. 2025-32: https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+        "IRS Publication 969, distributions after age 65 and qualified expenses: https://www.irs.gov/publications/p969"
+      ],
+      "assumptions": "Unmarried eligible senior, zero appreciation and inflation, $55,000 gross income spent over twelve months, zero withholding, $10,000 converted and $500 withdrawn from HSA in January. The household pays tax with cash. The qualified case reimburses a previously paid eligible expense.",
+      "units": "USD rounded to cents; opening row 0 and year-end row 12",
+      "derivation": "$55,000 minus $24,150 deductions gives $30,850 taxable and $3,454 baseline tax. The conversion costs $1,200 and the nonqualified HSA payment $60 at 12%, with zero additional penalty after age 65. From $111,000 combined opening wealth, ending net worth is $106,286 or $106,346; HSA closing principal is $500 in both cases.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 65,
+          "retirementAge": 65,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "55000.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "55000"
+            },
+            "accounts": [
+              {
+                "birthYear": 1961,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "100000"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "conversions": [
+              {
+                "sourceId": "traditional",
+                "destinationId": "roth",
+                "year": 2026,
+                "month": 1,
+                "amount": {
+                  "currency": "USD",
+                  "amount": "10000"
+                },
+                "taxPaymentSource": "cash"
+              }
+            ],
+            "seniorDeductions": {
+              "taxpayerBirthDates": [
+                "1961-01-02"
+              ]
+            },
+            "incomeTaxFunding": {
+              "incomeBasis": "gross",
+              "annualFederalWithholding": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          },
+          "householdBenefits": {
+            "firstCalendarYear": 2026,
+            "accounts": [
+              {
+                "id": "juniper-hsa",
+                "kind": "hsa",
+                "ownerId": "Juniper",
+                "birthDate": "1961-01-02",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                },
+                "annualReturn": 0,
+                "hsaCoverage": "self",
+                "eligibleMonths": 0,
+                "events": [
+                  {
+                    "year": 2026,
+                    "month": 1,
+                    "otherWithdrawal": {
+                      "currency": "USD",
+                      "amount": "500.00"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "months": 12
+      },
+      "cases": [
+        {
+          "id": "ordinary",
+          "changes": {},
+          "expected": {
+            "/1/benefits/accounts/0/tax/amount": "60.00",
+            "/1/benefits/accounts/0/penalty/amount": "0.00",
+            "/1/rmd/incomeTax/totalLiability/amount": "1260.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "3454.00",
+            "/12/netWorth/amount": "106286.00",
+            "/12/cash/amount": "5786.00"
+          }
+        },
+        {
+          "id": "qualified",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/events/0": {
+              "year": 2026,
+              "month": 1,
+              "qualifiedWithdrawal": {
+                "currency": "USD",
+                "amount": "500.00"
+              }
+            }
+          },
+          "expected": {
+            "/1/benefits/accounts/0/tax/amount": "0.00",
+            "/1/benefits/accounts/0/penalty/amount": "0.00",
+            "/1/rmd/incomeTax/totalLiability/amount": "1200.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "3454.00",
+            "/12/netWorth/amount": "106346.00",
+            "/12/cash/amount": "5846.00"
           }
         }
       ]

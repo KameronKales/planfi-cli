@@ -51,7 +51,7 @@ type RothAccountMonth struct {
 }
 
 // OrdinaryIncomeTax reports the opted-in income stream. Liability is recognized
-// in December; TotalLiability also includes each month's incremental IRA tax.
+// in December; TotalLiability includes the incremental ordinary tax on IRA and workplace/HSA distributions.
 // UnpaidBalance is included in household DebtBalance.
 type OrdinaryIncomeTax struct {
 	IncomeBasis       string `json:"incomeBasis"`
