@@ -701,6 +701,34 @@ func validateHouseholdRMD(rmd, plan map[string]any, path string) error {
 			}
 		}
 	}
+	sourceOwners := map[string]string{}
+	for _, raw := range accounts {
+		a := raw.(map[string]any)
+		id, _ := a["id"].(string)
+		owner, _ := a["ownerId"].(string)
+		if id != "" {
+			sourceOwners[id] = owner
+		}
+	}
+	destOwners := map[string]string{}
+	roth, _ := rmd["rothAccounts"].([]any)
+	for i, raw := range roth {
+		a := raw.(map[string]any)
+		id, owner := a["id"].(string), a["ownerId"].(string)
+		if strings.TrimSpace(id) == "" || strings.TrimSpace(owner) == "" || seen[id] {
+			return invalid(fmt.Sprintf("%s.rothAccounts[%d]", path, i), "use a distinct account ID and a named owner")
+		}
+		seen[id] = true
+		destOwners[id] = owner
+	}
+	transfers, _ := rmd["conversions"].([]any)
+	for i, raw := range transfers {
+		a := raw.(map[string]any)
+		source, dest := sourceOwners[a["sourceId"].(string)], destOwners[a["destinationId"].(string)]
+		if source == "" || source != dest || a["year"].(float64) < rmd["firstCalendarYear"].(float64) {
+			return invalid(fmt.Sprintf("%s.conversions[%d]", path, i), "select a traditional and Roth IRA with the same named owner and a month on or after forecast start")
+		}
+	}
 	if w, ok := rmd["withdrawals"].(map[string]any); ok {
 		return checkRange(w, childPath(path, "withdrawals"))
 	}

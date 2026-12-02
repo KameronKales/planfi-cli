@@ -451,3 +451,41 @@ func TestOwnerBasisForecastAndInvalidGrouping(t *testing.T) {
 		t.Fatal("accepted duplicate opening basis")
 	}
 }
+
+func TestRothConversionTransferAndFunding(t *testing.T) {
+	data, err := os.ReadFile("../../examples/roth-posting.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request struct{ Plan planning.Plan }
+	if err := json.Unmarshal(data, &request); err != nil {
+		t.Fatal(err)
+	}
+	plan := request.Plan
+	rows, err := planning.Forecast(t.Context(), plan, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	flow := rows[1].RMD
+	if flow.Converted.Cents() != 1000000 || flow.ConversionTaxFromCash.Cents() != 120000 || flow.AccountBalance.Cents() != 9000000 || flow.RothAccounts[0].Balance.Cents() != 1000000 {
+		t.Fatal(flow)
+	}
+	plan.HouseholdRMD.RothAccounts[0].OwnerID = "another owner"
+	if _, err := planning.Forecast(t.Context(), plan, 1); err == nil {
+		t.Fatal("accepted transfer between owners")
+	}
+	plan.HouseholdRMD.RothAccounts[0].OwnerID = "Juniper"
+	plan.Cash.InitialValue = planning.USDFromCents(0)
+	if _, err := planning.Forecast(t.Context(), plan, 1); err == nil {
+		t.Fatal("accepted an unfunded outside tax payment")
+	}
+	plan.HouseholdRMD.Accounts[0].BirthYear = 1953
+	plan.HouseholdRMD.Accounts[0].DeferFirstRMD = new(true)
+	rows, err = planning.Forecast(t.Context(), plan, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flow := rows[1].RMD; flow.Converted.Cents() != 0 || flow.Unconverted.Cents() != 1000000 {
+		t.Fatal(flow)
+	}
+}

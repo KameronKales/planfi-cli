@@ -2587,6 +2587,150 @@
           }
         }
       ]
+    },
+    {
+      "id": "household-roth-posting",
+      "kind": "statute",
+      "edition": "2026 planning edition",
+      "scope": "Synthetic US household",
+      "authority": [
+        "IRS Publication 590-A, Roth conversions — https://www.irs.gov/publications/p590a"
+      ],
+      "assumptions": "The development forecast transfers a specified amount at month end between named IRAs belonging to the same owner. Enter year, month and cash as the tax source. The converted amount stays invested. Required payments must be satisfied first. Unavailable principal is reported as unconverted. Insufficient cash for the incremental tax produces an error. Estimates include federal ordinary tax only.",
+      "units": "USD rounded to cents, months after opening",
+      "derivation": "At age 65 with $55,000 of other income, converting $10,000 leaves $90,000 traditional, $10,000 Roth and $8,800 cash. Omitting the transfer leaves $100,000 traditional and $10,000 cash.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 65,
+          "retirementAge": 65,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "55000"
+            },
+            "accounts": [
+              {
+                "birthYear": 1961,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "100000"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "conversions": [
+              {
+                "sourceId": "traditional",
+                "destinationId": "roth",
+                "year": 2026,
+                "month": 1,
+                "amount": {
+                  "currency": "USD",
+                  "amount": "10000"
+                },
+                "taxPaymentSource": "cash"
+              }
+            ]
+          }
+        },
+        "months": 1
+      },
+      "cases": [
+        {
+          "id": "cash-paid",
+          "changes": {},
+          "expected": {
+            "/1/rmd/accountBalance/amount": "90000.00",
+            "/1/rmd/rothAccounts/0/balance/amount": "10000.00",
+            "/1/rmd/conversionTaxFromCash/amount": "1200.00",
+            "/1/cash/amount": "8800.00",
+            "/1/netWorth/amount": "108800.00"
+          }
+        },
+        {
+          "id": "no-conversion",
+          "changes": {
+            "/plan/householdRmd/conversions": []
+          },
+          "expected": {
+            "/1/cash/amount": "10000.00",
+            "/1/rmd/accountBalance/amount": "100000.00",
+            "/1/rmd/rothAccounts/0/balance/amount": "0.00"
+          }
+        },
+        {
+          "id": "basis",
+          "changes": {
+            "/plan/householdRmd/accounts/0/openingNondeductibleBasis/amount": "20000"
+          },
+          "expected": {
+            "/1/rmd/conversionTaxFromCash/amount": "960.00"
+          }
+        },
+        {
+          "id": "insufficient-source",
+          "changes": {
+            "/plan/householdRmd/accounts/0/priorDecemberBalance/amount": "5000"
+          },
+          "expected": {
+            "/1/rmd/unconverted/amount": "5000.00",
+            "/1/rmd/rothAccounts/0/balance/amount": "5000.00"
+          }
+        }
+      ]
     }
   ]
 }

@@ -88,6 +88,7 @@ examples/saved_household.py
 examples/go-household/main.go
 examples/go-household/main_test.go
 examples/household-rmd.json
+examples/roth-posting.json
 examples/investment-target.json
 examples/one-year-stock-loss.json
 examples/plan.go

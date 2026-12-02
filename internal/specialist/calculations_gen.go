@@ -12662,6 +12662,14 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 						panic(propertyErr)
 					}
 					_ = v_availableCash
+					if ira.conversionTax > 0 {
+						if number(v_availableCash)+1e-8 < ira.conversionTax {
+							panic(failure{text(concat("householdRmd.conversions: insufficient cash for federal conversion tax in projection month ", v_i))})
+						}
+						accumulatedIRACash -= ira.conversionTax
+						v_baseCashValue = sub(v_baseCashValue, ira.conversionTax)
+						v_availableCash -= ira.conversionTax
+					}
 					var v_taxPayment value = method(builtin("Math"), "min", v_unpaidMoveTax, v_availableCash)
 					_ = v_taxPayment
 					v_unpaidMoveTax = sub(v_unpaidMoveTax, v_taxPayment)
@@ -12740,7 +12748,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 					}()
 					_ = v_educationBalance
 					var v_totalNetWorth value = add(sub(add(add(add(add(add(v_realEstateEquity, v_stockValue), v_cashValue), v_speculativeValue), v_lifestyleGoalValue), v_debtAssetValue), v_debtBalance), coalesce(v_educationBalance, func() value { return float64(0) }))
-					v_totalNetWorth = add(v_totalNetWorth, ira.balance)
+					v_totalNetWorth = add(v_totalNetWorth, ira.balance+ira.rothTotal)
 					var v_liquidNetWorth value = sub(add(v_stockValue, v_cashValue), v_debtBalance)
 					_ = v_liquidNetWorth
 					var v_benchmark value = call(ctx.shared_model_getRetirementBenchmark, method(builtin("Math"), "floor", v_age))
