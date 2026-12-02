@@ -61,6 +61,13 @@ func (h *Household) ImportBankStatement(ctx context.Context, q BankStatementRequ
 				return report, err
 			}
 		}
+		if b := report.StatementClose; b != nil {
+			err := budget.SaveBankLedgerBalance(ctx, tx, budget.BankLedgerBalance{Destination: q.Destination, Date: b.Date, Cents: b.Amount.Cents()})
+			if err != nil {
+				return report, err
+			}
+		}
+
 		return report, nil
 	})
 }

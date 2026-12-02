@@ -138,6 +138,10 @@ func TestOperationContracts(t *testing.T) {
 	run("preview-bank-statement", bank)
 	run("import-bank-statement", bank)
 	run("bank-transfers", object{})
+	reconcile := object{"destination": "checking", "date": "2024-01-31", "opening": object{"date": "2024-01-01", "amount": object{"currency": "USD", "amount": "1000.00"}}}
+	run("preview-bank-reconciliation", reconcile)
+	run("finish-bank-reconciliation", reconcile)
+	run("bank-reconciliations", object{"destination": "checking"})
 	run("budget-calendar", object{"month": "2024-02", "reserveFloor": usd})
 	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})
 	run("save-entry", object{"entry": object{"id": "pay", "name": "Synthetic pay", "kind": "income", "frequency": "monthly", "startDate": "2024-02-01", "amount": usd}})
