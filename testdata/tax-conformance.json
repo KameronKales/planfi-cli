@@ -1123,6 +1123,12 @@
       10000
     ],
     [
+      "fdic_standard_deposit_insurance_amount",
+      2026,
+      null,
+      250000
+    ],
+    [
       "ibond_paper_refund_limit",
       2026,
       null,

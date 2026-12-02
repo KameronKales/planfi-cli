@@ -27,6 +27,7 @@ func TestCanonicalPlanRoundTrip(t *testing.T) {
 		Cash: &Cash{InitialValue: USDFromCents(123), BudgetObservation: &PlanBudgetObservation{
 			Selector: "2024-01", Kind: "projected", AsOf: "2024-01-31", AmountCents: 123,
 		}},
+		CashLadder:     &CashLadder{OtherDepositsAtBank: new(USDFromCents(6000001))},
 		SocialSecurity: []SocialSecurity{{MonthlyAmount: USDFromCents(120005), StartAge: 67, BirthYear: new(Integer(1960))}},
 		FamilyGoals: &FamilyGoals{LifestyleGoals: []LifestyleGoal{
 			{Purchase: BoatGoal{ID: "boat"}}, {Purchase: VehicleGoal{ID: "auto"}},
@@ -62,7 +63,7 @@ func TestCanonicalPlanRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(engineDoc, []byte(`"currency"`)) || !bytes.Contains(engineDoc, []byte(`"price":15.0625`)) {
+	if bytes.Contains(engineDoc, []byte(`"currency"`)) || !bytes.Contains(engineDoc, []byte(`"price":15.0625`)) || !bytes.Contains(engineDoc, []byte(`"otherDepositsAtBank":60000.01`)) {
 		t.Fatalf("incorrect engine conversion: %s", engineDoc)
 	}
 	var rejected Plan

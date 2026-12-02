@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "rulesVersion": "2026.1",
+  "rulesVersion": "2026.2",
   "defaultTaxYear": 2026,
   "supportedTaxYears": [
     2026
@@ -42,6 +42,7 @@
     "SSA 2024 Cost-of-Living Fact Sheet": "SSA 2024 Cost-of-Living Adjustment fact sheet; Contribution and Benefit Base — https://www.ssa.gov/oact/cola/cbb.html",
     "SSA 2025 Cost-of-Living Fact Sheet": "SSA 2025 Cost-of-Living Adjustment fact sheet; Contribution and Benefit Base — https://www.ssa.gov/oact/cola/cbb.html",
     "SSA 2026 Cost-of-Living Fact Sheet": "SSA 2026 Cost-of-Living Adjustment fact sheet — https://www.ssa.gov/news/en/cola/factsheets/2026.html ; Contribution and Benefit Base — https://www.ssa.gov/oact/cola/cbb.html",
+    "12 USC 1821(a)(1)": "Federal Deposit Insurance Act, standard maximum deposit insurance amount and account aggregation — https://www.govinfo.gov/link/uscode/12/1821",
     "TreasuryDirect Series I savings bonds": "TreasuryDirect, Series I savings bonds, electronic purchases and annual limit — https://www.treasurydirect.gov/savings-bonds/i-bonds/"
   },
   "figures": {
@@ -1663,6 +1664,13 @@
         "value": 10000,
         "status": "enacted",
         "citation": "TreasuryDirect Series I savings bonds"
+      }
+    },
+    "fdic_standard_deposit_insurance_amount": {
+      "2026": {
+        "value": 250000,
+        "status": "enacted",
+        "citation": "12 USC 1821(a)(1)"
       }
     },
     "ibond_paper_refund_limit": {
