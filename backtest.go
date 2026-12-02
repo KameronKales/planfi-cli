@@ -25,6 +25,7 @@ type History struct {
 }
 
 type BacktestOptions struct {
+	CashAnnualRealReturn     float64  `json:"cashAnnualRealReturn,omitempty"`
 	IncludeMaxSafeSpending   bool     `json:"includeMaxSafeSpending"`
 	SafeSpendingFundingShare *float64 `json:"safeSpendingFundingShare,omitempty"`
 	ScenarioCount            *int     `json:"scenarioCount,omitempty"`
@@ -91,6 +92,10 @@ func (h History) growthFactors(options BacktestOptions) ([]float64, error) {
 			return nil, fmt.Errorf("equityAllocation must be between 0 and 1")
 		}
 	}
+	if !(options.CashAnnualRealReturn >= -1 && options.CashAnnualRealReturn <= 1) {
+		return nil, fmt.Errorf("cashAnnualRealReturn must be a finite fraction between -1 and 1")
+	}
+	monthlyCashReturn := math.Expm1(math.Log1p(options.CashAnnualRealReturn) / 12)
 	invested := 1 - options.CashFraction
 	bonds := invested > 0 && equity < 1
 	if bonds && len(h.BondReturns) != len(h.MonthlyReturns) {
@@ -113,6 +118,7 @@ func (h History) growthFactors(options BacktestOptions) ([]float64, error) {
 		} else {
 			factors[i] = options.CashFraction + invested*((1+r)*retention)
 		}
+		factors[i] += options.CashFraction * monthlyCashReturn
 	}
 	return factors, nil
 }

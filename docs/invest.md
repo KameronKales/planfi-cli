@@ -257,3 +257,7 @@ A historical window with $250 available for three $100 monthly withdrawals funds
 ### Choose the historical funding standard
 
 Set `options.includeMaxSafeSpending` to true and `options.safeSpendingFundingShare` to 1 to find the highest whole-dollar annual spending funded in every complete observed window. The default is 0.95. The result reports the share it used. Reducing `scenarioCount` changes the displayed sample, while the spending calculation uses the full set of windows. Historical coverage describes this data and horizon.
+
+### Earn a return on the historical portfolio's cash allocation
+
+Set `options.cashFraction` to the share in cash and `options.cashAnnualRealReturn` to its expected effective annual return after inflation. For a 5% nominal yield and 2% inflation, use `1.05/1.02 - 1`, approximately 0.02941. The model converts this assumption to a monthly rate, reapplies portfolio weights each month and charges the investment fee only on the stock and bond allocation. The default cash return is zero in real terms.
