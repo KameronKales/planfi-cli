@@ -645,3 +645,30 @@ func TestHistoricalWithdrawalShortfall(t *testing.T) {
 		t.Fatal("unrepresentable total shortfall")
 	}
 }
+
+func TestHistoricalSafeSpendingFundingShare(t *testing.T) {
+	for _, tc := range []struct {
+		share         *float64
+		applied, want float64
+	}{{nil, .95, 600}, {new(1.), 1, 600}, {new(2. / 3), 2. / 3, 1200}, {new(1. / 3), 1. / 3, 2400}, {new(.667), .667, 600}} {
+		checkHistorical(t, []float64{-.5, 0, 1}, 1, engine.BacktestOptions{ScenarioCount: new(1), IncludeMaxSafeSpending: true, SafeSpendingFundingShare: tc.share}, 100, 0, func(r engine.BacktestResult) {
+			if r.MaximumSafeAnnualSpending == nil || *r.MaximumSafeAnnualSpending != tc.want || r.SafeSpendingFundingShare != tc.applied {
+				t.Fatal(r)
+			}
+		})
+	}
+	c := isolatedCLI(t)
+	h := engine.History{MonthlyReturns: []float64{0}, YearlyDates: []string{"2000-01"}}
+	market, _ := json.Marshal(h)
+	path := c.write("share.json", string(market))
+	for _, bad := range []float64{-1, 0, 1.01} {
+		q := engine.BacktestInput{CurrentAge: 65, LifeExpectancy: new(65. + 1./12), Options: engine.BacktestOptions{SafeSpendingFundingShare: &bad}}
+		if _, err := h.BacktestJSON(q); err == nil {
+			t.Fatal(bad)
+		}
+		input, _ := json.Marshal(q)
+		if _, err := c.call(string(input), "invest", "backtest", "-market", path, "-"); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
