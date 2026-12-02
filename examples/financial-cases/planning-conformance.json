@@ -4,7 +4,7 @@
     {
       "id": "wash",
       "kind": "statute",
-      "edition": "US federal tax 2026 / 2026.6",
+      "edition": "US federal tax 2026 / 2026.7",
       "scope": "US federal, December 2026 sale and purchases across the 2026/2027 year boundary",
       "authority": [
         "https://www.irs.gov/pub/irs-drop/rr-08-05.pdf (facts and holding)",
@@ -59,7 +59,7 @@
             "/basisAdjustment": 400,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.6"
+            "/meta/rules_version": "2026.7"
           }
         },
         {
@@ -75,7 +75,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.6"
+            "/meta/rules_version": "2026.7"
           }
         },
         {
@@ -91,7 +91,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.6"
+            "/meta/rules_version": "2026.7"
           }
         },
         {
@@ -107,7 +107,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.6"
+            "/meta/rules_version": "2026.7"
           }
         },
         {
@@ -123,7 +123,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.6"
+            "/meta/rules_version": "2026.7"
           }
         },
         {
@@ -139,7 +139,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 100,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.6"
+            "/meta/rules_version": "2026.7"
           }
         },
         {
@@ -155,7 +155,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.6"
+            "/meta/rules_version": "2026.7"
           }
         }
       ]
@@ -417,7 +417,7 @@
             "/afterTaxProceeds": 1925,
             "/realizedLongTermGain": 1000,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.6"
+            "/meta/rules_version": "2026.7"
           },
           "reference": {
             "wages": 65050,
@@ -435,7 +435,7 @@
             "/afterTaxProceeds": 1850,
             "/realizedLongTermGain": 1000,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.6"
+            "/meta/rules_version": "2026.7"
           },
           "reference": {
             "wages": 80000,
@@ -3267,7 +3267,7 @@
     },
     {
       "kind": "statute",
-      "edition": "U.S. federal 2026.6 with 2026 dollar limits",
+      "edition": "U.S. federal 2026.7 with 2026 dollar limits",
       "scope": "Invented household; month-end payments; zero growth and spending; supplied 22% ordinary marginal rate",
       "units": "USD rounded to cents, opening then successive month-end rows",
       "command": [
@@ -3412,7 +3412,7 @@
     },
     {
       "kind": "statute",
-      "edition": "U.S. federal 2026.6 with 2026 dollar limits",
+      "edition": "U.S. federal 2026.7 with 2026 dollar limits",
       "scope": "Invented household; month-end payments; zero growth and spending; supplied 22% ordinary marginal rate",
       "units": "USD rounded to cents, opening then successive month-end rows",
       "command": [
@@ -3575,7 +3575,7 @@
     {
       "id": "benefit-ira-shared-tax",
       "kind": "statute",
-      "edition": "U.S. federal 2026.6",
+      "edition": "U.S. federal 2026.7",
       "scope": "Single federal filing unit with an owner IRA and an HSA",
       "authority": [
         "IRS Rev. Proc. 2025-32, single ordinary brackets and standard deduction: https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
