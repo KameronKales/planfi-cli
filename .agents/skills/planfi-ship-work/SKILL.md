@@ -7,7 +7,7 @@ description: Ship a PlanFi change from a GitHub ticket with acceptance criteria 
 
 ## 1. Write the ticket
 
-Find the existing GitHub issue or open one before implementation. Describe the decision or problem from the caller's perspective. Write observable acceptance criteria. Include a runnable example, expected outcome and relevant failure cases. For a financial change specify amounts, units, timing and rounding. Identify affected interfaces, offline docs and pages on planfi.app. Work through one ticket at a time.
+Find the existing GitHub issue or open one before implementation. Describe the decision or problem from the caller's perspective. Write observable acceptance criteria. Include a runnable example, expected outcome and relevant failure cases. For a financial change specify amounts, units, timing and rounding. Identify affected interfaces, offline docs and pages on planfi.app. Give each ticket its own branch, acceptance evidence and PR. Honor requests to take tickets in order. Within a ticket, run independent investigations and checks concurrently. When the maintainer asks for a parallel batch, independent tickets can use separate worktrees. Identify actual dependencies before deciding merge order.
 
 ## 2. Implement the criteria
 
@@ -33,6 +33,10 @@ For a change to a financial decision, follow `planfi-model-audit`. Add or update
 
 Run `python3 examples/benchmarks/verify.py ./planfi` against the development binary. When a change affects bank postings, conversion funding or Budget-to-Invest linking, check the affected external anchor and disclose any difference in tax scope or cash timing in the PR. Keep the observed peer result pinned to its version.
 
+Run independent Go, website, and peer checks concurrently when their inputs are ready. Give writable tests separate databases, report files, and build outputs. After deployment, independent download checks can share a read-only binary and run against separate temporary households.
+
 ## 4. Open and follow the PR
 
 After local checks pass, open a focused PR that closes the ticket. Include the user-visible outcome, acceptance evidence, test commands and results, documentation changes, and the companion website PR or the reason existing pages remain accurate. Identify any unavailable check or dependency and keep its status visible. Follow CI and review feedback, fix failures, and verify the current commit before marking the work ready. Merge when authorized, verify the merge, and report the actual status of the code, docs and website.
+
+When a new request arrives during a batch, retain the earlier tickets and their checks. Report which tickets have merged, which are deployed, and which live examples have passed. Recheck the tested merge contents after dependent work lands.
