@@ -1,0 +1,194 @@
+package main
+
+import (
+	"context"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+type cardRegisterFixture struct {
+	Checking, Card planning.BankStatementRequest
+	Reconciliation struct {
+		Checking, Card planning.BankReconciliationRequest
+	}
+}
+
+func TestCardRegisterAcrossStores(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		for _, fixture := range []string{"card-register", "card-register-60"} {
+			t.Run(backend+"/"+fixture, func(t *testing.T) {
+				ctx := t.Context()
+				var h *planning.Household
+				var err error
+				switch backend {
+				case "memory":
+					h, err = planning.WithStore(memory.New())
+				case "sqlite":
+					h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "home.sqlite"))
+				case "postgres":
+					h, err = planning.Open(ctx, disposablePostgres(t))
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer h.Close()
+				q := bankFixture[cardRegisterFixture](t, fixture)
+				if _, err = h.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(100000), ""); err != nil {
+					t.Fatal(err)
+				}
+				if _, err = h.MoveCategoryFunds(ctx, planning.CategoryMove{ID: "food", Date: "2024-01-01", To: "groceries", Amount: planning.USDFromCents(20000)}); err != nil {
+					t.Fatal(err)
+				}
+				plan := testPlan()
+				plan.Stocks.InitialValue = planning.USD{}
+				plan.Debts = []planning.Debt{{Name: "visa", Balance: planning.USDFromCents(7), MinPayment: planning.USDFromCents(100)}}
+				if err = h.CreateScenario(ctx, "home", plan); err != nil {
+					t.Fatal(err)
+				}
+				if _, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "home", Action: planning.LinkBudgetCash, Revision: 1, Month: "2024-01"}); err != nil {
+					t.Fatal(err)
+				}
+				selectCard := planning.InventoryForecastRequest{Scenario: "home", Months: 1, CardLiabilities: []planning.CardLiabilitySelection{{Destination: "visa", Date: "2024-01-31"}}}
+				check := q.Checking
+				card := q.Card
+				unclassified := card
+				unclassified.Allocations = map[string][]planning.PostingAllocation{"P1": card.Allocations["P1"]}
+				if report, err := h.PreviewBankStatement(ctx, unclassified); err != nil || report.Ready {
+					t.Fatal(report, err)
+				}
+				if _, err := h.ImportBankStatement(ctx, unclassified); err == nil {
+					t.Fatal("unclassified positive refund accepted")
+				}
+				first, second := check, card
+				cash, debt := int64(92000), int64(2000)
+				if fixture == "card-register-60" {
+					first, second = card, check
+					cash, debt = 94000, 4000
+				}
+				if _, err = h.ImportBankStatement(ctx, first); err != nil {
+					t.Fatal(err)
+				}
+				if tr, err := h.BankTransfers(ctx); err != nil || len(tr) != 1 || tr[0].Status != "pending" {
+					t.Fatal(tr, err)
+				}
+				if _, err = h.ForecastWithAccounts(ctx, selectCard); err == nil {
+					t.Fatal("included one-sided transfer")
+				}
+				if _, err = h.ImportBankStatement(ctx, second); err != nil {
+					t.Fatal(err)
+				}
+				for _, statement := range []planning.BankStatementRequest{first, second} {
+					actual, err := h.ImportBankStatement(ctx, statement)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, row := range actual.Rows {
+						if row.Status != "duplicate" {
+							t.Fatal(row)
+						}
+					}
+				}
+				tr, err := h.BankTransfers(ctx)
+				if err != nil || len(tr) != 1 || tr[0].Status != "paired" || tr[0].Debit.FITID != "CP1" || tr[0].Credit.FITID != "PAY1" {
+					t.Fatal(tr, err)
+				}
+				for _, close := range []planning.BankReconciliationRequest{q.Reconciliation.Card, q.Reconciliation.Checking} {
+					bad := close
+					open := *close.Opening
+					open.Amount = planning.USDFromCents(open.Amount.Cents() + 100)
+					bad.Opening = &open
+					if r, err := h.PreviewBankReconciliation(ctx, bad); err != nil || r.Status != "difference" {
+						t.Fatal(r, err)
+					}
+					if _, err := h.FinishBankReconciliation(ctx, bad); err == nil {
+						t.Fatal("closed discrepant statement")
+					}
+					if _, err := h.FinishBankReconciliation(ctx, close); err != nil {
+						t.Fatal(err)
+					}
+				}
+				spending, err := h.CategorySpending(ctx, planning.CategorySpendingRequest{Month: "2024-01"})
+				if err != nil || spending.Purchases.Cents() != 12000 || spending.Refunds.Cents() != 2000 || spending.Net.Cents() != 10000 || len(spending.Categories) != 1 || spending.Categories[0].Category != "groceries" {
+					t.Fatal(spending, err)
+				}
+				env, err := h.CategoryEnvelopes(ctx, planning.EnvelopeRequest{Date: "2024-01-31"})
+				if err != nil || env.Cash.Cents() != cash || env.CardPaymentReserve.Cents() != debt || env.AvailableToAssign.Cents() != 80000 || env.Unassigned.Cents() != 80000 || len(env.Categories) != 1 || env.Categories[0].Balance.Cents() != 10000 {
+					t.Fatal(env, err)
+				}
+				receipt, err := h.ForecastWithAccountsReceipt(ctx, selectCard)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if row := receipt.Rows[0]; row.Cash.Cents() != cash || row.DebtBalance.Cents() != debt || row.NetWorth.Cents() != 90000 {
+					t.Fatal(row)
+				}
+				replay, err := planning.ReplayForecast(ctx, receipt)
+				if err != nil || !reflect.DeepEqual(replay, receipt.Rows) {
+					t.Fatal(err, replay)
+				}
+				mixed := selectCard
+				mixed.CardLiabilities = []planning.CardLiabilitySelection{{Destination: "visa", Date: "2024-02-29"}}
+				if _, err = h.ForecastWithAccounts(ctx, mixed); err == nil {
+					t.Fatal("accepted mixed statement dates")
+				}
+				late := q.Card
+				late.Statement = strings.Replace(late.Statement, "<FITID>P1", "<FITID>LATE", 1)
+				late.Statement = strings.Replace(late.Statement, "-120.00", "-12.34", 1)
+				late.Allocations = map[string][]planning.PostingAllocation{"LATE": {{Category: "groceries", Amount: planning.USDFromCents(1234)}}, "R1": q.Card.Allocations["R1"]}
+				if _, err = h.ImportBankStatement(ctx, late); err != nil {
+					t.Fatal(err)
+				}
+				if _, err = h.ForecastWithAccounts(ctx, selectCard); err == nil {
+					t.Fatal("accepted historical close after a newly received charge")
+				}
+				replay, err = planning.ReplayForecast(ctx, receipt)
+				if err != nil || !reflect.DeepEqual(receipt.Rows, replay) {
+					t.Fatal("original receipt changed", err)
+				}
+
+			})
+		}
+	}
+}
+
+func TestCardPaymentRequiresExplicitMatching(t *testing.T) {
+	ctx := context.Background()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	q := bankFixture[cardRegisterFixture](t, "card-register")
+	check := q.Checking
+	if _, err = h.ImportBankStatement(ctx, check); err != nil {
+		t.Fatal(err)
+	}
+	alternative := check
+	alternative.Statement = strings.ReplaceAll(check.Statement, "CP1", "CP2")
+	alternative.Transfers = map[string]planning.BankTransferSelection{"CP2": {ID: "payment-other", Counterparty: "visa", CardPayment: true}}
+	if _, err = h.ImportBankStatement(ctx, alternative); err != nil {
+		t.Fatal(err)
+	}
+	card := q.Card
+	card.Transfers = nil
+	r, err := h.PreviewBankStatement(ctx, card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range r.Rows {
+		if row.FITID == "PAY1" && (!reflect.DeepEqual(row.TransferCandidates, []string{"payment-jan", "payment-other"}) || r.Ready) {
+			t.Fatal(r)
+		}
+	}
+	if _, err = h.ImportBankStatement(ctx, card); err == nil {
+		t.Fatal("ambiguous import wrote records")
+	}
+	if _, err = h.ImportBankStatement(ctx, q.Card); err != nil {
+		t.Fatal(err)
+	}
+}

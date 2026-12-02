@@ -71,4 +71,8 @@ __pycache__/
 !/examples/category-envelopes.json
 !/examples/medicare-premium-lookback.json
 !/examples/workplace-state-move.json
+
+!/examples/card-register.json
+!/examples/card-register-60.json
+!/examples/benchmarks/gnucash/card-observed.json
 !/examples/qualified-charitable-distribution.json

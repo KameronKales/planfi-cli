@@ -4843,6 +4843,289 @@
       ]
     },
     {
+      "id": "personal-money-weighted-return",
+      "kind": "model_assumption",
+      "edition": "Portfolio Performance manual, ACT/365 money-weighted return equation 1, consulted 2026-12-02",
+      "scope": "One-year actual returns, December 31 2025 through December 31 2026, USD household statements",
+      "authority": [
+        "https://help.portfolio-performance.info/en/concepts/performance/money-weighted/ (money-weighted return, Equation 1 and portfolio cash flows)"
+      ],
+      "assumptions": "All external cash flows recorded on their calendar dates. Net transfers inside each selected portfolio cancel. Contributions increase invested capital.",
+      "units": "USD and annualized decimal rate on actual calendar days divided by 365. Published personal rates rounded to eight decimal places.",
+      "derivation": "Solve 1000*(1+r)+9000*(1+r)^(183/365)=8400 by independent bisection, giving -0.2725922703739337. With no deposit, 1200/1000-1=0.2. In each scenario 1.5*0.8-1=0.2 time-weighted. In the two-year withdrawal/redeposit control, the equation in z = 1+r is 100*z²−230*z+132=0. Both 10% and 20% satisfy it.",
+      "command": [
+        "invest",
+        "accounts",
+        "performance",
+        "-"
+      ],
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              }
+            },
+            "revision": 0
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1500.00"
+                }
+              }
+            },
+            "revision": 1
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "8400.00"
+                }
+              }
+            },
+            "revision": 2
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "midyear-deposit",
+            "date": "2026-07-01",
+            "toAccount": "birch",
+            "amount": {
+              "currency": "USD",
+              "amount": "9000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "cedar",
+              "name": "Cedar brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              }
+            },
+            "revision": 0
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "cedar",
+              "name": "Cedar brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1500.00"
+                }
+              }
+            },
+            "revision": 1
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "cedar",
+              "name": "Cedar brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1200.00"
+                }
+              }
+            },
+            "revision": 2
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "multiple-roots",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2024-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              }
+            },
+            "revision": 0
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "multiple-roots",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              }
+            },
+            "revision": 1
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "2025-12-31",
+            "date": "2025-12-31",
+            "toAccount": "",
+            "amount": {
+              "currency": "USD",
+              "amount": "230.00"
+            },
+            "fromAccount": "multiple-roots"
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "2026-12-31",
+            "date": "2026-12-31",
+            "toAccount": "multiple-roots",
+            "amount": {
+              "currency": "USD",
+              "amount": "232.00"
+            },
+            "fromAccount": ""
+          }
+        }
+      ],
+      "input": {
+        "accountIds": [
+          "birch"
+        ],
+        "from": "2025-12-31",
+        "through": "2026-12-31"
+      },
+      "cases": [
+        {
+          "id": "midyear-deposit",
+          "changes": {},
+          "expected": {
+            "/household/timeWeightedReturn": 0.2,
+            "/household/annualizedMoneyWeightedReturn": -0.27259227,
+            "/household/investmentGain/value/amount": "-1600.00",
+            "/accounts/0/performance/annualizedMoneyWeightedReturn": -0.27259227
+          }
+        },
+        {
+          "id": "no-deposit",
+          "changes": {
+            "/accountIds/0": "cedar"
+          },
+          "expected": {
+            "/household/timeWeightedReturn": 0.2,
+            "/household/annualizedMoneyWeightedReturn": 0.2,
+            "/household/investmentGain/value/amount": "200.00",
+            "/accounts/0/performance/annualizedMoneyWeightedReturn": 0.2
+          }
+        },
+        {
+          "id": "two-roots",
+          "changes": {
+            "/from": "2024-12-31",
+            "/accountIds/0": "multiple-roots"
+          },
+          "expected": {
+            "/household/moneyWeightedUnavailable": "dated cash flows have multiple money-weighted returns"
+          }
+        }
+      ]
+    },
+    {
       "id": "actual-portfolio-performance",
       "kind": "model_assumption",
       "edition": "Portfolio Performance manual, pinned 21cc655f, consulted 2026-12-02",
@@ -5696,6 +5979,392 @@
             "/rows/0/correction/action": "DELETE",
             "/rows/0/correction/originalFitId": "JUN-02",
             "/rows/0/correction/cashChange/amount": "75.50"
+          }
+        }
+      ]
+    },
+    {
+      "id": "card-register",
+      "kind": "household_policy",
+      "edition": "2026-12; GnuCash 5.10",
+      "scope": "An owned USD checking account and dated revolving card balance.",
+      "authority": [
+        "https://www.gnucash.org/docs/v5/C/gnucash-guide/chapter_cc.html; independent GnuCash observations in examples/benchmarks/gnucash/card-observed.json"
+      ],
+      "assumptions": "Zero opening card balance, $1,000 opening checking, $120 purchase, $20 merchant refund, one payment and no other household assets.",
+      "units": "USD at January 31 statement close, rounded to cents.",
+      "derivation": "The matched payment leaves 920.00 checking and 20.00 owed. The purchase less refund costs $100. Net assets are $900 in each payment variant.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2024-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "demo",
+            "accountId": "CARD-X",
+            "destination": "visa",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<CREDITCARDMSGSRSV1><CCSTMTTRNRS><TRNUID>demo<STATUS><CODE>0<SEVERITY>INFO</STATUS><CCSTMTRS><CURDEF>USD<CCACCTFROM><ACCTID>CARD-X</CCACCTFROM><BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240110120000<TRNAMT>-120.00<FITID>P1<NAME>Groceries</STMTTRN>\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240111120000<TRNAMT>20.00<FITID>R1<NAME>Groceries refund</STMTTRN>\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240120120000<TRNAMT>80.00<FITID>PAY1<NAME>Checking payment</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>-20.00<DTASOF>20240131120000</LEDGERBAL></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>\n",
+            "allocations": {
+              "P1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "120.00"
+                  }
+                }
+              ],
+              "R1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "20.00"
+                  }
+                }
+              ]
+            },
+            "transfers": {
+              "PAY1": {
+                "id": "payment-jan",
+                "counterparty": "checking",
+                "cardPayment": true
+              }
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240120120000<TRNAMT>-80.00<FITID>CP1<NAME>Visa payment</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>920.00<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n",
+            "transfers": {
+              "CP1": {
+                "id": "payment-jan",
+                "counterparty": "visa",
+                "cardPayment": true
+              }
+            }
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "visa",
+            "date": "2024-01-31",
+            "opening": {
+              "date": "2024-01-01",
+              "amount": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "checking",
+            "date": "2024-01-31",
+            "opening": {
+              "date": "2024-01-01",
+              "amount": {
+                "currency": "USD",
+                "amount": "1000.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "finch",
+            "plan": {
+              "age": 35,
+              "retirementAge": 65,
+              "lifeExpectancy": 90,
+              "years": 2,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0,
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "debts": [
+                {
+                  "name": "visa",
+                  "balance": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "rate": 0,
+                  "minPayment": {
+                    "currency": "USD",
+                    "amount": "1.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "use-budget-cash",
+          "input": {
+            "scenario": "finch",
+            "revision": 1,
+            "action": "link",
+            "month": "2024-01"
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "forecast-with-accounts"
+      ],
+      "input": {
+        "scenario": "finch",
+        "months": 1,
+        "cardLiabilities": [
+          {
+            "destination": "visa",
+            "date": "2024-01-31"
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "reconciled-cash-and-debt",
+          "changes": {},
+          "expected": {
+            "/rows/0/cash/amount": "920.00",
+            "/rows/0/debtBalance/amount": "20.00",
+            "/rows/0/netWorth/amount": "900.00",
+            "/sources/0/kind": "reconciled-card"
+          }
+        }
+      ]
+    },
+    {
+      "id": "card-register-60",
+      "kind": "household_policy",
+      "edition": "2026-12; GnuCash 5.10",
+      "scope": "An owned USD checking account and dated revolving card balance.",
+      "authority": [
+        "https://www.gnucash.org/docs/v5/C/gnucash-guide/chapter_cc.html; independent GnuCash observations in examples/benchmarks/gnucash/card-observed.json"
+      ],
+      "assumptions": "Zero opening card balance, $1,000 opening checking, $120 purchase, $20 merchant refund, one payment and no other household assets.",
+      "units": "USD at January 31 statement close, rounded to cents.",
+      "derivation": "The matched payment leaves 940.00 checking and 40.00 owed. The purchase less refund costs $100. Net assets are $900 in each payment variant.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2024-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "demo",
+            "accountId": "CARD-X",
+            "destination": "visa",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<CREDITCARDMSGSRSV1><CCSTMTTRNRS><TRNUID>demo<STATUS><CODE>0<SEVERITY>INFO</STATUS><CCSTMTRS><CURDEF>USD<CCACCTFROM><ACCTID>CARD-X</CCACCTFROM><BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240110120000<TRNAMT>-120.00<FITID>P1<NAME>Groceries</STMTTRN>\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240111120000<TRNAMT>20.00<FITID>R1<NAME>Groceries refund</STMTTRN>\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240120120000<TRNAMT>60.00<FITID>PAY1<NAME>Checking payment</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>-40.00<DTASOF>20240131120000</LEDGERBAL></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>\n",
+            "allocations": {
+              "P1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "120.00"
+                  }
+                }
+              ],
+              "R1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "20.00"
+                  }
+                }
+              ]
+            },
+            "transfers": {
+              "PAY1": {
+                "id": "payment-jan",
+                "counterparty": "checking",
+                "cardPayment": true
+              }
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240120120000<TRNAMT>-60.00<FITID>CP1<NAME>Visa payment</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>940.00<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n",
+            "transfers": {
+              "CP1": {
+                "id": "payment-jan",
+                "counterparty": "visa",
+                "cardPayment": true
+              }
+            }
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "visa",
+            "date": "2024-01-31",
+            "opening": {
+              "date": "2024-01-01",
+              "amount": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "checking",
+            "date": "2024-01-31",
+            "opening": {
+              "date": "2024-01-01",
+              "amount": {
+                "currency": "USD",
+                "amount": "1000.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "finch",
+            "plan": {
+              "age": 35,
+              "retirementAge": 65,
+              "lifeExpectancy": 90,
+              "years": 2,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0,
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "debts": [
+                {
+                  "name": "visa",
+                  "balance": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "rate": 0,
+                  "minPayment": {
+                    "currency": "USD",
+                    "amount": "1.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "use-budget-cash",
+          "input": {
+            "scenario": "finch",
+            "revision": 1,
+            "action": "link",
+            "month": "2024-01"
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "forecast-with-accounts"
+      ],
+      "input": {
+        "scenario": "finch",
+        "months": 1,
+        "cardLiabilities": [
+          {
+            "destination": "visa",
+            "date": "2024-01-31"
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "reconciled-cash-and-debt",
+          "changes": {},
+          "expected": {
+            "/rows/0/cash/amount": "940.00",
+            "/rows/0/debtBalance/amount": "40.00",
+            "/rows/0/netWorth/amount": "900.00",
+            "/sources/0/kind": "reconciled-card"
           }
         }
       ]

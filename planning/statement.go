@@ -88,7 +88,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 	if err != nil {
 		return report, nil, err
 	}
-	if statement.bank != q.BankID || statement.account != q.AccountID || strings.TrimSpace(q.Destination) == "" {
+	if strings.TrimSpace(q.BankID) == "" || (!statement.creditCard && statement.bank != q.BankID) || statement.account != q.AccountID || strings.TrimSpace(q.Destination) == "" {
 		return report, nil, errors.New("provide the bankId and accountId from the statement and a named destination")
 	}
 	report.StatementClose = statement.closing
@@ -99,12 +99,14 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 	known := map[string]budget.BankPosting{}
 	claimed := map[[2]string]bool{}
 	transfers := map[string][]budget.BankPosting{}
+	accountKinds := map[string]bool{}
 	for _, p := range plan.BankPostings {
+		accountKinds[p.Destination] = p.CreditCard
 		if p.TransferID != "" {
 			transfers[p.TransferID] = append(transfers[p.TransferID], p)
 		}
 		same := p.Bank == q.BankID && p.Account == q.AccountID
-		if same != (q.Destination == p.Destination) {
+		if same && p.CreditCard != statement.creditCard || same != (q.Destination == p.Destination) {
 			return report, nil, errors.New("bank account and destination conflict with a saved mapping")
 		}
 		if same {
@@ -133,6 +135,9 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		}
 		seen[r.id] = true
 		row := BankStatementRow{FITID: r.id, Date: r.date, Payee: r.name, Amount: r.amount, Status: "new"}
+		if r.action != "" && statement.creditCard {
+			return report, nil, errors.New("issuer correction records require separate review; ordinary card purchases, refunds and payments are supported")
+		}
 		if r.action != "" {
 			correctionRows[r.id] = true
 			p, edit := reviewBankCorrection(q, r, known, corrections, changed, &row)
@@ -151,14 +156,14 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		selection, selectedTransfer := q.Transfers[r.id]
 		_, selectedSchedule := q.Matches[r.id]
 		key := fmt.Sprintf("%x", sha256.Sum256([]byte(q.BankID+"\x00"+q.AccountID+"\x00"+r.id)))
-		p := budget.BankPosting{Bank: q.BankID, Account: q.AccountID, Destination: q.Destination, FITID: r.id, Date: r.date, Name: r.name, Cents: r.amount.cents, Key: key, BankKind: r.kind}
+		p := budget.BankPosting{CreditCard: statement.creditCard, Bank: q.BankID, Account: q.AccountID, Destination: q.Destination, FITID: r.id, Date: r.date, Name: r.name, Cents: r.amount.cents, Key: key, BankKind: r.kind}
 		allocations, attributed := q.Allocations[r.id]
 		if attributed {
 			p.Allocations, err = bankAllocations(allocations, p.Cents)
 			if err != nil {
 				return report, nil, fmt.Errorf("FITID %q: %w", r.id, err)
 			}
-			if selectedTransfer || r.kind == "XFER" || (p.Cents > 0 && selectedSchedule && q.Matches[r.id] != "separate") {
+			if selectedTransfer || r.kind == "XFER" || r.kind == "PAYMENT" || (p.Cents > 0 && selectedSchedule && q.Matches[r.id] != "separate") {
 				return report, nil, fmt.Errorf("FITID %q: select a spending allocation or transfer/income match", r.id)
 			}
 			row.Allocations = allocations
@@ -202,9 +207,9 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 				row.Schedule = old.Schedule
 				row.Status = "duplicate"
 				if old.TransferID != "" {
-					row.Transfer = &BankTransferSelection{ID: old.TransferID, Counterparty: old.Counterparty}
+					row.Transfer = &BankTransferSelection{ID: old.TransferID, Counterparty: old.Counterparty, CardPayment: old.CardPayment}
 				}
-				changedSelection := selectedTransfer && (old.TransferID == "" || selection.ID != old.TransferID || selection.Counterparty != old.Counterparty)
+				changedSelection := selectedTransfer && (old.TransferID == "" || selection.ID != old.TransferID || selection.Counterparty != old.Counterparty || selection.CardPayment != old.CardPayment)
 				row.Allocations = presentAllocations(old.Allocations)
 				if attributed && !slices.Equal(old.Allocations, p.Allocations) || attributed && old.TransferID != "" {
 					row.Status = "conflict"
@@ -223,12 +228,15 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		if !selectedTransfer {
 			row.TransferCandidates = pendingBankTransfers(transfers, p)
 		}
-		if selectedTransfer || r.kind == "XFER" {
+		if selectedTransfer || r.kind == "XFER" || r.kind == "PAYMENT" {
 			row.Reason = reviewTransferLeg(selection, selectedSchedule, p, transfers[selection.ID])
+			if card, known := accountKinds[selection.Counterparty]; known && row.Reason == "" && ((p.CreditCard || card) != selection.CardPayment || p.CreditCard && card) {
+				row.Reason = "a card payment must link one deposit account and one credit card"
+			}
 			if row.Reason != "" {
 				row.Status = "conflict"
 			} else {
-				p.TransferID, p.Counterparty = selection.ID, selection.Counterparty
+				p.TransferID, p.Counterparty, p.CardPayment = selection.ID, selection.Counterparty, selection.CardPayment
 				row.Transfer = &selection
 				row.Status = "transfer-pending"
 				if len(transfers[selection.ID]) == 1 {
@@ -240,9 +248,14 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 				}
 				transfers[selection.ID] = append(transfers[selection.ID], p)
 			}
-		} else if len(row.TransferCandidates) > 0 && !selectedSchedule {
+		} else if len(row.TransferCandidates) > 0 && !selectedSchedule && !(statement.creditCard && attributed) {
 			row.Status = "conflict"
 			row.Reason = "choose the matching transfer ID and counterparty, or use matches for this FITID to confirm a schedule or separate cash flow"
+		} else if statement.creditCard {
+			if selectedSchedule && q.Matches[r.id] != "separate" || (p.Cents > 0 && !attributed) {
+				row.Status = "conflict"
+				row.Reason = "classify a card credit as an allocated merchant refund or a confirmed payment; card register rows cannot match scheduled cash expenses"
+			}
 		} else if !(attributed && p.Cents > 0) {
 			if err := reviewSchedule(ctx, plan, months, claimed, q, r, &row); err != nil {
 				return report, nil, err

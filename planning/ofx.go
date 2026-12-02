@@ -16,6 +16,7 @@ type bankTransaction struct {
 }
 type depositStatement struct {
 	bank, account string
+	creditCard    bool
 	rows          []bankTransaction
 	closing       *DatedCash
 }
@@ -119,13 +120,20 @@ func parseStatement(input string) (depositStatement, error) {
 	if root.XMLName.Local != "OFX" {
 		return out, errors.New("expected OFX")
 	}
+	path := []string{"BANKMSGSRSV1", "STMTTRNRS", "STMTRS"}
+	accountTag := "BANKACCTFROM"
+	if len(root.nodes("CREDITCARDMSGSRSV1")) > 0 {
+		out.creditCard = true
+		path = []string{"CREDITCARDMSGSRSV1", "CCSTMTTRNRS", "CCSTMTRS"}
+		accountTag = "CCACCTFROM"
+	}
 	for _, n := range root.Children {
-		if n.XMLName.Local != "BANKMSGSRSV1" && n.XMLName.Local != "SIGNONMSGSRSV1" {
+		if n.XMLName.Local != path[0] && n.XMLName.Local != "SIGNONMSGSRSV1" {
 			return out, errors.New("only a single bank statement is supported")
 		}
 	}
 	statement := root
-	for _, name := range []string{"BANKMSGSRSV1", "STMTTRNRS", "STMTRS"} {
+	for _, name := range path {
 		var err error
 		statement, err = statement.one(name)
 		if err != nil {
@@ -136,22 +144,25 @@ func parseStatement(input string) (depositStatement, error) {
 	if err != nil || currency != "USD" {
 		return out, errors.New("provide a USD bank statement")
 	}
-	account, err := statement.one("BANKACCTFROM")
+	account, err := statement.one(accountTag)
 	if err != nil {
 		return out, err
 	}
-	out.bank, err = account.value("BANKID")
-	if err != nil {
-		return out, err
+	if !out.creditCard {
+		out.bank, err = account.value("BANKID")
+		if err != nil {
+			return out, err
+		}
+		kind, err := account.value("ACCTTYPE")
+		if err != nil || (kind != "CHECKING" && kind != "SAVINGS") {
+			return out, errors.New("expected CHECKING or SAVINGS")
+		}
 	}
 	out.account, err = account.value("ACCTID")
 	if err != nil {
 		return out, err
 	}
-	kind, err := account.value("ACCTTYPE")
-	if err != nil || (kind != "CHECKING" && kind != "SAVINGS") {
-		return out, errors.New("expected CHECKING or SAVINGS")
-	}
+
 	if len(statement.nodes("LEDGERBAL")) > 0 {
 		bal, err := statement.one("LEDGERBAL")
 		if err != nil {
@@ -219,8 +230,13 @@ func parseStatement(input string) (depositStatement, error) {
 			return out, err
 		}
 		kind, err := n.value("TRNTYPE")
-		if err != nil || !(action == "DELETE" || kind == "XFER" || kind == "CREDIT" && amount.cents > 0 || kind == "DEBIT" && amount.cents < 0) {
-			return out, errors.New("supported rows are positive CREDIT, negative DEBIT or a confirmed owned-account XFER")
+		if err != nil {
+			return out, err
+		}
+		debit := kind == "DEBIT" || out.creditCard && kind == "POS"
+		credit := kind == "CREDIT" || out.creditCard && kind == "PAYMENT"
+		if !(action == "DELETE" || kind == "XFER" || credit && amount.cents > 0 || debit && amount.cents < 0) {
+			return out, errors.New("provide a signed DEBIT or CREDIT, a confirmed owned-account XFER, or a card POS debit or PAYMENT credit")
 		}
 		out.rows = append(out.rows, bankTransaction{id: id, date: date, name: name, kind: kind, amount: amount, target: target, action: action})
 	}

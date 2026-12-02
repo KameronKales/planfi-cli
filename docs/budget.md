@@ -48,3 +48,5 @@ Use `planfi budget help COMMAND` to see input fields. Updates use the current re
 Use [bank statement reconciliation](bank-reconciliation.md) to check one deposit account against the bank and preserve its cleared transactions.
 
 Read the [account guide](accounts.md) to reconcile a brokerage statement or record a dated cash transfer.
+
+[Reconcile credit-card purchases, refunds and checking payments](card-register.md) to see checking cash, card debt and net spending together.

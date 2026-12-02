@@ -274,6 +274,18 @@ func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) Ca
 		event := Event{Date: b.Date, ID: "@bank/" + b.Key, Name: b.Name, Kind: "income", Amount: b.Cents}
 		// A movement between household-owned accounts changes the bank legs,
 		// but the household retains ownership while either leg is in transit.
+		if b.CreditCard {
+			continue
+		} // Purchases and refunds affect category spending and card debt, not deposit cash.
+		if b.CardPayment {
+			flow.Transfers += b.Cents
+			if visit != nil {
+				event.Kind = "transfer"
+				event.Category = "card-payment"
+				visit(event)
+			}
+			continue
+		}
 		if b.TransferID != "" {
 			if visit != nil {
 				event.Kind = "owned-transfer"
