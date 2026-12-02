@@ -21,6 +21,20 @@ To use `planfi` from any folder, place the executable in a directory on your PAT
 
 The preview downloads have no Apple notarization or Windows Authenticode publisher signature. Gatekeeper or SmartScreen can prompt or block first launch. Go installation from the tagged source is available below.
 
+### Pin and verify a preview ZIP on Linux
+
+The preview publishes release candidates. With an authorized GitHub CLI session, run `gh release list --repo KameronKales/planfi-cli` to see their tags. For the Linux x86-64 build used in the acquisition trial, run these commands in an empty directory:
+
+```sh
+gh release download v0.1.0-rc.25 --repo KameronKales/planfi-cli \
+  --pattern planfi-0.1.0-rc.25-linux-amd64.zip --pattern SHA256SUMS
+awk '$2 == "planfi-0.1.0-rc.25-linux-amd64.zip" {print}' SHA256SUMS | sha256sum -c -
+unzip planfi-0.1.0-rc.25-linux-amd64.zip -d release
+./release/planfi version
+```
+
+Expect the archive name followed by `OK` and the executable version `planfi 0.1.0-rc.25`. The Python first forecast is `python3 release/examples/forecast.py ./release/planfi`. The [integration guide](integration.md#capture-and-replay-a-receipt-in-python) covers a linked household and receipt replay.
+
 ## Homebrew on macOS or Linux
 
 ```sh
@@ -51,6 +65,18 @@ These commands require access to the private repositories. For Go, authenticate 
 gh auth login
 gh auth setup-git
 GOPRIVATE=github.com/KameronKales/planfi-cli go install github.com/KameronKales/planfi-cli/cmd/planfi@latest
+```
+
+For an embedded Go app, run `go mod init example.org/first-forecast` in a new directory and `GOPRIVATE=github.com/KameronKales/planfi-cli go get github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.25`. Check the selected version with `go list -m github.com/KameronKales/planfi-cli`.
+
+In the managed environment used for the [fresh acquisition trial](../examples/benchmarks/acquisition/README.md), Git authentication worked at the repository's `.git` URL but failed at Go's suffixless URL. If that specific failure occurs, route just this command to the authorized repository URL:
+
+```sh
+GIT_CONFIG_COUNT=1 \
+GIT_CONFIG_KEY_0=url.https://github.com/KameronKales/planfi-cli.git.insteadOf \
+GIT_CONFIG_VALUE_0=https://github.com/KameronKales/planfi-cli \
+GOPRIVATE=github.com/KameronKales/planfi-cli \
+go get github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.25
 ```
 
 For Homebrew, authenticate Git as above. On Homebrew versions that require tap trust, run `brew trust --formula kameronkales/tap/planfi` before looking up the cache path. Then cache the release asset through GitHub CLI. Homebrew verifies that asset against the formula when installing. The regular Homebrew install command at the top works by itself once both repositories are public.

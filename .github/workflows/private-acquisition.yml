@@ -1,0 +1,95 @@
+name: Fresh private release acquisition
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/private-acquisition.yml'
+      - 'examples/benchmarks/acquisition/**'
+
+permissions:
+  contents: read
+
+env:
+  TAG: v0.1.0-rc.25
+  MODULE: github.com/KameronKales/planfi-cli
+
+jobs:
+  fresh-install:
+    name: Fresh ${{ matrix.route }} and receipt replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [CLI, Go]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        if: matrix.route == 'Go'
+        with:
+          go-version: '1.26.5'
+          cache: false
+      - name: Create an empty install directory and evidence directory
+        run: |
+          echo "TRIAL=$(mktemp -d)" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/evidence"
+          date +%s > "$RUNNER_TEMP/started"
+          cat /etc/os-release > "$RUNNER_TEMP/evidence/os.txt"
+          uname -sm >> "$RUNNER_TEMP/evidence/os.txt"
+      - name: Download and verify the Linux release ZIP
+        if: matrix.route == 'CLI'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$TRIAL"
+          asset="planfi-${TAG#v}-linux-amd64.zip"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --pattern SHA256SUMS
+          awk -v asset="$asset" '$2 == asset {print; n++} END {exit n != 1}' SHA256SUMS > selected.sha256
+          sha256sum -c selected.sha256
+          cp selected.sha256 "$RUNNER_TEMP/evidence/archive.sha256"
+          unzip -q "$asset" -d release
+          ./release/planfi version | tee "$RUNNER_TEMP/evidence/version.txt"
+          test "$(cat "$RUNNER_TEMP/evidence/version.txt")" = "planfi ${TAG#v}"
+      - name: Run the released CLI
+        if: matrix.route == 'CLI'
+        run: |
+          cd "$TRIAL"
+          python3 "$GITHUB_WORKSPACE/examples/benchmarks/acquisition/cli.py" ./release/planfi > "$RUNNER_TEMP/evidence/rows.json"
+      - name: Prepare an independent Go application
+        if: matrix.route == 'Go'
+        run: |
+          cd "$TRIAL"
+          cp "$GITHUB_WORKSPACE/examples/benchmarks/acquisition/go_trial.go" main.go
+          go mod init example.org/trial
+          echo "GOMODCACHE=$TRIAL/modules" >> "$GITHUB_ENV"
+          echo "GOCACHE=$TRIAL/build" >> "$GITHUB_ENV"
+          echo "GOPRIVATE=$MODULE" >> "$GITHUB_ENV"
+      - name: Fetch the private tag and verify the module origin
+        if: matrix.route == 'Go'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          cd "$TRIAL"
+          gh auth setup-git
+          go get "$MODULE/planning@$TAG"
+          go mod verify
+          test "$(go list -m -f '{{.Version}} {{if .Replace}}replaced{{else}}original{{end}}' "$MODULE")" = "$TAG original"
+          go list -m -json "$MODULE@$TAG" > "$RUNNER_TEMP/evidence/module.json"
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          jq -e --arg tag "$TAG" --arg commit "$commit" '.Version == $tag and .Origin.Hash == $commit' "$RUNNER_TEMP/evidence/module.json"
+          go version | tee "$RUNNER_TEMP/evidence/version.txt"
+      - name: Exercise the acquired Go module
+        if: matrix.route == 'Go'
+        run: |
+          cd "$TRIAL"
+          GOPROXY=off go run -tags planfi_nosqlite . > "$RUNNER_TEMP/evidence/rows.json"
+      - name: Record acquisition and replay duration
+        run: echo "$(( $(date +%s) - $(cat "$RUNNER_TEMP/started") )) seconds" > "$RUNNER_TEMP/evidence/elapsed.txt"
+      - name: Preserve release and complete replay evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fresh-${{ matrix.route }}-receipt-replay
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: error
