@@ -54,6 +54,7 @@ var operationDefinitions = []operationDefinition{
 	operation[struct{}, []planning.BankTransfer]("bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
 	operation[planning.BankStatementRequest, planning.BankStatementResult]("import-bank-statement", "Apply a reviewed USD deposit account statement atomically.", "write"),
 	operation[planning.BankStatementRequest, planning.BankStatementResult]("preview-bank-statement", "Preview new postings, schedule matches and conflicts.", "read"),
+	operation[planning.InventoryRebalanceRequest, planning.InventoryRebalanceResult]("rebalance-with-accounts", "Preview an allocation and account-specific trades using selected statement revisions.", "read"),
 	operation[planning.InventoryForecastRequest, planning.InventoryForecastResult]("forecast-with-accounts", "Project a saved scenario using selected statement balances; read the source amounts, dates, and revisions.", "read"),
 	operation[investmentAccountLookup, planning.InvestmentAccountDetail]("get-investment-account", "Open one household account by stable ID or exact display name.", "read"),
 	operation[planning.InvestmentAccountFilter, planning.InvestmentInventory]("list-investment-accounts", "List matching household accounts and their balances by institution.", "read"),

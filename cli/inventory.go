@@ -30,6 +30,7 @@ const accountUsage = `Usage: planfi invest accounts COMMAND
   example                      Print an editable account with two holdings.
   export ID|NAME                Print the current account as a revision-checked save request.
   save [REQUEST.json|-]        Create or update the complete account from JSON.
+  rebalance [REQUEST.json|-]   Preview target allocation and trades from selected account holdings.
   forecast [REQUEST.json|-]    Project selected brokerage, IRA, pretax 401(k), or HSA balances in a saved scenario.
 
 For example, run planfi invest accounts list --owner Finch or
@@ -55,8 +56,11 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 		return err
 	}
 	switch action {
-	case "save", "forecast":
+	case "save", "forecast", "rebalance":
 		op := "save-investment-account"
+		if action == "rebalance" {
+			op = "rebalance-with-accounts"
+		}
 		if action == "forecast" {
 			op = "forecast-with-accounts"
 		}
