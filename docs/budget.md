@@ -45,4 +45,6 @@ The sample closes January with 60,000 cents. Specify `-db` before the command ea
 
 Use `planfi budget help COMMAND` to see input fields. Updates use the current record revision returned by `list-plan`. A one-month bill override leaves the base schedule intact. Booking a card statement replaces that payment month's estimate. What-if changes are temporary. Month-end reconciliation preserves the original projection and carries actual closing cash into the following month.
 
+Use [bank statement reconciliation](bank-reconciliation.md) to check one deposit account against the bank and preserve its cleared transactions.
+
 Read the [account guide](accounts.md) to reconcile a brokerage statement or record a dated cash transfer.

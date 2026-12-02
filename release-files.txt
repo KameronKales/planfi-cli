@@ -43,6 +43,7 @@ cmd/planfi/retirement_account_lifecycle_test.go
 cmd/planfi/review_test.go
 cmd/planfi/inventory_store_test.go
 cmd/planfi/store_test.go
+cmd/planfi/bank_reconciliation_test.go
 cmd/planfi/bank_transfer_test.go
 cmd/planfi/version_test.go
 cmd/planfi/wealth_test.go
@@ -53,6 +54,7 @@ docs/README.md
 docs/accounts.md
 docs/assets/first-forecast.png
 docs/assets/planfi-demo.gif
+docs/bank-reconciliation.md
 docs/budget.md
 docs/cash-calendar.md
 docs/data-sources.md
@@ -88,6 +90,9 @@ examples/benchmarks/owl/compare.py
 examples/benchmarks/owl/observed.json
 examples/benchmarks/owl/requirements.txt
 examples/benchmarks/verify.py
+examples/bank-reconciliation.json
+examples/bank-reconciliation-statement.json
+examples/bank-reconciliation-deposit.json
 examples/bank-statement.json
 examples/owned-transfer-checking.json
 examples/owned-transfer-savings.json
@@ -162,6 +167,7 @@ internal/budget/scenario.go
 internal/budget/scenario_test.go
 internal/budget/service.go
 internal/budget/start.go
+internal/budget/bank_closes.go
 internal/budget/statement.go
 internal/budget/store.go
 internal/budget/transfer.go
@@ -305,6 +311,7 @@ planning/model_test.go
 planning/ofx.go
 planning/ofx_test.go
 planning/statement.go
+planning/bank_reconciliation.go
 planning/bank_transfer.go
 planning/money.go
 planning/money_test.go
