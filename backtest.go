@@ -42,17 +42,19 @@ type BacktestInput struct {
 
 // StartMonth and EndMonth are the inclusive calendar bounds of the full window.
 type Scenario struct {
-	MaxMarketDrawdown  float64  `json:"maxMarketDrawdown"`
-	StartMonth         string   `json:"startMonth"`
-	EndMonth           string   `json:"endMonth"`
-	FirstUnfundedMonth string   `json:"firstUnfundedMonth,omitempty"`
-	MonthsFunded       int      `json:"monthsFunded"`
-	EndingReserve      float64  `json:"endingReserve"`
-	StartYear          int      `json:"startYear"`
-	EndYear            int      `json:"endYear"`
-	YearsLasted        float64  `json:"yearsLasted"`
-	FinalBalance       *float64 `json:"finalBalance"`
-	Success            bool     `json:"success"`
+	FirstWithdrawalShortfall float64  `json:"firstWithdrawalShortfall"`
+	UnfundedSpending         float64  `json:"unfundedSpending"`
+	MaxMarketDrawdown        float64  `json:"maxMarketDrawdown"`
+	StartMonth               string   `json:"startMonth"`
+	EndMonth                 string   `json:"endMonth"`
+	FirstUnfundedMonth       string   `json:"firstUnfundedMonth,omitempty"`
+	MonthsFunded             int      `json:"monthsFunded"`
+	EndingReserve            float64  `json:"endingReserve"`
+	StartYear                int      `json:"startYear"`
+	EndYear                  int      `json:"endYear"`
+	YearsLasted              float64  `json:"yearsLasted"`
+	FinalBalance             *float64 `json:"finalBalance"`
+	Success                  bool     `json:"success"`
 }
 
 type BacktestResult struct {
@@ -125,7 +127,7 @@ func marketDrawdown(factors []float64) float64 {
 
 // Each monthly return is applied before the scheduled withdrawal. An
 // underfunded withdrawal uses the remaining reserve but does not fund the month.
-func runWindow(factors []float64, start int, balance, monthlySpend float64, months int) (int, float64, bool) {
+func runWindow(factors []float64, start int, balance, monthlySpend float64, months int) (int, float64, bool, float64) {
 	// Allow only floating-point noise from recurring fractional-dollar payments.
 	// The cap is one millionth of a cent, far below any currency payment.
 	tolerance := min(1e-8, 4*(math.Nextafter(1, 2)-1)*max(balance, monthlySpend)*float64(months))
@@ -139,13 +141,13 @@ func runWindow(factors []float64, start int, balance, monthlySpend float64, mont
 		balance = remaining + carry
 		carry -= balance - remaining
 		if balance < -tolerance {
-			return month, 0, false
+			return month, 0, false, -balance
 		}
 		if math.Abs(balance) <= tolerance {
 			balance, carry = 0, 0
 		}
 	}
-	return months, balance, true
+	return months, balance, true, 0
 }
 
 func safeSpending(factors []float64, balance float64, months, windows int) float64 {
@@ -163,7 +165,7 @@ func safeSpendingContext(ctx context.Context, factors []float64, balance float64
 			if ctx.Err() != nil {
 				return false
 			}
-			_, _, ok := runWindow(factors, i, balance, spend/12, months)
+			_, _, ok, _ := runWindow(factors, i, balance, spend/12, months)
 			if ok {
 				survivors++
 			}
@@ -289,15 +291,22 @@ func (h History) backtest(ctx context.Context, input BacktestInput) (*BacktestRe
 		if count > 1 && count < windows {
 			start = int(math.Floor(float64(i)*(float64(last)/float64(count-1)) + 0.5))
 		}
-		elapsed, ending, survived := runWindow(factors, start, input.RetirementBalance, input.AnnualSpending/12, months)
+		elapsed, ending, survived, firstShortfall := runWindow(factors, start, input.RetirementBalance, input.AnnualSpending/12, months)
 		if math.IsInf(ending, 0) || math.IsNaN(ending) {
 			return nil, fmt.Errorf("historical window at month %d produced an ending reserve outside the supported numeric range", start+1)
 		}
 		drawdown := marketDrawdown(factors[start : start+months])
 		result.WorstMarketDrawdown = max(result.WorstMarketDrawdown, drawdown)
 		s := Scenario{MaxMarketDrawdown: drawdown, MonthsFunded: elapsed, YearsLasted: float64(elapsed) / 12, Success: survived, EndingReserve: ending, FinalBalance: &ending}
+		if !survived {
+			s.FirstWithdrawalShortfall = firstShortfall
+			s.UnfundedSpending = firstShortfall + float64(months-elapsed-1)*(input.AnnualSpending/12)
+			if !finite(s.UnfundedSpending) {
+				return nil, fmt.Errorf("historical window at month %d produced an unfunded spending amount outside the supported numeric range", start+1)
+			}
+		}
 		hardest := result.HardestWindow
-		isHardest := i == 0 || elapsed < hardest.MonthsFunded || (elapsed == hardest.MonthsFunded && ending < hardest.EndingReserve)
+		isHardest := i == 0 || elapsed < hardest.MonthsFunded || (elapsed == hardest.MonthsFunded && (s.UnfundedSpending > hardest.UnfundedSpending || ending < hardest.EndingReserve))
 		if isHardest || !h.summaryOnly {
 			begin, end := first.AddDate(0, start, 0), first.AddDate(0, start+months-1, 0)
 			s.StartMonth, s.EndMonth = begin.Format("2006-01"), end.Format("2006-01")
