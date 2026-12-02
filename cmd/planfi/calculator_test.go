@@ -424,3 +424,27 @@ func TestRebalanceUsesCashInSellingAccount(t *testing.T) {
 		})
 	}
 }
+
+func TestRebalanceFundsTargetsBeforeSelling(t *testing.T) {
+	for _, tc := range []struct{ stocks, bonds, target, deposit, equity, bond, sell float64 }{{6000, 4000, .6, 1000, 600, 400, 0}, {6000, 4000, .5, 2000, 0, 2000, 0}, {8000, 2000, .5, 1000, 0, 1000, 2500}, {8000, 2000, .5, 0, 0, 0, 3000}, {5000, 5000, .5, 1.01, .51, .50, 0}} {
+		q := fmt.Sprintf(`{"filingStatus":"single","ordinaryTaxableIncome":0,"holdings":[{"assetClass":"us_equity","account":"taxable","marketValue":%v,"costBasis":0},{"assetClass":"bonds","account":"taxable","marketValue":%v,"costBasis":0}],"targets":[{"assetClass":"us_equity","targetPct":%v},{"assetClass":"bonds","targetPct":%v}],"newContributions":%v}`, tc.stocks, tc.bonds, tc.target, 1-tc.target, tc.deposit)
+		checkSpecialist(t, "portfolio-rebalance", q, func(r map[string]any) {
+			allocations := map[string]float64{}
+			var sells float64
+			for _, item := range r["contributions_directed"].([]any) {
+				row := item.(map[string]any)
+				allocations[row["assetClass"].(string)] += row["amount"].(float64)
+			}
+			for _, item := range r["trades"].([]any) {
+				row := item.(map[string]any)
+				if row["action"] == "sell" {
+					sells += row["amount"].(float64)
+				}
+			}
+			after := r["post_contribution_drift"].([]any)[0].(map[string]any)
+			if allocations["us_equity"] != tc.equity || allocations["bonds"] != tc.bond || sells != tc.sell || r["needs_rebalancing"] != (tc.sell > 0) || r["total_portfolio_value"] != tc.stocks+tc.bonds || r["post_contribution_value"] != tc.stocks+tc.bonds+tc.deposit || math.Abs(after["currentPct"].(float64)-(tc.stocks+tc.equity)/(tc.stocks+tc.bonds+tc.deposit)) > 1e-8 {
+				t.Fatal(r)
+			}
+		})
+	}
+}
