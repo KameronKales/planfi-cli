@@ -186,3 +186,27 @@ func TestOperationRequestFilename(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestPublicTypoRecovery(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "unused.sqlite")
+	for _, tc := range []struct {
+		args      []string
+		code, tip string
+	}{{[]string{"invset"}, "command_failed", "planfi invest?"}, {[]string{"ops", "forcast"}, "invalid_input", "planfi ops forecast?"}, {[]string{"ops", "schema", "investment_tArget"}, "invalid_input", "planfi ops schema investment-target?"}, {[]string{"ops", "tax-lots"}, "invalid_input", "planfi invest example tax-lots | planfi --json invest calculate tax-lots -"}, {[]string{"invest", "calculate", "tax-lot"}, "command_failed", "planfi invest calculate tax-lots?"}, {[]string{"invest", "calculate", "investment-target"}, "command_failed", "planfi --json ops investment-target"}, {[]string{"invest", "calculate", "plan"}, "command_failed", "planfi --json ops forecast"}, {[]string{"invest", "example", "does-not-exist"}, "command_failed", "see planfi invest calculators"}, {[]string{"invest", "calclators"}, "command_failed", "planfi invest calculators?"}, {[]string{"budget", "set-starting-cas"}, "command_failed", "planfi budget set-starting-cash?"}} {
+		var out bytes.Buffer
+		err := cli.Run(t.Context(), append([]string{"--json", "--db", db}, tc.args...), unreadableInput{t}, &out)
+		var e envelope
+		if err == nil || json.Unmarshal(out.Bytes(), &e) != nil || e.OK || e.Error == nil || e.Error.Code != tc.code || !strings.Contains(e.Error.Message, tc.tip) {
+			t.Fatal(tc, out.String())
+		}
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatal("typo executed a household operation")
+	}
+	c := isolatedCLI(t)
+	sample := c.must("", "invest", "example", "tax-lots")
+	result := operationResult(t, c, sample, "invest", "calculate", "tax-lots", "-")
+	if field[float64](t, result, "afterTaxProceeds") != 7000 {
+		t.Fatal(string(result))
+	}
+}

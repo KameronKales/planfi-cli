@@ -27,6 +27,8 @@ import (
 
 var releaseVersion = engine.Version()
 
+var commandNames = []string{"demo", "ops", "guide", "welcome", "invest", "budget", "review", "data", "version"}
+
 const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db TARGET] COMMAND
 
   demo     Compare saving more (planfi demo) or moving payday (planfi demo budget).
@@ -209,7 +211,7 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 			return welcome(ctx, o, in, out)
 		}
 		if o.mode == cli.JSON {
-			return json.NewEncoder(out).Encode(map[string]any{"commands": []string{"demo", "guide", "ops", "invest", "budget", "review", "data", "version"}, "input": "Use - for a JSON document on stdin.", "help": "Run planfi --json invest help or planfi --json budget help."})
+			return json.NewEncoder(out).Encode(map[string]any{"commands": commandNames, "input": "Use - for a JSON document on stdin.", "help": "Run planfi --json invest help or planfi --json budget help."})
 		}
 		_, err := io.WriteString(out, "Welcome to PlanFi. Plan your investments and household cash flow locally.\n\n"+usage)
 		return err
@@ -263,7 +265,7 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 		_, err := io.WriteString(out, usage)
 		return err
 	default:
-		return fmt.Errorf("unknown command %q; run planfi help", cmd)
+		return cli.UnknownName("command", cmd, "planfi", commandNames, "planfi help")
 	}
 }
 
@@ -293,7 +295,7 @@ func helpTopic(ctx context.Context, o options, args []string, in io.Reader, out 
 			return err
 		}
 	default:
-		return fmt.Errorf("unknown help topic %q; run planfi help", group)
+		return cli.UnknownName("help topic", group, "planfi help", commandNames, "planfi help")
 	}
 	return fmt.Errorf("run planfi help %s for this command's options", group)
 }

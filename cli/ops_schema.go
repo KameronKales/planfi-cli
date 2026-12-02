@@ -7,8 +7,10 @@ import (
 	"strings"
 	"time"
 
+	inputcli "github.com/KameronKales/planfi-cli/internal/cli"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/planwire"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -86,13 +88,26 @@ func findOperation(name string) (operationDefinition, bool) {
 	}
 	return operationDefinition{}, false
 }
-func unknownOperation(name string) error {
-	return contractjson.Invalid(fmt.Errorf("unknown operation %q; run planfi ops catalog", name))
+func unknownOperation(name, prefix string) error {
+	if validation.IsCalculator(name) {
+		if prefix == "planfi ops schema" {
+			return contractjson.Invalid(fmt.Errorf("%q is an Invest calculator. See planfi invest fields -schema %s", name, name))
+		}
+		if prefix == "planfi help ops" {
+			return contractjson.Invalid(fmt.Errorf("%q is an Invest calculator. See planfi invest fields %s", name, name))
+		}
+		return contractjson.Invalid(fmt.Errorf("%q is an Invest calculator. Try: planfi invest example %s | planfi --json invest calculate %s -", name, name, name))
+	}
+	names := make([]string, 0, len(operationDefinitions))
+	for _, op := range operationDefinitions {
+		names = append(names, op.Name)
+	}
+	return contractjson.Invalid(inputcli.UnknownName("operation", name, prefix, names, "planfi ops catalog"))
 }
 func describeOperation(name string) (operationContract, error) {
 	op, ok := findOperation(name)
 	if !ok {
-		return operationContract{}, unknownOperation(name)
+		return operationContract{}, unknownOperation(name, "planfi ops schema")
 	}
 	request, err := operationSchema(op.input, name, true)
 	if err != nil {
