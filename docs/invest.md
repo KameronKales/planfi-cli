@@ -111,7 +111,7 @@ Each window applies the real monthly return, then pays one twelfth of annual spe
 
 The standalone report’s `medianYearsLasted` is the midpoint of the two central funded durations for an even number of windows. The fields `confidence95Years` and `confidence99Years` report lower-tail historical durations (the entries at zero-based ranks ⌊0.05 × count⌋ and ⌊0.01 × count⌋). These descriptive statistics use the selected windows. If you request maximum safe spending, that calculation uses all complete windows. A historical funding share describes the tested history and does not estimate a household’s future probability of success.
 
-For a standalone backtest, enter nonnegative spending, balance and fees. Allocation fractions range from 0 to 1, so use 0.60 for 60% equity. The Go library and CLI reject out-of-range allocation fractions.
+For a standalone backtest, enter nonnegative spending and balance. The effective annual asset fee ranges from 0 to 1. Each month the model deducts its monthly equivalent from invested assets after market returns and before withdrawals. Cash is exempt. A $10,000 fully invested portfolio with no spending, flat markets and a 1% fee ends the year at $9,900. Allocation fractions range from 0 to 1, so use 0.60 for 60% equity. The Go library and CLI reject out-of-range allocation fractions.
 
 ## Individual holdings and existing plans
 

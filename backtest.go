@@ -75,8 +75,8 @@ func (h History) growthFactors(options BacktestOptions) ([]float64, error) {
 	if !finite(options.CashFraction) || options.CashFraction < 0 || options.CashFraction > 1 {
 		return nil, fmt.Errorf("cashFraction must be between 0 and 1")
 	}
-	if !finite(options.AnnualFee) || options.AnnualFee < 0 {
-		return nil, fmt.Errorf("annualFee must be finite and nonnegative")
+	if !finite(options.AnnualFee) || options.AnnualFee < 0 || options.AnnualFee > 1 {
+		return nil, fmt.Errorf("annualFee must be between 0 and 1")
 	}
 	equity := 1.0
 	if options.EquityAllocation != nil {
@@ -90,7 +90,7 @@ func (h History) growthFactors(options BacktestOptions) ([]float64, error) {
 	if bonds && len(h.BondReturns) != len(h.MonthlyReturns) {
 		return nil, &quotes.MarketDataError{Message: "this portfolio uses bonds; supply one bondMonthlyReturns value per equity month or use an equity-only allocation"}
 	}
-	fee := jsPow(1+options.AnnualFee, 1.0/12) - 1
+	retention := jsPow(1-options.AnnualFee, 1.0/12)
 	factors := make([]float64, len(h.MonthlyReturns))
 	for i, r := range h.MonthlyReturns {
 		if !finite(r) || r < -1 {
@@ -102,8 +102,11 @@ func (h History) growthFactors(options BacktestOptions) ([]float64, error) {
 			}
 			r = equity*r + (1-equity)*h.BondReturns[i]
 		}
-		r -= fee
-		factors[i] = 1 + float64(invested*r)
+		if options.AnnualFee == 0 {
+			factors[i] = 1 + float64(invested*r)
+		} else {
+			factors[i] = options.CashFraction + invested*((1+r)*retention)
+		}
 	}
 	return factors, nil
 }
