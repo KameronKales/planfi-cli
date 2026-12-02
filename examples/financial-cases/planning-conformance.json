@@ -885,6 +885,147 @@
           }
         }
       ]
+    },
+    {
+      "id": "wash-holding",
+      "kind": "statute",
+      "edition": "2026 US federal rules",
+      "scope": "United States, synthetic household",
+      "units": "Nominal USD, amounts compared to cents unless stated otherwise",
+      "authority": [
+        "https://www.irs.gov/publications/p550 (Wash Sales)"
+      ],
+      "derivation": "$400 disallowed increases the matched $600 basis to $1,000. One day outside the position shifts the original holding start forward one day.",
+      "assumptions": "Taxable replacement of identical equity, no other purchases.",
+      "command": [
+        "invest",
+        "calculate",
+        "tax-lots",
+        "-"
+      ],
+      "input": {
+        "taxYear": 2026,
+        "assetType": "equity",
+        "filingStatus": "single",
+        "ordinaryTaxableIncome": 80000,
+        "method": "FIFO",
+        "saleDate": "2026-06-01",
+        "lots": [
+          {
+            "id": "A",
+            "acquireDate": "2023-01-02",
+            "quantity": 100,
+            "costBasis": 1000
+          }
+        ],
+        "saleQuantity": 100,
+        "currentPrice": 6,
+        "recentPurchases": [
+          {
+            "date": "2026-06-02",
+            "account": "taxable",
+            "quantity": 100,
+            "costBasis": 600
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "matched",
+          "changes": {},
+          "expected": {
+            "/replacementAdjustments/0/replacementLots": [
+              {
+                "acquireDate": "2026-06-02",
+                "holdingPeriodStart": "2023-01-03",
+                "quantity": 100,
+                "costBasis": 1000
+              }
+            ]
+          }
+        },
+        {
+          "id": "partial",
+          "changes": {
+            "/recentPurchases/0/quantity": 200,
+            "/recentPurchases/0/costBasis": 1200
+          },
+          "expected": {
+            "/replacementAdjustments/0/replacementLots": [
+              {
+                "acquireDate": "2026-06-02",
+                "holdingPeriodStart": "2023-01-03",
+                "quantity": 100,
+                "costBasis": 1000
+              },
+              {
+                "acquireDate": "2026-06-02",
+                "quantity": 100,
+                "costBasis": 600
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "wash-resale",
+      "kind": "statute",
+      "edition": "2026 US federal rules",
+      "scope": "United States, synthetic household",
+      "units": "Nominal USD, amounts compared to cents unless stated otherwise",
+      "authority": [
+        "https://www.irs.gov/publications/p550 (Wash Sales)"
+      ],
+      "derivation": "A $600 gain costs $90 at 15% long-term or $132 at 22% short-term.",
+      "assumptions": "2026 single, $80,000 ordinary taxable income and no other gains or NIIT.",
+      "command": [
+        "invest",
+        "calculate",
+        "tax-lots",
+        "-"
+      ],
+      "input": {
+        "taxYear": 2026,
+        "assetType": "equity",
+        "filingStatus": "single",
+        "ordinaryTaxableIncome": 80000,
+        "method": "FIFO",
+        "saleDate": "2026-09-01",
+        "lots": [
+          {
+            "id": "B",
+            "acquireDate": "2026-06-02",
+            "quantity": 100,
+            "costBasis": 1000,
+            "holdingPeriodStart": "2023-01-03"
+          }
+        ],
+        "saleQuantity": 100,
+        "currentPrice": 16,
+        "recentPurchases": []
+      },
+      "cases": [
+        {
+          "id": "tacked",
+          "changes": {},
+          "expected": {
+            "/realizedLongTermGain": 600,
+            "/afterTaxProceeds": 1510
+          }
+        },
+        {
+          "id": "ordinary-lot",
+          "omit": [
+            "/lots/0/holdingPeriodStart"
+          ],
+          "changes": {},
+          "expected": {
+            "/realizedShortTermGain": 600,
+            "/afterTaxProceeds": 1468
+          }
+        }
+      ]
     }
   ]
 }

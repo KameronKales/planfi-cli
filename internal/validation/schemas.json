@@ -531,7 +531,7 @@
 {"kind":"optional","inner":528},
 {"kind":"enum","values":["equity","crypto"]},
 {"kind":"default","inner":530,"default":"equity"},
-{"kind":"object","fields":[["id",243],["quantity",0],["costBasis",12],["acquireDate",80]]},
+{"kind":"object","fields":[["id",243],["quantity",0],["costBasis",12],["acquireDate",80],["holdingPeriodStart",243]]},
 {"kind":"array","inner":532},
 {"kind":"default","inner":533,"default":[]},
 {"kind":"enum","values":["HIFO","FIFO","SPECIFIC"]},

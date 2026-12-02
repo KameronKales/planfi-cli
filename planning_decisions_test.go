@@ -34,3 +34,38 @@ func TestInheritedMinimumWithEmptyAccount(t *testing.T) {
 		t.Fatal(first)
 	}
 }
+
+func TestReplacementLotResale(t *testing.T) {
+	var q map[string]any
+	if err := json.Unmarshal([]byte(`{"assetType":"equity","filingStatus":"single","ordinaryTaxableIncome":80000,"method":"FIFO","saleDate":"2026-06-01","currentPrice":6,"saleQuantity":100,"lots":[{"acquireDate":"2023-01-02","costBasis":500,"quantity":50},{"acquireDate":"2026-05-01","costBasis":500,"quantity":50}],"recentPurchases":[{"date":"2026-06-02","quantity":110,"costBasis":660}]}`), &q); err != nil {
+		t.Fatal(err)
+	}
+	run := func() (map[string]any, error) {
+		raw, e := json.Marshal(q)
+		if e != nil {
+			return nil, e
+		}
+		v, e := (History{}).Calculate("tax-lots", raw)
+		if e != nil {
+			return nil, e
+		}
+		return v.(map[string]any), nil
+	}
+	first, e := run()
+	if e != nil {
+		t.Fatal(e)
+	}
+	lots := first["replacementAdjustments"].([]any)[0].(map[string]any)["replacementLots"].([]any)
+	if len(lots) != 3 {
+		t.Fatal(lots)
+	}
+	q["lots"], q["saleDate"], q["saleQuantity"], q["currentPrice"], q["recentPurchases"] = lots, "2026-09-01", 110, 16, []any{}
+	next, e := run()
+	if e != nil || next["realizedLongTermGain"] != 300. || next["realizedShortTermGain"] != 400. {
+		t.Fatal(next, e)
+	}
+	lots[0].(map[string]any)["holdingPeriodStart"] = "2026-07-01"
+	if _, e = run(); e == nil {
+		t.Fatal("accepted holding start after actual purchase")
+	}
+}

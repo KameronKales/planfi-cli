@@ -2096,10 +2096,11 @@ const (
 )
 
 type TaxLot struct {
-	ID          *string `json:"id,omitempty"`
-	Quantity    float64 `json:"quantity"`
-	CostBasis   USD     `json:"costBasis"`
-	AcquireDate string  `json:"acquireDate"`
+	ID                 *string `json:"id,omitempty"`
+	Quantity           float64 `json:"quantity"`
+	CostBasis          USD     `json:"costBasis"`
+	AcquireDate        string  `json:"acquireDate"`
+	HoldingPeriodStart *string `json:"holdingPeriodStart,omitempty"`
 }
 
 type TaxLots struct {

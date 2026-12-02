@@ -9658,8 +9658,8 @@ func (ctx *evaluation) tax_lots_realize(arguments ...value) value {
 		_ = v_l
 		var v_i value = argument(arguments, 1)
 		_ = v_i
-		return objectOf(entry{"id", coalesce(readProperty(v_l, "id"), func() value { return concat("lot-", add(v_i, float64(1)), "") })}, entry{"quantity", readProperty(v_l, "quantity")}, entry{"costBasis", readProperty(v_l, "costBasis")}, entry{"acquireDate", readProperty(v_l, "acquireDate")}, entry{"perShareBasis", div(readProperty(v_l, "costBasis"), readProperty(v_l, "quantity"))}, entry{"holding", func() value {
-			if longTermLot(text(get(v_l, "acquireDate")), text(v_saleDate)) {
+		return objectOf(entry{"id", coalesce(readProperty(v_l, "id"), func() value { return concat("lot-", add(v_i, float64(1)), "") })}, entry{"quantity", readProperty(v_l, "quantity")}, entry{"costBasis", readProperty(v_l, "costBasis")}, entry{"acquireDate", readProperty(v_l, "acquireDate")}, entry{"holdingPeriodStart", get(v_l, "holdingPeriodStart")}, entry{"perShareBasis", div(readProperty(v_l, "costBasis"), readProperty(v_l, "quantity"))}, entry{"holding", func() value {
+			if longTermLot(lotHoldingStart(v_l), text(v_saleDate)) {
 				return "LT"
 			}
 			return "ST"
@@ -9700,7 +9700,7 @@ func (ctx *evaluation) tax_lots_realize(arguments ...value) value {
 			} else {
 				v_stGain = add(v_stGain, v_gainLoss)
 			}
-			_ = method(v_consumed, "push", objectOf(entry{"id", readProperty(v_lot, "id")}, entry{"quantity", v_take}, entry{"costBasis", v_basis}, entry{"acquireDate", readProperty(v_lot, "acquireDate")}, entry{"holding", readProperty(v_lot, "holding")}, entry{"proceeds", v_proceeds}, entry{"gainLoss", v_gainLoss}))
+			_ = method(v_consumed, "push", objectOf(entry{"id", readProperty(v_lot, "id")}, entry{"quantity", v_take}, entry{"costBasis", v_basis}, entry{"acquireDate", readProperty(v_lot, "acquireDate")}, entry{"holdingPeriodStart", get(v_lot, "holdingPeriodStart")}, entry{"holding", readProperty(v_lot, "holding")}, entry{"proceeds", v_proceeds}, entry{"gainLoss", v_gainLoss}))
 			v_remaining = sub(v_remaining, v_take)
 		}
 	}
