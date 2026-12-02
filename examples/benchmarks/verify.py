@@ -17,9 +17,9 @@ def usd(amount):
     return {"currency": "USD", "amount": amount}
 
 with tempfile.TemporaryDirectory() as directory:
-    def run(op, request):
+    def run(op, request, database="trial.sqlite"):
         result = subprocess.run(
-            [str(binary), "--db", directory + "/trial.sqlite", "--json", "ops", op],
+            [str(binary), "--db", directory + "/" + database, "--json", "ops", op],
             input=json.dumps(request), capture_output=True, text=True, check=True)
         return json.loads(result.stdout)["result"]
 
@@ -95,3 +95,22 @@ with tempfile.TemporaryDirectory() as directory:
     assert run("saved-forecast", {**tax_case, "months": 12})[12]["cash"] == usd("5445.93")
     assert run("replay-forecast", captured) == captured["rows"]
     print("PASS Budget-linked tax: all 13 receipt rows replay after a USD 100.00 cash change")
+
+    # Actual edits the effective transaction. PlanFi also keeps the OFX correction
+    # chain and the original closed receipt. Compare only the posted account cash.
+    observed = json.loads((here / "actual/bank-correction-balances.json").read_text())
+    def correction(op, request):
+        return run(op, request, "corrections.sqlite")
+    correction("set-opening-cash", {"date": "2024-01-01", "amount": usd("1000.00")})
+    correction("import-bank-statement", json.loads((examples / "bank-statement.json").read_text()))
+    def cents():
+        cash = correction("budget-month", {"month":"2024-01"})["closing"]["value"]["amount"]
+        return Decimal(cash) * 100
+    assert cents() == observed["originalCents"]
+    for stem, key in [("replace", "replacementCents"), ("delete", "deletionCents")]:
+        request = json.loads((examples / ("bank-correction-" + stem + ".json")).read_text())
+        row = correction("preview-bank-statement", request)["rows"][0]
+        request["confirmCorrections"] = {row["fitId"]: row["correction"]["confirmationToken"]}
+        correction("import-bank-statement", request)
+        assert cents() == observed[key]
+    print("PASS Actual 26.12.0: original, replaced and deleted bank cash in USD cents")

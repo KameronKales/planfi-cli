@@ -146,6 +146,7 @@ func TestOperationContracts(t *testing.T) {
 	run("preview-bank-reconciliation", reconcile)
 	run("finish-bank-reconciliation", reconcile)
 	run("bank-reconciliations", object{"destination": "checking"})
+	run("bank-correction-history", object{"destination": "checking", "fitId": "JUN-02"})
 	run("budget-calendar", object{"month": "2024-02", "reserveFloor": usd})
 	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})
 	run("move-category-funds", object{"id": "reserve-car", "date": "2024-02-01", "to": "repairs", "amount": object{"currency": "USD", "amount": "1.00"}})

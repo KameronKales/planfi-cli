@@ -55,13 +55,14 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   preview-bank-reconciliation  Compare posted register cash with one dated bank statement.
   finish-bank-reconciliation   Record a zero-difference bank statement receipt.
   bank-reconciliations         Read completed receipts for one destination.
+  bank-correction-history      Read confirmed changes to a bank posting.
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
   category-envelopes   Inspect funded purposes and unassigned household cash as of a date.
   move-category-funds Assign or move cash between categories without posting a bank transaction.
   category-spending   Inspect gross bank purchases, refunds and net spending by category.
   bank-transfers     List paired and pending transfers between owned deposit accounts.
-  preview-bank-statement  Review posted OFX/QFX transactions and schedule matches.
-  import-bank-statement   Apply a reviewed statement to household cash.
+  preview-bank-statement  Review OFX/QFX postings, schedule matches and bank corrections.
+  import-bank-statement   Apply reviewed postings and explicitly confirmed corrections.
   budget-calendar   Read the daily cash calendar for a saved household.
   review            Preview a dated household review.
   set-opening-cash  Create or revise an opening cash balance.
@@ -272,6 +273,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			}
 			return h.PreviewBankReconciliation(ctx, q)
 		})
+	case "bank-correction-history":
+		var q planning.BankCorrectionHistoryRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.BankCorrectionHistory(ctx, q) })
 	case "bank-reconciliations":
 		var q bankDestinationRequest
 		if err := contractjson.Object(raw, &q); err != nil {

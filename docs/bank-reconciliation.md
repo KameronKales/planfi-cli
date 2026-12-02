@@ -19,3 +19,5 @@ Supply the balance before postings on the first opening date. Later statements u
 A missing opening or closing balance is reported as unknown. Importing older files again retains their ledger close. For a manually observed close or a legacy file without saved ledger evidence, supply `bankClose` as a USD amount. Multiple imported closes on the same date require selecting a reported value. Finishing requires a known zero difference and creates no cash flow or Invest adjustment.
 
 In Go, call `Household.PreviewBankReconciliation`, `Household.FinishBankReconciliation` and `Household.BankReconciliations`. The JSON and Go interfaces share the same transaction and monetary calculations.
+
+When a bank reverses or replaces an ordinary posting, preview its effect on cash and on completed statements. [Review a bank correction](bank-corrections.md)

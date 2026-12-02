@@ -12,10 +12,12 @@ import (
 )
 
 type BankStatementRequest struct {
-	BankID      string `json:"bankId"`
-	AccountID   string `json:"accountId"`
-	Destination string `json:"destination"`
-	Statement   string `json:"statement"`
+	// ConfirmCorrections maps each correction FITID to its exact preview token.
+	ConfirmCorrections map[string]string `json:"confirmCorrections,omitempty"`
+	BankID             string            `json:"bankId"`
+	AccountID          string            `json:"accountId"`
+	Destination        string            `json:"destination"`
+	Statement          string            `json:"statement"`
 	// Matches selects a schedule occurrence by entry ID, or "separate" to post independently.
 	Matches map[string]string `json:"matches,omitempty"`
 	// Allocations distributes a debit among categories or explicitly attributes a credit as a refund.
@@ -24,18 +26,19 @@ type BankStatementRequest struct {
 	Transfers map[string]BankTransferSelection `json:"transfers,omitempty"`
 }
 type BankStatementRow struct {
-	Allocations        []PostingAllocation    `json:"allocations,omitempty"`
-	TransferCandidates []string               `json:"transferCandidates,omitempty"`
-	Reclassified       bool                   `json:"reclassified,omitempty"`
-	Transfer           *BankTransferSelection `json:"transfer,omitempty"`
-	Reason             string                 `json:"reason,omitempty"`
-	FITID              string                 `json:"fitId"`
-	Date               string                 `json:"date"`
-	Payee              string                 `json:"payee"`
-	Amount             USD                    `json:"amount"`
-	Status             string                 `json:"status"`
-	Candidates         []string               `json:"candidates,omitempty"`
-	Schedule           string                 `json:"schedule,omitempty"`
+	Allocations        []PostingAllocation     `json:"allocations,omitempty"`
+	TransferCandidates []string                `json:"transferCandidates,omitempty"`
+	Reclassified       bool                    `json:"reclassified,omitempty"`
+	Transfer           *BankTransferSelection  `json:"transfer,omitempty"`
+	Reason             string                  `json:"reason,omitempty"`
+	FITID              string                  `json:"fitId"`
+	Date               string                  `json:"date"`
+	Payee              string                  `json:"payee"`
+	Amount             USD                     `json:"amount"`
+	Status             string                  `json:"status"`
+	Candidates         []string                `json:"candidates,omitempty"`
+	Schedule           string                  `json:"schedule,omitempty"`
+	Correction         *BankCorrectionEvidence `json:"correction,omitempty"`
 }
 type BankStatementResult struct {
 	StatementClose *DatedCash         `json:"statementClose,omitempty"`
@@ -60,6 +63,11 @@ func (h *Household) ImportBankStatement(ctx context.Context, q BankStatementRequ
 			return report, errors.New("statement has unresolved conflicts; preview before importing")
 		}
 		for _, p := range postings {
+			if p.Correction != nil {
+				if err := budget.SaveBankCorrection(ctx, tx, *p.Correction); err != nil {
+					return report, err
+				}
+			}
 			if err := budget.SaveBankPosting(ctx, tx, p); err != nil {
 				return report, err
 			}
@@ -102,8 +110,8 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		if same {
 			known[p.FITID] = p
 		}
-		if p.Schedule != "" {
-			claimed[[2]string{p.Date, p.Schedule}] = true
+		if !p.Deleted && p.Schedule != "" {
+			claimed[[2]string{p.MatchedDate(), p.Schedule}] = true
 		}
 	}
 	// Build each required month lazily. Bank observations already in the
@@ -111,12 +119,35 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 	months := map[string][]budget.Event{}
 	seen := map[string]bool{}
 	var postings []budget.BankPosting
+	corrections := map[string]budget.BankCorrection{}
+	for _, c := range plan.BankCorrections {
+		if q.BankID == c.Bank && q.AccountID == c.Account {
+			corrections[c.ID] = c
+		}
+	}
+	changed := map[string]bool{}
+	correctionRows := map[string]bool{}
 	for _, r := range statement.rows {
 		if err := ctx.Err(); err != nil {
 			return report, nil, err
 		}
 		seen[r.id] = true
 		row := BankStatementRow{FITID: r.id, Date: r.date, Payee: r.name, Amount: r.amount, Status: "new"}
+		if r.action != "" {
+			correctionRows[r.id] = true
+			p, edit := reviewBankCorrection(q, r, known, corrections, changed, &row)
+			if row.Status == "conflict" || row.Status == "needs-confirmation" {
+				report.Ready = false
+			}
+			if edit {
+				postings = append(postings, p)
+				known[p.FITID] = p
+				corrections[r.id] = *p.Correction
+				changed[p.FITID] = true
+			}
+			report.Rows = append(report.Rows, row)
+			continue
+		}
 		selection, selectedTransfer := q.Transfers[r.id]
 		_, selectedSchedule := q.Matches[r.id]
 		key := fmt.Sprintf("%x", sha256.Sum256([]byte(q.BankID+"\x00"+q.AccountID+"\x00"+r.id)))
@@ -132,7 +163,35 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			}
 			row.Allocations = allocations
 		}
+		if previous, ok := corrections[r.id]; ok {
+			row.Status = "conflict"
+			row.Reason = "this FITID identifies an existing bank correction"
+			if previous.Action == "REPLACE" && r.date == previous.Date && r.name == previous.Name && r.amount.Cents() == previous.Cents && r.kind == previous.Kind && !selectedTransfer && !selectedSchedule && (!attributed || slices.Equal(p.Allocations, previous.Allocations)) {
+				row.Status = "duplicate"
+				row.Reason = ""
+			} else {
+				report.Ready = false
+			}
+			report.Rows = append(report.Rows, row)
+			continue
+		}
 		if old, ok := known[r.id]; ok {
+			if old.LastCorrectionID != "" {
+				row.Status = "conflict"
+				row.Reason = "this bank FITID has a recorded correction"
+				for _, c := range corrections {
+					if c.Target == r.id && c.Original == r.id && c.BeforeDate == r.date && c.BeforeName == r.name && c.BeforeCents == r.amount.Cents() && (c.BeforeKind == "" || c.BeforeKind == r.kind) && !selectedTransfer && (!selectedSchedule || q.Matches[r.id] == old.Schedule || old.Schedule == "" && q.Matches[r.id] == "separate") && (!attributed || slices.Equal(p.Allocations, c.BeforeAllocations)) {
+						row.Status = "duplicate"
+						row.Reason = "the original posting has a recorded correction"
+						break
+					}
+				}
+				if row.Status == "conflict" {
+					report.Ready = false
+				}
+				report.Rows = append(report.Rows, row)
+				continue
+			}
 			same := old.Date == p.Date && old.Cents == p.Cents && old.Name == p.Name && (old.BankKind == p.BankKind || old.BankKind == "" && r.kind != "XFER")
 			// A confirmed correction can promote one previously unmatched ordinary
 			// posting. The same bank record and its audit history are retained.
@@ -201,6 +260,12 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 	for id := range q.Allocations {
 		if !seen[id] {
 			return report, nil, fmt.Errorf("allocations reference unknown FITID %q", id)
+
+		}
+	}
+	for id := range q.ConfirmCorrections {
+		if !correctionRows[id] {
+			return report, nil, errors.New("correction confirmation references an unknown correction FITID")
 		}
 	}
 	for id := range q.Transfers {

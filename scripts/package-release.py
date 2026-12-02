@@ -25,6 +25,28 @@ def go(args, cwd, env=BUILD_ENV):
     return subprocess.check_output(["go", *args], cwd=cwd, env=env, text=True)
 
 
+def required_cli_sources():
+    # Query the same package and build settings as the release executable.
+    # Standalone development tools outside its dependency graph stay optional.
+    fields = ("GoFiles", "CgoFiles", "CFiles", "CXXFiles", "MFiles", "HFiles",
+              "FFiles", "SFiles", "SwigFiles", "SwigCXXFiles", "SysoFiles", "EmbedFiles")
+    template = "{{if .Module}}{{if .Module.Main}}{{$dir := .Dir}}" + "".join(
+        '{{range .' + field + '}}{{println (printf "%s/%s" $dir .)}}{{end}}' for field in fields
+    ) + "{{end}}{{end}}"
+    files = set()
+    for system, arch in TARGETS:
+        env = dict(BUILD_ENV, GOOS=system, GOARCH=arch)
+        output = go(["list", "-mod=readonly", "-buildvcs=false", "-deps", "-f", template, ENTRY], SOURCE, env)
+        files.update(Path(line).relative_to(SOURCE).as_posix() for line in output.splitlines() if line)
+    return files
+
+
+def check_cli_sources(manifest, required):
+    missing = sorted(required.difference(manifest))
+    if missing:
+        raise ValueError("Release manifest omits CLI build inputs:\n" + "\n".join(missing))
+
+
 def archive(path, members):
     with ZipFile(path, "w", compression=ZIP_DEFLATED) as bundle:
         for name, data, mode in sorted(members):
@@ -87,6 +109,8 @@ def main():
     parser.add_argument("--output", type=Path, default=SOURCE / "dist",
                         help="Parent directory for the versioned release")
     parser.add_argument("--sign-key", type=Path, help="Sign SHA256SUMS with a project-owned SSH release key")
+    parser.add_argument("--check-sources", action="store_true",
+                        help="Check CLI dependencies and embedded files for all release targets without packaging")
     args = parser.parse_args()
     version = (SOURCE / "cmd/planfi/VERSION").read_text().strip()
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", version):
@@ -102,6 +126,11 @@ def main():
         path = SOURCE / item
         if not item or Path(item).is_absolute() or ".." in Path(item).parts or path.resolve() != path or not path.is_file():
             raise ValueError(f"Invalid release manifest entry: {item}")
+    required = required_cli_sources()
+    check_cli_sources(manifest, required)
+    if args.check_sources:
+        print(f"PASS release manifest includes {len(required)} CLI build inputs across {len(TARGETS)} release targets")
+        return
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     destination = output / version

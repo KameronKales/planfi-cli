@@ -11,6 +11,7 @@ import (
 
 type bankTransaction struct {
 	id, date, name, kind string
+	target, action       string
 	amount               USD
 }
 type depositStatement struct {
@@ -179,15 +180,23 @@ func parseStatement(input string) (depositStatement, error) {
 		return out, err
 	}
 	for _, n := range list.nodes("STMTTRN") {
+		var target, action string
 		if len(n.nodes("CORRECTFITID"))+len(n.nodes("CORRECTACTION")) > 0 {
-			return out, errors.New("statement corrections require manual review")
+			target, err = n.value("CORRECTFITID")
+			if err != nil {
+				return out, err
+			}
+			action, err = n.value("CORRECTACTION")
+			if err != nil || (action != "REPLACE" && action != "DELETE") {
+				return out, errors.New("bank correction needs CORRECTACTION REPLACE or DELETE")
+			}
 		}
 		id, err := n.value("FITID")
 		if err != nil {
 			return out, err
 		}
 		name, err := n.value("NAME")
-		if err != nil {
+		if err != nil && !(action == "DELETE" && len(n.nodes("NAME")) == 0) {
 			return out, err
 		}
 		if len(name) > 160 {
@@ -198,7 +207,7 @@ func parseStatement(input string) (depositStatement, error) {
 			return out, err
 		}
 		amount, err := ParseUSD(strings.TrimPrefix(raw, "+"))
-		if err != nil || amount.cents == 0 || amount.cents > 10000000000 || amount.cents < -10000000000 {
+		if err != nil || amount.cents == 0 && action != "DELETE" || amount.cents > 10000000000 || amount.cents < -10000000000 {
 			return out, errors.New("posted amount must be nonzero USD within the supported Budget range")
 		}
 		stamp, err := n.value("DTPOSTED")
@@ -210,10 +219,10 @@ func parseStatement(input string) (depositStatement, error) {
 			return out, err
 		}
 		kind, err := n.value("TRNTYPE")
-		if err != nil || !(kind == "XFER" || kind == "CREDIT" && amount.cents > 0 || kind == "DEBIT" && amount.cents < 0) {
+		if err != nil || !(action == "DELETE" || kind == "XFER" || kind == "CREDIT" && amount.cents > 0 || kind == "DEBIT" && amount.cents < 0) {
 			return out, errors.New("supported rows are positive CREDIT, negative DEBIT or a confirmed owned-account XFER")
 		}
-		out.rows = append(out.rows, bankTransaction{id: id, date: date, name: name, kind: kind, amount: amount})
+		out.rows = append(out.rows, bankTransaction{id: id, date: date, name: name, kind: kind, amount: amount, target: target, action: action})
 	}
 	if len(out.rows) == 0 {
 		return out, errors.New("provide at least one posted transaction")

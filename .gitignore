@@ -65,6 +65,8 @@ __pycache__/
 !/examples/bank-reconciliation*.json
 
 !/examples/split-refund.json
+!/examples/bank-correction*.json
+!/examples/benchmarks/actual/bank-correction-balances.json
 
 !/examples/category-envelopes.json
 !/examples/medicare-premium-lookback.json

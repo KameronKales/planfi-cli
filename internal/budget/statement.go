@@ -7,6 +7,10 @@ import (
 
 // BankPosting preserves a bank observation separately from editable schedules.
 type BankPosting struct {
+	LastCorrectionID                  string          `json:",omitempty"`
+	Deleted                           bool            `json:",omitempty"`
+	ScheduleDate                      string          `json:",omitempty"`
+	Correction                        *BankCorrection `json:"-"`
 	Bank, Account, Destination, FITID string
 	Date, Name, Schedule, Key         string
 	Allocations                       []PostingAllocation `json:",omitempty"`
@@ -22,4 +26,13 @@ type BankPosting struct {
 func SaveBankPosting(ctx context.Context, tx storage.Writer, p BankPosting) error {
 	_, err := (store{tx}).save(ctx, "@bank/"+p.Key, p.Revision, p)
 	return err
+}
+
+// MatchedDate preserves the schedule occurrence that was cleared, including
+// when a correction changes the effective date of the bank posting.
+func (p BankPosting) MatchedDate() string {
+	if p.ScheduleDate != "" {
+		return p.ScheduleDate
+	}
+	return p.Date
 }
