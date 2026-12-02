@@ -326,6 +326,8 @@ type CashLadder struct {
 	IbondFixedRate             *float64               `json:"ibondFixedRate,omitempty"`
 	IbondSemiInflation         *float64               `json:"ibondSemiInflation,omitempty"`
 	EEPurchase                 *USD                   `json:"eePurchase,omitempty"`
+	EEFixedRate                *float64               `json:"eeFixedRate,omitempty"`
+	EEExtensionRate            *float64               `json:"eeExtensionRate,omitempty"`
 	EEYearsToDouble            *Integer               `json:"eeYearsToDouble,omitempty"`
 	HoldYears                  *Integer               `json:"holdYears,omitempty"`
 	FilingStatus               *FilingStatus          `json:"filingStatus,omitempty"`

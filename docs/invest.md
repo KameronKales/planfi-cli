@@ -338,3 +338,7 @@ The default single-life annuity uses Table 4 mortality for the attained whole ag
 ## Check a fixed SEPP election against both eligible monthly rates
 
 Enter the published 120% federal mid-term rates for each of the two months before the first distribution. The fixed-method ceiling is the greatest of 5% and those rates. A known rate can establish eligibility even if the other is missing. An exact ceiling requires both months. RMD has no rate election. A 6% election qualifies with eligible rates of 5.5% and 6.25%. With both months at 5.5%, the same election exceeds the limit. Run `planfi invest fields 72t-sepp` for the input contract.
+
+## Estimate EE bond accrual and early redemption separately
+
+For an electronic fixed-rate Series EE bond issued since May 2005, enter its issue rate. Interest compounds semiannually. Redemption before five years forfeits the last three months. Treasury guarantees doubling at 20 years and interest stops at 30. An optional extension rate can model a change after original maturity. At a 2% issue rate, the $12.50 base unit reaches $12.76 after one year and $12.69 after the redemption penalty. A $1,000 purchase therefore accrues to $1,020.80 and can be redeemed for $1,015.20. Run `planfi invest fields cash-ladder` for the input contract.
