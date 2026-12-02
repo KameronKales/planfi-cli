@@ -1,0 +1,360 @@
+package planning
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"math/big"
+	"slices"
+	"time"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+)
+
+func valuationKey(id string, revision int64) household.Key {
+	return storage.K("valuation", id, fmt.Sprintf("%020d", revision))
+}
+func writeValuation(tx household.Writer, id string, rec inventoryRecord) error {
+	return storage.Put(tx, valuationKey(id, rec.Revision), rec)
+}
+
+// InvestmentValuations returns all retained statement revisions, including corrections.
+func (h *Household) InvestmentValuations(ctx context.Context, id string) ([]InvestmentAccountDetail, error) {
+	return transaction(ctx, h.db.View, func(tx household.Reader) ([]InvestmentAccountDetail, error) { return readValuations(tx, id) })
+}
+
+func readValuations(tx household.Reader, id string) ([]InvestmentAccountDetail, error) {
+	current, err := readInvestmentAccount(tx, id)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := storage.Scan(tx, "valuation", id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]InvestmentAccountDetail, 0, len(rows)+1)
+	var last int64
+	for _, row := range rows {
+		var rec inventoryRecord
+		if err := json.Unmarshal(row.Value, &rec); err != nil {
+			return nil, err
+		}
+		d, err := rec.detail(id)
+		if err != nil {
+			return nil, err
+		}
+		if rec.Revision <= last {
+			return nil, errors.New("invalid valuation revision order")
+		}
+		last = rec.Revision
+		out = append(out, d)
+	}
+	if last < current.Revision {
+		out = append(out, current)
+	}
+	return out, nil
+}
+
+// InvestmentFlow is an actual USD movement. Set both endpoints for a transfer,
+// just ToAccount for a deposit, or just FromAccount for an external withdrawal.
+type InvestmentFlow struct {
+	ID          string `json:"id"`
+	Date        string `json:"date"`
+	FromAccount string `json:"fromAccount,omitempty"`
+	ToAccount   string `json:"toAccount,omitempty"`
+	Amount      USD    `json:"amount"`
+}
+
+type investmentFlowRecord struct {
+	Document string `json:"flow_json"`
+}
+
+func performanceDate(s string) (time.Time, error) {
+	d, e := time.Parse(time.DateOnly, s)
+	if e != nil || d.Year() < 1 {
+		return time.Time{}, errors.New("use a calendar date YYYY-MM-DD")
+	}
+	return d, nil
+}
+
+// SaveInvestmentFlow records a cash movement once. An identical retry is idempotent.
+func (h *Household) SaveInvestmentFlow(ctx context.Context, f InvestmentFlow) (InvestmentFlow, error) {
+	if !inventoryLabel(f.ID) {
+		return f, contractjson.At("id", errors.New("supply a stable flow ID"))
+	}
+	if _, err := performanceDate(f.Date); err != nil {
+		return f, contractjson.At("date", err)
+	}
+	if f.FromAccount == f.ToAccount {
+		return f, contractjson.At("toAccount", errors.New("supply at least one endpoint and use different accounts for a transfer"))
+	}
+	if f.Amount.cents <= 0 {
+		return f, contractjson.At("amount", errors.New("supply a positive USD amount"))
+	}
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (InvestmentFlow, error) {
+		for _, p := range []struct{ name, id string }{{"fromAccount", f.FromAccount}, {"toAccount", f.ToAccount}} {
+			if p.id != "" {
+				if _, err := readInvestmentAccount(tx, p.id); err != nil {
+					return f, contractjson.At(p.name, err)
+				}
+			}
+		}
+		key := storage.K("investflow", f.ID)
+		rec, err := storage.Get[investmentFlowRecord](tx, key)
+		if err == nil {
+			var prior InvestmentFlow
+			if err := json.Unmarshal([]byte(rec.Document), &prior); err != nil {
+				return f, err
+			}
+			if prior != f {
+				return f, contractjson.At("id", errors.New("this flow ID already has different terms"))
+			}
+			return f, nil
+		}
+		if !errors.Is(err, household.ErrNotFound) {
+			return f, err
+		}
+		b, err := json.Marshal(f)
+		if err != nil {
+			return f, err
+		}
+		return f, storage.Put(tx, key, investmentFlowRecord{string(b)})
+	})
+}
+
+// PortfolioPerformanceRequest selects account IDs and the opening and ending closing dates.
+type PortfolioPerformanceRequest struct {
+	AccountIDs []string `json:"accountIds"`
+	From       string   `json:"from"`
+	Through    string   `json:"through"`
+}
+
+// InvestmentPerformance expresses cash movements and gain in USD and returns as a cumulative decimal.
+type InvestmentPerformance struct {
+	Opening            Balance  `json:"opening"`
+	Closing            Balance  `json:"closing"`
+	NetExternalFlow    USD      `json:"netExternalFlow"`
+	InvestmentGain     Balance  `json:"investmentGain"`
+	TimeWeightedReturn *float64 `json:"timeWeightedReturn,omitempty"`
+	Unavailable        string   `json:"unavailable,omitempty"`
+}
+
+// AccountPerformance identifies one constituent of a household report.
+type AccountPerformance struct {
+	AccountID   string                `json:"accountId"`
+	Performance InvestmentPerformance `json:"performance"`
+}
+
+// PortfolioPerformanceResult retains the dated underlying flows, including internal transfers.
+type PortfolioPerformanceResult struct {
+	From      string                `json:"from"`
+	Through   string                `json:"through"`
+	Timing    string                `json:"timing"`
+	Household InvestmentPerformance `json:"household"`
+	Accounts  []AccountPerformance  `json:"accounts"`
+	Flows     []InvestmentFlow      `json:"flows"`
+}
+
+type valuationsByAccount map[string]map[string]Balance
+
+func (v valuationsByAccount) closing(ids []string, date string) (Balance, error) {
+	var sum USD
+	for _, id := range ids {
+		observed, ok := v[id][date].Value()
+		if !ok {
+			return Balance{}, nil
+		}
+		var err error
+		sum, err = addMoney(sum, observed)
+		if err != nil {
+			return Balance{}, err
+		}
+	}
+	return KnownBalance(sum), nil
+}
+
+// PortfolioPerformance measures actual growth between two statement closes.
+// A missing value at a cash-flow boundary prevents an exact linked return.
+func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerformanceRequest) (PortfolioPerformanceResult, error) {
+	if len(q.AccountIDs) == 0 {
+		return PortfolioPerformanceResult{}, contractjson.At("accountIds", errors.New("select one or more account IDs"))
+	}
+	if _, err := performanceDate(q.From); err != nil {
+		return PortfolioPerformanceResult{}, contractjson.At("from", err)
+	}
+	if _, err := performanceDate(q.Through); err != nil || q.Through <= q.From {
+		return PortfolioPerformanceResult{}, contractjson.At("through", errors.New("supply a closing date after from"))
+	}
+	return transaction(ctx, h.db.View, func(tx household.Reader) (PortfolioPerformanceResult, error) {
+		r := PortfolioPerformanceResult{From: q.From, Through: q.Through, Timing: "Statement closes; deposits and transfers at opening, external withdrawals at close. Includes recorded flows in (from, through].", Flows: []InvestmentFlow{}, Accounts: []AccountPerformance{}}
+		vals := valuationsByAccount{}
+		for i, id := range q.AccountIDs {
+			if _, seen := vals[id]; seen {
+				return r, atItem("accountIds", i, errors.New("duplicate account ID"))
+			}
+			hist, err := readValuations(tx, id)
+			if err != nil {
+				return r, atItem("accountIds", i, err)
+			}
+			vals[id] = map[string]Balance{}
+			for _, d := range hist {
+				if d.Account.AsOf != "" {
+					vals[id][d.Account.AsOf] = d.Account.Balance
+				}
+			}
+		}
+		rows, err := storage.Scan(tx, "investflow")
+		if err != nil {
+			return r, err
+		}
+		for _, row := range rows {
+			var rec investmentFlowRecord
+			var f InvestmentFlow
+			if err = json.Unmarshal(row.Value, &rec); err != nil {
+				return r, err
+			}
+			if err = json.Unmarshal([]byte(rec.Document), &f); err != nil {
+				return r, err
+			}
+			if f.Date > q.From && f.Date <= q.Through && (vals[f.FromAccount] != nil || vals[f.ToAccount] != nil) {
+				r.Flows = append(r.Flows, f)
+			}
+		}
+		slices.SortStableFunc(r.Flows, func(a, b InvestmentFlow) int { return cmp.Compare(a.Date, b.Date) })
+		r.Household, err = calculatePerformance(q, vals, r.Flows)
+		if err != nil {
+			return r, err
+		}
+		for _, id := range q.AccountIDs {
+			accountQ := q
+			accountQ.AccountIDs = []string{id}
+			item, err := calculatePerformance(accountQ, vals, r.Flows)
+			if err != nil {
+				return r, err
+			}
+			r.Accounts = append(r.Accounts, AccountPerformance{id, item})
+		}
+		return r, nil
+	})
+}
+func calculatePerformance(q PortfolioPerformanceRequest, v valuationsByAccount, flows []InvestmentFlow) (InvestmentPerformance, error) {
+	var r InvestmentPerformance
+	var err error
+	r.Opening, err = v.closing(q.AccountIDs, q.From)
+	if err != nil {
+		return r, err
+	}
+	r.Closing, err = v.closing(q.AccountIDs, q.Through)
+	if err != nil {
+		return r, err
+	}
+	openings := map[string]USD{}
+	withdrawals := map[string]USD{}
+	for _, f := range flows {
+		from, to := slices.Contains(q.AccountIDs, f.FromAccount), slices.Contains(q.AccountIDs, f.ToAccount)
+		if from == to {
+			continue
+		}
+		amount := f.Amount
+		if from {
+			amount = USDFromCents(-amount.cents)
+		}
+		r.NetExternalFlow, err = addMoney(r.NetExternalFlow, amount)
+		if err != nil {
+			return r, err
+		}
+		if f.ToAccount == "" {
+			withdrawals[f.Date], err = addMoney(withdrawals[f.Date], f.Amount)
+		} else {
+			d, _ := performanceDate(f.Date)
+			preceding := d.AddDate(0, 0, -1).Format(time.DateOnly)
+			openings[preceding], err = addMoney(openings[preceding], amount)
+		}
+		if err != nil {
+			return r, err
+		}
+	}
+	first, ok1 := r.Opening.Value()
+	last, ok2 := r.Closing.Value()
+	if !ok1 || !ok2 {
+		r.Unavailable = "supply known closing valuations for every selected account on both requested dates"
+		return r, nil
+	}
+	delta := USDFromCents(last.cents - first.cents)
+	if r.NetExternalFlow.cents == math.MinInt64 {
+		return r, errors.New("net cash flow exceeds supported USD range")
+	}
+	gain, err := addMoney(delta, USDFromCents(-r.NetExternalFlow.cents))
+	if err != nil {
+		return r, err
+	}
+	r.InvestmentGain = KnownBalance(gain)
+	dates := []string{q.From, q.Through}
+	for d, x := range openings {
+		if x.cents != 0 {
+			dates = append(dates, d)
+		}
+	}
+	for d, x := range withdrawals {
+		if x.cents != 0 {
+			dates = append(dates, d)
+		}
+	}
+	slices.Sort(dates)
+	dates = slices.Compact(dates)
+	factor := big.NewRat(1, 1)
+	invested := false
+	for i := 1; i < len(dates); i++ {
+		start, end := dates[i-1], dates[i]
+		left, err := v.closing(q.AccountIDs, start)
+		if err != nil {
+			return r, err
+		}
+		right, err := v.closing(q.AccountIDs, end)
+		if err != nil {
+			return r, err
+		}
+		a, ok := left.Value()
+		if !ok {
+			r.Unavailable = "missing closing valuation on " + start
+			return r, nil
+		}
+		b, ok := right.Value()
+		if !ok {
+			r.Unavailable = "missing closing valuation on " + end
+			return r, nil
+		}
+		capital, err := addMoney(a, openings[start])
+		if err != nil {
+			return r, err
+		}
+		ending, err := addMoney(b, withdrawals[end])
+		if err != nil {
+			return r, err
+		}
+		if capital.cents == 0 && ending.cents == 0 {
+			continue
+		}
+		if capital.cents <= 0 {
+			r.Unavailable = "nonpositive invested capital after opening flows on the period following " + start
+			return r, nil
+		}
+		invested = true
+		factor.Mul(factor, big.NewRat(ending.cents, capital.cents))
+	}
+	if !invested {
+		r.Unavailable = "no invested capital in this reporting period"
+		return r, nil
+	}
+	rate, _ := factor.Sub(factor, big.NewRat(1, 1)).Float64()
+	if math.IsInf(rate, 0) || math.IsNaN(rate) {
+		return r, errors.New("return exceeds supported range")
+	}
+	r.TimeWeightedReturn = &rate
+	return r, nil
+}

@@ -1382,8 +1382,9 @@ const (
 )
 
 type IncomeTaxFunding struct {
-	IncomeBasis              IncomeBasis `json:"incomeBasis"`
-	AnnualFederalWithholding USD         `json:"annualFederalWithholding"`
+	IncomeBasis              IncomeBasis                `json:"incomeBasis"`
+	AnnualFederalWithholding USD                        `json:"annualFederalWithholding"`
+	SocialSecurityTax        *SocialSecurityTaxElection `json:"socialSecurityTax,omitempty"`
 }
 
 type InheritedIRA struct {
@@ -2018,6 +2019,11 @@ type SocialSecurity struct {
 	IsSpouse        *bool            `json:"isSpouse,omitempty"`
 	EarnerIndex     *Integer         `json:"earnerIndex,omitempty"`
 	EarningsHistory []EarningsRecord `json:"earningsHistory,omitzero"`
+}
+
+type SocialSecurityTaxElection struct {
+	AnnualTaxExemptInterest USD     `json:"annualTaxExemptInterest"`
+	WithholdingRate         float64 `json:"withholdingRate"`
 }
 
 type SpeculativeInvestment struct {

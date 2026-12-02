@@ -73,7 +73,19 @@ func decodePlan(rows []planRow) (Plan, error) {
 	p := Plan{Closes: []MonthClose{}, Allowances: []CardAllowance{}, Entries: []SavedEntry{}, Cards: []SavedCard{}}
 	for _, row := range rows {
 		id, rev, payload := row.id, row.Revision, row.Payload
-		if strings.HasPrefix(id, "@bank/") {
+		if strings.HasPrefix(id, "@bank-balance/") {
+			var b BankLedgerBalance
+			if err := json.Unmarshal([]byte(payload), &b); err != nil {
+				return p, err
+			}
+			p.BankLedgerBalances = append(p.BankLedgerBalances, b)
+		} else if strings.HasPrefix(id, "@bank-close/") {
+			var b BankClose
+			if err := json.Unmarshal([]byte(payload), &b); err != nil {
+				return p, err
+			}
+			p.BankCloses = append(p.BankCloses, b)
+		} else if strings.HasPrefix(id, "@bank/") {
 			var posting BankPosting
 			if err := json.Unmarshal([]byte(payload), &posting); err != nil {
 				return p, err

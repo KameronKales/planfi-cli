@@ -30,6 +30,10 @@ const accountUsage = `Usage: planfi invest accounts COMMAND
   example                      Print an editable account with two holdings.
   export ID|NAME                Print the current account as a revision-checked save request.
   save [REQUEST.json|-]        Create or update the complete account from JSON.
+  history ID                   Show retained statements and corrections.
+  flow [REQUEST.json|-]        Record a deposit, withdrawal or transfer.
+  performance [REQUEST.json|-] Measure growth and time-weighted returns.
+  rebalance [REQUEST.json|-]   Preview target allocation and trades from selected account holdings.
   forecast [REQUEST.json|-]    Project selected brokerage, IRA, pretax 401(k), or HSA balances in a saved scenario.
 
 For example, run planfi invest accounts list --owner Finch or
@@ -55,8 +59,22 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 		return err
 	}
 	switch action {
-	case "save", "forecast":
+	case "history":
+		if len(args) != 1 {
+			return errors.New("usage: planfi invest accounts history ID")
+		}
+		return withInventoryHistory(ctx, path, args[0], out)
+	case "flow", "performance":
+		op := "portfolio-performance"
+		if action == "flow" {
+			op = "save-investment-flow"
+		}
+		return operations(ctx, path, append([]string{op}, args...), in, out)
+	case "save", "forecast", "rebalance":
 		op := "save-investment-account"
+		if action == "rebalance" {
+			op = "rebalance-with-accounts"
+		}
 		if action == "forecast" {
 			op = "forecast-with-accounts"
 		}
@@ -150,7 +168,7 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 		}
 		return printAccount(out, d)
 	default:
-		return inputcli.UnknownName("account action", action, "planfi invest accounts", []string{"list", "show", "add", "export", "save", "example", "forecast", "setup"}, "planfi invest accounts help")
+		return inputcli.UnknownName("account action", action, "planfi invest accounts", []string{"list", "show", "add", "export", "save", "example", "forecast", "history", "flow", "performance", "setup"}, "planfi invest accounts help")
 	}
 }
 
@@ -159,6 +177,14 @@ func displayedBalance(b planning.Balance) string {
 		return "$" + v.String()
 	}
 	return "unknown"
+}
+
+func withInventoryHistory(ctx context.Context, path, id string, out io.Writer) error {
+	raw, err := json.Marshal(investmentAccountLookup{Account: id})
+	if err != nil {
+		return err
+	}
+	return operations(ctx, path, []string{"investment-valuations"}, strings.NewReader(string(raw)), out)
 }
 
 func printInventory(out io.Writer, inventory planning.InvestmentInventory) error {

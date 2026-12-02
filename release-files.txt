@@ -44,6 +44,7 @@ cmd/planfi/review_test.go
 cmd/planfi/inventory_store_test.go
 cmd/planfi/posting_allocations_test.go
 cmd/planfi/store_test.go
+cmd/planfi/bank_reconciliation_test.go
 cmd/planfi/bank_transfer_test.go
 cmd/planfi/version_test.go
 cmd/planfi/wealth_test.go
@@ -54,6 +55,7 @@ docs/README.md
 docs/accounts.md
 docs/assets/first-forecast.png
 docs/assets/planfi-demo.gif
+docs/bank-reconciliation.md
 docs/budget.md
 docs/cash-calendar.md
 docs/data-sources.md
@@ -90,6 +92,9 @@ examples/benchmarks/owl/compare.py
 examples/benchmarks/owl/observed.json
 examples/benchmarks/owl/requirements.txt
 examples/benchmarks/verify.py
+examples/bank-reconciliation.json
+examples/bank-reconciliation-statement.json
+examples/bank-reconciliation-deposit.json
 examples/split-refund.json
 examples/bank-statement.json
 examples/owned-transfer-checking.json
@@ -117,6 +122,7 @@ examples/household-benefits.json
 examples/household-rmd.json
 examples/roth-posting.json
 examples/baseline-income-tax.json
+examples/rebalance-inventory.json
 examples/investment-account.json
 examples/investment-target.json
 examples/one-year-stock-loss.json
@@ -164,6 +170,7 @@ internal/budget/scenario.go
 internal/budget/scenario_test.go
 internal/budget/service.go
 internal/budget/start.go
+internal/budget/bank_closes.go
 internal/budget/posting_allocations.go
 internal/budget/statement.go
 internal/budget/store.go
@@ -259,6 +266,7 @@ internal/storage/006.sql
 internal/storage/backup.go
 internal/storage/copy.go
 internal/storage/007.sql
+internal/storage/008.sql
 internal/storage/db.go
 internal/storage/db_test.go
 internal/storage/private_unix.go
@@ -293,6 +301,10 @@ planning/funding_test.go
 planning/household.go
 planning/household_benefits_test.go
 planning/inventory.go
+planning/inventory_rebalance.go
+planning/inventory_rebalance_test.go
+planning/portfolio_performance.go
+planning/portfolio_performance_test.go
 planning/inventory_forecast.go
 planning/inventory_forecast_test.go
 planning/investment_target.go
@@ -304,6 +316,7 @@ planning/ofx.go
 planning/ofx_test.go
 planning/posting_allocations.go
 planning/statement.go
+planning/bank_reconciliation.go
 planning/bank_transfer.go
 planning/money.go
 planning/money_test.go
@@ -325,3 +338,5 @@ scripts/check-taxcalc-reference.py
 testdata/forecast-history.jsonl
 testdata/tax-conformance.json
 version.go
+examples/social-security-tax.json
+internal/specialist/social_security_tax.go

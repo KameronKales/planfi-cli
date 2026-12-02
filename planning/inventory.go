@@ -19,9 +19,13 @@ import (
 
 // InvestmentHolding is one statement line's market value on its account's AsOf date.
 type InvestmentHolding struct {
-	Name   string `json:"name"`
-	Symbol string `json:"symbol,omitempty"`
-	Value  USD    `json:"value"`
+	Name                string                            `json:"name"`
+	Symbol              string                            `json:"symbol,omitempty"`
+	Value               USD                               `json:"value"`
+	AssetClass          RebalancingHoldingsAssetClassKind `json:"assetClass,omitempty"`
+	CostBasis           *USD                              `json:"costBasis,omitempty"`
+	Term                string                            `json:"term,omitempty"`
+	RecentPurchaseDates []string                          `json:"recentPurchaseDates,omitempty"`
 }
 
 func (h *InvestmentHolding) UnmarshalJSON(raw []byte) error {
@@ -150,6 +154,9 @@ func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDet
 		if h.Symbol != "" && !inventoryLabel(h.Symbol) {
 			return result, atItem("holdings", i, contractjson.At("symbol", errors.New("supply a symbol without surrounding whitespace or control characters")))
 		}
+		if err := validateStatementLot(h); err != nil {
+			return result, atItem("holdings", i, err)
+		}
 		if h.Value.cents < 0 {
 			return result, atItem("holdings", i, contractjson.At("value", errors.New("supply a nonnegative holding value")))
 		}
@@ -217,7 +224,33 @@ func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentA
 		if old.Revision != q.Revision {
 			return InvestmentAccountDetail{}, fmt.Errorf("%w: investment account %q is at revision %d", ErrRevisionConflict, q.Account.ID, old.Revision)
 		}
-		return detail, storage.Put(tx, key, inventoryRecord{Revision: detail.Revision, Document: string(raw)})
+		rec := inventoryRecord{Revision: detail.Revision, Document: string(raw)}
+		current := rec
+		if old.Revision > 0 {
+			// Earlier stores retain only their latest observation. Seed its history once.
+			has, err := storage.Exists(tx, valuationKey(q.Account.ID, old.Revision))
+			if err != nil {
+				return detail, err
+			}
+			if !has {
+				if err := writeValuation(tx, q.Account.ID, old); err != nil {
+					return detail, err
+				}
+			}
+			prior, err := old.detail(q.Account.ID)
+			if err != nil {
+				return detail, err
+			}
+			if q.Account.AsOf != "" && q.Account.AsOf < prior.Account.AsOf {
+				// The revision advances, but a backdated statement must not
+				// replace the more recent opening balance used by a forecast.
+				current.Document = old.Document
+			}
+		}
+		if err := writeValuation(tx, q.Account.ID, rec); err != nil {
+			return detail, err
+		}
+		return detail, storage.Put(tx, key, current)
 	})
 }
 

@@ -32,6 +32,10 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   list-investment-accounts    List household accounts and balances by custodian.
   get-investment-account      Read one account and its holdings by ID or name.
   save-investment-account     Save a dated balance or optional holdings.
+  investment-valuations       Read retained statement revisions and corrections for one named account.
+  save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
+  portfolio-performance       Measure account and household investment gain and cumulative time-weighted return from dated statements.
+  rebalance-with-accounts     Preview rebalancing trades using named account holdings.
   forecast-with-accounts      Use selected account balances in a saved scenario projection.
   investment-target   Find the monthly deposit needed to reach a target balance.
   forecast-summary  Summarize monthly retirement funding and liquidity.
@@ -46,6 +50,9 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   budget-month      Read a monthly Budget overview.
   project-account-cash  Forecast daily cash by account with same-day transfers and household totals.
   project-cash-calendar  Project daily cash and reserve breaches from a supplied schedule, offline.
+  preview-bank-reconciliation  Compare posted register cash with one dated bank statement.
+  finish-bank-reconciliation   Record a zero-difference bank statement receipt.
+  bank-reconciliations         Read completed receipts for one destination.
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
   category-spending   Inspect gross bank purchases, refunds and net spending by category.
   bank-transfers     List paired and pending transfers between owned deposit accounts.
@@ -82,6 +89,10 @@ type reviewRequest struct {
 	Scenario string `json:"scenario"`
 	AsOf     string `json:"asOf"`
 }
+type bankDestinationRequest struct {
+	Destination string `json:"destination"`
+}
+
 type cashRequest struct {
 	Date     string       `json:"date"`
 	Amount   planning.USD `json:"amount"`
@@ -204,6 +215,30 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveInvestmentAccount(ctx, q) })
+	case "investment-valuations":
+		var q investmentAccountLookup
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.InvestmentValuations(ctx, q.Account) })
+	case "save-investment-flow":
+		var q planning.InvestmentFlow
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveInvestmentFlow(ctx, q) })
+	case "portfolio-performance":
+		var q planning.PortfolioPerformanceRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.PortfolioPerformance(ctx, q) })
+	case "rebalance-with-accounts":
+		var q planning.InventoryRebalanceRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.RebalanceWithAccounts(ctx, q) })
 	case "forecast-with-accounts":
 		var q planning.InventoryForecastRequest
 		if err := contractjson.Object(raw, &q); err != nil {
@@ -222,6 +257,23 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return planning.ProjectCashCalendar(ctx, q)
+	case "preview-bank-reconciliation", "finish-bank-reconciliation":
+		var q planning.BankReconciliationRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
+			if op == "finish-bank-reconciliation" {
+				return h.FinishBankReconciliation(ctx, q)
+			}
+			return h.PreviewBankReconciliation(ctx, q)
+		})
+	case "bank-reconciliations":
+		var q bankDestinationRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.BankReconciliations(ctx, q.Destination) })
 	case "attribute-bank-posting":
 		var q planning.AttributeBankPostingRequest
 		if err := contractjson.Object(raw, &q); err != nil {
