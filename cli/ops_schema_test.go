@@ -137,6 +137,10 @@ func TestOperationContracts(t *testing.T) {
 	bank := decode(bankFile)
 	run("preview-bank-statement", bank)
 	run("import-bank-statement", bank)
+	spending := run("category-spending", object{"month": "2024-01"}).(object)
+	bankRows := spending["postings"].([]any)
+	posted := bankRows[1].(object)
+	run("attribute-bank-posting", object{"destination": posted["destination"], "fitId": posted["fitId"], "revision": posted["revision"], "allocations": []object{{"category": "groceries", "amount": object{"currency": "USD", "amount": "75.50"}}}})
 	run("bank-transfers", object{})
 	reconcile := object{"destination": "checking", "date": "2024-01-31", "opening": object{"date": "2024-01-01", "amount": object{"currency": "USD", "amount": "1000.00"}}}
 	run("preview-bank-reconciliation", reconcile)

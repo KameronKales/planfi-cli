@@ -42,6 +42,7 @@ cmd/planfi/rental_tax_test.go
 cmd/planfi/retirement_account_lifecycle_test.go
 cmd/planfi/review_test.go
 cmd/planfi/inventory_store_test.go
+cmd/planfi/posting_allocations_test.go
 cmd/planfi/store_test.go
 cmd/planfi/bank_reconciliation_test.go
 cmd/planfi/bank_transfer_test.go
@@ -76,6 +77,7 @@ docs/storage.md
 docs/walkthrough.md
 examples/advanced-plan.json
 examples/care-and-debt.json
+examples/benchmarks/actual/split-refund.cjs
 examples/benchmarks/README.md
 examples/benchmarks/acquisition/README.md
 examples/benchmarks/acquisition/cli.py
@@ -93,6 +95,7 @@ examples/benchmarks/verify.py
 examples/bank-reconciliation.json
 examples/bank-reconciliation-statement.json
 examples/bank-reconciliation-deposit.json
+examples/split-refund.json
 examples/bank-statement.json
 examples/owned-transfer-checking.json
 examples/owned-transfer-savings.json
@@ -168,6 +171,7 @@ internal/budget/scenario_test.go
 internal/budget/service.go
 internal/budget/start.go
 internal/budget/bank_closes.go
+internal/budget/posting_allocations.go
 internal/budget/statement.go
 internal/budget/store.go
 internal/budget/transfer.go
@@ -310,6 +314,7 @@ planning/model_gen.go
 planning/model_test.go
 planning/ofx.go
 planning/ofx_test.go
+planning/posting_allocations.go
 planning/statement.go
 planning/bank_reconciliation.go
 planning/bank_transfer.go

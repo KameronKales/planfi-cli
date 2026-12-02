@@ -61,3 +61,5 @@ __pycache__/
 !/examples/social-security-tax.json
 
 !/examples/bank-reconciliation*.json
+
+!/examples/split-refund.json

@@ -53,6 +53,8 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   preview-bank-reconciliation  Compare posted register cash with one dated bank statement.
   finish-bank-reconciliation   Record a zero-difference bank statement receipt.
   bank-reconciliations         Read completed receipts for one destination.
+  attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
+  category-spending   Inspect gross bank purchases, refunds and net spending by category.
   bank-transfers     List paired and pending transfers between owned deposit accounts.
   preview-bank-statement  Review posted OFX/QFX transactions and schedule matches.
   import-bank-statement   Apply a reviewed statement to household cash.
@@ -272,6 +274,18 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.BankReconciliations(ctx, q.Destination) })
+	case "attribute-bank-posting":
+		var q planning.AttributeBankPostingRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.AttributeBankPosting(ctx, q) })
+	case "category-spending":
+		var q planning.CategorySpendingRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CategorySpending(ctx, q) })
 	case "bank-transfers":
 		var q struct{}
 		if err := contractjson.Object(raw, &q); err != nil {

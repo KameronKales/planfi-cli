@@ -353,3 +353,19 @@ For a portable result, pass the same request to `ops saved-forecast-receipt`. It
 Run `python3 examples/dated_household.py ./planfi` with a development build whose `ops schema saved-forecast-receipt` includes `accountIds`. The February check counts a $500 transfer once. After a revised $800 brokerage valuation, the example captures $1,300, edits both cash and brokerage and verifies all 13 original rows. [Runnable Python example](../examples/dated_household.py)
 
 Call `Household.InvestmentValuations(ctx, id)` or `ops investment-valuations` for every retained statement revision. `Household.SaveInvestmentFlow` / `ops save-investment-flow` takes a stable ID, date, positive USD amount and source and/or destination account ID. For example, record `{"id":"feb-deposit","date":"2026-02-01","toAccount":"birch","amount":{"currency":"USD","amount":"500.00"}}`. `Household.PortfolioPerformance` / `ops portfolio-performance` takes `accountIds`, `from` and `through`. Its household and account reports distinguish known USD gain from an unavailable cumulative return. See the [worked example and flow conventions](invest.md#how-much-of-my-balance-growth-came-from-investing).
+
+## Split a bank purchase or record a refund
+
+In a development build, download [the invented split/refund request](../examples/split-refund.json). On a fresh household with $1,000 of opening cash on January 1, 2024, it imports $200 of wages, one $75.50 purchase and a $10 food refund. The statement closes at $1,134.50. Grouping the purchase by purpose leaves $40 net food and $25.50 household spending.
+
+```sh
+planfi --db family.sqlite ops preview-bank-statement split-refund.json
+planfi --db family.sqlite ops import-bank-statement split-refund.json
+printf '%s\n' '{"month":"2024-01"}' | planfi --db family.sqlite ops category-spending
+```
+
+In a statement request, `allocations` maps a bank FITID to an array of positive USD amounts and distinct lowercase category IDs. The amounts must sum to the absolute bank amount. Allocating a credit designates a refund. Ordinary unallocated credits continue to represent income. Owned-account transfers cannot carry spending splits. A debit matched to a scheduled bill inherits its category until you explicitly split it.
+
+`category-spending` shows gross purchases, gross refunds, net spending and the underlying signed bank observations. Purchases without a category appear in the empty-category bucket. A later-month refund reduces spending in its posting month, including to a negative net. Use `attribute-bank-posting` with `destination`, `fitId`, the current posting `revision` and a new `allocations` array to replace a split. An empty array clears the explicit allocation. Reading the original unannotated statement again retains saved edits. One bank observation remains one cash movement throughout.
+
+Go applications call `Household.PreviewBankStatement`, `ImportBankStatement`, `CategorySpending` and `AttributeBankPosting` against the same household.

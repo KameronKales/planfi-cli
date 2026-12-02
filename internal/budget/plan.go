@@ -279,6 +279,9 @@ func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) Ca
 		if b.Cents < 0 {
 			event.Kind, event.Amount = "expense", -b.Cents
 			flow.Expenses += event.Amount
+		} else if len(b.Allocations) > 0 {
+			event.Kind = "refund"
+			flow.Expenses -= event.Amount
 		} else {
 			flow.Income += event.Amount
 		}

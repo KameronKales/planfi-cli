@@ -54,6 +54,8 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.BankReconciliationRequest, planning.BankReconciliation]("preview-bank-reconciliation", "Compare one owned account with its dated statement.", "read"),
 	operation[planning.BankReconciliationRequest, planning.BankReconciliation]("finish-bank-reconciliation", "Confirm a zero-difference account statement and preserve the selected postings.", "write"),
 	operation[bankDestinationRequest, []planning.BankReconciliation]("bank-reconciliations", "List completed statement receipts for an owned account.", "read"),
+	operation[planning.AttributeBankPostingRequest, planning.AttributedBankPosting]("attribute-bank-posting", "Replace category allocations for an observed purchase or refund at its current revision.", "write"),
+	operation[planning.CategorySpendingRequest, planning.CategorySpendingReport]("category-spending", "Reconcile posted purchases, refunds and net spending by category for one month.", "read"),
 	operation[struct{}, []planning.BankTransfer]("bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
 	operation[planning.BankStatementRequest, planning.BankStatementResult]("import-bank-statement", "Apply a reviewed USD deposit account statement atomically.", "write"),
 	operation[planning.BankStatementRequest, planning.BankStatementResult]("preview-bank-statement", "Preview new postings, schedule matches and conflicts.", "read"),

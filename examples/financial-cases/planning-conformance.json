@@ -4633,6 +4633,90 @@
           "missing_input": "Provide an observed opening for the first statement."
         }
       ]
+    },
+    {
+      "id": "posted-split-refund",
+      "kind": "household_policy",
+      "edition": "2026-12; Actual API 26.12.0",
+      "scope": "Single invented checking account; gross posted amounts in January",
+      "authority": [
+        "Household elects food and household-purpose shares of one debit, and assigns a later credit to food. Actual split and refund conventions: https://actualbudget.org/docs/transactions/split-transactions/"
+      ],
+      "assumptions": "Positive amounts are the magnitudes of each category allocation. The parent bank observation remains a single signed cash movement. Wages have no refund designation.",
+      "units": "USD to cents; bank posting dates",
+      "derivation": "A $75.50 debit has $50 food and $25.50 household; $10 returned to food yields $40 food net/$65.50 combined. February has no January spending.",
+      "command": [
+        "ops",
+        "category-spending"
+      ],
+      "input": {
+        "month": "2024-01"
+      },
+      "setup": [
+        {
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240110120000<TRNAMT>200.00<FITID>JUN-01<NAME>Fixture deposit</STMTTRN>\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240116120000<TRNAMT>-75.50<FITID>JUN-02<NAME>Fixture debit</STMTTRN>\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240120120000<TRNAMT>10.00<FITID>JUN-03<NAME>Market refund</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>1134.50<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n",
+            "allocations": {
+              "JUN-02": [
+                {
+                  "category": "food",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "category": "household",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "25.50"
+                  }
+                }
+              ],
+              "JUN-03": [
+                {
+                  "category": "food",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "10.00"
+                  }
+                }
+              ]
+            }
+          },
+          "operation": "import-bank-statement"
+        }
+      ],
+      "cases": [
+        {
+          "id": "purchase-and-return",
+          "changes": {},
+          "expected": {
+            "/purchases/amount": "75.50",
+            "/refunds/amount": "10.00",
+            "/net/amount": "65.50",
+            "/categories/0/net/amount": "40.00",
+            "/categories/1/net/amount": "25.50",
+            "/postings/0/kind": "income",
+            "/postings/1/kind": "purchase",
+            "/postings/2/kind": "refund"
+          }
+        },
+        {
+          "id": "empty-following-month",
+          "changes": {
+            "/month": "2024-02"
+          },
+          "expected": {
+            "/purchases/amount": "0.00",
+            "/net/amount": "0.00",
+            "/postings": []
+          }
+        }
+      ]
     }
   ]
 }
