@@ -3200,7 +3200,12 @@
           "expected": {
             "/sources/0/target": "/stocks/initialValue",
             "/rows/0/netWorth/amount": "1300.20",
-            "/rows/1/netWorth/amount": "1300.20"
+            "/rows/1/netWorth/amount": "1300.20",
+            "/sourceVersion/accountRevisions": {
+              "maple": 1,
+              "aspen": 1
+            },
+            "/sourceVersion/scenarioRevision": 1
           }
         },
         {
@@ -3213,7 +3218,11 @@
           "expected": {
             "/sources/0/target": "/stocks/initialValue",
             "/rows/0/netWorth/amount": "1100.08",
-            "/rows/1/netWorth/amount": "1100.08"
+            "/rows/1/netWorth/amount": "1100.08",
+            "/sourceVersion/accountRevisions": {
+              "maple": 1
+            },
+            "/sourceVersion/scenarioRevision": 1
           }
         },
         {
@@ -3226,7 +3235,186 @@
           "expected": {
             "/sources/0/target": "/stocks/initialValue",
             "/rows/0/netWorth/amount": "100.01",
-            "/rows/1/netWorth/amount": "100.01"
+            "/rows/1/netWorth/amount": "100.01",
+            "/sourceVersion/accountRevisions": {
+              "closed": 1
+            },
+            "/sourceVersion/scenarioRevision": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "reviewed-forecast-sources",
+      "kind": "household_policy",
+      "edition": "Reviewed household funding, 2026-11-30",
+      "scope": "November close of synthetic River household",
+      "authority": [
+        "Household instruction: accept the combined forecast only for the cash observation and investment statements reviewed."
+      ],
+      "assumptions": "The accounts have no growth or further contributions. The transit expense is part of November cash once.",
+      "units": "United States dollars to cents; opening projection row.",
+      "derivation": "Checking at month end is $1,475 minus $125.50 = $1,349.50. Both statements total $251.25 + $399.75 = $651. Selecting both gives $2,000.50. Selecting only Robin gives $1,600.75.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-11-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1475.00"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "transit",
+              "name": "Transit passes",
+              "kind": "expense",
+              "frequency": "monthly",
+              "startDate": "2026-11-04",
+              "amount": {
+                "currency": "USD",
+                "amount": "125.50"
+              }
+            }
+          }
+        },
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "river",
+            "plan": {
+              "age": 40,
+              "retirementAge": 65,
+              "years": 30,
+              "lifeExpectancy": 90,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "36000.00"
+              },
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0,
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              }
+            }
+          }
+        },
+        {
+          "operation": "use-budget-cash",
+          "input": {
+            "scenario": "river",
+            "revision": 1,
+            "action": "link",
+            "month": "2026-11"
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "robin",
+              "name": "Robin brokerage",
+              "institution": "Example",
+              "kind": "brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "asOf": "2026-11-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "251.25"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "wren",
+              "name": "Wren brokerage",
+              "institution": "Example",
+              "kind": "brokerage",
+              "owners": [
+                "Wren"
+              ],
+              "asOf": "2026-11-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "399.75"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "input": {
+        "scenario": "river",
+        "accountIds": [
+          "robin",
+          "wren"
+        ],
+        "months": 2
+      },
+      "command": [
+        "ops",
+        "forecast-with-accounts"
+      ],
+      "cases": [
+        {
+          "id": "both",
+          "changes": {},
+          "expected": {
+            "/rows/0/cash/amount": "1349.50",
+            "/rows/0/netWorth/amount": "2000.50",
+            "/sourceVersion/scenarioRevision": 2,
+            "/sourceVersion/accountRevisions": {
+              "robin": 1,
+              "wren": 1
+            }
+          }
+        },
+        {
+          "id": "robin",
+          "changes": {
+            "/accountIds": [
+              "robin"
+            ]
+          },
+          "expected": {
+            "/rows/0/cash/amount": "1349.50",
+            "/rows/0/netWorth/amount": "1600.75",
+            "/sourceVersion/accountRevisions": {
+              "robin": 1
+            }
           }
         }
       ]

@@ -211,11 +211,11 @@ func (h *Household) ForecastWithReceipt(ctx context.Context, scenario string, mo
 // ForecastWithAccountsReceipt freezes the same snapshot and account selection as ForecastWithAccounts.
 func (h *Household) ForecastWithAccountsReceipt(ctx context.Context, q InventoryForecastRequest) (ForecastReceipt, error) {
 	var evidence invest.MarketEvidence
-	inputs, sources, cash, err := h.inventoryInputs(ctx, q, &evidence)
+	inputs, result, err := h.inventoryInputs(ctx, q, &evidence)
 	if err != nil {
 		return ForecastReceipt{}, err
 	}
-	return makeForecastReceipt(ctx, inputs, q.Months, evidence, sources, cash)
+	return makeForecastReceipt(ctx, inputs, q.Months, evidence, result.Sources, result.BudgetCashSource)
 }
 
 func makeForecastReceipt(ctx context.Context, inputs invest.ForecastInputs, months int, evidence invest.MarketEvidence, sources []InventoryForecastSource, cash *ForecastBudgetSource) (ForecastReceipt, error) {

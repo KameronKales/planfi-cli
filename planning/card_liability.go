@@ -2,6 +2,8 @@ package planning
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -83,8 +85,13 @@ func applyCardLiabilities(ctx context.Context, tx household.Reader, plan *Plan, 
 			return nil, fail("create one modeled debt with the card destination as its name and supply its rate and payment")
 		}
 		plan.Debts[target].Balance = debt
-		// Completed receipts are immutable and identified by destination and date.
-		sources = append(sources, InventoryForecastSource{Kind: "reconciled-card", AccountID: card.Destination, AsOf: card.Date, Amount: debt, Target: fmt.Sprintf("/debts/%d/balance", target)})
+		// Bind the actual reconciled entries as well as the statement date and balance.
+		encoded, err := json.Marshal(receipt)
+		if err != nil {
+			return nil, err
+		}
+		revision := fmt.Sprintf("sha256:%x", sha256.Sum256(encoded))
+		sources = append(sources, InventoryForecastSource{Kind: "reconciled-card", ReconciliationRevision: revision, AccountID: card.Destination, AsOf: card.Date, Amount: debt, Target: fmt.Sprintf("/debts/%d/balance", target)})
 	}
 	return sources, nil
 }

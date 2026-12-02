@@ -1,11 +1,13 @@
 package planning
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
@@ -16,23 +18,25 @@ import (
 // InventoryForecastRequest selects dated inventory balances as opening amounts
 // for one projection of a saved scenario. The selection is not persisted.
 type InventoryForecastRequest struct {
-	CardLiabilities   []CardLiabilitySelection `json:"cardLiabilities,omitempty"`
-	Scenario          string                   `json:"scenario"`
-	AccountIDs        []string                 `json:"accountIds,omitempty"`
-	ExpectedRevisions map[string]int64         `json:"expectedRevisions,omitempty"`
-	Months            int                      `json:"months"`
+	CardLiabilities       []CardLiabilitySelection `json:"cardLiabilities,omitempty"`
+	Scenario              string                   `json:"scenario"`
+	AccountIDs            []string                 `json:"accountIds,omitempty"`
+	ExpectedRevisions     map[string]int64         `json:"expectedRevisions,omitempty"`
+	Months                int                      `json:"months"`
+	ExpectedSourceVersion *ForecastSourceVersion   `json:"expectedSourceVersion,omitempty"`
 }
 
 // InventoryForecastSource identifies the exact statement balance used at a
 // JSON Pointer into the effective planning document.
 type InventoryForecastSource struct {
-	Kind      string `json:"kind,omitempty"`
-	AccountID string `json:"accountId"`
-	Employer  string `json:"employer,omitempty"`
-	AsOf      string `json:"asOf"`
-	Revision  int64  `json:"revision"`
-	Amount    USD    `json:"amount"`
-	Target    string `json:"target"`
+	ReconciliationRevision string `json:"reconciliationRevision,omitempty"`
+	Kind                   string `json:"kind,omitempty"`
+	AccountID              string `json:"accountId"`
+	Employer               string `json:"employer,omitempty"`
+	AsOf                   string `json:"asOf"`
+	Revision               int64  `json:"revision"`
+	Amount                 USD    `json:"amount"`
+	Target                 string `json:"target"`
 }
 
 // ForecastBudgetSource identifies the effective linked or copied cash observation.
@@ -45,7 +49,19 @@ type ForecastBudgetSource struct {
 	Revision string `json:"revision"`
 }
 
+// ForecastSourceVersion identifies the scenario, effective Budget observation and
+// selected statement revisions for this household. Pass it back unchanged to
+// accept a fresh calculation only while those sources still match a prior preview.
+type ForecastSourceVersion struct {
+	ContentDigest      string           `json:"contentDigest"`
+	Scenario           string           `json:"scenario"`
+	ScenarioRevision   int64            `json:"scenarioRevision"`
+	BudgetCashRevision string           `json:"budgetCashRevision"` // Empty when the scenario uses its own cash.
+	AccountRevisions   map[string]int64 `json:"accountRevisions"`
+}
+
 type InventoryForecastResult struct {
+	SourceVersion    ForecastSourceVersion     `json:"sourceVersion"`
 	BudgetCashSource *ForecastBudgetSource     `json:"budgetCashSource,omitempty"`
 	Scenario         string                    `json:"scenario"`
 	ScenarioRevision int64                     `json:"scenarioRevision"`
@@ -58,7 +74,7 @@ type InventoryForecastResult struct {
 // statements collectively replace the opening stock balance. An IRA statement
 // replaces only its corresponding modeled account's prior December balance.
 func (h *Household) ForecastWithAccounts(ctx context.Context, q InventoryForecastRequest) (InventoryForecastResult, error) {
-	inputs, sources, cash, err := h.inventoryInputs(ctx, q, nil)
+	inputs, result, err := h.inventoryInputs(ctx, q, nil)
 	if err != nil {
 		return InventoryForecastResult{}, err
 	}
@@ -66,19 +82,40 @@ func (h *Household) ForecastWithAccounts(ctx context.Context, q InventoryForecas
 	if err != nil {
 		return InventoryForecastResult{}, err
 	}
-	return InventoryForecastResult{Scenario: inputs.Scenario.ID, ScenarioRevision: inputs.Scenario.Revision,
-		Sources: sources, BudgetCashSource: cash, Rows: rows}, nil
+	result.Rows = rows
+	return result, nil
 }
 
-func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequest, evidence *invest.MarketEvidence) (invest.ForecastInputs, []InventoryForecastSource, *ForecastBudgetSource, error) {
+// Canonicalize selection order so presenting the same statements in another
+// order has no effect. Bind their amounts as well as their local revisions.
+func forecastContentDigest(plan json.RawMessage, selected []InventoryForecastSource) (string, error) {
+	sources := slices.Clone(selected)
+	slices.SortFunc(sources, func(a, b InventoryForecastSource) int {
+		if c := cmp.Compare(a.AccountID, b.AccountID); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Target, b.Target)
+	})
+	encoded, err := json.Marshal(struct {
+		Plan    json.RawMessage
+		Sources []InventoryForecastSource
+	}{plan, sources})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("sha256:%x", sha256.Sum256(encoded)), nil
+}
+
+func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequest, evidence *invest.MarketEvidence) (invest.ForecastInputs, InventoryForecastResult, error) {
+	var result InventoryForecastResult
 	if err := validScenarioID(q.Scenario); err != nil {
-		return invest.ForecastInputs{}, nil, nil, contractjson.At("scenario", err)
+		return invest.ForecastInputs{}, result, contractjson.At("scenario", err)
 	}
 	if err := validateMonths(q.Months); err != nil {
-		return invest.ForecastInputs{}, nil, nil, err
+		return invest.ForecastInputs{}, result, err
 	}
 	if len(q.AccountIDs) == 0 && len(q.CardLiabilities) == 0 {
-		return invest.ForecastInputs{}, nil, nil, contractjson.At("accountIds", errors.New("select at least one inventory account ID or reconciled card liability"))
+		return invest.ForecastInputs{}, result, contractjson.At("accountIds", errors.New("select at least one inventory account ID or reconciled card liability"))
 	}
 	var sources []InventoryForecastSource
 	var cash *ForecastBudgetSource
@@ -91,12 +128,34 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 		if err != nil {
 			return inputs, err
 		}
-		sources, err = applyInventorySelection(ctx, tx, &plan, q.AccountIDs, q.ExpectedRevisions)
+		var cashRevision string
+		if obs := invest.EffectiveBudgetCash(inputs.Scenario.Input); obs != nil {
+			encoded, err := json.Marshal(obs)
+			if err != nil {
+				return inputs, err
+			}
+			cashRevision = fmt.Sprintf("sha256:%x", sha256.Sum256(encoded))
+			cash = &ForecastBudgetSource{Selector: obs.Selector, Kind: obs.Kind, AsOf: obs.AsOf, Amount: USDFromCents(obs.Cents), Revision: cashRevision}
+		}
+		if v := q.ExpectedSourceVersion; v != nil {
+			switch {
+			case v.Scenario != inputs.Scenario.ID || v.ScenarioRevision != inputs.Scenario.Revision:
+				return inputs, staleForecastSource("scenario")
+			case v.BudgetCashRevision != cashRevision:
+				return inputs, staleForecastSource("effective Budget cash")
+			case len(v.AccountRevisions) != len(q.AccountIDs):
+				return inputs, staleForecastSource("account selection")
+			}
+		}
+		sources, err = applyInventorySelection(ctx, tx, &plan, q)
 		if err != nil {
 			return inputs, err
 		}
 		if len(q.CardLiabilities) > 0 {
 			selected, err := applyCardLiabilities(ctx, tx, &plan, q.CardLiabilities)
+			if err != nil && q.ExpectedSourceVersion != nil && ctx.Err() == nil && errors.Is(err, ErrInvalidInput) {
+				return inputs, fmt.Errorf("%w: %s", staleForecastSource("card statement"), err)
+			}
 			if err != nil {
 				return inputs, err
 			}
@@ -105,14 +164,13 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 			}
 			sources = append(sources, selected...)
 		}
-		obs := invest.EffectiveBudgetCash(inputs.Scenario.Input)
-		if len(q.CardLiabilities) > 0 && obs == nil {
+		if len(q.CardLiabilities) > 0 && cash == nil {
 			return inputs, errors.New("select dated Budget cash before forecasting reconciled card liabilities")
 		}
-		if obs != nil {
-			cutoff := obs.AsOf
-			if obs.Kind == "opening" {
-				day, err := time.Parse(time.DateOnly, obs.AsOf)
+		if cash != nil {
+			cutoff := cash.AsOf
+			if cash.Kind == "opening" {
+				day, err := time.Parse(time.DateOnly, cash.AsOf)
 				if err != nil {
 					return inputs, err
 				}
@@ -122,26 +180,44 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 				return inputs, atItem("cardLiabilities", 0, fmt.Errorf("card closes on %s but the selected Budget cash closes on %s", sources[0].AsOf, cutoff))
 			}
 			if cutoff != sources[0].AsOf {
-				return inputs, atItem("accountIds", 0, fmt.Errorf("account %q closes on %s; Budget %s cash (%s) is dated %s. Select a statement at the same close (%s) or change the Budget selection", sources[0].AccountID, sources[0].AsOf, obs.Kind, obs.Selector, obs.AsOf, cutoff))
+				return inputs, atItem("accountIds", 0, fmt.Errorf("account %q closes on %s; Budget %s cash (%s) is dated %s. Select a statement at the same close (%s) or change the Budget selection", sources[0].AccountID, sources[0].AsOf, cash.Kind, cash.Selector, cash.AsOf, cutoff))
 			}
-			encoded, err := json.Marshal(obs)
-			if err != nil {
-				return inputs, err
-			}
-			cash = &ForecastBudgetSource{Selector: obs.Selector, Kind: obs.Kind, AsOf: obs.AsOf, Amount: USDFromCents(obs.Cents), Revision: fmt.Sprintf("sha256:%x", sha256.Sum256(encoded))}
 		}
 		inputs.Scenario.Input, err = plan.engineDocument()
-		return inputs, err
+		if err != nil {
+			return inputs, err
+		}
+		digest, err := forecastContentDigest(inputs.Scenario.Input, sources)
+		if err != nil {
+			return inputs, err
+		}
+		if v := q.ExpectedSourceVersion; v != nil && v.ContentDigest != digest {
+			return inputs, staleForecastSource("scenario or selected statement contents")
+		}
+		version := ForecastSourceVersion{Scenario: inputs.Scenario.ID, ScenarioRevision: inputs.Scenario.Revision,
+			ContentDigest: digest, BudgetCashRevision: cashRevision, AccountRevisions: make(map[string]int64, len(sources))}
+		for _, source := range sources {
+			if source.Kind == "reconciled-card" {
+				continue
+			}
+			version.AccountRevisions[source.AccountID] = source.Revision
+		}
+		result = InventoryForecastResult{SourceVersion: version, Scenario: version.Scenario, ScenarioRevision: version.ScenarioRevision, Sources: sources, BudgetCashSource: cash}
+		return inputs, nil
 	})
-	return inputs, sources, cash, err
+	return inputs, result, err
 }
 
-func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, ids []string, revisions map[string]int64) ([]InventoryForecastSource, error) {
-	seen := make(map[string]bool, len(ids))
-	sources := make([]InventoryForecastSource, 0, len(ids))
+func staleForecastSource(source string) error {
+	return fmt.Errorf("%w: %s differs from the reviewed forecast. Refresh the forecast and review its sourceVersion before accepting it", ErrRevisionConflict, source)
+}
+
+func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, q InventoryForecastRequest) ([]InventoryForecastSource, error) {
+	seen := make(map[string]bool, len(q.AccountIDs))
+	sources := make([]InventoryForecastSource, 0, len(q.AccountIDs))
 	var brokerage USD
 	const stockTarget = "/stocks/initialValue"
-	for i, id := range ids {
+	for i, id := range q.AccountIDs {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -149,11 +225,19 @@ func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, 
 			return nil, atItem("accountIds", i, fmt.Errorf("account %q selected twice", id))
 		}
 		seen[id] = true
+		if v := q.ExpectedSourceVersion; v != nil {
+			if _, selected := v.AccountRevisions[id]; !selected {
+				return nil, staleForecastSource("account selection")
+			}
+		}
 		detail, err := readInvestmentAccount(tx, id)
 		if err != nil {
 			return nil, atItem("accountIds", i, fmt.Errorf("read account %q: %w", id, err))
 		}
-		if rev, ok := revisions[id]; ok && rev != detail.Revision {
+		if v := q.ExpectedSourceVersion; v != nil && v.AccountRevisions[id] != detail.Revision {
+			return nil, staleForecastSource(fmt.Sprintf("investment account %q", id))
+		}
+		if rev, ok := q.ExpectedRevisions[id]; ok && rev != detail.Revision {
 			return nil, contractjson.At("expectedRevisions", fmt.Errorf("account %q has revision %d; review its current statement", id, detail.Revision))
 		}
 		a := detail.Account
@@ -177,7 +261,7 @@ func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, 
 		}
 		sources = append(sources, InventoryForecastSource{AccountID: id, Employer: a.Employer, AsOf: a.AsOf, Revision: detail.Revision, Amount: amount, Target: target})
 	}
-	for id := range revisions {
+	for id := range q.ExpectedRevisions {
 		if !seen[id] {
 			return nil, contractjson.At("expectedRevisions", fmt.Errorf("account %q is not selected", id))
 		}
