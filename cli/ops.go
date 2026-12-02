@@ -315,7 +315,7 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return scenarioRevisionRequest{q.Scenario, 1}, err
 		})
 	default:
-		return nil, unknownOperation(op)
+		return nil, unknownOperation(op, "planfi ops")
 	}
 }
 
@@ -331,7 +331,7 @@ func operationHelp(name string, out io.Writer) error {
 	}
 	op, ok := findOperation(name)
 	if !ok {
-		return unknownOperation(name)
+		return unknownOperation(name, "planfi help ops")
 	}
 	if name == "use-budget-cash" {
 		if _, err := io.WriteString(out, `Usage: planfi --db TARGET ops use-budget-cash [REQUEST.json|-]
@@ -417,7 +417,7 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 		return enc.Encode(samples.ForecastExamples())
 	}
 	if _, found := findOperation(args[0]); !found {
-		return unknownOperation(args[0])
+		return unknownOperation(args[0], "planfi ops")
 	}
 	if len(args) > 2 {
 		return contractjson.Invalid(fmt.Errorf("usage: planfi ops %s [REQUEST.json|-]; supply one input", args[0]))

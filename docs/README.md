@@ -81,3 +81,7 @@ Follow a single cash balance through a Budget forecast, an Invest scenario and a
 [Verify six worked financial cases](financial-cases.md) · [Try the developer integration exercise](developer-trial.md)
 
 Developers can use the [scenario guide](scenario-guide.md) to choose an operation, inspect its machine-readable contract and validate a plan before forecasting. Run `planfi guide scenario-guide` to read it offline.
+
+### Recover from an unfamiliar command name
+
+A close spelling such as `planfi invest calculate tax-lot` suggests `planfi invest calculate tax-lots`. You decide whether to run the suggestion. For the full working example, run `planfi invest example tax-lots | planfi --json invest calculate tax-lots -`. Specialist calculators appear in `planfi invest calculators`. Typed application operations such as `investment-target` appear in `planfi ops catalog`. Run `planfi help ops investment-target` to get its example and schema command.

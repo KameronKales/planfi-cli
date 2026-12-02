@@ -132,6 +132,8 @@ internal/budget/start.go
 internal/budget/store.go
 internal/budget/transfer.go
 internal/cli/mode.go
+internal/cli/suggest.go
+internal/cli/suggest_test.go
 internal/contractjson/field.go
 internal/contractjson/object.go
 internal/invest/accounts.go

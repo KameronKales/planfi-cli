@@ -65,6 +65,25 @@ var usage = func() string {
 	return b.String()
 }()
 
+func unknownInvestCommand(name string) error {
+	names := make([]string, 0, len(helpEntries))
+	for _, entry := range helpEntries {
+		cmd, _, _ := strings.Cut(entry.syntax, " ")
+		names = append(names, cmd)
+	}
+	return cli.UnknownName("Invest command", name, "planfi invest", names, "planfi invest help")
+}
+
+func unknownCalculator(name, command string) error {
+	switch name {
+	case "investment-target":
+		return errors.New("investment-target is a typed operation. Try: planfi invest example investment-target | planfi --json ops investment-target")
+	case "plan":
+		return errors.New("plan is a household forecast input. Try: planfi invest example plan | planfi --json ops forecast")
+	}
+	return cli.UnknownName("calculator", name, "planfi invest "+command, validation.CalculatorNames(), "planfi invest calculators")
+}
+
 func printHelp(command string, out io.Writer) error {
 	if command == "" {
 		_, err := io.WriteString(out, usage)
@@ -77,7 +96,7 @@ func printHelp(command string, out io.Writer) error {
 			return err
 		}
 	}
-	return fmt.Errorf("unknown Invest command %q; run planfi invest help", command)
+	return unknownInvestCommand(command)
 }
 
 type model struct {
@@ -315,7 +334,7 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 		})
 	case "example", "calculate", "routine", "routines", "backtest":
 	default:
-		return nil, fmt.Errorf("unknown command %q (use planfi invest help)", cmd)
+		return nil, unknownInvestCommand(cmd)
 	}
 	switch cmd {
 	case "calculate", "routine", "forecast", "backtest":
@@ -384,21 +403,24 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 		}
 		input, ok := inputs[args[0]]
 		if !ok {
-			return nil, fmt.Errorf("unknown calculator %q", args[0])
+			return nil, unknownCalculator(args[0], "example")
 		}
 		return planwire.CalculatorPlan(args[0], input, planwire.FromEngine)
 	}
 	name := ""
 	if cmd == "calculate" || cmd == "routine" {
 		if len(args) == 0 {
-			return nil, fmt.Errorf("%s requires a name", cmd)
+			if cmd == "calculate" {
+				return nil, errors.New("choose a calculator from planfi invest calculators; try planfi invest example emergency-fund | planfi --json invest calculate emergency-fund -")
+			}
+			return nil, errors.New("choose a routine from planfi invest routines")
 		}
 		name, args = args[0], args[1:]
 		if rentalLocation != "" && name != "str-calculator" {
 			return nil, errors.New("-rental-location applies to str-calculator")
 		}
 		if cmd == "calculate" && !validation.IsCalculator(name) {
-			return nil, fmt.Errorf("unknown calculator %q", name)
+			return nil, unknownCalculator(name, "calculate")
 		}
 	}
 	var h engine.History
