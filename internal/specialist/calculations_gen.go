@@ -5072,7 +5072,14 @@ func (ctx *evaluation) nua_employer_stock_analyzeNua(arguments ...value) value {
 	_ = v_ltcgTaxOnNua
 	var v_niitOnNua value = func() value {
 		if truth(v_applyNIIT) {
-			return call(ctx.federal_tax_niitTax, v_ltGain, add(v_ord, v_ltGain), v_status)
+			// The qualified-plan NUA realized on sale enters MAGI, but only the
+			// appreciation after distribution is net investment income.
+			otherMAGI := number(coalesce(readProperty(v_parsed, "otherSaleYearMagi"), func() value { return v_ord }))
+			if number(v_holdYears) == 0 {
+				otherMAGI += number(v_costBasis)
+			}
+			investmentGain := min(number(v_ltGain), max(0, number(v_saleValue)-number(v_fmv)))
+			return call(ctx.federal_tax_niitTax, investmentGain, otherMAGI+number(v_ltGain), v_status)
 		}
 		return float64(0)
 	}()
