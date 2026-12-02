@@ -5256,6 +5256,18 @@
           "omit": [
             "/plan/householdRmd/conversions"
           ]
+        },
+        {
+          "id": "2027-published-cliff",
+          "changes": {
+            "/plan/householdRmd/medicareSurcharges/historicalIncome/1/magi/amount": "112001"
+          },
+          "expected": {
+            "/13/medicarePremiums/beneficiaries/0/tableEdition": "CMS_2027",
+            "/13/medicarePremiums/beneficiaries/0/partB/amount": "83.70",
+            "/13/medicarePremiums/beneficiaries/0/partD/amount": "15.40",
+            "/13/medicarePremiums/due/amount": "99.10"
+          }
         }
       ]
     }

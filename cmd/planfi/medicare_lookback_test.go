@@ -164,3 +164,37 @@ func TestMedicareInvalidLookback(t *testing.T) {
 		}
 	}
 }
+
+func TestMedicareMAGIIncludesTaxableSocialSecurityAndInterest(t *testing.T) {
+	p := medicarePlan(t)
+	// $90,600 ordinary income + $1,000 interest + 85% of $24,000 benefits
+	// puts the single return at $112,000. Only the converted $1 crosses the cliff.
+	raw, err := os.ReadFile("../../examples/social-security-tax.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var social struct{ Plan planning.Plan }
+	if err = json.Unmarshal(raw, &social); err != nil {
+		t.Fatal(err)
+	}
+	p.SocialSecurity = social.Plan.SocialSecurity
+	p.HouseholdRMD.IncomeTaxFunding = social.Plan.HouseholdRMD.IncomeTaxFunding
+	p.HouseholdRMD.OtherOrdinaryIncome = planning.USDFromCents(9060000)
+	p.HouseholdRMD.IncomeTaxFunding.SocialSecurityTax.AnnualTaxExemptInterest = planning.USDFromCents(100000)
+	for _, x := range []struct {
+		convert       bool
+		magi, premium int64
+	}{{true, 11200100, 9910}, {false, 11200000, 0}} {
+		if !x.convert {
+			p.HouseholdRMD.Conversions = nil
+		}
+		r, err := planning.Forecast(t.Context(), p, 25)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := r[25].MedicarePremiums
+		if got.Beneficiaries[0].MAGI.Cents() != x.magi || got.Due.Cents() != x.premium {
+			t.Fatalf("conversion=%v: %+v", x.convert, got)
+		}
+	}
+}
