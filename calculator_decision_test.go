@@ -71,3 +71,19 @@ func TestCalculatorDecisionFixtures(t *testing.T) {
 		})
 	}
 }
+
+func TestInvalidEmployerStockSeparationYear(t *testing.T) {
+	for _, input := range []string{`{"ageInSeparationYear":55,"separatedFromService":false}`, `{"ageInSeparationYear":60}`, `{"ageInSeparationYear":54.5}`} {
+		q := map[string]any{"filingStatus": "single", "ordinaryTaxableIncomeThisYear": 0, "costBasis": 10000, "currentMarketValue": 20000, "ageAtDistribution": 57, "expectedHoldYears": 0}
+		if err := json.Unmarshal([]byte(input), &q); err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := (History{}).Calculate("nua-employer-stock", b); err == nil {
+			t.Fatal("accepted incompatible separation year", input)
+		}
+	}
+}
