@@ -342,3 +342,7 @@ Enter the published 120% federal mid-term rates for each of the two months befor
 ## Estimate EE bond accrual and early redemption separately
 
 For an electronic fixed-rate Series EE bond issued since May 2005, enter its issue rate. Interest compounds semiannually. Redemption before five years forfeits the last three months. Treasury guarantees doubling at 20 years and interest stops at 30. An optional extension rate can model a change after original maturity. At a 2% issue rate, the $12.50 base unit reaches $12.76 after one year and $12.69 after the redemption penalty. A $1,000 purchase therefore accrues to $1,020.80 and can be redeemed for $1,015.20. Run `planfi invest fields cash-ladder` for the input contract.
+
+## Measure the spending floor across the entire bond ladder
+
+Annual real floor is the minimum purchasing power covered in every modeled year by inflation-protected rungs held to maturity. A nominal-only year contributes zero to that contractual floor. First-year planned spending and the share of spending covered by TIPS are separate outputs. A two-year TIPS schedule of $60,000 then $10,000 secures $10,000 each year. With a $70,000 cost and 4% withdrawal assumption, the comparison uses $10,000 divided by $2,800. Run `planfi invest fields bond-ladder` for the input contract.

@@ -2082,6 +2082,88 @@
           }
         }
       ]
+    },
+    {
+      "id": "calculator-audit-bond-floor",
+      "kind": "model_assumption",
+      "edition": "2026 planning edition",
+      "scope": "Synthetic US household",
+      "authority": [
+        "The synthetic household inputs and the cash-flow convention in this case."
+      ],
+      "assumptions": "Annual real floor is the minimum purchasing power covered in every modeled year by inflation-protected rungs held to maturity. A nominal-only year contributes zero to that contractual floor. First-year planned spending and the share of spending covered by TIPS are separate outputs.",
+      "units": "USD, years or months as labeled; reported precision",
+      "derivation": "A two-year TIPS schedule of $60,000 then $10,000 secures $10,000 each year. With a $70,000 cost and 4% withdrawal assumption, the comparison uses $10,000 divided by $2,800.",
+      "command": [
+        "invest",
+        "calculate",
+        "bond-ladder",
+        "-"
+      ],
+      "input": {
+        "ladderType": "tips",
+        "annualSpend": 60000,
+        "years": 2,
+        "spendSchedule": [
+          60000,
+          10000
+        ],
+        "realYield": 0
+      },
+      "cases": [
+        {
+          "id": "decreasing",
+          "changes": {},
+          "expected": {
+            "/coverage/annualRealFloor": 10000,
+            "/coverage/firstYearPlannedSpend": 60000,
+            "/vsMarketDraw/floorCoversPctOfSwr": 3.5714285714285716
+          }
+        },
+        {
+          "id": "increasing",
+          "changes": {
+            "/spendSchedule": [
+              10000,
+              60000
+            ]
+          },
+          "expected": {
+            "/coverage/annualRealFloor": 10000
+          }
+        },
+        {
+          "id": "level",
+          "changes": {
+            "/spendSchedule": [
+              20000,
+              20000
+            ]
+          },
+          "expected": {
+            "/coverage/annualRealFloor": 20000
+          }
+        },
+        {
+          "id": "mixed",
+          "changes": {
+            "/ladderType": "mixed"
+          },
+          "expected": {
+            "/coverage/annualRealFloor": 0,
+            "/vsMarketDraw/floorCoversPctOfSwr": 0
+          }
+        },
+        {
+          "id": "nominal",
+          "changes": {
+            "/ladderType": "nominal"
+          },
+          "expected": {
+            "/coverage/annualRealFloor": 0
+          }
+        }
+      ]
     }
   ]
 }
