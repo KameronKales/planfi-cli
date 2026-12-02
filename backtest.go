@@ -25,11 +25,12 @@ type History struct {
 }
 
 type BacktestOptions struct {
-	IncludeMaxSafeSpending bool     `json:"includeMaxSafeSpending"`
-	ScenarioCount          *int     `json:"scenarioCount,omitempty"`
-	EquityAllocation       *float64 `json:"equityAllocation,omitempty"`
-	AnnualFee              float64  `json:"annualFee"`
-	CashFraction           float64  `json:"cashFraction"`
+	IncludeMaxSafeSpending   bool     `json:"includeMaxSafeSpending"`
+	SafeSpendingFundingShare *float64 `json:"safeSpendingFundingShare,omitempty"`
+	ScenarioCount            *int     `json:"scenarioCount,omitempty"`
+	EquityAllocation         *float64 `json:"equityAllocation,omitempty"`
+	AnnualFee                float64  `json:"annualFee"`
+	CashFraction             float64  `json:"cashFraction"`
 }
 
 type BacktestInput struct {
@@ -58,6 +59,7 @@ type Scenario struct {
 }
 
 type BacktestResult struct {
+	SafeSpendingFundingShare  float64    `json:"safeSpendingFundingShare,omitempty"`
 	WorstMarketDrawdown       float64    `json:"worstMarketDrawdown"`
 	RequestedMonths           int        `json:"requestedMonths"`
 	HardestWindow             Scenario   `json:"hardestWindow"`
@@ -151,13 +153,17 @@ func runWindow(factors []float64, start int, balance, monthlySpend float64, mont
 }
 
 func safeSpending(factors []float64, balance float64, months, windows int) float64 {
-	return safeSpendingContext(context.Background(), factors, balance, months, windows)
+	return safeSpendingContext(context.Background(), factors, balance, months, windows, .95)
 }
 
 // A canceled computation is discarded by backtest before returning a result.
-func safeSpendingContext(ctx context.Context, factors []float64, balance float64, months, windows int) float64 {
+func safeSpendingContext(ctx context.Context, factors []float64, balance float64, months, windows int, share float64) float64 {
 	if balance <= 0 {
 		return 0
+	}
+	needed := int(math.Round(float64(windows) * share))
+	if float64(needed)/float64(windows) < share {
+		needed++
 	}
 	passes := func(spend float64) bool {
 		survivors := 0
@@ -169,10 +175,10 @@ func safeSpendingContext(ctx context.Context, factors []float64, balance float64
 			if ok {
 				survivors++
 			}
-			if float64(survivors)/float64(windows) >= 0.95 {
+			if survivors >= needed {
 				return true
 			}
-			if float64(survivors+windows-i-1)/float64(windows) < 0.95 {
+			if survivors+windows-i-1 < needed {
 				return false
 			}
 		}
@@ -196,7 +202,7 @@ func safeSpendingContext(ctx context.Context, factors []float64, balance float64
 		limits[start] = balance / sum * 12
 	}
 	sort.Float64s(limits)
-	candidate := math.Floor(limits[windows-int(math.Ceil(float64(windows)*0.95))])
+	candidate := math.Floor(limits[windows-needed])
 	if candidate >= 0 && candidate < maxSafe && passes(candidate) && !passes(candidate+1) {
 		return candidate
 	}
@@ -242,6 +248,13 @@ func (h History) backtest(ctx context.Context, input BacktestInput) (*BacktestRe
 	}
 	if input.Options.ScenarioCount != nil && *input.Options.ScenarioCount <= 0 {
 		return nil, fmt.Errorf("scenarioCount must be at least 1")
+	}
+	share := .95
+	if input.Options.SafeSpendingFundingShare != nil {
+		share = *input.Options.SafeSpendingFundingShare
+		if !(share > 0 && share <= 1) {
+			return nil, fmt.Errorf("safeSpendingFundingShare must be greater than 0 and at most 1")
+		}
 	}
 	life := 90.0
 	if input.LifeExpectancy != nil {
@@ -338,7 +351,8 @@ func (h History) backtest(ctx context.Context, input BacktestInput) (*BacktestRe
 	result.Confidence95Years = years[int(float64(count)*0.05)]
 	result.Confidence99Years = years[int(float64(count)*0.01)]
 	if input.Options.IncludeMaxSafeSpending {
-		v := safeSpendingContext(ctx, factors, input.RetirementBalance, months, windows)
+		result.SafeSpendingFundingShare = share
+		v := safeSpendingContext(ctx, factors, input.RetirementBalance, months, windows, share)
 		result.MaximumSafeAnnualSpending = &v
 	}
 	if err := ctx.Err(); err != nil {

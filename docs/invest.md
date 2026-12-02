@@ -253,3 +253,7 @@ In `invest backtest`, each scenario's `maxMarketDrawdown` is the largest fall fr
 ### Read a missed withdrawal in dollars
 
 A historical window with $250 available for three $100 monthly withdrawals funds two months and $50 of the third. It reports `firstWithdrawalShortfall: 50` and `unfundedSpending: 50`. With only $50 at the start and flat returns it reports $50 for the first shortfall and $250 unfunded over the three months. The model has no subsequent deposits. When windows fail in the same month, the larger dollar shortfall determines the hardest window.
+
+### Choose the historical funding standard
+
+Set `options.includeMaxSafeSpending` to true and `options.safeSpendingFundingShare` to 1 to find the highest whole-dollar annual spending funded in every complete observed window. The default is 0.95. The result reports the share it used. Reducing `scenarioCount` changes the displayed sample, while the spending calculation uses the full set of windows. Historical coverage describes this data and horizon.
