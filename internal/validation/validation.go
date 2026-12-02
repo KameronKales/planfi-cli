@@ -762,6 +762,9 @@ func validateHouseholdRMD(rmd, plan map[string]any, rawCash any, path string) er
 		seen[id] = true
 		destOwners[id] = owner
 	}
+	if err := validateQCDs(rmd, path, sourceOwners, ownerBirth); err != nil {
+		return err
+	}
 	if err := validateWithdrawalOrder(rmd, path, sourceOwners, destOwners, ownerBirth); err != nil {
 		return err
 	}

@@ -593,6 +593,181 @@
       ]
     },
     {
+      "id": "household-qualified-charity",
+      "kind": "statute",
+      "edition": "US federal tax 2026 / 2026.7",
+      "scope": "US, 2026 calendar year; personally owned fully pretax traditional IRA",
+      "authority": [
+        "https://www.irs.gov/publications/p590b (Qualified charitable distributions; Uniform Lifetime Table)",
+        "https://www.irs.gov/publications/p526 (qualified charities and excluded distributions)",
+        "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf (2026 inflation adjustments)",
+        "Owl 2026.11.19 with HiGHS 1.16.0, examples/benchmarks/owl/observed.json"
+      ],
+      "assumptions": "Single owner age 73, standard deduction including age additions, $55,000 annual other ordinary income and spending, no prior deductible contribution offset, eligible direct trustee payment, zero investment return.",
+      "units": "USD; account balances, tax and transfers rounded to cents",
+      "derivation": "265000 / 26.5 = 10000 RMD. Ordinary income after a $4000 gift preceding the normal payment is 55000 + 6000 = 61000. Federal tax falls from 4654 to 4174. Ending cash is 10000 + 6000 - 4174 = 11826. A payment after the full RMD sends additional IRA money directly to charity and leaves the earlier payment taxable.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 73,
+          "retirementAge": 73,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "55000.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "55000"
+            },
+            "accounts": [
+              {
+                "birthYear": 1953,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "265000.00"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "seniorDeductions": {
+              "taxpayerBirthDates": [
+                "1953-01-02"
+              ]
+            },
+            "incomeTaxFunding": {
+              "incomeBasis": "gross",
+              "annualFederalWithholding": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            },
+            "qualifiedCharitableDistributions": [
+              {
+                "id": "library-gift",
+                "sourceId": "traditional",
+                "ownerId": "Juniper",
+                "ownerBirthDate": "1953-01-02",
+                "recipient": "Town Library Foundation",
+                "date": "2026-01-01",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "4000.00"
+                },
+                "qualification": "direct_eligible_charity_no_offset"
+              }
+            ]
+          }
+        },
+        "months": 12
+      },
+      "cases": [
+        {
+          "id": "no-gift",
+          "omit": [
+            "/plan/householdRmd/qualifiedCharitableDistributions"
+          ],
+          "changes": {},
+          "expected": {
+            "/1/rmd/gross/amount": "10000.00",
+            "/1/rmd/federalTax/amount": "1200.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "3454.00",
+            "/12/cash/amount": "15346.00",
+            "/12/rmd/accountBalance/amount": "255000.00"
+          }
+        },
+        {
+          "id": "before-required-payment",
+          "changes": {},
+          "expected": {
+            "/1/rmd/qualifiedCharitablePayments/0/paidToCharity/amount": "4000.00",
+            "/1/rmd/qualifiedCharitablePayments/0/appliedToRmd/amount": "4000.00",
+            "/1/rmd/gross/amount": "6000.00",
+            "/1/rmd/federalTax/amount": "720.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "3454.00",
+            "/12/rmd/qualifiedCharitableYearMagi/amount": "61000.00",
+            "/12/cash/amount": "11826.00",
+            "/12/rmd/accountBalance/amount": "255000.00"
+          }
+        },
+        {
+          "id": "after-required-payment",
+          "changes": {
+            "/plan/householdRmd/qualifiedCharitableDistributions/0/date": "2026-01-02"
+          },
+          "expected": {
+            "/1/rmd/qualifiedCharitablePayments/0/appliedToRmd/amount": "0.00",
+            "/1/rmd/qualifiedCharitablePayments/0/beyondRmd/amount": "4000.00",
+            "/1/rmd/gross/amount": "10000.00",
+            "/12/rmd/qualifiedCharitableYearMagi/amount": "65000.00",
+            "/12/cash/amount": "15346.00",
+            "/12/rmd/accountBalance/amount": "251000.00"
+          }
+        },
+        {
+          "id": "larger-gift",
+          "changes": {
+            "/plan/householdRmd/qualifiedCharitableDistributions/0/amount/amount": "5000.00"
+          },
+          "expected": {
+            "/1/rmd/qualifiedCharitablePayments/0/paidToCharity/amount": "5000.00",
+            "/1/rmd/gross/amount": "5000.00",
+            "/1/rmd/federalTax/amount": "600.00",
+            "/12/cash/amount": "10946.00",
+            "/12/rmd/accountBalance/amount": "255000.00"
+          }
+        }
+      ]
+    },
+    {
       "id": "rmd",
       "kind": "statute",
       "edition": "Uniform Lifetime Table and 2026 federal ordinary-income brackets held fixed",

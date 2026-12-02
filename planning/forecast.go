@@ -88,13 +88,15 @@ type AccountSpendingDraw struct {
 }
 
 type DistributionFunding struct {
-	OrderedDraws          []AccountSpendingDraw `json:"orderedDraws,omitempty"`
-	IncomeTax             *OrdinaryIncomeTax    `json:"incomeTax,omitempty"`
-	RothAccounts          []RothAccountMonth    `json:"rothAccounts,omitempty"`
-	Converted             USD                   `json:"converted,omitzero"`
-	Unconverted           USD                   `json:"unconverted,omitzero"`
-	ConversionTaxFromCash USD                   `json:"conversionTaxFromCash,omitzero"`
-	Basis                 []OwnerIRABasis       `json:"basis,omitempty"`
+	QualifiedCharitablePayments []CharitablePayment   `json:"qualifiedCharitablePayments,omitempty"`
+	QualifiedCharitableYearMAGI *USD                  `json:"qualifiedCharitableYearMagi,omitempty"`
+	OrderedDraws                []AccountSpendingDraw `json:"orderedDraws,omitempty"`
+	IncomeTax                   *OrdinaryIncomeTax    `json:"incomeTax,omitempty"`
+	RothAccounts                []RothAccountMonth    `json:"rothAccounts,omitempty"`
+	Converted                   USD                   `json:"converted,omitzero"`
+	Unconverted                 USD                   `json:"unconverted,omitzero"`
+	ConversionTaxFromCash       USD                   `json:"conversionTaxFromCash,omitzero"`
+	Basis                       []OwnerIRABasis       `json:"basis,omitempty"`
 	// TaxTreatment identifies the fixed federal assumptions used in the payment year.
 	TaxTreatment string `json:"taxTreatment"`
 	// Obligations reports each elected account's amounts by distribution year.
@@ -152,7 +154,7 @@ func sameDistribution(a, b *DistributionFunding) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	if !equalIncomeTax(a.IncomeTax, b.IncomeTax) {
+	if !slices.Equal(a.QualifiedCharitablePayments, b.QualifiedCharitablePayments) || !sameGiftMAGI(a.QualifiedCharitableYearMAGI, b.QualifiedCharitableYearMAGI) || !equalIncomeTax(a.IncomeTax, b.IncomeTax) {
 		return false
 	}
 	return slices.Equal(a.OrderedDraws, b.OrderedDraws) && slices.Equal(a.RothAccounts, b.RothAccounts) && a.Converted == b.Converted && a.Unconverted == b.Unconverted && a.ConversionTaxFromCash == b.ConversionTaxFromCash && slices.Equal(a.Basis, b.Basis) && a.TaxTreatment == b.TaxTreatment && a.CalendarYear == b.CalendarYear && a.AccountBalance == b.AccountBalance &&
@@ -188,8 +190,10 @@ func (r MonthBalance) Equal(other MonthBalance) bool {
 }
 
 type forecastReportRow struct {
-	WorkplaceStateTax *rawWorkplaceState   `json:"workplaceStateTax"`
-	MedicarePremiums  *rawMedicarePremiums `json:"medicarePremiums"`
+	Gifts             []charitablePaymentRow `json:"rmdCharitablePayments"`
+	GiftYearMAGI      *float64               `json:"rmdCharitableYearMagi"`
+	WorkplaceStateTax *rawWorkplaceState     `json:"workplaceStateTax"`
+	MedicarePremiums  *rawMedicarePremiums   `json:"medicarePremiums"`
 	OrderedDraws      []struct {
 		AccountID, OwnerID, Kind string
 		Gross, FederalTax, Net   float64
@@ -284,6 +288,9 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 				funding.SocialSecurity = &ss
 			}
 			flow.IncomeTax = &funding
+		}
+		if err := row.decodeCharitablePayments(flow); err != nil {
+			return MonthBalance{}, err
 		}
 		for _, raw := range row.OrderedDraws {
 			o := AccountSpendingDraw{AccountID: raw.AccountID, OwnerID: raw.OwnerID, Kind: raw.Kind}

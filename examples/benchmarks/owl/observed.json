@@ -51,5 +51,55 @@
       0.0
     ]
   },
-  "incrementalFederalTax": 1200.0
+  "incrementalFederalTax": 1200.0,
+  "rmdNoGift": {
+    "year": 2026,
+    "otherIncome": 55000.0,
+    "conversion": 0.0,
+    "magi": 65000.0,
+    "taxableOrdinaryIncome": 40850.0,
+    "deduction": 24150.0,
+    "federalOrdinaryIncomeTax": 4654.0,
+    "spending": 55000.0,
+    "openingBalances": [
+      10000.0,
+      265000.0,
+      0.0
+    ],
+    "endingBalances": [
+      15346.0,
+      255000.0,
+      0.0
+    ],
+    "withdrawals": [
+      0.0,
+      10000.0,
+      0.0
+    ]
+  },
+  "rmdWithGift": {
+    "year": 2026,
+    "otherIncome": 55000.0,
+    "conversion": 0.0,
+    "magi": 61000.0,
+    "taxableOrdinaryIncome": 36850.0,
+    "deduction": 24150.0,
+    "federalOrdinaryIncomeTax": 4174.0,
+    "spending": 55000.0,
+    "openingBalances": [
+      10000.0,
+      265000.0,
+      0.0
+    ],
+    "endingBalances": [
+      11826.0,
+      255000.0,
+      0.0
+    ],
+    "withdrawals": [
+      0.0,
+      6000.0,
+      0.0
+    ]
+  }
 }

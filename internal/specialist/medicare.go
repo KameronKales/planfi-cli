@@ -50,12 +50,14 @@ func newMedicareLookback(cfg value) *medicareLookback {
 	return p
 }
 
-// Actual prior returns and modeled filing-unit income share the same lookback.
-// Only the taxable portion of retirement distributions enters MAGI.
-func (p *medicareLookback) record(year int, status value, grossOrdinary, taxableDistributions float64) {
+// The QCD ledger and a future premium use the same modeled filing-unit MAGI.
+func (p *medicareLookback) record(year int, status value, grossOrdinary, taxableDistributions float64) float64 {
+	magi := grossOrdinary + taxableDistributions
 	if p != nil {
-		p.income[year] = medicareIncome{status: text(status), magi: quotedCents(grossOrdinary + taxableDistributions + p.additional[year])}
+		magi += p.additional[year]
+		p.income[year] = medicareIncome{status: text(status), magi: quotedCents(magi)}
 	}
+	return quotedCents(magi)
 }
 
 func (p *medicareLookback) price(year, month int) medicareMonth {

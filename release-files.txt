@@ -379,3 +379,8 @@ cmd/planfi/card_register_test.go
 planning/card_liability.go
 examples/benchmarks/gnucash/card-observed.json
 examples/benchmarks/gnucash/card-register.py
+cmd/planfi/qualified_charity_test.go
+examples/qualified-charitable-distribution.json
+internal/specialist/qualified_charity.go
+internal/validation/qualified_charity.go
+planning/qualified_charity.go

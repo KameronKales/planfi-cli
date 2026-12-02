@@ -75,3 +75,4 @@ __pycache__/
 !/examples/card-register.json
 !/examples/card-register-60.json
 !/examples/benchmarks/gnucash/card-observed.json
+!/examples/qualified-charitable-distribution.json
