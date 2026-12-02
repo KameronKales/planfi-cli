@@ -310,3 +310,46 @@ func TestBondLadderSummaries(t *testing.T) {
 		}
 	})
 }
+
+func TestHistoricalAssetFee(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		first, cash, fee, want float64
+		months                 int
+	}{
+		{"flat", 0, 0, .01, 9900, 12}, {"total equity loss", -1, .2, .01, 2000, 1}, {"cash only", -.8, 1, .8, 10000, 12}, {"full fee", .5, 0, 1, 0, 1}, {"zero fee", .10, 0, 0, 11000, 12},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := isolatedCLI(t)
+			returns := make([]float64, tc.months)
+			returns[0] = tc.first
+			h := engine.History{MonthlyReturns: returns, YearlyDates: []string{"2000-01"}}
+			life := 65 + float64(tc.months)/12
+			q := engine.BacktestInput{RetirementBalance: 10000, CurrentAge: 65, LifeExpectancy: &life, Options: engine.BacktestOptions{AnnualFee: tc.fee, CashFraction: tc.cash}}
+			got, err := h.BacktestJSON(q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			market, _ := json.Marshal(h)
+			path := c.write("fee.json", string(market))
+			input, _ := json.Marshal(q)
+			var report engine.BacktestResult
+			if err := json.Unmarshal(operationResult(t, c, string(input), "invest", "backtest", "-market", path, "-"), &report); err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range []*engine.BacktestResult{got.(*engine.BacktestResult), &report} {
+				if math.Abs(r.HardestWindow.EndingReserve-tc.want) > 1e-7 {
+					t.Fatal(r.HardestWindow)
+				}
+			}
+			q.Options.AnnualFee = 1.01
+			if _, err := h.BacktestJSON(q); err == nil {
+				t.Fatal("accepted fee over 100%")
+			}
+			input, _ = json.Marshal(q)
+			if _, err := c.call(string(input), "invest", "backtest", "-market", path, "-"); err == nil {
+				t.Fatal("CLI accepted fee over 100%")
+			}
+		})
+	}
+}
