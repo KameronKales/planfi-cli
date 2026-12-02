@@ -36,7 +36,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   save-investment-account     Save a dated balance or optional holdings.
   investment-valuations       Read retained statement revisions and corrections for one named account.
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
-  portfolio-performance       Measure account and household investment gain and cumulative time-weighted return from dated statements.
+  portfolio-performance       Measure gain, cumulative time-weighted and annualized personal returns from statements and flows.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
   forecast-with-accounts      Use selected account balances in a saved scenario projection.
   investment-target   Find the monthly deposit needed to reach a target balance.

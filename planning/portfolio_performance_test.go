@@ -79,6 +79,10 @@ func TestActualPortfolioPerformance(t *testing.T) {
 				}
 			}
 			expect(got.Household, 50000, 26000, .21)
+			if got.Household.AnnualizedMoneyWeightedReturn == nil {
+				t.Fatal(got.Household)
+			}
+			personal := *got.Household.AnnualizedMoneyWeightedReturn
 			if len(got.Flows) != 1 {
 				t.Fatal(got.Flows)
 			}
@@ -88,6 +92,9 @@ func TestActualPortfolioPerformance(t *testing.T) {
 			save("one", end, 126000)
 			post("transfer", deposit, "one", "two", 50000)
 			got = report("one", "two")
+			if got.Household.AnnualizedMoneyWeightedReturn == nil || *got.Household.AnnualizedMoneyWeightedReturn != personal {
+				t.Fatal("combined personal return changed with internal transfer or missing midperiod valuation", got)
+			}
 			if got.Household.TimeWeightedReturn != nil || got.Household.Unavailable == "" {
 				t.Fatal("missing boundary accepted")
 			}
@@ -100,10 +107,74 @@ func TestActualPortfolioPerformance(t *testing.T) {
 			// External withdrawal at final close reduces closing assets, preserving the measured return.
 			post("payout", end, "one", "", 10000)
 			save("one", end, 116000)
-			expect(report("one", "two").Household, 40000, 26000, .21)
+			paid := report("one", "two").Household
+			expect(paid, 40000, 26000, .21)
+			if paid.AnnualizedMoneyWeightedReturn == nil || *paid.AnnualizedMoneyWeightedReturn != personal {
+				t.Fatal("closing withdrawal counted twice", paid)
+			}
 			if _, e := h.PortfolioPerformance(ctx, planning.PortfolioPerformanceRequest{From: start, Through: end, AccountIDs: []string{"one", "one"}}); e == nil {
 				t.Fatal("duplicate ID accepted")
 			}
 		})
+	}
+}
+
+// Closing corrections and annualization survive re-opening the local household.
+func TestPersonalReturnReopened(t *testing.T) {
+	ctx := t.Context()
+	file := filepath.Join(t.TempDir(), "statements.sqlite")
+	h, err := planning.Open(ctx, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := planning.InvestmentAccount{ID: "bank", Name: "Brokerage", Kind: "brokerage", Institution: "Synthetic", Owners: []string{"Pine"}}
+	var revision int64
+	save := func(date string, cents int64) {
+		t.Helper()
+		account.AsOf = date
+		account.Balance = planning.KnownBalance(planning.USDFromCents(cents))
+		d, e := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: account, Revision: revision})
+		if e != nil {
+			t.Fatal(e)
+		}
+		revision = d.Revision
+	}
+	save("2025-12-31", 100000)
+	save("2026-06-30", 150000)
+	save("2026-12-31", 840000)
+	_, err = h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{ID: "deposit", Date: "2026-07-01", ToAccount: "bank", Amount: planning.USDFromCents(900000)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = h.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h, err = planning.Open(ctx, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	req := planning.PortfolioPerformanceRequest{AccountIDs: []string{"bank"}, From: "2025-12-31", Through: "2026-12-31"}
+	assertRate := func(want float64) {
+		t.Helper()
+		r, e := h.PortfolioPerformance(ctx, req)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if r.Household.AnnualizedMoneyWeightedReturn == nil || *r.Household.AnnualizedMoneyWeightedReturn != want || *r.Accounts[0].Performance.AnnualizedMoneyWeightedReturn != want {
+			t.Fatalf("expected %v, got %+v", want, r)
+		}
+	}
+	assertRate(-.27259227)
+	save("2026-12-31", 1000000)
+	assertRate(0)
+	vals, err := h.InvestmentValuations(ctx, "bank")
+	if err != nil || len(vals) != 4 || vals[2].Revision != 3 || vals[3].Revision != 4 {
+		t.Fatal(vals, err)
+	}
+	req.From = "2025-12-30"
+	missing, err := h.PortfolioPerformance(ctx, req)
+	if err != nil || missing.Household.AnnualizedMoneyWeightedReturn != nil || missing.Household.MoneyWeightedUnavailable == "" {
+		t.Fatal(missing, err)
 	}
 }

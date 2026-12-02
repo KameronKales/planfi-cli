@@ -4668,6 +4668,289 @@
       ]
     },
     {
+      "id": "personal-money-weighted-return",
+      "kind": "model_assumption",
+      "edition": "Portfolio Performance manual, ACT/365 money-weighted return equation 1, consulted 2026-12-02",
+      "scope": "One-year actual returns, December 31 2025 through December 31 2026, USD household statements",
+      "authority": [
+        "https://help.portfolio-performance.info/en/concepts/performance/money-weighted/ (money-weighted return, Equation 1 and portfolio cash flows)"
+      ],
+      "assumptions": "All external cash flows recorded on their calendar dates. Net transfers inside each selected portfolio cancel. Contributions increase invested capital.",
+      "units": "USD and annualized decimal rate on actual calendar days divided by 365. Published personal rates rounded to eight decimal places.",
+      "derivation": "Solve 1000*(1+r)+9000*(1+r)^(183/365)=8400 by independent bisection, giving -0.2725922703739337. With no deposit, 1200/1000-1=0.2. In each scenario 1.5*0.8-1=0.2 time-weighted. In the two-year withdrawal/redeposit control, the equation in z = 1+r is 100*z²−230*z+132=0. Both 10% and 20% satisfy it.",
+      "command": [
+        "invest",
+        "accounts",
+        "performance",
+        "-"
+      ],
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              }
+            },
+            "revision": 0
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1500.00"
+                }
+              }
+            },
+            "revision": 1
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "8400.00"
+                }
+              }
+            },
+            "revision": 2
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "midyear-deposit",
+            "date": "2026-07-01",
+            "toAccount": "birch",
+            "amount": {
+              "currency": "USD",
+              "amount": "9000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "cedar",
+              "name": "Cedar brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              }
+            },
+            "revision": 0
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "cedar",
+              "name": "Cedar brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-06-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1500.00"
+                }
+              }
+            },
+            "revision": 1
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "cedar",
+              "name": "Cedar brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1200.00"
+                }
+              }
+            },
+            "revision": 2
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "multiple-roots",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2024-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              }
+            },
+            "revision": 0
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "multiple-roots",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              }
+            },
+            "revision": 1
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "2025-12-31",
+            "date": "2025-12-31",
+            "toAccount": "",
+            "amount": {
+              "currency": "USD",
+              "amount": "230.00"
+            },
+            "fromAccount": "multiple-roots"
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "2026-12-31",
+            "date": "2026-12-31",
+            "toAccount": "multiple-roots",
+            "amount": {
+              "currency": "USD",
+              "amount": "232.00"
+            },
+            "fromAccount": ""
+          }
+        }
+      ],
+      "input": {
+        "accountIds": [
+          "birch"
+        ],
+        "from": "2025-12-31",
+        "through": "2026-12-31"
+      },
+      "cases": [
+        {
+          "id": "midyear-deposit",
+          "changes": {},
+          "expected": {
+            "/household/timeWeightedReturn": 0.2,
+            "/household/annualizedMoneyWeightedReturn": -0.27259227,
+            "/household/investmentGain/value/amount": "-1600.00",
+            "/accounts/0/performance/annualizedMoneyWeightedReturn": -0.27259227
+          }
+        },
+        {
+          "id": "no-deposit",
+          "changes": {
+            "/accountIds/0": "cedar"
+          },
+          "expected": {
+            "/household/timeWeightedReturn": 0.2,
+            "/household/annualizedMoneyWeightedReturn": 0.2,
+            "/household/investmentGain/value/amount": "200.00",
+            "/accounts/0/performance/annualizedMoneyWeightedReturn": 0.2
+          }
+        },
+        {
+          "id": "two-roots",
+          "changes": {
+            "/from": "2024-12-31",
+            "/accountIds/0": "multiple-roots"
+          },
+          "expected": {
+            "/household/moneyWeightedUnavailable": "dated cash flows have multiple money-weighted returns"
+          }
+        }
+      ]
+    },
+    {
       "id": "actual-portfolio-performance",
       "kind": "model_assumption",
       "edition": "Portfolio Performance manual, pinned 21cc655f, consulted 2026-12-02",
