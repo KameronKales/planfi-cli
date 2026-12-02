@@ -322,3 +322,7 @@ On a qualifying employer-stock sale, only appreciation after distribution enters
 ## Account for separation in the year a worker turns 55
 
 For a distribution from the former employer’s qualified plan, enter the age reached during the separation calendar year. Before age 59½, an unknown separation year retains the conservative penalty estimate. Special public-safety exceptions and IRA distributions are outside this election. On $10,000 of taxable basis at age 57, separation in the age-55 year gives $0 additional tax. Separation in the age-54 year gives $1,000. Run `planfi invest fields nua-employer-stock` for the input contract.
+
+## Tax the stock sale in its payment year
+
+The plan basis adds ordinary income in the distribution year. Plan appreciation realized on sale receives long-term treatment; additional gains use the post-distribution holding period. A zero holding period means the same tax year. For a fractional year, set saleInDistributionYear explicitly if the sale occurs that year. Enter saleYearOrdinaryTaxableIncome before the modeled basis and gains to override the income assumption. With $60,000 taxable basis, a $70,000 immediate sale and $0 other taxable income, the $10,000 gain adds $1,500 of federal tax for a single filer. Run `planfi invest fields nua-employer-stock` for the input contract.

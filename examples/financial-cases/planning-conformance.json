@@ -1732,6 +1732,83 @@
           }
         }
       ]
+    },
+    {
+      "id": "calculator-audit-stock-sale-year",
+      "kind": "statute",
+      "edition": "2026 planning edition",
+      "scope": "Synthetic US household",
+      "authority": [
+        "IRS Publication 575, Distributions of employer securities — https://www.irs.gov/publications/p575"
+      ],
+      "assumptions": "The plan basis adds ordinary income in the distribution year. Plan appreciation realized on sale receives long-term treatment; additional gains use the post-distribution holding period. A zero holding period means the same tax year. For a fractional year, set saleInDistributionYear explicitly if the sale occurs that year. Enter saleYearOrdinaryTaxableIncome before the modeled basis and gains to override the income assumption.",
+      "units": "USD, years or months as labeled; reported precision",
+      "derivation": "With $60,000 taxable basis, a $70,000 immediate sale and $0 other taxable income, the $10,000 gain adds $1,500 of federal tax for a single filer.",
+      "command": [
+        "invest",
+        "calculate",
+        "nua-employer-stock",
+        "-"
+      ],
+      "input": {
+        "filingStatus": "single",
+        "ordinaryTaxableIncomeThisYear": 0,
+        "costBasis": 60000,
+        "currentMarketValue": 70000,
+        "ageAtDistribution": 60,
+        "expectedHoldYears": 0,
+        "applyNIIT": false,
+        "futureGrowthRate": 0,
+        "saleInDistributionYear": true,
+        "saleYearOrdinaryTaxableIncome": 0
+      },
+      "cases": [
+        {
+          "id": "immediate-sale",
+          "changes": {},
+          "expected": {
+            "/ltcgTaxOnNua": 1500,
+            "/shortTermGainTax": 0,
+            "/longTermGain": 10000
+          }
+        },
+        {
+          "id": "one-year",
+          "changes": {
+            "/expectedHoldYears": 1,
+            "/saleInDistributionYear": false,
+            "/futureGrowthRate": 0.1,
+            "/saleYearOrdinaryTaxableIncome": 60000
+          },
+          "expected": {
+            "/shortTermGainTax": 1540,
+            "/ltcgTaxOnNua": 1500
+          }
+        },
+        {
+          "id": "two-years",
+          "changes": {
+            "/expectedHoldYears": 2,
+            "/saleInDistributionYear": false,
+            "/futureGrowthRate": 0.1,
+            "/saleYearOrdinaryTaxableIncome": 60000
+          },
+          "expected": {
+            "/shortTermGainTax": 0,
+            "/ltcgTaxOnNua": 3705
+          }
+        },
+        {
+          "id": "next-year-low-income",
+          "changes": {
+            "/expectedHoldYears": 0.5,
+            "/saleInDistributionYear": false
+          },
+          "expected": {
+            "/ltcgTaxOnNua": 0
+          }
+        }
+      ]
     }
   ]
 }

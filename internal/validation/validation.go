@@ -277,6 +277,12 @@ func (p parser) node(id int, v any, present bool, path string) (any, error) {
 				o[f.Name] = parsed
 			}
 		}
+		if same, ok := o["saleInDistributionYear"].(bool); ok {
+			years := o["expectedHoldYears"].(float64)
+			if years == 0 && !same || years >= 1 && same {
+				return nil, invalid(childPath(path, "saleInDistributionYear"), "choose a sale year consistent with the holding period")
+			}
+		}
 		if age, ok := o["ageInSeparationYear"].(float64); ok {
 			if age != math.Trunc(age) || age > math.Floor(o["ageAtDistribution"].(float64))+1 || o["separatedFromService"] == false {
 				return nil, invalid(childPath(path, "ageInSeparationYear"), "enter the whole age reached in a separation year on or before distribution")

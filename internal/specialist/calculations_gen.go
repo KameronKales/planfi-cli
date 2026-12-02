@@ -5,6 +5,7 @@ package specialist
 import (
 	"github.com/KameronKales/planfi-cli/internal/projection"
 	"github.com/KameronKales/planfi-cli/internal/retirement"
+	"math"
 )
 
 func (ctx *evaluation) calculator(name string) func(...value) value {
@@ -5067,18 +5068,37 @@ func (ctx *evaluation) nua_employer_stock_analyzeNua(arguments ...value) value {
 		return float64(0)
 	}()
 	_ = v_earlyWithdrawalPenalty
-	var v_saleValue value = mul(v_fmv, method(builtin("Math"), "pow", add(float64(1), v_growth), v_holdYears))
+	var v_saleValue value = quotedCents(number(v_fmv) * math.Pow(1+number(v_growth), number(v_holdYears)))
 	_ = v_saleValue
 	var v_ltGain value = method(builtin("Math"), "max", float64(0), sub(v_saleValue, v_costBasis))
 	_ = v_ltGain
-	var v_ltcgTaxOnNua value = call(ctx.federal_tax_capitalGainsTax, v_ord, v_ltGain, v_status)
+	sameYear := number(v_holdYears) == 0
+	if flag := get(v_parsed, "saleInDistributionYear"); !nullish(flag) {
+		sameYear = truth(flag)
+	}
+	ordinary := number(v_ord)
+	if y := get(v_parsed, "saleYearOrdinaryTaxableIncome"); !nullish(y) {
+		ordinary = number(y)
+	}
+	saleOrdinary := ordinary
+	if sameYear {
+		saleOrdinary += number(v_costBasis)
+	}
+	// Section 402(e)(4) gives only the plan appreciation special long-term treatment.
+	shortGain := 0.
+	if number(v_holdYears) <= 1 {
+		shortGain = max(0, number(v_ltGain)-number(v_nuaAmount))
+	}
+	longGain := number(v_ltGain) - shortGain
+	shortTax := number(ctx.federal_tax_federalTax(saleOrdinary+shortGain, v_status)) - number(ctx.federal_tax_federalTax(saleOrdinary, v_status))
+	var v_ltcgTaxOnNua value = ctx.federal_tax_capitalGainsTax(saleOrdinary+shortGain, longGain, v_status)
 	_ = v_ltcgTaxOnNua
 	var v_niitOnNua value = func() value {
 		if truth(v_applyNIIT) {
 			// The qualified-plan NUA realized on sale enters MAGI, but only the
 			// appreciation after distribution is net investment income.
-			otherMAGI := number(coalesce(readProperty(v_parsed, "otherSaleYearMagi"), func() value { return v_ord }))
-			if number(v_holdYears) == 0 {
+			otherMAGI := number(coalesce(readProperty(v_parsed, "otherSaleYearMagi"), func() value { return ordinary }))
+			if sameYear {
 				otherMAGI += number(v_costBasis)
 			}
 			investmentGain := min(number(v_ltGain), max(0, number(v_saleValue)-number(v_fmv)))
@@ -5089,7 +5109,7 @@ func (ctx *evaluation) nua_employer_stock_analyzeNua(arguments ...value) value {
 	_ = v_niitOnNua
 	var v_stateTaxNua value = mul(v_stateRate, v_ltGain)
 	_ = v_stateTaxNua
-	var v_totalTaxNuaPath value = add(add(add(add(v_ordinaryTaxOnBasis, v_earlyWithdrawalPenalty), v_ltcgTaxOnNua), v_niitOnNua), v_stateTaxNua)
+	var v_totalTaxNuaPath value = add(add(add(add(add(v_ordinaryTaxOnBasis, v_earlyWithdrawalPenalty), v_ltcgTaxOnNua), shortTax), v_niitOnNua), v_stateTaxNua)
 	_ = v_totalTaxNuaPath
 	var v_iraFutureValue value = mul(v_fmv, method(builtin("Math"), "pow", add(float64(1), v_growth), v_holdYears))
 	_ = v_iraFutureValue
@@ -5126,7 +5146,7 @@ func (ctx *evaluation) nua_employer_stock_analyzeNua(arguments ...value) value {
 			v_recommendation = "marginal"
 		}
 	}
-	return objectOf(entry{"enabled", true}, entry{"age55SeparationException", separationException}, entry{"separationYearUnknown", unknownSeparation}, entry{"nuaAmount", v_nuaAmount}, entry{"nuaFraction", v_nuaFraction}, entry{"ordinaryTaxOnBasis", v_ordinaryTaxOnBasis}, entry{"earlyWithdrawalPenalty", v_earlyWithdrawalPenalty}, entry{"ltcgTaxOnNua", v_ltcgTaxOnNua}, entry{"niitOnNua", v_niitOnNua}, entry{"stateTaxNua", v_stateTaxNua}, entry{"totalTaxNuaPath", v_totalTaxNuaPath}, entry{"iraFutureValue", v_iraFutureValue}, entry{"ordinaryTaxIraPath", v_ordinaryTaxIraPath}, entry{"totalTaxIraPath", v_totalTaxIraPath}, entry{"rothConversionComparison", v_rothConversionComparison}, entry{"nuaAdvantage", v_nuaAdvantage}, entry{"breakevenOrdinaryRate", v_breakevenOrdinaryRate}, entry{"recommendation", v_recommendation})
+	return objectOf(entry{"enabled", true}, entry{"age55SeparationException", separationException}, entry{"separationYearUnknown", unknownSeparation}, entry{"nuaAmount", v_nuaAmount}, entry{"nuaFraction", v_nuaFraction}, entry{"ordinaryTaxOnBasis", v_ordinaryTaxOnBasis}, entry{"earlyWithdrawalPenalty", v_earlyWithdrawalPenalty}, entry{"saleInDistributionYear", sameYear}, entry{"longTermGain", longGain}, entry{"shortTermGain", shortGain}, entry{"shortTermGainTax", shortTax}, entry{"ltcgTaxOnNua", v_ltcgTaxOnNua}, entry{"niitOnNua", v_niitOnNua}, entry{"stateTaxNua", v_stateTaxNua}, entry{"totalTaxNuaPath", v_totalTaxNuaPath}, entry{"iraFutureValue", v_iraFutureValue}, entry{"ordinaryTaxIraPath", v_ordinaryTaxIraPath}, entry{"totalTaxIraPath", v_totalTaxIraPath}, entry{"rothConversionComparison", v_rothConversionComparison}, entry{"nuaAdvantage", v_nuaAdvantage}, entry{"breakevenOrdinaryRate", v_breakevenOrdinaryRate}, entry{"recommendation", v_recommendation})
 }
 
 // src/lib/household-calculations.ts — createDefaultHouseholdSavings

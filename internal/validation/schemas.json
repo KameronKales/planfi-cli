@@ -638,7 +638,7 @@
 {"kind":"optional","inner":8},
 {"kind":"object","fields":[["grossAnnualWages",31],["ficaWagesByEarner",629],["filingStatus",630],["stateCode",631],["stateFlatRateOverride",632],["employee401kDeferral",633],["hsaContribution",633],["healthPremiums",633],["otherTaxableIncome",634],["housing",633],["utilities",633],["insurance",633],["minimumDebtPayments",633],["groceries",633],["discretionary",633],["taxableContributions",633],["fireRequiredSavingsRatePct",635],["taxYear",636]]},
 {"kind":"optional","inner":637},
-{"kind":"object","fields":[["filingStatus",54],["ordinaryTaxableIncomeThisYear",12],["costBasis",12],["currentMarketValue",12],["ageAtDistribution",12],["separatedFromService",205],["ageInSeparationYear",31],["expectedHoldYears",12],["futureGrowthRate",8],["iraFutureOrdinaryRate",159],["stateRate",159],["applyNIIT",205],["otherSaleYearMagi",31],["rothConversionAmount",31],["taxYear",8]]},
+{"kind":"object","fields":[["filingStatus",54],["ordinaryTaxableIncomeThisYear",12],["costBasis",12],["currentMarketValue",12],["ageAtDistribution",12],["separatedFromService",205],["ageInSeparationYear",31],["expectedHoldYears",12],["futureGrowthRate",8],["iraFutureOrdinaryRate",159],["stateRate",159],["applyNIIT",205],["otherSaleYearMagi",31],["saleYearOrdinaryTaxableIncome",31],["saleInDistributionYear",205],["rothConversionAmount",31],["taxYear",8]]},
 {"kind":"optional","inner":639},
 {"kind":"default","inner":92,"default":1},
 {"kind":"enum","values":["lump","installment"]},
