@@ -244,6 +244,7 @@ planning/cash_accounts_test.go
 planning/cash_calendar.go
 planning/cash_calendar_test.go
 planning/decision.go
+planning_decisions_test.go
 planning/forecast.go
 planning/forecast_notes.go
 planning/forecast_notes_test.go

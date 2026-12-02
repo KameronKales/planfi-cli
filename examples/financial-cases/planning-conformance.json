@@ -691,6 +691,101 @@
           }
         }
       ]
+    },
+    {
+      "id": "estimated-prior",
+      "kind": "statute",
+      "edition": "2026 US federal rules",
+      "scope": "United States, synthetic household",
+      "units": "Nominal USD, amounts compared to cents unless stated otherwise",
+      "authority": [
+        "https://www.irs.gov/instructions/i2210"
+      ],
+      "derivation": "90% of $21,940 is $19,746. The prior-year alternative is 100% of $8,000 at the AGI threshold and 110% above.",
+      "assumptions": "Married filing jointly, all four quarters, qualifying 12-month prior return only when confirmed.",
+      "command": [
+        "invest",
+        "calculate",
+        "estimated-quarterly-tax",
+        "-"
+      ],
+      "input": {
+        "entity": "s_corp",
+        "filingStatus": "married_joint",
+        "netBusinessIncome": 150000,
+        "wWages": 60000,
+        "priorYearReturnFiled": true,
+        "priorYearTotalTax": 8000,
+        "priorYearAGI": 150000
+      },
+      "cases": [
+        {
+          "id": "missing",
+          "changes": {},
+          "omit": [
+            "/priorYearReturnFiled",
+            "/priorYearTotalTax",
+            "/priorYearAGI"
+          ],
+          "expected": {
+            "/safeHarbor/requiredAnnualPayment": 19746,
+            "/safeHarbor/priorYearTarget": null
+          }
+        },
+        {
+          "id": "zero",
+          "changes": {
+            "/priorYearTotalTax": 0
+          },
+          "omit": [],
+          "expected": {
+            "/safeHarbor/requiredAnnualPayment": 0,
+            "/safeHarbor/priorYearTarget": 0
+          }
+        },
+        {
+          "id": "threshold",
+          "changes": {},
+          "omit": [],
+          "expected": {
+            "/safeHarbor/requiredAnnualPayment": 8000,
+            "/safeHarbor/priorYearTarget": 8000
+          }
+        },
+        {
+          "id": "above",
+          "changes": {
+            "/priorYearAGI": 150001
+          },
+          "omit": [],
+          "expected": {
+            "/safeHarbor/requiredAnnualPayment": 8800,
+            "/safeHarbor/priorYearTarget": 8800
+          }
+        },
+        {
+          "id": "unknown-agi",
+          "changes": {},
+          "omit": [
+            "/priorYearAGI"
+          ],
+          "expected": {
+            "/safeHarbor/requiredAnnualPayment": 19746,
+            "/safeHarbor/priorYearTarget": null
+          }
+        },
+        {
+          "id": "unknown-filing",
+          "changes": {},
+          "omit": [
+            "/priorYearReturnFiled"
+          ],
+          "expected": {
+            "/safeHarbor/requiredAnnualPayment": 19746,
+            "/safeHarbor/priorYearTarget": null
+          }
+        }
+      ]
     }
   ]
 }
