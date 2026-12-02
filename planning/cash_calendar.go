@@ -158,6 +158,9 @@ func calendarFor(ctx context.Context, p budget.Plan, month, throughMonth string,
 			events = events[1:]
 			amount := USDFromCents(e.Amount)
 			d.Postings = append(d.Postings, CashPosting{e.ID, e.Name, e.Kind, amount})
+			if e.Kind == "owned-transfer" {
+				continue
+			}
 			if e.Kind == "expense" {
 				d.NetChange, err = moneyDifference(d.NetChange, amount)
 			} else {

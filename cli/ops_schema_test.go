@@ -137,6 +137,7 @@ func TestOperationContracts(t *testing.T) {
 	bank := decode(bankFile)
 	run("preview-bank-statement", bank)
 	run("import-bank-statement", bank)
+	run("bank-transfers", object{})
 	run("budget-calendar", object{"month": "2024-02", "reserveFloor": usd})
 	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})
 	run("save-entry", object{"entry": object{"id": "pay", "name": "Synthetic pay", "kind": "income", "frequency": "monthly", "startDate": "2024-02-01", "amount": usd}})

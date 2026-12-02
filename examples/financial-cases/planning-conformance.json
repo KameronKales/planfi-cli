@@ -2909,6 +2909,183 @@
           }
         }
       ]
+    },
+    {
+      "id": "owned-bank-transfer",
+      "kind": "household_policy",
+      "edition": "2026-12-02 synthetic household instructions",
+      "scope": "USD transfers between two owned deposit accounts",
+      "authority": [
+        {
+          "title": "Fictional household transfer instruction",
+          "locator": "February 2024 checking and savings fixtures; owned funds remain household assets",
+          "url": "https://github.com/KameronKales/planfi-cli/issues/159"
+        }
+      ],
+      "assumptions": "The household authorizes one $300 movement from checking to savings. Checking debits on February 6, savings credits February 8. Opposing institutions may post on different days.",
+      "units": "USD, signed whole cents, bank-local dates",
+      "derivation": "Checking $1,000 less $300 = $700; savings $250 plus $300 = $550. Holdings remain $1,250 in aggregate. The second transfer leg requires the exact opposite signed cents and reciprocal destinations.",
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "999999999",
+            "accountId": "DEMO-CHECKING",
+            "destination": "checking",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>\n<CURDEF>USD<BANKACCTFROM><BANKID>999999999<ACCTID>DEMO-CHECKING<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240201<DTEND>20240229\n<STMTTRN><TRNTYPE>XFER<DTPOSTED>20240206<TRNAMT>-300.00<FITID>CHK-17<NAME>Owned account transfer</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>700.00<DTASOF>20240229</LEDGERBAL>\n</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>",
+            "transfers": {
+              "CHK-17": {
+                "id": "february-savings",
+                "counterparty": "savings"
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "preview-bank-statement"
+      ],
+      "input": {
+        "bankId": "999999999",
+        "accountId": "DEMO-SAVINGS",
+        "destination": "savings",
+        "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>\n<CURDEF>USD<BANKACCTFROM><BANKID>999999999<ACCTID>DEMO-SAVINGS<ACCTTYPE>SAVINGS</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240201<DTEND>20240229\n<STMTTRN><TRNTYPE>XFER<DTPOSTED>20240208<TRNAMT>300.00<FITID>SVG-33<NAME>Owned account transfer</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>550.00<DTASOF>20240229</LEDGERBAL>\n</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>",
+        "transfers": {
+          "SVG-33": {
+            "id": "february-savings",
+            "counterparty": "checking"
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "opposite-leg",
+          "changes": {},
+          "expected": {
+            "/ready": true,
+            "/rows/0/status": "transfer-paired",
+            "/rows/0/amount/amount": "300.00",
+            "/statementClose/amount/amount": "550.00"
+          }
+        },
+        {
+          "id": "one-cent-off",
+          "changes": {
+            "/statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>\n<CURDEF>USD<BANKACCTFROM><BANKID>999999999<ACCTID>DEMO-SAVINGS<ACCTTYPE>SAVINGS</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240201<DTEND>20240229\n<STMTTRN><TRNTYPE>XFER<DTPOSTED>20240208<TRNAMT>299.99<FITID>SVG-33<NAME>Owned account transfer</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>550.00<DTASOF>20240229</LEDGERBAL>\n</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+          },
+          "expected": {
+            "/ready": false,
+            "/rows/0/status": "conflict"
+          }
+        },
+        {
+          "id": "different-destination",
+          "changes": {
+            "/transfers/SVG-33/counterparty": "third-account"
+          },
+          "expected": {
+            "/ready": false,
+            "/rows/0/status": "conflict"
+          }
+        },
+        {
+          "id": "unclassified-credit",
+          "omit": [
+            "/transfers"
+          ],
+          "changes": {
+            "/statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>\n<CURDEF>USD<BANKACCTFROM><BANKID>999999999<ACCTID>DEMO-SAVINGS<ACCTTYPE>SAVINGS</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240201<DTEND>20240229\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240208<TRNAMT>300.00<FITID>SVG-33<NAME>Owned account transfer</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>550.00<DTASOF>20240229</LEDGERBAL>\n</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+          },
+          "expected": {
+            "/ready": false,
+            "/rows/0/status": "conflict",
+            "/rows/0/transferCandidates/0": "february-savings"
+          }
+        }
+      ]
+    },
+    {
+      "id": "owned-transfer-household-cash",
+      "kind": "household_policy",
+      "edition": "2026-12-02 synthetic household instructions",
+      "scope": "USD transfers between two owned deposit accounts",
+      "authority": [
+        {
+          "title": "Fictional household transfer instruction",
+          "locator": "February 2024 checking and savings fixtures; owned funds remain household assets",
+          "url": "https://github.com/KameronKales/planfi-cli/issues/159"
+        }
+      ],
+      "assumptions": "The household authorizes one $300 movement from checking to savings. Checking debits on February 6, savings credits February 8. Opposing institutions may post on different days.",
+      "units": "USD, signed whole cents, bank-local dates",
+      "derivation": "Checking $1,000 less $300 = $700; savings $250 plus $300 = $550. Holdings remain $1,250 in aggregate. The second transfer leg requires the exact opposite signed cents and reciprocal destinations.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2024-02-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1250.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "999999999",
+            "accountId": "DEMO-CHECKING",
+            "destination": "checking",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>\n<CURDEF>USD<BANKACCTFROM><BANKID>999999999<ACCTID>DEMO-CHECKING<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240201<DTEND>20240229\n<STMTTRN><TRNTYPE>XFER<DTPOSTED>20240206<TRNAMT>-300.00<FITID>CHK-17<NAME>Owned account transfer</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>700.00<DTASOF>20240229</LEDGERBAL>\n</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>",
+            "transfers": {
+              "CHK-17": {
+                "id": "february-savings",
+                "counterparty": "savings"
+              }
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "999999999",
+            "accountId": "DEMO-SAVINGS",
+            "destination": "savings",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>\n<CURDEF>USD<BANKACCTFROM><BANKID>999999999<ACCTID>DEMO-SAVINGS<ACCTTYPE>SAVINGS</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240201<DTEND>20240229\n<STMTTRN><TRNTYPE>XFER<DTPOSTED>20240208<TRNAMT>300.00<FITID>SVG-33<NAME>Owned account transfer</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>550.00<DTASOF>20240229</LEDGERBAL>\n</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>",
+            "transfers": {
+              "SVG-33": {
+                "id": "february-savings",
+                "counterparty": "checking"
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "budget-calendar"
+      ],
+      "input": {
+        "month": "2024-02",
+        "reserveFloor": {
+          "currency": "USD",
+          "amount": "0"
+        }
+      },
+      "cases": [
+        {
+          "id": "cash-in-transit",
+          "changes": {},
+          "expected": {
+            "/days/5/postings/0/amount/amount": "-300.00",
+            "/days/5/netChange/amount": "0.00",
+            "/days/5/closing/value/amount": "1250.00",
+            "/days/7/postings/0/amount/amount": "300.00",
+            "/days/7/closing/value/amount": "1250.00"
+          }
+        }
+      ]
     }
   ]
 }

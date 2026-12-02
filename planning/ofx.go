@@ -10,8 +10,8 @@ import (
 )
 
 type bankTransaction struct {
-	id, date, name string
-	amount         USD
+	id, date, name, kind string
+	amount               USD
 }
 type depositStatement struct {
 	bank, account string
@@ -210,10 +210,10 @@ func parseStatement(input string) (depositStatement, error) {
 			return out, err
 		}
 		kind, err := n.value("TRNTYPE")
-		if err != nil || !(kind == "CREDIT" && amount.cents > 0 || kind == "DEBIT" && amount.cents < 0) {
-			return out, errors.New("supported rows are positive CREDIT or negative DEBIT; review transfers separately")
+		if err != nil || !(kind == "XFER" || kind == "CREDIT" && amount.cents > 0 || kind == "DEBIT" && amount.cents < 0) {
+			return out, errors.New("supported rows are positive CREDIT, negative DEBIT or a confirmed owned-account XFER")
 		}
-		out.rows = append(out.rows, bankTransaction{id, date, name, amount})
+		out.rows = append(out.rows, bankTransaction{id: id, date: date, name: name, kind: kind, amount: amount})
 	}
 	if len(out.rows) == 0 {
 		return out, errors.New("provide at least one posted transaction")
