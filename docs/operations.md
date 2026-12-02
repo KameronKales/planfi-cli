@@ -369,3 +369,18 @@ In a statement request, `allocations` maps a bank FITID to an array of positive 
 `category-spending` shows gross purchases, gross refunds, net spending and the underlying signed bank observations. Purchases without a category appear in the empty-category bucket. A later-month refund reduces spending in its posting month, including to a negative net. Use `attribute-bank-posting` with `destination`, `fitId`, the current posting `revision` and a new `allocations` array to replace a split. An empty array clears the explicit allocation. Reading the original unannotated statement again retains saved edits. One bank observation remains one cash movement throughout.
 
 Go applications call `Household.PreviewBankStatement`, `ImportBankStatement`, `CategorySpending` and `AttributeBankPosting` against the same household.
+
+## Give existing cash a purpose
+
+Use a development build and a household with an opening Budget balance. `ops move-category-funds` changes what existing cash is reserved for. Use a unique move ID and a date. Omit `from` to assign unassigned cash, omit `to` to release funds, or name both endpoints to move money between categories. Read the result at any date with `ops category-envelopes`. Go applications use `Household.MoveCategoryFunds` and `Household.CategoryEnvelopes`.
+
+```sh
+echo '{"date":"2024-01-01","amount":{"currency":"USD","amount":"1000.00"}}' | planfi --db purposes.sqlite ops set-opening-cash
+echo '{"id":"repairs","date":"2024-01-01","to":"car","amount":{"currency":"USD","amount":"300.00"}}' | planfi --db purposes.sqlite ops move-category-funds
+echo '{"id":"food","date":"2024-01-01","to":"groceries","amount":{"currency":"USD","amount":"200.00"}}' | planfi --db purposes.sqlite ops move-category-funds
+echo '{"date":"2024-01-31"}' | planfi --db purposes.sqlite ops category-envelopes
+```
+
+The [full example](../examples/category-envelopes.json) also imports a $150 grocery debit. January closes at $850, with $300 for car repairs, $50 for groceries and $500 unassigned. On February 1 a $25 move from car to groceries leaves $275, $75 and $500. Repeating the same move ID and details has no further effect.
+
+Envelope reports use closing cash from the household Budget calendar, starting at its opening observation and including that day's postings before assignments. Income becomes available on its posting date. Explicit bank allocations, matched bill categories and categorized scheduled expenses affect the named purpose. Uncategorized purchases reduce unassigned cash. Owned-account transfers preserve the household total. Positive balances and deficits both carry forward. A later refund replenishes its category on its posting date. A category can show a deficit after overspending. `availableToAssign` protects cash already promised to positive categories, so new assignments cannot spend the missing money again. You can move unassigned money to cover the deficit. Calendar closes and linked Invest forecasts use the original household cash.

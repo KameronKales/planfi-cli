@@ -4717,6 +4717,122 @@
           }
         }
       ]
+    },
+    {
+      "id": "envelope-rollover",
+      "kind": "household_policy",
+      "edition": "2026-12; Actual API 26.12.0",
+      "scope": "One invented household with $1,000 opening cash and two funding purposes",
+      "authority": [
+        "Household instructions: reserve $300 for repairs and $200 for groceries, then reassign $25 on February 1. Actual category allocation https://actualbudget.org/docs/budgeting/"
+      ],
+      "assumptions": "Income remains unassigned until elected, no additional cash flows and no bank transfer when changing a category purpose.",
+      "units": "USD closing amounts after dated postings and assignments",
+      "derivation": "January: $1,000 minus $150 grocery spending is $850 = $300 repairs + $50 groceries + $500 unassigned. February: $850 = $275 repairs + $75 groceries + $500 unassigned.",
+      "command": [
+        "ops",
+        "category-envelopes"
+      ],
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2024-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240115120000<TRNAMT>-150.00<FITID>GROC-1<NAME>Grocer</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>850.00<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n",
+            "allocations": {
+              "GROC-1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "150.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "repair-fund",
+            "date": "2024-01-01",
+            "to": "car",
+            "amount": {
+              "currency": "USD",
+              "amount": "300.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "grocery-fund",
+            "date": "2024-01-01",
+            "to": "groceries",
+            "amount": {
+              "currency": "USD",
+              "amount": "200.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "grocery-top-up",
+            "date": "2024-02-01",
+            "from": "car",
+            "to": "groceries",
+            "amount": {
+              "currency": "USD",
+              "amount": "25.00"
+            }
+          }
+        }
+      ],
+      "input": {
+        "date": "2024-01-31"
+      },
+      "cases": [
+        {
+          "id": "january",
+          "changes": {
+            "/date": "2024-01-31"
+          },
+          "expected": {
+            "/cash/amount": "850.00",
+            "/unassigned/amount": "500.00",
+            "/availableToAssign/amount": "500.00",
+            "/categories/0/balance/amount": "300.00",
+            "/categories/1/balance/amount": "50.00"
+          }
+        },
+        {
+          "id": "february",
+          "changes": {
+            "/date": "2024-02-01"
+          },
+          "expected": {
+            "/cash/amount": "850.00",
+            "/unassigned/amount": "500.00",
+            "/availableToAssign/amount": "500.00",
+            "/categories/0/balance/amount": "275.00",
+            "/categories/1/balance/amount": "75.00"
+          }
+        }
+      ]
     }
   ]
 }
