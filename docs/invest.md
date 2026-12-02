@@ -330,3 +330,7 @@ The plan basis adds ordinary income in the distribution year. Plan appreciation 
 ## Reconcile a guaranteed annuity withdrawal to its benefit base
 
 For a variable annuity with a guaranteed lifetime withdrawal benefit, benefitBase is the contractual base used at payout. rollupBase preserves the amount before an applicable step-up. The account value remains separately available. At a 5% withdrawal rate, stepping up from $100,000 to $125,000 raises annual guaranteed income from $5,000 to $6,250. Run `planfi invest fields annuity-products` for the input contract.
+
+## Calculate fixed annuitization using IRS mortality rates
+
+The default single-life annuity uses Table 4 mortality for the attained whole age and discounts end-of-year payments at the chosen rate. A supplied annuity factor overrides that table. The factor is displayed to four decimals and the payment uses the unrounded factor. The IRS age-50 example at 4% gives factor 18.1568 and an annual payment of $22,030 to the nearest dollar on $400,000. Run `planfi invest fields 72t-sepp` for the input contract.

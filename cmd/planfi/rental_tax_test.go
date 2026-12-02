@@ -63,7 +63,7 @@ func TestTaxSourcesAvailableWithoutHousehold(t *testing.T) {
 		RulesVersion      string
 		SupportedTaxYears []int
 	}
-	if err := json.Unmarshal([]byte(info), &rules); err != nil || rules.RulesVersion != "2026.3" || len(rules.SupportedTaxYears) != 1 || rules.SupportedTaxYears[0] != 2026 {
+	if err := json.Unmarshal([]byte(info), &rules); err != nil || rules.RulesVersion != "2026.4" || len(rules.SupportedTaxYears) != 1 || rules.SupportedTaxYears[0] != 2026 {
 		t.Fatal(info, err)
 	}
 	type figure struct {

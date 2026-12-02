@@ -19309,14 +19309,13 @@ func (ctx *evaluation) savers_credit_72t_analyze72tSepp(arguments ...value) valu
 		return div(mul(v_accountBalance, v_r), sub(float64(1), method(builtin("Math"), "pow", add(float64(1), v_r), (-number(v_divisor)))))
 	}()
 	_ = v_amortization
-	var v_annuitization value = undefined
-	_ = v_annuitization
-	if truth(!equal(v_annuityFactor, undefined)) {
-		v_annuitization = div(v_accountBalance, v_annuityFactor)
-	} else {
-		v_annuitization = v_amortization
-		_ = method(v_notes, "push", "Annuitization approximated by amortization")
+	factor := number(v_annuityFactor)
+	factorSource := "supplied"
+	if nullish(v_annuityFactor) {
+		factor = singleLifeAnnuityFactor(int(number(v_age)), int(number(v_taxYear)), number(v_r))
+		factorSource = "table_4_single_life"
 	}
+	var v_annuitization value = math.Round(number(v_accountBalance)/factor*100) / 100
 	if truth(equal(v_r, float64(0))) {
 		_ = method(v_notes, "push", "Zero interest rate: amortization reduces to balance ÷ divisor.")
 	}
@@ -19333,7 +19332,7 @@ func (ctx *evaluation) savers_credit_72t_analyze72tSepp(arguments ...value) valu
 	if truth(!truth(v_interestRateOk)) {
 		_ = method(v_notes, "push", add(concat("Interest rate ", method(mul(v_interestRate, float64(100)), "toFixed", float64(2)), "% exceeds the §72(t) maximum of "), concat("", method(mul(v_maxInterestRate, float64(100)), "toFixed", float64(2)), "% (max(5%, 120% mid-term AFR)); the IRS may disqualify the SEPP.")))
 	}
-	return objectOf(entry{"method", v_method}, entry{"annualDistribution", v_annualDistribution}, entry{"yearsUntil59_5", v_yearsUntil59_5}, entry{"commitmentYears", v_commitmentYears}, entry{"appliesAllMethods", v_appliesAllMethods}, entry{"maxInterestRate", v_maxInterestRate}, entry{"interestRateOk", v_interestRateOk}, entry{"modificationPenaltyRisk", v_modificationPenaltyRisk}, entry{"notes", v_notes}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
+	return objectOf(entry{"method", v_method}, entry{"annualDistribution", v_annualDistribution}, entry{"yearsUntil59_5", v_yearsUntil59_5}, entry{"commitmentYears", v_commitmentYears}, entry{"appliesAllMethods", v_appliesAllMethods}, entry{"annuityFactorUsed", math.Round(factor*1e4) / 1e4}, entry{"annuityFactorSource", factorSource}, entry{"maxInterestRate", v_maxInterestRate}, entry{"interestRateOk", v_interestRateOk}, entry{"modificationPenaltyRisk", v_modificationPenaltyRisk}, entry{"notes", v_notes}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
 }
 
 // src/lib/spending-strategy.ts — runStrategy

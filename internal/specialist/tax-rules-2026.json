@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "rulesVersion": "2026.3",
+  "rulesVersion": "2026.4",
   "defaultTaxYear": 2026,
   "supportedTaxYears": [
     2026
@@ -44,7 +44,8 @@
     "SSA 2026 Cost-of-Living Fact Sheet": "SSA 2026 Cost-of-Living Adjustment fact sheet — https://www.ssa.gov/news/en/cola/factsheets/2026.html ; Contribution and Benefit Base — https://www.ssa.gov/oact/cola/cbb.html",
     "12 USC 1821(a)(1)": "Federal Deposit Insurance Act, standard maximum deposit insurance amount and account aggregation — https://www.govinfo.gov/link/uscode/12/1821",
     "TreasuryDirect Series I savings bonds": "TreasuryDirect, Series I savings bonds, electronic purchases and annual limit — https://www.treasurydirect.gov/savings-bonds/i-bonds/",
-    "Pub. L. 119-21 §70103": "IRC §151(d)(5)(C), tax years 2025 through 2028 — https://www.govinfo.gov/content/pkg/PLAW-119publ21/pdf/PLAW-119publ21.pdf"
+    "Pub. L. 119-21 §70103": "IRC §151(d)(5)(C), tax years 2025 through 2028 — https://www.govinfo.gov/content/pkg/PLAW-119publ21/pdf/PLAW-119publ21.pdf",
+    "26 CFR §1.401(a)(9)-9(e), Table 4": "T.D. 9930, Table 4, mortality rates for single-life annuities — https://www.irs.gov/irb/2020-49_IRB"
   },
   "figures": {
     "standard_deduction": {
@@ -1721,6 +1722,615 @@
         "value": 0.06,
         "status": "enacted",
         "citation": "Pub. L. 119-21 §70103"
+      }
+    },
+    "sepp_mortality_probability": {
+      "2026": {
+        "0": {
+          "value": 0.001762,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "1": {
+          "value": 0.000441,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "2": {
+          "value": 0.000292,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "3": {
+          "value": 0.000232,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "4": {
+          "value": 0.000177,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "5": {
+          "value": 0.000161,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "6": {
+          "value": 0.000153,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "7": {
+          "value": 0.000145,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "8": {
+          "value": 0.000132,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "9": {
+          "value": 0.000127,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "10": {
+          "value": 0.000128,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "11": {
+          "value": 0.000135,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "12": {
+          "value": 0.000146,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "13": {
+          "value": 0.000164,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "14": {
+          "value": 0.000192,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "15": {
+          "value": 0.000223,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "16": {
+          "value": 0.000253,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "17": {
+          "value": 0.000276,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "18": {
+          "value": 0.000293,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "19": {
+          "value": 0.000304,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "20": {
+          "value": 0.000313,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "21": {
+          "value": 0.000343,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "22": {
+          "value": 0.000377,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "23": {
+          "value": 0.000421,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "24": {
+          "value": 0.000466,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "25": {
+          "value": 0.00052,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "26": {
+          "value": 0.000581,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "27": {
+          "value": 0.00063,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "28": {
+          "value": 0.000677,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "29": {
+          "value": 0.00072,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "30": {
+          "value": 0.000763,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "31": {
+          "value": 0.000799,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "32": {
+          "value": 0.000824,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "33": {
+          "value": 0.000833,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "34": {
+          "value": 0.00083,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "35": {
+          "value": 0.000823,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "36": {
+          "value": 0.000819,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "37": {
+          "value": 0.000824,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "38": {
+          "value": 0.000836,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "39": {
+          "value": 0.000853,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "40": {
+          "value": 0.000879,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "41": {
+          "value": 0.000909,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "42": {
+          "value": 0.000945,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "43": {
+          "value": 0.00098,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "44": {
+          "value": 0.001019,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "45": {
+          "value": 0.001065,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "46": {
+          "value": 0.001132,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "47": {
+          "value": 0.001225,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "48": {
+          "value": 0.001345,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "49": {
+          "value": 0.001485,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "50": {
+          "value": 0.001656,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "51": {
+          "value": 0.001874,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "52": {
+          "value": 0.002121,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "53": {
+          "value": 0.002397,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "54": {
+          "value": 0.002701,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "55": {
+          "value": 0.003032,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "56": {
+          "value": 0.00339,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "57": {
+          "value": 0.003774,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "58": {
+          "value": 0.004181,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "59": {
+          "value": 0.004613,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "60": {
+          "value": 0.005071,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "61": {
+          "value": 0.005554,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "62": {
+          "value": 0.006071,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "63": {
+          "value": 0.006624,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "64": {
+          "value": 0.007225,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "65": {
+          "value": 0.007884,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "66": {
+          "value": 0.008238,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "67": {
+          "value": 0.008659,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "68": {
+          "value": 0.009163,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "69": {
+          "value": 0.009767,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "70": {
+          "value": 0.010491,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "71": {
+          "value": 0.011358,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "72": {
+          "value": 0.012385,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "73": {
+          "value": 0.013598,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "74": {
+          "value": 0.015014,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "75": {
+          "value": 0.01667,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "76": {
+          "value": 0.018587,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "77": {
+          "value": 0.020815,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "78": {
+          "value": 0.023391,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "79": {
+          "value": 0.026387,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "80": {
+          "value": 0.02985,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "81": {
+          "value": 0.033883,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "82": {
+          "value": 0.038544,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "83": {
+          "value": 0.04388,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "84": {
+          "value": 0.049956,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "85": {
+          "value": 0.056799,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "86": {
+          "value": 0.064436,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "87": {
+          "value": 0.072882,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "88": {
+          "value": 0.082137,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "89": {
+          "value": 0.092172,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "90": {
+          "value": 0.102919,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "91": {
+          "value": 0.114344,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "92": {
+          "value": 0.126605,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "93": {
+          "value": 0.139936,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "94": {
+          "value": 0.154844,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "95": {
+          "value": 0.171902,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "96": {
+          "value": 0.18721,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "97": {
+          "value": 0.204659,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "98": {
+          "value": 0.222921,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "99": {
+          "value": 0.241884,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "100": {
+          "value": 0.261476,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "101": {
+          "value": 0.281536,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "102": {
+          "value": 0.301847,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "103": {
+          "value": 0.322371,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "104": {
+          "value": 0.34294,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "105": {
+          "value": 0.361261,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "106": {
+          "value": 0.372886,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "107": {
+          "value": 0.381098,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "108": {
+          "value": 0.383358,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "109": {
+          "value": 0.385709,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "110": {
+          "value": 0.388092,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "111": {
+          "value": 0.390353,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "112": {
+          "value": 0.392822,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "113": {
+          "value": 0.395188,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "114": {
+          "value": 0.397567,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "115": {
+          "value": 0.4,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "116": {
+          "value": 0.4,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "117": {
+          "value": 0.4,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "118": {
+          "value": 0.4,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "119": {
+          "value": 0.4,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        },
+        "120": {
+          "value": 0.4,
+          "status": "enacted",
+          "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
+        }
       }
     }
   },
