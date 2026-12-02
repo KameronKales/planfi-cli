@@ -3086,6 +3086,184 @@
           }
         }
       ]
+    },
+    {
+      "id": "baseline-income-tax",
+      "kind": "household_policy",
+      "edition": "2026 US federal ordinary income, December cash settlement",
+      "scope": "2026 unmarried US filer who turns 65; traditional to Roth transfer from separate assets",
+      "authority": [
+        "IRS Rev. Proc. 2025-32, 2026 single brackets and standard deductions: https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+        "https://www.irs.gov/newsroom/one-big-beautiful-bill-provisions (deduction for seniors)",
+        "Household instruction: withhold at source and pay any remainder in December."
+      ],
+      "assumptions": "One income stream, zero growth, one owner, no credits or other taxes, $55,000 annual living costs and single filer age 65. Conversion tax is funded from cash in January.",
+      "units": "Nominal USD, monthly cash flows in cents, annual rounding by cumulative installments",
+      "derivation": "$55,000 minus $16,100, $2,050 and $6,000 gives $30,850 taxable. $12,400 at 10% and $18,450 at 12% give $3,454. Converting $10,000 adds $1,200. Withholding changes the remaining bill but leaves gross income and annual liability unchanged.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 65,
+          "retirementAge": 65,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "55000.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "55000"
+            },
+            "accounts": [
+              {
+                "birthYear": 1961,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "100000"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "conversions": [
+              {
+                "sourceId": "traditional",
+                "destinationId": "roth",
+                "year": 2026,
+                "month": 1,
+                "amount": {
+                  "currency": "USD",
+                  "amount": "10000"
+                },
+                "taxPaymentSource": "cash"
+              }
+            ],
+            "seniorDeductions": {
+              "taxpayerBirthDates": [
+                "1961-01-02"
+              ]
+            },
+            "incomeTaxFunding": {
+              "incomeBasis": "gross",
+              "annualFederalWithholding": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          }
+        },
+        "months": 12
+      },
+      "cases": [
+        {
+          "id": "gross-unwithheld",
+          "changes": {},
+          "expected": {
+            "/12/rmd/incomeTax/baselineLiability/amount": "3454.00",
+            "/12/cash/amount": "5346.00",
+            "/1/rmd/federalTax/amount": "1200.00",
+            "/12/rmd/incomeTax/settlementPaid/amount": "3454.00"
+          }
+        },
+        {
+          "id": "gross-withheld",
+          "changes": {
+            "/plan/householdRmd/incomeTaxFunding/annualFederalWithholding/amount": "3000.00"
+          },
+          "expected": {
+            "/12/rmd/incomeTax/baselineLiability/amount": "3454.00",
+            "/12/cash/amount": "5346.00",
+            "/1/rmd/federalTax/amount": "1200.00",
+            "/12/rmd/incomeTax/settlementPaid/amount": "454.00"
+          }
+        },
+        {
+          "id": "net-equivalent",
+          "changes": {
+            "/plan/householdRmd/incomeTaxFunding/annualFederalWithholding/amount": "3000.00",
+            "/plan/householdRmd/incomeTaxFunding/incomeBasis": "net",
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "52000.00"
+          },
+          "expected": {
+            "/12/rmd/incomeTax/baselineLiability/amount": "3454.00",
+            "/12/cash/amount": "5346.00",
+            "/1/rmd/federalTax/amount": "1200.00",
+            "/12/rmd/incomeTax/settlementPaid/amount": "454.00"
+          }
+        },
+        {
+          "id": "refund",
+          "changes": {
+            "/plan/householdRmd/incomeTaxFunding/annualFederalWithholding/amount": "4000.00"
+          },
+          "expected": {
+            "/12/rmd/incomeTax/baselineLiability/amount": "3454.00",
+            "/12/cash/amount": "5346.00",
+            "/1/rmd/federalTax/amount": "1200.00",
+            "/12/rmd/incomeTax/settlementPaid/amount": "0.00",
+            "/12/rmd/incomeTax/refund/amount": "546.00"
+          }
+        },
+        {
+          "id": "one-cent-unpaid",
+          "changes": {
+            "/plan/cash/initialValue/amount": "4653.99"
+          },
+          "expected": {
+            "/12/cash/amount": "0.00",
+            "/12/rmd/incomeTax/settlementPaid/amount": "3453.99",
+            "/12/rmd/incomeTax/unpaidBalance/amount": "0.01",
+            "/12/debtBalance/amount": "0.01"
+          }
+        }
+      ]
     }
   ]
 }

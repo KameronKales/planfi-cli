@@ -48,7 +48,23 @@ type RothAccountMonth struct {
 	Balance  USD    `json:"balance"`
 	Credited USD    `json:"credited"`
 }
+
+// OrdinaryIncomeTax reports the opted-in income stream. Liability is recognized
+// in December; TotalLiability also includes each month's incremental IRA tax.
+// UnpaidBalance is included in household DebtBalance.
+type OrdinaryIncomeTax struct {
+	IncomeBasis       string `json:"incomeBasis"`
+	Gross             USD    `json:"gross"`
+	Withholding       USD    `json:"withholding"`
+	NetIncome         USD    `json:"netIncome"`
+	BaselineLiability USD    `json:"baselineLiability"`
+	TotalLiability    USD    `json:"totalLiability"`
+	SettlementPaid    USD    `json:"settlementPaid"`
+	Refund            USD    `json:"refund"`
+	UnpaidBalance     USD    `json:"unpaidBalance"`
+}
 type DistributionFunding struct {
+	IncomeTax             *OrdinaryIncomeTax `json:"incomeTax,omitempty"`
 	RothAccounts          []RothAccountMonth `json:"rothAccounts,omitempty"`
 	Converted             USD                `json:"converted,omitzero"`
 	Unconverted           USD                `json:"unconverted,omitzero"`
@@ -101,6 +117,9 @@ func sameDistribution(a, b *DistributionFunding) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
+	if (a.IncomeTax == nil) != (b.IncomeTax == nil) || a.IncomeTax != nil && *a.IncomeTax != *b.IncomeTax {
+		return false
+	}
 	return slices.Equal(a.RothAccounts, b.RothAccounts) && a.Converted == b.Converted && a.Unconverted == b.Unconverted && a.ConversionTaxFromCash == b.ConversionTaxFromCash && slices.Equal(a.Basis, b.Basis) && a.TaxTreatment == b.TaxTreatment && a.CalendarYear == b.CalendarYear && a.AccountBalance == b.AccountBalance &&
 		a.Gross == b.Gross && a.GrossToday == b.GrossToday && a.VoluntaryWithdrawal == b.VoluntaryWithdrawal &&
 		a.UnmetWithdrawalTarget == b.UnmetWithdrawalTarget && a.EmployeeContribution == b.EmployeeContribution &&
@@ -142,6 +161,7 @@ type forecastReportRow struct {
 		OwnerID                        string
 		Taxable, Nontaxable, Remaining float64
 	} `json:"rmdBasis"`
+	RMDIncomeBasis  string              `json:"rmdIncomeBasis"`
 	RMDTaxTreatment string              `json:"rmdTaxTreatment"`
 	Numeric         map[string]*float64 `json:"_num"`
 	RMDObligations  []struct {
@@ -185,6 +205,20 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 			if err != nil {
 				return MonthBalance{}, err
 			}
+		}
+		if row.Numeric["incomeGross"] != nil {
+			funding := OrdinaryIncomeTax{IncomeBasis: row.RMDIncomeBasis}
+			for key, dst := range map[string]*USD{
+				"incomeGross": &funding.Gross, "incomeWithheld": &funding.Withholding, "incomeNet": &funding.NetIncome,
+				"incomeBaselineLiability": &funding.BaselineLiability, "incomeTotalLiability": &funding.TotalLiability,
+				"incomeSettlementPaid": &funding.SettlementPaid, "incomeRefund": &funding.Refund, "incomeTaxUnpaid": &funding.UnpaidBalance,
+			} {
+				*dst, err = rowMoney(row.Numeric, key)
+				if err != nil {
+					return MonthBalance{}, err
+				}
+			}
+			flow.IncomeTax = &funding
 		}
 		for _, raw := range row.RothAccounts {
 			item := RothAccountMonth{ID: raw.ID}

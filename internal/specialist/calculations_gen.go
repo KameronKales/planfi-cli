@@ -11926,6 +11926,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 			care := get(_unpack117, "careFunding").([]projection.CareFunding)
 			iraMonths := get(_unpack117, "iraMonths").([]iraMonth)
 			accumulatedIRACash := 0.0
+			unpaidIncomeTax := 0.0
 			policyGaps := get(_unpack117, "policyGaps").([]float64)
 			retiredShares := get(_unpack117, "retiredShares").([]float64)
 			ownerRelease := get(_unpack117, "ownerRelease").([]float64)
@@ -12654,7 +12655,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 					var ira iraMonth
 					if iraMonths != nil {
 						ira = iraMonths[int(number(v_i))]
-						accumulatedIRACash = accumulatedIRACash*number(v_cashGrowthPerPeriod) + ira.deposit
+						accumulatedIRACash = accumulatedIRACash*number(v_cashGrowthPerPeriod) + ira.deposit + (ira.income.net - ira.income.usedForSpending)
 						v_baseCashValue = add(v_baseCashValue, accumulatedIRACash)
 					}
 					v_availableCash, propertyErr := projection.PropertyCash(int(number(v_i)), sub(sub(sub(add(add(add(add(v_baseCashValue, v_speculativeSaleCash), v_propertyCash), v_accumulatedLumpSumCash), v_accumulatedLifestyleGoalCashFlow), v_accumulatedAdvancedTaxes), v_moveTaxPaidFromCash), v_accumulatedRetirementCashDraws), number(v_propertyCash))
@@ -12734,7 +12735,20 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 							}
 						}
 					}
-					var v_debtBalance value = add(settlement.DebtBalance, add(v_unpaidMoveTax, purchasePeriod.Debt))
+					// Settle ordinary tax after spending and scheduled payments. Credit net
+					// overwithholding once; carry unpaid tax as a household liability.
+					if iraMonths != nil && (ira.income.basis != "" || unpaidIncomeTax > 0) {
+						due := quotedCents(unpaidIncomeTax + ira.income.settlement)
+						ira.income.refund = max(0, -due)
+						ira.income.paid = min(max(0, due), quotedCents(max(0, number(v_cashValue))))
+						unpaidIncomeTax = quotedCents(max(0, due) - ira.income.paid)
+						ira.income.unpaid = unpaidIncomeTax
+						change := ira.income.refund - ira.income.paid
+						v_cashValue = add(v_cashValue, change)
+						accumulatedIRACash += change
+						iraMonths[monthIndex].income = ira.income
+					}
+					var v_debtBalance value = add(settlement.DebtBalance+unpaidIncomeTax, add(v_unpaidMoveTax, purchasePeriod.Debt))
 					_ = v_debtBalance
 					var v_debtAssetValue value = call(ctx.debt_model_totalDebtAssetValue, readProperty(v_input, "debts"))
 					_ = v_debtAssetValue

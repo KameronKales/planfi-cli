@@ -569,6 +569,7 @@ type DistributionTaxYear struct {
 	FilingStatus        *FilingStatus     `json:"filingStatus,omitempty"`
 	OtherOrdinaryIncome *USD              `json:"otherOrdinaryIncome,omitempty"`
 	SeniorDeductions    *SeniorDeductions `json:"seniorDeductions,omitempty"`
+	IncomeTaxFunding    *IncomeTaxFunding `json:"incomeTaxFunding,omitempty"`
 }
 
 type DivorceQDRO struct {
@@ -1258,6 +1259,7 @@ type HouseholdRMD struct {
 	SeniorDeductions     *SeniorDeductions             `json:"seniorDeductions,omitempty"`
 	RothAccounts         []HouseholdRothIRA            `json:"rothAccounts,omitzero"`
 	Conversions          []HouseholdRothConversion     `json:"conversions,omitzero"`
+	IncomeTaxFunding     *IncomeTaxFunding             `json:"incomeTaxFunding,omitempty"`
 }
 
 type HouseholdRMDConversionsTaxPaymentSourceKind string
@@ -1313,6 +1315,18 @@ type IbondLadder struct {
 	OtherTaxableIncome        *USD          `json:"otherTaxableIncome,omitempty"`
 	StateFlatRate             *float64      `json:"stateFlatRate,omitempty"`
 	TaxYear                   *Integer      `json:"taxYear,omitempty"`
+}
+
+type IncomeBasis string
+
+const (
+	IncomeBasisGross IncomeBasis = "gross"
+	IncomeBasisNet   IncomeBasis = "net"
+)
+
+type IncomeTaxFunding struct {
+	IncomeBasis              IncomeBasis `json:"incomeBasis"`
+	AnnualFederalWithholding USD         `json:"annualFederalWithholding"`
 }
 
 type InheritedIRA struct {

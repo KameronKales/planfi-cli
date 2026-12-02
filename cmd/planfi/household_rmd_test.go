@@ -489,3 +489,123 @@ func TestRothConversionTransferAndFunding(t *testing.T) {
 		t.Fatal(flow)
 	}
 }
+
+func TestBaselineIncomeTaxFunding(t *testing.T) {
+	data, err := os.ReadFile("../../examples/baseline-income-tax.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request struct {
+		Plan   planning.Plan
+		Months int
+	}
+	if err = json.Unmarshal(data, &request); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	forecast := func(months int) []planning.MonthBalance {
+		t.Helper()
+		rows, err := planning.Forecast(ctx, request.Plan, months)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	rows := forecast(12)
+	var wire []planning.MonthBalance
+	if err := json.Unmarshal(operationResult(t, isolatedCLI(t), string(data), "ops", "forecast"), &wire); err != nil {
+		t.Fatal(err)
+	}
+	for i, row := range rows {
+		if !row.Equal(wire[i]) {
+			t.Fatalf("different CLI ledger in month %d", i)
+		}
+	}
+	if rows[0].Cash.Cents() != 1000000 || rows[1].RMD.FederalTax.Cents() != 120000 || rows[12].RMD.IncomeTax.BaselineLiability.Cents() != 345400 || rows[12].Cash.Cents() != 534600 {
+		t.Fatal(rows[12])
+	}
+	rmd := request.Plan.HouseholdRMD
+	rmd.IncomeTaxFunding.AnnualFederalWithholding = planning.USDFromCents(300001)
+	gross := forecast(12)
+	rmd.IncomeTaxFunding.IncomeBasis = planning.IncomeBasisNet
+	rmd.OtherOrdinaryIncome = planning.USDFromCents(5199999)
+	net := forecast(12)
+	var withheld, income int64
+	for i, row := range net {
+		if row.Cash != gross[i].Cash || row.RMD.IncomeTax.NetIncome != gross[i].RMD.IncomeTax.NetIncome {
+			t.Fatalf("different equivalent income in month %d", i)
+		}
+		withheld += row.RMD.IncomeTax.Withholding.Cents()
+		income += row.RMD.IncomeTax.NetIncome.Cents()
+	}
+	if withheld != 300001 || income != 5199999 || net[12].RMD.IncomeTax.SettlementPaid.Cents() != 45399 || net[12].Cash.Cents() != 534600 {
+		t.Fatal(net[12])
+	}
+	// A one-cent December shortfall is a debt. January's new unspent
+	// income can pay it without recognizing last year's liability again.
+	request.Plan.Cash.InitialValue = planning.USDFromCents(465399)
+	rmd.AnnualTaxAssumptions = []planning.DistributionTaxYear{{Year: 2027, OtherOrdinaryIncome: new(planning.USDFromCents(6500000))}}
+	short := forecast(13)
+	if short[12].DebtBalance.Cents() != 1 || short[12].Cash.Cents() != 0 || short[12].RMD.IncomeTax.UnpaidBalance.Cents() != 1 || short[13].RMD.IncomeTax.SettlementPaid.Cents() != 1 || short[13].RMD.IncomeTax.BaselineLiability.Cents() != 0 || short[13].DebtBalance.Cents() != 0 {
+		t.Fatalf("December %+v / January %+v", short[12].RMD.IncomeTax, short[13].RMD.IncomeTax)
+	}
+	rmd.IncomeTaxFunding.IncomeBasis = planning.IncomeBasisGross
+	rmd.IncomeTaxFunding.AnnualFederalWithholding = planning.USDFromCents(9000000)
+	if _, err := planning.Forecast(ctx, request.Plan, 12); err == nil {
+		t.Fatal("accepted withholding above gross income")
+	}
+}
+
+func TestIncomeTaxBudgetObservationDateAndRecovery(t *testing.T) {
+	raw, err := os.ReadFile("../../examples/baseline-income-tax.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request struct{ Plan planning.Plan }
+	if err := json.Unmarshal(raw, &request); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	plan := request.Plan
+	plan.Cash.InitialValue = planning.USDFromCents(120005)
+	plan.HouseholdRMD.AnnualTaxAssumptions = []planning.DistributionTaxYear{{Year: 2027, OtherOrdinaryIncome: new(planning.USDFromCents(5656000))}}
+	rows, err := planning.Forecast(ctx, plan, 13)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[12].RMD.IncomeTax.UnpaidBalance.Cents() != 345395 || rows[13].RMD.IncomeTax.SettlementPaid.Cents() != 13000 || rows[13].RMD.IncomeTax.UnpaidBalance.Cents() != 332395 || rows[13].Cash.Cents() != 0 {
+		t.Fatalf("December %+v / January %+v cash %s", rows[12].RMD.IncomeTax, rows[13].RMD.IncomeTax, rows[13].Cash)
+	}
+	h, err := planning.Open(ctx, t.TempDir()+"/ledger.sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if err := h.CreateScenario(ctx, "dated", request.Plan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(1000000), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveEntry(ctx, planning.Entry{ID: "prior-tax", Name: "2026 federal baseline paid", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-12-15", Amount: planning.USDFromCents(345400)}, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []planning.BudgetCashAction{planning.CopyBudgetCash, planning.LinkBudgetCash} {
+		_, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "dated", Revision: 1, Month: "2026-12", Action: action})
+		if !errors.Is(err, planning.ErrInvalidInput) {
+			t.Fatalf("%s accepted overlapping close or unexpected error: %v", action, err)
+		}
+	}
+	if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "dated", Revision: 1, Month: "opening", Action: planning.LinkBudgetCash}); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := h.ForecastWithReceipt(ctx, "dated", 12)
+	if err != nil || receipt.Rows[12].Cash.Cents() != 534600 {
+		t.Fatalf("January opening: %v", err)
+	}
+	// A copied/exported observation must get the same date guard as a live link.
+	plan.Cash.BudgetObservation = &planning.PlanBudgetObservation{Kind: "projected", Selector: "2026-12", AsOf: "2026-12-31", AmountCents: 120005}
+	if _, err := planning.Forecast(ctx, plan, 12); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("accepted exported overlap: %v", err)
+	}
+}

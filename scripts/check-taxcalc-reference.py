@@ -63,6 +63,28 @@ def check_senior_units(group):
               f"to {taxable[2*i+1]:.2f}, tax difference {delta:.2f}")
 
 
+def check_baseline_income_tax(group):
+    """Compare absolute regular federal income tax in the matched Owl filing unit."""
+    plan = group["input"]["plan"]["householdRmd"]
+    year = plan["firstCalendarYear"]
+    gross = float(plan["otherOrdinaryIncome"]["amount"])
+    ira = float(plan["conversions"][0]["amount"]["amount"])
+    units = [dict(RECID=i+1, MARS=1, XTOT=1, age_head=65, e00200=gross,
+                  e00200p=gross, e01400=amount) for i, amount in enumerate((0, ira))]
+    records = Records(data=pd.DataFrame(units), start_year=year, gfactors=None,
+                      weights=None, adjust_ratios=None)
+    model = Calculator(policy=Policy(), records=records)
+    model.advance_to_year(year)
+    model.calc_all()
+    expected = group["cases"][0]["expected"]
+    baseline = float(expected["/12/rmd/incomeTax/baselineLiability/amount"])
+    increment = float(expected["/1/rmd/federalTax/amount"])
+    tax = [round(value, 2) for value in model.array("iitax")]
+    if tax != [baseline, baseline + increment]:
+        raise ValueError(f"Age-65 baseline and converted federal tax: {tax}")
+    print(f"PASS age-65 household: unmodified federal iitax {tax[0]:.2f} to {tax[1]:.2f}")
+
+
 def check_employer_stock_sale(group):
     # At age 60 the 2026 base standard deduction absorbs the $16,100 of wages.
     # Both returns report the $60,000 taxable pension. Only the second sells the stock.
@@ -89,6 +111,7 @@ def main():
     groups = {g["id"]: g for g in json.loads(suite.read_text())["groups"]}
     check_rmd_bracket(groups["rmd"])
     check_senior_units(groups["senior-distribution-tax"])
+    check_baseline_income_tax(groups["baseline-income-tax"])
     check_employer_stock_sale(groups["calculator-audit-stock-sale-year"])
     group = groups["gains"]
     year = group["input"]["taxYear"]

@@ -32,7 +32,16 @@ type rothBalance struct {
 	id                 string
 	balance, converted float64
 }
+
+// Withholding leaves the income before cash is credited. December settles the
+// remaining baseline only; incremental IRA tax has its own existing posting.
+type ordinaryIncomeMonth struct {
+	basis                                                                              string
+	gross, withheld, net, usedForSpending, liability, settlement, paid, refund, unpaid float64
+}
+
 type iraMonth struct {
+	income                                                                                   ordinaryIncomeMonth
 	roth                                                                                     []rothBalance
 	converted, unconverted, conversionTax, conversionExempt, rothTotal                       float64
 	basis                                                                                    []basisMonth
@@ -209,7 +218,8 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 	}
 	var status value
 	var policy seniorTax
-	var ordinary, baseTax float64
+	var ordinary, baseTax, annualNet, annualWithheld float64
+	var incomeBasis string
 	tax := func(distributions float64) float64 {
 		return number(call(ctx.federal_tax_federalTax, math.Max(0, ordinary+distributions-policy.deduction(distributions)), status))
 	}
@@ -225,7 +235,11 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 			status = get(cfg, "filingStatus")
 			other := get(cfg, "otherOrdinaryIncome")
 			filers := get(cfg, "seniorDeductions")
+			funding := get(cfg, "incomeTaxFunding")
 			if override, ok := assumptions[year]; ok {
+				if v := get(override, "incomeTaxFunding"); !nullish(v) {
+					funding = v
+				}
 				if v := get(override, "seniorDeductions"); !nullish(v) {
 					filers = v
 				}
@@ -236,13 +250,36 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 					other = amount
 				}
 			}
-			ordinary = number(other) - number(get(federal_tax_STANDARD_DEDUCTION_2026, status))
-			policy = ctx.seniorPolicy(filers, status, year, number(other))
+			gross := number(other)
+			incomeBasis = ""
+			if !nullish(funding) {
+				incomeBasis = text(get(funding, "incomeBasis"))
+				annualWithheld = number(get(funding, "annualFederalWithholding"))
+				if incomeBasis == "net" {
+					gross = quotedCents(gross + annualWithheld)
+				}
+				annualNet = quotedCents(gross - annualWithheld)
+			}
+			ordinary = gross - number(get(federal_tax_STANDARD_DEDUCTION_2026, status))
+			policy = ctx.seniorPolicy(filers, status, year, gross)
 			if m == 1 {
 				rows[0].taxTreatment = policy.treatment
 			}
 			baseTax = tax(0)
 			distributedYTD, taxYTD, rmdCredit = 0, 0, 0
+		}
+		if incomeBasis != "" {
+			row.income.basis = incomeBasis
+			row.income.net = installment(annualNet, month)
+			row.income.withheld = installment(annualWithheld, month)
+			row.income.gross = quotedCents(row.income.net + row.income.withheld)
+			if m == 1 {
+				rows[0].income.basis = incomeBasis
+			}
+			if month == 12 {
+				row.income.liability = quotedCents(baseTax)
+				row.income.settlement = quotedCents(baseTax - annualWithheld)
+			}
 		}
 		row.taxTreatment = policy.treatment
 		row.accounts = make([]iraAccountMonth, len(accounts))
@@ -490,6 +527,28 @@ func (r *iraMonth) drawProRata(accounts []iraAccount, target float64) {
 func (r iraMonth) writeForecast(row *object, period []iraMonth) {
 	set(row, "rmdTaxTreatment", r.taxTreatment)
 	numeric := get(row, "_num").(*object)
+	if r.income.basis != "" || r.income.paid != 0 || r.income.unpaid != 0 {
+		set(row, "rmdIncomeBasis", r.income.basis)
+		var gross, withheld, net, base, paid, refund, incremental float64
+		for _, month := range period {
+			cash := month.income
+			gross += cash.gross
+			withheld += cash.withheld
+			net += cash.net
+			base += cash.liability
+			paid += cash.paid
+			refund += cash.refund
+			incremental += month.tax
+		}
+		set(numeric, "incomeGross", quotedCents(gross))
+		set(numeric, "incomeWithheld", quotedCents(withheld))
+		set(numeric, "incomeNet", quotedCents(net))
+		set(numeric, "incomeBaselineLiability", quotedCents(base))
+		set(numeric, "incomeTotalLiability", quotedCents(base+incremental))
+		set(numeric, "incomeSettlementPaid", quotedCents(paid))
+		set(numeric, "incomeRefund", quotedCents(refund))
+		set(numeric, "incomeTaxUnpaid", r.income.unpaid)
+	}
 	set(numeric, "rmdCalendarYear", float64(r.calendarYear))
 	set(numeric, "rmdAccountBalance", r.balance)
 	set(numeric, "rmdGross", r.gross)
@@ -576,6 +635,12 @@ func (r iraMonth) writeForecast(row *object, period []iraMonth) {
 // Apply distributed cash to consumption, including spending previously capped by
 // the withdrawal policy, before drawing on brokerage or depositing the excess.
 func (r *iraMonth) fund(withdrawal, gap float64) (float64, float64) {
+	if r.income.net > 0 {
+		r.income.usedForSpending = min(r.income.net, max(0, withdrawal+gap))
+		fromGapIncome := min(r.income.usedForSpending, gap)
+		gap -= fromGapIncome
+		withdrawal = max(0, withdrawal-(r.income.usedForSpending-fromGapIncome))
+	}
 	r.spending = min(r.deposit, math.Floor((gap+withdrawal)*100)/100)
 	fromGap := min(r.spending, gap)
 	fromPortfolio := r.spending - fromGap
