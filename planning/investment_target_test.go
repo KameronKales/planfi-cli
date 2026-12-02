@@ -27,7 +27,7 @@ func TestInvestmentTarget(t *testing.T) {
 		{"one month", 0, math.MaxInt64, 1, .07, .01, math.MaxInt64, math.MaxInt64},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			q := InvestmentTargetRequest{USDFromCents(tc.initial), USDFromCents(tc.target), tc.months, tc.rate, tc.fee}
+			q := InvestmentTargetRequest{InitialBalance: USDFromCents(tc.initial), TargetBalance: USDFromCents(tc.target), Months: tc.months, AnnualReturn: tc.rate, AnnualFee: tc.fee}
 			got, err := InvestmentTarget(t.Context(), q)
 			if err != nil || got.MonthlyContribution.Cents() != tc.deposit || got.ProjectedBalance.Cents() != tc.end {
 				t.Fatalf("got %+v, error %v, want %d/month ending at %d cents", got, err, tc.deposit, tc.end)
@@ -72,7 +72,7 @@ func TestInvestmentTargetValidation(t *testing.T) {
 }
 
 func TestTargetDepositInMonthlyForecast(t *testing.T) {
-	q := InvestmentTargetRequest{USDFromCents(123407), USDFromCents(250003), 18, .06, .01}
+	q := InvestmentTargetRequest{InitialBalance: USDFromCents(123407), TargetBalance: USDFromCents(250003), Months: 18, AnnualReturn: .06, AnnualFee: .01}
 	goal, err := InvestmentTarget(t.Context(), q)
 	if err != nil {
 		t.Fatal(err)

@@ -667,3 +667,59 @@ func TestInvestmentTargetOperation(t *testing.T) {
 		t.Fatalf("stateless operation opened a database: %v", err)
 	}
 }
+
+func TestScheduledInvestmentDeposits(t *testing.T) {
+	c := isolatedCLI(t)
+	for _, tc := range []struct {
+		months                   int
+		rate                     float64
+		entries                  []planning.ScheduledInvestmentDeposit
+		wantMonthly, wantBalance int64
+	}{
+		{3, 0, []planning.ScheduledInvestmentDeposit{{Month: 2, Amount: planning.USDFromCents(20000)}, {Month: 2, Amount: planning.USDFromCents(10000)}}, 23334, 200002},
+		{1, 0, []planning.ScheduledInvestmentDeposit{{Month: 1, Amount: planning.USDFromCents(120000)}}, 0, 220000},
+	} {
+		q := planning.InvestmentTargetRequest{InitialBalance: planning.USDFromCents(100000), TargetBalance: planning.USDFromCents(200000), Months: tc.months, AnnualReturn: tc.rate, ScheduledDeposits: tc.entries}
+		input, _ := json.Marshal(q)
+		lib, err := planning.InvestmentTarget(t.Context(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire planning.InvestmentTargetResult
+		if err := json.Unmarshal(operationResult(t, c, string(input), "ops", "investment-target"), &wire); err != nil || wire != lib || lib.MonthlyContribution.Cents() != tc.wantMonthly || lib.ProjectedBalance.Cents() != tc.wantBalance {
+			t.Fatal(err, lib, wire)
+		}
+	}
+	for _, month := range []int{1, 13} {
+		q := planning.InvestmentTargetRequest{Months: 13, AnnualReturn: .10, ScheduledDeposits: []planning.ScheduledInvestmentDeposit{{Month: month, Amount: planning.USDFromCents(10000)}}}
+		want := int64(10000)
+		if month == 1 {
+			want = 11000
+		}
+		input, _ := json.Marshal(q)
+		if got := field[planning.USD](t, operationResult(t, c, string(input), "ops", "investment-target"), "projectedBalance"); got.Cents() != want {
+			t.Fatal(got)
+		}
+	}
+	for _, tc := range []struct {
+		month  int
+		amount int64
+		key    string
+	}{{0, 1, "month"}, {4, 1, "month"}, {1, -1, "amount"}} {
+		q := planning.InvestmentTargetRequest{Months: 3, ScheduledDeposits: []planning.ScheduledInvestmentDeposit{{Month: tc.month, Amount: planning.USDFromCents(tc.amount)}}}
+		input, _ := json.Marshal(q)
+		_, err := planning.InvestmentTarget(t.Context(), q)
+		ptr, _ := planning.InputPointer(err)
+		out, ce := c.call(string(input), "--json", "ops", "investment-target")
+		var e envelope
+		if ce == nil || json.Unmarshal([]byte(out), &e) != nil || e.Error == nil || ptr != "/scheduledDeposits/0/"+tc.key || e.Error.Pointer != ptr {
+			t.Fatal(ptr, out)
+		}
+	}
+	raw := `{"months":3,"annualReturn":0,"initialBalance":{"currency":"USD","amount":"0"},"targetBalance":{"currency":"USD","amount":"5"},"scheduledDeposits":[{"month":1,"month":2,"amount":{"currency":"USD","amount":"1"}}]}`
+	out, err := c.call(raw, "--json", "ops", "investment-target")
+	var e envelope
+	if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.Error == nil || e.Error.Pointer != "/scheduledDeposits/0/month" {
+		t.Fatal(out)
+	}
+}
