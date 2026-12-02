@@ -164,3 +164,16 @@ func TaxFigure(parameter string, year int, qualifier string, income *float64) (m
 	}
 	return out, nil
 }
+
+// singleLifeAnnuityFactor discounts each surviving end-of-year payment under
+// IRS Notice 2022-6 using Table 4 of 26 CFR 1.401(a)(9)-9.
+func singleLifeAnnuityFactor(age, year int, rate float64) float64 {
+	table := get(get(tax_figures_TAX_FIGURES, "sepp_mortality_probability"), strconv.Itoa(year))
+	discountedSurvival, factor := 1.0, 0.0
+	for attained := age; attained <= 120; attained++ {
+		mortality := number(get(get(table, strconv.Itoa(attained)), "value"))
+		discountedSurvival *= (1 - mortality) / (1 + rate)
+		factor += discountedSurvival
+	}
+	return factor
+}

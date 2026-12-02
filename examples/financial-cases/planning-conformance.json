@@ -4,7 +4,7 @@
     {
       "id": "wash",
       "kind": "statute",
-      "edition": "US federal tax 2026 / 2026.3",
+      "edition": "US federal tax 2026 / 2026.4",
       "scope": "US federal, December 2026 sale and purchases across the 2026/2027 year boundary",
       "authority": [
         "https://www.irs.gov/pub/irs-drop/rr-08-05.pdf (facts and holding)",
@@ -59,7 +59,7 @@
             "/basisAdjustment": 400,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.3"
+            "/meta/rules_version": "2026.4"
           }
         },
         {
@@ -75,7 +75,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.3"
+            "/meta/rules_version": "2026.4"
           }
         },
         {
@@ -91,7 +91,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.3"
+            "/meta/rules_version": "2026.4"
           }
         },
         {
@@ -107,7 +107,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.3"
+            "/meta/rules_version": "2026.4"
           }
         },
         {
@@ -123,7 +123,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.3"
+            "/meta/rules_version": "2026.4"
           }
         },
         {
@@ -139,7 +139,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 100,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.3"
+            "/meta/rules_version": "2026.4"
           }
         },
         {
@@ -155,7 +155,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.3"
+            "/meta/rules_version": "2026.4"
           }
         }
       ]
@@ -417,7 +417,7 @@
             "/afterTaxProceeds": 1925,
             "/realizedLongTermGain": 1000,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.3"
+            "/meta/rules_version": "2026.4"
           },
           "reference": {
             "wages": 65050,
@@ -435,7 +435,7 @@
             "/afterTaxProceeds": 1850,
             "/realizedLongTermGain": 1000,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.3"
+            "/meta/rules_version": "2026.4"
           },
           "reference": {
             "wages": 80000,
@@ -1867,6 +1867,51 @@
           "expected": {
             "/glwb/benefitBase": 100000,
             "/glwb/guaranteedAnnualWithdrawal": 5000
+          }
+        }
+      ]
+    },
+    {
+      "id": "calculator-audit-sepp-factor",
+      "kind": "statute",
+      "edition": "2026 planning edition",
+      "scope": "Synthetic US household",
+      "authority": [
+        "IRS, Substantially equal periodic payments, fixed annuitization worked example — https://www.irs.gov/retirement-plans/substantially-equal-periodic-payments"
+      ],
+      "assumptions": "The default single-life annuity uses Table 4 mortality for the attained whole age and discounts end-of-year payments at the chosen rate. A supplied annuity factor overrides that table. The factor is displayed to four decimals and the payment uses the unrounded factor.",
+      "units": "USD, years or months as labeled; reported precision",
+      "derivation": "The IRS age-50 example at 4% gives factor 18.1568 and an annual payment of $22,030 to the nearest dollar on $400,000.",
+      "command": [
+        "invest",
+        "calculate",
+        "72t-sepp",
+        "-"
+      ],
+      "input": {
+        "accountBalance": 400000,
+        "age": 50,
+        "method": "annuitization",
+        "interestRate": 0.04,
+        "lifeExpectancyDivisor": 36.2
+      },
+      "cases": [
+        {
+          "id": "irs-example",
+          "changes": {},
+          "expected": {
+            "/annualDistribution": 22030.33,
+            "/annuityFactorUsed": 18.1568,
+            "/annuityFactorSource": "table_4_single_life"
+          }
+        },
+        {
+          "id": "double-balance",
+          "changes": {
+            "/accountBalance": 800000
+          },
+          "expected": {
+            "/annualDistribution": 44060.65
           }
         }
       ]
