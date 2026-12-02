@@ -494,7 +494,6 @@ var shared_model_forecastCurrency value
 var tax_limits_SAVERS_CREDIT_2026 value
 var irmaa_IRMAA_LOOKBACK_YEARS value
 var irmaa_IRMAA_LOOKBACK_START_AGE value
-var irmaa_TIERS_2026 value
 var tax_loss_harvesting_WASH_SALE_DAYS value
 var tax_loss_harvesting_CAPITAL_LOSS_ORDINARY_DEDUCTION_LIMIT value
 var tax_loss_harvesting_REPLACEMENT_MAP value
@@ -784,8 +783,8 @@ func init() {
 	defined_benefit_SURVIVOR_PCT = objectOf(entry{"joint_50", float64(0.5)}, entry{"joint_75", float64(0.75)}, entry{"joint_100", float64(1)})
 	long_term_care_CARE_COST_TABLE = objectOf(entry{"custodial_home", float64(75000)}, entry{"assisted_living", float64(70000)}, entry{"nursing_home", float64(120000)})
 	irmaa_MEDICARE_START_AGE = float64(65)
-	irmaa_PART_B_BASE_PREMIUM_MONTHLY_2026 = float64(185)
-	irmaa_PART_D_NATIONAL_BASE_BENEFICIARY_PREMIUM_2026 = float64(36.78)
+	irmaa_PART_B_BASE_PREMIUM_MONTHLY_2026 = float64(202.90)
+	irmaa_PART_D_NATIONAL_BASE_BENEFICIARY_PREMIUM_2026 = float64(38.99)
 	medicare_enrollment_HSA_STOP_WARNING = "Stop HSA contributions 6 months before Medicare enrollment"
 	household_calculations_MAX_SALARY_CACHE_SIZE = float64(1000)
 	tax_advantaged_calculations_MAX_CACHE_SIZE = float64(1000)
@@ -795,7 +794,7 @@ func init() {
 	tax_limits_SAVERS_CREDIT_2026 = objectOf(entry{"perPersonContributionCap", float64(2000)}, entry{"bands", objectOf(entry{"single", objectOf(entry{"tier50", float64(24750)}, entry{"tier20", float64(26500)}, entry{"tier10", float64(41000)})}, entry{"married_joint", objectOf(entry{"tier50", float64(49500)}, entry{"tier20", float64(53000)}, entry{"tier10", float64(82000)})}, entry{"head_of_household", objectOf(entry{"tier50", float64(37125)}, entry{"tier20", float64(39750)}, entry{"tier10", float64(61500)})})})
 	irmaa_IRMAA_LOOKBACK_YEARS = float64(2)
 	irmaa_IRMAA_LOOKBACK_START_AGE = sub(irmaa_MEDICARE_START_AGE, irmaa_IRMAA_LOOKBACK_YEARS)
-	irmaa_TIERS_2026 = objectOf(entry{"single", arrayOf(objectOf(entry{"magiOver", float64(0)}, entry{"annualSurcharge", float64(0)}), objectOf(entry{"magiOver", float64(109000)}, entry{"annualSurcharge", mul(add(float64(74), float64(13.7)), float64(12))}), objectOf(entry{"magiOver", float64(137000)}, entry{"annualSurcharge", mul(add(float64(185), float64(35.3)), float64(12))}), objectOf(entry{"magiOver", float64(171000)}, entry{"annualSurcharge", mul(add(float64(295.9), float64(57)), float64(12))}), objectOf(entry{"magiOver", float64(205000)}, entry{"annualSurcharge", mul(add(float64(406.9), float64(78.6)), float64(12))}), objectOf(entry{"magiOver", float64(500000)}, entry{"annualSurcharge", mul(add(float64(443.9), float64(85.8)), float64(12))}))}, entry{"married_joint", arrayOf(objectOf(entry{"magiOver", float64(0)}, entry{"annualSurcharge", float64(0)}), objectOf(entry{"magiOver", float64(218000)}, entry{"annualSurcharge", mul(mul(add(float64(74), float64(13.7)), float64(12)), float64(2))}), objectOf(entry{"magiOver", float64(274000)}, entry{"annualSurcharge", mul(mul(add(float64(185), float64(35.3)), float64(12)), float64(2))}), objectOf(entry{"magiOver", float64(342000)}, entry{"annualSurcharge", mul(mul(add(float64(295.9), float64(57)), float64(12)), float64(2))}), objectOf(entry{"magiOver", float64(410000)}, entry{"annualSurcharge", mul(mul(add(float64(406.9), float64(78.6)), float64(12)), float64(2))}), objectOf(entry{"magiOver", float64(750000)}, entry{"annualSurcharge", mul(mul(add(float64(443.9), float64(85.8)), float64(12)), float64(2))}))})
+
 	tax_loss_harvesting_WASH_SALE_DAYS = float64(30)
 	tax_loss_harvesting_CAPITAL_LOSS_ORDINARY_DEDUCTION_LIMIT = float64(3000)
 	tax_loss_harvesting_REPLACEMENT_MAP = objectOf(entry{"VTI", arrayOf("ITOT", "SCHB")}, entry{"VOO", arrayOf("IVV", "SPLG")}, entry{"BND", arrayOf("AGG")}, entry{"VXUS", arrayOf("IXUS")})
@@ -9167,53 +9166,17 @@ func (ctx *evaluation) savers_credit_72t_analyzeSaversCredit(arguments ...value)
 
 // src/lib/irmaa.ts — nextIrmaaThreshold
 func (ctx *evaluation) irmaa_nextIrmaaThreshold(arguments ...value) value {
-	var v_magi value = argument(arguments, 0)
-	_ = v_magi
-	var v_status value = argument(arguments, 1)
-	_ = v_status
-	var v_tiers value = readProperty(irmaa_TIERS_2026, v_status)
-	_ = v_tiers
-	for _, _item128 := range elements(v_tiers) {
-		var v_t value = _item128
-		_ = v_t
-		{
-			if truth(greater(readProperty(v_t, "magiOver"), v_magi)) {
-				return readProperty(v_t, "magiOver")
-			}
-		}
-	}
-	return nil
+	return medicareTier(number(argument(arguments, 0)), text(argument(arguments, 1))).next
 }
 
 // src/lib/irmaa.ts — irmaaFirstThreshold
 func (ctx *evaluation) irmaa_irmaaFirstThreshold(arguments ...value) value {
-	var v_status value = argument(arguments, 0)
-	_ = v_status
-	return readProperty(readProperty(readProperty(irmaa_TIERS_2026, v_status), float64(1)), "magiOver")
+	return medicareTier(0, text(argument(arguments, 1))).next
 }
 
 // src/lib/irmaa.ts — irmaaSurcharge
 func (ctx *evaluation) irmaa_irmaaSurcharge(arguments ...value) value {
-	var v_magi value = argument(arguments, 0)
-	_ = v_magi
-	var v_status value = argument(arguments, 1)
-	_ = v_status
-	var v_tiers value = readProperty(irmaa_TIERS_2026, v_status)
-	_ = v_tiers
-	var v_surcharge value = float64(0)
-	_ = v_surcharge
-	for _, _item129 := range elements(v_tiers) {
-		var v_t value = _item129
-		_ = v_t
-		{
-			if truth(greater(v_magi, readProperty(v_t, "magiOver"))) {
-				v_surcharge = readProperty(v_t, "annualSurcharge")
-			} else {
-				break
-			}
-		}
-	}
-	return method(builtin("Math"), "round", v_surcharge)
+	return medicareTier(number(argument(arguments, 0)), text(argument(arguments, 1))).annual
 }
 
 // src/lib/gain-harvesting.ts — analyzeGainHarvesting
@@ -14354,29 +14317,8 @@ func (ctx *evaluation) deferred_comp_addlMedicareDelta(arguments ...value) value
 
 // src/lib/deferred-comp.ts — irmaaTiersCrossed
 func (ctx *evaluation) deferred_comp_irmaaTiersCrossed(arguments ...value) value {
-	var v_baseMagi value = argument(arguments, 0)
-	_ = v_baseMagi
-	var v_magi value = argument(arguments, 1)
-	_ = v_magi
-	var v_status value = argument(arguments, 2)
-	_ = v_status
-	var v_count value = float64(0)
-	_ = v_count
-	var v_cursor value = v_baseMagi
-	_ = v_cursor
-	{
-
-		for {
-			var v_next value = call(ctx.irmaa_nextIrmaaThreshold, v_cursor, v_status)
-			_ = v_next
-			if truth(or(equal(v_next, nil), func() value { return greater(v_next, v_magi) })) {
-				break
-			}
-			v_count = add(v_count, float64(1))
-			v_cursor = v_next
-		}
-	}
-	return v_count
+	status := text(argument(arguments, 2))
+	return float64(max(0, medicareTier(number(argument(arguments, 1)), status).index-medicareTier(number(argument(arguments, 0)), status).index))
 }
 
 // src/lib/deferred-comp.ts — analyzeDeferredComp
@@ -17322,51 +17264,21 @@ func (ctx *evaluation) irmaa_tiers_analyzeIrmaaTiers(arguments ...value) value {
 	_ = v_filingStatus
 	var v_status value = v_filingStatus
 	_ = v_status
-	var v_annualSurcharge value = call(ctx.irmaa_irmaaSurcharge, v_magi, v_status)
-	_ = v_annualSurcharge
-	var v_monthlySurcharge value = method(builtin("Math"), "round", div(v_annualSurcharge, float64(12)))
-	_ = v_monthlySurcharge
-	var v_firstThreshold value = call(ctx.irmaa_irmaaFirstThreshold, v_status)
-	_ = v_firstThreshold
-	var v_nextThreshold value = call(ctx.irmaa_nextIrmaaThreshold, v_magi, v_status)
-	_ = v_nextThreshold
-	var v_tierIndex value = float64(0)
-	_ = v_tierIndex
-	var v_cursor value = v_firstThreshold
-	_ = v_cursor
-	for truth(greater(v_magi, v_cursor)) {
-		v_tierIndex = add(v_tierIndex, float64(1))
-		var v_nxt value = call(ctx.irmaa_nextIrmaaThreshold, v_cursor, v_status)
-		_ = v_nxt
-		if truth(equal(v_nxt, nil)) {
-			break
-		}
-		v_cursor = v_nxt
+	tier := medicareTier(number(v_magi), text(v_status))
+	v_annualSurcharge, v_monthlySurcharge := tier.annual, quotedCents(tier.annual/12)
+	v_tierIndex := float64(tier.index)
+	v_firstThreshold := medicareTier(0, text(v_status)).next
+	v_nextThreshold := tier.next
+	var v_headroom, v_surchargeAtNext, v_nextCliffStepUp value
+	if v_nextThreshold != nil {
+		v_headroom = quotedCents(max(0, number(v_nextThreshold)-number(v_magi)))
+		next := medicareTier(number(v_nextThreshold)+0.01, text(v_status))
+		v_surchargeAtNext = next.annual
+		v_nextCliffStepUp = quotedCents(next.annual - tier.annual)
 	}
-	var v_headroom value = func() value {
-		if truth(equal(v_nextThreshold, nil)) {
-			return nil
-		}
-		return sub(v_nextThreshold, v_magi)
-	}()
-	_ = v_headroom
-	var v_surchargeAtNext value = func() value {
-		if truth(equal(v_nextThreshold, nil)) {
-			return nil
-		}
-		return call(ctx.irmaa_irmaaSurcharge, v_nextThreshold, v_status)
-	}()
-	_ = v_surchargeAtNext
-	var v_nextCliffStepUp value = func() value {
-		if truth(equal(v_surchargeAtNext, nil)) {
-			return nil
-		}
-		return sub(v_surchargeAtNext, v_annualSurcharge)
-	}()
-	_ = v_nextCliffStepUp
 	var v_incomeTaxYear value = sub(v_ty, irmaa_IRMAA_LOOKBACK_YEARS)
 	_ = v_incomeTaxYear
-	return objectOf(entry{"magi", v_magi}, entry{"filing_status", v_status}, entry{"annual_surcharge", v_annualSurcharge}, entry{"monthly_surcharge", v_monthlySurcharge}, entry{"tier_index", v_tierIndex}, entry{"tier_count", irmaa_tiers_TIER_COUNT}, entry{"first_threshold", v_firstThreshold}, entry{"next_threshold", v_nextThreshold}, entry{"headroom_to_next_cliff", v_headroom}, entry{"surcharge_at_next_tier", v_surchargeAtNext}, entry{"next_cliff_step_up", v_nextCliffStepUp}, entry{"income_tax_year", v_incomeTaxYear}, entry{"lookback_years", irmaa_IRMAA_LOOKBACK_YEARS}, entry{"medicare_start_age", irmaa_MEDICARE_START_AGE}, entry{"note", concat("IRMAA uses a ", irmaa_IRMAA_LOOKBACK_YEARS, "-year MAGI lookback, so your ", v_ty, " surcharge is set by your ", v_incomeTaxYear, " MAGI", func() value {
+	return objectOf(entry{"magi", v_magi}, entry{"filing_status", v_status}, entry{"annual_surcharge", v_annualSurcharge}, entry{"monthly_surcharge", v_monthlySurcharge}, entry{"monthly_part_b_surcharge", tier.b}, entry{"monthly_part_d_adjustment", tier.d}, entry{"enrolled_beneficiaries", float64(tier.people)}, entry{"tier_index", v_tierIndex}, entry{"tier_count", irmaa_tiers_TIER_COUNT}, entry{"first_threshold", v_firstThreshold}, entry{"next_threshold", v_nextThreshold}, entry{"headroom_to_next_cliff", v_headroom}, entry{"surcharge_at_next_tier", v_surchargeAtNext}, entry{"next_cliff_step_up", v_nextCliffStepUp}, entry{"income_tax_year", v_incomeTaxYear}, entry{"lookback_years", irmaa_IRMAA_LOOKBACK_YEARS}, entry{"medicare_start_age", irmaa_MEDICARE_START_AGE}, entry{"note", concat("IRMAA uses a ", irmaa_IRMAA_LOOKBACK_YEARS, "-year MAGI lookback, so your ", v_ty, " surcharge is set by your ", v_incomeTaxYear, " MAGI", func() value {
 		if truth(equal(v_status, "married_joint")) {
 			return "; the married-filing-jointly surcharge covers both spouses on Medicare"
 		}
@@ -22500,23 +22412,7 @@ func (ctx *evaluation) multi_year_tax_optimizer_finiteOr(arguments ...value) val
 
 // src/lib/multi-year-tax-optimizer.ts — irmaaTierIndex
 func (ctx *evaluation) multi_year_tax_optimizer_irmaaTierIndex(arguments ...value) value {
-	var v_magi value = argument(arguments, 0)
-	_ = v_magi
-	var v_status value = argument(arguments, 1)
-	_ = v_status
-	var v_first value = call(ctx.irmaa_irmaaFirstThreshold, v_status)
-	_ = v_first
-	if truth(lessEqual(v_magi, v_first)) {
-		return float64(0)
-	}
-	var v_sur value = call(ctx.irmaa_irmaaSurcharge, v_magi, v_status)
-	_ = v_sur
-	return func() value {
-		if truth(greater(v_sur, float64(0))) {
-			return add(float64(1), method(builtin("Math"), "floor", div(sub(v_magi, v_first), method(builtin("Math"), "max", float64(1), v_first))))
-		}
-		return float64(0)
-	}()
+	return float64(medicareTier(number(argument(arguments, 0)), text(argument(arguments, 1))).index)
 }
 
 // src/lib/multi-year-tax-optimizer.ts — marginalRate

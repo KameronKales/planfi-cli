@@ -205,3 +205,37 @@ func marketplaceContributionRate(percent float64) value {
 	}
 	return .0996
 }
+
+type medicareIncomeTier struct {
+	index, people int
+	b, d, annual  float64
+	next          value
+}
+
+// The registry stores whole-dollar filing thresholds. Below the final tier,
+// an income one cent above the published ceiling crosses it. The top tier
+// starts at its stated income, so its last safe amount is one cent below.
+func medicareTier(magi float64, status string) medicareIncomeTier {
+	qual, people := "single", 1
+	if status == "married_joint" {
+		qual, people = "mfj", 2
+	}
+	table := func(name string) []value { return elements(get(get(get(tax_figures_TAX_FIGURES, name), "2026"), qual)) }
+	b, d := table("irmaa_part_b"), table("irmaa_part_d_adjustment")
+	tier := medicareIncomeTier{people: people}
+	for i := 1; i < len(b); i++ {
+		safe := number(get(b[i], "low")) - 1
+		if i == len(b)-1 {
+			safe = number(get(b[i], "low")) - 0.01
+		}
+		if magi <= safe {
+			tier.next = safe
+			break
+		}
+		tier.index = i
+	}
+	tier.b = quotedCents(float64(people) * (number(get(b[tier.index], "value")) - number(get(b[0], "value"))))
+	tier.d = quotedCents(float64(people) * number(get(d[tier.index], "value")))
+	tier.annual = quotedCents(12 * (tier.b + tier.d))
+	return tier
+}

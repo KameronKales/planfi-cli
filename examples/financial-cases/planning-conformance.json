@@ -4,7 +4,7 @@
     {
       "id": "wash",
       "kind": "statute",
-      "edition": "US federal tax 2026 / 2026.4",
+      "edition": "US federal tax 2026 / 2026.5",
       "scope": "US federal, December 2026 sale and purchases across the 2026/2027 year boundary",
       "authority": [
         "https://www.irs.gov/pub/irs-drop/rr-08-05.pdf (facts and holding)",
@@ -59,7 +59,7 @@
             "/basisAdjustment": 400,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.4"
+            "/meta/rules_version": "2026.5"
           }
         },
         {
@@ -75,7 +75,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.4"
+            "/meta/rules_version": "2026.5"
           }
         },
         {
@@ -91,7 +91,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.4"
+            "/meta/rules_version": "2026.5"
           }
         },
         {
@@ -107,7 +107,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 400,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.4"
+            "/meta/rules_version": "2026.5"
           }
         },
         {
@@ -123,7 +123,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.4"
+            "/meta/rules_version": "2026.5"
           }
         },
         {
@@ -139,7 +139,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 100,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.4"
+            "/meta/rules_version": "2026.5"
           }
         },
         {
@@ -155,7 +155,7 @@
             "/basisAdjustment": 0,
             "/permanentlyDisallowedLoss": 0,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.4"
+            "/meta/rules_version": "2026.5"
           }
         }
       ]
@@ -417,7 +417,7 @@
             "/afterTaxProceeds": 1925,
             "/realizedLongTermGain": 1000,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.4"
+            "/meta/rules_version": "2026.5"
           },
           "reference": {
             "wages": 65050,
@@ -435,7 +435,7 @@
             "/afterTaxProceeds": 1850,
             "/realizedLongTermGain": 1000,
             "/meta/tax_year": 2026,
-            "/meta/rules_version": "2026.4"
+            "/meta/rules_version": "2026.5"
           },
           "reference": {
             "wages": 80000,
@@ -2326,6 +2326,88 @@
           },
           "expected": {
             "/projections/0/subsidyAmount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "calculator-audit-medicare",
+      "kind": "statute",
+      "edition": "2026 planning edition",
+      "scope": "Synthetic US household",
+      "authority": [
+        "SSA POMS HI 01101.020 — https://secure.ssa.gov/poms.nsf/lnx/0601101020"
+      ],
+      "assumptions": "The 2026 Medicare estimate uses 2024 MAGI and assumes twelve months of both Part B and Part D for one single filer or two joint filers. Reported surcharges exclude standard and plan-specific premiums. Headroom is the additional income possible before the surcharge rises.",
+      "units": "USD, years or months as labeled; reported precision",
+      "derivation": "At $109,000 a single filer has zero headroom. At $109,001 the extra monthly cost is $81.20 for Part B and $14.50 for Part D, or $1,148.40 per year.",
+      "command": [
+        "invest",
+        "calculate",
+        "irmaa-tiers",
+        "-"
+      ],
+      "input": {
+        "filingStatus": "single",
+        "magi": 109001
+      },
+      "cases": [
+        {
+          "id": "first-tier",
+          "changes": {},
+          "expected": {
+            "/monthly_part_b_surcharge": 81.2,
+            "/monthly_part_d_adjustment": 14.5,
+            "/annual_surcharge": 1148.4
+          }
+        },
+        {
+          "id": "just-below",
+          "changes": {
+            "/magi": 108999
+          },
+          "expected": {
+            "/headroom_to_next_cliff": 1
+          }
+        },
+        {
+          "id": "exact",
+          "changes": {
+            "/magi": 109000
+          },
+          "expected": {
+            "/headroom_to_next_cliff": 0,
+            "/next_cliff_step_up": 1148.4
+          }
+        },
+        {
+          "id": "second-boundary",
+          "changes": {
+            "/magi": 137000
+          },
+          "expected": {
+            "/headroom_to_next_cliff": 0,
+            "/tier_index": 1
+          }
+        },
+        {
+          "id": "joint",
+          "changes": {
+            "/filingStatus": "married_joint",
+            "/magi": 218001
+          },
+          "expected": {
+            "/annual_surcharge": 2296.8
+          }
+        },
+        {
+          "id": "top-inclusive",
+          "changes": {
+            "/magi": 500000
+          },
+          "expected": {
+            "/tier_index": 5,
+            "/headroom_to_next_cliff": null
           }
         }
       ]
