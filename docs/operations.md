@@ -206,6 +206,8 @@ The module tag identifies the official engine release. In Go, import the module 
 
 A funded ordinary-income stream appears in `rows[m].RMD.IncomeTax` in Go and `result[m].rmd.incomeTax` in CLI JSON. The December row recognizes baseline federal liability. A saved receipt freezes the elected income basis, withholding, cash source and resulting tax ledger. [Funding example](invest.md#pay-federal-tax-on-the-households-other-income)
 
+The optional `RMD.IncomeTax.SocialSecurity` / `rmd.incomeTax.socialSecurity` ledger splits gross benefit cash and withholding from the annual taxability estimate. A receipt freezes the claim schedule and both amounts. [Social Security tax example](invest.md#include-taxable-social-security-in-the-household-forecast)
+
 ## Keep a forecast receipt
 
 For a Budget cash link, copy or unlink, supply the revision returned by `get-scenario` or a previous `use-budget-cash`. A competing write returns `revision_conflict`. Inspect the latest selection before retrying. The `status` action takes only the scenario and action.

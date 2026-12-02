@@ -609,3 +609,69 @@ func TestIncomeTaxBudgetObservationDateAndRecovery(t *testing.T) {
 		t.Fatalf("accepted exported overlap: %v", err)
 	}
 }
+
+func TestHouseholdSocialSecurityCashAndReceipt(t *testing.T) {
+	data, e := os.ReadFile("../../examples/social-security-tax.json")
+	if e != nil {
+		t.Fatal(e)
+	}
+	var q struct{ Plan planning.Plan }
+	if e = json.Unmarshal(data, &q); e != nil {
+		t.Fatal(e)
+	}
+	ctx := t.Context()
+	rows, e := planning.Forecast(ctx, q.Plan, 12)
+	if e != nil {
+		t.Fatal(e)
+	}
+	ss := rows[1].RMD.IncomeTax.SocialSecurity
+	if ss == nil || ss.GrossBenefits.Cents() != 200000 || ss.ProvisionalIncome.Cents() != 3400000 || ss.TaxableBenefits.Cents() != 450000 || rows[1].RMD.ConversionTaxFromCash.Cents() != 15000 || rows[12].Cash.Cents() != 976500 {
+		t.Fatal(rows[1], rows[12])
+	}
+	h, e := planning.Open(ctx, t.TempDir()+"/book.sqlite")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer h.Close()
+	if e = h.CreateScenario(ctx, "ss", q.Plan); e != nil {
+		t.Fatal(e)
+	}
+	receipt, e := h.ForecastWithReceipt(ctx, "ss", 12)
+	if e != nil {
+		t.Fatal(e)
+	}
+	b, e := json.Marshal(receipt)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var saved planning.ForecastReceipt
+	if e = json.Unmarshal(b, &saved); e != nil {
+		t.Fatal(e)
+	}
+	replay, e := planning.ReplayForecast(ctx, saved)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for i := range rows {
+		if !rows[i].Equal(replay[i]) {
+			t.Fatalf("replay differs at %d", i)
+		}
+	}
+	// A July claim supplies six checks; a January-only forecast must still use
+	// the right calendar-year estimate. Surplus benefits must enter cash once.
+	q.Plan.DesiredAnnualSpend = new(planning.USDFromCents(0))
+	q.Plan.SocialSecurity[0].StartAge = 65.5
+	q.Plan.HouseholdRMD.Conversions = nil
+	rows, e = planning.Forecast(ctx, q.Plan, 12)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if rows[1].RMD.IncomeTax.SocialSecurity.AnnualBenefits.Cents() != 1200000 || rows[1].RMD.IncomeTax.SocialSecurity.GrossBenefits.Cents() != 0 || rows[7].RMD.IncomeTax.SocialSecurity.GrossBenefits.Cents() != 200000 || rows[12].Cash.Cents() != 4300000 {
+		t.Fatal(rows[1], rows[7], rows[12])
+	}
+	q.Plan.HouseholdRMD.IncomeTaxFunding.SocialSecurityTax = nil
+	rows, e = planning.Forecast(ctx, q.Plan, 12)
+	if e != nil || rows[12].RMD.IncomeTax.SocialSecurity != nil || rows[12].Cash.Cents() != 3100000 {
+		t.Fatalf("legacy results: %v %+v", e, rows)
+	}
+}

@@ -180,6 +180,18 @@ The election credits net income in monthly installments. In retirement it first 
 
 Read `rmd.incomeTax` for each month’s gross income, withholding, net income, baseline liability, cash settlement, refund and unpaid balance. Sum `totalLiability` over the calendar year to include the incremental IRA tax already reported in `rmd.federalTax`. Withholding and settlements are payments toward that liability. Omit the election to keep other income as a tax-bracket assumption. A dated `annualTaxAssumptions` entry can replace the election for one year. See the [Owl comparison](../examples/benchmarks/README.md#retirement-conversion).
 
+### Include taxable Social Security in the household forecast
+
+A single 65-year-old receives $24,000 in benefits and $21,000 in other gross ordinary income. With zero tax-exempt interest, provisional income is $33,000. Of the benefits, $4,000 is taxable. After $24,150 of deductions the baseline federal income tax is $85. A $1,000 pretax Roth conversion increases provisional income to $34,000 and taxable benefits to $4,500. Federal tax rises by $150 to $235. With $45,000 spending and $10,000 opening cash, year-end cash falls from $9,915 to $9,765.
+
+```sh
+planfi --json ops forecast examples/social-security-tax.json
+```
+
+Set `householdRmd.incomeTaxFunding.socialSecurityTax` to an object with `annualTaxExemptInterest` in USD and a `withholdingRate` between zero and one. Keep benefit income out of `otherOrdinaryIncome`. The forecast uses the household’s existing benefit and survivor schedule, rounds each benefit payment and withholding to cents, and credits net benefits once. Available income covers retirement spending first, with surplus entering cash. Federal withholding on benefits is credited in December alongside other withholding. Tax-exempt interest is an input to the taxability calculation; book its cash separately when needed.
+
+Read `rmd.incomeTax.socialSecurity.grossBenefits` and `withholding` as monthly flows. `annualBenefits`, `provisionalIncome` and `taxableBenefits` are projected full-year amounts using the scheduled benefits for the calendar year and taxable withdrawals and conversions through the reported month. Read December for the final estimate. The available filing statuses are single and married filing jointly. The estimate covers ordinary benefits for the current year. It does not model lump-sum elections for prior years, benefit repayments, married filing separately or foreign-income adjustments. [Download the comparison](../examples/social-security-tax.json) · [IRS Publication 915, Worksheet 1](https://www.irs.gov/publications/p915)
+
 ### Defer the first distribution until April 1
 
 Set `householdRmd.accounts[].deferFirstRmd` to `true` for each participating owner-held traditional IRA. Omit it or set it to `false` for the usual January payments. Start the forecast by the year the owner reaches the applicable age (73 for the eligible cohorts born before 1960, 75 for those born in 1960 or later). A later start cannot reconstruct an unpaid first RMD. Each account meets its own requirement. Cross-IRA aggregation, excise taxes and waivers are outside this model. [IRS required beginning date and subsequent deadlines](https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-required-minimum-distributions-rmds)
