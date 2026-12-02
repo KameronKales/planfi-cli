@@ -8,7 +8,7 @@
 {"kind":"optional","inner":0},
 {"kind":"number"},
 {"kind":"optional","inner":7},
-{"kind":"object","fields":[["accountBalance",0],["age",1],["method",3],["interestRate",5],["lifeExpectancyDivisor",6],["annuityFactor",6],["taxYear",8]]},
+{"kind":"object","fields":[["accountBalance",0],["age",1],["method",3],["interestRate",88],["priorMonth120PercentMidtermRate",159],["secondPriorMonth120PercentMidtermRate",159],["lifeExpectancyDivisor",6],["annuityFactor",6],["taxYear",8]]},
 {"kind":"enum","values":["rollover","superfunding","both"]},
 {"kind":"default","inner":10,"default":"both"},
 {"kind":"number","checks":[{"kind":"greater_than","value":0,"inclusive":true}]},

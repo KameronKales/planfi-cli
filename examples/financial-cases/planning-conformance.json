@@ -1915,6 +1915,97 @@
           }
         }
       ]
+    },
+    {
+      "id": "calculator-audit-sepp-rate",
+      "kind": "statute",
+      "edition": "2026 planning edition",
+      "scope": "Synthetic US household",
+      "authority": [
+        "IRS Notice 2022-6 §3.02(c) — https://www.irs.gov/pub/irs-drop/n-22-06.pdf"
+      ],
+      "assumptions": "Enter the published 120% federal mid-term rates for each of the two months before the first distribution. The fixed-method ceiling is the greatest of 5% and those rates. A known rate can establish eligibility even if the other is missing. An exact ceiling requires both months. RMD has no rate election.",
+      "units": "USD, years or months as labeled; reported precision",
+      "derivation": "A 6% election qualifies with eligible rates of 5.5% and 6.25%. With both months at 5.5%, the same election exceeds the limit.",
+      "command": [
+        "invest",
+        "calculate",
+        "72t-sepp",
+        "-"
+      ],
+      "input": {
+        "accountBalance": 100000,
+        "age": 50,
+        "method": "amortization",
+        "interestRate": 0.06,
+        "lifeExpectancyDivisor": 36.2,
+        "priorMonth120PercentMidtermRate": 0.055,
+        "secondPriorMonth120PercentMidtermRate": 0.0625
+      },
+      "cases": [
+        {
+          "id": "two-month-window",
+          "changes": {},
+          "expected": {
+            "/interestRateOk": true,
+            "/maxInterestRate": 0.0625
+          }
+        },
+        {
+          "id": "above-both",
+          "changes": {
+            "/secondPriorMonth120PercentMidtermRate": 0.055
+          },
+          "expected": {
+            "/interestRateOk": false
+          }
+        },
+        {
+          "id": "equal-ceiling",
+          "changes": {
+            "/interestRate": 0.0625
+          },
+          "expected": {
+            "/interestRateOk": true
+          }
+        },
+        {
+          "id": "rmd",
+          "changes": {
+            "/method": "rmd"
+          },
+          "expected": {
+            "/interestRateOk": null,
+            "/interestRateStatus": "not_applicable"
+          }
+        },
+        {
+          "id": "unknown",
+          "omit": [
+            "/secondPriorMonth120PercentMidtermRate"
+          ],
+          "changes": {},
+          "expected": {
+            "/interestRateOk": null,
+            "/maxInterestRate": null,
+            "/interestRateStatus": "missing_monthly_rate"
+          }
+        },
+        {
+          "id": "safe-harbor",
+          "omit": [
+            "/priorMonth120PercentMidtermRate",
+            "/secondPriorMonth120PercentMidtermRate"
+          ],
+          "changes": {
+            "/interestRate": 0.05
+          },
+          "expected": {
+            "/interestRateOk": true,
+            "/knownPermittedRate": 0.05
+          }
+        }
+      ]
     }
   ]
 }

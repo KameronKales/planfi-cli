@@ -19294,10 +19294,35 @@ func (ctx *evaluation) savers_credit_72t_analyze72tSepp(arguments ...value) valu
 	if truth(equal(v_lifeExpectancyDivisor, undefined)) {
 		_ = method(v_assumptions, "push", concat("Single-life expectancy divisor ", v_divisor, " looked up from Pub 590-B Table I for age ", method(builtin("Math"), "round", v_age), "."))
 	}
-	var v_maxInterestRate value = readProperty(tax_limits_SEPP_72T_2026, "maxInterestRateFloor")
-	_ = v_maxInterestRate
-	var v_interestRateOk value = lessEqual(v_interestRate, v_maxInterestRate)
-	_ = v_interestRateOk
+	floor := number(readProperty(tax_limits_SEPP_72T_2026, "maxInterestRateFloor"))
+	previous := get(v_parsed, "priorMonth120PercentMidtermRate")
+	secondPrevious := get(v_parsed, "secondPriorMonth120PercentMidtermRate")
+	knownLimit := floor
+	for _, published := range []value{previous, secondPrevious} {
+		if !nullish(published) {
+			knownLimit = max(knownLimit, number(published))
+		}
+	}
+	var v_maxInterestRate, v_interestRateOk value
+	rateStatus := "not_applicable"
+	if !equal(v_method, "rmd") {
+		complete := !nullish(previous) && !nullish(secondPrevious)
+		if complete {
+			v_maxInterestRate = knownLimit
+		}
+		switch {
+		case number(v_interestRate) <= knownLimit:
+			v_interestRateOk = true
+			rateStatus = "permitted"
+		case complete:
+			v_interestRateOk = false
+			rateStatus = "exceeds_limit"
+			method(v_notes, "push", "The elected rate exceeds both eligible monthly rates and the 5% floor.")
+		default:
+			rateStatus = "missing_monthly_rate"
+			method(v_notes, "push", "Supply both preceding months’ published 120% federal mid-term rates to determine whether this election exceeds the limit.")
+		}
+	}
 	var v_r value = v_interestRate
 	_ = v_r
 	var v_rmd value = div(v_accountBalance, v_divisor)
@@ -19329,10 +19354,7 @@ func (ctx *evaluation) savers_credit_72t_analyze72tSepp(arguments ...value) valu
 	_ = v_commitmentYears
 	var v_modificationPenaltyRisk value = add(add("Modifying or stopping the SEPP before the LONGER of 5 years or reaching age 59½ ", concat("(here: ", v_commitmentYears, " years) triggers a retroactive 10% penalty plus interest ")), "on ALL prior distributions. The schedule must run uninterrupted.")
 	_ = v_modificationPenaltyRisk
-	if truth(!truth(v_interestRateOk)) {
-		_ = method(v_notes, "push", add(concat("Interest rate ", method(mul(v_interestRate, float64(100)), "toFixed", float64(2)), "% exceeds the §72(t) maximum of "), concat("", method(mul(v_maxInterestRate, float64(100)), "toFixed", float64(2)), "% (max(5%, 120% mid-term AFR)); the IRS may disqualify the SEPP.")))
-	}
-	return objectOf(entry{"method", v_method}, entry{"annualDistribution", v_annualDistribution}, entry{"yearsUntil59_5", v_yearsUntil59_5}, entry{"commitmentYears", v_commitmentYears}, entry{"appliesAllMethods", v_appliesAllMethods}, entry{"annuityFactorUsed", math.Round(factor*1e4) / 1e4}, entry{"annuityFactorSource", factorSource}, entry{"maxInterestRate", v_maxInterestRate}, entry{"interestRateOk", v_interestRateOk}, entry{"modificationPenaltyRisk", v_modificationPenaltyRisk}, entry{"notes", v_notes}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
+	return objectOf(entry{"method", v_method}, entry{"annualDistribution", v_annualDistribution}, entry{"yearsUntil59_5", v_yearsUntil59_5}, entry{"commitmentYears", v_commitmentYears}, entry{"appliesAllMethods", v_appliesAllMethods}, entry{"annuityFactorUsed", math.Round(factor*1e4) / 1e4}, entry{"annuityFactorSource", factorSource}, entry{"maxInterestRate", v_maxInterestRate}, entry{"interestRateOk", v_interestRateOk}, entry{"interestRateStatus", rateStatus}, entry{"knownPermittedRate", knownLimit}, entry{"modificationPenaltyRisk", v_modificationPenaltyRisk}, entry{"notes", v_notes}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
 }
 
 // src/lib/spending-strategy.ts — runStrategy

@@ -334,3 +334,7 @@ For a variable annuity with a guaranteed lifetime withdrawal benefit, benefitBas
 ## Calculate fixed annuitization using IRS mortality rates
 
 The default single-life annuity uses Table 4 mortality for the attained whole age and discounts end-of-year payments at the chosen rate. A supplied annuity factor overrides that table. The factor is displayed to four decimals and the payment uses the unrounded factor. The IRS age-50 example at 4% gives factor 18.1568 and an annual payment of $22,030 to the nearest dollar on $400,000. Run `planfi invest fields 72t-sepp` for the input contract.
+
+## Check a fixed SEPP election against both eligible monthly rates
+
+Enter the published 120% federal mid-term rates for each of the two months before the first distribution. The fixed-method ceiling is the greatest of 5% and those rates. A known rate can establish eligibility even if the other is missing. An exact ceiling requires both months. RMD has no rate election. A 6% election qualifies with eligible rates of 5.5% and 6.25%. With both months at 5.5%, the same election exceeds the limit. Run `planfi invest fields 72t-sepp` for the input contract.
