@@ -155,7 +155,9 @@ func TestOperationContracts(t *testing.T) {
 	run("get-investment-account", object{"account": "Former employer plan"})
 	brokerage := object{"id": "synthetic-joint", "name": "Joint", "kind": "brokerage", "owners": []string{"Finch", "River"}, "institution": "Cinder", "asOf": "2026-01-31", "balance": object{"status": "known", "value": usd}}
 	run("save-investment-account", object{"account": brokerage})
-	run("forecast-with-accounts", object{"scenario": "base", "accountIds": []string{"synthetic-joint"}, "expectedRevisions": object{"synthetic-joint": 1}, "months": 2})
+	selected := object{"scenario": "base", "accountIds": []string{"synthetic-joint"}, "expectedRevisions": object{"synthetic-joint": 1}, "months": 2}
+	run("forecast-with-accounts", selected)
+	run("replay-forecast", run("saved-forecast-receipt", selected))
 	run("get-scenario", id)
 	run("extract-scenario", id)
 	run("list-scenarios", empty)

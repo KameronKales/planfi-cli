@@ -117,7 +117,7 @@ func (a app) edit(args []string, out io.Writer) error {
 			return json.NewEncoder(out).Encode(map[string]any{"file": *output, "field": field})
 		}
 		fmt.Fprintln(out, "Saved", *output)
-		if evidence := observationFrom(raw); evidence != nil {
+		if evidence := EffectiveBudgetCash(raw); evidence != nil {
 			fmt.Fprintf(out, "Starting cash snapshot: %s.\n", evidence)
 		}
 		return nil
@@ -135,7 +135,7 @@ func (a app) edit(args []string, out io.Writer) error {
 		}
 		fmt.Fprintln(out, "Saved scenario:", stored.ID)
 		if *as != "" {
-			if evidence := observationFrom(raw); evidence != nil {
+			if evidence := EffectiveBudgetCash(raw); evidence != nil {
 				fmt.Fprintf(out, "Starting cash snapshot: %s.\n", evidence)
 			}
 		} else if stored.CashSource != "" && changesOpeningCash(field) {

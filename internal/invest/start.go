@@ -215,7 +215,7 @@ func (a app) start(args []string, stdin io.Reader, out io.Writer) error {
 		raw = stored.Input
 		newPlan = false
 	}
-	if evidence := observationFrom(raw); evidence != nil {
+	if evidence := EffectiveBudgetCash(raw); evidence != nil {
 		source := "Snapshot"
 		if stored.CashSource != "" {
 			source = "Linked"

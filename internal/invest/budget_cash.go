@@ -57,7 +57,7 @@ func checkBudgetAlignment(tx storage.Reader, s storage.Scenario, kind, asOf stri
 }
 
 func checkBudgetSnapshot(tx storage.Reader, s storage.Scenario) error {
-	if snapshot := observationFrom(s.Input); snapshot != nil {
+	if snapshot := EffectiveBudgetCash(s.Input); snapshot != nil {
 		return checkBudgetAlignment(tx, s, snapshot.Kind, snapshot.AsOf)
 	}
 	return nil
@@ -217,7 +217,7 @@ func selectBudgetCash(tx storage.Writer, id, action, selector string, now time.T
 	if expectedRevision > 0 && s.Revision != expectedRevision {
 		return CashSelection{}, fmt.Errorf("%w: scenario %q is now revision %d", storage.ErrRevisionConflict, s.ID, s.Revision)
 	}
-	result := CashSelection{Scenario: s.ID, Observation: observationFrom(s.Input)}
+	result := CashSelection{Scenario: s.ID, Observation: EffectiveBudgetCash(s.Input)}
 	if action == "unlink" || action == "status" && s.CashSource == "" {
 		if err := checkBudgetSnapshot(tx, s); err != nil {
 			return CashSelection{}, err
@@ -250,7 +250,7 @@ func selectBudgetCash(tx storage.Writer, id, action, selector string, now time.T
 		return CashSelection{}, err
 	}
 	result.Linked = action != "copy"
-	result.Observation = observationFrom(s.Input)
+	result.Observation = EffectiveBudgetCash(s.Input)
 	return result, nil
 }
 
@@ -267,7 +267,8 @@ func (o cashObservation) String() string {
 	return fmt.Sprintf("%s Budget cash of $%s as of %s (selection %s)", o.Kind, cashAmount(o.Cents), o.AsOf, o.Selector)
 }
 
-func observationFrom(raw []byte) *cashObservation {
+// EffectiveBudgetCash returns a Budget observation only when it describes the effective opening cash.
+func EffectiveBudgetCash(raw []byte) *cashObservation {
 	var doc struct {
 		Cash struct {
 			Observation  *cashObservation `json:"budgetObservation"`

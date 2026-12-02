@@ -337,6 +337,17 @@ Get the packaged [account request](../examples/investment-account.json) using `p
 
 The development `forecast-with-accounts` operation accepts an optional `expectedRevisions` map from selected inventory ID to required revision. It can supply known prior-December balances for distinct modeled workplace plans and HSAs. The public Go call is `Household.ForecastWithAccounts`. The [account guide](invest.md#project-workplace-accounts-and-medical-savings) includes a complete plan, mapping and expected results.
 
+
+### Capture selected accounts and Budget cash together
+
+Call `ops forecast-with-accounts` with `scenario`, `months`, and `accountIds`. With a linked or copied Budget observation, `budgetCashSource` identifies the selector, kind, date, USD amount and revision. Its revision fingerprints the observed date, selector, kind and amount. The fingerprint changes when the observation changes. The per-account `sources` array records statement dates, amounts and saved inventory revisions. An independent cash assumption has no Budget source. A known zero retains its amount and source.
+
+A projected or reconciled cash close must share the statement closing date. An opening observation precedes that day's transactions and aligns with the previous day's closing statement. An incompatible pair returns `invalid_input` pointing to the selected account, with both dates in the message.
+
+For a portable result, pass the same request to `ops saved-forecast-receipt`. Its format-5 receipt includes `accountSources` and, when applicable, `budgetCashSource`, alongside the effective opening plan and monthly rows. Save the result object. Pass it to `ops replay-forecast` to reproduce each row offline. Receipts without a selection continue to use format 4. Go applications use `Household.ForecastWithAccountsReceipt(ctx, q)` with the same `planning.InventoryForecastRequest` as `ForecastWithAccounts`.
+
+Run `python3 examples/dated_household.py ./planfi` with a development build whose `ops schema saved-forecast-receipt` includes `accountIds`. The February check counts a $500 transfer once. After a revised $800 brokerage valuation, the example captures $1,300, edits both cash and brokerage and verifies all 13 original rows. [Runnable Python example](../examples/dated_household.py)
+
 ## Split a bank purchase or record a refund
 
 In a development build, download [the invented split/refund request](../examples/split-refund.json). On a fresh household with $1,000 of opening cash on January 1, 2024, it imports $200 of wages, one $75.50 purchase and a $10 food refund. The statement closes at $1,134.50. Grouping the purchase by purpose leaves $40 net food and $25.50 household spending.
