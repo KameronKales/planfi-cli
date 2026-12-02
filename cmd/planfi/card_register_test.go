@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -120,6 +121,18 @@ func TestCardRegisterAcrossStores(t *testing.T) {
 				if err != nil || env.Cash.Cents() != cash || env.CardPaymentReserve.Cents() != debt || env.AvailableToAssign.Cents() != 80000 || env.Unassigned.Cents() != 80000 || len(env.Categories) != 1 || env.Categories[0].Balance.Cents() != 10000 {
 					t.Fatal(env, err)
 				}
+				preview, err := h.ForecastWithAccounts(ctx, selectCard)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(preview.Sources) != 1 || preview.Sources[0].ReconciliationRevision == "" {
+					t.Fatal(preview.Sources)
+				}
+				selectCard.ExpectedSourceVersion = &preview.SourceVersion
+				_, err = h.MoveCategoryFunds(ctx, planning.CategoryMove{ID: "emergency-reserve", Date: "2024-01-31", To: "repairs", Amount: planning.USDFromCents(1000)})
+				if err != nil {
+					t.Fatal(err)
+				}
 				receipt, err := h.ForecastWithAccountsReceipt(ctx, selectCard)
 				if err != nil {
 					t.Fatal(err)
@@ -143,8 +156,11 @@ func TestCardRegisterAcrossStores(t *testing.T) {
 				if _, err = h.ImportBankStatement(ctx, late); err != nil {
 					t.Fatal(err)
 				}
-				if _, err = h.ForecastWithAccounts(ctx, selectCard); err == nil {
-					t.Fatal("accepted historical close after a newly received charge")
+				if _, err = h.ForecastWithAccounts(ctx, selectCard); !errors.Is(err, planning.ErrRevisionConflict) {
+					t.Fatalf("expected stale card source after late posting: %v", err)
+				}
+				if _, err = h.ForecastWithAccountsReceipt(ctx, selectCard); !errors.Is(err, planning.ErrRevisionConflict) {
+					t.Fatalf("stale card capture: %v", err)
 				}
 				replay, err = planning.ReplayForecast(ctx, receipt)
 				if err != nil || !reflect.DeepEqual(receipt.Rows, replay) {
