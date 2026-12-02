@@ -116,7 +116,7 @@ func TestRebalanceKeepsProceedsInsideTwoIRAs(t *testing.T) {
 	q := planning.InventoryRebalanceRequest{AccountIDs: []string{"small", "large"}, FilingStatus: "single", Targets: []planning.RebalancingTargets{{AssetClass: "bonds", TargetPct: 1}}}
 	money := planning.USDFromCents
 	for i, id := range q.AccountIDs {
-		value := money(int64(i+1) * 100000)
+		value := money(int64(i+1)*100000 + 51)
 		a := planning.InvestmentAccount{ID: id, Name: id, Institution: "Example", Kind: "traditional-ira", Owners: []string{id}, AsOf: "2026-01-31", Balance: planning.KnownBalance(value), Holdings: []planning.InvestmentHolding{{Name: "Same Fund", Symbol: "STOCK", AssetClass: "us_equity", Value: value}}}
 		if _, err = h.SaveInvestmentAccount(t.Context(), planning.SaveInvestmentAccountRequest{Account: a}); err != nil {
 			t.Fatal(err)
@@ -129,6 +129,9 @@ func TestRebalanceKeepsProceedsInsideTwoIRAs(t *testing.T) {
 	cash := map[string]int64{}
 	for _, trade := range r.Proposal.Trades {
 		cents := trade.Amount.Cents()
+		if trade.Action == "sell" && ((trade.AccountID == "small" && cents != 100000) || (trade.AccountID == "large" && cents != 200000)) {
+			t.Fatalf("oversold a fractional-dollar lot: %+v", trade)
+		}
 		if trade.Action == "buy" {
 			cents = -cents
 		}
