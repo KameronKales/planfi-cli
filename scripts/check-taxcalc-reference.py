@@ -104,11 +104,28 @@ def check_employer_stock_sale(group):
     print(f"PASS immediate employer-stock sale: independent tax difference {after-before:.2f}")
 
 
+def check_household_ss(group):
+    """Compare unmodified 2026 law with the household's two conversion decisions."""
+    units = [dict(RECID=i+1, MARS=1, XTOT=1, age_head=65, e00200=21000,
+                  e00200p=21000, e02400=24000, e01400=ira) for i, ira in enumerate((0, 1000))]
+    records = Records(data=pd.DataFrame(units), start_year=2026, gfactors=None, weights=None, adjust_ratios=None)
+    model = Calculator(policy=Policy(), records=records)
+    model.advance_to_year(2026)
+    model.calc_all()
+    expected = [entry["expected"] for entry in group["cases"][:2]]
+    taxable = [float(entry["/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount"]) for entry in expected]
+    totals = [float(entry["/12/rmd/incomeTax/baselineLiability/amount"])+float(entry["/1/rmd/federalTax/amount"]) for entry in expected]
+    for field, amounts in [("c02500", taxable), ("c04800", [850, 2350]), ("iitax", totals)]:
+        assert list(model.array(field)) == amounts, (field, model.array(field), amounts)
+    print(f"PASS Social Security conversion: c02500 {taxable}, iitax {totals}")
+
+
 def main():
     if version("taxcalc") != "6.8.5":
         raise SystemExit("Install taxcalc==6.8.5 to reproduce this reference edition")
     suite = Path(__file__).resolve().parents[1] / "examples/financial-cases/planning-conformance.json"
     groups = {g["id"]: g for g in json.loads(suite.read_text())["groups"]}
+    check_household_ss(groups["household-taxable-social-security"])
     check_rmd_bracket(groups["rmd"])
     check_senior_units(groups["senior-distribution-tax"])
     check_baseline_income_tax(groups["baseline-income-tax"])

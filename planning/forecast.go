@@ -50,19 +50,29 @@ type RothAccountMonth struct {
 	Credited USD    `json:"credited"`
 }
 
+// SocialSecurityTaxLedger reports current-month cash and full-year tax assumptions.
+type SocialSecurityTaxLedger struct {
+	GrossBenefits     USD `json:"grossBenefits"`
+	Withholding       USD `json:"withholding"`
+	AnnualBenefits    USD `json:"annualBenefits"`
+	ProvisionalIncome USD `json:"provisionalIncome"`
+	TaxableBenefits   USD `json:"taxableBenefits"`
+}
+
 // OrdinaryIncomeTax reports the opted-in income stream. Liability is recognized
 // in December; TotalLiability includes the incremental ordinary tax on IRA and workplace/HSA distributions.
 // UnpaidBalance is included in household DebtBalance.
 type OrdinaryIncomeTax struct {
-	IncomeBasis       string `json:"incomeBasis"`
-	Gross             USD    `json:"gross"`
-	Withholding       USD    `json:"withholding"`
-	NetIncome         USD    `json:"netIncome"`
-	BaselineLiability USD    `json:"baselineLiability"`
-	TotalLiability    USD    `json:"totalLiability"`
-	SettlementPaid    USD    `json:"settlementPaid"`
-	Refund            USD    `json:"refund"`
-	UnpaidBalance     USD    `json:"unpaidBalance"`
+	SocialSecurity    *SocialSecurityTaxLedger `json:"socialSecurity,omitempty"`
+	IncomeBasis       string                   `json:"incomeBasis"`
+	Gross             USD                      `json:"gross"`
+	Withholding       USD                      `json:"withholding"`
+	NetIncome         USD                      `json:"netIncome"`
+	BaselineLiability USD                      `json:"baselineLiability"`
+	TotalLiability    USD                      `json:"totalLiability"`
+	SettlementPaid    USD                      `json:"settlementPaid"`
+	Refund            USD                      `json:"refund"`
+	UnpaidBalance     USD                      `json:"unpaidBalance"`
 }
 type DistributionFunding struct {
 	IncomeTax             *OrdinaryIncomeTax `json:"incomeTax,omitempty"`
@@ -114,11 +124,21 @@ type RetirementAccountMonth struct {
 	VoluntaryWithdrawal  USD    `json:"voluntaryWithdrawal"`
 }
 
+func equalIncomeTax(a, b *OrdinaryIncomeTax) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	x, y := *a, *b
+	xs, ys := x.SocialSecurity, y.SocialSecurity
+	x.SocialSecurity, y.SocialSecurity = nil, nil
+	return x == y && (xs == ys || xs != nil && ys != nil && *xs == *ys)
+}
+
 func sameDistribution(a, b *DistributionFunding) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	if (a.IncomeTax == nil) != (b.IncomeTax == nil) || a.IncomeTax != nil && *a.IncomeTax != *b.IncomeTax {
+	if !equalIncomeTax(a.IncomeTax, b.IncomeTax) {
 		return false
 	}
 	return slices.Equal(a.RothAccounts, b.RothAccounts) && a.Converted == b.Converted && a.Unconverted == b.Unconverted && a.ConversionTaxFromCash == b.ConversionTaxFromCash && slices.Equal(a.Basis, b.Basis) && a.TaxTreatment == b.TaxTreatment && a.CalendarYear == b.CalendarYear && a.AccountBalance == b.AccountBalance &&
@@ -225,6 +245,15 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 				if err != nil {
 					return MonthBalance{}, err
 				}
+			}
+			if row.Numeric["ssGrossBenefits"] != nil {
+				var ss SocialSecurityTaxLedger
+				for key, dst := range map[string]*USD{"ssGrossBenefits": &ss.GrossBenefits, "ssWithholding": &ss.Withholding, "ssAnnualBenefits": &ss.AnnualBenefits, "ssProvisionalIncome": &ss.ProvisionalIncome, "ssTaxableBenefits": &ss.TaxableBenefits} {
+					if *dst, err = rowMoney(row.Numeric, key); err != nil {
+						return MonthBalance{}, err
+					}
+				}
+				funding.SocialSecurity = &ss
 			}
 			flow.IncomeTax = &funding
 		}

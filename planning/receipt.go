@@ -32,23 +32,26 @@ type ForecastQuote struct {
 // ForecastReceipt contains private household assumptions, the market inputs
 // visible to this forecast and the resulting monthly balances.
 type ForecastReceipt struct {
-	IntegrityDigest  string                   `json:"integrityDigest"`
-	ReceiptVersion   int                      `json:"receiptVersion"`
-	EngineVersion    string                   `json:"engineVersion"`
-	TaxRulesVersion  string                   `json:"taxRulesVersion"`
-	CalculatedAt     time.Time                `json:"calculatedAt"`
-	Scenario         string                   `json:"scenario"`
-	ScenarioRevision int64                    `json:"scenarioRevision"`
-	Months           int                      `json:"months"`
-	EffectivePlan    json.RawMessage          `json:"effectivePlan"`
-	HistorySource    string                   `json:"historySource"`
-	History          json.RawMessage          `json:"history"`
-	Quotes           map[string]ForecastQuote `json:"quotes"`
-	RentalMarkets    []engine.RentalMarket    `json:"rentalMarkets,omitempty"`
-	Rows             []MonthBalance           `json:"rows"`
+	AccountSources   []InventoryForecastSource `json:"accountSources,omitempty"`
+	BudgetCashSource *ForecastBudgetSource     `json:"budgetCashSource,omitempty"`
+	IntegrityDigest  string                    `json:"integrityDigest"`
+	ReceiptVersion   int                       `json:"receiptVersion"`
+	EngineVersion    string                    `json:"engineVersion"`
+	TaxRulesVersion  string                    `json:"taxRulesVersion"`
+	CalculatedAt     time.Time                 `json:"calculatedAt"`
+	Scenario         string                    `json:"scenario"`
+	ScenarioRevision int64                     `json:"scenarioRevision"`
+	Months           int                       `json:"months"`
+	EffectivePlan    json.RawMessage           `json:"effectivePlan"`
+	HistorySource    string                    `json:"historySource"`
+	History          json.RawMessage           `json:"history"`
+	Quotes           map[string]ForecastQuote  `json:"quotes"`
+	RentalMarkets    []engine.RentalMarket     `json:"rentalMarkets,omitempty"`
+	Rows             []MonthBalance            `json:"rows"`
 }
 
 const forecastReceiptVersion = 4
+const inventoryReceiptVersion = 5
 
 // Normalize raw plan and history JSON before hashing. Struct field order in the
 // typed receipt is fixed, maps are sorted by encoding/json, and array order stays
@@ -202,6 +205,20 @@ func (h *Household) ForecastWithReceipt(ctx context.Context, scenario string, mo
 	if err != nil {
 		return ForecastReceipt{}, err
 	}
+	return makeForecastReceipt(ctx, inputs, months, evidence, nil, nil)
+}
+
+// ForecastWithAccountsReceipt freezes the same snapshot and account selection as ForecastWithAccounts.
+func (h *Household) ForecastWithAccountsReceipt(ctx context.Context, q InventoryForecastRequest) (ForecastReceipt, error) {
+	var evidence invest.MarketEvidence
+	inputs, sources, cash, err := h.inventoryInputs(ctx, q, &evidence)
+	if err != nil {
+		return ForecastReceipt{}, err
+	}
+	return makeForecastReceipt(ctx, inputs, q.Months, evidence, sources, cash)
+}
+
+func makeForecastReceipt(ctx context.Context, inputs invest.ForecastInputs, months int, evidence invest.MarketEvidence, sources []InventoryForecastSource, cash *ForecastBudgetSource) (ForecastReceipt, error) {
 	rows, err := project(ctx, inputs.Scenario.Input, months, inputs.History)
 	if err != nil {
 		return ForecastReceipt{}, err
@@ -220,6 +237,11 @@ func (h *Household) ForecastWithReceipt(ctx context.Context, scenario string, mo
 		CalculatedAt: history.AsOf, Scenario: inputs.Scenario.ID, ScenarioRevision: inputs.Scenario.Revision,
 		Months: months, EffectivePlan: public, HistorySource: evidence.HistorySource, History: raw,
 		RentalMarkets: history.RentalMarkets, Quotes: make(map[string]ForecastQuote, len(evidence.Quotes)), Rows: rows}
+	if len(sources) > 0 {
+		r.ReceiptVersion = inventoryReceiptVersion
+		r.AccountSources = sources
+		r.BudgetCashSource = cash
+	}
 	for symbol, q := range evidence.Quotes {
 		r.Quotes[symbol] = ForecastQuote{q.Price, q.AsOf, q.Source}
 	}
@@ -237,7 +259,7 @@ func (h *Household) ForecastWithReceipt(ctx context.Context, scenario string, mo
 var ErrIncompatibleReceipt = errors.New("incompatible forecast receipt")
 
 func receiptCompatibility(version int, engineVersion, taxRules string) error {
-	if version != forecastReceiptVersion || engineVersion != engine.Version() || taxRules != specialist.TaxRulesInfo().RulesVersion {
+	if (version != forecastReceiptVersion && version != inventoryReceiptVersion) || engineVersion != engine.Version() || taxRules != specialist.TaxRulesInfo().RulesVersion {
 		return fmt.Errorf("%w: requires format %d, PlanFi %s and tax rules %s", ErrIncompatibleReceipt, version, engineVersion, taxRules)
 	}
 	return nil
@@ -252,6 +274,10 @@ func ReplayForecast(ctx context.Context, r ForecastReceipt) ([]MonthBalance, err
 	}
 	if err := receiptCompatibility(r.ReceiptVersion, r.EngineVersion, r.TaxRulesVersion); err != nil {
 		return nil, err
+	}
+	if r.ReceiptVersion == inventoryReceiptVersion && len(r.AccountSources) == 0 ||
+		r.ReceiptVersion == forecastReceiptVersion && (len(r.AccountSources) > 0 || r.BudgetCashSource != nil) {
+		return nil, contractjson.Invalid(errors.New("account source evidence requires receipt format 5"))
 	}
 	if err := validateMonths(r.Months); err != nil {
 		return nil, err

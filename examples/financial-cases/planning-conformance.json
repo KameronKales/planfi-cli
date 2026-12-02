@@ -161,6 +161,152 @@
       ]
     },
     {
+      "id": "named-account-rebalance",
+      "kind": "household_policy",
+      "edition": "2026",
+      "scope": "USD statement-date investment accounts",
+      "authority": [
+        "Household investment policy: 50/50 equity/bonds or 80/20, threshold five percentage points; see docs/accounts.md.",
+        "Portfolio Performance target allocation: https://help.portfolio-performance.info/en/getting-started/rebalancing/"
+      ],
+      "assumptions": "No fees or deposits. One pretax IRA and one brokerage, complete positive holdings on the same date, household instructs the targets and account restrictions.",
+      "units": "USD in cents; weights are fractions.",
+      "derivation": "At $10,000 combined, the $8,000 equity sleeve exceeds a 50% target by $3,000. Sell and buy inside the IRA, with no realized federal income tax. At 80/20 the starting portfolio is on target.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "finch-ira",
+              "name": "Finch Ira",
+              "institution": "Juniper Custody",
+              "kind": "traditional-ira",
+              "owners": [
+                "Finch"
+              ],
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "8000.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "US stock fund",
+                  "symbol": "STOCK",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "8000.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "finch-bonds",
+              "name": "Finch Bonds",
+              "institution": "Juniper Custody",
+              "kind": "brokerage",
+              "owners": [
+                "Finch"
+              ],
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "2000.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Bond fund",
+                  "symbol": "BOND",
+                  "assetClass": "bonds",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "2000.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1800.00"
+                  },
+                  "term": "long"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "rebalance-with-accounts"
+      ],
+      "input": {
+        "accountIds": [
+          "finch-ira",
+          "finch-bonds"
+        ],
+        "expectedRevisions": {
+          "finch-ira": 1,
+          "finch-bonds": 1
+        },
+        "targets": [
+          {
+            "assetClass": "us_equity",
+            "targetPct": 0.5
+          },
+          {
+            "assetClass": "bonds",
+            "targetPct": 0.5
+          }
+        ],
+        "filingStatus": "single",
+        "ordinaryTaxableIncome": {
+          "currency": "USD",
+          "amount": "60000.00"
+        },
+        "taxYear": 2026
+      },
+      "cases": [
+        {
+          "id": "equal-targets",
+          "changes": {},
+          "expected": {
+            "/proposal/allocation/0/currentPct": 0.8,
+            "/proposal/allocation/0/dollarsOff/amount": "3000.00",
+            "/proposal/estimatedTax/amount": "0.00",
+            "/proposal/trades/0/accountId": "finch-ira",
+            "/proposal/trades/0/action": "sell",
+            "/proposal/trades/0/amount/amount": "3000.00",
+            "/proposal/trades/1/action": "buy",
+            "/proposal/trades/1/accountId": "finch-ira",
+            "/proposal/trades/1/amount/amount": "3000.00",
+            "/sources/0/revision": 1
+          }
+        },
+        {
+          "id": "on-target",
+          "changes": {
+            "/targets/0/targetPct": 0.8,
+            "/targets/1/targetPct": 0.2
+          },
+          "expected": {
+            "/proposal/trades": [],
+            "/proposal/estimatedTax/amount": "0.00",
+            "/proposal/allocation/1/dollarsOff/amount": "0.00"
+          }
+        }
+      ]
+    },
+    {
       "id": "band",
       "kind": "household_policy",
       "edition": "Synthetic investment policy 1",
@@ -3266,6 +3412,240 @@
       ]
     },
     {
+      "id": "household-taxable-social-security",
+      "kind": "statute",
+      "edition": "US federal 2026, single and married-joint",
+      "scope": "Ordinary benefits, one joint filing unit, no capital gains/foreign income, eligibility and earned benefits provided by the plan.",
+      "authority": [
+        "IRS Publication 915, Worksheet 1: https://www.irs.gov/publications/p915",
+        "IRS 2026 ordinary brackets and standard deduction: https://www.irs.gov/pub/irs-drop/rp-25-32.pdf"
+      ],
+      "assumptions": "All benefit cash scheduled, other income gross, no withholding except where specified. No spouse lived-apart or lump-sum election.",
+      "units": "Nominal USD, posted monthly cents; provisional and taxable benefits are annual estimates.",
+      "derivation": "$21,000 + half of $24,000 is $33,000; half of the $8,000 excess over $25,000 is $4,000 taxable. A $1,000 conversion increases taxable benefits to $4,500. After $24,150 deductions federal tax becomes $85 or $235. For married joint the lower threshold is $32,000.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 65,
+          "retirementAge": 65,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "45000.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "21000.00"
+            },
+            "accounts": [
+              {
+                "birthYear": 1961,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "100000"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "conversions": [
+              {
+                "sourceId": "traditional",
+                "destinationId": "roth",
+                "year": 2026,
+                "month": 1,
+                "amount": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                },
+                "taxPaymentSource": "cash"
+              }
+            ],
+            "seniorDeductions": {
+              "taxpayerBirthDates": [
+                "1961-01-02"
+              ]
+            },
+            "incomeTaxFunding": {
+              "incomeBasis": "gross",
+              "annualFederalWithholding": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "socialSecurityTax": {
+                "annualTaxExemptInterest": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "withholdingRate": 0
+              }
+            }
+          },
+          "socialSecurity": [
+            {
+              "name": "Retired worker",
+              "startAge": 65,
+              "monthlyAmount": {
+                "currency": "USD",
+                "amount": "2000.00"
+              }
+            }
+          ]
+        },
+        "months": 12
+      },
+      "cases": [
+        {
+          "id": "without-conversion",
+          "changes": {
+            "/plan/householdRmd/conversions": []
+          },
+          "expected": {
+            "/12/rmd/incomeTax/socialSecurity/grossBenefits/amount": "2000.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "24000.00",
+            "/12/rmd/incomeTax/socialSecurity/provisionalIncome/amount": "33000.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "4000.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "85.00",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/12/cash/amount": "9915.00"
+          }
+        },
+        {
+          "id": "with-conversion",
+          "changes": {},
+          "expected": {
+            "/12/rmd/incomeTax/socialSecurity/grossBenefits/amount": "2000.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "24000.00",
+            "/12/rmd/incomeTax/socialSecurity/provisionalIncome/amount": "34000.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "4500.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "85.00",
+            "/1/rmd/federalTax/amount": "150.00",
+            "/12/cash/amount": "9765.00"
+          }
+        },
+        {
+          "id": "withholding-refunded",
+          "changes": {
+            "/plan/householdRmd/incomeTaxFunding/socialSecurityTax/withholdingRate": 0.1
+          },
+          "expected": {
+            "/12/rmd/incomeTax/socialSecurity/grossBenefits/amount": "2000.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "24000.00",
+            "/12/rmd/incomeTax/socialSecurity/provisionalIncome/amount": "34000.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "4500.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "85.00",
+            "/1/rmd/federalTax/amount": "150.00",
+            "/12/cash/amount": "9765.00",
+            "/12/rmd/incomeTax/refund/amount": "2315.00"
+          }
+        },
+        {
+          "id": "joint-lower-threshold",
+          "changes": {
+            "/plan/householdRmd/conversions": [],
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "20000",
+            "/plan/householdRmd/seniorDeductions/taxpayerBirthDates": [
+              "1961-01-02",
+              "1961-01-02"
+            ],
+            "/plan/householdRmd/filingStatus": "married_joint"
+          },
+          "expected": {
+            "/12/rmd/incomeTax/socialSecurity/grossBenefits/amount": "2000.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "24000.00",
+            "/12/rmd/incomeTax/socialSecurity/provisionalIncome/amount": "32000.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "0.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "0.00",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/12/cash/amount": "9000.00"
+          }
+        },
+        {
+          "id": "joint-with-tax-exempt-interest",
+          "changes": {
+            "/plan/householdRmd/conversions": [],
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "20000",
+            "/plan/householdRmd/incomeTaxFunding/socialSecurityTax/annualTaxExemptInterest/amount": "1000",
+            "/plan/householdRmd/seniorDeductions/taxpayerBirthDates": [
+              "1961-01-02",
+              "1961-01-02"
+            ],
+            "/plan/householdRmd/filingStatus": "married_joint"
+          },
+          "expected": {
+            "/12/rmd/incomeTax/socialSecurity/grossBenefits/amount": "2000.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "24000.00",
+            "/12/rmd/incomeTax/socialSecurity/provisionalIncome/amount": "33000.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "500.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "0.00",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/12/cash/amount": "9000.00"
+          }
+        },
+        {
+          "id": "small-benefit-first-band-cap",
+          "changes": {
+            "/plan/householdRmd/conversions": [],
+            "/plan/socialSecurity/0/monthlyAmount/amount": "100.00",
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "32000.00",
+            "/plan/desiredAnnualSpend/amount": "33200.00"
+          },
+          "expected": {
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "600.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "845.00",
+            "/12/cash/amount": "9155.00"
+          }
+        }
+      ]
+    },
+    {
       "kind": "statute",
       "edition": "U.S. federal 2026.6 with 2026 dollar limits",
       "scope": "Invented household; month-end payments; zero growth and spending; supplied 22% ordinary marginal rate",
@@ -3884,6 +4264,373 @@
             "/12/netWorth/amount": "106346.00",
             "/12/cash/amount": "5846.00"
           }
+        }
+      ]
+    },
+    {
+      "id": "dated-household-opening",
+      "kind": "household_policy",
+      "edition": "Common closing date, v1",
+      "scope": "Synthetic USD household, February 29, 2024",
+      "authority": [
+        "Household instruction: combine closing cash and brokerage at the same end of day. Actual Budget 26.12.0 API: getAccountBalance(id, cutoff). https://actualbudget.org/docs/api/reference/#getaccountbalance"
+      ],
+      "assumptions": "Checking starts at $1,000. A $500 wire posts to brokerage February 2. The $800 statement represents a separate corrected brokerage valuation.",
+      "units": "Whole USD cents at the closing date; projected row 0.",
+      "derivation": "Checking closes at $1,000 minus $500. The original brokerage statement adds $500, yielding $1,000. With the $800 valuation, the household opens at $1,300.",
+      "command": [
+        "ops",
+        "forecast-with-accounts"
+      ],
+      "input": {
+        "scenario": "dated",
+        "accountIds": [
+          "broker"
+        ],
+        "months": 1
+      },
+      "setup": [
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "dated",
+            "plan": {
+              "age": 40,
+              "retirementAge": 65,
+              "years": 30,
+              "lifeExpectancy": 90,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "36000.00"
+              },
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0.02,
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "25000.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "300.00"
+                },
+                "annualAppreciationRate": 0.05
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "5000.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                },
+                "annualAppreciationRate": 0.01
+              }
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2024-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>\n<CURDEF>USD</CURDEF><BANKACCTFROM><BANKID>111111111</BANKID><ACCTID>FICT-1001</ACCTID>\n<ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM><BANKTRANLIST><DTSTART>20240201</DTSTART>\n<DTEND>20240229</DTEND><STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20240202</DTPOSTED>\n<TRNAMT>-500.00</TRNAMT><FITID>FUND-01</FITID><NAME>Brokerage funding</NAME></STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>500.00</BALAMT><DTASOF>20240229</DTASOF></LEDGERBAL>\n</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+          }
+        },
+        {
+          "operation": "use-budget-cash",
+          "input": {
+            "action": "link",
+            "month": "2024-02",
+            "revision": 1,
+            "scenario": "dated"
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "broker",
+              "kind": "brokerage",
+              "name": "broker",
+              "institution": "Example",
+              "owners": [
+                "Finch"
+              ],
+              "asOf": "2024-02-29",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "500.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "corrected",
+              "kind": "brokerage",
+              "name": "corrected",
+              "institution": "Example",
+              "owners": [
+                "Finch"
+              ],
+              "asOf": "2024-02-29",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "800.00"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "wire",
+          "changes": {},
+          "expected": {
+            "/budgetCashSource/asOf": "2024-02-29",
+            "/budgetCashSource/amount/amount": "500.00",
+            "/rows/0/netWorth/amount": "1000.00"
+          }
+        },
+        {
+          "id": "corrected-valuation",
+          "changes": {
+            "/accountIds": [
+              "corrected"
+            ]
+          },
+          "expected": {
+            "/rows/0/cash/amount": "500.00",
+            "/rows/0/netWorth/amount": "1300.00",
+            "/sources/0/revision": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "actual-portfolio-performance",
+      "kind": "model_assumption",
+      "edition": "Portfolio Performance manual, pinned 21cc655f, consulted 2026-12-02",
+      "scope": "USD household, month-end statements December 2025 through February 2026",
+      "authority": [
+        "https://github.com/portfolio-performance/portfolio-help/blob/21cc655f703202faee59ccc2d68a9cc7b21fe309/docs/en/concepts/performance/time-weighted.md (daily flow timing and linked returns)"
+      ],
+      "assumptions": "All external flows recorded. Deposits at opening, external withdrawals at close. Internal transfers cancel across selected accounts.",
+      "units": "USD cents for values and gain; cumulative decimal return, no annualization.",
+      "derivation": "1100/1000 times 1760/(1100+500) minus one equals 0.21. Gain is 1760 minus 1000 minus 500 = 260. Stopping in January excludes the later deposit and returns 0.10.",
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              }
+            },
+            "revision": 0
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              }
+            },
+            "revision": 1
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-02-28",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1760.00"
+                }
+              }
+            },
+            "revision": 2
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "feb-deposit",
+            "date": "2026-02-01",
+            "toAccount": "birch",
+            "amount": {
+              "currency": "USD",
+              "amount": "500.00"
+            }
+          }
+        }
+      ],
+      "input": {
+        "accountIds": [
+          "birch"
+        ],
+        "from": "2025-12-31",
+        "through": "2026-02-28"
+      },
+      "cases": [
+        {
+          "id": "two-periods",
+          "changes": {},
+          "expected": {
+            "/household/timeWeightedReturn": 0.21,
+            "/household/netExternalFlow": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "/household/investmentGain/value": {
+              "currency": "USD",
+              "amount": "260.00"
+            }
+          }
+        },
+        {
+          "id": "before-deposit",
+          "changes": {
+            "/through": "2026-01-31"
+          },
+          "expected": {
+            "/household/timeWeightedReturn": 0.1,
+            "/household/netExternalFlow": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/household/investmentGain/value": {
+              "currency": "USD",
+              "amount": "100.00"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "owned-bank-reconciliation",
+      "kind": "household_policy",
+      "edition": "December 2026 synthetic checking statement",
+      "scope": "USD deposit account, bank posting dates in January 2024",
+      "authority": [
+        {
+          "title": "GnuCash 5 manual §5.7 reconciliation",
+          "url": "https://gnucash.org/docs/v5/C/gnucash-manual/acct-reconcile.html",
+          "locator": "reconciled balance, difference and finish"
+        }
+      ],
+      "assumptions": "Opening checking cash is $1,000. Select only posted items from the named destination. A discrepancy is evidence for review.",
+      "units": "USD rounded to statement cents; bank closing less calculated account balance",
+      "derivation": "1000 + 200 - 75.50 = 1124.50. The bank reports 1134.50, leaving +10. With no opening observation the register close and difference are unknown.",
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240110120000<TRNAMT>200.00<FITID>JUN-01<NAME>Fixture deposit</STMTTRN>\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240116120000<TRNAMT>-75.50<FITID>JUN-02<NAME>Fixture debit</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>1134.50<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n"
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "preview-bank-reconciliation"
+      ],
+      "input": {
+        "destination": "checking",
+        "date": "2024-01-31",
+        "opening": {
+          "date": "2024-01-01",
+          "amount": {
+            "currency": "USD",
+            "amount": "1000.00"
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "reported-ten-above-register",
+          "changes": {},
+          "expected": {
+            "/status": "difference",
+            "/calculated/value/amount": "1124.50",
+            "/difference/value/amount": "10.00",
+            "/selected/1/fitId": "JUN-02"
+          }
+        },
+        {
+          "id": "missing-opening",
+          "omit": [
+            "/opening"
+          ],
+          "changes": {},
+          "expected": {
+            "/status": "missing-opening",
+            "/difference/status": "unknown"
+          },
+          "missing_input": "Provide an observed opening for the first statement."
         }
       ]
     },

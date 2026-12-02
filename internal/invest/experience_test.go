@@ -24,7 +24,7 @@ func publicObservation(t *testing.T, public []byte) *cashObservation {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return observationFrom(raw)
+	return EffectiveBudgetCash(raw)
 }
 
 func TestLinkedForksFreezeEffectiveCash(t *testing.T) {

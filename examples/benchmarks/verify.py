@@ -52,6 +52,11 @@ with tempfile.TemporaryDirectory() as directory:
     assert [r["status"] for r in again["rows"]] == ["duplicate", "duplicate"]
     month = run("budget-month", {"month": "2024-01"})
     assert month["closing"]["value"] == first["statementClose"]["amount"] == usd("1124.50")
+    reconciliation = run("finish-bank-reconciliation", {
+        "destination":"checking", "date":"2024-01-31", "opening":{"date":"2024-01-01","amount":usd("1000.00")}
+    })
+    assert reconciliation["status"] == "reconciled"
+    assert reconciliation["calculated"]["value"] == usd("1124.50") and reconciliation["difference"]["value"] == usd("0.00")
     print("PASS GnuCash 5.10: deposit and debit reconcile to USD 1124.50; second pass adds zero")
 
     # Connect the same observed bank cash to Invest and verify a portable receipt.

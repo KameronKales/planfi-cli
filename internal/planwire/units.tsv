@@ -896,3 +896,7 @@ householdBenefits.accounts[].events[].employee	usd
 householdBenefits.accounts[].events[].employer	usd
 householdBenefits.accounts[].events[].qualifiedWithdrawal	usd
 householdBenefits.accounts[].events[].otherWithdrawal	usd
+householdRmd.incomeTaxFunding.socialSecurityTax.annualTaxExemptInterest	usd
+householdRmd.incomeTaxFunding.socialSecurityTax.withholdingRate	number
+householdRmd.annualTaxAssumptions[].incomeTaxFunding.socialSecurityTax.annualTaxExemptInterest	usd
+householdRmd.annualTaxAssumptions[].incomeTaxFunding.socialSecurityTax.withholdingRate	number

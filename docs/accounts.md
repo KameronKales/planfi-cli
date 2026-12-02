@@ -57,3 +57,20 @@ printf '%s\n' '{"month":"2024-02"}' | planfi budget monthly-overview -
 The posting reduces Budget cash by $500 and increases the selected scenario’s brokerage by $500. Budget records the cash change in `net_transfer_cents`, separately from income and expenses. The month calendar identifies the posting by ID. It changes the shared household Budget wherever that month is used. An Invest scenario that only copied a Budget balance continues to own independent cash and uses `cash` for transfers.
 
 Use a projected month after the most recently reconciled Budget month. Transfers into a closed month would change a balance that has already been confirmed. The independent assumption is retained beneath a live link. Run `planfi invest use-budget-cash -unlink` to resume that assumption.
+
+## Rebalance the accounts on your statements
+
+Use `planfi invest accounts rebalance REQUEST.json` to preview a target allocation from saved holdings. Select the accounts by ID and, when a particular snapshot matters, include their expected revisions. All statements must share a date. The preview returns every source statement together with its itemized and unitemized values.
+
+Classify each holding once when saving it using `assetClass` (us_equity, intl_equity, bonds, reit, cash or other). For a taxable brokerage lot, enter its dollar `costBasis` and `term` (short or long). Enter known replacement purchase dates under `recentPurchaseDates` when the wash-sale assumption applies. The specialist estimates federal taxes from the supplied filing status, ordinary taxable income and optional MAGI. The worked example uses the 2026 edition, no deposits or fees and a five-percentage-point band.
+
+The [sample household](../examples/rebalance-inventory.json) has $8,000 in IRA equities and $2,000 in taxable bonds. Save the two accounts and preview their 50/50 target from the repository root.
+
+```sh
+jq -c '.accounts[] | {account: .}' examples/rebalance-inventory.json | while read -r account; do
+  printf '%s\n' "$account" | planfi --db example.sqlite --json ops save-investment-account
+done
+jq '.preview' examples/rebalance-inventory.json | planfi --db example.sqlite invest accounts rebalance -
+```
+
+The result shows 80% equities and 20% bonds. Both the $3,000 sale and the $3,000 bond purchase belong to the IRA. Estimated tax is $0. The operation is read-only. A missing balance, residual, class or taxable lot detail returns the sources and a list of missing information. Brokerage, pretax 401(k), traditional IRA and Roth IRA follow the existing rebalancer's tax assumptions. Proposed trades use its whole-dollar convention.
