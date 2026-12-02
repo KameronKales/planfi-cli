@@ -73,6 +73,8 @@ docs/walkthrough.md
 examples/advanced-plan.json
 examples/care-and-debt.json
 examples/benchmarks/README.md
+examples/benchmarks/acquisition/cli.py
+examples/benchmarks/acquisition/go_trial.go
 examples/benchmarks/gnucash/ledger.py
 examples/benchmarks/gnucash/observed.txt
 examples/benchmarks/gnucash/parse-ofx.c

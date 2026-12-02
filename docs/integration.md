@@ -35,7 +35,7 @@ A bare plan requests twelve months. For a different horizon send `{"plan": ..., 
 | Any runtime with subprocess support | Execute `planfi --json ops forecast` and send the file contents on stdin. | Decode the JSON envelope, check exit status and `ok`, then read `result`. Keep the decimal amount and currency together. |
 | Interactive terminal | Run `planfi invest forecast -monthly -months 12 plan.json` for the detailed Invest report. | Use the typed operation above for an application that consumes monthly rows. |
 
-The public quickstart includes complete Go and Python programs that accept the same downloaded plan. Both run locally. From a source checkout or a full release ZIP, `python3 examples/forecast.py ./planfi` runs the bundled Python integration trial using a temporary database. A saved household is optional for a standalone forecast. [Runnable examples](https://planfi.app/articles/getting-started/quick-start/#integrate) · [Typed operations and storage adapters](operations.md)
+The public quickstart includes complete Go and Python programs that accept the same downloaded plan. Both run locally. From a source checkout or a full release ZIP, `python3 examples/forecast.py ./planfi` runs the standalone sample forecast using a temporary database. For the Budget link, cash edit and receipt replay, follow the [saved-forecast example](#capture-and-replay-a-receipt-in-python). A saved household is optional for a standalone forecast. [Runnable examples](https://planfi.app/articles/getting-started/quick-start/#integrate) · [Typed operations and storage adapters](operations.md)
 
 ## Save cash for two households
 

@@ -21,6 +21,20 @@ To use `planfi` from any folder, place the executable in a directory on your PAT
 
 The preview downloads have no Apple notarization or Windows Authenticode publisher signature. Gatekeeper or SmartScreen can prompt or block first launch. Go installation from the tagged source is available below.
 
+### Pin and verify a preview ZIP on Linux
+
+The preview publishes release candidates. With an authorized GitHub CLI session, run `gh release list --repo KameronKales/planfi-cli` to see their tags. For the Linux x86-64 build used in the acquisition trial, run these commands in an empty directory:
+
+```sh
+gh release download v0.1.0-rc.25 --repo KameronKales/planfi-cli \
+  --pattern planfi-0.1.0-rc.25-linux-amd64.zip --pattern SHA256SUMS
+awk '$2 == "planfi-0.1.0-rc.25-linux-amd64.zip" {print}' SHA256SUMS | sha256sum -c -
+unzip planfi-0.1.0-rc.25-linux-amd64.zip -d release
+./release/planfi version
+```
+
+Expect the archive name followed by `OK` and the executable version `planfi 0.1.0-rc.25`. The Python first forecast is `python3 release/examples/forecast.py ./release/planfi`. The [integration guide](integration.md#capture-and-replay-a-receipt-in-python) covers a linked household and receipt replay.
+
 ## Homebrew on macOS or Linux
 
 ```sh
