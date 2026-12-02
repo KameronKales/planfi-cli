@@ -536,7 +536,7 @@
 {"kind":"default","inner":533,"default":[]},
 {"kind":"enum","values":["HIFO","FIFO","SPECIFIC"]},
 {"kind":"default","inner":535,"default":"HIFO"},
-{"kind":"object","fields":[["date",80],["quantity",0],["costBasis",31]]},
+{"kind":"object","fields":[["date",80],["quantity",0],["costBasis",31],["account",955]]},
 {"kind":"array","inner":537},
 {"kind":"optional","inner":538},
 {"kind":"object","fields":[["enabled",24],["assetType",531],["lots",534],["saleQuantity",13],["currentPrice",13],["saleDate",243],["method",536],["specificLotIds",524],["recentPurchases",539],["applyCryptoWashSale",24]],"checks":[{"kind":"taxLotSale"}]},
@@ -952,5 +952,7 @@
 {"kind":"optional","inner":949},
 {"kind":"object","fields":[["year",935],["filingStatus",155],["otherOrdinaryIncome",31]]},
 {"kind":"array","inner":951},
-{"kind":"optional","inner":952}
+{"kind":"optional","inner":952},
+{"kind":"enum","values":["taxable","traditional_ira","roth_ira"]},
+{"kind":"default","inner":954,"default":"taxable"}
 ]}

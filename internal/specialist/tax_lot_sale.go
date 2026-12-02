@@ -26,7 +26,7 @@ func longTermLot(acquired, sold string) bool {
 
 type washReplacement struct {
 	index                           int
-	date                            string
+	date, account                   string
 	quantity, remaining, adjustment float64
 	basis                           value // undefined when the buyer did not supply the replacement cost
 }
@@ -38,7 +38,7 @@ func (ctx *evaluation) tax_lots_applyWashSale(args ...value) value {
 		for i, p := range elements(purchases) {
 			if math.Abs(number(call(ctx.tax_lots_dayDiff, get(p, "date"), saleDate))) <= 30 {
 				q := number(get(p, "quantity"))
-				replacements = append(replacements, washReplacement{i, text(get(p, "date")), q, q, 0, get(p, "costBasis")})
+				replacements = append(replacements, washReplacement{index: i, date: text(get(p, "date")), account: text(get(p, "account")), quantity: q, remaining: q, basis: get(p, "costBasis")})
 			}
 		}
 		sort.SliceStable(replacements, func(i, j int) bool { return replacements[i].date < replacements[j].date })
@@ -71,6 +71,7 @@ func (ctx *evaluation) tax_lots_applyWashSale(args ...value) value {
 	}
 	adjustments := arrayOf()
 	allocatedTotal := 0.0
+	var taxableBasis float64
 	for _, p := range replacements {
 		if p.remaining == p.quantity {
 			continue
@@ -78,11 +79,17 @@ func (ctx *evaluation) tax_lots_applyWashSale(args ...value) value {
 		prior := number(round(allocatedTotal))
 		allocatedTotal += p.adjustment
 		allocated := round(number(round(allocatedTotal)) - prior)
-		row := objectOf(entry{"purchaseIndex", float64(p.index)}, entry{"date", p.date}, entry{"matchedQuantity", p.quantity - p.remaining}, entry{"basisAdjustment", allocated})
-		if !isUndefined(p.basis) {
-			set(row, "adjustedReplacementBasis", round(number(p.basis)+number(allocated)))
+		row := objectOf(entry{"purchaseIndex", float64(p.index)}, entry{"date", p.date}, entry{"account", p.account}, entry{"matchedQuantity", p.quantity - p.remaining}, entry{"basisAdjustment", float64(0)}, entry{"permanentlyDisallowedLoss", float64(0)})
+		if p.account == "traditional_ira" || p.account == "roth_ira" {
+			set(row, "permanentlyDisallowedLoss", allocated)
+		} else {
+			taxableBasis += number(allocated)
+			set(row, "basisAdjustment", allocated)
+			if !isUndefined(p.basis) {
+				set(row, "adjustedReplacementBasis", round(number(p.basis)+number(allocated)))
+			}
 		}
 		adjustments.items = append(adjustments.items, row)
 	}
-	return objectOf(entry{"disallowedLoss", round(total)}, entry{"basisAdjustment", round(total)}, entry{"lots", output}, entry{"replacementAdjustments", adjustments})
+	return objectOf(entry{"disallowedLoss", round(total)}, entry{"basisAdjustment", round(taxableBasis)}, entry{"permanentlyDisallowedLoss", round(number(round(total)) - taxableBasis)}, entry{"lots", output}, entry{"replacementAdjustments", adjustments})
 }

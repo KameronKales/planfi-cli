@@ -723,3 +723,40 @@ func TestPropertyConventionalIRR(t *testing.T) {
 		})
 	}
 }
+
+func TestTaxLotIRAReplacement(t *testing.T) {
+	for _, tc := range []struct {
+		account, asset, date string
+		enable               bool
+		basis, permanent     float64
+	}{{"traditional_ira", "equity", "2026-05-02", false, 40, 60}, {"roth_ira", "equity", "2026-07-01", false, 40, 60}, {"taxable", "equity", "2026-06-01", false, 100, 0}, {"roth_ira", "equity", "2026-07-02", false, 40, 0}, {"roth_ira", "crypto", "2026-06-01", false, 0, 0}, {"roth_ira", "crypto", "2026-06-01", true, 40, 60}} {
+		q := fmt.Sprintf(`{"assetType":%q,"filingStatus":"single","ordinaryTaxableIncome":0,"lots":[{"id":"A","acquireDate":"2024-01-01","quantity":10,"costBasis":200}],"saleDate":"2026-06-01","saleQuantity":10,"currentPrice":10,"method":"FIFO","applyCryptoWashSale":%v,"recentPurchases":[{"date":"2026-06-01","quantity":4,"costBasis":40},{"date":%q,"quantity":6,"account":%q,"costBasis":60}]}`, tc.asset, tc.enable, tc.date, tc.account)
+		checkSpecialist(t, "tax-lots", q, func(r map[string]any) {
+			if r["basisAdjustment"] != tc.basis || r["permanentlyDisallowedLoss"] != tc.permanent || r["washSaleDisallowedLoss"] != tc.basis+tc.permanent {
+				t.Fatal(r)
+			}
+			var basis, perm float64
+			for _, row := range r["replacementAdjustments"].([]any) {
+				v := row.(map[string]any)
+				basis += v["basisAdjustment"].(float64)
+				perm += v["permanentlyDisallowedLoss"].(float64)
+				if v["account"] != "taxable" && v["adjustedReplacementBasis"] != nil {
+					t.Fatal(v)
+				}
+			}
+			if basis != tc.basis || perm != tc.permanent {
+				t.Fatal(r)
+			}
+		})
+	}
+	c := isolatedCLI(t)
+	q := strings.Replace(c.must("", "invest", "example", "tax-lots"), `"date": "2026-06-10"`, `"date": "2026-06-10","account":"unknown"`, 1)
+	if _, err := (engine.History{}).Calculate("tax-lots", json.RawMessage(q)); err == nil {
+		t.Fatal("accepted unknown account")
+	}
+	out, err := c.call(q, "--json", "invest", "calculate", "tax-lots", "-")
+	var e envelope
+	if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.Error == nil || e.Error.Pointer != "/recentPurchases/0/account" {
+		t.Fatal(out)
+	}
+}

@@ -1747,9 +1747,10 @@ type RebalancingTargets struct {
 }
 
 type RecentPurchase struct {
-	Date      string  `json:"date"`
-	Quantity  float64 `json:"quantity"`
-	CostBasis *USD    `json:"costBasis,omitempty"`
+	Date      string                             `json:"date"`
+	Quantity  float64                            `json:"quantity"`
+	CostBasis *USD                               `json:"costBasis,omitempty"`
+	Account   *TaxLotsRecentPurchasesAccountKind `json:"account,omitempty"`
 }
 
 type Relocation struct {
@@ -2126,6 +2127,14 @@ const (
 	TaxLotsMethodKindHIFO     TaxLotsMethodKind = "HIFO"
 	TaxLotsMethodKindFIFO     TaxLotsMethodKind = "FIFO"
 	TaxLotsMethodKindSPECIFIC TaxLotsMethodKind = "SPECIFIC"
+)
+
+type TaxLotsRecentPurchasesAccountKind string
+
+const (
+	TaxLotsRecentPurchasesAccountKindTaxable        TaxLotsRecentPurchasesAccountKind = "taxable"
+	TaxLotsRecentPurchasesAccountKindTraditionalIRA TaxLotsRecentPurchasesAccountKind = "traditional_ira"
+	TaxLotsRecentPurchasesAccountKindRothIRA        TaxLotsRecentPurchasesAccountKind = "roth_ira"
 )
 
 type TaxOptimization struct {
