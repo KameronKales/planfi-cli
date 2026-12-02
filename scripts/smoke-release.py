@@ -103,6 +103,7 @@ def main():
                     raise ValueError("Packaged math attribution is incomplete")
             exe.write_bytes(bundle.read(exe.name))
             forecast_example = Path(bundle.extract("examples/forecast.py", work))
+            cash_app_example = Path(bundle.extract("examples/saved_household.py", work))
             sample_plan = json.loads(bundle.read("examples/plan.json"))
             archived_calendar = json.loads(bundle.read("examples/cash-calendar.json"))
             for member in bundle.namelist():
@@ -183,6 +184,8 @@ def main():
                                      env=env, cwd=home, capture_output=True, text=True, timeout=60, check=True)
         if integration.stdout.splitlines() != ["Opening net worth: $30,000.00", "After 12 months:   $36,187.26"]:
             raise ValueError("Packaged Python example differs from the developer quickstart")
+        subprocess.run([sys.executable, str(cash_app_example), str(exe)],
+                       env=env, cwd=home, check=True, timeout=90)
         # Exercise the public typed contract through a real installed executable.
         typed_db = home / "typed.sqlite"
         def typed(operation, request):

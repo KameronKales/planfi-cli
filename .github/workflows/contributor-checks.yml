@@ -41,6 +41,10 @@ jobs:
           git diff --exit-code -- planning/model_gen.go
       - name: Test the CLI and library
         run: go test ./...
+      - name: Run the two-household developer example
+        run: |
+          go build -o "$RUNNER_TEMP/planfi" ./cmd/planfi
+          python3 examples/saved_household.py "$RUNNER_TEMP/planfi"
       - name: Verify the SQLite-free build
         run: |
           go test -tags planfi_nosqlite ./household/... ./cmd/planfi -run '^(TestPostgresStoreContract|TestStore|TestWithoutSQLite)$'
