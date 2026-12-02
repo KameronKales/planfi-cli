@@ -326,3 +326,7 @@ For a distribution from the former employer’s qualified plan, enter the age re
 ## Tax the stock sale in its payment year
 
 The plan basis adds ordinary income in the distribution year. Plan appreciation realized on sale receives long-term treatment; additional gains use the post-distribution holding period. A zero holding period means the same tax year. For a fractional year, set saleInDistributionYear explicitly if the sale occurs that year. Enter saleYearOrdinaryTaxableIncome before the modeled basis and gains to override the income assumption. With $60,000 taxable basis, a $70,000 immediate sale and $0 other taxable income, the $10,000 gain adds $1,500 of federal tax for a single filer. Run `planfi invest fields nua-employer-stock` for the input contract.
+
+## Reconcile a guaranteed annuity withdrawal to its benefit base
+
+For a variable annuity with a guaranteed lifetime withdrawal benefit, benefitBase is the contractual base used at payout. rollupBase preserves the amount before an applicable step-up. The account value remains separately available. At a 5% withdrawal rate, stepping up from $100,000 to $125,000 raises annual guaranteed income from $5,000 to $6,250. Run `planfi invest fields annuity-products` for the input contract.

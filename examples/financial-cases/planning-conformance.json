@@ -1809,6 +1809,67 @@
           }
         }
       ]
+    },
+    {
+      "id": "calculator-audit-annuity-step-up",
+      "kind": "model_assumption",
+      "edition": "2026 planning edition",
+      "scope": "Synthetic US household",
+      "authority": [
+        "The synthetic household inputs and the cash-flow convention in this case."
+      ],
+      "assumptions": "For a variable annuity with a guaranteed lifetime withdrawal benefit, benefitBase is the contractual base used at payout. rollupBase preserves the amount before an applicable step-up. The account value remains separately available.",
+      "units": "USD, years or months as labeled; reported precision",
+      "derivation": "At a 5% withdrawal rate, stepping up from $100,000 to $125,000 raises annual guaranteed income from $5,000 to $6,250.",
+      "command": [
+        "invest",
+        "calculate",
+        "annuity-products",
+        "-"
+      ],
+      "input": {
+        "productType": "VA_GLWB",
+        "premium": 100000,
+        "currentAge": 64,
+        "payoutStartAge": 65,
+        "subaccountReturn": 0.25,
+        "meExpensePct": 0,
+        "riderFeePct": 0,
+        "rollupRate": 0,
+        "stepUp": true,
+        "withdrawalRate": 0.05
+      },
+      "cases": [
+        {
+          "id": "rising-account",
+          "changes": {},
+          "expected": {
+            "/glwb/benefitBase": 125000,
+            "/glwb/rollupBase": 100000,
+            "/glwb/guaranteedAnnualWithdrawal": 6250
+          }
+        },
+        {
+          "id": "step-up-off",
+          "changes": {
+            "/stepUp": false
+          },
+          "expected": {
+            "/glwb/benefitBase": 100000,
+            "/glwb/guaranteedAnnualWithdrawal": 5000
+          }
+        },
+        {
+          "id": "falling-account",
+          "changes": {
+            "/subaccountReturn": -0.2
+          },
+          "expected": {
+            "/glwb/benefitBase": 100000,
+            "/glwb/guaranteedAnnualWithdrawal": 5000
+          }
+        }
+      ]
     }
   ]
 }
