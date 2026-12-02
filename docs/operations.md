@@ -302,11 +302,23 @@ All typed operations accept one request filename or `-` after the operation name
 
 Use a development CLI with `ops preview-bank-statement REQUEST.json`, then `ops import-bank-statement REQUEST.json` on the same household. Go callers use `Household.PreviewBankStatement` and `Household.ImportBankStatement`. Both take `BankStatementRequest`. The executable sample is [bank-statement.json](../examples/bank-statement.json).
 
-Set `bankId` and `accountId` to the identifiers in the file, choose a stable household `destination`, and put the local statement text in `statement`. One bank/account pair maps to one destination. The input subset is a single USD checking or savings statement in UTF-8 or ASCII, OFX 1.x SGML or OFX 2.x XML, including QFX files with that structure. The importer accepts posted positive CREDIT and negative DEBIT rows with FITID, payee, bank-local date and whole cents. Review transfers, credit-card activity, pending transactions and bank corrections separately.
+Set `bankId` and `accountId` to the identifiers in the file, choose a stable household `destination`, and put the local statement text in `statement`. One bank/account pair maps to one destination. The input subset is a single USD checking or savings statement in UTF-8 or ASCII, OFX 1.x SGML or OFX 2.x XML, including QFX files with that structure. The importer accepts posted positive CREDIT and negative DEBIT rows with FITID, payee, bank-local date and whole cents. Posted XFER rows require an explicit owned-account transfer selection. Review credit-card activity, unposted transactions and bank corrections separately.
 
 Preview shows each signed amount, FITID, and status. A single household schedule occurrence with the same payee (case-insensitive), local date, direction and cents matches automatically. With multiple candidates, supply a `matches` object keyed by FITID and choose a schedule ID or `"separate"`. Saved schedules are household-wide. Inspect proposed matches when multiple accounts pay the same vendor. Matched observations replace that occurrence in Budget and linked Invest cash. An import with any unresolved conflict commits zero changes. An unchanged FITID on the same bank account is a duplicate, including in overlapping statements. Changed details require review.
 
 The invented statement reports January 31 bank cash of $1,124.50. Set January 1 opening cash to $1,000, import once, then read `ops budget-month` for January 2024. With no other cash flows it closes at $1,124.50. A statement close belongs to its bank account. It appears in the preview as evidence and never overwrites aggregate household cash.
+
+### Match a transfer between two owned accounts
+
+For each bank FITID, set `transfers[FITID]` to an object with the same household transfer `id` on both statements and the other account's `counterparty` destination. Use this for XFER rows and for posted CREDIT/DEBIT rows you have confirmed are owned-account transfers. Preview both files. An unmapped XFER, a second leg with a different amount, or contradictory accounts requires a decision. An unclassified debit or credit matching a pending transfer lists candidate IDs. Select the transfer or explicitly mark an unrelated cash flow with `matches[FITID]="separate"`. If an ordinary bank row posted before the household identified its transfer, resubmit the identical unmatched row with the confirmed transfer selection. The importer revises the existing record and retains its audit history. A failed import commits no changes. When several transfers have the same amount, give each actual transfer its own ID.
+
+Use a fresh household with February 1 opening cash of $1,250 across checking and savings. Download the [checking request](../examples/owned-transfer-checking.json) and the [savings request](../examples/owned-transfer-savings.json). Run each through `ops preview-bank-statement` and `ops import-bank-statement` in either order. Read the evidence any time:
+
+```sh
+printf '{}' | planfi --db example.sqlite --json ops bank-transfers
+```
+
+The first posted leg is pending until its reciprocal bank observation arrives. The paired report shows checking down $300 to its observed $700 close and savings up $300 to $550. Each optional statement close is dated and comes from the file that supplied that leg. The calendar shows the signed account changes on February 6 and 8. The household owns the funds in transit, so its aggregate cash and linked Invest opening cash stay $1,250 and consumption is zero. This household total does not establish either bank's available-to-spend balance while funds are in transit.
 
 ## Investment account inventory
 

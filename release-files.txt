@@ -42,6 +42,7 @@ cmd/planfi/retirement_account_lifecycle_test.go
 cmd/planfi/review_test.go
 cmd/planfi/inventory_store_test.go
 cmd/planfi/store_test.go
+cmd/planfi/bank_transfer_test.go
 cmd/planfi/version_test.go
 cmd/planfi/wealth_test.go
 debt.go
@@ -87,6 +88,8 @@ examples/benchmarks/owl/observed.json
 examples/benchmarks/owl/requirements.txt
 examples/benchmarks/verify.py
 examples/bank-statement.json
+examples/owned-transfer-checking.json
+examples/owned-transfer-savings.json
 examples/account-cash.json
 examples/cash-calendar.json
 examples/financial-cases/boat.json
@@ -287,6 +290,7 @@ planning/model_test.go
 planning/ofx.go
 planning/ofx_test.go
 planning/statement.go
+planning/bank_transfer.go
 planning/money.go
 planning/money_test.go
 planning/receipt.go

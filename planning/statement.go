@@ -18,15 +18,21 @@ type BankStatementRequest struct {
 	Statement   string `json:"statement"`
 	// Matches selects a schedule occurrence by entry ID, or "separate" to post independently.
 	Matches map[string]string `json:"matches,omitempty"`
+	// Transfers confirms the opposing household account and a shared ID for both bank legs.
+	Transfers map[string]BankTransferSelection `json:"transfers,omitempty"`
 }
 type BankStatementRow struct {
-	FITID      string   `json:"fitId"`
-	Date       string   `json:"date"`
-	Payee      string   `json:"payee"`
-	Amount     USD      `json:"amount"`
-	Status     string   `json:"status"`
-	Candidates []string `json:"candidates,omitempty"`
-	Schedule   string   `json:"schedule,omitempty"`
+	TransferCandidates []string               `json:"transferCandidates,omitempty"`
+	Reclassified       bool                   `json:"reclassified,omitempty"`
+	Transfer           *BankTransferSelection `json:"transfer,omitempty"`
+	Reason             string                 `json:"reason,omitempty"`
+	FITID              string                 `json:"fitId"`
+	Date               string                 `json:"date"`
+	Payee              string                 `json:"payee"`
+	Amount             USD                    `json:"amount"`
+	Status             string                 `json:"status"`
+	Candidates         []string               `json:"candidates,omitempty"`
+	Schedule           string                 `json:"schedule,omitempty"`
 }
 type BankStatementResult struct {
 	StatementClose *DatedCash         `json:"statementClose,omitempty"`
@@ -74,7 +80,11 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 	}
 	known := map[string]budget.BankPosting{}
 	claimed := map[[2]string]bool{}
+	transfers := map[string][]budget.BankPosting{}
 	for _, p := range plan.BankPostings {
+		if p.TransferID != "" {
+			transfers[p.TransferID] = append(transfers[p.TransferID], p)
+		}
 		same := p.Bank == q.BankID && p.Account == q.AccountID
 		if same != (q.Destination == p.Destination) {
 			return report, nil, errors.New("bank account and destination conflict with a saved mapping")
@@ -97,55 +107,74 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		}
 		seen[r.id] = true
 		row := BankStatementRow{FITID: r.id, Date: r.date, Payee: r.name, Amount: r.amount, Status: "new"}
-		if p, ok := known[r.id]; ok {
-			row.Status, row.Schedule = "duplicate", p.Schedule
-			if p.Date != r.date || p.Cents != r.amount.cents || p.Name != r.name {
-				row.Status = "conflict"
-				report.Ready = false
-			}
-			report.Rows = append(report.Rows, row)
-			continue
-		}
-		month := r.date[:7]
-		if _, ok := months[month]; !ok {
-			window, err := budget.ProjectCalendarWindow(ctx, plan, month, month)
-			if err != nil {
-				return report, nil, err
-			}
-			months[month] = window.Events
-		}
-		for _, event := range months[month] {
-			if event.Date != r.date || strings.HasPrefix(event.ID, "@") || !strings.EqualFold(strings.TrimSpace(event.Name), r.name) {
+		selection, selectedTransfer := q.Transfers[r.id]
+		_, selectedSchedule := q.Matches[r.id]
+		key := fmt.Sprintf("%x", sha256.Sum256([]byte(q.BankID+"\x00"+q.AccountID+"\x00"+r.id)))
+		p := budget.BankPosting{Bank: q.BankID, Account: q.AccountID, Destination: q.Destination, FITID: r.id, Date: r.date, Name: r.name, Cents: r.amount.cents, Key: key, BankKind: r.kind}
+		if old, ok := known[r.id]; ok {
+			same := old.Date == p.Date && old.Cents == p.Cents && old.Name == p.Name && (old.BankKind == p.BankKind || old.BankKind == "" && r.kind != "XFER")
+			// A confirmed correction can promote one previously unmatched ordinary
+			// posting. The same bank record and its audit history are retained.
+			if same && selectedTransfer && old.TransferID == "" && old.Schedule == "" && !selectedSchedule {
+				p.Revision = old.Revision
+				row.Reclassified = true
+			} else {
+				row.Schedule = old.Schedule
+				row.Status = "duplicate"
+				if old.TransferID != "" {
+					row.Transfer = &BankTransferSelection{ID: old.TransferID, Counterparty: old.Counterparty}
+				}
+				changedSelection := selectedTransfer && (old.TransferID == "" || selection.ID != old.TransferID || selection.Counterparty != old.Counterparty)
+				if !same || changedSelection || selectedSchedule && old.TransferID != "" {
+					row.Status = "conflict"
+					row.Reason = "the stored transaction has different details or transfer instructions"
+					report.Ready = false
+				}
+				report.Rows = append(report.Rows, row)
 				continue
 			}
-			cents := event.Amount
-			if event.Kind == "expense" {
-				cents = -cents
-			}
-			if cents == r.amount.cents && !claimed[[2]string{r.date, event.ID}] {
-				row.Candidates = append(row.Candidates, event.ID)
-			}
 		}
-		choice, selected := q.Matches[r.id]
-		switch {
-		case selected && choice == "separate":
-		case selected && slices.Contains(row.Candidates, choice):
-			row.Schedule = choice
-		case selected || len(row.Candidates) > 1:
+		if !selectedTransfer {
+			row.TransferCandidates = pendingBankTransfers(transfers, p)
+		}
+		if selectedTransfer || r.kind == "XFER" {
+			row.Reason = reviewTransferLeg(selection, selectedSchedule, p, transfers[selection.ID])
+			if row.Reason != "" {
+				row.Status = "conflict"
+			} else {
+				p.TransferID, p.Counterparty = selection.ID, selection.Counterparty
+				row.Transfer = &selection
+				row.Status = "transfer-pending"
+				if len(transfers[selection.ID]) == 1 {
+					row.Status = "transfer-paired"
+				}
+				if statement.closing != nil {
+					p.CloseDate = statement.closing.Date
+					p.CloseCents = statement.closing.Amount.Cents()
+				}
+				transfers[selection.ID] = append(transfers[selection.ID], p)
+			}
+		} else if len(row.TransferCandidates) > 0 && !selectedSchedule {
 			row.Status = "conflict"
+			row.Reason = "choose the matching transfer ID and counterparty, or use matches for this FITID to confirm a schedule or separate cash flow"
+		} else {
+			if err := reviewSchedule(ctx, plan, months, claimed, q, r, &row); err != nil {
+				return report, nil, err
+			}
+			p.Schedule = row.Schedule
+		}
+		if row.Status == "conflict" {
+			row.Reclassified = false
 			report.Ready = false
-		case len(row.Candidates) == 1:
-			row.Schedule = row.Candidates[0]
 		}
-		if row.Schedule != "" {
-			row.Status = "matched"
-			claimed[[2]string{r.date, row.Schedule}] = true
-		}
-		key := fmt.Sprintf("%x", sha256.Sum256([]byte(q.BankID+"\x00"+q.AccountID+"\x00"+r.id)))
-		p := budget.BankPosting{Bank: q.BankID, Account: q.AccountID, Destination: q.Destination, FITID: r.id, Date: r.date, Name: r.name, Cents: r.amount.cents, Schedule: row.Schedule, Key: key}
 		known[r.id] = p
 		postings = append(postings, p)
 		report.Rows = append(report.Rows, row)
+	}
+	for id := range q.Transfers {
+		if !seen[id] {
+			return report, nil, errors.New("transfer selection references an unknown FITID")
+		}
 	}
 	for id := range q.Matches {
 		if !seen[id] {
@@ -153,4 +182,43 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		}
 	}
 	return report, postings, nil
+}
+
+func reviewSchedule(ctx context.Context, plan budget.Plan, months map[string][]budget.Event, claimed map[[2]string]bool, q BankStatementRequest, r bankTransaction, row *BankStatementRow) error {
+	month := r.date[:7]
+	if _, ok := months[month]; !ok {
+		window, err := budget.ProjectCalendarWindow(ctx, plan, month, month)
+		if err != nil {
+			return err
+		}
+		months[month] = window.Events
+	}
+	for _, event := range months[month] {
+		if event.Date != r.date || strings.HasPrefix(event.ID, "@") || !strings.EqualFold(strings.TrimSpace(event.Name), r.name) {
+			continue
+		}
+		cents := event.Amount
+		if event.Kind == "expense" {
+			cents = -cents
+		}
+		if cents == r.amount.cents && !claimed[[2]string{r.date, event.ID}] {
+			row.Candidates = append(row.Candidates, event.ID)
+		}
+	}
+	choice, selected := q.Matches[r.id]
+	switch {
+	case selected && choice == "separate":
+	case selected && slices.Contains(row.Candidates, choice):
+		row.Schedule = choice
+	case selected || len(row.Candidates) > 1:
+		row.Status = "conflict"
+		row.Reason = "choose one matching schedule or separate"
+	case len(row.Candidates) == 1:
+		row.Schedule = row.Candidates[0]
+	}
+	if row.Schedule != "" {
+		row.Status = "matched"
+		claimed[[2]string{r.date, row.Schedule}] = true
+	}
+	return nil
 }

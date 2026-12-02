@@ -261,6 +261,16 @@ func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) Ca
 			continue
 		}
 		event := Event{Date: b.Date, ID: "@bank/" + b.Key, Name: b.Name, Kind: "income", Amount: b.Cents}
+		// A movement between household-owned accounts changes the bank legs,
+		// but the household retains ownership while either leg is in transit.
+		if b.TransferID != "" {
+			if visit != nil {
+				event.Kind = "owned-transfer"
+				event.Name = b.Destination + " (" + b.TransferID + ")"
+				visit(event)
+			}
+			continue
+		}
 		if b.Schedule != "" {
 			matched[[2]string{b.Schedule, b.Date}] = true
 		}

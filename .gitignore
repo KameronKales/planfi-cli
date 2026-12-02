@@ -52,3 +52,6 @@ __pycache__/
 !/examples/roth-posting.json
 
 !/examples/benchmarks/owl/observed.json
+
+!/examples/owned-transfer-checking.json
+!/examples/owned-transfer-savings.json
