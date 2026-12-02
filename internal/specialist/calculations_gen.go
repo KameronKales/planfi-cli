@@ -563,7 +563,6 @@ var guaranteed_income_DEFAULT_PAYOUT_RATE value
 var tax_limits_QLAC_PREMIUM_LIMIT_2026 value
 var healthcare_calculator_AVG_SLCSP_BASE_PREMIUM value
 var healthcare_calculator_AGE_MULTIPLIERS value
-var healthcare_calculator_SUBSIDY_TIERS_2026 value
 var healthcare_calculator_SUBSIDY_TIERS_2025 value
 var healthcare_calculator_HSA_LIMITS_2026 value
 var healthcare_calculator_CACHE_SIZE_LIMIT value
@@ -601,8 +600,6 @@ var impact_calculator_MAX_CACHE_SIZE value
 var trend_analyzer_DEFAULT_THRESHOLDS value
 var iso_amt_crossover_MAX_ITERS value
 var iso_amt_crossover_ABS_TOL value
-var roth_conversion_calculator_FPL_2026_BASE value
-var roth_conversion_calculator_FPL_2026_PER_PERSON value
 var roth_conversion_calculator_ACA_DEFAULT_SUBSIDY_ESTIMATE value
 var social_security_optimizer_FULL_RETIREMENT_AGE_DEFAULT value
 var str_market_data_STATE_NAME_TO_ABBR value
@@ -867,7 +864,7 @@ func init() {
 	tax_limits_QLAC_PREMIUM_LIMIT_2026 = float64(210000)
 	healthcare_calculator_AVG_SLCSP_BASE_PREMIUM = float64(450)
 	healthcare_calculator_AGE_MULTIPLIERS = objectOf(entry{"21", float64(1)}, entry{"22", float64(1.004)}, entry{"23", float64(1.004)}, entry{"24", float64(1.004)}, entry{"25", float64(1.004)}, entry{"26", float64(1.028)}, entry{"27", float64(1.05)}, entry{"28", float64(1.074)}, entry{"29", float64(1.1)}, entry{"30", float64(1.135)}, entry{"31", float64(1.159)}, entry{"32", float64(1.183)}, entry{"33", float64(1.206)}, entry{"34", float64(1.23)}, entry{"35", float64(1.25)}, entry{"36", float64(1.276)}, entry{"37", float64(1.302)}, entry{"38", float64(1.328)}, entry{"39", float64(1.354)}, entry{"40", float64(1.38)}, entry{"41", float64(1.406)}, entry{"42", float64(1.432)}, entry{"43", float64(1.458)}, entry{"44", float64(1.484)}, entry{"45", float64(1.51)}, entry{"46", float64(1.536)}, entry{"47", float64(1.57)}, entry{"48", float64(1.603)}, entry{"49", float64(1.636)}, entry{"50", float64(1.786)}, entry{"51", float64(1.865)}, entry{"52", float64(1.952)}, entry{"53", float64(2.04)}, entry{"54", float64(2.135)}, entry{"55", float64(2.23)}, entry{"56", float64(2.333)}, entry{"57", float64(2.437)}, entry{"58", float64(2.548)}, entry{"59", float64(2.603)}, entry{"60", float64(2.714)}, entry{"61", float64(2.81)}, entry{"62", float64(2.873)}, entry{"63", float64(2.952)}, entry{"64", float64(3)})
-	healthcare_calculator_SUBSIDY_TIERS_2026 = arrayOf(objectOf(entry{"maxFPL", float64(100)}, entry{"contributionPercent", float64(0.021)}), objectOf(entry{"maxFPL", float64(138)}, entry{"contributionPercent", float64(0.0314)}), objectOf(entry{"maxFPL", float64(150)}, entry{"contributionPercent", float64(0.0345)}), objectOf(entry{"maxFPL", float64(200)}, entry{"contributionPercent", float64(0.0419)}), objectOf(entry{"maxFPL", float64(250)}, entry{"contributionPercent", float64(0.066)}), objectOf(entry{"maxFPL", float64(300)}, entry{"contributionPercent", float64(0.0844)}), objectOf(entry{"maxFPL", float64(400)}, entry{"contributionPercent", float64(0.0996)}), objectOf(entry{"maxFPL", positiveInfinity}, entry{"contributionPercent", nil}))
+
 	healthcare_calculator_SUBSIDY_TIERS_2025 = arrayOf(objectOf(entry{"maxFPL", float64(150)}, entry{"contributionPercent", float64(0)}), objectOf(entry{"maxFPL", float64(200)}, entry{"contributionPercent", float64(0.02)}), objectOf(entry{"maxFPL", float64(250)}, entry{"contributionPercent", float64(0.04)}), objectOf(entry{"maxFPL", float64(300)}, entry{"contributionPercent", float64(0.06)}), objectOf(entry{"maxFPL", positiveInfinity}, entry{"contributionPercent", float64(0.085)}))
 	healthcare_calculator_HSA_LIMITS_2026 = objectOf(entry{"individual", float64(4400)}, entry{"family", float64(8750)}, entry{"catchup", float64(1000)}, entry{"hdhpMinDeductible", objectOf(entry{"individual", float64(1650)}, entry{"family", float64(3300)})}, entry{"hdhpMaxOOP", objectOf(entry{"individual", float64(8300)}, entry{"family", float64(16600)})})
 	healthcare_calculator_CACHE_SIZE_LIMIT = float64(50)
@@ -905,8 +902,7 @@ func init() {
 	trend_analyzer_DEFAULT_THRESHOLDS = objectOf(entry{"netWorth", float64(10)}, entry{"savingsRate", float64(15)}, entry{"firePct", float64(5)}, entry{"stockValue", float64(10)}, entry{"cashValue", float64(15)}, entry{"realEstateEquity", float64(10)}, entry{"annualContributions", float64(10)})
 	iso_amt_crossover_MAX_ITERS = float64(60)
 	iso_amt_crossover_ABS_TOL = float64(1)
-	roth_conversion_calculator_FPL_2026_BASE = float64(15650)
-	roth_conversion_calculator_FPL_2026_PER_PERSON = float64(5500)
+
 	roth_conversion_calculator_ACA_DEFAULT_SUBSIDY_ESTIMATE = float64(6000)
 	social_security_optimizer_FULL_RETIREMENT_AGE_DEFAULT = float64(67)
 	str_market_data_STATE_NAME_TO_ABBR = objectOf(entry{"alabama", "AL"}, entry{"alaska", "AK"}, entry{"arizona", "AZ"}, entry{"arkansas", "AR"}, entry{"california", "CA"}, entry{"colorado", "CO"}, entry{"connecticut", "CT"}, entry{"delaware", "DE"}, entry{"florida", "FL"}, entry{"georgia", "GA"}, entry{"hawaii", "HI"}, entry{"idaho", "ID"}, entry{"illinois", "IL"}, entry{"indiana", "IN"}, entry{"iowa", "IA"}, entry{"kansas", "KS"}, entry{"kentucky", "KY"}, entry{"louisiana", "LA"}, entry{"maine", "ME"}, entry{"maryland", "MD"}, entry{"massachusetts", "MA"}, entry{"michigan", "MI"}, entry{"minnesota", "MN"}, entry{"mississippi", "MS"}, entry{"missouri", "MO"}, entry{"montana", "MT"}, entry{"nebraska", "NE"}, entry{"nevada", "NV"}, entry{"new hampshire", "NH"}, entry{"new jersey", "NJ"}, entry{"new mexico", "NM"}, entry{"new york", "NY"}, entry{"north carolina", "NC"}, entry{"north dakota", "ND"}, entry{"ohio", "OH"}, entry{"oklahoma", "OK"}, entry{"oregon", "OR"}, entry{"pennsylvania", "PA"}, entry{"rhode island", "RI"}, entry{"south carolina", "SC"}, entry{"south dakota", "SD"}, entry{"tennessee", "TN"}, entry{"texas", "TX"}, entry{"utah", "UT"}, entry{"vermont", "VT"}, entry{"virginia", "VA"}, entry{"washington", "WA"}, entry{"west virginia", "WV"}, entry{"wisconsin", "WI"}, entry{"wyoming", "WY"})
@@ -16437,7 +16433,7 @@ func (ctx *evaluation) healthcare_calculator_calculateFPLPercent(arguments ...va
 	_ = v_householdSize
 	var v_state value = argument(arguments, 2)
 	_ = v_state
-	var v_fpl value = call(ctx.healthcare_calculator_calculateFPL, v_householdSize, v_state)
+	var v_fpl value = marketplacePovertyLine(text(v_state), int(number(v_householdSize)))
 	_ = v_fpl
 	return mul(div(v_magi, v_fpl), float64(100))
 }
@@ -16495,12 +16491,10 @@ func (ctx *evaluation) healthcare_calculator_interpolateContribution(arguments .
 	_ = v_year
 	var v_assumeExtension value = argument(arguments, 2)
 	_ = v_assumeExtension
-	var v_tiers value = func() value {
-		if truth(and(greaterEqual(v_year, float64(2026)), func() value { return !truth(v_assumeExtension) })) {
-			return healthcare_calculator_SUBSIDY_TIERS_2026
-		}
-		return healthcare_calculator_SUBSIDY_TIERS_2025
-	}()
+	if !truth(v_assumeExtension) {
+		return marketplaceContributionRate(number(v_fplPercent))
+	}
+	var v_tiers value = healthcare_calculator_SUBSIDY_TIERS_2025
 	_ = v_tiers
 	var v_lowerTier value = readProperty(v_tiers, float64(0))
 	_ = v_lowerTier
@@ -16569,9 +16563,9 @@ func (ctx *evaluation) healthcare_calculator_calculateACASubsidy(arguments ...va
 	}
 	var v_requiredAmount value = mul(v_magi, v_contributionPercent)
 	_ = v_requiredAmount
-	var v_subsidyAmount value = method(builtin("Math"), "max", float64(0), sub(v_slcspAnnualPremium, v_requiredAmount))
+	var v_subsidyAmount value = quotedCents(max(0, number(v_slcspAnnualPremium)-number(v_requiredAmount)))
 	_ = v_subsidyAmount
-	return objectOf(entry{"subsidyAmount", v_subsidyAmount}, entry{"netAnnualPremium", method(builtin("Math"), "max", float64(0), sub(v_slcspAnnualPremium, v_subsidyAmount))}, entry{"requiredContributionPercent", v_contributionPercent}, entry{"isEligible", true})
+	return objectOf(entry{"subsidyAmount", v_subsidyAmount}, entry{"netAnnualPremium", quotedCents(max(0, number(v_slcspAnnualPremium)-number(v_subsidyAmount)))}, entry{"requiredContributionPercent", v_contributionPercent}, entry{"isEligible", true})
 }
 
 // src/lib/healthcare-calculator.ts — getHSAContributionLimit
@@ -16656,13 +16650,16 @@ func (ctx *evaluation) healthcare_calculator_generateStrategies(arguments ...val
 	_ = v_strategies
 	var v_fplPercent value = call(ctx.healthcare_calculator_calculateFPLPercent, readProperty(v_input, "projectedMAGI"), readProperty(v_input, "householdSize"), readProperty(v_input, "state"))
 	_ = v_fplPercent
-	var v_cliffRegimeActive value = and(greaterEqual(method(ctx.date(), "getFullYear"), float64(2026)), func() value { return !truth(readProperty(v_input, "assumeSubsidyExtension")) })
+	var v_cliffRegimeActive value = !truth(readProperty(v_input, "assumeSubsidyExtension"))
 	_ = v_cliffRegimeActive
 	_ = method(v_strategies, "push", objectOf(entry{"name", "ACA Marketplace"}, entry{"description", "Enroll in ACA marketplace and receive subsidies based on income"}, entry{"totalCost", readProperty(v_summary, "grossCostToMedicare")}, entry{"totalSubsidies", readProperty(v_summary, "totalSubsidiesReceived")}, entry{"hsaTaxSavings", float64(0)}, entry{"netCost", readProperty(v_summary, "totalCostToMedicare")}, entry{"pros", arrayOf(func() value {
 		if truth(less(v_fplPercent, float64(400))) {
 			return "Significant premium subsidies available"
 		}
-		return "Premiums capped at 8.5% of MAGI"
+		if truth(v_cliffRegimeActive) {
+			return "Federal credit depends on the 2026 income limits"
+		}
+		return "Hypothetical enhanced federal subsidy schedule"
 	}(), "Wide choice of plans and networks", "Coverage available immediately")}, entry{"cons", method(arrayOf("Must manage MAGI carefully", "Plan networks may change annually", func() value {
 		if truth(and(v_cliffRegimeActive, func() value { return greaterEqual(v_fplPercent, float64(380)) })) {
 			return "Near subsidy cliff - income changes risky"
@@ -16714,7 +16711,7 @@ func (ctx *evaluation) healthcare_calculator_generateHealthcareProjection(argume
 	_ = v_totalHSATaxSavings
 	var v_hsaBalance value = readProperty(v_input, "currentHSABalance")
 	_ = v_hsaBalance
-	var v_currentYear value = method(ctx.date(), "getFullYear")
+	var v_currentYear value = float64(2026) + max(0, number(get(v_input, "retirementAge"))-number(get(v_input, "currentAge")))
 	_ = v_currentYear
 	{
 		var v_yearOffset value = float64(0)
@@ -16770,7 +16767,7 @@ func (ctx *evaluation) healthcare_calculator_generateHealthcareProjection(argume
 				v_netAnnualPremium = readProperty(v_subsidy, "netAnnualPremium")
 				v_requiredContributionPercent = readProperty(v_subsidy, "requiredContributionPercent")
 				if truth(!truth(readProperty(v_subsidy, "isEligible"))) {
-					_ = method(v_warnings, "push", "Income exceeds 400% FPL - no subsidies available")
+					_ = method(v_warnings, "push", "Income outside the modeled federal credit range; special eligibility exceptions are excluded.")
 				}
 				var v_cliffRegimeActive value = and(greaterEqual(v_year, float64(2026)), func() value { return !truth(readProperty(v_input, "assumeSubsidyExtension")) })
 				_ = v_cliffRegimeActive
@@ -16778,7 +16775,7 @@ func (ctx *evaluation) healthcare_calculator_generateHealthcareProjection(argume
 					_ = method(v_warnings, "push", "Near subsidy cliff - consider MAGI management")
 				}
 				if truth(and(equal(v_year, float64(2026)), func() value { return !truth(readProperty(v_input, "assumeSubsidyExtension")) })) {
-					_ = method(v_warnings, "push", "Enhanced subsidies may expire in 2026")
+					_ = method(v_warnings, "push", "Uses enacted 2026 federal premium tax credit rules.")
 				}
 			}
 			var v_hsaContribution value = float64(0)
@@ -16805,7 +16802,7 @@ func (ctx *evaluation) healthcare_calculator_generateHealthcareProjection(argume
 			v_cumulativeCost = add(v_cumulativeCost, v_totalHealthcareCost)
 			v_totalGrossPremiums = add(v_totalGrossPremiums, add(v_annualGrossPremium, readProperty(v_input, "annualOutOfPocketMedical")))
 			v_totalSubsidies = add(v_totalSubsidies, v_subsidyAmount)
-			_ = method(v_projections, "push", objectOf(entry{"year", v_year}, entry{"age", v_age}, entry{"spouseAge", v_spouseAge}, entry{"magi", v_magi}, entry{"fplPercent", v_fplPercent}, entry{"planName", v_planName}, entry{"planType", v_planType}, entry{"monthlyPremium", v_monthlyPremium}, entry{"annualPremium", mul(v_monthlyPremium, float64(12))}, entry{"subsidyAmount", v_subsidyAmount}, entry{"netAnnualPremium", v_netAnnualPremium}, entry{"requiredContributionPercent", v_requiredContributionPercent}, entry{"hsaBalance", v_hsaBalance}, entry{"hsaContribution", v_hsaContribution}, entry{"hsaTaxSavings", v_hsaTaxSavings}, entry{"totalHealthcareCost", v_totalHealthcareCost}, entry{"cumulativeCost", v_cumulativeCost}, entry{"warnings", v_warnings}))
+			_ = method(v_projections, "push", objectOf(entry{"year", v_year}, entry{"age", v_age}, entry{"spouseAge", v_spouseAge}, entry{"magi", v_magi}, entry{"fplPercent", v_fplPercent}, entry{"planName", v_planName}, entry{"planType", v_planType}, entry{"hypotheticalSubsidyExtension", get(v_input, "assumeSubsidyExtension")}, entry{"monthlyPremium", v_monthlyPremium}, entry{"annualPremium", mul(v_monthlyPremium, float64(12))}, entry{"subsidyAmount", v_subsidyAmount}, entry{"netAnnualPremium", v_netAnnualPremium}, entry{"requiredContributionPercent", v_requiredContributionPercent}, entry{"hsaBalance", v_hsaBalance}, entry{"hsaContribution", v_hsaContribution}, entry{"hsaTaxSavings", v_hsaTaxSavings}, entry{"totalHealthcareCost", v_totalHealthcareCost}, entry{"cumulativeCost", v_cumulativeCost}, entry{"warnings", v_warnings}))
 		}
 	}
 	var v_summary value = objectOf(entry{"totalCostToMedicare", v_cumulativeCost}, entry{"grossCostToMedicare", v_totalGrossPremiums}, entry{"totalSubsidiesReceived", v_totalSubsidies}, entry{"totalHSATaxSavings", v_totalHSATaxSavings}, entry{"finalHSABalance", v_hsaBalance}, entry{"averageAnnualCost", func() value {
@@ -23183,7 +23180,7 @@ func (ctx *evaluation) roth_conversion_calculator_analyzeRothConversion(argument
 	_ = v_lifetimeRmdTax
 	var v_householdSize value = method(builtin("Math"), "max", float64(1), coalesce(readProperty(v_params, "householdSize"), func() value { return float64(1) }))
 	_ = v_householdSize
-	var v_fpl value = add(roth_conversion_calculator_FPL_2026_BASE, mul(roth_conversion_calculator_FPL_2026_PER_PERSON, sub(v_householdSize, float64(1))))
+	var v_fpl value = marketplacePovertyLine("", int(number(v_householdSize)))
 	_ = v_fpl
 	var v_fpl400 value = mul(v_fpl, float64(4))
 	_ = v_fpl400

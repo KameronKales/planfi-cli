@@ -2239,6 +2239,96 @@
           }
         }
       ]
+    },
+    {
+      "id": "calculator-audit-marketplace",
+      "kind": "statute",
+      "edition": "2026 planning edition",
+      "scope": "Synthetic US household",
+      "authority": [
+        "IRS Rev. Proc. 2025-25 https://www.irs.gov/irb/2025-32_IRB and HHS 2025 guidelines https://www.govinfo.gov/content/pkg/FR-2025-01-17/pdf/2025-01218.pdf"
+      ],
+      "assumptions": "The 2026 edition uses the 2025 regional poverty guideline and the enacted federal contribution table. The example assumes full-year eligibility and enrollment in the modeled benchmark silver plan. State subsidies, Medicaid and special eligibility exceptions are excluded. Later projection rows hold this rule edition fixed. Set assumeSubsidyExtension to true only for the hypothetical enhanced schedule.",
+      "units": "USD, years or months as labeled; reported precision",
+      "derivation": "For a single Californian aged 60, $62,600 equals four times $15,650. The annual benchmark premium is $14,655.60 and the contribution is $62,600 × 9.96% = $6,234.96. The federal credit is $8,420.64; another dollar of income eliminates it.",
+      "command": [
+        "invest",
+        "calculate",
+        "healthcare-calculator",
+        "-"
+      ],
+      "input": {
+        "annualOutOfPocketMedical": 2000,
+        "assumeSubsidyExtension": false,
+        "cobraAvailable": false,
+        "currentAge": 60,
+        "currentHSABalance": 0,
+        "hasExistingHSA": false,
+        "householdSize": 1,
+        "hsaCoverageType": "individual",
+        "hsaInvestmentReturn": 0.07,
+        "includeRothConversions": false,
+        "marginalTaxRate": 0.24,
+        "medicalInflationRate": 0.05,
+        "medicareEligibilityAge": 65,
+        "planToContributeToHSA": false,
+        "projectedMAGI": 62600,
+        "retirementAge": 60,
+        "state": "CA",
+        "tobaccoUser": false
+      },
+      "cases": [
+        {
+          "id": "at-cliff",
+          "changes": {},
+          "expected": {
+            "/projections/0/subsidyAmount": 8420.64,
+            "/projections/0/year": 2026
+          }
+        },
+        {
+          "id": "above-cliff",
+          "changes": {
+            "/projectedMAGI": 62601
+          },
+          "expected": {
+            "/projections/0/subsidyAmount": 0
+          }
+        },
+        {
+          "id": "extension",
+          "changes": {
+            "/projectedMAGI": 65000,
+            "/assumeSubsidyExtension": true
+          },
+          "expected": {
+            "/projections/0/subsidyAmount": 9130.6,
+            "/projections/0/hypotheticalSubsidyExtension": true
+          }
+        },
+        {
+          "id": "alaska",
+          "changes": {
+            "/state": "AK",
+            "/projectedMAGI": 78200
+          },
+          "expected": {
+            "/projections/0/requiredContributionPercent": 0.0996
+          }
+        },
+        {
+          "id": "default-law",
+          "omit": [
+            "/assumeSubsidyExtension"
+          ],
+          "changes": {
+            "/projectedMAGI": 65000
+          },
+          "expected": {
+            "/projections/0/subsidyAmount": 0
+          }
+        }
+      ]
     }
   ]
 }
