@@ -346,3 +346,7 @@ For an electronic fixed-rate Series EE bond issued since May 2005, enter its iss
 ## Measure the spending floor across the entire bond ladder
 
 Annual real floor is the minimum purchasing power covered in every modeled year by inflation-protected rungs held to maturity. A nominal-only year contributes zero to that contractual floor. First-year planned spending and the share of spending covered by TIPS are separate outputs. A two-year TIPS schedule of $60,000 then $10,000 secures $10,000 each year. With a $70,000 cost and 4% withdrawal assumption, the comparison uses $10,000 divided by $2,800. Run `planfi invest fields bond-ladder` for the input contract.
+
+## Distinguish zero spending from a finite emergency runway
+
+Current runway months are null when the corresponding monthly spending is zero. Use runwayStatusCrisis and runwayStatusNormal to distinguish no_spending from finite. Positive spending with no liquid savings has zero months of coverage. With $12,000 saved, zero essential expenses and $1,000 in discretionary monthly spending, crisis runway has no spending denominator and normal runway is 12 months. A household with $999 and $1 of monthly spending has exactly 999 finite months. Run `planfi invest fields emergency-fund` for the input contract.
