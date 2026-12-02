@@ -576,3 +576,47 @@ func TestRebalanceCumulativeTax(t *testing.T) {
 		})
 	}
 }
+
+func checkHistorical(t *testing.T, returns []float64, months int, options engine.BacktestOptions, opening, annualSpend float64, check func(engine.BacktestResult)) {
+	t.Helper()
+	h := engine.History{MonthlyReturns: returns, YearlyDates: []string{"2000-01"}}
+	life := 65 + float64(months)/12
+	q := engine.BacktestInput{RetirementBalance: opening, CurrentAge: 65, AnnualSpending: annualSpend, LifeExpectancy: &life, Options: options}
+	out, err := h.BacktestJSON(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(*out.(*engine.BacktestResult))
+	c := isolatedCLI(t)
+	market, _ := json.Marshal(h)
+	path := c.write("history.json", string(market))
+	input, _ := json.Marshal(q)
+	var report engine.BacktestResult
+	if err := json.Unmarshal(operationResult(t, c, string(input), "invest", "backtest", "-market", path, "-"), &report); err != nil {
+		t.Fatal(err)
+	}
+	check(report)
+}
+func TestHistoricalMarketDrawdown(t *testing.T) {
+	for _, tc := range []struct {
+		r          []float64
+		months     int
+		cash, want float64
+	}{{[]float64{-.5, 1}, 2, 0, .5}, {[]float64{.2, -.2, -.2}, 3, 0, .36}, {[]float64{-1, .5}, 2, 0, 1}, {[]float64{-.5, 1}, 2, 1, 0}, {[]float64{.2, .1}, 2, 0, 0}, {[]float64{.1, -.3, -.1}, 2, 0, .37}} {
+		checkHistorical(t, tc.r, tc.months, engine.BacktestOptions{CashFraction: tc.cash}, 100, 2400, func(r engine.BacktestResult) {
+			if math.Abs(r.WorstMarketDrawdown-tc.want) > 1e-10 {
+				t.Fatal(r)
+			}
+			maxDD := 0.
+			for _, s := range r.Scenarios {
+				maxDD = max(maxDD, s.MaxMarketDrawdown)
+			}
+			if maxDD != r.WorstMarketDrawdown {
+				t.Fatal(r)
+			}
+			if len(r.Scenarios) == 2 && math.Abs(r.Scenarios[0].MaxMarketDrawdown-.3) > 1e-10 {
+				t.Fatal(r)
+			}
+		})
+	}
+}
