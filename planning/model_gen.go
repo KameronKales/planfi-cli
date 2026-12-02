@@ -103,6 +103,7 @@ type Plan struct {
 	TaxOptimization        *TaxOptimization        `json:"taxOptimization,omitempty"`
 	HouseholdShape         *HouseholdShape         `json:"householdShape,omitempty"`
 	HouseholdRMD           *HouseholdRMD           `json:"householdRmd,omitempty"`
+	HouseholdBenefits      *HouseholdBenefits      `json:"householdBenefits,omitempty"`
 }
 
 type AccountBalances struct {
@@ -183,6 +184,35 @@ type BaristaBridge struct {
 	PartTimeAnnualIncome USD     `json:"partTimeAnnualIncome"`
 	BaristaEndAge        float64 `json:"baristaEndAge"`
 	OtherTaxableIncome   *USD    `json:"otherTaxableIncome,omitempty"`
+}
+
+type BenefitAccount struct {
+	ID                       string                                    `json:"id"`
+	OwnerID                  string                                    `json:"ownerId"`
+	Kind                     HouseholdBenefitsAccountsKindKind         `json:"kind"`
+	Employer                 *string                                   `json:"employer,omitempty"`
+	BirthDate                string                                    `json:"birthDate"`
+	RetirementDate           *string                                   `json:"retirementDate,omitempty"`
+	OpeningBalance           USD                                       `json:"openingBalance"`
+	AnnualReturn             float64                                   `json:"annualReturn"`
+	Employment               *HouseholdBenefitsAccountsEmploymentKind  `json:"employment,omitempty"`
+	SeparationYear           *Integer                                  `json:"separationYear,omitempty"`
+	StillWorkingDeferral     *bool                                     `json:"stillWorkingDeferral,omitempty"`
+	MoreThanFivePercentOwner *bool                                     `json:"moreThanFivePercentOwner,omitempty"`
+	AllowInService           *bool                                     `json:"allowInService,omitempty"`
+	Compensation             *USD                                      `json:"compensation,omitempty"`
+	HSACoverage              *HouseholdBenefitsAccountsHSACoverageKind `json:"hsaCoverage,omitempty"`
+	EligibleMonths           *Integer                                  `json:"eligibleMonths,omitempty"`
+	Events                   []BenefitAccountEvent                     `json:"events,omitzero"`
+}
+
+type BenefitAccountEvent struct {
+	Year                Integer `json:"year"`
+	Month               Integer `json:"month"`
+	Employee            *USD    `json:"employee,omitempty"`
+	Employer            *USD    `json:"employer,omitempty"`
+	QualifiedWithdrawal *USD    `json:"qualifiedWithdrawal,omitempty"`
+	OtherWithdrawal     *USD    `json:"otherWithdrawal,omitempty"`
 }
 
 type BoatGoal struct {
@@ -1214,6 +1244,33 @@ const (
 	HomeEquityExtractionProceedsUseKindDebtConsolidation HomeEquityExtractionProceedsUseKind = "debt_consolidation"
 	HomeEquityExtractionProceedsUseKindInvestment        HomeEquityExtractionProceedsUseKind = "investment"
 	HomeEquityExtractionProceedsUseKindSpending          HomeEquityExtractionProceedsUseKind = "spending"
+)
+
+type HouseholdBenefits struct {
+	FirstCalendarYear    Integer          `json:"firstCalendarYear"`
+	OrdinaryMarginalRate *float64         `json:"ordinaryMarginalRate,omitempty"`
+	Accounts             []BenefitAccount `json:"accounts"`
+}
+
+type HouseholdBenefitsAccountsEmploymentKind string
+
+const (
+	HouseholdBenefitsAccountsEmploymentKindCurrent HouseholdBenefitsAccountsEmploymentKind = "current"
+	HouseholdBenefitsAccountsEmploymentKindFormer  HouseholdBenefitsAccountsEmploymentKind = "former"
+)
+
+type HouseholdBenefitsAccountsHSACoverageKind string
+
+const (
+	HouseholdBenefitsAccountsHSACoverageKindSelf   HouseholdBenefitsAccountsHSACoverageKind = "self"
+	HouseholdBenefitsAccountsHSACoverageKindFamily HouseholdBenefitsAccountsHSACoverageKind = "family"
+)
+
+type HouseholdBenefitsAccountsKindKind string
+
+const (
+	HouseholdBenefitsAccountsKindKind401K HouseholdBenefitsAccountsKindKind = "401k"
+	HouseholdBenefitsAccountsKindKindHSA  HouseholdBenefitsAccountsKindKind = "hsa"
 )
 
 type HouseholdCashFlow struct {

@@ -30,7 +30,7 @@ const accountUsage = `Usage: planfi invest accounts COMMAND
   example                      Print an editable account with two holdings.
   export ID|NAME                Print the current account as a revision-checked save request.
   save [REQUEST.json|-]        Create or update the complete account from JSON.
-  forecast [REQUEST.json|-]    Project selected account balances in a saved scenario.
+  forecast [REQUEST.json|-]    Project selected brokerage, IRA, pretax 401(k), or HSA balances in a saved scenario.
 
 For example, run planfi invest accounts list --owner Finch or
 planfi invest accounts show "Former employer plan". Use --json before invest for app output.

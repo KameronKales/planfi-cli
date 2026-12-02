@@ -17,6 +17,7 @@ import (
 
 // MonthBalance uses month 0 for opening balances and month N for the Nth projection.
 type MonthBalance struct {
+	Benefits       *BenefitFunding      `json:"benefits,omitempty"`
 	RMD            *DistributionFunding `json:"rmd,omitempty"`
 	Month          int                  `json:"month"`
 	NetWorth       USD                  `json:"netWorth"`
@@ -147,12 +148,13 @@ type PurchaseLoan struct {
 
 // Equal compares the reported balances and each purchase loan in plan order.
 func (r MonthBalance) Equal(other MonthBalance) bool {
-	return sameDistribution(r.RMD, other.RMD) && r.Month == other.Month && r.NetWorth == other.NetWorth &&
+	return sameBenefitFunding(r.Benefits, other.Benefits) && sameDistribution(r.RMD, other.RMD) && r.Month == other.Month && r.NetWorth == other.NetWorth &&
 		r.LiquidNetWorth == other.LiquidNetWorth && r.Cash == other.Cash &&
 		r.DebtService == other.DebtService && r.DebtBalance == other.DebtBalance && r.MortgageArrears == other.MortgageArrears && r.RetirementSpending == other.RetirementSpending && r.WorkingCareSpending == other.WorkingCareSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
 }
 
 type forecastReportRow struct {
+	Benefits     []rawBenefitAccount `json:"benefitAccounts"`
 	RothAccounts []struct {
 		ID                string
 		Balance, Credited float64
@@ -190,6 +192,12 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 	result, err := balances(row.Numeric, index)
 	if err != nil {
 		return MonthBalance{}, err
+	}
+	if len(row.Benefits) > 0 {
+		result.Benefits, err = decodeBenefitFunding(row.Benefits)
+		if err != nil {
+			return MonthBalance{}, err
+		}
 	}
 	if row.Numeric["rmdAccountBalance"] != nil {
 		flow := &DistributionFunding{TaxTreatment: row.RMDTaxTreatment}

@@ -8534,7 +8534,8 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 	var v_debtExtraPayments value = forecastMethod(forecastConstruct("Array", add(v_periods, float64(1))), "fill", float64(0))
 	_ = v_debtExtraPayments
 	requiredSpending := make([]float64, int(number(v_periods))+1)
-	iraMonths := ctx.householdIRAs(v_input, len(requiredSpending)-1)
+	benefitMonths := ctx.householdBenefits(v_input, len(requiredSpending)-1)
+	iraMonths := ctx.householdIRAs(v_input, len(requiredSpending)-1, benefitMonths)
 	policyGaps := make([]float64, len(requiredSpending))
 	care := make([]projection.CareFunding, len(requiredSpending))
 	retiredShares := make([]float64, len(requiredSpending))
@@ -8925,7 +8926,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 			set(v_stockValues, v_i, method(builtin("Math"), "max", float64(0), v_value))
 		}
 	}
-	return objectOf(entry{"stockValues", v_stockValues}, entry{"ownerRelease", ownerRelease}, entry{"requiredSpending", requiredSpending}, entry{"careFunding", care}, entry{"iraMonths", iraMonths}, entry{"policyGaps", policyGaps}, entry{"retiredShares", retiredShares}, entry{"retirementCashNeeds", v_retirementCashNeeds}, entry{"moveTaxAfterStocks", v_moveTaxAfterStocks}, entry{"investmentGrowth", v_investmentGrowth}, entry{"recurringInvestmentDeposits", v_recurringInvestmentDeposits}, entry{"debtPaymentRollover", v_debtPaymentRollover}, entry{"debtExtraPayments", v_debtExtraPayments})
+	return objectOf(entry{"stockValues", v_stockValues}, entry{"ownerRelease", ownerRelease}, entry{"requiredSpending", requiredSpending}, entry{"careFunding", care}, entry{"iraMonths", iraMonths}, entry{"benefitMonths", benefitMonths}, entry{"policyGaps", policyGaps}, entry{"retiredShares", retiredShares}, entry{"retirementCashNeeds", v_retirementCashNeeds}, entry{"moveTaxAfterStocks", v_moveTaxAfterStocks}, entry{"investmentGrowth", v_investmentGrowth}, entry{"recurringInvestmentDeposits", v_recurringInvestmentDeposits}, entry{"debtPaymentRollover", v_debtPaymentRollover}, entry{"debtExtraPayments", v_debtExtraPayments})
 }
 
 // src/lib/speculative-investment.ts — investmentExitYear
@@ -11925,6 +11926,8 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 			requiredSpending := get(_unpack117, "requiredSpending").([]float64)
 			care := get(_unpack117, "careFunding").([]projection.CareFunding)
 			iraMonths := get(_unpack117, "iraMonths").([]iraMonth)
+			benefitMonths := get(_unpack117, "benefitMonths").([]benefitMonth)
+			accumulatedBenefitCash := 0.0
 			accumulatedIRACash := 0.0
 			unpaidIncomeTax := 0.0
 			policyGaps := get(_unpack117, "policyGaps").([]float64)
@@ -12652,6 +12655,12 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 						v_moveTaxPaidFromCash = mul(v_moveTaxPaidFromCash, v_cashGrowthPerPeriod)
 						v_accumulatedRetirementCashDraws = mul(v_accumulatedRetirementCashDraws, v_cashGrowthPerPeriod)
 					}
+					var benefit benefitMonth
+					if benefitMonths != nil {
+						benefit = benefitMonths[int(number(v_i))]
+						accumulatedBenefitCash *= number(v_cashGrowthPerPeriod)
+						v_baseCashValue = add(v_baseCashValue, accumulatedBenefitCash)
+					}
 					var ira iraMonth
 					if iraMonths != nil {
 						ira = iraMonths[int(number(v_i))]
@@ -12663,6 +12672,14 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 						panic(propertyErr)
 					}
 					_ = v_availableCash
+					if benefitMonths != nil {
+						if v_availableCash+benefit.cashChange < -1e-8 {
+							panic(failure{text(concat("householdBenefits: insufficient cash to fund the elected transfers in projection month ", v_i))})
+						}
+						v_availableCash += benefit.cashChange
+						accumulatedBenefitCash += benefit.cashChange
+						v_baseCashValue = add(v_baseCashValue, benefit.cashChange)
+					}
 					if ira.conversionTax > 0 {
 						if number(v_availableCash)+1e-8 < ira.conversionTax {
 							panic(failure{text(concat("householdRmd.conversions: insufficient cash for federal conversion tax in projection month ", v_i))})
@@ -12762,7 +12779,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 					}()
 					_ = v_educationBalance
 					var v_totalNetWorth value = add(sub(add(add(add(add(add(v_realEstateEquity, v_stockValue), v_cashValue), v_speculativeValue), v_lifestyleGoalValue), v_debtAssetValue), v_debtBalance), coalesce(v_educationBalance, func() value { return float64(0) }))
-					v_totalNetWorth = add(v_totalNetWorth, ira.balance+ira.rothTotal)
+					v_totalNetWorth = add(v_totalNetWorth, ira.balance+ira.rothTotal+benefit.balance)
 					var v_liquidNetWorth value = sub(add(v_stockValue, v_cashValue), v_debtBalance)
 					_ = v_liquidNetWorth
 					var v_benchmark value = call(ctx.shared_model_getRetirementBenchmark, method(builtin("Math"), "floor", v_age))
@@ -12998,13 +13015,18 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 						}
 						return undefined
 					}()}, spread{v_familyPlanningFields})
-					if iraMonths != nil {
+					if iraMonths != nil || benefitMonths != nil {
 						index := int(number(v_i))
 						start := index
 						if !monthlyOutput && index > 0 && index%12 == 0 {
 							start = index - 11
 						}
-						ira.writeForecast(row, iraMonths[start:index+1])
+						if iraMonths != nil {
+							ira.writeForecast(row, iraMonths[start:index+1])
+						}
+						if benefitMonths != nil {
+							benefit.writeForecast(row, benefitMonths[start:index+1])
+						}
 					}
 					if monthlyOutput || annual.Include(int(number(v_i)), row.fields, get(row, "_num").(*object).fields) {
 						_ = method(v_summary, "push", row)

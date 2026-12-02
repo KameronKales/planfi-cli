@@ -3264,6 +3264,451 @@
           }
         }
       ]
+    },
+    {
+      "kind": "statute",
+      "edition": "U.S. federal 2026.6 with 2026 dollar limits",
+      "scope": "Invented household; month-end payments; zero growth and spending; supplied 22% ordinary marginal rate",
+      "units": "USD rounded to cents, opening then successive month-end rows",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "id": "benefit-hsa",
+      "input": {
+        "months": 1,
+        "plan": {
+          "age": 65,
+          "retirementAge": 65,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "1000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdBenefits": {
+            "firstCalendarYear": 2026,
+            "ordinaryMarginalRate": 0.22,
+            "accounts": [
+              {
+                "id": "pine-hsa",
+                "ownerId": "Finch",
+                "kind": "hsa",
+                "birthDate": "1961-02-04",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "4000"
+                },
+                "annualReturn": 0,
+                "hsaCoverage": "self",
+                "eligibleMonths": 12,
+                "events": [
+                  {
+                    "year": 2026,
+                    "month": 1,
+                    "employee": {
+                      "currency": "USD",
+                      "amount": "400"
+                    },
+                    "employer": {
+                      "currency": "USD",
+                      "amount": "300"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "spruce-hsa",
+                "ownerId": "Finch",
+                "kind": "hsa",
+                "birthDate": "1961-02-04",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "3000"
+                },
+                "annualReturn": 0,
+                "hsaCoverage": "self",
+                "eligibleMonths": 12,
+                "events": [
+                  {
+                    "year": 2026,
+                    "month": 1,
+                    "qualifiedWithdrawal": {
+                      "currency": "USD",
+                      "amount": "250"
+                    },
+                    "otherWithdrawal": {
+                      "currency": "USD",
+                      "amount": "100"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "authority": [
+        "IRS Publication 969, contributions and distributions: https://www.irs.gov/publications/p969",
+        "IRS Rev. Proc. 2025-19, section 2.01: https://www.irs.gov/pub/irs-drop/rp-25-19.pdf"
+      ],
+      "assumptions": "Two self-only HSAs for one owner; full-year eligibility for contributions. Medical payment reimburses an already-paid qualifying expense. The owner has not received another reimbursement.",
+      "derivation": "$400 from cash and $300 from the employer bring the first account to $4,700. The second pays $250 qualified and $100 nonqualified. At 64, funds in cash are $1,000 - $400 + $350 - $22 - $20 = $908. At 65, only the $22 ordinary tax remains.",
+      "cases": [
+        {
+          "id": "age-64",
+          "changes": {},
+          "expected": {
+            "/0/netWorth/amount": "8000.00",
+            "/1/netWorth/amount": "8258.00",
+            "/1/cash/amount": "908.00",
+            "/1/benefits/accounts/0/balance/amount": "4700.00",
+            "/1/benefits/accounts/1/balance/amount": "2650.00",
+            "/1/benefits/accounts/1/qualified/amount": "250.00",
+            "/1/benefits/accounts/1/taxable/amount": "100.00",
+            "/1/benefits/accounts/1/tax/amount": "22.00",
+            "/1/benefits/accounts/1/penalty/amount": "20.00"
+          }
+        },
+        {
+          "id": "age-65",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/birthDate": "1961-01-31",
+            "/plan/householdBenefits/accounts/1/birthDate": "1961-01-31"
+          },
+          "expected": {
+            "/1/netWorth/amount": "8278.00",
+            "/1/cash/amount": "928.00",
+            "/1/benefits/accounts/1/taxable/amount": "100.00",
+            "/1/benefits/accounts/1/tax/amount": "22.00",
+            "/1/benefits/accounts/1/penalty/amount": "0.00"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "statute",
+      "edition": "U.S. federal 2026.6 with 2026 dollar limits",
+      "scope": "Invented household; month-end payments; zero growth and spending; supplied 22% ordinary marginal rate",
+      "units": "USD rounded to cents, opening then successive month-end rows",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "id": "benefit-workplace",
+      "input": {
+        "months": 12,
+        "plan": {
+          "age": 65,
+          "retirementAge": 65,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdBenefits": {
+            "firstCalendarYear": 2026,
+            "ordinaryMarginalRate": 0.22,
+            "accounts": [
+              {
+                "id": "former",
+                "ownerId": "Ash",
+                "kind": "401k",
+                "birthDate": "1953-06-01",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "26500"
+                },
+                "annualReturn": 0,
+                "employer": "Alder Works",
+                "employment": "former",
+                "separationYear": 2015,
+                "events": [
+                  {
+                    "year": 2026,
+                    "month": 1,
+                    "otherWithdrawal": {
+                      "currency": "USD",
+                      "amount": "600"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "current",
+                "ownerId": "Ash",
+                "kind": "401k",
+                "birthDate": "1953-06-01",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "53000"
+                },
+                "annualReturn": 0,
+                "employer": "Pine Studio",
+                "employment": "current",
+                "compensation": {
+                  "currency": "USD",
+                  "amount": "55000"
+                },
+                "stillWorkingDeferral": true,
+                "moreThanFivePercentOwner": false,
+                "events": [
+                  {
+                    "year": 2026,
+                    "month": 1,
+                    "employee": {
+                      "currency": "USD",
+                      "amount": "500"
+                    },
+                    "employer": {
+                      "currency": "USD",
+                      "amount": "250"
+                    }
+                  }
+                ],
+                "retirementDate": "2027-06-15"
+              }
+            ]
+          }
+        }
+      },
+      "authority": [
+        "IRS RMD FAQs, employer plans and still-working election: https://www.irs.gov/retirement-plans/retirement-plan-and-ira-required-minimum-distributions-faqs",
+        "IRS Publication 590-B, Appendix B Table III: https://www.irs.gov/publications/p590b",
+        "IRS Notice 2025-67 annual limits: https://www.irs.gov/pub/irs-drop/n-25-67.pdf"
+      ],
+      "assumptions": "Two distinct pretax plans, one owner age 73, independent employers. Current plan allows still-working deferral. Each plan uses its prior December balance. Owner takes all remaining RMDs in December of the distribution year.",
+      "derivation": "The $26,500 former plan owes $1,000 at divisor 26.5. January $600 leaves $400 due, taxed at $88. The active plan receives $750 including $250 external. Net worth is $89,500 + $250 - $220 = $89,530. With over-5% ownership, the active plan owes $53,000 / 26.5 = $2,000 and adds $440 ordinary tax. Moving the non-owner retirement date from June 2027 to June 2026 also starts the current plan RMD in 2026.",
+      "cases": [
+        {
+          "id": "still-working",
+          "changes": {},
+          "expected": {
+            "/0/netWorth/amount": "89500.00",
+            "/1/cash/amount": "9968.00",
+            "/12/benefits/accounts/0/required/amount": "400.00",
+            "/12/benefits/accounts/0/tax/amount": "88.00",
+            "/12/benefits/accounts/0/balance/amount": "25500.00",
+            "/12/benefits/accounts/1/required/amount": "0.00",
+            "/12/benefits/accounts/1/balance/amount": "53750.00",
+            "/12/cash/amount": "10280.00",
+            "/12/netWorth/amount": "89530.00"
+          }
+        },
+        {
+          "id": "over-five-percent",
+          "changes": {
+            "/plan/householdBenefits/accounts/1/moreThanFivePercentOwner": true
+          },
+          "expected": {
+            "/12/benefits/accounts/1/required/amount": "2000.00",
+            "/12/benefits/accounts/1/tax/amount": "440.00",
+            "/12/benefits/accounts/1/balance/amount": "51750.00",
+            "/12/cash/amount": "11840.00",
+            "/12/netWorth/amount": "89090.00"
+          }
+        },
+        {
+          "id": "retiring-in-distribution-year",
+          "changes": {
+            "/plan/householdBenefits/accounts/1/retirementDate": "2026-06-15"
+          },
+          "expected": {
+            "/12/benefits/accounts/1/required/amount": "2000.00",
+            "/12/benefits/accounts/1/tax/amount": "440.00",
+            "/12/benefits/accounts/1/balance/amount": "51750.00",
+            "/12/cash/amount": "11840.00",
+            "/12/netWorth/amount": "89090.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "benefit-ira-shared-tax",
+      "kind": "statute",
+      "edition": "U.S. federal 2026.6",
+      "scope": "Single federal filing unit with an owner IRA and an HSA",
+      "authority": [
+        "IRS Rev. Proc. 2025-32, single ordinary brackets and standard deduction: https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+        "IRS Publication 969, tax treatment of HSA withdrawals: https://www.irs.gov/publications/p969",
+        "IRS Publication 590-B, Uniform Lifetime Table: https://www.irs.gov/publications/p590b"
+      ],
+      "assumptions": "The elected federal base-deduction model uses $65,000 other ordinary income and a $16,100 standard deduction. The $26,500 IRA pays $1,000 in January at age 73. No senior-deduction election, inflation or growth. The HSA withdrawal occurs after age 65.",
+      "units": "USD; monthly closing amounts rounded to cents",
+      "derivation": "Taxable base income is $48,900. The $1,000 IRA RMD uses $1,000 of headroom at 12%, costing $120. After the RMD, a $4,000 nonqualified HSA withdrawal uses the remaining $500 at 12% and $3,500 at 22%, costing $830. A qualified $4,000 reimbursement adds zero tax. The HSA additional tax is zero in either case.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 65,
+          "retirementAge": 65,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdBenefits": {
+            "firstCalendarYear": 2026,
+            "accounts": [
+              {
+                "id": "medical",
+                "ownerId": "Finch",
+                "birthDate": "1953-06-01",
+                "kind": "hsa",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "7000"
+                },
+                "annualReturn": 0,
+                "events": [
+                  {
+                    "year": 2026,
+                    "month": 1,
+                    "otherWithdrawal": {
+                      "currency": "USD",
+                      "amount": "4000"
+                    },
+                    "qualifiedWithdrawal": {
+                      "currency": "USD",
+                      "amount": "0"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "65000"
+            },
+            "accounts": [
+              {
+                "birthYear": 1953,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "26500"
+                },
+                "annualReturn": 0
+              }
+            ]
+          }
+        },
+        "months": 1
+      },
+      "cases": [
+        {
+          "id": "ordinary",
+          "changes": {},
+          "expected": {
+            "/0/netWorth/amount": "43500.00",
+            "/1/rmd/federalTax/amount": "120.00",
+            "/1/benefits/accounts/0/penalty/amount": "0.00",
+            "/1/benefits/accounts/0/tax/amount": "830.00",
+            "/1/cash/amount": "14050.00",
+            "/1/netWorth/amount": "42550.00"
+          }
+        },
+        {
+          "id": "qualified",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/events/0/otherWithdrawal": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "/plan/householdBenefits/accounts/0/events/0/qualifiedWithdrawal": {
+              "currency": "USD",
+              "amount": "4000"
+            }
+          },
+          "expected": {
+            "/0/netWorth/amount": "43500.00",
+            "/1/rmd/federalTax/amount": "120.00",
+            "/1/benefits/accounts/0/penalty/amount": "0.00",
+            "/1/benefits/accounts/0/tax/amount": "0.00",
+            "/1/cash/amount": "14880.00",
+            "/1/netWorth/amount": "43380.00"
+          }
+        }
+      ]
     }
   ]
 }

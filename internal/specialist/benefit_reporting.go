@@ -1,0 +1,47 @@
+package specialist
+
+type benefitMonth struct {
+	accounts            []benefitRow
+	balance, cashChange float64
+}
+
+type benefitRow struct {
+	id, kind                                                                                   string
+	balance, employee, employer, required, qualified, other, taxable, tax, penalty, cashChange float64
+}
+
+// Each closing balance is a snapshot. Flows cover the requested month or year.
+func (r benefitMonth) writeForecast(row *object, period []benefitMonth) {
+	out := arrayOf()
+	var benefitTax float64
+	for i, closing := range r.accounts {
+		var total benefitRow
+		for _, month := range period {
+			a := month.accounts[i]
+			total.employee += a.employee
+			total.employer += a.employer
+			total.required += a.required
+			total.qualified += a.qualified
+			total.other += a.other
+			total.taxable += a.taxable
+			total.tax += a.tax
+			total.penalty += a.penalty
+			total.cashChange += a.cashChange
+		}
+		benefitTax += total.tax
+		out.items = append(out.items, objectOf(
+			entry{"id", closing.id}, entry{"kind", closing.kind}, entry{"balance", quotedCents(closing.balance)},
+			entry{"employee", quotedCents(total.employee)}, entry{"employer", quotedCents(total.employer)},
+			entry{"required", quotedCents(total.required)}, entry{"qualified", quotedCents(total.qualified)},
+			entry{"other", quotedCents(total.other)}, entry{"taxable", quotedCents(total.taxable)},
+			entry{"tax", quotedCents(total.tax)}, entry{"penalty", quotedCents(total.penalty)}, entry{"cashChange", quotedCents(total.cashChange)}))
+	}
+	set(row, "benefitAccounts", out)
+	// If the household elected to fund its baseline income tax, its total
+	// liability also includes progressive tax on these benefits. The tax
+	// already left cash at payment time.
+	numeric := get(row, "_num").(*object)
+	if base := get(numeric, "incomeTotalLiability"); !nullish(base) {
+		set(numeric, "incomeTotalLiability", quotedCents(number(base)+benefitTax))
+	}
+}

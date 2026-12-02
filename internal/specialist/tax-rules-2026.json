@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "rulesVersion": "2026.5",
+  "rulesVersion": "2026.6",
   "defaultTaxYear": 2026,
   "supportedTaxYears": [
     2026
@@ -173,6 +173,14 @@
         "value": 24500,
         "status": "enacted",
         "citation": "IRS Notice 2025-67"
+      }
+    },
+    "defined_contribution_annual_additions": {
+      "2026": {
+        "value": 72000,
+        "status": "enacted",
+        "citation": "IRS Notice 2025-67",
+        "note": "IRC 415(c) dollar cap before catch-up contributions; compensation can be lower"
       }
     },
     "catchup_401k": {

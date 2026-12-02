@@ -1,0 +1,134 @@
+{
+  "age": 74,
+  "retirementAge": 80,
+  "years": 1,
+  "lifeExpectancy": 90,
+  "desiredAnnualSpend": {
+    "currency": "USD",
+    "amount": "36000.00"
+  },
+  "safeWithdrawalRate": 0.04,
+  "inflationRate": 0.02,
+  "stocks": {
+    "initialValue": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "monthlyContribution": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "annualAppreciationRate": 0
+  },
+  "cash": {
+    "initialValue": {
+      "currency": "USD",
+      "amount": "250.00"
+    },
+    "monthlyContribution": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "annualAppreciationRate": 0
+  },
+  "householdBenefits": {
+    "firstCalendarYear": 2026,
+    "ordinaryMarginalRate": 0.22,
+    "accounts": [
+      {
+        "id": "spruce-401k",
+        "kind": "401k",
+        "ownerId": "Rowan",
+        "birthDate": "1952-06-01",
+        "openingBalance": {
+          "currency": "USD",
+          "amount": "10000.00"
+        },
+        "annualReturn": 0,
+        "employer": "Spruce Group",
+        "employment": "current",
+        "stillWorkingDeferral": true,
+        "moreThanFivePercentOwner": false,
+        "compensation": {
+          "currency": "USD",
+          "amount": "80000.00"
+        },
+        "events": [
+          {
+            "year": 2026,
+            "month": 2,
+            "employee": {
+              "currency": "USD",
+              "amount": "100.00"
+            },
+            "employer": {
+              "currency": "USD",
+              "amount": "50.00"
+            }
+          }
+        ]
+      },
+      {
+        "id": "pine-401k",
+        "kind": "401k",
+        "ownerId": "Rowan",
+        "birthDate": "1952-06-01",
+        "openingBalance": {
+          "currency": "USD",
+          "amount": "25500.00"
+        },
+        "annualReturn": 0,
+        "employer": "Pine Partners",
+        "employment": "former"
+      },
+      {
+        "id": "maple-hsa",
+        "kind": "hsa",
+        "ownerId": "Rowan",
+        "birthDate": "1952-06-01",
+        "openingBalance": {
+          "currency": "USD",
+          "amount": "1000.00"
+        },
+        "annualReturn": 0,
+        "events": [
+          {
+            "year": 2026,
+            "month": 1,
+            "qualifiedWithdrawal": {
+              "currency": "USD",
+              "amount": "100.00"
+            }
+          }
+        ]
+      },
+      {
+        "id": "aspen-hsa",
+        "kind": "hsa",
+        "ownerId": "Rowan",
+        "birthDate": "1952-06-01",
+        "openingBalance": {
+          "currency": "USD",
+          "amount": "500.00"
+        },
+        "annualReturn": 0,
+        "hsaCoverage": "self",
+        "eligibleMonths": 12,
+        "events": [
+          {
+            "year": 2026,
+            "month": 1,
+            "employee": {
+              "currency": "USD",
+              "amount": "50.00"
+            },
+            "employer": {
+              "currency": "USD",
+              "amount": "200.00"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
