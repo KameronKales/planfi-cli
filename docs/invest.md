@@ -422,7 +422,7 @@ planfi invest accounts add second --name "Second brokerage" --owner Finch --cust
 printf '%s\n' '{"scenario":"baseline","accountIds":["joint-main","second"],"months":1}' | planfi --json invest accounts forecast -
 ```
 
-Inspect `result.sources` for each account ID, date, revision, amount and destination field. Each selected statement needs a known balance and the same date. Brokerage balances replace the aggregate opening stocks in a scenario without separately tracked stock positions. For a modeled traditional or Roth IRA, the inventory ID, owner and IRA type must match the plan's retirement account. Use the December 31 statement preceding its first projection year. A development build also maps pretax 401(k)s and HSAs to matching accounts in `householdBenefits`. To project the scenario with its saved assumptions, run `ops saved-forecast`. [Operation contracts](operations.md)
+Inspect `result.sources` for each account ID, date, revision, amount and destination field. Each selected statement needs a known balance at the same close as the other accounts and any observed Budget cash. [Capture and replay the combined forecast](operations.md#capture-selected-accounts-and-budget-cash-together). Brokerage balances replace the aggregate opening stocks in a scenario without separately tracked stock positions. For a modeled traditional or Roth IRA, the inventory ID, owner and IRA type must match the plan's retirement account. Use the December 31 statement preceding its first projection year. A development build also maps pretax 401(k)s and HSAs to matching accounts in `householdBenefits`. To project the scenario with its saved assumptions, run `ops saved-forecast`. [Operation contracts](operations.md)
 
 ### Project workplace accounts and medical savings
 

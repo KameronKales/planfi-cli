@@ -338,3 +338,14 @@ Get the packaged [account request](../examples/investment-account.json) using `p
 The development `forecast-with-accounts` operation accepts an optional `expectedRevisions` map from selected inventory ID to required revision. It can supply known prior-December balances for distinct modeled workplace plans and HSAs. The public Go call is `Household.ForecastWithAccounts`. The [account guide](invest.md#project-workplace-accounts-and-medical-savings) includes a complete plan, mapping and expected results.
 
 `Household.RebalanceWithAccounts(ctx, request)` and `ops rebalance-with-accounts` preview trades from the same snapshot of selected inventory accounts. Read `sources`, followed by `proposal.allocation` and `proposal.trades`. An incomplete position breakdown returns `missing` and omits the proposal. [Runnable example and account fields](accounts.md#rebalance-the-accounts-on-your-statements).
+
+
+### Capture selected accounts and Budget cash together
+
+Call `ops forecast-with-accounts` with `scenario`, `months`, and `accountIds`. With a linked or copied Budget observation, `budgetCashSource` identifies the selector, kind, date, USD amount and revision. Its revision fingerprints the observed date, selector, kind and amount. The fingerprint changes when the observation changes. The per-account `sources` array records statement dates, amounts and saved inventory revisions. An independent cash assumption has no Budget source. A known zero retains its amount and source.
+
+A projected or reconciled cash close must share the statement closing date. An opening observation precedes that day's transactions and aligns with the previous day's closing statement. An incompatible pair returns `invalid_input` pointing to the selected account, with both dates in the message.
+
+For a portable result, pass the same request to `ops saved-forecast-receipt`. Its format-5 receipt includes `accountSources` and, when applicable, `budgetCashSource`, alongside the effective opening plan and monthly rows. Save the result object. Pass it to `ops replay-forecast` to reproduce each row offline. Receipts without a selection continue to use format 4. Go applications use `Household.ForecastWithAccountsReceipt(ctx, q)` with the same `planning.InventoryForecastRequest` as `ForecastWithAccounts`.
+
+Run `python3 examples/dated_household.py ./planfi` with a development build whose `ops schema saved-forecast-receipt` includes `accountIds`. The February check counts a $500 transfer once. After a revised $800 brokerage valuation, the example captures $1,300, edits both cash and brokerage and verifies all 13 original rows. [Runnable Python example](../examples/dated_household.py)

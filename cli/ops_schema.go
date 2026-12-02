@@ -67,7 +67,7 @@ var operationDefinitions = []operationDefinition{
 	operation[reviewRequest, planning.Review]("review", "Preview a dated household review.", "read"),
 	operation[entryRequest, revisionReceipt]("save-entry", "Create or revise a scheduled Budget entry.", "write"),
 	operation[savedForecastRequest, []planning.MonthBalance]("saved-forecast", "Project a saved scenario with its household inputs.", "read"),
-	operation[savedForecastRequest, planning.ForecastReceipt]("saved-forecast-receipt", "Capture a saved forecast and portable replay inputs.", "read"),
+	operation[savedReceiptRequest, planning.ForecastReceipt]("saved-forecast-receipt", "Capture a saved forecast and portable replay inputs.", "read"),
 	operation[savedForecastRequest, planning.ForecastSummary]("saved-forecast-summary", "Summarize funding and liquidity for a saved scenario.", "read"),
 	operation[cashRequest, revisionReceipt]("set-opening-cash", "Create or revise dated opening cash.", "write"),
 	operation[planning.BudgetCashRequest, planning.BudgetCashSelection]("use-budget-cash", "Inspect, link, copy or unlink Budget cash for a scenario.", "action-dependent"),

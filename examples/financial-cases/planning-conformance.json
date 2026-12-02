@@ -161,6 +161,152 @@
       ]
     },
     {
+      "id": "named-account-rebalance",
+      "kind": "household_policy",
+      "edition": "2026",
+      "scope": "USD statement-date investment accounts",
+      "authority": [
+        "Household investment policy: 50/50 equity/bonds or 80/20, threshold five percentage points; see docs/accounts.md.",
+        "Portfolio Performance target allocation: https://help.portfolio-performance.info/en/getting-started/rebalancing/"
+      ],
+      "assumptions": "No fees or deposits. One pretax IRA and one brokerage, complete positive holdings on the same date, household instructs the targets and account restrictions.",
+      "units": "USD in cents; weights are fractions.",
+      "derivation": "At $10,000 combined, the $8,000 equity sleeve exceeds a 50% target by $3,000. Sell and buy inside the IRA, with no realized federal income tax. At 80/20 the starting portfolio is on target.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "finch-ira",
+              "name": "Finch Ira",
+              "institution": "Juniper Custody",
+              "kind": "traditional-ira",
+              "owners": [
+                "Finch"
+              ],
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "8000.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "US stock fund",
+                  "symbol": "STOCK",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "8000.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "finch-bonds",
+              "name": "Finch Bonds",
+              "institution": "Juniper Custody",
+              "kind": "brokerage",
+              "owners": [
+                "Finch"
+              ],
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "2000.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Bond fund",
+                  "symbol": "BOND",
+                  "assetClass": "bonds",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "2000.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1800.00"
+                  },
+                  "term": "long"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "rebalance-with-accounts"
+      ],
+      "input": {
+        "accountIds": [
+          "finch-ira",
+          "finch-bonds"
+        ],
+        "expectedRevisions": {
+          "finch-ira": 1,
+          "finch-bonds": 1
+        },
+        "targets": [
+          {
+            "assetClass": "us_equity",
+            "targetPct": 0.5
+          },
+          {
+            "assetClass": "bonds",
+            "targetPct": 0.5
+          }
+        ],
+        "filingStatus": "single",
+        "ordinaryTaxableIncome": {
+          "currency": "USD",
+          "amount": "60000.00"
+        },
+        "taxYear": 2026
+      },
+      "cases": [
+        {
+          "id": "equal-targets",
+          "changes": {},
+          "expected": {
+            "/proposal/allocation/0/currentPct": 0.8,
+            "/proposal/allocation/0/dollarsOff/amount": "3000.00",
+            "/proposal/estimatedTax/amount": "0.00",
+            "/proposal/trades/0/accountId": "finch-ira",
+            "/proposal/trades/0/action": "sell",
+            "/proposal/trades/0/amount/amount": "3000.00",
+            "/proposal/trades/1/action": "buy",
+            "/proposal/trades/1/accountId": "finch-ira",
+            "/proposal/trades/1/amount/amount": "3000.00",
+            "/sources/0/revision": 1
+          }
+        },
+        {
+          "id": "on-target",
+          "changes": {
+            "/targets/0/targetPct": 0.8,
+            "/targets/1/targetPct": 0.2
+          },
+          "expected": {
+            "/proposal/trades": [],
+            "/proposal/estimatedTax/amount": "0.00",
+            "/proposal/allocation/1/dollarsOff/amount": "0.00"
+          }
+        }
+      ]
+    },
+    {
       "id": "band",
       "kind": "household_policy",
       "edition": "Synthetic investment policy 1",
@@ -3888,48 +4034,115 @@
       ]
     },
     {
-      "id": "named-account-rebalance",
+      "id": "dated-household-opening",
       "kind": "household_policy",
-      "edition": "2026",
-      "scope": "USD statement-date investment accounts",
+      "edition": "Common closing date, v1",
+      "scope": "Synthetic USD household, February 29, 2024",
       "authority": [
-        "Household investment policy: 50/50 equity/bonds or 80/20, threshold five percentage points; see docs/accounts.md.",
-        "Portfolio Performance target allocation: https://help.portfolio-performance.info/en/getting-started/rebalancing/"
+        "Household instruction: combine closing cash and brokerage at the same end of day. Actual Budget 26.12.0 API: getAccountBalance(id, cutoff). https://actualbudget.org/docs/api/reference/#getaccountbalance"
       ],
-      "assumptions": "No fees or deposits. One pretax IRA and one brokerage, complete positive holdings on the same date, household instructs the targets and account restrictions.",
-      "units": "USD in cents; weights are fractions.",
-      "derivation": "At $10,000 combined, the $8,000 equity sleeve exceeds a 50% target by $3,000. Sell and buy inside the IRA, with no realized federal income tax. At 80/20 the starting portfolio is on target.",
+      "assumptions": "Checking starts at $1,000. A $500 wire posts to brokerage February 2. The $800 statement represents a separate corrected brokerage valuation.",
+      "units": "Whole USD cents at the closing date; projected row 0.",
+      "derivation": "Checking closes at $1,000 minus $500. The original brokerage statement adds $500, yielding $1,000. With the $800 valuation, the household opens at $1,300.",
+      "command": [
+        "ops",
+        "forecast-with-accounts"
+      ],
+      "input": {
+        "scenario": "dated",
+        "accountIds": [
+          "broker"
+        ],
+        "months": 1
+      },
       "setup": [
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "dated",
+            "plan": {
+              "age": 40,
+              "retirementAge": 65,
+              "years": 30,
+              "lifeExpectancy": 90,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "36000.00"
+              },
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0.02,
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "25000.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "300.00"
+                },
+                "annualAppreciationRate": 0.05
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "5000.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                },
+                "annualAppreciationRate": 0.01
+              }
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2024-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>\n<CURDEF>USD</CURDEF><BANKACCTFROM><BANKID>111111111</BANKID><ACCTID>FICT-1001</ACCTID>\n<ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM><BANKTRANLIST><DTSTART>20240201</DTSTART>\n<DTEND>20240229</DTEND><STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20240202</DTPOSTED>\n<TRNAMT>-500.00</TRNAMT><FITID>FUND-01</FITID><NAME>Brokerage funding</NAME></STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>500.00</BALAMT><DTASOF>20240229</DTASOF></LEDGERBAL>\n</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+          }
+        },
+        {
+          "operation": "use-budget-cash",
+          "input": {
+            "action": "link",
+            "month": "2024-02",
+            "revision": 1,
+            "scenario": "dated"
+          }
+        },
         {
           "operation": "save-investment-account",
           "input": {
             "account": {
-              "id": "finch-ira",
-              "name": "Finch Ira",
-              "institution": "Juniper Custody",
-              "kind": "traditional-ira",
+              "id": "broker",
+              "kind": "brokerage",
+              "name": "broker",
+              "institution": "Example",
               "owners": [
                 "Finch"
               ],
-              "asOf": "2026-01-31",
+              "asOf": "2024-02-29",
               "balance": {
                 "status": "known",
                 "value": {
                   "currency": "USD",
-                  "amount": "8000.00"
+                  "amount": "500.00"
                 }
-              },
-              "holdings": [
-                {
-                  "name": "US stock fund",
-                  "symbol": "STOCK",
-                  "assetClass": "us_equity",
-                  "value": {
-                    "currency": "USD",
-                    "amount": "8000.00"
-                  }
-                }
-              ]
+              }
             }
           }
         },
@@ -3937,98 +4150,46 @@
           "operation": "save-investment-account",
           "input": {
             "account": {
-              "id": "finch-bonds",
-              "name": "Finch Bonds",
-              "institution": "Juniper Custody",
+              "id": "corrected",
               "kind": "brokerage",
+              "name": "corrected",
+              "institution": "Example",
               "owners": [
                 "Finch"
               ],
-              "asOf": "2026-01-31",
+              "asOf": "2024-02-29",
               "balance": {
                 "status": "known",
                 "value": {
                   "currency": "USD",
-                  "amount": "2000.00"
+                  "amount": "800.00"
                 }
-              },
-              "holdings": [
-                {
-                  "name": "Bond fund",
-                  "symbol": "BOND",
-                  "assetClass": "bonds",
-                  "value": {
-                    "currency": "USD",
-                    "amount": "2000.00"
-                  },
-                  "costBasis": {
-                    "currency": "USD",
-                    "amount": "1800.00"
-                  },
-                  "term": "long"
-                }
-              ]
+              }
             }
           }
         }
       ],
-      "command": [
-        "ops",
-        "rebalance-with-accounts"
-      ],
-      "input": {
-        "accountIds": [
-          "finch-ira",
-          "finch-bonds"
-        ],
-        "expectedRevisions": {
-          "finch-ira": 1,
-          "finch-bonds": 1
-        },
-        "targets": [
-          {
-            "assetClass": "us_equity",
-            "targetPct": 0.5
-          },
-          {
-            "assetClass": "bonds",
-            "targetPct": 0.5
-          }
-        ],
-        "filingStatus": "single",
-        "ordinaryTaxableIncome": {
-          "currency": "USD",
-          "amount": "60000.00"
-        },
-        "taxYear": 2026
-      },
       "cases": [
         {
-          "id": "equal-targets",
+          "id": "wire",
           "changes": {},
           "expected": {
-            "/proposal/allocation/0/currentPct": 0.8,
-            "/proposal/allocation/0/dollarsOff/amount": "3000.00",
-            "/proposal/estimatedTax/amount": "0.00",
-            "/proposal/trades/0/accountId": "finch-ira",
-            "/proposal/trades/0/action": "sell",
-            "/proposal/trades/0/amount/amount": "3000.00",
-            "/proposal/trades/1/action": "buy",
-            "/proposal/trades/1/accountId": "finch-ira",
-            "/proposal/trades/1/amount/amount": "3000.00",
-            "/sources/0/revision": 1
+            "/budgetCashSource/asOf": "2024-02-29",
+            "/budgetCashSource/amount/amount": "500.00",
+            "/rows/0/netWorth/amount": "1000.00"
           }
         },
         {
-          "id": "on-target",
+          "id": "corrected-valuation",
           "changes": {
-            "/targets/0/targetPct": 0.8,
-            "/targets/1/targetPct": 0.2
+            "/accountIds": [
+              "corrected"
+            ]
           },
           "expected": {
-            "/proposal/trades": [],
-            "/proposal/estimatedTax/amount": "0.00",
-            "/proposal/allocation/1/dollarsOff/amount": "0.00"
+            "/rows/0/cash/amount": "500.00",
+            "/rows/0/netWorth/amount": "1300.00",
+            "/sources/0/revision": 1
           }
         }
       ]
