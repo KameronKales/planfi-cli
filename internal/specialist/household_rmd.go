@@ -41,6 +41,8 @@ type ordinaryIncomeMonth struct {
 }
 
 type iraMonth struct {
+	gifts                                                                                    []charitablePayment
+	giftYearMAGI                                                                             *float64
 	ordered                                                                                  []orderedDraw
 	orderedNet                                                                               float64
 	medicare                                                                                 medicareMonth
@@ -141,6 +143,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 	events := coalesce(get(plan, "lifeEvents"), func() value { return arrayOf() })
 	accounts := make([]iraAccount, len(inputs))
 	requestedMonths := months
+	gifts := scheduledCharitablePayments(cfg, firstYear)
 	order := orderedSources(cfg)
 	var owners []string
 	openingBasis := map[string]float64{}
@@ -313,13 +316,22 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 					balance = quotedCents(balance)
 				}
 				required := min(balance, quotedCents(balance/divisor))
-				if a.deferFirst {
+				if a.deferFirst || gifts.accounts[a.id] {
 					a.openObligation(year, age, required)
 				} else {
 					owner.gross = required
 				}
 			}
-			if a.deferFirst {
+			// Scheduled RMDs are paid at the opening of their month. A dated
+			// first-day trustee transfer is processed first; later gifts cannot
+			// satisfy an obligation already paid to the household.
+			payments := gifts.byAccountMonth[giftMonth{a.id, m}]
+			for _, gift := range payments {
+				if gift.date[8:] == "01" {
+					row.postCharitablePayment(a, gift, year, month)
+				}
+			}
+			if a.deferFirst || gifts.accounts[a.id] {
 				owner.gross = a.applyRMD(quotedCents(a.balance), year, month, true)
 			}
 			if owner.gross > 0 {
@@ -327,6 +339,11 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 				a.balance = max(0, a.balance-owner.gross)
 				row.gross += owner.gross
 				row.grossToday += owner.grossToday
+			}
+			for _, gift := range payments {
+				if gift.date[8:] != "01" {
+					row.postCharitablePayment(a, gift, year, month)
+				}
 			}
 			// An explicit contribution schedule replaces the linked workplace election.
 			// Retirement and death also stop scheduled contributions for linked workers.
@@ -459,9 +476,12 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 				flow.ss.provisional, flow.ss.taxable = ssYear.taxable(grossOrdinary+distributedYTD, status)
 			}
 		}
-		if medicare != nil && month == 12 {
+		if month == 12 && (medicare != nil || gifts.years[year]) {
 			_, taxableSocial := ssYear.taxable(grossOrdinary+distributedYTD, status)
-			medicare.record(year, status, grossOrdinary+ssYear.exemptInterest+taxableSocial, distributedYTD)
+			magi := medicare.record(year, status, grossOrdinary+ssYear.exemptInterest+taxableSocial, distributedYTD)
+			if gifts.years[year] {
+				row.giftYearMAGI = &magi
+			}
 		}
 	}
 	return rows[:requestedMonths+1]
@@ -513,6 +533,10 @@ func (a *iraAccount) openObligation(year, age int, required float64) {
 	a.obligations = slices.DeleteFunc(a.obligations, func(o rmdObligation) bool { return o.remaining == 0 })
 	o := rmdObligation{year: year, scheduleYear: year, scheduleMonth: 1,
 		due: fmt.Sprintf("%04d-12-31", year), amount: required, remaining: required}
+	if !a.deferFirst {
+		a.obligations = append(a.obligations, o)
+		return
+	}
 	switch age - a.rmdAge {
 	case 0:
 		o.scheduleYear, o.scheduleMonth = year+1, 4
@@ -570,6 +594,7 @@ func (r *iraMonth) drawProRata(accounts []iraAccount, target float64) {
 }
 
 func (r iraMonth) writeForecast(row *object, period []iraMonth) {
+	r.writeCharitablePayments(row, period)
 	r.writeOrderedForecast(row, period)
 	r.medicare.writeForecast(row, period)
 	set(row, "rmdTaxTreatment", r.taxTreatment)

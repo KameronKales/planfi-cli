@@ -6,11 +6,11 @@ import time_machine
 from owlplanner import Plan
 
 @time_machine.travel("2026-12-02T12:00:00+00:00", tick=True)
-def run(conversion):
-    plan = Plan(["Finch"], ["1961-01-02"], [66], f"Fixed conversion {conversion}")
+def run(conversion, *, birth="1961-01-02", horizon_age=66, balance=100_000, gift=0):
+    plan = Plan(["Finch"], [birth], [horizon_age], f"Fixed conversion {conversion}")
     if list(plan.year_n) != [2026, 2027]:
         raise RuntimeError("Anchor the process date to 2026 for this dated comparison")
-    plan.setAccountBalances(taxable=[10_000], taxDeferred=[100_000], taxFree=[0],
+    plan.setAccountBalances(taxable=[10_000], taxDeferred=[balance], taxFree=[0],
                             startDate="01-01", units="1")
     plan.setAllocationRatios("individual", generic=[[[0, 0, 0, 100], [0, 0, 0, 100]]])
     plan.setRates("user", values=[0., 0., 0., 0.])
@@ -22,6 +22,7 @@ def run(conversion):
     timeline.loc[timeline.year >= 2026, "other inc"] = 55_000
     timeline.loc[timeline.year >= 2026, "Roth conv fixed"] = True
     timeline.loc[timeline.year == 2026, "Roth conv"] = conversion
+    timeline.loc[timeline.year == 2026, "QCD"] = gift
     plan.setContributions(people)
     plan.solve("maxBequest", {
         "solver": "HiGHS", "units": "1", "netSpending": 55_000,
@@ -45,4 +46,6 @@ if __name__ == "__main__":
               "baseline": run(0), "converted": run(10_000)}
     result["incrementalFederalTax"] = round(result["converted"]["federalOrdinaryIncomeTax"]
                                              - result["baseline"]["federalOrdinaryIncomeTax"], 2)
+    for name, gift in [("rmdNoGift", 0), ("rmdWithGift", 4_000)]:
+        result[name] = run(0, birth="1953-01-02", horizon_age=74, balance=265_000, gift=gift)
     print(json.dumps(result, indent=2))

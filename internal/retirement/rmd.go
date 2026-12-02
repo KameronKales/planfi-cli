@@ -8,3 +8,6 @@ func RMDStartAge(birthYear float64) int {
 	}
 	return 73
 }
+
+// QCDLimit2026 is the per-owner annual exclusion under IRC §408(d)(8), indexed for 2026.
+const QCDLimit2026 = 111000

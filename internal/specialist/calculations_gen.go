@@ -826,7 +826,7 @@ func init() {
 	rental_property_tax_DEFAULTED_FIELDS = arrayOf("purchasePrice", "landValuePercent", "capitalImprovements", "closingCostsPercent", "downPaymentPercent", "mortgageRate", "mortgageTermYears", "monthlyRent", "vacancyRate", "annualPropertyTax", "annualInsurance", "annualMaintenance", "annualHOA", "managementFeePercent", "holdYears", "annualAppreciation", "sellingCostPercent", "exchange1031", "filingStatus", "ordinaryTaxableIncome", "magi", "stateFlatRate", "taxYear")
 	shared_model_RETIREMENT_BENCHMARKS = objectOf(entry{"30", float64(1)}, entry{"35", float64(2)}, entry{"40", float64(3)}, entry{"45", float64(4)}, entry{"50", float64(6)}, entry{"55", float64(7)}, entry{"60", float64(8)}, entry{"67", float64(10)})
 	charitable_giving_QCD_MIN_AGE = float64(70.5)
-	charitable_giving_QCD_ANNUAL_CAP_2026 = float64(111000)
+	charitable_giving_QCD_ANNUAL_CAP_2026 = float64(retirement.QCDLimit2026)
 	charitable_giving_CASH_AGI_LIMIT = float64(0.6)
 	charitable_giving_APPRECIATED_AGI_LIMIT = float64(0.3)
 	cash_flow_SS_EMPLOYEE_RATE = div(readProperty(tax_limits_SE_TAX_2026, "oasdiRate"), float64(2))

@@ -1314,18 +1314,19 @@ type HouseholdIRA struct {
 }
 
 type HouseholdRMD struct {
-	FirstCalendarYear    Integer                       `json:"firstCalendarYear"`
-	FilingStatus         FilingStatus                  `json:"filingStatus"`
-	OtherOrdinaryIncome  USD                           `json:"otherOrdinaryIncome"`
-	Accounts             []HouseholdIRA                `json:"accounts"`
-	Withdrawals          *RetirementWithdrawalSchedule `json:"withdrawals,omitempty"`
-	AnnualTaxAssumptions []DistributionTaxYear         `json:"annualTaxAssumptions,omitzero"`
-	SeniorDeductions     *SeniorDeductions             `json:"seniorDeductions,omitempty"`
-	RothAccounts         []HouseholdRothIRA            `json:"rothAccounts,omitzero"`
-	Conversions          []HouseholdRothConversion     `json:"conversions,omitzero"`
-	IncomeTaxFunding     *IncomeTaxFunding             `json:"incomeTaxFunding,omitempty"`
-	WithdrawalOrder      []RetirementWithdrawalSource  `json:"withdrawalOrder,omitzero"`
-	MedicareSurcharges   *MedicareSurchargePolicy      `json:"medicareSurcharges,omitempty"`
+	FirstCalendarYear                Integer                           `json:"firstCalendarYear"`
+	FilingStatus                     FilingStatus                      `json:"filingStatus"`
+	OtherOrdinaryIncome              USD                               `json:"otherOrdinaryIncome"`
+	Accounts                         []HouseholdIRA                    `json:"accounts"`
+	Withdrawals                      *RetirementWithdrawalSchedule     `json:"withdrawals,omitempty"`
+	AnnualTaxAssumptions             []DistributionTaxYear             `json:"annualTaxAssumptions,omitzero"`
+	SeniorDeductions                 *SeniorDeductions                 `json:"seniorDeductions,omitempty"`
+	RothAccounts                     []HouseholdRothIRA                `json:"rothAccounts,omitzero"`
+	Conversions                      []HouseholdRothConversion         `json:"conversions,omitzero"`
+	QualifiedCharitableDistributions []QualifiedCharitableDistribution `json:"qualifiedCharitableDistributions,omitzero"`
+	IncomeTaxFunding                 *IncomeTaxFunding                 `json:"incomeTaxFunding,omitempty"`
+	WithdrawalOrder                  []RetirementWithdrawalSource      `json:"withdrawalOrder,omitzero"`
+	MedicareSurcharges               *MedicareSurchargePolicy          `json:"medicareSurcharges,omitempty"`
 }
 
 type HouseholdRMDConversionsTaxPaymentSourceKind string
@@ -1338,6 +1339,12 @@ type HouseholdRMDMedicareSurchargesFutureTableKind string
 
 const (
 	HouseholdRMDMedicareSurchargesFutureTableKindFreeze2027 HouseholdRMDMedicareSurchargesFutureTableKind = "freeze_2027"
+)
+
+type HouseholdRMDQualifiedCharitableDistributionsQualificationKind string
+
+const (
+	HouseholdRMDQualifiedCharitableDistributionsQualificationKindDirectEligibleCharityNoOffset HouseholdRMDQualifiedCharitableDistributionsQualificationKind = "direct_eligible_charity_no_offset"
 )
 
 type HouseholdRothConversion struct {
@@ -1819,6 +1826,17 @@ const (
 	ProtectionEstateWillTrustStatusKindWill  ProtectionEstateWillTrustStatusKind = "will"
 	ProtectionEstateWillTrustStatusKindTrust ProtectionEstateWillTrustStatusKind = "trust"
 )
+
+type QualifiedCharitableDistribution struct {
+	ID             string                                                        `json:"id"`
+	SourceID       string                                                        `json:"sourceId"`
+	OwnerID        string                                                        `json:"ownerId"`
+	OwnerBirthDate string                                                        `json:"ownerBirthDate"`
+	Date           string                                                        `json:"date"`
+	Recipient      string                                                        `json:"recipient"`
+	Amount         USD                                                           `json:"amount"`
+	Qualification  HouseholdRMDQualifiedCharitableDistributionsQualificationKind `json:"qualification"`
+}
 
 type RMD struct {
 	TraditionalBalance USD           `json:"traditionalBalance"`
