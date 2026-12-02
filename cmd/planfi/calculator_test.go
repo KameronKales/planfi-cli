@@ -249,3 +249,39 @@ func TestIBondPurchaseLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestIBondRedemption(t *testing.T) {
+	for _, tc := range []struct {
+		infl       float64
+		years      int
+		gross, net float64
+	}{{0, 1, 1040.40, 1030.10}, {-.05, 1, 1000, 1000}, {0, 5, 1218.9, 1218.9}} {
+		q := fmt.Sprintf(`{"annualPurchaseTarget":1000,"holdYears":%d,"ladderYears":%d,"ibondFixedRate":0.04,"assumedInflation":%g,"stateFlatRate":0.05}`, tc.years, tc.years, tc.infl)
+		checkSpecialist(t, "ibond-ladder", q, func(r map[string]any) {
+			row := r["accrual"].([]any)[tc.years-1].(map[string]any)
+			if row["lockedNotRedeemable"] != false || row["ibondValue"] != tc.gross || row["redemptionValueNet"] != tc.net || math.Abs(r["tax"].(map[string]any)["stateTaxSaved"].(float64)-(tc.net-1000)*.05) > 1e-8 {
+				t.Fatal(r)
+			}
+		})
+		q = fmt.Sprintf(`{"vehicle":"ibond","ibondPurchase":1000,"ibondFixedRate":0.04,"ibondSemiInflation":%g,"holdYears":%d}`, tc.infl/2, tc.years)
+		checkSpecialist(t, "cash-ladder", q, func(r map[string]any) {
+			row := r["savingsBonds"].(map[string]any)["ibond"].(map[string]any)
+			if row["valueAtHold"] != tc.gross || row["redemptionValueNet"] != tc.net {
+				t.Fatal(row)
+			}
+		})
+	}
+}
+func TestIBondRedemptionHorizon(t *testing.T) {
+	for _, tc := range []struct {
+		override string
+		net      float64
+	}{{"", 1030.10}, {`,"redeemAtYear":5`, 1218.90}} {
+		q := fmt.Sprintf(`{"annualPurchaseTarget":1000,"holdYears":1,"ladderYears":2,"ibondFixedRate":0.04,"assumedInflation":0,"stateFlatRate":0.05%s}`, tc.override)
+		checkSpecialist(t, "ibond-ladder", q, func(r map[string]any) {
+			if got := r["tax"].(map[string]any)["stateTaxSaved"].(float64); math.Abs(got-(tc.net-1000)*.05) > 1e-8 {
+				t.Fatal(got)
+			}
+		})
+	}
+}
