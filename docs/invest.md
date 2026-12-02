@@ -310,3 +310,7 @@ In `householdRmd.seniorDeductions`, enter `taxpayerBirthDates` for everyone fili
 For 2026 a qualifying single filer age 65 or older gets an additional $2,050 standard deduction, or $1,650 per eligible married filer. Someone born January 1 qualifies in the preceding year. For tax years 2025–2028 each eligible filer also gets up to $6,000. That amount declines by 6% of MAGI over $75,000 single or $150,000 joint per eligible person. Each distribution increases both ordinary income and MAGI. In 2029 only the additional age-based standard deduction continues under these rules. The forecast holds ordinary brackets and standard deduction amounts at 2026 values.
 
 For a single 73-year-old with $60,000 other ordinary income, a $10,000 taxable IRA payment adds $1,200 federal tax under `age_aware_2026` or $1,550 under the default `base_only_2026`. Read `rmd.taxTreatment` in forecast rows and receipts. Replay archived receipts with the rules edition that produced them. [IRS 2026 standard deduction](https://www.irs.gov/pub/irs-drop/rp-25-32.pdf) · [IRS senior deduction](https://www.irs.gov/newsroom/one-big-beautiful-bill-provisions-individuals-and-workers)
+
+## Identify an unreachable debt payoff
+
+When every supplied payoff option is unreachable, the recommendation has option `none` and a null total cost. A $12 payment on $1,200 at 12% APR covers the monthly interest. After one interest-free payment on a transfer, 24% APR charges $23.76 on the remaining $1,188. Run `planfi invest fields debt-consolidation` for the input contract.
