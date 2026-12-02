@@ -68,6 +68,7 @@ docs/storage.md
 docs/walkthrough.md
 examples/advanced-plan.json
 examples/care-and-debt.json
+examples/account-cash.json
 examples/cash-calendar.json
 examples/financial-cases/boat.json
 examples/financial-cases/car.json
@@ -234,6 +235,8 @@ internal/validation/validation.go
 market.go
 mortgage.go
 planning/budget_cash.go
+planning/cash_accounts.go
+planning/cash_accounts_test.go
 planning/cash_calendar.go
 planning/cash_calendar_test.go
 planning/decision.go

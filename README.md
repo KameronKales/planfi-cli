@@ -44,6 +44,7 @@ The table uses `planfi` on your PATH. In the extracted folder, use `./planfi` or
 
 | Question | Try it | What to look for |
 | --- | --- | --- |
+| Which account will cover rent? | `planfi budget example account-cash \| planfi --json ops project-account-cash` | Checking goes $500.07 below zero while the household still has $1,499.93. Compare transfer dates and see how much can be spent through month-end. [Account cash forecasts](docs/cash-calendar.md#will-the-account-paying-rent-have-enough-cash) |
 | Will rent clear before payday? | `planfi demo budget`, then `planfi demo budget -payday 3` | January closes at $1,300 in both cases. Before the later payday, cash falls to −$200 for ten days. [Daily cash and reserve breaches](docs/cash-calendar.md) |
 | Can two people retire in different years? | `planfi ops example staggered-retirement \| planfi --json ops forecast-summary` | In this 33-year scenario, moving the second retirement from 65 to 66 funds all 396 months. [Inputs and ten alternatives](docs/staggered-retirement.md) |
 | Where does a required IRA distribution go? | `planfi ops example household-rmd \| planfi --json ops forecast` | Follow a $10,000 January distribution through federal tax, spending and a cash deposit. [Reconcile the household ledger](docs/invest.md#fund-retirement-spending-with-required-distributions) |

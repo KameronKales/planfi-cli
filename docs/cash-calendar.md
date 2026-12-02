@@ -59,3 +59,23 @@ if r := calendar.Reserve; r != nil {
 ```
 
 A saved household offers `h.CashCalendar(ctx, planning.CashCalendarPeriod{Month: request.Month, ThroughMonth: request.ThroughMonth, ReserveFloor: request.ReserveFloor})`. Both interfaces return the same calendar type. [Cash scheduling and reconciliation](budget.md) · [JSON operations](operations.md)
+
+## Will the account paying rent have enough cash?
+
+`planfi budget example account-cash | planfi --json ops project-account-cash` runs a two-account forecast offline. In Go, call `planning.ProjectAccountCash(ctx, request)` with a `planning.AccountCashRequest`. Each account has an ID, reserve floor, optional opening observation and its own income and expense schedule. Supply each planned transfer once with an ID, source, destination, positive USD amount and posting date.
+
+Checking starts with $300 and savings with $2,000. Rent of $800.07 on January 5 leaves checking at −$500.07, even though the household has $1,499.93. Moving $600 from savings on January 7 brings checking to $99.93. Move the transfer to January 5 to eliminate the two-day overdraft. Both dates give the same household closing balance.
+
+Read `result.accounts.checking.reserve.breaches` for the gap and recovery date. Each account shows its signed transfer leg under the same posting ID. Household `netChange` counts external movements, and `closing` becomes known when all accounts have a covered closing balance. The forecast assumes transfers settle in both accounts on the specified date and measures cash after all postings that day. Applications can store these inputs and run alternatives without writing to the saved Budget household.
+
+## Schedule less frequent bills and weekly pay
+
+Set an entry’s `frequency` to `weekly`, `quarterly` or `annual` for either income or expenses. Weekly repeats every seven days from `startDate`. Quarterly and annual repeat every three or twelve calendar months. January 31 quarterly posts on April 30 and July 31. February 29 annually posts on February 28 in a non-leap year and returns to February 29 in a leap year.
+
+For these schedules, `previousWeekday: true` moves a weekend occurrence to Friday. Start and end dates are inclusive and apply to the nominal date before the adjustment. For example, a quarterly bill starting March 1, 2024 and ending June 1 posts on March 1 and May 31 with the adjustment. Enter the amount per occurrence. The same rule applies in the Go API, saved Budget plans and both standalone calendars.
+
+## How much can I spend before payday?
+
+Each eligible day includes `spendingCapacity.amount`, the extra one-time amount you could spend after that day’s scheduled postings while keeping all remaining daily closes at or above the reserve through the requested end month. `limitingDate` is the first date with the lowest remaining close. With $1,000 in checking, a $700.07 bill tomorrow and a $200 floor, today’s capacity is $99.93. Spending $99.94 would leave tomorrow’s balance one cent below the floor.
+
+Choose an end month that includes the bills you need to cover. The estimate assumes the supplied schedule settles as projected. Each day answers a separate purchase decision. After choosing a purchase, add it to the schedule and rerun before planning another. A known baseline at or below the floor returns zero. The field is omitted for closed Budget months and when any remaining daily close lacks coverage. The same calculation is available per account in `project-account-cash`.

@@ -1,0 +1,59 @@
+{
+  "month": "2030-01",
+  "accounts": [
+    {
+      "id": "checking",
+      "openingCash": {
+        "date": "2030-01-01",
+        "amount": {
+          "currency": "USD",
+          "amount": "300.00"
+        }
+      },
+      "reserveFloor": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "entries": [
+        {
+          "id": "rent",
+          "name": "Rent",
+          "kind": "expense",
+          "frequency": "monthly",
+          "startDate": "2030-01-05",
+          "amount": {
+            "currency": "USD",
+            "amount": "800.07"
+          }
+        }
+      ]
+    },
+    {
+      "id": "savings",
+      "openingCash": {
+        "date": "2030-01-01",
+        "amount": {
+          "currency": "USD",
+          "amount": "2000.00"
+        }
+      },
+      "reserveFloor": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "entries": []
+    }
+  ],
+  "transfers": [
+    {
+      "id": "rent-cover",
+      "date": "2030-01-07",
+      "from": "savings",
+      "to": "checking",
+      "amount": {
+        "currency": "USD",
+        "amount": "600.00"
+      }
+    }
+  ]
+}

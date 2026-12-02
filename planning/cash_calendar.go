@@ -42,14 +42,22 @@ type CashPosting struct {
 	Amount USD    `json:"amount"` // Income and expenses are positive. Transfers are signed.
 }
 
+// SpendingCapacity is the largest additional one-time expense after this day's
+// scheduled postings that preserves the reserve through the requested horizon.
+type SpendingCapacity struct {
+	Amount       USD    `json:"amount"`
+	LimitingDate string `json:"limitingDate"`
+}
+
 type CashDay struct {
-	Date           string                `json:"date"`
-	Postings       []CashPosting         `json:"postings"`
-	NetChange      USD                   `json:"netChange"` // Scheduled income less expenses plus transfers.
-	Opening        Balance               `json:"opening"`
-	Closing        Balance               `json:"closing"`
-	ClosingSource  string                `json:"closingSource"` // unknown, projected or reconciled
-	Reconciliation *BudgetReconciliation `json:"reconciliation,omitempty"`
+	SpendingCapacity *SpendingCapacity     `json:"spendingCapacity,omitempty"`
+	Date             string                `json:"date"`
+	Postings         []CashPosting         `json:"postings"`
+	NetChange        USD                   `json:"netChange"` // Scheduled income less expenses plus transfers.
+	Opening          Balance               `json:"opening"`
+	Closing          Balance               `json:"closing"`
+	ClosingSource    string                `json:"closingSource"` // unknown, projected or reconciled
+	Reconciliation   *BudgetReconciliation `json:"reconciliation,omitempty"`
 }
 
 // ReserveBreach is a consecutive run of covered days closing strictly below the floor.
@@ -86,19 +94,23 @@ func ProjectCashCalendar(ctx context.Context, q CashCalendarRequest) (CashCalend
 	if err := ctx.Err(); err != nil {
 		return CashCalendar{}, err
 	}
-	var opening *budget.Balance
-	if q.OpeningCash != nil {
-		opening = &budget.Balance{Date: q.OpeningCash.Date, Cents: q.OpeningCash.Amount.cents}
-	}
-	entries := make([]budget.Entry, len(q.Entries))
-	for i, e := range q.Entries {
-		entries[i] = e.budgetEntry()
-	}
-	p, err := budget.CashSchedule(ctx, opening, entries)
+	p, err := cashSchedule(ctx, q.OpeningCash, q.Entries)
 	if err != nil {
 		return CashCalendar{}, err
 	}
 	return calendarFor(ctx, p, q.Month, q.ThroughMonth, q.ReserveFloor)
+}
+
+func cashSchedule(ctx context.Context, cash *DatedCash, schedule []Entry) (budget.Plan, error) {
+	var opening *budget.Balance
+	if cash != nil {
+		opening = &budget.Balance{Date: cash.Date, Cents: cash.Amount.cents}
+	}
+	entries := make([]budget.Entry, len(schedule))
+	for i, e := range schedule {
+		entries[i] = e.budgetEntry()
+	}
+	return budget.CashSchedule(ctx, opening, entries)
 }
 
 // CashCalendarPeriod selects calendar months and a nonnegative day-end reserve floor.
@@ -174,7 +186,34 @@ func calendarFor(ctx context.Context, p budget.Plan, month, throughMonth string,
 		}
 		out.Days = append(out.Days, d)
 	}
+	closedThrough := ""
+	for _, close := range p.Closes {
+		closedThrough = max(closedThrough, close.Month)
+	}
+	out.calculateSpendingCapacity(closedThrough)
 	return out, nil
+}
+
+// A purchase reduces each remaining close by the same amount. Walking back
+// from the horizon finds the earliest lowest close for every possible purchase day.
+func (c *CashCalendar) calculateSpendingCapacity(closedThrough string) {
+	var low USD
+	var date string
+	for i := len(c.Days) - 1; i >= 0; i-- {
+		day := &c.Days[i]
+		closing, known := day.Closing.Value()
+		if !known || day.Date[:7] <= closedThrough {
+			break
+		}
+		if date == "" || closing.Cents() <= low.Cents() {
+			low, date = closing, day.Date
+		}
+		var amount USD
+		if low.cents > c.ReserveFloor.cents {
+			amount = USDFromCents(low.cents - c.ReserveFloor.cents)
+		}
+		day.SpendingCapacity = &SpendingCapacity{Amount: amount, LimitingDate: date}
+	}
 }
 
 func (r *CashReserve) observe(date string, cash, floor USD) error {

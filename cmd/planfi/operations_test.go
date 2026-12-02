@@ -570,6 +570,27 @@ func TestRejectInvalidPensionSurvivor(t *testing.T) {
 	}
 }
 
+func TestSavedCashCapacityAfterReconciliation(t *testing.T) {
+	c := isolatedCLI(t)
+	operationResult(t, c, `{"date":"2024-01-01","amount":{"currency":"USD","amount":"1000.00"}}`, "ops", "set-opening-cash")
+	c.must(`{"month":"2024-01","actual_cash_cents":80107}`, "budget", "confirm-month-end", "-")
+	operationResult(t, c, `{"entry":{"id":"fee","name":"Annual fee","kind":"expense","frequency":"annual","startDate":"2024-02-02","amount":{"currency":"USD","amount":"300.00"}}}`, "ops", "save-entry")
+	raw := operationResult(t, c, `{"month":"2024-01","throughMonth":"2024-02","reserveFloor":{"currency":"USD","amount":"200"}}`, "ops", "budget-calendar")
+	var calendar planning.CashCalendar
+	if err := json.Unmarshal(raw, &calendar); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range calendar.Days[:31] {
+		if d.SpendingCapacity != nil {
+			t.Fatal("closed month", d.Date)
+		}
+	}
+	got := calendar.Days[31].SpendingCapacity
+	if got == nil || got.Amount.Cents() != 30107 || got.LimitingDate != "2024-02-02" {
+		t.Fatal(got)
+	}
+}
+
 func TestBrokerageAnnualFee(t *testing.T) {
 	for _, path := range []string{"fast", "full"} {
 		t.Run(path, func(t *testing.T) {

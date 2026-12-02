@@ -121,3 +121,100 @@ func TestCashCalendarValidationAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWeeklyQuarterlyAnnualSchedules(t *testing.T) {
+	q := planning.CashCalendarRequest{Month: "2024-02", ThroughMonth: "2025-04", OpeningCash: &planning.DatedCash{Date: "2024-01-01", Amount: planning.USDFromCents(100000)}}
+	entry := func(id string, f planning.Frequency, start, end string, cents int64, weekend bool) planning.Entry {
+		return planning.Entry{ID: id, Name: id, Kind: planning.Expense, Frequency: f, StartDate: start, EndDate: end, Amount: planning.USDFromCents(cents), PreviousWeekday: weekend}
+	}
+	q.Entries = []planning.Entry{
+		entry("weekly", planning.Weekly, "2024-02-17", "2024-03-02", 1007, true),
+		entry("quarterly", planning.Quarterly, "2024-01-31", "2024-10-31", 1500, false),
+		entry("annual", planning.Annual, "2024-02-29", "2025-02-28", 2000, false),
+		entry("cross-month", planning.Quarterly, "2024-03-01", "2024-06-01", 400, true),
+	}
+	c, err := planning.ProjectCashCalendar(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for _, day := range c.Days {
+		for _, post := range day.Postings {
+			got[post.ID] = append(got[post.ID], day.Date)
+		}
+	}
+	want := map[string][]string{"weekly": {"2024-02-16", "2024-02-23", "2024-03-01"}, "quarterly": {"2024-04-30", "2024-07-31", "2024-10-31"}, "annual": {"2024-02-29", "2025-02-28"}, "cross-month": {"2024-03-01", "2024-05-31"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
+	}
+	last, ok := c.Days[len(c.Days)-1].Closing.Value()
+	// Starting cash includes January's $15 quarterly payment before the displayed months.
+	if !ok || last.Cents() != 100000-3*1007-4*1500-2*2000-2*400 {
+		t.Fatal(last)
+	}
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if _, err := h.SetOpeningCash(t.Context(), q.OpeningCash.Date, q.OpeningCash.Amount, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range q.Entries {
+		if _, err := h.SaveEntry(t.Context(), e, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved, err := h.CashCalendar(t.Context(), planning.CashCalendarPeriod{Month: q.Month, ThroughMonth: q.ThroughMonth})
+	if err != nil || !reflect.DeepEqual(saved, c) {
+		t.Fatal("saved and standalone calendars differ", err)
+	}
+}
+
+func TestOneTimeSpendingCapacity(t *testing.T) {
+	q := calendarSample(t)
+	q.ReserveFloor = planning.USDFromCents(20000)
+	q.Entries[0].Amount = planning.USDFromCents(70007)
+	q.Entries[0].Frequency = planning.Once
+	project := func() planning.CashCalendar {
+		got, err := planning.ProjectCashCalendar(t.Context(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	c := project()
+	for _, n := range []struct {
+		day    int
+		amount int64
+		limit  string
+	}{
+		{0, 9993, "2030-01-05"}, {4, 9993, "2030-01-05"}, {5, 9993, "2030-01-06"}, {14, 159993, "2030-01-15"},
+	} {
+		got := c.Days[n.day].SpendingCapacity
+		if got == nil || got.Amount.Cents() != n.amount || got.LimitingDate != n.limit {
+			t.Fatal(n, got)
+		}
+	}
+	q.Entries = append(q.Entries, planning.Entry{ID: "purchase", Name: "Purchase", Amount: planning.USDFromCents(9993), Kind: planning.Expense, Frequency: planning.Once, StartDate: "2030-01-02"})
+	if r := project().Reserve; r.DaysBelow != 0 || r.LowestCash.Cents() != 20000 {
+		t.Fatal(r)
+	}
+	q.Entries[2].Amount = planning.USDFromCents(9994)
+	c = project()
+	if c.Reserve.Breaches[0].PeakGap.Cents() != 1 || c.Days[0].SpendingCapacity.Amount.Cents() != 0 {
+		t.Fatal(c.Reserve)
+	}
+	q.OpeningCash.Date = "2030-01-03"
+	c = project()
+	if c.Days[0].SpendingCapacity != nil || c.Days[2].SpendingCapacity == nil {
+		t.Fatal("partial opening coverage")
+	}
+	q.OpeningCash.Date = "2020-01-15"
+	c = project()
+	for _, d := range c.Days {
+		if d.SpendingCapacity != nil {
+			t.Fatal("incomplete horizon produced a capacity", d.Date)
+		}
+	}
+}

@@ -67,6 +67,11 @@ func ForecastExamples() []ForecastExample {
 //go:embed cash-calendar.json
 var CashCalendar string
 
+// AccountCash is a complete operating-account cash forecast.
+//
+//go:embed account-cash.json
+var AccountCash string
+
 // InvestmentTarget is the three-month saving goal for ops investment-target.
 //
 //go:embed investment-target.json

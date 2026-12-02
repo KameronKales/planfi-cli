@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 // Transfer is one protected, signed cash leg in the Budget forecast and audit log.
 type Transfer struct {
+	label      string
 	ID         string `json:"id"`
 	Date       string `json:"date"`
 	Scenario   string `json:"scenario"`
@@ -45,4 +47,20 @@ func PostTransfer(tx storage.Writer, t Transfer) error {
 	}
 	_, err = s.save(context.Background(), "@transfer/"+t.ID, "", t)
 	return err
+}
+
+// ScheduleCashTransfer adds the two legs of a planned same-day move in memory.
+func ScheduleCashTransfer(from, to *Plan, id, posted, fromID, toID string, cents int64) error {
+	if !slug.MatchString(id) {
+		return contractjson.At("id", errors.New("provide a lowercase transfer slug"))
+	}
+	if _, err := date(posted); err != nil {
+		return contractjson.At("date", err)
+	}
+	if cents <= 0 || cents > maxAmount {
+		return contractjson.At("amount", errors.New("transfer amount must be positive and at most 10 billion cents"))
+	}
+	from.Transfers = append(from.Transfers, Transfer{ID: id, Date: posted, CashChange: -cents, label: "Transfer to " + toID})
+	to.Transfers = append(to.Transfers, Transfer{ID: id, Date: posted, CashChange: cents, label: "Transfer from " + fromID})
+	return nil
 }

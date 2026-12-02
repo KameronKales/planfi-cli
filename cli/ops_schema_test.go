@@ -102,6 +102,15 @@ func TestOperationContracts(t *testing.T) {
 		}
 	}
 	usd := object{"currency": "USD", "amount": "100.01"}
+	accountInput := decode(mustCommand(t, cfg, db, "", "budget", "example", "account-cash"))
+	accountResult := run("project-account-cash", accountInput).(object)
+	reserve := accountResult["accounts"].(object)["checking"].(object)["reserve"].(object)
+	if reserve["daysBelow"] != 2.0 || reserve["lowestCash"].(object)["amount"] != "-500.07" {
+		t.Fatal(reserve)
+	}
+	for _, frequency := range []string{"weekly", "quarterly", "annual"} {
+		run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{object{"id": "bill", "name": "Bill", "amount": usd, "kind": "expense", "frequency": frequency, "startDate": "2024-02-29"}}})
+	}
 	goal := decode(mustCommand(t, cfg, db, "", "invest", "example", "investment-target")).(object)
 	run("investment-target", goal)
 	goal["scheduledDeposits"] = []any{object{"month": 2, "amount": usd}}
