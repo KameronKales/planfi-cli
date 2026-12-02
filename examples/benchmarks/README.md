@@ -13,7 +13,7 @@ Owl 2026.11.19, HiGHS 1.16.0, 2026 federal rules. One unmarried filer born Janua
 | Traditional IRA | $100,000 | $90,000 |
 | Roth IRA | $0 | $10,000 |
 
-The $24,150 deduction includes $16,100 standard, $2,050 age addition and $6,000 senior deduction. Both cases put the extra $10,000 in the 12% band. PlanFi independently calculates the $1,200 incremental tax. Its household model takes taxes on other income as an opening cash assumption in this comparison. The verifier reserves Owl's $3,454 baseline once, then compares all six ending balances to whole cents. The absolute cash match depends on that explicit adjustment. [Baseline tax cash ticket](https://github.com/KameronKales/planfi-cli/issues/160)
+The $24,150 deduction includes $16,100 standard, $2,050 age addition and $6,000 senior deduction. Both cases put the extra $10,000 in the 12% band. Both engines independently calculate $3,454 on the original income and $1,200 more for the conversion. The verifier supplies the same $10,000 opening cash, $55,000 gross income, zero withholding and $55,000 spending to PlanFi. It checks both tax totals and all six ending balances. [Replay the complete financial inputs](../baseline-income-tax.json)
 
 The headless Owl run took 104 seconds of agent time including installation in a preprovisioned environment. Setting a conversion amount alone leaves it available to the optimizer. The fixed-conversion flag was needed. The full user interface, alternate solvers and unrelated planning features were outside this trial.
 

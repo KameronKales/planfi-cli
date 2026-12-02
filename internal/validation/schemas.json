@@ -938,7 +938,7 @@
 {"kind":"number","checks":[{"kind":"greater_than","value":-1,"inclusive":true},{"kind":"less_than","value":1,"inclusive":true}]},
 {"kind":"object","fields":[["birthYear",934],["priorDecemberBalance",12],["annualReturn",936],["id",943],["contributions",945],["sourceEarnerId",943],["deferFirstRmd",205],["ownerId",943],["openingNondeductibleBasis",31]]},
 {"kind":"array","inner":937,"checks":[{"kind":"min_length","value":1}]},
-{"kind":"object","fields":[["firstCalendarYear",935],["filingStatus",54],["otherOrdinaryIncome",12],["accounts",938],["withdrawals",947],["annualTaxAssumptions",953],["seniorDeductions",965],["rothAccounts",970],["conversions",973]]},
+{"kind":"object","fields":[["firstCalendarYear",935],["filingStatus",54],["otherOrdinaryIncome",12],["accounts",938],["withdrawals",947],["annualTaxAssumptions",953],["seniorDeductions",965],["rothAccounts",970],["conversions",973],["incomeTaxFunding",976]]},
 {"kind":"optional","inner":939},
 {"kind":"optional","inner":936},
 {"kind":"object","fields":[["startYear",935],["endYear",935],["annualEmployee",12],["annualEmployer",12],["annualIncreaseRate",941],["amountBaseYear",948]]},
@@ -950,7 +950,7 @@
 {"kind":"optional","inner":935},
 {"kind":"object","fields":[["mode",312],["currentAge",313],["birthYear",58],["lifeExpectancy",37],["filingStatus",55],["otherTaxableIncome",13],["desiredAnnualSpend",31],["lumpSum",31],["pensionMonthly",31],["pensionStartAge",313],["survivorPct",160],["pensionCola",42],["premium",31],["annuityMonthly",31],["annuityStartAge",315],["isQLAC",24],["annuityCola",42],["diyReturn",53],["discountRate",316],["swr",102],["taxYear",58],["earnerIndex",556],["survivorEarnerIndex",556]],"checks":[{"kind":"custom","message":"Pension mode requires lumpSum or pensionMonthly.","path":["pensionMonthly"]},{"kind":"custom","message":"Annuity mode requires premium or annuityMonthly.","path":["annuityMonthly"]},{"kind":"custom","message":"QLAC requires annuityStartAge >= currentAge (max 85).","path":["annuityStartAge"]}]},
 {"kind":"optional","inner":949},
-{"kind":"object","fields":[["year",935],["filingStatus",155],["otherOrdinaryIncome",31],["seniorDeductions",965]]},
+{"kind":"object","fields":[["year",935],["filingStatus",155],["otherOrdinaryIncome",31],["seniorDeductions",965],["incomeTaxFunding",976]]},
 {"kind":"array","inner":951},
 {"kind":"optional","inner":952},
 {"kind":"enum","values":["taxable","traditional_ira","roth_ira"]},
@@ -972,5 +972,8 @@
 {"kind":"optional","inner":969},
 {"kind":"object","fields":[["sourceId",114],["destinationId",114],["year",935],["month",966],["amount",12],["taxPaymentSource",967]]},
 {"kind":"array","inner":971},
-{"kind":"optional","inner":972}
+{"kind":"optional","inner":972},
+{"kind":"enum","values":["gross","net"]},
+{"kind":"object","fields":[["incomeBasis",974],["annualFederalWithholding",12]]},
+{"kind":"optional","inner":975}
 ]}

@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+from decimal import Decimal
 import subprocess
 import tempfile
 
@@ -23,27 +24,24 @@ with tempfile.TemporaryDirectory() as directory:
         return json.loads(result.stdout)["result"]
 
     owl = json.loads((here / "owl/observed.json").read_text())
-    fixture = json.loads((examples / "roth-posting.json").read_text())
-    fixture["months"] = 12
+    fixture = json.loads((examples / "baseline-income-tax.json").read_text())
     plan = fixture["plan"]
     rmd = plan["householdRmd"]
-    rmd["seniorDeductions"] = {"taxpayerBirthDates": ["1961-01-02"]}
-    # Owl pays the base income tax out of cash. PlanFi models incremental
-    # distribution tax, so reserve that same baseline tax in starting cash.
-    base_tax = owl["baseline"]["federalOrdinaryIncomeTax"]
-    assert base_tax == 3454
-    plan["cash"]["initialValue"] = usd("6546.00")
+    assert plan["cash"]["initialValue"] == usd("10000")
     conversion = rmd["conversions"].pop()
     baseline = run("forecast", fixture)
     rmd["conversions"].append(conversion)
     converted = run("forecast", fixture)
     for rows, case in [(baseline, "baseline"), (converted, "converted")]:
+        # These two independent engines start from the same cash and pay their own tax.
+        tax = sum(Decimal(row["rmd"]["incomeTax"]["totalLiability"]["amount"]) for row in rows)
+        assert tax == Decimal(str(owl[case]["federalOrdinaryIncomeTax"])), (case, tax)
         ending = owl[case]["endingBalances"]
         last = rows[-1]
         actual = [last["cash"], last["rmd"]["accountBalance"], last["rmd"]["rothAccounts"][0]["balance"]]
         assert actual == [usd(f"{value:.2f}") for value in ending], (case, actual, ending)
     assert converted[1]["rmd"]["conversionTaxFromCash"] == usd(f'{owl["incrementalFederalTax"]:.2f}')
-    print("PASS Owl 2026.11.19: incremental federal tax USD 1200.00 and all six ending balances")
+    print("PASS Owl 2026.11.19: federal tax USD 3454.00/4654.00 and all six ending balances from USD 10000.00 opening cash")
 
     statement = json.loads((examples / "bank-statement.json").read_text())
     assert statement["statement"] == (here / "gnucash/statement.ofx").read_text()
@@ -74,3 +72,21 @@ with tempfile.TemporaryDirectory() as directory:
     assert live[0]["netWorth"] == usd("26224.50")
     assert len(capture["rows"]) == 13 and run("replay-forecast", capture) == capture["rows"]
     print("PASS PlanFi Budget to Invest: observed cash, revision change and all 13 original receipt rows")
+
+    # Repeat the tax calculation with linked opening cash from Budget. A new
+    # observation changes liquidity, while the saved receipt freezes its source.
+    tax_case = {"scenario": "tax-bench"}
+    opening = run("budget-records", {})["openingCash"]["value"]
+    run("set-opening-cash", {"date": "2024-01-01", "amount": usd("9875.43"), "revision": opening["revision"]})
+    run("create-scenario", {**tax_case, "plan": plan})
+    run("use-budget-cash", {**tax_case, "revision": 1, "action": "link", "month": "2024-01"})
+    captured = run("saved-forecast-receipt", {**tax_case, "months": 12})
+    # Existing January transactions add $124.50 to the opening observation.
+    assert captured["rows"][0]["cash"] == usd("9999.93")
+    assert captured["rows"][12]["cash"] == usd("5345.93")
+    assert captured["rows"][12]["rmd"]["incomeTax"]["settlementPaid"] == usd("3454.00")
+    opening = run("budget-records", {})["openingCash"]["value"]
+    run("set-opening-cash", {"date": "2024-01-01", "amount": usd("9975.43"), "revision": opening["revision"]})
+    assert run("saved-forecast", {**tax_case, "months": 12})[12]["cash"] == usd("5445.93")
+    assert run("replay-forecast", captured) == captured["rows"]
+    print("PASS Budget-linked tax: all 13 receipt rows replay after a USD 100.00 cash change")

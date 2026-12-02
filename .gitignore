@@ -19,6 +19,7 @@
 !/examples/one-year-stock-loss.json
 !/examples/investment-target.json
 !/examples/plan.json
+!/examples/baseline-income-tax.json
 !/internal/validation/schemas.json
 !/testdata/forecast-history.jsonl
 

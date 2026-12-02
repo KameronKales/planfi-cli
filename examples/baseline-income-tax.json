@@ -1,0 +1,97 @@
+{
+  "plan": {
+    "age": 65,
+    "retirementAge": 65,
+    "years": 3,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "55000.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "10000"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "single",
+      "otherOrdinaryIncome": {
+        "currency": "USD",
+        "amount": "55000"
+      },
+      "accounts": [
+        {
+          "birthYear": 1961,
+          "annualReturn": 0,
+          "priorDecemberBalance": {
+            "currency": "USD",
+            "amount": "100000"
+          },
+          "ownerId": "Juniper",
+          "id": "traditional",
+          "openingNondeductibleBasis": {
+            "currency": "USD",
+            "amount": "0"
+          }
+        }
+      ],
+      "rothAccounts": [
+        {
+          "id": "roth",
+          "ownerId": "Juniper",
+          "openingBalance": {
+            "currency": "USD",
+            "amount": "0"
+          },
+          "annualReturn": 0
+        }
+      ],
+      "conversions": [
+        {
+          "sourceId": "traditional",
+          "destinationId": "roth",
+          "year": 2026,
+          "month": 1,
+          "amount": {
+            "currency": "USD",
+            "amount": "10000"
+          },
+          "taxPaymentSource": "cash"
+        }
+      ],
+      "seniorDeductions": {
+        "taxpayerBirthDates": [
+          "1961-01-02"
+        ]
+      },
+      "incomeTaxFunding": {
+        "incomeBasis": "gross",
+        "annualFederalWithholding": {
+          "currency": "USD",
+          "amount": "0.00"
+        }
+      }
+    }
+  },
+  "months": 12
+}

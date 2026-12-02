@@ -30,6 +30,8 @@ path_names = {
     "householdRmd.annualTaxAssumptions[]": "DistributionTaxYear",
     "householdRmd.seniorDeductions": "SeniorDeductions",
     "householdRmd.annualTaxAssumptions[].seniorDeductions": "SeniorDeductions",
+    "householdRmd.incomeTaxFunding": "IncomeTaxFunding",
+    "householdRmd.annualTaxAssumptions[].incomeTaxFunding": "IncomeTaxFunding",
     "householdRmd.accounts[]": "HouseholdIRA",
     "householdRmd.rothAccounts[]": "HouseholdRothIRA",
     "householdRmd.conversions[]": "HouseholdRothConversion",
@@ -48,6 +50,7 @@ path_names = {
     "taxLots.recentPurchases[]": "RecentPurchase",
 }
 enum_names = {names["FilingStatusSchema"]: "FilingStatus"}
+enum_field_names = {"postDivorceFilingStatus": "PostDivorceFilingStatus", "incomeBasis": "IncomeBasis"}
 # These evidence fields are written by the household, outside the engine schema.
 extra_fields = {
     "stocks": [("statement", "*BrokerageStatement"), ("budgetTransferAsOf", "*string")],
@@ -101,7 +104,8 @@ def data_type(index, path):
         return "bool"
     if kind == "enum":
         if index not in types:
-            name = enum_names.get(index, "PostDivorceFilingStatus" if path.endswith(".postDivorceFilingStatus") else pathname(path) + "Kind")
+            fallback = enum_field_names.get(path.rsplit(".", 1)[-1], pathname(path) + "Kind")
+            name = enum_names.get(index, fallback)
             types[index] = name
             entries = [f'{name}{ident(v)} {name} = {json.dumps(v)}' for v in n["values"]]
             decls[name] = f"type {name} string\n\nconst (\n" + "\n".join(entries) + "\n)"

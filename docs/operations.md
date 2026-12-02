@@ -204,6 +204,8 @@ All 96 top-level Invest fields are available to the CLI and the Go planning API,
 
 The module tag identifies the official engine release. In Go, import the module root as `engine "github.com/KameronKales/planfi-cli"` and record `engine.Version()` alongside an ordinary forecast you persist. For a CLI integration, obtain the same release with `planfi version`. For standalone forecasts, keep the request you supplied along with the version and any external inputs your application supplied. For a household forecast, the returned monthly rows contain balances only. A later read of the household can see different quotes or a different scenario. When you need a reproducible dated household review, use `planfi review -save -as-of YYYY-MM-DD` and its `-replay` command. That snapshot captures the review’s effective inputs and reference data. Keep the matching release and tax rules for replay. To verify the rows of a saved-scenario forecast, capture a forecast receipt in the calculation that returns those rows. See [review and replay](review.md) and [calculation compatibility](releases.md#calculation-compatibility).
 
+A funded ordinary-income stream appears in `rows[m].RMD.IncomeTax` in Go and `result[m].rmd.incomeTax` in CLI JSON. The December row recognizes baseline federal liability. A saved receipt freezes the elected income basis, withholding, cash source and resulting tax ledger. [Funding example](invest.md#pay-federal-tax-on-the-households-other-income)
+
 ## Keep a forecast receipt
 
 For a Budget cash link, copy or unlink, supply the revision returned by `get-scenario` or a previous `use-budget-cash`. A competing write returns `revision_conflict`. Inspect the latest selection before retrying. The `status` action takes only the scenario and action.

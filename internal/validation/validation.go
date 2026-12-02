@@ -306,7 +306,7 @@ func (p parser) node(id int, v any, present bool, path string) (any, error) {
 		}
 		if id == schemas.Names["NetWorthInputSchema"] {
 			if rmd, ok := o["householdRmd"].(map[string]any); ok {
-				if err := validateHouseholdRMD(rmd, o, childPath(path, "householdRmd")); err != nil {
+				if err := validateHouseholdRMD(rmd, o, m["cash"], childPath(path, "householdRmd")); err != nil {
 					return nil, err
 				}
 			}
@@ -590,7 +590,7 @@ func validateSeniorFilers(policy, status any, year float64, path string) error {
 	return nil
 }
 
-func validateHouseholdRMD(rmd, plan map[string]any, path string) error {
+func validateHouseholdRMD(rmd, plan map[string]any, rawCash any, path string) error {
 	checkRange := func(schedule map[string]any, schedulePath string) error {
 		if schedule["endYear"].(float64) < schedule["startYear"].(float64) {
 			return invalid(childPath(schedulePath, "endYear"), "end year must be at or after start year")
@@ -598,6 +598,28 @@ func validateHouseholdRMD(rmd, plan map[string]any, path string) error {
 		return nil
 	}
 	if err := validateSeniorFilers(rmd["seniorDeductions"], rmd["filingStatus"], rmd["firstCalendarYear"].(float64), path+".seniorDeductions"); err != nil {
+		return err
+	}
+	checkFunding := func(policy, income any, field string) error {
+		if policy == nil {
+			return nil
+		}
+		cash, _ := rawCash.(map[string]any)
+		observation, _ := cash["budgetObservation"].(map[string]any)
+		if observation != nil {
+			first := fmt.Sprintf("%04d-01-01", int(rmd["firstCalendarYear"].(float64)))
+			asOf, _ := observation["asOf"].(string)
+			if asOf > first || asOf == first && observation["kind"] != "opening" {
+				return invalid("cash.budgetObservation.asOf", "Budget %v cash dated %s overlaps the income-tax forecast starting %s; use an earlier close or the opening balance on %s", observation["kind"], asOf, first, first)
+			}
+		}
+		funding := policy.(map[string]any)
+		if funding["incomeBasis"] == "gross" && funding["annualFederalWithholding"].(float64) > income.(float64) {
+			return invalid(field+".annualFederalWithholding", "withholding cannot exceed gross ordinary income")
+		}
+		return nil
+	}
+	if err := checkFunding(rmd["incomeTaxFunding"], rmd["otherOrdinaryIncome"], path+".incomeTaxFunding"); err != nil {
 		return err
 	}
 	years := make(map[float64]bool)
@@ -620,8 +642,19 @@ func validateHouseholdRMD(rmd, plan map[string]any, path string) error {
 		if err := validateSeniorFilers(policy, status, year, field+".seniorDeductions"); err != nil {
 			return err
 		}
-		if row["filingStatus"] == nil && row["otherOrdinaryIncome"] == nil && row["seniorDeductions"] == nil {
-			return invalid(field, "supply filing status, ordinary income or senior deductions for this year")
+		funding := row["incomeTaxFunding"]
+		if funding == nil {
+			funding = rmd["incomeTaxFunding"]
+		}
+		income := row["otherOrdinaryIncome"]
+		if income == nil {
+			income = rmd["otherOrdinaryIncome"]
+		}
+		if err := checkFunding(funding, income, field+".incomeTaxFunding"); err != nil {
+			return err
+		}
+		if row["filingStatus"] == nil && row["otherOrdinaryIncome"] == nil && row["seniorDeductions"] == nil && row["incomeTaxFunding"] == nil {
+			return invalid(field, "supply filing status, ordinary income, income tax funding or senior deductions for this year")
 		}
 		years[year] = true
 	}

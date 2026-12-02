@@ -881,3 +881,5 @@ householdRmd.rothAccounts[].annualReturn	number
 householdRmd.conversions[].year	number
 householdRmd.conversions[].month	number
 householdRmd.conversions[].amount	usd
+householdRmd.incomeTaxFunding.annualFederalWithholding	usd
+householdRmd.annualTaxAssumptions[].incomeTaxFunding.annualFederalWithholding	usd

@@ -110,6 +110,7 @@ examples/go-household/main.go
 examples/go-household/main_test.go
 examples/household-rmd.json
 examples/roth-posting.json
+examples/baseline-income-tax.json
 examples/investment-account.json
 examples/investment-target.json
 examples/one-year-stock-loss.json
