@@ -203,7 +203,7 @@ func TestMedicareLookbackUsesTaxableOrderedDraws(t *testing.T) {
 	p := medicarePlan(t)
 	p.HouseholdRMD.Conversions = nil
 	p.HouseholdRMD.RothAccounts[0].OpeningBalance = planning.USDFromCents(1000000)
-	p.DesiredAnnualSpend = planning.USDFromCents(1200)
+	p.DesiredAnnualSpend = new(planning.USDFromCents(1200))
 	traditional := planning.RetirementWithdrawalSource{AccountID: "traditional", OwnerID: "Juniper", OwnerBirthDate: "1961-01-01"}
 	roth := planning.RetirementWithdrawalSource{AccountID: "roth", OwnerID: "Juniper", OwnerBirthDate: "1961-01-01", FirstRothContributionYear: new(planning.Integer(2015))}
 	for _, tc := range []struct {
