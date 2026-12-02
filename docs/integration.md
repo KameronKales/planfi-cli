@@ -192,3 +192,7 @@ planfi --non-interactive invest example emergency-fund | \
 ```
 
 For a continuous vendor update, use `--non-interactive data quotes ... -watch 15m`. Each refresh can emit its own update. The single-response `--json` mode accepts one-shot refreshes.
+
+### Discover a specialist from Go
+
+Import `engine "github.com/KameronKales/planfi-cli"` and call `matches, err := engine.FindCalculators("otherDepositsAtBank")`. The `cash-ladder` result includes the optional deposit balance and its example command. An empty query returns every calculator with its sorted public field paths. Applications using subprocesses can read the same entries from `result` in `planfi --json invest calculators -catalog`.

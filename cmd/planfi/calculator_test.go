@@ -484,3 +484,49 @@ func TestCashLadderFDICPrincipal(t *testing.T) {
 		t.Fatal(out, err)
 	}
 }
+
+func TestPublicCalculatorCatalog(t *testing.T) {
+	c := isolatedCLI(t)
+	names := validation.CalculatorNames()
+	all, err := engine.FindCalculators("")
+	if err != nil || len(all) != len(names) {
+		t.Fatal(len(all), err)
+	}
+	var e envelope
+	if err := json.Unmarshal([]byte(c.must("", "--json", "invest", "calculators", "-catalog")), &e); err != nil || !e.OK || e.APIVersion == 0 {
+		t.Fatal(err)
+	}
+	var decoded []engine.CalculatorMatch
+	if err := json.Unmarshal(e.Result, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.EqualFunc(all, decoded, func(a, b engine.CalculatorMatch) bool {
+		return a.Name == b.Name && a.ExampleCommand == b.ExampleCommand && slices.Equal(a.MatchingFields, b.MatchingFields)
+	}) {
+		t.Fatal("catalog differs")
+	}
+	for i, m := range all {
+		if m.Name != names[i] || len(m.MatchingFields) == 0 || !slices.IsSorted(m.MatchingFields) || len(slices.Compact(slices.Clone(m.MatchingFields))) != len(m.MatchingFields) {
+			t.Fatal(m)
+		}
+	}
+	for _, tc := range []struct{ query, name, path string }{{" oThErDepositsAtBank ", "cash-ladder", "otherDepositsAtBank"}, {"recentPurchaseDates", "portfolio-rebalance", "holdings.0.recentPurchaseDates.0"}, {"monthlyContribution.amount", "comprehensive-plan", "model.stocks.monthlyContribution.amount"}} {
+		matches, err := engine.FindCalculators(tc.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, m := range matches {
+			if m.Name == tc.name && slices.Contains(m.MatchingFields, tc.path) {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal(tc.query, matches)
+		}
+	}
+	missed, err := engine.FindCalculators("field-does-not-exist")
+	if err != nil || missed == nil || len(missed) != 0 {
+		t.Fatal(missed, err)
+	}
+}

@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"strings"
 	"text/tabwriter"
 
 	samples "github.com/KameronKales/planfi-cli/examples"
@@ -91,32 +90,4 @@ func fields(args []string, out io.Writer) error {
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", r.Path, r.Type, r.Presence, guideUnits[name][r.Path], r.Example)
 	}
 	return table.Flush()
-}
-
-type calculatorMatch struct {
-	Name           string   `json:"name"`
-	MatchingFields []string `json:"matchingFields"`
-	ExampleCommand string   `json:"exampleCommand"`
-}
-
-func searchCalculators(query string) ([]calculatorMatch, error) {
-	query = strings.ToLower(query)
-	matches := []calculatorMatch{}
-	for _, name := range validation.CalculatorNames() {
-		fields, err := validation.FieldGuide(name, query, nil)
-		if err != nil {
-			return nil, err
-		}
-		if !strings.Contains(name, query) && len(fields) == 0 {
-			continue
-		}
-		paths := []string{}
-		for _, field := range fields {
-			if len(paths) == 0 || paths[len(paths)-1] != field.Path {
-				paths = append(paths, field.Path)
-			}
-		}
-		matches = append(matches, calculatorMatch{name, paths, "planfi invest example " + name + " | planfi invest calculate " + name + " -"})
-	}
-	return matches, nil
 }
