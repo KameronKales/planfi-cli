@@ -87,6 +87,8 @@ cashLadder.amountPerRung	usd
 cashLadder.apySchedule[]	number
 cashLadder.cdApy	number
 cashLadder.earlyWithdrawalPenaltyDays	number
+cashLadder.eeExtensionRate	number
+cashLadder.eeFixedRate	number
 cashLadder.eePurchase	usd
 cashLadder.eeYearsToDouble	number
 cashLadder.holdYears	number

@@ -13669,15 +13669,29 @@ func (ctx *evaluation) cash_ladder_analyzeCashLadder(arguments ...value) value {
 	if truth(v_usesEe) {
 		var v_impliedRate value = sub(method(builtin("Math"), "pow", float64(2), div(float64(1), v_eeYearsToDouble)), float64(1))
 		_ = v_impliedRate
-		var v_valueAtHold value = func() value {
-			if truth(greaterEqual(v_holdYears, v_eeYearsToDouble)) {
-				return mul(v_eePurchase, float64(2))
+		fixed := get(v_parsed, "eeFixedRate")
+		extension := coalesce(get(v_parsed, "eeExtensionRate"), func() value { return fixed })
+		years, guarantee := int(number(v_holdYears)), int(number(v_eeYearsToDouble))
+		purchase := number(v_eePurchase)
+		minimum := purchase
+		if years >= guarantee {
+			minimum = 2 * purchase
+		}
+		var accrued, redeemable value
+		if !nullish(fixed) || purchase == 0 {
+			months := min(360, 12*years)
+			if purchase == 0 {
+				accrued, redeemable = 0.0, 0.0
+			} else {
+				accrued = eeAccrued(purchase, number(fixed), number(extension), guarantee, months)
+				redeemable = accrued
+				if months < 60 {
+					redeemable = eeAccrued(purchase, number(fixed), number(extension), guarantee, months-3)
+				}
 			}
-			return mul(v_eePurchase, method(builtin("Math"), "pow", add(float64(1), v_impliedRate), v_holdYears))
-		}()
-		_ = v_valueAtHold
-		v_ee = objectOf(entry{"purchase", v_eePurchase}, entry{"guaranteedDoubleYear", v_eeYearsToDouble}, entry{"valueAtHold", v_valueAtHold}, entry{"impliedRate", v_impliedRate}, entry{"overCap", greater(v_eePurchase, v_capAmount)})
-		_ = method(v_assumptions, "push", concat("Series EE bonds are guaranteed by Treasury to double in value at year ", v_eeYearsToDouble, "; before then they accrue at the stated (low) rate, so the implied yield only materializes if held the full term."))
+		}
+		v_ee = objectOf(entry{"purchase", v_eePurchase}, entry{"guaranteedDoubleYear", v_eeYearsToDouble}, entry{"minimumAtHold", minimum}, entry{"valueAtHold", accrued}, entry{"redemptionValueNet", redeemable}, entry{"impliedRate", v_impliedRate}, entry{"overCap", greater(v_eePurchase, v_capAmount)})
+		method(v_assumptions, "push", "Electronic fixed-rate EE bonds issued since May 2005 double after 20 years. A different guarantee year is a modeling assumption. Enter the issue rate to estimate interest. An unchanged rate is assumed after original maturity unless an extension rate is entered. Interest ends at 30 years. Redemption before five years forfeits the latest three months of interest.")
 		if truth(readProperty(v_ee, "overCap")) {
 			_ = method(v_assumptions, "push", concat("EE-bond purchase exceeds the $", method(v_capAmount, "toLocaleString"), " annual per-SSN electronic limit."))
 		}
@@ -13719,6 +13733,10 @@ func (ctx *evaluation) cash_ladder_analyzeCashLadder(arguments ...value) value {
 	_ = method(v_assumptions, "push", "State-tax asymmetry: CD interest is state-taxable (no state saving), while U.S. savings-bond and Treasury interest is state-exempt — stateTaxSaved reflects only the savings-bond portion.")
 	var v_deferredBondInterest value = v_bondInterestPortion
 	_ = v_deferredBondInterest
+	if truth(v_usesEe) && nullish(get(v_ee, "valueAtHold")) {
+		v_deferredBondInterest = nil
+		v_stateTaxSaved = nil
+	}
 	var v_fdicInsured value = v_usesCds
 	_ = v_fdicInsured
 	var coverage value

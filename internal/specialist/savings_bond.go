@@ -31,3 +31,24 @@ func iBondRedemption(purchase, rate float64, months int) float64 {
 	}
 	return iBondAccrued(purchase, rate, months)
 }
+
+// eeAccrued models electronic fixed-rate EE bonds issued since May 2005.
+// 31 CFR 351.16 specifies a $12.50 base unit. Section 351.35 specifies
+// monthly accrual, semiannual compounding and the original-maturity floor.
+func eeAccrued(purchase, issueRate, extensionRate float64, guaranteeYear, months int) float64 {
+	months = min(months, 360)
+	cents := 1250.0
+	for start := 0; start < months; start += 6 {
+		rate := issueRate
+		if start >= 12*guaranteeYear {
+			rate = extensionRate
+		}
+		elapsed := min(6, months-start)
+		// Tolerate floating-point error at exact half-cent rounding boundaries.
+		cents = math.Round(cents*math.Pow(1+rate/2, float64(elapsed)/6) + 1e-9)
+		if start+elapsed == 12*guaranteeYear {
+			cents = max(cents, 2500)
+		}
+	}
+	return math.Round(purchase*cents/1250*100) / 100
+}

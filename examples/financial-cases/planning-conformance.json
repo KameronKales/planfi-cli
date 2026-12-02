@@ -2006,6 +2006,82 @@
           }
         }
       ]
+    },
+    {
+      "id": "calculator-audit-ee-interest",
+      "kind": "statute",
+      "edition": "2026 planning edition",
+      "scope": "Synthetic US household",
+      "authority": [
+        "31 CFR §§351.16 and 351.35, TreasuryDirect Series EE bonds — https://www.treasurydirect.gov/savings-bonds/ee-bonds/"
+      ],
+      "assumptions": "For an electronic fixed-rate Series EE bond issued since May 2005, enter its issue rate. Interest compounds semiannually. Redemption before five years forfeits the last three months. Treasury guarantees doubling at 20 years and interest stops at 30. An optional extension rate can model a change after original maturity.",
+      "units": "USD, years or months as labeled; reported precision",
+      "derivation": "At a 2% issue rate, the $12.50 base unit reaches $12.76 after one year and $12.69 after the redemption penalty. A $1,000 purchase therefore accrues to $1,020.80 and can be redeemed for $1,015.20.",
+      "command": [
+        "invest",
+        "calculate",
+        "cash-ladder",
+        "-"
+      ],
+      "input": {
+        "vehicle": "ee",
+        "eePurchase": 1000,
+        "holdYears": 1,
+        "eeYearsToDouble": 20,
+        "eeFixedRate": 0.02
+      },
+      "cases": [
+        {
+          "id": "one-year",
+          "changes": {},
+          "expected": {
+            "/savingsBonds/ee/valueAtHold": 1020.8,
+            "/savingsBonds/ee/redemptionValueNet": 1015.2
+          }
+        },
+        {
+          "id": "five-years",
+          "changes": {
+            "/holdYears": 5
+          },
+          "expected": {
+            "/savingsBonds/ee/redemptionValueNet": 1105.6
+          }
+        },
+        {
+          "id": "guarantee",
+          "changes": {
+            "/holdYears": 20
+          },
+          "expected": {
+            "/savingsBonds/ee/valueAtHold": 2000,
+            "/savingsBonds/ee/minimumAtHold": 2000
+          }
+        },
+        {
+          "id": "above-guarantee",
+          "changes": {
+            "/holdYears": 20,
+            "/eeFixedRate": 0.04
+          },
+          "expected": {
+            "/savingsBonds/ee/minimumAtHold": 2000
+          }
+        },
+        {
+          "id": "unknown-issue-rate",
+          "omit": [
+            "/eeFixedRate"
+          ],
+          "changes": {},
+          "expected": {
+            "/savingsBonds/ee/valueAtHold": null,
+            "/savingsBonds/ee/minimumAtHold": 1000,
+            "/tax/deferredBondInterest": null
+          }
+        }
+      ]
     }
   ]
 }

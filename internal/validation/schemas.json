@@ -152,7 +152,7 @@
 {"kind":"default","inner":149,"default":0.015},
 {"kind":"default","inner":16,"default":20},
 {"kind":"default","inner":92,"default":5},
-{"kind":"object","fields":[["vehicle",137],["rungs",139],["amountPerRung",140],["otherDepositsAtBank",13],["cdApy",99],["apySchedule",142],["cdType",144],["earlyWithdrawalPenaltyDays",146],["callable",24],["ibondPurchase",13],["ibondFixedRate",148],["ibondSemiInflation",150],["eePurchase",13],["eeYearsToDouble",151],["holdYears",152],["filingStatus",55],["otherTaxableIncome",13],["stateFlatRate",56],["taxYear",58]],"checks":[{"kind":"custom","message":"apySchedule length must equal rungs","path":["apySchedule"]}]},
+{"kind":"object","fields":[["vehicle",137],["rungs",139],["amountPerRung",140],["otherDepositsAtBank",13],["cdApy",99],["apySchedule",142],["cdType",144],["earlyWithdrawalPenaltyDays",146],["callable",24],["ibondPurchase",13],["ibondFixedRate",148],["ibondSemiInflation",150],["eePurchase",13],["eeFixedRate",159],["eeExtensionRate",159],["eeYearsToDouble",151],["holdYears",152],["filingStatus",55],["otherTaxableIncome",13],["stateFlatRate",56],["taxYear",58]],"checks":[{"kind":"custom","message":"apySchedule length must equal rungs","path":["apySchedule"]}]},
 {"kind":"optional","inner":82},
 {"kind":"optional","inner":54},
 {"kind":"default","inner":25,"default":3},
