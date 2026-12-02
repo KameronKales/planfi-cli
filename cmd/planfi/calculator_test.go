@@ -760,3 +760,39 @@ func TestTaxLotIRAReplacement(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestInclusiveRebalancingBands(t *testing.T) {
+	for _, tc := range []struct {
+		name                         string
+		stocks, bonds, deposit       float64
+		openingOutside, finalOutside bool
+		trades                       int
+	}{
+		{"upper endpoint", 55000, 45000, 0, false, false, 0},
+		{"lower endpoint", 45000, 55000, 0, false, false, 0},
+		{"inside", 54999, 45001, 0, false, false, 0},
+		{"one dollar above", 55001, 44999, 0, true, true, 2},
+		{"one dollar below", 44999, 55001, 0, true, true, 2},
+		{"one cent outside", 55000.01, 44999.99, 0, true, true, 2},
+		{"smaller exact boundary", 55, 45, 0, false, false, 0},
+		{"deposit reaches endpoint", 55000, 44000, 1000, true, false, 0},
+		{"deposit still outside", 55001, 43999, 1000, true, true, 2},
+		{"at target", 50000, 50000, 0, false, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := fmt.Sprintf(`{"filingStatus":"single","ordinaryTaxableIncome":0,"rebalanceBandPct":0.05,"holdings":[{"assetClass":"us_equity","account":"taxable","marketValue":%v,"costBasis":%v},{"assetClass":"bonds","account":"taxable","marketValue":%v,"costBasis":%v}],"targets":[{"assetClass":"us_equity","targetPct":0.5},{"assetClass":"bonds","targetPct":0.5}],"newContributions":%v}`, tc.stocks, tc.stocks, tc.bonds, tc.bonds, tc.deposit)
+			checkSpecialist(t, "portfolio-rebalance", q, func(r map[string]any) {
+				for field, want := range map[string]bool{"drift": tc.openingOutside, "post_contribution_drift": tc.finalOutside} {
+					for _, v := range r[field].([]any) {
+						if v.(map[string]any)["beyondBand"] != want {
+							t.Fatalf("%s: %v", field, v)
+						}
+					}
+				}
+				if r["needs_rebalancing"] != tc.finalOutside || len(r["trades"].([]any)) != tc.trades {
+					t.Fatal(r)
+				}
+			})
+		})
+	}
+}
