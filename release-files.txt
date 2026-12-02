@@ -9,6 +9,7 @@ THIRD-PARTY-NOTICES
 backtest.go
 backtest_test.go
 calculator.go
+calculator_decision_test.go
 cli/advanced_test.go
 cli/debt_service_test.go
 cli/developer_test.go

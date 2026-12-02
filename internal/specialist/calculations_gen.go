@@ -1706,7 +1706,10 @@ func (ctx *evaluation) debt_consolidation_calculator_analyzeDebtConsolidation(ar
 	_ = v_best
 	var v_reason value = undefined
 	_ = v_reason
-	if truth(equal(readProperty(v_best, "option"), "status_quo")) {
+	if !truth(method(builtin("Number"), "isFinite", readProperty(v_best, "cost"))) {
+		v_best = objectOf(entry{"option", "none"}, entry{"cost", nil})
+		v_reason = "None of the supplied options clears the balance with the entered payments."
+	} else if truth(equal(readProperty(v_best, "option"), "status_quo")) {
 		v_reason = "Staying the course is cheapest; consolidation fees/rates outweigh the interest saved."
 	} else {
 		var v_savedVs value = func() value {
