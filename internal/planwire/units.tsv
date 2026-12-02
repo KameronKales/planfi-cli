@@ -93,6 +93,7 @@ cashLadder.holdYears	number
 cashLadder.ibondFixedRate	number
 cashLadder.ibondPurchase	usd
 cashLadder.ibondSemiInflation	number
+cashLadder.otherDepositsAtBank	usd
 cashLadder.otherTaxableIncome	usd
 cashLadder.rungs	number
 cashLadder.stateFlatRate	number

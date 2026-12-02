@@ -13702,8 +13702,14 @@ func (ctx *evaluation) cash_ladder_analyzeCashLadder(arguments ...value) value {
 	_ = v_deferredBondInterest
 	var v_fdicInsured value = v_usesCds
 	_ = v_fdicInsured
-	if truth(v_fdicInsured) {
-		_ = method(v_assumptions, "push", "CDs are FDIC-insured up to $250,000 per depositor, per insured bank, per ownership category. Laddering across banks preserves coverage above that limit.")
+	var coverage value
+	if truth(v_usesCds) {
+		limit := number(get(ctx.tax_figures_getTaxFigure("fdic_standard_deposit_insurance_amount", v_ty), "value"))
+		principal := quotedCents(quotedCents(number(v_amountPerRung)) * number(v_rungs))
+		other := quotedCents(number(get(v_parsed, "otherDepositsAtBank")))
+		insured := min(principal, max(0, quotedCents(limit-other)))
+		coverage = objectOf(entry{"limit", limit}, entry{"cdPrincipal", principal}, entry{"otherDepositsAtBank", other}, entry{"insuredPrincipal", insured}, entry{"uninsuredPrincipal", quotedCents(principal - insured)})
+		method(v_assumptions, "push", "FDIC estimate assumes one depositor, one insured issuing bank and one ownership category. Other deposits use coverage first. Enter their balances including accrued interest. CD principal excludes future interest. Brokered CDs require eligible pass-through coverage at the issuing bank.")
 	}
 	return objectOf(entry{"vehicle", v_vehicle}, entry{"totalInvested", add(add(func() value {
 		if truth(v_usesCds) {
@@ -13720,7 +13726,7 @@ func (ctx *evaluation) cash_ladder_analyzeCashLadder(arguments ...value) value {
 			return v_eePurchase
 		}
 		return float64(0)
-	}())}, entry{"cdLadder", objectOf(entry{"rungs", v_cdRungs}, entry{"totalMaturityValue", v_totalMaturityValue}, entry{"blendedApy", v_blendedApy}, entry{"annualMaturingPrincipal", v_annualMaturingPrincipal})}, entry{"savingsBonds", objectOf(entry{"ibond", v_ibond}, entry{"ee", v_ee}, entry{"taxDeferralNote", v_taxDeferralNote})}, entry{"tax", objectOf(entry{"annualInterestApprox", v_annualInterestApprox}, entry{"federalTax", v_fed}, entry{"stateTaxSaved", v_stateTaxSaved}, entry{"marginalRate", v_marginal}, entry{"deferredBondInterest", v_deferredBondInterest})}, entry{"fdicInsured", v_fdicInsured}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_ty})
+	}())}, entry{"cdLadder", objectOf(entry{"rungs", v_cdRungs}, entry{"totalMaturityValue", v_totalMaturityValue}, entry{"blendedApy", v_blendedApy}, entry{"annualMaturingPrincipal", v_annualMaturingPrincipal})}, entry{"savingsBonds", objectOf(entry{"ibond", v_ibond}, entry{"ee", v_ee}, entry{"taxDeferralNote", v_taxDeferralNote})}, entry{"tax", objectOf(entry{"annualInterestApprox", v_annualInterestApprox}, entry{"federalTax", v_fed}, entry{"stateTaxSaved", v_stateTaxSaved}, entry{"marginalRate", v_marginal}, entry{"deferredBondInterest", v_deferredBondInterest})}, entry{"fdicInsured", v_fdicInsured}, entry{"fdicCoverage", coverage}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_ty})
 }
 
 // src/lib/college-aid-efc.ts — toFederalStatus

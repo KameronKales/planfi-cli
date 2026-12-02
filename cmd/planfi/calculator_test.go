@@ -448,3 +448,39 @@ func TestRebalanceFundsTargetsBeforeSelling(t *testing.T) {
 		})
 	}
 }
+
+func TestCashLadderFDICPrincipal(t *testing.T) {
+	for _, tc := range []struct {
+		vehicle                           string
+		principal, other, insured, excess int
+	}{{"cd", 50000, 0, 150000, 0}, {"cd", 100000, 0, 250000, 50000}, {"cd", 50000, 100000, 150000, 0}, {"mixed", 100000, 60000, 190000, 110000}, {"cd", 1000, 300000, 0, 3000}, {"ibond", 1000, 0, 0, 0}, {"ee", 1000, 0, 0, 0}} {
+		q := fmt.Sprintf(`{"vehicle":%q,"rungs":3,"amountPerRung":%d,"otherDepositsAtBank":%d,"ibondPurchase":1000,"eePurchase":2000}`, tc.vehicle, tc.principal, tc.other)
+		checkSpecialist(t, "cash-ladder", q, func(r map[string]any) {
+			if tc.vehicle == "ibond" || tc.vehicle == "ee" {
+				if r["fdicCoverage"] != nil || r["fdicInsured"] != false {
+					t.Fatal(r)
+				}
+				return
+			}
+			c := r["fdicCoverage"].(map[string]any)
+			if c["limit"] != float64(250000) || c["cdPrincipal"] != float64(3*tc.principal) || c["insuredPrincipal"] != float64(tc.insured) || c["uninsuredPrincipal"] != float64(tc.excess) || c["otherDepositsAtBank"] != float64(tc.other) || r["fdicInsured"] != true {
+				t.Fatal(r)
+			}
+		})
+	}
+	checkSpecialist(t, "cash-ladder", `{"rungs":3,"amountPerRung":10.11,"otherDepositsAtBank":249999.99}`, func(r map[string]any) {
+		c := r["fdicCoverage"].(map[string]any)
+		if c["insuredPrincipal"] != 0.01 || c["uninsuredPrincipal"] != 30.32 {
+			t.Fatal(c)
+		}
+	})
+	q := `{"otherDepositsAtBank":-1}`
+	if _, err := (engine.History{}).Calculate("cash-ladder", json.RawMessage(q)); err == nil || !strings.Contains(err.Error(), "otherDepositsAtBank") {
+		t.Fatal(err)
+	}
+	out, err := isolatedCLI(t).call(q, "--json", "invest", "calculate", "cash-ladder", "-")
+	var e envelope
+	if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.Error == nil || e.Error.Path != "otherDepositsAtBank" {
+		t.Fatal(out, err)
+	}
+}

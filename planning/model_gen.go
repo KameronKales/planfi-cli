@@ -316,6 +316,7 @@ type CashLadder struct {
 	Vehicle                    *CashLadderVehicleKind `json:"vehicle,omitempty"`
 	Rungs                      *Integer               `json:"rungs,omitempty"`
 	AmountPerRung              *USD                   `json:"amountPerRung,omitempty"`
+	OtherDepositsAtBank        *USD                   `json:"otherDepositsAtBank,omitempty"`
 	CdAPY                      *float64               `json:"cdApy,omitempty"`
 	APYSchedule                []float64              `json:"apySchedule,omitzero"`
 	CdType                     *CashLadderCdTypeKind  `json:"cdType,omitempty"`
