@@ -471,3 +471,20 @@ planfi invest accounts performance period.json
 For the period request, supply `{"accountIds":["birch"],"from":"2025-12-31","through":"2026-02-28"}`. An account opens with $1,000, closes January at $1,100, receives $500 on February 1 and closes February at $1,760. Investment gain is $1,760 − $1,000 − $500 = $260. Linking January's 10% and February's 10% gives a cumulative 21%. Moves between selected accounts cancel for the household and remain visible for each account.
 
 The reporting interval begins after the opening statement close and includes the ending close. Deposits and owned-account transfers occur at the opening of their posted date, external withdrawals at close. Exact returns require the preceding close for an opening flow and the same-day close for a closing withdrawal, for every account in the selection. The result explains missing valuations or nonpositive invested capital. Dollar gain remains measurable when both endpoint values and flows are known.
+
+
+### Fund remaining retirement spending from named IRAs
+
+Run `planfi ops forecast < examples/withdrawal-order.json`. The sample opens January 2026 with a $10,000 fully pretax traditional IRA, a $2,500 qualified Roth IRA and $1,000 monthly spending. It assumes zero return, cash, brokerage, other income and federal tax on these distributions. `householdRmd.withdrawalOrder` lists sources by account ID, owner ID and owner birth date, with the owner's first Roth contribution tax year on Roth sources.
+
+| Policy | January | February | March | Ending traditional | Ending Roth |
+| --- | --- | --- | --- | ---: | ---: |
+| Roth then traditional | $1,000 Roth | $1,000 Roth | $500 Roth + $500 traditional | $9,500 | $0 |
+| Traditional then Roth | $1,000 traditional | $1,000 traditional | $1,000 traditional | $7,000 | $2,500 |
+| No election or scheduled draws | $1,000 unmet | $1,000 unmet | $1,000 unmet | $10,000 | $2,500 |
+
+Reverse the array to compare choices. The monthly `rmd.orderedDraws` array shows the gross, federal tax and net spending cash from each chosen account. `retirementSpending.unmet` carries the residual when their balances run out. Scheduled distributions (including required minimums), applicable income, permitted brokerage withdrawals and accessible cash fund the household first. A traditional draw is grossed up to cover its incremental federal tax in the shared filing unit. Additional distributions count toward outstanding required minimums and change the following year's December-balance calculation.
+
+The election supports named owner-held traditional IRAs with zero nondeductible basis and qualified Roth IRAs. Each selected owner must be at least 59½ on January 1 of the opening year. Roth owners must have completed the five-tax-year holding period by then. The command validates account ownership and these qualifications. Traditional basis recovery and early-distribution exceptions remain available only through their separately documented modeling paths. [IRS Publication 590-B](https://www.irs.gov/publications/p590b)
+
+To reproduce both example orders with independent monthly optimization, install `scipy==1.17.0` and run `python3 scripts/check-withdrawal-order-reference.py /path/to/planfi`. This comparison covers spending and account balances under the sample's zero-tax assumptions.

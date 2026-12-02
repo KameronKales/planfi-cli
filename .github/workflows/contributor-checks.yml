@@ -52,6 +52,11 @@ jobs:
           python3 scripts/test-conformance-gate.py "$RUNNER_TEMP/planfi"
       - name: Reproduce peer decision benchmarks
         run: python3 examples/benchmarks/verify.py "$RUNNER_TEMP/planfi"
+      - name: Check named IRA withdrawal order with an independent optimizer
+        run: |
+          python3 -m venv "$RUNNER_TEMP/withdrawal-reference"
+          "$RUNNER_TEMP/withdrawal-reference/bin/pip" install scipy==1.17.0
+          "$RUNNER_TEMP/withdrawal-reference/bin/python" scripts/check-withdrawal-order-reference.py "$RUNNER_TEMP/planfi"
       - name: Preserve decision-level conformance evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

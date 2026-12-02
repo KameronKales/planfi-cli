@@ -1,0 +1,85 @@
+{
+  "plan": {
+    "age": 65,
+    "retirementAge": 65,
+    "years": 3,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "12000.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "single",
+      "otherOrdinaryIncome": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "accounts": [
+        {
+          "birthYear": 1961,
+          "annualReturn": 0,
+          "priorDecemberBalance": {
+            "currency": "USD",
+            "amount": "10000.00"
+          },
+          "ownerId": "Juniper",
+          "id": "traditional",
+          "openingNondeductibleBasis": {
+            "currency": "USD",
+            "amount": "0"
+          }
+        }
+      ],
+      "rothAccounts": [
+        {
+          "id": "roth",
+          "ownerId": "Juniper",
+          "openingBalance": {
+            "currency": "USD",
+            "amount": "2500.00"
+          },
+          "annualReturn": 0
+        }
+      ],
+      "withdrawalOrder": [
+        {
+          "accountId": "roth",
+          "ownerId": "Juniper",
+          "ownerBirthDate": "1961-01-01",
+          "firstRothContributionYear": 2015
+        },
+        {
+          "accountId": "traditional",
+          "ownerId": "Juniper",
+          "ownerBirthDate": "1961-01-01"
+        }
+      ]
+    }
+  },
+  "months": 3
+}

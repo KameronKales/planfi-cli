@@ -8535,7 +8535,8 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 	_ = v_debtExtraPayments
 	requiredSpending := make([]float64, int(number(v_periods))+1)
 	benefitMonths := ctx.householdBenefits(v_input, len(requiredSpending)-1)
-	iraMonths := ctx.householdIRAs(v_input, len(requiredSpending)-1, benefitMonths)
+	orderedNeeds, _ := argument(arguments, 8).([]float64)
+	iraMonths := ctx.householdIRAs(v_input, len(requiredSpending)-1, benefitMonths, orderedNeeds)
 	policyGaps := make([]float64, len(requiredSpending))
 	care := make([]projection.CareFunding, len(requiredSpending))
 	retiredShares := make([]float64, len(requiredSpending))
@@ -11832,7 +11833,7 @@ func (ctx *evaluation) tax_advantaged_calculations_projectContributionsByTreatme
 }
 
 // src/lib/shared-model.ts — NetWorthCalculator_calculateNetWorth
-func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(arguments ...value) value {
+func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing bool, arguments ...value) value {
 	var v_input value = argument(arguments, 0)
 	_ = v_input
 	var v_monthly value = argument(arguments, 1)
@@ -11849,6 +11850,9 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 	_ = v_includeBacktesting
 	if isUndefined(v_includeBacktesting) {
 		v_includeBacktesting = true
+	}
+	if sizing {
+		v_includeBacktesting = false
 	}
 	rates := stockReturns(v_input)
 	monthlyOutput := truth(v_monthly)
@@ -11923,7 +11927,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 			purchaseItems, _ := plain(get(get(v_input, "familyGoals"), "lifestyleGoals")).([]any)
 			homeGrowth := number(coalesce(get(get(get(v_input, "realEstate"), float64(0)), "annualAppreciationRate"), func() value { return .03 }))
 			purchases := projection.NewPurchases(purchaseItems, number(call(ctx.household_calculations_getEffectiveAge, v_input)), homeGrowth)
-			var _unpack117 value = ctx.shared_model_NetWorthCalculator_calculateAllStockValues(v_input, v_periods, v_monthly, v_lumpSumsByYear, v_goalEventsByYear, readProperty(v_transfers, "toBrokerage"), purchases, readProperty(v_transfers, "fromRentalCash"))
+			var _unpack117 value = ctx.shared_model_NetWorthCalculator_calculateAllStockValues(v_input, v_periods, v_monthly, v_lumpSumsByYear, v_goalEventsByYear, readProperty(v_transfers, "toBrokerage"), purchases, readProperty(v_transfers, "fromRentalCash"), orderedNeeds)
 			_ = _unpack117
 			var v_stockValues value = get(_unpack117, "stockValues")
 			_ = v_stockValues
@@ -12703,7 +12707,14 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 					_ = v_retirementCashDraw
 					v_accumulatedRetirementCashDraws = add(v_accumulatedRetirementCashDraws, v_retirementCashDraw)
 					var v_unfundedRetirementSpending value = policyGaps[int(number(v_i))] + number(sub(readProperty(v_retirementCashNeeds, v_i), v_retirementCashDraw))
-					_ = v_unfundedRetirementSpending
+					if orderedNeeds != nil {
+						index := int(number(v_i))
+						residual := quotedCents(max(0, number(v_unfundedRetirementSpending)))
+						if observed != nil {
+							observed[index] = residual
+						}
+						v_unfundedRetirementSpending = max(0, quotedCents(residual-ira.orderedNet))
+					}
 					var v_cashValue value = sub(sub(v_availableCash, v_taxPayment), v_retirementCashDraw)
 					_ = v_cashValue
 					monthIndex := int(number(v_i))
@@ -13038,7 +13049,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 					v_previousNetWorth = v_totalNetWorth
 				}
 			}
-			if ctx.PurchaseEvidence != nil {
+			if !sizing && ctx.PurchaseEvidence != nil {
 				ctx.PurchaseEvidence(purchases)
 			}
 			return completion{true, objectOf(entry{"success", true}, entry{"data", objectOf(entry{"summary", v_summary}, entry{"monthly", monthlyOutput}, entry{"months", requestedMonths}, entry{"input", v_input}, entry{"metadata", objectOf(entry{"totalYears", readProperty(v_input, "years")}, entry{"finalNetWorth", or(optionalValue(readProperty(v_summary, sub(readProperty(v_summary, "length"), float64(1))), func(_chain191 value) value { return readProperty(_chain191, "totalNetWorth") }), func() value { return "$0" })}, entry{"fireYear", v_fireYear}, entry{"fireAge", v_fireAge}, entry{"contributionsByTreatment", func() value {

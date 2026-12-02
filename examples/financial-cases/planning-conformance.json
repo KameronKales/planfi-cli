@@ -3412,6 +3412,245 @@
       ]
     },
     {
+      "id": "named-retirement-withdrawal-order",
+      "kind": "household_policy",
+      "edition": "2026 fully qualified IRA owner",
+      "scope": "Explicit spending order after other spending funds, fully pretax traditional IRA and qualified Roth IRA.",
+      "authority": [
+        "IRS Publication 590-B: https://www.irs.gov/publications/p590b",
+        "Independent linear-program oracle: scripts/check-withdrawal-order-reference.py",
+        "Boldin withdrawal order: https://help.boldin.com/en/articles/5890649-planner-operations-withdrawal-order"
+      ],
+      "assumptions": "January opening, zero growth, $1,000 monthly spending, $10,000 traditional IRA, $2,500 qualified Roth.",
+      "units": "Nominal USD and cents.",
+      "derivation": "First and second months draw $1,000 from Roth. Month three exhausts its final $500 and takes $500 from traditional. Reverse order takes $3,000 from traditional. At a 12% rate, $1,136.36 nets $1,000.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 65,
+          "retirementAge": 65,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "12000.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "accounts": [
+              {
+                "birthYear": 1961,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "10000.00"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "2500.00"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "withdrawalOrder": [
+              {
+                "accountId": "roth",
+                "ownerId": "Juniper",
+                "ownerBirthDate": "1961-01-01",
+                "firstRothContributionYear": 2015
+              },
+              {
+                "accountId": "traditional",
+                "ownerId": "Juniper",
+                "ownerBirthDate": "1961-01-01"
+              }
+            ],
+            "withdrawals": {
+              "startYear": 2026,
+              "endYear": 2026,
+              "annualGrossTarget": {
+                "currency": "USD",
+                "amount": "6000.00"
+              }
+            }
+          }
+        },
+        "months": 3
+      },
+      "cases": [
+        {
+          "id": "roth-first",
+          "changes": {},
+          "expected": {
+            "/3/rmd/accountBalance/amount": "9500.00",
+            "/3/rmd/rothAccounts/0/balance/amount": "0.00",
+            "/3/retirementSpending/unmet/amount": "0.00",
+            "/1/rmd/orderedDraws/0/net/amount": "1000.00",
+            "/3/rmd/orderedDraws/0/net/amount": "500.00",
+            "/3/rmd/orderedDraws/1/net/amount": "500.00"
+          },
+          "omit": [
+            "/plan/householdRmd/withdrawals"
+          ]
+        },
+        {
+          "id": "traditional-first",
+          "changes": {
+            "/plan/householdRmd/withdrawalOrder": [
+              {
+                "accountId": "traditional",
+                "ownerId": "Juniper",
+                "ownerBirthDate": "1961-01-01"
+              },
+              {
+                "accountId": "roth",
+                "ownerId": "Juniper",
+                "ownerBirthDate": "1961-01-01",
+                "firstRothContributionYear": 2015
+              }
+            ]
+          },
+          "expected": {
+            "/3/rmd/accountBalance/amount": "7000.00",
+            "/3/rmd/rothAccounts/0/balance/amount": "2500.00",
+            "/3/retirementSpending/unmet/amount": "0.00",
+            "/3/rmd/orderedDraws/0/net/amount": "1000.00"
+          },
+          "omit": [
+            "/plan/householdRmd/withdrawals"
+          ]
+        },
+        {
+          "id": "opening-cash-first",
+          "changes": {
+            "/plan/cash/initialValue": {
+              "currency": "USD",
+              "amount": "2200.00"
+            }
+          },
+          "expected": {
+            "/3/rmd/accountBalance/amount": "10000.00",
+            "/3/rmd/rothAccounts/0/balance/amount": "1700.00",
+            "/3/retirementSpending/unmet/amount": "0.00",
+            "/2/rmd/orderedDraws/0/net/amount": "0.00",
+            "/3/rmd/orderedDraws/0/net/amount": "800.00"
+          },
+          "omit": [
+            "/plan/householdRmd/withdrawals"
+          ]
+        },
+        {
+          "id": "shortfall",
+          "changes": {
+            "/plan/householdRmd/accounts/0/priorDecemberBalance": {
+              "currency": "USD",
+              "amount": "250.00"
+            },
+            "/plan/householdRmd/rothAccounts/0/openingBalance": {
+              "currency": "USD",
+              "amount": "500.00"
+            }
+          },
+          "expected": {
+            "/3/rmd/accountBalance/amount": "0.00",
+            "/3/rmd/rothAccounts/0/balance/amount": "0.00",
+            "/3/retirementSpending/unmet/amount": "1000.00",
+            "/1/retirementSpending/unmet/amount": "250.00",
+            "/1/rmd/orderedDraws/1/net/amount": "250.00"
+          },
+          "omit": [
+            "/plan/householdRmd/withdrawals"
+          ]
+        },
+        {
+          "id": "gross-up",
+          "changes": {
+            "/plan/householdRmd/withdrawalOrder": [
+              {
+                "accountId": "traditional",
+                "ownerId": "Juniper",
+                "ownerBirthDate": "1961-01-01"
+              },
+              {
+                "accountId": "roth",
+                "ownerId": "Juniper",
+                "ownerBirthDate": "1961-01-01",
+                "firstRothContributionYear": 2015
+              }
+            ],
+            "/plan/householdRmd/otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "40000.00"
+            }
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/gross/amount": "1136.36",
+            "/1/rmd/orderedDraws/0/federalTax/amount": "136.36",
+            "/1/rmd/orderedDraws/0/net/amount": "1000.00",
+            "/1/retirementSpending/unmet/amount": "0.00"
+          },
+          "omit": [
+            "/plan/householdRmd/withdrawals"
+          ]
+        },
+        {
+          "id": "scheduled-distribution-credits-spending",
+          "changes": {},
+          "expected": {
+            "/3/rmd/accountBalance/amount": "8500.00",
+            "/3/rmd/rothAccounts/0/balance/amount": "1000.00",
+            "/3/retirementSpending/unmet/amount": "0.00",
+            "/1/rmd/orderedDraws/0/net/amount": "500.00",
+            "/1/rmd/orderedDraws/1/net/amount": "0.00"
+          }
+        }
+      ]
+    },
+    {
       "id": "household-taxable-social-security",
       "kind": "statute",
       "edition": "US federal 2026, single and married-joint",

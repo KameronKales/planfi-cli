@@ -41,6 +41,8 @@ type ordinaryIncomeMonth struct {
 }
 
 type iraMonth struct {
+	ordered                                                                                  []orderedDraw
+	orderedNet                                                                               float64
 	ss                                                                                       socialSecurityMonth
 	income                                                                                   ordinaryIncomeMonth
 	roth                                                                                     []rothBalance
@@ -122,7 +124,7 @@ func (s seniorTax) deduction(distributed float64) float64 {
 	return float64(s.eligible) * (s.aged + max(0, s.enhanced-reduction))
 }
 
-func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitMonth) []iraMonth {
+func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitMonth, orderedNeeds []float64) []iraMonth {
 	cfg := get(plan, "householdRmd")
 	if !truth(cfg) {
 		return nil
@@ -138,6 +140,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 	events := coalesce(get(plan, "lifeEvents"), func() value { return arrayOf() })
 	accounts := make([]iraAccount, len(inputs))
 	requestedMonths := months
+	order := orderedSources(cfg)
 	var owners []string
 	openingBasis := map[string]float64{}
 	for _, input := range inputs {
@@ -147,12 +150,16 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 			openingBasis[owner] = number(amount)
 		}
 	}
-	if len(owners) > 0 {
+	annualBasis := len(owners) > 0 && len(order) == 0
+	if annualBasis {
 		months = ((months + 11) / 12) * 12
 	}
 	rows := make([]iraMonth, months+1)
 	for _, owner := range owners {
 		rows[0].basis = append(rows[0].basis, basisMonth{owner: owner, remaining: openingBasis[owner]})
+	}
+	for _, source := range order {
+		rows[0].ordered = append(rows[0].ordered, orderedDraw{orderedSource: source})
 	}
 	rows[0].calendarYear = firstYear
 	rows[0].accounts = make([]iraAccountMonth, len(inputs))
@@ -401,11 +408,11 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 				row.balance += a.balance
 			}
 		}
-		if len(owners) > 0 && month != 12 {
+		if annualBasis && month != 12 {
 			continue
 		}
 		start := m
-		if len(owners) > 0 {
+		if annualBasis {
 			start = m - 11
 			reconcileIRABasis(rows[start:m+1], inputs, owners, openingBasis)
 		}
@@ -437,6 +444,12 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 					b.cashChange = quotedCents(b.cashChange - taxChange)
 					benefits[index].cashChange = quotedCents(benefits[index].cashChange - taxChange)
 					taxYTD = total
+				}
+			}
+			if len(order) > 0 && index < len(orderedNeeds) {
+				flow.drawOrdered(orderedNeeds[index], order, accounts, tax, &distributedYTD, &taxYTD, baseTax, month)
+				if len(owners) > 0 {
+					reconcileIRABasis(rows[index:index+1], inputs, owners, openingBasis)
 				}
 			}
 			if flow.ss.elected {
@@ -550,6 +563,7 @@ func (r *iraMonth) drawProRata(accounts []iraAccount, target float64) {
 }
 
 func (r iraMonth) writeForecast(row *object, period []iraMonth) {
+	r.writeOrderedForecast(row, period)
 	set(row, "rmdTaxTreatment", r.taxTreatment)
 	numeric := get(row, "_num").(*object)
 	if r.income.basis != "" || r.income.paid != 0 || r.income.unpaid != 0 {
@@ -595,7 +609,7 @@ func (r iraMonth) writeForecast(row *object, period []iraMonth) {
 	set(numeric, "rmdEmployeeContribution", r.employee)
 	set(numeric, "rmdEmployerContribution", r.employer)
 	set(numeric, "rmdFederalTax", r.tax)
-	set(numeric, "rmdSpending", r.spending)
+	set(numeric, "rmdSpending", quotedCents(r.spending+r.orderedNet))
 	set(numeric, "rmdCashDeposit", r.deposit)
 	// For annual reports, owner balances are December closes and flows are
 	// annual totals, just like the household numeric series.

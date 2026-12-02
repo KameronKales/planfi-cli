@@ -354,6 +354,8 @@ Run `python3 examples/dated_household.py ./planfi` with a development build whos
 
 Call `Household.InvestmentValuations(ctx, id)` or `ops investment-valuations` for every retained statement revision. `Household.SaveInvestmentFlow` / `ops save-investment-flow` takes a stable ID, date, positive USD amount and source and/or destination account ID. For example, record `{"id":"feb-deposit","date":"2026-02-01","toAccount":"birch","amount":{"currency":"USD","amount":"500.00"}}`. `Household.PortfolioPerformance` / `ops portfolio-performance` takes `accountIds`, `from` and `through`. Its household and account reports distinguish known USD gain from an unavailable cumulative return. See the [worked example and flow conventions](invest.md#how-much-of-my-balance-growth-came-from-investing).
 
+The named IRA example uses `planfi ops forecast < examples/withdrawal-order.json`. Inspect each month’s `rmd.orderedDraws` and `retirementSpending.unmet`; saved household forecasts and offline receipts preserve the same account order and posted cash.
+
 ## Split a bank purchase or record a refund
 
 In a development build, download [the invented split/refund request](../examples/split-refund.json). On a fresh household with $1,000 of opening cash on January 1, 2024, it imports $200 of wages, one $75.50 purchase and a $10 food refund. The statement closes at $1,134.50. Grouping the purchase by purpose leaves $40 net food and $25.50 household spending.

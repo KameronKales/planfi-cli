@@ -759,6 +759,9 @@ func validateHouseholdRMD(rmd, plan map[string]any, rawCash any, path string) er
 		seen[id] = true
 		destOwners[id] = owner
 	}
+	if err := validateWithdrawalOrder(rmd, path, sourceOwners, destOwners, ownerBirth); err != nil {
+		return err
+	}
 	transfers, _ := rmd["conversions"].([]any)
 	for i, raw := range transfers {
 		a := raw.(map[string]any)
