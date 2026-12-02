@@ -68,3 +68,4 @@ __pycache__/
 
 !/examples/category-envelopes.json
 !/examples/medicare-premium-lookback.json
+!/examples/workplace-state-move.json

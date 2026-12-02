@@ -1247,9 +1247,10 @@ const (
 )
 
 type HouseholdBenefits struct {
-	FirstCalendarYear    Integer          `json:"firstCalendarYear"`
-	OrdinaryMarginalRate *float64         `json:"ordinaryMarginalRate,omitempty"`
-	Accounts             []BenefitAccount `json:"accounts"`
+	FirstCalendarYear    Integer                    `json:"firstCalendarYear"`
+	OrdinaryMarginalRate *float64                   `json:"ordinaryMarginalRate,omitempty"`
+	Accounts             []BenefitAccount           `json:"accounts"`
+	StateTax             *WorkplaceStateTaxElection `json:"stateTax,omitempty"`
 }
 
 type HouseholdBenefitsAccountsEmploymentKind string
@@ -1271,6 +1272,12 @@ type HouseholdBenefitsAccountsKindKind string
 const (
 	HouseholdBenefitsAccountsKindKind401K HouseholdBenefitsAccountsKindKind = "401k"
 	HouseholdBenefitsAccountsKindKindHSA  HouseholdBenefitsAccountsKindKind = "hsa"
+)
+
+type HouseholdBenefitsStateTaxAssumptionsKind string
+
+const (
+	HouseholdBenefitsStateTaxAssumptionsKindZeroBasisExemptionsUsedBelowSurtax HouseholdBenefitsStateTaxAssumptionsKind = "zero_basis_exemptions_used_below_surtax"
 )
 
 type HouseholdCashFlow struct {
@@ -2390,4 +2397,23 @@ type VehicleGoal struct {
 	AnnualInsuranceMaintenance *USD     `json:"annualInsuranceMaintenance,omitempty"`
 	TradeInValue               *USD     `json:"tradeInValue,omitempty"`
 	DepreciationRate           *float64 `json:"depreciationRate,omitempty"`
+}
+
+type WorkplaceResidenceState string
+
+const (
+	WorkplaceResidenceStateMA WorkplaceResidenceState = "MA"
+	WorkplaceResidenceStateFL WorkplaceResidenceState = "FL"
+)
+
+type WorkplaceResidencyMove struct {
+	Date string                  `json:"date"`
+	To   WorkplaceResidenceState `json:"to"`
+}
+
+type WorkplaceStateTaxElection struct {
+	OpeningState         WorkplaceResidenceState                  `json:"openingState"`
+	Move                 *WorkplaceResidencyMove                  `json:"move,omitempty"`
+	PrivatePretax401KIds []string                                 `json:"privatePretax401kIds"`
+	Assumptions          HouseholdBenefitsStateTaxAssumptionsKind `json:"assumptions"`
 }

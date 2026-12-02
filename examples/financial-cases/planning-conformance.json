@@ -5270,6 +5270,198 @@
           }
         }
       ]
+    },
+    {
+      "id": "part-year-private-retirement",
+      "kind": "statute",
+      "edition": "2026 MA and FL residency and private pension taxation",
+      "scope": "Named fully pretax private employer 401(k); month-end posting, zero Massachusetts basis, exemptions absorbed, below surtax",
+      "authority": [
+        "https://www.mass.gov/info-details/tax-treatment-of-pensions",
+        "https://www.mass.gov/info-details/tax-rates",
+        "https://uscode.house.gov/us/usc/t4/s114/",
+        "https://floridarevenue.com/faq/Pages/FAQDetails.aspx?FAQID=1466"
+      ],
+      "assumptions": "Domicile changes at the beginning of the specified date. No other state liability or credits. Federal distributions taxed at the same assumed 22% marginal rate for all variants.",
+      "units": "USD; round cumulative state liability to cents",
+      "derivation": "June $2,000 plus August $18,000. With MA tax of 5% and Florida individual tax of zero, staying in MA costs $1,000. Moving July 1 costs $100. Living in FL all year costs zero. Federal tax stays $440 + $3,960 = $4,400. Initial cash $250 plus payouts less federal tax gives $15,850 before state tax.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 66,
+          "retirementAge": 65,
+          "years": 1,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "250"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdBenefits": {
+            "firstCalendarYear": 2026,
+            "ordinaryMarginalRate": 0.22,
+            "accounts": [
+              {
+                "id": "previous-employer",
+                "kind": "401k",
+                "ownerId": "Juniper",
+                "birthDate": "1960-02-01",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "50000"
+                },
+                "annualReturn": 0,
+                "employer": "Pine Works",
+                "employment": "former",
+                "events": [
+                  {
+                    "year": 2026,
+                    "month": 6,
+                    "otherWithdrawal": {
+                      "currency": "USD",
+                      "amount": "2000"
+                    }
+                  },
+                  {
+                    "year": 2026,
+                    "month": 8,
+                    "otherWithdrawal": {
+                      "currency": "USD",
+                      "amount": "18000"
+                    }
+                  }
+                ]
+              }
+            ],
+            "stateTax": {
+              "openingState": "MA",
+              "move": {
+                "date": "2026-07-01",
+                "to": "FL"
+              },
+              "privatePretax401kIds": [
+                "previous-employer"
+              ],
+              "assumptions": "zero_basis_exemptions_used_below_surtax"
+            }
+          }
+        },
+        "months": 12
+      },
+      "cases": [
+        {
+          "id": "move-july",
+          "changes": {},
+          "expected": {
+            "/6/workplaceStateTax/payments/0/tax/amount": "100.00",
+            "/8/workplaceStateTax/payments/0/tax/amount": "0.00",
+            "/6/benefits/accounts/0/tax/amount": "440.00",
+            "/8/benefits/accounts/0/tax/amount": "3960.00",
+            "/12/cash/amount": "15750.00",
+            "/12/netWorth/amount": "45750.00"
+          }
+        },
+        {
+          "id": "remain-ma",
+          "changes": {},
+          "expected": {
+            "/6/workplaceStateTax/payments/0/tax/amount": "100.00",
+            "/8/workplaceStateTax/payments/0/tax/amount": "900.00",
+            "/6/benefits/accounts/0/tax/amount": "440.00",
+            "/8/benefits/accounts/0/tax/amount": "3960.00",
+            "/12/cash/amount": "14850.00",
+            "/12/netWorth/amount": "44850.00"
+          },
+          "omit": [
+            "/plan/householdBenefits/stateTax/move"
+          ]
+        },
+        {
+          "id": "remain-fl",
+          "changes": {
+            "/plan/householdBenefits/stateTax/openingState": "FL"
+          },
+          "expected": {
+            "/6/workplaceStateTax/payments/0/tax/amount": "0.00",
+            "/8/workplaceStateTax/payments/0/tax/amount": "0.00",
+            "/6/benefits/accounts/0/tax/amount": "440.00",
+            "/8/benefits/accounts/0/tax/amount": "3960.00",
+            "/12/cash/amount": "15850.00",
+            "/12/netWorth/amount": "45850.00"
+          },
+          "omit": [
+            "/plan/householdBenefits/stateTax/move"
+          ]
+        },
+        {
+          "id": "move-june-30",
+          "changes": {
+            "/plan/householdBenefits/stateTax/move/date": "2026-06-30"
+          },
+          "expected": {
+            "/6/workplaceStateTax/payments/0/tax/amount": "0.00",
+            "/8/workplaceStateTax/payments/0/tax/amount": "0.00",
+            "/6/benefits/accounts/0/tax/amount": "440.00",
+            "/8/benefits/accounts/0/tax/amount": "3960.00",
+            "/12/cash/amount": "15850.00",
+            "/12/netWorth/amount": "45850.00"
+          }
+        },
+        {
+          "id": "move-august-31",
+          "changes": {
+            "/plan/householdBenefits/stateTax/move/date": "2026-08-31"
+          },
+          "expected": {
+            "/6/workplaceStateTax/payments/0/tax/amount": "100.00",
+            "/8/workplaceStateTax/payments/0/tax/amount": "0.00",
+            "/6/benefits/accounts/0/tax/amount": "440.00",
+            "/8/benefits/accounts/0/tax/amount": "3960.00",
+            "/12/cash/amount": "15750.00",
+            "/12/netWorth/amount": "45750.00"
+          }
+        },
+        {
+          "id": "move-september-first",
+          "changes": {
+            "/plan/householdBenefits/stateTax/move/date": "2026-09-01"
+          },
+          "expected": {
+            "/6/workplaceStateTax/payments/0/tax/amount": "100.00",
+            "/8/workplaceStateTax/payments/0/tax/amount": "900.00",
+            "/6/benefits/accounts/0/tax/amount": "440.00",
+            "/8/benefits/accounts/0/tax/amount": "3960.00",
+            "/12/cash/amount": "14850.00",
+            "/12/netWorth/amount": "44850.00"
+          }
+        }
+      ]
     }
   ]
 }
