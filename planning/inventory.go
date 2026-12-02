@@ -19,9 +19,13 @@ import (
 
 // InvestmentHolding is one statement line's market value on its account's AsOf date.
 type InvestmentHolding struct {
-	Name   string `json:"name"`
-	Symbol string `json:"symbol,omitempty"`
-	Value  USD    `json:"value"`
+	Name                string                            `json:"name"`
+	Symbol              string                            `json:"symbol,omitempty"`
+	Value               USD                               `json:"value"`
+	AssetClass          RebalancingHoldingsAssetClassKind `json:"assetClass,omitempty"`
+	CostBasis           *USD                              `json:"costBasis,omitempty"`
+	Term                string                            `json:"term,omitempty"`
+	RecentPurchaseDates []string                          `json:"recentPurchaseDates,omitempty"`
 }
 
 func (h *InvestmentHolding) UnmarshalJSON(raw []byte) error {
@@ -149,6 +153,9 @@ func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDet
 		}
 		if h.Symbol != "" && !inventoryLabel(h.Symbol) {
 			return result, atItem("holdings", i, contractjson.At("symbol", errors.New("supply a symbol without surrounding whitespace or control characters")))
+		}
+		if err := validateStatementLot(h); err != nil {
+			return result, atItem("holdings", i, err)
 		}
 		if h.Value.cents < 0 {
 			return result, atItem("holdings", i, contractjson.At("value", errors.New("supply a nonnegative holding value")))

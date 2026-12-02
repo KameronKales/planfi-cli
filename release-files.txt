@@ -114,6 +114,7 @@ examples/household-benefits.json
 examples/household-rmd.json
 examples/roth-posting.json
 examples/baseline-income-tax.json
+examples/rebalance-inventory.json
 examples/investment-account.json
 examples/investment-target.json
 examples/one-year-stock-loss.json
@@ -290,6 +291,8 @@ planning/funding_test.go
 planning/household.go
 planning/household_benefits_test.go
 planning/inventory.go
+planning/inventory_rebalance.go
+planning/inventory_rebalance_test.go
 planning/portfolio_performance.go
 planning/portfolio_performance_test.go
 planning/inventory_forecast.go

@@ -339,6 +339,8 @@ Get the packaged [account request](../examples/investment-account.json) using `p
 
 The development `forecast-with-accounts` operation accepts an optional `expectedRevisions` map from selected inventory ID to required revision. It can supply known prior-December balances for distinct modeled workplace plans and HSAs. The public Go call is `Household.ForecastWithAccounts`. The [account guide](invest.md#project-workplace-accounts-and-medical-savings) includes a complete plan, mapping and expected results.
 
+`Household.RebalanceWithAccounts(ctx, request)` and `ops rebalance-with-accounts` preview trades from the same snapshot of selected inventory accounts. Read `sources`, followed by `proposal.allocation` and `proposal.trades`. An incomplete position breakdown returns `missing` and omits the proposal. [Runnable example and account fields](accounts.md#rebalance-the-accounts-on-your-statements).
+
 
 ### Capture selected accounts and Budget cash together
 

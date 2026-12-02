@@ -1,0 +1,91 @@
+{
+  "accounts": [
+    {
+      "id": "finch-ira",
+      "name": "Finch Ira",
+      "institution": "Juniper Custody",
+      "kind": "traditional-ira",
+      "owners": [
+        "Finch"
+      ],
+      "asOf": "2026-01-31",
+      "balance": {
+        "status": "known",
+        "value": {
+          "currency": "USD",
+          "amount": "8000.00"
+        }
+      },
+      "holdings": [
+        {
+          "name": "US stock fund",
+          "symbol": "STOCK",
+          "assetClass": "us_equity",
+          "value": {
+            "currency": "USD",
+            "amount": "8000.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "finch-bonds",
+      "name": "Finch Bonds",
+      "institution": "Juniper Custody",
+      "kind": "brokerage",
+      "owners": [
+        "Finch"
+      ],
+      "asOf": "2026-01-31",
+      "balance": {
+        "status": "known",
+        "value": {
+          "currency": "USD",
+          "amount": "2000.00"
+        }
+      },
+      "holdings": [
+        {
+          "name": "Bond fund",
+          "symbol": "BOND",
+          "assetClass": "bonds",
+          "value": {
+            "currency": "USD",
+            "amount": "2000.00"
+          },
+          "costBasis": {
+            "currency": "USD",
+            "amount": "1800.00"
+          },
+          "term": "long"
+        }
+      ]
+    }
+  ],
+  "preview": {
+    "accountIds": [
+      "finch-ira",
+      "finch-bonds"
+    ],
+    "expectedRevisions": {
+      "finch-ira": 1,
+      "finch-bonds": 1
+    },
+    "targets": [
+      {
+        "assetClass": "us_equity",
+        "targetPct": 0.5
+      },
+      {
+        "assetClass": "bonds",
+        "targetPct": 0.5
+      }
+    ],
+    "filingStatus": "single",
+    "ordinaryTaxableIncome": {
+      "currency": "USD",
+      "amount": "60000.00"
+    },
+    "taxYear": 2026
+  }
+}

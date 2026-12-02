@@ -57,4 +57,5 @@ __pycache__/
 !/examples/owned-transfer-checking.json
 !/examples/owned-transfer-savings.json
 !/examples/household-benefits.json
+!examples/rebalance-inventory.json
 !/examples/social-security-tax.json

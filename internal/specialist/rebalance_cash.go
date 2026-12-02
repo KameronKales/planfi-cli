@@ -57,6 +57,16 @@ type rebalanceCash struct {
 	available map[string]float64
 }
 
+// The trade list reports whole dollars. If rounding a sale would oversell the
+// lot, keep the fractional dollar in the source holding.
+func saleWithinHolding(wanted, available float64) float64 {
+	amount := min(wanted, available)
+	if math.Round(amount) > available {
+		return math.Floor(available)
+	}
+	return amount
+}
+
 func proceedsFromTrades(trades value) rebalanceCash {
 	cash := rebalanceCash{available: map[string]float64{}}
 	for _, trade := range elements(trades) {

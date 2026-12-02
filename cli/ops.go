@@ -35,6 +35,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   investment-valuations       Read retained statement revisions and corrections for one named account.
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
   portfolio-performance       Measure account and household investment gain and cumulative time-weighted return from dated statements.
+  rebalance-with-accounts     Preview rebalancing trades using named account holdings.
   forecast-with-accounts      Use selected account balances in a saved scenario projection.
   investment-target   Find the monthly deposit needed to reach a target balance.
   forecast-summary  Summarize monthly retirement funding and liquidity.
@@ -223,6 +224,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.PortfolioPerformance(ctx, q) })
+	case "rebalance-with-accounts":
+		var q planning.InventoryRebalanceRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.RebalanceWithAccounts(ctx, q) })
 	case "forecast-with-accounts":
 		var q planning.InventoryForecastRequest
 		if err := contractjson.Object(raw, &q); err != nil {
