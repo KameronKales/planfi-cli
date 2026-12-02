@@ -1,5 +1,7 @@
 # Account balances, statements and transfers
 
+To list household accounts by owner or custodian, see [Where are our investment accounts held?](invest.md#where-are-our-investment-accounts-held).
+
 Each Invest scenario tracks brokerage assets as investments with share counts plus the remaining brokerage balance in dollars. Checking and savings outside the brokerage form a separate cash account. Run `planfi invest accounts` to see which app supplies cash, the current value of tracked shares, the remaining brokerage balance and the most recent statement used.
 
 ## Enter a brokerage statement

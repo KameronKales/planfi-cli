@@ -1,0 +1,37 @@
+{
+  "account": {
+    "id": "finch-former",
+    "name": "Former employer plan",
+    "owners": [
+      "Finch"
+    ],
+    "institution": "Cinder Custody",
+    "employer": "Ash Works",
+    "kind": "401k",
+    "asOf": "2026-01-31",
+    "balance": {
+      "status": "known",
+      "value": {
+        "currency": "USD",
+        "amount": "5400.07"
+      }
+    },
+    "holdings": [
+      {
+        "name": "Synthetic Equity Fund",
+        "symbol": "SYN-A",
+        "value": {
+          "currency": "USD",
+          "amount": "1000.05"
+        }
+      },
+      {
+        "name": "Synthetic Bond Fund",
+        "value": {
+          "currency": "USD",
+          "amount": "400.00"
+        }
+      }
+    ]
+  }
+}

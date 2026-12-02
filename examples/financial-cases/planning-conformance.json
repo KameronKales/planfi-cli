@@ -2731,6 +2731,184 @@
           }
         }
       ]
+    },
+    {
+      "id": "inventory-forecast",
+      "kind": "household_policy",
+      "edition": "Account statement selection v1",
+      "scope": "Synthetic USD household, December 31, 2025 closing balances",
+      "authority": [
+        "Household instruction: replace the $25,000 stock assumption with only the selected full statement balances. Treat itemized holdings as a breakdown. Preserve separate $100.01 cash."
+      ],
+      "assumptions": "No growth, deposits or withdrawals in month one. Partial detail covers $400 of the first brokerage account. Both statements have the same date.",
+      "units": "USD rounded to whole cents; row 0 is opening and row 1 is first month-end.",
+      "derivation": "Both accounts: $1,000.07 + $200.12 + $100.01 = $1,300.20. First alone: $1,000.07 + $100.01 = $1,100.08. An observed $0.00: $0.00 + $100.01 = $100.01.",
+      "setup": [
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "trial",
+            "plan": {
+              "age": 40,
+              "retirementAge": 65,
+              "years": 30,
+              "lifeExpectancy": 90,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "36000.00"
+              },
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0.02,
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "25000.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0"
+                },
+                "annualAppreciationRate": 0
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "100.01"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0"
+                },
+                "annualAppreciationRate": 0
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "maple",
+              "name": "Maple",
+              "owners": [
+                "Juniper"
+              ],
+              "institution": "Fictional brokerage",
+              "kind": "brokerage",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1000.07"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Broad market fund",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "400.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "aspen",
+              "name": "Aspen",
+              "owners": [
+                "Juniper"
+              ],
+              "institution": "Fictional brokerage",
+              "kind": "brokerage",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "200.12"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "closed",
+              "name": "Closed",
+              "owners": [
+                "Juniper"
+              ],
+              "institution": "Fictional brokerage",
+              "kind": "brokerage",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "forecast-with-accounts"
+      ],
+      "input": {
+        "scenario": "trial",
+        "accountIds": [
+          "maple",
+          "aspen"
+        ],
+        "months": 1
+      },
+      "cases": [
+        {
+          "id": "both",
+          "changes": {},
+          "expected": {
+            "/sources/0/target": "/stocks/initialValue",
+            "/rows/0/netWorth/amount": "1300.20",
+            "/rows/1/netWorth/amount": "1300.20"
+          }
+        },
+        {
+          "id": "first-only",
+          "changes": {
+            "/accountIds": [
+              "maple"
+            ]
+          },
+          "expected": {
+            "/sources/0/target": "/stocks/initialValue",
+            "/rows/0/netWorth/amount": "1100.08",
+            "/rows/1/netWorth/amount": "1100.08"
+          }
+        },
+        {
+          "id": "known-zero",
+          "changes": {
+            "/accountIds": [
+              "closed"
+            ]
+          },
+          "expected": {
+            "/sources/0/target": "/stocks/initialValue",
+            "/rows/0/netWorth/amount": "100.01",
+            "/rows/1/netWorth/amount": "100.01"
+          }
+        }
+      ]
     }
   ]
 }

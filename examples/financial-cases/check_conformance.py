@@ -42,6 +42,15 @@ def differences(path, expected, actual):
         yield f"{path}: expected {expected!r}, got {actual!r}"
 
 
+def run_request(binary, work, command, request):
+    proc = subprocess.run([binary, "--db", str(work / "case.sqlite"), "--json", *command],
+                          input=json.dumps(request), capture_output=True, text=True, cwd=work, timeout=30)
+    reply = json.loads(proc.stdout)
+    if proc.returncode or reply.get("apiVersion") != 1 or reply.get("ok") is not True:
+        raise ValueError(f"{' '.join(command)} exit {proc.returncode}: {reply.get('error', proc.stderr)}")
+    return reply["result"]
+
+
 def check(binary, work, group, case):
     request = copy.deepcopy(group["input"])
     for pointer in case.get("omit", []):
@@ -55,17 +64,15 @@ def check(binary, work, group, case):
         if isinstance(parent, dict) and key not in parent:
             raise ValueError(f"Unknown fixture input {pointer}")
         parent[key] = new
-    proc = subprocess.run([binary, "--db", str(work / "case.sqlite"), "--json", *group["command"]],
-                          input=json.dumps(request), capture_output=True, text=True, cwd=work, timeout=30)
-    reply = json.loads(proc.stdout)
-    if proc.returncode or reply.get("apiVersion") != 1 or reply.get("ok") is not True:
-        raise ValueError(f"CLI exit {proc.returncode}: {reply.get('error', proc.stderr)}")
+    for step in group.get("setup", []):
+        run_request(binary, work, ["ops", step["operation"]], step["input"])
+    result = run_request(binary, work, group["command"], request)
     if not case["expected"]:
         raise ValueError("A supported case requires at least one expected result")
     failures = []
     for pointer, expected in case["expected"].items():
         try:
-            actual = lookup(reply["result"], keys(pointer))
+            actual = lookup(result, keys(pointer))
         except (IndexError, KeyError, TypeError):
             failures.append(f"{pointer}: missing field (expected {expected!r})")
             continue

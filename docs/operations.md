@@ -307,3 +307,16 @@ Set `bankId` and `accountId` to the identifiers in the file, choose a stable hou
 Preview shows each signed amount, FITID, and status. A single household schedule occurrence with the same payee (case-insensitive), local date, direction and cents matches automatically. With multiple candidates, supply a `matches` object keyed by FITID and choose a schedule ID or `"separate"`. Saved schedules are household-wide. Inspect proposed matches when multiple accounts pay the same vendor. Matched observations replace that occurrence in Budget and linked Invest cash. An import with any unresolved conflict commits zero changes. An unchanged FITID on the same bank account is a duplicate, including in overlapping statements. Changed details require review.
 
 The invented statement reports January 31 bank cash of $1,124.50. Set January 1 opening cash to $1,000, import once, then read `ops budget-month` for January 2024. With no other cash flows it closes at $1,124.50. A statement close belongs to its bank account. It appears in the preview as evidence and never overwrites aggregate household cash.
+
+## Investment account inventory
+
+Open a household with `planning.Open` or `planning.WithStore`. Use the same request data and USD amounts with the typed CLI operations. The [account walkthrough](invest.md#where-are-our-investment-accounts-held) includes a balance-only entry, optional holdings, a revision-checked edit, and an explicit forecast selection.
+
+| Operation | Go method on Household | Input |
+| --- | --- | --- |
+| `save-investment-account` | `SaveInvestmentAccount(ctx, q)` | `SaveInvestmentAccountRequest{Account: account, Revision: revision}`; omit revision to create. |
+| `list-investment-accounts` | `InvestmentAccounts(ctx, filter)` | `{}` or `owner`, `institution`, `kind`, `search`. |
+| `get-investment-account` | `InvestmentAccount(ctx, idOrName)` | `{"account":"finch-former"}`. |
+| `forecast-with-accounts` | `ForecastWithAccounts(ctx, q)` | `{"scenario":"baseline","accountIds":["joint-main","second"],"months":1}`. |
+
+Get the packaged [account request](../examples/investment-account.json) using `planfi invest accounts example`. In Go, `planning.KnownBalance(planning.USDFromCents(0))` records an observed zero. A zero-value `planning.Balance` records an unknown amount. In a list result, `knownBalanceTotal` sums recorded balances and `unknownBalanceCount` reports missing amounts. Each itemized account has `itemizedValue` and `unitemizedBalance`; an unknown balance yields an unknown difference.

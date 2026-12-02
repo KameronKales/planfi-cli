@@ -1,0 +1,175 @@
+package planning
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/invest"
+)
+
+// InventoryForecastRequest selects dated inventory balances as opening amounts
+// for one projection of a saved scenario. The selection is not persisted.
+type InventoryForecastRequest struct {
+	Scenario   string   `json:"scenario"`
+	AccountIDs []string `json:"accountIds"`
+	Months     int      `json:"months"`
+}
+
+// InventoryForecastSource identifies the exact statement balance used at a
+// JSON Pointer into the effective planning document.
+type InventoryForecastSource struct {
+	AccountID string `json:"accountId"`
+	AsOf      string `json:"asOf"`
+	Revision  int64  `json:"revision"`
+	Amount    USD    `json:"amount"`
+	Target    string `json:"target"`
+}
+
+type InventoryForecastResult struct {
+	Scenario         string                    `json:"scenario"`
+	ScenarioRevision int64                     `json:"scenarioRevision"`
+	Sources          []InventoryForecastSource `json:"sources"`
+	Rows             []MonthBalance            `json:"rows"`
+}
+
+// ForecastWithAccounts reads the saved scenario, effective Budget cash, market
+// data and selected account revisions in one household snapshot. Brokerage
+// statements collectively replace the opening stock balance. An IRA statement
+// replaces only its corresponding modeled account's prior December balance.
+func (h *Household) ForecastWithAccounts(ctx context.Context, q InventoryForecastRequest) (InventoryForecastResult, error) {
+	var result InventoryForecastResult
+	if err := validScenarioID(q.Scenario); err != nil {
+		return result, contractjson.At("scenario", err)
+	}
+	if err := validateMonths(q.Months); err != nil {
+		return result, err
+	}
+	if len(q.AccountIDs) == 0 {
+		return result, contractjson.At("accountIds", errors.New("select at least one inventory account ID"))
+	}
+	inputs, err := transaction(ctx, h.db.View, func(tx household.Reader) (invest.ForecastInputs, error) {
+		inputs, err := invest.ScenarioInputs(tx, h.path, q.Scenario, time.Now().UTC(), nil)
+		if err != nil {
+			return inputs, err
+		}
+		plan, err := decodeStoredPlan(inputs.Scenario.Input)
+		if err != nil {
+			return inputs, err
+		}
+		sources, err := applyInventorySelection(ctx, tx, &plan, q.AccountIDs)
+		if err != nil {
+			return inputs, err
+		}
+		result.Sources = sources
+		inputs.Scenario.Input, err = plan.engineDocument()
+		return inputs, err
+	})
+	if err != nil {
+		return InventoryForecastResult{}, err
+	}
+	result.Rows, err = project(ctx, inputs.Scenario.Input, q.Months, inputs.History)
+	if err != nil {
+		return InventoryForecastResult{}, err
+	}
+	result.Scenario = inputs.Scenario.ID
+	result.ScenarioRevision = inputs.Scenario.Revision
+	return result, nil
+}
+
+func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, ids []string) ([]InventoryForecastSource, error) {
+	seen := make(map[string]bool, len(ids))
+	sources := make([]InventoryForecastSource, 0, len(ids))
+	var brokerage USD
+	const stockTarget = "/stocks/initialValue"
+	for i, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if seen[id] {
+			return nil, atItem("accountIds", i, fmt.Errorf("account %q selected twice", id))
+		}
+		seen[id] = true
+		detail, err := readInvestmentAccount(tx, id)
+		if err != nil {
+			return nil, atItem("accountIds", i, fmt.Errorf("read account %q: %w", id, err))
+		}
+		a := detail.Account
+		amount, known := a.Balance.Value()
+		if !known {
+			return nil, atItem("accountIds", i, fmt.Errorf("record a statement balance for %q before forecasting", id))
+		}
+		if len(sources) > 0 && a.AsOf != sources[0].AsOf {
+			return nil, atItem("accountIds", i, errors.New("use balances from the same statement date"))
+		}
+		target, err := inventoryTarget(p, a, amount)
+		if err != nil {
+			return nil, atItem("accountIds", i, err)
+		}
+		if target == stockTarget {
+			brokerage, err = addMoney(brokerage, amount)
+			if err != nil {
+				return nil, atItem("accountIds", i, err)
+			}
+			p.Stocks.InitialValue = brokerage
+		}
+		sources = append(sources, InventoryForecastSource{AccountID: id, AsOf: a.AsOf, Revision: detail.Revision, Amount: amount, Target: target})
+	}
+	return sources, nil
+}
+
+// Household IRA rows have tax and owner assumptions independent of brokerage.
+// Indexed paths report exactly which modeled balance an IRA statement replaces.
+func inventoryTarget(p *Plan, a InvestmentAccount, amount USD) (string, error) {
+	r := p.HouseholdRMD
+	if r != nil {
+		for i, ira := range r.Accounts {
+			if ira.ID == nil || *ira.ID != a.ID {
+				continue
+			}
+			if a.Kind != "traditional-ira" || ira.OwnerID == nil || len(a.Owners) != 1 || a.Owners[0] != *ira.OwnerID {
+				return "", fmt.Errorf("account %q must match the traditional IRA kind and owner in the scenario", a.ID)
+			}
+			if err := checkIRAStatementDate(a, r); err != nil {
+				return "", err
+			}
+			r.Accounts[i].PriorDecemberBalance = amount
+			return fmt.Sprintf("/householdRmd/accounts/%d/priorDecemberBalance", i), nil
+		}
+		for i, roth := range r.RothAccounts {
+			if roth.ID != a.ID {
+				continue
+			}
+			if a.Kind != "roth-ira" || len(a.Owners) != 1 || a.Owners[0] != roth.OwnerID {
+				return "", fmt.Errorf("account %q must match the Roth IRA kind and owner in the scenario", a.ID)
+			}
+			if err := checkIRAStatementDate(a, r); err != nil {
+				return "", err
+			}
+			r.RothAccounts[i].OpeningBalance = amount
+			return fmt.Sprintf("/householdRmd/rothAccounts/%d/openingBalance", i), nil
+		}
+	}
+	switch a.Kind {
+	case "brokerage":
+		if len(p.Stocks.IndividualHoldings) > 0 || p.Stocks.Statement != nil || p.Stocks.BudgetTransferAsOf != nil {
+			return "", errors.New("use a scenario without separate brokerage holdings, a reconciled statement or posted brokerage transfers before selecting inventory brokerage balances")
+		}
+		return "/stocks/initialValue", nil
+	case "traditional-ira", "roth-ira":
+		return "", fmt.Errorf("model account %q in householdRmd with the same ID and owner before selecting it", a.ID)
+	default:
+		return "", fmt.Errorf("account %q (%s) is available in inventory totals; forecasting supports brokerage and explicitly modeled traditional or Roth IRAs", a.ID, a.Kind)
+	}
+}
+
+func checkIRAStatementDate(a InvestmentAccount, r *HouseholdRMD) error {
+	want := fmt.Sprintf("%04d-12-31", r.FirstCalendarYear-1)
+	if a.AsOf != want {
+		return fmt.Errorf("account %q needs its %s statement for this scenario", a.ID, want)
+	}
+	return nil
+}

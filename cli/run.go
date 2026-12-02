@@ -156,7 +156,7 @@ func (c Config) Run(ctx context.Context, args []string, in io.Reader, out io.Wri
 		}
 	} else {
 		code := "command_failed"
-		if len(args) > 0 && args[0] == "ops" {
+		if (len(args) > 0 && args[0] == "ops") || (len(args) > 1 && args[0] == "invest" && args[1] == "accounts") {
 			switch {
 			case errors.Is(err, planning.ErrRevisionConflict):
 				code = "revision_conflict"
@@ -255,7 +255,7 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 	case "data":
 		return invest.DataMode(ctx, rest, in, out, o.config.resolveQuotes, o.mode)
 	case "invest":
-		return invest.RunContext(ctx, rest, in, out, o.mode)
+		return invest.RunWithAccountInventory(ctx, rest, in, out, o.mode, investmentAccounts)
 	case "budget":
 		return budget.RunMode(ctx, rest, in, out, o.mode)
 	case "--help", "-h", "help":

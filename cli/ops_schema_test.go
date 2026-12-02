@@ -144,6 +144,13 @@ func TestOperationContracts(t *testing.T) {
 	run("budget-month", object{"month": "2024-02"})
 	id := object{"scenario": "base"}
 	initial := run("create-scenario", object{"scenario": "base", "plan": plan}).(object)
+	inventoryExample := decode(mustCommand(t, cfg, db, "", "invest", "accounts", "example")).(object)
+	run("save-investment-account", inventoryExample)
+	run("list-investment-accounts", object{"owner": "Finch"})
+	run("get-investment-account", object{"account": "Former employer plan"})
+	brokerage := object{"id": "synthetic-joint", "name": "Joint", "kind": "brokerage", "owners": []string{"Finch", "River"}, "institution": "Cinder", "asOf": "2026-01-31", "balance": object{"status": "known", "value": usd}}
+	run("save-investment-account", object{"account": brokerage})
+	run("forecast-with-accounts", object{"scenario": "base", "accountIds": []string{"synthetic-joint"}, "months": 2})
 	run("get-scenario", id)
 	run("extract-scenario", id)
 	run("list-scenarios", empty)
