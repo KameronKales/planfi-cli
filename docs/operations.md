@@ -206,6 +206,8 @@ The module tag identifies the official engine release. In Go, import the module 
 
 A funded ordinary-income stream appears in `rows[m].RMD.IncomeTax` in Go and `result[m].rmd.incomeTax` in CLI JSON. The December row recognizes baseline federal liability. A saved receipt freezes the elected income basis, withholding, cash source and resulting tax ledger. [Funding example](invest.md#pay-federal-tax-on-the-households-other-income)
 
+The optional `RMD.IncomeTax.SocialSecurity` / `rmd.incomeTax.socialSecurity` ledger splits gross benefit cash and withholding from the annual taxability estimate. A receipt freezes the claim schedule and both amounts. [Social Security tax example](invest.md#include-taxable-social-security-in-the-household-forecast)
+
 ## Keep a forecast receipt
 
 For a Budget cash link, copy or unlink, supply the revision returned by `get-scenario` or a previous `use-budget-cash`. A competing write returns `revision_conflict`. Inspect the latest selection before retrying. The `status` action takes only the scenario and action.
@@ -349,3 +351,5 @@ A projected or reconciled cash close must share the statement closing date. An o
 For a portable result, pass the same request to `ops saved-forecast-receipt`. Its format-5 receipt includes `accountSources` and, when applicable, `budgetCashSource`, alongside the effective opening plan and monthly rows. Save the result object. Pass it to `ops replay-forecast` to reproduce each row offline. Receipts without a selection continue to use format 4. Go applications use `Household.ForecastWithAccountsReceipt(ctx, q)` with the same `planning.InventoryForecastRequest` as `ForecastWithAccounts`.
 
 Run `python3 examples/dated_household.py ./planfi` with a development build whose `ops schema saved-forecast-receipt` includes `accountIds`. The February check counts a $500 transfer once. After a revised $800 brokerage valuation, the example captures $1,300, edits both cash and brokerage and verifies all 13 original rows. [Runnable Python example](../examples/dated_household.py)
+
+Call `Household.InvestmentValuations(ctx, id)` or `ops investment-valuations` for every retained statement revision. `Household.SaveInvestmentFlow` / `ops save-investment-flow` takes a stable ID, date, positive USD amount and source and/or destination account ID. For example, record `{"id":"feb-deposit","date":"2026-02-01","toAccount":"birch","amount":{"currency":"USD","amount":"500.00"}}`. `Household.PortfolioPerformance` / `ops portfolio-performance` takes `accountIds`, `from` and `through`. Its household and account reports distinguish known USD gain from an unavailable cumulative return. See the [worked example and flow conventions](invest.md#how-much-of-my-balance-growth-came-from-investing).

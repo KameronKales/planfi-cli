@@ -153,6 +153,9 @@ func TestOperationContracts(t *testing.T) {
 	run("save-investment-account", object{"account": brokerage})
 	run("rebalance-with-accounts", object{"accountIds": []string{"synthetic-joint"}, "targets": []object{{"assetClass": "bonds", "targetPct": 1}}, "filingStatus": "single", "ordinaryTaxableIncome": usd})
 
+	run("investment-valuations", object{"account": "synthetic-joint"})
+	run("save-investment-flow", object{"id": "actual-in", "date": "2026-02-01", "toAccount": "synthetic-joint", "amount": usd})
+	run("portfolio-performance", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28"})
 	selected := object{"scenario": "base", "accountIds": []string{"synthetic-joint"}, "expectedRevisions": object{"synthetic-joint": 1}, "months": 2}
 	run("forecast-with-accounts", selected)
 	run("replay-forecast", run("saved-forecast-receipt", selected))

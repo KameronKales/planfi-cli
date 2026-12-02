@@ -256,6 +256,7 @@ internal/storage/006.sql
 internal/storage/backup.go
 internal/storage/copy.go
 internal/storage/007.sql
+internal/storage/008.sql
 internal/storage/db.go
 internal/storage/db_test.go
 internal/storage/private_unix.go
@@ -292,6 +293,8 @@ planning/household_benefits_test.go
 planning/inventory.go
 planning/inventory_rebalance.go
 planning/inventory_rebalance_test.go
+planning/portfolio_performance.go
+planning/portfolio_performance_test.go
 planning/inventory_forecast.go
 planning/inventory_forecast_test.go
 planning/investment_target.go
@@ -323,3 +326,5 @@ scripts/check-taxcalc-reference.py
 testdata/forecast-history.jsonl
 testdata/tax-conformance.json
 version.go
+examples/social-security-tax.json
+internal/specialist/social_security_tax.go

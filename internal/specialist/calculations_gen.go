@@ -8756,6 +8756,10 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 				_ = v_annualSpend
 				expense := number(v_annualSpend) - number(v_moveSavings) + number(call(ctx.medicare_enrollment_getMedicareEnrollmentPenaltyCost, v_input, v_intervalAge, v_intervalYear))
 				income := number(call(ctx.shared_model_getOngoingRetirementIncome, v_input, v_intervalAge, v_intervalYear)) + number(call(ctx.shared_model_getTemporaryRetirementIncome, v_input, v_intervalAge, v_intervalYear, v_retirementAge))
+				if iraMonths != nil {
+					// Opted-in benefits flow through cash after withholding.
+					income -= iraMonths[int(number(v_i))].ss.annualRate
+				}
 				share, cap := 1.0, number(positiveInfinity)
 				if v_withdrawalStatus == "partial" {
 					share = 0
@@ -12664,7 +12668,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(argumen
 					var ira iraMonth
 					if iraMonths != nil {
 						ira = iraMonths[int(number(v_i))]
-						accumulatedIRACash = accumulatedIRACash*number(v_cashGrowthPerPeriod) + ira.deposit + (ira.income.net - ira.income.usedForSpending)
+						accumulatedIRACash = accumulatedIRACash*number(v_cashGrowthPerPeriod) + ira.deposit + (ira.income.net + ira.ss.net() - ira.income.usedForSpending)
 						v_baseCashValue = add(v_baseCashValue, accumulatedIRACash)
 					}
 					v_availableCash, propertyErr := projection.PropertyCash(int(number(v_i)), sub(sub(sub(add(add(add(add(v_baseCashValue, v_speculativeSaleCash), v_propertyCash), v_accumulatedLumpSumCash), v_accumulatedLifestyleGoalCashFlow), v_accumulatedAdvancedTaxes), v_moveTaxPaidFromCash), v_accumulatedRetirementCashDraws), number(v_propertyCash))
@@ -19646,21 +19650,7 @@ func (ctx *evaluation) ss_tax_torpedo_taxableSocialSecurity(arguments ...value) 
 	_ = v_ssBenefit
 	var v_status value = argument(arguments, 2)
 	_ = v_status
-	var v_cap value = mul(float64(0.85), v_ssBenefit)
-	_ = v_cap
-	var v_base value = readProperty(ss_tax_torpedo_SS_BASE_THRESHOLD, v_status)
-	_ = v_base
-	var v_second value = readProperty(ss_tax_torpedo_SS_SECOND_THRESHOLD, v_status)
-	_ = v_second
-	if truth(lessEqual(v_provisional, v_base)) {
-		return float64(0)
-	}
-	if truth(lessEqual(v_provisional, v_second)) {
-		return method(builtin("Math"), "min", mul(float64(0.5), sub(v_provisional, v_base)), v_cap)
-	}
-	var v_lower value = mul(float64(0.5), method(builtin("Math"), "min", sub(v_provisional, v_base), sub(v_second, v_base)))
-	_ = v_lower
-	return method(builtin("Math"), "min", v_cap, add(v_lower, mul(float64(0.85), sub(v_provisional, v_second))))
+	return taxableSocialSecurity(number(v_provisional), number(v_ssBenefit), v_status)
 }
 
 // src/lib/ss-tax-torpedo.ts — taxAt

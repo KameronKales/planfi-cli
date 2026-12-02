@@ -112,3 +112,5 @@ The binary applies ordered SQL migrations in a transaction and records the curre
 | Imports | `import_receipt` records content hashes. `browser_backup` preserves imported legacy plan files and complete browser exports. The `imported_net_worth` and `imported_check_in` views expose historical observations from those exports. |
 
 The calculator input definitions are embedded in the executable. The database holds saved household data. See the [Invest guide](invest.md) for monthly balance selection and linking.
+
+Schema version 8 retains investment statement revisions and actual account cash movements. Upgrading a version 7 SQLite file preserves its current account and revision as the first available historical observation. A statement overwritten before the upgrade cannot be reconstructed. Backup and copy include both collections.

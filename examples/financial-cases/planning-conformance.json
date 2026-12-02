@@ -3412,6 +3412,240 @@
       ]
     },
     {
+      "id": "household-taxable-social-security",
+      "kind": "statute",
+      "edition": "US federal 2026, single and married-joint",
+      "scope": "Ordinary benefits, one joint filing unit, no capital gains/foreign income, eligibility and earned benefits provided by the plan.",
+      "authority": [
+        "IRS Publication 915, Worksheet 1: https://www.irs.gov/publications/p915",
+        "IRS 2026 ordinary brackets and standard deduction: https://www.irs.gov/pub/irs-drop/rp-25-32.pdf"
+      ],
+      "assumptions": "All benefit cash scheduled, other income gross, no withholding except where specified. No spouse lived-apart or lump-sum election.",
+      "units": "Nominal USD, posted monthly cents; provisional and taxable benefits are annual estimates.",
+      "derivation": "$21,000 + half of $24,000 is $33,000; half of the $8,000 excess over $25,000 is $4,000 taxable. A $1,000 conversion increases taxable benefits to $4,500. After $24,150 deductions federal tax becomes $85 or $235. For married joint the lower threshold is $32,000.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 65,
+          "retirementAge": 65,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "45000.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "21000.00"
+            },
+            "accounts": [
+              {
+                "birthYear": 1961,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "100000"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "conversions": [
+              {
+                "sourceId": "traditional",
+                "destinationId": "roth",
+                "year": 2026,
+                "month": 1,
+                "amount": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                },
+                "taxPaymentSource": "cash"
+              }
+            ],
+            "seniorDeductions": {
+              "taxpayerBirthDates": [
+                "1961-01-02"
+              ]
+            },
+            "incomeTaxFunding": {
+              "incomeBasis": "gross",
+              "annualFederalWithholding": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "socialSecurityTax": {
+                "annualTaxExemptInterest": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "withholdingRate": 0
+              }
+            }
+          },
+          "socialSecurity": [
+            {
+              "name": "Retired worker",
+              "startAge": 65,
+              "monthlyAmount": {
+                "currency": "USD",
+                "amount": "2000.00"
+              }
+            }
+          ]
+        },
+        "months": 12
+      },
+      "cases": [
+        {
+          "id": "without-conversion",
+          "changes": {
+            "/plan/householdRmd/conversions": []
+          },
+          "expected": {
+            "/12/rmd/incomeTax/socialSecurity/grossBenefits/amount": "2000.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "24000.00",
+            "/12/rmd/incomeTax/socialSecurity/provisionalIncome/amount": "33000.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "4000.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "85.00",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/12/cash/amount": "9915.00"
+          }
+        },
+        {
+          "id": "with-conversion",
+          "changes": {},
+          "expected": {
+            "/12/rmd/incomeTax/socialSecurity/grossBenefits/amount": "2000.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "24000.00",
+            "/12/rmd/incomeTax/socialSecurity/provisionalIncome/amount": "34000.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "4500.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "85.00",
+            "/1/rmd/federalTax/amount": "150.00",
+            "/12/cash/amount": "9765.00"
+          }
+        },
+        {
+          "id": "withholding-refunded",
+          "changes": {
+            "/plan/householdRmd/incomeTaxFunding/socialSecurityTax/withholdingRate": 0.1
+          },
+          "expected": {
+            "/12/rmd/incomeTax/socialSecurity/grossBenefits/amount": "2000.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "24000.00",
+            "/12/rmd/incomeTax/socialSecurity/provisionalIncome/amount": "34000.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "4500.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "85.00",
+            "/1/rmd/federalTax/amount": "150.00",
+            "/12/cash/amount": "9765.00",
+            "/12/rmd/incomeTax/refund/amount": "2315.00"
+          }
+        },
+        {
+          "id": "joint-lower-threshold",
+          "changes": {
+            "/plan/householdRmd/conversions": [],
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "20000",
+            "/plan/householdRmd/seniorDeductions/taxpayerBirthDates": [
+              "1961-01-02",
+              "1961-01-02"
+            ],
+            "/plan/householdRmd/filingStatus": "married_joint"
+          },
+          "expected": {
+            "/12/rmd/incomeTax/socialSecurity/grossBenefits/amount": "2000.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "24000.00",
+            "/12/rmd/incomeTax/socialSecurity/provisionalIncome/amount": "32000.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "0.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "0.00",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/12/cash/amount": "9000.00"
+          }
+        },
+        {
+          "id": "joint-with-tax-exempt-interest",
+          "changes": {
+            "/plan/householdRmd/conversions": [],
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "20000",
+            "/plan/householdRmd/incomeTaxFunding/socialSecurityTax/annualTaxExemptInterest/amount": "1000",
+            "/plan/householdRmd/seniorDeductions/taxpayerBirthDates": [
+              "1961-01-02",
+              "1961-01-02"
+            ],
+            "/plan/householdRmd/filingStatus": "married_joint"
+          },
+          "expected": {
+            "/12/rmd/incomeTax/socialSecurity/grossBenefits/amount": "2000.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "24000.00",
+            "/12/rmd/incomeTax/socialSecurity/provisionalIncome/amount": "33000.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "500.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "0.00",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/12/cash/amount": "9000.00"
+          }
+        },
+        {
+          "id": "small-benefit-first-band-cap",
+          "changes": {
+            "/plan/householdRmd/conversions": [],
+            "/plan/socialSecurity/0/monthlyAmount/amount": "100.00",
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "32000.00",
+            "/plan/desiredAnnualSpend/amount": "33200.00"
+          },
+          "expected": {
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "600.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "845.00",
+            "/12/cash/amount": "9155.00"
+          }
+        }
+      ]
+    },
+    {
       "kind": "statute",
       "edition": "U.S. federal 2026.6 with 2026 dollar limits",
       "scope": "Invented household; month-end payments; zero growth and spending; supplied 22% ordinary marginal rate",
@@ -4190,6 +4424,146 @@
             "/rows/0/cash/amount": "500.00",
             "/rows/0/netWorth/amount": "1300.00",
             "/sources/0/revision": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "actual-portfolio-performance",
+      "kind": "model_assumption",
+      "edition": "Portfolio Performance manual, pinned 21cc655f, consulted 2026-12-02",
+      "scope": "USD household, month-end statements December 2025 through February 2026",
+      "authority": [
+        "https://github.com/portfolio-performance/portfolio-help/blob/21cc655f703202faee59ccc2d68a9cc7b21fe309/docs/en/concepts/performance/time-weighted.md (daily flow timing and linked returns)"
+      ],
+      "assumptions": "All external flows recorded. Deposits at opening, external withdrawals at close. Internal transfers cancel across selected accounts.",
+      "units": "USD cents for values and gain; cumulative decimal return, no annualization.",
+      "derivation": "1100/1000 times 1760/(1100+500) minus one equals 0.21. Gain is 1760 minus 1000 minus 500 = 260. Stopping in January excludes the later deposit and returns 0.10.",
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              }
+            },
+            "revision": 0
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              }
+            },
+            "revision": 1
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-02-28",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1760.00"
+                }
+              }
+            },
+            "revision": 2
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "feb-deposit",
+            "date": "2026-02-01",
+            "toAccount": "birch",
+            "amount": {
+              "currency": "USD",
+              "amount": "500.00"
+            }
+          }
+        }
+      ],
+      "input": {
+        "accountIds": [
+          "birch"
+        ],
+        "from": "2025-12-31",
+        "through": "2026-02-28"
+      },
+      "cases": [
+        {
+          "id": "two-periods",
+          "changes": {},
+          "expected": {
+            "/household/timeWeightedReturn": 0.21,
+            "/household/netExternalFlow": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "/household/investmentGain/value": {
+              "currency": "USD",
+              "amount": "260.00"
+            }
+          }
+        },
+        {
+          "id": "before-deposit",
+          "changes": {
+            "/through": "2026-01-31"
+          },
+          "expected": {
+            "/household/timeWeightedReturn": 0.1,
+            "/household/netExternalFlow": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/household/investmentGain/value": {
+              "currency": "USD",
+              "amount": "100.00"
+            }
           }
         }
       ]
