@@ -17,7 +17,7 @@ Update the affected CLI help, Go API documentation, offline guides, examples and
 
 ## 3. Verify before opening the PR
 
-Map each acceptance criterion to a test or a reproducible check. Exercise the normal public entry points end to end, including a changed assumption and relevant errors. For a calculation, derive at least one numerical expectation independently. Run the repo's full test suite and applicable generation, vet, lint, migration and packaging checks. For a docs-only change, validate links and run the documented commands or appropriate linter. Exercise updated website examples against the built binary, run the site's checks and verify the rendered page when available. Fix failures and rerun the affected checks.
+Map each acceptance criterion to a test or a reproducible check. Exercise the normal public entry points end to end, including a changed assumption and relevant errors. For a calculation, derive at least one numerical expectation independently. Run the repo's full test suite and applicable generation, vet, lint, migration and packaging checks. Run `python3 scripts/package-release.py --check-sources` to check every release target's CLI build inputs against the reviewed source archive manifest. Add new examples, documentation and applicable tests to that manifest as well. For a docs-only change, validate links and run the documented commands or appropriate linter. Exercise updated website examples against the built binary, run the site's checks and verify the rendered page when available. Fix failures and rerun the affected checks.
 
 Run the planning conformance suite for every CLI repository shipment, including documentation and tooling changes. Build the candidate and exercise its public entry points:
 
