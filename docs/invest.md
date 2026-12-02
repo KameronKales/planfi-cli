@@ -223,3 +223,7 @@ For `bond-ladder`, the market comparison uses the first year's scheduled spendin
 Give each asset class one target weight. List its holdings separately when they belong to different accounts or tax lots. Use `YYYY-MM-DD` dates for `rebalanceDate` and a lot’s `recentPurchaseDates` so the calculator can check the wash-sale window. `planfi invest example portfolio-rebalance` prints a complete request with separate lots and distinct targets.
 
 Sale-funded buys in `portfolio-rebalance` use cash in the selling account. With $8,000 in IRA equities and $2,000 in taxable bonds, moving to 50/50 sells $3,000 of equity and buys $3,000 of bonds inside the IRA. `remaining_sale_proceeds` lists unused sale dollars by account. The specialist reports trades in whole dollars and lists new deposits separately under `contributions_directed`.
+
+### Rebalance with new money
+
+`portfolio-rebalance` applies `newContributions` before testing trading bands. With $6,000 in stocks and $4,000 in bonds, a $2,000 deposit directed to bonds reaches a 50/50 target without a sale. At a 60/40 target, a $1,000 deposit splits $600/$400. `drift` describes the opening holdings. `post_contribution_value` and `post_contribution_drift` show the position after the deposit and before trades. `needs_rebalancing` applies to that position. Deposit directions use cents and suggested trades use whole dollars. Check account eligibility and available contribution room before acting.

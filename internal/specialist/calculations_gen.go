@@ -18214,7 +18214,29 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 		return objectOf(entry{"assetClass", v_c}, entry{"currentPct", v_currentPct}, entry{"targetPct", v_targetPct}, entry{"driftPct", v_driftPct}, entry{"dollarsOff", call(ctx.portfolio_rebalance_round, v_dollarsOff)}, entry{"beyondBand", greater(method(builtin("Math"), "abs", v_driftPct), v_band)})
 	})
 	_ = v_drift
-	var v_needs_rebalancing value = method(v_drift, "some", func(arguments ...value) value {
+	var v_placeAccountFor value = func(arguments ...value) value {
+		var v_assetClass value = argument(arguments, 0)
+		_ = v_assetClass
+		var v_adv value = method(readProperty(v_input, "holdings"), "find", func(arguments ...value) value {
+			var v_h value = argument(arguments, 0)
+			_ = v_h
+			return and(equal(readProperty(v_h, "assetClass"), v_assetClass), func() value { return !equal(readProperty(v_h, "account"), "taxable") })
+		})
+		_ = v_adv
+		if truth(v_adv) {
+			return readProperty(v_adv, "account")
+		}
+		var v_any value = method(readProperty(v_input, "holdings"), "find", func(arguments ...value) value {
+			var v_h value = argument(arguments, 0)
+			_ = v_h
+			return equal(readProperty(v_h, "assetClass"), v_assetClass)
+		})
+		_ = v_any
+		return coalesce(optionalValue(v_any, func(_chain256 value) value { return readProperty(_chain256, "account") }), func() value { return "taxable" })
+	}
+	_ = v_placeAccountFor
+	deposit, v_contributions_directed, postDrift := directContributions(v_drift, number(v_total), number(readProperty(v_input, "newContributions")), number(v_band), v_valueOf, v_placeAccountFor)
+	var v_needs_rebalancing value = method(postDrift, "some", func(arguments ...value) value {
 		var v_d value = argument(arguments, 0)
 		_ = v_d
 		return readProperty(v_d, "beyondBand")
@@ -18242,13 +18264,13 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 		return objectOf(spread{v_h})
 	})
 	_ = v_lots
-	var v_overweight value = method(v_drift, "filter", func(arguments ...value) value {
+	var v_overweight value = method(postDrift, "filter", func(arguments ...value) value {
 		var v_d value = argument(arguments, 0)
 		_ = v_d
 		return and(readProperty(v_d, "beyondBand"), func() value { return greater(readProperty(v_d, "dollarsOff"), float64(0)) })
 	})
 	_ = v_overweight
-	var v_underweight value = method(v_drift, "filter", func(arguments ...value) value {
+	var v_underweight value = method(postDrift, "filter", func(arguments ...value) value {
 		var v_d value = argument(arguments, 0)
 		_ = v_d
 		return and(readProperty(v_d, "beyondBand"), func() value { return less(readProperty(v_d, "dollarsOff"), float64(0)) })
@@ -18368,13 +18390,11 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 			}
 		}
 	}
-	var v_contributions_directed value = arrayOf()
-	_ = v_contributions_directed
 	var v_shortfalls value = method(method(method(func() value {
 		if truth(v_needs_rebalancing) {
 			return v_underweight
 		}
-		return v_drift
+		return postDrift
 	}(), "filter", func(arguments ...value) value {
 		var v_d value = argument(arguments, 0)
 		_ = v_d
@@ -18391,56 +18411,6 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 		return sub(readProperty(v_b, "need"), readProperty(v_a, "need"))
 	})
 	_ = v_shortfalls
-	var v_placeAccountFor value = func(arguments ...value) value {
-		var v_assetClass value = argument(arguments, 0)
-		_ = v_assetClass
-		var v_adv value = method(readProperty(v_input, "holdings"), "find", func(arguments ...value) value {
-			var v_h value = argument(arguments, 0)
-			_ = v_h
-			return and(equal(readProperty(v_h, "assetClass"), v_assetClass), func() value { return !equal(readProperty(v_h, "account"), "taxable") })
-		})
-		_ = v_adv
-		if truth(v_adv) {
-			return readProperty(v_adv, "account")
-		}
-		var v_any value = method(readProperty(v_input, "holdings"), "find", func(arguments ...value) value {
-			var v_h value = argument(arguments, 0)
-			_ = v_h
-			return equal(readProperty(v_h, "assetClass"), v_assetClass)
-		})
-		_ = v_any
-		return coalesce(optionalValue(v_any, func(_chain256 value) value { return readProperty(_chain256, "account") }), func() value { return "taxable" })
-	}
-	_ = v_placeAccountFor
-	var v_contribLeft value = readProperty(v_input, "newContributions")
-	_ = v_contribLeft
-	for _, _item257 := range elements(v_shortfalls) {
-		var v_sf value = _item257
-		_ = v_sf
-		{
-			if truth(lessEqual(v_contribLeft, float64(0.5))) {
-				break
-			}
-			var v_amt value = method(builtin("Math"), "min", v_contribLeft, readProperty(v_sf, "need"))
-			_ = v_amt
-			if truth(lessEqual(v_amt, float64(0))) {
-				continue
-			}
-			var v_account value = call(v_placeAccountFor, readProperty(v_sf, "assetClass"))
-			_ = v_account
-			_ = method(v_contributions_directed, "push", objectOf(entry{"assetClass", readProperty(v_sf, "assetClass")}, entry{"account", v_account}, entry{"amount", call(ctx.portfolio_rebalance_round, v_amt)}))
-			v_contribLeft = sub(v_contribLeft, v_amt)
-			set(v_sf, "need", sub(readProperty(v_sf, "need"), v_amt))
-		}
-	}
-	if truth(and(greater(v_contribLeft, float64(0.5)), func() value { return greater(readProperty(v_shortfalls, "length"), float64(0)) })) {
-		var v_sf value = readProperty(v_shortfalls, float64(0))
-		_ = v_sf
-		var v_account value = call(v_placeAccountFor, readProperty(v_sf, "assetClass"))
-		_ = v_account
-		_ = method(v_contributions_directed, "push", objectOf(entry{"assetClass", readProperty(v_sf, "assetClass")}, entry{"account", v_account}, entry{"amount", call(ctx.portfolio_rebalance_round, v_contribLeft)}))
-		v_contribLeft = float64(0)
-	}
 	saleCash := proceedsFromTrades(v_trades)
 	if truth(v_needs_rebalancing) {
 		var v_buyLeft value = v_cashRaised
@@ -18497,7 +18467,7 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 		_ = method(v_assumptions, "push", concat("MAGI estimated as taxable income + standard deduction ($", method(v_stdDeduction, "toLocaleString"), "); supply MAGI for precision. NIIT applies above $", method(readProperty(federal_tax_NIIT_MAGI_THRESHOLD, v_status), "toLocaleString"), " (", v_status, ")."))
 	}
 	_ = method(v_assumptions, "push", "Federal only — state capital-gains tax is not modeled. Fractional-share and contribution-limit constraints are not enforced.")
-	return objectOf(entry{"total_portfolio_value", call(ctx.portfolio_rebalance_round, v_total)}, entry{"current_allocation", v_current_allocation}, entry{"target_allocation", v_target_allocation}, entry{"drift", v_drift}, entry{"trades", v_trades}, entry{"contributions_directed", v_contributions_directed}, entry{"remaining_sale_proceeds", saleCash.remaining()}, entry{"estimated_tax_cost", call(ctx.portfolio_rebalance_round, v_estimated_tax_cost)}, entry{"realized_short_term_gain", call(ctx.portfolio_rebalance_round, v_realized_short_term_gain)}, entry{"realized_long_term_gain", call(ctx.portfolio_rebalance_round, v_realized_long_term_gain)}, entry{"harvested_loss", call(ctx.portfolio_rebalance_round, v_harvested_loss)}, entry{"wash_sale_lots", v_wash_sale_lots}, entry{"needs_rebalancing", v_needs_rebalancing}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
+	return objectOf(entry{"total_portfolio_value", call(ctx.portfolio_rebalance_round, v_total)}, entry{"current_allocation", v_current_allocation}, entry{"target_allocation", v_target_allocation}, entry{"drift", v_drift}, entry{"post_contribution_value", number(v_total) + deposit}, entry{"post_contribution_drift", postDrift}, entry{"trades", v_trades}, entry{"contributions_directed", v_contributions_directed}, entry{"remaining_sale_proceeds", saleCash.remaining()}, entry{"estimated_tax_cost", call(ctx.portfolio_rebalance_round, v_estimated_tax_cost)}, entry{"realized_short_term_gain", call(ctx.portfolio_rebalance_round, v_realized_short_term_gain)}, entry{"realized_long_term_gain", call(ctx.portfolio_rebalance_round, v_realized_long_term_gain)}, entry{"harvested_loss", call(ctx.portfolio_rebalance_round, v_harvested_loss)}, entry{"wash_sale_lots", v_wash_sale_lots}, entry{"needs_rebalancing", v_needs_rebalancing}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
 }
 
 // src/lib/property-return.ts — npv
