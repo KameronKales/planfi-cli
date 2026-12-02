@@ -107,7 +107,7 @@ def main():
             sample_plan = json.loads(bundle.read("examples/plan.json"))
             archived_calendar = json.loads(bundle.read("examples/cash-calendar.json"))
             for member in bundle.namelist():
-                if member.startswith("examples/financial-cases/"):
+                if member.startswith("examples/"):
                     bundle.extract(member, work)
             guide_pages = {Path(name).stem: bundle.read(name).decode("utf-8")
                            for name in bundle.namelist() if name.startswith("docs/") and name.endswith(".md")}
