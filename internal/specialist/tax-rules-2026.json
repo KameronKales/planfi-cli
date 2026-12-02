@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "rulesVersion": "2026.4",
+  "rulesVersion": "2026.5",
   "defaultTaxYear": 2026,
   "supportedTaxYears": [
     2026
@@ -45,7 +45,8 @@
     "12 USC 1821(a)(1)": "Federal Deposit Insurance Act, standard maximum deposit insurance amount and account aggregation — https://www.govinfo.gov/link/uscode/12/1821",
     "TreasuryDirect Series I savings bonds": "TreasuryDirect, Series I savings bonds, electronic purchases and annual limit — https://www.treasurydirect.gov/savings-bonds/i-bonds/",
     "Pub. L. 119-21 §70103": "IRC §151(d)(5)(C), tax years 2025 through 2028 — https://www.govinfo.gov/content/pkg/PLAW-119publ21/pdf/PLAW-119publ21.pdf",
-    "26 CFR §1.401(a)(9)-9(e), Table 4": "T.D. 9930, Table 4, mortality rates for single-life annuities — https://www.irs.gov/irb/2020-49_IRB"
+    "26 CFR §1.401(a)(9)-9(e), Table 4": "T.D. 9930, Table 4, mortality rates for single-life annuities — https://www.irs.gov/irb/2020-49_IRB",
+    "SSA POMS HI 01101.020": "SSA POMS HI 01101.020, 2026 monthly Part D income adjustment — https://secure.ssa.gov/poms.nsf/lnx/0601101020"
   },
   "figures": {
     "standard_deduction": {
@@ -2331,6 +2332,121 @@
           "status": "enacted",
           "citation": "26 CFR §1.401(a)(9)-9(e), Table 4"
         }
+      }
+    },
+    "irmaa_part_d_adjustment": {
+      "2026": {
+        "single": [
+          {
+            "low": 0,
+            "high": 109001,
+            "value": 0,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          },
+          {
+            "low": 109001,
+            "high": 137001,
+            "value": 14.5,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          },
+          {
+            "low": 137001,
+            "high": 171001,
+            "value": 37.5,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          },
+          {
+            "low": 171001,
+            "high": 205001,
+            "value": 60.4,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          },
+          {
+            "low": 205001,
+            "high": 500000,
+            "value": 83.3,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          },
+          {
+            "low": 500000,
+            "high": null,
+            "value": 91,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          }
+        ],
+        "mfj": [
+          {
+            "low": 0,
+            "high": 218001,
+            "value": 0,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          },
+          {
+            "low": 218001,
+            "high": 274001,
+            "value": 14.5,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          },
+          {
+            "low": 274001,
+            "high": 342001,
+            "value": 37.5,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          },
+          {
+            "low": 342001,
+            "high": 410001,
+            "value": 60.4,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          },
+          {
+            "low": 410001,
+            "high": 750000,
+            "value": 83.3,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          },
+          {
+            "low": 750000,
+            "high": null,
+            "value": 91,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          }
+        ],
+        "mfs": [
+          {
+            "low": 0,
+            "high": 109001,
+            "value": 0,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          },
+          {
+            "low": 109001,
+            "high": 391000,
+            "value": 83.3,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          },
+          {
+            "low": 391000,
+            "high": null,
+            "value": 91,
+            "status": "enacted",
+            "citation": "SSA POMS HI 01101.020"
+          }
+        ]
       }
     }
   },
