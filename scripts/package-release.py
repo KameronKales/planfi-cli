@@ -41,7 +41,7 @@ def license_notices(source, entry, env):
     docs = [("Go", go_license)]
     if (goroot / "PATENTS").is_file():
         docs.append(("Go", goroot / "PATENTS"))
-    modules = go(["list", "-deps", "-f", "{{with .Module}}{{.Path}}\t{{.Dir}}{{end}}", entry], source, env)
+    modules = go(["list", "-buildvcs=false", "-deps", "-f", "{{with .Module}}{{.Path}}\t{{.Dir}}{{end}}", entry], source, env)
     for line in sorted(set(modules.splitlines()) - {""}):
         module, directory = line.split("\t")
         if Path(directory) == source:
@@ -70,7 +70,7 @@ def binary(task):
                ("RUNTIME-NOTICES.txt", license_notices(source, ENTRY, env), 0o644)]
     # The staging tree only contains files approved by release-files.txt.
     documents = sorted((source / "docs").rglob("*.md")) + sorted((source / "docs/assets").iterdir())
-    examples = sorted((source / "examples").glob("*.json")) + [source / "examples/forecast.py", source / "examples/go-household/main.go"]
+    examples = sorted((source / "examples").glob("*.json")) + [source / "examples/forecast.py", source / "examples/saved_household.py", source / "examples/go-household/main.go"]
     examples += sorted((source / "examples/financial-cases").iterdir())
     references = ["LICENSE", "README.md", "CONTRIBUTING.md", "THIRD-PARTY-NOTICES", "go.mod",
                   "internal/specialist/tax-rules-2026.json", "testdata/tax-conformance.json"]

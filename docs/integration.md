@@ -37,6 +37,14 @@ A bare plan requests twelve months. For a different horizon send `{"plan": ..., 
 
 The public quickstart includes complete Go and Python programs that accept the same downloaded plan. Both run locally. From a source checkout or a full release ZIP, `python3 examples/forecast.py ./planfi` runs the bundled Python integration trial using a temporary database. A saved household is optional for a standalone forecast. [Runnable examples](https://planfi.app/articles/getting-started/quick-start/#integrate) · [Typed operations and storage adapters](operations.md)
 
+## Save cash for two households
+
+[Download the runnable example and follow the guide](https://planfi.app/articles/getting-started/saved-household/). From a checkout or a ZIP containing the example, run `python3 examples/saved_household.py ./planfi`. In PowerShell, run `py -3 examples/saved_household.py .\planfi.exe`. It creates two temporary SQLite households.
+
+Your application verifies the session and checks membership before selecting the configured household file or PostgreSQL connection. Maple and Cedar start with $1,000 and $800. When Maple’s user asks to read or write Cedar, the host rejects the request before opening Cedar’s store.
+
+Read the opening record with `ops budget-records` and pass its revision with the amount and date to `ops set-opening-cash`. If two editors read $1,000 and the first saves $1,100, the second gets `revision_conflict` on a stale $1,050 edit. Reload the current record and let the editor confirm a new amount before writing with its revision. The example verifies both saved records after each rejected request. The final confirmed balances are $1,150 and $800.
+
 ## Discover, validate and run from another language
 
 The binary can describe its own application interface offline. Read the `result` of `planfi --json ops catalog` to choose an operation and determine whether it uses a household. Read `planfi --json ops schema forecast` for standalone JSON Schema request and result documents. A Python, JavaScript or Rust app can use these schemas with its preferred Draft 2020-12 validator.

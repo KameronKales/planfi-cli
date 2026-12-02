@@ -81,6 +81,7 @@ examples/financial-cases/retire-and-buy.json
 examples/financial-cases/staggered_retirement.py
 examples/financial-cases/verify.py
 examples/forecast.py
+examples/saved_household.py
 examples/go-household/main.go
 examples/go-household/main_test.go
 examples/household-rmd.json
