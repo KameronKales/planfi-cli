@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "rulesVersion": "2026.6",
+  "rulesVersion": "2026.7",
   "defaultTaxYear": 2026,
   "supportedTaxYears": [
     2026
@@ -46,7 +46,8 @@
     "TreasuryDirect Series I savings bonds": "TreasuryDirect, Series I savings bonds, electronic purchases and annual limit — https://www.treasurydirect.gov/savings-bonds/i-bonds/",
     "Pub. L. 119-21 §70103": "IRC §151(d)(5)(C), tax years 2025 through 2028 — https://www.govinfo.gov/content/pkg/PLAW-119publ21/pdf/PLAW-119publ21.pdf",
     "26 CFR §1.401(a)(9)-9(e), Table 4": "T.D. 9930, Table 4, mortality rates for single-life annuities — https://www.irs.gov/irb/2020-49_IRB",
-    "SSA POMS HI 01101.020": "SSA POMS HI 01101.020, 2026 monthly Part D income adjustment — https://secure.ssa.gov/poms.nsf/lnx/0601101020"
+    "SSA POMS HI 01101.020": "SSA POMS HI 01101.020, 2026 monthly Part D income adjustment — https://secure.ssa.gov/poms.nsf/lnx/0601101020",
+    "CMS 2027 Medicare Parts B Fact Sheet": "CMS, November 17, 2026, Parts B and D monthly premiums and adjustments — https://www.cms.gov/newsroom/fact-sheets/2027-medicare-parts-b-premiums-deductibles"
   },
   "figures": {
     "standard_deduction": {
@@ -1256,6 +1257,96 @@
             "citation": "CMS 2026 Medicare Parts B Fact Sheet"
           }
         ]
+      },
+      "2027": {
+        "single": [
+          {
+            "low": 0,
+            "high": 112001,
+            "value": 209.4,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 112001,
+            "high": 141001,
+            "value": 293.1,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 141001,
+            "high": 177001,
+            "value": 418.8,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 177001,
+            "high": 212001,
+            "value": 544.4,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 212001,
+            "high": 500000,
+            "value": 670,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 500000,
+            "high": null,
+            "value": 711.8,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          }
+        ],
+        "mfj": [
+          {
+            "low": 0,
+            "high": 224001,
+            "value": 209.4,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 224001,
+            "high": 282001,
+            "value": 293.1,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 282001,
+            "high": 354001,
+            "value": 418.8,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 354001,
+            "high": 424001,
+            "value": 544.4,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 424001,
+            "high": 750000,
+            "value": 670,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 750000,
+            "high": null,
+            "value": 711.8,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          }
+        ]
       }
     },
     "savers_credit": {
@@ -2453,6 +2544,96 @@
             "value": 91,
             "status": "enacted",
             "citation": "SSA POMS HI 01101.020"
+          }
+        ]
+      },
+      "2027": {
+        "single": [
+          {
+            "low": 0,
+            "high": 112001,
+            "value": 0,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 112001,
+            "high": 141001,
+            "value": 15.4,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 141001,
+            "high": 177001,
+            "value": 39.7,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 177001,
+            "high": 212001,
+            "value": 64,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 212001,
+            "high": 500000,
+            "value": 88.3,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 500000,
+            "high": null,
+            "value": 96.4,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          }
+        ],
+        "mfj": [
+          {
+            "low": 0,
+            "high": 224001,
+            "value": 0,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 224001,
+            "high": 282001,
+            "value": 15.4,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 282001,
+            "high": 354001,
+            "value": 39.7,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 354001,
+            "high": 424001,
+            "value": 64,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 424001,
+            "high": 750000,
+            "value": 88.3,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
+          },
+          {
+            "low": 750000,
+            "high": null,
+            "value": 96.4,
+            "status": "enacted",
+            "citation": "CMS 2027 Medicare Parts B Fact Sheet"
           }
         ]
       }

@@ -1318,12 +1318,19 @@ type HouseholdRMD struct {
 	Conversions          []HouseholdRothConversion     `json:"conversions,omitzero"`
 	IncomeTaxFunding     *IncomeTaxFunding             `json:"incomeTaxFunding,omitempty"`
 	WithdrawalOrder      []RetirementWithdrawalSource  `json:"withdrawalOrder,omitzero"`
+	MedicareSurcharges   *MedicareSurchargePolicy      `json:"medicareSurcharges,omitempty"`
 }
 
 type HouseholdRMDConversionsTaxPaymentSourceKind string
 
 const (
 	HouseholdRMDConversionsTaxPaymentSourceKindCash HouseholdRMDConversionsTaxPaymentSourceKind = "cash"
+)
+
+type HouseholdRMDMedicareSurchargesFutureTableKind string
+
+const (
+	HouseholdRMDMedicareSurchargesFutureTableKindFreeze2027 HouseholdRMDMedicareSurchargesFutureTableKind = "freeze_2027"
 )
 
 type HouseholdRothConversion struct {
@@ -1561,6 +1568,22 @@ const (
 	LumpSumIncomesTypeKindOther  LumpSumIncomesTypeKind = "other"
 )
 
+type MedicareAdditionalIncome struct {
+	IncomeYear     Integer `json:"incomeYear"`
+	AdditionalMAGI USD     `json:"additionalMagi"`
+}
+
+type MedicareBeneficiary struct {
+	PersonID string                  `json:"personId"`
+	PartB    *MedicareCoverageMonths `json:"partB,omitempty"`
+	PartD    *MedicareCoverageMonths `json:"partD,omitempty"`
+}
+
+type MedicareCoverageMonths struct {
+	StartMonth string `json:"startMonth"`
+	EndMonth   string `json:"endMonth"`
+}
+
 type MedicareEnrollment struct {
 	CurrentAge                    Integer  `json:"currentAge"`
 	BirthMonth                    *Integer `json:"birthMonth,omitempty"`
@@ -1575,6 +1598,19 @@ type MedicareEnrollment struct {
 	ContributingToHSA             *bool    `json:"contributingToHSA,omitempty"`
 	RemainingYears                *Integer `json:"remainingYears,omitempty"`
 	TaxYear                       *Integer `json:"taxYear,omitempty"`
+}
+
+type MedicareHistoricalIncome struct {
+	IncomeYear   Integer      `json:"incomeYear"`
+	MAGI         USD          `json:"magi"`
+	FilingStatus FilingStatus `json:"filingStatus"`
+}
+
+type MedicareSurchargePolicy struct {
+	People           []MedicareBeneficiary                          `json:"people"`
+	HistoricalIncome []MedicareHistoricalIncome                     `json:"historicalIncome,omitzero"`
+	AdditionalIncome []MedicareAdditionalIncome                     `json:"additionalIncome,omitzero"`
+	FutureTable      *HouseholdRMDMedicareSurchargesFutureTableKind `json:"futureTable,omitempty"`
 }
 
 type MilestoneEvent struct {

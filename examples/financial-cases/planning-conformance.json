@@ -5072,6 +5072,192 @@
           }
         }
       ]
+    },
+    {
+      "id": "medicare-premium-lookback",
+      "kind": "statute",
+      "edition": "CMS 2026 and 2027 Parts B and D; 2028 frozen to 2027 on election",
+      "scope": "US Medicare single return, two-year MAGI lookback, one enrolled beneficiary, both parts",
+      "authority": [
+        "https://www.cms.gov/newsroom/fact-sheets/2026-medicare-parts-b-premiums-deductibles",
+        "https://secure.ssa.gov/poms.nsf/lnx/0601101010",
+        "https://www.cms.gov/newsroom/fact-sheets/2027-medicare-parts-b-premiums-deductibles"
+      ],
+      "assumptions": "No appeal, SSA use of an older return or late enrollment adjustment. Excludes base and plan-specific premiums. Same enrollment in all three years. Opening cash $10,000 with no growth or spending.",
+      "units": "USD per month; cash and premiums rounded to cents",
+      "derivation": "From CMS Table 1, the monthly Part B adjustment above the first single threshold is $81.20. The Part D adjustment is $14.50. Twelve months cost $1,148.40. A $1 taxable 2026 conversion puts $112,000 MAGI over the threshold two years later if the published 2027 table is held fixed. At $83.70 plus $15.40 per month, the increase is $1,189.20. It costs $0.22 of 2026 federal tax.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 65,
+          "retirementAge": 65,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "112000"
+            },
+            "accounts": [
+              {
+                "birthYear": 1961,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "100000"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "conversions": [
+              {
+                "sourceId": "traditional",
+                "destinationId": "roth",
+                "year": 2026,
+                "month": 1,
+                "amount": {
+                  "currency": "USD",
+                  "amount": "1"
+                },
+                "taxPaymentSource": "cash"
+              }
+            ],
+            "medicareSurcharges": {
+              "historicalIncome": [
+                {
+                  "incomeYear": 2024,
+                  "magi": {
+                    "currency": "USD",
+                    "amount": "109001"
+                  },
+                  "filingStatus": "single"
+                },
+                {
+                  "incomeYear": 2025,
+                  "magi": {
+                    "currency": "USD",
+                    "amount": "109000"
+                  },
+                  "filingStatus": "single"
+                }
+              ],
+              "people": [
+                {
+                  "personId": "Juniper",
+                  "partB": {
+                    "startMonth": "2026-01",
+                    "endMonth": "2028-12"
+                  },
+                  "partD": {
+                    "startMonth": "2026-01",
+                    "endMonth": "2028-12"
+                  }
+                },
+                {
+                  "personId": "Oak"
+                }
+              ],
+              "futureTable": "freeze_2027"
+            }
+          }
+        },
+        "months": 36
+      },
+      "cases": [
+        {
+          "id": "published-and-frozen",
+          "changes": {},
+          "expected": {
+            "/12/cash/amount": "8851.38",
+            "/24/medicarePremiums/due/amount": "0.00",
+            "/25/medicarePremiums/beneficiaries/0/incomeYear": 2026,
+            "/25/medicarePremiums/beneficiaries/0/magi/amount": "112001.00",
+            "/25/medicarePremiums/beneficiaries/0/tableEdition": "frozen_CMS_2027",
+            "/25/medicarePremiums/due/amount": "99.10",
+            "/36/cash/amount": "7662.18"
+          }
+        },
+        {
+          "id": "exact-2024-threshold",
+          "changes": {
+            "/plan/householdRmd/medicareSurcharges/historicalIncome/0/magi/amount": "109000"
+          },
+          "expected": {
+            "/12/cash/amount": "9999.78",
+            "/24/medicarePremiums/due/amount": "0.00",
+            "/25/medicarePremiums/beneficiaries/0/incomeYear": 2026,
+            "/25/medicarePremiums/beneficiaries/0/magi/amount": "112001.00",
+            "/25/medicarePremiums/beneficiaries/0/tableEdition": "frozen_CMS_2027",
+            "/25/medicarePremiums/due/amount": "99.10",
+            "/36/cash/amount": "8810.58"
+          }
+        },
+        {
+          "id": "no-conversion",
+          "changes": {},
+          "expected": {
+            "/12/cash/amount": "8851.60",
+            "/24/medicarePremiums/due/amount": "0.00",
+            "/25/medicarePremiums/beneficiaries/0/incomeYear": 2026,
+            "/25/medicarePremiums/beneficiaries/0/magi/amount": "112000.00",
+            "/25/medicarePremiums/beneficiaries/0/tableEdition": "frozen_CMS_2027",
+            "/25/medicarePremiums/due/amount": "0.00",
+            "/36/cash/amount": "8851.60"
+          },
+          "omit": [
+            "/plan/householdRmd/conversions"
+          ]
+        }
+      ]
     }
   ]
 }

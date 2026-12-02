@@ -28,6 +28,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   example [NAME]    Print a forecast request. Defaults to monthly-saving.
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   forecast          Project a supplied plan, without a household database.
+                    For Medicare income-related premiums, supply householdRmd.medicareSurcharges.
   compare-plans     Compare two supplied plans, including historical decision analysis.
   list-investment-accounts    List household accounts and balances by custodian.
   get-investment-account      Read one account and its holdings by ID or name.
