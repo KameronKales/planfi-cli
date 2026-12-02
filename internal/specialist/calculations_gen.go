@@ -18201,6 +18201,7 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 		return objectOf(entry{"assetClass", v_c}, entry{"pct", v_tp}, entry{"value", call(ctx.portfolio_rebalance_round, mul(v_tp, v_total))})
 	})
 	_ = v_target_allocation
+	band := newRebalanceBand(readProperty(v_input, "holdings"), number(v_band))
 	var v_drift value = method(v_orderedClasses, "map", func(arguments ...value) value {
 		var v_c value = argument(arguments, 0)
 		_ = v_c
@@ -18217,7 +18218,7 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 		_ = v_driftPct
 		var v_dollarsOff value = sub(call(v_valueOf, v_c), mul(v_targetPct, v_total))
 		_ = v_dollarsOff
-		return objectOf(entry{"assetClass", v_c}, entry{"currentPct", v_currentPct}, entry{"targetPct", v_targetPct}, entry{"driftPct", v_driftPct}, entry{"dollarsOff", call(ctx.portfolio_rebalance_round, v_dollarsOff)}, entry{"beyondBand", greater(method(builtin("Math"), "abs", v_driftPct), v_band)})
+		return objectOf(entry{"assetClass", v_c}, entry{"currentPct", v_currentPct}, entry{"targetPct", v_targetPct}, entry{"driftPct", v_driftPct}, entry{"dollarsOff", call(ctx.portfolio_rebalance_round, v_dollarsOff)}, entry{"beyondBand", band.outside(text(v_c), number(v_targetPct))})
 	})
 	_ = v_drift
 	var v_placeAccountFor value = func(arguments ...value) value {
@@ -18241,7 +18242,7 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 		return coalesce(optionalValue(v_any, func(_chain256 value) value { return readProperty(_chain256, "account") }), func() value { return "taxable" })
 	}
 	_ = v_placeAccountFor
-	deposit, v_contributions_directed, postDrift := directContributions(v_drift, number(v_total), number(readProperty(v_input, "newContributions")), number(v_band), v_valueOf, v_placeAccountFor)
+	deposit, v_contributions_directed, postDrift := directContributions(v_drift, number(v_total), number(readProperty(v_input, "newContributions")), band, v_valueOf, v_placeAccountFor)
 	var v_needs_rebalancing value = method(postDrift, "some", func(arguments ...value) value {
 		var v_d value = argument(arguments, 0)
 		_ = v_d

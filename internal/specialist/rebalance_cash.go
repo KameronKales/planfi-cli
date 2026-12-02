@@ -2,8 +2,53 @@ package specialist
 
 import (
 	"math"
+	"math/big"
 	"sort"
+	"strconv"
 )
+
+// Compare the entered decimal amounts and weights exactly at the policy boundary.
+// A binary-float subtraction can put 55% outside a 50% ± 5-point band.
+type rebalanceBand struct {
+	balances map[string]*big.Rat
+	total    big.Rat
+	width    *big.Rat
+}
+
+func rebalanceDecimal(n float64) *big.Rat {
+	// Each argument comes from a validated finite input or a directed cash amount.
+	r, ok := new(big.Rat).SetString(strconv.FormatFloat(n, 'g', -1, 64))
+	if !ok {
+		panic("non-finite portfolio value")
+	}
+	return r
+}
+
+func newRebalanceBand(holdings value, width float64) *rebalanceBand {
+	b := &rebalanceBand{balances: make(map[string]*big.Rat), width: rebalanceDecimal(width)}
+	for _, lot := range elements(holdings) {
+		b.add(text(get(lot, "assetClass")), number(get(lot, "marketValue")))
+	}
+	return b
+}
+
+func (b *rebalanceBand) add(asset string, amount float64) {
+	if b.balances[asset] == nil {
+		b.balances[asset] = new(big.Rat)
+	}
+	cash := rebalanceDecimal(amount)
+	b.balances[asset].Add(b.balances[asset], cash)
+	b.total.Add(&b.total, cash)
+}
+
+func (b *rebalanceBand) outside(asset string, target float64) bool {
+	var weight, drift big.Rat
+	if balance := b.balances[asset]; balance != nil && b.total.Sign() > 0 {
+		weight.Quo(balance, &b.total)
+	}
+	drift.Sub(&weight, rebalanceDecimal(target))
+	return drift.Abs(&drift).Cmp(b.width) > 0
+}
 
 // Trades in this specialist are quoted in whole dollars. Fund purchases from
 // the sale dollars actually shown in the trade list, one account at a time.
@@ -60,7 +105,7 @@ func (cash rebalanceCash) remaining() value {
 
 // directContributions funds the largest target deficits at the post-deposit value.
 // Round cumulative allocations so individual directions reconcile to the deposit.
-func directContributions(opening value, total, deposit, band float64, holding, account value) (float64, value, value) {
+func directContributions(opening value, total, deposit float64, band *rebalanceBand, holding, account value) (float64, value, value) {
 	directed := arrayOf()
 	cents := math.Round(deposit * 100)
 	if cents <= 0 {
@@ -98,6 +143,7 @@ func directContributions(opening value, total, deposit, band float64, holding, a
 		amount := (next - assigned) / 100
 		if amount > 0 {
 			allocated[d.asset] = amount
+			band.add(d.asset, amount)
 			method(directed, "push", objectOf(entry{"assetClass", d.asset}, entry{"account", call(account, d.asset)}, entry{"amount", amount}))
 		}
 		assigned = next
@@ -111,7 +157,7 @@ func directContributions(opening value, total, deposit, band float64, holding, a
 		balance := number(call(holding, asset)) + allocated[asset]
 		target := number(get(row, "targetPct"))
 		delta := balance/postTotal - target
-		method(after, "push", objectOf(entry{"assetClass", asset}, entry{"currentPct", balance / postTotal}, entry{"targetPct", target}, entry{"driftPct", delta}, entry{"dollarsOff", math.Round(balance - target*postTotal)}, entry{"beyondBand", math.Abs(delta) > band}))
+		method(after, "push", objectOf(entry{"assetClass", asset}, entry{"currentPct", balance / postTotal}, entry{"targetPct", target}, entry{"driftPct", delta}, entry{"dollarsOff", math.Round(balance - target*postTotal)}, entry{"beyondBand", band.outside(asset, target)}))
 	}
 	return deposit, directed, after
 }
