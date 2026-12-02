@@ -261,3 +261,7 @@ Set `options.includeMaxSafeSpending` to true and `options.safeSpendingFundingSha
 ### Earn a return on the historical portfolio's cash allocation
 
 Set `options.cashFraction` to the share in cash and `options.cashAnnualRealReturn` to its expected effective annual return after inflation. For a 5% nominal yield and 2% inflation, use `1.05/1.02 - 1`, approximately 0.02941. The model converts this assumption to a monthly rate, reapplies portfolio weights each month and charges the investment fee only on the stock and bond allocation. The default cash return is zero in real terms.
+
+### Interpret rental-property annualized returns
+
+`property-return` uses annual cash flows including the initial cash investment, each year's net rent and the final sale proceeds. For conventional cash flows, `annualizedMethod: "IRR"` identifies the discount rate that makes their net present value zero. It is also the index rate that breaks even if rents are reinvested. An investment of $100 followed by $200 and $300 at successive year ends has a 200% IRR. When the cash flows lack a unique conventional root, the index breakeven is null and the annualized result uses its labeled CAGR fallback.
