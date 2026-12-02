@@ -876,3 +876,8 @@ householdRmd.accounts[].contributions[].amountBaseYear	number
 householdRmd.seniorDeductions.otherMagi	usd
 householdRmd.annualTaxAssumptions[].seniorDeductions.otherMagi	usd
 householdRmd.accounts[].openingNondeductibleBasis	usd
+householdRmd.rothAccounts[].openingBalance	usd
+householdRmd.rothAccounts[].annualReturn	number
+householdRmd.conversions[].year	number
+householdRmd.conversions[].month	number
+householdRmd.conversions[].amount	usd

@@ -362,3 +362,7 @@ The 2026 Medicare estimate uses 2024 MAGI and assumes twelve months of both Part
 ## Separate prior-year IRA basis from taxable withdrawals
 
 In the development household forecast, identify every owner and enter each owner’s complete prior-year nondeductible basis once across all their traditional, SEP and SIMPLE IRA balances. Enter zero explicitly for a fully pretax owner. The fraction uses modeled December balances and distributions, even for a shorter report. Results are projections. Current-year nondeductible contributions, unlisted IRAs, outstanding rollovers, charitable and HSA transfers require separate treatment. A $10,000 withdrawal and $255,000 December balance recover $2,000 of $53,000 opening basis. Federal tax falls from $1,200 to $960 and $51,000 of basis carries forward.
+
+## Compare a Roth conversion with leaving the IRA untouched
+
+The development forecast transfers a specified amount at month end between named IRAs belonging to the same owner. Enter year, month and cash as the tax source. The converted amount stays invested. Required payments must be satisfied first. Unavailable principal is reported as unconverted. Insufficient cash for the incremental tax produces an error. Estimates include federal ordinary tax only. At age 65 with $55,000 of other income, converting $10,000 leaves $90,000 traditional, $10,000 Roth and $8,800 cash. Omitting the transfer leaves $100,000 traditional and $10,000 cash.

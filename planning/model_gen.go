@@ -1256,6 +1256,30 @@ type HouseholdRMD struct {
 	Withdrawals          *RetirementWithdrawalSchedule `json:"withdrawals,omitempty"`
 	AnnualTaxAssumptions []DistributionTaxYear         `json:"annualTaxAssumptions,omitzero"`
 	SeniorDeductions     *SeniorDeductions             `json:"seniorDeductions,omitempty"`
+	RothAccounts         []HouseholdRothIRA            `json:"rothAccounts,omitzero"`
+	Conversions          []HouseholdRothConversion     `json:"conversions,omitzero"`
+}
+
+type HouseholdRMDConversionsTaxPaymentSourceKind string
+
+const (
+	HouseholdRMDConversionsTaxPaymentSourceKindCash HouseholdRMDConversionsTaxPaymentSourceKind = "cash"
+)
+
+type HouseholdRothConversion struct {
+	SourceID         string                                      `json:"sourceId"`
+	DestinationID    string                                      `json:"destinationId"`
+	Year             Integer                                     `json:"year"`
+	Month            Integer                                     `json:"month"`
+	Amount           USD                                         `json:"amount"`
+	TaxPaymentSource HouseholdRMDConversionsTaxPaymentSourceKind `json:"taxPaymentSource"`
+}
+
+type HouseholdRothIRA struct {
+	ID             string  `json:"id"`
+	OwnerID        string  `json:"ownerId"`
+	OpeningBalance USD     `json:"openingBalance"`
+	AnnualReturn   float64 `json:"annualReturn"`
 }
 
 type HouseholdSavings struct {

@@ -17,10 +17,10 @@ type rmdObligation struct {
 }
 
 type iraAccountMonth struct {
-	obligations                                               []rmdObligation
-	id                                                        string
-	birthYear                                                 int
-	balance, employee, employer, gross, grossToday, voluntary float64
+	obligations                                                          []rmdObligation
+	id                                                                   string
+	birthYear                                                            int
+	balance, employee, employer, gross, grossToday, voluntary, converted float64
 }
 
 type basisMonth struct {
@@ -28,7 +28,13 @@ type basisMonth struct {
 	taxable, exempt, remaining float64
 }
 
+type rothBalance struct {
+	id                 string
+	balance, converted float64
+}
 type iraMonth struct {
+	roth                                                                                     []rothBalance
+	converted, unconverted, conversionTax, conversionExempt, rothTotal                       float64
 	basis                                                                                    []basisMonth
 	taxTreatment                                                                             string
 	calendarYear                                                                             int
@@ -140,6 +146,22 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 	}
 	rows[0].calendarYear = firstYear
 	rows[0].accounts = make([]iraAccountMonth, len(inputs))
+	destinations := map[string]int{}
+	var growth []float64
+	for _, input := range elements(get(cfg, "rothAccounts")) {
+		id := text(get(input, "id"))
+		destinations[id] = len(growth)
+		growth = append(growth, math.Pow(1+number(get(input, "annualReturn")), 1.0/12))
+		balance := number(get(input, "openingBalance"))
+		rows[0].roth = append(rows[0].roth, rothBalance{id: id, balance: balance})
+		rows[0].rothTotal += balance
+	}
+	scheduled := map[int][]value{}
+	for _, event := range elements(get(cfg, "conversions")) {
+		m := (int(number(get(event, "year")))-firstYear)*12 + int(number(get(event, "month")))
+		scheduled[m] = append(scheduled[m], event)
+	}
+
 	for i, input := range inputs {
 		a := &accounts[i]
 		if !nullish(get(input, "id")) || !nullish(get(input, "sourceEarnerId")) || !nullish(get(input, "contributions")) {
@@ -290,6 +312,43 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 					a.obligations[j].applied = 0
 				}
 			}
+		}
+		row.roth = slices.Clone(rows[m-1].roth)
+		for i := range row.roth {
+			row.roth[i].balance = quotedCents(row.roth[i].balance * growth[i])
+			row.roth[i].converted = 0
+		}
+		for _, e := range scheduled[m] {
+			for i := range accounts {
+				a := &accounts[i]
+				if a.id != text(get(e, "sourceId")) {
+					continue
+				}
+				requested := number(get(e, "amount"))
+				available := a.balance
+				// Required distributions must be satisfied before converting.
+				// This forecast satisfies each IRA's requirement separately.
+				for _, ob := range a.obligations {
+					if ob.remaining > 0 {
+						available = 0
+						break
+					}
+				}
+				converted := min(requested, math.Floor((available+1e-9)*100)/100)
+				a.balance -= converted
+				row.accounts[i].converted += converted
+				dest := &row.roth[destinations[text(get(e, "destinationId"))]]
+				dest.balance = quotedCents(dest.balance + converted)
+				dest.converted += converted
+				row.converted += converted
+				row.unconverted += quotedCents(requested - converted)
+			}
+		}
+		for _, dest := range row.roth {
+			row.rothTotal += dest.balance
+		}
+		for i := range accounts {
+			a := &accounts[i]
 			row.accounts[i].balance = quotedCents(a.balance)
 			if reconcileAccounts || a.deferFirst {
 				row.balance += row.accounts[i].balance
@@ -312,11 +371,15 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 			for _, owner := range flow.basis {
 				taxable -= owner.exempt
 			}
+			taxable += flow.conversionExempt
 			distributedYTD += taxable
+			withoutConversion := quotedCents(tax(distributedYTD) - baseTax)
+			distributedYTD += flow.converted - flow.conversionExempt
 			newTaxYTD := quotedCents(tax(distributedYTD) - baseTax)
 			flow.tax = quotedCents(newTaxYTD - taxYTD)
+			flow.conversionTax = quotedCents(newTaxYTD - withoutConversion)
 			taxYTD = newTaxYTD
-			flow.deposit = quotedCents(gross - flow.tax)
+			flow.deposit = quotedCents(gross - flow.tax + flow.conversionTax)
 		}
 	}
 	return rows[:requestedMonths+1]
@@ -326,13 +389,15 @@ func reconcileIRABasis(year []iraMonth, accounts []value, owners []string, basis
 	for _, owner := range owners {
 		var denominator float64
 		gross := make([]float64, len(year))
+		conversions := make([]float64, len(year))
 		for i, account := range accounts {
 			if text(get(account, "ownerId")) != owner {
 				continue
 			}
 			denominator += year[len(year)-1].accounts[i].balance
 			for month, row := range year {
-				flow := row.accounts[i].gross + row.accounts[i].voluntary
+				conversions[month] += row.accounts[i].converted
+				flow := row.accounts[i].gross + row.accounts[i].voluntary + row.accounts[i].converted
 				gross[month] += flow
 				denominator += flow
 			}
@@ -347,6 +412,9 @@ func reconcileIRABasis(year []iraMonth, accounts []value, owners []string, basis
 			ytd += amount
 			totalExempt := quotedCents(ytd * ratio)
 			exempt := quotedCents(totalExempt - alreadyExempt)
+			if amount > 0 {
+				year[i].conversionExempt += quotedCents(exempt * conversions[i] / amount)
+			}
 			remaining := quotedCents(opening - totalExempt)
 			year[i].basis = append(year[i].basis, basisMonth{owner, quotedCents(amount - exempt), exempt, remaining})
 			alreadyExempt = totalExempt
@@ -435,6 +503,26 @@ func (r iraMonth) writeForecast(row *object, period []iraMonth) {
 	set(numeric, "rmdCashDeposit", r.deposit)
 	// For annual reports, owner balances are December closes and flows are
 	// annual totals, just like the household numeric series.
+	if len(r.roth) > 0 {
+		dest := arrayOf()
+		var converted, unconverted, tax float64
+		for _, m := range period {
+			converted += m.converted
+			unconverted += m.unconverted
+			tax += m.conversionTax
+		}
+		for i, b := range r.roth {
+			var credited float64
+			for _, m := range period {
+				credited += m.roth[i].converted
+			}
+			dest.items = append(dest.items, objectOf(entry{"id", b.id}, entry{"balance", b.balance}, entry{"credited", quotedCents(credited)}))
+		}
+		set(row, "rmdRothAccounts", dest)
+		set(numeric, "rothConverted", quotedCents(converted))
+		set(numeric, "rothUnconverted", quotedCents(unconverted))
+		set(numeric, "rothTaxFromCash", quotedCents(tax))
+	}
 	if len(r.basis) > 0 {
 		details := arrayOf()
 		for i, o := range r.basis {
