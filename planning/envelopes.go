@@ -28,7 +28,7 @@ type EnvelopeRequest struct {
 	Date string `json:"date"`
 }
 type EnvelopeReport struct {
-	CardPaymentReserve USD                `json:"cardPaymentReserve,omitzero"`
+	CardPaymentReserve USD                `json:"cardPaymentReserve"`
 	Date               string             `json:"date"`
 	Cash               USD                `json:"cash"`
 	Unassigned         USD                `json:"unassigned"`

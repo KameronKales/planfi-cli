@@ -192,3 +192,44 @@ func TestCardPaymentRequiresExplicitMatching(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestUnfundedCardSpendingAndLateRefund(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	q := bankFixture[cardRegisterFixture](t, "card-register")
+	if _, err = h.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(100000), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = h.MoveCategoryFunds(ctx, planning.CategoryMove{ID: "food", Date: "2024-01-01", To: "groceries", Amount: planning.USDFromCents(5000)}); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []planning.BankStatementRequest{q.Card, q.Checking} {
+		if _, err = h.ImportBankStatement(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	verify := func(date string, reserve, balance, unassigned, available int64) {
+		t.Helper()
+		r, err := h.CategoryEnvelopes(ctx, planning.EnvelopeRequest{Date: date})
+		if err != nil || len(r.Categories) != 1 || r.Cash.Cents() != 92000 || r.CardPaymentReserve.Cents() != reserve || r.Categories[0].Balance.Cents() != balance || r.Unassigned.Cents() != unassigned || r.AvailableToAssign.Cents() != available || unassigned+balance+reserve != 92000 {
+			t.Fatal(r, err)
+		}
+	}
+	verify("2024-01-31", 2000, -5000, 95000, 90000)
+	late := q.Card
+	// Keep only the posted refund; give it a new bank ID and February date.
+	start, end := strings.Index(late.Statement, "<STMTTRN>"), strings.Index(late.Statement, "</BANKTRANLIST>")
+	late.Statement = late.Statement[:start] + "<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240203120000<TRNAMT>30.00<FITID>FEB-REFUND<NAME>Grocery refund</STMTTRN>" + late.Statement[end:]
+	late.Statement = strings.NewReplacer("20240131120000", "20240229120000", "<BALAMT>-20.00", "<BALAMT>10.00").Replace(late.Statement)
+	late.Transfers = nil
+	late.Allocations = map[string][]planning.PostingAllocation{"FEB-REFUND": {{Category: "groceries", Amount: planning.USDFromCents(3000)}}}
+	if _, err = h.ImportBankStatement(ctx, late); err != nil {
+		t.Fatal(err)
+	}
+	verify("2024-01-31", 2000, -5000, 95000, 90000)
+	verify("2024-02-29", 0, -2000, 94000, 92000)
+}
