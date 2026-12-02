@@ -595,6 +595,7 @@ nua.ageAtDistribution	number
 nua.ageInSeparationYear	number
 nua.costBasis	usd
 nua.otherSaleYearMagi	usd
+nua.saleYearOrdinaryTaxableIncome	usd
 nua.currentMarketValue	usd
 nua.expectedHoldYears	number
 nua.futureGrowthRate	number

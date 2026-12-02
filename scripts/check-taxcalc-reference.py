@@ -63,6 +63,25 @@ def check_senior_units(group):
               f"to {taxable[2*i+1]:.2f}, tax difference {delta:.2f}")
 
 
+def check_employer_stock_sale(group):
+    # At age 60 the 2026 base standard deduction absorbs the $16,100 of wages.
+    # Both returns report the $60,000 taxable pension. Only the second sells the stock.
+    year = 2026
+    units = [dict(RECID=i+1, MARS=1, XTOT=1, age_head=60, e00200=16100,
+                  e00200p=16100, e01700=60000, e01500=60000, p23250=gain)
+             for i, gain in enumerate((0, 10000))]
+    records = Records(data=pd.DataFrame(units), start_year=year, gfactors=None,
+                      weights=None, adjust_ratios=None)
+    model = Calculator(policy=Policy(), records=records)
+    model.advance_to_year(year)
+    model.calc_all()
+    before, after = model.array("iitax")
+    expected = group["cases"][0]["expected"]["/ltcgTaxOnNua"]
+    if round(after-before, 2) != expected:
+        raise ValueError(f"Employer-stock sale: independent tax difference {after-before}, expected {expected}")
+    print(f"PASS immediate employer-stock sale: independent tax difference {after-before:.2f}")
+
+
 def main():
     if version("taxcalc") != "6.8.5":
         raise SystemExit("Install taxcalc==6.8.5 to reproduce this reference edition")
@@ -70,6 +89,7 @@ def main():
     groups = {g["id"]: g for g in json.loads(suite.read_text())["groups"]}
     check_rmd_bracket(groups["rmd"])
     check_senior_units(groups["senior-distribution-tax"])
+    check_employer_stock_sale(groups["calculator-audit-stock-sale-year"])
     group = groups["gains"]
     year = group["input"]["taxYear"]
     records = []
