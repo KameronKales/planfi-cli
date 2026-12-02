@@ -1,5 +1,7 @@
 package engine
 
+import "math"
+
 type MortgageInput struct {
 	Principal        float64 `json:"principal"`
 	Rate             float64 `json:"mortgageRate"`
@@ -12,12 +14,14 @@ type MortgageInput struct {
 }
 
 type MortgageResult struct {
-	Guaranteed      float64 `json:"guaranteedAfterTaxReturn"`
-	Risky           float64 `json:"expectedRiskyReturn"`
-	Recommendation  string  `json:"recommendation"`
-	InterestSaved   float64 `json:"interestSaved"`
-	MonthsSaved     int     `json:"monthsSaved"`
-	OpportunityCost float64 `json:"opportunityCost"`
+	Guaranteed       float64 `json:"guaranteedAfterTaxReturn"`
+	Risky            float64 `json:"expectedRiskyReturn"`
+	Recommendation   string  `json:"recommendation"`
+	InterestSaved    float64 `json:"interestSaved"`
+	MonthsSaved      int     `json:"monthsSaved"`
+	OpportunityCost  float64 `json:"opportunityCost"`
+	PrepaidPrincipal float64 `json:"prepaidPrincipal"`
+	InvestmentGrowth float64 `json:"investmentGrowthOnPrepayments"`
 }
 
 func MortgagePrepay(input MortgageInput) MortgageResult {
@@ -35,25 +39,31 @@ func MortgagePrepay(input MortgageInput) MortgageResult {
 	}
 	payment := input.Principal / months
 	if r > 0 {
-		payment = input.Principal * r / (1 - jsPow(1+r, -months))
+		payment = input.Principal * r / -math.Expm1(-months*math.Log1p(r))
 	}
-	baseInterest := max(0, float64(payment*months)-input.Principal)
-	left := max(0, input.Principal-input.Lump)
-	accelerated := payment + input.Extra
-	term := months
-	if left <= 0 {
-		term = 0
-	} else if accelerated > 0 {
-		term = min(term, payoffMonths(left, input.Rate, accelerated))
+	lump := min(input.Principal, input.Lump)
+	left := input.Principal - lump
+	result.PrepaidPrincipal = lump
+	monthlyFactor := jsPow(1+input.InvestmentReturn, 1.0/12)
+	alternative := lump
+	actualInterest := 0.0
+	elapsed := 0
+	for left > 0 && elapsed < input.Months {
+		interest := left * r
+		actualInterest += interest
+		afterScheduled := max(0, left+interest-payment)
+		extra := min(input.Extra, afterScheduled)
+		result.PrepaidPrincipal += extra
+		alternative = alternative*monthlyFactor + extra
+		left = afterScheduled - extra
+		elapsed++
 	}
-	result.MonthsSaved = input.Months - int(term)
-	result.InterestSaved = max(0, baseInterest-max(0, float64(accelerated*term)-left))
-	futureLump := input.Lump * jsPow(1+input.InvestmentReturn, months/12)
-	monthlyReturn := jsPow(1+input.InvestmentReturn, 1.0/12) - 1
-	extras := input.Extra * months
-	if monthlyReturn > 0 && input.Extra > 0 {
-		extras = input.Extra * ((jsPow(1+monthlyReturn, months) - 1) / monthlyReturn)
+	result.MonthsSaved = input.Months - elapsed
+	if input.Lump > 0 || input.Extra > 0 {
+		result.InterestSaved = max(0, payment*months-input.Principal-actualInterest)
 	}
-	result.OpportunityCost = max(0, (futureLump+extras)-(input.Lump+float64(input.Extra*months)))
+	alternative *= jsPow(monthlyFactor, float64(input.Months-elapsed))
+	result.InvestmentGrowth = alternative - result.PrepaidPrincipal
+	result.OpportunityCost = max(0, result.InvestmentGrowth)
 	return result
 }

@@ -316,6 +316,7 @@ type CashLadder struct {
 	Vehicle                    *CashLadderVehicleKind `json:"vehicle,omitempty"`
 	Rungs                      *Integer               `json:"rungs,omitempty"`
 	AmountPerRung              *USD                   `json:"amountPerRung,omitempty"`
+	OtherDepositsAtBank        *USD                   `json:"otherDepositsAtBank,omitempty"`
 	CdAPY                      *float64               `json:"cdApy,omitempty"`
 	APYSchedule                []float64              `json:"apySchedule,omitzero"`
 	CdType                     *CashLadderCdTypeKind  `json:"cdType,omitempty"`
@@ -1746,9 +1747,10 @@ type RebalancingTargets struct {
 }
 
 type RecentPurchase struct {
-	Date      string  `json:"date"`
-	Quantity  float64 `json:"quantity"`
-	CostBasis *USD    `json:"costBasis,omitempty"`
+	Date      string                             `json:"date"`
+	Quantity  float64                            `json:"quantity"`
+	CostBasis *USD                               `json:"costBasis,omitempty"`
+	Account   *TaxLotsRecentPurchasesAccountKind `json:"account,omitempty"`
 }
 
 type Relocation struct {
@@ -2027,6 +2029,7 @@ type Stocks struct {
 	AdvancedMode                 *bool               `json:"advancedMode,omitempty"`
 	IndividualHoldings           []Holding           `json:"individualHoldings,omitzero"`
 	AnnualReturns                []float64           `json:"annualReturns,omitzero"`
+	AnnualFee                    *float64            `json:"annualFee,omitempty"`
 	Statement                    *BrokerageStatement `json:"statement,omitempty"`
 	BudgetTransferAsOf           *string             `json:"budgetTransferAsOf,omitempty"`
 }
@@ -2124,6 +2127,14 @@ const (
 	TaxLotsMethodKindHIFO     TaxLotsMethodKind = "HIFO"
 	TaxLotsMethodKindFIFO     TaxLotsMethodKind = "FIFO"
 	TaxLotsMethodKindSPECIFIC TaxLotsMethodKind = "SPECIFIC"
+)
+
+type TaxLotsRecentPurchasesAccountKind string
+
+const (
+	TaxLotsRecentPurchasesAccountKindTaxable        TaxLotsRecentPurchasesAccountKind = "taxable"
+	TaxLotsRecentPurchasesAccountKindTraditionalIRA TaxLotsRecentPurchasesAccountKind = "traditional_ira"
+	TaxLotsRecentPurchasesAccountKindRothIRA        TaxLotsRecentPurchasesAccountKind = "roth_ira"
 )
 
 type TaxOptimization struct {

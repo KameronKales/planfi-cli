@@ -42,7 +42,7 @@ var helpEntries = []commandHelp{
 	{"compare [-decision [-text]] [-market FILE] FILE|@ID FILE|@ID", "Compare net worth or retirement decisions for two scenarios.", "planfi invest compare -decision @default @higher-saving"},
 	{"quote [-as-of DATE] SYMBOL PRICE", "Save a local stock or ETF price in USD.", "planfi invest quote EXAMPLE 25"},
 	{"fields [-search TEXT | -schema] [NAME]", "Browse editable fields, or export the full machine-readable schema.", "planfi invest fields -search stocks.initialValue"},
-	{"calculators", "List specialist calculators.", "planfi invest calculators"},
+	{"calculators [-search TEXT] [-catalog]", "Find specialist calculators by name or input field.", "planfi invest calculators -search pension"},
 	{"example NAME", "Print a working calculator input or use plan for the demo forecast.", "planfi invest example emergency-fund"},
 	{"calculate [-market FILE] [-rental-location CITY] NAME [INPUT.json|-]", "Run a calculator with a JSON object.", "planfi invest example emergency-fund | planfi invest calculate emergency-fund -"},
 	{"routines [NAME]", "List financial routines or a routine's positional arguments.", "planfi invest routines debt-model.debtPayoffMonths"},
@@ -65,6 +65,25 @@ var usage = func() string {
 	return b.String()
 }()
 
+func unknownInvestCommand(name string) error {
+	names := make([]string, 0, len(helpEntries))
+	for _, entry := range helpEntries {
+		cmd, _, _ := strings.Cut(entry.syntax, " ")
+		names = append(names, cmd)
+	}
+	return cli.UnknownName("Invest command", name, "planfi invest", names, "planfi invest help")
+}
+
+func unknownCalculator(name, command string) error {
+	switch name {
+	case "investment-target":
+		return errors.New("investment-target is a typed operation. Try: planfi invest example investment-target | planfi --json ops investment-target")
+	case "plan":
+		return errors.New("plan is a household forecast input. Try: planfi invest example plan | planfi --json ops forecast")
+	}
+	return cli.UnknownName("calculator", name, "planfi invest "+command, validation.CalculatorNames(), "planfi invest calculators")
+}
+
 func printHelp(command string, out io.Writer) error {
 	if command == "" {
 		_, err := io.WriteString(out, usage)
@@ -77,7 +96,7 @@ func printHelp(command string, out io.Writer) error {
 			return err
 		}
 	}
-	return fmt.Errorf("unknown Invest command %q; run planfi invest help", command)
+	return unknownInvestCommand(command)
 }
 
 type model struct {
@@ -292,8 +311,8 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 	}
 	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprintf(flags.Output(), "planfi invest %s\n%s", cmd, usage); flags.PrintDefaults() }
-	var market, selection, rentalLocation string
-	var monthly, saved bool
+	var market, selection, rentalLocation, search string
+	var monthly, saved, catalog bool
 	var months int
 	switch cmd {
 	case "forecast":
@@ -304,9 +323,18 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 		flags.StringVar(&selection, "plan", "", "Model ID in a backup")
 	case "plans":
 		flags.BoolVar(&saved, "saved", false, "List scenarios in the selected database")
-	case "example", "calculate", "routine", "calculators", "routines", "backtest":
+	case "calculators":
+		flags.BoolVar(&catalog, "catalog", false, "Include input paths and runnable examples for every calculator")
+		flags.Func("search", "Find calculator names and input paths containing text", func(query string) error {
+			search = strings.TrimSpace(query)
+			if search == "" {
+				return errors.New("supply a calculator name or input field to search")
+			}
+			return nil
+		})
+	case "example", "calculate", "routine", "routines", "backtest":
 	default:
-		return nil, fmt.Errorf("unknown command %q (use planfi invest help)", cmd)
+		return nil, unknownInvestCommand(cmd)
 	}
 	switch cmd {
 	case "calculate", "routine", "forecast", "backtest":
@@ -355,10 +383,16 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 		if cmd == "routines" {
 			return engine.RoutineNames(), nil
 		}
+		if catalog || search != "" {
+			return engine.FindCalculators(search)
+		}
 		return validation.CalculatorNames(), nil
 	case "example":
 		if len(args) != 1 {
 			return nil, errors.New("usage: planfi invest example NAME")
+		}
+		if args[0] == "investment-target" {
+			return json.RawMessage(samples.InvestmentTarget), nil
 		}
 		if args[0] == "plan" {
 			return json.RawMessage(samples.Plan), nil
@@ -369,21 +403,24 @@ func (a app) execute(args []string, stdin io.Reader) (any, error) {
 		}
 		input, ok := inputs[args[0]]
 		if !ok {
-			return nil, fmt.Errorf("unknown calculator %q", args[0])
+			return nil, unknownCalculator(args[0], "example")
 		}
 		return planwire.CalculatorPlan(args[0], input, planwire.FromEngine)
 	}
 	name := ""
 	if cmd == "calculate" || cmd == "routine" {
 		if len(args) == 0 {
-			return nil, fmt.Errorf("%s requires a name", cmd)
+			if cmd == "calculate" {
+				return nil, errors.New("choose a calculator from planfi invest calculators; try planfi invest example emergency-fund | planfi --json invest calculate emergency-fund -")
+			}
+			return nil, errors.New("choose a routine from planfi invest routines")
 		}
 		name, args = args[0], args[1:]
 		if rentalLocation != "" && name != "str-calculator" {
 			return nil, errors.New("-rental-location applies to str-calculator")
 		}
 		if cmd == "calculate" && !validation.IsCalculator(name) {
-			return nil, fmt.Errorf("unknown calculator %q", name)
+			return nil, unknownCalculator(name, "calculate")
 		}
 	}
 	var h engine.History
@@ -527,8 +564,12 @@ func RunContext(ctx context.Context, args []string, stdin io.Reader, out io.Writ
 	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
 		return printHelp(args[0], out)
 	}
-	if len(args) == 0 && mode.NoPrompts() {
-		return printHelp("", out)
+	if len(args) == 0 {
+		var showHelp bool
+		stdin, showHelp = cli.GroupInput(stdin, out, mode)
+		if showHelp {
+			return printHelp("", out)
+		}
 	}
 	if len(args) == 0 || args[0] == "start" {
 		if mode.NoPrompts() {

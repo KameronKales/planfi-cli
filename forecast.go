@@ -18,7 +18,7 @@ type forecastInvestmentPeriod struct {
 
 func forecastStockReturns(stocks forecastObject) projection.StockReturns {
 	rates, _ := stocks["annualReturns"].([]any)
-	return projection.StockReturns{Ongoing: stocks.f("annualAppreciationRate"), Annual: rates}
+	return projection.StockReturns{Ongoing: stocks.f("annualAppreciationRate"), Annual: rates, AnnualFee: stocks.f("annualFee")}
 }
 
 func (f *forecastFamily) bridgePremium(elapsed float64) float64 {

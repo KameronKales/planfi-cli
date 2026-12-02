@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -91,9 +92,13 @@ func RunMode(ctx context.Context, args []string, stdin io.Reader, out io.Writer,
 		return err
 	}
 	args = flags.Args()
-	if len(args) == 0 && mode.NoPrompts() {
-		help(out)
-		return nil
+	if len(args) == 0 {
+		var showHelp bool
+		stdin, showHelp = cli.GroupInput(stdin, out, mode)
+		if showHelp {
+			help(out)
+			return nil
+		}
 	}
 	if len(args) == 0 || (len(args) == 1 && args[0] == "start") {
 		if mode.NoPrompts() {
@@ -125,7 +130,7 @@ func RunMode(ctx context.Context, args []string, stdin io.Reader, out io.Writer,
 		}
 		cmd, ok := commands[args[1]]
 		if !ok {
-			return fmt.Errorf("unknown command %q", args[1])
+			return cli.UnknownName("Budget command", args[1], "planfi budget help", slices.Collect(maps.Keys(commands)), "planfi budget help")
 		}
 		fmt.Fprintln(out, cmd.description)
 		for _, f := range reflect.VisibleFields(cmd.input) {
@@ -138,7 +143,7 @@ func RunMode(ctx context.Context, args []string, stdin io.Reader, out io.Writer,
 	}
 	cmd, ok := commands[args[0]]
 	if !ok {
-		return fmt.Errorf("unknown command %q (use planfi budget help)", args[0])
+		return cli.UnknownName("Budget command", args[0], "planfi budget", slices.Collect(maps.Keys(commands)), "planfi budget help")
 	}
 	if len(args) > 2 {
 		return errors.New("supply a single JSON file or - for stdin")

@@ -12,6 +12,10 @@ planfi invest
 
 Enter your age, retirement horizon, balances and contributions. Enter an annual investment return after inflation. For example, type `5` for a 5% real return or `-20` for a 20% loss. Plan files express those percentages as `0.05` and `-0.20`. The starter projection reports balances and spending in today’s dollars. PlanFi prints projected net worth today, at retirement and at five-year intervals. Invest saves the scenario in the selected household store. Run the binary again to reopen it, or use `planfi invest start -plan second` to create another scenario. You can use Invest without entering any Budget data.
 
+## Find a calculator by input
+
+Run `planfi invest calculators -search pension` to find calculators with “pension” in the name or an input path. Each match includes the input paths and an `exampleCommand` you can paste into a shell. For example, the `guaranteed-income` result includes `pensionMonthly`. Run `planfi invest fields guaranteed-income` to inspect its inputs. Run `planfi invest calculators` for the alphabetical list of names.
+
 ## Change assumptions and compare scenarios
 
 ```sh
@@ -22,6 +26,20 @@ planfi invest forecast -monthly -months 24 @higher-saving
 ```
 
 The first edit updates your saved plan. The second creates an independent scenario from the assumptions used by the current forecast. If cash is linked to Budget, the new scenario freezes the amount and records its source and date. `-out FILE` does the same for a JSON file. Editing the linked scenario itself keeps its link. `@default` selects the scenario named default. A bare `@` selects the default or the only scenario. Use `planfi data list` to find imported IDs. Compare reports annual net worth and the difference over the years both plans cover. Use dotted paths for nested objects and zero-based array positions. Values are JSON. Use `planfi invest fields` to list top-level inputs. Use `planfi invest fields -search stocks` or `planfi invest fields -search earners.0` for nested paths, types, units and examples. `planfi invest fields -schema` prints the full JSON schema description. Dollar balances use currency and a decimal string, for example `{"currency":"USD","amount":"450.00"}`. Annual account growth of `0.05` means 5%. The same plan file can be edited, forecast and sent to another application. [Sample input](../examples/plan.json)
+
+## How much should I invest each month?
+
+Pipe the bundled goal into the calculator. Change the opening balance, target or deadline to try your own goal.
+
+```sh
+planfi invest example investment-target | planfi --json ops investment-target
+```
+
+Starting with $1,000 and aiming for $2,000 in three months at 0% requires $333.34 at each month-end. The account closes at $2,000.02. Investing $333.33 would leave $1,999.99. Use the same dollar basis for your balance, target and return. For a target in today's dollars, enter a return after inflation. [Request fields and Go API](operations.md#investment-target)
+
+## Include a brokerage fee
+
+Set `stocks.annualFee` to the effective annual fraction charged on invested assets. For example, run `planfi invest edit -as with-fee stocks.annualFee 0.01` for a 1% fee, then `planfi invest compare @default @with-fee`. Enter the investment return before this fee. If your return already includes all fees, leave this field at zero. Each month the forecast applies growth and the monthly equivalent of fee retention to the invested balance before adding the new contribution. On $10,000, a flat year with a 1% fee closes at $9,900. A 10% gross year closes at $10,890. The fee applies to both ongoing and year-specific stock returns. Use `portfolioStrategy.annualFee` separately for historical spending tests.
 
 ## Compare retirement decisions
 
@@ -93,7 +111,7 @@ Each window applies the real monthly return, then pays one twelfth of annual spe
 
 The standalone report’s `medianYearsLasted` is the midpoint of the two central funded durations for an even number of windows. The fields `confidence95Years` and `confidence99Years` report lower-tail historical durations (the entries at zero-based ranks ⌊0.05 × count⌋ and ⌊0.01 × count⌋). These descriptive statistics use the selected windows. If you request maximum safe spending, that calculation uses all complete windows. A historical funding share describes the tested history and does not estimate a household’s future probability of success.
 
-For a standalone backtest, enter nonnegative spending, balance and fees. Allocation fractions range from 0 to 1, so use 0.60 for 60% equity. The Go library and CLI reject out-of-range allocation fractions.
+For a standalone backtest, enter nonnegative spending and balance. The effective annual asset fee ranges from 0 to 1. Each month the model deducts its monthly equivalent from invested assets after market returns and before withdrawals. Cash is exempt. A $10,000 fully invested portfolio with no spending, flat markets and a 1% fee ends the year at $9,900. Allocation fractions range from 0 to 1, so use 0.60 for 60% equity. The Go library and CLI reject out-of-range allocation fractions.
 
 ## Individual holdings and existing plans
 
@@ -130,7 +148,9 @@ Run `planfi invest example tax-lots` for a complete sale. Each entry in `lots` d
 
 Set `ordinaryTaxableIncome` to ordinary taxable income before the sale. The federal estimate taxes a net short-term gain across the applicable income brackets and stacks a net long-term gain above ordinary income and the net taxable short-term gain. For the net investment income tax, supply post-sale `magi` when available. Otherwise the estimate uses ordinary taxable income plus net taxable gains as a proxy. [IRS Publication 505](https://www.irs.gov/publications/p505)
 
-For wash-sale analysis, list substantially identical replacement shares in taxable accounts under `recentPurchases`, with a date, quantity and optionally the total purchase `costBasis` in USD. Supply purchases through 30 days after the sale for a complete window. The calculator matches replacement purchases in acquisition order. Each `replacementAdjustments` row identifies the zero-based purchase index, matched quantity and disallowed loss added to its basis. When a purchase cost is supplied, `adjustedReplacementBasis` reports the adjusted basis of that entire purchase. For example, a $250 disallowed loss and an $800 replacement purchase produce $1,050 basis. Purchases in an IRA or Roth IRA require separate treatment. [IRS Publication 550](https://www.irs.gov/publications/p550)
+For wash-sale analysis, list substantially identical replacement shares under `recentPurchases`, with a date, quantity and optional total purchase `costBasis` in USD. Include purchases through 30 days after the sale. The calculator matches purchases in acquisition order. Each `replacementAdjustments` row identifies the purchase index and matched quantity. For a taxable replacement, the disallowed loss increases basis. A purchase cost of $800 plus a $250 disallowed loss produces `adjustedReplacementBasis` of $1,050. [IRS Publication 550](https://www.irs.gov/publications/p550)
+
+Use `recentPurchases[].account` for the same investor's `taxable`, `traditional_ira` or `roth_ira` account. Omitted accounts default to taxable. Selling ten shares at a $10 loss per share and replacing four in taxable and six in an IRA disallows $100. The taxable purchase gets a $40 `basisAdjustment`. The other $60 appears in `permanentlyDisallowedLoss` and leaves IRA basis unchanged. The optional crypto scenario applies the same treatment when the securities-rule assumption is enabled. [IRS Revenue Ruling 2008-5](https://www.irs.gov/pub/irs-drop/rr-08-05.pdf)
 
 ## Fund retirement spending with required distributions
 
@@ -183,3 +203,67 @@ For a “max contributions” scenario, specify the limits you expect for the ac
 For an early retirement, check which account will supply the withdrawal. Before age 59½, a distribution may also incur a 10% additional federal tax. One exception covers a qualifying workplace-plan distribution after separation from service in or after the year the employee turns 55. That exception applies to the employer plan and does not extend to IRAs. The household forecast estimates ordinary federal income tax only. [IRS instructions for Form 5329, exception 01](https://www.irs.gov/instructions/i5329)
 
 **Results.** On each monthly row, read `rmd.grossToday` for the required distribution in the first projection year’s purchasing power and `rmd.gross` for the nominal distribution before tax. Use `rmd.calendarYear` and `rmd.accounts[].age` to identify the year and each owner’s attained age. Each account reports its share and remaining balance. Read `rmd.voluntaryWithdrawal` for gross draws above the required distribution and `rmd.unmetWithdrawalTarget` for any scheduled gross draw the accounts could not fund. Use `rmd.federalTax`, `rmd.spending` and `rmd.cashDeposit` to follow where distributed dollars went.
+
+### Mortgage prepayment interest
+
+The mortgage-prepay calculator charges interest on the outstanding balance before each monthly payment. The last installment clears only the amount due. For a $201 loan over two months at 12% APR, a $50 extra first payment lowers final-month interest from $1.01 to $0.51 and saves $0.50. An opening lump sum reduces principal before the first month.
+
+### Annual I bond purchases
+
+The 2026 I-bond ladder caps electronic purchases at $10,000 per individual owner per calendar year. One owner targeting $15,000 has $5,000 over the limit. Treasury ended paper refund purchases on January 1, 2025. [TreasuryDirect purchase limits](https://www.treasurydirect.gov/savings-bonds/i-bonds/)
+
+### I bond redemption proceeds
+
+Both bond calculators hold the assumed composite rate constant, floor it at zero and compound semiannually. At a 4% composite rate a $1,000 electronic I bond accrues $1,040.40 after twelve months. It can then be redeemed for $1,030.10 after forfeiting the last three months of interest. The penalty ends after five years and accrual ends at 30. In the I-bond ladder, `redeemAtYear` overrides `holdYears` for taxes on the interest actually received. In the cash ladder, `valueAtHold` shows gross accrual and `redemptionValueNet` shows spendable proceeds before tax. [TreasuryDirect](https://www.treasurydirect.gov/savings-bonds/i-bonds/) · [31 CFR Part 359](https://www.ecfr.gov/current/title-31/subtitle-B/chapter-II/subchapter-B/part-359)
+
+### Compare a bond ladder with a portfolio draw
+
+For `bond-ladder`, the market comparison uses the first year's scheduled spending. A $90,000 ladder paying $30,000 in year one covers 8.33 times the $3,600 available with a 4% withdrawal rate. Year-one interest is an approximation based on each rung's starting cost. On a TIPS rung the model combines real yield and assumed inflation, while a nominal Treasury rung uses its nominal yield. [TreasuryDirect on TIPS](https://www.treasurydirect.gov/marketable-securities/tips/)
+
+### Enter portfolio rebalancing instructions
+
+Give each asset class one target weight. List its holdings separately when they belong to different accounts or tax lots. Use `YYYY-MM-DD` dates for `rebalanceDate` and a lot’s `recentPurchaseDates` so the calculator can check the wash-sale window. `planfi invest example portfolio-rebalance` prints a complete request with separate lots and distinct targets.
+
+Sale-funded buys in `portfolio-rebalance` use cash in the selling account. With $8,000 in IRA equities and $2,000 in taxable bonds, moving to 50/50 sells $3,000 of equity and buys $3,000 of bonds inside the IRA. `remaining_sale_proceeds` lists unused sale dollars by account. The specialist reports trades in whole dollars and lists new deposits separately under `contributions_directed`.
+
+### Rebalance with new money
+
+`portfolio-rebalance` applies `newContributions` before testing trading bands. With $6,000 in stocks and $4,000 in bonds, a $2,000 deposit directed to bonds reaches a 50/50 target without a sale. At a 60/40 target, a $1,000 deposit splits $600/$400. `drift` describes the opening holdings. `post_contribution_value` and `post_contribution_drift` show the position after the deposit and before trades. `needs_rebalancing` applies to that position. Deposit directions use cents and suggested trades use whole dollars. Check account eligibility and available contribution room before acting.
+
+### Check a CD ladder's deposit insurance
+
+Run `planfi invest calculate cash-ladder -` with `{"vehicle":"cd","rungs":3,"amountPerRung":100000,"otherDepositsAtBank":60000}`. At one insured issuing bank, the $60,000 of other deposits leaves $190,000 of coverage for $300,000 of new CD principal. Read `fdicCoverage.insuredPrincipal` and `uninsuredPrincipal` ($110,000). The estimate treats all rungs as one depositor in a single ownership category. Include other deposits and their accrued interest at the same bank. Interest accruing after purchase can increase exposure. Brokered CDs require qualifying pass-through coverage at the issuing bank. Treasury savings bonds are excluded and a savings-bonds-only ladder returns null coverage. [Federal Deposit Insurance Act, 12 USC § 1821(a)](https://www.govinfo.gov/link/uscode/12/1821)
+
+In an embedded household plan, supply `cashLadder.otherDepositsAtBank` as a tagged USD amount, for example `{"currency":"USD","amount":"60000.00"}`.
+
+### Export the investment calculator catalog
+
+`planfi --json invest calculators -catalog` returns every specialist with its public input paths and a runnable example. For a smaller result, use `planfi --json invest calculators -search holdings.0.recentPurchaseDates`. The `portfolio-rebalance` result identifies the lot's replacement-purchase dates. Array index `0` represents the first item. The [web directory](https://planfi.app/tools/) also accepts input paths.
+
+### Compare actual mortgage prepayments with investing
+
+`mortgage-prepay` reports `prepaidPrincipal` for the lump sum and extra installments actually applied. `investmentGrowthOnPrepayments` compounds those same dollars until the original maturity, starting on their respective payment dates. `opportunityCost` reports the positive portion of this growth. A $5,000 lump-sum offer on a $1,000 balance puts only $1,000 into this comparison. Regular payments freed after payoff are outside this calculation.
+
+### Estimate taxes on rebalancing sales
+
+Supply `ordinaryTaxableIncome` and `magi` **before** the proposed sales. The rebalancer nets recognized short- and long-term gains and losses across taxable lots, stacks gains on ordinary income, and adds taxable gains to MAGI for the net investment income tax (NIIT). A later loss can reduce a previous trade's estimated tax. Wash-sale-deferred losses and sales inside retirement accounts contribute zero. The estimate excludes other household investment income, capital loss carryforwards and the ordinary-income deduction for net capital losses. Read `estimated_tax_cost` for the combined estimate, rounded once. [Net investment income tax](https://www.irs.gov/individuals/net-investment-income-tax)
+
+### Measure historical portfolio drawdown
+
+In `invest backtest`, each scenario's `maxMarketDrawdown` is the largest fall from a previous peak during the full window, after investment fees and before withdrawals. Two successive 20% declines give a 36% drawdown. A later recovery does not erase the recorded loss. `worstMarketDrawdown` is the largest drawdown in the requested scenario sample. Read funding outcomes separately to see whether spending could continue.
+
+### Read a missed withdrawal in dollars
+
+A historical window with $250 available for three $100 monthly withdrawals funds two months and $50 of the third. It reports `firstWithdrawalShortfall: 50` and `unfundedSpending: 50`. With only $50 at the start and flat returns it reports $50 for the first shortfall and $250 unfunded over the three months. The model has no subsequent deposits. When windows fail in the same month, the larger dollar shortfall determines the hardest window.
+
+### Choose the historical funding standard
+
+Set `options.includeMaxSafeSpending` to true and `options.safeSpendingFundingShare` to 1 to find the highest whole-dollar annual spending funded in every complete observed window. The default is 0.95. The result reports the share it used. Reducing `scenarioCount` changes the displayed sample, while the spending calculation uses the full set of windows. Historical coverage describes this data and horizon.
+
+### Earn a return on the historical portfolio's cash allocation
+
+Set `options.cashFraction` to the share in cash and `options.cashAnnualRealReturn` to its expected effective annual return after inflation. For a 5% nominal yield and 2% inflation, use `1.05/1.02 - 1`, approximately 0.02941. The model converts this assumption to a monthly rate, reapplies portfolio weights each month and charges the investment fee only on the stock and bond allocation. The default cash return is zero in real terms.
+
+### Interpret rental-property annualized returns
+
+`property-return` uses annual cash flows including the initial cash investment, each year's net rent and the final sale proceeds. For conventional cash flows, `annualizedMethod: "IRR"` identifies the discount rate that makes their net present value zero. It is also the index rate that breaks even if rents are reinvested. An investment of $100 followed by $200 and $300 at successive year ends has a 200% IRR. When the cash flows lack a unique conventional root, the index breakeven is null and the annualized result uses its labeled CAGR fallback.

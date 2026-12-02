@@ -93,6 +93,7 @@ cashLadder.holdYears	number
 cashLadder.ibondFixedRate	number
 cashLadder.ibondPurchase	usd
 cashLadder.ibondSemiInflation	number
+cashLadder.otherDepositsAtBank	usd
 cashLadder.otherTaxableIncome	usd
 cashLadder.rungs	number
 cashLadder.stateFlatRate	number
@@ -778,6 +779,7 @@ stockConcentration.taxLots[].marketValue	usd
 stockConcentration.taxLots[].shares	number
 stockConcentration.warningThresholdPercent	number
 stocks.annualAppreciationRate	number
+stocks.annualFee	number
 stocks.annualReturns[]	number
 stocks.contributionSchedule[].amount	usd
 stocks.contributionSchedule[].startAge	number

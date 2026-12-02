@@ -17,10 +17,10 @@ type unreadableInput struct{ t *testing.T }
 func (r unreadableInput) Read([]byte) (int, error) { r.t.Fatal("unexpected stdin read"); return 0, nil }
 
 type envelope struct {
-	APIVersion int                                   `json:"apiVersion"`
-	OK         bool                                  `json:"ok"`
-	Result     json.RawMessage                       `json:"result"`
-	Error      *struct{ Code, Message, Path string } `json:"error"`
+	APIVersion int                                            `json:"apiVersion"`
+	OK         bool                                           `json:"ok"`
+	Result     json.RawMessage                                `json:"result"`
+	Error      *struct{ Code, Message, Path, Pointer string } `json:"error"`
 }
 
 func TestPromptFreeCommandsDoNotReadOrCreateHousehold(t *testing.T) {
@@ -111,5 +111,113 @@ func TestAppInvocationWithOwnDatabase(t *testing.T) {
 	}
 	if _, err := os.Stat(os.Getenv("PLANFI_DB")); !os.IsNotExist(err) {
 		t.Fatal("wrote to default household", err)
+	}
+}
+
+func TestFirstLaunchContextualHelp(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "absent.sqlite")
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{{[]string{"invest"}, "planfi invest"}, {[]string{"budget"}, "planfi budget"}, {[]string{"help", "invest", "calculate"}, "emergency-fund"}, {[]string{"help", "budget", "set-starting-cash"}, "cash_cents"}, {[]string{"help", "ops", "forecast"}, "planfi ops example"}, {[]string{"ops", "investment-target", "--help"}, "planfi invest example investment-target"}, {[]string{"ops", "help", "save-entry"}, "Writes to the selected household"}, {[]string{"ops", "use-budget-cash", "-h"}, "revision"}, {[]string{"help", "data"}, "planfi data"}, {[]string{"help", "review"}, "-as-of"}} {
+		var out bytes.Buffer
+		if err := cli.Run(t.Context(), append([]string{"--db", db}, tc.args...), strings.NewReader(""), &out); err != nil || !strings.Contains(out.String(), tc.want) {
+			t.Fatalf("%v: %v %s", tc.args, err, out.String())
+		}
+	}
+	c := isolatedCLI(t)
+	var ops []struct{ Name string }
+	if err := json.Unmarshal([]byte(c.must("", "ops", "catalog")), &ops); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range ops {
+		var out bytes.Buffer
+		err := cli.Run(t.Context(), []string{"--json", "--db", db, "ops", op.Name, "--help"}, unreadableInput{t}, &out)
+		var result envelope
+		if err != nil || json.Unmarshal(out.Bytes(), &result) != nil || !result.OK || !strings.Contains(string(result.Result), "planfi ops schema "+op.Name) {
+			t.Fatal(op.Name, err, out.String())
+		}
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatalf("help opened a household: %v", err)
+	}
+	answers := "40\n65\n90\n25000\n5000\n300\n36000\n5\n2\n"
+	if got := c.must(answers, "invest"); !strings.Contains(got, "Saved scenario") {
+		t.Fatal(got)
+	}
+}
+
+func TestOperationRequestFilename(t *testing.T) {
+	c := isolatedCLI(t)
+	raw := c.must("", "invest", "example", "investment-target")
+	file := c.write("my goal.json", raw)
+	db := filepath.Join(c.dir, "from file.sqlite")
+	var fileOut bytes.Buffer
+	if err := cli.Run(t.Context(), []string{"--json", "--db", db, "ops", "investment-target", file}, unreadableInput{t}, &fileOut); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--json", "ops", "investment-target"}, {"--json", "ops", "investment-target", "-"}} {
+		if got := c.must(raw, args...); got != fileOut.String() {
+			t.Fatal(got, fileOut.String())
+		}
+	}
+	for _, tc := range []struct {
+		args           []string
+		code, contains string
+	}{{[]string{"investment-target", "-"}, "input_required", "planfi help ops investment-target"}, {[]string{"investment-target", filepath.Join(c.dir, "missing.json")}, "invalid_input", "missing.json"}, {[]string{"forecast", "a", "b"}, "invalid_input", "supply one input"}, {[]string{"forecast", "--json"}, "invalid_input", "before ops"}, {[]string{"examples", file}, "invalid_input", "usage"}, {[]string{"forecast", c.write("oversized.json", strings.Repeat(" ", (4<<20)+1))}, "invalid_input", "4 MiB"}} {
+		out, err := c.call("", append([]string{"--json", "--db", db, "ops"}, tc.args...)...)
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.Error == nil || e.Error.Code != tc.code || !strings.Contains(e.Error.Message, tc.contains) {
+			t.Fatal(tc, out)
+		}
+	}
+	bad := c.write("broken.json", strings.Replace(raw, "USD", "EUR", 1))
+	out, err := c.call("", "--json", "ops", "investment-target", bad)
+	var e envelope
+	if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.Error == nil || e.Error.Pointer != "/initialBalance/currency" {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatal("stateless file request opened the household")
+	}
+	write := c.write("opening.json", `{"date":"2026-01-01","amount":{"currency":"USD","amount":"125.50"}}`)
+	c.must("", "--db", db, "ops", "set-opening-cash", write)
+	if out := c.must("{}", "--db", db, "ops", "budget-records", "-"); !strings.Contains(out, "125.50") {
+		t.Fatal(out)
+	}
+}
+
+func TestPublicTypoRecovery(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "unused.sqlite")
+	for _, tc := range []struct {
+		args      []string
+		code, tip string
+	}{
+		{[]string{"invset"}, "command_failed", "planfi invest?"},
+		{[]string{"ops", "forcast"}, "invalid_input", "planfi ops forecast?"},
+		{[]string{"ops", "schema", "investment_tArget"}, "invalid_input", "planfi ops schema investment-target?"},
+		{[]string{"ops", "tax-lots"}, "invalid_input", "planfi invest example tax-lots | planfi --json invest calculate tax-lots -"},
+		{[]string{"invest", "calculate", "tax-lot"}, "command_failed", "planfi invest calculate tax-lots?"},
+		{[]string{"invest", "calculate", "investment-target"}, "command_failed", "planfi --json ops investment-target"},
+		{[]string{"invest", "calculate", "plan"}, "command_failed", "planfi --json ops forecast"},
+		{[]string{"invest", "example", "does-not-exist"}, "command_failed", "see planfi invest calculators"},
+		{[]string{"invest", "calclators"}, "command_failed", "planfi invest calculators?"},
+		{[]string{"budget", "set-starting-cas"}, "command_failed", "planfi budget set-starting-cash?"},
+	} {
+		var out bytes.Buffer
+		err := cli.Run(t.Context(), append([]string{"--json", "--db", db}, tc.args...), unreadableInput{t}, &out)
+		var e envelope
+		if err == nil || json.Unmarshal(out.Bytes(), &e) != nil || e.OK || e.Error == nil || e.Error.Code != tc.code || !strings.Contains(e.Error.Message, tc.tip) {
+			t.Fatal(tc, out.String())
+		}
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatal("typo executed a household operation")
+	}
+	c := isolatedCLI(t)
+	sample := c.must("", "invest", "example", "tax-lots")
+	result := operationResult(t, c, sample, "invest", "calculate", "tax-lots", "-")
+	if field[float64](t, result, "afterTaxProceeds") != 7000 {
+		t.Fatal(string(result))
 	}
 }

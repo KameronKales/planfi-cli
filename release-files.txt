@@ -1,3 +1,4 @@
+.agents/skills/planfi-ship-work/SKILL.md
 .gitignore
 AGENTS.md
 CHANGELOG.md
@@ -83,6 +84,7 @@ examples/forecast.py
 examples/go-household/main.go
 examples/go-household/main_test.go
 examples/household-rmd.json
+examples/investment-target.json
 examples/one-year-stock-loss.json
 examples/plan.go
 examples/plan.json
@@ -131,6 +133,8 @@ internal/budget/start.go
 internal/budget/store.go
 internal/budget/transfer.go
 internal/cli/mode.go
+internal/cli/suggest.go
+internal/cli/suggest_test.go
 internal/contractjson/field.go
 internal/contractjson/object.go
 internal/invest/accounts.go
@@ -194,10 +198,13 @@ internal/specialist/forecast_environment.go
 internal/specialist/household_rmd.go
 internal/specialist/methods.go
 internal/specialist/rental.go
+internal/specialist/property_irr.go
+internal/specialist/rebalance_cash.go
 internal/specialist/retirement_assumptions.go
 internal/specialist/review_clock_test.go
 internal/specialist/routine_values.go
 internal/specialist/tax-rules-2026.json
+internal/specialist/savings_bond.go
 internal/specialist/tax_lot_sale.go
 internal/specialist/tax_rules.go
 internal/specialist/tax_rules_test.go
@@ -240,6 +247,8 @@ planning/funding.go
 planning/funding_test.go
 planning/household.go
 planning/household_benefits_test.go
+planning/investment_target.go
+planning/investment_target_test.go
 planning/model.go
 planning/model_gen.go
 planning/model_test.go

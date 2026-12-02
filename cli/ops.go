@@ -1,12 +1,16 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strings"
+
+	inputcli "github.com/KameronKales/planfi-cli/internal/cli"
 
 	samples "github.com/KameronKales/planfi-cli/examples"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
@@ -25,6 +29,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   forecast          Project a supplied plan, without a household database.
   compare-plans     Compare two supplied plans, including historical decision analysis.
+  investment-target   Find the monthly deposit needed to reach a target balance.
   forecast-summary  Summarize monthly retirement funding and liquidity.
   saved-forecast-summary  Summarize a saved scenario's funding and liquidity.
   use-budget-cash   Link, copy, unlink or inspect Budget cash for a saved scenario.
@@ -50,7 +55,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   compare-scenarios Compare two saved scenarios over the same number of months.
   archive-scenario  Retain a read-only scenario and hide it from active lists.
 
-For operations that take input, supply one JSON document on stdin. Choose the household with --db TARGET or PLANFI_DB.
+For operations that take input, pass a JSON filename or pipe one document on stdin. Use - for explicit stdin. Choose the household with --db TARGET or PLANFI_DB.
 Run planfi guide operations for the request fields, examples and money contract.
 `
 
@@ -166,6 +171,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return planning.ProjectAccountCash(ctx, q)
+	case "investment-target":
+		var q planning.InvestmentTargetRequest
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, err
+		}
+		return planning.InvestmentTarget(ctx, q)
 	case "project-cash-calendar":
 		var q planning.CashCalendarRequest
 		if err := json.Unmarshal(raw, &q); err != nil {
@@ -311,7 +322,7 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return scenarioRevisionRequest{q.Scenario, 1}, err
 		})
 	default:
-		return nil, unknownOperation(op)
+		return nil, unknownOperation(op, "planfi ops")
 	}
 }
 
@@ -319,21 +330,57 @@ type revisionReceipt struct {
 	Revision string `json:"revision"`
 }
 
-func operations(ctx context.Context, path string, args []string, in io.Reader, out io.Writer) error {
-	if len(args) == 0 || len(args) == 1 && (args[0] == "help" || args[0] == "--help") {
-		_, err := io.WriteString(out, opsUsage)
+func operationHelp(name string, out io.Writer) error {
+	utilities := map[string]string{"example": "example [NAME]", "examples": "examples", "schema": "schema NAME", "catalog": "catalog"}
+	if syntax, ok := utilities[name]; ok {
+		_, err := fmt.Fprintf(out, "Usage: planfi ops %s\n", syntax)
 		return err
 	}
-	if len(args) == 2 && args[0] == "use-budget-cash" && (args[1] == "--help" || args[1] == "-h") {
-		_, err := io.WriteString(out, `Usage: planfi --db TARGET ops use-budget-cash
-Read a JSON request on stdin, for example {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}.
+	op, ok := findOperation(name)
+	if !ok {
+		return unknownOperation(name, "planfi help ops")
+	}
+	if name == "use-budget-cash" {
+		if _, err := io.WriteString(out, `Usage: planfi --db TARGET ops use-budget-cash [REQUEST.json|-]
+Supply a JSON request, for example {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}.
 Use link to refresh Budget cash on forecast or copy to store the amount once.
 Select YYYY-MM, opening, current, or latest (default: latest reconciled month).
 Use unlink to resume the stored assumption or status to inspect the source. Omit month for both.
 Supply the current scenario revision for link, copy and unlink. Omit revision for status.
 The result contains revision, linked and observation, with a dated USD amount when known.
-`)
+`); err != nil {
+			return err
+		}
+	} else {
+		if _, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s [REQUEST.json|-]\n\n%s\n", name, op.Description); err != nil {
+			return err
+		}
+	}
+	access := map[string]string{"none": "Runs without a household database.", "read": "Reads the selected household.", "write": "Writes to the selected household.", "action-dependent": "Household access depends on the requested action."}
+	if _, err := fmt.Fprintf(out, "%s\nPass one JSON file or pipe a request on stdin.\nRequest and result fields: planfi ops schema %s\n", access[op.HouseholdAccess], name); err != nil {
 		return err
+	}
+	switch name {
+	case "forecast", "forecast-summary", "validate-forecast":
+		_, err := fmt.Fprintf(out, "Try: planfi ops example | planfi --json ops %s\n", name)
+		return err
+	case "investment-target":
+		_, err := fmt.Fprintln(out, "Try: planfi invest example investment-target | planfi --json ops investment-target")
+		return err
+	}
+	return nil
+}
+
+func operations(ctx context.Context, path string, args []string, in io.Reader, out io.Writer) error {
+	if len(args) == 0 || len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
+		_, err := io.WriteString(out, opsUsage)
+		return err
+	}
+	if len(args) == 2 && args[0] == "help" {
+		return operationHelp(args[1], out)
+	}
+	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
+		return operationHelp(args[0], out)
 	}
 	if args[0] == "catalog" {
 		if len(args) != 1 {
@@ -368,16 +415,32 @@ The result contains revision, linked and observation, with a dated USD amount wh
 			return contractjson.Invalid(errors.New("expected at most one example name; run planfi ops examples"))
 		}
 	}
-	if len(args) != 1 {
-		return contractjson.Invalid(errors.New("expected one operation name; run planfi ops help"))
-	}
 	if args[0] == "examples" {
+		if len(args) != 1 {
+			return contractjson.Invalid(errors.New("usage: planfi ops examples"))
+		}
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
 		return enc.Encode(samples.ForecastExamples())
 	}
 	if _, found := findOperation(args[0]); !found {
-		return unknownOperation(args[0])
+		return unknownOperation(args[0], "planfi ops")
+	}
+	if len(args) > 2 {
+		return contractjson.Invalid(fmt.Errorf("usage: planfi ops %s [REQUEST.json|-]; supply one input", args[0]))
+	}
+	if len(args) == 2 && args[1] != "-" {
+		if strings.HasPrefix(args[1], "--") {
+			return contractjson.Invalid(fmt.Errorf("unexpected option %q after the operation; put global flags before ops, for example planfi --json ops %s request.json", args[1], args[0]))
+		}
+		file, err := os.Open(args[1])
+		if err != nil {
+			return contractjson.Invalid(fmt.Errorf("open request file: %w", err))
+		}
+		defer file.Close()
+		in = file
+	} else if len(args) == 1 && inputcli.Terminal(in) {
+		return fmt.Errorf("%w; run planfi ops %s request.json", inputcli.ErrInput, args[0])
 	}
 	var limit int64 = 4 << 20
 	if args[0] == "replay-forecast" {
@@ -389,6 +452,9 @@ The result contains revision, linked and observation, with a dated USD amount wh
 	}
 	if int64(len(b)) > limit {
 		return contractjson.Invalid(fmt.Errorf("operation request exceeds %d MiB", limit>>20))
+	}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return fmt.Errorf("%w; expected one JSON document for %s; see planfi help ops %s", inputcli.ErrInput, args[0], args[0])
 	}
 	v, err := typedOperation(ctx, path, args[0], b)
 	if err != nil {

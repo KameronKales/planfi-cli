@@ -80,3 +80,35 @@ func CheckTaxLotSale(input map[string]any, path, defaultSaleDate string) error {
 	}
 	return nil
 }
+
+func checkRebalanceInstructions(input map[string]any, path string) error {
+	targets := input["targets"].([]any)
+	seen := make(map[string]bool, len(targets))
+	for i, row := range targets {
+		class := row.(map[string]any)["assetClass"].(string)
+		if seen[class] {
+			return invalid(childPath(path, fmt.Sprintf("targets[%d].assetClass", i)), "supply one target weight per asset class")
+		}
+		seen[class] = true
+	}
+	validDate := func(field, date string) error {
+		if _, err := time.Parse(time.DateOnly, date); err != nil {
+			return invalid(childPath(path, field), "expected a valid YYYY-MM-DD date")
+		}
+		return nil
+	}
+	if date, ok := input["rebalanceDate"].(string); ok {
+		if err := validDate("rebalanceDate", date); err != nil {
+			return err
+		}
+	}
+	for i, h := range input["holdings"].([]any) {
+		dates, _ := h.(map[string]any)["recentPurchaseDates"].([]any)
+		for j, date := range dates {
+			if err := validDate(fmt.Sprintf("holdings[%d].recentPurchaseDates[%d]", i, j), date.(string)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

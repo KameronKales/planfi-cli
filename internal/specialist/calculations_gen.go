@@ -833,7 +833,7 @@ func init() {
 	cash_flow_SS_EMPLOYEE_RATE = div(readProperty(tax_limits_SE_TAX_2026, "oasdiRate"), float64(2))
 	cash_flow_MEDICARE_EMPLOYEE_RATE = div(readProperty(tax_limits_SE_TAX_2026, "medicareRate"), float64(2))
 	auto_purchase_DEFAULTS = objectOf(entry{"vehiclePrice", float64(40000)}, entry{"salesTaxRate", float64(0.07)}, entry{"feesUpfront", float64(500)}, entry{"downPaymentPercent", float64(0.1)}, entry{"loanRate", float64(0.06)}, entry{"loanTermMonths", float64(60)}, entry{"leaseMonthlyPayment", float64(400)}, entry{"leaseTermMonths", float64(36)}, entry{"leaseDriveOff", float64(3000)}, entry{"holdYears", float64(5)}, entry{"depreciationRateAnnual", float64(0.15)}, entry{"indexReturnReal", float64(0.05)}, entry{"inflationRate", float64(0.03)}, entry{"insuranceMaintAnnual", float64(0)})
-	tax_limits_SAVINGS_BOND_ANNUAL_LIMIT_2026 = float64(10000)
+	tax_limits_SAVINGS_BOND_ANNUAL_LIMIT_2026 = get(ctx.tax_figures_getTaxFigure("electronic_savings_bond_limit", float64(2026)), "value")
 	tax_limits_FAFSA_SAI_2026 = objectOf(entry{"incomeProtectionAllowance", objectOf(entry{"1", float64(13390)}, entry{"2", float64(21300)}, entry{"3", float64(25820)}, entry{"4", float64(31870)}, entry{"5", float64(36150)}, entry{"6", float64(42290)})}, entry{"incomeProtectionPerAdditional", float64(6140)}, entry{"employmentExpenseRate", float64(0.35)}, entry{"employmentExpenseCap", float64(4700)}, entry{"ficaSsRate", float64(0.0765)}, entry{"ficaMedicareRate", float64(0.0145)}, entry{"assetConversionRate", float64(0.0564)}, entry{"assetProtectionAllowance", objectOf(entry{"25", float64(0)}, entry{"40", float64(0)}, entry{"45", float64(1400)}, entry{"50", float64(2500)}, entry{"55", float64(3800)}, entry{"60", float64(5300)}, entry{"65", float64(7100)})}, entry{"aaiSchedule", arrayOf(objectOf(entry{"upTo", float64(18300)}, entry{"rate", float64(0.22)}, entry{"base", float64(0)}, entry{"floor", float64(0)}), objectOf(entry{"upTo", float64(22900)}, entry{"rate", float64(0.25)}, entry{"base", float64(4026)}, entry{"floor", float64(18300)}), objectOf(entry{"upTo", float64(27500)}, entry{"rate", float64(0.29)}, entry{"base", float64(5176)}, entry{"floor", float64(22900)}), objectOf(entry{"upTo", float64(32100)}, entry{"rate", float64(0.34)}, entry{"base", float64(6510)}, entry{"floor", float64(27500)}), objectOf(entry{"upTo", float64(36700)}, entry{"rate", float64(0.4)}, entry{"base", float64(8074)}, entry{"floor", float64(32100)}), objectOf(entry{"upTo", float64(45400)}, entry{"rate", float64(0.47)}, entry{"base", float64(9914)}, entry{"floor", float64(36700)}), objectOf(entry{"upTo", positiveInfinity}, entry{"rate", float64(0.47)}, entry{"base", float64(13003)}, entry{"floor", float64(45400)}))}, entry{"studentIncomeProtectionAllowance", float64(11510)}, entry{"studentIncomeRate", float64(0.5)}, entry{"studentAssetRate", float64(0.2)}, entry{"autoZeroThreshold", float64(29000)}, entry{"simplifiedNeedsThreshold", float64(60000)}, entry{"saiFloor", (-number(float64(1500)))})
 	estate_tax_calculator_FEDERAL_ESTATE_EXEMPTION_SUNSET = float64(7000000)
 	estate_tax_calculator_FEDERAL_ESTATE_RATE = float64(0.4)
@@ -869,7 +869,7 @@ func init() {
 	healthcare_calculator_SUBSIDY_TIERS_2025 = arrayOf(objectOf(entry{"maxFPL", float64(150)}, entry{"contributionPercent", float64(0)}), objectOf(entry{"maxFPL", float64(200)}, entry{"contributionPercent", float64(0.02)}), objectOf(entry{"maxFPL", float64(250)}, entry{"contributionPercent", float64(0.04)}), objectOf(entry{"maxFPL", float64(300)}, entry{"contributionPercent", float64(0.06)}), objectOf(entry{"maxFPL", positiveInfinity}, entry{"contributionPercent", float64(0.085)}))
 	healthcare_calculator_HSA_LIMITS_2026 = objectOf(entry{"individual", float64(4400)}, entry{"family", float64(8750)}, entry{"catchup", float64(1000)}, entry{"hdhpMinDeductible", objectOf(entry{"individual", float64(1650)}, entry{"family", float64(3300)})}, entry{"hdhpMaxOOP", objectOf(entry{"individual", float64(8300)}, entry{"family", float64(16600)})})
 	healthcare_calculator_CACHE_SIZE_LIMIT = float64(50)
-	tax_limits_PAPER_IBOND_REFUND_LIMIT_2026 = float64(5000)
+	tax_limits_PAPER_IBOND_REFUND_LIMIT_2026 = get(ctx.tax_figures_getTaxFigure("ibond_paper_refund_limit", float64(2026)), "value")
 	tax_limits_IBOND_MIN_HOLD_MONTHS = float64(12)
 	ibond_ladder_MONTHS_PER_YEAR = float64(12)
 	tax_limits_IBOND_NO_PENALTY_YEARS = float64(5)
@@ -9837,7 +9837,7 @@ func (ctx *evaluation) tax_lots_runMethod(arguments ...value) value {
 	_ = v_totalProceeds
 	var v_totalTax value = call(ctx.tax_lots_round, call(ctx.tax_lots_computeTax, readProperty(v_net, "stGain"), readProperty(v_net, "ltGain"), v_ord, v_magi, readProperty(v_input, "filingStatus")))
 	_ = v_totalTax
-	return objectOf(entry{"realizedShortTermGain", call(ctx.tax_lots_round, readProperty(v_net, "stGain"))}, entry{"realizedLongTermGain", call(ctx.tax_lots_round, readProperty(v_net, "ltGain"))}, entry{"totalTax", v_totalTax}, entry{"afterTaxProceeds", call(ctx.tax_lots_round, sub(v_totalProceeds, v_totalTax))}, entry{"lots", readProperty(v_ws, "lots")}, entry{"disallowedLoss", readProperty(v_ws, "disallowedLoss")}, entry{"basisAdjustment", readProperty(v_ws, "basisAdjustment")}, entry{"replacementAdjustments", readProperty(v_ws, "replacementAdjustments")})
+	return objectOf(entry{"realizedShortTermGain", call(ctx.tax_lots_round, readProperty(v_net, "stGain"))}, entry{"realizedLongTermGain", call(ctx.tax_lots_round, readProperty(v_net, "ltGain"))}, entry{"totalTax", v_totalTax}, entry{"afterTaxProceeds", call(ctx.tax_lots_round, sub(v_totalProceeds, v_totalTax))}, entry{"lots", readProperty(v_ws, "lots")}, entry{"disallowedLoss", readProperty(v_ws, "disallowedLoss")}, entry{"basisAdjustment", readProperty(v_ws, "basisAdjustment")}, entry{"permanentlyDisallowedLoss", get(v_ws, "permanentlyDisallowedLoss")}, entry{"replacementAdjustments", readProperty(v_ws, "replacementAdjustments")})
 }
 
 // src/lib/tax-lots.ts — compareLotMethods
@@ -9913,12 +9913,12 @@ func (ctx *evaluation) tax_lots_analyzeTaxLots(arguments ...value) value {
 	if !truth(call(ctx.tax_lots_washSaleApplies, readProperty(v_input, "assetType"), readProperty(v_input, "applyCryptoWashSale"))) {
 		v_differenceNote = "The modeled sale recognizes the loss. Enable applyCryptoWashSale to compare the same purchases under the securities rule."
 	}
-	var v_assumptions value = arrayOf("Figures are in today's dollars and include federal tax only.", "Long-term holding begins after the first calendar anniversary of purchase.", "Replacement purchases represent substantially identical securities held in taxable accounts.", concat("Short-term gains cross ordinary income brackets. Long-term gains stack on ordinary income and net taxable short-term gains. Positive net investment income adds the 3.8% NIIT where MAGI exceeds the threshold (tax year ", v_taxYear, ")."))
+	var v_assumptions value = arrayOf("Figures are in today's dollars and include federal tax only.", "Long-term holding begins after the first calendar anniversary of purchase.", "Replacement purchases represent substantially identical securities. The default account is taxable. A matched purchase in the seller’s traditional or Roth IRA permanently disallows the loss without increasing IRA basis (IRS Rev. Rul. 2008-5).", concat("Short-term gains cross ordinary income brackets. Long-term gains stack on ordinary income and net taxable short-term gains. Positive net investment income adds the 3.8% NIIT where MAGI exceeds the threshold (tax year ", v_taxYear, ")."))
 	_ = v_assumptions
 	if truth(equal(readProperty(v_input, "magi"), undefined)) {
 		_ = method(v_assumptions, "push", "The NIIT estimate uses ordinary taxable income plus net taxable gains as a proxy. Supply post-sale MAGI when known.")
 	}
-	return objectOf(entry{"method", readProperty(v_input, "method")}, entry{"recommendedLots", readProperty(v_chosen, "lots")}, entry{"realizedShortTermGain", readProperty(v_chosen, "realizedShortTermGain")}, entry{"realizedLongTermGain", readProperty(v_chosen, "realizedLongTermGain")}, entry{"washSaleDisallowedLoss", readProperty(v_chosen, "disallowedLoss")}, entry{"basisAdjustment", readProperty(v_chosen, "basisAdjustment")}, entry{"replacementAdjustments", readProperty(v_chosen, "replacementAdjustments")}, entry{"cryptoVsEquityDifference", objectOf(entry{"equityTreatment", v_equityNote}, entry{"cryptoTreatment", v_cryptoNote}, entry{"differenceNote", v_differenceNote})}, entry{"afterTaxProceeds", readProperty(v_chosen, "afterTaxProceeds")}, entry{"taxSaved", v_taxSaved}, entry{"methodComparison", v_methodComparison}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
+	return objectOf(entry{"method", readProperty(v_input, "method")}, entry{"recommendedLots", readProperty(v_chosen, "lots")}, entry{"realizedShortTermGain", readProperty(v_chosen, "realizedShortTermGain")}, entry{"realizedLongTermGain", readProperty(v_chosen, "realizedLongTermGain")}, entry{"washSaleDisallowedLoss", readProperty(v_chosen, "disallowedLoss")}, entry{"basisAdjustment", readProperty(v_chosen, "basisAdjustment")}, entry{"permanentlyDisallowedLoss", get(v_chosen, "permanentlyDisallowedLoss")}, entry{"replacementAdjustments", readProperty(v_chosen, "replacementAdjustments")}, entry{"cryptoVsEquityDifference", objectOf(entry{"equityTreatment", v_equityNote}, entry{"cryptoTreatment", v_cryptoNote}, entry{"differenceNote", v_differenceNote})}, entry{"afterTaxProceeds", readProperty(v_chosen, "afterTaxProceeds")}, entry{"taxSaved", v_taxSaved}, entry{"methodComparison", v_methodComparison}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
 }
 
 // src/lib/passive-losses.ts — analyzePassiveLosses
@@ -13475,7 +13475,16 @@ func (ctx *evaluation) bond_ladder_analyzeBondLadder(arguments ...value) value {
 		_ = v_worstCaseRealGap
 		v_inflationErosion = objectOf(entry{"worstCaseRealGap", v_worstCaseRealGap}, entry{"note", concat("Nominal rungs are fixed in dollar terms — if realized CPI runs ", method(mul(v_inflationHigh, float64(100)), "toFixed", float64(1)), "% (1 pt above the assumed ", method(mul(v_inflation, float64(100)), "toFixed", float64(1)), "%), their real purchasing power erodes by about $", method(method(builtin("Math"), "round", v_worstCaseRealGap), "toLocaleString"), " in total. TIPS rungs are unaffected.")})
 	}
-	var v_annualInterestApprox value = mul(v_totalCost, v_nominalYield)
+	// Approximate first-year nominal accrual on each zero-coupon rung.
+	var annualInterest float64
+	for _, rung := range elements(v_rungs) {
+		yield := number(get(rung, "yieldUsed"))
+		if truth(get(rung, "isTips")) {
+			yield += number(v_inflation) * (1 + yield)
+		}
+		annualInterest += number(get(rung, "costToday")) * yield
+	}
+	var v_annualInterestApprox value = annualInterest
 	_ = v_annualInterestApprox
 	var v_stdDed value = readProperty(federal_tax_STANDARD_DEDUCTION_2026, v_filingStatus)
 	_ = v_stdDed
@@ -13491,7 +13500,7 @@ func (ctx *evaluation) bond_ladder_analyzeBondLadder(arguments ...value) value {
 	_ = v_swrEquivalentIncome
 	var v_floorCoversPctOfSwr value = func() value {
 		if truth(greater(v_swrEquivalentIncome, float64(0))) {
-			return div(v_annualSpend, v_swrEquivalentIncome)
+			return div(readProperty(v_coverage, "annualRealFloor"), v_swrEquivalentIncome)
 		}
 		return float64(0)
 	}()
@@ -13627,11 +13636,11 @@ func (ctx *evaluation) cash_ladder_analyzeCashLadder(arguments ...value) value {
 	var v_ee value = undefined
 	_ = v_ee
 	if truth(v_usesIbond) {
-		var v_compositeRate value = add(add(v_ibondFixedRate, mul(float64(2), v_ibondSemiInflation)), mul(v_ibondFixedRate, v_ibondSemiInflation))
+		var v_compositeRate value = iBondRate(number(v_ibondFixedRate), number(v_ibondSemiInflation))
 		_ = v_compositeRate
-		var v_valueAtHold value = mul(v_ibondPurchase, method(builtin("Math"), "pow", add(float64(1), v_compositeRate), v_holdYears))
+		var v_valueAtHold value = iBondAccrued(number(v_ibondPurchase), number(v_compositeRate), int(number(v_holdYears))*12)
 		_ = v_valueAtHold
-		v_ibond = objectOf(entry{"purchase", v_ibondPurchase}, entry{"compositeRate", v_compositeRate}, entry{"valueAtHold", v_valueAtHold}, entry{"overCap", greater(v_ibondPurchase, v_capAmount)}, entry{"capAmount", v_capAmount})
+		v_ibond = objectOf(entry{"purchase", v_ibondPurchase}, entry{"compositeRate", v_compositeRate}, entry{"valueAtHold", v_valueAtHold}, entry{"redemptionValueNet", iBondRedemption(number(v_ibondPurchase), number(v_compositeRate), int(number(v_holdYears))*12)}, entry{"overCap", greater(v_ibondPurchase, v_capAmount)}, entry{"capAmount", v_capAmount})
 		_ = method(v_assumptions, "push", "I-Bond composite rate = fixedRate + 2·semiInflation + fixedRate·semiInflation; the variable (inflation) component resets every 6 months, so a fixed composite here is a planning approximation.")
 		_ = method(v_assumptions, "push", "I-Bonds redeemed before 5 years forfeit the most recent 3 months of interest; they cannot be redeemed at all in the first 12 months.")
 		if truth(readProperty(v_ibond, "overCap")) {
@@ -13693,8 +13702,14 @@ func (ctx *evaluation) cash_ladder_analyzeCashLadder(arguments ...value) value {
 	_ = v_deferredBondInterest
 	var v_fdicInsured value = v_usesCds
 	_ = v_fdicInsured
-	if truth(v_fdicInsured) {
-		_ = method(v_assumptions, "push", "CDs are FDIC-insured up to $250,000 per depositor, per insured bank, per ownership category. Laddering across banks preserves coverage above that limit.")
+	var coverage value
+	if truth(v_usesCds) {
+		limit := number(get(ctx.tax_figures_getTaxFigure("fdic_standard_deposit_insurance_amount", v_ty), "value"))
+		principal := quotedCents(quotedCents(number(v_amountPerRung)) * number(v_rungs))
+		other := quotedCents(number(get(v_parsed, "otherDepositsAtBank")))
+		insured := min(principal, max(0, quotedCents(limit-other)))
+		coverage = objectOf(entry{"limit", limit}, entry{"cdPrincipal", principal}, entry{"otherDepositsAtBank", other}, entry{"insuredPrincipal", insured}, entry{"uninsuredPrincipal", quotedCents(principal - insured)})
+		method(v_assumptions, "push", "FDIC estimate assumes one depositor, one insured issuing bank and one ownership category. Other deposits use coverage first. Enter their balances including accrued interest. CD principal excludes future interest. Brokered CDs require eligible pass-through coverage at the issuing bank.")
 	}
 	return objectOf(entry{"vehicle", v_vehicle}, entry{"totalInvested", add(add(func() value {
 		if truth(v_usesCds) {
@@ -13711,7 +13726,7 @@ func (ctx *evaluation) cash_ladder_analyzeCashLadder(arguments ...value) value {
 			return v_eePurchase
 		}
 		return float64(0)
-	}())}, entry{"cdLadder", objectOf(entry{"rungs", v_cdRungs}, entry{"totalMaturityValue", v_totalMaturityValue}, entry{"blendedApy", v_blendedApy}, entry{"annualMaturingPrincipal", v_annualMaturingPrincipal})}, entry{"savingsBonds", objectOf(entry{"ibond", v_ibond}, entry{"ee", v_ee}, entry{"taxDeferralNote", v_taxDeferralNote})}, entry{"tax", objectOf(entry{"annualInterestApprox", v_annualInterestApprox}, entry{"federalTax", v_fed}, entry{"stateTaxSaved", v_stateTaxSaved}, entry{"marginalRate", v_marginal}, entry{"deferredBondInterest", v_deferredBondInterest})}, entry{"fdicInsured", v_fdicInsured}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_ty})
+	}())}, entry{"cdLadder", objectOf(entry{"rungs", v_cdRungs}, entry{"totalMaturityValue", v_totalMaturityValue}, entry{"blendedApy", v_blendedApy}, entry{"annualMaturingPrincipal", v_annualMaturingPrincipal})}, entry{"savingsBonds", objectOf(entry{"ibond", v_ibond}, entry{"ee", v_ee}, entry{"taxDeferralNote", v_taxDeferralNote})}, entry{"tax", objectOf(entry{"annualInterestApprox", v_annualInterestApprox}, entry{"federalTax", v_fed}, entry{"stateTaxSaved", v_stateTaxSaved}, entry{"marginalRate", v_marginal}, entry{"deferredBondInterest", v_deferredBondInterest})}, entry{"fdicInsured", v_fdicInsured}, entry{"fdicCoverage", coverage}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_ty})
 }
 
 // src/lib/college-aid-efc.ts — toFederalStatus
@@ -16824,9 +16839,9 @@ func (ctx *evaluation) ibond_ladder_analyzeIbondLadder(arguments ...value) value
 	_ = v_overCapAmount
 	var v_semiannualInflation value = div(v_assumedInflation, float64(2))
 	_ = v_semiannualInflation
-	var v_compositeRate value = add(add(v_ibondFixedRate, mul(float64(2), v_semiannualInflation)), mul(v_ibondFixedRate, v_semiannualInflation))
+	var v_compositeRate value = iBondRate(number(v_ibondFixedRate), number(v_semiannualInflation))
 	_ = v_compositeRate
-	_ = method(v_assumptions, "push", "I-bond value uses an annual-compounding planning approximation: value(t) = purchased·(1 + compositeRate)^t. Treasury accrues monthly with a 6-month rate-reset cadence; this simplification ignores intra-year reset timing.")
+	_ = method(v_assumptions, "push", "The projection holds the assumed composite rate constant, floors it at zero and compounds semiannually. Electronic values use the $100 denomination and stop earning at 30 years.")
 	_ = method(v_assumptions, "push", concat("Composite rate held flat at ", method(mul(v_compositeRate, float64(100)), "toFixed", float64(2)), "% for the projection — in reality it resets every 6 months as CPI moves. Semiannual inflation = annual CPI / 2."))
 	var v_ladder value = arrayOf()
 	_ = v_ladder
@@ -16845,11 +16860,11 @@ func (ctx *evaluation) ibond_ladder_analyzeIbondLadder(arguments ...value) value
 		var v_t value = float64(1)
 		_ = v_t
 		for ; truth(lessEqual(v_t, v_ladderYears)); v_t = add(v_t, float64(1)) {
-			var v_ibondValue value = mul(v_purchasedPerYear, method(builtin("Math"), "pow", add(float64(1), v_compositeRate), v_t))
+			var v_ibondValue value = iBondAccrued(number(v_purchasedPerYear), number(v_compositeRate), int(number(v_t))*12)
 			_ = v_ibondValue
 			var v_accruedInterest value = sub(v_ibondValue, v_purchasedPerYear)
 			_ = v_accruedInterest
-			var v_lockedNotRedeemable value = lessEqual(v_t, v_minHoldYears)
+			var v_lockedNotRedeemable value = less(v_t, v_minHoldYears)
 			_ = v_lockedNotRedeemable
 			var v_redemptionValueGross value = v_ibondValue
 			_ = v_redemptionValueGross
@@ -16863,16 +16878,16 @@ func (ctx *evaluation) ibond_ladder_analyzeIbondLadder(arguments ...value) value
 				v_redemptionValueNet = float64(0)
 			} else {
 				if truth(less(v_t, tax_limits_IBOND_NO_PENALTY_YEARS)) {
-					v_earlyPenalty = mul(mul(v_ibondValue, v_compositeRate), div(tax_limits_IBOND_EARLY_REDEMPTION_PENALTY_MONTHS, ibond_ladder_MONTHS_PER_YEAR))
-					v_redemptionValueNet = sub(v_redemptionValueGross, v_earlyPenalty)
+					v_redemptionValueNet = iBondRedemption(number(v_purchasedPerYear), number(v_compositeRate), int(number(v_t))*12)
+					v_earlyPenalty = sub(v_redemptionValueGross, v_redemptionValueNet)
 				}
 			}
 			_ = method(v_accrual, "push", objectOf(entry{"year", v_t}, entry{"ibondValue", v_ibondValue}, entry{"accruedInterest", v_accruedInterest}, entry{"redemptionValueGross", v_redemptionValueGross}, entry{"earlyPenalty", v_earlyPenalty}, entry{"redemptionValueNet", v_redemptionValueNet}, entry{"lockedNotRedeemable", v_lockedNotRedeemable}))
 		}
 	}
-	var v_redeemYear value = coalesce(v_redeemAtYear, func() value { return v_ladderYears })
+	var v_redeemYear value = coalesce(v_redeemAtYear, func() value { return get(v_parsed, "holdYears") })
 	_ = v_redeemYear
-	var v_valueAtRedeem value = mul(v_purchasedPerYear, method(builtin("Math"), "pow", add(float64(1), v_compositeRate), v_redeemYear))
+	var v_valueAtRedeem value = iBondRedemption(number(v_purchasedPerYear), number(v_compositeRate), int(number(v_redeemYear))*12)
 	_ = v_valueAtRedeem
 	var v_ibondInterestAtRedeem value = sub(v_valueAtRedeem, v_purchasedPerYear)
 	_ = v_ibondInterestAtRedeem
@@ -16947,9 +16962,9 @@ func (ctx *evaluation) ibond_ladder_analyzeIbondLadder(arguments ...value) value
 	_ = v_suggestedAnnualPurchase
 	var v_suggestedSpread value = func() value {
 		if truth(greater(v_spouses, float64(1))) {
-			return concat("Split purchases across ", v_spouses, " TreasuryDirect accounts (one per spouse) and stagger over ", v_ladderYears, " years to build the ladder under the annual cap; use the $", method(tax_limits_PAPER_IBOND_REFUND_LIMIT_2026, "toLocaleString"), " paper-refund channel if you need to exceed the electronic limit.")
+			return concat("Split electronic purchases across ", v_spouses, " TreasuryDirect accounts, one per owner, and stagger purchases over ", v_ladderYears, " years.")
 		}
-		return concat("Buy up to the $", method(v_totalPerYear, "toLocaleString"), " annual ceiling (electronic + paper refund) and stagger over ", v_ladderYears, " years to ladder maturities and the 12-month lockups.")
+		return concat("Buy up to the $", method(v_totalPerYear, "toLocaleString"), " annual electronic ceiling and stagger over ", v_ladderYears, " years to ladder maturities and the 12-month lockups.")
 	}()
 	_ = v_suggestedSpread
 	var v_headline value = add(concat("At a ", method(mul(v_compositeRate, float64(100)), "toFixed", float64(2)), "% composite rate, buy about $", method(method(builtin("Math"), "round", v_suggestedAnnualPurchase), "toLocaleString"), "/yr in I-bonds under the cap"), func() value {
@@ -18205,7 +18220,29 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 		return objectOf(entry{"assetClass", v_c}, entry{"currentPct", v_currentPct}, entry{"targetPct", v_targetPct}, entry{"driftPct", v_driftPct}, entry{"dollarsOff", call(ctx.portfolio_rebalance_round, v_dollarsOff)}, entry{"beyondBand", greater(method(builtin("Math"), "abs", v_driftPct), v_band)})
 	})
 	_ = v_drift
-	var v_needs_rebalancing value = method(v_drift, "some", func(arguments ...value) value {
+	var v_placeAccountFor value = func(arguments ...value) value {
+		var v_assetClass value = argument(arguments, 0)
+		_ = v_assetClass
+		var v_adv value = method(readProperty(v_input, "holdings"), "find", func(arguments ...value) value {
+			var v_h value = argument(arguments, 0)
+			_ = v_h
+			return and(equal(readProperty(v_h, "assetClass"), v_assetClass), func() value { return !equal(readProperty(v_h, "account"), "taxable") })
+		})
+		_ = v_adv
+		if truth(v_adv) {
+			return readProperty(v_adv, "account")
+		}
+		var v_any value = method(readProperty(v_input, "holdings"), "find", func(arguments ...value) value {
+			var v_h value = argument(arguments, 0)
+			_ = v_h
+			return equal(readProperty(v_h, "assetClass"), v_assetClass)
+		})
+		_ = v_any
+		return coalesce(optionalValue(v_any, func(_chain256 value) value { return readProperty(_chain256, "account") }), func() value { return "taxable" })
+	}
+	_ = v_placeAccountFor
+	deposit, v_contributions_directed, postDrift := directContributions(v_drift, number(v_total), number(readProperty(v_input, "newContributions")), number(v_band), v_valueOf, v_placeAccountFor)
+	var v_needs_rebalancing value = method(postDrift, "some", func(arguments ...value) value {
 		var v_d value = argument(arguments, 0)
 		_ = v_d
 		return readProperty(v_d, "beyondBand")
@@ -18223,23 +18260,34 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 	_ = v_realized_long_term_gain
 	var v_harvested_loss value = float64(0)
 	_ = v_harvested_loss
-	var v_cumLtGain value = float64(0)
-	_ = v_cumLtGain
-	var v_cumNiitGain value = float64(0)
-	_ = v_cumNiitGain
+	// Calculate each sale's change in total tax, including bracket crossings
+	// and recognized losses from earlier or later lots in the same plan.
+	var netShort, netLong, priorTax float64
+	incrementalTax := func(gain value, term value) float64 {
+		if term == "short" {
+			netShort += number(gain)
+		} else {
+			netLong += number(gain)
+		}
+		postSaleMAGI := number(v_magi) + max(0, netShort+netLong)
+		total := number(ctx.tax_lots_computeTax(netShort, netLong, v_ord, postSaleMAGI, v_status))
+		delta := total - priorTax
+		priorTax = total
+		return delta
+	}
 	var v_lots value = method(readProperty(v_input, "holdings"), "map", func(arguments ...value) value {
 		var v_h value = argument(arguments, 0)
 		_ = v_h
 		return objectOf(spread{v_h})
 	})
 	_ = v_lots
-	var v_overweight value = method(v_drift, "filter", func(arguments ...value) value {
+	var v_overweight value = method(postDrift, "filter", func(arguments ...value) value {
 		var v_d value = argument(arguments, 0)
 		_ = v_d
 		return and(readProperty(v_d, "beyondBand"), func() value { return greater(readProperty(v_d, "dollarsOff"), float64(0)) })
 	})
 	_ = v_overweight
-	var v_underweight value = method(v_drift, "filter", func(arguments ...value) value {
+	var v_underweight value = method(postDrift, "filter", func(arguments ...value) value {
 		var v_d value = argument(arguments, 0)
 		_ = v_d
 		return and(readProperty(v_d, "beyondBand"), func() value { return less(readProperty(v_d, "dollarsOff"), float64(0)) })
@@ -18316,31 +18364,21 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", float64(0)}, entry{"term", readProperty(v_lot, "term")}, entry{"washSaleDeferred", true}, entry{"rationale", concat("Sold loss lot from taxable, but the loss is wash-sale deferred (replacement bought ", v_conflictingDate, ").")}))
 								} else {
 									v_harvested_loss = add(v_harvested_loss, v_loss)
-									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", float64(0)}, entry{"term", readProperty(v_lot, "term")}, entry{"rationale", concat("Sold loss lot from taxable — harvests a $", method(call(ctx.portfolio_rebalance_round, v_loss), "toLocaleString"), " capital loss.")}))
+									v_realizedTax = incrementalTax(v_gain, readProperty(v_lot, "term"))
+									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", call(ctx.portfolio_rebalance_round, v_realizedTax)}, entry{"term", readProperty(v_lot, "term")}, entry{"rationale", concat("Sold loss lot from taxable — harvests a $", method(call(ctx.portfolio_rebalance_round, v_loss), "toLocaleString"), " capital loss.")}))
 								}
 							} else {
 								if truth(equal(readProperty(v_lot, "term"), "short")) {
-									var v_tax value = mul(v_gain, call(ctx.federal_tax_marginalRate, v_ord, v_status))
+									var v_tax value = incrementalTax(v_gain, "short")
 									_ = v_tax
 									v_realizedTax = v_tax
 									v_realized_short_term_gain = add(v_realized_short_term_gain, v_gain)
-									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", call(ctx.portfolio_rebalance_round, v_tax)}, entry{"term", "short"}, entry{"rationale", "Sold short-term-gain lot from taxable — gain taxed at the ordinary marginal rate."}))
+									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", call(ctx.portfolio_rebalance_round, v_tax)}, entry{"term", "short"}, entry{"rationale", "Sold short-term-gain lot from taxable. Tax reflects cumulative gains and losses, ordinary brackets and any NIIT."}))
 								} else {
-									var v_cgBefore value = call(ctx.federal_tax_capitalGainsTax, v_ord, v_cumLtGain, v_status)
-									_ = v_cgBefore
-									var v_cgAfter value = call(ctx.federal_tax_capitalGainsTax, v_ord, add(v_cumLtGain, v_gain), v_status)
-									_ = v_cgAfter
-									var v_niitBefore value = call(ctx.federal_tax_niitTax, v_cumNiitGain, v_magi, v_status)
-									_ = v_niitBefore
-									var v_niitAfter value = call(ctx.federal_tax_niitTax, add(v_cumNiitGain, v_gain), v_magi, v_status)
-									_ = v_niitAfter
-									var v_tax value = add(sub(v_cgAfter, v_cgBefore), sub(v_niitAfter, v_niitBefore))
-									_ = v_tax
-									v_cumLtGain = add(v_cumLtGain, v_gain)
-									v_cumNiitGain = add(v_cumNiitGain, v_gain)
+									var v_tax value = incrementalTax(v_gain, "long")
 									v_realizedTax = v_tax
 									v_realized_long_term_gain = add(v_realized_long_term_gain, v_gain)
-									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", call(ctx.portfolio_rebalance_round, v_tax)}, entry{"term", "long"}, entry{"rationale", "Sold long-term-gain lot from taxable — gain taxed at the long-term capital-gains rate."}))
+									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", call(ctx.portfolio_rebalance_round, v_tax)}, entry{"term", "long"}, entry{"rationale", "Sold long-term-gain lot from taxable. Tax reflects cumulative gains and losses, capital-gain brackets and any NIIT."}))
 								}
 							}
 						}
@@ -18359,13 +18397,11 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 			}
 		}
 	}
-	var v_contributions_directed value = arrayOf()
-	_ = v_contributions_directed
 	var v_shortfalls value = method(method(method(func() value {
 		if truth(v_needs_rebalancing) {
 			return v_underweight
 		}
-		return v_drift
+		return postDrift
 	}(), "filter", func(arguments ...value) value {
 		var v_d value = argument(arguments, 0)
 		_ = v_d
@@ -18382,56 +18418,7 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 		return sub(readProperty(v_b, "need"), readProperty(v_a, "need"))
 	})
 	_ = v_shortfalls
-	var v_placeAccountFor value = func(arguments ...value) value {
-		var v_assetClass value = argument(arguments, 0)
-		_ = v_assetClass
-		var v_adv value = method(readProperty(v_input, "holdings"), "find", func(arguments ...value) value {
-			var v_h value = argument(arguments, 0)
-			_ = v_h
-			return and(equal(readProperty(v_h, "assetClass"), v_assetClass), func() value { return !equal(readProperty(v_h, "account"), "taxable") })
-		})
-		_ = v_adv
-		if truth(v_adv) {
-			return readProperty(v_adv, "account")
-		}
-		var v_any value = method(readProperty(v_input, "holdings"), "find", func(arguments ...value) value {
-			var v_h value = argument(arguments, 0)
-			_ = v_h
-			return equal(readProperty(v_h, "assetClass"), v_assetClass)
-		})
-		_ = v_any
-		return coalesce(optionalValue(v_any, func(_chain256 value) value { return readProperty(_chain256, "account") }), func() value { return "taxable" })
-	}
-	_ = v_placeAccountFor
-	var v_contribLeft value = readProperty(v_input, "newContributions")
-	_ = v_contribLeft
-	for _, _item257 := range elements(v_shortfalls) {
-		var v_sf value = _item257
-		_ = v_sf
-		{
-			if truth(lessEqual(v_contribLeft, float64(0.5))) {
-				break
-			}
-			var v_amt value = method(builtin("Math"), "min", v_contribLeft, readProperty(v_sf, "need"))
-			_ = v_amt
-			if truth(lessEqual(v_amt, float64(0))) {
-				continue
-			}
-			var v_account value = call(v_placeAccountFor, readProperty(v_sf, "assetClass"))
-			_ = v_account
-			_ = method(v_contributions_directed, "push", objectOf(entry{"assetClass", readProperty(v_sf, "assetClass")}, entry{"account", v_account}, entry{"amount", call(ctx.portfolio_rebalance_round, v_amt)}))
-			v_contribLeft = sub(v_contribLeft, v_amt)
-			set(v_sf, "need", sub(readProperty(v_sf, "need"), v_amt))
-		}
-	}
-	if truth(and(greater(v_contribLeft, float64(0.5)), func() value { return greater(readProperty(v_shortfalls, "length"), float64(0)) })) {
-		var v_sf value = readProperty(v_shortfalls, float64(0))
-		_ = v_sf
-		var v_account value = call(v_placeAccountFor, readProperty(v_sf, "assetClass"))
-		_ = v_account
-		_ = method(v_contributions_directed, "push", objectOf(entry{"assetClass", readProperty(v_sf, "assetClass")}, entry{"account", v_account}, entry{"amount", call(ctx.portfolio_rebalance_round, v_contribLeft)}))
-		v_contribLeft = float64(0)
-	}
+	saleCash := proceedsFromTrades(v_trades)
 	if truth(v_needs_rebalancing) {
 		var v_buyLeft value = v_cashRaised
 		_ = v_buyLeft
@@ -18465,7 +18452,7 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 				}
 				var v_account value = call(v_placeAccountFor, readProperty(v_sf, "assetClass"))
 				_ = v_account
-				_ = method(v_trades, "push", objectOf(entry{"action", "buy"}, entry{"assetClass", readProperty(v_sf, "assetClass")}, entry{"account", v_account}, entry{"amount", call(ctx.portfolio_rebalance_round, v_amt)}, entry{"rationale", concat("Bought underweight ", readProperty(v_sf, "assetClass"), " with cash raised from overweight sells.")}))
+				saleCash.buy(v_trades, get(v_sf, "assetClass"), text(v_account), number(call(ctx.portfolio_rebalance_round, v_amt)))
 				v_buyLeft = sub(v_buyLeft, v_amt)
 			}
 		}
@@ -18487,60 +18474,7 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 		_ = method(v_assumptions, "push", concat("MAGI estimated as taxable income + standard deduction ($", method(v_stdDeduction, "toLocaleString"), "); supply MAGI for precision. NIIT applies above $", method(readProperty(federal_tax_NIIT_MAGI_THRESHOLD, v_status), "toLocaleString"), " (", v_status, ")."))
 	}
 	_ = method(v_assumptions, "push", "Federal only — state capital-gains tax is not modeled. Fractional-share and contribution-limit constraints are not enforced.")
-	return objectOf(entry{"total_portfolio_value", call(ctx.portfolio_rebalance_round, v_total)}, entry{"current_allocation", v_current_allocation}, entry{"target_allocation", v_target_allocation}, entry{"drift", v_drift}, entry{"trades", v_trades}, entry{"contributions_directed", v_contributions_directed}, entry{"estimated_tax_cost", call(ctx.portfolio_rebalance_round, v_estimated_tax_cost)}, entry{"realized_short_term_gain", call(ctx.portfolio_rebalance_round, v_realized_short_term_gain)}, entry{"realized_long_term_gain", call(ctx.portfolio_rebalance_round, v_realized_long_term_gain)}, entry{"harvested_loss", call(ctx.portfolio_rebalance_round, v_harvested_loss)}, entry{"wash_sale_lots", v_wash_sale_lots}, entry{"needs_rebalancing", v_needs_rebalancing}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
-}
-
-// src/lib/property-return.ts — npv
-func (ctx *evaluation) property_return_npv(arguments ...value) value {
-	var v_rate value = argument(arguments, 0)
-	_ = v_rate
-	var v_stream value = argument(arguments, 1)
-	_ = v_stream
-	return method(v_stream, "reduce", func(arguments ...value) value {
-		var v_acc value = argument(arguments, 0)
-		_ = v_acc
-		var v_cf value = argument(arguments, 1)
-		_ = v_cf
-		var v_t value = argument(arguments, 2)
-		_ = v_t
-		return add(v_acc, div(v_cf, method(builtin("Math"), "pow", add(float64(1), v_rate), v_t)))
-	}, float64(0))
-}
-
-// src/lib/property-return.ts — irr
-func (ctx *evaluation) property_return_irr(arguments ...value) value {
-	var v_stream value = argument(arguments, 0)
-	_ = v_stream
-	var v_lo value = (-number(float64(0.99)))
-	_ = v_lo
-	var v_hi value = float64(1)
-	_ = v_hi
-	var v_fLo value = call(ctx.property_return_npv, v_lo, v_stream)
-	_ = v_fLo
-	var v_fHi value = call(ctx.property_return_npv, v_hi, v_stream)
-	_ = v_fHi
-	if truth(or(or(call(builtin("isNaN"), v_fLo), func() value { return call(builtin("isNaN"), v_fHi) }), func() value { return greater(mul(v_fLo, v_fHi), float64(0)) })) {
-		return nil
-	}
-	{
-		var v_i value = float64(0)
-		_ = v_i
-		for ; truth(less(v_i, float64(200))); v_i = add(v_i, float64(1)) {
-			var v_mid value = div(add(v_lo, v_hi), float64(2))
-			_ = v_mid
-			var v_fMid value = call(ctx.property_return_npv, v_mid, v_stream)
-			_ = v_fMid
-			if truth(less(method(builtin("Math"), "abs", v_fMid), float64(1e-7))) {
-				return v_mid
-			}
-			if truth(less(mul(v_fLo, v_fMid), float64(0))) {
-				v_hi = v_mid
-			} else {
-				v_lo = v_mid
-			}
-		}
-	}
-	return div(add(v_lo, v_hi), float64(2))
+	return objectOf(entry{"total_portfolio_value", call(ctx.portfolio_rebalance_round, v_total)}, entry{"current_allocation", v_current_allocation}, entry{"target_allocation", v_target_allocation}, entry{"drift", v_drift}, entry{"post_contribution_value", number(v_total) + deposit}, entry{"post_contribution_drift", postDrift}, entry{"trades", v_trades}, entry{"contributions_directed", v_contributions_directed}, entry{"remaining_sale_proceeds", saleCash.remaining()}, entry{"estimated_tax_cost", call(ctx.portfolio_rebalance_round, v_estimated_tax_cost)}, entry{"realized_short_term_gain", call(ctx.portfolio_rebalance_round, v_realized_short_term_gain)}, entry{"realized_long_term_gain", call(ctx.portfolio_rebalance_round, v_realized_long_term_gain)}, entry{"harvested_loss", call(ctx.portfolio_rebalance_round, v_harvested_loss)}, entry{"wash_sale_lots", v_wash_sale_lots}, entry{"needs_rebalancing", v_needs_rebalancing}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
 }
 
 // src/lib/property-return.ts — computePropertyReturn
@@ -18608,7 +18542,7 @@ func (ctx *evaluation) property_return_computePropertyReturn(arguments ...value)
 		return float64(0)
 	}()
 	_ = v_cagr
-	var v_irrVal value = call(ctx.property_return_irr, v_stream)
+	var v_irrVal value = propertyIRR(v_stream)
 	_ = v_irrVal
 	var v_annualizedReturnPct value = coalesce(v_irrVal, func() value { return v_cagr })
 	_ = v_annualizedReturnPct
@@ -18672,46 +18606,8 @@ func (ctx *evaluation) property_return_computePropertyReturn(arguments ...value)
 		return float64(0)
 	}()
 	_ = v_indexMultiple
-	var v_breakevenIndexReturn value = call(func(arguments ...value) value {
-
-		var v_f value = func(arguments ...value) value {
-			var v_r value = argument(arguments, 0)
-			_ = v_r
-			return sub(call(v_strTerminalAt, v_r), call(v_indexTerminalAt, v_r))
-		}
-		_ = v_f
-		var v_lo value = (-number(float64(0.5)))
-		_ = v_lo
-		var v_hi value = float64(1)
-		_ = v_hi
-		var v_fLo value = call(v_f, v_lo)
-		_ = v_fLo
-		var v_fHi value = call(v_f, v_hi)
-		_ = v_fHi
-		if truth(or(or(call(builtin("isNaN"), v_fLo), func() value { return call(builtin("isNaN"), v_fHi) }), func() value { return greater(mul(v_fLo, v_fHi), float64(0)) })) {
-			return nil
-		}
-		{
-			var v_i value = float64(0)
-			_ = v_i
-			for ; truth(less(v_i, float64(200))); v_i = add(v_i, float64(1)) {
-				var v_mid value = div(add(v_lo, v_hi), float64(2))
-				_ = v_mid
-				var v_fMid value = call(v_f, v_mid)
-				_ = v_fMid
-				if truth(less(method(builtin("Math"), "abs", v_fMid), float64(0.0001))) {
-					return v_mid
-				}
-				if truth(less(mul(v_fLo, v_fMid), float64(0))) {
-					v_hi = v_mid
-				} else {
-					v_lo = v_mid
-				}
-			}
-		}
-		return div(add(v_lo, v_hi), float64(2))
-	})
-	_ = v_breakevenIndexReturn
+	// Compounding rents to the final year gives the same root as the cash-flow IRR.
+	v_breakevenIndexReturn := v_irrVal
 	var v_opportunityCost value = objectOf(entry{"indexReturn", readProperty(v_p, "indexReturn")}, entry{"holdYears", readProperty(v_p, "holdYears")}, entry{"initialCash", v_initialCashInvested}, entry{"indexTerminal", v_indexTerminal}, entry{"strTerminal", v_strTerminal}, entry{"delta", v_delta}, entry{"winner", v_winner}, entry{"strMultiple", v_strMultiple}, entry{"indexMultiple", v_indexMultiple}, entry{"breakevenIndexReturn", v_breakevenIndexReturn}, entry{"note", "Not risk-adjusted. The STR’s edge comes from leverage + sweat equity (self-management) and carries concentration, liquidity, and regulatory risk a diversified passive index fund does not. Appreciation is an assumption; all figures are pre-tax, real dollars."})
 	_ = v_opportunityCost
 	return objectOf(entry{"salePrice", v_salePrice}, entry{"sellingCosts", v_sellingCosts}, entry{"remainingMortgage", v_remainingMortgage}, entry{"equityAtSale", v_equityAtSale}, entry{"netSaleProceeds", v_netSaleProceeds}, entry{"initialCashInvested", v_initialCashInvested}, entry{"totalRentalCashFlow", v_totalRentalCashFlow}, entry{"grossProfit", v_grossProfit}, entry{"totalProfit", v_totalProfit}, entry{"totalReturnPct", v_totalReturnPct}, entry{"annualizedReturnPct", v_annualizedReturnPct}, entry{"annualizedMethod", v_annualizedMethod}, entry{"cashOnCashPct", v_cashOnCashPct}, entry{"cashOnCashBasis", "year-1"}, entry{"opportunityCost", v_opportunityCost})

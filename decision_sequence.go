@@ -66,6 +66,6 @@ func (h History) PoorOpeningContext(ctx context.Context, input BacktestInput, re
 	for i := range level {
 		level[i] = 1 + r
 	}
-	funded, reserve, _ := runWindow(level, 0, input.RetirementBalance, input.AnnualSpending/12, months)
+	funded, reserve, _, _ := runWindow(level, 0, input.RetirementBalance, input.AnnualSpending/12, months)
 	return &EarlySequence{opening, math.Expm1(low), r, result.Scenarios[worst], funded, reserve}, nil
 }

@@ -1,0 +1,7 @@
+{
+  "initialBalance": {"currency": "USD", "amount": "1000.00"},
+  "targetBalance": {"currency": "USD", "amount": "2000.00"},
+  "months": 3,
+  "annualReturn": 0,
+  "annualFee": 0
+}

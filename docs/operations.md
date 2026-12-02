@@ -18,6 +18,19 @@ planfi --json ops forecast < request.json
 
 `validate-forecast` accepts a bare plan for a twelve-month horizon or `{"plan": ..., "months": 24}`. It checks the input using the engine’s plan rules before any projection or household read. Its result includes `valid`, `months` and a `notes` array of method limits for the selected inputs. Each note provides a stable `code`, a plan-relative `field`, a `message` and an optional `calculator`. The monthly-saving example has an empty notes array. A successful validation still leaves funding, account balances, missing observations and other projection outcomes to the forecast itself.
 
+## Investment target
+
+Use `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{...})` or `planfi --json ops investment-target` to solve for a constant monthly investment. Both return `monthlyContribution` and `projectedBalance` in USD. The operation runs offline and requires no household. Inspect its contract with `planfi --json ops schema investment-target`.
+
+| Input | Meaning |
+| --- | --- |
+| `initialBalance`, `targetBalance` | Nonnegative USD amounts in the same dollar basis. |
+| `months` | Number of month-end deposits, from 1 through 1,440. |
+| `annualReturn` | Constant effective gross return from −1 to 1. Enter 0.05 for 5%. |
+| `annualFee` | Optional effective annual fraction of assets charged, from 0 to 1. Defaults to zero. |
+
+Each month the account compounds by the monthly equivalents of the gross return and fee retention, then receives the contribution. The solver finds the smallest whole-cent deposit that reaches the target when the final balance rounds to cents. An opening balance that reaches the target on its own requires $0.00 per month. The calculation assumes steady returns and excludes taxes, withdrawals and contribution limits. [Runnable three-month example](invest.md#how-much-should-i-invest-each-month)
+
 ## Call a calculator from Go
 
 In a new directory, initialize your application and pin the PlanFi module. During the private preview, authenticate Git and set `GOPRIVATE=github.com/KameronKales/planfi-cli` in your environment before running these commands.
@@ -269,3 +282,11 @@ For a field-specific failure, read the optional `error.pointer` as an RFC 6901 J
 In Go use `pointer, ok := planning.InputPointer(err)`. The accessor supports wrapped errors. Use `errors.Is(err, planning.ErrInvalidInput)` to classify rejected inputs.
 
 The optional `MonthBalance.RMD` (JSON `rmd`) carries exact USD fields when a household elects traditional account distributions. Read `rmd.gross` for the month’s required distribution before tax, `rmd.grossToday` for its first-projection-year purchasing power, and `rmd.accounts` for individual balances and draws in an account lifecycle forecast. [Distribution and tax ledger](invest.md#fund-retirement-spending-with-required-distributions) · [Contributions and voluntary withdrawals](invest.md#project-contributions-withdrawals-and-each-owners-first-rmd)
+
+For a savings goal with a known bonus, add `"scheduledDeposits":[{"month":2,"amount":{"currency":"USD","amount":"300.00"}}]` to the investment-target example. At zero return, a $1,000 opening balance and $2,000 three-month target then require $233.34 per month. Months start at 1. Deposits occur after that month's growth, and amounts scheduled together are added. The monthly contribution in the result is additional to these one-time deposits.
+
+For a purchasing-power goal, enter the cost in today's dollars in `targetBalance`, a nominal investment return in `annualReturn`, and the expected annual price change in `annualInflation`. The result's `targetAtHorizon` is the needed nominal balance, rounded to cents. For example, a $1,000 bill in two years at 10% annual inflation requires $1,210. The regular and scheduled deposits remain nominal. If using real returns and real contributions throughout, leave inflation at zero to keep the calculation in today's dollars.
+
+Use `planfi ops NAME --help` or `planfi help ops NAME` to see what an operation does, its household access, and its schema command. Try `planfi help ops investment-target` for a runnable savings example.
+
+All typed operations accept one request filename or `-` after the operation name. Omitting it reads piped stdin. For example, `planfi --json ops forecast plan.json` runs the forecast directly from a downloaded plan. `ops schema`, `ops example`, `ops examples` and `ops catalog` retain their own command-line arguments.

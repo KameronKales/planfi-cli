@@ -71,3 +71,8 @@ var CashCalendar string
 //
 //go:embed account-cash.json
 var AccountCash string
+
+// InvestmentTarget is the three-month saving goal for ops investment-target.
+//
+//go:embed investment-target.json
+var InvestmentTarget string

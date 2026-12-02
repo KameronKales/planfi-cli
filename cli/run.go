@@ -27,6 +27,8 @@ import (
 
 var releaseVersion = engine.Version()
 
+var commandNames = []string{"demo", "ops", "guide", "welcome", "invest", "budget", "review", "data", "version"}
+
 const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db TARGET] COMMAND
 
   demo     Compare saving more (planfi demo) or moving payday (planfi demo budget).
@@ -42,7 +44,7 @@ const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db 
 In a terminal, run planfi to open the welcome menu. For scripts, --non-interactive
 disables prompts. For applications, --json returns one versioned JSON response.
 Set PLANFI_DB or --db to a household file or PostgreSQL URL.
-Use - for JSON input on stdin. Run planfi invest help or planfi budget help for commands.
+Use - for JSON input on stdin. Run planfi help invest, planfi help budget, or planfi help ops forecast.
 `
 
 // Config customizes a PlanFi command without changing process-wide state.
@@ -209,7 +211,7 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 			return welcome(ctx, o, in, out)
 		}
 		if o.mode == cli.JSON {
-			return json.NewEncoder(out).Encode(map[string]any{"commands": []string{"demo", "guide", "ops", "invest", "budget", "review", "data", "version"}, "input": "Use - for a JSON document on stdin.", "help": "Run planfi --json invest help or planfi --json budget help."})
+			return json.NewEncoder(out).Encode(map[string]any{"commands": commandNames, "input": "Use - for a JSON document on stdin.", "help": "Run planfi --json invest help or planfi --json budget help."})
 		}
 		_, err := io.WriteString(out, "Welcome to PlanFi. Plan your investments and household cash flow locally.\n\n"+usage)
 		return err
@@ -257,11 +259,45 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 	case "budget":
 		return budget.RunMode(ctx, rest, in, out, o.mode)
 	case "--help", "-h", "help":
+		if len(rest) > 0 {
+			return helpTopic(ctx, o, rest, in, out)
+		}
 		_, err := io.WriteString(out, usage)
 		return err
 	default:
-		return fmt.Errorf("unknown command %q; run planfi help", cmd)
+		return cli.UnknownName("command", cmd, "planfi", commandNames, "planfi help")
 	}
+}
+
+// helpTopic routes only to known help handlers. It never dispatches a user-supplied action.
+func helpTopic(ctx context.Context, o options, args []string, in io.Reader, out io.Writer) error {
+	group := args[0]
+	switch group {
+	case "invest", "budget", "ops":
+		return dispatch(ctx, o, append([]string{group, "help"}, args[1:]...), in, out)
+	case "guide":
+		return docs.Show(args[1:], out)
+	case "data":
+		if len(args) == 1 {
+			return dispatch(ctx, o, []string{"data", "help"}, in, out)
+		}
+	case "review", "demo":
+		if len(args) == 1 || (group == "demo" && len(args) == 2 && args[1] == "budget") {
+			err := dispatch(ctx, o, append(append([]string{}, args...), "--help"), in, out)
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		}
+	case "welcome", "version":
+		if len(args) == 1 {
+			_, err := fmt.Fprintf(out, "Usage: planfi %s\n", group)
+			return err
+		}
+	default:
+		return cli.UnknownName("help topic", group, "planfi help", commandNames, "planfi help")
+	}
+	return fmt.Errorf("run planfi help %s for this command's options", group)
 }
 
 // Main runs the command with process streams and returns its exit code.

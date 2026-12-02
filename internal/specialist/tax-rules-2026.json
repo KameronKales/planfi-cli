@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "rulesVersion": "2026.0",
+  "rulesVersion": "2026.2",
   "defaultTaxYear": 2026,
   "supportedTaxYears": [
     2026
@@ -41,7 +41,9 @@
     "CMS 2026 Medicare Parts B Fact Sheet": "CMS \"2026 Medicare Parts B Premiums and Deductibles\" fact sheet — https://www.cms.gov/newsroom/fact-sheets/2026-medicare-parts-b-premiums-deductibles",
     "SSA 2024 Cost-of-Living Fact Sheet": "SSA 2024 Cost-of-Living Adjustment fact sheet; Contribution and Benefit Base — https://www.ssa.gov/oact/cola/cbb.html",
     "SSA 2025 Cost-of-Living Fact Sheet": "SSA 2025 Cost-of-Living Adjustment fact sheet; Contribution and Benefit Base — https://www.ssa.gov/oact/cola/cbb.html",
-    "SSA 2026 Cost-of-Living Fact Sheet": "SSA 2026 Cost-of-Living Adjustment fact sheet — https://www.ssa.gov/news/en/cola/factsheets/2026.html ; Contribution and Benefit Base — https://www.ssa.gov/oact/cola/cbb.html"
+    "SSA 2026 Cost-of-Living Fact Sheet": "SSA 2026 Cost-of-Living Adjustment fact sheet — https://www.ssa.gov/news/en/cola/factsheets/2026.html ; Contribution and Benefit Base — https://www.ssa.gov/oact/cola/cbb.html",
+    "12 USC 1821(a)(1)": "Federal Deposit Insurance Act, standard maximum deposit insurance amount and account aggregation — https://www.govinfo.gov/link/uscode/12/1821",
+    "TreasuryDirect Series I savings bonds": "TreasuryDirect, Series I savings bonds, electronic purchases and annual limit — https://www.treasurydirect.gov/savings-bonds/i-bonds/"
   },
   "figures": {
     "standard_deduction": {
@@ -1655,6 +1657,27 @@
         "status": "enacted",
         "citation": "IRS Rev. Proc. 2025-32 §4.14(2); IRC §63(c)(5)",
         "note": "floor; actual = greater of $1,350 or $450 + earned income, capped at the regular std deduction"
+      }
+    },
+    "electronic_savings_bond_limit": {
+      "2026": {
+        "value": 10000,
+        "status": "enacted",
+        "citation": "TreasuryDirect Series I savings bonds"
+      }
+    },
+    "fdic_standard_deposit_insurance_amount": {
+      "2026": {
+        "value": 250000,
+        "status": "enacted",
+        "citation": "12 USC 1821(a)(1)"
+      }
+    },
+    "ibond_paper_refund_limit": {
+      "2026": {
+        "value": 0,
+        "status": "enacted",
+        "citation": "TreasuryDirect Series I savings bonds"
       }
     }
   },

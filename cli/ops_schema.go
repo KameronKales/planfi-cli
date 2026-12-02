@@ -7,8 +7,10 @@ import (
 	"strings"
 	"time"
 
+	inputcli "github.com/KameronKales/planfi-cli/internal/cli"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/planwire"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -49,6 +51,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.Plan, planning.ForecastSummary]("forecast-summary", "Summarize funding and liquidity for a supplied plan.", "none"),
 	operation[forkScenarioRequest, planning.ScenarioInfo]("fork-scenario", "Create an independent alternative from a saved revision.", "write"),
 	operation[scenarioIDRequest, planning.ScenarioRecord]("get-scenario", "Read a saved plan, revision and selected cash source.", "read"),
+	operation[planning.InvestmentTargetRequest, planning.InvestmentTargetResult]("investment-target", "Find the minimum monthly deposit for an investment goal.", "none"),
 	operation[listScenariosRequest, []planning.ScenarioInfo]("list-scenarios", "List active scenarios or include archived scenarios.", "read"),
 	operation[planning.AccountCashRequest, planning.AccountCashForecast]("project-account-cash", "Project daily balances, transfers and reserve breaches by operating account.", "none"),
 	operation[planning.CashCalendarRequest, planning.CashCalendar]("project-cash-calendar", "Project daily cash and reserve breaches from a supplied schedule.", "none"),
@@ -86,13 +89,26 @@ func findOperation(name string) (operationDefinition, bool) {
 	}
 	return operationDefinition{}, false
 }
-func unknownOperation(name string) error {
-	return contractjson.Invalid(fmt.Errorf("unknown operation %q; run planfi ops catalog", name))
+func unknownOperation(name, prefix string) error {
+	if validation.IsCalculator(name) {
+		if prefix == "planfi ops schema" {
+			return contractjson.Invalid(fmt.Errorf("%q is an Invest calculator. See planfi invest fields -schema %s", name, name))
+		}
+		if prefix == "planfi help ops" {
+			return contractjson.Invalid(fmt.Errorf("%q is an Invest calculator. See planfi invest fields %s", name, name))
+		}
+		return contractjson.Invalid(fmt.Errorf("%q is an Invest calculator. Try: planfi invest example %s | planfi --json invest calculate %s -", name, name, name))
+	}
+	names := make([]string, 0, len(operationDefinitions))
+	for _, op := range operationDefinitions {
+		names = append(names, op.Name)
+	}
+	return contractjson.Invalid(inputcli.UnknownName("operation", name, prefix, names, "planfi ops catalog"))
 }
 func describeOperation(name string) (operationContract, error) {
 	op, ok := findOperation(name)
 	if !ok {
-		return operationContract{}, unknownOperation(name)
+		return operationContract{}, unknownOperation(name, "planfi ops schema")
 	}
 	request, err := operationSchema(op.input, name, true)
 	if err != nil {
@@ -224,7 +240,15 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return objectSchema(schema{"monthlyReturns": returns, "bondMonthlyReturns": returns, "yearlyDates": schema{"type": "array", "minItems": 1, "items": schema{"type": "string"}}}, "monthlyReturns", "yearlyDates")
 	case owner == reflect.TypeFor[planning.AccountCashRequest]() && key == "accounts":
 		return schema{"type": "array", "minItems": 1, "items": w.describe(t.Elem())}
-	case key == "reserveFloor":
+	case owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && key == "annualInflation":
+		return schema{"type": "number", "exclusiveMinimum": -1, "maximum": 1}
+	case owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && key == "annualReturn":
+		return schema{"type": "number", "minimum": -1, "maximum": 1}
+	case owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && key == "annualFee":
+		return schema{"type": "number", "minimum": 0, "maximum": 1}
+	case owner == reflect.TypeFor[planning.ScheduledInvestmentDeposit]() && key == "month":
+		return monthsSchema
+	case key == "reserveFloor" || (owner == reflect.TypeFor[planning.ScheduledInvestmentDeposit]() && key == "amount") || (owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && (key == "initialBalance" || key == "targetBalance")):
 		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}}
 	case (owner == reflect.TypeFor[planning.DatedCash]() || owner == reflect.TypeFor[planning.CashTransfer]()) && key == "date":
 		return schema{"type": "string", "format": "date"}

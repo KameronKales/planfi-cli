@@ -111,6 +111,23 @@ func TestOperationContracts(t *testing.T) {
 	for _, frequency := range []string{"weekly", "quarterly", "annual"} {
 		run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{object{"id": "bill", "name": "Bill", "amount": usd, "kind": "expense", "frequency": frequency, "startDate": "2024-02-29"}}})
 	}
+	goal := decode(mustCommand(t, cfg, db, "", "invest", "example", "investment-target")).(object)
+	run("investment-target", goal)
+	goal["scheduledDeposits"] = []any{object{"month": 2, "amount": usd}}
+	run("investment-target", goal)
+	for _, bad := range []any{object{"month": 0, "amount": usd}, object{"month": 2, "amount": object{"currency": "USD", "amount": "-1.00"}}, object{"month": 2}} {
+		goal["scheduledDeposits"] = []any{bad}
+		if err := contracts["investment-target"].request.Validate(goal); err == nil {
+			t.Fatalf("schema accepted deposit %v", bad)
+		}
+	}
+	delete(goal, "scheduledDeposits")
+	goal["annualInflation"] = .02
+	run("investment-target", goal)
+	goal["annualInflation"] = -1.
+	if err := contracts["investment-target"].request.Validate(goal); err == nil {
+		t.Fatal("schema accepted a price level of zero")
+	}
 	run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{}})
 	run("budget-calendar", object{"month": "2024-02", "reserveFloor": usd})
 	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})

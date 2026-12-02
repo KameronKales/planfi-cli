@@ -25,11 +25,13 @@ type History struct {
 }
 
 type BacktestOptions struct {
-	IncludeMaxSafeSpending bool     `json:"includeMaxSafeSpending"`
-	ScenarioCount          *int     `json:"scenarioCount,omitempty"`
-	EquityAllocation       *float64 `json:"equityAllocation,omitempty"`
-	AnnualFee              float64  `json:"annualFee"`
-	CashFraction           float64  `json:"cashFraction"`
+	CashAnnualRealReturn     float64  `json:"cashAnnualRealReturn,omitempty"`
+	IncludeMaxSafeSpending   bool     `json:"includeMaxSafeSpending"`
+	SafeSpendingFundingShare *float64 `json:"safeSpendingFundingShare,omitempty"`
+	ScenarioCount            *int     `json:"scenarioCount,omitempty"`
+	EquityAllocation         *float64 `json:"equityAllocation,omitempty"`
+	AnnualFee                float64  `json:"annualFee"`
+	CashFraction             float64  `json:"cashFraction"`
 }
 
 type BacktestInput struct {
@@ -42,19 +44,24 @@ type BacktestInput struct {
 
 // StartMonth and EndMonth are the inclusive calendar bounds of the full window.
 type Scenario struct {
-	StartMonth         string   `json:"startMonth"`
-	EndMonth           string   `json:"endMonth"`
-	FirstUnfundedMonth string   `json:"firstUnfundedMonth,omitempty"`
-	MonthsFunded       int      `json:"monthsFunded"`
-	EndingReserve      float64  `json:"endingReserve"`
-	StartYear          int      `json:"startYear"`
-	EndYear            int      `json:"endYear"`
-	YearsLasted        float64  `json:"yearsLasted"`
-	FinalBalance       *float64 `json:"finalBalance"`
-	Success            bool     `json:"success"`
+	FirstWithdrawalShortfall float64  `json:"firstWithdrawalShortfall"`
+	UnfundedSpending         float64  `json:"unfundedSpending"`
+	MaxMarketDrawdown        float64  `json:"maxMarketDrawdown"`
+	StartMonth               string   `json:"startMonth"`
+	EndMonth                 string   `json:"endMonth"`
+	FirstUnfundedMonth       string   `json:"firstUnfundedMonth,omitempty"`
+	MonthsFunded             int      `json:"monthsFunded"`
+	EndingReserve            float64  `json:"endingReserve"`
+	StartYear                int      `json:"startYear"`
+	EndYear                  int      `json:"endYear"`
+	YearsLasted              float64  `json:"yearsLasted"`
+	FinalBalance             *float64 `json:"finalBalance"`
+	Success                  bool     `json:"success"`
 }
 
 type BacktestResult struct {
+	SafeSpendingFundingShare  float64    `json:"safeSpendingFundingShare,omitempty"`
+	WorstMarketDrawdown       float64    `json:"worstMarketDrawdown"`
 	RequestedMonths           int        `json:"requestedMonths"`
 	HardestWindow             Scenario   `json:"hardestWindow"`
 	TotalScenarios            int        `json:"totalScenarios"`
@@ -75,8 +82,8 @@ func (h History) growthFactors(options BacktestOptions) ([]float64, error) {
 	if !finite(options.CashFraction) || options.CashFraction < 0 || options.CashFraction > 1 {
 		return nil, fmt.Errorf("cashFraction must be between 0 and 1")
 	}
-	if !finite(options.AnnualFee) || options.AnnualFee < 0 {
-		return nil, fmt.Errorf("annualFee must be finite and nonnegative")
+	if !finite(options.AnnualFee) || options.AnnualFee < 0 || options.AnnualFee > 1 {
+		return nil, fmt.Errorf("annualFee must be between 0 and 1")
 	}
 	equity := 1.0
 	if options.EquityAllocation != nil {
@@ -85,12 +92,16 @@ func (h History) growthFactors(options BacktestOptions) ([]float64, error) {
 			return nil, fmt.Errorf("equityAllocation must be between 0 and 1")
 		}
 	}
+	if !(options.CashAnnualRealReturn >= -1 && options.CashAnnualRealReturn <= 1) {
+		return nil, fmt.Errorf("cashAnnualRealReturn must be a finite fraction between -1 and 1")
+	}
+	monthlyCashReturn := math.Expm1(math.Log1p(options.CashAnnualRealReturn) / 12)
 	invested := 1 - options.CashFraction
 	bonds := invested > 0 && equity < 1
 	if bonds && len(h.BondReturns) != len(h.MonthlyReturns) {
 		return nil, &quotes.MarketDataError{Message: "this portfolio uses bonds; supply one bondMonthlyReturns value per equity month or use an equity-only allocation"}
 	}
-	fee := jsPow(1+options.AnnualFee, 1.0/12) - 1
+	retention := jsPow(1-options.AnnualFee, 1.0/12)
 	factors := make([]float64, len(h.MonthlyReturns))
 	for i, r := range h.MonthlyReturns {
 		if !finite(r) || r < -1 {
@@ -102,15 +113,29 @@ func (h History) growthFactors(options BacktestOptions) ([]float64, error) {
 			}
 			r = equity*r + (1-equity)*h.BondReturns[i]
 		}
-		r -= fee
-		factors[i] = 1 + float64(invested*r)
+		if options.AnnualFee == 0 {
+			factors[i] = 1 + float64(invested*r)
+		} else {
+			factors[i] = options.CashFraction + invested*((1+r)*retention)
+		}
+		factors[i] += options.CashFraction * monthlyCashReturn
 	}
 	return factors, nil
 }
 
+// marketDrawdown measures the largest fall from a previous high without cash flows.
+func marketDrawdown(factors []float64) float64 {
+	relativeToPeak, worst := 1.0, 0.0
+	for _, gross := range factors {
+		relativeToPeak = min(1, relativeToPeak*gross)
+		worst = max(worst, 1-relativeToPeak)
+	}
+	return worst
+}
+
 // Each monthly return is applied before the scheduled withdrawal. An
 // underfunded withdrawal uses the remaining reserve but does not fund the month.
-func runWindow(factors []float64, start int, balance, monthlySpend float64, months int) (int, float64, bool) {
+func runWindow(factors []float64, start int, balance, monthlySpend float64, months int) (int, float64, bool, float64) {
 	// Allow only floating-point noise from recurring fractional-dollar payments.
 	// The cap is one millionth of a cent, far below any currency payment.
 	tolerance := min(1e-8, 4*(math.Nextafter(1, 2)-1)*max(balance, monthlySpend)*float64(months))
@@ -124,23 +149,27 @@ func runWindow(factors []float64, start int, balance, monthlySpend float64, mont
 		balance = remaining + carry
 		carry -= balance - remaining
 		if balance < -tolerance {
-			return month, 0, false
+			return month, 0, false, -balance
 		}
 		if math.Abs(balance) <= tolerance {
 			balance, carry = 0, 0
 		}
 	}
-	return months, balance, true
+	return months, balance, true, 0
 }
 
 func safeSpending(factors []float64, balance float64, months, windows int) float64 {
-	return safeSpendingContext(context.Background(), factors, balance, months, windows)
+	return safeSpendingContext(context.Background(), factors, balance, months, windows, .95)
 }
 
 // A canceled computation is discarded by backtest before returning a result.
-func safeSpendingContext(ctx context.Context, factors []float64, balance float64, months, windows int) float64 {
+func safeSpendingContext(ctx context.Context, factors []float64, balance float64, months, windows int, share float64) float64 {
 	if balance <= 0 {
 		return 0
+	}
+	needed := int(math.Round(float64(windows) * share))
+	if float64(needed)/float64(windows) < share {
+		needed++
 	}
 	passes := func(spend float64) bool {
 		survivors := 0
@@ -148,14 +177,14 @@ func safeSpendingContext(ctx context.Context, factors []float64, balance float64
 			if ctx.Err() != nil {
 				return false
 			}
-			_, _, ok := runWindow(factors, i, balance, spend/12, months)
+			_, _, ok, _ := runWindow(factors, i, balance, spend/12, months)
 			if ok {
 				survivors++
 			}
-			if float64(survivors)/float64(windows) >= 0.95 {
+			if survivors >= needed {
 				return true
 			}
-			if float64(survivors+windows-i-1)/float64(windows) < 0.95 {
+			if survivors+windows-i-1 < needed {
 				return false
 			}
 		}
@@ -179,7 +208,7 @@ func safeSpendingContext(ctx context.Context, factors []float64, balance float64
 		limits[start] = balance / sum * 12
 	}
 	sort.Float64s(limits)
-	candidate := math.Floor(limits[windows-int(math.Ceil(float64(windows)*0.95))])
+	candidate := math.Floor(limits[windows-needed])
 	if candidate >= 0 && candidate < maxSafe && passes(candidate) && !passes(candidate+1) {
 		return candidate
 	}
@@ -225,6 +254,13 @@ func (h History) backtest(ctx context.Context, input BacktestInput) (*BacktestRe
 	}
 	if input.Options.ScenarioCount != nil && *input.Options.ScenarioCount <= 0 {
 		return nil, fmt.Errorf("scenarioCount must be at least 1")
+	}
+	share := .95
+	if input.Options.SafeSpendingFundingShare != nil {
+		share = *input.Options.SafeSpendingFundingShare
+		if !(share > 0 && share <= 1) {
+			return nil, fmt.Errorf("safeSpendingFundingShare must be greater than 0 and at most 1")
+		}
 	}
 	life := 90.0
 	if input.LifeExpectancy != nil {
@@ -274,13 +310,22 @@ func (h History) backtest(ctx context.Context, input BacktestInput) (*BacktestRe
 		if count > 1 && count < windows {
 			start = int(math.Floor(float64(i)*(float64(last)/float64(count-1)) + 0.5))
 		}
-		elapsed, ending, survived := runWindow(factors, start, input.RetirementBalance, input.AnnualSpending/12, months)
+		elapsed, ending, survived, firstShortfall := runWindow(factors, start, input.RetirementBalance, input.AnnualSpending/12, months)
 		if math.IsInf(ending, 0) || math.IsNaN(ending) {
 			return nil, fmt.Errorf("historical window at month %d produced an ending reserve outside the supported numeric range", start+1)
 		}
-		s := Scenario{MonthsFunded: elapsed, YearsLasted: float64(elapsed) / 12, Success: survived, EndingReserve: ending, FinalBalance: &ending}
+		drawdown := marketDrawdown(factors[start : start+months])
+		result.WorstMarketDrawdown = max(result.WorstMarketDrawdown, drawdown)
+		s := Scenario{MaxMarketDrawdown: drawdown, MonthsFunded: elapsed, YearsLasted: float64(elapsed) / 12, Success: survived, EndingReserve: ending, FinalBalance: &ending}
+		if !survived {
+			s.FirstWithdrawalShortfall = firstShortfall
+			s.UnfundedSpending = firstShortfall + float64(months-elapsed-1)*(input.AnnualSpending/12)
+			if !finite(s.UnfundedSpending) {
+				return nil, fmt.Errorf("historical window at month %d produced an unfunded spending amount outside the supported numeric range", start+1)
+			}
+		}
 		hardest := result.HardestWindow
-		isHardest := i == 0 || elapsed < hardest.MonthsFunded || (elapsed == hardest.MonthsFunded && ending < hardest.EndingReserve)
+		isHardest := i == 0 || elapsed < hardest.MonthsFunded || (elapsed == hardest.MonthsFunded && (s.UnfundedSpending > hardest.UnfundedSpending || ending < hardest.EndingReserve))
 		if isHardest || !h.summaryOnly {
 			begin, end := first.AddDate(0, start, 0), first.AddDate(0, start+months-1, 0)
 			s.StartMonth, s.EndMonth = begin.Format("2006-01"), end.Format("2006-01")
@@ -312,7 +357,8 @@ func (h History) backtest(ctx context.Context, input BacktestInput) (*BacktestRe
 	result.Confidence95Years = years[int(float64(count)*0.05)]
 	result.Confidence99Years = years[int(float64(count)*0.01)]
 	if input.Options.IncludeMaxSafeSpending {
-		v := safeSpendingContext(ctx, factors, input.RetirementBalance, months, windows)
+		result.SafeSpendingFundingShare = share
+		v := safeSpendingContext(ctx, factors, input.RetirementBalance, months, windows, share)
 		result.MaximumSafeAnnualSpending = &v
 	}
 	if err := ctx.Err(); err != nil {
