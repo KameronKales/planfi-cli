@@ -551,7 +551,6 @@ var tax_limits_LLC_2026 value
 var emergency_fund_BASELINE_MONTHS value
 var emergency_fund_FLOOR_MONTHS value
 var emergency_fund_CEIL_MONTHS value
-var emergency_fund_RUNWAY_SENTINEL value
 var tax_limits_SAFE_HARBOR_2026 value
 var tax_limits_ANNUALIZATION_2026 value
 var tax_limits_SECTION_6654_2026 value
@@ -856,7 +855,6 @@ func init() {
 	emergency_fund_BASELINE_MONTHS = float64(6)
 	emergency_fund_FLOOR_MONTHS = float64(3)
 	emergency_fund_CEIL_MONTHS = float64(18)
-	emergency_fund_RUNWAY_SENTINEL = float64(999)
 	tax_limits_SAFE_HARBOR_2026 = objectOf(entry{"priorYearPctLow", float64(1)}, entry{"priorYearPctHigh", float64(1.1)}, entry{"highIncomeAgiThreshold", float64(150000)}, entry{"currentYearPct", float64(0.9)}, entry{"dueDates", arrayOf("04-15", "06-15", "09-15", "01-15(next yr)")})
 	tax_limits_ANNUALIZATION_2026 = objectOf(entry{"periodCutoffs", arrayOf("03-31", "05-31", "08-31", "12-31")}, entry{"periodMultipliers", arrayOf(float64(4), float64(2.4), float64(1.5), float64(1))}, entry{"applicablePercentages", arrayOf(float64(0.225), float64(0.45), float64(0.675), float64(0.9))}, entry{"installmentDueDates", arrayOf("04-15", "06-15", "09-15", "01-15-next")})
 	tax_limits_SECTION_6654_2026 = objectOf(entry{"federalShortTermRate", float64(0.05)}, entry{"penaltySpread", float64(0.03)})
@@ -15425,20 +15423,14 @@ func (ctx *evaluation) emergency_fund_analyzeEmergencyFund(arguments ...value) v
 	_ = v_recommendedFundCrisis
 	var v_recommendedFundNormal value = mul(v_recommendedMonths, v_monthlyBurnNormal)
 	_ = v_recommendedFundNormal
-	var v_currentRunwayMonthsCrisis value = func() value {
-		if truth(greater(v_monthlyBurnCrisis, float64(0))) {
-			return div(v_currentLiquidSavings, v_monthlyBurnCrisis)
+	runway := func(burn value) (value, string) {
+		if number(burn) == 0 {
+			return nil, "no_spending"
 		}
-		return emergency_fund_RUNWAY_SENTINEL
-	}()
-	_ = v_currentRunwayMonthsCrisis
-	var v_currentRunwayMonthsNormal value = func() value {
-		if truth(greater(v_monthlyBurnNormal, float64(0))) {
-			return div(v_currentLiquidSavings, v_monthlyBurnNormal)
-		}
-		return emergency_fund_RUNWAY_SENTINEL
-	}()
-	_ = v_currentRunwayMonthsNormal
+		return div(v_currentLiquidSavings, burn), "finite"
+	}
+	crisisMonths, crisisStatus := runway(v_monthlyBurnCrisis)
+	normalMonths, normalStatus := runway(v_monthlyBurnNormal)
 	var v_excessThresholdMonths value = add(v_recommendedMonths, float64(12))
 	_ = v_excessThresholdMonths
 	var v_excessThresholdFund value = mul(v_excessThresholdMonths, v_monthlyBurnNormal)
@@ -15488,7 +15480,7 @@ func (ctx *evaluation) emergency_fund_analyzeEmergencyFund(arguments ...value) v
 		return ""
 	}(), "")
 	_ = v_headline
-	return objectOf(entry{"recommendedMonths", v_recommendedMonths}, entry{"baselineMonths", emergency_fund_BASELINE_MONTHS}, entry{"monthlyBurnNormal", v_monthlyBurnNormal}, entry{"monthlyBurnCrisis", v_monthlyBurnCrisis}, entry{"recommendedFundCrisis", v_recommendedFundCrisis}, entry{"recommendedFundNormal", v_recommendedFundNormal}, entry{"currentRunwayMonthsCrisis", v_currentRunwayMonthsCrisis}, entry{"currentRunwayMonthsNormal", v_currentRunwayMonthsNormal}, entry{"status", v_status}, entry{"shortfall", v_shortfall}, entry{"excess", v_excess}, entry{"excessThresholdMonths", v_excessThresholdMonths}, entry{"annualOpportunityCost", v_annualOpportunityCost}, entry{"targetDrivers", v_targetDrivers}, entry{"headline", v_headline})
+	return objectOf(entry{"recommendedMonths", v_recommendedMonths}, entry{"baselineMonths", emergency_fund_BASELINE_MONTHS}, entry{"monthlyBurnNormal", v_monthlyBurnNormal}, entry{"monthlyBurnCrisis", v_monthlyBurnCrisis}, entry{"recommendedFundCrisis", v_recommendedFundCrisis}, entry{"recommendedFundNormal", v_recommendedFundNormal}, entry{"currentRunwayMonthsCrisis", crisisMonths}, entry{"runwayStatusCrisis", crisisStatus}, entry{"currentRunwayMonthsNormal", normalMonths}, entry{"runwayStatusNormal", normalStatus}, entry{"status", v_status}, entry{"shortfall", v_shortfall}, entry{"excess", v_excess}, entry{"excessThresholdMonths", v_excessThresholdMonths}, entry{"annualOpportunityCost", v_annualOpportunityCost}, entry{"targetDrivers", v_targetDrivers}, entry{"headline", v_headline})
 }
 
 // src/lib/estimated-quarterly-tax.ts — analyzeEstimatedQuarterlyTax

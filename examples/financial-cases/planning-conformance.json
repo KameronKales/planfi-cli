@@ -2164,6 +2164,81 @@
           }
         }
       ]
+    },
+    {
+      "id": "calculator-audit-reserve-runway",
+      "kind": "model_assumption",
+      "edition": "2026 planning edition",
+      "scope": "Synthetic US household",
+      "authority": [
+        "The synthetic household inputs and the cash-flow convention in this case."
+      ],
+      "assumptions": "Current runway months are null when the corresponding monthly spending is zero. Use runwayStatusCrisis and runwayStatusNormal to distinguish no_spending from finite. Positive spending with no liquid savings has zero months of coverage.",
+      "units": "USD, years or months as labeled; reported precision",
+      "derivation": "With $12,000 saved, zero essential expenses and $1,000 in discretionary monthly spending, crisis runway has no spending denominator and normal runway is 12 months. A household with $999 and $1 of monthly spending has exactly 999 finite months.",
+      "command": [
+        "invest",
+        "calculate",
+        "emergency-fund",
+        "-"
+      ],
+      "input": {
+        "cashAPY": 0,
+        "currentLiquidSavings": 12000,
+        "dependents": 0,
+        "expectedInvestReturn": 0.07,
+        "hasDisabilityInsurance": false,
+        "incomeStreams": "dual",
+        "incomeVariability": "stable",
+        "jobStability": "average",
+        "monthlyEssentialExpenses": 0,
+        "monthlyVariableExpenses": 1000
+      },
+      "cases": [
+        {
+          "id": "no-essential-spending",
+          "changes": {},
+          "expected": {
+            "/currentRunwayMonthsCrisis": null,
+            "/runwayStatusCrisis": "no_spending",
+            "/currentRunwayMonthsNormal": 12,
+            "/runwayStatusNormal": "finite"
+          }
+        },
+        {
+          "id": "finite-999",
+          "changes": {
+            "/currentLiquidSavings": 999,
+            "/monthlyEssentialExpenses": 1,
+            "/monthlyVariableExpenses": 0
+          },
+          "expected": {
+            "/currentRunwayMonthsCrisis": 999,
+            "/currentRunwayMonthsNormal": 999,
+            "/runwayStatusCrisis": "finite"
+          }
+        },
+        {
+          "id": "zero-savings",
+          "changes": {
+            "/currentLiquidSavings": 0
+          },
+          "expected": {
+            "/currentRunwayMonthsNormal": 0,
+            "/runwayStatusNormal": "finite"
+          }
+        },
+        {
+          "id": "no-spending",
+          "changes": {
+            "/monthlyVariableExpenses": 0
+          },
+          "expected": {
+            "/currentRunwayMonthsNormal": null,
+            "/runwayStatusNormal": "no_spending"
+          }
+        }
+      ]
     }
   ]
 }
