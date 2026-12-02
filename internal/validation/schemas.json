@@ -663,7 +663,7 @@
 {"kind":"array","inner":660,"checks":[{"kind":"min_length","value":1}]},
 {"kind":"object","fields":[["assetClass",80],["targetPct",63]]},
 {"kind":"array","inner":662,"checks":[{"kind":"min_length","value":1}]},
-{"kind":"object","fields":[["filingStatus",54],["ordinaryTaxableIncome",12],["magi",8],["holdings",661],["targets",663],["rebalanceBandPct",362],["newContributions",13],["avoidShortTermGains",127],["harvestLosses",127],["rebalanceDate",243],["taxYear",8]],"checks":[{"kind":"custom","message":"Target allocation percentages must sum to ~1 (100%)."}]},
+{"kind":"object","fields":[["filingStatus",54],["ordinaryTaxableIncome",12],["magi",8],["holdings",661],["targets",663],["rebalanceBandPct",362],["newContributions",13],["avoidShortTermGains",127],["harvestLosses",127],["rebalanceDate",243],["taxYear",8]],"checks":[{"kind":"custom","message":"Target allocation percentages must sum to ~1 (100%)."},{"kind":"rebalanceInstructions"}]},
 {"kind":"optional","inner":664},
 {"kind":"number","checks":[{"kind":"number_format"},{"kind":"greater_than","value":0,"inclusive":false}]},
 {"kind":"optional","inner":666},
