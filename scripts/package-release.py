@@ -72,6 +72,7 @@ def binary(task):
     documents = sorted((source / "docs").rglob("*.md")) + sorted((source / "docs/assets").iterdir())
     examples = sorted((source / "examples").glob("*.json")) + [source / "examples/forecast.py", source / "examples/saved_household.py", source / "examples/go-household/main.go"]
     examples += sorted((source / "examples/financial-cases").iterdir())
+    examples += sorted(path for path in (source / "examples/benchmarks").rglob("*") if path.is_file())
     references = ["LICENSE", "README.md", "CONTRIBUTING.md", "THIRD-PARTY-NOTICES", "go.mod",
                   "internal/specialist/tax-rules-2026.json", "testdata/tax-conformance.json"]
     for path in [*(source / name for name in references), *documents, *examples]:

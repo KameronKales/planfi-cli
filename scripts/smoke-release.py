@@ -135,6 +135,16 @@ def main():
                 raise RuntimeError(f"{cmd} exited {result.returncode}: {result.stdout.strip()} {result.stderr.strip()}")
             return result.stdout
 
+        account = (work / "examples/investment-account.json").read_text()
+        if json.loads(run("invest", "accounts", "example")) != json.loads(account):
+            raise ValueError("Account sample differs from the packaged file")
+        account_db = str(work / "accounts.sqlite")
+        run("--db", account_db, "--json", "invest", "accounts", "save", "-", body=account)
+        listed = json.loads(run("--db", account_db, "--json", "invest", "accounts", "list"))["result"]
+        if listed["knownBalanceTotal"]["amount"] != "5400.07":
+            raise ValueError("Packaged account inventory total differs from the statement")
+        subprocess.run([sys.executable, str(work / "examples/benchmarks/verify.py"), str(exe)],
+                       env=env, cwd=home, check=True, timeout=120)
         sample_calendar = run("budget", "example", "cash-calendar")
         if json.loads(sample_calendar) != archived_calendar:
             raise ValueError("Calendar sample differs from the copy in the archive")
