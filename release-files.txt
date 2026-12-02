@@ -69,6 +69,7 @@ docs/storage.md
 docs/walkthrough.md
 examples/advanced-plan.json
 examples/care-and-debt.json
+examples/bank-statement.json
 examples/account-cash.json
 examples/cash-calendar.json
 examples/financial-cases/boat.json
@@ -135,6 +136,7 @@ internal/budget/scenario.go
 internal/budget/scenario_test.go
 internal/budget/service.go
 internal/budget/start.go
+internal/budget/statement.go
 internal/budget/store.go
 internal/budget/transfer.go
 internal/cli/mode.go
@@ -260,6 +262,9 @@ planning/investment_target_test.go
 planning/model.go
 planning/model_gen.go
 planning/model_test.go
+planning/ofx.go
+planning/ofx_test.go
+planning/statement.go
 planning/money.go
 planning/money_test.go
 planning/receipt.go

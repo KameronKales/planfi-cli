@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -129,6 +130,13 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatal("schema accepted a price level of zero")
 	}
 	run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{}})
+	bankFile, err := os.ReadFile("../examples/bank-statement.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bank := decode(bankFile)
+	run("preview-bank-statement", bank)
+	run("import-bank-statement", bank)
 	run("budget-calendar", object{"month": "2024-02", "reserveFloor": usd})
 	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})
 	run("save-entry", object{"entry": object{"id": "pay", "name": "Synthetic pay", "kind": "income", "frequency": "monthly", "startDate": "2024-02-01", "amount": usd}})

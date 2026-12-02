@@ -422,3 +422,116 @@ func TestScenarioLifecycleBackends(t *testing.T) {
 		})
 	}
 }
+
+func TestStatementMatchesAndFundsInvestAcrossStores(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			var h *planning.Household
+			var err error
+			switch backend {
+			case "memory":
+				h, err = planning.WithStore(memory.New())
+			case "sqlite":
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "bank.sqlite"))
+			case "postgres":
+				h, err = planning.Open(ctx, disposablePostgres(t))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+			raw, err := os.ReadFile("../../examples/bank-statement.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var q planning.BankStatementRequest
+			if err = json.Unmarshal(raw, &q); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = h.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(100000), ""); err != nil {
+				t.Fatal(err)
+			}
+			bill := planning.Entry{ID: "bill", Name: "Fixture debit", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2024-01-16", Amount: planning.USDFromCents(7550)}
+			if _, err = h.SaveEntry(ctx, bill, ""); err != nil {
+				t.Fatal(err)
+			}
+			preview, err := h.PreviewBankStatement(ctx, q)
+			if err != nil || !preview.Ready || preview.Rows[1].Schedule != "bill" {
+				t.Fatal(preview, err)
+			}
+			month := func(want string) {
+				m, err := h.MonthlyBudget(ctx, "2024-01")
+				if err != nil {
+					t.Fatal(err)
+				}
+				v, ok := m.Closing.Value()
+				if !ok || v.String() != want {
+					t.Fatal(m)
+				}
+			}
+			month("924.50")
+			bill.ID = "bill-two"
+			if _, err = h.SaveEntry(ctx, bill, ""); err != nil {
+				t.Fatal(err)
+			}
+			preview, err = h.PreviewBankStatement(ctx, q)
+			if err != nil || preview.Ready || len(preview.Rows[1].Candidates) != 2 {
+				t.Fatal(preview, err)
+			}
+			if _, err = h.ImportBankStatement(ctx, q); err == nil {
+				t.Fatal("unresolved match committed")
+			}
+			month("849.00")
+			q.Matches = map[string]string{"JUN-02": "bill-two"}
+			if _, err = h.ImportBankStatement(ctx, q); err != nil {
+				t.Fatal(err)
+			}
+			month("1049.00") // Two distinct scheduled bills; exactly one was matched.
+			report, err := h.ImportBankStatement(ctx, q)
+			if err != nil || report.Rows[0].Status != "duplicate" || report.Rows[1].Status != "duplicate" {
+				t.Fatal(report, err)
+			}
+			q.Matches = nil
+			original := q
+			q.Statement = strings.Replace(q.Statement, "200.00", "201.00", 1)
+			report, err = h.PreviewBankStatement(ctx, q)
+			if err != nil || report.Ready {
+				t.Fatal(report, err)
+			}
+			if _, err = h.ImportBankStatement(ctx, q); err == nil {
+				t.Fatal("changed amount accepted")
+			}
+			q = original
+			q.Statement = strings.Replace(q.Statement, "-75.50", "-75.501", 1)
+			if _, err = h.ImportBankStatement(ctx, q); err == nil {
+				t.Fatal("sub-cent posting accepted")
+			}
+			month("1049.00")
+			q = original
+			q.Statement = strings.ReplaceAll(q.Statement, "FICT-1001", "FICT-1002")
+			q.AccountID = "FICT-1002"
+			q.Destination = "savings"
+			q.Matches = map[string]string{"JUN-02": "separate"}
+			if report, err = h.ImportBankStatement(ctx, q); err != nil || report.Rows[0].Status != "new" {
+				t.Fatal(report, err)
+			}
+			month("1173.50")
+			data, err := os.ReadFile("../../examples/plan.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = h.CreateScenarioDocument(ctx, "linked", data); err != nil {
+				t.Fatal(err)
+			}
+			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "linked", Action: planning.LinkBudgetCash, Month: "2024-01", Revision: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, err := h.Forecast(ctx, "linked", 1)
+			if err != nil || rows[0].Cash.Cents() != 117350 {
+				t.Fatal(rows, err)
+			}
+		})
+	}
+}

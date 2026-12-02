@@ -42,6 +42,8 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   budget-month      Read a monthly Budget overview.
   project-account-cash  Forecast daily cash by account with same-day transfers and household totals.
   project-cash-calendar  Project daily cash and reserve breaches from a supplied schedule, offline.
+  preview-bank-statement  Review posted OFX/QFX transactions and schedule matches.
+  import-bank-statement   Apply a reviewed statement to household cash.
   budget-calendar   Read the daily cash calendar for a saved household.
   review            Preview a dated household review.
   set-opening-cash  Create or revise an opening cash balance.
@@ -183,6 +185,17 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return planning.ProjectCashCalendar(ctx, q)
+	case "preview-bank-statement", "import-bank-statement":
+		var q planning.BankStatementRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
+			if op == "preview-bank-statement" {
+				return h.PreviewBankStatement(ctx, q)
+			}
+			return h.ImportBankStatement(ctx, q)
+		})
 	case "budget-calendar":
 		var q planning.CashCalendarPeriod
 		if err := contractjson.Object(raw, &q); err != nil {

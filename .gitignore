@@ -46,3 +46,6 @@ __pycache__/
 !/examples/staggered-retirement.json
 !/examples/household-rmd.json
 !/examples/retirement-account-lifecycle.json
+
+!/examples/bank-statement.json
+!/examples/roth-posting.json

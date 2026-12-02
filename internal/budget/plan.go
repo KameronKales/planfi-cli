@@ -41,13 +41,14 @@ type SavedBalance struct {
 	Revision string `json:"revision"`
 }
 type Plan struct {
-	Transfers  []Transfer `json:"transfers,omitempty"`
-	cursor     int64
-	Closes     []MonthClose    `json:"month_end_checks"`
-	Allowances []CardAllowance `json:"card_allowances"`
-	Cards      []SavedCard     `json:"cards"`
-	Balance    *SavedBalance   `json:"starting_cash"`
-	Entries    []SavedEntry    `json:"entries"`
+	BankPostings []BankPosting `json:"-"`
+	Transfers    []Transfer    `json:"transfers,omitempty"`
+	cursor       int64
+	Closes       []MonthClose    `json:"month_end_checks"`
+	Allowances   []CardAllowance `json:"card_allowances"`
+	Cards        []SavedCard     `json:"cards"`
+	Balance      *SavedBalance   `json:"starting_cash"`
+	Entries      []SavedEntry    `json:"entries"`
 }
 type CashFlow struct {
 	Transfers int64 `json:"net_transfer_cents,omitempty"`
@@ -253,12 +254,35 @@ const estimateID = "@ordinary-card-estimate"
 // Callers pass a single (possibly partial) calendar month.
 func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) CashFlow {
 	var flow CashFlow
+	from, through := lo.Format(time.DateOnly), hi.Format(time.DateOnly)
+	matched := make(map[[2]string]bool)
+	for _, b := range p.BankPostings {
+		if b.Date < from || b.Date > through {
+			continue
+		}
+		event := Event{Date: b.Date, ID: "@bank/" + b.Key, Name: b.Name, Kind: "income", Amount: b.Cents}
+		if b.Schedule != "" {
+			matched[[2]string{b.Schedule, b.Date}] = true
+		}
+		if b.Cents < 0 {
+			event.Kind, event.Amount = "expense", -b.Cents
+			flow.Expenses += event.Amount
+		} else {
+			flow.Income += event.Amount
+		}
+		if visit != nil {
+			visit(event)
+		}
+	}
 	for _, e := range p.Entries {
 		if e.CardID != "" || e.Statement != nil {
 			continue
 		}
 		eachOccurrence(e.Entry, lo, hi, func(nominal, posted time.Time) {
 			event := e.scheduledEvent(nominal, posted)
+			if matched[[2]string{event.ID, event.Date}] {
+				return
+			}
 			if e.Kind == "income" {
 				flow.Income += event.Amount
 			} else {
@@ -286,7 +310,6 @@ func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) Ca
 			visit(Event{Date: last.Format(time.DateOnly), ID: estimateID, Name: "Remaining ordinary card estimate", Category: "card-estimate", Kind: "expense", Amount: amount})
 		}
 	}
-	from, through := lo.Format(time.DateOnly), hi.Format(time.DateOnly)
 	for _, t := range p.Transfers {
 		if t.Date < from || t.Date > through {
 			continue
