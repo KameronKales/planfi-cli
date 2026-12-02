@@ -3,13 +3,13 @@ package planning_test
 import (
 	"encoding/json"
 	"errors"
-	"github.com/KameronKales/planfi-cli/household/memory"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -168,6 +168,25 @@ func TestDatedInventoryCashAndReceipt(t *testing.T) {
 		}
 	}
 	q := planning.InventoryForecastRequest{Scenario: "finch", AccountIDs: []string{"broker"}, Months: 12}
+	// A copied plan can arrive with a changed independent balance and stale source metadata.
+	// Its Budget status and forecast receipt should both treat the source as unknown.
+	var imported planning.Plan
+	if err := json.Unmarshal(data, &imported); err != nil {
+		t.Fatal(err)
+	}
+	imported.Cash.InitialValue = planning.USDFromCents(90000)
+	imported.Cash.BudgetObservation = &planning.PlanBudgetObservation{
+		Selector: "2024-01", Kind: "projected", AsOf: "2024-01-31", AmountCents: 50000,
+	}
+	if err := h.CreateScenario(ctx, "imported", imported); err != nil {
+		t.Fatal(err)
+	}
+	independent := q
+	independent.Scenario = "imported"
+	receipt, err := h.ForecastWithAccountsReceipt(ctx, independent)
+	if err != nil || receipt.BudgetCashSource != nil || receipt.Rows[0].Cash.Cents() != 90000 {
+		t.Fatalf("independent opening cash with stale evidence: source=%v err=%v", receipt.BudgetCashSource, err)
+	}
 	for _, action := range []planning.BudgetCashAction{planning.CopyBudgetCash, planning.LinkBudgetCash} {
 		selectCash(action, "2024-01")
 		_, err = h.ForecastWithAccountsReceipt(ctx, q)

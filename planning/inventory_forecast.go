@@ -93,8 +93,7 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 		if err != nil {
 			return inputs, err
 		}
-		if plan.Cash != nil && plan.Cash.BudgetObservation != nil {
-			obs := plan.Cash.BudgetObservation
+		if obs := invest.EffectiveBudgetCash(inputs.Scenario.Input); obs != nil {
 			cutoff := obs.AsOf
 			if obs.Kind == "opening" {
 				day, err := time.Parse(time.DateOnly, obs.AsOf)
@@ -110,7 +109,7 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 			if err != nil {
 				return inputs, err
 			}
-			cash = &ForecastBudgetSource{Selector: obs.Selector, Kind: obs.Kind, AsOf: obs.AsOf, Amount: USDFromCents(obs.AmountCents), Revision: fmt.Sprintf("sha256:%x", sha256.Sum256(encoded))}
+			cash = &ForecastBudgetSource{Selector: obs.Selector, Kind: obs.Kind, AsOf: obs.AsOf, Amount: USDFromCents(obs.Cents), Revision: fmt.Sprintf("sha256:%x", sha256.Sum256(encoded))}
 		}
 		inputs.Scenario.Input, err = plan.engineDocument()
 		return inputs, err
