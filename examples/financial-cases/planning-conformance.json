@@ -2411,6 +2411,182 @@
           }
         }
       ]
+    },
+    {
+      "id": "household-ira-basis",
+      "kind": "statute",
+      "edition": "2026 planning edition",
+      "scope": "Synthetic US household",
+      "authority": [
+        "IRS Form 8606, lines 2 and 6–14 — https://www.irs.gov/pub/irs-pdf/f8606.pdf"
+      ],
+      "assumptions": "In the development household forecast, identify every owner and enter each owner’s complete prior-year nondeductible basis once across all their traditional, SEP and SIMPLE IRA balances. Enter zero explicitly for a fully pretax owner. The fraction uses modeled December balances and distributions, even for a shorter report. Results are projections. Current-year nondeductible contributions, unlisted IRAs, outstanding rollovers, charitable and HSA transfers require separate treatment.",
+      "units": "USD rounded to cents, months after opening",
+      "derivation": "A $10,000 withdrawal and $255,000 December balance recover $2,000 of $53,000 opening basis. Federal tax falls from $1,200 to $960 and $51,000 of basis carries forward.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 73,
+          "retirementAge": 73,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "6000"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "55000"
+            },
+            "accounts": [
+              {
+                "birthYear": 1953,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "265000"
+                },
+                "ownerId": "Juniper",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "53000"
+                }
+              }
+            ]
+          }
+        },
+        "months": 12
+      },
+      "cases": [
+        {
+          "id": "carried-basis",
+          "changes": {},
+          "expected": {
+            "/1/rmd/basis/0/taxable/amount": "8000.00",
+            "/1/rmd/basis/0/nontaxable/amount": "2000.00",
+            "/1/rmd/basis/0/remaining/amount": "51000.00",
+            "/1/rmd/federalTax/amount": "960.00",
+            "/1/rmd/cashDeposit/amount": "8540.00"
+          }
+        },
+        {
+          "id": "zero-basis",
+          "changes": {
+            "/plan/householdRmd/accounts/0/openingNondeductibleBasis/amount": "0"
+          },
+          "expected": {
+            "/1/rmd/federalTax/amount": "1200.00"
+          }
+        },
+        {
+          "id": "partial-horizon",
+          "changes": {
+            "/months": 1
+          },
+          "expected": {
+            "/1/rmd/federalTax/amount": "960.00"
+          }
+        },
+        {
+          "id": "two-iras-one-owner",
+          "changes": {
+            "/plan/householdRmd/accounts": [
+              {
+                "birthYear": 1953,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "132500"
+                },
+                "ownerId": "Juniper",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "53000"
+                }
+              },
+              {
+                "birthYear": 1953,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "132500"
+                },
+                "ownerId": "Juniper"
+              }
+            ]
+          },
+          "expected": {
+            "/1/rmd/basis/0/nontaxable/amount": "2000.00"
+          }
+        },
+        {
+          "id": "separate-owners",
+          "changes": {
+            "/plan/householdRmd/accounts": [
+              {
+                "birthYear": 1953,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "132500"
+                },
+                "ownerId": "Juniper",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "53000"
+                }
+              },
+              {
+                "birthYear": 1953,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "132500"
+                },
+                "ownerId": "Cedar",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/rmd/basis/0/nontaxable/amount": "2000.00",
+            "/1/rmd/basis/1/nontaxable/amount": "0.00"
+          }
+        }
+      ]
     }
   ]
 }

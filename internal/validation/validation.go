@@ -625,6 +625,38 @@ func validateHouseholdRMD(rmd, plan map[string]any, path string) error {
 		}
 		years[year] = true
 	}
+	accounts := rmd["accounts"].([]any)
+	basisOwners := map[string]bool{}
+	ownerBirth := map[string]float64{}
+	for i, raw := range accounts {
+		account := raw.(map[string]any)
+		owner, _ := account["ownerId"].(string)
+		field := fmt.Sprintf("%s.accounts[%d]", path, i)
+		if _, ok := account["ownerId"]; ok {
+			if strings.TrimSpace(owner) == "" {
+				return invalid(field+".ownerId", "use a nonblank owner ID")
+			}
+			birth := account["birthYear"].(float64)
+			if previous, ok := ownerBirth[owner]; ok && previous != birth {
+				return invalid(field+".ownerId", "an owner's accounts must agree on birth year")
+			}
+			ownerBirth[owner] = birth
+		}
+		if account["openingNondeductibleBasis"] != nil {
+			if owner == "" || basisOwners[owner] {
+				return invalid(field+".openingNondeductibleBasis", "enter total prior-year basis once per named owner")
+			}
+			basisOwners[owner] = true
+		}
+	}
+	if len(basisOwners) > 0 {
+		for i, raw := range accounts {
+			owner, _ := raw.(map[string]any)["ownerId"].(string)
+			if !basisOwners[owner] {
+				return invalid(fmt.Sprintf("%s.accounts[%d].ownerId", path, i), "when modeling basis, identify every owner and supply each owner's complete opening basis, including zero")
+			}
+		}
+	}
 	seen := make(map[string]bool)
 	links := make(map[string]bool)
 	earners, _ := plan["earners"].([]any)

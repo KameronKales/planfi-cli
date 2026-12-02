@@ -1237,13 +1237,15 @@ type HouseholdCashFlow struct {
 }
 
 type HouseholdIRA struct {
-	BirthYear            Integer                          `json:"birthYear"`
-	PriorDecemberBalance USD                              `json:"priorDecemberBalance"`
-	AnnualReturn         float64                          `json:"annualReturn"`
-	ID                   *string                          `json:"id,omitempty"`
-	Contributions        []RetirementContributionSchedule `json:"contributions,omitzero"`
-	SourceEarnerID       *string                          `json:"sourceEarnerId,omitempty"`
-	DeferFirstRMD        *bool                            `json:"deferFirstRmd,omitempty"`
+	BirthYear                 Integer                          `json:"birthYear"`
+	PriorDecemberBalance      USD                              `json:"priorDecemberBalance"`
+	AnnualReturn              float64                          `json:"annualReturn"`
+	ID                        *string                          `json:"id,omitempty"`
+	Contributions             []RetirementContributionSchedule `json:"contributions,omitzero"`
+	SourceEarnerID            *string                          `json:"sourceEarnerId,omitempty"`
+	DeferFirstRMD             *bool                            `json:"deferFirstRmd,omitempty"`
+	OwnerID                   *string                          `json:"ownerId,omitempty"`
+	OpeningNondeductibleBasis *USD                             `json:"openingNondeductibleBasis,omitempty"`
 }
 
 type HouseholdRMD struct {

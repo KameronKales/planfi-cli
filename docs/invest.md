@@ -358,3 +358,7 @@ The 2026 edition uses the 2025 regional poverty guideline and the enacted federa
 ## Size a conversion at a Medicare income threshold
 
 The 2026 Medicare estimate uses 2024 MAGI and assumes twelve months of both Part B and Part D for one single filer or two joint filers. Reported surcharges exclude standard and plan-specific premiums. Headroom is the additional income possible before the surcharge rises. At $109,000 a single filer has zero headroom. At $109,001 the extra monthly cost is $81.20 for Part B and $14.50 for Part D, or $1,148.40 per year. Run `planfi invest fields irmaa-tiers` for the input contract.
+
+## Separate prior-year IRA basis from taxable withdrawals
+
+In the development household forecast, identify every owner and enter each owner’s complete prior-year nondeductible basis once across all their traditional, SEP and SIMPLE IRA balances. Enter zero explicitly for a fully pretax owner. The fraction uses modeled December balances and distributions, even for a shorter report. Results are projections. Current-year nondeductible contributions, unlisted IRAs, outstanding rollovers, charitable and HSA transfers require separate treatment. A $10,000 withdrawal and $255,000 December balance recover $2,000 of $53,000 opening basis. Federal tax falls from $1,200 to $960 and $51,000 of basis carries forward.

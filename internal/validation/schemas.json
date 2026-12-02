@@ -936,7 +936,7 @@
 {"kind":"number","checks":[{"kind":"number_format"},{"kind":"greater_than","value":1800,"inclusive":true},{"kind":"less_than","value":2100,"inclusive":true}]},
 {"kind":"number","checks":[{"kind":"number_format"},{"kind":"greater_than","value":2026,"inclusive":true},{"kind":"less_than","value":2100,"inclusive":true}]},
 {"kind":"number","checks":[{"kind":"greater_than","value":-1,"inclusive":true},{"kind":"less_than","value":1,"inclusive":true}]},
-{"kind":"object","fields":[["birthYear",934],["priorDecemberBalance",12],["annualReturn",936],["id",943],["contributions",945],["sourceEarnerId",943],["deferFirstRmd",205]]},
+{"kind":"object","fields":[["birthYear",934],["priorDecemberBalance",12],["annualReturn",936],["id",943],["contributions",945],["sourceEarnerId",943],["deferFirstRmd",205],["ownerId",943],["openingNondeductibleBasis",31]]},
 {"kind":"array","inner":937,"checks":[{"kind":"min_length","value":1}]},
 {"kind":"object","fields":[["firstCalendarYear",935],["filingStatus",54],["otherOrdinaryIncome",12],["accounts",938],["withdrawals",947],["annualTaxAssumptions",953],["seniorDeductions",965]]},
 {"kind":"optional","inner":939},

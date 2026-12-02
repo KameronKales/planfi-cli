@@ -423,3 +423,31 @@ func TestSeniorIRATaxForecastAndReplay(t *testing.T) {
 		t.Fatal(ptr, err)
 	}
 }
+
+func TestOwnerBasisForecastAndInvalidGrouping(t *testing.T) {
+	raw, err := os.ReadFile("../../examples/household-rmd.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan planning.Plan
+	if err = json.Unmarshal(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	id := "Juniper"
+	basis := planning.USDFromCents(5300000)
+	account := &plan.HouseholdRMD.Accounts[0]
+	account.OwnerID = &id
+	account.OpeningNondeductibleBasis = &basis
+	rows, err := planning.Forecast(t.Context(), plan, 13)
+	if err != nil {
+		t.Fatal(err)
+	}
+	january := rows[1].RMD
+	if january.Basis[0].Taxable.Cents() != 800000 || january.Basis[0].Remaining.Cents() != 5100000 || january.FederalTax.Cents() != 96000 || rows[13].RMD.Basis[0].Remaining.Cents() != 4900000 {
+		t.Fatal(january, rows[13].RMD)
+	}
+	plan.HouseholdRMD.Accounts = append(plan.HouseholdRMD.Accounts, *account)
+	if _, err := planning.Forecast(t.Context(), plan, 1); err == nil {
+		t.Fatal("accepted duplicate opening basis")
+	}
+}
