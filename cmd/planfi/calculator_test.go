@@ -353,3 +353,41 @@ func TestHistoricalAssetFee(t *testing.T) {
 		})
 	}
 }
+
+func TestRebalanceInstructionValidation(t *testing.T) {
+	c := isolatedCLI(t)
+	var q map[string]any
+	if err := json.Unmarshal([]byte(c.must("", "invest", "example", "portfolio-rebalance")), &q); err != nil {
+		t.Fatal(err)
+	}
+	h := q["holdings"].([]any)[0].(map[string]any)
+	h["recentPurchaseDates"] = []string{"2025-12-15", "2026-01-31"}
+	good, _ := json.Marshal(q)
+	checkSpecialist(t, "portfolio-rebalance", string(good), func(r map[string]any) {
+		if len(r["wash_sale_lots"].([]any)) != 1 {
+			t.Fatal(r)
+		}
+	})
+	for _, tc := range []struct {
+		path string
+		set  func()
+	}{
+		{"holdings[0].recentPurchaseDates[1]", func() { h["recentPurchaseDates"] = []string{"2026-01-01", "2026-02-30"} }},
+		{"rebalanceDate", func() { delete(h, "recentPurchaseDates"); q["rebalanceDate"] = "2026-13-01" }},
+		{"targets[1].assetClass", func() {
+			q["rebalanceDate"] = "2026-01-01"
+			q["targets"].([]any)[1].(map[string]any)["assetClass"] = "us_equity"
+		}},
+	} {
+		tc.set()
+		raw, _ := json.Marshal(q)
+		if _, err := (engine.History{}).Calculate("portfolio-rebalance", raw); err == nil || !strings.Contains(err.Error(), tc.path) {
+			t.Fatal(tc.path, err)
+		}
+		out, err := c.call(string(raw), "--json", "invest", "calculate", "portfolio-rebalance", "-")
+		var result envelope
+		if json.Unmarshal([]byte(out), &result) != nil || err == nil || result.Error == nil || result.Error.Path != tc.path {
+			t.Fatal(out)
+		}
+	}
+}

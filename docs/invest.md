@@ -217,3 +217,7 @@ Both bond calculators hold the assumed composite rate constant, floor it at zero
 ### Compare a bond ladder with a portfolio draw
 
 For `bond-ladder`, the market comparison uses the first year's scheduled spending. A $90,000 ladder paying $30,000 in year one covers 8.33 times the $3,600 available with a 4% withdrawal rate. Year-one interest is an approximation based on each rung's starting cost. On a TIPS rung the model combines real yield and assumed inflation, while a nominal Treasury rung uses its nominal yield. [TreasuryDirect on TIPS](https://www.treasurydirect.gov/marketable-securities/tips/)
+
+### Enter portfolio rebalancing instructions
+
+Give each asset class one target weight. List its holdings separately when they belong to different accounts or tax lots. Use `YYYY-MM-DD` dates for `rebalanceDate` and a lot’s `recentPurchaseDates` so the calculator can check the wash-sale window. `planfi invest example portfolio-rebalance` prints a complete request with separate lots and distinct targets.

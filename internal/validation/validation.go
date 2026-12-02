@@ -421,6 +421,8 @@ func applyCheck(c check, v any, path string) error {
 			}
 		}
 		return nil
+	case "rebalanceInstructions":
+		return checkRebalanceInstructions(v.(map[string]any), path)
 	case "taxLotSale":
 		return CheckTaxLotSale(v.(map[string]any), path, "")
 	case "moveOrder":
