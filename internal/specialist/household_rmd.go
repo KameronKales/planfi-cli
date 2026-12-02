@@ -23,7 +23,13 @@ type iraAccountMonth struct {
 	balance, employee, employer, gross, grossToday, voluntary float64
 }
 
+type basisMonth struct {
+	owner                      string
+	taxable, exempt, remaining float64
+}
+
 type iraMonth struct {
+	basis                                                                                    []basisMonth
 	taxTreatment                                                                             string
 	calendarYear                                                                             int
 	accounts                                                                                 []iraAccountMonth
@@ -115,7 +121,23 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 	earners := elements(get(plan, "earners"))
 	events := coalesce(get(plan, "lifeEvents"), func() value { return arrayOf() })
 	accounts := make([]iraAccount, len(inputs))
+	requestedMonths := months
+	var owners []string
+	openingBasis := map[string]float64{}
+	for _, input := range inputs {
+		if amount := get(input, "openingNondeductibleBasis"); !nullish(amount) {
+			owner := text(get(input, "ownerId"))
+			owners = append(owners, owner)
+			openingBasis[owner] = number(amount)
+		}
+	}
+	if len(owners) > 0 {
+		months = ((months + 11) / 12) * 12
+	}
 	rows := make([]iraMonth, months+1)
+	for _, owner := range owners {
+		rows[0].basis = append(rows[0].basis, basisMonth{owner: owner, remaining: openingBasis[owner]})
+	}
 	rows[0].calendarYear = firstYear
 	rows[0].accounts = make([]iraAccountMonth, len(inputs))
 	for i, input := range inputs {
@@ -275,16 +297,63 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 				row.balance += a.balance
 			}
 		}
-		gross := row.gross + row.voluntary
-		if gross > 0 {
-			distributedYTD += gross
-			newTaxYTD := quotedCents(tax(distributedYTD) - baseTax)
-			row.tax = quotedCents(newTaxYTD - taxYTD)
-			taxYTD = newTaxYTD
+		if len(owners) > 0 && month != 12 {
+			continue
 		}
-		row.deposit = quotedCents(gross - row.tax)
+		start := m
+		if len(owners) > 0 {
+			start = m - 11
+			reconcileIRABasis(rows[start:m+1], inputs, owners, openingBasis)
+		}
+		for index := start; index <= m; index++ {
+			flow := &rows[index]
+			gross := flow.gross + flow.voluntary
+			taxable := gross
+			for _, owner := range flow.basis {
+				taxable -= owner.exempt
+			}
+			distributedYTD += taxable
+			newTaxYTD := quotedCents(tax(distributedYTD) - baseTax)
+			flow.tax = quotedCents(newTaxYTD - taxYTD)
+			taxYTD = newTaxYTD
+			flow.deposit = quotedCents(gross - flow.tax)
+		}
 	}
-	return rows
+	return rows[:requestedMonths+1]
+}
+
+func reconcileIRABasis(year []iraMonth, accounts []value, owners []string, basis map[string]float64) {
+	for _, owner := range owners {
+		var denominator float64
+		gross := make([]float64, len(year))
+		for i, account := range accounts {
+			if text(get(account, "ownerId")) != owner {
+				continue
+			}
+			denominator += year[len(year)-1].accounts[i].balance
+			for month, row := range year {
+				flow := row.accounts[i].gross + row.accounts[i].voluntary
+				gross[month] += flow
+				denominator += flow
+			}
+		}
+		opening := basis[owner]
+		ratio := 0.
+		if denominator > 0 {
+			ratio = min(1, opening/denominator)
+		}
+		var ytd, alreadyExempt float64
+		for i, amount := range gross {
+			ytd += amount
+			totalExempt := quotedCents(ytd * ratio)
+			exempt := quotedCents(totalExempt - alreadyExempt)
+			remaining := quotedCents(opening - totalExempt)
+			year[i].basis = append(year[i].basis, basisMonth{owner, quotedCents(amount - exempt), exempt, remaining})
+			alreadyExempt = totalExempt
+		}
+		basis[owner] = quotedCents(opening - alreadyExempt)
+	}
+
 }
 
 // Keep unpaid prior obligations visible across deadlines. The first and second
@@ -366,6 +435,18 @@ func (r iraMonth) writeForecast(row *object, period []iraMonth) {
 	set(numeric, "rmdCashDeposit", r.deposit)
 	// For annual reports, owner balances are December closes and flows are
 	// annual totals, just like the household numeric series.
+	if len(r.basis) > 0 {
+		details := arrayOf()
+		for i, o := range r.basis {
+			var exempt, taxable float64
+			for _, month := range period {
+				exempt += month.basis[i].exempt
+				taxable += month.basis[i].taxable
+			}
+			details.items = append(details.items, objectOf(entry{"ownerId", o.owner}, entry{"taxable", quotedCents(taxable)}, entry{"nontaxable", quotedCents(exempt)}, entry{"remaining", o.remaining}))
+		}
+		set(row, "rmdBasis", details)
+	}
 	details := arrayOf()
 	obligations := arrayOf()
 	for i, a := range r.accounts {

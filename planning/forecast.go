@@ -36,7 +36,15 @@ type MonthBalance struct {
 }
 
 // DistributionFunding reconciles a month of separately modeled traditional IRA assets.
+// OwnerIRABasis reconciles projected Form 8606 amounts for one owner.
+type OwnerIRABasis struct {
+	OwnerID    string `json:"ownerId"`
+	Taxable    USD    `json:"taxable"`
+	Nontaxable USD    `json:"nontaxable"`
+	Remaining  USD    `json:"remaining"`
+}
 type DistributionFunding struct {
+	Basis []OwnerIRABasis `json:"basis,omitempty"`
 	// TaxTreatment identifies the fixed federal assumptions used in the payment year.
 	TaxTreatment string `json:"taxTreatment"`
 	// Obligations reports each elected account's amounts by distribution year.
@@ -84,7 +92,7 @@ func sameDistribution(a, b *DistributionFunding) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.TaxTreatment == b.TaxTreatment && a.CalendarYear == b.CalendarYear && a.AccountBalance == b.AccountBalance &&
+	return slices.Equal(a.Basis, b.Basis) && a.TaxTreatment == b.TaxTreatment && a.CalendarYear == b.CalendarYear && a.AccountBalance == b.AccountBalance &&
 		a.Gross == b.Gross && a.GrossToday == b.GrossToday && a.VoluntaryWithdrawal == b.VoluntaryWithdrawal &&
 		a.UnmetWithdrawalTarget == b.UnmetWithdrawalTarget && a.EmployeeContribution == b.EmployeeContribution &&
 		a.EmployerContribution == b.EmployerContribution && a.FederalTax == b.FederalTax &&
@@ -117,6 +125,10 @@ func (r MonthBalance) Equal(other MonthBalance) bool {
 }
 
 type forecastReportRow struct {
+	RMDBasis []struct {
+		OwnerID                        string
+		Taxable, Nontaxable, Remaining float64
+	} `json:"rmdBasis"`
 	RMDTaxTreatment string              `json:"rmdTaxTreatment"`
 	Numeric         map[string]*float64 `json:"_num"`
 	RMDObligations  []struct {
@@ -160,6 +172,19 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 			if err != nil {
 				return MonthBalance{}, err
 			}
+		}
+		for _, raw := range row.RMDBasis {
+			o := OwnerIRABasis{OwnerID: raw.OwnerID}
+			for _, field := range []struct {
+				dst    *USD
+				amount float64
+			}{{&o.Taxable, raw.Taxable}, {&o.Nontaxable, raw.Nontaxable}, {&o.Remaining, raw.Remaining}} {
+				*field.dst, err = projectedUSD(field.amount)
+				if err != nil {
+					return MonthBalance{}, err
+				}
+			}
+			flow.Basis = append(flow.Basis, o)
 		}
 		flow.Accounts = make([]RetirementAccountMonth, len(row.RMDAccounts))
 		for i, raw := range row.RMDAccounts {

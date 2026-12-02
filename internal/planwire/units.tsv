@@ -875,3 +875,4 @@ householdRmd.withdrawals.annualGrossTarget	usd
 householdRmd.accounts[].contributions[].amountBaseYear	number
 householdRmd.seniorDeductions.otherMagi	usd
 householdRmd.annualTaxAssumptions[].seniorDeductions.otherMagi	usd
+householdRmd.accounts[].openingNondeductibleBasis	usd
