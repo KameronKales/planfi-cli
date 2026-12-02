@@ -49,3 +49,5 @@ __pycache__/
 
 !/examples/bank-statement.json
 !/examples/roth-posting.json
+
+!/examples/benchmarks/owl/observed.json

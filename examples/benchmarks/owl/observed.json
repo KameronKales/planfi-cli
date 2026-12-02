@@ -1,0 +1,55 @@
+{
+  "owl": "2026.11.19",
+  "highspy": "1.16.0",
+  "baseline": {
+    "year": 2026,
+    "otherIncome": 55000.0,
+    "conversion": 0.0,
+    "magi": 55000.0,
+    "taxableOrdinaryIncome": 30850.0,
+    "deduction": 24150.0,
+    "federalOrdinaryIncomeTax": 3454.0,
+    "spending": 55000.0,
+    "openingBalances": [
+      10000.0,
+      100000.0,
+      0.0
+    ],
+    "endingBalances": [
+      6546.0,
+      100000.0,
+      0.0
+    ],
+    "withdrawals": [
+      3454.0,
+      0.0,
+      0.0
+    ]
+  },
+  "converted": {
+    "year": 2026,
+    "otherIncome": 55000.0,
+    "conversion": 10000.0,
+    "magi": 65000.0,
+    "taxableOrdinaryIncome": 40850.0,
+    "deduction": 24150.0,
+    "federalOrdinaryIncomeTax": 4654.0,
+    "spending": 55000.0,
+    "openingBalances": [
+      10000.0,
+      100000.0,
+      0.0
+    ],
+    "endingBalances": [
+      5346.0,
+      90000.0,
+      10000.0
+    ],
+    "withdrawals": [
+      4654.0,
+      0.0,
+      0.0
+    ]
+  },
+  "incrementalFederalTax": 1200.0
+}

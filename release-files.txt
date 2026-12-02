@@ -69,6 +69,16 @@ docs/storage.md
 docs/walkthrough.md
 examples/advanced-plan.json
 examples/care-and-debt.json
+examples/benchmarks/README.md
+examples/benchmarks/gnucash/ledger.py
+examples/benchmarks/gnucash/observed.txt
+examples/benchmarks/gnucash/parse-ofx.c
+examples/benchmarks/gnucash/run.sh
+examples/benchmarks/gnucash/statement.ofx
+examples/benchmarks/owl/compare.py
+examples/benchmarks/owl/observed.json
+examples/benchmarks/owl/requirements.txt
+examples/benchmarks/verify.py
 examples/bank-statement.json
 examples/account-cash.json
 examples/cash-calendar.json

@@ -1,0 +1,51 @@
+# US household decision benchmark, protocol 1
+
+**Run dated December 2, 2026.** Run `python3 examples/benchmarks/verify.py ./planfi` from a checkout or unpacked source with the account-aware Roth conversion and bank-statement operations. Each invocation uses a disposable SQLite household. The three checks also run in Contributor checks. The comparison covers these particular tasks and editions. A general ranking of financial planning products would require a broader protocol.
+
+## Retirement conversion
+
+Owl 2026.11.19, HiGHS 1.16.0, 2026 federal rules. One unmarried filer born January 2, 1961, zero growth, fees and inflation, $55,000 ordinary income, $55,000 expenses, $10,000 taxable cash, $100,000 traditional, $0 Roth. Fix conversions at $0 or $10,000 and fund taxes from cash. No state tax or Medicare premium. Owl requires two years, fixes conversions explicitly in both years, and solves both scenarios to optimality. Compare the first calendar year. PlanFi posts the conversion in January. Zero growth makes timing within that year neutral.
+
+| Ending 2026 | Fixed $0 | Fixed $10,000 |
+|---|---:|---:|
+| Owl federal ordinary income tax | $3,454 | $4,654 |
+| Cash after all income taxes | $6,546 | $5,346 |
+| Traditional IRA | $100,000 | $90,000 |
+| Roth IRA | $0 | $10,000 |
+
+The $24,150 deduction includes $16,100 standard, $2,050 age addition and $6,000 senior deduction. Both cases put the extra $10,000 in the 12% band. PlanFi independently calculates the $1,200 incremental tax. Its household model takes taxes on other income as an opening cash assumption in this comparison. The verifier reserves Owl's $3,454 baseline once, then compares all six ending balances to whole cents. The absolute cash match depends on that explicit adjustment. [Baseline tax cash ticket](https://github.com/KameronKales/planfi-cli/issues/160)
+
+The headless Owl run took 104 seconds of agent time including installation in a preprovisioned environment. Setting a conversion amount alone leaves it available to the optimizer. The fixed-conversion flag was needed. The full user interface, alternate solvers and unrelated planning features were outside this trial.
+
+Use a fresh Python 3.12 environment, install the pinned headless dependencies, then install the Owl wheel and run the same solver. The 2026 clock anchor is part of the fixture. [Owl distribution](https://pypi.org/project/owlplanner/2026.11.19/)
+
+```sh
+python -m pip install -r examples/benchmarks/owl/requirements.txt
+python -m pip install --no-deps owlplanner==2026.11.19
+python examples/benchmarks/owl/compare.py
+```
+
+## Bank transaction import
+
+GnuCash 5.10, OFX 1.02, USD, zero fees and interest. Starting cash $1,000, January 10 deposit $200, January 16 debit $75.50. The bank reports $1,124.50 on January 31. GnuCash stored three checking splits including opening cash. Its native importer matcher detected both FITIDs on re-import. The reconciled register still contained three splits after closing and reopening the book. PlanFi imports the identical statement and confirms both rows are duplicates on the second pass.
+
+The agent took 4 minutes 3 seconds including setup. The adapter uses libofx parsing, the GnuCash accounting engine and the native duplicate matcher. The adapter supplies the account mapping and reconciliation approval. The graphical import wizard and fuzzy matching were outside the trial. Run on Debian with GnuCash 5.10, its Python bindings, libofx development headers and a C compiler installed. Use a fresh directory to preserve any existing book. [GnuCash importer contract](https://github.com/Gnucash/gnucash/blob/5.10/gnucash/import-export/import-backend.h)
+
+```sh
+trial=$(mktemp -d)
+cp examples/benchmarks/gnucash/{run.sh,ledger.py,parse-ofx.c,statement.ofx} "$trial"
+(cd "$trial" && bash run.sh)
+```
+
+## Budget to Invest and first-time integration
+
+Both independent agents used the existing developer trial on Debian 13.7 x86-64 with release 0.1.0-rc.25. They started with $25,000 invested and $5,000 standalone cash. Linking January's $1,400 Budget cash changed starting net worth from $30,000 to $26,400. Each edited the opening Budget assumption and replayed every one of the 13 original rows.
+
+| Simulated first-time integration | Time | Live result after edit | First point of confusion |
+|---|---:|---:|---|
+| Go 1.26.5, memory store | 87 s | $26,777.35 | Tagged module versus ZIP installation. The accessible Go toolchain and cached module mirror were needed. |
+| Python 3.12.14, CLI and SQLite | 58 s | $26,735.19 | Finding the runnable example in the extracted archive. Used a locally cached, checksum-verified ZIP. |
+
+Both agents checked that January's linked cash is the January 31 close while forecast row 0 is the starting point of the Invest projection. Row 12 is after twelve projected months. For the repeatable current-source workflow, the verifier links the actual $1,124.50 bank close, records a forecast, changes Budget opening cash by $100 and replays the original. The resulting opening net worth amounts are $26,124.50 and $26,224.50. This exercises the path from posted transactions into an investment plan.
+
+The timings are agent observations in a prepared environment. Human onboarding, fresh acquisition and acquisition by people outside the private repository are unverified. This saved-household workflow was evaluated only in PlanFi. Support for equivalent receipt replay in the two peer products is unassessed. [Fresh-install trial](https://github.com/KameronKales/planfi-cli/issues/161) · [Bank transfer reconciliation](https://github.com/KameronKales/planfi-cli/issues/159)

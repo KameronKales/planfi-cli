@@ -31,6 +31,8 @@ Use a temporary report path suitable for the host OS. Include the binary revisio
 
 For a change to a financial decision, follow `planfi-model-audit`. Add or update a bench case with an independently derived expectation, a dated source or explicit household instruction, and a neighboring input that distinguishes the intended behavior. For a financial refactor, identify the existing cases establishing equivalence. Check the independent federal reference job when tax cases overlap the modeled filing unit. For other changes, run the existing cases. When shipping website financial examples, run the published inputs against the advertised engine edition, compare the displayed decisions to the relevant bench evidence, and identify any capability available only on a development build.
 
+Run `python3 examples/benchmarks/verify.py ./planfi` against the development binary. When a change affects bank postings, conversion funding or Budget-to-Invest linking, check the affected external anchor and disclose any difference in tax scope or cash timing in the PR. Keep the observed peer result pinned to its version.
+
 ## 4. Open and follow the PR
 
 After local checks pass, open a focused PR that closes the ticket. Include the user-visible outcome, acceptance evidence, test commands and results, documentation changes, and the companion website PR or the reason existing pages remain accurate. Identify any unavailable check or dependency and keep its status visible. Follow CI and review feedback, fix failures, and verify the current commit before marking the work ready. Merge when authorized, verify the merge, and report the actual status of the code, docs and website.
