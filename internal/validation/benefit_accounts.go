@@ -56,6 +56,9 @@ func validateBenefitAccounts(cfg, plan map[string]any, path string) error {
 		births[owner] = a["birthDate"].(string)
 		exclude := []string{"hsaCoverage", "eligibleMonths"}
 		if kind == "hsa" {
+			if plan["hsaRetirement"] != nil {
+				return invalid(field+".kind", "choose either named householdBenefits HSA balances or the aggregate hsaRetirement balance for this scenario")
+			}
 			exclude = []string{"employment", "separationYear", "retirementDate", "allowInService", "stillWorkingDeferral", "moreThanFivePercentOwner", "compensation"}
 		} else {
 			employer, _ := a["employer"].(string)

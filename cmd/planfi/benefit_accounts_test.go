@@ -192,3 +192,15 @@ func TestBenefitAccountRejectsUnfundedAndOverlappingSources(t *testing.T) {
 		t.Fatal("ordinary distributions forecast without a tax assumption")
 	}
 }
+
+func TestNamedHSAConflictsWithAggregateHSABalance(t *testing.T) {
+	plan := benefitPlan(t)
+	const aggregate = `{"currentAge":46,"retirementAge":47,"currentHsaBalance":{"currency":"USD","amount":"2300.00"},"annualContribution":{"currency":"USD","amount":"0.00"},"contributeMax":false,"expectedReturn":0,"coverageType":"individual","filingStatus":"single","annualQualifiedMedicalSpend":{"currency":"USD","amount":"0.00"},"currentTaxableIncome":{"currency":"USD","amount":"35000.00"},"retirementTaxableIncome":{"currency":"USD","amount":"35000.00"},"taxYear":2026}`
+	if err := json.Unmarshal([]byte(aggregate), &plan.HSARetirement); err != nil {
+		t.Fatal(err)
+	}
+	_, err := planning.Forecast(t.Context(), plan, 12)
+	if pointer, _ := planning.InputPointer(err); pointer != "/householdBenefits/accounts/2/kind" {
+		t.Fatalf("overlap should identify named HSA, got %q: %v", pointer, err)
+	}
+}
