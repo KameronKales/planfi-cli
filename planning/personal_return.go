@@ -43,8 +43,9 @@ func personalReturn(from, through string, opening, closing USD, external map[str
 	}
 	if capitalSignChanges(terms) == 0 {
 		// Total loss is the limiting -100% return when capital was invested
-		// before the close, nothing was ever paid out, and nothing remains.
-		if closing.cents == 0 && finalFlow == 0 && terms[0].cents > 0 && terms[0].day < end.Unix()/86400 {
+		// before the close, no net proceeds were paid, and the terminal
+		// value after removing the net close-day contribution is zero.
+		if final == 0 && terms[0].cents > 0 && terms[0].day < end.Unix()/86400 {
 			rate := -1.0
 			return &rate, ""
 		}

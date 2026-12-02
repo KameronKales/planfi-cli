@@ -17,6 +17,7 @@ func TestPersonalReturnRoots(t *testing.T) {
 		{"no positive root", 100, -100, 100, 0, 0, "no money-weighted return"},
 		{"near tangency", 100, -200, 100, 0, 0, "cannot certify"},
 		{"total loss", 100, 0, 0, 0, -1, ""},
+		{"total loss before a close-day deposit", 100, 0, 90, 90, -1, ""},
 		{"investment doubles over two years", 100, 0, 0, 200, .41421356, ""},
 		{"zero return", 100, 0, 0, 100, 0, ""},
 		{"never invested", 0, 0, 0, 0, 0, "no net invested"},
