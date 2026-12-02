@@ -1,0 +1,4 @@
+Opening reconciled USD 1000.00
+Pass 1: added=['JUN-01', 'JUN-02'], duplicate=[], checking splits=3, register USD 1124.50, reconciled USD 1124.50, statement USD 1124.50
+Pass 2: added=[], duplicate=['JUN-01', 'JUN-02'], checking splits=3, register USD 1124.50, reconciled USD 1124.50, statement USD 1124.50
+Reopened: 3 checking splits, reconciled USD 1124.50

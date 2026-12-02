@@ -49,6 +49,8 @@ jobs:
         run: |
           python3 examples/financial-cases/check_conformance.py "$RUNNER_TEMP/planfi" --report "$RUNNER_TEMP/planning-conformance.json"
           python3 scripts/test-conformance-gate.py "$RUNNER_TEMP/planfi"
+      - name: Reproduce peer decision benchmarks
+        run: python3 examples/benchmarks/verify.py "$RUNNER_TEMP/planfi"
       - name: Preserve decision-level conformance evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
