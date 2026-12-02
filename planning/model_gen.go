@@ -1234,6 +1234,7 @@ type HouseholdIRA struct {
 	ID                   *string                          `json:"id,omitempty"`
 	Contributions        []RetirementContributionSchedule `json:"contributions,omitzero"`
 	SourceEarnerID       *string                          `json:"sourceEarnerId,omitempty"`
+	DeferFirstRMD        *bool                            `json:"deferFirstRmd,omitempty"`
 }
 
 type HouseholdRMD struct {

@@ -166,7 +166,7 @@
       "edition": "Synthetic investment policy 1",
       "scope": "Maple household, effective January 1, 2026",
       "authority": [
-        "Maple IPS \u00a71: target 50% each in equity and bonds. Hold while both allocations are in the closed interval [45%, 55%]. Outside it, rebalance to target."
+        "Maple IPS §1: target 50% each in equity and bonds. Hold while both allocations are in the closed interval [45%, 55%]. Outside it, rebalance to target."
       ],
       "assumptions": "One taxable account, no fees, market value equals basis, no deposits.",
       "units": "Weights in percentage points; trades in whole USD",
@@ -376,7 +376,7 @@
       "edition": "US federal tax 2026 / PSL Tax-Calculator 6.8.5",
       "scope": "US federal, tax year 2026",
       "authority": [
-        "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf (\u00a73 adjusted capital gains amounts and standard deduction)",
+        "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf (§3 adjusted capital gains amounts and standard deduction)",
         "https://taxcalc.pslmodels.org/ (iitax after minus before; c04800 before sale)"
       ],
       "assumptions": "Single filer age 40, wages only, standard deduction, no dependents, credits, losses or NIIT. Long-term equity sale with $2,000 proceeds and $1,000 basis.",
@@ -449,15 +449,16 @@
     {
       "id": "rmd",
       "kind": "statute",
-      "edition": "2026 Uniform Lifetime Table and PlanFi January payment assumption",
+      "edition": "Uniform Lifetime Table and 2026 federal ordinary-income brackets held fixed",
       "scope": "US federal, 2026 and 2027 distribution years",
       "authority": [
         "https://www.irs.gov/publications/p590b (Appendix B, Table III)",
-        "https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-required-minimum-distributions-rmds (required beginning date)"
+        "https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-required-minimum-distributions-rmds (required beginning date)",
+        "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf (sections 3.01 and 3.15)"
       ],
-      "assumptions": "Owner-held traditional IRA, only Uniform Table applies. Uses prior December balance, zero return, fully taxable. Owner takes distributions in January of each required year.",
+      "assumptions": "Owner-held fully taxable traditional IRA with zero return and no voluntary distributions. January default. Electing deferral schedules both first and second obligations for April 1 of year two. Federal estimate uses only the base standard deduction.",
       "units": "Nominal USD rounded to cents, one-based forecast months, opening row 0",
-      "derivation": "Owner turning 73: $265,000 / 26.5 = $10,000. After distribution, $255,000 / 25.5 = $10,000 the following year. An owner turning 72 in 2026 starts the following year.",
+      "derivation": "Owner turning 73: $265,000 / 26.5 = $10,000. After distribution, $255,000 / 25.5 = $10,000 the following year. An owner turning 72 in 2026 starts the following year. With deferral, December closes at $265,000. The second obligation is $265,000 / 25.5 = $10,392.16. Taxable income before distributions is $55,000 - $16,100 = $38,900. The two payments generate $11,500 × 12% + $8,892.16 × 22% = $3,336.28.",
       "command": [
         "ops",
         "forecast"
@@ -510,7 +511,8 @@
                 "priorDecemberBalance": {
                   "currency": "USD",
                   "amount": "265000"
-                }
+                },
+                "deferFirstRmd": false
               }
             ]
           }
@@ -539,8 +541,67 @@
         },
         {
           "id": "first-year-deferral",
-          "unsupported": "Household forecasts currently pay in January. There is no first-year deferral election. See docs/invest.md, Fund retirement spending with required distributions.",
-          "expected_behavior": "Defer the 2026 age-73 distribution until April 1, 2027. With zero growth, no other IRA withdrawals and $265,000 still held on December 31, 2026, both $10,000 (2026 obligation) and $10,392.16 (2027 obligation, divisor 25.5) fall in tax year 2027."
+          "changes": {
+            "/months": 17,
+            "/plan/householdRmd/accounts/0/deferFirstRmd": true
+          },
+          "expected": {
+            "/1/rmd/gross/amount": "0.00",
+            "/12/rmd/accountBalance/amount": "265000.00",
+            "/12/rmd/federalTax/amount": "0.00",
+            "/13/rmd/gross/amount": "0.00",
+            "/15/rmd/gross/amount": "0.00",
+            "/16/rmd/gross/amount": "20392.16",
+            "/16/rmd/federalTax/amount": "3336.28",
+            "/16/rmd/accountBalance/amount": "244607.84",
+            "/17/rmd/gross/amount": "0.00",
+            "/1/rmd/obligations": [
+              {
+                "accountIndex": 0,
+                "distributionYear": 2026,
+                "dueDate": "2027-04-01",
+                "amount": {
+                  "amount": "10000.00"
+                },
+                "applied": {
+                  "amount": "0.00"
+                },
+                "remaining": {
+                  "amount": "10000.00"
+                }
+              }
+            ],
+            "/16/rmd/obligations": [
+              {
+                "accountIndex": 0,
+                "distributionYear": 2026,
+                "dueDate": "2027-04-01",
+                "amount": {
+                  "amount": "10000.00"
+                },
+                "applied": {
+                  "amount": "10000.00"
+                },
+                "remaining": {
+                  "amount": "0.00"
+                }
+              },
+              {
+                "accountIndex": 0,
+                "distributionYear": 2027,
+                "dueDate": "2027-12-31",
+                "amount": {
+                  "amount": "10392.16"
+                },
+                "applied": {
+                  "amount": "10392.16"
+                },
+                "remaining": {
+                  "amount": "0.00"
+                }
+              }
+            ]
+          }
         }
       ]
     },

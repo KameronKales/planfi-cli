@@ -26,7 +26,7 @@ func ForecastNotes(plan Plan) []ForecastNote {
 		}
 	}
 	if plan.HouseholdRMD != nil {
-		notes = append(notes, ForecastNote{"household_ira_distributions", "householdRmd", "Traditional account balances track entered contributions and scheduled gross withdrawals. Linked workplace contributions are assigned to one earner account. January RMDs use the previous December close and count toward the annual gross target. GrossToday uses first-calendar-year purchasing power. The bundled federal estimate covers ordinary income tax; early-distribution penalties, plan-specific eligibility and future contribution limits require separate assumptions.", "rmd-projection"})
+		notes = append(notes, ForecastNote{"household_ira_distributions", "householdRmd", "Traditional account balances track entered contributions and scheduled gross withdrawals. Linked workplace contributions are assigned to one earner account. RMDs use the previous December close and count toward the annual gross target. Payments start in January by default. An account electing first-year deferral schedules its first two RMDs for April 1 of the second year. GrossToday uses first-calendar-year purchasing power. The bundled federal estimate covers ordinary income tax; early-distribution penalties, plan-specific eligibility and future contribution limits require separate assumptions.", "rmd-projection"})
 	} else if plan.RMD != nil || plan.SpendingStrategy != nil {
 		field := "spendingStrategy"
 		if plan.RMD != nil {

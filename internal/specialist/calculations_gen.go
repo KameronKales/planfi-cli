@@ -2,7 +2,10 @@
 // originated in the PlanFi TypeScript engine. See CONTRIBUTING.md for the edit and test workflow.
 package specialist
 
-import "github.com/KameronKales/planfi-cli/internal/projection"
+import (
+	"github.com/KameronKales/planfi-cli/internal/projection"
+	"github.com/KameronKales/planfi-cli/internal/retirement"
+)
 
 func (ctx *evaluation) calculator(name string) func(...value) value {
 	switch name {
@@ -5584,14 +5587,7 @@ func (ctx *evaluation) shared_model_getRelocationAnnualSavings(arguments ...valu
 
 // src/lib/rmd.ts — rmdAgeForBirthYear
 func (ctx *evaluation) rmd_rmdAgeForBirthYear(arguments ...value) value {
-	var v_birthYear value = argument(arguments, 0)
-	_ = v_birthYear
-	return func() value {
-		if truth(greaterEqual(v_birthYear, float64(1960))) {
-			return float64(75)
-		}
-		return float64(73)
-	}()
+	return float64(retirement.RMDStartAge(number(argument(arguments, 0))))
 }
 
 // src/lib/rmd.ts — distributionPeriod

@@ -164,7 +164,22 @@ Supply `householdRmd.firstCalendarYear`, `filingStatus` (`single` or `married_jo
 
 To change income or filing status for a particular year, add an entry to `householdRmd.annualTaxAssumptions`. Each entry has a unique `year` and can supply `filingStatus`, `otherOrdinaryIncome`, or both. Each field falls back to the household assumption for years without an override. In the example above, adding `{"year":2027,"otherOrdinaryIncome":{"currency":"USD","amount":"0.00"}}` to the array reduces the modeled tax on the second $10,000 distribution from $1,200 to $0. The override changes the tax calculation only. Choose the applicable filing status for each year, including the year of a death and later survivor years. [2026 federal brackets and base deductions](https://www.irs.gov/pub/irs-drop/rp-25-32.pdf)
 
-This election models fully taxable, owner-held traditional balances using the Uniform Lifetime Table. Each January, PlanFi calculates each eligible owner's RMD from that account’s previous December close. The federal estimate uses the bundled 2026 ordinary brackets and base standard deduction throughout the projection. Inherited accounts, basis, joint-life tables, first-year deferral, workplace-plan deferrals, early-distribution penalties and state tax require separate treatment. [IRS lifetime distribution tables](https://www.irs.gov/publications/p590b)
+This election models fully taxable, owner-held traditional balances using the Uniform Lifetime Table. Each January, PlanFi calculates each eligible owner's RMD from that account’s previous December close. The federal estimate uses the bundled 2026 ordinary brackets and base standard deduction throughout the projection. Inherited accounts, basis, joint-life tables, workplace-plan deferrals, early-distribution penalties and state tax require separate treatment. [IRS lifetime distribution tables](https://www.irs.gov/publications/p590b)
+
+### Defer the first distribution until April 1
+
+Set `householdRmd.accounts[].deferFirstRmd` to `true` for each participating owner-held traditional IRA. Omit it or set it to `false` for the usual January payments. Start the forecast by the year the owner reaches the applicable age (73 for the eligible cohorts born before 1960, 75 for those born in 1960 or later). A later start cannot reconstruct an unpaid first RMD. Each account meets its own requirement. Cross-IRA aggregation, excise taxes and waivers are outside this model. [IRS required beginning date and subsequent deadlines](https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-required-minimum-distributions-rmds)
+
+Save the bundled request with `planfi ops example household-rmd > rmd.json`. Set `plan.householdRmd.accounts[0].deferFirstRmd` to `true`, change `months` to 17, and run `planfi --json ops forecast < rmd.json`. Row 1 closes January 2026. Row 16 closes April 2027.
+
+| Distribution year | Prior December balance | Divisor | Required | Federal deadline | Modeled payment |
+| --- | ---: | ---: | ---: | --- | --- |
+| 2026 | $265,000 | 26.5 | $10,000.00 | April 1, 2027 | April 1, 2027 |
+| 2027 | $265,000 | 25.5 | $10,392.16 | December 31, 2027 | April 1, 2027 |
+
+PlanFi pays both remaining amounts at the start of April, before growth or new deposits. Paying the second amount in April is a scheduling assumption. Later years return to January. Earlier voluntary draws from the same IRA count toward its oldest open requirement. No surplus carries forward to a future distribution year. If the balance runs short, subsequent months retry the unpaid amount. An outstanding amount after its deadline identifies a shortfall.
+
+Read `rmd.obligations` for the account index, distribution year, due date, required amount, amount applied this month and remaining balance. The detailed Invest report calls this list `rmdObligations` and sums payments over the displayed period. An applied amount allocates a payment already in `gross` or `voluntaryWithdrawal`. Count it once in cash flow. The forecast taxes each payment in the calendar year received. Under the sample’s fixed 2026 brackets and base deduction, $0 is paid in 2026 and April 2027 adds $3,336.28 in federal tax ($11,500 at 12% and $8,892.16 at 22%). The estimate excludes age-based deductions and future changes in tax law.
 
 ## Project contributions, withdrawals and each owner's first RMD
 

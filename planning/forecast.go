@@ -37,6 +37,9 @@ type MonthBalance struct {
 
 // DistributionFunding reconciles a month of separately modeled traditional IRA assets.
 type DistributionFunding struct {
+	// Obligations reports each elected account's amounts by distribution year.
+	// Applied includes withdrawals already counted in Gross or VoluntaryWithdrawal.
+	Obligations           []RMDObligation          `json:"obligations,omitempty"`
 	CalendarYear          int                      `json:"calendarYear"`
 	Accounts              []RetirementAccountMonth `json:"accounts"`
 	GrossToday            USD                      `json:"grossToday"`
@@ -49,6 +52,16 @@ type DistributionFunding struct {
 	FederalTax            USD                      `json:"federalTax"`
 	Spending              USD                      `json:"spending"`
 	CashDeposit           USD                      `json:"cashDeposit"`
+}
+
+// RMDObligation reconciles the annual requirement with actual distributions.
+type RMDObligation struct {
+	AccountIndex     int    `json:"accountIndex"`
+	DistributionYear int    `json:"distributionYear"`
+	DueDate          string `json:"dueDate"`   // Federal deadline (YYYY-MM-DD).
+	Amount           USD    `json:"amount"`    // Fixed from the prior December balance.
+	Applied          USD    `json:"applied"`   // Withdrawals credited during the reported period.
+	Remaining        USD    `json:"remaining"` // Unpaid at period end, including overdue amounts.
 }
 
 // RetirementAccountMonth reports end-of-month traditional balances and gross flows.
@@ -73,7 +86,7 @@ func sameDistribution(a, b *DistributionFunding) bool {
 		a.Gross == b.Gross && a.GrossToday == b.GrossToday && a.VoluntaryWithdrawal == b.VoluntaryWithdrawal &&
 		a.UnmetWithdrawalTarget == b.UnmetWithdrawalTarget && a.EmployeeContribution == b.EmployeeContribution &&
 		a.EmployerContribution == b.EmployerContribution && a.FederalTax == b.FederalTax &&
-		a.Spending == b.Spending && a.CashDeposit == b.CashDeposit && slices.Equal(a.Accounts, b.Accounts)
+		a.Spending == b.Spending && a.CashDeposit == b.CashDeposit && slices.Equal(a.Accounts, b.Accounts) && slices.Equal(a.Obligations, b.Obligations)
 }
 
 // DebtService reports end-of-period balances and cash flows for modeled consumer debts.
@@ -102,7 +115,12 @@ func (r MonthBalance) Equal(other MonthBalance) bool {
 }
 
 type forecastReportRow struct {
-	Numeric     map[string]*float64 `json:"_num"`
+	Numeric        map[string]*float64 `json:"_num"`
+	RMDObligations []struct {
+		AccountIndex, DistributionYear int
+		DueDate                        string
+		Amount, Applied, Remaining     float64
+	} `json:"rmdObligations"`
 	RMDAccounts []struct {
 		AccountIndex, BirthYear, Age                                                                       int
 		ID                                                                                                 string
@@ -157,6 +175,19 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 					return MonthBalance{}, fmt.Errorf("rmd account %d: %w", i, err)
 				}
 			}
+		}
+		for _, raw := range row.RMDObligations {
+			o := RMDObligation{AccountIndex: raw.AccountIndex, DistributionYear: raw.DistributionYear, DueDate: raw.DueDate}
+			for _, v := range []struct {
+				dst    *USD
+				amount float64
+			}{{&o.Amount, raw.Amount}, {&o.Applied, raw.Applied}, {&o.Remaining, raw.Remaining}} {
+				*v.dst, err = projectedUSD(v.amount)
+				if err != nil {
+					return MonthBalance{}, fmt.Errorf("rmd obligation %d: %w", o.DistributionYear, err)
+				}
+			}
+			flow.Obligations = append(flow.Obligations, o)
 		}
 		result.RMD = flow
 	}

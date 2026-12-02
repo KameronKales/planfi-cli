@@ -1,10 +1,23 @@
 package specialist
 
-import "math"
+import (
+	"fmt"
+	"math"
+	"slices"
+)
 
-// Each account is held separately from brokerage and cash. January RMDs
+// Each account is held separately from brokerage and cash. Scheduled RMDs
 // precede all growth and deposits; end-of-month voluntary draws follow them.
+// Obligations stay in distribution-year order. Each month records the total
+// applied by scheduled and voluntary withdrawals and the closing unpaid amount.
+type rmdObligation struct {
+	year, scheduleYear, scheduleMonth int
+	due                               string
+	amount, applied, remaining        float64
+}
+
 type iraAccountMonth struct {
+	obligations                                               []rmdObligation
 	id                                                        string
 	birthYear                                                 int
 	balance, employee, employer, gross, grossToday, voluntary float64
@@ -22,6 +35,8 @@ type retirementSchedule struct {
 }
 
 type iraAccount struct {
+	deferFirst                 bool
+	obligations                []rmdObligation
 	id                         string
 	birth, rmdAge, sourceIndex int
 	balance, growth            float64
@@ -59,6 +74,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 		if !nullish(get(input, "id")) || !nullish(get(input, "sourceEarnerId")) || !nullish(get(input, "contributions")) {
 			reconcileAccounts = true
 		}
+		a.deferFirst = truth(get(input, "deferFirstRmd"))
 		a.sourceIndex = -1
 		if source := get(input, "sourceEarnerId"); !nullish(source) {
 			for index, earner := range earners {
@@ -131,13 +147,24 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 			a := &accounts[i]
 			owner := &row.accounts[i]
 			owner.id, owner.birthYear = a.id, a.birth
-			if age := year - a.birth; month == 1 && age >= a.rmdAge {
+			age := year - a.birth
+			if month == 1 && age >= a.rmdAge {
 				divisor := number(call(ctx.rmd_distributionPeriod, float64(age)))
 				balance := a.balance
-				if reconcileAccounts {
+				if reconcileAccounts || a.deferFirst {
 					balance = quotedCents(balance)
 				}
-				owner.gross = min(balance, quotedCents(balance/divisor))
+				required := min(balance, quotedCents(balance/divisor))
+				if a.deferFirst {
+					a.openObligation(year, age, required)
+				} else {
+					owner.gross = required
+				}
+			}
+			if a.deferFirst {
+				owner.gross = a.applyRMD(quotedCents(a.balance), year, month, true)
+			}
+			if owner.gross > 0 {
 				owner.grossToday = quotedCents(owner.gross / inflationFactor)
 				a.balance = max(0, a.balance-owner.gross)
 				row.gross += owner.gross
@@ -173,9 +200,17 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 			rmdCredit = quotedCents(rmdCredit - credit)
 			row.drawProRata(accounts, quotedCents(target-credit))
 		}
-		for i, a := range accounts {
+		for i := range accounts {
+			a := &accounts[i]
+			if len(a.obligations) > 0 {
+				a.applyRMD(row.accounts[i].voluntary, year, month, false)
+				row.accounts[i].obligations = slices.Clone(a.obligations)
+				for j := range a.obligations {
+					a.obligations[j].applied = 0
+				}
+			}
 			row.accounts[i].balance = quotedCents(a.balance)
-			if reconcileAccounts {
+			if reconcileAccounts || a.deferFirst {
 				row.balance += row.accounts[i].balance
 			} else {
 				row.balance += a.balance
@@ -191,6 +226,40 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 		row.deposit = quotedCents(gross - row.tax)
 	}
 	return rows
+}
+
+// Keep unpaid prior obligations visible across deadlines. The first and second
+// obligations are both scheduled on April 1 of the second year. Later years
+// return to January. All dates precede growth and end-of-month contributions.
+func (a *iraAccount) openObligation(year, age int, required float64) {
+	a.obligations = slices.DeleteFunc(a.obligations, func(o rmdObligation) bool { return o.remaining == 0 })
+	o := rmdObligation{year: year, scheduleYear: year, scheduleMonth: 1,
+		due: fmt.Sprintf("%04d-12-31", year), amount: required, remaining: required}
+	switch age - a.rmdAge {
+	case 0:
+		o.scheduleYear, o.scheduleMonth = year+1, 4
+		o.due = fmt.Sprintf("%04d-04-01", year+1)
+	case 1:
+		o.scheduleMonth = 4
+	}
+	a.obligations = append(a.obligations, o)
+}
+
+// Actual withdrawals meet this account's oldest unpaid obligation first.
+// Voluntary withdrawals can satisfy an obligation before its scheduled date.
+func (a *iraAccount) applyRMD(available float64, year, month int, scheduled bool) float64 {
+	applied := 0.
+	for i := range a.obligations {
+		o := &a.obligations[i]
+		if scheduled && (year < o.scheduleYear || year == o.scheduleYear && month < o.scheduleMonth) {
+			continue
+		}
+		payment := min(o.remaining, quotedCents(available-applied))
+		o.remaining = quotedCents(o.remaining - payment)
+		o.applied = quotedCents(o.applied + payment)
+		applied = quotedCents(applied + payment)
+	}
+	return applied
 }
 
 // Allocate whole cents across all accounts in input order. Rounding cumulative
@@ -238,6 +307,7 @@ func (r iraMonth) writeForecast(row *object, period []iraMonth) {
 	// For annual reports, owner balances are December closes and flows are
 	// annual totals, just like the household numeric series.
 	details := arrayOf()
+	obligations := arrayOf()
 	for i, a := range r.accounts {
 		var employee, employer, gross, grossToday, voluntary float64
 		for _, month := range period {
@@ -248,15 +318,30 @@ func (r iraMonth) writeForecast(row *object, period []iraMonth) {
 			grossToday += o.grossToday
 			voluntary += o.voluntary
 		}
-		entry := objectOf(entry{"accountIndex", float64(i)}, entry{"birthYear", float64(a.birthYear)}, entry{"age", float64(r.calendarYear - a.birthYear)},
+		detail := objectOf(entry{"accountIndex", float64(i)}, entry{"birthYear", float64(a.birthYear)}, entry{"age", float64(r.calendarYear - a.birthYear)},
 			entry{"accountBalance", a.balance}, entry{"employeeContribution", employee},
 			entry{"employerContribution", employer}, entry{"gross", gross}, entry{"grossToday", grossToday}, entry{"voluntaryWithdrawal", voluntary})
 		if a.id != "" {
-			set(entry, "id", a.id)
+			set(detail, "id", a.id)
 		}
-		details.items = append(details.items, entry)
+		details.items = append(details.items, detail)
+		// Obligations are opened/pruned only in January, so their order is
+		// stable for all rows in this calendar-year reporting period.
+		for j, o := range a.obligations {
+			applied := 0.
+			for _, m := range period {
+				applied += m.accounts[i].obligations[j].applied
+			}
+			obligations.items = append(obligations.items, objectOf(
+				entry{"accountIndex", float64(i)}, entry{"distributionYear", float64(o.year)},
+				entry{"dueDate", o.due}, entry{"amount", o.amount},
+				entry{"applied", quotedCents(applied)}, entry{"remaining", o.remaining}))
+		}
 	}
 	set(row, "rmdAccounts", details)
+	if len(obligations.items) > 0 {
+		set(row, "rmdObligations", obligations)
+	}
 }
 
 // Apply distributed cash to consumption, including spending previously capped by
