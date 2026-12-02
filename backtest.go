@@ -42,6 +42,7 @@ type BacktestInput struct {
 
 // StartMonth and EndMonth are the inclusive calendar bounds of the full window.
 type Scenario struct {
+	MaxMarketDrawdown  float64  `json:"maxMarketDrawdown"`
 	StartMonth         string   `json:"startMonth"`
 	EndMonth           string   `json:"endMonth"`
 	FirstUnfundedMonth string   `json:"firstUnfundedMonth,omitempty"`
@@ -55,6 +56,7 @@ type Scenario struct {
 }
 
 type BacktestResult struct {
+	WorstMarketDrawdown       float64    `json:"worstMarketDrawdown"`
 	RequestedMonths           int        `json:"requestedMonths"`
 	HardestWindow             Scenario   `json:"hardestWindow"`
 	TotalScenarios            int        `json:"totalScenarios"`
@@ -109,6 +111,16 @@ func (h History) growthFactors(options BacktestOptions) ([]float64, error) {
 		}
 	}
 	return factors, nil
+}
+
+// marketDrawdown measures the largest fall from a previous high without cash flows.
+func marketDrawdown(factors []float64) float64 {
+	relativeToPeak, worst := 1.0, 0.0
+	for _, gross := range factors {
+		relativeToPeak = min(1, relativeToPeak*gross)
+		worst = max(worst, 1-relativeToPeak)
+	}
+	return worst
 }
 
 // Each monthly return is applied before the scheduled withdrawal. An
@@ -281,7 +293,9 @@ func (h History) backtest(ctx context.Context, input BacktestInput) (*BacktestRe
 		if math.IsInf(ending, 0) || math.IsNaN(ending) {
 			return nil, fmt.Errorf("historical window at month %d produced an ending reserve outside the supported numeric range", start+1)
 		}
-		s := Scenario{MonthsFunded: elapsed, YearsLasted: float64(elapsed) / 12, Success: survived, EndingReserve: ending, FinalBalance: &ending}
+		drawdown := marketDrawdown(factors[start : start+months])
+		result.WorstMarketDrawdown = max(result.WorstMarketDrawdown, drawdown)
+		s := Scenario{MaxMarketDrawdown: drawdown, MonthsFunded: elapsed, YearsLasted: float64(elapsed) / 12, Success: survived, EndingReserve: ending, FinalBalance: &ending}
 		hardest := result.HardestWindow
 		isHardest := i == 0 || elapsed < hardest.MonthsFunded || (elapsed == hardest.MonthsFunded && ending < hardest.EndingReserve)
 		if isHardest || !h.summaryOnly {

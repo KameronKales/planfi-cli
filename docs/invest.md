@@ -245,3 +245,7 @@ In an embedded household plan, supply `cashLadder.otherDepositsAtBank` as a tagg
 ### Estimate taxes on rebalancing sales
 
 Supply `ordinaryTaxableIncome` and `magi` **before** the proposed sales. The rebalancer nets recognized short- and long-term gains and losses across taxable lots, stacks gains on ordinary income, and adds taxable gains to MAGI for the net investment income tax (NIIT). A later loss can reduce a previous trade's estimated tax. Wash-sale-deferred losses and sales inside retirement accounts contribute zero. The estimate excludes other household investment income, capital loss carryforwards and the ordinary-income deduction for net capital losses. Read `estimated_tax_cost` for the combined estimate, rounded once. [Net investment income tax](https://www.irs.gov/individuals/net-investment-income-tax)
+
+### Measure historical portfolio drawdown
+
+In `invest backtest`, each scenario's `maxMarketDrawdown` is the largest fall from a previous peak during the full window, after investment fees and before withdrawals. Two successive 20% declines give a 36% drawdown. A later recovery does not erase the recorded loss. `worstMarketDrawdown` is the largest drawdown in the requested scenario sample. Read funding outcomes separately to see whether spending could continue.
