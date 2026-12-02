@@ -672,3 +672,32 @@ func TestHistoricalSafeSpendingFundingShare(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoricalCashReturn(t *testing.T) {
+	for _, tc := range []struct {
+		months                       int
+		cash, rate, fee, stock, want float64
+	}{{12, 1, .05, .8, 0, 10500}, {12, 1, -.02, 0, 0, 9800}, {1, .5, .12, 0, .10, 5000*math.Pow(1.12, 1./12) + 5500}, {1, .5, -1, 0, 0, 5000}, {1, 0, .8, 0, .10, 11000}, {12, 1, 0, .99, 0, 10000}} {
+		rets := make([]float64, tc.months)
+		rets[0] = tc.stock
+		checkHistorical(t, rets, tc.months, engine.BacktestOptions{CashFraction: tc.cash, CashAnnualRealReturn: tc.rate, AnnualFee: tc.fee}, 10000, 0, func(r engine.BacktestResult) {
+			if math.Abs(r.HardestWindow.EndingReserve-tc.want) > 1e-7 {
+				t.Fatal(r)
+			}
+		})
+	}
+	h := engine.History{MonthlyReturns: []float64{0}, YearlyDates: []string{"2000-01"}}
+	c := isolatedCLI(t)
+	market, _ := json.Marshal(h)
+	path := c.write("cash-yield.json", string(market))
+	for _, bad := range []float64{1.01, -1.01} {
+		q := engine.BacktestInput{CurrentAge: 65, LifeExpectancy: new(65. + 1./12), Options: engine.BacktestOptions{CashAnnualRealReturn: bad}}
+		if _, err := h.BacktestJSON(q); err == nil {
+			t.Fatal(bad)
+		}
+		raw, _ := json.Marshal(q)
+		if _, err := c.call(string(raw), "invest", "backtest", "-market", path, "-"); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
