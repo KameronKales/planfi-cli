@@ -85,10 +85,11 @@ type savedForecastRequest struct {
 	Months   int    `json:"months"`
 }
 type savedReceiptRequest struct {
-	Scenario          string           `json:"scenario"`
-	Months            int              `json:"months"`
-	AccountIDs        []string         `json:"accountIds,omitempty"`
-	ExpectedRevisions map[string]int64 `json:"expectedRevisions,omitempty"`
+	CardLiabilities   []planning.CardLiabilitySelection `json:"cardLiabilities,omitempty"`
+	Scenario          string                            `json:"scenario"`
+	Months            int                               `json:"months"`
+	AccountIDs        []string                          `json:"accountIds,omitempty"`
+	ExpectedRevisions map[string]int64                  `json:"expectedRevisions,omitempty"`
 }
 type reviewRequest struct {
 	Scenario string `json:"scenario"`
@@ -350,8 +351,8 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
-			if q.AccountIDs != nil || q.ExpectedRevisions != nil {
-				return h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{Scenario: q.Scenario, Months: q.Months, AccountIDs: q.AccountIDs, ExpectedRevisions: q.ExpectedRevisions})
+			if q.AccountIDs != nil || q.ExpectedRevisions != nil || q.CardLiabilities != nil {
+				return h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{Scenario: q.Scenario, Months: q.Months, CardLiabilities: q.CardLiabilities, AccountIDs: q.AccountIDs, ExpectedRevisions: q.ExpectedRevisions})
 			}
 			return h.ForecastWithReceipt(ctx, q.Scenario, q.Months)
 		})

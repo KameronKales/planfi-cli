@@ -7,6 +7,8 @@ import (
 
 // BankPosting preserves a bank observation separately from editable schedules.
 type BankPosting struct {
+	CreditCard                        bool            `json:",omitempty"`
+	CardPayment                       bool            `json:",omitempty"`
 	LastCorrectionID                  string          `json:",omitempty"`
 	Deleted                           bool            `json:",omitempty"`
 	ScheduleDate                      string          `json:",omitempty"`

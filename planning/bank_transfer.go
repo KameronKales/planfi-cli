@@ -14,6 +14,8 @@ import (
 // BankTransferSelection is the household's explicit confirmation that a bank
 // transaction moved money between two of its own deposit accounts.
 type BankTransferSelection struct {
+	// CardPayment identifies both sides of a payment from a deposit account to a card.
+	CardPayment  bool   `json:"cardPayment,omitempty"`
 	ID           string `json:"id"`
 	Counterparty string `json:"counterparty"`
 }
@@ -63,6 +65,12 @@ func reviewTransferLeg(s BankTransferSelection, hasSchedule bool, p budget.BankP
 	if strings.EqualFold(s.Counterparty, p.Destination) {
 		return "supply a shared transfer ID and the distinct owned counterparty destination in transfers for this FITID"
 	}
+	if p.CreditCard && !s.CardPayment {
+		return "confirm a credit card payment with cardPayment on both legs"
+	}
+	if s.CardPayment && (p.CreditCard != (p.Cents > 0)) {
+		return "a card payment must debit checking or savings and credit the card"
+	}
 	if hasSchedule {
 		return "choose either an owned transfer or a scheduled cash flow"
 	}
@@ -71,6 +79,9 @@ func reviewTransferLeg(s BankTransferSelection, hasSchedule bool, p budget.BankP
 	}
 	if len(other) == 1 {
 		leg := other[0]
+		if leg.CardPayment != s.CardPayment {
+			return "select the same cardPayment treatment for both legs"
+		}
 		if leg.Destination != s.Counterparty || leg.Counterparty != p.Destination || leg.Cents != -p.Cents {
 			return "the other leg must name the reciprocal destinations and the exact opposite signed amount; check the transfer ID"
 		}

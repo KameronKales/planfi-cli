@@ -1,0 +1,14 @@
+{
+  "card-register": {
+    "cash": "920.00",
+    "card": "-20.00",
+    "groceries": "100.00",
+    "netAssets": "900.00"
+  },
+  "card-register-60": {
+    "cash": "940.00",
+    "card": "-40.00",
+    "groceries": "100.00",
+    "netAssets": "900.00"
+  }
+}
