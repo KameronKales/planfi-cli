@@ -34,6 +34,7 @@ jobs:
         run: |
           echo "TRIAL=$(mktemp -d)" >> "$GITHUB_ENV"
           mkdir "$RUNNER_TEMP/evidence"
+          date +%s > "$RUNNER_TEMP/started"
           cat /etc/os-release > "$RUNNER_TEMP/evidence/os.txt"
           uname -sm >> "$RUNNER_TEMP/evidence/os.txt"
       - name: Download and verify the Linux release ZIP
@@ -83,7 +84,9 @@ jobs:
         if: matrix.route == 'Go'
         run: |
           cd "$TRIAL"
-          GOPROXY=off go run . > "$RUNNER_TEMP/evidence/rows.json"
+          GOPROXY=off go run -tags planfi_nosqlite . > "$RUNNER_TEMP/evidence/rows.json"
+      - name: Record acquisition and replay duration
+        run: echo "$(( $(date +%s) - $(cat "$RUNNER_TEMP/started") )) seconds" > "$RUNNER_TEMP/evidence/elapsed.txt"
       - name: Preserve release and complete replay evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
