@@ -347,7 +347,7 @@ var routineNames = []string{"accumulation-cone-calculator.calculateAccumulationC
 type evaluation struct {
 	enteredSalary      bool
 	paymentCache       map[*object]projection.GuaranteedPayment
-	benefitWindowCache map[*object][]projection.BenefitWindow
+	benefitWindowCache map[*object]projection.SocialBenefits
 	careScheduleCache  map[*object]projection.CareSchedule
 	environment
 	shared_model_mortgagePaymentCache                    value
@@ -6057,18 +6057,8 @@ func (ctx *evaluation) shared_model_getSocialSecurityIncome(arguments ...value) 
 	_ = v_age
 	var v_entries value = readProperty(v_input, "socialSecurity")
 	_ = v_entries
-	if truth(or(!truth(v_entries), func() value { return equal(readProperty(v_entries, "length"), float64(0)) })) {
-		return float64(0)
-	}
-	windows := ctx.benefitWindows(v_input)
-	return method(v_entries, "reduce", func(arguments ...value) value {
-		var v_sum value = argument(arguments, 0)
-		_ = v_sum
-		var v_ss value = argument(arguments, 1)
-		_ = v_ss
-		if !windows[int(number(argument(arguments, 2)))].Active(number(v_age)) {
-			return v_sum
-		}
+	return ctx.benefitWindows(v_input).Annual(number(v_age), func(i int) float64 {
+		v_ss := get(v_entries, float64(i))
 		if truth(and(and(readProperty(v_ss, "earningsHistory"), func() value {
 			return greater(readProperty(readProperty(v_ss, "earningsHistory"), "length"), float64(0))
 		}), func() value { return equal(typeof(readProperty(v_ss, "birthYear")), "number") })) {
@@ -6081,18 +6071,18 @@ func (ctx *evaluation) shared_model_getSocialSecurityIncome(arguments ...value) 
 						return readProperty(v_ss, "startAge")
 					}()))}, entry{"fra", readProperty(v_ss, "fra")}))
 					_ = v_dyn
-					return completion{true, add(v_sum, mul(readProperty(v_dyn, "benefitAtClaim"), float64(12)))}
+					return completion{true, mul(readProperty(v_dyn, "benefitAtClaim"), float64(12))}
 				}
 			}, func(caught value) completion {
 				{
-					return completion{true, add(v_sum, mul(readProperty(v_ss, "monthlyAmount"), float64(12)))}
+					return completion{true, mul(readProperty(v_ss, "monthlyAmount"), float64(12))}
 				}
 			}); _completion85.returned {
-				return _completion85.result
+				return number(_completion85.result)
 			}
 		}
-		return add(v_sum, mul(readProperty(v_ss, "monthlyAmount"), float64(12)))
-	}, float64(0))
+		return number(mul(readProperty(v_ss, "monthlyAmount"), float64(12)))
+	})
 }
 
 // src/lib/shared-model.ts — getSurvivorSSIncome

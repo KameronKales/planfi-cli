@@ -135,6 +135,9 @@ func (r decisionComparison) text(first, second string) decisionText {
 	}{{"Baseline", first, r.Baseline}, {"Scenario", second, r.Scenario}} {
 		d := item.report
 		fmt.Fprintf(&b, "%s %s · %d projected months\n", item.role, item.ref, d.HorizonMonths)
+		if d.MissingSurvivorElection {
+			fmt.Fprintln(&b, "  No survivor Social Security election was supplied for a death event. Check eligibility and the intended payment.")
+		}
 		if p := d.FirstSpendingShortfall; p != nil {
 			fmt.Fprintf(&b, "  First spending shortfall $%.2f in month %d (age %.1f).\n", p.AmountUSD, p.Month, p.Age)
 		} else {

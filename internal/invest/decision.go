@@ -61,15 +61,16 @@ func (a LoanArrearsReport) writeText(w io.Writer) {
 }
 
 type DecisionReport struct {
-	LoanArrears            LoanArrearsReport           `json:"loan_arrears"`
-	HorizonMonths          int                         `json:"horizon_months"`
-	FirstSpendingShortfall *DecisionPoint              `json:"first_spending_shortfall"`
-	MinimumLiquidity       DecisionPoint               `json:"minimum_liquid_net_worth"`
-	RetirementGoalCoverage *GoalCoverage               `json:"retirement_spending_goal"`
-	OtherGoals             []engine.PlannedGoalFunding `json:"other_goals"`
-	Historical             *HistoricalDecision         `json:"historical"`
-	SmallestChange         *DecisionChange             `json:"smallest_tested_change"`
-	HistoricalUnavailable  string                      `json:"historical_unavailable,omitempty"`
+	MissingSurvivorElection bool                        `json:"missing_survivor_election,omitempty"`
+	LoanArrears             LoanArrearsReport           `json:"loan_arrears"`
+	HorizonMonths           int                         `json:"horizon_months"`
+	FirstSpendingShortfall  *DecisionPoint              `json:"first_spending_shortfall"`
+	MinimumLiquidity        DecisionPoint               `json:"minimum_liquid_net_worth"`
+	RetirementGoalCoverage  *GoalCoverage               `json:"retirement_spending_goal"`
+	OtherGoals              []engine.PlannedGoalFunding `json:"other_goals"`
+	Historical              *HistoricalDecision         `json:"historical"`
+	SmallestChange          *DecisionChange             `json:"smallest_tested_change"`
+	HistoricalUnavailable   string                      `json:"historical_unavailable,omitempty"`
 }
 
 type decisionRow struct {
@@ -134,6 +135,16 @@ func AnalyzeDecisionContext(ctx context.Context, raw json.RawMessage, h engine.H
 		return out, err
 	}
 	plan := parsed.(map[string]any)
+	members, _ := plan["earners"].([]any)
+	benefits, _ := plan["socialSecurity"].([]any)
+	events, _ := plan["lifeEvents"].([]any)
+	for _, raw := range events {
+		event := raw.(map[string]any)
+		params, _ := event["parameters"].(map[string]any)
+		if len(members) >= 2 && len(benefits) > 0 && event["type"] == "earner_death" && event["year"].(float64) < plan["years"].(float64) && params["ssSurvivorElection"] == nil && params["ssSurvivorAnnualBenefit"] == nil {
+			out.MissingSurvivorElection = true
+		}
+	}
 	out.HorizonMonths = int(math.Round(plan["years"].(float64) * 12))
 	canonical, err := planwire.FromEngine(raw)
 	if err != nil {

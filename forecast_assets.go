@@ -56,19 +56,14 @@ func forecastSpeculative(assets []forecastObject, t, cashRate float64) (held, sa
 
 type forecastIncome struct {
 	social     []forecastObject
-	windows    []projection.BenefitWindow
+	windows    projection.SocialBenefits
 	guaranteed forecastObject
 	payment    projection.GuaranteedPayment
 	care       projection.CareSchedule
 }
 
 func (v forecastIncome) ongoing(age float64, state *forecastYear) float64 {
-	total := 0.0
-	for i, s := range v.social {
-		if v.windows[i].Active(age) {
-			total += multiply(s.f("monthlyAmount"), 12)
-		}
-	}
+	total := v.windows.Annual(age, func(i int) float64 { return multiply(v.social[i].f("monthlyAmount"), 12) })
 	total += state.ongoingSurvivor
 	g := v.guaranteed
 	if g == nil {

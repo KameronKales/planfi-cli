@@ -32,6 +32,7 @@ path_names = {
     "householdRmd.accounts[].contributions[]": "RetirementContributionSchedule",
     "householdRmd.withdrawals": "RetirementWithdrawalSchedule",
     "earners[].healthCoverageBridge": "HealthCoverageBridge",
+    "lifeEvents[].parameters.ssSurvivorElection": "SurvivorElection",
     "lifeEvents[].parameters": "LifeEventParameters", "realEstate[]": "RealEstate",
     "realEstate[].mortgage": "Mortgage", "realEstate[].mortgage.refinance": "MortgageRefinance",
     "stocks.individualHoldings[]": "Holding", "accountBalances.traditionalOwners[]": "TraditionalOwner",

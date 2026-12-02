@@ -1358,16 +1358,17 @@ type LifeEvent struct {
 }
 
 type LifeEventParameters struct {
-	NewSalary               *USD     `json:"newSalary,omitempty"`
-	PartTimePercent         *float64 `json:"partTimePercent,omitempty"`
-	Duration                *float64 `json:"duration,omitempty"`
-	SpendingChange          *USD     `json:"spendingChange,omitempty"`
-	SpendingChangePercent   *float64 `json:"spendingChangePercent,omitempty"`
-	LifeInsuranceLumpSum    *USD     `json:"lifeInsuranceLumpSum,omitempty"`
-	SSSurvivorAnnualBenefit *USD     `json:"ssSurvivorAnnualBenefit,omitempty"`
-	SurvivorSpendingFactor  *float64 `json:"survivorSpendingFactor,omitempty"`
-	LTDAnnualBenefit        *USD     `json:"ltdAnnualBenefit,omitempty"`
-	LTDIsTaxable            *bool    `json:"ltdIsTaxable,omitempty"`
+	NewSalary               *USD              `json:"newSalary,omitempty"`
+	PartTimePercent         *float64          `json:"partTimePercent,omitempty"`
+	Duration                *float64          `json:"duration,omitempty"`
+	SpendingChange          *USD              `json:"spendingChange,omitempty"`
+	SpendingChangePercent   *float64          `json:"spendingChangePercent,omitempty"`
+	LifeInsuranceLumpSum    *USD              `json:"lifeInsuranceLumpSum,omitempty"`
+	SSSurvivorAnnualBenefit *USD              `json:"ssSurvivorAnnualBenefit,omitempty"`
+	SSSurvivorElection      *SurvivorElection `json:"ssSurvivorElection,omitempty"`
+	SurvivorSpendingFactor  *float64          `json:"survivorSpendingFactor,omitempty"`
+	LTDAnnualBenefit        *USD              `json:"ltdAnnualBenefit,omitempty"`
+	LTDIsTaxable            *bool             `json:"ltdIsTaxable,omitempty"`
 }
 
 type LifeEventsTypeKind string
@@ -2083,6 +2084,12 @@ const (
 	StudentLoansLoansLoanTypeKindFederal StudentLoansLoansLoanTypeKind = "federal"
 	StudentLoansLoansLoanTypeKindPrivate StudentLoansLoansLoanTypeKind = "private"
 )
+
+type SurvivorElection struct {
+	EarnerIndex        Integer `json:"earnerIndex"`
+	MonthlyEntitlement USD     `json:"monthlyEntitlement"`
+	StartAge           float64 `json:"startAge"`
+}
 
 type TaxLossHarvesting struct {
 	Enabled                   *bool        `json:"enabled,omitempty"`

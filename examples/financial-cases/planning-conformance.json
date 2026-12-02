@@ -1134,6 +1134,155 @@
           }
         }
       ]
+    },
+    {
+      "id": "survivor-election",
+      "kind": "statute",
+      "edition": "2026 US federal rules",
+      "scope": "United States, synthetic household",
+      "units": "Nominal USD, amounts compared to cents unless stated otherwise",
+      "authority": [
+        "https://www.ssa.gov/survivor/amount"
+      ],
+      "derivation": "The eligible survivor with $1,200 own monthly income and $2,400 elected total receives $2,400. The old household received $3,600.",
+      "assumptions": "Two retired earners, confirmed entitlement input at selected start age, no other assets or income.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 70,
+          "retirementAge": 70,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "48000"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "earners": [
+            {
+              "age": 70,
+              "name": "A",
+              "retirementAge": 70,
+              "annualSalary": {
+                "currency": "USD",
+                "amount": "0"
+              }
+            },
+            {
+              "age": 70,
+              "name": "B",
+              "retirementAge": 70,
+              "annualSalary": {
+                "currency": "USD",
+                "amount": "0"
+              }
+            }
+          ],
+          "socialSecurity": [
+            {
+              "earnerIndex": 0,
+              "startAge": 67,
+              "monthlyAmount": {
+                "currency": "USD",
+                "amount": "2400"
+              }
+            },
+            {
+              "earnerIndex": 1,
+              "startAge": 67,
+              "monthlyAmount": {
+                "currency": "USD",
+                "amount": "1200"
+              }
+            }
+          ],
+          "lifeEvents": [
+            {
+              "type": "earner_death",
+              "earnerIndex": 0,
+              "year": 1,
+              "parameters": {
+                "survivorSpendingFactor": 1,
+                "ssSurvivorElection": {
+                  "earnerIndex": 1,
+                  "monthlyEntitlement": {
+                    "currency": "USD",
+                    "amount": "2400"
+                  },
+                  "startAge": 70
+                }
+              }
+            }
+          ]
+        },
+        "months": 14
+      },
+      "cases": [
+        {
+          "id": "full",
+          "changes": {},
+          "expected": {
+            "/12/retirementSpending/funded/amount": "3600.00",
+            "/13/retirementSpending/funded/amount": "2400.00"
+          }
+        },
+        {
+          "id": "higher-own",
+          "changes": {
+            "/plan/lifeEvents/0/parameters/ssSurvivorElection/monthlyEntitlement/amount": "600"
+          },
+          "expected": {
+            "/12/retirementSpending/funded/amount": "3600.00",
+            "/13/retirementSpending/funded/amount": "1200.00"
+          }
+        },
+        {
+          "id": "deferred",
+          "changes": {
+            "/plan/lifeEvents/0/parameters/ssSurvivorElection/startAge": 72
+          },
+          "expected": {
+            "/12/retirementSpending/funded/amount": "3600.00",
+            "/13/retirementSpending/funded/amount": "1200.00"
+          }
+        },
+        {
+          "id": "none",
+          "changes": {
+            "/plan/lifeEvents/0/parameters/ssSurvivorElection/monthlyEntitlement/amount": "0"
+          },
+          "expected": {
+            "/12/retirementSpending/funded/amount": "3600.00",
+            "/13/retirementSpending/funded/amount": "1200.00"
+          }
+        }
+      ]
     }
   ]
 }

@@ -19,6 +19,22 @@ func resolveBenefitOwners(plan map[string]any, path string) error {
 			return invalid(childPath(path, "guaranteedIncome.earnerIndex"), "does not identify an earner in this plan")
 		}
 	}
+	events, _ := plan["lifeEvents"].([]any)
+	for i, raw := range events {
+		event := raw.(map[string]any)
+		params, _ := event["parameters"].(map[string]any)
+		if e, ok := params["ssSurvivorElection"].(map[string]any); ok {
+			field := childPath(path, fmt.Sprintf("lifeEvents[%d].parameters.ssSurvivorElection", i))
+			index := e["earnerIndex"].(float64)
+			owner := event["earnerIndex"].(float64)
+			if event["type"] != "earner_death" || owner < 0 || owner != float64(int(owner)) || owner >= float64(len(earners)) || owner == index || index >= float64(len(earners)) {
+				return invalid(field+".earnerIndex", "identify a living recipient distinct from the modeled deceased earner")
+			}
+			if _, both := params["ssSurvivorAnnualBenefit"]; both {
+				return invalid(field, "choose the full entitlement or the annual supplement")
+			}
+		}
+	}
 	benefits, _ := plan["socialSecurity"].([]any)
 	for i, item := range benefits {
 		b := item.(map[string]any)

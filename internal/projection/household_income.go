@@ -4,7 +4,49 @@ import "math"
 
 // BenefitWindow expresses the recipient's ages on the projection's common
 // age axis so both calculation paths post the same months.
-type BenefitWindow struct{ Start, End float64 }
+type BenefitWindow struct {
+	Start, End float64
+	owner      int
+}
+type survivorEntitlement struct {
+	BenefitWindow
+	annual float64
+}
+type SocialBenefits struct {
+	own       []BenefitWindow
+	survivors []survivorEntitlement
+}
+
+// Annual combines current own payments with the largest active elected floor per recipient.
+func (s SocialBenefits) Annual(age float64, ownAnnual func(int) float64) float64 {
+	total := 0.
+	var floors map[int]float64
+	for _, e := range s.survivors {
+		if e.Active(age) {
+			if floors == nil {
+				floors = make(map[int]float64)
+			}
+			floors[e.owner] = max(floors[e.owner], e.annual)
+		}
+	}
+	for i, w := range s.own {
+		if w.Active(age) {
+			amount := ownAnnual(i)
+			total += amount
+			if floor, ok := floors[w.owner]; ok {
+				floors[w.owner] = max(0, floor-amount)
+			}
+		}
+	}
+	// Use event order for stable floating-point addition.
+	for _, e := range s.survivors {
+		if amount, ok := floors[e.owner]; ok {
+			total += amount
+			delete(floors, e.owner)
+		}
+	}
+	return total
+}
 
 func (w BenefitWindow) Active(age float64) bool { return age+1e-9 >= w.Start && age+1e-9 < w.End }
 
@@ -63,7 +105,7 @@ func (p GuaranteedPayment) Fraction(householdAge, startAge float64) float64 {
 
 // BenefitWindows takes the normalized household input, which resolved each
 // multi-earner benefit to an earner index during validation.
-func BenefitWindows(plan map[string]any) []BenefitWindow {
+func BenefitWindows(plan map[string]any) SocialBenefits {
 	entries, _ := plan["socialSecurity"].([]any)
 	earners, _ := plan["earners"].([]any)
 	events, _ := plan["lifeEvents"].([]any)
@@ -81,6 +123,7 @@ func BenefitWindows(plan map[string]any) []BenefitWindow {
 		index, hasOwner := b["earnerIndex"].(float64)
 		if hasOwner {
 			earner := earners[int(index)].(map[string]any)
+			w.owner = int(index)
 			w.Start += oldest - earner["age"].(float64)
 		}
 		if hasOwner || len(earners) == 0 {
@@ -93,5 +136,24 @@ func BenefitWindows(plan map[string]any) []BenefitWindow {
 		}
 		windows[i] = w
 	}
-	return windows
+	schedule := SocialBenefits{own: windows}
+	for _, raw := range events {
+		event := raw.(map[string]any)
+		params, _ := event["parameters"].(map[string]any)
+		e, ok := params["ssSurvivorElection"].(map[string]any)
+		if !ok {
+			continue
+		}
+		recipient := int(e["earnerIndex"].(float64))
+		start := max(oldest+event["year"].(float64), oldest-earners[recipient].(map[string]any)["age"].(float64)+e["startAge"].(float64))
+		w := BenefitWindow{Start: start, End: math.Inf(1), owner: recipient}
+		for _, raw := range events {
+			death := raw.(map[string]any)
+			if death["type"] == "earner_death" && death["earnerIndex"] == float64(recipient) {
+				w.End = min(w.End, oldest+death["year"].(float64))
+			}
+		}
+		schedule.survivors = append(schedule.survivors, survivorEntitlement{w, 12 * e["monthlyEntitlement"].(float64)})
+	}
+	return schedule
 }

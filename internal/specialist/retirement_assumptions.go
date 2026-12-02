@@ -50,7 +50,7 @@ func (ctx *evaluation) guaranteedPayment(plan value) projection.GuaranteedPaymen
 	return payment
 }
 
-func (ctx *evaluation) benefitWindows(input value) []projection.BenefitWindow {
+func (ctx *evaluation) benefitWindows(input value) projection.SocialBenefits {
 	key := input.(*object)
 	if w, ok := ctx.benefitWindowCache[key]; ok {
 		return w
@@ -61,7 +61,7 @@ func (ctx *evaluation) benefitWindows(input value) []projection.BenefitWindow {
 	}
 	w := projection.BenefitWindows(data)
 	if ctx.benefitWindowCache == nil {
-		ctx.benefitWindowCache = map[*object][]projection.BenefitWindow{}
+		ctx.benefitWindowCache = map[*object]projection.SocialBenefits{}
 	}
 	ctx.benefitWindowCache[key] = w
 	return w
