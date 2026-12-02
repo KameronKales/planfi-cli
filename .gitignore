@@ -59,3 +59,4 @@ __pycache__/
 !/examples/household-benefits.json
 !/examples/social-security-tax.json
 !/examples/medicare-premium-lookback.json
+!/examples/workplace-state-move.json

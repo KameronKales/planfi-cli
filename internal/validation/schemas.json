@@ -989,7 +989,7 @@
 {"kind":"optional","inner":986},
 {"kind":"object","fields":[["id",114],["ownerId",114],["kind",978],["employer",943],["birthDate",114],["retirementDate",943],["openingBalance",12],["annualReturn",936],["employment",980],["separationYear",981],["stillWorkingDeferral",205],["moreThanFivePercentOwner",205],["allowInService",205],["compensation",31],["hsaCoverage",983],["eligibleMonths",985],["events",987]]},
 {"kind":"array","inner":988},
-{"kind":"object","fields":[["firstCalendarYear",935],["ordinaryMarginalRate",159],["accounts",989]]},
+{"kind":"object","fields":[["firstCalendarYear",935],["ordinaryMarginalRate",159],["accounts",989],["stateTax",1016]]},
 {"kind":"optional","inner":990},
 {"kind":"object","fields":[["annualTaxExemptInterest",12],["withholdingRate",63]]},
 {"kind":"optional","inner":992},
@@ -1008,5 +1008,12 @@
 {"kind":"optional","inner":1005},
 {"kind":"object","fields":[["people",1000],["historicalIncome",1002],["additionalIncome",1004],["futureTable",1006]]},
 {"kind":"optional","inner":1007},
-{"kind":"array","inner":937}
+{"kind":"array","inner":937},
+{"kind":"enum","values":["MA","FL"]},
+{"kind":"object","fields":[["date",114],["to",1010]]},
+{"kind":"optional","inner":1011},
+{"kind":"array","inner":114},
+{"kind":"enum","values":["zero_basis_exemptions_used_below_surtax"]},
+{"kind":"object","fields":[["openingState",1010],["move",1012],["privatePretax401kIds",1013],["assumptions",1014]]},
+{"kind":"optional","inner":1015}
 ]}

@@ -222,6 +222,9 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		return nil, fmt.Errorf("invalid plan: %w", err)
 	}
 	in := forecastObject(normalized.(map[string]any))
+	if in.obj("householdBenefits").obj("stateTax") != nil && ((monthly && months > 12) || (!monthly && in.f("years") > 1)) {
+		return nil, &validation.Error{Path: "householdBenefits.stateTax", Message: "2026 workplace resident-state tax covers only the first 12 forecast months; shorten the projection or omit the election"}
+	}
 	if !fastForecastInput(in) {
 		market := history.specialistMarket(ctx)
 		var purchases *projection.Purchases

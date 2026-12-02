@@ -29,6 +29,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   forecast          Project a supplied plan, without a household database.
                     For Medicare income-related premiums, supply householdRmd.medicareSurcharges.
+                    For part-year MA/FL private 401(k) payments, supply householdBenefits.stateTax.
   compare-plans     Compare two supplied plans, including historical decision analysis.
   list-investment-accounts    List household accounts and balances by custodian.
   get-investment-account      Read one account and its holdings by ID or name.

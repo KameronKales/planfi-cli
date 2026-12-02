@@ -1,6 +1,8 @@
 package specialist
 
 type benefitMonth struct {
+	stateElected        bool
+	payments            []statePayment
 	accounts            []benefitRow
 	balance, cashChange float64
 }
@@ -12,6 +14,7 @@ type benefitRow struct {
 
 // Each closing balance is a snapshot. Flows cover the requested month or year.
 func (r benefitMonth) writeForecast(row *object, period []benefitMonth) {
+	writeWorkplaceStateTaxes(row, period)
 	out := arrayOf()
 	var benefitTax float64
 	for i, closing := range r.accounts {

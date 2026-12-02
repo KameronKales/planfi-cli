@@ -33,6 +33,8 @@ path_names = {
     "householdRmd.medicareSurcharges.people[].partD": "MedicareCoverageMonths",
     "householdRmd.medicareSurcharges.historicalIncome[]": "MedicareHistoricalIncome",
     "householdRmd.medicareSurcharges.additionalIncome[]": "MedicareAdditionalIncome",
+    "householdBenefits.stateTax": "WorkplaceStateTaxElection",
+    "householdBenefits.stateTax.move": "WorkplaceResidencyMove",
     "householdBenefits.accounts[]": "BenefitAccount",
     "householdBenefits.accounts[].kind": "BenefitAccountKind",
     "householdBenefits.accounts[].employment": "WorkplaceEmployment",
@@ -63,7 +65,7 @@ path_names = {
     "taxLots.recentPurchases[]": "RecentPurchase",
 }
 enum_names = {names["FilingStatusSchema"]: "FilingStatus"}
-enum_field_names = {"postDivorceFilingStatus": "PostDivorceFilingStatus", "incomeBasis": "IncomeBasis"}
+enum_field_names = {"openingState": "WorkplaceResidenceState", "postDivorceFilingStatus": "PostDivorceFilingStatus", "incomeBasis": "IncomeBasis"}
 # These evidence fields are written by the household, outside the engine schema.
 extra_fields = {
     "stocks": [("statement", "*BrokerageStatement"), ("budgetTransferAsOf", "*string")],
