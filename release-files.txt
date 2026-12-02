@@ -138,6 +138,8 @@ examples/household-rmd.json
 examples/roth-posting.json
 examples/medicare-premium-lookback.json
 examples/baseline-income-tax.json
+examples/personal-return-control.json
+examples/personal-return-deposit.json
 examples/rebalance-inventory.json
 examples/investment-account.json
 examples/investment-target.json
@@ -328,6 +330,8 @@ planning/household_benefits_test.go
 planning/inventory.go
 planning/inventory_rebalance.go
 planning/inventory_rebalance_test.go
+planning/personal_return.go
+planning/personal_return_test.go
 planning/portfolio_performance.go
 planning/portfolio_performance_test.go
 planning/inventory_forecast.go
@@ -370,3 +374,10 @@ examples/withdrawal-order.json
 internal/specialist/social_security_tax.go
 internal/specialist/withdrawal_order.go
 scripts/check-withdrawal-order-reference.py
+docs/card-register.md
+examples/card-register.json
+examples/card-register-60.json
+cmd/planfi/card_register_test.go
+planning/card_liability.go
+examples/benchmarks/gnucash/card-observed.json
+examples/benchmarks/gnucash/card-register.py

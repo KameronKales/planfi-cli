@@ -65,7 +65,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.InventoryRebalanceRequest, planning.InventoryRebalanceResult]("rebalance-with-accounts", "Preview an allocation and account-specific trades using selected statement revisions.", "read"),
 	operation[investmentAccountLookup, []planning.InvestmentAccountDetail]("investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"),
 	operation[planning.InvestmentFlow, planning.InvestmentFlow]("save-investment-flow", "Record one actual deposit, withdrawal or owned-account transfer by stable ID.", "write"),
-	operation[planning.PortfolioPerformanceRequest, planning.PortfolioPerformanceResult]("portfolio-performance", "Measure account and household investment gain and cumulative time-weighted return from dated statements.", "read"),
+	operation[planning.PortfolioPerformanceRequest, planning.PortfolioPerformanceResult]("portfolio-performance", "Measure gain, cumulative time-weighted and annualized personal returns from statements and flows.", "read"),
 	operation[planning.InventoryForecastRequest, planning.InventoryForecastResult]("forecast-with-accounts", "Preview a saved scenario with selected statements. Copy sourceVersion to expectedSourceVersion to accept the reviewed sources.", "read"),
 	operation[investmentAccountLookup, planning.InvestmentAccountDetail]("get-investment-account", "Open one household account by stable ID or exact display name.", "read"),
 	operation[planning.InvestmentAccountFilter, planning.InvestmentInventory]("list-investment-accounts", "List matching household accounts and their balances by institution.", "read"),

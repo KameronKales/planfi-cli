@@ -470,7 +470,20 @@ planfi invest accounts performance period.json
 
 For the period request, supply `{"accountIds":["birch"],"from":"2025-12-31","through":"2026-02-28"}`. An account opens with $1,000, closes January at $1,100, receives $500 on February 1 and closes February at $1,760. Investment gain is $1,760 − $1,000 − $500 = $260. Linking January's 10% and February's 10% gives a cumulative 21%. Moves between selected accounts cancel for the household and remain visible for each account.
 
-The reporting interval begins after the opening statement close and includes the ending close. Deposits and owned-account transfers occur at the opening of their posted date, external withdrawals at close. Exact returns require the preceding close for an opening flow and the same-day close for a closing withdrawal, for every account in the selection. The result explains missing valuations or nonpositive invested capital. Dollar gain remains measurable when both endpoint values and flows are known.
+The reporting interval begins after the opening statement close and includes the ending close. Deposits and owned-account transfers occur at the opening of their posted date, external withdrawals at close. Exact time-weighted returns require the preceding close for an opening flow and the same-day close for a closing withdrawal, for every account in the selection. The result explains missing valuations or nonpositive invested capital. Dollar gain remains measurable when both endpoint values and flows are known.
+
+### What did my invested dollars earn?
+
+`planfi invest accounts performance` reports `annualizedMoneyWeightedReturn` alongside cumulative `timeWeightedReturn`. With a $1,000 opening balance on December 31, 2025 and $1,500 on June 30, 2026, consider the two December 31, 2026 outcomes below. Both have the same investment performance.
+
+| July 1 deposit | December close | Dollar gain | Cumulative time-weighted | Annualized personal |
+| ---: | ---: | ---: | ---: | ---: |
+| $9,000 | $8,400 | −$1,600 | +20% | −27.2592% |
+| $0 | $1,200 | +$200 | +20% | +20% |
+
+Personal return solves for the annual rate that grows each dated deposit and the opening capital to the closing value plus withdrawals, using actual calendar days divided by 365. The $9,000 was invested for 183 days. Each report describes the selected accounts, with their internal transfers canceling. This measure needs both endpoint valuations and the external cash movements. It can still be available when an intermediate statement required for time-weighted reporting is missing. Use `examples/personal-return-deposit.json` and `examples/personal-return-control.json` with the same saved-account commands above.
+
+In Go, read `InvestmentPerformance.AnnualizedMoneyWeightedReturn` as an optional decimal rate. The matching JSON field is `annualizedMoneyWeightedReturn`. `moneyWeightedUnavailable` explains absent capital, no solution, multiple solutions, or a series whose unique rate cannot be certified numerically. A complete unrecovered loss returns −100%. Results round to eight decimal places where representable, retaining the distinction from a complete loss. The solver declines near-tangent solutions and series requiring more than 64 levels of sign-change isolation. [Portfolio Performance money-weighted return methodology](https://help.portfolio-performance.info/en/concepts/performance/money-weighted/)
 
 
 ### Fund remaining retirement spending from named IRAs
@@ -504,3 +517,5 @@ On a development CLI, run `planfi --json ops forecast examples/workplace-state-m
 Opt in under `householdBenefits.stateTax`. Identify the opening domicile, optional effective move date and destination, and the private, fully pretax 401(k) account IDs belonging to the household members who share that domicile. The `zero_basis_exemptions_used_below_surtax` election confirms that state basis is zero, the household’s other income absorbs all MA exemptions and deductions, and the total stays within the 5% income band. Use a one-year 2026 projection. In Go, `MonthBalance.WorkplaceStateTax` gives each period’s resident distributions, taxable amounts and liability by state. Each payment records the account and month-end date. A move on the last day of a month takes effect before that month’s payout. Do not enter the same payouts in another state-tax cash model.
 
 The estimate covers incremental 2026 state tax on the selected private qualified plan distributions. Enter actual domicile changes for all selected people. Government or military pensions, IRA or Roth distributions, after-tax contributions, credits, the Massachusetts surtax, another state and a full part-year tax return need separate treatment. [Massachusetts pensions and residency at distribution](https://www.mass.gov/info-details/tax-treatment-of-pensions) · [Massachusetts 2026 tax rates](https://www.mass.gov/info-details/tax-rates) · [Federal nonresident pension rule](https://uscode.house.gov/us/usc/t4/s114/) · [Florida individual income tax](https://floridarevenue.com/faq/Pages/FAQDetails.aspx?FAQID=1466)
+
+A saved scenario can use [reconciled credit-card liabilities](card-register.md) with Budget cash for its opening net worth. Select each card explicitly using the matching statement date.

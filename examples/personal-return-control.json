@@ -1,0 +1,80 @@
+{
+  "setup": [
+    {
+      "operation": "save-investment-account",
+      "input": {
+        "account": {
+          "id": "cedar",
+          "name": "Cedar brokerage",
+          "kind": "brokerage",
+          "owners": [
+            "Rowan"
+          ],
+          "institution": "Pine Custody",
+          "asOf": "2025-12-31",
+          "balance": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        "revision": 0
+      }
+    },
+    {
+      "operation": "save-investment-account",
+      "input": {
+        "account": {
+          "id": "cedar",
+          "name": "Cedar brokerage",
+          "kind": "brokerage",
+          "owners": [
+            "Rowan"
+          ],
+          "institution": "Pine Custody",
+          "asOf": "2026-06-30",
+          "balance": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "1500.00"
+            }
+          }
+        },
+        "revision": 1
+      }
+    },
+    {
+      "operation": "save-investment-account",
+      "input": {
+        "account": {
+          "id": "cedar",
+          "name": "Cedar brokerage",
+          "kind": "brokerage",
+          "owners": [
+            "Rowan"
+          ],
+          "institution": "Pine Custody",
+          "asOf": "2026-12-31",
+          "balance": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "1200.00"
+            }
+          }
+        },
+        "revision": 2
+      }
+    }
+  ],
+  "request": {
+    "accountIds": [
+      "cedar"
+    ],
+    "from": "2025-12-31",
+    "through": "2026-12-31"
+  }
+}
