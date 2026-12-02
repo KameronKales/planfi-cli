@@ -41,6 +41,7 @@ type ordinaryIncomeMonth struct {
 }
 
 type iraMonth struct {
+	ss                                                                                       socialSecurityMonth
 	income                                                                                   ordinaryIncomeMonth
 	roth                                                                                     []rothBalance
 	converted, unconverted, conversionTax, conversionExempt, rothTotal                       float64
@@ -220,8 +221,12 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 	var policy seniorTax
 	var ordinary, baseTax, annualNet, annualWithheld float64
 	var incomeBasis string
+	var grossOrdinary float64
+	var ssYear socialSecurityTaxYear
 	tax := func(distributions float64) float64 {
-		return number(call(ctx.federal_tax_federalTax, math.Max(0, ordinary+distributions-policy.deduction(distributions)), status))
+		_, ssTaxable := ssYear.taxable(grossOrdinary+distributions, status)
+		added := distributions + ssTaxable
+		return number(call(ctx.federal_tax_federalTax, math.Max(0, ordinary+added-policy.deduction(added)), status))
 	}
 	var distributedYTD, taxYTD, rmdCredit float64
 	for m := 1; m <= months; m++ {
@@ -260,6 +265,8 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 				}
 				annualNet = quotedCents(gross - annualWithheld)
 			}
+			grossOrdinary = gross
+			ssYear = ctx.socialSecurityTaxYear(plan, get(funding, "socialSecurityTax"), yearIndex)
 			ordinary = gross - number(get(federal_tax_STANDARD_DEDUCTION_2026, status))
 			policy = ctx.seniorPolicy(filers, status, year, gross)
 			if m == 1 {
@@ -269,6 +276,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 			distributedYTD, taxYTD, rmdCredit = 0, 0, 0
 		}
 		if incomeBasis != "" {
+			row.ss = ssYear.months[month-1]
 			row.income.basis = incomeBasis
 			row.income.net = installment(annualNet, month)
 			row.income.withheld = installment(annualWithheld, month)
@@ -278,7 +286,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 			}
 			if month == 12 {
 				row.income.liability = quotedCents(baseTax)
-				row.income.settlement = quotedCents(baseTax - annualWithheld)
+				row.income.settlement = quotedCents(baseTax - annualWithheld - ssYear.withheld)
 			}
 		}
 		row.taxTreatment = policy.treatment
@@ -431,6 +439,9 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 					taxYTD = total
 				}
 			}
+			if flow.ss.elected {
+				flow.ss.provisional, flow.ss.taxable = ssYear.taxable(grossOrdinary+distributedYTD, status)
+			}
 		}
 	}
 	return rows[:requestedMonths+1]
@@ -562,6 +573,18 @@ func (r iraMonth) writeForecast(row *object, period []iraMonth) {
 		set(numeric, "incomeSettlementPaid", quotedCents(paid))
 		set(numeric, "incomeRefund", quotedCents(refund))
 		set(numeric, "incomeTaxUnpaid", r.income.unpaid)
+		if r.ss.elected {
+			var grossSS, withheldSS float64
+			for _, m := range period {
+				grossSS += m.ss.gross
+				withheldSS += m.ss.withheld
+			}
+			set(numeric, "ssGrossBenefits", quotedCents(grossSS))
+			set(numeric, "ssWithholding", quotedCents(withheldSS))
+			set(numeric, "ssAnnualBenefits", r.ss.annualBenefits)
+			set(numeric, "ssProvisionalIncome", r.ss.provisional)
+			set(numeric, "ssTaxableBenefits", r.ss.taxable)
+		}
 	}
 	set(numeric, "rmdCalendarYear", float64(r.calendarYear))
 	set(numeric, "rmdAccountBalance", r.balance)
@@ -649,8 +672,8 @@ func (r iraMonth) writeForecast(row *object, period []iraMonth) {
 // Apply distributed cash to consumption, including spending previously capped by
 // the withdrawal policy, before drawing on brokerage or depositing the excess.
 func (r *iraMonth) fund(withdrawal, gap float64) (float64, float64) {
-	if r.income.net > 0 {
-		r.income.usedForSpending = min(r.income.net, max(0, withdrawal+gap))
+	if net := r.income.net + r.ss.net(); net > 0 {
+		r.income.usedForSpending = min(net, max(0, withdrawal+gap))
 		fromGapIncome := min(r.income.usedForSpending, gap)
 		gap -= fromGapIncome
 		withdrawal = max(0, withdrawal-(r.income.usedForSpending-fromGapIncome))

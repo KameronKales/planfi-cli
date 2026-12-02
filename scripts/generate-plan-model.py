@@ -37,6 +37,8 @@ path_names = {
     "householdRmd.annualTaxAssumptions[].seniorDeductions": "SeniorDeductions",
     "householdRmd.incomeTaxFunding": "IncomeTaxFunding",
     "householdRmd.annualTaxAssumptions[].incomeTaxFunding": "IncomeTaxFunding",
+    "householdRmd.incomeTaxFunding.socialSecurityTax": "SocialSecurityTaxElection",
+    "householdRmd.annualTaxAssumptions[].incomeTaxFunding.socialSecurityTax": "SocialSecurityTaxElection",
     "householdRmd.accounts[]": "HouseholdIRA",
     "householdRmd.rothAccounts[]": "HouseholdRothIRA",
     "householdRmd.conversions[]": "HouseholdRothConversion",
