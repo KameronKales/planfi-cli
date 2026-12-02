@@ -13469,7 +13469,15 @@ func (ctx *evaluation) bond_ladder_analyzeBondLadder(arguments ...value) value {
 		return float64(0)
 	}()
 	_ = v_realCoveredPct
-	var v_coverage value = objectOf(entry{"yearsFloored", v_years}, entry{"realCoveredPct", v_realCoveredPct}, entry{"nominalCoveredPct", float64(1)}, entry{"annualRealFloor", readProperty(v_spend, float64(0))})
+	annualRealFloor := number(readProperty(v_spend, 0.0))
+	for _, rung := range elements(v_rungs) {
+		if !truth(get(rung, "realCoverageGuaranteed")) {
+			annualRealFloor = 0
+			break
+		}
+		annualRealFloor = min(annualRealFloor, number(get(rung, "desiredSpend")))
+	}
+	var v_coverage value = objectOf(entry{"firstYearPlannedSpend", readProperty(v_spend, 0.0)}, entry{"yearsFloored", v_years}, entry{"realCoveredPct", v_realCoveredPct}, entry{"nominalCoveredPct", float64(1)}, entry{"annualRealFloor", annualRealFloor})
 	_ = v_coverage
 	var v_inflationErosion value = undefined
 	_ = v_inflationErosion
