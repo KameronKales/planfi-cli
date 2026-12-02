@@ -28,6 +28,8 @@ object_names = {
 # These anonymous schema objects have useful domain names.
 path_names = {
     "householdRmd.annualTaxAssumptions[]": "DistributionTaxYear",
+    "householdRmd.seniorDeductions": "SeniorDeductions",
+    "householdRmd.annualTaxAssumptions[].seniorDeductions": "SeniorDeductions",
     "householdRmd.accounts[]": "HouseholdIRA",
     "householdRmd.accounts[].contributions[]": "RetirementContributionSchedule",
     "householdRmd.withdrawals": "RetirementWithdrawalSchedule",

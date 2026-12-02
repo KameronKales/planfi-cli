@@ -24,6 +24,7 @@ type iraAccountMonth struct {
 }
 
 type iraMonth struct {
+	taxTreatment                                                                             string
 	calendarYear                                                                             int
 	accounts                                                                                 []iraAccountMonth
 	balance, employee, employer, gross, grossToday, voluntary, unmet, tax, spending, deposit float64
@@ -49,6 +50,54 @@ func quotedCents(amount float64) float64 { return math.Round(amount*100) / 100 }
 // monthly installments post exactly the specified annual amount to the cent.
 func installment(annual float64, month int) float64 {
 	return quotedCents(quotedCents(annual*float64(month)/12) - quotedCents(annual*float64(month-1)/12))
+}
+
+type seniorTax struct {
+	treatment                                  string
+	eligible                                   int
+	aged, enhanced, threshold, rate, otherMAGI float64
+}
+
+// The ordinary brackets and age-based standard deduction use the fixed 2026 edition.
+// Eligibility and expiration of the temporary deduction follow the payment tax year.
+func (ctx *evaluation) seniorPolicy(input, status value, year int, income float64) seniorTax {
+	policy := seniorTax{treatment: "base_only_2026"}
+	if nullish(input) {
+		return policy
+	}
+	policy.treatment = "age_aware_2026"
+	cutoff := fmt.Sprintf("%04d-01-01", year-64) // Age is attained the day before the birthday.
+	for _, date := range elements(get(input, "taxpayerBirthDates")) {
+		if text(date) <= cutoff {
+			policy.eligible++
+		}
+	}
+	if policy.eligible == 0 {
+		return policy
+	}
+	qualifier := "single"
+	if status == "married_joint" {
+		qualifier = "mfj"
+	}
+	figure := func(name string, q value) float64 {
+		return number(get(ctx.tax_figures_getTaxFigure(name, float64(2026), q), "value"))
+	}
+	policy.aged = figure("additional_aged_standard_deduction", qualifier)
+	if year >= 2025 && year <= 2028 {
+		policy.enhanced = figure("enhanced_senior_deduction", undefined)
+		policy.rate = figure("senior_deduction_phaseout_rate", undefined)
+		policy.threshold = figure("senior_deduction_phaseout_start", qualifier)
+		policy.otherMAGI = income
+		if v := get(input, "otherMagi"); !nullish(v) {
+			policy.otherMAGI = number(v)
+		}
+	}
+	return policy
+}
+
+func (s seniorTax) deduction(distributed float64) float64 {
+	reduction := s.rate * max(0, s.otherMAGI+distributed-s.threshold)
+	return float64(s.eligible) * (s.aged + max(0, s.enhanced-reduction))
 }
 
 func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
@@ -115,9 +164,10 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 		assumptions[int(number(get(item, "year")))] = item
 	}
 	var status value
+	var policy seniorTax
 	var ordinary, baseTax float64
 	tax := func(distributions float64) float64 {
-		return number(call(ctx.federal_tax_federalTax, math.Max(0, ordinary+distributions), status))
+		return number(call(ctx.federal_tax_federalTax, math.Max(0, ordinary+distributions-policy.deduction(distributions)), status))
 	}
 	var distributedYTD, taxYTD, rmdCredit float64
 	for m := 1; m <= months; m++ {
@@ -130,7 +180,11 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 		if month == 1 {
 			status = get(cfg, "filingStatus")
 			other := get(cfg, "otherOrdinaryIncome")
+			filers := get(cfg, "seniorDeductions")
 			if override, ok := assumptions[year]; ok {
+				if v := get(override, "seniorDeductions"); !nullish(v) {
+					filers = v
+				}
 				if s := get(override, "filingStatus"); !nullish(s) {
 					status = s
 				}
@@ -139,9 +193,14 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 				}
 			}
 			ordinary = number(other) - number(get(federal_tax_STANDARD_DEDUCTION_2026, status))
+			policy = ctx.seniorPolicy(filers, status, year, number(other))
+			if m == 1 {
+				rows[0].taxTreatment = policy.treatment
+			}
 			baseTax = tax(0)
 			distributedYTD, taxYTD, rmdCredit = 0, 0, 0
 		}
+		row.taxTreatment = policy.treatment
 		row.accounts = make([]iraAccountMonth, len(accounts))
 		for i := range accounts {
 			a := &accounts[i]
@@ -292,6 +351,7 @@ func (r *iraMonth) drawProRata(accounts []iraAccount, target float64) {
 }
 
 func (r iraMonth) writeForecast(row *object, period []iraMonth) {
+	set(row, "rmdTaxTreatment", r.taxTreatment)
 	numeric := get(row, "_num").(*object)
 	set(numeric, "rmdCalendarYear", float64(r.calendarYear))
 	set(numeric, "rmdAccountBalance", r.balance)

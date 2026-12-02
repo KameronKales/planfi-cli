@@ -363,3 +363,63 @@ func TestFirstRMDDeferral(t *testing.T) {
 		t.Fatal(ptr, err)
 	}
 }
+
+func TestSeniorIRATaxForecastAndReplay(t *testing.T) {
+	raw, err := os.ReadFile("../../examples/household-rmd.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p planning.Plan
+	if err = json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	p.HouseholdRMD.OtherOrdinaryIncome = planning.USDFromCents(6000000)
+	p.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{TaxpayerBirthDates: []string{"1953-06-15"}}
+	joint := planning.FilingStatusMarriedJoint
+	p.HouseholdRMD.AnnualTaxAssumptions = []planning.DistributionTaxYear{{Year: 2027, FilingStatus: &joint, OtherOrdinaryIncome: new(planning.USDFromCents(15000000)), SeniorDeductions: &planning.SeniorDeductions{TaxpayerBirthDates: []string{"1953-06-15", "1954-09-01"}}}}
+	rows := lifecycleForecast(t, p, 13)
+	for _, tc := range []struct {
+		month int
+		cents int64
+	}{{0, 0}, {1, 120000}, {13, 246400}} {
+		row := rows[tc.month].RMD
+		if row.TaxTreatment != "age_aware_2026" || row.FederalTax.Cents() != tc.cents {
+			t.Fatal(tc.month, row)
+		}
+	}
+	h, err := planning.Open(t.Context(), t.TempDir()+"/senior.sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if err = h.CreateScenario(t.Context(), "senior", p); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := h.ForecastWithReceipt(t.Context(), "senior", 13)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt.TaxRulesVersion != "2026.3" {
+		t.Fatal(receipt.TaxRulesVersion)
+	}
+	replay, err := planning.ReplayForecast(t.Context(), receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range rows {
+		if !rows[i].Equal(replay[i]) || !rows[i].Equal(receipt.Rows[i]) {
+			t.Fatal("receipt mismatch in month", i)
+		}
+	}
+	p.HouseholdRMD.AnnualTaxAssumptions[0].SeniorDeductions = nil
+	_, err = planning.Forecast(t.Context(), p, 1)
+	if ptr, _ := planning.InputPointer(err); ptr != "/householdRmd/annualTaxAssumptions/0/seniorDeductions/taxpayerBirthDates" {
+		t.Fatal(ptr, err)
+	}
+	p.HouseholdRMD.AnnualTaxAssumptions = nil
+	p.HouseholdRMD.SeniorDeductions.TaxpayerBirthDates = []string{"1953-02-29"}
+	_, err = planning.Forecast(t.Context(), p, 1)
+	if ptr, _ := planning.InputPointer(err); ptr != "/householdRmd/seniorDeductions/taxpayerBirthDates/0" {
+		t.Fatal(ptr, err)
+	}
+}

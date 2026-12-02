@@ -36,12 +36,40 @@ def check_rmd_bracket(group):
           f"{taxable[0]:.2f} to {taxable[1]:.2f}, incremental tax {delta:.2f}")
 
 
+def check_senior_units(group):
+    """Compare ordinary tax before and after a distribution using unmodified policy."""
+    cases = [case for case in group["cases"] if "reference" in case]
+    units = []
+    for case in cases:
+        ref = case["reference"]
+        ages, wages = ref["ages"], ref["wages"]
+        for ira in (0, 10000):
+            units.append(dict(RECID=len(units)+1, MARS=len(ages), XTOT=len(ages),
+                              age_head=ages[0], age_spouse=ages[1] if len(ages)==2 else 0,
+                              e00200=wages, e00200p=wages, e01400=ira))
+    records = Records(data=pd.DataFrame(units), start_year=2026, gfactors=None,
+                      weights=None, adjust_ratios=None)
+    model = Calculator(policy=Policy(), records=records)
+    model.advance_to_year(2026)
+    model.calc_all()
+    tax = model.array("iitax")
+    taxable = model.array("c04800")
+    for i, case in enumerate(cases):
+        delta = round(tax[2*i+1] - tax[2*i], 2)
+        expected = float(case["expected"]["/1/rmd/federalTax/amount"])
+        if delta != expected:
+            raise ValueError(f"{case['id']}: independent tax difference {delta}, expected {expected}")
+        print(f"PASS {case['id']}: unmodified 2026 taxable income {taxable[2*i]:.2f} "
+              f"to {taxable[2*i+1]:.2f}, tax difference {delta:.2f}")
+
+
 def main():
     if version("taxcalc") != "6.8.5":
         raise SystemExit("Install taxcalc==6.8.5 to reproduce this reference edition")
     suite = Path(__file__).resolve().parents[1] / "examples/financial-cases/planning-conformance.json"
     groups = {g["id"]: g for g in json.loads(suite.read_text())["groups"]}
     check_rmd_bracket(groups["rmd"])
+    check_senior_units(groups["senior-distribution-tax"])
     group = groups["gains"]
     year = group["input"]["taxYear"]
     records = []
