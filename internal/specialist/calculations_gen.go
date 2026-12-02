@@ -17076,9 +17076,9 @@ func (ctx *evaluation) inherited_ira_runStrategy(arguments ...value) value {
 				_ = v_divisor
 				v_requiredRmd = func() value {
 					if truth(greater(v_divisor, float64(0))) {
-						return div(v_beginningBalance, v_divisor)
+						return quotedCents(number(v_remaining) / number(v_divisor))
 					}
-					return v_beginningBalance
+					return v_remaining
 				}()
 			}
 			var v_withdrawal value = undefined
@@ -17096,7 +17096,7 @@ func (ctx *evaluation) inherited_ira_runStrategy(arguments ...value) value {
 			_ = v_endingBalance
 			v_totalFederalTax = add(v_totalFederalTax, add(add(readProperty(v_tax, "federalTax"), readProperty(v_tax, "niit")), readProperty(v_tax, "irmaaSurcharge")))
 			v_totalWithdrawn = add(v_totalWithdrawn, v_withdrawal)
-			_ = method(v_schedule, "push", objectOf(entry{"year", v_year}, entry{"age", v_age}, entry{"beginningBalance", v_beginningBalance}, entry{"requiredRmd", v_requiredRmd}, entry{"withdrawal", v_withdrawal}, entry{"ordinaryTaxableIncome", func() value {
+			_ = method(v_schedule, "push", objectOf(entry{"year", v_year}, entry{"age", v_age}, entry{"priorDecemberBalance", v_remaining}, entry{"beginningBalance", v_beginningBalance}, entry{"unmetRmd", max(0, quotedCents(number(v_requiredRmd)-number(v_withdrawal)))}, entry{"requiredRmd", v_requiredRmd}, entry{"withdrawal", v_withdrawal}, entry{"ordinaryTaxableIncome", func() value {
 				if truth(equal(readProperty(v_opts, "accountType"), "roth")) {
 					return float64(0)
 				}

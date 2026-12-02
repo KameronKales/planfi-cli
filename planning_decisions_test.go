@@ -23,3 +23,14 @@ func TestPriorTaxCoverage(t *testing.T) {
 		}
 	}
 }
+
+func TestInheritedMinimumWithEmptyAccount(t *testing.T) {
+	r, err := (History{}).Calculate("inherited-ira", json.RawMessage(`{"accountType":"traditional","balance":316000,"beneficiaryAge":55,"filingStatus":"single","otherTaxableIncome":0,"ownerReachedRBD":true,"growthRate":-1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := r.(map[string]any)["lumpYear10"].(map[string]any)["schedule"].([]any)[0].(map[string]any)
+	if first["requiredRmd"] != 10000. || first["withdrawal"] != 0. || first["unmetRmd"] != 10000. {
+		t.Fatal(first)
+	}
+}

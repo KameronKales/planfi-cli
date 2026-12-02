@@ -786,6 +786,105 @@
           }
         }
       ]
+    },
+    {
+      "id": "inherited-minimum",
+      "kind": "statute",
+      "edition": "2026 US federal rules",
+      "scope": "United States, synthetic household",
+      "units": "Nominal USD, amounts compared to cents unless stated otherwise",
+      "authority": [
+        "https://www.irs.gov/publications/p590b (Table I and balance measurement date)"
+      ],
+      "derivation": "$316,000 / 31.6 = $10,000. After a 10% loss and minimum withdrawal, $274,400 / 30.6 = $8,967.32.",
+      "assumptions": "Nonspouse designated beneficiary age 55 in first distribution year, 10-year rule, owner past required beginning date unless indicated.",
+      "command": [
+        "invest",
+        "calculate",
+        "inherited-ira",
+        "-"
+      ],
+      "input": {
+        "accountType": "traditional",
+        "ownerReachedRBD": true,
+        "balance": 316000,
+        "beneficiaryAge": 55,
+        "filingStatus": "single",
+        "otherTaxableIncome": 0,
+        "taxYear": 2026,
+        "growthRate": -0.1
+      },
+      "cases": [
+        {
+          "id": "loss",
+          "changes": {
+            "/growthRate": -0.1
+          },
+          "expected": {
+            "/lumpYear10/schedule/0/requiredRmd": 10000,
+            "/lumpYear10/schedule/0/withdrawal": 10000,
+            "/lumpYear10/schedule/0/unmetRmd": 0,
+            "/lumpYear10/schedule/9/endingBalance": 0,
+            "/evenSpread/schedule/0/requiredRmd": 10000,
+            "/bracketFill/schedule/0/requiredRmd": 10000,
+            "/lumpYear10/schedule/1/priorDecemberBalance": 274400,
+            "/lumpYear10/schedule/1/requiredRmd": 8967.32
+          }
+        },
+        {
+          "id": "flat",
+          "changes": {
+            "/growthRate": 0
+          },
+          "expected": {
+            "/lumpYear10/schedule/0/requiredRmd": 10000,
+            "/lumpYear10/schedule/0/withdrawal": 10000,
+            "/lumpYear10/schedule/0/unmetRmd": 0,
+            "/lumpYear10/schedule/9/endingBalance": 0,
+            "/evenSpread/schedule/0/requiredRmd": 10000,
+            "/bracketFill/schedule/0/requiredRmd": 10000
+          }
+        },
+        {
+          "id": "gain",
+          "changes": {
+            "/growthRate": 0.1
+          },
+          "expected": {
+            "/lumpYear10/schedule/0/requiredRmd": 10000,
+            "/lumpYear10/schedule/0/withdrawal": 10000,
+            "/lumpYear10/schedule/0/unmetRmd": 0,
+            "/lumpYear10/schedule/9/endingBalance": 0,
+            "/evenSpread/schedule/0/requiredRmd": 10000,
+            "/bracketFill/schedule/0/requiredRmd": 10000
+          }
+        },
+        {
+          "id": "exhausted",
+          "changes": {
+            "/growthRate": -1
+          },
+          "expected": {
+            "/lumpYear10/schedule/0/requiredRmd": 10000,
+            "/lumpYear10/schedule/0/withdrawal": 0,
+            "/lumpYear10/schedule/0/unmetRmd": 10000,
+            "/lumpYear10/schedule/9/endingBalance": 0,
+            "/evenSpread/schedule/0/requiredRmd": 10000,
+            "/bracketFill/schedule/0/requiredRmd": 10000
+          }
+        },
+        {
+          "id": "before-rbd",
+          "changes": {
+            "/ownerReachedRBD": false
+          },
+          "expected": {
+            "/lumpYear10/schedule/0/requiredRmd": 0,
+            "/lumpYear10/schedule/0/withdrawal": 0,
+            "/lumpYear10/schedule/9/endingBalance": 0
+          }
+        }
+      ]
     }
   ]
 }

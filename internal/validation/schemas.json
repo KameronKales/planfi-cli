@@ -654,7 +654,7 @@
 {"kind":"object","fields":[["filingStatus",158],["deferralAmount",12],["yearsDeferring",641],["workingMarginalRate",159],["workingOtherTaxableIncome",13],["deferralReturn",53],["distributionMode",643],["installmentYears",644],["distributionStartAge",646],["currentAge",648],["bridgeOtherTaxableIncome",13],["stateRateWorking",56],["stateRateDistribution",56],["employerCreditRating",650],["discountRate",651],["taxYear",58]],"checks":[{"kind":"custom","message":"distributionStartAge must be >= currentAge.","path":["distributionStartAge"]}]},
 {"kind":"optional","inner":652},
 {"kind":"enum","values":["traditional","roth"]},
-{"kind":"object","fields":[["balance",0],["accountType",654],["beneficiaryAge",546],["filingStatus",54],["otherTaxableIncome",12],["ownerReachedRBD",23],["growthRate",8],["targetBracketRate",8],["enableNIIT",205],["netInvestmentIncome",8],["taxYear",8]],"catchall":78},
+{"kind":"object","fields":[["balance",0],["accountType",654],["beneficiaryAge",546],["filingStatus",54],["otherTaxableIncome",12],["ownerReachedRBD",23],["growthRate",957],["targetBracketRate",8],["enableNIIT",205],["netInvestmentIncome",8],["taxYear",8]],"catchall":78},
 {"kind":"optional","inner":655},
 {"kind":"enum","values":["us_equity","intl_equity","bonds","reit","cash","other"]},
 {"kind":"enum","values":["taxable","traditional_ira","roth_ira","401k"]},
@@ -954,5 +954,7 @@
 {"kind":"array","inner":951},
 {"kind":"optional","inner":952},
 {"kind":"enum","values":["taxable","traditional_ira","roth_ira"]},
-{"kind":"default","inner":954,"default":"taxable"}
+{"kind":"default","inner":954,"default":"taxable"},
+{"kind":"number","checks":[{"kind":"greater_than","value":-1,"inclusive":true}]},
+{"kind":"optional","inner":956}
 ]}
