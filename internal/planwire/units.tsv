@@ -592,6 +592,7 @@ multiYearTax.isoSharesToExercise	number
 multiYearTax.targetMagiCeiling	usd
 multiYearTax.totalRothToConvert	usd
 nua.ageAtDistribution	number
+nua.ageInSeparationYear	number
 nua.costBasis	usd
 nua.otherSaleYearMagi	usd
 nua.currentMarketValue	usd

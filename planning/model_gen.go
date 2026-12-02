@@ -1567,6 +1567,7 @@ type NUA struct {
 	CurrentMarketValue            USD          `json:"currentMarketValue"`
 	AgeAtDistribution             float64      `json:"ageAtDistribution"`
 	SeparatedFromService          *bool        `json:"separatedFromService,omitempty"`
+	AgeInSeparationYear           *float64     `json:"ageInSeparationYear,omitempty"`
 	ExpectedHoldYears             float64      `json:"expectedHoldYears"`
 	FutureGrowthRate              *float64     `json:"futureGrowthRate,omitempty"`
 	IRAFutureOrdinaryRate         *float64     `json:"iraFutureOrdinaryRate,omitempty"`

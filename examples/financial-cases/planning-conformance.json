@@ -1651,6 +1651,87 @@
           }
         }
       ]
+    },
+    {
+      "id": "calculator-audit-separation-age",
+      "kind": "statute",
+      "edition": "2026 planning edition",
+      "scope": "Synthetic US household",
+      "authority": [
+        "IRC §72(t)(2)(A)(v), IRS exceptions to additional tax — https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-exceptions-to-tax-on-early-distributions"
+      ],
+      "assumptions": "For a distribution from the former employer’s qualified plan, enter the age reached during the separation calendar year. Before age 59½, an unknown separation year retains the conservative penalty estimate. Special public-safety exceptions and IRA distributions are outside this election.",
+      "units": "USD, years or months as labeled; reported precision",
+      "derivation": "On $10,000 of taxable basis at age 57, separation in the age-55 year gives $0 additional tax. Separation in the age-54 year gives $1,000.",
+      "command": [
+        "invest",
+        "calculate",
+        "nua-employer-stock",
+        "-"
+      ],
+      "input": {
+        "ageAtDistribution": 57,
+        "applyNIIT": false,
+        "costBasis": 10000,
+        "currentMarketValue": 20000,
+        "expectedHoldYears": 0,
+        "filingStatus": "married_joint",
+        "futureGrowthRate": 0,
+        "iraFutureOrdinaryRate": 0.32,
+        "ordinaryTaxableIncomeThisYear": 250000,
+        "separatedFromService": true,
+        "stateRate": 0,
+        "ageInSeparationYear": 55
+      },
+      "cases": [
+        {
+          "id": "qualifying-year",
+          "changes": {},
+          "expected": {
+            "/earlyWithdrawalPenalty": 0,
+            "/age55SeparationException": true
+          }
+        },
+        {
+          "id": "earlier-year",
+          "changes": {
+            "/ageInSeparationYear": 54
+          },
+          "expected": {
+            "/earlyWithdrawalPenalty": 1000
+          }
+        },
+        {
+          "id": "before-birthday",
+          "changes": {
+            "/ageAtDistribution": 54.75
+          },
+          "expected": {
+            "/earlyWithdrawalPenalty": 0
+          }
+        },
+        {
+          "id": "standard-cutoff",
+          "changes": {
+            "/ageInSeparationYear": 53,
+            "/ageAtDistribution": 59.5
+          },
+          "expected": {
+            "/earlyWithdrawalPenalty": 0
+          }
+        },
+        {
+          "id": "unknown-separation-year",
+          "changes": {},
+          "omit": [
+            "/ageInSeparationYear"
+          ],
+          "expected": {
+            "/earlyWithdrawalPenalty": 1000,
+            "/separationYearUnknown": true
+          }
+        }
+      ]
     }
   ]
 }

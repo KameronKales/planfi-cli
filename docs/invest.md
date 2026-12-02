@@ -318,3 +318,7 @@ When every supplied payoff option is unreachable, the recommendation has option 
 ## Separate plan appreciation from investment income
 
 On a qualifying employer-stock sale, only appreciation after distribution enters net investment income. Enter otherSaleYearMagi before the modeled distribution and sale income; the default uses the entered ordinary income as a proxy. A zero holding period assumes both occur in the same tax year. An immediate sale of $1 million with $100,000 plan basis has $900,000 of plan appreciation and $0 NIIT. At a later sale for $1.01 million, the maximum NIIT on the extra $10,000 is $380. Run `planfi invest fields nua-employer-stock` for the input contract.
+
+## Account for separation in the year a worker turns 55
+
+For a distribution from the former employer’s qualified plan, enter the age reached during the separation calendar year. Before age 59½, an unknown separation year retains the conservative penalty estimate. Special public-safety exceptions and IRA distributions are outside this election. On $10,000 of taxable basis at age 57, separation in the age-55 year gives $0 additional tax. Separation in the age-54 year gives $1,000. Run `planfi invest fields nua-employer-stock` for the input contract.

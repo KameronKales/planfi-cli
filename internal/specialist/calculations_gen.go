@@ -5055,7 +5055,10 @@ func (ctx *evaluation) nua_employer_stock_analyzeNua(arguments ...value) value {
 	_ = v_nuaFraction
 	var v_ordinaryTaxOnBasis value = sub(call(ctx.federal_tax_federalTax, add(v_ord, v_costBasis), v_status), call(ctx.federal_tax_federalTax, v_ord, v_status))
 	_ = v_ordinaryTaxOnBasis
-	var v_penaltyApplies value = or(and(v_separated, func() value { return less(v_age, float64(55)) }), func() value { return less(v_age, float64(59.5)) })
+	separationAge := readProperty(v_parsed, "ageInSeparationYear")
+	separationException := truth(v_separated) && !nullish(separationAge) && number(separationAge) >= 55
+	unknownSeparation := truth(v_separated) && nullish(separationAge) && number(v_age) >= 54 && number(v_age) < 59.5
+	var v_penaltyApplies value = number(v_age) < 59.5 && !separationException
 	_ = v_penaltyApplies
 	var v_earlyWithdrawalPenalty value = func() value {
 		if truth(v_penaltyApplies) {
@@ -5123,7 +5126,7 @@ func (ctx *evaluation) nua_employer_stock_analyzeNua(arguments ...value) value {
 			v_recommendation = "marginal"
 		}
 	}
-	return objectOf(entry{"enabled", true}, entry{"nuaAmount", v_nuaAmount}, entry{"nuaFraction", v_nuaFraction}, entry{"ordinaryTaxOnBasis", v_ordinaryTaxOnBasis}, entry{"earlyWithdrawalPenalty", v_earlyWithdrawalPenalty}, entry{"ltcgTaxOnNua", v_ltcgTaxOnNua}, entry{"niitOnNua", v_niitOnNua}, entry{"stateTaxNua", v_stateTaxNua}, entry{"totalTaxNuaPath", v_totalTaxNuaPath}, entry{"iraFutureValue", v_iraFutureValue}, entry{"ordinaryTaxIraPath", v_ordinaryTaxIraPath}, entry{"totalTaxIraPath", v_totalTaxIraPath}, entry{"rothConversionComparison", v_rothConversionComparison}, entry{"nuaAdvantage", v_nuaAdvantage}, entry{"breakevenOrdinaryRate", v_breakevenOrdinaryRate}, entry{"recommendation", v_recommendation})
+	return objectOf(entry{"enabled", true}, entry{"age55SeparationException", separationException}, entry{"separationYearUnknown", unknownSeparation}, entry{"nuaAmount", v_nuaAmount}, entry{"nuaFraction", v_nuaFraction}, entry{"ordinaryTaxOnBasis", v_ordinaryTaxOnBasis}, entry{"earlyWithdrawalPenalty", v_earlyWithdrawalPenalty}, entry{"ltcgTaxOnNua", v_ltcgTaxOnNua}, entry{"niitOnNua", v_niitOnNua}, entry{"stateTaxNua", v_stateTaxNua}, entry{"totalTaxNuaPath", v_totalTaxNuaPath}, entry{"iraFutureValue", v_iraFutureValue}, entry{"ordinaryTaxIraPath", v_ordinaryTaxIraPath}, entry{"totalTaxIraPath", v_totalTaxIraPath}, entry{"rothConversionComparison", v_rothConversionComparison}, entry{"nuaAdvantage", v_nuaAdvantage}, entry{"breakevenOrdinaryRate", v_breakevenOrdinaryRate}, entry{"recommendation", v_recommendation})
 }
 
 // src/lib/household-calculations.ts — createDefaultHouseholdSavings
