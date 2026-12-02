@@ -444,3 +444,18 @@ With a saved scenario, select individual accounts using `ops forecast-with-accou
 ```
 
 Standalone benefit projections require an explicit incremental ordinary tax rate, including an intentional zero. When the plan contains `householdRmd`, omit that rate and use the same opening year. The filing unit then calculates ordinary tax across IRA, workplace and taxable HSA distributions using a single set of progressive brackets, the supplied ordinary income and the elected senior deductions. In each month IRA distributions and conversions precede benefit accounts in their listed order. The HSA and early-workplace additional taxes remain separately visible. Keep these distributions out of `otherOrdinaryIncome`.
+
+## How much of my balance growth came from investing?
+
+Use dated statements for each named account. Save balances with `invest accounts save`, supplying the current revision when editing. Corrections for an earlier date create a new revision and preserve the more recent statement used for forecasting. `invest accounts history ID` includes earlier entries. A history upgraded from older versions starts with the last observation available to PlanFi.
+
+Record each actual cash movement once. Supply `toAccount` for a deposit, `fromAccount` for a withdrawal, and both IDs for a transfer. An identical flow ID and payload can be retried safely. Use statements that include all held investments and retained cash. Reinvested dividends and trades within the account already appear in its closing balance. Record all external movements before measuring performance.
+
+```sh
+planfi invest accounts flow deposit.json
+planfi invest accounts performance period.json
+```
+
+For the period request, supply `{"accountIds":["birch"],"from":"2025-12-31","through":"2026-02-28"}`. An account opens with $1,000, closes January at $1,100, receives $500 on February 1 and closes February at $1,760. Investment gain is $1,760 − $1,000 − $500 = $260. Linking January's 10% and February's 10% gives a cumulative 21%. Moves between selected accounts cancel for the household and remain visible for each account.
+
+The reporting interval begins after the opening statement close and includes the ending close. Deposits and owned-account transfers occur at the opening of their posted date, external withdrawals at close. Exact returns require the preceding close for an opening flow and the same-day close for a closing withdrawal, for every account in the selection. The result explains missing valuations or nonpositive invested capital. Dollar gain remains measurable when both endpoint values and flows are known.

@@ -254,6 +254,7 @@ internal/storage/006.sql
 internal/storage/backup.go
 internal/storage/copy.go
 internal/storage/007.sql
+internal/storage/008.sql
 internal/storage/db.go
 internal/storage/db_test.go
 internal/storage/private_unix.go
@@ -288,6 +289,8 @@ planning/funding_test.go
 planning/household.go
 planning/household_benefits_test.go
 planning/inventory.go
+planning/portfolio_performance.go
+planning/portfolio_performance_test.go
 planning/inventory_forecast.go
 planning/inventory_forecast_test.go
 planning/investment_target.go

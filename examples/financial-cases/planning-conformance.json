@@ -3886,6 +3886,146 @@
           }
         }
       ]
+    },
+    {
+      "id": "actual-portfolio-performance",
+      "kind": "model_assumption",
+      "edition": "Portfolio Performance manual, pinned 21cc655f, consulted 2026-12-02",
+      "scope": "USD household, month-end statements December 2025 through February 2026",
+      "authority": [
+        "https://github.com/portfolio-performance/portfolio-help/blob/21cc655f703202faee59ccc2d68a9cc7b21fe309/docs/en/concepts/performance/time-weighted.md (daily flow timing and linked returns)"
+      ],
+      "assumptions": "All external flows recorded. Deposits at opening, external withdrawals at close. Internal transfers cancel across selected accounts.",
+      "units": "USD cents for values and gain; cumulative decimal return, no annualization.",
+      "derivation": "1100/1000 times 1760/(1100+500) minus one equals 0.21. Gain is 1760 minus 1000 minus 500 = 260. Stopping in January excludes the later deposit and returns 0.10.",
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              }
+            },
+            "revision": 0
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              }
+            },
+            "revision": 1
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "birch",
+              "name": "Birch brokerage",
+              "kind": "brokerage",
+              "owners": [
+                "Rowan"
+              ],
+              "institution": "Pine Custody",
+              "asOf": "2026-02-28",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1760.00"
+                }
+              }
+            },
+            "revision": 2
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "feb-deposit",
+            "date": "2026-02-01",
+            "toAccount": "birch",
+            "amount": {
+              "currency": "USD",
+              "amount": "500.00"
+            }
+          }
+        }
+      ],
+      "input": {
+        "accountIds": [
+          "birch"
+        ],
+        "from": "2025-12-31",
+        "through": "2026-02-28"
+      },
+      "cases": [
+        {
+          "id": "two-periods",
+          "changes": {},
+          "expected": {
+            "/household/timeWeightedReturn": 0.21,
+            "/household/netExternalFlow": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "/household/investmentGain/value": {
+              "currency": "USD",
+              "amount": "260.00"
+            }
+          }
+        },
+        {
+          "id": "before-deposit",
+          "changes": {
+            "/through": "2026-01-31"
+          },
+          "expected": {
+            "/household/timeWeightedReturn": 0.1,
+            "/household/netExternalFlow": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/household/investmentGain/value": {
+              "currency": "USD",
+              "amount": "100.00"
+            }
+          }
+        }
+      ]
     }
   ]
 }

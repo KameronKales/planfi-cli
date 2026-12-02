@@ -124,13 +124,20 @@ func TestInvestmentInventoryAcrossStores(t *testing.T) {
 				t.Fatal(last, err)
 			}
 
+			flow := planning.InvestmentFlow{ID: "deposit", Date: "2026-12-01", ToAccount: former.ID, Amount: usd(1007)}
+			if _, err := h.SaveInvestmentFlow(ctx, flow); err != nil {
+				t.Fatal(err)
+			}
+			if history, e := h.InvestmentValuations(ctx, former.ID); e != nil || len(history) != 3 {
+				t.Fatal(history, e)
+			}
 			if target != "" {
 				copyPath := filepath.Join(t.TempDir(), "copy.sqlite")
 				if err = storage.Copy(ctx, target, copyPath); err != nil {
 					t.Fatal(err)
 				}
 				rec, err := storage.Verify(ctx, copyPath)
-				if err != nil || rec.Records["investment_account"] != 4 {
+				if err != nil || rec.Records["investment_account"] != 4 || rec.Records["investment_valuation"] != 6 || rec.Records["investment_flow"] != 1 {
 					t.Fatal(rec, err)
 				}
 				copyHouse, err := planning.Open(ctx, copyPath)
@@ -138,13 +145,17 @@ func TestInvestmentInventoryAcrossStores(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer copyHouse.Close()
+				r, e := copyHouse.PortfolioPerformance(ctx, planning.PortfolioPerformanceRequest{AccountIDs: []string{former.ID}, From: "2026-11-30", Through: "2026-12-01"})
+				if e != nil || len(r.Flows) != 1 || r.Household.NetExternalFlow.Cents() != 1007 {
+					t.Fatal(r, e)
+				}
 				copied, err := copyHouse.InvestmentAccount(ctx, former.ID)
 				if err != nil || !reflect.DeepEqual(copied, last) {
 					t.Fatal(copied, err)
 				}
 				if backend == "sqlite" {
 					backup := filepath.Join(t.TempDir(), "backup.sqlite")
-					if rec, err = storage.Backup(ctx, target, backup); err != nil || rec.Records["investment_account"] != 4 {
+					if rec, err = storage.Backup(ctx, target, backup); err != nil || rec.Records["investment_account"] != 4 || rec.Records["investment_valuation"] != 6 || rec.Records["investment_flow"] != 1 {
 						t.Fatal(rec, err)
 					}
 				}
