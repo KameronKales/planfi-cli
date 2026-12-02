@@ -13475,7 +13475,16 @@ func (ctx *evaluation) bond_ladder_analyzeBondLadder(arguments ...value) value {
 		_ = v_worstCaseRealGap
 		v_inflationErosion = objectOf(entry{"worstCaseRealGap", v_worstCaseRealGap}, entry{"note", concat("Nominal rungs are fixed in dollar terms — if realized CPI runs ", method(mul(v_inflationHigh, float64(100)), "toFixed", float64(1)), "% (1 pt above the assumed ", method(mul(v_inflation, float64(100)), "toFixed", float64(1)), "%), their real purchasing power erodes by about $", method(method(builtin("Math"), "round", v_worstCaseRealGap), "toLocaleString"), " in total. TIPS rungs are unaffected.")})
 	}
-	var v_annualInterestApprox value = mul(v_totalCost, v_nominalYield)
+	// Approximate first-year nominal accrual on each zero-coupon rung.
+	var annualInterest float64
+	for _, rung := range elements(v_rungs) {
+		yield := number(get(rung, "yieldUsed"))
+		if truth(get(rung, "isTips")) {
+			yield += number(v_inflation) * (1 + yield)
+		}
+		annualInterest += number(get(rung, "costToday")) * yield
+	}
+	var v_annualInterestApprox value = annualInterest
 	_ = v_annualInterestApprox
 	var v_stdDed value = readProperty(federal_tax_STANDARD_DEDUCTION_2026, v_filingStatus)
 	_ = v_stdDed
@@ -13491,7 +13500,7 @@ func (ctx *evaluation) bond_ladder_analyzeBondLadder(arguments ...value) value {
 	_ = v_swrEquivalentIncome
 	var v_floorCoversPctOfSwr value = func() value {
 		if truth(greater(v_swrEquivalentIncome, float64(0))) {
-			return div(v_annualSpend, v_swrEquivalentIncome)
+			return div(readProperty(v_coverage, "annualRealFloor"), v_swrEquivalentIncome)
 		}
 		return float64(0)
 	}()

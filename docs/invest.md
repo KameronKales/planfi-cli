@@ -213,3 +213,7 @@ The 2026 I-bond ladder caps electronic purchases at $10,000 per individual owner
 ### I bond redemption proceeds
 
 Both bond calculators hold the assumed composite rate constant, floor it at zero and compound semiannually. At a 4% composite rate a $1,000 electronic I bond accrues $1,040.40 after twelve months. It can then be redeemed for $1,030.10 after forfeiting the last three months of interest. The penalty ends after five years and accrual ends at 30. In the I-bond ladder, `redeemAtYear` overrides `holdYears` for taxes on the interest actually received. In the cash ladder, `valueAtHold` shows gross accrual and `redemptionValueNet` shows spendable proceeds before tax. [TreasuryDirect](https://www.treasurydirect.gov/savings-bonds/i-bonds/) · [31 CFR Part 359](https://www.ecfr.gov/current/title-31/subtitle-B/chapter-II/subchapter-B/part-359)
+
+### Compare a bond ladder with a portfolio draw
+
+For `bond-ladder`, the market comparison uses the first year's scheduled spending. A $90,000 ladder paying $30,000 in year one covers 8.33 times the $3,600 available with a 4% withdrawal rate. Year-one interest is an approximation based on each rung's starting cost. On a TIPS rung the model combines real yield and assumed inflation, while a nominal Treasury rung uses its nominal yield. [TreasuryDirect on TIPS](https://www.treasurydirect.gov/marketable-securities/tips/)
