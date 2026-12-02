@@ -266,6 +266,7 @@ func (ctx *evaluation) householdBenefits(plan value, months int) []benefitMonth 
 		births[p.owner] = p.birth
 		positions = append(positions, p)
 	}
+	statePolicy := workplaceStateElection(get(cfg, "stateTax"))
 	limits := ctx.benefitLimits2026()
 	rows := make([]benefitMonth, months+1)
 	var annual benefitYear
@@ -276,6 +277,7 @@ func (ctx *evaluation) householdBenefits(plan value, months int) []benefitMonth 
 			annual = newBenefitYear()
 		}
 		row := &rows[i]
+		row.stateElected = statePolicy != nil
 		for n := range positions {
 			p := &positions[n]
 			r := benefitRow{id: p.id, kind: p.kind, balance: p.balance}
@@ -284,6 +286,9 @@ func (ctx *evaluation) householdBenefits(plan value, months int) []benefitMonth 
 					ctx.setWorkplaceRequirement(p, year)
 				}
 				r = p.settle(year, month, rate, &annual, limits)
+				if payment := statePolicy.post(ctx, year, month, &r); payment != nil {
+					row.payments = append(row.payments, *payment)
+				}
 			}
 			row.accounts = append(row.accounts, r)
 			row.balance = quotedCents(row.balance + r.balance)

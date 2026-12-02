@@ -31,6 +31,7 @@ cmd/planfi/data_test.go
 cmd/planfi/financial_acceptance_test.go
 cmd/planfi/benefit_accounts_test.go
 cmd/planfi/medicare_lookback_test.go
+cmd/planfi/workplace_state_test.go
 cmd/planfi/household_rmd_test.go
 cmd/planfi/withdrawal_order_test.go
 cmd/planfi/main.go
@@ -124,6 +125,7 @@ examples/saved_household.py
 examples/go-household/main.go
 examples/go-household/main_test.go
 examples/household-benefits.json
+examples/workplace-state-move.json
 examples/household-rmd.json
 examples/roth-posting.json
 examples/medicare-premium-lookback.json
@@ -248,6 +250,7 @@ internal/specialist/calculations_gen.go
 internal/specialist/estimated_payments.go
 internal/specialist/forecast_environment.go
 internal/specialist/benefit_reporting.go
+internal/specialist/workplace_state.go
 internal/specialist/benefit_rules.go
 internal/specialist/benefit_rules_test.go
 internal/specialist/household_rmd.go
@@ -285,6 +288,7 @@ internal/storage/sql_records.go
 internal/storage/sqlite_disabled.go
 internal/storage/sqlite_enabled.go
 internal/validation/benefit_accounts.go
+internal/validation/workplace_state.go
 internal/validation/benefits.go
 internal/validation/fields.go
 internal/validation/jsonschema.go
@@ -307,6 +311,7 @@ planning/medicare.go
 planning/forecast_notes.go
 planning/forecast_notes_test.go
 planning/benefit_funding.go
+planning/workplace_state.go
 planning/funding.go
 planning/funding_test.go
 planning/household.go

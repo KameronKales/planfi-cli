@@ -8,6 +8,9 @@ import (
 
 // Cross-field checks run on the normalized model, before saving or projecting it.
 func validateBenefitAccounts(cfg, plan map[string]any, path string) error {
+	if err := validateWorkplaceStateTax(cfg, plan, path); err != nil {
+		return err
+	}
 	year := cfg["firstCalendarYear"].(float64)
 	iras, _ := plan["householdRmd"].(map[string]any)
 	if iras == nil && cfg["ordinaryMarginalRate"] == nil {
