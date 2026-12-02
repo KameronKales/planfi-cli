@@ -59,3 +59,7 @@ Install the pinned package in a scratch directory, set `ACTUAL_API` to its absol
 ### Fund and move categories
 
 Actual Budget API 26.12.0 and PlanFi were run on the same invented cash flows. Both returned $850 cash and $500 unassigned after a $150 grocery debit. Both carried $300 for repairs and $50 for groceries into the next month and moved $25 to groceries with no bank posting. Set `ACTUAL_API` as above and run `node examples/benchmarks/actual/envelopes.cjs` to reproduce this comparison. The comparison covers positive balances. PlanFi carries a category deficit until it receives additional funding or a refund. [Actual budgeting](https://actualbudget.org/docs/budgeting/)
+
+### Checking and credit-card liability
+
+GnuCash 5.10 produced the [recorded balances](gnucash/card-observed.json) from both published card fixtures. With the GnuCash Python bindings and the existing libofx reader from `gnucash/run.sh` available, run `/usr/bin/python3 examples/benchmarks/gnucash/card-register.py /path/to/parse-ofx`. The peer books purchases and refunds against groceries and the payment against checking. Both payments leave $900 in net assets. The normal offline verifier compares the PlanFi register, category spending and cash against these observations.

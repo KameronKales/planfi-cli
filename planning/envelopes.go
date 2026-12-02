@@ -28,12 +28,13 @@ type EnvelopeRequest struct {
 	Date string `json:"date"`
 }
 type EnvelopeReport struct {
-	Date              string             `json:"date"`
-	Cash              USD                `json:"cash"`
-	Unassigned        USD                `json:"unassigned"`
-	AvailableToAssign USD                `json:"availableToAssign"`
-	Categories        []CategoryEnvelope `json:"categories"`
-	Moves             []CategoryMove     `json:"moves"`
+	CardPaymentReserve USD                `json:"cardPaymentReserve"`
+	Date               string             `json:"date"`
+	Cash               USD                `json:"cash"`
+	Unassigned         USD                `json:"unassigned"`
+	AvailableToAssign  USD                `json:"availableToAssign"`
+	Categories         []CategoryEnvelope `json:"categories"`
+	Moves              []CategoryMove     `json:"moves"`
 }
 
 func (h *Household) CategoryEnvelopes(ctx context.Context, q EnvelopeRequest) (EnvelopeReport, error) {
@@ -197,8 +198,15 @@ func envelopeReport(ctx context.Context, p budget.Plan, date string) (EnvelopeRe
 		}
 		out.Moves = append(out.Moves, CategoryMove{ID: m.ID, Date: m.Date, From: m.From, To: m.To, Amount: USDFromCents(m.Cents)})
 	}
-	out.Unassigned = out.Cash
-	free := out.Cash
+	out.CardPaymentReserve, err = reserveCardPayments(p, date, change)
+	if err != nil {
+		return out, err
+	}
+	out.Unassigned, err = moneyDifference(out.Cash, out.CardPaymentReserve)
+	if err != nil {
+		return out, err
+	}
+	free := out.Unassigned
 	for name, bal := range balances {
 		out.Unassigned, err = addMoney(out.Unassigned, USDFromCents(-bal.Cents()))
 		if err != nil {
@@ -221,4 +229,82 @@ func envelopeReport(ctx context.Context, p budget.Plan, date string) (EnvelopeRe
 		return strings.Compare(a.ID, b.ID)
 	})
 	return out, nil
+}
+
+// reserveCardPayments reserves cash for posted card charges until the payment
+// actually leaves checking. An issuer's payment credit may clear on another day.
+func reserveCardPayments(p budget.Plan, date string, change func(string, int64) error) (USD, error) {
+	cards := map[string]USD{}
+	starts := map[string]string{}
+	for _, b := range p.BankPostings {
+		id := b.Destination
+		if !b.CreditCard {
+			if !b.CardPayment {
+				continue
+			}
+			id = b.Counterparty
+		}
+		if _, ok := cards[id]; ok {
+			continue
+		}
+		cards[id] = USD{}
+		history, err := bankCloseHistory(p, id)
+		if err != nil {
+			return USD{}, err
+		}
+		if len(history) > 0 && history[0].Opening != nil && history[0].Opening.Date <= date {
+			// Opening is the signed account balance before the first date's transactions.
+			starts[id] = history[0].Opening.Date
+			cards[id], err = moneyDifference(USD{}, history[0].Opening.Amount)
+			if err != nil {
+				return USD{}, err
+			}
+		}
+	}
+	for _, b := range p.BankPostings {
+		if b.Deleted || b.Date > date {
+			continue
+		}
+		id := b.Destination
+		delta := int64(0)
+		switch {
+		case b.CreditCard && b.TransferID == "":
+			delta = -b.Cents
+			if b.Date >= p.Balance.Date {
+				for _, line := range p.Attribution(b) {
+					amount := line.Cents
+					if b.Cents < 0 {
+						amount = -amount
+					}
+					if err := change(line.Category, amount); err != nil {
+						return USD{}, err
+					}
+				}
+			}
+		case !b.CreditCard && b.CardPayment:
+			id = b.Counterparty
+			delta = b.Cents
+		default:
+			continue
+		}
+		if b.Date < starts[id] {
+			continue
+		}
+		updated, err := addMoney(cards[id], USDFromCents(delta))
+		if err != nil {
+			return USD{}, err
+		}
+		cards[id] = updated
+	}
+	var total USD
+	for _, balance := range cards {
+		if balance.Cents() > 0 {
+			var err error
+			total, err = addMoney(total, balance)
+			if err != nil {
+				return USD{}, err
+			}
+		}
+	}
+	return total, nil
 }

@@ -16,15 +16,17 @@ import (
 // InventoryForecastRequest selects dated inventory balances as opening amounts
 // for one projection of a saved scenario. The selection is not persisted.
 type InventoryForecastRequest struct {
-	Scenario          string           `json:"scenario"`
-	AccountIDs        []string         `json:"accountIds"`
-	ExpectedRevisions map[string]int64 `json:"expectedRevisions,omitempty"`
-	Months            int              `json:"months"`
+	CardLiabilities   []CardLiabilitySelection `json:"cardLiabilities,omitempty"`
+	Scenario          string                   `json:"scenario"`
+	AccountIDs        []string                 `json:"accountIds,omitempty"`
+	ExpectedRevisions map[string]int64         `json:"expectedRevisions,omitempty"`
+	Months            int                      `json:"months"`
 }
 
 // InventoryForecastSource identifies the exact statement balance used at a
 // JSON Pointer into the effective planning document.
 type InventoryForecastSource struct {
+	Kind      string `json:"kind,omitempty"`
 	AccountID string `json:"accountId"`
 	Employer  string `json:"employer,omitempty"`
 	AsOf      string `json:"asOf"`
@@ -75,8 +77,8 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 	if err := validateMonths(q.Months); err != nil {
 		return invest.ForecastInputs{}, nil, nil, err
 	}
-	if len(q.AccountIDs) == 0 {
-		return invest.ForecastInputs{}, nil, nil, contractjson.At("accountIds", errors.New("select at least one inventory account ID"))
+	if len(q.AccountIDs) == 0 && len(q.CardLiabilities) == 0 {
+		return invest.ForecastInputs{}, nil, nil, contractjson.At("accountIds", errors.New("select at least one inventory account ID or reconciled card liability"))
 	}
 	var sources []InventoryForecastSource
 	var cash *ForecastBudgetSource
@@ -93,7 +95,21 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 		if err != nil {
 			return inputs, err
 		}
-		if obs := invest.EffectiveBudgetCash(inputs.Scenario.Input); obs != nil {
+		if len(q.CardLiabilities) > 0 {
+			selected, err := applyCardLiabilities(ctx, tx, &plan, q.CardLiabilities)
+			if err != nil {
+				return inputs, err
+			}
+			if len(sources) > 0 && sources[0].AsOf != selected[0].AsOf {
+				return inputs, errors.New("investment and card statements must close on the same date")
+			}
+			sources = append(sources, selected...)
+		}
+		obs := invest.EffectiveBudgetCash(inputs.Scenario.Input)
+		if len(q.CardLiabilities) > 0 && obs == nil {
+			return inputs, errors.New("select dated Budget cash before forecasting reconciled card liabilities")
+		}
+		if obs != nil {
 			cutoff := obs.AsOf
 			if obs.Kind == "opening" {
 				day, err := time.Parse(time.DateOnly, obs.AsOf)
@@ -101,6 +117,9 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 					return inputs, err
 				}
 				cutoff = day.AddDate(0, 0, -1).Format(time.DateOnly)
+			}
+			if len(q.AccountIDs) == 0 && cutoff != sources[0].AsOf {
+				return inputs, atItem("cardLiabilities", 0, fmt.Errorf("card closes on %s but the selected Budget cash closes on %s", sources[0].AsOf, cutoff))
 			}
 			if cutoff != sources[0].AsOf {
 				return inputs, atItem("accountIds", 0, fmt.Errorf("account %q closes on %s; Budget %s cash (%s) is dated %s. Select a statement at the same close (%s) or change the Budget selection", sources[0].AccountID, sources[0].AsOf, obs.Kind, obs.Selector, obs.AsOf, cutoff))

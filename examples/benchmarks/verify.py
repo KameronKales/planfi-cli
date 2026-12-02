@@ -114,3 +114,21 @@ with tempfile.TemporaryDirectory() as directory:
         correction("import-bank-statement", request)
         assert cents() == observed[key]
     print("PASS Actual 26.12.0: original, replaced and deleted bank cash in USD cents")
+
+    card_peers = json.loads((here / "gnucash/card-observed.json").read_text())
+    for name, expected in card_peers.items():
+        db = name + ".sqlite"
+        fixture = json.loads((examples / (name + ".json")).read_text())
+        run("set-opening-cash", {"date": "2024-01-01", "amount": usd("1000.00")}, db)
+        run("import-bank-statement", fixture["card"], db)
+        run("import-bank-statement", fixture["checking"], db)
+        for account in ("checking", "card"):
+            receipt = run("finish-bank-reconciliation", fixture["reconciliation"][account], db)
+            peer_field = "cash" if account == "checking" else "card"
+            assert receipt["calculated"]["value"] == usd(expected[peer_field])
+        spending = run("category-spending", {"month": "2024-01"}, db)
+        assert spending["net"] == usd(expected["groceries"])
+        month = run("budget-month", {"month": "2024-01"}, db)
+        assert month["closing"]["value"] == usd(expected["cash"])
+        assert Decimal(expected["cash"]) + Decimal(expected["card"]) == Decimal(expected["netAssets"])
+    print("PASS GnuCash 5.10: card purchase, refund, two payment sizes and their checking/card balances")
