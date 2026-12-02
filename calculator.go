@@ -95,7 +95,9 @@ func calculatorRuleMetadata(name string, input map[string]any, rules specialist.
 		meta["rules_version"] = "social-security-estimates-v1"
 	case "healthcare-calculator":
 		meta["year_basis"] = "mixed_schedule"
-		meta["rules_version"] = "healthcare-estimates-v1"
+		meta["rules_version"] = "healthcare-estimates-v2"
+		meta["coverage_rules_year"] = 2026
+		meta["poverty_guideline_year"] = 2025
 	}
 	return meta
 }

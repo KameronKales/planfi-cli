@@ -177,3 +177,31 @@ func singleLifeAnnuityFactor(age, year int, rate float64) float64 {
 	}
 	return factor
 }
+
+// Marketplace coverage in 2026 uses the poverty guidelines published in 2025.
+func marketplacePovertyLine(state string, people int) float64 {
+	base, additional := 15650, 5500
+	switch state {
+	case "AK":
+		base, additional = 19550, 6880
+	case "HI":
+		base, additional = 17990, 6330
+	}
+	return float64(base + (people-1)*additional)
+}
+
+// Form 8962 worksheet 2 tests the upper cliff before dropping fractional
+// percentages. IRS Rev. Proc. 2025-25 sets the bands for the 2026 edition.
+func marketplaceContributionRate(percent float64) value {
+	if percent < 100 || percent > 400 {
+		return nil
+	}
+	whole := math.Floor(percent + 1e-10)
+	for _, band := range [][4]float64{{100, 133, .021, .021}, {133, 150, .0314, .0419}, {150, 200, .0419, .066}, {200, 250, .066, .0844}, {250, 300, .0844, .0996}} {
+		if whole < band[1] {
+			rate := band[2] + (whole-band[0])/(band[1]-band[0])*(band[3]-band[2])
+			return math.Round(rate*10000) / 10000
+		}
+	}
+	return .0996
+}
