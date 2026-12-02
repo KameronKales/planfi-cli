@@ -146,3 +146,43 @@ func TestFirstLaunchContextualHelp(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestOperationRequestFilename(t *testing.T) {
+	c := isolatedCLI(t)
+	raw := c.must("", "invest", "example", "investment-target")
+	file := c.write("my goal.json", raw)
+	db := filepath.Join(c.dir, "from file.sqlite")
+	var fileOut bytes.Buffer
+	if err := cli.Run(t.Context(), []string{"--json", "--db", db, "ops", "investment-target", file}, unreadableInput{t}, &fileOut); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--json", "ops", "investment-target"}, {"--json", "ops", "investment-target", "-"}} {
+		if got := c.must(raw, args...); got != fileOut.String() {
+			t.Fatal(got, fileOut.String())
+		}
+	}
+	for _, tc := range []struct {
+		args           []string
+		code, contains string
+	}{{[]string{"investment-target", "-"}, "input_required", "planfi help ops investment-target"}, {[]string{"investment-target", filepath.Join(c.dir, "missing.json")}, "invalid_input", "missing.json"}, {[]string{"forecast", "a", "b"}, "invalid_input", "supply one input"}, {[]string{"forecast", "--json"}, "invalid_input", "before ops"}, {[]string{"examples", file}, "invalid_input", "usage"}, {[]string{"forecast", c.write("oversized.json", strings.Repeat(" ", (4<<20)+1))}, "invalid_input", "4 MiB"}} {
+		out, err := c.call("", append([]string{"--json", "--db", db, "ops"}, tc.args...)...)
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.Error == nil || e.Error.Code != tc.code || !strings.Contains(e.Error.Message, tc.contains) {
+			t.Fatal(tc, out)
+		}
+	}
+	bad := c.write("broken.json", strings.Replace(raw, "USD", "EUR", 1))
+	out, err := c.call("", "--json", "ops", "investment-target", bad)
+	var e envelope
+	if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.Error == nil || e.Error.Pointer != "/initialBalance/currency" {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatal("stateless file request opened the household")
+	}
+	write := c.write("opening.json", `{"date":"2026-01-01","amount":{"currency":"USD","amount":"125.50"}}`)
+	c.must("", "--db", db, "ops", "set-opening-cash", write)
+	if out := c.must("{}", "--db", db, "ops", "budget-records", "-"); !strings.Contains(out, "125.50") {
+		t.Fatal(out)
+	}
+}
