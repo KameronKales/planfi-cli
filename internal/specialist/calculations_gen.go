@@ -18441,6 +18441,7 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 		_ = method(v_contributions_directed, "push", objectOf(entry{"assetClass", readProperty(v_sf, "assetClass")}, entry{"account", v_account}, entry{"amount", call(ctx.portfolio_rebalance_round, v_contribLeft)}))
 		v_contribLeft = float64(0)
 	}
+	saleCash := proceedsFromTrades(v_trades)
 	if truth(v_needs_rebalancing) {
 		var v_buyLeft value = v_cashRaised
 		_ = v_buyLeft
@@ -18474,7 +18475,7 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 				}
 				var v_account value = call(v_placeAccountFor, readProperty(v_sf, "assetClass"))
 				_ = v_account
-				_ = method(v_trades, "push", objectOf(entry{"action", "buy"}, entry{"assetClass", readProperty(v_sf, "assetClass")}, entry{"account", v_account}, entry{"amount", call(ctx.portfolio_rebalance_round, v_amt)}, entry{"rationale", concat("Bought underweight ", readProperty(v_sf, "assetClass"), " with cash raised from overweight sells.")}))
+				saleCash.buy(v_trades, get(v_sf, "assetClass"), text(v_account), number(call(ctx.portfolio_rebalance_round, v_amt)))
 				v_buyLeft = sub(v_buyLeft, v_amt)
 			}
 		}
@@ -18496,7 +18497,7 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 		_ = method(v_assumptions, "push", concat("MAGI estimated as taxable income + standard deduction ($", method(v_stdDeduction, "toLocaleString"), "); supply MAGI for precision. NIIT applies above $", method(readProperty(federal_tax_NIIT_MAGI_THRESHOLD, v_status), "toLocaleString"), " (", v_status, ")."))
 	}
 	_ = method(v_assumptions, "push", "Federal only — state capital-gains tax is not modeled. Fractional-share and contribution-limit constraints are not enforced.")
-	return objectOf(entry{"total_portfolio_value", call(ctx.portfolio_rebalance_round, v_total)}, entry{"current_allocation", v_current_allocation}, entry{"target_allocation", v_target_allocation}, entry{"drift", v_drift}, entry{"trades", v_trades}, entry{"contributions_directed", v_contributions_directed}, entry{"estimated_tax_cost", call(ctx.portfolio_rebalance_round, v_estimated_tax_cost)}, entry{"realized_short_term_gain", call(ctx.portfolio_rebalance_round, v_realized_short_term_gain)}, entry{"realized_long_term_gain", call(ctx.portfolio_rebalance_round, v_realized_long_term_gain)}, entry{"harvested_loss", call(ctx.portfolio_rebalance_round, v_harvested_loss)}, entry{"wash_sale_lots", v_wash_sale_lots}, entry{"needs_rebalancing", v_needs_rebalancing}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
+	return objectOf(entry{"total_portfolio_value", call(ctx.portfolio_rebalance_round, v_total)}, entry{"current_allocation", v_current_allocation}, entry{"target_allocation", v_target_allocation}, entry{"drift", v_drift}, entry{"trades", v_trades}, entry{"contributions_directed", v_contributions_directed}, entry{"remaining_sale_proceeds", saleCash.remaining()}, entry{"estimated_tax_cost", call(ctx.portfolio_rebalance_round, v_estimated_tax_cost)}, entry{"realized_short_term_gain", call(ctx.portfolio_rebalance_round, v_realized_short_term_gain)}, entry{"realized_long_term_gain", call(ctx.portfolio_rebalance_round, v_realized_long_term_gain)}, entry{"harvested_loss", call(ctx.portfolio_rebalance_round, v_harvested_loss)}, entry{"wash_sale_lots", v_wash_sale_lots}, entry{"needs_rebalancing", v_needs_rebalancing}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
 }
 
 // src/lib/property-return.ts — npv
