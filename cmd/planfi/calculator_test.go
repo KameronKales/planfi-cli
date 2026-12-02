@@ -285,3 +285,28 @@ func TestIBondRedemptionHorizon(t *testing.T) {
 		})
 	}
 }
+
+func TestBondLadderSummaries(t *testing.T) {
+	for _, tc := range []struct {
+		kind, schedule        string
+		cost, first, interest float64
+	}{
+		{"tips", `,"spendSchedule":[30000,60000]`, 90000, 30000, 0},
+		{"nominal", "", 1000/1.05 + 1000/(1.05*1.05), 1000, (1000/1.05 + 1000/(1.05*1.05)) * .05},
+		{"mixed", `,"spendSchedule":[1000,1102.5]`, 2000, 1000, 50},
+	} {
+		q := fmt.Sprintf(`{"annualSpend":1000,"years":2,"realYield":0,"nominalYield":0.05,"inflation":0,"ladderType":"%s"%s}`, tc.kind, tc.schedule)
+		checkSpecialist(t, "bond-ladder", q, func(r map[string]any) {
+			vs := r["vsMarketDraw"].(map[string]any)
+			tax := r["taxOnCoupons"].(map[string]any)
+			if math.Abs(r["totalCost"].(float64)-tc.cost) > 1e-6 || math.Abs(vs["floorCoversPctOfSwr"].(float64)-tc.first/(tc.cost*.04)) > 1e-8 || math.Abs(tax["annualInterestApprox"].(float64)-tc.interest) > 1e-8 {
+				t.Fatal(r)
+			}
+		})
+	}
+	checkSpecialist(t, "bond-ladder", `{"ladderType":"tips","years":1,"annualSpend":1020,"realYield":0.02,"inflation":0.03}`, func(r map[string]any) {
+		if got := r["taxOnCoupons"].(map[string]any)["annualInterestApprox"].(float64); math.Abs(got-50.6) > 1e-8 {
+			t.Fatal(got)
+		}
+	})
+}
