@@ -51,6 +51,8 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.Plan, planning.ForecastSummary]("forecast-summary", "Summarize funding and liquidity for a supplied plan.", "none"),
 	operation[forkScenarioRequest, planning.ScenarioInfo]("fork-scenario", "Create an independent alternative from a saved revision.", "write"),
 	operation[scenarioIDRequest, planning.ScenarioRecord]("get-scenario", "Read a saved plan, revision and selected cash source.", "read"),
+	operation[planning.BankStatementRequest, planning.BankStatementResult]("import-bank-statement", "Apply a reviewed USD deposit account statement atomically.", "write"),
+	operation[planning.BankStatementRequest, planning.BankStatementResult]("preview-bank-statement", "Preview new postings, schedule matches and conflicts.", "read"),
 	operation[planning.InvestmentTargetRequest, planning.InvestmentTargetResult]("investment-target", "Find the minimum monthly deposit for an investment goal.", "none"),
 	operation[listScenariosRequest, []planning.ScenarioInfo]("list-scenarios", "List active scenarios or include archived scenarios.", "read"),
 	operation[planning.AccountCashRequest, planning.AccountCashForecast]("project-account-cash", "Project daily balances, transfers and reserve breaches by operating account.", "none"),

@@ -297,3 +297,13 @@ For a purchasing-power goal, enter the cost in today's dollars in `targetBalance
 Use `planfi ops NAME --help` or `planfi help ops NAME` to see what an operation does, its household access, and its schema command. Try `planfi help ops investment-target` for a runnable savings example.
 
 All typed operations accept one request filename or `-` after the operation name. Omitting it reads piped stdin. For example, `planfi --json ops forecast plan.json` runs the forecast directly from a downloaded plan. `ops schema`, `ops example`, `ops examples` and `ops catalog` retain their own command-line arguments.
+
+## Import a local bank statement
+
+Use a development CLI with `ops preview-bank-statement REQUEST.json`, then `ops import-bank-statement REQUEST.json` on the same household. Go callers use `Household.PreviewBankStatement` and `Household.ImportBankStatement`. Both take `BankStatementRequest`. The executable sample is [bank-statement.json](../examples/bank-statement.json).
+
+Set `bankId` and `accountId` to the identifiers in the file, choose a stable household `destination`, and put the local statement text in `statement`. One bank/account pair maps to one destination. The input subset is a single USD checking or savings statement in UTF-8 or ASCII, OFX 1.x SGML or OFX 2.x XML, including QFX files with that structure. The importer accepts posted positive CREDIT and negative DEBIT rows with FITID, payee, bank-local date and whole cents. Review transfers, credit-card activity, pending transactions and bank corrections separately.
+
+Preview shows each signed amount, FITID, and status. A single household schedule occurrence with the same payee (case-insensitive), local date, direction and cents matches automatically. With multiple candidates, supply a `matches` object keyed by FITID and choose a schedule ID or `"separate"`. Saved schedules are household-wide. Inspect proposed matches when multiple accounts pay the same vendor. Matched observations replace that occurrence in Budget and linked Invest cash. An import with any unresolved conflict commits zero changes. An unchanged FITID on the same bank account is a duplicate, including in overlapping statements. Changed details require review.
+
+The invented statement reports January 31 bank cash of $1,124.50. Set January 1 opening cash to $1,000, import once, then read `ops budget-month` for January 2024. With no other cash flows it closes at $1,124.50. A statement close belongs to its bank account. It appears in the preview as evidence and never overwrites aggregate household cash.
