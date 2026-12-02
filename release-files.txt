@@ -105,6 +105,7 @@ examples/financial-cases/staggered_retirement.py
 examples/financial-cases/check_conformance.py
 examples/financial-cases/planning-conformance.json
 examples/financial-cases/verify.py
+examples/dated_household.py
 examples/forecast.py
 examples/saved_household.py
 examples/go-household/main.go

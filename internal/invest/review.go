@@ -352,7 +352,7 @@ func captureReview(tx storage.Reader, w storage.Writer, id string, o reviewOptio
 			return r, err
 		}
 	}
-	if evidence := observationFrom(s.Input); evidence != nil {
+	if evidence := EffectiveBudgetCash(s.Input); evidence != nil {
 		if selector == "" {
 			if err := checkBudgetAlignment(tx, s, evidence.Kind, evidence.AsOf); err != nil {
 				return r, err

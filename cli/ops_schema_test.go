@@ -154,7 +154,9 @@ func TestOperationContracts(t *testing.T) {
 	run("investment-valuations", object{"account": "synthetic-joint"})
 	run("save-investment-flow", object{"id": "actual-in", "date": "2026-02-01", "toAccount": "synthetic-joint", "amount": usd})
 	run("portfolio-performance", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28"})
-	run("forecast-with-accounts", object{"scenario": "base", "accountIds": []string{"synthetic-joint"}, "expectedRevisions": object{"synthetic-joint": 1}, "months": 2})
+	selected := object{"scenario": "base", "accountIds": []string{"synthetic-joint"}, "expectedRevisions": object{"synthetic-joint": 1}, "months": 2}
+	run("forecast-with-accounts", selected)
+	run("replay-forecast", run("saved-forecast-receipt", selected))
 	run("get-scenario", id)
 	run("extract-scenario", id)
 	run("list-scenarios", empty)

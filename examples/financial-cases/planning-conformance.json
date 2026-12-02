@@ -3888,6 +3888,167 @@
       ]
     },
     {
+      "id": "dated-household-opening",
+      "kind": "household_policy",
+      "edition": "Common closing date, v1",
+      "scope": "Synthetic USD household, February 29, 2024",
+      "authority": [
+        "Household instruction: combine closing cash and brokerage at the same end of day. Actual Budget 26.12.0 API: getAccountBalance(id, cutoff). https://actualbudget.org/docs/api/reference/#getaccountbalance"
+      ],
+      "assumptions": "Checking starts at $1,000. A $500 wire posts to brokerage February 2. The $800 statement represents a separate corrected brokerage valuation.",
+      "units": "Whole USD cents at the closing date; projected row 0.",
+      "derivation": "Checking closes at $1,000 minus $500. The original brokerage statement adds $500, yielding $1,000. With the $800 valuation, the household opens at $1,300.",
+      "command": [
+        "ops",
+        "forecast-with-accounts"
+      ],
+      "input": {
+        "scenario": "dated",
+        "accountIds": [
+          "broker"
+        ],
+        "months": 1
+      },
+      "setup": [
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "dated",
+            "plan": {
+              "age": 40,
+              "retirementAge": 65,
+              "years": 30,
+              "lifeExpectancy": 90,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "36000.00"
+              },
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0.02,
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "25000.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "300.00"
+                },
+                "annualAppreciationRate": 0.05
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "5000.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                },
+                "annualAppreciationRate": 0.01
+              }
+            }
+          }
+        },
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2024-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>\n<CURDEF>USD</CURDEF><BANKACCTFROM><BANKID>111111111</BANKID><ACCTID>FICT-1001</ACCTID>\n<ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM><BANKTRANLIST><DTSTART>20240201</DTSTART>\n<DTEND>20240229</DTEND><STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20240202</DTPOSTED>\n<TRNAMT>-500.00</TRNAMT><FITID>FUND-01</FITID><NAME>Brokerage funding</NAME></STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>500.00</BALAMT><DTASOF>20240229</DTASOF></LEDGERBAL>\n</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+          }
+        },
+        {
+          "operation": "use-budget-cash",
+          "input": {
+            "action": "link",
+            "month": "2024-02",
+            "revision": 1,
+            "scenario": "dated"
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "broker",
+              "kind": "brokerage",
+              "name": "broker",
+              "institution": "Example",
+              "owners": [
+                "Finch"
+              ],
+              "asOf": "2024-02-29",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "500.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "corrected",
+              "kind": "brokerage",
+              "name": "corrected",
+              "institution": "Example",
+              "owners": [
+                "Finch"
+              ],
+              "asOf": "2024-02-29",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "800.00"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "wire",
+          "changes": {},
+          "expected": {
+            "/budgetCashSource/asOf": "2024-02-29",
+            "/budgetCashSource/amount/amount": "500.00",
+            "/rows/0/netWorth/amount": "1000.00"
+          }
+        },
+        {
+          "id": "corrected-valuation",
+          "changes": {
+            "/accountIds": [
+              "corrected"
+            ]
+          },
+          "expected": {
+            "/rows/0/cash/amount": "500.00",
+            "/rows/0/netWorth/amount": "1300.00",
+            "/sources/0/revision": 1
+          }
+        }
+      ]
+    },
+    {
       "id": "actual-portfolio-performance",
       "kind": "model_assumption",
       "edition": "Portfolio Performance manual, pinned 21cc655f, consulted 2026-12-02",
