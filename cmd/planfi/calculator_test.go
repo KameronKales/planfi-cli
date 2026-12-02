@@ -530,3 +530,21 @@ func TestPublicCalculatorCatalog(t *testing.T) {
 		t.Fatal(missed, err)
 	}
 }
+
+func TestMortgageAlternativeUsesActualPrepayments(t *testing.T) {
+	for _, tc := range []struct {
+		principal, lump, extra, rate, used, growth float64
+		months                                     int
+	}{
+		{1000, 5000, 0, .10, 1000, 100, 12}, {1000, 5000, 1000, -.10, 1000, -100, 12}, {120, 0, 100, 0, 100, 0, 12}, {100, 0, 1000, .21, 50, 50 * (math.Pow(1.21, 1.0/12) - 1), 2}, {0, 100, 100, .1, 0, 0, 12}, {1000, 0, 0, .1, 0, 0, 12},
+	} {
+		q := fmt.Sprintf(`{"principal":%v,"remainingMonths":%d,"mortgageRate":0,"expectedInvestmentReturn":%v,"marginalTaxRate":0,"itemizesDeductions":false,"lumpSum":%v,"extraMonthly":%v}`, tc.principal, tc.months, tc.rate, tc.lump, tc.extra)
+		checkSpecialist(t, "mortgage-prepay", q, func(r map[string]any) {
+			for key, want := range map[string]float64{"prepaidPrincipal": tc.used, "investmentGrowthOnPrepayments": tc.growth, "opportunityCost": max(0, tc.growth)} {
+				if math.Abs(r[key].(float64)-want) > 1e-7 {
+					t.Fatalf("%s got %v want %v", key, r[key], want)
+				}
+			}
+		})
+	}
+}

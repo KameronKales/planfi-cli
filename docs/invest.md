@@ -237,3 +237,7 @@ In an embedded household plan, supply `cashLadder.otherDepositsAtBank` as a tagg
 ### Export the investment calculator catalog
 
 `planfi --json invest calculators -catalog` returns every specialist with its public input paths and a runnable example. For a smaller result, use `planfi --json invest calculators -search holdings.0.recentPurchaseDates`. The `portfolio-rebalance` result identifies the lot's replacement-purchase dates. Array index `0` represents the first item. The [web directory](https://planfi.app/tools/) also accepts input paths.
+
+### Compare actual mortgage prepayments with investing
+
+`mortgage-prepay` reports `prepaidPrincipal` for the lump sum and extra installments actually applied. `investmentGrowthOnPrepayments` compounds those same dollars until the original maturity, starting on their respective payment dates. `opportunityCost` reports the positive portion of this growth. A $5,000 lump-sum offer on a $1,000 balance puts only $1,000 into this comparison. Regular payments freed after payoff are outside this calculation.
