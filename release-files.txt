@@ -195,6 +195,7 @@ internal/specialist/forecast_environment.go
 internal/specialist/household_rmd.go
 internal/specialist/methods.go
 internal/specialist/rental.go
+internal/specialist/property_irr.go
 internal/specialist/rebalance_cash.go
 internal/specialist/retirement_assumptions.go
 internal/specialist/review_clock_test.go

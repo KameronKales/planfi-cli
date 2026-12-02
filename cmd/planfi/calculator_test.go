@@ -701,3 +701,25 @@ func TestHistoricalCashReturn(t *testing.T) {
 		}
 	}
 }
+
+func TestPropertyConventionalIRR(t *testing.T) {
+	for _, tc := range []struct {
+		years            int
+		rent, sale, want float64
+	}{{2, 200, 100, 2}, {1, 0, .5, -.995}, {1, 0, 100, 0}, {2, 0, 121, .10}} {
+		q := fmt.Sprintf(`{"purchasePrice":100,"downPaymentPercent":1,"closingCostsPercent":0,"sellingCostPct":0,"annualNetCashFlow":%v,"holdYears":%d,"salePriceOverride":%v}`, tc.rent, tc.years, tc.sale)
+		checkSpecialist(t, "property-return", q, func(r map[string]any) {
+			b := r["opportunityCost"].(map[string]any)["breakevenIndexReturn"]
+			if r["annualizedMethod"] != "IRR" || b == nil || math.Abs(b.(float64)-tc.want) > 1e-9 || math.Abs(r["annualizedReturnPct"].(float64)-tc.want) > 1e-9 {
+				t.Fatal(r)
+			}
+		})
+	}
+	for _, q := range []string{`{"purchasePrice":100,"downPaymentPercent":1,"closingCostsPercent":0,"salePriceOverride":0,"holdYears":1,"annualNetCashFlow":0}`, `{"purchasePrice":1000,"downPaymentPercent":0.1,"closingCostsPercent":0,"mortgageRate":0,"mortgageTermYears":30,"holdYears":2,"annualNetCashFlow":300,"sellingCostPct":0,"salePriceOverride":340}`} {
+		checkSpecialist(t, "property-return", q, func(r map[string]any) {
+			if r["annualizedMethod"] != "CAGR" || r["opportunityCost"].(map[string]any)["breakevenIndexReturn"] != nil {
+				t.Fatal(r)
+			}
+		})
+	}
+}

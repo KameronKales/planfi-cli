@@ -18477,59 +18477,6 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 	return objectOf(entry{"total_portfolio_value", call(ctx.portfolio_rebalance_round, v_total)}, entry{"current_allocation", v_current_allocation}, entry{"target_allocation", v_target_allocation}, entry{"drift", v_drift}, entry{"post_contribution_value", number(v_total) + deposit}, entry{"post_contribution_drift", postDrift}, entry{"trades", v_trades}, entry{"contributions_directed", v_contributions_directed}, entry{"remaining_sale_proceeds", saleCash.remaining()}, entry{"estimated_tax_cost", call(ctx.portfolio_rebalance_round, v_estimated_tax_cost)}, entry{"realized_short_term_gain", call(ctx.portfolio_rebalance_round, v_realized_short_term_gain)}, entry{"realized_long_term_gain", call(ctx.portfolio_rebalance_round, v_realized_long_term_gain)}, entry{"harvested_loss", call(ctx.portfolio_rebalance_round, v_harvested_loss)}, entry{"wash_sale_lots", v_wash_sale_lots}, entry{"needs_rebalancing", v_needs_rebalancing}, entry{"assumptions", v_assumptions}, entry{"tax_year", v_taxYear})
 }
 
-// src/lib/property-return.ts — npv
-func (ctx *evaluation) property_return_npv(arguments ...value) value {
-	var v_rate value = argument(arguments, 0)
-	_ = v_rate
-	var v_stream value = argument(arguments, 1)
-	_ = v_stream
-	return method(v_stream, "reduce", func(arguments ...value) value {
-		var v_acc value = argument(arguments, 0)
-		_ = v_acc
-		var v_cf value = argument(arguments, 1)
-		_ = v_cf
-		var v_t value = argument(arguments, 2)
-		_ = v_t
-		return add(v_acc, div(v_cf, method(builtin("Math"), "pow", add(float64(1), v_rate), v_t)))
-	}, float64(0))
-}
-
-// src/lib/property-return.ts — irr
-func (ctx *evaluation) property_return_irr(arguments ...value) value {
-	var v_stream value = argument(arguments, 0)
-	_ = v_stream
-	var v_lo value = (-number(float64(0.99)))
-	_ = v_lo
-	var v_hi value = float64(1)
-	_ = v_hi
-	var v_fLo value = call(ctx.property_return_npv, v_lo, v_stream)
-	_ = v_fLo
-	var v_fHi value = call(ctx.property_return_npv, v_hi, v_stream)
-	_ = v_fHi
-	if truth(or(or(call(builtin("isNaN"), v_fLo), func() value { return call(builtin("isNaN"), v_fHi) }), func() value { return greater(mul(v_fLo, v_fHi), float64(0)) })) {
-		return nil
-	}
-	{
-		var v_i value = float64(0)
-		_ = v_i
-		for ; truth(less(v_i, float64(200))); v_i = add(v_i, float64(1)) {
-			var v_mid value = div(add(v_lo, v_hi), float64(2))
-			_ = v_mid
-			var v_fMid value = call(ctx.property_return_npv, v_mid, v_stream)
-			_ = v_fMid
-			if truth(less(method(builtin("Math"), "abs", v_fMid), float64(1e-7))) {
-				return v_mid
-			}
-			if truth(less(mul(v_fLo, v_fMid), float64(0))) {
-				v_hi = v_mid
-			} else {
-				v_lo = v_mid
-			}
-		}
-	}
-	return div(add(v_lo, v_hi), float64(2))
-}
-
 // src/lib/property-return.ts — computePropertyReturn
 func (ctx *evaluation) property_return_computePropertyReturn(arguments ...value) value {
 	var v_input value = argument(arguments, 0)
@@ -18595,7 +18542,7 @@ func (ctx *evaluation) property_return_computePropertyReturn(arguments ...value)
 		return float64(0)
 	}()
 	_ = v_cagr
-	var v_irrVal value = call(ctx.property_return_irr, v_stream)
+	var v_irrVal value = propertyIRR(v_stream)
 	_ = v_irrVal
 	var v_annualizedReturnPct value = coalesce(v_irrVal, func() value { return v_cagr })
 	_ = v_annualizedReturnPct
@@ -18659,46 +18606,8 @@ func (ctx *evaluation) property_return_computePropertyReturn(arguments ...value)
 		return float64(0)
 	}()
 	_ = v_indexMultiple
-	var v_breakevenIndexReturn value = call(func(arguments ...value) value {
-
-		var v_f value = func(arguments ...value) value {
-			var v_r value = argument(arguments, 0)
-			_ = v_r
-			return sub(call(v_strTerminalAt, v_r), call(v_indexTerminalAt, v_r))
-		}
-		_ = v_f
-		var v_lo value = (-number(float64(0.5)))
-		_ = v_lo
-		var v_hi value = float64(1)
-		_ = v_hi
-		var v_fLo value = call(v_f, v_lo)
-		_ = v_fLo
-		var v_fHi value = call(v_f, v_hi)
-		_ = v_fHi
-		if truth(or(or(call(builtin("isNaN"), v_fLo), func() value { return call(builtin("isNaN"), v_fHi) }), func() value { return greater(mul(v_fLo, v_fHi), float64(0)) })) {
-			return nil
-		}
-		{
-			var v_i value = float64(0)
-			_ = v_i
-			for ; truth(less(v_i, float64(200))); v_i = add(v_i, float64(1)) {
-				var v_mid value = div(add(v_lo, v_hi), float64(2))
-				_ = v_mid
-				var v_fMid value = call(v_f, v_mid)
-				_ = v_fMid
-				if truth(less(method(builtin("Math"), "abs", v_fMid), float64(0.0001))) {
-					return v_mid
-				}
-				if truth(less(mul(v_fLo, v_fMid), float64(0))) {
-					v_hi = v_mid
-				} else {
-					v_lo = v_mid
-				}
-			}
-		}
-		return div(add(v_lo, v_hi), float64(2))
-	})
-	_ = v_breakevenIndexReturn
+	// Compounding rents to the final year gives the same root as the cash-flow IRR.
+	v_breakevenIndexReturn := v_irrVal
 	var v_opportunityCost value = objectOf(entry{"indexReturn", readProperty(v_p, "indexReturn")}, entry{"holdYears", readProperty(v_p, "holdYears")}, entry{"initialCash", v_initialCashInvested}, entry{"indexTerminal", v_indexTerminal}, entry{"strTerminal", v_strTerminal}, entry{"delta", v_delta}, entry{"winner", v_winner}, entry{"strMultiple", v_strMultiple}, entry{"indexMultiple", v_indexMultiple}, entry{"breakevenIndexReturn", v_breakevenIndexReturn}, entry{"note", "Not risk-adjusted. The STR’s edge comes from leverage + sweat equity (self-management) and carries concentration, liquidity, and regulatory risk a diversified passive index fund does not. Appreciation is an assumption; all figures are pre-tax, real dollars."})
 	_ = v_opportunityCost
 	return objectOf(entry{"salePrice", v_salePrice}, entry{"sellingCosts", v_sellingCosts}, entry{"remainingMortgage", v_remainingMortgage}, entry{"equityAtSale", v_equityAtSale}, entry{"netSaleProceeds", v_netSaleProceeds}, entry{"initialCashInvested", v_initialCashInvested}, entry{"totalRentalCashFlow", v_totalRentalCashFlow}, entry{"grossProfit", v_grossProfit}, entry{"totalProfit", v_totalProfit}, entry{"totalReturnPct", v_totalReturnPct}, entry{"annualizedReturnPct", v_annualizedReturnPct}, entry{"annualizedMethod", v_annualizedMethod}, entry{"cashOnCashPct", v_cashOnCashPct}, entry{"cashOnCashBasis", "year-1"}, entry{"opportunityCost", v_opportunityCost})
