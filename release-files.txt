@@ -136,6 +136,8 @@ examples/household-rmd.json
 examples/roth-posting.json
 examples/medicare-premium-lookback.json
 examples/baseline-income-tax.json
+examples/personal-return-control.json
+examples/personal-return-deposit.json
 examples/rebalance-inventory.json
 examples/investment-account.json
 examples/investment-target.json
@@ -326,6 +328,8 @@ planning/household_benefits_test.go
 planning/inventory.go
 planning/inventory_rebalance.go
 planning/inventory_rebalance_test.go
+planning/personal_return.go
+planning/personal_return_test.go
 planning/portfolio_performance.go
 planning/portfolio_performance_test.go
 planning/inventory_forecast.go

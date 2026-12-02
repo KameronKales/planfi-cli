@@ -134,14 +134,16 @@ type PortfolioPerformanceRequest struct {
 	Through    string   `json:"through"`
 }
 
-// InvestmentPerformance expresses cash movements and gain in USD and returns as a cumulative decimal.
+// InvestmentPerformance expresses cash movements and gain in USD and the cumulative time-weighted and annualized ACT/365 money-weighted returns as decimals.
 type InvestmentPerformance struct {
-	Opening            Balance  `json:"opening"`
-	Closing            Balance  `json:"closing"`
-	NetExternalFlow    USD      `json:"netExternalFlow"`
-	InvestmentGain     Balance  `json:"investmentGain"`
-	TimeWeightedReturn *float64 `json:"timeWeightedReturn,omitempty"`
-	Unavailable        string   `json:"unavailable,omitempty"`
+	Opening                       Balance  `json:"opening"`
+	Closing                       Balance  `json:"closing"`
+	NetExternalFlow               USD      `json:"netExternalFlow"`
+	InvestmentGain                Balance  `json:"investmentGain"`
+	TimeWeightedReturn            *float64 `json:"timeWeightedReturn,omitempty"`
+	AnnualizedMoneyWeightedReturn *float64 `json:"annualizedMoneyWeightedReturn,omitempty"`
+	MoneyWeightedUnavailable      string   `json:"moneyWeightedUnavailable,omitempty"`
+	Unavailable                   string   `json:"unavailable,omitempty"`
 }
 
 // AccountPerformance identifies one constituent of a household report.
@@ -191,7 +193,7 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 		return PortfolioPerformanceResult{}, contractjson.At("through", errors.New("supply a closing date after from"))
 	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (PortfolioPerformanceResult, error) {
-		r := PortfolioPerformanceResult{From: q.From, Through: q.Through, Timing: "Statement closes; deposits and transfers at opening, external withdrawals at close. Includes recorded flows in (from, through].", Flows: []InvestmentFlow{}, Accounts: []AccountPerformance{}}
+		r := PortfolioPerformanceResult{From: q.From, Through: q.Through, Timing: "Statement closes; deposits and transfers at opening, external withdrawals at close. Includes recorded flows in (from, through]. Personal return is annualized on actual days divided by 365, with deposits paid in and withdrawals received.", Flows: []InvestmentFlow{}, Accounts: []AccountPerformance{}}
 		vals := valuationsByAccount{}
 		for i, id := range q.AccountIDs {
 			if _, seen := vals[id]; seen {
@@ -253,6 +255,7 @@ func calculatePerformance(q PortfolioPerformanceRequest, v valuationsByAccount, 
 	if err != nil {
 		return r, err
 	}
+	external := map[string]USD{}
 	openings := map[string]USD{}
 	withdrawals := map[string]USD{}
 	for _, f := range flows {
@@ -265,6 +268,10 @@ func calculatePerformance(q PortfolioPerformanceRequest, v valuationsByAccount, 
 			amount = USDFromCents(-amount.cents)
 		}
 		r.NetExternalFlow, err = addMoney(r.NetExternalFlow, amount)
+		if err != nil {
+			return r, err
+		}
+		external[f.Date], err = addMoney(external[f.Date], amount)
 		if err != nil {
 			return r, err
 		}
@@ -283,8 +290,10 @@ func calculatePerformance(q PortfolioPerformanceRequest, v valuationsByAccount, 
 	last, ok2 := r.Closing.Value()
 	if !ok1 || !ok2 {
 		r.Unavailable = "supply known closing valuations for every selected account on both requested dates"
+		r.MoneyWeightedUnavailable = r.Unavailable
 		return r, nil
 	}
+	r.AnnualizedMoneyWeightedReturn, r.MoneyWeightedUnavailable = personalReturn(q.From, q.Through, first, last, external)
 	delta := USDFromCents(last.cents - first.cents)
 	if r.NetExternalFlow.cents == math.MinInt64 {
 		return r, errors.New("net cash flow exceeds supported USD range")
