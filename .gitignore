@@ -67,3 +67,4 @@ __pycache__/
 !/examples/split-refund.json
 
 !/examples/category-envelopes.json
+!/examples/medicare-premium-lookback.json

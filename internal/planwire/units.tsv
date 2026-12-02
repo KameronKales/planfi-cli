@@ -901,3 +901,7 @@ householdRmd.incomeTaxFunding.socialSecurityTax.withholdingRate	number
 householdRmd.annualTaxAssumptions[].incomeTaxFunding.socialSecurityTax.annualTaxExemptInterest	usd
 householdRmd.annualTaxAssumptions[].incomeTaxFunding.socialSecurityTax.withholdingRate	number
 householdRmd.withdrawalOrder[].firstRothContributionYear	number
+householdRmd.medicareSurcharges.historicalIncome[].incomeYear	number
+householdRmd.medicareSurcharges.historicalIncome[].magi	usd
+householdRmd.medicareSurcharges.additionalIncome[].incomeYear	number
+householdRmd.medicareSurcharges.additionalIncome[].additionalMagi	usd

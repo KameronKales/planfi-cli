@@ -216,11 +216,17 @@ type medicareIncomeTier struct {
 // an income one cent above the published ceiling crosses it. The top tier
 // starts at its stated income, so its last safe amount is one cent below.
 func medicareTier(magi float64, status string) medicareIncomeTier {
+	return medicareTierForYear(magi, status, 2026)
+}
+
+func medicareTierForYear(magi float64, status string, premiumYear int) medicareIncomeTier {
 	qual, people := "single", 1
 	if status == "married_joint" {
 		qual, people = "mfj", 2
 	}
-	table := func(name string) []value { return elements(get(get(get(tax_figures_TAX_FIGURES, name), "2026"), qual)) }
+	table := func(name string) []value {
+		return elements(get(get(get(tax_figures_TAX_FIGURES, name), strconv.Itoa(premiumYear)), qual))
+	}
 	b, d := table("irmaa_part_b"), table("irmaa_part_d_adjustment")
 	tier := medicareIncomeTier{people: people}
 	for i := 1; i < len(b); i++ {
