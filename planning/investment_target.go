@@ -13,6 +13,7 @@ import (
 // InvestmentTargetRequest models a single balance with a constant annual gross
 // return, an effective annual asset fee and equal month-end contributions.
 type InvestmentTargetRequest struct {
+	AnnualInflation   float64                      `json:"annualInflation,omitempty"`
 	ScheduledDeposits []ScheduledInvestmentDeposit `json:"scheduledDeposits,omitempty"`
 	InitialBalance    USD                          `json:"initialBalance"`
 	TargetBalance     USD                          `json:"targetBalance"`
@@ -50,6 +51,7 @@ func (q *InvestmentTargetRequest) UnmarshalJSON(raw []byte) error {
 // InvestmentTargetResult gives the smallest whole-cent deposit that reaches
 // the target when the closing balance is reported to the nearest cent.
 type InvestmentTargetResult struct {
+	TargetAtHorizon     USD `json:"targetAtHorizon"`
 	MonthlyContribution USD `json:"monthlyContribution"`
 	ProjectedBalance    USD `json:"projectedBalance"`
 }
@@ -76,6 +78,17 @@ func InvestmentTarget(ctx context.Context, q InvestmentTargetRequest) (Investmen
 		return result, contractjson.At("annualFee", errors.New("supply a finite annual fraction from 0 to 1"))
 	}
 
+	if !(q.AnnualInflation > -1 && q.AnnualInflation <= 1) {
+		return result, contractjson.At("annualInflation", errors.New("supply a finite annual inflation fraction greater than -1 and at most 1"))
+	}
+	priceFactor := projection.StockReturns{Ongoing: q.AnnualInflation}.Growth(0, float64(q.Months)/12)
+	target := new(big.Float).SetPrec(256).SetInt64(q.TargetBalance.Cents())
+	target.Mul(target, big.NewFloat(priceFactor)).Add(target, big.NewFloat(.5))
+	nominal, _ := target.Int(nil)
+	if !nominal.IsInt64() {
+		return result, contractjson.At("targetBalance", errors.New("inflation-adjusted target exceeds USD range"))
+	}
+	targetCents := nominal.Int64()
 	scheduled := make([]big.Float, q.Months)
 	for i, d := range q.ScheduledDeposits {
 		var err error
@@ -113,9 +126,9 @@ func InvestmentTarget(ctx context.Context, q InvestmentTargetRequest) (Investmen
 	// Half a cent below the target rounds up to it. A final deposit equal to
 	// the target always suffices, even after a complete loss in every month.
 	half := big.NewFloat(0.5)
-	threshold := new(big.Float).SetPrec(256).SetInt64(q.TargetBalance.Cents())
+	threshold := new(big.Float).SetPrec(256).SetInt64(targetCents)
 	threshold.Sub(threshold, half)
-	low, high := int64(0), q.TargetBalance.Cents()
+	low, high := int64(0), targetCents
 	for low < high {
 		mid := low + (high-low)/2
 		if closing(mid).Cmp(threshold) >= 0 {
@@ -129,5 +142,5 @@ func InvestmentTarget(ctx context.Context, q InvestmentTargetRequest) (Investmen
 	if !cents.IsInt64() {
 		return result, contractjson.Invalid(errors.New("projected balance exceeds USD range"))
 	}
-	return InvestmentTargetResult{MonthlyContribution: USDFromCents(low), ProjectedBalance: USDFromCents(cents.Int64())}, nil
+	return InvestmentTargetResult{TargetAtHorizon: USDFromCents(targetCents), MonthlyContribution: USDFromCents(low), ProjectedBalance: USDFromCents(cents.Int64())}, nil
 }

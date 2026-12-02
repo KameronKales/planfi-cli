@@ -723,3 +723,38 @@ func TestScheduledInvestmentDeposits(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestInvestmentTargetPurchasingPower(t *testing.T) {
+	c := isolatedCLI(t)
+	for _, tc := range []struct {
+		inflation                 float64
+		months                    int
+		nominal, monthly, closing int64
+	}{{.10, 24, 121000, 5042, 121008}, {-.10, 12, 90000, 7500, 90000}, {.21, 6, 110000, 18334, 110004}, {0, 12, 100000, 8334, 100008}} {
+		q := planning.InvestmentTargetRequest{TargetBalance: planning.USDFromCents(100000), Months: tc.months, AnnualInflation: tc.inflation}
+		lib, err := planning.InvestmentTarget(t.Context(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input, _ := json.Marshal(q)
+		var got planning.InvestmentTargetResult
+		if err := json.Unmarshal(operationResult(t, c, string(input), "ops", "investment-target"), &got); err != nil || lib != got || got.TargetAtHorizon.Cents() != tc.nominal || got.MonthlyContribution.Cents() != tc.monthly || got.ProjectedBalance.Cents() != tc.closing {
+			t.Fatal(err, got)
+		}
+	}
+	for _, tc := range []struct {
+		rate   float64
+		target int64
+		field  string
+	}{{-1, 1, "annualInflation"}, {1.1, 1, "annualInflation"}, {1, math.MaxInt64, "targetBalance"}} {
+		q := planning.InvestmentTargetRequest{Months: 12, TargetBalance: planning.USDFromCents(tc.target), AnnualInflation: tc.rate}
+		_, err := planning.InvestmentTarget(t.Context(), q)
+		ptr, _ := planning.InputPointer(err)
+		raw, _ := json.Marshal(q)
+		out, ce := c.call(string(raw), "--json", "ops", "investment-target")
+		var e envelope
+		if ce == nil || json.Unmarshal([]byte(out), &e) != nil || e.Error == nil || ptr != "/"+tc.field || e.Error.Pointer != ptr {
+			t.Fatal(ptr, out)
+		}
+	}
+}

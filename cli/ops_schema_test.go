@@ -113,6 +113,12 @@ func TestOperationContracts(t *testing.T) {
 		}
 	}
 	delete(goal, "scheduledDeposits")
+	goal["annualInflation"] = .02
+	run("investment-target", goal)
+	goal["annualInflation"] = -1.
+	if err := contracts["investment-target"].request.Validate(goal); err == nil {
+		t.Fatal("schema accepted a price level of zero")
+	}
 	run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{}})
 	run("budget-calendar", object{"month": "2024-02", "reserveFloor": usd})
 	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})
