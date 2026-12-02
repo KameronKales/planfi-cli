@@ -900,3 +900,4 @@ householdRmd.incomeTaxFunding.socialSecurityTax.annualTaxExemptInterest	usd
 householdRmd.incomeTaxFunding.socialSecurityTax.withholdingRate	number
 householdRmd.annualTaxAssumptions[].incomeTaxFunding.socialSecurityTax.annualTaxExemptInterest	usd
 householdRmd.annualTaxAssumptions[].incomeTaxFunding.socialSecurityTax.withholdingRate	number
+householdRmd.withdrawalOrder[].firstRothContributionYear	number

@@ -1317,6 +1317,7 @@ type HouseholdRMD struct {
 	RothAccounts         []HouseholdRothIRA            `json:"rothAccounts,omitzero"`
 	Conversions          []HouseholdRothConversion     `json:"conversions,omitzero"`
 	IncomeTaxFunding     *IncomeTaxFunding             `json:"incomeTaxFunding,omitempty"`
+	WithdrawalOrder      []RetirementWithdrawalSource  `json:"withdrawalOrder,omitzero"`
 }
 
 type HouseholdRMDConversionsTaxPaymentSourceKind string
@@ -1922,6 +1923,13 @@ type RetirementWithdrawalSchedule struct {
 	StartYear         Integer `json:"startYear"`
 	EndYear           Integer `json:"endYear"`
 	AnnualGrossTarget USD     `json:"annualGrossTarget"`
+}
+
+type RetirementWithdrawalSource struct {
+	AccountID                 string   `json:"accountId"`
+	OwnerID                   string   `json:"ownerId"`
+	OwnerBirthDate            string   `json:"ownerBirthDate"`
+	FirstRothContributionYear *Integer `json:"firstRothContributionYear,omitempty"`
 }
 
 type STRTaxLoophole struct {

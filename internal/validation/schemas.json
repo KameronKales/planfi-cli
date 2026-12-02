@@ -938,7 +938,7 @@
 {"kind":"number","checks":[{"kind":"greater_than","value":-1,"inclusive":true},{"kind":"less_than","value":1,"inclusive":true}]},
 {"kind":"object","fields":[["birthYear",934],["priorDecemberBalance",12],["annualReturn",936],["id",943],["contributions",945],["sourceEarnerId",943],["deferFirstRmd",205],["ownerId",943],["openingNondeductibleBasis",31]]},
 {"kind":"array","inner":937,"checks":[{"kind":"min_length","value":1}]},
-{"kind":"object","fields":[["firstCalendarYear",935],["filingStatus",54],["otherOrdinaryIncome",12],["accounts",938],["withdrawals",947],["annualTaxAssumptions",953],["seniorDeductions",965],["rothAccounts",970],["conversions",973],["incomeTaxFunding",976]]},
+{"kind":"object","fields":[["firstCalendarYear",935],["filingStatus",54],["otherOrdinaryIncome",12],["accounts",938],["withdrawals",947],["annualTaxAssumptions",953],["seniorDeductions",965],["rothAccounts",970],["conversions",973],["incomeTaxFunding",976],["withdrawalOrder",997]]},
 {"kind":"optional","inner":939},
 {"kind":"optional","inner":936},
 {"kind":"object","fields":[["startYear",935],["endYear",935],["annualEmployee",12],["annualEmployer",12],["annualIncreaseRate",941],["amountBaseYear",948]]},
@@ -992,5 +992,9 @@
 {"kind":"object","fields":[["firstCalendarYear",935],["ordinaryMarginalRate",159],["accounts",989]]},
 {"kind":"optional","inner":990},
 {"kind":"object","fields":[["annualTaxExemptInterest",12],["withholdingRate",63]]},
-{"kind":"optional","inner":992}
+{"kind":"optional","inner":992},
+{"kind":"optional","inner":934},
+{"kind":"object","fields":[["accountId",114],["ownerId",114],["ownerBirthDate",114],["firstRothContributionYear",994]]},
+{"kind":"array","inner":995},
+{"kind":"optional","inner":996}
 ]}

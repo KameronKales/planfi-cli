@@ -31,6 +31,7 @@ cmd/planfi/data_test.go
 cmd/planfi/financial_acceptance_test.go
 cmd/planfi/benefit_accounts_test.go
 cmd/planfi/household_rmd_test.go
+cmd/planfi/withdrawal_order_test.go
 cmd/planfi/main.go
 cmd/planfi/mode_test.go
 cmd/planfi/operations_test.go
@@ -272,6 +273,7 @@ internal/validation/jsonschema.go
 internal/validation/schemas.json
 internal/validation/tax_lots.go
 internal/validation/validation.go
+internal/validation/withdrawal_order.go
 market.go
 mortgage.go
 planning/budget_cash.go
@@ -324,4 +326,7 @@ testdata/forecast-history.jsonl
 testdata/tax-conformance.json
 version.go
 examples/social-security-tax.json
+examples/withdrawal-order.json
 internal/specialist/social_security_tax.go
+internal/specialist/withdrawal_order.go
+scripts/check-withdrawal-order-reference.py
