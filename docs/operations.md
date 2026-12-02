@@ -287,3 +287,5 @@ For a savings goal with a known bonus, add `"scheduledDeposits":[{"month":2,"amo
 For a purchasing-power goal, enter the cost in today's dollars in `targetBalance`, a nominal investment return in `annualReturn`, and the expected annual price change in `annualInflation`. The result's `targetAtHorizon` is the needed nominal balance, rounded to cents. For example, a $1,000 bill in two years at 10% annual inflation requires $1,210. The regular and scheduled deposits remain nominal. If using real returns and real contributions throughout, leave inflation at zero to keep the calculation in today's dollars.
 
 Use `planfi ops NAME --help` or `planfi help ops NAME` to see what an operation does, its household access, and its schema command. Try `planfi help ops investment-target` for a runnable savings example.
+
+All typed operations accept one request filename or `-` after the operation name. Omitting it reads piped stdin. For example, `planfi --json ops forecast plan.json` runs the forecast directly from a downloaded plan. `ops schema`, `ops example`, `ops examples` and `ops catalog` retain their own command-line arguments.

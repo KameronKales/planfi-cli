@@ -2,6 +2,10 @@
 
 Go applications can call the engine directly with the public `planning` package. [Go example and operation contracts](operations.md)
 
+## Open a downloaded request directly
+
+In the development CLI, `planfi --json ops forecast plan.json` runs a downloaded plan in POSIX shells and PowerShell. Quote a name containing spaces, such as `planfi --json ops forecast "my plan.json"`. For a savings request, use `planfi --json ops investment-target bonus-goal.json`. Run `planfi help ops investment-target` to check that your build shows `[REQUEST.json|-]`. Existing stdin pipelines work with or without an explicit `-`.
+
 ## Run a first forecast
 
 Start with a fresh directory and a PlanFi executable on your PATH. The first command generates a complete, editable plan using only the binary.
