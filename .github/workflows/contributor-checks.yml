@@ -48,6 +48,7 @@ jobs:
           go build -o "$RUNNER_TEMP/planfi" ./cmd/planfi
           python3 examples/saved_household.py "$RUNNER_TEMP/planfi"
           python3 examples/dated_household.py "$RUNNER_TEMP/planfi"
+          python3 examples/accept_forecast.py "$RUNNER_TEMP/planfi"
       - name: Verify statutory rules, household policies and model assumptions
         run: |
           python3 examples/financial-cases/check_conformance.py "$RUNNER_TEMP/planfi" --report "$RUNNER_TEMP/planning-conformance.json"

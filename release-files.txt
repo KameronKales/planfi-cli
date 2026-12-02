@@ -29,6 +29,7 @@ cmd/planfi/budget_alignment_test.go
 cmd/planfi/calculator_test.go
 cmd/planfi/data_test.go
 cmd/planfi/financial_acceptance_test.go
+cmd/planfi/forecast_source_version_test.go
 cmd/planfi/benefit_accounts_test.go
 cmd/planfi/medicare_lookback_test.go
 cmd/planfi/workplace_state_test.go
@@ -125,6 +126,7 @@ examples/financial-cases/staggered_retirement.py
 examples/financial-cases/check_conformance.py
 examples/financial-cases/planning-conformance.json
 examples/financial-cases/verify.py
+examples/accept_forecast.py
 examples/dated_household.py
 examples/forecast.py
 examples/saved_household.py

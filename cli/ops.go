@@ -38,7 +38,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
   portfolio-performance       Measure account and household investment gain and cumulative time-weighted return from dated statements.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
-  forecast-with-accounts      Use selected account balances in a saved scenario projection.
+  forecast-with-accounts      Preview selected balances and read sourceVersion to pin a later forecast.
   investment-target   Find the monthly deposit needed to reach a target balance.
   forecast-summary  Summarize monthly retirement funding and liquidity.
   saved-forecast-summary  Summarize a saved scenario's funding and liquidity.
@@ -85,10 +85,11 @@ type savedForecastRequest struct {
 	Months   int    `json:"months"`
 }
 type savedReceiptRequest struct {
-	Scenario          string           `json:"scenario"`
-	Months            int              `json:"months"`
-	AccountIDs        []string         `json:"accountIds,omitempty"`
-	ExpectedRevisions map[string]int64 `json:"expectedRevisions,omitempty"`
+	ExpectedSourceVersion *planning.ForecastSourceVersion `json:"expectedSourceVersion,omitempty"`
+	Scenario              string                          `json:"scenario"`
+	Months                int                             `json:"months"`
+	AccountIDs            []string                        `json:"accountIds,omitempty"`
+	ExpectedRevisions     map[string]int64                `json:"expectedRevisions,omitempty"`
 }
 type reviewRequest struct {
 	Scenario string `json:"scenario"`
@@ -350,8 +351,8 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
-			if q.AccountIDs != nil || q.ExpectedRevisions != nil {
-				return h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{Scenario: q.Scenario, Months: q.Months, AccountIDs: q.AccountIDs, ExpectedRevisions: q.ExpectedRevisions})
+			if q.AccountIDs != nil || q.ExpectedRevisions != nil || q.ExpectedSourceVersion != nil {
+				return h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{Scenario: q.Scenario, Months: q.Months, AccountIDs: q.AccountIDs, ExpectedRevisions: q.ExpectedRevisions, ExpectedSourceVersion: q.ExpectedSourceVersion})
 			}
 			return h.ForecastWithReceipt(ctx, q.Scenario, q.Months)
 		})
