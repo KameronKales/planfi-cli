@@ -249,3 +249,7 @@ Supply `ordinaryTaxableIncome` and `magi` **before** the proposed sales. The reb
 ### Measure historical portfolio drawdown
 
 In `invest backtest`, each scenario's `maxMarketDrawdown` is the largest fall from a previous peak during the full window, after investment fees and before withdrawals. Two successive 20% declines give a 36% drawdown. A later recovery does not erase the recorded loss. `worstMarketDrawdown` is the largest drawdown in the requested scenario sample. Read funding outcomes separately to see whether spending could continue.
+
+### Read a missed withdrawal in dollars
+
+A historical window with $250 available for three $100 monthly withdrawals funds two months and $50 of the third. It reports `firstWithdrawalShortfall: 50` and `unfundedSpending: 50`. With only $50 at the start and flat returns it reports $50 for the first shortfall and $250 unfunded over the three months. The model has no subsequent deposits. When windows fail in the same month, the larger dollar shortfall determines the hardest window.

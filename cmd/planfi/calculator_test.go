@@ -620,3 +620,28 @@ func TestHistoricalMarketDrawdown(t *testing.T) {
 		})
 	}
 }
+
+func TestHistoricalWithdrawalShortfall(t *testing.T) {
+	for _, tc := range []struct {
+		opening, first, total float64
+		funded                int
+	}{{300, 0, 0, 3}, {250, 50, 50, 2}, {50, 50, 250, 0}, {0, 100, 300, 0}, {299.99, .01, .01, 2}} {
+		checkHistorical(t, []float64{0, 0, 0}, 3, engine.BacktestOptions{}, tc.opening, 1200, func(r engine.BacktestResult) {
+			for _, w := range []engine.Scenario{r.Scenarios[0], r.HardestWindow} {
+				if w.MonthsFunded != tc.funded || math.Abs(w.FirstWithdrawalShortfall-tc.first) > 1e-8 || math.Abs(w.UnfundedSpending-tc.total) > 1e-8 {
+					t.Fatal(w)
+				}
+			}
+		})
+	}
+	checkHistorical(t, []float64{0, -.5}, 1, engine.BacktestOptions{}, 50, 1200, func(r engine.BacktestResult) {
+		if r.HardestWindow.StartMonth != "2000-02" || r.HardestWindow.UnfundedSpending != 75 {
+			t.Fatal(r)
+		}
+	})
+	h := engine.History{MonthlyReturns: make([]float64, 24), YearlyDates: []string{"2000-01"}}
+	q := engine.BacktestInput{AnnualSpending: math.MaxFloat64, CurrentAge: 65, LifeExpectancy: new(67.)}
+	if _, err := h.BacktestJSON(q); err == nil {
+		t.Fatal("unrepresentable total shortfall")
+	}
+}
