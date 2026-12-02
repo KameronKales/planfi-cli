@@ -24,13 +24,14 @@ func TestReleaseVersion(t *testing.T) {
 	}
 }
 
-func TestOperationsGuidePinsEngineVersion(t *testing.T) {
+func TestOperationsGuideInstallsLatestAndCanReproduceItsEdition(t *testing.T) {
 	var guide bytes.Buffer
 	if err := docs.Show([]string{"operations"}, &guide); err != nil {
 		t.Fatal(err)
 	}
 	want := "\ngo get github.com/KameronKales/planfi-cli/planning@v" + engine.Version() + "\n"
-	if !strings.Contains(guide.String(), want) {
-		t.Fatalf("embedded Go installation guide should pin %s", want)
+	latest := strings.Index(guide.String(), "\ngo get github.com/KameronKales/planfi-cli/planning@latest\n")
+	if latest < 0 || strings.Index(guide.String(), want) <= latest {
+		t.Fatalf("expected the latest install before the edition-specific command %s", want)
 	}
 }

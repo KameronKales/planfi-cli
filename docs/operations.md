@@ -33,10 +33,17 @@ Each month the account compounds by the monthly equivalents of the gross return 
 
 ## Call a calculator from Go
 
-In a new directory, initialize your application and pin the PlanFi module. During the private preview, authenticate Git and set `GOPRIVATE=github.com/KameronKales/planfi-cli` in your environment before running these commands.
+In a new directory, initialize your application and add the latest available PlanFi module. During the private preview, authenticate Git and set `GOPRIVATE=github.com/KameronKales/planfi-cli` in your environment before running these commands.
 
 ```sh
 go mod init example.org/myplanner
+go get github.com/KameronKales/planfi-cli/planning@latest
+go list -m github.com/KameronKales/planfi-cli
+```
+
+Go records the selected version in `go.mod`. Repeat the `go get` command to upgrade. To reproduce this particular guide edition, select the matching release explicitly.
+
+```sh
 go get github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.25
 ```
 
