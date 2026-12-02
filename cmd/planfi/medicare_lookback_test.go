@@ -198,3 +198,26 @@ func TestMedicareMAGIIncludesTaxableSocialSecurityAndInterest(t *testing.T) {
 		}
 	}
 }
+
+func TestMedicareLookbackUsesTaxableOrderedDraws(t *testing.T) {
+	p := medicarePlan(t)
+	p.HouseholdRMD.Conversions = nil
+	p.HouseholdRMD.RothAccounts[0].OpeningBalance = planning.USDFromCents(1000000)
+	p.DesiredAnnualSpend = planning.USDFromCents(1200)
+	traditional := planning.RetirementWithdrawalSource{AccountID: "traditional", OwnerID: "Juniper", OwnerBirthDate: "1961-01-01"}
+	roth := planning.RetirementWithdrawalSource{AccountID: "roth", OwnerID: "Juniper", OwnerBirthDate: "1961-01-01", FirstRothContributionYear: new(planning.Integer(2015))}
+	for _, tc := range []struct {
+		sources []planning.RetirementWithdrawalSource
+		due     int64
+	}{{[]planning.RetirementWithdrawalSource{roth, traditional}, 0}, {[]planning.RetirementWithdrawalSource{traditional, roth}, 9910}} {
+		p.HouseholdRMD.WithdrawalOrder = tc.sources
+		rows, err := planning.Forecast(t.Context(), p, 25)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := rows[25].MedicarePremiums
+		if f.Due.Cents() != tc.due || f.Beneficiaries[0].IncomeYear != 2026 {
+			t.Fatalf("first source %s: %+v", tc.sources[0].AccountID, f)
+		}
+	}
+}
