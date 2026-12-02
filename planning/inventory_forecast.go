@@ -14,15 +14,17 @@ import (
 // InventoryForecastRequest selects dated inventory balances as opening amounts
 // for one projection of a saved scenario. The selection is not persisted.
 type InventoryForecastRequest struct {
-	Scenario   string   `json:"scenario"`
-	AccountIDs []string `json:"accountIds"`
-	Months     int      `json:"months"`
+	Scenario          string           `json:"scenario"`
+	AccountIDs        []string         `json:"accountIds"`
+	ExpectedRevisions map[string]int64 `json:"expectedRevisions,omitempty"`
+	Months            int              `json:"months"`
 }
 
 // InventoryForecastSource identifies the exact statement balance used at a
 // JSON Pointer into the effective planning document.
 type InventoryForecastSource struct {
 	AccountID string `json:"accountId"`
+	Employer  string `json:"employer,omitempty"`
 	AsOf      string `json:"asOf"`
 	Revision  int64  `json:"revision"`
 	Amount    USD    `json:"amount"`
@@ -60,7 +62,7 @@ func (h *Household) ForecastWithAccounts(ctx context.Context, q InventoryForecas
 		if err != nil {
 			return inputs, err
 		}
-		sources, err := applyInventorySelection(ctx, tx, &plan, q.AccountIDs)
+		sources, err := applyInventorySelection(ctx, tx, &plan, q.AccountIDs, q.ExpectedRevisions)
 		if err != nil {
 			return inputs, err
 		}
@@ -80,7 +82,7 @@ func (h *Household) ForecastWithAccounts(ctx context.Context, q InventoryForecas
 	return result, nil
 }
 
-func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, ids []string) ([]InventoryForecastSource, error) {
+func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, ids []string, revisions map[string]int64) ([]InventoryForecastSource, error) {
 	seen := make(map[string]bool, len(ids))
 	sources := make([]InventoryForecastSource, 0, len(ids))
 	var brokerage USD
@@ -96,6 +98,9 @@ func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, 
 		detail, err := readInvestmentAccount(tx, id)
 		if err != nil {
 			return nil, atItem("accountIds", i, fmt.Errorf("read account %q: %w", id, err))
+		}
+		if rev, ok := revisions[id]; ok && rev != detail.Revision {
+			return nil, contractjson.At("expectedRevisions", fmt.Errorf("account %q has revision %d; review its current statement", id, detail.Revision))
 		}
 		a := detail.Account
 		amount, known := a.Balance.Value()
@@ -116,7 +121,12 @@ func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, 
 			}
 			p.Stocks.InitialValue = brokerage
 		}
-		sources = append(sources, InventoryForecastSource{AccountID: id, AsOf: a.AsOf, Revision: detail.Revision, Amount: amount, Target: target})
+		sources = append(sources, InventoryForecastSource{AccountID: id, Employer: a.Employer, AsOf: a.AsOf, Revision: detail.Revision, Amount: amount, Target: target})
+	}
+	for id := range revisions {
+		if !seen[id] {
+			return nil, contractjson.At("expectedRevisions", fmt.Errorf("account %q is not selected", id))
+		}
 	}
 	return sources, nil
 }
@@ -124,6 +134,24 @@ func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, 
 // Household IRA rows have tax and owner assumptions independent of brokerage.
 // Indexed paths report exactly which modeled balance an IRA statement replaces.
 func inventoryTarget(p *Plan, a InvestmentAccount, amount USD) (string, error) {
+	if cfg := p.HouseholdBenefits; cfg != nil {
+		for i, modeled := range cfg.Accounts {
+			if modeled.ID != a.ID {
+				continue
+			}
+			if string(modeled.Kind) != a.Kind || len(a.Owners) != 1 || a.Owners[0] != modeled.OwnerID {
+				return "", fmt.Errorf("account %q must have the same kind and owner in householdBenefits", a.ID)
+			}
+			if modeled.Employer != nil && *modeled.Employer != a.Employer {
+				return "", fmt.Errorf("account %q must match the modeled employer %q", a.ID, *modeled.Employer)
+			}
+			if want := fmt.Sprintf("%04d-12-31", cfg.FirstCalendarYear-1); a.AsOf != want {
+				return "", fmt.Errorf("account %q needs its %s statement for this scenario", a.ID, want)
+			}
+			cfg.Accounts[i].OpeningBalance = amount
+			return fmt.Sprintf("/householdBenefits/accounts/%d/openingBalance", i), nil
+		}
+	}
 	r := p.HouseholdRMD
 	if r != nil {
 		for i, ira := range r.Accounts {
@@ -159,10 +187,12 @@ func inventoryTarget(p *Plan, a InvestmentAccount, amount USD) (string, error) {
 			return "", errors.New("use a scenario without separate brokerage holdings, a reconciled statement or posted brokerage transfers before selecting inventory brokerage balances")
 		}
 		return "/stocks/initialValue", nil
+	case "401k", "hsa":
+		return "", fmt.Errorf("model account %q in householdBenefits with the same kind, owner and ID before selecting it", a.ID)
 	case "traditional-ira", "roth-ira":
 		return "", fmt.Errorf("model account %q in householdRmd with the same ID and owner before selecting it", a.ID)
 	default:
-		return "", fmt.Errorf("account %q (%s) is available in inventory totals; forecasting supports brokerage and explicitly modeled traditional or Roth IRAs", a.ID, a.Kind)
+		return "", fmt.Errorf("account %q (%s) is available in inventory totals; forecasting supports brokerage, modeled traditional or Roth IRAs, pretax 401(k)s and HSAs", a.ID, a.Kind)
 	}
 }
 

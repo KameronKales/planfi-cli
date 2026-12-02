@@ -310,6 +310,11 @@ func (p parser) node(id int, v any, present bool, path string) (any, error) {
 					return nil, err
 				}
 			}
+			if benefits, ok := o["householdBenefits"].(map[string]any); ok {
+				if err := validateBenefitAccounts(benefits, o, childPath(path, "householdBenefits")); err != nil {
+					return nil, err
+				}
+			}
 			if err := resolveBenefitOwners(o, path); err != nil {
 				return nil, err
 			}

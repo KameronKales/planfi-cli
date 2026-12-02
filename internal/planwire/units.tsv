@@ -883,3 +883,16 @@ householdRmd.conversions[].month	number
 householdRmd.conversions[].amount	usd
 householdRmd.incomeTaxFunding.annualFederalWithholding	usd
 householdRmd.annualTaxAssumptions[].incomeTaxFunding.annualFederalWithholding	usd
+householdBenefits.firstCalendarYear	number
+householdBenefits.ordinaryMarginalRate	number
+householdBenefits.accounts[].annualReturn	number
+householdBenefits.accounts[].separationYear	number
+householdBenefits.accounts[].eligibleMonths	number
+householdBenefits.accounts[].events[].year	number
+householdBenefits.accounts[].events[].month	number
+householdBenefits.accounts[].openingBalance	usd
+householdBenefits.accounts[].compensation	usd
+householdBenefits.accounts[].events[].employee	usd
+householdBenefits.accounts[].events[].employer	usd
+householdBenefits.accounts[].events[].qualifiedWithdrawal	usd
+householdBenefits.accounts[].events[].otherWithdrawal	usd

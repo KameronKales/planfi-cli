@@ -399,7 +399,7 @@ func TestSeniorIRATaxForecastAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if receipt.TaxRulesVersion != "2026.5" {
+	if receipt.TaxRulesVersion != "2026.6" {
 		t.Fatal(receipt.TaxRulesVersion)
 	}
 	replay, err := planning.ReplayForecast(t.Context(), receipt)

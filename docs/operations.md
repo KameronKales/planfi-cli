@@ -334,3 +334,5 @@ Open a household with `planning.Open` or `planning.WithStore`. Use the same requ
 | `forecast-with-accounts` | `ForecastWithAccounts(ctx, q)` | `{"scenario":"baseline","accountIds":["joint-main","second"],"months":1}`. |
 
 Get the packaged [account request](../examples/investment-account.json) using `planfi invest accounts example`. In Go, `planning.KnownBalance(planning.USDFromCents(0))` records an observed zero. A zero-value `planning.Balance` records an unknown amount. In a list result, `knownBalanceTotal` sums recorded balances and `unknownBalanceCount` reports missing amounts. Each itemized account has `itemizedValue` and `unitemizedBalance`; an unknown balance yields an unknown difference.
+
+The development `forecast-with-accounts` operation accepts an optional `expectedRevisions` map from selected inventory ID to required revision. It can supply known prior-December balances for distinct modeled workplace plans and HSAs. The public Go call is `Household.ForecastWithAccounts`. The [account guide](invest.md#project-workplace-accounts-and-medical-savings) includes a complete plan, mapping and expected results.

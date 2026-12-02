@@ -1,6 +1,12 @@
 {
   "GOLDEN": [
     [
+      "defined_contribution_annual_additions",
+      2026,
+      null,
+      72000
+    ],
+    [
       "standard_deduction",
       2024,
       "single",

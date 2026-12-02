@@ -121,7 +121,7 @@ func (s seniorTax) deduction(distributed float64) float64 {
 	return float64(s.eligible) * (s.aged + max(0, s.enhanced-reduction))
 }
 
-func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
+func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitMonth) []iraMonth {
 	cfg := get(plan, "householdRmd")
 	if !truth(cfg) {
 		return nil
@@ -417,6 +417,20 @@ func (ctx *evaluation) householdIRAs(plan value, months int) []iraMonth {
 			flow.conversionTax = quotedCents(newTaxYTD - withoutConversion)
 			taxYTD = newTaxYTD
 			flow.deposit = quotedCents(gross - flow.tax + flow.conversionTax)
+			// Benefits share this filing unit's cumulative brackets and deductions.
+			// IRA withdrawals and conversions precede benefit payments within a month.
+			if index < len(benefits) {
+				for j := range benefits[index].accounts {
+					b := &benefits[index].accounts[j]
+					distributedYTD += b.taxable
+					total := quotedCents(tax(distributedYTD) - baseTax)
+					taxChange := quotedCents(total - taxYTD - b.tax)
+					b.tax = quotedCents(b.tax + taxChange)
+					b.cashChange = quotedCents(b.cashChange - taxChange)
+					benefits[index].cashChange = quotedCents(benefits[index].cashChange - taxChange)
+					taxYTD = total
+				}
+			}
 		}
 	}
 	return rows[:requestedMonths+1]
