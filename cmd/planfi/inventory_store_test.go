@@ -137,7 +137,7 @@ func TestInvestmentInventoryAcrossStores(t *testing.T) {
 					t.Fatal(err)
 				}
 				rec, err := storage.Verify(ctx, copyPath)
-				if err != nil || rec.Records["investment_account"] != 4 || rec.Records["investment_valuation"] != 6 || rec.Records["investment_flow"] != 1 {
+				if err != nil || rec.Records["investment_account"] != 4 || rec.Records["investment_valuation"] != 7 || rec.Records["investment_flow"] != 1 {
 					t.Fatal(rec, err)
 				}
 				copyHouse, err := planning.Open(ctx, copyPath)
@@ -155,7 +155,7 @@ func TestInvestmentInventoryAcrossStores(t *testing.T) {
 				}
 				if backend == "sqlite" {
 					backup := filepath.Join(t.TempDir(), "backup.sqlite")
-					if rec, err = storage.Backup(ctx, target, backup); err != nil || rec.Records["investment_account"] != 4 || rec.Records["investment_valuation"] != 6 || rec.Records["investment_flow"] != 1 {
+					if rec, err = storage.Backup(ctx, target, backup); err != nil || rec.Records["investment_account"] != 4 || rec.Records["investment_valuation"] != 7 || rec.Records["investment_flow"] != 1 {
 						t.Fatal(rec, err)
 					}
 				}
