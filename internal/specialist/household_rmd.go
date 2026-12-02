@@ -41,6 +41,7 @@ type ordinaryIncomeMonth struct {
 }
 
 type iraMonth struct {
+	medicare                                                                                 medicareMonth
 	ss                                                                                       socialSecurityMonth
 	income                                                                                   ordinaryIncomeMonth
 	roth                                                                                     []rothBalance
@@ -228,6 +229,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 		added := distributions + ssTaxable
 		return number(call(ctx.federal_tax_federalTax, math.Max(0, ordinary+added-policy.deduction(added)), status))
 	}
+	medicare := newMedicareLookback(get(cfg, "medicareSurcharges"))
 	var distributedYTD, taxYTD, rmdCredit float64
 	for m := 1; m <= months; m++ {
 		ctx.checkContext()
@@ -289,6 +291,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 				row.income.settlement = quotedCents(baseTax - annualWithheld - ssYear.withheld)
 			}
 		}
+		row.medicare = medicare.price(year, month)
 		row.taxTreatment = policy.treatment
 		row.accounts = make([]iraAccountMonth, len(accounts))
 		for i := range accounts {
@@ -443,6 +446,10 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 				flow.ss.provisional, flow.ss.taxable = ssYear.taxable(grossOrdinary+distributedYTD, status)
 			}
 		}
+		if medicare != nil && month == 12 {
+			_, taxableSocial := ssYear.taxable(grossOrdinary+distributedYTD, status)
+			medicare.record(year, status, grossOrdinary+ssYear.exemptInterest+taxableSocial, distributedYTD)
+		}
 	}
 	return rows[:requestedMonths+1]
 }
@@ -550,6 +557,7 @@ func (r *iraMonth) drawProRata(accounts []iraAccount, target float64) {
 }
 
 func (r iraMonth) writeForecast(row *object, period []iraMonth) {
+	r.medicare.writeForecast(row, period)
 	set(row, "rmdTaxTreatment", r.taxTreatment)
 	numeric := get(row, "_num").(*object)
 	if r.income.basis != "" || r.income.paid != 0 || r.income.unpaid != 0 {

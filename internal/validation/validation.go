@@ -596,6 +596,9 @@ func validateSeniorFilers(policy, status any, year float64, path string) error {
 }
 
 func validateHouseholdRMD(rmd, plan map[string]any, rawCash any, path string) error {
+	if err := validateMedicareSurcharges(rmd, path); err != nil {
+		return err
+	}
 	checkRange := func(schedule map[string]any, schedulePath string) error {
 		if schedule["endYear"].(float64) < schedule["startYear"].(float64) {
 			return invalid(childPath(schedulePath, "endYear"), "end year must be at or after start year")

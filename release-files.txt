@@ -30,6 +30,7 @@ cmd/planfi/calculator_test.go
 cmd/planfi/data_test.go
 cmd/planfi/financial_acceptance_test.go
 cmd/planfi/benefit_accounts_test.go
+cmd/planfi/medicare_lookback_test.go
 cmd/planfi/household_rmd_test.go
 cmd/planfi/main.go
 cmd/planfi/mode_test.go
@@ -112,6 +113,7 @@ examples/go-household/main_test.go
 examples/household-benefits.json
 examples/household-rmd.json
 examples/roth-posting.json
+examples/medicare-premium-lookback.json
 examples/baseline-income-tax.json
 examples/investment-account.json
 examples/investment-target.json
@@ -232,6 +234,7 @@ internal/specialist/benefit_reporting.go
 internal/specialist/benefit_rules.go
 internal/specialist/benefit_rules_test.go
 internal/specialist/household_rmd.go
+internal/specialist/medicare.go
 internal/specialist/methods.go
 internal/specialist/rental.go
 internal/specialist/property_irr.go
@@ -270,6 +273,7 @@ internal/validation/jsonschema.go
 internal/validation/schemas.json
 internal/validation/tax_lots.go
 internal/validation/validation.go
+internal/validation/medicare.go
 market.go
 mortgage.go
 planning/budget_cash.go
@@ -280,6 +284,7 @@ planning/cash_calendar_test.go
 planning/decision.go
 planning_decisions_test.go
 planning/forecast.go
+planning/medicare.go
 planning/forecast_notes.go
 planning/forecast_notes_test.go
 planning/benefit_funding.go

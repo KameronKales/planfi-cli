@@ -17,12 +17,13 @@ import (
 
 // MonthBalance uses month 0 for opening balances and month N for the Nth projection.
 type MonthBalance struct {
-	Benefits       *BenefitFunding      `json:"benefits,omitempty"`
-	RMD            *DistributionFunding `json:"rmd,omitempty"`
-	Month          int                  `json:"month"`
-	NetWorth       USD                  `json:"netWorth"`
-	LiquidNetWorth USD                  `json:"liquidNetWorth"`
-	Cash           USD                  `json:"cash"`
+	MedicarePremiums *MedicarePremiumFunding `json:"medicarePremiums,omitempty"`
+	Benefits         *BenefitFunding         `json:"benefits,omitempty"`
+	RMD              *DistributionFunding    `json:"rmd,omitempty"`
+	Month            int                     `json:"month"`
+	NetWorth         USD                     `json:"netWorth"`
+	LiquidNetWorth   USD                     `json:"liquidNetWorth"`
+	Cash             USD                     `json:"cash"`
 	// DebtBalance includes property mortgages, other modeled debts and unpaid move tax.
 	DebtBalance USD `json:"debtBalance"`
 	// MortgageArrears is the past-due portion already included in DebtBalance.
@@ -168,14 +169,15 @@ type PurchaseLoan struct {
 
 // Equal compares the reported balances and each purchase loan in plan order.
 func (r MonthBalance) Equal(other MonthBalance) bool {
-	return sameBenefitFunding(r.Benefits, other.Benefits) && sameDistribution(r.RMD, other.RMD) && r.Month == other.Month && r.NetWorth == other.NetWorth &&
+	return sameMedicare(r.MedicarePremiums, other.MedicarePremiums) && sameBenefitFunding(r.Benefits, other.Benefits) && sameDistribution(r.RMD, other.RMD) && r.Month == other.Month && r.NetWorth == other.NetWorth &&
 		r.LiquidNetWorth == other.LiquidNetWorth && r.Cash == other.Cash &&
 		r.DebtService == other.DebtService && r.DebtBalance == other.DebtBalance && r.MortgageArrears == other.MortgageArrears && r.RetirementSpending == other.RetirementSpending && r.WorkingCareSpending == other.WorkingCareSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
 }
 
 type forecastReportRow struct {
-	Benefits     []rawBenefitAccount `json:"benefitAccounts"`
-	RothAccounts []struct {
+	MedicarePremiums *rawMedicarePremiums `json:"medicarePremiums"`
+	Benefits         []rawBenefitAccount  `json:"benefitAccounts"`
+	RothAccounts     []struct {
 		ID                string
 		Balance, Credited float64
 	} `json:"rmdRothAccounts"`
@@ -210,6 +212,10 @@ type forecastReportRow struct {
 
 func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 	result, err := balances(row.Numeric, index)
+	if err != nil {
+		return MonthBalance{}, err
+	}
+	result.MedicarePremiums, err = row.MedicarePremiums.decode()
 	if err != nil {
 		return MonthBalance{}, err
 	}
