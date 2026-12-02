@@ -223,7 +223,7 @@
 {"kind":"number","checks":[{"kind":"greater_than","value":-100,"inclusive":true},{"kind":"less_than","value":100,"inclusive":true}]},
 {"kind":"optional","inner":221},
 {"kind":"optional","inner":40},
-{"kind":"object","fields":[["newSalary",31],["partTimePercent",200],["duration",31],["spendingChange",8],["spendingChangePercent",222],["lifeInsuranceLumpSum",31],["ssSurvivorAnnualBenefit",31],["survivorSpendingFactor",223],["ltdAnnualBenefit",31],["ltdIsTaxable",205]]},
+{"kind":"object","fields":[["newSalary",31],["partTimePercent",200],["duration",31],["spendingChange",8],["spendingChangePercent",222],["lifeInsuranceLumpSum",31],["ssSurvivorAnnualBenefit",31],["ssSurvivorElection",962],["survivorSpendingFactor",223],["ltdAnnualBenefit",31],["ltdIsTaxable",205]]},
 {"kind":"optional","inner":224},
 {"kind":"object","fields":[["id",218],["name",219],["type",220],["earnerIndex",12],["year",12],["parameters",225]]},
 {"kind":"array","inner":226},
@@ -959,5 +959,7 @@
 {"kind":"optional","inner":956},
 {"kind":"object","fields":[["date",80],["amount",12]]},
 {"kind":"array","inner":958},
-{"kind":"optional","inner":959}
+{"kind":"optional","inner":959},
+{"kind":"object","fields":[["earnerIndex",20],["monthlyEntitlement",12],["startAge",82]]},
+{"kind":"optional","inner":961}
 ]}

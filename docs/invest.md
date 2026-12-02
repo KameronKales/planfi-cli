@@ -298,3 +298,7 @@ Supply the acquisition cost for each taxable replacement. Copy its `replacementA
 ## Check estimated payments by their due dates
 
 Supply `estimatedPayments` as an array of dated USD payments (numeric dollars in the specialist). Each installment reports its full `date`, cumulative estimated target and `shortfallAtDeadline`. Four $2,000 timely payments meet an $8,000 target. One $8,000 January payment leaves gaps of $2,000, $4,000 and $6,000 at the earlier deadlines. With only aggregate `paymentsMade`, `annualCovered` can be true while `timeliness` is unknown and `covered` is null. Withholding is spread evenly. For uneven income, use the separate `estimated-tax-annualized` calculator. [Form 2210 instructions](https://www.irs.gov/instructions/i2210)
+
+## Enter the total Social Security survivor entitlement
+
+On an `earner_death` event, put `ssSurvivorElection` in `parameters` with the surviving `earnerIndex`, their full `monthlyEntitlement` as USD, and their elected `startAge`. Payments start after both the death and elected age, stop at recipient death and retain the higher of their own benefit and the entered entitlement. Enter a zero entitlement for an explicit no-payment case. The legacy `ssSurvivorAnnualBenefit` is an annual supplement; choose one representation. Decision comparisons flag an unspecified election for a multi-earner Social Security scenario with a death. Eligibility and the statement amount are household inputs. [SSA survivor payments](https://www.ssa.gov/survivor/amount)

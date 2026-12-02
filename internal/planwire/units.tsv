@@ -527,6 +527,9 @@ lifeEvents[].parameters.partTimePercent	number
 lifeEvents[].parameters.spendingChange	usd
 lifeEvents[].parameters.spendingChangePercent	number
 lifeEvents[].parameters.ssSurvivorAnnualBenefit	usd
+lifeEvents[].parameters.ssSurvivorElection.earnerIndex	number
+lifeEvents[].parameters.ssSurvivorElection.monthlyEntitlement	usd
+lifeEvents[].parameters.ssSurvivorElection.startAge	number
 lifeEvents[].parameters.survivorSpendingFactor	number
 lifeEvents[].year	number
 lifeExpectancy	number

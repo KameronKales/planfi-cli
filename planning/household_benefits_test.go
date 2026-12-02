@@ -344,3 +344,38 @@ func TestWorkingCareInsuranceAndFractionalShares(t *testing.T) {
 		}
 	}
 }
+
+func TestFullSurvivorElection(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		p := retirementFixture(0, 0, 4800000, full)
+		p.Years = 4
+		p.LifeExpectancy = new(90.)
+		p.Earners = []Earner{benefitEarner("A", 70, 65), benefitEarner("B", 68, 65)}
+		p.SocialSecurity = []SocialSecurity{{EarnerIndex: new(Integer(0)), MonthlyAmount: USDFromCents(240000), StartAge: 67}, {EarnerIndex: new(Integer(1)), MonthlyAmount: USDFromCents(120000), StartAge: 67}}
+		e := &SurvivorElection{EarnerIndex: 1, StartAge: 70, MonthlyEntitlement: USDFromCents(240000)}
+		p.LifeEvents = []LifeEvent{{Type: LifeEventsTypeKindEarnerDeath, EarnerIndex: 0, Year: 1, Parameters: &LifeEventParameters{SSSurvivorElection: e, SurvivorSpendingFactor: new(1.)}}, {Type: LifeEventsTypeKindEarnerDeath, EarnerIndex: 1, Year: 3, Parameters: &LifeEventParameters{SSSurvivorAnnualBenefit: new(USD), SurvivorSpendingFactor: new(1.)}}}
+		rows, err := Forecast(t.Context(), p, 37)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range []struct {
+			month  int
+			amount int64
+		}{{12, 360000}, {13, 120000}, {24, 120000}, {25, 240000}, {36, 240000}, {37, 0}} {
+			if got := rows[w.month].RetirementSpending.Funded.Cents(); got != w.amount {
+				t.Fatalf("full=%v month %d got %d want %d", full, w.month, got, w.amount)
+			}
+		}
+		missing := p
+		missing.LifeEvents = append([]LifeEvent(nil), p.LifeEvents...)
+		missing.LifeEvents[0].Parameters = nil
+		c, err := ComparePlans(t.Context(), missing, p)
+		if err != nil || !c.Baseline.MissingSurvivorElection || c.Alternative.MissingSurvivorElection {
+			t.Fatal(c, err)
+		}
+		p.LifeEvents[0].Parameters.SSSurvivorAnnualBenefit = new(USD)
+		if _, err := Forecast(t.Context(), p, 12); err == nil {
+			t.Fatal("accepted both survivor representations")
+		}
+	}
+}
