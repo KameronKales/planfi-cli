@@ -319,21 +319,57 @@ type revisionReceipt struct {
 	Revision string `json:"revision"`
 }
 
-func operations(ctx context.Context, path string, args []string, in io.Reader, out io.Writer) error {
-	if len(args) == 0 || len(args) == 1 && (args[0] == "help" || args[0] == "--help") {
-		_, err := io.WriteString(out, opsUsage)
+func operationHelp(name string, out io.Writer) error {
+	utilities := map[string]string{"example": "example [NAME]", "examples": "examples", "schema": "schema NAME", "catalog": "catalog"}
+	if syntax, ok := utilities[name]; ok {
+		_, err := fmt.Fprintf(out, "Usage: planfi ops %s\n", syntax)
 		return err
 	}
-	if len(args) == 2 && args[0] == "use-budget-cash" && (args[1] == "--help" || args[1] == "-h") {
-		_, err := io.WriteString(out, `Usage: planfi --db TARGET ops use-budget-cash
+	op, ok := findOperation(name)
+	if !ok {
+		return unknownOperation(name)
+	}
+	if name == "use-budget-cash" {
+		if _, err := io.WriteString(out, `Usage: planfi --db TARGET ops use-budget-cash
 Read a JSON request on stdin, for example {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}.
 Use link to refresh Budget cash on forecast or copy to store the amount once.
 Select YYYY-MM, opening, current, or latest (default: latest reconciled month).
 Use unlink to resume the stored assumption or status to inspect the source. Omit month for both.
 Supply the current scenario revision for link, copy and unlink. Omit revision for status.
 The result contains revision, linked and observation, with a dated USD amount when known.
-`)
+`); err != nil {
+			return err
+		}
+	} else {
+		if _, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s\n\n%s\n", name, op.Description); err != nil {
+			return err
+		}
+	}
+	access := map[string]string{"none": "Runs without a household database.", "read": "Reads the selected household.", "write": "Writes to the selected household.", "action-dependent": "Household access depends on the requested action."}
+	if _, err := fmt.Fprintf(out, "%s\nRead one JSON document from stdin.\nRequest and result fields: planfi ops schema %s\n", access[op.HouseholdAccess], name); err != nil {
 		return err
+	}
+	switch name {
+	case "forecast", "forecast-summary", "validate-forecast":
+		_, err := fmt.Fprintf(out, "Try: planfi ops example | planfi --json ops %s\n", name)
+		return err
+	case "investment-target":
+		_, err := fmt.Fprintln(out, "Try: planfi invest example investment-target | planfi --json ops investment-target")
+		return err
+	}
+	return nil
+}
+
+func operations(ctx context.Context, path string, args []string, in io.Reader, out io.Writer) error {
+	if len(args) == 0 || len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
+		_, err := io.WriteString(out, opsUsage)
+		return err
+	}
+	if len(args) == 2 && args[0] == "help" {
+		return operationHelp(args[1], out)
+	}
+	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
+		return operationHelp(args[0], out)
 	}
 	if args[0] == "catalog" {
 		if len(args) != 1 {

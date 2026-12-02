@@ -2,6 +2,8 @@
 
 These examples use `planfi` on your PATH. If you extracted a ZIP, open a terminal in the extracted folder and use `./planfi` on macOS or Linux, or `.\planfi.exe` in Windows PowerShell. Run `planfi version` to check the installation. [Install guide](install.md)
 
+Run `planfi help invest` or `planfi help budget` to browse commands. For one task, try `planfi help ops forecast` or `planfi invest help calculate`. They show usage without opening a household. In a terminal, bare `planfi invest` and `planfi budget` start guided sessions. With empty redirected input, they display the command directory.
+
 ## Get a result with the binary alone
 
 Run the sample plan through the application interface. This pipeline works in a POSIX shell and in Windows PowerShell when `planfi` is on your PATH.

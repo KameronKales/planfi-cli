@@ -542,8 +542,12 @@ func RunContext(ctx context.Context, args []string, stdin io.Reader, out io.Writ
 	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
 		return printHelp(args[0], out)
 	}
-	if len(args) == 0 && mode.NoPrompts() {
-		return printHelp("", out)
+	if len(args) == 0 {
+		var showHelp bool
+		stdin, showHelp = cli.GroupInput(stdin, out, mode)
+		if showHelp {
+			return printHelp("", out)
+		}
 	}
 	if len(args) == 0 || args[0] == "start" {
 		if mode.NoPrompts() {

@@ -113,3 +113,36 @@ func TestAppInvocationWithOwnDatabase(t *testing.T) {
 		t.Fatal("wrote to default household", err)
 	}
 }
+
+func TestFirstLaunchContextualHelp(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "absent.sqlite")
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{{[]string{"invest"}, "planfi invest"}, {[]string{"budget"}, "planfi budget"}, {[]string{"help", "invest", "calculate"}, "emergency-fund"}, {[]string{"help", "budget", "set-starting-cash"}, "cash_cents"}, {[]string{"help", "ops", "forecast"}, "planfi ops example"}, {[]string{"ops", "investment-target", "--help"}, "planfi invest example investment-target"}, {[]string{"ops", "help", "save-entry"}, "Writes to the selected household"}, {[]string{"ops", "use-budget-cash", "-h"}, "revision"}, {[]string{"help", "data"}, "planfi data"}, {[]string{"help", "review"}, "-as-of"}} {
+		var out bytes.Buffer
+		if err := cli.Run(t.Context(), append([]string{"--db", db}, tc.args...), strings.NewReader(""), &out); err != nil || !strings.Contains(out.String(), tc.want) {
+			t.Fatalf("%v: %v %s", tc.args, err, out.String())
+		}
+	}
+	c := isolatedCLI(t)
+	var ops []struct{ Name string }
+	if err := json.Unmarshal([]byte(c.must("", "ops", "catalog")), &ops); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range ops {
+		var out bytes.Buffer
+		err := cli.Run(t.Context(), []string{"--json", "--db", db, "ops", op.Name, "--help"}, unreadableInput{t}, &out)
+		var result envelope
+		if err != nil || json.Unmarshal(out.Bytes(), &result) != nil || !result.OK || !strings.Contains(string(result.Result), "planfi ops schema "+op.Name) {
+			t.Fatal(op.Name, err, out.String())
+		}
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatalf("help opened a household: %v", err)
+	}
+	answers := "40\n65\n90\n25000\n5000\n300\n36000\n5\n2\n"
+	if got := c.must(answers, "invest"); !strings.Contains(got, "Saved scenario") {
+		t.Fatal(got)
+	}
+}
