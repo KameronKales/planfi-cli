@@ -1,0 +1,635 @@
+{
+  "suite_version": 1,
+  "groups": [
+    {
+      "id": "wash",
+      "kind": "statute",
+      "edition": "US federal tax 2026 / 2026.2",
+      "scope": "US federal, December 2026 sale and purchases across the 2026/2027 year boundary",
+      "authority": [
+        "https://www.irs.gov/pub/irs-drop/rr-08-05.pdf (facts and holding)",
+        "https://www.irs.gov/publications/p550 (Wash Sales)"
+      ],
+      "assumptions": "Same investor and identical equity, nondealer, no other replacements. Retirement account purchases are made at the direction of the investor.",
+      "units": "USD on the transaction, round to cents",
+      "derivation": "100 shares with $1,000 basis sold for $600 lose $4 per share. Match shares only within 30 calendar days inclusive on either side. A taxable replacement carries the disallowed loss into basis; an IRA replacement does not.",
+      "command": [
+        "invest",
+        "calculate",
+        "tax-lots",
+        "-"
+      ],
+      "input": {
+        "taxYear": 2026,
+        "assetType": "equity",
+        "filingStatus": "single",
+        "ordinaryTaxableIncome": 0,
+        "method": "FIFO",
+        "saleDate": "2026-12-20",
+        "lots": [
+          {
+            "id": "A",
+            "acquireDate": "2023-01-02",
+            "quantity": 100,
+            "costBasis": 1000
+          }
+        ],
+        "saleQuantity": 100,
+        "currentPrice": 6,
+        "recentPurchases": [
+          {
+            "date": "2026-12-21",
+            "account": "taxable",
+            "quantity": 100,
+            "costBasis": 600
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "taxable-+1d-100",
+          "changes": {
+            "/recentPurchases/0/date": "2026-12-21",
+            "/recentPurchases/0/quantity": 100,
+            "/recentPurchases/0/account": "taxable",
+            "/recentPurchases/0/costBasis": 600
+          },
+          "expected": {
+            "/washSaleDisallowedLoss": 400,
+            "/basisAdjustment": 400,
+            "/permanentlyDisallowedLoss": 0,
+            "/meta/tax_year": 2026,
+            "/meta/rules_version": "2026.2"
+          }
+        },
+        {
+          "id": "traditional_ira-+1d-100",
+          "changes": {
+            "/recentPurchases/0/date": "2026-12-21",
+            "/recentPurchases/0/quantity": 100,
+            "/recentPurchases/0/account": "traditional_ira",
+            "/recentPurchases/0/costBasis": 600
+          },
+          "expected": {
+            "/washSaleDisallowedLoss": 400,
+            "/basisAdjustment": 0,
+            "/permanentlyDisallowedLoss": 400,
+            "/meta/tax_year": 2026,
+            "/meta/rules_version": "2026.2"
+          }
+        },
+        {
+          "id": "roth_ira-+1d-100",
+          "changes": {
+            "/recentPurchases/0/date": "2026-12-21",
+            "/recentPurchases/0/quantity": 100,
+            "/recentPurchases/0/account": "roth_ira",
+            "/recentPurchases/0/costBasis": 600
+          },
+          "expected": {
+            "/washSaleDisallowedLoss": 400,
+            "/basisAdjustment": 0,
+            "/permanentlyDisallowedLoss": 400,
+            "/meta/tax_year": 2026,
+            "/meta/rules_version": "2026.2"
+          }
+        },
+        {
+          "id": "roth_ira-+30d-100",
+          "changes": {
+            "/recentPurchases/0/date": "2027-01-19",
+            "/recentPurchases/0/quantity": 100,
+            "/recentPurchases/0/account": "roth_ira",
+            "/recentPurchases/0/costBasis": 600
+          },
+          "expected": {
+            "/washSaleDisallowedLoss": 400,
+            "/basisAdjustment": 0,
+            "/permanentlyDisallowedLoss": 400,
+            "/meta/tax_year": 2026,
+            "/meta/rules_version": "2026.2"
+          }
+        },
+        {
+          "id": "roth_ira-+31d-100",
+          "changes": {
+            "/recentPurchases/0/date": "2027-01-20",
+            "/recentPurchases/0/quantity": 100,
+            "/recentPurchases/0/account": "roth_ira",
+            "/recentPurchases/0/costBasis": 600
+          },
+          "expected": {
+            "/washSaleDisallowedLoss": 0,
+            "/basisAdjustment": 0,
+            "/permanentlyDisallowedLoss": 0,
+            "/meta/tax_year": 2026,
+            "/meta/rules_version": "2026.2"
+          }
+        },
+        {
+          "id": "traditional_ira--30d-25",
+          "changes": {
+            "/recentPurchases/0/date": "2026-11-20",
+            "/recentPurchases/0/quantity": 25,
+            "/recentPurchases/0/account": "traditional_ira",
+            "/recentPurchases/0/costBasis": 150
+          },
+          "expected": {
+            "/washSaleDisallowedLoss": 100,
+            "/basisAdjustment": 0,
+            "/permanentlyDisallowedLoss": 100,
+            "/meta/tax_year": 2026,
+            "/meta/rules_version": "2026.2"
+          }
+        },
+        {
+          "id": "traditional_ira--31d-25",
+          "changes": {
+            "/recentPurchases/0/date": "2026-11-19",
+            "/recentPurchases/0/quantity": 25,
+            "/recentPurchases/0/account": "traditional_ira",
+            "/recentPurchases/0/costBasis": 150
+          },
+          "expected": {
+            "/washSaleDisallowedLoss": 0,
+            "/basisAdjustment": 0,
+            "/permanentlyDisallowedLoss": 0,
+            "/meta/tax_year": 2026,
+            "/meta/rules_version": "2026.2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "band",
+      "kind": "household_policy",
+      "edition": "Synthetic investment policy 1",
+      "scope": "Maple household, effective January 1, 2026",
+      "authority": [
+        "Maple IPS \u00a71: target 50% each in equity and bonds. Hold while both allocations are in the closed interval [45%, 55%]. Outside it, rebalance to target."
+      ],
+      "assumptions": "One taxable account, no fees, market value equals basis, no deposits.",
+      "units": "Weights in percentage points; trades in whole USD",
+      "derivation": "On $100,000 a $5,000 deviation is exactly the permitted width; $5,001 crosses it. Reallocate the entire excess to restore equal weights.",
+      "command": [
+        "invest",
+        "calculate",
+        "portfolio-rebalance",
+        "-"
+      ],
+      "input": {
+        "taxYear": 2026,
+        "filingStatus": "single",
+        "ordinaryTaxableIncome": 0,
+        "rebalanceDate": "2026-01-01",
+        "rebalanceBandPct": 0.05,
+        "targets": [
+          {
+            "assetClass": "us_equity",
+            "targetPct": 0.5
+          },
+          {
+            "assetClass": "bonds",
+            "targetPct": 0.5
+          }
+        ],
+        "holdings": [
+          {
+            "account": "taxable",
+            "assetClass": "us_equity",
+            "marketValue": 50000,
+            "costBasis": 50000
+          },
+          {
+            "account": "taxable",
+            "assetClass": "bonds",
+            "marketValue": 50000,
+            "costBasis": 50000
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "equity-50000",
+          "changes": {
+            "/holdings/0/marketValue": 50000,
+            "/holdings/0/costBasis": 50000,
+            "/holdings/1/marketValue": 50000,
+            "/holdings/1/costBasis": 50000
+          },
+          "expected": {
+            "/needs_rebalancing": false,
+            "/drift/0/beyondBand": false,
+            "/drift/1/beyondBand": false,
+            "/trades": []
+          }
+        },
+        {
+          "id": "equity-54000",
+          "changes": {
+            "/holdings/0/marketValue": 54000,
+            "/holdings/0/costBasis": 54000,
+            "/holdings/1/marketValue": 46000,
+            "/holdings/1/costBasis": 46000
+          },
+          "expected": {
+            "/needs_rebalancing": false,
+            "/drift/0/beyondBand": false,
+            "/drift/1/beyondBand": false,
+            "/trades": []
+          }
+        },
+        {
+          "id": "equity-54999",
+          "changes": {
+            "/holdings/0/marketValue": 54999,
+            "/holdings/0/costBasis": 54999,
+            "/holdings/1/marketValue": 45001,
+            "/holdings/1/costBasis": 45001
+          },
+          "expected": {
+            "/needs_rebalancing": false,
+            "/drift/0/beyondBand": false,
+            "/drift/1/beyondBand": false,
+            "/trades": []
+          }
+        },
+        {
+          "id": "equity-55000",
+          "changes": {
+            "/holdings/0/marketValue": 55000,
+            "/holdings/0/costBasis": 55000,
+            "/holdings/1/marketValue": 45000,
+            "/holdings/1/costBasis": 45000
+          },
+          "expected": {
+            "/needs_rebalancing": false,
+            "/drift/0/beyondBand": false,
+            "/drift/1/beyondBand": false,
+            "/trades": []
+          }
+        },
+        {
+          "id": "equity-55001",
+          "changes": {
+            "/holdings/0/marketValue": 55001,
+            "/holdings/0/costBasis": 55001,
+            "/holdings/1/marketValue": 44999,
+            "/holdings/1/costBasis": 44999
+          },
+          "expected": {
+            "/needs_rebalancing": true,
+            "/drift/0/beyondBand": true,
+            "/drift/1/beyondBand": true,
+            "/trades": [
+              {
+                "action": "sell",
+                "assetClass": "us_equity",
+                "account": "taxable",
+                "amount": 5001
+              },
+              {
+                "action": "buy",
+                "assetClass": "bonds",
+                "account": "taxable",
+                "amount": 5001
+              }
+            ]
+          }
+        },
+        {
+          "id": "equity-56000",
+          "changes": {
+            "/holdings/0/marketValue": 56000,
+            "/holdings/0/costBasis": 56000,
+            "/holdings/1/marketValue": 44000,
+            "/holdings/1/costBasis": 44000
+          },
+          "expected": {
+            "/needs_rebalancing": true,
+            "/drift/0/beyondBand": true,
+            "/drift/1/beyondBand": true,
+            "/trades": [
+              {
+                "action": "sell",
+                "assetClass": "us_equity",
+                "account": "taxable",
+                "amount": 6000
+              },
+              {
+                "action": "buy",
+                "assetClass": "bonds",
+                "account": "taxable",
+                "amount": 6000
+              }
+            ]
+          }
+        },
+        {
+          "id": "equity-45000",
+          "changes": {
+            "/holdings/0/marketValue": 45000,
+            "/holdings/0/costBasis": 45000,
+            "/holdings/1/marketValue": 55000,
+            "/holdings/1/costBasis": 55000
+          },
+          "expected": {
+            "/needs_rebalancing": false,
+            "/drift/0/beyondBand": false,
+            "/drift/1/beyondBand": false,
+            "/trades": []
+          }
+        },
+        {
+          "id": "equity-44999",
+          "changes": {
+            "/holdings/0/marketValue": 44999,
+            "/holdings/0/costBasis": 44999,
+            "/holdings/1/marketValue": 55001,
+            "/holdings/1/costBasis": 55001
+          },
+          "expected": {
+            "/needs_rebalancing": true,
+            "/drift/0/beyondBand": true,
+            "/drift/1/beyondBand": true,
+            "/trades": [
+              {
+                "action": "sell",
+                "assetClass": "bonds",
+                "account": "taxable",
+                "amount": 5001
+              },
+              {
+                "action": "buy",
+                "assetClass": "us_equity",
+                "account": "taxable",
+                "amount": 5001
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "gains",
+      "kind": "statute",
+      "edition": "US federal tax 2026 / PSL Tax-Calculator 6.8.5",
+      "scope": "US federal, tax year 2026",
+      "authority": [
+        "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf (\u00a73 adjusted capital gains amounts and standard deduction)",
+        "https://taxcalc.pslmodels.org/ (iitax after minus before; c04800 before sale)"
+      ],
+      "assumptions": "Single filer age 40, wages only, standard deduction, no dependents, credits, losses or NIIT. Long-term equity sale with $2,000 proceeds and $1,000 basis.",
+      "units": "USD, nearest cent",
+      "derivation": "The 0% band ends at $49,450. Gains above the threshold in these cases are taxed at 15%. Compare net proceeds to gross proceeds less the independent change in federal individual income tax.",
+      "command": [
+        "invest",
+        "calculate",
+        "tax-lots",
+        "-"
+      ],
+      "input": {
+        "taxYear": 2026,
+        "assetType": "equity",
+        "filingStatus": "single",
+        "ordinaryTaxableIncome": 0,
+        "method": "FIFO",
+        "saleDate": "2026-06-01",
+        "lots": [
+          {
+            "id": "A",
+            "acquireDate": "2023-01-02",
+            "quantity": 100,
+            "costBasis": 1000
+          }
+        ],
+        "saleQuantity": 100,
+        "currentPrice": 20,
+        "recentPurchases": []
+      },
+      "cases": [
+        {
+          "id": "wages-65050",
+          "changes": {
+            "/ordinaryTaxableIncome": 48950
+          },
+          "expected": {
+            "/afterTaxProceeds": 1925,
+            "/realizedLongTermGain": 1000,
+            "/meta/tax_year": 2026,
+            "/meta/rules_version": "2026.2"
+          },
+          "reference": {
+            "wages": 65050,
+            "realizedGain": 1000,
+            "saleProceeds": 2000,
+            "incrementalFederalTax": 75
+          }
+        },
+        {
+          "id": "wages-80000",
+          "changes": {
+            "/ordinaryTaxableIncome": 63900
+          },
+          "expected": {
+            "/afterTaxProceeds": 1850,
+            "/realizedLongTermGain": 1000,
+            "/meta/tax_year": 2026,
+            "/meta/rules_version": "2026.2"
+          },
+          "reference": {
+            "wages": 80000,
+            "realizedGain": 1000,
+            "saleProceeds": 2000,
+            "incrementalFederalTax": 150
+          }
+        }
+      ]
+    },
+    {
+      "id": "rmd",
+      "kind": "statute",
+      "edition": "2026 Uniform Lifetime Table and PlanFi January payment assumption",
+      "scope": "US federal, 2026 and 2027 distribution years",
+      "authority": [
+        "https://www.irs.gov/publications/p590b (Appendix B, Table III)",
+        "https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-required-minimum-distributions-rmds (required beginning date)"
+      ],
+      "assumptions": "Owner-held traditional IRA, only Uniform Table applies. Uses prior December balance, zero return, fully taxable. Owner takes distributions in January of each required year.",
+      "units": "Nominal USD rounded to cents, one-based forecast months, opening row 0",
+      "derivation": "Owner turning 73: $265,000 / 26.5 = $10,000. After distribution, $255,000 / 25.5 = $10,000 the following year. An owner turning 72 in 2026 starts the following year.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 73,
+          "retirementAge": 73,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "6000"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "55000"
+            },
+            "accounts": [
+              {
+                "birthYear": 1953,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "265000"
+                }
+              }
+            ]
+          }
+        },
+        "months": 13
+      },
+      "cases": [
+        {
+          "id": "age-73",
+          "changes": {},
+          "expected": {
+            "/1/rmd/gross/amount": "10000.00",
+            "/1/rmd/accountBalance/amount": "255000.00",
+            "/13/rmd/gross/amount": "10000.00"
+          }
+        },
+        {
+          "id": "age-72",
+          "changes": {
+            "/plan/householdRmd/accounts/0/birthYear": 1954
+          },
+          "expected": {
+            "/1/rmd/gross/amount": "0.00",
+            "/13/rmd/gross/amount": "10000.00"
+          }
+        },
+        {
+          "id": "first-year-deferral",
+          "unsupported": "Household forecasts currently pay in January. There is no first-year deferral election. See docs/invest.md, Fund retirement spending with required distributions.",
+          "expected_behavior": "Defer the 2026 age-73 distribution until April 1, 2027. With zero growth, no other IRA withdrawals and $265,000 still held on December 31, 2026, both $10,000 (2026 obligation) and $10,392.16 (2027 obligation, divisor 25.5) fall in tax year 2027."
+        }
+      ]
+    },
+    {
+      "id": "daily-cash",
+      "kind": "model_assumption",
+      "edition": "PlanFi end-of-day settlement v1",
+      "scope": "Synthetic household, January 2030",
+      "authority": [
+        "docs/cash-calendar.md: daily closing cash and reserve breaches"
+      ],
+      "assumptions": "Both known postings settle in full on their scheduled dates. Reserve is tested at end of day.",
+      "units": "USD quoted to cents; days are calendar days.",
+      "derivation": "With $100 opening, a $150 bill and $100 pay close at $50. Moving the bill one day earlier produces one $50 deficit even though the month ends positive.",
+      "command": [
+        "ops",
+        "project-cash-calendar"
+      ],
+      "input": {
+        "month": "2030-01",
+        "reserveFloor": {
+          "currency": "USD",
+          "amount": "0"
+        },
+        "openingCash": {
+          "date": "2030-01-01",
+          "amount": {
+            "currency": "USD",
+            "amount": "100"
+          }
+        },
+        "entries": [
+          {
+            "id": "bill",
+            "name": "bill",
+            "kind": "expense",
+            "frequency": "once",
+            "amount": {
+              "currency": "USD",
+              "amount": "150"
+            },
+            "startDate": "2030-01-05"
+          },
+          {
+            "id": "pay",
+            "name": "pay",
+            "kind": "income",
+            "frequency": "once",
+            "amount": {
+              "currency": "USD",
+              "amount": "100"
+            },
+            "startDate": "2030-01-05"
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "same-day",
+          "changes": {},
+          "expected": {
+            "/days/4/closing/value/amount": "50.00",
+            "/reserve/daysBelow": 0
+          }
+        },
+        {
+          "id": "bill-first",
+          "changes": {
+            "/entries/0/startDate": "2030-01-04"
+          },
+          "expected": {
+            "/days/3/closing/value/amount": "-50.00",
+            "/days/4/closing/value/amount": "50.00",
+            "/reserve/daysBelow": 1
+          }
+        },
+        {
+          "id": "missing-opening-cash",
+          "missing_input": "Opening cash was not supplied. Scheduled net postings remain available; ending cash is unknown.",
+          "omit": [
+            "/openingCash"
+          ],
+          "changes": {},
+          "expected": {
+            "/days/4/closing/status": "unknown",
+            "/days/4/netChange/amount": "-50.00"
+          }
+        }
+      ]
+    }
+  ]
+}

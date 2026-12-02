@@ -21,6 +21,8 @@ Use the complete Invest plan schema for plan inputs in Go, Invest commands and `
 
 The sample returns 13 rows. Month 0 opens at $30,000.00 and month 12 closes at $36,187.26. Run `go run ./examples/go-household` to exercise the public library with an in-memory household. Run `go test -race ./...` for changes to shared state or concurrent operations.
 
+Before shipping, run the decision conformance suite and its negative control as described in the [shipping skill](.agents/skills/planfi-ship-work/SKILL.md). Record unsupported elections and incomplete inputs separately.
+
 ## Find the implementation
 
 | Change | Start here | Check |

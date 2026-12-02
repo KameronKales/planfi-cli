@@ -8,6 +8,20 @@ python3 examples/financial-cases/verify.py ./planfi
 
 On Windows, run `py -3 examples/financial-cases/verify.py .\planfi.exe`. Put PlanFi on PATH for the commands below. The retirement-and-car case also runs directly from the binary in any directory. For commands with fixture filenames, change into `examples/financial-cases`. All figures are USD. Each plan file works with both forecast commands. For example, `planfi --json ops forecast < car.json` returns the same opening and month-12 net worth as the detailed Invest report below. The debt calculator, standalone backtest and market history files use their respective command formats. The examples use flat returns and zero inflation except where specified. Expected values were derived separately from the implementation. They cover these inputs and timing assumptions.
 
+## Verify a financial decision against its rules
+
+From the checkout or a release ZIP containing the suite, run:
+
+```sh
+python3 examples/financial-cases/check_conformance.py ./planfi --report evidence.json
+```
+
+Each case uses a fresh temporary household. The report identifies the executable by version and SHA-256, names the rule edition, and identifies mismatches by result field. A supported mismatch exits nonzero. The suite reports unsupported elections separately. It also verifies that a calendar with missing opening cash reports unknown balances. An insufficient-input result is counted separately from a fully determined answer.
+
+The fixtures cover wash-sale timing and IRA basis, a household's inclusive allocation bands, the federal tax on a long-term gain, the Uniform Lifetime Table, and end-of-day cash settlement. The tax cases compare with independent Tax-Calculator outputs for the same synthetic filing units. For an owner deferring a first RMD, the suite records the two distributions owed the following year as an [uncovered election](https://github.com/KameronKales/planfi-cli/issues/112). The current household forecast takes the distribution in January.
+
+Contributor CI runs the suite, intentionally corrupts a temporary expectation to prove the gate fails, and verifies the gain cases with PSL Tax-Calculator 6.8.5. To reproduce the independent comparison in a checkout, install `taxcalc==6.8.5` in a disposable Python environment and run `python scripts/check-taxcalc-reference.py`. The CLI bench and packaged smoke tests need only Python's standard library. All case inputs and authorities are in [the versioned fixtures](../examples/financial-cases/planning-conformance.json).
+
 ## 1. A down payment buys equity
 
 **Input.** A household has $2,000 in brokerage and buys a $20,000 car at the end of month 12. It uses all $2,000 as the down payment. Its five-year loan has a 6% APR and the first installment falls in month 13.
