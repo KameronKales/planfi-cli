@@ -142,6 +142,11 @@ def main():
         breach = daily["reserve"]["breaches"][0]
         if (len(daily["days"]), daily["reserve"]["daysBelow"], breach["peakGap"]["amount"], breach["recoveredOn"]) != (31, 10, "700.00", "2030-01-15"):
             raise ValueError("Daily cash calendar differs from the payday example")
+        subprocess.run([sys.executable, str(work / "examples/financial-cases/check_conformance.py"), str(exe)],
+                       env=env, cwd=home, check=True, timeout=120)
+        subprocess.run([sys.executable, str(Path(__file__).with_name("test-conformance-gate.py").resolve()),
+                        str(exe), str(work / "examples/financial-cases")],
+                       env=env, cwd=home, check=True, timeout=180)
         check_forecast_examples(run, home)
         decisions = json.loads(subprocess.check_output(
             [sys.executable, str(work / "examples/financial-cases/staggered_retirement.py"), str(exe)],

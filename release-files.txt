@@ -79,6 +79,8 @@ examples/financial-cases/flat.json
 examples/financial-cases/history.json
 examples/financial-cases/retire-and-buy.json
 examples/financial-cases/staggered_retirement.py
+examples/financial-cases/check_conformance.py
+examples/financial-cases/planning-conformance.json
 examples/financial-cases/verify.py
 examples/forecast.py
 examples/saved_household.py
@@ -268,6 +270,8 @@ scripts/generate-plan-model.py
 scripts/homebrew-formula.py
 scripts/package-release.py
 scripts/smoke-release.py
+scripts/test-conformance-gate.py
+scripts/check-taxcalc-reference.py
 testdata/forecast-history.jsonl
 testdata/tax-conformance.json
 version.go

@@ -1,0 +1,131 @@
+"""Run source-backed decision cases against a PlanFi executable, offline."""
+import argparse
+import copy
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+
+DEFAULT_SUITE = Path(__file__).with_name("planning-conformance.json")
+
+
+def keys(pointer):
+    if not pointer.startswith("/"):
+        raise ValueError(f"Expected a JSON pointer, got {pointer!r}")
+    return [part.replace("~1", "/").replace("~0", "~") for part in pointer[1:].split("/")]
+
+
+def index(value, key):
+    return int(key) if isinstance(value, list) else key
+
+
+def lookup(value, path):
+    for key in path:
+        value = value[index(value, key)]
+    return value
+
+
+def differences(path, expected, actual):
+    """Object expectations select fields. Array expectations also enforce order and length."""
+    if isinstance(expected, dict) and isinstance(actual, dict):
+        for key, item in expected.items():
+            if key not in actual:
+                yield f"{path}/{key}: missing field"
+            else:
+                yield from differences(f"{path}/{key}", item, actual[key])
+    elif isinstance(expected, list) and isinstance(actual, list) and len(expected) == len(actual):
+        for i, (want, got) in enumerate(zip(expected, actual)):
+            yield from differences(f"{path}/{i}", want, got)
+    elif expected != actual or isinstance(expected, bool) != isinstance(actual, bool):
+        yield f"{path}: expected {expected!r}, got {actual!r}"
+
+
+def check(binary, work, group, case):
+    request = copy.deepcopy(group["input"])
+    for pointer in case.get("omit", []):
+        path = keys(pointer)
+        parent = lookup(request, path[:-1])
+        del parent[index(parent, path[-1])]
+    for pointer, new in case["changes"].items():
+        path = keys(pointer)
+        parent = lookup(request, path[:-1])
+        key = index(parent, path[-1])
+        if isinstance(parent, dict) and key not in parent:
+            raise ValueError(f"Unknown fixture input {pointer}")
+        parent[key] = new
+    proc = subprocess.run([binary, "--db", str(work / "case.sqlite"), "--json", *group["command"]],
+                          input=json.dumps(request), capture_output=True, text=True, cwd=work, timeout=30)
+    reply = json.loads(proc.stdout)
+    if proc.returncode or reply.get("apiVersion") != 1 or reply.get("ok") is not True:
+        raise ValueError(f"CLI exit {proc.returncode}: {reply.get('error', proc.stderr)}")
+    if not case["expected"]:
+        raise ValueError("A supported case requires at least one expected result")
+    failures = []
+    for pointer, expected in case["expected"].items():
+        try:
+            actual = lookup(reply["result"], keys(pointer))
+        except (IndexError, KeyError, TypeError):
+            failures.append(f"{pointer}: missing field (expected {expected!r})")
+            continue
+        failures.extend(differences(pointer, expected, actual))
+    return failures
+
+
+def run(binary, suite, work):
+    if suite["suite_version"] != 1:
+        raise ValueError("Unsupported suite version")
+    version = subprocess.check_output([binary, "version"], text=True, cwd=work, timeout=30).strip()
+    digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    print(f"{version} | sha256 {digest} | suite {suite['suite_version']}")
+    results = []
+    seen = set()
+    for group in suite["groups"]:
+        for field in ("id", "edition", "scope", "authority", "assumptions", "units", "derivation", "cases", "command"):
+            if not group.get(field):
+                raise ValueError(f"Group missing {field}")
+        if group["kind"] not in ("statute", "household_policy", "model_assumption"):
+            raise ValueError(f"Unknown case kind: {group['kind']}")
+        for case in group["cases"]:
+            name = f"{group['id']}/{case['id']}"
+            if name in seen:
+                raise ValueError(f"Duplicate case: {name}")
+            seen.add(name)
+            if "unsupported" in case:
+                if not case.get("expected_behavior") or not case["unsupported"] or "expected" in case:
+                    raise ValueError(f"Invalid coverage gap: {name}")
+                status, details = "UNSUPPORTED", [case["unsupported"], case["expected_behavior"]]
+            else:
+                with TemporaryDirectory(dir=work) as directory:
+                    try:
+                        details = check(binary, Path(directory), group, case)
+                    except (ValueError, IndexError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                        details = [str(error)]
+                status = "FAIL" if details else "PASS"
+                if not details and case.get("missing_input"):
+                    status, details = "INSUFFICIENT_INPUT", [case["missing_input"]]
+            results.append(dict(id=name, kind=group["kind"], edition=group["edition"], status=status, details=details))
+            print(f"{status} {name}", *details, sep="  ")
+    counts = {s: sum(row["status"] == s for row in results) for s in ("PASS", "FAIL", "UNSUPPORTED", "INSUFFICIENT_INPUT")}
+    print(f"{counts['PASS']} passed, {counts['FAIL']} failed, {counts['UNSUPPORTED']} unsupported, "
+          f"{counts['INSUFFICIENT_INPUT']} insufficient input")
+    return dict(binary_version=version, binary_sha256=digest, suite_version=suite["suite_version"],
+                counts=counts, results=results)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--suite", type=Path, default=DEFAULT_SUITE)
+    parser.add_argument("--report", type=Path, help="Write case-level evidence as JSON")
+    args = parser.parse_args()
+    with TemporaryDirectory() as work:
+        report = run(args.binary.resolve(), json.loads(args.suite.read_text()), Path(work))
+    if args.report:
+        args.report.write_text(json.dumps(report, indent=2) + "\n")
+    return int(report["counts"]["FAIL"] > 0 or report["counts"]["PASS"] == 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

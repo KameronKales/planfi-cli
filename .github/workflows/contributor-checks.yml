@@ -45,6 +45,17 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/planfi" ./cmd/planfi
           python3 examples/saved_household.py "$RUNNER_TEMP/planfi"
+      - name: Verify statutory rules, household policies and model assumptions
+        run: |
+          python3 examples/financial-cases/check_conformance.py "$RUNNER_TEMP/planfi" --report "$RUNNER_TEMP/planning-conformance.json"
+          python3 scripts/test-conformance-gate.py "$RUNNER_TEMP/planfi"
+      - name: Preserve decision-level conformance evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: planning-conformance
+          path: ${{ runner.temp }}/planning-conformance.json
+          if-no-files-found: warn
       - name: Verify the SQLite-free build
         run: |
           go test -tags planfi_nosqlite ./household/... ./cmd/planfi -run '^(TestPostgresStoreContract|TestStore|TestWithoutSQLite)$'
@@ -55,3 +66,15 @@ jobs:
       - name: Build and smoke-test the proposed release archives
         if: github.head_ref == 'changeset-release/main'
         run: python3 scripts/package-release.py --output "$RUNNER_TEMP/proposed-release"
+
+  federal-tax-reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Cross-check federal tax fixtures with PSL Tax-Calculator
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tax-reference"
+          "$RUNNER_TEMP/tax-reference/bin/pip" install taxcalc==6.8.5
+          "$RUNNER_TEMP/tax-reference/bin/python" scripts/check-taxcalc-reference.py

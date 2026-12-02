@@ -19,6 +19,18 @@ Update the affected CLI help, Go API documentation, offline guides, examples and
 
 Map each acceptance criterion to a test or a reproducible check. Exercise the normal public entry points end to end, including a changed assumption and relevant errors. For a calculation, derive at least one numerical expectation independently. Run the repo's full test suite and applicable generation, vet, lint, migration and packaging checks. For a docs-only change, validate links and run the documented commands or appropriate linter. Exercise updated website examples against the built binary, run the site's checks and verify the rendered page when available. Fix failures and rerun the affected checks.
 
+Run the planning conformance suite for every CLI repository shipment, including documentation and tooling changes. Build the candidate and exercise its public entry points:
+
+```sh
+go build -o ./planfi ./cmd/planfi
+python3 examples/financial-cases/check_conformance.py ./planfi --report /tmp/planfi-conformance.json
+python3 scripts/test-conformance-gate.py ./planfi
+```
+
+Use a temporary report path suitable for the host OS. Include the binary revision, pass/fail counts, unsupported cases, and insufficient-input results in the PR evidence. A supported mismatch or a negative control that succeeds blocks shipment. Investigate differences before changing expected values. Review and explain any change in coverage. Release smoke tests must run the same checks against the executable and cases extracted from the candidate archive.
+
+For a change to a financial decision, follow `planfi-model-audit`. Add or update a bench case with an independently derived expectation, a dated source or explicit household instruction, and a neighboring input that distinguishes the intended behavior. For a financial refactor, identify the existing cases establishing equivalence. Check the independent federal reference job when tax cases overlap the modeled filing unit. For other changes, run the existing cases. When shipping website financial examples, run the published inputs against the advertised engine edition, compare the displayed decisions to the relevant bench evidence, and identify any capability available only on a development build.
+
 ## 4. Open and follow the PR
 
 After local checks pass, open a focused PR that closes the ticket. Include the user-visible outcome, acceptance evidence, test commands and results, documentation changes, and the companion website PR or the reason existing pages remain accurate. Identify any unavailable check or dependency and keep its status visible. Follow CI and review feedback, fix failures, and verify the current commit before marking the work ready. Merge when authorized, verify the merge, and report the actual status of the code, docs and website.
