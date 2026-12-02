@@ -92,4 +92,18 @@ func TestOrderedRetirementSpendingAndReplay(t *testing.T) {
 	if rmd[1].RMD.Gross.Cents() != 100000 || rmd[1].RMD.OrderedDraws[0].Net.Cents() != 0 || rmd[2].RMD.OrderedDraws[0].Net.Cents() != 100000 {
 		t.Fatal(rmd[1], rmd[2])
 	}
+	// Twelve funded bills reduce the December balance to $13,500. At age
+	// 75 the next required distribution uses the 24.6 divisor on that close.
+	nextYear, err := planning.Forecast(ctx, q.Plan, 13)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nextYear[12].RMD.AccountBalance.Cents() != 1350000 || nextYear[13].RMD.Gross.Cents() != 54878 || nextYear[13].RMD.OrderedDraws[0].Net.Cents() != 45122 || nextYear[13].RetirementSpending.Unmet.Cents() != 0 {
+		t.Fatal(nextYear[12], nextYear[13])
+	}
+	cfg.Accounts[0].OpeningNondeductibleBasis = new(planning.USDFromCents(100))
+	if _, err = planning.Forecast(ctx, q.Plan, 3); err == nil || !strings.Contains(err.Error(), "openingNondeductibleBasis") {
+		t.Fatalf("basis validation: %v", err)
+	}
+
 }
