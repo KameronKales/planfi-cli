@@ -91,9 +91,13 @@ func RunMode(ctx context.Context, args []string, stdin io.Reader, out io.Writer,
 		return err
 	}
 	args = flags.Args()
-	if len(args) == 0 && mode.NoPrompts() {
-		help(out)
-		return nil
+	if len(args) == 0 {
+		var showHelp bool
+		stdin, showHelp = cli.GroupInput(stdin, out, mode)
+		if showHelp {
+			help(out)
+			return nil
+		}
 	}
 	if len(args) == 0 || (len(args) == 1 && args[0] == "start") {
 		if mode.NoPrompts() {
