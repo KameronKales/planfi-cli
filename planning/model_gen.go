@@ -1869,13 +1869,15 @@ const (
 )
 
 type SaversCredit72TSepp72T struct {
-	AccountBalance        USD                               `json:"accountBalance"`
-	Age                   float64                           `json:"age"`
-	Method                *SaversCredit72TSepp72TMethodKind `json:"method,omitempty"`
-	InterestRate          *float64                          `json:"interestRate,omitempty"`
-	LifeExpectancyDivisor *float64                          `json:"lifeExpectancyDivisor,omitempty"`
-	AnnuityFactor         *float64                          `json:"annuityFactor,omitempty"`
-	TaxYear               *float64                          `json:"taxYear,omitempty"`
+	AccountBalance                        USD                               `json:"accountBalance"`
+	Age                                   float64                           `json:"age"`
+	Method                                *SaversCredit72TSepp72TMethodKind `json:"method,omitempty"`
+	InterestRate                          *float64                          `json:"interestRate,omitempty"`
+	PriorMonth120PercentMidtermRate       *float64                          `json:"priorMonth120PercentMidtermRate,omitempty"`
+	SecondPriorMonth120PercentMidtermRate *float64                          `json:"secondPriorMonth120PercentMidtermRate,omitempty"`
+	LifeExpectancyDivisor                 *float64                          `json:"lifeExpectancyDivisor,omitempty"`
+	AnnuityFactor                         *float64                          `json:"annuityFactor,omitempty"`
+	TaxYear                               *float64                          `json:"taxYear,omitempty"`
 }
 
 type SaversCredit72TSepp72TMethodKind string

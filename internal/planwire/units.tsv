@@ -721,6 +721,8 @@ saversCredit72t.sepp72t.age	number
 saversCredit72t.sepp72t.annuityFactor	number
 saversCredit72t.sepp72t.interestRate	number
 saversCredit72t.sepp72t.lifeExpectancyDivisor	number
+saversCredit72t.sepp72t.priorMonth120PercentMidtermRate	number
+saversCredit72t.sepp72t.secondPriorMonth120PercentMidtermRate	number
 saversCredit72t.sepp72t.taxYear	number
 selfEmployed.distributions	usd
 selfEmployed.employeeCount	number
