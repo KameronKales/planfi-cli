@@ -226,7 +226,9 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "number", "minimum": -1, "maximum": 1}
 	case owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && key == "annualFee":
 		return schema{"type": "number", "minimum": 0, "maximum": 1}
-	case key == "reserveFloor" || (owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && (key == "initialBalance" || key == "targetBalance")):
+	case owner == reflect.TypeFor[planning.ScheduledInvestmentDeposit]() && key == "month":
+		return monthsSchema
+	case key == "reserveFloor" || (owner == reflect.TypeFor[planning.ScheduledInvestmentDeposit]() && key == "amount") || (owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && (key == "initialBalance" || key == "targetBalance")):
 		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}}
 	case owner == reflect.TypeFor[planning.DatedCash]() && key == "date":
 		return schema{"type": "string", "format": "date"}
