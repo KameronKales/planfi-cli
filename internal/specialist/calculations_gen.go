@@ -15570,13 +15570,14 @@ func (ctx *evaluation) estimated_quarterly_tax_analyzeEstimatedQuarterlyTax(argu
 	_ = v_currentYearTarget
 	var v_requiredAnnualPayment value = undefined
 	_ = v_requiredAnnualPayment
-	var v_priorYearTarget value = undefined
+	priorAvailable := truth(v_priorYearReturnFiled) && !nullish(v_priorYearTotalTax) && !nullish(v_priorYearAGI)
+	var v_priorYearTarget value = nil
 	_ = v_priorYearTarget
 	var v_bindingMethod value = undefined
 	_ = v_bindingMethod
 	var v_reason value = undefined
 	_ = v_reason
-	if truth(v_priorYearReturnFiled) {
+	if priorAvailable {
 		v_priorYearTarget = mul(v_priorYearPct, v_priorYearTotalTax)
 		if truth(less(v_priorYearTarget, v_currentYearTarget)) {
 			v_requiredAnnualPayment = v_priorYearTarget
@@ -15588,10 +15589,10 @@ func (ctx *evaluation) estimated_quarterly_tax_analyzeEstimatedQuarterlyTax(argu
 			v_reason = concat("Current-year safe harbor binds: 90% of the projected current-year tax ($", method(method(builtin("Math"), "round", v_currentYearTarget), "toLocaleString"), ") is lower than the prior-year safe harbor ($", method(method(builtin("Math"), "round", v_priorYearTarget), "toLocaleString"), ").")
 		}
 	} else {
-		v_priorYearTarget = float64(0)
+		v_priorYearPct, v_highIncome = nil, nil
 		v_requiredAnnualPayment = v_currentYearTarget
 		v_bindingMethod = "current_year_90"
-		v_reason = "No prior-year return filed (or unavailable), so only the 90%-of-current-year safe harbor applies."
+		v_reason = "Current-year-only estimate. Supply a qualifying prior return, its total tax and its AGI to compare the prior-year safe harbor."
 	}
 	if truth(less(sub(v_federalTaxDue, v_expectedWithholding), float64(1000))) {
 		v_requiredAnnualPayment = float64(0)
@@ -15631,12 +15632,7 @@ func (ctx *evaluation) estimated_quarterly_tax_analyzeEstimatedQuarterlyTax(argu
 			return concat("itemized deductions $", method(v_itemizedDeductions, "toLocaleString"), "")
 		}
 		return concat("standard deduction $", method(v_deduction, "toLocaleString"), " (", v_status, ")")
-	}(), "."), "Withholding is treated as paid evenly across the four installment periods (IRC §6654 default).", concat("Prior-year safe-harbor percentage = ", method(mul(v_priorYearPct, float64(100)), "toFixed", float64(0)), "% (prior-year AGI ", func() value {
-		if truth(v_highIncome) {
-			return "over"
-		}
-		return "at or below"
-	}(), " $150,000)."))
+	}(), "."), "Withholding is treated as paid evenly across the four installment periods (IRC §6654 default).")
 	var v_disclosures value = arrayOf("Planning estimate only — not tax advice. Reasonable-compensation and facts-and-circumstances rules are not modeled.", "The annualized-income installment method (Form 2210 Schedule AI), which can lower early-quarter payments for uneven income, is out of scope.", "The exact underpayment penalty dollar amount is out of scope; pay the safe-harbor amount to avoid the penalty entirely.")
 	_ = v_disclosures
 	return objectOf(entry{"currentYear", objectOf(entry{"seTax", v_seTaxTotal}, entry{"incomeTax", v_incomeTax}, entry{"niit", v_niit}, entry{"stateTax", v_stateTax}, entry{"totalTax", v_totalTax}, entry{"taxableIncome", v_ordinaryTaxableIncome}, entry{"qbiDeduction", v_qbiDeduction})}, entry{"safeHarbor", objectOf(entry{"currentYearTarget", v_currentYearTarget}, entry{"priorYearTarget", v_priorYearTarget}, entry{"priorYearPct", v_priorYearPct}, entry{"highIncome", v_highIncome}, entry{"requiredAnnualPayment", v_requiredAnnualPayment}, entry{"bindingMethod", v_bindingMethod}, entry{"reason", v_reason})}, entry{"expectedWithholding", v_expectedWithholding}, entry{"underpaymentToCover", v_underpaymentToCover}, entry{"quarters", v_quarters}, entry{"totalEstimatedPayments", v_totalEstimatedPayments}, entry{"remainingPerQuarter", v_remainingPerQuarter}, entry{"underpaymentRisk", v_underpaymentRisk}, entry{"assumptions", v_assumptions}, entry{"disclosures", v_disclosures}, entry{"tax_year", v_taxYear})
@@ -15758,7 +15754,7 @@ func (ctx *evaluation) estimated_tax_annualized_analyzeEstimatedTaxAnnualized(ar
 			return "s_corp"
 		}
 		return "sole_prop"
-	}()}, entry{"netBusinessIncome", method(builtin("Math"), "max", float64(0), v_fullYearIncome)}, entry{"filingStatus", v_status}, entry{"otherTaxableIncome", add(v_fullYearOther, method(builtin("Math"), "min", float64(0), v_fullYearIncome))}, entry{"qbiEligible", v_qbiEligible}, entry{"isSSTB", v_isSSTB}, entry{"ubia", v_ubia}, entry{"itemizedDeductions", v_itemizedDeductions}, entry{"expectedWithholding", v_withholding}, entry{"priorYearTotalTax", coalesce(v_priorYearTotalTax, func() value { return float64(0) })}, entry{"priorYearAGI", coalesce(v_priorYearAGI, func() value { return float64(0) })}, entry{"priorYearReturnFiled", and(v_priorYearReturnFiled, func() value { return !equal(v_priorYearTotalTax, undefined) })}, entry{"stateTaxRate", float64(0)}, entry{"taxYear", v_taxYear}))
+	}()}, entry{"netBusinessIncome", method(builtin("Math"), "max", float64(0), v_fullYearIncome)}, entry{"filingStatus", v_status}, entry{"otherTaxableIncome", add(v_fullYearOther, method(builtin("Math"), "min", float64(0), v_fullYearIncome))}, entry{"qbiEligible", v_qbiEligible}, entry{"isSSTB", v_isSSTB}, entry{"ubia", v_ubia}, entry{"itemizedDeductions", v_itemizedDeductions}, entry{"expectedWithholding", v_withholding}, entry{"priorYearTotalTax", v_priorYearTotalTax}, entry{"priorYearAGI", v_priorYearAGI}, entry{"priorYearReturnFiled", v_priorYearReturnFiled}, entry{"stateTaxRate", float64(0)}, entry{"taxYear", v_taxYear}))
 	_ = v_evenAnalysis
 	var v_federalTaxDue value = sub(readProperty(v_fullYearTax, "totalTax"), readProperty(v_fullYearTax, "stateTax"))
 	_ = v_federalTaxDue
@@ -15869,7 +15865,7 @@ func (ctx *evaluation) estimated_tax_annualized_analyzeEstimatedTaxAnnualized(ar
 	_ = v_priorYearPct
 	var v_candidates value = arrayOf(objectOf(entry{"method", "annualized"}, entry{"amount", v_annualizedTotalRequired}, entry{"reason", concat("Annualized-income installment method (Form 2210 Schedule AI) requires $", method(method(builtin("Math"), "round", v_annualizedTotalRequired), "toLocaleString"), " total, deferring installments to match when income is earned.")}), objectOf(entry{"method", "current_year_90"}, entry{"amount", mul(readProperty(tax_limits_SAFE_HARBOR_2026, "currentYearPct"), v_federalTaxDue)}, entry{"reason", concat("Current-year safe harbor: 90% of projected current-year tax = $", method(method(builtin("Math"), "round", mul(readProperty(tax_limits_SAFE_HARBOR_2026, "currentYearPct"), v_federalTaxDue)), "toLocaleString"), ".")}))
 	_ = v_candidates
-	if truth(and(v_priorYearReturnFiled, func() value { return !equal(v_priorYearTotalTax, undefined) })) {
+	if truth(v_priorYearReturnFiled) && !nullish(v_priorYearTotalTax) && !nullish(v_priorYearAGI) {
 		_ = method(v_candidates, "push", objectOf(entry{"method", "prior_year"}, entry{"amount", mul(v_priorYearPct, v_priorYearTotalTax)}, entry{"reason", concat("Prior-year safe harbor: ", method(mul(v_priorYearPct, float64(100)), "toFixed", float64(0)), "% of prior-year tax = $", method(method(builtin("Math"), "round", mul(v_priorYearPct, v_priorYearTotalTax)), "toLocaleString"), " (prior-year AGI ", func() value {
 			if truth(v_highIncome) {
 				return "over"
@@ -15877,7 +15873,7 @@ func (ctx *evaluation) estimated_tax_annualized_analyzeEstimatedTaxAnnualized(ar
 			return "at or below"
 		}(), " $150,000).")}))
 	} else {
-		_ = method(v_assumptions, "push", "Prior-year safe harbor unavailable (no prior-year return filed or prior-year tax not provided); only the annualized and 90%-current-year harbors are compared.")
+		_ = method(v_assumptions, "push", "Prior-year safe harbor unavailable (supply a qualifying prior return, its total tax and its AGI); only the annualized and 90%-current-year harbors are compared.")
 	}
 	var v_cheapestSafeHarbor value = method(v_candidates, "reduce", func(arguments ...value) value {
 		var v_best value = argument(arguments, 0)
