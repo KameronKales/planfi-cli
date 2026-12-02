@@ -290,3 +290,7 @@ Run `planfi invest example estimated-quarterly-tax | planfi --json invest calcul
 ## Project an inherited IRA minimum
 
 For the ten-year inherited-IRA specialist, enter `balance` as the prior December 31 close and `beneficiaryAge` in the first distribution year. The model calculates the minimum before applying the current return, then pays the selected strategy at year end. For an age-55 beneficiary using Table I, $316,000 ÷ 31.6 gives $10,000 whether the year gains or loses 10%. In each strategy schedule, `priorDecemberBalance` is the valuation basis, `beginningBalance` is available after growth, `withdrawal` is actually paid and `unmetRmd` is any unfunded minimum. Year ten distributes the remaining assets. [IRS Publication 590-B](https://www.irs.gov/publications/p590b)
+
+## Resell a wash-sale replacement
+
+Supply the acquisition cost for each taxable replacement. Copy its `replacementAdjustments[].replacementLots` into the next sale’s `lots`. Each segment keeps its actual `acquireDate`, its adjusted basis, and any earlier `holdingPeriodStart` used for gain character. Partial purchases can produce several segments. IRA replacements continue to report a permanently disallowed loss. [IRS Publication 550, wash sales](https://www.irs.gov/publications/p550)

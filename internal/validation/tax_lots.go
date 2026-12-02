@@ -34,6 +34,15 @@ func CheckTaxLotSale(input map[string]any, path, defaultSaleDate string) error {
 		if err := checkDate(field, date); err != nil {
 			return err
 		}
+		if start, ok := l["holdingPeriodStart"].(string); ok {
+			field := fmt.Sprintf("lots[%d].holdingPeriodStart", i)
+			if err := checkDate(field, start); err != nil {
+				return err
+			}
+			if start > date {
+				return invalid(childPath(path, field), "holding period must start by the acquisition date")
+			}
+		}
 		if saleDate != "" && date > saleDate {
 			return invalid(childPath(path, field), "acquisition is later than the sale date")
 		}

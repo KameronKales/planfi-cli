@@ -24,7 +24,32 @@ func longTermLot(acquired, sold string) bool {
 	return sold > anniversary.Format(time.DateOnly)
 }
 
+func lotHoldingStart(lot value) string {
+	if start := get(lot, "holdingPeriodStart"); !nullish(start) {
+		return text(start)
+	}
+	return text(get(lot, "acquireDate"))
+}
+
+// Preserve the original holding time across a gap between trades. Overlapping
+// holding dates count once. The replacement's actual acquisition date stays intact.
+func replacementStart(start, sold, bought string) string {
+	if bought <= sold {
+		return min(start, bought)
+	}
+	first, _ := time.Parse(time.DateOnly, start)
+	sale, _ := time.Parse(time.DateOnly, sold)
+	purchase, _ := time.Parse(time.DateOnly, bought)
+	return first.AddDate(0, 0, int((purchase.Unix()-sale.Unix())/86400)).Format(time.DateOnly)
+}
+
+type washShareMatch struct {
+	start          string
+	quantity, loss float64
+}
+
 type washReplacement struct {
+	matches                         []washShareMatch
 	index                           int
 	date, account                   string
 	quantity, remaining, adjustment float64
@@ -58,6 +83,9 @@ func (ctx *evaluation) tax_lots_applyWashSale(args ...value) value {
 			loss := -gain * matched / q
 			disallowed += loss
 			p.adjustment += loss
+			if p.account == "taxable" && !nullish(p.basis) {
+				p.matches = append(p.matches, washShareMatch{replacementStart(lotHoldingStart(lot), text(saleDate), p.date), matched, loss})
+			}
 			p.remaining -= matched
 			remaining -= matched
 			if p.remaining == 0 {
@@ -86,10 +114,37 @@ func (ctx *evaluation) tax_lots_applyWashSale(args ...value) value {
 			taxableBasis += number(allocated)
 			set(row, "basisAdjustment", allocated)
 			if !isUndefined(p.basis) {
-				set(row, "adjustedReplacementBasis", round(number(p.basis)+number(allocated)))
+				adjusted := number(round(number(p.basis) + number(allocated)))
+				set(row, "adjustedReplacementBasis", adjusted)
+				set(row, "replacementLots", p.saleLots(adjusted))
 			}
 		}
 		adjustments.items = append(adjustments.items, row)
 	}
 	return objectOf(entry{"disallowedLoss", round(total)}, entry{"basisAdjustment", round(taxableBasis)}, entry{"permanentlyDisallowedLoss", round(number(round(total)) - taxableBasis)}, entry{"lots", output}, entry{"replacementAdjustments", adjustments})
+}
+
+// Allocate purchase cost and disallowed losses in cents across the matched
+// portions. The final portion receives the residual so the lots reconcile.
+func (p washReplacement) saleLots(adjusted float64) *array {
+	segments := p.matches
+	if p.remaining > 0 {
+		segments = append(segments, washShareMatch{p.date, p.remaining, 0})
+	}
+	lots := arrayOf()
+	cumulative, posted := 0., 0.
+	for i, m := range segments {
+		cumulative += number(p.basis)*m.quantity/p.quantity + m.loss
+		through := min(adjusted, quotedCents(cumulative))
+		if i == len(segments)-1 {
+			through = adjusted
+		}
+		lot := objectOf(entry{"acquireDate", p.date}, entry{"quantity", m.quantity}, entry{"costBasis", quotedCents(through - posted)})
+		if m.start != p.date {
+			set(lot, "holdingPeriodStart", m.start)
+		}
+		lots.items = append(lots.items, lot)
+		posted = through
+	}
+	return lots
 }
