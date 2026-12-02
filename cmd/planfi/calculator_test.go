@@ -391,3 +391,36 @@ func TestRebalanceInstructionValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestRebalanceUsesCashInSellingAccount(t *testing.T) {
+	for _, tc := range []struct {
+		ira, taxable, bonds  int
+		wantIRA, wantTaxable int
+	}{{8000, 0, 2000, 3000, 0}, {1000, 7000, 2000, 1000, 2000}, {5000, 0, 5000, 0, 0}} {
+		q := fmt.Sprintf(`{"filingStatus":"single","ordinaryTaxableIncome":0,"holdings":[{"assetClass":"us_equity","account":"traditional_ira","marketValue":%d,"costBasis":%d},{"assetClass":"us_equity","account":"taxable","marketValue":%d,"costBasis":%d},{"assetClass":"bonds","account":"taxable","marketValue":%d,"costBasis":%d}],"targets":[{"assetClass":"us_equity","targetPct":0.5},{"assetClass":"bonds","targetPct":0.5}]}`, tc.ira, tc.ira, tc.taxable, tc.taxable, tc.bonds, tc.bonds)
+		checkSpecialist(t, "portfolio-rebalance", q, func(r map[string]any) {
+			balances := map[string]float64{}
+			buys := map[string]float64{}
+			for _, item := range r["trades"].([]any) {
+				row := item.(map[string]any)
+				a := row["account"].(string)
+				v := row["amount"].(float64)
+				if row["action"] == "sell" {
+					balances[a] += v
+				} else {
+					balances[a] -= v
+					buys[a] += v
+				}
+			}
+			if buys["traditional_ira"] != float64(tc.wantIRA) || buys["taxable"] != float64(tc.wantTaxable) {
+				t.Fatal(r)
+			}
+			for a, v := range balances {
+				rem, _ := r["remaining_sale_proceeds"].(map[string]any)[a].(float64)
+				if rem != v || v < 0 {
+					t.Fatal(r)
+				}
+			}
+		})
+	}
+}
