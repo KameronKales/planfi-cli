@@ -241,3 +241,7 @@ In an embedded household plan, supply `cashLadder.otherDepositsAtBank` as a tagg
 ### Compare actual mortgage prepayments with investing
 
 `mortgage-prepay` reports `prepaidPrincipal` for the lump sum and extra installments actually applied. `investmentGrowthOnPrepayments` compounds those same dollars until the original maturity, starting on their respective payment dates. `opportunityCost` reports the positive portion of this growth. A $5,000 lump-sum offer on a $1,000 balance puts only $1,000 into this comparison. Regular payments freed after payoff are outside this calculation.
+
+### Estimate taxes on rebalancing sales
+
+Supply `ordinaryTaxableIncome` and `magi` **before** the proposed sales. The rebalancer nets recognized short- and long-term gains and losses across taxable lots, stacks gains on ordinary income, and adds taxable gains to MAGI for the net investment income tax (NIIT). A later loss can reduce a previous trade's estimated tax. Wash-sale-deferred losses and sales inside retirement accounts contribute zero. The estimate excludes other household investment income, capital loss carryforwards and the ordinary-income deduction for net capital losses. Read `estimated_tax_cost` for the combined estimate, rounded once. [Net investment income tax](https://www.irs.gov/individuals/net-investment-income-tax)

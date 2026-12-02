@@ -18260,10 +18260,21 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 	_ = v_realized_long_term_gain
 	var v_harvested_loss value = float64(0)
 	_ = v_harvested_loss
-	var v_cumLtGain value = float64(0)
-	_ = v_cumLtGain
-	var v_cumNiitGain value = float64(0)
-	_ = v_cumNiitGain
+	// Calculate each sale's change in total tax, including bracket crossings
+	// and recognized losses from earlier or later lots in the same plan.
+	var netShort, netLong, priorTax float64
+	incrementalTax := func(gain value, term value) float64 {
+		if term == "short" {
+			netShort += number(gain)
+		} else {
+			netLong += number(gain)
+		}
+		postSaleMAGI := number(v_magi) + max(0, netShort+netLong)
+		total := number(ctx.tax_lots_computeTax(netShort, netLong, v_ord, postSaleMAGI, v_status))
+		delta := total - priorTax
+		priorTax = total
+		return delta
+	}
 	var v_lots value = method(readProperty(v_input, "holdings"), "map", func(arguments ...value) value {
 		var v_h value = argument(arguments, 0)
 		_ = v_h
@@ -18353,31 +18364,21 @@ func (ctx *evaluation) portfolio_rebalance_analyzeRebalancingTrades(arguments ..
 									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", float64(0)}, entry{"term", readProperty(v_lot, "term")}, entry{"washSaleDeferred", true}, entry{"rationale", concat("Sold loss lot from taxable, but the loss is wash-sale deferred (replacement bought ", v_conflictingDate, ").")}))
 								} else {
 									v_harvested_loss = add(v_harvested_loss, v_loss)
-									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", float64(0)}, entry{"term", readProperty(v_lot, "term")}, entry{"rationale", concat("Sold loss lot from taxable — harvests a $", method(call(ctx.portfolio_rebalance_round, v_loss), "toLocaleString"), " capital loss.")}))
+									v_realizedTax = incrementalTax(v_gain, readProperty(v_lot, "term"))
+									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", call(ctx.portfolio_rebalance_round, v_realizedTax)}, entry{"term", readProperty(v_lot, "term")}, entry{"rationale", concat("Sold loss lot from taxable — harvests a $", method(call(ctx.portfolio_rebalance_round, v_loss), "toLocaleString"), " capital loss.")}))
 								}
 							} else {
 								if truth(equal(readProperty(v_lot, "term"), "short")) {
-									var v_tax value = mul(v_gain, call(ctx.federal_tax_marginalRate, v_ord, v_status))
+									var v_tax value = incrementalTax(v_gain, "short")
 									_ = v_tax
 									v_realizedTax = v_tax
 									v_realized_short_term_gain = add(v_realized_short_term_gain, v_gain)
-									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", call(ctx.portfolio_rebalance_round, v_tax)}, entry{"term", "short"}, entry{"rationale", "Sold short-term-gain lot from taxable — gain taxed at the ordinary marginal rate."}))
+									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", call(ctx.portfolio_rebalance_round, v_tax)}, entry{"term", "short"}, entry{"rationale", "Sold short-term-gain lot from taxable. Tax reflects cumulative gains and losses, ordinary brackets and any NIIT."}))
 								} else {
-									var v_cgBefore value = call(ctx.federal_tax_capitalGainsTax, v_ord, v_cumLtGain, v_status)
-									_ = v_cgBefore
-									var v_cgAfter value = call(ctx.federal_tax_capitalGainsTax, v_ord, add(v_cumLtGain, v_gain), v_status)
-									_ = v_cgAfter
-									var v_niitBefore value = call(ctx.federal_tax_niitTax, v_cumNiitGain, v_magi, v_status)
-									_ = v_niitBefore
-									var v_niitAfter value = call(ctx.federal_tax_niitTax, add(v_cumNiitGain, v_gain), v_magi, v_status)
-									_ = v_niitAfter
-									var v_tax value = add(sub(v_cgAfter, v_cgBefore), sub(v_niitAfter, v_niitBefore))
-									_ = v_tax
-									v_cumLtGain = add(v_cumLtGain, v_gain)
-									v_cumNiitGain = add(v_cumNiitGain, v_gain)
+									var v_tax value = incrementalTax(v_gain, "long")
 									v_realizedTax = v_tax
 									v_realized_long_term_gain = add(v_realized_long_term_gain, v_gain)
-									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", call(ctx.portfolio_rebalance_round, v_tax)}, entry{"term", "long"}, entry{"rationale", "Sold long-term-gain lot from taxable — gain taxed at the long-term capital-gains rate."}))
+									_ = method(v_trades, "push", objectOf(entry{"action", "sell"}, entry{"assetClass", readProperty(v_lot, "assetClass")}, entry{"account", readProperty(v_lot, "account")}, entry{"symbol", readProperty(v_lot, "symbol")}, entry{"amount", call(ctx.portfolio_rebalance_round, v_sellAmt)}, entry{"realizedGain", call(ctx.portfolio_rebalance_round, v_gain)}, entry{"realizedTax", call(ctx.portfolio_rebalance_round, v_tax)}, entry{"term", "long"}, entry{"rationale", "Sold long-term-gain lot from taxable. Tax reflects cumulative gains and losses, capital-gain brackets and any NIIT."}))
 								}
 							}
 						}
