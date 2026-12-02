@@ -105,7 +105,7 @@ func (h *Household) AttributeBankPosting(ctx context.Context, q AttributeBankPos
 			return empty, err
 		}
 		for _, p := range plan.BankPostings {
-			if p.Destination != q.Destination || p.FITID != q.FITID {
+			if p.Deleted || p.Destination != q.Destination || (p.FITID != q.FITID && p.LastCorrectionID != q.FITID) {
 				continue
 			}
 			if p.Revision != q.Revision {
@@ -148,7 +148,7 @@ func (h *Household) CategorySpending(ctx context.Context, q CategorySpendingRequ
 		out := CategorySpendingReport{Month: q.Month, Categories: []CategorySpending{}, Postings: []AttributedBankPosting{}}
 		totals := map[string]CategorySpending{}
 		for _, b := range p.BankPostings {
-			if !strings.HasPrefix(b.Date, q.Month+"-") {
+			if b.Deleted || !strings.HasPrefix(b.Date, q.Month+"-") {
 				continue
 			}
 			post := attributedPosting(p, b)

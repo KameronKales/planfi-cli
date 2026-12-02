@@ -42,6 +42,7 @@ type SavedBalance struct {
 }
 type Plan struct {
 	EnvelopeMoves      []EnvelopeMove      `json:"-"`
+	BankCorrections    []BankCorrection    `json:"-"`
 	BankLedgerBalances []BankLedgerBalance `json:"-"`
 	BankCloses         []BankClose         `json:"-"`
 	BankPostings       []BankPosting       `json:"-"`
@@ -260,6 +261,13 @@ func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) Ca
 	from, through := lo.Format(time.DateOnly), hi.Format(time.DateOnly)
 	matched := make(map[[2]string]bool)
 	for _, b := range p.BankPostings {
+		if b.Schedule != "" {
+			matched[[2]string{b.Schedule, b.MatchedDate()}] = true
+		}
+		if b.Deleted {
+			continue
+		}
+
 		if b.Date < from || b.Date > through {
 			continue
 		}
@@ -273,9 +281,6 @@ func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) Ca
 				visit(event)
 			}
 			continue
-		}
-		if b.Schedule != "" {
-			matched[[2]string{b.Schedule, b.Date}] = true
 		}
 		if b.Cents < 0 {
 			event.Kind, event.Amount = "expense", -b.Cents

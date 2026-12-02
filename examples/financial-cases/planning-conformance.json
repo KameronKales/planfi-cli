@@ -5462,6 +5462,68 @@
           }
         }
       ]
+    },
+    {
+      "id": "ofx-bank-corrections",
+      "kind": "household_policy",
+      "edition": "OFX 2.2, §11.4, 2017 specification",
+      "scope": "Ordinary posted USD replacement and deletion previews",
+      "authority": [
+        {
+          "title": "Financial Data Exchange, OFX Banking Specification 2.2",
+          "locator": "§11.4, correcting posted transactions with CORRECTFITID and CORRECTACTION",
+          "url": "https://financialdataexchange.org/common/Uploaded%20files/OFX%20files/OFX%202.2.pdf#page=225"
+        }
+      ],
+      "assumptions": "One owned account has a $200 deposit and a $75.50 debit. The bank identifies that exact debit. The household has not confirmed a change.",
+      "units": "USD in exact cents",
+      "derivation": "A replacement reduces the debit from 75.50 to 70.50, increasing cash by 5.00. A direct deletion removes the 75.50 debit, increasing cash by 75.50. Neither preview posts.",
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240110120000<TRNAMT>200.00<FITID>JUN-01<NAME>Fixture deposit</STMTTRN>\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240116120000<TRNAMT>-75.50<FITID>JUN-02<NAME>Fixture debit</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>1124.50<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n"
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "preview-bank-statement"
+      ],
+      "input": {
+        "bankId": "111111111",
+        "accountId": "FICT-1001",
+        "destination": "checking",
+        "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240116120000<TRNAMT>-70.50<FITID>JUN-R1<CORRECTFITID>JUN-02<CORRECTACTION>REPLACE<NAME>Corrected debit</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>1129.50<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n"
+      },
+      "cases": [
+        {
+          "id": "replace",
+          "changes": {},
+          "expected": {
+            "/ready": false,
+            "/rows/0/status": "needs-confirmation",
+            "/rows/0/correction/before/amount/amount": "-75.50",
+            "/rows/0/correction/after/amount/amount": "-70.50",
+            "/rows/0/correction/cashChange/amount": "5.00"
+          }
+        },
+        {
+          "id": "delete",
+          "changes": {
+            "/statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240116120000<TRNAMT>0.00<FITID>JUN-D1<CORRECTFITID>JUN-02<CORRECTACTION>DELETE</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>1200.00<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n"
+          },
+          "expected": {
+            "/ready": false,
+            "/rows/0/correction/action": "DELETE",
+            "/rows/0/correction/originalFitId": "JUN-02",
+            "/rows/0/correction/cashChange/amount": "75.50"
+          }
+        }
+      ]
     }
   ]
 }

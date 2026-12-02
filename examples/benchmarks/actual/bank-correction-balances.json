@@ -1,0 +1,7 @@
+{
+  "engine": "@actual-app/api 26.12.0",
+  "scope": "One checking account, January 2024. Posted account cash after inserting, replacing and deleting its debit.",
+  "originalCents": 112450,
+  "replacementCents": 112950,
+  "deletionCents": 120000
+}

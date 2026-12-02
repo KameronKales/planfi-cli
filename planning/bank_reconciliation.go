@@ -28,10 +28,11 @@ type BankReconciliationRequest struct {
 }
 
 type BankReconciliationItem struct {
-	FITID  string `json:"fitId"`
-	Date   string `json:"date"`
-	Payee  string `json:"payee"`
-	Amount USD    `json:"amount"`
+	FITID         string `json:"fitId"`
+	OriginalFITID string `json:"originalFitId,omitempty"`
+	Date          string `json:"date"`
+	Payee         string `json:"payee"`
+	Amount        USD    `json:"amount"`
 }
 
 type BankReconciliation struct {
@@ -45,6 +46,11 @@ type BankReconciliation struct {
 	Selected    []BankReconciliationItem `json:"selected"`
 	Outstanding []BankReconciliationItem `json:"outstanding"`
 	Status      string                   `json:"status"`
+	// On a closed date these values show the current effect of later corrections.
+	// Calculated and Difference continue to carry the signed, completed receipt.
+	CurrentCalculated *USD     `json:"currentCalculated,omitempty"`
+	CurrentDifference *USD     `json:"currentDifference,omitempty"`
+	CorrectionIDs     []string `json:"correctionIds,omitempty"`
 }
 
 // BankReconciliations returns immutable completed receipts in statement date order.
@@ -128,19 +134,28 @@ func reviewBankClose(ctx context.Context, tx household.Reader, q BankReconciliat
 	if err != nil {
 		return r, err
 	}
-	previouslySelected := map[string]bool{}
+	recognized := map[string]USD{}
+	tips := map[string]string{}
 	for _, old := range history {
+		if old.Date > q.Date {
+			return r, errors.New("statements must be reconciled in date order")
+		}
+		for _, item := range old.Selected {
+			root := item.OriginalFITID
+			if root == "" {
+				root = item.FITID
+			}
+			recognized[root], err = addMoney(recognized[root], item.Amount)
+			if err != nil {
+				return r, err
+			}
+			tips[root] = item.FITID
+		}
 		if old.Date == q.Date {
 			if !matchesBankReceipt(old, q) {
 				return r, errors.New("a different bank reconciliation is already recorded on this date")
 			}
-			return old, nil
-		}
-		if old.Date > q.Date {
-			return r, errors.New("statements must be reconciled in date order")
-		}
-		for _, p := range old.Selected {
-			previouslySelected[p.FITID] = true
+			return currentBankClose(old, plan, recognized, tips, history[0].Opening.Date)
 		}
 	}
 	first := ""
@@ -187,15 +202,34 @@ func reviewBankClose(ctx context.Context, tx household.Reader, q BankReconciliat
 		}
 	}
 	for _, p := range plan.BankPostings {
-		if p.Destination != q.Destination || previouslySelected[p.FITID] || p.Date < first || p.Date > q.Date {
+		if p.Destination != q.Destination {
 			continue
 		}
-		item := BankReconciliationItem{FITID: p.FITID, Date: p.Date, Payee: p.Name, Amount: USDFromCents(p.Cents)}
-		if q.ClearedFITIDs != nil && !selected[p.FITID] {
+		amount := effectiveBankAmount(p, first, q.Date)
+		prior, wasSelected := recognized[p.FITID]
+		if !wasSelected && (p.Deleted || p.Date < first || p.Date > q.Date) {
+			continue
+		}
+		delta, err := moneyDifference(amount, prior)
+		if err != nil {
+			return r, err
+		}
+		if wasSelected && delta.Cents() == 0 && (p.LastCorrectionID == "" || tips[p.FITID] == p.LastCorrectionID) {
+			continue
+		}
+		item := BankReconciliationItem{FITID: p.FITID, Date: p.Date, Payee: p.Name, Amount: delta}
+		if p.LastCorrectionID != "" {
+			item.FITID = p.LastCorrectionID
+			item.OriginalFITID = p.FITID
+		}
+		if wasSelected && item.Date > q.Date {
+			item.Date = q.Date
+		}
+		if q.ClearedFITIDs != nil && !selected[item.FITID] {
 			r.Outstanding = append(r.Outstanding, item)
 			continue
 		}
-		delete(selected, p.FITID)
+		delete(selected, item.FITID)
 		r.Selected = append(r.Selected, item)
 	}
 	if len(selected) > 0 {
@@ -240,6 +274,46 @@ func reviewBankClose(ctx context.Context, tx household.Reader, q BankReconciliat
 	}
 	return r, nil
 }
+func effectiveBankAmount(p budget.BankPosting, start, end string) USD {
+	if p.Deleted || p.Date < start || p.Date > end {
+		return USDFromCents(0)
+	}
+	return USDFromCents(p.Cents)
+}
+
+func currentBankClose(old BankReconciliation, plan budget.Plan, recognized map[string]USD, tips map[string]string, start string) (BankReconciliation, error) {
+	current, _ := old.Calculated.Value()
+	for _, p := range plan.BankPostings {
+		prior, selected := recognized[p.FITID]
+		if p.Destination != old.Destination || !selected || p.LastCorrectionID == "" {
+			continue
+		}
+		delta, err := moneyDifference(effectiveBankAmount(p, start, old.Date), prior)
+		if err != nil {
+			return old, err
+		}
+		if tips[p.FITID] == p.LastCorrectionID && delta.Cents() == 0 {
+			continue
+		}
+		old.CorrectionIDs = append(old.CorrectionIDs, p.LastCorrectionID)
+		current, err = addMoney(current, delta)
+		if err != nil {
+			return old, err
+		}
+	}
+	if len(old.CorrectionIDs) > 0 {
+		slices.Sort(old.CorrectionIDs)
+		close, _ := old.BankClose.Value()
+		diff, err := moneyDifference(close, current)
+		if err != nil {
+			return old, err
+		}
+		old.CurrentCalculated, old.CurrentDifference = &current, &diff
+		old.Status = "changed-after-reconciliation"
+	}
+	return old, nil
+}
+
 func matchesBankReceipt(r BankReconciliation, q BankReconciliationRequest) bool {
 	if q.Opening != nil && (r.Opening == nil || *r.Opening != *q.Opening) {
 		return false

@@ -60,6 +60,7 @@ docs/accounts.md
 docs/assets/first-forecast.png
 docs/assets/planfi-demo.gif
 docs/bank-reconciliation.md
+docs/bank-corrections.md
 docs/budget.md
 docs/cash-calendar.md
 docs/data-sources.md
@@ -83,6 +84,8 @@ examples/advanced-plan.json
 examples/care-and-debt.json
 examples/benchmarks/actual/envelopes.cjs
 examples/benchmarks/actual/split-refund.cjs
+examples/benchmarks/actual/bank-corrections.cjs
+examples/benchmarks/actual/bank-correction-balances.json
 examples/benchmarks/README.md
 examples/benchmarks/acquisition/README.md
 examples/benchmarks/acquisition/cli.py
@@ -100,6 +103,8 @@ examples/benchmarks/verify.py
 examples/bank-reconciliation.json
 examples/bank-reconciliation-statement.json
 examples/bank-reconciliation-deposit.json
+examples/bank-correction-replace.json
+examples/bank-correction-delete.json
 examples/category-envelopes.json
 examples/split-refund.json
 examples/bank-statement.json
