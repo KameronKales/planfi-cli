@@ -222,6 +222,8 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 	case owner == reflect.TypeFor[planning.ForecastReceipt]() && key == "history":
 		returns := schema{"type": "array", "minItems": 1, "items": schema{"type": "number", "minimum": -1}}
 		return objectSchema(schema{"monthlyReturns": returns, "bondMonthlyReturns": returns, "yearlyDates": schema{"type": "array", "minItems": 1, "items": schema{"type": "string"}}}, "monthlyReturns", "yearlyDates")
+	case owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && key == "annualInflation":
+		return schema{"type": "number", "exclusiveMinimum": -1, "maximum": 1}
 	case owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && key == "annualReturn":
 		return schema{"type": "number", "minimum": -1, "maximum": 1}
 	case owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && key == "annualFee":
