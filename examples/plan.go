@@ -6,6 +6,11 @@ import (
 	"strconv"
 )
 
+// InvestmentAccount is the sample write request for invest accounts example.
+//
+//go:embed investment-account.json
+var InvestmentAccount string
+
 // Plan is the canonical sample document printed by invest example plan.
 //
 //go:embed plan.json

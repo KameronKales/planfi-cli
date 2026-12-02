@@ -36,7 +36,7 @@ type commandHelp struct{ syntax, description, example string }
 var helpEntries = []commandHelp{
 	{"start [-plan ID | -file FILE] [-accounts]", "Create or reopen a plan interactively.", "planfi invest start -plan baseline"},
 	{"edit [-plan ID | -file FILE] [-as NEW_ID | -out FILE] field.path JSON_VALUE", "Edit a saved plan or create an independent scenario.", "planfi invest edit -as higher-saving stocks.monthlyContribution.amount '\"600.00\"'"},
-	{"accounts [setup] [-plan ID] [-statement USD -as-of DATE [-holdings FILE]]", "Inspect cash ownership, list shares or reconcile a brokerage statement.", "planfi invest accounts setup"},
+	{"accounts [list|show|add|export|save|example|forecast]  or  accounts [setup] [-plan ID] [-statement USD -as-of DATE [-holdings FILE]]", "List household accounts by owner or custodian, inspect holdings or reconcile a scenario brokerage.", "planfi invest accounts list  (run planfi invest accounts help for examples)"},
 	{"transfer [-plan ID] [-list | -id REF -on DATE -from ACCOUNT -to ACCOUNT -amount USD]", "Post a balanced, dated transfer between checking cash and brokerage.", "planfi invest transfer -id deposit-1 -on 2024-01-15 -from cash -to brokerage -amount 500"},
 	{"use-budget-cash [-plan ID] [-revision N] [-month YYYY-MM|latest|current|opening] [-link | -unlink | -status]", "Copy, link, inspect or unlink Budget cash.", "planfi invest use-budget-cash -month latest -link"},
 	{"compare [-decision [-text]] [-market FILE] FILE|@ID FILE|@ID", "Compare net worth or retirement decisions for two scenarios.", "planfi invest compare -decision @default @higher-saving"},
@@ -540,6 +540,13 @@ func RunMode(args []string, stdin io.Reader, out io.Writer, mode cli.Mode) error
 	return RunContext(context.Background(), args, stdin, out, mode)
 }
 func RunContext(ctx context.Context, args []string, stdin io.Reader, out io.Writer, mode cli.Mode) error {
+	return RunWithAccountInventory(ctx, args, stdin, out, mode, nil)
+}
+
+// AccountInventoryCommand handles a household inventory action in the application layer.
+type AccountInventoryCommand func(context.Context, string, []string, io.Reader, io.Writer, cli.Mode) error
+
+func RunWithAccountInventory(ctx context.Context, args []string, stdin io.Reader, out io.Writer, mode cli.Mode, inventory AccountInventoryCommand) error {
 	flags := flag.NewFlagSet("invest", flag.ContinueOnError)
 	if mode == cli.JSON {
 		flags.SetOutput(out)
@@ -581,6 +588,9 @@ func RunContext(ctx context.Context, args []string, stdin io.Reader, out io.Writ
 		return a.start(args, stdin, out)
 	}
 	if args[0] == "accounts" {
+		if len(args) > 1 && inventory != nil && args[1] != "setup" && !strings.HasPrefix(args[1], "-") {
+			return inventory(ctx, *path, args[1:], stdin, out, mode)
+		}
 		return a.accounts(args[1:], stdin, out)
 	}
 	if args[0] == "transfer" {

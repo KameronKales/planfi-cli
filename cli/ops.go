@@ -29,6 +29,10 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   forecast          Project a supplied plan, without a household database.
   compare-plans     Compare two supplied plans, including historical decision analysis.
+  list-investment-accounts    List household accounts and balances by custodian.
+  get-investment-account      Read one account and its holdings by ID or name.
+  save-investment-account     Save a dated balance or optional holdings.
+  forecast-with-accounts      Use selected account balances in a saved scenario projection.
   investment-target   Find the monthly deposit needed to reach a target balance.
   forecast-summary  Summarize monthly retirement funding and liquidity.
   saved-forecast-summary  Summarize a saved scenario's funding and liquidity.
@@ -173,6 +177,30 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return planning.ProjectAccountCash(ctx, q)
+	case "list-investment-accounts":
+		var q planning.InvestmentAccountFilter
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.InvestmentAccounts(ctx, q) })
+	case "get-investment-account":
+		var q investmentAccountLookup
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.InvestmentAccount(ctx, q.Account) })
+	case "save-investment-account":
+		var q planning.SaveInvestmentAccountRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveInvestmentAccount(ctx, q) })
+	case "forecast-with-accounts":
+		var q planning.InventoryForecastRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ForecastWithAccounts(ctx, q) })
 	case "investment-target":
 		var q planning.InvestmentTargetRequest
 		if err := json.Unmarshal(raw, &q); err != nil {

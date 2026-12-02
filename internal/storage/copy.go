@@ -20,6 +20,7 @@ var collections = []collection{
 	{"quote", "quote", 1}, {"original", "browser_backup", 1}, {"receipt", "import_receipt", 1},
 	{"start", "history_start", 0}, {"budget", "plan", 0}, {"history", "plan_history", 0},
 	{"reference", "reference_data", 3}, {"dataset", "review_dataset", 4}, {"review", "household_review", 4},
+	{"inventory", "investment_account", 7},
 	{"transfer", "account_transfer", 5}, {"statement", "brokerage_statement", 5},
 }
 
@@ -28,6 +29,9 @@ func VerifyStore(ctx context.Context, target string) (Verification, error) {
 	err := InspectRecords(ctx, target, func(r Reader, v int) error {
 		report.SchemaVersion = v
 		for _, c := range collections {
+			if v < c.since {
+				continue
+			}
 			name := c.name
 			var count int64
 			err := walk(r, name, func(row Record) error {

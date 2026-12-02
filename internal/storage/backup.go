@@ -100,6 +100,9 @@ func Verify(ctx context.Context, path string) (Verification, error) {
 		if version >= 1 {
 			tables = append(tables, "scenario", "scenario_account", "scenario_assumption", "quote", "import_receipt", "browser_backup")
 		}
+		if version >= 7 {
+			tables = append(tables, "investment_account")
+		}
 		if version >= 5 {
 			tables = append(tables, "brokerage_statement", "account_transfer")
 		}

@@ -14,6 +14,8 @@ cli/advanced_test.go
 cli/debt_service_test.go
 cli/developer_test.go
 cli/housing_test.go
+cli/inventory.go
+cli/inventory_test.go
 cli/ops.go
 cli/ops_schema.go
 cli/ops_schema_test.go
@@ -38,6 +40,7 @@ cmd/planfi/reference_test.go
 cmd/planfi/rental_tax_test.go
 cmd/planfi/retirement_account_lifecycle_test.go
 cmd/planfi/review_test.go
+cmd/planfi/inventory_store_test.go
 cmd/planfi/store_test.go
 cmd/planfi/version_test.go
 cmd/planfi/wealth_test.go
@@ -100,6 +103,7 @@ examples/go-household/main.go
 examples/go-household/main_test.go
 examples/household-rmd.json
 examples/roth-posting.json
+examples/investment-account.json
 examples/investment-target.json
 examples/one-year-stock-loss.json
 examples/plan.go
@@ -236,6 +240,7 @@ internal/storage/005.sql
 internal/storage/006.sql
 internal/storage/backup.go
 internal/storage/copy.go
+internal/storage/007.sql
 internal/storage/db.go
 internal/storage/db_test.go
 internal/storage/private_unix.go
@@ -267,6 +272,9 @@ planning/funding.go
 planning/funding_test.go
 planning/household.go
 planning/household_benefits_test.go
+planning/inventory.go
+planning/inventory_forecast.go
+planning/inventory_forecast_test.go
 planning/investment_target.go
 planning/investment_target_test.go
 planning/model.go

@@ -366,3 +366,46 @@ In the development household forecast, identify every owner and enter each owner
 ## Compare a Roth conversion with leaving the IRA untouched
 
 The development forecast transfers a specified amount at month end between named IRAs belonging to the same owner. Enter year, month and cash as the tax source. The converted amount stays invested. Required payments must be satisfied first. Unavailable principal is reported as unconverted. Insufficient cash for the incremental tax produces an error. Estimates include federal ordinary tax only. At age 65 with $55,000 of other income, converting $10,000 leaves $90,000 traditional, $10,000 Roth and $8,800 cash. Omitting the transfer leaves $100,000 traditional and $10,000 cash.
+
+## Where are our investment accounts held?
+
+Use `planfi invest accounts list` to see each account's owner, custodian, type, balance and statement date, followed by totals by custodian. Create accounts with names your family recognizes. When two accounts share a name, `show` reports both IDs so you can choose one. The ID stays stable when a display name changes. The inventory is household-wide and available to every scenario.
+
+Start with a fresh database and a development build. These examples use invented accounts.
+
+```sh
+export PLANFI_DB=./inventory-example.sqlite
+planfi invest accounts example > former.json
+planfi invest accounts save former.json
+planfi invest accounts add current --name "Current employer plan" --owner Finch --custodian "Cinder Custody" --kind 401k --employer "Birch Studio" --balance 2100.10 --as-of 2026-01-31
+planfi invest accounts add river-hsa --name "Health savings" --owner River --custodian "Pine Custody" --kind hsa
+planfi invest accounts list
+planfi invest accounts list --custodian "Cinder Custody" --owner Finch
+planfi invest accounts show "Former employer plan"
+```
+
+The former plan's $5,400.07 statement includes two synthetic funds worth $1,400.05 in total. The remaining $4,000.02 is unitemized. The two Cinder accounts hold $7,500.17. River's HSA appears with an unknown balance until a statement is available. Enter `--balance 0 --as-of YYYY-MM-DD` to record an observed zero. A joint account takes repeated `--owner` flags and contributes its balance once. Valid kinds are `401k`, `403b`, `457b`, `traditional-ira`, `roth-ira`, `hsa`, `brokerage` and `other`.
+
+Holdings are optional USD market values on the account's statement date. A symbol is optional. You can enter a fund, company stock or cash line by name. When holdings exceed the recorded balance, inspect the negative difference and the statement before using the numbers. A household total uses known statement balances and reports how many are missing. Dates can differ between statements.
+
+To change a balance or holdings, export the account, edit its fields and save. Export includes the revision. If another writer saved a newer version, export again and reapply your change.
+
+```sh
+planfi invest accounts export finch-former > former-update.json
+# Edit account.asOf, account.balance.value.amount and any holdings for that date.
+planfi invest accounts save former-update.json
+```
+
+### Use recorded balances in a forecast
+
+Create a saved scenario and explicitly select the accounts for this projection. These commands use the same database as above. The example scenario starts with $25,000 in stocks and $5,000 in cash. The two brokerage statements replace its opening stock amount with $700.01. Opening net worth for this projection is $5,700.01.
+
+```sh
+planfi invest example plan > inventory-plan.json
+python3 -c 'import json; print(json.dumps({"scenario":"baseline","plan":json.load(open("inventory-plan.json"))}))' | planfi --json ops create-scenario
+planfi invest accounts add joint-main --name "Joint brokerage" --owner Finch --owner River --custodian "Cinder Custody" --kind brokerage --balance 550.03 --as-of 2026-01-31
+planfi invest accounts add second --name "Second brokerage" --owner Finch --custodian "Pine Custody" --kind brokerage --balance 149.98 --as-of 2026-01-31
+printf '%s\n' '{"scenario":"baseline","accountIds":["joint-main","second"],"months":1}' | planfi --json invest accounts forecast -
+```
+
+Inspect `result.sources` for each account ID, date, revision, amount and destination field. Each selected statement needs a known balance and the same date. Brokerage balances replace the aggregate opening stocks in a scenario without separately tracked stock positions. For a modeled traditional or Roth IRA, the inventory ID, owner and IRA type must match the plan's retirement account. Use the December 31 statement preceding its first projection year. Workplace plans and HSAs appear in inventory totals, with forecast mapping reserved for account types the engine models. To project the scenario with its saved assumptions, run `ops saved-forecast`. [Operation contracts](operations.md)

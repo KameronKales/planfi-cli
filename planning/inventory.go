@@ -1,0 +1,348 @@
+package planning
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+)
+
+// InvestmentHolding is one statement line's market value on its account's AsOf date.
+type InvestmentHolding struct {
+	Name   string `json:"name"`
+	Symbol string `json:"symbol,omitempty"`
+	Value  USD    `json:"value"`
+}
+
+func (h *InvestmentHolding) UnmarshalJSON(raw []byte) error {
+	type wire InvestmentHolding
+	return contractjson.Object(raw, (*wire)(h))
+}
+
+// InvestmentAccount records a household's own statement observation. Holdings are
+// an optional breakdown. Only the reported Balance contributes to household totals.
+type InvestmentAccount struct {
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	Owners      []string            `json:"owners"`
+	Institution string              `json:"institution"`
+	Employer    string              `json:"employer,omitempty"`
+	Kind        string              `json:"kind"`
+	AsOf        string              `json:"asOf,omitempty"`
+	Balance     Balance             `json:"balance"`
+	Holdings    []InvestmentHolding `json:"holdings,omitempty"`
+}
+
+func (a *InvestmentAccount) UnmarshalJSON(raw []byte) error {
+	type wire InvestmentAccount
+	return contractjson.Object(raw, (*wire)(a))
+}
+
+// KnownBalance constructs an observed amount, including a known zero.
+// The zero value of Balance represents a missing observation.
+func KnownBalance(amount USD) Balance { return Balance{value: amount, known: true} }
+
+// SaveInvestmentAccountRequest replaces a complete account snapshot. Revision
+// zero creates an account. An edit must include the most recently read revision.
+type SaveInvestmentAccountRequest struct {
+	Account  InvestmentAccount `json:"account"`
+	Revision int64             `json:"revision,omitempty"`
+}
+
+// InvestmentAccountDetail reconciles itemized values to the statement balance.
+// UnitemizedBalance can be negative when holdings exceed the statement balance.
+type InvestmentAccountDetail struct {
+	Account           InvestmentAccount `json:"account"`
+	Revision          int64             `json:"revision"`
+	ItemizedValue     USD               `json:"itemizedValue"`
+	UnitemizedBalance Balance           `json:"unitemizedBalance"`
+	HoldingsStatus    string            `json:"holdingsStatus"`
+}
+
+type InvestmentAccountFilter struct {
+	Owner       string `json:"owner,omitempty"`
+	Institution string `json:"institution,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Search      string `json:"search,omitempty"`
+}
+
+type InstitutionBalance struct {
+	Institution         string `json:"institution"`
+	AccountCount        int    `json:"accountCount"`
+	KnownBalanceTotal   USD    `json:"knownBalanceTotal"`
+	UnknownBalanceCount int    `json:"unknownBalanceCount"`
+}
+
+type InvestmentInventory struct {
+	Accounts            []InvestmentAccountDetail `json:"accounts"`
+	ByInstitution       []InstitutionBalance      `json:"byInstitution"`
+	KnownBalanceTotal   USD                       `json:"knownBalanceTotal"`
+	UnknownBalanceCount int                       `json:"unknownBalanceCount"`
+	EarliestAsOf        string                    `json:"earliestAsOf,omitempty"`
+	LatestAsOf          string                    `json:"latestAsOf,omitempty"`
+}
+
+type inventoryRecord struct {
+	Revision int64  `json:"revision"`
+	Document string `json:"account_json"`
+}
+
+func inventoryLabel(value string) bool {
+	return value != "" && strings.TrimSpace(value) == value && utf8.ValidString(value) && strings.IndexFunc(value, unicode.IsControl) < 0
+}
+
+func investmentKind(kind string) bool {
+	switch kind {
+	case "401k", "403b", "457b", "traditional-ira", "roth-ira", "hsa", "brokerage", "other":
+		return true
+	}
+	return false
+}
+
+func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDetail, error) {
+	result := InvestmentAccountDetail{Account: a, Revision: revision, HoldingsStatus: "unitemized"}
+	for _, field := range []struct{ key, value string }{{"id", a.ID}, {"name", a.Name}, {"institution", a.Institution}} {
+		if !inventoryLabel(field.value) {
+			return result, contractjson.At(field.key, errors.New("supply a nonempty label without surrounding whitespace or control characters"))
+		}
+	}
+	if !investmentKind(a.Kind) {
+		return result, contractjson.At("kind", errors.New("use 401k, 403b, 457b, traditional-ira, roth-ira, hsa, brokerage or other"))
+	}
+	if a.Employer != "" && !inventoryLabel(a.Employer) {
+		return result, contractjson.At("employer", errors.New("supply a plan or employer label"))
+	}
+	if len(a.Owners) == 0 {
+		return result, contractjson.At("owners", errors.New("supply at least one owner"))
+	}
+	if len(a.Owners) > 1 && a.Kind != "brokerage" && a.Kind != "other" {
+		return result, contractjson.At("owners", errors.New("supply one owner for this individual account type"))
+	}
+	for i, owner := range a.Owners {
+		if !inventoryLabel(owner) || slices.ContainsFunc(a.Owners[:i], func(o string) bool { return strings.EqualFold(owner, o) }) {
+			return result, contractjson.At("owners", fmt.Errorf("owner %d needs a distinct nonempty name", i+1))
+		}
+	}
+	balance, known := a.Balance.Value()
+	if balance.cents < 0 {
+		return result, contractjson.At("balance", errors.New("supply a nonnegative asset balance"))
+	}
+	if a.AsOf != "" || known || len(a.Holdings) > 0 {
+		date, err := time.Parse(time.DateOnly, a.AsOf)
+		if err != nil || date.Year() < 1 {
+			return result, contractjson.At("asOf", errors.New("supply the statement date as YYYY-MM-DD"))
+		}
+	}
+	for i, h := range a.Holdings {
+		if !inventoryLabel(h.Name) {
+			return result, atItem("holdings", i, contractjson.At("name", errors.New("supply a holding name")))
+		}
+		if h.Symbol != "" && !inventoryLabel(h.Symbol) {
+			return result, atItem("holdings", i, contractjson.At("symbol", errors.New("supply a symbol without surrounding whitespace or control characters")))
+		}
+		if h.Value.cents < 0 {
+			return result, atItem("holdings", i, contractjson.At("value", errors.New("supply a nonnegative holding value")))
+		}
+		var err error
+		result.ItemizedValue, err = addMoney(result.ItemizedValue, h.Value)
+		if err != nil {
+			return result, atItem("holdings", i, contractjson.At("value", err))
+		}
+	}
+	if known {
+		result.UnitemizedBalance = KnownBalance(USDFromCents(balance.cents - result.ItemizedValue.cents))
+	}
+	if len(a.Holdings) > 0 {
+		switch {
+		case !known:
+			result.HoldingsStatus = "unverified"
+		case result.ItemizedValue.cents < balance.cents:
+			result.HoldingsStatus = "partial"
+		case result.ItemizedValue.cents > balance.cents:
+			result.HoldingsStatus = "over-itemized"
+		default:
+			result.HoldingsStatus = "reconciled"
+		}
+	}
+	return result, nil
+}
+
+func (r inventoryRecord) detail(id string) (InvestmentAccountDetail, error) {
+	var a InvestmentAccount
+	if err := json.Unmarshal([]byte(r.Document), &a); err != nil {
+		return InvestmentAccountDetail{}, err
+	}
+	if a.ID != id || r.Revision <= 0 {
+		return InvestmentAccountDetail{}, errors.New("invalid stored investment account identity or revision")
+	}
+	return investmentDetail(a, r.Revision)
+}
+func readInvestmentAccount(r household.Reader, id string) (InvestmentAccountDetail, error) {
+	rec, err := storage.Get[inventoryRecord](r, storage.K("inventory", id))
+	if err != nil {
+		return InvestmentAccountDetail{}, err
+	}
+	return rec.detail(id)
+}
+
+// SaveInvestmentAccount creates or revises a household account in one transaction.
+func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentAccountRequest) (InvestmentAccountDetail, error) {
+	if q.Revision < 0 || q.Revision == math.MaxInt64 {
+		return InvestmentAccountDetail{}, contractjson.At("revision", errors.New("supply a valid observed revision"))
+	}
+	detail, err := investmentDetail(q.Account, q.Revision+1)
+	if err != nil {
+		return InvestmentAccountDetail{}, contractjson.At("account", err)
+	}
+	raw, err := json.Marshal(q.Account)
+	if err != nil {
+		return InvestmentAccountDetail{}, err
+	}
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (InvestmentAccountDetail, error) {
+		key := storage.K("inventory", q.Account.ID)
+		old, err := storage.Get[inventoryRecord](tx, key)
+		if err != nil && !errors.Is(err, household.ErrNotFound) {
+			return InvestmentAccountDetail{}, err
+		}
+		if old.Revision != q.Revision {
+			return InvestmentAccountDetail{}, fmt.Errorf("%w: investment account %q is at revision %d", ErrRevisionConflict, q.Account.ID, old.Revision)
+		}
+		return detail, storage.Put(tx, key, inventoryRecord{Revision: detail.Revision, Document: string(raw)})
+	})
+}
+
+func (q InvestmentAccountFilter) matches(a InvestmentAccount) bool {
+	if q.Owner != "" && !slices.ContainsFunc(a.Owners, func(o string) bool { return strings.EqualFold(q.Owner, o) }) {
+		return false
+	}
+	if q.Institution != "" && !strings.EqualFold(q.Institution, a.Institution) || q.Kind != "" && !strings.EqualFold(q.Kind, a.Kind) {
+		return false
+	}
+	if q.Search == "" {
+		return true
+	}
+	for _, text := range []string{a.ID, a.Name, a.Institution, a.Employer} {
+		if strings.Contains(strings.ToLower(text), strings.ToLower(q.Search)) {
+			return true
+		}
+	}
+	return false
+}
+
+func scanInvestmentAccounts(tx household.Reader, visit func(InvestmentAccountDetail) error) error {
+	rows, err := storage.Scan(tx, "inventory")
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		var rec inventoryRecord
+		if err := json.Unmarshal(row.Value, &rec); err != nil {
+			return err
+		}
+		detail, err := rec.detail(row.Parts[0])
+		if err != nil {
+			return err
+		}
+		if err := visit(detail); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// InvestmentAccount finds a stable exact ID, then an unambiguous full display
+// name (case-insensitive). A duplicate display name requires a stable ID.
+func (h *Household) InvestmentAccount(ctx context.Context, idOrName string) (InvestmentAccountDetail, error) {
+	if !inventoryLabel(idOrName) {
+		return InvestmentAccountDetail{}, contractjson.At("id", errors.New("supply an account ID or display name"))
+	}
+	return transaction(ctx, h.db.View, func(tx household.Reader) (InvestmentAccountDetail, error) {
+		d, err := readInvestmentAccount(tx, idOrName)
+		if !errors.Is(err, household.ErrNotFound) {
+			return d, err
+		}
+		var found InvestmentAccountDetail
+		var ids []string
+		err = scanInvestmentAccounts(tx, func(detail InvestmentAccountDetail) error {
+			if strings.EqualFold(detail.Account.Name, idOrName) {
+				ids = append(ids, detail.Account.ID)
+				found = detail
+			}
+			return nil
+		})
+		if err != nil {
+			return InvestmentAccountDetail{}, err
+		}
+		switch len(ids) {
+		case 0:
+			return InvestmentAccountDetail{}, fmt.Errorf("investment account %q: %w", idOrName, household.ErrNotFound)
+		case 1:
+			return found, nil
+		default:
+			return InvestmentAccountDetail{}, contractjson.Invalid(fmt.Errorf("multiple accounts named %q; select one of these IDs: %s", idOrName, strings.Join(ids, ", ")))
+		}
+	})
+}
+
+// InvestmentAccounts returns matching accounts in ID order and totals each
+// statement balance once. Joint ownership and holdings never multiply that balance.
+func (h *Household) InvestmentAccounts(ctx context.Context, q InvestmentAccountFilter) (InvestmentInventory, error) {
+	return transaction(ctx, h.db.View, func(tx household.Reader) (InvestmentInventory, error) {
+		out := InvestmentInventory{Accounts: []InvestmentAccountDetail{}, ByInstitution: []InstitutionBalance{}}
+		byInstitution := map[string]*InstitutionBalance{}
+		err := scanInvestmentAccounts(tx, func(d InvestmentAccountDetail) error {
+			a := d.Account
+			if !q.matches(a) {
+				return nil
+			}
+			out.Accounts = append(out.Accounts, d)
+			key := strings.ToLower(a.Institution)
+			group := byInstitution[key]
+			if group == nil {
+				group = &InstitutionBalance{Institution: a.Institution}
+				byInstitution[key] = group
+			}
+			group.AccountCount++
+			balance, known := a.Balance.Value()
+			if !known {
+				group.UnknownBalanceCount++
+				out.UnknownBalanceCount++
+				return nil
+			}
+			var err error
+			out.KnownBalanceTotal, err = addMoney(out.KnownBalanceTotal, balance)
+			if err != nil {
+				return err
+			}
+			group.KnownBalanceTotal, err = addMoney(group.KnownBalanceTotal, balance)
+			if err != nil {
+				return err
+			}
+			if out.EarliestAsOf == "" || a.AsOf < out.EarliestAsOf {
+				out.EarliestAsOf = a.AsOf
+			}
+			out.LatestAsOf = max(out.LatestAsOf, a.AsOf)
+			return nil
+		})
+		if err != nil {
+			return InvestmentInventory{}, err
+		}
+		for _, g := range byInstitution {
+			out.ByInstitution = append(out.ByInstitution, *g)
+		}
+		slices.SortFunc(out.ByInstitution, func(a, b InstitutionBalance) int {
+			return strings.Compare(strings.ToLower(a.Institution), strings.ToLower(b.Institution))
+		})
+		return out, nil
+	})
+}

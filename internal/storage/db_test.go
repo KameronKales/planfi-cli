@@ -55,7 +55,7 @@ func TestUpgradeLegacyThenVersionOne(t *testing.T) {
 		t.Fatal(revision, seq, who, since, rows, err)
 	}
 	// Simulate a database created by the first migration, then reopen it.
-	if _, err = db.Exec("DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
+	if _, err = db.Exec("DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -104,7 +104,7 @@ func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('default','Saved',4,'opening');
  INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('default','years','10');
- ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
+ DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,5 +142,51 @@ func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInventoryUpgradeKeepsV6RecordsAndHistory(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "existing.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 6; i++ {
+		if _, err := db.Exec(migrations[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = db.Exec(fmt.Sprintf("PRAGMA application_id=%d; PRAGMA user_version=6", applicationID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO scenario(id,name,revision,archived_at) VALUES('old','Example',7,'2025-12-31');
+		INSERT INTO plan VALUES('@cash','original','{"cash_cents":8899,"as_of":"2025-12-31"}')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cursor int
+	if err = db.QueryRow("SELECT max(seq) FROM plan_history").Scan(&cursor); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if receipt, err := Verify(ctx, path); err != nil || receipt.SchemaVersion != 6 {
+		t.Fatal(receipt, err)
+	}
+	db, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var rev, cashValue string
+	var latest, scenRev, count int
+	if err = db.QueryRow("SELECT revision,payload,(SELECT max(seq) FROM plan_history),(SELECT revision FROM scenario WHERE archived_at='2025-12-31'),(SELECT COUNT(*) FROM investment_account) FROM plan").Scan(&rev, &cashValue, &latest, &scenRev, &count); err != nil {
+		t.Fatal(err)
+	}
+	if rev != "original" || cashValue != `{"cash_cents":8899,"as_of":"2025-12-31"}` || latest != cursor || scenRev != 7 || count != 0 {
+		t.Fatal(rev, cashValue, latest, scenRev, count)
 	}
 }

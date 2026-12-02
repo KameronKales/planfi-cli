@@ -1,0 +1,210 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/KameronKales/planfi-cli/examples"
+	inputcli "github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+type investmentAccountLookup struct {
+	Account string `json:"account"`
+}
+
+const accountUsage = `Usage: planfi invest accounts COMMAND
+
+  list [--owner NAME] [--custodian NAME] [--kind TYPE] [--search TEXT]
+  show ID|NAME                 Show the account balance, date and optional holdings.
+  add ID --name NAME --owner NAME --custodian NAME --kind TYPE [--employer NAME]
+         [--balance USD --as-of YYYY-MM-DD]    Repeat --owner for a joint account.
+  example                      Print an editable account with two holdings.
+  export ID|NAME                Print the current account as a revision-checked save request.
+  save [REQUEST.json|-]        Create or update the complete account from JSON.
+  forecast [REQUEST.json|-]    Project selected account balances in a saved scenario.
+
+For example, run planfi invest accounts list --owner Finch or
+planfi invest accounts show "Former employer plan". Use --json before invest for app output.
+Run planfi guide invest for kinds, revisions and forecast source rules.
+`
+
+func investmentAccounts(ctx context.Context, path string, args []string, in io.Reader, out io.Writer, mode inputcli.Mode) error {
+	action, args := args[0], args[1:]
+	if action == "help" || len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		_, err := io.WriteString(out, accountUsage)
+		return err
+	}
+	if action == "example" {
+		if len(args) != 0 {
+			return errors.New("usage: planfi invest accounts example")
+		}
+		_, err := io.WriteString(out, examples.InvestmentAccount)
+		return err
+	}
+	path, err := storage.Path(path)
+	if err != nil {
+		return err
+	}
+	switch action {
+	case "save", "forecast":
+		op := "save-investment-account"
+		if action == "forecast" {
+			op = "forecast-with-accounts"
+		}
+		return operations(ctx, path, append([]string{op}, args...), in, out)
+	case "list":
+		flags := flag.NewFlagSet("accounts list", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		var q planning.InvestmentAccountFilter
+		flags.StringVar(&q.Owner, "owner", "", "owner")
+		flags.StringVar(&q.Institution, "custodian", "", "institution")
+		flags.StringVar(&q.Kind, "kind", "", "account kind")
+		flags.StringVar(&q.Search, "search", "", "search names, labels and account IDs")
+		if err := flags.Parse(args); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 {
+			return errors.New("usage: planfi invest accounts list [--owner NAME] [--custodian NAME] [--kind TYPE] [--search TEXT]")
+		}
+		h, err := planning.Open(ctx, path)
+		if err != nil {
+			return err
+		}
+		defer h.Close()
+		inventory, err := h.InvestmentAccounts(ctx, q)
+		if err != nil {
+			return err
+		}
+		if mode == inputcli.JSON {
+			return json.NewEncoder(out).Encode(inventory)
+		}
+		return printInventory(out, inventory)
+	case "show", "export":
+		if len(args) == 0 {
+			return errors.New("supply an account ID or name from planfi invest accounts list")
+		}
+		h, err := planning.Open(ctx, path)
+		if err != nil {
+			return err
+		}
+		defer h.Close()
+		d, err := h.InvestmentAccount(ctx, strings.Join(args, " "))
+		if err != nil {
+			return err
+		}
+		if action == "export" {
+			return json.NewEncoder(out).Encode(planning.SaveInvestmentAccountRequest{Account: d.Account, Revision: d.Revision})
+		}
+		if mode == inputcli.JSON {
+			return json.NewEncoder(out).Encode(d)
+		}
+		return printAccount(out, d)
+	case "add":
+		if len(args) == 0 {
+			return errors.New("supply a stable ID and account fields; run planfi invest accounts help")
+		}
+		q := planning.SaveInvestmentAccountRequest{}
+		q.Account.ID = args[0]
+		flags := flag.NewFlagSet("accounts add", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		flags.StringVar(&q.Account.Name, "name", "", "account display name")
+		flags.Func("owner", "account owner; may repeat", func(v string) error { q.Account.Owners = append(q.Account.Owners, v); return nil })
+		flags.StringVar(&q.Account.Institution, "custodian", "", "custodian or institution")
+		flags.StringVar(&q.Account.Kind, "kind", "", "account kind")
+		flags.StringVar(&q.Account.Employer, "employer", "", "plan sponsor")
+		flags.StringVar(&q.Account.AsOf, "as-of", "", "statement date")
+		balance := flags.String("balance", "", "statement balance in USD")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 {
+			return errors.New("unexpected extra argument; quote names containing spaces")
+		}
+		if *balance != "" {
+			value, err := planning.ParseUSD(*balance)
+			if err != nil {
+				return contractjson.At("balance", err)
+			}
+			q.Account.Balance = planning.KnownBalance(value)
+		}
+		h, err := planning.Open(ctx, path)
+		if err != nil {
+			return err
+		}
+		defer h.Close()
+		d, err := h.SaveInvestmentAccount(ctx, q)
+		if err != nil {
+			return err
+		}
+		if mode == inputcli.JSON {
+			return json.NewEncoder(out).Encode(d)
+		}
+		return printAccount(out, d)
+	default:
+		return inputcli.UnknownName("account action", action, "planfi invest accounts", []string{"list", "show", "add", "export", "save", "example", "forecast", "setup"}, "planfi invest accounts help")
+	}
+}
+
+func displayedBalance(b planning.Balance) string {
+	if v, ok := b.Value(); ok {
+		return "$" + v.String()
+	}
+	return "unknown"
+}
+
+func printInventory(out io.Writer, inventory planning.InvestmentInventory) error {
+	if len(inventory.Accounts) == 0 {
+		_, err := fmt.Fprintln(out, "No matching accounts. Run planfi invest accounts add or adjust your filters.")
+		return err
+	}
+	w := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(w, "ACCOUNT\tID\tOWNER\tCUSTODIAN\tTYPE\tBALANCE\tAS OF")
+	for _, detail := range inventory.Accounts {
+		a := detail.Account
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", a.Name, a.ID, strings.Join(a.Owners, ", "), a.Institution, a.Kind, displayedBalance(a.Balance), a.AsOf)
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	for _, group := range inventory.ByInstitution {
+		fmt.Fprintf(out, "%s: $%s recorded, %d unknown\n", group.Institution, group.KnownBalanceTotal, group.UnknownBalanceCount)
+	}
+	_, err := fmt.Fprintf(out, "Total of known balances: $%s (%d unknown)\n", inventory.KnownBalanceTotal, inventory.UnknownBalanceCount)
+	return err
+}
+
+func printAccount(out io.Writer, d planning.InvestmentAccountDetail) error {
+	a := d.Account
+	fmt.Fprintf(out, "%s (%s)\n%s · %s · %s\n", a.Name, a.ID, strings.Join(a.Owners, ", "), a.Institution, a.Kind)
+	if a.Employer != "" {
+		fmt.Fprintln(out, "Employer:", a.Employer)
+	}
+	fmt.Fprintf(out, "Balance: %s", displayedBalance(a.Balance))
+	if a.AsOf != "" {
+		fmt.Fprint(out, " as of ", a.AsOf)
+	}
+	fmt.Fprintln(out)
+	if len(a.Holdings) == 0 {
+		fmt.Fprintln(out, "Holdings have not been itemized.")
+	} else {
+		for _, holding := range a.Holdings {
+			label := holding.Name
+			if holding.Symbol != "" {
+				label += " (" + holding.Symbol + ")"
+			}
+			fmt.Fprintf(out, "  %s: $%s\n", label, holding.Value)
+		}
+		fmt.Fprintf(out, "Itemized value: $%s\nBalance less itemized value: %s (%s)\n", d.ItemizedValue, displayedBalance(d.UnitemizedBalance), d.HoldingsStatus)
+	}
+	_, err := fmt.Fprintf(out, "Revision: %d\n", d.Revision)
+	return err
+}
