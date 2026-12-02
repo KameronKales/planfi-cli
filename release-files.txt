@@ -323,3 +323,5 @@ scripts/check-taxcalc-reference.py
 testdata/forecast-history.jsonl
 testdata/tax-conformance.json
 version.go
+examples/social-security-tax.json
+internal/specialist/social_security_tax.go
