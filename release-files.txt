@@ -196,6 +196,7 @@ internal/projection/year.go
 internal/rental/rental.go
 internal/rental/rental_test.go
 internal/specialist/calculate.go
+internal/retirement/rmd.go
 internal/specialist/calculations_gen.go
 internal/specialist/forecast_environment.go
 internal/specialist/household_rmd.go

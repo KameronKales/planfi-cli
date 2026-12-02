@@ -1,4 +1,4 @@
-"""Independently verify PlanFi's federal gain cases with PSL Tax-Calculator."""
+"""Independently verify PlanFi's federal gain and RMD bracket cases with PSL Tax-Calculator."""
 from importlib.metadata import version
 import json
 from pathlib import Path
@@ -7,11 +7,42 @@ import pandas as pd
 from taxcalc import Calculator, Policy, Records
 
 
+def check_rmd_bracket(group):
+    """Isolate the fixed 2026 bracket/base-deduction estimate in household forecasts."""
+    plan = group["input"]["plan"]["householdRmd"]
+    case = next(c for c in group["cases"] if c["id"] == "first-year-deferral")
+    payment = float(case["expected"]["/16/rmd/gross/amount"])
+    expected = float(case["expected"]["/16/rmd/federalTax/amount"])
+    wages = float(plan["otherOrdinaryIncome"]["amount"])
+    year = plan["firstCalendarYear"]
+    age = year + 1 - plan["accounts"][0]["birthYear"]
+    # Isolate PlanFi's base-only deduction at the owner's payment-year age.
+    # This reference is deliberately narrower than an individual tax return.
+    policy = Policy()
+    policy.adjust({"STD_Aged": [{"year": year, "MARS": "single", "value": 0.}],
+                   "SeniorDed_c": [{"year": year, "value": 0.}]})
+    units = [dict(RECID=i+1, MARS=1, XTOT=1, age_head=age, e00200=wages,
+                  e00200p=wages, e01400=ira) for i, ira in enumerate((0, payment))]
+    records = Records(data=pd.DataFrame(units), start_year=year, gfactors=None, weights=None, adjust_ratios=None)
+    model = Calculator(policy=policy, records=records)
+    model.advance_to_year(year)
+    model.calc_all()
+    taxable = model.array("c04800")
+    before, after = model.array("iitax")
+    delta = round(after - before, 2)
+    if round(taxable[0], 2) != 38900 or round(taxable[1] - taxable[0], 2) != payment or delta != expected:
+        raise ValueError(f"RMD bracket reference: taxable {taxable}, incremental tax {delta}, expected {expected}")
+    print(f"PASS first-year-deferral: fixed {year} base deduction and brackets, taxable income "
+          f"{taxable[0]:.2f} to {taxable[1]:.2f}, incremental tax {delta:.2f}")
+
+
 def main():
     if version("taxcalc") != "6.8.5":
         raise SystemExit("Install taxcalc==6.8.5 to reproduce this reference edition")
     suite = Path(__file__).resolve().parents[1] / "examples/financial-cases/planning-conformance.json"
-    group = next(group for group in json.loads(suite.read_text())["groups"] if group["id"] == "gains")
+    groups = {g["id"]: g for g in json.loads(suite.read_text())["groups"]}
+    check_rmd_bracket(groups["rmd"])
+    group = groups["gains"]
     year = group["input"]["taxYear"]
     records = []
     for case in group["cases"]:

@@ -254,3 +254,112 @@ func TestDistributionTaxCalendarYears(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstRMDDeferral(t *testing.T) {
+	c := isolatedCLI(t)
+	raw, err := os.ReadFile("../../examples/household-rmd.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan planning.Plan
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	account := &plan.HouseholdRMD.Accounts[0]
+	account.DeferFirstRMD = new(true)
+	rows := lifecycleForecast(t, plan, 25)
+	request, err := json.Marshal(map[string]any{"plan": plan, "months": 25})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire []planning.MonthBalance
+	if err := json.Unmarshal(operationResult(t, c, string(request), "ops", "forecast"), &wire); err != nil {
+		t.Fatal(err)
+	}
+	if len(wire) != len(rows) {
+		t.Fatal(len(wire), len(rows))
+	}
+	for m, r := range rows {
+		if !r.Equal(wire[m]) {
+			t.Fatalf("Go/CLI differ at month %d", m)
+		}
+		f := r.RMD
+		if f.Gross.Cents()+f.VoluntaryWithdrawal.Cents() != f.FederalTax.Cents()+f.CashDeposit.Cents()+f.Spending.Cents() {
+			t.Fatalf("unreconciled month %d: %+v", m, f)
+		}
+		if m > 0 && m < 25 && m != 16 && (f.Gross.Cents() != 0 || f.FederalTax.Cents() != 0) {
+			t.Fatalf("unexpected distribution in month %d", m)
+		}
+	}
+	first := rows[1].RMD.Obligations[0]
+	if first.DistributionYear != 2026 || first.DueDate != "2027-04-01" || first.Amount.Cents() != 1000000 || first.Remaining != first.Amount || first.Applied.Cents() != 0 {
+		t.Fatal(first)
+	}
+	april := rows[16].RMD
+	if april.CalendarYear != 2027 || april.Gross.Cents() != 2039216 || april.FederalTax.Cents() != 333628 || april.AccountBalance.Cents() != 24460784 || len(april.Obligations) != 2 || april.Obligations[0].Applied.Cents() != 1000000 || april.Obligations[1].Applied.Cents() != 1039216 || april.Obligations[1].DueDate != "2027-12-31" {
+		t.Fatal(april)
+	}
+	if f := rows[25].RMD; f.Gross.Cents() != 994341 || len(f.Obligations) != 1 || f.Obligations[0].DistributionYear != 2028 {
+		t.Fatal(f)
+	}
+	// The annual detailed report sums payments and uses December's remaining balance.
+	raw, err = json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Data struct {
+			Summary []struct {
+				Obligations []struct {
+					DistributionYear           int
+					Amount, Applied, Remaining float64
+				} `json:"rmdObligations"`
+			}
+		}
+	}
+	if err := json.Unmarshal(operationResult(t, c, string(raw), "invest", "forecast", "-"), &report); err != nil {
+		t.Fatal(err)
+	}
+	o := report.Data.Summary[2].Obligations
+	if len(o) != 2 || o[0].DistributionYear != 2026 || o[0].Applied != 10000 || o[1].Applied != 10392.16 || o[0].Remaining+o[1].Remaining != 0 {
+		t.Fatal(o)
+	}
+
+	plan.HouseholdRMD.Withdrawals = &planning.RetirementWithdrawalSchedule{StartYear: 2026, EndYear: 2027, AnnualGrossTarget: planning.USDFromCents(600000)}
+	rows = lifecycleForecast(t, plan, 16)
+	if f := rows[12].RMD; f.Obligations[0].Remaining.Cents() != 400000 || f.AccountBalance.Cents() != 25900000 {
+		t.Fatal(f)
+	}
+	// January through March voluntary draws pay $1,500 against the first year.
+	f := rows[16].RMD
+	if rows[15].RMD.Obligations[0].Remaining.Cents() != 250000 || f.Obligations[0].Applied.Cents() != 250000 || f.Obligations[1].Applied.Cents() != 1015686 || f.Gross.Cents() != 1265686 || f.VoluntaryWithdrawal.Cents() != 0 {
+		t.Fatal(f)
+	}
+
+	plan.HouseholdRMD.Withdrawals.AnnualGrossTarget = planning.USDFromCents(1200000)
+	rows = lifecycleForecast(t, plan, 16)
+	// First obligation satisfied in October. A $1,000 November draw cannot prepay next year's RMD.
+	if rows[10].RMD.Obligations[0].Remaining.Cents() != 0 || rows[11].RMD.Obligations[0].Applied.Cents() != 0 || len(rows[13].RMD.Obligations) != 1 || rows[16].RMD.Gross.Cents() != 692157 {
+		t.Fatal(rows[16].RMD)
+	}
+	plan.HouseholdRMD.Withdrawals = nil
+	account.AnnualReturn = -1
+	rows = lifecycleForecast(t, plan, 25)
+	if f := rows[16].RMD; f.Gross.Cents() != 0 || f.AccountBalance.Cents() != 0 || f.FederalTax.Cents() != 0 || f.Obligations[0].Remaining.Cents() != 1000000 || rows[25].RMD.Obligations[0].Remaining.Cents() != 1000000 {
+		t.Fatal(f)
+	}
+
+	account.AnnualReturn = 0
+	account.BirthYear = 1960
+	plan.HouseholdRMD.FirstCalendarYear = 2034
+	plan.HouseholdRMD.Accounts = append(plan.HouseholdRMD.Accounts, planning.HouseholdIRA{BirthYear: 1961, PriorDecemberBalance: planning.USDFromCents(24600000)})
+	rows = lifecycleForecast(t, plan, 28)
+	if len(rows[1].RMD.Obligations) != 0 || rows[13].RMD.Gross.Cents() != 0 || rows[25].RMD.Accounts[1].Gross.Cents() != 1000000 || rows[28].RMD.Accounts[0].Gross.Cents() == 0 || rows[28].RMD.Accounts[1].Gross.Cents() != 0 {
+		t.Fatal("age-75 election or owner isolation")
+	}
+	plan.HouseholdRMD.FirstCalendarYear = 2036
+	_, err = planning.Forecast(t.Context(), plan, 1)
+	if ptr, _ := planning.InputPointer(err); ptr != "/householdRmd/accounts/0/deferFirstRmd" {
+		t.Fatal(ptr, err)
+	}
+}

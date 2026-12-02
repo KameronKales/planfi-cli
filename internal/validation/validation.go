@@ -16,6 +16,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/retirement"
 )
 
 //go:embed schemas.json
@@ -567,7 +568,12 @@ func validateHouseholdRMD(rmd, plan map[string]any, path string) error {
 	for i, raw := range rmd["accounts"].([]any) {
 		account := raw.(map[string]any)
 		accountPath := fmt.Sprintf("%s.accounts[%d]", path, i)
-		if account["birthYear"].(float64) > rmd["firstCalendarYear"].(float64) {
+		birth := account["birthYear"].(float64)
+		firstYear := rmd["firstCalendarYear"].(float64)
+		if account["deferFirstRmd"] == true && int(firstYear-birth) > retirement.RMDStartAge(birth) {
+			return invalid(childPath(accountPath, "deferFirstRmd"), "start the projection by the owner's first required distribution year to model deferral")
+		}
+		if birth > firstYear {
 			return invalid(childPath(accountPath, "birthYear"), "owner must be born by the first projection year")
 		}
 		if id, ok := account["id"].(string); ok {
