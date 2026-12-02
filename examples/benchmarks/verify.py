@@ -43,6 +43,20 @@ with tempfile.TemporaryDirectory() as directory:
     assert converted[1]["rmd"]["conversionTaxFromCash"] == usd(f'{owl["incrementalFederalTax"]:.2f}')
     print("PASS Owl 2026.11.19: federal tax USD 3454.00/4654.00 and all six ending balances from USD 10000.00 opening cash")
 
+    charity = json.loads((examples / "qualified-charitable-distribution.json").read_text())
+    for key in ["rmdWithGift", "rmdNoGift"]:
+        if key == "rmdNoGift":
+            del charity["plan"]["householdRmd"]["qualifiedCharitableDistributions"]
+        rows = run("forecast", charity)
+        peer = owl[key]
+        annual_tax = sum(Decimal(row["rmd"]["incomeTax"]["totalLiability"]["amount"]) for row in rows)
+        assert annual_tax == Decimal(str(peer["federalOrdinaryIncomeTax"]))
+        assert rows[-1]["cash"] == usd(f'{peer["endingBalances"][0]:.2f}')
+        assert rows[-1]["rmd"]["accountBalance"] == usd(f'{peer["endingBalances"][1]:.2f}')
+        assert rows[1]["rmd"]["gross"] == usd(f'{peer["withdrawals"][1]:.2f}')
+        if key == "rmdWithGift":
+            assert rows[-1]["rmd"]["qualifiedCharitableYearMagi"] == usd(f'{peer["magi"]:.2f}')
+    print("PASS Owl 2026.11.19: direct charity gift, IRA/cash and USD 4,174 versus 4,654 federal tax")
     statement = json.loads((examples / "bank-statement.json").read_text())
     assert statement["statement"] == (here / "gnucash/statement.ofx").read_text()
     run("set-opening-cash", {"date": "2024-01-01", "amount": usd("1000.00")})

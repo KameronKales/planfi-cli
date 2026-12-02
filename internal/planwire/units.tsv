@@ -905,3 +905,4 @@ householdRmd.medicareSurcharges.historicalIncome[].incomeYear	number
 householdRmd.medicareSurcharges.historicalIncome[].magi	usd
 householdRmd.medicareSurcharges.additionalIncome[].incomeYear	number
 householdRmd.medicareSurcharges.additionalIncome[].additionalMagi	usd
+householdRmd.qualifiedCharitableDistributions[].amount	usd

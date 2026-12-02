@@ -27,6 +27,7 @@ object_names = {
 }
 # These anonymous schema objects have useful domain names.
 path_names = {
+    "householdRmd.qualifiedCharitableDistributions[]": "QualifiedCharitableDistribution",
     "householdRmd.medicareSurcharges": "MedicareSurchargePolicy",
     "householdRmd.medicareSurcharges.people[]": "MedicareBeneficiary",
     "householdRmd.medicareSurcharges.people[].partB": "MedicareCoverageMonths",

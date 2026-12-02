@@ -368,3 +368,8 @@ examples/withdrawal-order.json
 internal/specialist/social_security_tax.go
 internal/specialist/withdrawal_order.go
 scripts/check-withdrawal-order-reference.py
+cmd/planfi/qualified_charity_test.go
+examples/qualified-charitable-distribution.json
+internal/specialist/qualified_charity.go
+internal/validation/qualified_charity.go
+planning/qualified_charity.go
