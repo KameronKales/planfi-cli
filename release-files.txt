@@ -49,6 +49,7 @@ cmd/planfi/envelopes_test.go
 cmd/planfi/posting_allocations_test.go
 cmd/planfi/store_test.go
 cmd/planfi/bank_reconciliation_test.go
+cmd/planfi/bank_correction_test.go
 cmd/planfi/bank_transfer_test.go
 cmd/planfi/version_test.go
 cmd/planfi/wealth_test.go
@@ -184,6 +185,7 @@ internal/budget/scenario_test.go
 internal/budget/service.go
 internal/budget/start.go
 internal/budget/bank_closes.go
+internal/budget/bank_corrections.go
 internal/budget/envelope.go
 internal/budget/posting_allocations.go
 internal/budget/statement.go
@@ -339,6 +341,7 @@ planning/envelopes.go
 planning/posting_allocations.go
 planning/statement.go
 planning/bank_reconciliation.go
+planning/bank_correction.go
 planning/bank_transfer.go
 planning/money.go
 planning/money_test.go
