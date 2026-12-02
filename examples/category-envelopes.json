@@ -1,0 +1,69 @@
+[
+  {
+    "operation": "set-opening-cash",
+    "input": {
+      "date": "2024-01-01",
+      "amount": {
+        "currency": "USD",
+        "amount": "1000.00"
+      }
+    }
+  },
+  {
+    "operation": "import-bank-statement",
+    "input": {
+      "bankId": "111111111",
+      "accountId": "FICT-1001",
+      "destination": "checking",
+      "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240115120000<TRNAMT>-150.00<FITID>GROC-1<NAME>Grocer</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>850.00<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n",
+      "allocations": {
+        "GROC-1": [
+          {
+            "category": "groceries",
+            "amount": {
+              "currency": "USD",
+              "amount": "150.00"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "operation": "move-category-funds",
+    "input": {
+      "id": "repair-fund",
+      "date": "2024-01-01",
+      "to": "car",
+      "amount": {
+        "currency": "USD",
+        "amount": "300.00"
+      }
+    }
+  },
+  {
+    "operation": "move-category-funds",
+    "input": {
+      "id": "grocery-fund",
+      "date": "2024-01-01",
+      "to": "groceries",
+      "amount": {
+        "currency": "USD",
+        "amount": "200.00"
+      }
+    }
+  },
+  {
+    "operation": "move-category-funds",
+    "input": {
+      "id": "grocery-top-up",
+      "date": "2024-02-01",
+      "from": "car",
+      "to": "groceries",
+      "amount": {
+        "currency": "USD",
+        "amount": "25.00"
+      }
+    }
+  }
+]

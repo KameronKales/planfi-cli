@@ -47,6 +47,8 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   project-account-cash  Forecast daily cash by account with same-day transfers and household totals.
   project-cash-calendar  Project daily cash and reserve breaches from a supplied schedule, offline.
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
+  category-envelopes   Inspect funded purposes and unassigned household cash as of a date.
+  move-category-funds Assign or move cash between categories without posting a bank transaction.
   category-spending   Inspect gross bank purchases, refunds and net spending by category.
   bank-transfers     List paired and pending transfers between owned deposit accounts.
   preview-bank-statement  Review posted OFX/QFX transactions and schedule matches.
@@ -222,6 +224,18 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.AttributeBankPosting(ctx, q) })
+	case "category-envelopes":
+		var q planning.EnvelopeRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CategoryEnvelopes(ctx, q) })
+	case "move-category-funds":
+		var q planning.CategoryMove
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.MoveCategoryFunds(ctx, q) })
 	case "category-spending":
 		var q planning.CategorySpendingRequest
 		if err := contractjson.Object(raw, &q); err != nil {

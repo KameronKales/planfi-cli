@@ -52,6 +52,8 @@ var operationDefinitions = []operationDefinition{
 	operation[forkScenarioRequest, planning.ScenarioInfo]("fork-scenario", "Create an independent alternative from a saved revision.", "write"),
 	operation[scenarioIDRequest, planning.ScenarioRecord]("get-scenario", "Read a saved plan, revision and selected cash source.", "read"),
 	operation[planning.AttributeBankPostingRequest, planning.AttributedBankPosting]("attribute-bank-posting", "Replace category allocations for an observed purchase or refund at its current revision.", "write"),
+	operation[planning.EnvelopeRequest, planning.EnvelopeReport]("category-envelopes", "Read household cash, unassigned cash and category balances as of a date.", "read"),
+	operation[planning.CategoryMove, planning.EnvelopeReport]("move-category-funds", "Assign available cash, release it or move it between categories without a bank posting.", "write"),
 	operation[planning.CategorySpendingRequest, planning.CategorySpendingReport]("category-spending", "Reconcile posted purchases, refunds and net spending by category for one month.", "read"),
 	operation[struct{}, []planning.BankTransfer]("bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
 	operation[planning.BankStatementRequest, planning.BankStatementResult]("import-bank-statement", "Apply a reviewed USD deposit account statement atomically.", "write"),

@@ -59,3 +59,5 @@ __pycache__/
 !/examples/household-benefits.json
 
 !/examples/split-refund.json
+
+!/examples/category-envelopes.json

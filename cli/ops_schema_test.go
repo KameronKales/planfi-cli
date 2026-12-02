@@ -144,6 +144,8 @@ func TestOperationContracts(t *testing.T) {
 	run("bank-transfers", object{})
 	run("budget-calendar", object{"month": "2024-02", "reserveFloor": usd})
 	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})
+	run("move-category-funds", object{"id": "reserve-car", "date": "2024-02-01", "to": "repairs", "amount": object{"currency": "USD", "amount": "1.00"}})
+	run("category-envelopes", object{"date": "2024-02-01"})
 	run("save-entry", object{"entry": object{"id": "pay", "name": "Synthetic pay", "kind": "income", "frequency": "monthly", "startDate": "2024-02-01", "amount": usd}})
 	run("budget-records", empty)
 	run("budget-month", object{"month": "2024-02"})

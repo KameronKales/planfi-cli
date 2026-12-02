@@ -80,6 +80,12 @@ func decodePlan(rows []planRow) (Plan, error) {
 			}
 			posting.Revision = rev
 			p.BankPostings = append(p.BankPostings, posting)
+		} else if strings.HasPrefix(id, "@envelope/") {
+			var m EnvelopeMove
+			if err := json.Unmarshal([]byte(payload), &m); err != nil {
+				return p, err
+			}
+			p.EnvelopeMoves = append(p.EnvelopeMoves, m)
 		} else if strings.HasPrefix(id, "@transfer/") {
 			var t Transfer
 			if err := json.Unmarshal([]byte(payload), &t); err != nil {
