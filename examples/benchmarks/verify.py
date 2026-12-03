@@ -282,3 +282,15 @@ with tempfile.TemporaryDirectory() as directory:
         assert performance["netExternalFlow"] == usd("0.00")
         assert performance["investmentGain"]["value"] == performance["recordedDividendIncome"] == usd(peer["dividend"])
     print("PASS GnuCash 5.10: cash and whole, half and quarter-share reinvested dividends, lot basis and observed performance")
+
+    for peer in json.loads((here / "actual/csv-observed.json").read_text()):
+        request = json.loads((examples / ("bank-csv-" + peer["sample"] + ".json")).read_text())
+        if peer["sample"] == "first":
+            run("set-opening-cash", {"date": "2026-01-01", "amount": usd("1000.00")}, "csv.sqlite")
+        preview = run("preview-bank-statement", request, "csv.sqlite")
+        assert [r["payee"] for r in preview["rows"]] == peer["payees"]
+        imported = run("import-bank-statement", request, "csv.sqlite")
+        assert sum(row["status"] == "new" for row in imported["rows"]) == peer["added"]
+        closing = run("budget-month", {"month": "2026-01"}, "csv.sqlite")["closing"]["value"]
+        assert Decimal(closing["amount"]) * 100 == peer["closingCents"]
+    print("PASS Actual Budget 26.12.0: mapped CSV, quoted merchant, overlapping export and stable replay")

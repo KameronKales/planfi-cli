@@ -314,6 +314,29 @@ Preview shows each signed amount, FITID, and status. A single household schedule
 
 The invented statement reports January 31 bank cash of $1,124.50. Set January 1 opening cash to $1,000, import once, then read `ops budget-month` for January 2024. With no other cash flows it closes at $1,124.50. A statement close belongs to its bank account. It appears in the preview as evidence and never overwrites aggregate household cash.
 
+### Map a bank CSV to posted transactions
+
+Go callers supply `BankStatementRequest.CSVMapping` (a `*planning.BankCSVMapping`) and the UTF-8 CSV text in `Statement`. CLI callers supply `csvMapping` and `statement` in the same JSON request. Use `ops schema preview-bank-statement` for the field names. Omit the mapping for OFX/QFX. Map one USD checking or savings account per file. Use the same `bankId`, `accountId` and `destination` across all exports for that account.
+
+Supply `currency: USD`, an explicit `dateFormat` (`YYYY-MM-DD`, `MM/DD/YYYY` or `DD/MM/YYYY`), and the exact `dateColumn`, `payeeColumn` and `referenceColumn` header names. Supply `amountColumn` for signed dollars, or both `debitColumn` and `creditColumn` with a positive amount on exactly one side and blank or zero on the other. Use comma-delimited headers and records with standard CSV quoting. Dollar values support up to two decimal places. Header names must be unique, and each mapping must refer to a different header. Errors identify the source line for malformed records; the whole file must pass before any postings are committed.
+
+To load a real export from disk without retyping its contents, copy the example request to `my-mapping.json` and edit the account and column names. With `jq` installed, build one request for both preview and apply. The CSV stays on your machine.
+
+```sh
+jq --rawfile rows ./checking.csv '.statement = $rows' my-mapping.json > mapped-statement.json
+planfi --db family.sqlite --json ops preview-bank-statement mapped-statement.json
+```
+
+Each source transaction needs a stable reference. A CSV reference equal to a bank FITID for the same account and matching transaction details identifies the same posting in either format. Two purchases with identical dates, names and amounts can be different transactions. If the bank supplies no IDs, review the records and attach durable references to your working copy before importing; reuse those same IDs for the same transactions in later files. Changed details with a saved ID appear as a conflict, and duplicate references within one CSV need review. CSV files carry posted transactions only. For a bank correction use the correction workflow. Supply the bank’s observed end balance in `bankClose` when reconciling.
+
+Start with a fresh database and set January 1, 2026 opening cash to $1,000. Preview and apply the [first export](../examples/bank-csv-first.json), then apply the [overlapping export](../examples/bank-csv-next.json) twice. The first export contains a $200 deposit and a quoted $75.50 purchase at “Market, Inc.”. The second repeats that purchase and adds a $10 refund. January closes at $1,124.50, then $1,134.50, then $1,134.50. The preview of a valid CSV includes the first physical line of each transaction in `rows[].csvLine`.
+
+```sh
+planfi --db csv-example.sqlite --json ops preview-bank-statement examples/bank-csv-first.json
+planfi --db csv-example.sqlite --json ops import-bank-statement examples/bank-csv-first.json
+planfi --db csv-example.sqlite --json ops import-bank-statement examples/bank-csv-next.json
+```
+
 ### Match a transfer between two owned accounts
 
 For each bank FITID, set `transfers[FITID]` to an object with the same household transfer `id` on both statements and the other account's `counterparty` destination. Use this for XFER rows and for posted CREDIT/DEBIT rows you have confirmed are owned-account transfers. Preview both files. An unmapped XFER, a second leg with a different amount, or contradictory accounts requires a decision. An unclassified debit or credit matching a pending transfer lists candidate IDs. Select the transfer or explicitly mark an unrelated cash flow with `matches[FITID]="separate"`. If an ordinary bank row posted before the household identified its transfer, resubmit the identical unmatched row with the confirmed transfer selection. The importer revises the existing record and retains its audit history. A failed import commits no changes. When several transfers have the same amount, give each actual transfer its own ID.

@@ -56,6 +56,9 @@ __pycache__/
 !/examples/retirement-account-lifecycle.json
 
 !/examples/bank-statement.json
+!/examples/bank-csv-first.json
+!/examples/bank-csv-next.json
+!/examples/benchmarks/actual/csv-observed.json
 !/examples/roth-posting.json
 
 !/examples/benchmarks/owl/observed.json

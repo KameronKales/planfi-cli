@@ -10,6 +10,7 @@ import (
 )
 
 type bankTransaction struct {
+	line                 int
 	id, date, name, kind string
 	target, action       string
 	amount               USD
@@ -99,7 +100,7 @@ func parseStatement(input string) (depositStatement, error) {
 	}
 	start := strings.Index(input, "<OFX>")
 	if start < 0 {
-		return out, errors.New("missing OFX document")
+		return out, errors.New("missing OFX document; for a CSV bank export supply csvMapping on the statement request")
 	}
 	header, body := strings.TrimSpace(input[:start]), strings.TrimSpace(input[start:])
 	switch {

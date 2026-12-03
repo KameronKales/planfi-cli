@@ -141,6 +141,14 @@ func TestOperationContracts(t *testing.T) {
 	}
 	run("save-merchant-rule", object{"id": "fixture-merchant", "payeeContains": "Unused merchant", "category": "groceries"})
 	run("merchant-rules", object{})
+	csvFile, err := os.ReadFile("../examples/bank-csv-first.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	csv := decode(csvFile).(object)
+	csv["destination"] = "csv-checking"
+	run("preview-bank-statement", csv)
+	run("import-bank-statement", csv)
 	bank := decode(bankFile)
 	run("preview-bank-statement", bank)
 	run("import-bank-statement", bank)

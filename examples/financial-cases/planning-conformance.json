@@ -8869,6 +8869,132 @@
           }
         }
       ]
+    },
+    {
+      "id": "bank-csv-reconciliation",
+      "kind": "household_policy",
+      "edition": "Mapped USD bank export / January 2026",
+      "scope": "One checking account, explicit stable references; posted deposit and debit, no float, holds or additional transfers.",
+      "authority": [
+        "Bank-issued references in examples/bank-csv-first.json and examples/bank-csv-next.json",
+        "Actual Budget 26.12.0 native CSV parser and import API, examples/benchmarks/actual/csv-observed.json",
+        "https://actualbudget.org/docs/transactions/importing/"
+      ],
+      "assumptions": "The account opens at $1,000, the two CSVs overlap on M1, and both references and transaction details remain stable when replayed.",
+      "units": "Exact USD cents; CSV rows retain the bank local date.",
+      "derivation": "1000 + 200 - 75.50 + 10 = 1134.50. Replaying the second export adds zero. An independently observed bank close one cent above the register leaves one cent unresolved.",
+      "command": [
+        "ops",
+        "preview-bank-reconciliation"
+      ],
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "110",
+            "accountId": "0001",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount"
+            },
+            "statement": "Date,Merchant,Amount,Reference\r\n2026-01-05,Payroll,200.00,P1\r\n2026-01-06,\"Market, Inc.\",-75.50,M1\r\n"
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "110",
+            "accountId": "0001",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount"
+            },
+            "statement": "Date,Merchant,Amount,Reference\r\n2026-01-06,\"Market, Inc.\",-75.50,M1\r\n2026-01-07,Refund,10.00,R1\r\n"
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "110",
+            "accountId": "0001",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount"
+            },
+            "statement": "Date,Merchant,Amount,Reference\r\n2026-01-06,\"Market, Inc.\",-75.50,M1\r\n2026-01-07,Refund,10.00,R1\r\n"
+          }
+        }
+      ],
+      "input": {
+        "destination": "checking",
+        "date": "2026-01-31",
+        "opening": {
+          "date": "2026-01-01",
+          "amount": {
+            "currency": "USD",
+            "amount": "1000.00"
+          }
+        },
+        "bankClose": {
+          "currency": "USD",
+          "amount": "1134.50"
+        }
+      },
+      "cases": [
+        {
+          "id": "matching-close",
+          "changes": {
+            "/bankClose/amount": "1134.50"
+          },
+          "expected": {
+            "/calculated/value/amount": "1134.50",
+            "/difference/value/amount": "0.00",
+            "/selected/1/fitId": "M1",
+            "/selected/1/payee": "Market, Inc.",
+            "/selected/2/fitId": "R1",
+            "/status": "balanced"
+          }
+        },
+        {
+          "id": "one-cent-gap",
+          "changes": {
+            "/bankClose/amount": "1134.51"
+          },
+          "expected": {
+            "/calculated/value/amount": "1134.50",
+            "/difference/value/amount": "0.01",
+            "/selected/1/fitId": "M1",
+            "/selected/1/payee": "Market, Inc.",
+            "/selected/2/fitId": "R1",
+            "/status": "difference"
+          }
+        }
+      ]
     }
   ]
 }

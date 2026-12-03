@@ -1,0 +1,14 @@
+{
+  "bankId": "110",
+  "accountId": "0001",
+  "destination": "checking",
+  "csvMapping": {
+    "currency": "USD",
+    "dateFormat": "YYYY-MM-DD",
+    "dateColumn": "Date",
+    "payeeColumn": "Merchant",
+    "referenceColumn": "Reference",
+    "amountColumn": "Amount"
+  },
+  "statement": "Date,Merchant,Amount,Reference\r\n2026-01-05,Payroll,200.00,P1\r\n2026-01-06,\"Market, Inc.\",-75.50,M1\r\n"
+}
