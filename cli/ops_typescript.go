@@ -66,7 +66,7 @@ func operationTypeScript(name string, out io.Writer) error {
 		}
 		fmt.Fprintf(&file, "export type %s = %s;\n", part.name, t)
 	}
-	file.WriteString("export type Response =\n  | { apiVersion: 1; ok: true; result: Result }\n  | { apiVersion: 1; ok: false; error: { code: string; message: string; path?: string; pointer?: string } };\n")
+	file.WriteString("export type Response =\n  | { apiVersion: 1; ok: true; result: Result }\n  | { apiVersion: 1; ok: false; error: { code: string; message: string; path?: string; pointer?: string; source?: string; line?: number; column?: number } };\n")
 	_, err = io.WriteString(out, file.String())
 	return err
 }

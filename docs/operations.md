@@ -316,6 +316,21 @@ Read `retirementSpending` and `workingCareSpending` on each forecast row or requ
 
 For a field-specific failure, read the optional `error.pointer` as an RFC 6901 JSON Pointer into the submitted request. For example, submitting `{"date":"2026-01-01","amount":{"currency":"USD","amount":"10.007"}}` to `set-opening-cash` returns `invalid_input` with `pointer: "/amount/amount"`. An invalid second entry can point to `/entries/1/amount/amount`. Bare and wrapped forecast inputs use their respective roots. Preserve the error message for display and handle errors without a pointer at the form level. Existing schema errors may also carry the original display-oriented `path`.
 
+### Locate a typo in a forecast request
+
+Use the CLI to save a valid sample, validate it and inspect the forecast.
+
+```sh
+planfi ops example > forecast.json
+planfi --json ops validate-forecast forecast.json
+planfi --json ops forecast forecast.json
+```
+
+If an edit leaves malformed JSON, the error identifies the original file and position. For example, changing the opening stock amount from `"25000.00"` to `x25000.00` in the generated sample reports `source: "forecast.json"`, `line: 15`, and `column: 17` inside `error`. Restore `"25000.00"` and rerun the forecast. Net worth opens at $30,000.00 and closes at $36,187.26 after 12 months. Changing only `months` to `1` gives $30,506.00.
+
+The same coordinates appear for `forecast-summary` and `validate-forecast`. With `planfi --json ops forecast - < forecast.json`, the source is `stdin`. Lines and columns start at one. Each Unicode code point and each tab counts as one column. The declaration from `planfi ops typescript forecast` exposes the source, line and column as optional fields on an error response. An unfinished document points to the position where input ended. Once the JSON parses, field errors use the existing `error.pointer` contract.
+
+
 In Go use `pointer, ok := planning.InputPointer(err)`. The accessor supports wrapped errors. Use `errors.Is(err, planning.ErrInvalidInput)` to classify rejected inputs.
 
 The optional `MonthBalance.RMD` (JSON `rmd`) carries exact USD fields when a household elects traditional account distributions. Read `rmd.gross` for the month’s required distribution before tax, `rmd.grossToday` for its first-projection-year purchasing power, and `rmd.accounts` for individual balances and draws in an account lifecycle forecast. [Distribution and tax ledger](invest.md#fund-retirement-spending-with-required-distributions) · [Contributions and voluntary withdrawals](invest.md#project-contributions-withdrawals-and-each-owners-first-rmd)

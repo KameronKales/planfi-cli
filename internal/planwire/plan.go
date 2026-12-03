@@ -44,7 +44,12 @@ var units = func() map[string]string {
 // Unwrap accepts a bare plan or the request returned by ops example.
 func Unwrap(raw []byte) (json.RawMessage, *int, error) {
 	var keys map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &keys); err != nil || keys == nil {
+	err := json.Unmarshal(raw, &keys)
+	var syntax *json.SyntaxError
+	if errors.As(err, &syntax) {
+		return nil, nil, contractjson.Invalid(syntax)
+	}
+	if err != nil || keys == nil {
 		return nil, nil, contractjson.Invalid(errors.New("expected a plan object or a forecast request"))
 	}
 	if _, found := keys["plan"]; !found {

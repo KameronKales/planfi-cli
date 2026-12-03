@@ -178,7 +178,13 @@ func (c Config) Run(ctx context.Context, args []string, in io.Reader, out io.Wri
 		case errors.Is(err, cli.ErrInput):
 			code = "input_required"
 		}
-		detail := map[string]string{"code": code, "message": err.Error()}
+		detail := map[string]any{"code": code, "message": err.Error()}
+		var syntax *requestSyntaxError
+		if errors.As(err, &syntax) {
+			detail["source"] = syntax.source
+			detail["line"] = syntax.line
+			detail["column"] = syntax.column
+		}
 		var inputError *validation.Error
 		if errors.As(err, &inputError) && inputError.Path != "" {
 			detail["path"] = inputError.Path
