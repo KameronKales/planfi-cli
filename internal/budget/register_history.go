@@ -2,10 +2,12 @@ package budget
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/storage"
@@ -18,18 +20,43 @@ type AuditPosition struct {
 	Checkpoint string
 }
 
-func auditPosition(tx storage.Reader, sequence int64) (AuditPosition, error) {
-	position := AuditPosition{Sequence: sequence}
-	if sequence == 0 {
-		return position, nil
+// Digest the complete ordered prefix. In a restored or forked store, two
+// histories can have the same last event after entirely different postings.
+// Length framing distinguishes arbitrary JSON payloads and the per-event key.
+func auditPositions(tx storage.Reader, after *AuditPosition) (end AuditPosition, err error) {
+	options := storage.ScanOptions{Limit: 256}
+	digest := sha256.New()
+	matched := after == nil || *after == (AuditPosition{})
+	for {
+		batch, err := tx.Scan("v1/history", options)
+		if err != nil {
+			return end, err
+		}
+		for _, row := range batch {
+			sequence, err := strconv.ParseInt(row.Parts[0], 10, 64)
+			if err != nil {
+				return end, err
+			}
+			end.Sequence = sequence
+			digest.Write(binary.BigEndian.AppendUint64(nil, uint64(sequence)))
+			digest.Write(binary.BigEndian.AppendUint64(nil, uint64(len(row.Value))))
+			digest.Write(row.Value)
+			if after != nil && after.Sequence == sequence {
+				matched = hex.EncodeToString(digest.Sum(nil)) == after.Checkpoint
+			}
+		}
+		if len(batch) < options.Limit {
+			break
+		}
+		options.After = batch[len(batch)-1].Parts
 	}
-	raw, err := tx.Get(storage.K("history", fmt.Sprintf("%020d", sequence)))
-	if err != nil {
-		return position, err
+	if !matched {
+		return end, contractjson.At("cursor", errors.New("cursor is outside this household history; request a fresh snapshot"))
 	}
-	sum := sha256.Sum256(raw)
-	position.Checkpoint = hex.EncodeToString(sum[:])
-	return position, nil
+	if end.Sequence != 0 {
+		end.Checkpoint = hex.EncodeToString(digest.Sum(nil))
+	}
+	return end, nil
 }
 
 // RegisterStates reconstructs the previous projection in the same committed
@@ -37,28 +64,12 @@ func auditPosition(tx storage.Reader, sequence int64) (AuditPosition, error) {
 // row is given an empty revision, forcing an upsert with its current write token.
 func RegisterStates(tx storage.Reader, after *AuditPosition) (current Plan, old *Plan, end AuditPosition, err error) {
 	s := store{tx}
-	latest, _, err := s.latest()
+	end, err = auditPositions(tx, after)
 	if err != nil {
 		return current, nil, end, err
 	}
-	end, err = auditPosition(tx, latest)
-	if err != nil {
-		return current, nil, end, err
-	}
-	if after != nil {
-		if after.Sequence < 0 || after.Sequence > latest {
-			return current, nil, end, contractjson.At("cursor", errors.New("cursor is outside this household history; request a fresh snapshot"))
-		}
-		check, err := auditPosition(tx, after.Sequence)
-		if err != nil {
-			return current, nil, end, err
-		}
-		if check != *after {
-			return current, nil, end, contractjson.At("cursor", errors.New("cursor refers to a different household history; request a fresh snapshot"))
-		}
-		if *after == end {
-			return current, &current, end, nil
-		}
+	if after != nil && *after == end {
+		return current, &current, end, nil
 	}
 	rows, err := s.rows()
 	if err != nil {

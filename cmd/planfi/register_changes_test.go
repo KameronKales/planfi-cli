@@ -1,6 +1,10 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/KameronKales/planfi-cli/household"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -178,5 +182,45 @@ func TestRegisterCursorWithStatementBalances(t *testing.T) {
 	retry, err := h.BankRegisterChanges(ctx, q)
 	if err != nil || retry.Cursor != page.Cursor || len(retry.Upserts)+len(retry.Removed) != 0 {
 		t.Fatal("duplicate import changed the cache", retry, err)
+	}
+}
+
+// Identical final audit rows do not make the earlier states equivalent.
+// The legacy history format can legitimately have equal millisecond timestamps.
+func TestRegisterCursorRejectsDivergentPrefix(t *testing.T) {
+	ctx := t.Context()
+	forged := func(first string) *planning.Household {
+		store := memory.New()
+		if err := store.Update(ctx, func(w household.Writer) error {
+			for i, id := range []string{first, "unrelated-final-edit"} {
+				raw, err := json.Marshal(map[string]any{"at_ms": 1, "actor": "local", "id": id, "old_payload": nil, "new_payload": nil})
+				if err != nil {
+					return err
+				}
+				key := household.Key{Collection: "v1/history", Parts: []string{fmt.Sprintf("%020d", i+1)}}
+				if err = w.Put(key, raw); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		h, err := planning.WithStore(store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { h.Close() })
+		return h
+	}
+	left, right := forged("paid-a"), forged("paid-b")
+	q := planning.BankRegisterChangesRequest{Destination: "checking"}
+	first, err := left.BankRegisterChanges(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.Cursor = &first.Cursor
+	if _, err = right.BankRegisterChanges(ctx, q); err == nil {
+		t.Fatal("accepted a divergent prefix with an identical final event")
 	}
 }
