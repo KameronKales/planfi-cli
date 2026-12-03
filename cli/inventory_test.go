@@ -143,3 +143,34 @@ func TestPostTradeFromObservedOpeningLot(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDividendConvenienceCommand(t *testing.T) {
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "dividend.sqlite")
+	raw, err := os.ReadFile("../examples/brokerage-dividends.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Opening, Buy json.RawMessage
+		Cash         struct{ Payment json.RawMessage }
+	}
+	if err = json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	mustCommand(t, cfg, db, string(fixture.Opening), "invest", "accounts", "save", "-")
+	mustCommand(t, cfg, db, string(fixture.Buy), "invest", "accounts", "trade", "-")
+	d := mustCommand(t, cfg, db, string(fixture.Cash.Payment), "invest", "accounts", "dividend", "-")
+	var receipt planning.InvestmentAccountDetail
+	if err = json.Unmarshal(d, &receipt); err != nil || receipt.Dividend == nil || receipt.Dividend.Dividend.TaxCharacter != "unknown" {
+		t.Fatal(string(d), err)
+	}
+	var out bytes.Buffer
+	if err = cfg.Run(t.Context(), []string{"invest", "-db", db, "accounts", "show", "juniper"}, nil, &out); err != nil || !strings.Contains(out.String(), "income $50.00") {
+		t.Fatal(out.String(), err)
+	}
+	malformed := strings.Replace(string(fixture.Cash.Payment), `"symbol":`, `"withholding": 8, "symbol":`, 1)
+	if _, err = command(t, cfg, db, malformed, "invest", "accounts", "dividend", "-"); err == nil {
+		t.Fatal("unknown dividend field accepted")
+	}
+}

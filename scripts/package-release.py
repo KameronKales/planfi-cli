@@ -92,7 +92,7 @@ def binary(task):
                ("RUNTIME-NOTICES.txt", license_notices(source, ENTRY, env), 0o644)]
     # The staging tree only contains files approved by release-files.txt.
     documents = sorted((source / "docs").rglob("*.md")) + sorted((source / "docs/assets").iterdir())
-    examples = sorted((source / "examples").glob("*.json")) + [source / "examples/forecast.py", source / "examples/run-brokerage-trades.py", source / "examples/accept_forecast.py", source / "examples/dated_household.py", source / "examples/saved_household.py", source / "examples/go-household/main.go"]
+    examples = sorted((source / "examples").glob("*.json")) + [source / "examples/forecast.py", source / "examples/run-brokerage-trades.py", source / "examples/run-brokerage-dividends.py", source / "examples/accept_forecast.py", source / "examples/dated_household.py", source / "examples/saved_household.py", source / "examples/go-household/main.go"]
     examples += sorted((source / "examples/financial-cases").iterdir())
     examples += sorted(path for path in (source / "examples/benchmarks").rglob("*") if path.is_file())
     references = ["LICENSE", "README.md", "CONTRIBUTING.md", "THIRD-PARTY-NOTICES", "go.mod",

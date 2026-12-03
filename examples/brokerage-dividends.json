@@ -1,0 +1,203 @@
+{
+  "opening": {
+    "account": {
+      "id": "juniper",
+      "name": "Juniper brokerage",
+      "institution": "Example Broker",
+      "owners": [
+        "Avery"
+      ],
+      "kind": "brokerage",
+      "asOf": "2026-01-02",
+      "balance": {
+        "status": "known",
+        "value": {
+          "currency": "USD",
+          "amount": "1000.00"
+        }
+      },
+      "holdings": [
+        {
+          "name": "Settled cash",
+          "assetClass": "cash",
+          "value": {
+            "currency": "USD",
+            "amount": "1000.00"
+          }
+        }
+      ]
+    }
+  },
+  "buy": {
+    "account": "juniper",
+    "revision": 1,
+    "trade": {
+      "id": "buy-1",
+      "date": "2026-01-05",
+      "side": "buy",
+      "symbol": "DEMO",
+      "shares": 10,
+      "price": {
+        "currency": "USD",
+        "amount": "50.00"
+      },
+      "commission": {
+        "currency": "USD",
+        "amount": "0.00"
+      }
+    }
+  },
+  "cash": {
+    "payment": {
+      "account": "juniper",
+      "revision": 2,
+      "dividend": {
+        "id": "distribution-1",
+        "date": "2026-01-20",
+        "symbol": "DEMO",
+        "amount": {
+          "currency": "USD",
+          "amount": "50.00"
+        }
+      }
+    },
+    "statement": {
+      "account": {
+        "id": "juniper",
+        "name": "Juniper brokerage",
+        "institution": "Example Broker",
+        "owners": [
+          "Avery"
+        ],
+        "kind": "brokerage",
+        "asOf": "2026-01-31",
+        "balance": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "1050.00"
+          }
+        },
+        "holdings": [
+          {
+            "name": "Settled cash",
+            "assetClass": "cash",
+            "value": {
+              "currency": "USD",
+              "amount": "550.00"
+            }
+          },
+          {
+            "name": "DEMO",
+            "symbol": "DEMO",
+            "assetClass": "us_equity",
+            "value": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "costBasis": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "lot": {
+              "id": "buy-1",
+              "acquired": "2026-01-05",
+              "shares": 10
+            }
+          }
+        ]
+      },
+      "revision": 3,
+      "reconcileTrades": true
+    }
+  },
+  "reinvest": {
+    "payment": {
+      "account": "juniper",
+      "revision": 2,
+      "dividend": {
+        "id": "distribution-1",
+        "date": "2026-01-20",
+        "symbol": "DEMO",
+        "amount": {
+          "currency": "USD",
+          "amount": "50.00"
+        },
+        "reinvestment": {
+          "shares": 1,
+          "price": {
+            "currency": "USD",
+            "amount": "50.00"
+          }
+        }
+      }
+    },
+    "statement": {
+      "account": {
+        "id": "juniper",
+        "name": "Juniper brokerage",
+        "institution": "Example Broker",
+        "owners": [
+          "Avery"
+        ],
+        "kind": "brokerage",
+        "asOf": "2026-01-31",
+        "balance": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "1050.00"
+          }
+        },
+        "holdings": [
+          {
+            "name": "Settled cash",
+            "assetClass": "cash",
+            "value": {
+              "currency": "USD",
+              "amount": "500.00"
+            }
+          },
+          {
+            "name": "DEMO",
+            "symbol": "DEMO",
+            "assetClass": "us_equity",
+            "value": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "costBasis": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "lot": {
+              "id": "buy-1",
+              "acquired": "2026-01-05",
+              "shares": 10
+            }
+          },
+          {
+            "name": "DEMO",
+            "symbol": "DEMO",
+            "assetClass": "us_equity",
+            "value": {
+              "currency": "USD",
+              "amount": "50.00"
+            },
+            "costBasis": {
+              "currency": "USD",
+              "amount": "50.00"
+            },
+            "lot": {
+              "id": "distribution-1",
+              "acquired": "2026-01-20",
+              "shares": 1
+            }
+          }
+        ]
+      },
+      "revision": 3,
+      "reconcileTrades": true
+    }
+  }
+}

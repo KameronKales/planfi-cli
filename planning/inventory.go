@@ -68,12 +68,13 @@ type SaveInvestmentAccountRequest struct {
 // InvestmentAccountDetail reconciles itemized values to the statement balance.
 // UnitemizedBalance can be negative when holdings exceed the statement balance.
 type InvestmentAccountDetail struct {
-	Execution         *BrokerageExecution `json:"execution,omitempty"`
-	Account           InvestmentAccount   `json:"account"`
-	Revision          int64               `json:"revision"`
-	ItemizedValue     USD                 `json:"itemizedValue"`
-	UnitemizedBalance Balance             `json:"unitemizedBalance"`
-	HoldingsStatus    string              `json:"holdingsStatus"`
+	Execution         *BrokerageExecution       `json:"execution,omitempty"`
+	Dividend          *BrokerageDividendReceipt `json:"dividend,omitempty"`
+	Account           InvestmentAccount         `json:"account"`
+	Revision          int64                     `json:"revision"`
+	ItemizedValue     USD                       `json:"itemizedValue"`
+	UnitemizedBalance Balance                   `json:"unitemizedBalance"`
+	HoldingsStatus    string                    `json:"holdingsStatus"`
 }
 
 type InvestmentAccountFilter struct {
@@ -198,15 +199,15 @@ func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDet
 }
 
 func (r inventoryRecord) detail(id string) (InvestmentAccountDetail, error) {
-	var payload storedTradeSnapshot
+	var payload storedBrokerageSnapshot
 	raw := []byte(r.Document)
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return InvestmentAccountDetail{}, err
 	}
 	var a InvestmentAccount
 	if payload.Account != nil {
-		if payload.Execution == nil {
-			return InvestmentAccountDetail{}, errors.New("invalid stored trade snapshot")
+		if (payload.Execution == nil) == (payload.Dividend == nil) {
+			return InvestmentAccountDetail{}, errors.New("invalid stored brokerage activity snapshot")
 		}
 		a = *payload.Account
 	} else if err := json.Unmarshal(raw, &a); err != nil {
@@ -217,6 +218,7 @@ func (r inventoryRecord) detail(id string) (InvestmentAccountDetail, error) {
 	}
 	d, err := investmentDetail(a, r.Revision)
 	d.Execution = payload.Execution
+	d.Dividend = payload.Dividend
 	return d, err
 }
 func readInvestmentAccount(r household.Reader, id string) (InvestmentAccountDetail, error) {
@@ -245,12 +247,12 @@ func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentA
 			if err != nil {
 				return detail, err
 			}
-			last := lastTradeSnapshot(history)
+			last := lastBrokerageActivity(history)
 			if last == nil {
-				return detail, errors.New("this account has no executed trades to reconcile")
+				return detail, errors.New("this account has no posted brokerage activity to reconcile")
 			}
 			if q.Account.AsOf < last.Account.AsOf {
-				return detail, errors.New("statement date precedes latest trade")
+				return detail, errors.New("statement date precedes latest brokerage activity")
 			}
 			if err := matchTradePositions(q.Account, last.Account, true); err != nil {
 				return detail, err
@@ -263,8 +265,8 @@ func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentA
 func writeInvestmentSnapshot(tx household.Writer, detail InvestmentAccountDetail, revision int64) (InvestmentAccountDetail, error) {
 	a := detail.Account
 	var document any = a
-	if detail.Execution != nil {
-		document = storedTradeSnapshot{&a, detail.Execution}
+	if detail.isBrokerageActivity() {
+		document = storedBrokerageSnapshot{Account: &a, Execution: detail.Execution, Dividend: detail.Dividend}
 	}
 	raw, err := json.Marshal(document)
 	if err != nil {

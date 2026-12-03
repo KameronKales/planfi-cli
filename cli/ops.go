@@ -38,6 +38,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   get-investment-account      Read one account and its holdings by ID or name.
   save-investment-account     Save a dated balance or optional holdings.
   investment-valuations       Read retained statement revisions and corrections for one named account.
+  post-brokerage-dividend     Post a cash dividend and optional linked whole-share reinvestment.
   post-brokerage-trade        Record one executed taxable brokerage purchase or specific-lot sale.
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
   portfolio-performance       Measure gain, cumulative time-weighted and annualized personal returns from statements and flows.
@@ -245,6 +246,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.PostBrokerageTrade(ctx, q) })
+	case "post-brokerage-dividend":
+		var q planning.PostBrokerageDividendRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.PostBrokerageDividend(ctx, q) })
 	case "save-investment-flow":
 		var q planning.InvestmentFlow
 		if err := contractjson.Object(raw, &q); err != nil {

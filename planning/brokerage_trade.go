@@ -3,10 +3,10 @@ package planning
 import (
 	"context"
 	"errors"
-
 	"fmt"
 	"math"
 	"math/big"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -60,11 +60,12 @@ type BrokerageExecution struct {
 	RealizedGain   USD            `json:"realizedGain"`
 }
 
-// Trade snapshots share the existing account/valuation transaction and backup
+// Brokerage activity snapshots share the existing account/valuation transaction and backup
 // format. Ordinary observations retain their original account JSON document.
-type storedTradeSnapshot struct {
-	Account   *InvestmentAccount  `json:"account"`
-	Execution *BrokerageExecution `json:"execution"`
+type storedBrokerageSnapshot struct {
+	Account   *InvestmentAccount        `json:"account"`
+	Execution *BrokerageExecution       `json:"execution,omitempty"`
+	Dividend  *BrokerageDividendReceipt `json:"dividend,omitempty"`
 }
 
 func validateBrokerageLot(a InvestmentAccount, h InvestmentHolding) error {
@@ -83,9 +84,9 @@ func validateBrokerageLot(a InvestmentAccount, h InvestmentHolding) error {
 	return nil
 }
 
-func lastTradeSnapshot(history []InvestmentAccountDetail) *InvestmentAccountDetail {
+func lastBrokerageActivity(history []InvestmentAccountDetail) *InvestmentAccountDetail {
 	for i := len(history) - 1; i >= 0; i-- {
-		if history[i].Execution != nil {
+		if history[i].isBrokerageActivity() {
 			return &history[i]
 		}
 	}
@@ -247,20 +248,13 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 	a.Holdings[pos.cash].Value = cash
 	a.Holdings = slices.DeleteFunc(a.Holdings, func(h InvestmentHolding) bool { return h.Lot != nil && h.Lot.Shares == 0 })
 	var total USD
-	asOf, _ := performanceDate(t.Date)
+	updateLotTerms(a.Holdings, t.Date)
 	for i := range a.Holdings {
 		h := &a.Holdings[i]
-		if h.Lot != nil {
-			if h.Symbol == t.Symbol {
-				h.Value, err = shareValue(h.Lot.Shares, t.Price)
-				if err != nil {
-					return current, err
-				}
-			}
-			acquired, _ := performanceDate(h.Lot.Acquired)
-			h.Term = "short"
-			if acquired.Before(asOf.AddDate(-1, 0, 0)) {
-				h.Term = "long"
+		if h.Lot != nil && h.Symbol == t.Symbol {
+			h.Value, err = shareValue(h.Lot.Shares, t.Price)
+			if err != nil {
+				return current, err
 			}
 		}
 		total, err = addMoney(total, h.Value)
@@ -275,59 +269,101 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 	return d, err
 }
 
+func updateLotTerms(holdings []InvestmentHolding, date string) {
+	asOf, _ := performanceDate(date)
+	for i := range holdings {
+		h := &holdings[i]
+		if h.Lot == nil {
+			continue
+		}
+		acquired, _ := performanceDate(h.Lot.Acquired)
+		h.Term = "short"
+		if acquired.Before(asOf.AddDate(-1, 0, 0)) {
+			h.Term = "long"
+		}
+	}
+}
+
+func (d InvestmentAccountDetail) isBrokerageActivity() bool {
+	return d.Execution != nil || d.Dividend != nil
+}
+
 // PostBrokerageTrade records an executed fill atomically. Identical IDs and
 // terms return the original receipt, including after later trades or statements.
 func (h *Household) PostBrokerageTrade(ctx context.Context, q PostBrokerageTradeRequest) (InvestmentAccountDetail, error) {
-	if !inventoryLabel(q.Account) {
-		return InvestmentAccountDetail{}, contractjson.At("account", errors.New("supply an account ID"))
-	}
-	if q.Revision < 1 || q.Revision == math.MaxInt64 {
-		return InvestmentAccountDetail{}, contractjson.At("revision", errors.New("supply the observed revision"))
-	}
 	if err := q.Trade.validate(); err != nil {
 		return InvestmentAccountDetail{}, contractjson.At("trade", err)
 	}
+	return h.postBrokerageActivity(ctx, q.Account, q.Revision, &q.Trade, nil)
+}
+
+func (h *Household) postBrokerageActivity(ctx context.Context, account string, revision int64, trade *BrokerageTrade, dividend *BrokerageDividend) (InvestmentAccountDetail, error) {
+	if !inventoryLabel(account) {
+		return InvestmentAccountDetail{}, contractjson.At("account", errors.New("supply an account ID"))
+	}
+	if revision < 1 || revision == math.MaxInt64 {
+		return InvestmentAccountDetail{}, contractjson.At("revision", errors.New("supply the observed revision"))
+	}
+	var field, id, date string
+	var opensLot bool
+	if trade != nil {
+		field, id, date, opensLot = "trade", trade.ID, trade.Date, trade.Side == "buy"
+	} else {
+		field, id, date, opensLot = "dividend", dividend.ID, dividend.Date, dividend.Reinvestment != nil
+	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (InvestmentAccountDetail, error) {
-		history, err := readValuations(tx, q.Account)
+		history, err := readValuations(tx, account)
 		if err != nil {
 			return InvestmentAccountDetail{}, err
 		}
 		for _, d := range history {
-			if d.Execution != nil && d.Execution.Trade.ID == q.Trade.ID {
-				if d.Execution.Trade != q.Trade {
-					return d, contractjson.At("trade", contractjson.At("id", errors.New("this trade ID already has different terms")))
+			switch {
+			case d.Execution != nil && d.Execution.Trade.ID == id:
+				if trade != nil && d.Execution.Trade == *trade {
+					return d, nil
 				}
-				return d, nil
+			case d.Dividend != nil && d.Dividend.Dividend.ID == id:
+				if dividend != nil && reflect.DeepEqual(d.Dividend.Dividend, *dividend) {
+					return d, nil
+				}
+			default:
+				continue
 			}
+			return d, contractjson.At(field, contractjson.At("id", errors.New("this brokerage activity ID already has different terms")))
 		}
-		current, err := readInvestmentAccount(tx, q.Account)
+		current, err := readInvestmentAccount(tx, account)
 		if err != nil {
 			return current, err
 		}
-		if current.Revision != q.Revision {
-			return current, fmt.Errorf("%w: account %q is at revision %d", ErrRevisionConflict, q.Account, current.Revision)
+		if current.Revision != revision {
+			return current, fmt.Errorf("%w: account %q is at revision %d", ErrRevisionConflict, account, current.Revision)
 		}
-		if prior := lastTradeSnapshot(history); prior != nil {
-			if q.Trade.Date < prior.Account.AsOf {
-				return current, contractjson.At("trade", errors.New("trade date precedes latest execution"))
+		if prior := lastBrokerageActivity(history); prior != nil {
+			if date < prior.Account.AsOf {
+				return current, contractjson.At(field, errors.New("activity date precedes latest execution"))
 			}
 			if err := matchTradePositions(current.Account, prior.Account, false); err != nil {
 				return current, err
 			}
 		}
-		if q.Trade.Side == "buy" {
+		if opensLot {
 			for _, snapshot := range history {
 				for _, holding := range snapshot.Account.Holdings {
-					if holding.Lot != nil && holding.Lot.ID == q.Trade.ID {
-						return current, contractjson.At("trade", contractjson.At("id", errors.New("buy ID conflicts with an existing or previously observed lot")))
+					if holding.Lot != nil && holding.Lot.ID == id {
+						return current, contractjson.At(field, contractjson.At("id", errors.New("purchase ID conflicts with an existing or previously observed lot")))
 					}
 				}
 			}
 		}
-		d, err := applyBrokerageTrade(current, q.Trade)
+		var d InvestmentAccountDetail
+		if trade != nil {
+			d, err = applyBrokerageTrade(current, *trade)
+		} else {
+			d, err = applyBrokerageDividend(current, *dividend)
+		}
 		if err != nil {
 			return d, err
 		}
-		return writeInvestmentSnapshot(tx, d, q.Revision)
+		return writeInvestmentSnapshot(tx, d, revision)
 	})
 }

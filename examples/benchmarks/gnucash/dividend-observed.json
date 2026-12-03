@@ -1,0 +1,16 @@
+{
+  "cash": {
+    "cash": "550.00",
+    "shares": 10,
+    "dividend": "50.00",
+    "basis": "500.00",
+    "value": "1050.00"
+  },
+  "reinvest": {
+    "cash": "500.00",
+    "shares": 11,
+    "dividend": "50.00",
+    "basis": "550.00",
+    "value": "1050.00"
+  }
+}

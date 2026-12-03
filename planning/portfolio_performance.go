@@ -138,6 +138,7 @@ type PortfolioPerformanceRequest struct {
 type InvestmentPerformance struct {
 	Opening                       Balance  `json:"opening"`
 	Closing                       Balance  `json:"closing"`
+	RecordedDividendIncome        USD      `json:"recordedDividendIncome"`
 	NetExternalFlow               USD      `json:"netExternalFlow"`
 	InvestmentGain                Balance  `json:"investmentGain"`
 	TimeWeightedReturn            *float64 `json:"timeWeightedReturn,omitempty"`
@@ -195,6 +196,7 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 	return transaction(ctx, h.db.View, func(tx household.Reader) (PortfolioPerformanceResult, error) {
 		r := PortfolioPerformanceResult{From: q.From, Through: q.Through, Timing: "Statement closes; deposits and transfers at opening, external withdrawals at close. Includes recorded flows in (from, through]. Personal return is annualized on actual days divided by 365, with deposits paid in and withdrawals received.", Flows: []InvestmentFlow{}, Accounts: []AccountPerformance{}}
 		vals := valuationsByAccount{}
+		income := map[string]USD{}
 		for i, id := range q.AccountIDs {
 			if _, seen := vals[id]; seen {
 				return r, atItem("accountIds", i, errors.New("duplicate account ID"))
@@ -205,8 +207,14 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 			}
 			vals[id] = map[string]Balance{}
 			for _, d := range hist {
-				if d.Execution == nil && d.Account.AsOf != "" {
+				if !d.isBrokerageActivity() && d.Account.AsOf != "" {
 					vals[id][d.Account.AsOf] = d.Account.Balance
+				}
+				if d.Dividend != nil && d.Account.AsOf > q.From && d.Account.AsOf <= q.Through {
+					income[id], err = addMoney(income[id], d.Dividend.Dividend.Amount)
+					if err != nil {
+						return r, err
+					}
 				}
 			}
 		}
@@ -236,6 +244,11 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 			accountQ := q
 			accountQ.AccountIDs = []string{id}
 			item, err := calculatePerformance(accountQ, vals, r.Flows)
+			if err != nil {
+				return r, err
+			}
+			item.RecordedDividendIncome = income[id]
+			r.Household.RecordedDividendIncome, err = addMoney(r.Household.RecordedDividendIncome, income[id])
 			if err != nil {
 				return r, err
 			}

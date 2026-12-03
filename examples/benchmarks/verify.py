@@ -222,3 +222,22 @@ with tempfile.TemporaryDirectory() as directory:
     receipt = run("saved-forecast-receipt", request)
     assert receipt["rows"] == run("saved-forecast", request) == run("replay-forecast", receipt)
     print("PASS earnings test: saved forecast, receipt and replay agree in all 13 rows")
+
+    distributions = json.loads((examples / "brokerage-dividends.json").read_text())
+    observed = json.loads((here / "gnucash/dividend-observed.json").read_text())
+    for name, peer in observed.items():
+        db = "dividend-" + name + ".sqlite"
+        run("save-investment-account", distributions["opening"], db)
+        run("post-brokerage-trade", distributions["buy"], db)
+        run("post-brokerage-dividend", distributions[name]["payment"], db)
+        statement = run("save-investment-account", distributions[name]["statement"], db)
+        cash, *lots = statement["account"]["holdings"]
+        assert cash["value"] == usd(peer["cash"])
+        assert sum(lot["lot"]["shares"] for lot in lots) == peer["shares"]
+        assert sum(Decimal(lot["costBasis"]["amount"]) for lot in lots) == Decimal(peer["basis"])
+        performance = run("portfolio-performance", {"accountIds": ["juniper"], "from": "2026-01-02",
+                          "through": "2026-01-31"}, db)["household"]
+        assert performance["closing"]["value"] == usd(peer["value"])
+        assert performance["netExternalFlow"] == usd("0.00")
+        assert performance["investmentGain"]["value"] == performance["recordedDividendIncome"] == usd(peer["dividend"])
+    print("PASS GnuCash 5.10: cash and reinvested dividends, lot basis and observed performance")
