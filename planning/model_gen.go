@@ -207,6 +207,7 @@ type BenefitAccount struct {
 	HSACoverage              *HouseholdBenefitsAccountsHSACoverageKind `json:"hsaCoverage,omitempty"`
 	EligibleMonths           *Integer                                  `json:"eligibleMonths,omitempty"`
 	Events                   []BenefitAccountEvent                     `json:"events,omitzero"`
+	DesignatedRoth           *HouseholdBenefitsAccountsDesignatedRoth  `json:"designatedRoth,omitempty"`
 }
 
 type BenefitAccountEvent struct {
@@ -216,6 +217,8 @@ type BenefitAccountEvent struct {
 	Employer            *USD    `json:"employer,omitempty"`
 	QualifiedWithdrawal *USD    `json:"qualifiedWithdrawal,omitempty"`
 	OtherWithdrawal     *USD    `json:"otherWithdrawal,omitempty"`
+	RothEmployee        *USD    `json:"rothEmployee,omitempty"`
+	RothWithdrawal      *USD    `json:"rothWithdrawal,omitempty"`
 }
 
 type BoatGoal struct {
@@ -1306,6 +1309,11 @@ type HouseholdBenefits struct {
 	Accounts             []BenefitAccount           `json:"accounts"`
 	StateTax             *WorkplaceStateTaxElection `json:"stateTax,omitempty"`
 	SpousalHSAAllocation *SpousalHSAAllocation      `json:"spousalHsaAllocation,omitempty"`
+}
+
+type HouseholdBenefitsAccountsDesignatedRoth struct {
+	OpeningBalance        USD      `json:"openingBalance"`
+	FirstContributionYear *Integer `json:"firstContributionYear,omitempty"`
 }
 
 type HouseholdBenefitsAccountsEmploymentKind string

@@ -1,0 +1,37 @@
+{
+  "model": "6.8.5",
+  "year": 2026,
+  "filingStatus": "single",
+  "age": 75,
+  "otherTaxableInterest": 60000,
+  "scenarios": {
+    "base": {
+      "totalDistribution": 0,
+      "taxableDistribution": 0,
+      "agi": 60000.0,
+      "tax": 4054.0,
+      "increase": 0.0
+    },
+    "qualified_roth_500": {
+      "totalDistribution": 500,
+      "taxableDistribution": 0,
+      "agi": 60000.0,
+      "tax": 4054.0,
+      "increase": 0.0
+    },
+    "pretax_500": {
+      "totalDistribution": 500,
+      "taxableDistribution": 500,
+      "agi": 60500.0,
+      "tax": 4114.0,
+      "increase": 60.0
+    },
+    "pretax_1000": {
+      "totalDistribution": 1000,
+      "taxableDistribution": 1000,
+      "agi": 61000.0,
+      "tax": 4174.0,
+      "increase": 120.0
+    }
+  }
+}

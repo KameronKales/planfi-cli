@@ -1,0 +1,106 @@
+{
+  "plan": {
+    "age": 75,
+    "retirementAge": 75,
+    "years": 2,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "10000"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "single",
+      "otherOrdinaryIncome": {
+        "currency": "USD",
+        "amount": "60000.00"
+      },
+      "accounts": [
+        {
+          "id": "zero-ira",
+          "ownerId": "Cedar",
+          "birthYear": 1951,
+          "priorDecemberBalance": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "annualReturn": 0
+        }
+      ],
+      "rothAccounts": [],
+      "conversions": [],
+      "seniorDeductions": {
+        "taxpayerBirthDates": [
+          "1951-06-01"
+        ]
+      },
+      "incomeTaxFunding": {
+        "incomeBasis": "gross",
+        "annualFederalWithholding": {
+          "currency": "USD",
+          "amount": "0.00"
+        }
+      }
+    },
+    "householdBenefits": {
+      "firstCalendarYear": 2026,
+      "accounts": [
+        {
+          "id": "work",
+          "kind": "401k",
+          "ownerId": "Cedar",
+          "birthDate": "1951-06-01",
+          "employment": "former",
+          "employer": "Example Company",
+          "openingBalance": {
+            "currency": "USD",
+            "amount": "24600.00"
+          },
+          "annualReturn": 0,
+          "designatedRoth": {
+            "openingBalance": {
+              "currency": "USD",
+              "amount": "12300.00"
+            },
+            "firstContributionYear": 2020
+          },
+          "events": [
+            {
+              "year": 2026,
+              "month": 1,
+              "rothWithdrawal": {
+                "currency": "USD",
+                "amount": "500.00"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "months": 12
+}

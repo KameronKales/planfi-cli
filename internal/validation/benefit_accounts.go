@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/KameronKales/planfi-cli/internal/retirement"
 )
 
 // Cross-field checks run on the normalized model, before saving or projecting it.
@@ -61,6 +63,19 @@ func validateBenefitAccounts(cfg, plan map[string]any, path string) error {
 			return invalid(field+".birthDate", "use one birth date for all accounts held by this owner")
 		}
 		births[owner] = a["birthDate"].(string)
+		roth, _ := a["designatedRoth"].(map[string]any)
+		if roth != nil {
+			if kind != "401k" {
+				return invalid(field+".designatedRoth", "a designated Roth portion requires a workplace 401(k)")
+			}
+			opening := roth["openingBalance"].(float64)
+			if opening > a["openingBalance"].(float64) {
+				return invalid(field+".designatedRoth.openingBalance", "the Roth portion cannot exceed the combined statement balance")
+			}
+			if first, ok := roth["firstContributionYear"].(float64); ok && (first < 2006 || first < float64(birth.Year()) || (opening > 0 && first >= year)) {
+				return invalid(field+".designatedRoth.firstContributionYear", "use the actual first designated Roth contribution year for this workplace plan, in 2006 or later and before the statement closes for an existing balance")
+			}
+		}
 		exclude := []string{"hsaCoverage", "eligibleMonths"}
 		if kind == "hsa" {
 			if months, ok := spousalCoverage[owner]; ok {
@@ -109,7 +124,7 @@ func validateBenefitAccounts(cfg, plan map[string]any, path string) error {
 			}
 			seen[key] = true
 			var total float64
-			for _, name := range []string{"employee", "employer", "qualifiedWithdrawal", "otherWithdrawal"} {
+			for _, name := range []string{"employee", "employer", "qualifiedWithdrawal", "otherWithdrawal", "rothEmployee", "rothWithdrawal"} {
 				v, _ := e[name].(float64)
 				total += v
 			}
@@ -118,7 +133,30 @@ func validateBenefitAccounts(cfg, plan map[string]any, path string) error {
 			}
 			employee, _ := e["employee"].(float64)
 			employer, _ := e["employer"].(float64)
-			if employee+employer > 0 {
+			rothEmployee, _ := e["rothEmployee"].(float64)
+			rothWithdrawal, _ := e["rothWithdrawal"].(float64)
+			if rothEmployee > 0 || rothWithdrawal > 0 {
+				if roth == nil {
+					return invalid(p, "a Roth workplace election requires a separately identified designatedRoth amount")
+				}
+				if rothWithdrawal > 0 {
+					first, _ := roth["firstContributionYear"].(float64)
+					payment := time.Date(int(key[0]), time.Month(key[1])+1, 0, 0, 0, 0, 0, time.UTC)
+					if !retirement.QualifiedWorkplaceRothByAge(birth, payment, int(first)) {
+						return invalid(p+".rothWithdrawal", "this age-based qualified workplace Roth payout requires age 59½ and five taxable years from the plan’s documented first contribution; nonqualified, disability and death payments are outside this projection")
+					}
+					if a["employment"] == "current" && a["allowInService"] != true {
+						separation, _ := a["retirementDate"].(string)
+						if separation == "" || payment.Format(time.DateOnly) < separation {
+							return invalid(p+".rothWithdrawal", "a payment while still working needs the current plan’s in-service permission")
+						}
+					}
+				}
+				if first, ok := roth["firstContributionYear"].(float64); ok && key[0] < first {
+					return invalid(p, "a Roth event cannot precede the plan’s first designated Roth contribution year")
+				}
+			}
+			if employee+employer+rothEmployee > 0 {
 				if kind == "401k" && (a["employment"] != "current" || a["compensation"] == nil) {
 					return invalid(p, "a payroll contribution needs a current employer and annual eligible compensation")
 				}
