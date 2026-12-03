@@ -4,6 +4,7 @@ package specialist
 import (
 	"math"
 	"slices"
+	"sort"
 )
 
 type orderedSource struct {
@@ -93,17 +94,16 @@ func (r *iraMonth) drawOrdered(need float64, order []orderedSource, accounts []i
 			roth.ordinary = ordinary
 			return gross, ordinary, quotedCents(gross - ordinary - roth.additional), roth
 		}
-		// Start at the requested net. Tax cost is nondecreasing even when
-		// separately rounded ordinary and additional taxes both rise on one
-		// cent. Each shortfall is a lower bound on the additional gross draw.
-		cents := min(available, int(math.Round(need*100)))
-		for cents < available {
+		netCents := func(cents int) int {
 			_, _, net, _ := price(cents)
-			shortfall := int(math.Round((need - net) * 100))
-			if shortfall <= 0 {
-				break
-			}
-			cents = min(available, cents+shortfall)
+			return int(math.Round(net * 100))
+		}
+		target := int(math.Round(need * 100))
+		var cents int
+		if elected {
+			cents = grossForRothSpending(target, available, netCents)
+		} else {
+			cents = sort.Search(available, func(c int) bool { return netCents(c) >= target })
 		}
 		var details rothDrawTax
 		draw.gross, draw.tax, draw.net, details = price(cents)
