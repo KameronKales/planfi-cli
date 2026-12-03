@@ -8,11 +8,16 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/KameronKales/planfi-cli/internal/budget"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 )
 
-// BankCSVMapping identifies columns of a comma-delimited USD deposit-account
+// BankCSVMapping identifies columns of a comma-delimited USD bank or credit-card
 // export. References must be stable across overlapping CSV and OFX statements.
 type BankCSVMapping struct {
+	// AccountType is "credit-card" for an issuer export. "deposit" and an omitted value select checking or savings.
+	AccountType     string `json:"accountType,omitempty"`
 	Currency        string `json:"currency"`
 	DateFormat      string `json:"dateFormat"`
 	DateColumn      string `json:"dateColumn"`
@@ -23,12 +28,44 @@ type BankCSVMapping struct {
 	CreditColumn    string `json:"creditColumn,omitempty"`
 }
 
-// A deposit CSV only supplies direction. A negative ordinary CSV row can
-// correspond to a bank DEBIT or PAYMENT, but never to an unidentified XFER.
-// Two typed OFX records retain their original, stricter kind comparison.
+func (m *BankCSVMapping) UnmarshalJSON(data []byte) error {
+	type wire BankCSVMapping
+	decoded := wire{AccountType: "deposit"}
+	if err := contractjson.Object(data, &decoded); err != nil {
+		return err
+	}
+	if decoded.AccountType == "" {
+		return errors.New("csvMapping.accountType must be deposit or credit-card when supplied")
+	}
+	*m = BankCSVMapping(decoded)
+	return nil
+}
+
+// CSV carries only a direction. Compare it to the more specific deposit OFX code when both formats occur.
 func (r bankTransaction) matchesKind(stored string, storedCSV bool) bool {
 	return r.kind == stored || (r.line != 0 && r.kind == "DEBIT" && stored == "PAYMENT") ||
 		(storedCSV && stored == "DEBIT" && r.kind == "PAYMENT" && r.amount.cents < 0)
+}
+
+func (r bankTransaction) matchesPostingKind(old budget.BankPosting) bool {
+	if old.BankKind == "" {
+		return r.kind != "XFER"
+	}
+	if !old.CreditCard {
+		return r.matchesKind(old.BankKind, old.FromCSV)
+	}
+	if r.kind == old.BankKind {
+		return true
+	}
+	csvKind, ofxKind := r.kind, old.BankKind
+	if r.line == 0 {
+		if !old.FromCSV {
+			return false
+		}
+		csvKind, ofxKind = old.BankKind, r.kind
+	}
+	// An issuer's PAYMENT credit can match only a confirmed card payment, never a refund.
+	return csvKind == "DEBIT" && ofxKind == "POS" || csvKind == "CREDIT" && ofxKind == "PAYMENT" && old.CardPayment
 }
 
 func (q BankStatementRequest) parse() (depositStatement, error) {
@@ -134,8 +171,15 @@ func (c csvColumns) amount(row []string) (USD, error) {
 
 func parseBankCSV(q BankStatementRequest) (depositStatement, error) {
 	out := depositStatement{bank: q.BankID, account: q.AccountID}
+	switch q.CSVMapping.AccountType {
+	case "", "deposit":
+	case "credit-card":
+		out.creditCard = true
+	default:
+		return out, errors.New("csvMapping.accountType must be deposit or credit-card")
+	}
 	if strings.TrimSpace(q.AccountID) == "" || strings.TrimSpace(q.BankID) == "" || strings.ContainsRune(q.BankID+q.AccountID, 0) {
-		return out, errors.New("CSV requires bankId and accountId for the deposit account")
+		return out, errors.New("CSV requires bankId and accountId for the bank or card account")
 	}
 	if len(q.Statement) > 4<<20 {
 		return out, errors.New("statement exceeds 4 MiB")

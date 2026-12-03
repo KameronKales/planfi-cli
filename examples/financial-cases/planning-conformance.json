@@ -8997,6 +8997,135 @@
       ]
     },
     {
+      "id": "issuer-csv-card-close",
+      "kind": "household_policy",
+      "edition": "January 2024 statement; Actual Budget 26.12.0",
+      "scope": "USD credit card and payment from an owned checking account.",
+      "authority": [
+        "Household selected credit-card issuer CSV in examples/card-register-csv.json",
+        "Actual Budget 26.12.0 examples/benchmarks/actual/card-csv-observed.json"
+      ],
+      "assumptions": "Zero prior debt. Signed charge −120, merchant refund +20, payment +80. Only the payment moves checking cash.",
+      "units": "Signed USD to the nearest cent at the January 31 close.",
+      "derivation": "0 − 120 + 20 + 80 = −20. A reported −19.99 close leaves one cent unresolved.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2024-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "demo",
+            "accountId": "CARD-X",
+            "destination": "visa",
+            "statement": "Date,Merchant,Amount,Reference\r\n2024-01-10,Groceries,-120.00,P1\r\n2024-01-11,Groceries refund,20.00,R1\r\n2024-01-20,Checking payment,80.00,PAY1\r\n",
+            "allocations": {
+              "P1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "120.00"
+                  }
+                }
+              ],
+              "R1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "20.00"
+                  }
+                }
+              ]
+            },
+            "transfers": {
+              "PAY1": {
+                "id": "payment-jan",
+                "counterparty": "checking",
+                "cardPayment": true
+              }
+            },
+            "csvMapping": {
+              "accountType": "credit-card",
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240120120000<TRNAMT>-80.00<FITID>CP1<NAME>Visa payment</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>920.00<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n",
+            "transfers": {
+              "CP1": {
+                "id": "payment-jan",
+                "counterparty": "visa",
+                "cardPayment": true
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "preview-bank-reconciliation"
+      ],
+      "input": {
+        "destination": "visa",
+        "date": "2024-01-31",
+        "opening": {
+          "date": "2024-01-01",
+          "amount": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        },
+        "bankClose": {
+          "currency": "USD",
+          "amount": "-20.00"
+        }
+      },
+      "cases": [
+        {
+          "id": "signed-close",
+          "changes": {
+            "/bankClose/amount": "-20.00"
+          },
+          "expected": {
+            "/calculated/value/amount": "-20.00",
+            "/status": "balanced",
+            "/difference/value/amount": "0.00"
+          }
+        },
+        {
+          "id": "one-cent-unresolved",
+          "changes": {
+            "/bankClose/amount": "-19.99"
+          },
+          "expected": {
+            "/calculated/value/amount": "-20.00",
+            "/status": "difference",
+            "/difference/value/amount": "0.01"
+          }
+        }
+      ]
+    },
+    {
       "id": "brokerage-stock-split",
       "kind": "model_assumption",
       "edition": "GnuCash 5.10; December 2026",

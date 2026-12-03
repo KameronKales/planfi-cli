@@ -21,7 +21,7 @@ type cardRegisterFixture struct {
 
 func TestCardRegisterAcrossStores(t *testing.T) {
 	for _, backend := range []string{"memory", "sqlite", "postgres"} {
-		for _, fixture := range []string{"card-register", "card-register-60"} {
+		for _, fixture := range []string{"card-register", "card-register-60", "card-register-csv"} {
 			t.Run(backend+"/"+fixture, func(t *testing.T) {
 				ctx := t.Context()
 				var h *planning.Household
@@ -150,7 +150,7 @@ func TestCardRegisterAcrossStores(t *testing.T) {
 					t.Fatal("accepted mixed statement dates")
 				}
 				late := q.Card
-				late.Statement = strings.Replace(late.Statement, "<FITID>P1", "<FITID>LATE", 1)
+				late.Statement = strings.Replace(late.Statement, "P1", "LATE", 1)
 				late.Statement = strings.Replace(late.Statement, "-120.00", "-12.34", 1)
 				late.Allocations = map[string][]planning.PostingAllocation{"LATE": {{Category: "groceries", Amount: planning.USDFromCents(1234)}}, "R1": q.Card.Allocations["R1"]}
 				if _, err = h.ImportBankStatement(ctx, late); err != nil {

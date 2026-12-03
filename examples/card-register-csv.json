@@ -1,0 +1,85 @@
+{
+  "checking": {
+    "bankId": "111111111",
+    "accountId": "FICT-1001",
+    "destination": "checking",
+    "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240120120000<TRNAMT>-80.00<FITID>CP1<NAME>Visa payment</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>920.00<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n",
+    "transfers": {
+      "CP1": {
+        "id": "payment-jan",
+        "counterparty": "visa",
+        "cardPayment": true
+      }
+    }
+  },
+  "card": {
+    "bankId": "demo",
+    "accountId": "CARD-X",
+    "destination": "visa",
+    "statement": "Date,Merchant,Amount,Reference\r\n2024-01-10,Groceries,-120.00,P1\r\n2024-01-11,Groceries refund,20.00,R1\r\n2024-01-20,Checking payment,80.00,PAY1\r\n",
+    "allocations": {
+      "P1": [
+        {
+          "category": "groceries",
+          "amount": {
+            "currency": "USD",
+            "amount": "120.00"
+          }
+        }
+      ],
+      "R1": [
+        {
+          "category": "groceries",
+          "amount": {
+            "currency": "USD",
+            "amount": "20.00"
+          }
+        }
+      ]
+    },
+    "transfers": {
+      "PAY1": {
+        "id": "payment-jan",
+        "counterparty": "checking",
+        "cardPayment": true
+      }
+    },
+    "csvMapping": {
+      "accountType": "credit-card",
+      "currency": "USD",
+      "dateFormat": "YYYY-MM-DD",
+      "dateColumn": "Date",
+      "payeeColumn": "Merchant",
+      "referenceColumn": "Reference",
+      "amountColumn": "Amount"
+    }
+  },
+  "reconciliation": {
+    "checking": {
+      "destination": "checking",
+      "date": "2024-01-31",
+      "opening": {
+        "date": "2024-01-01",
+        "amount": {
+          "currency": "USD",
+          "amount": "1000.00"
+        }
+      }
+    },
+    "card": {
+      "destination": "visa",
+      "date": "2024-01-31",
+      "opening": {
+        "date": "2024-01-01",
+        "amount": {
+          "currency": "USD",
+          "amount": "0.00"
+        }
+      },
+      "bankClose": {
+        "currency": "USD",
+        "amount": "-20.00"
+      }
+    }
+  }
+}

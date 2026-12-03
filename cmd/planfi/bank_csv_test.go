@@ -218,3 +218,75 @@ func TestBankCSVUsesSchedulesAndMerchantRules(t *testing.T) {
 		t.Fatal(report.Rows)
 	}
 }
+
+func TestCardCSVReplaysPOSAndConfirmedPaymentAcrossFormats(t *testing.T) {
+	ctx := t.Context()
+	csv := bankFixture[cardRegisterFixture](t, "card-register-csv").Card
+	ofx := bankFixture[cardRegisterFixture](t, "card-register").Card
+	ofx.Statement = strings.Replace(ofx.Statement, "DEBIT<DTPOSTED>", "POS<DTPOSTED>", 1)
+	ofx.Statement = strings.Replace(ofx.Statement, "CREDIT<DTPOSTED>20240120", "PAYMENT<DTPOSTED>20240120", 1)
+	for _, pair := range [][2]planning.BankStatementRequest{{csv, ofx}, {ofx, csv}} {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.ImportBankStatement(ctx, pair[0]); err != nil {
+			t.Fatal(err)
+		}
+		r, err := h.ImportBankStatement(ctx, pair[1])
+		if err != nil || len(r.Rows) != 3 {
+			t.Fatal(r, err)
+		}
+		for _, row := range r.Rows {
+			if row.Status != "duplicate" {
+				t.Fatal(row)
+			}
+		}
+		h.Close()
+	}
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	// A merchant refund with the same ID and amount as a claimed payment is conflicting evidence.
+	csv.Transfers = nil
+	csv.Allocations["PAY1"] = []planning.PostingAllocation{{Category: "groceries", Amount: planning.USDFromCents(8000)}}
+	if _, err := h.ImportBankStatement(ctx, csv); err != nil {
+		t.Fatal(err)
+	}
+	ofx.Transfers = nil
+	r, err := h.PreviewBankStatement(ctx, ofx)
+	if err != nil || r.Ready || r.Rows[2].Status != "conflict" {
+		t.Fatal(r, err)
+	}
+}
+
+func TestCardCSVRejectsAccountTypeChangeAndSpellingErrors(t *testing.T) {
+	c := isolatedCLI(t)
+	q := bankFixture[cardRegisterFixture](t, "card-register-csv").Card
+	q.Transfers = nil
+	delete(q.Allocations, "R1")
+	q.Statement = "Date,Merchant,Amount,Reference\n2024-01-10,Groceries,-120.00,P1\n"
+	operationResult(t, c, `{"date":"2024-01-01","amount":{"amount":"1000.00","currency":"USD"}}`, "ops", "set-opening-cash")
+	body, err := json.Marshal(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, edited := range []string{strings.Replace(string(body), "accountType", "accountTyp", 1), strings.Replace(string(body), "credit-card", "creditcard", 1)} {
+		if _, err := c.call(edited, "--json", "ops", "import-bank-statement"); err == nil {
+			t.Fatal("invalid mapping accepted", edited)
+		}
+	}
+	deposit := strings.Replace(string(body), `"accountType":"credit-card",`, "", 1)
+	operationResult(t, c, deposit, "ops", "import-bank-statement")
+	out, err := c.call(string(body), "--json", "ops", "import-bank-statement")
+	if err == nil || !strings.Contains(out, "account type conflicts") {
+		t.Fatal(out, err)
+	}
+	month := operationResult(t, c, `{"month":"2024-01"}`, "ops", "budget-month")
+	cash, known := field[planning.Balance](t, month, "closing").Value()
+	if !known || cash.Cents() != 88000 {
+		t.Fatal(cash, known)
+	}
+}

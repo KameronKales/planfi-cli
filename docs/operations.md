@@ -316,7 +316,7 @@ The invented statement reports January 31 bank cash of $1,124.50. Set January 1 
 
 ### Map a bank CSV to posted transactions
 
-Go callers supply `BankStatementRequest.CSVMapping` (a `*planning.BankCSVMapping`) and the UTF-8 CSV text in `Statement`. CLI callers supply `csvMapping` and `statement` in the same JSON request. Use `ops schema preview-bank-statement` for the field names. Omit the mapping for OFX/QFX. Map one USD checking or savings account per file. Use the same `bankId`, `accountId` and `destination` across all exports for that account.
+Go callers supply `BankStatementRequest.CSVMapping` (a `*planning.BankCSVMapping`) and the UTF-8 CSV text in `Statement`. CLI callers supply `csvMapping` and `statement` in the same JSON request. Use `ops schema preview-bank-statement` for the field names. Omit the mapping for OFX/QFX. Map one USD deposit account or credit card per file. Use the same `bankId`, `accountId` and `destination` across all exports for that account.
 
 Supply `currency: USD`, an explicit `dateFormat` (`YYYY-MM-DD`, `MM/DD/YYYY` or `DD/MM/YYYY`), and the exact `dateColumn`, `payeeColumn` and `referenceColumn` header names. Supply `amountColumn` for signed dollars, or both `debitColumn` and `creditColumn` with a positive amount on exactly one side and blank or zero on the other. Use comma-delimited headers and records with standard CSV quoting. Dollar values support up to two decimal places. Header names must be unique, and each mapping must refer to a different header. Errors identify the source line for malformed records; the whole file must pass before any postings are committed.
 
@@ -326,6 +326,8 @@ To load a real export from disk without retyping its contents, copy the example 
 jq --rawfile rows ./checking.csv '.statement = $rows' my-mapping.json > mapped-statement.json
 planfi --db family.sqlite --json ops preview-bank-statement mapped-statement.json
 ```
+
+On an issuer export set `csvMapping.accountType` to `"credit-card"`. Omitted or `"deposit"` selects a deposit account. Charges are negative and card refunds or payments are positive. Read the [credit-card CSV example and reconciliation steps](card-register.md) before importing a card into a new destination.
 
 Each source transaction needs a stable reference. A CSV reference equal to a bank FITID for the same account and matching transaction details identifies the same posting in either format. Two purchases with identical dates, names and amounts can be different transactions. If the bank supplies no IDs, review the records and attach durable references to your working copy before importing; reuse those same IDs for the same transactions in later files. Changed details with a saved ID appear as a conflict, and duplicate references within one CSV need review. CSV files carry posted transactions only. For a bank correction use the correction workflow. Supply the bank’s observed end balance in `bankClose` when reconciling.
 
