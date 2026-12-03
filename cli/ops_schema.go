@@ -35,7 +35,7 @@ func operation[I, O any](name, description, access string) operationDefinition {
 	return operationDefinition{operationInfo{name, description, access}, reflect.TypeFor[I](), reflect.TypeFor[O]()}
 }
 
-// The catalog contains the JSON document operations. Catalog, schema, example
+// The catalog contains the JSON document operations. Catalog (also list), schema, example
 // and examples take command-line arguments and never consume an input document.
 var operationDefinitions = []operationDefinition{
 	operation[scenarioRevisionRequest, planning.ScenarioInfo]("archive-scenario", "Archive a saved scenario at its observed revision.", "write"),
