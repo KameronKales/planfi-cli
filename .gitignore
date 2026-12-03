@@ -106,3 +106,4 @@ __pycache__/
 !examples/benchmarks/retiregolden/roth-exceptions-observed.json
 
 !/examples/roth-annual-order.json
+!/examples/spousal-hsa.json

@@ -519,3 +519,8 @@ examples/retirement-spending-baseline.json
 examples/run-retirement-spending-baseline.py
 examples/benchmarks/actual/retirement-spending.cjs
 examples/benchmarks/actual/retirement-spending-observed.json
+internal/specialist/spousal_hsa.go
+internal/validation/spousal_hsa.go
+cmd/planfi/spousal_hsa_test.go
+examples/run-spousal-hsa.py
+examples/spousal-hsa.json

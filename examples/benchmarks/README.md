@@ -143,3 +143,7 @@ GnuCash 5.10 marked synthetic brokerage books at $100, $110 and $121 per share, 
 ### Historical spending in a retirement estimate
 
 Actual Budget 26.12.0 reports $600 and $450 net grocery spending in January and February and $950 closing cash after a $1,000 roof repair. Run `node actual/retirement-spending.cjs` from this directory with the pinned package installed or via `ACTUAL_API`. The source-backed PlanFi household instruction annualizes the selected complete calendar months. The package checks Actual's observed ledger amounts and tests the $6,300 annual assumption separately. [Actual Crossover Point](https://actualbudget.org/docs/reports/#crossover-point)
+
+### Two spouse-owned HSAs
+
+A synthetic couple compares equal and agreed family HSA allocations using the IRS Form 8889 lines 3/6/7 monthly method and Rev. Proc. 2025-19. Their $100,000 cash closes at $91,250 for $8,750 in employee deposits. Two personal catch-ups take cash to $89,250. An employer-funded $1,000 in place of an employee deposit raises ending cash by $1,000. The peer script runs the distributed HSA comparison. PSL Tax-Calculator 6.8.5 separately prices $80,000 of taxable wages and $8,750 of excluded employer contributions against $88,750 of taxable wages at $5,240 and $6,290 of 2026 joint regular tax. HSA eligibility and monthly ceilings are derived independently from IRS rules.
