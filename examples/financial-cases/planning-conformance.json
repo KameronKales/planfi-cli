@@ -9562,6 +9562,149 @@
           }
         }
       ]
+    },
+    {
+      "id": "issuer-finance-charges",
+      "kind": "household_policy",
+      "edition": "January 2024 USD card statement; GnuCash 5.10/libofx",
+      "scope": "Issued credit card with posted negative interest, fee and service charge.",
+      "authority": [
+        "January issuer records in examples/card-finance-charges.json",
+        "GnuCash 5.10 and libofx independently recorded examples/benchmarks/gnucash/card-observed.json"
+      ],
+      "assumptions": "Checking opens at $1,000 and the card opens at zero. Purchases, refunds and issuing costs post on their bank dates. Only the $80 payment moves checking.",
+      "units": "USD whole cents on closing date.",
+      "derivation": "Jan 14 owes 120 − 20 = 100. Jan 15 adds 12.34 + 4.50 + 1.25 = 18.09. On Jan 20, an $80 payment leaves $38.09 owed and $920 checking.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2024-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "demo",
+            "accountId": "CARD-X",
+            "destination": "visa",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<CREDITCARDMSGSRSV1><CCSTMTTRNRS><TRNUID>demo<STATUS><CODE>0<SEVERITY>INFO</STATUS><CCSTMTRS><CURDEF>USD<CCACCTFROM><ACCTID>CARD-X</CCACCTFROM><BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240110120000<TRNAMT>-120.00<FITID>P1<NAME>Groceries</STMTTRN>\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240111120000<TRNAMT>20.00<FITID>R1<NAME>Groceries refund</STMTTRN>\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240120120000<TRNAMT>80.00<FITID>PAY1<NAME>Checking payment</STMTTRN>\n<STMTTRN><TRNTYPE>INT<DTPOSTED>20240115120000<TRNAMT>-12.34<FITID>I1<NAME>Issuer interest</STMTTRN>\n<STMTTRN><TRNTYPE>FEE<DTPOSTED>20240115120000<TRNAMT>-4.50<FITID>F1<NAME>Annual fee</STMTTRN>\n<STMTTRN><TRNTYPE>SRVCHG<DTPOSTED>20240115120000<TRNAMT>-1.25<FITID>S1<NAME>Service charge</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>-38.09<DTASOF>20240131120000</LEDGERBAL></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>\n",
+            "allocations": {
+              "P1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "120.00"
+                  }
+                }
+              ],
+              "R1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "20.00"
+                  }
+                }
+              ],
+              "I1": [
+                {
+                  "category": "card-charges",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "12.34"
+                  }
+                }
+              ],
+              "F1": [
+                {
+                  "category": "card-charges",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "4.50"
+                  }
+                }
+              ],
+              "S1": [
+                {
+                  "category": "card-charges",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1.25"
+                  }
+                }
+              ]
+            },
+            "transfers": {
+              "PAY1": {
+                "id": "payment-jan",
+                "counterparty": "checking",
+                "cardPayment": true
+              }
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240120120000<TRNAMT>-80.00<FITID>CP1<NAME>Visa payment</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>920.00<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n",
+            "transfers": {
+              "CP1": {
+                "id": "payment-jan",
+                "counterparty": "visa",
+                "cardPayment": true
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "category-envelopes"
+      ],
+      "input": {
+        "date": "2024-01-14"
+      },
+      "cases": [
+        {
+          "id": "before-posting",
+          "changes": {
+            "/date": "2024-01-14"
+          },
+          "expected": {
+            "/cardPaymentReserve/amount": "100.00",
+            "/cash/amount": "1000.00"
+          }
+        },
+        {
+          "id": "fees-posted",
+          "changes": {
+            "/date": "2024-01-15"
+          },
+          "expected": {
+            "/cardPaymentReserve/amount": "118.09",
+            "/cash/amount": "1000.00"
+          }
+        },
+        {
+          "id": "payment-posted",
+          "changes": {
+            "/date": "2024-01-20"
+          },
+          "expected": {
+            "/cardPaymentReserve/amount": "38.09",
+            "/cash/amount": "920.00"
+          }
+        }
+      ]
     }
   ]
 }

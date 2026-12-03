@@ -9,6 +9,11 @@ import (
 	"time"
 )
 
+// These issuer codes report a posted financing charge against the card.
+func cardFinanceCharge(kind string) bool {
+	return kind == "INT" || kind == "FEE" || kind == "SRVCHG"
+}
+
 type bankTransaction struct {
 	review               *CSVReferenceReview
 	line                 int
@@ -235,10 +240,10 @@ func parseStatement(input string) (depositStatement, error) {
 		if err != nil {
 			return out, err
 		}
-		debit := kind == "DEBIT" || out.creditCard && kind == "POS" || !out.creditCard && kind == "PAYMENT"
+		debit := kind == "DEBIT" || out.creditCard && (kind == "POS" || cardFinanceCharge(kind)) || !out.creditCard && kind == "PAYMENT"
 		credit := kind == "CREDIT" || out.creditCard && kind == "PAYMENT"
 		if !(action == "DELETE" || kind == "XFER" || credit && amount.cents > 0 || debit && amount.cents < 0) {
-			return out, errors.New("provide a signed DEBIT or CREDIT, a checking PAYMENT debit, a confirmed owned-account XFER, or a card POS debit or PAYMENT credit")
+			return out, errors.New("provide a signed DEBIT or CREDIT, a checking PAYMENT debit, a confirmed owned-account XFER, or a card POS/INT/FEE/SRVCHG debit or PAYMENT credit")
 		}
 		out.rows = append(out.rows, bankTransaction{id: id, date: date, name: name, kind: kind, amount: amount, target: target, action: action})
 	}

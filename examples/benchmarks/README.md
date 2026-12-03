@@ -110,3 +110,5 @@ With the GnuCash 5.10 Python bindings, run `/usr/bin/python3 examples/benchmarks
 ### Identical purchases and original bank CSVs
 
 With `@actual-app/api` 26.12.0, run `node examples/benchmarks/actual/reviewed-csv.cjs` on the supplied pair of original CSVs. Two $10 purchases reduce checking from $1,000 to $980. The second import repeats one purchase and adds a $4 refund. The pinned register closes at $984 with three entries. Actual reconciles its own import. PlanFi’s benchmark supplies the household's independent receipt decisions. This comparison checks cash and posting counts. [Actual Budget imports](https://actualbudget.org/docs/transactions/importing/)
+
+The same GnuCash 5.10 and libofx replay reads the native negative `INT`, `FEE` and `SRVCHG` records in [the issuer charges fixture](../card-finance-charges.json). Its expense accounts record $18.09 of card charges separately from $100.00 of net groceries. The $80 checking payment leaves a signed card balance of −$38.09.

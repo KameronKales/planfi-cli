@@ -267,6 +267,12 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 					row.Reason = "the stored transaction has different details or transfer instructions"
 					report.Ready = false
 				}
+				// Keep the issuer's more specific charge type when CSV supplied the first observation.
+				if row.Status == "duplicate" && old.CreditCard && old.FromCSV && old.BankKind == "DEBIT" && cardFinanceCharge(r.kind) {
+					old.BankKind = r.kind
+					postings = append(postings, old)
+					known[canonicalID] = old
+				}
 				report.Rows = append(report.Rows, row)
 				continue
 			}
