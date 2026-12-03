@@ -9,8 +9,8 @@ import (
 func validateMedicareSurcharges(rmd map[string]any, path string) error {
 	cfg, _ := rmd["medicareSurcharges"].(map[string]any)
 	if cfg == nil {
-		if len(rmd["accounts"].([]any)) == 0 {
-			return invalid(path+".accounts", "supply at least one traditional account or elect Medicare surcharge modeling")
+		if len(rmd["accounts"].([]any)) == 0 && rmd["marketplaceCoverage"] == nil {
+			return invalid(path+".accounts", "supply at least one traditional account or elect Medicare surcharge or Marketplace coverage modeling")
 		}
 		return nil
 	}

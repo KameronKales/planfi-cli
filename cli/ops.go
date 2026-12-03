@@ -28,6 +28,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   example [NAME]    Print a forecast request. Defaults to monthly-saving.
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   forecast          Project a supplied plan, without a household database.
+                    For 2026 federal Marketplace premiums, supply householdRmd.marketplaceCoverage and incomeTaxFunding.
                     For Medicare income-related premiums, supply householdRmd.medicareSurcharges.
                     For part-year MA/FL private 401(k) payments, supply householdBenefits.stateTax.
   compare-plans     Compare two supplied plans, including historical decision analysis.
