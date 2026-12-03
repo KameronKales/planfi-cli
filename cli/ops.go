@@ -49,6 +49,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   portfolio-performance       Measure actual returns and compare with an optional dated USD benchmark.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
   forecast-with-accounts      Preview selected balances or linked recurring expenses and pin a later forecast with sourceVersion.
+  simulate-spending-paths Generate repeatable stock/bond paths and compare unpaid retirement spending.
   assess-spending-paths   Compare unpaid retirement spending across named real-return paths.
   investment-target   Find the monthly deposit needed to reach a target balance.
   forecast-summary  Summarize monthly retirement funding and liquidity.
@@ -317,6 +318,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ForecastWithAccounts(ctx, q) })
+	case "simulate-spending-paths":
+		var q planning.SeededSpendingRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return planning.SimulateSpendingPaths(ctx, q)
 	case "assess-spending-paths":
 		var q planning.PathSeverityRequest
 		if err := contractjson.Object(raw, &q); err != nil {

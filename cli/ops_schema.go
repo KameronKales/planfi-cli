@@ -90,6 +90,7 @@ var operationDefinitions = []operationDefinition{
 	operation[investmentAccountLookup, planning.InvestmentAccountDetail]("get-investment-account", "Open one household account by stable ID or exact display name.", "read"),
 	operation[planning.InvestmentAccountFilter, planning.InvestmentInventory]("list-investment-accounts", "List matching account balances by institution, optionally as of a historical close.", "read"),
 	operation[planning.SaveInvestmentAccountRequest, planning.InvestmentAccountDetail]("save-investment-account", "Save a dated account, optional USD holdings and a sourced native-currency valuation.", "write"),
+	operation[planning.SeededSpendingRequest, planning.SeededSpendingResult]("simulate-spending-paths", "Sample repeatable paired monthly real returns and measure unpaid retirement spending.", "none"),
 	operation[planning.PathSeverityRequest, planning.PathSeverityResult]("assess-spending-paths", "Compare funding and unpaid spending across equally weighted real return paths.", "none"),
 	operation[planning.InvestmentTargetRequest, planning.InvestmentTargetResult]("investment-target", "Find the minimum monthly deposit for an investment goal.", "none"),
 	operation[listScenariosRequest, []planning.ScenarioInfo]("list-scenarios", "List active scenarios or include archived scenarios.", "read"),
@@ -261,6 +262,8 @@ func (w *wireSchema) describe(t reflect.Type) schema {
 		return schema{"type": "array", "items": w.describe(t.Elem())}
 	case reflect.String:
 		return schema{"type": "string"}
+	case reflect.Uint32:
+		return schema{"type": "integer", "minimum": 0, "maximum": 4294967295}
 	case reflect.Int, reflect.Int64:
 		return schema{"type": "integer"}
 	case reflect.Float64:
@@ -326,6 +329,12 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return brokerageShareSchema()
 	case (owner == reflect.TypeFor[planning.DatedCash]() || owner == reflect.TypeFor[planning.CashTransfer]() || owner == reflect.TypeFor[planning.BrokerageDividend]() || owner == reflect.TypeFor[planning.BrokerageInterest]()) && key == "date":
 		return schema{"type": "string", "format": "date"}
+	case owner == reflect.TypeFor[planning.SampledHistory]() && key == "months":
+		return schema{"type": "integer", "minimum": 1, "maximum": 12000}
+	case owner == reflect.TypeFor[planning.SeededSpendingRequest]() && key == "pathCount":
+		return schema{"type": "integer", "minimum": 1, "maximum": 10000}
+	case owner == reflect.TypeFor[planning.SeededSpendingRequest]() && key == "blockMonths":
+		return schema{"type": "integer", "minimum": 1, "maximum": 12000}
 	case key == "months" && t.Kind() == reflect.Int:
 		return monthsSchema
 	case key == "revision" && (owner == reflect.TypeFor[planning.BudgetCashRequest]() || owner == reflect.TypeFor[planning.SaveReimbursementClaimRequest]()):
