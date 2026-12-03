@@ -94,4 +94,5 @@ __pycache__/
 !/examples/early-roth-spending.json
 !/examples/roth-conversion-recapture.json
 !/examples/benchmarks/retiregolden/roth-basis-observed.json
+!/examples/benchmarks/retiregolden/roth-recapture-observed.json
 !/examples/benchmarks/gnucash/splits-observed.json

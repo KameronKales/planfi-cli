@@ -1,0 +1,46 @@
+{
+  "revision": "2e0955c0ec77d6df743cd5262bd1e23251f36308",
+  "sourceSha256": "60cbd4daa283e242356e93eced2b383693876def30b479ad5bb0492bb64c9a87",
+  "observations": [
+    {
+      "year": 2026,
+      "age": 50,
+      "draws": [
+        {
+          "account": "roth",
+          "gross": 250,
+          "taxableEarnings": 0,
+          "additionalTax": 0,
+          "net": 250
+        },
+        {
+          "account": "second",
+          "gross": 450,
+          "taxableEarnings": 0,
+          "additionalTax": 32,
+          "net": 418
+        }
+      ]
+    },
+    {
+      "year": 2027,
+      "age": 51,
+      "draws": [
+        {
+          "account": "roth",
+          "gross": 250,
+          "taxableEarnings": 0,
+          "additionalTax": 0,
+          "net": 250
+        },
+        {
+          "account": "second",
+          "gross": 450,
+          "taxableEarnings": 0,
+          "additionalTax": 0,
+          "net": 450
+        }
+      ]
+    }
+  ]
+}
