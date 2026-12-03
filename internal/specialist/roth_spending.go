@@ -1,6 +1,7 @@
 package specialist
 
 import (
+	"sort"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/internal/retirement"
@@ -56,4 +57,38 @@ func (p *rothPool) split(gross float64, year, month int) rothDrawTax {
 		}
 	}
 	return d
+}
+
+// grossForRothSpending maximizes funded cents up to target, then minimizes gross.
+// Tax cost is nondecreasing. Net proceeds can dip where ordinary and additional
+// taxes round up together, so searching directly on net(gross) skips valid draws.
+func grossForRothSpending(target, balance int, net func(int) int) int {
+	target = min(target, balance)
+	// Each shortfall is a lower bound on the gross increase needed: no
+	// smaller increase could pay the current tax plus the requested net.
+	fund := func(want int) (int, bool) {
+		for gross := want; gross <= balance; {
+			shortfall := want - net(gross)
+			if shortfall <= 0 {
+				return gross, true
+			}
+			if shortfall > balance-gross {
+				break
+			}
+			gross += shortfall
+		}
+		return 0, false
+	}
+	if gross, ok := fund(target); ok {
+		return gross
+	}
+	// If the balance is insufficient, the full balance's proceeds are a
+	// feasible floor. Feasibility of each higher *target* is monotone.
+	floor := max(0, net(balance))
+	unfundable := sort.Search(target-floor, func(i int) bool {
+		_, ok := fund(floor + i + 1)
+		return !ok
+	})
+	gross, _ := fund(floor + unfundable)
+	return gross
 }

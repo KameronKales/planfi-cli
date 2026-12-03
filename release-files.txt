@@ -412,6 +412,7 @@ examples/early-roth-spending.json
 internal/specialist/social_security_tax.go
 internal/specialist/withdrawal_order.go
 internal/specialist/roth_spending.go
+internal/specialist/roth_spending_test.go
 scripts/check-withdrawal-order-reference.py
 docs/card-register.md
 examples/card-register.json
