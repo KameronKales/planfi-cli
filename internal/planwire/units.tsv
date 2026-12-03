@@ -911,3 +911,5 @@ householdRmd.marketplaceCoverage.monthlyBenchmarkPremium	usd
 householdRmd.marketplaceCoverage.monthlyEnrollmentPremium	usd
 householdRmd.marketplaceCoverage.additionalAnnualMagi	usd
 budgetExpenseSchedule.bills[].occurrences[].amount	usd
+householdRmd.accounts[].beneficiary.throughYear	number
+rmd.beneficiary.throughYear	number

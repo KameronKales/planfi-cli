@@ -574,3 +574,24 @@ Use `invest accounts trade REQUEST.json` or the typed `post-brokerage-trade` ope
 The execution snapshot marks the traded symbol at its fill price and carries other symbols at their last saved values. Account-backed forecasts label this source `trade-estimate`. Supply a dated observed statement to measure actual performance. Set `reconcileTrades: true` on `save-investment-account` to check cash, lot IDs, symbols, acquisition dates, quantities and basis against the latest execution before recording the observed closing values. In the example the observed account closes at $1,093, with $733 cash and $360 stock. Its $93 investment gain since opening includes market movement and fees. Internal trades generate no deposit or withdrawal. Read `invest accounts history ID` to distinguish execution receipts from statements.
 
 Execution tracking currently supports whole-share US equities, USD fills, explicitly identified lots, and nonnegative commissions capped at sale proceeds. Fractional or short positions, corporate actions, dividend reinvestment, unsettled cash, foreign currency and tax adjustments including wash sales are outside this model. Existing statement-only accounts and what-if rebalancing continue to accept their original inputs.
+
+
+### Which table determines my traditional IRA distribution?
+
+For a living owner, enter the designation made on **each IRA**. On the development CLI, run this sample to see the January determination, the transfer into cash and the remaining IRA balance.
+
+```sh
+planfi --json ops forecast < examples/joint-life-rmd.json
+```
+
+In 2026 an owner born in 1951 turns 75. With $283,000 at the prior December 31, no growth, spending or other income and a sole beneficiary spouse turning 60, IRS Table II gives 28.3. January’s $10,000 distribution leaves $273,000 in the IRA and adds $10,000 to cash with zero federal tax. A spouse turning 64 gives 25.3 and $11,185.77. At age 65 the age difference is ten years and Table III gives 24.6 and $11,504.07.
+
+| What the owner knows about the account | Input |
+| --- | --- |
+| Spouse is the sole beneficiary | Set the account’s `ownerId` and enter `"beneficiary":{"designation":"sole_spouse","spouseId":"Spouse","spouseBirthDate":"1966-05-12"}`. Use distinct, consistent person IDs, including for modeled death events. |
+| Spouse shares the designation or someone else is the beneficiary | Enter `"beneficiary":{"designation":"not_sole_spouse"}`. This explicitly selects Table III. |
+| Designation unknown | Omit `beneficiary`. The report shows `unspecified` and uses Table III. |
+
+January’s `rmd.accounts[].determination` records the table, divisor, beneficiary assumption and `requiredGross` for each eligible owner account, including one that defers payment. Ages are the ages reached on each birthday **in the distribution calendar year**. Each January uses the previous December’s balance. The standalone `invest calculate rmd-projection` accepts the same `ownerId` and `beneficiary`. Its annual schedule shows `required_gross` in dollars to cents alongside the existing whole-dollar `rmd`. In Go set `planning.HouseholdIRA.Beneficiary` to a `planning.RMDBeneficiary` and inspect `RetirementAccountMonth.Determination`.
+
+**Year of change.** Marital status for the divisor is determined on January 1. The income-tax filing status alone does not establish it. If a sole spouse dies during the year, or the couple divorces and the designation stays in place, use that year as the inclusive `throughYear`. Subsequent years use Table III. If divorce and a beneficiary change both occur in the same year, Table III applies **that year**. Enter the previous year as the last eligible year, or use `not_sole_spouse` from the start of the projection. For a spouse death modeled in the plan use the same person ID and confirm the last eligible year. For a new marriage, a new spouse, or repeated changes, use separate projections with the appropriate January 1 designation and opening balances. Living-owner calculations stop being applicable on inheritance. Use the inherited-IRA calculator for beneficiary distribution rules. [IRS Publication 590-B, required distributions and Appendix B](https://www.irs.gov/publications/p590b) · [Joint and Last Survivor Table, 26 CFR §1.401(a)(9)-9(d)](https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol6/xhtml/CFR-2025-title26-vol6-sec1-401a9-9.html)

@@ -24,6 +24,15 @@ with tempfile.TemporaryDirectory() as directory:
         return json.loads(result.stdout)["result"]
 
     owl = json.loads((here / "owl/observed.json").read_text())
+    joint = json.loads((examples / "joint-life-rmd.json").read_text())
+    ira = joint["plan"]["householdRmd"]["accounts"][0]
+    for peer in owl["jointLife"]:
+        ira["beneficiary"]["spouseBirthDate"] = f"{2026-peer['age']}-05-12"
+        january = run("forecast", joint)[1]
+        determination = january["rmd"]["accounts"][0]["determination"]
+        assert determination["divisor"] == peer["divisor"]
+        assert determination["requiredGross"] == january["cash"] == usd(f"{peer['rmd']:.2f}")
+    print("PASS Owl 2026.11.19: three sole-spouse IRA age pairs, divisors, gross payments and cash")
     marketplace = json.loads((examples / "marketplace-household.json").read_text())
     conversion = marketplace["plan"]["householdRmd"]["conversions"].pop()
     for peer in owl["marketplace"]:

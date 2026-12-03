@@ -2,6 +2,211 @@
   "suite_version": 1,
   "groups": [
     {
+      "id": "living-owner-spouse-rmd-2026",
+      "kind": "statute",
+      "edition": "2026 distribution year, revised life tables effective 2022",
+      "scope": "United States, living owner of a traditional IRA; both spouses alive all year.",
+      "authority": [
+        "IRS Publication 590-B, sole beneficiary spouse more than ten years younger and Appendix B Tables II/III, https://www.irs.gov/publications/p590b",
+        "26 CFR 1.401(a)(9)-9(d), Joint and Last Survivor Table. https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol6/xhtml/CFR-2025-title26-vol6-sec1-401a9-9.html"
+      ],
+      "assumptions": "Owner turns 75, zero growth, no other income or spending, $283,000 on December 31 of 2025. IRS eligibility requires an account-specific designation. Owl 2026.11.19 assumes reciprocal sole-spouse designations.",
+      "units": "USD to cents, spouse and owner ages attained in the distribution year.",
+      "derivation": "Divide $283,000 by 28.3, 25.3 or 24.6. The deposit equals gross because incremental federal tax is zero. Subtract the gross distribution from the IRA. At 90/76 the controlling federal regulation lists 14.7 (the publication HTML prints 14.8); $147,000 / 14.7 = $10,000.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 75,
+          "retirementAge": 75,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "married_joint",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "accounts": [
+              {
+                "birthYear": 1951,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "283000.00"
+                },
+                "id": "owner-ira",
+                "ownerId": "Owner",
+                "beneficiary": {
+                  "designation": "sole_spouse",
+                  "spouseId": "Spouse",
+                  "spouseBirthDate": "1966-05-12"
+                }
+              }
+            ]
+          }
+        },
+        "months": 1
+      },
+      "cases": [
+        {
+          "id": "15-years-younger",
+          "changes": {
+            "/plan/householdRmd/accounts/0/beneficiary/spouseBirthDate": "1966-05-12"
+          },
+          "expected": {
+            "/1/rmd/accounts/0/determination": {
+              "divisor": 28.3,
+              "table": "II",
+              "beneficiaryAssumption": "sole_spouse",
+              "requiredGross": {
+                "amount": "10000.00"
+              }
+            },
+            "/1/rmd/accounts/0/accountBalance/amount": "273000.00",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/1/rmd/gross/amount": "10000.00",
+            "/1/cash/amount": "10000.00"
+          }
+        },
+        {
+          "id": "11-years-younger",
+          "changes": {
+            "/plan/householdRmd/accounts/0/beneficiary/spouseBirthDate": "1962-05-12"
+          },
+          "expected": {
+            "/1/rmd/accounts/0/determination": {
+              "divisor": 25.3,
+              "table": "II",
+              "beneficiaryAssumption": "sole_spouse",
+              "requiredGross": {
+                "amount": "11185.77"
+              }
+            },
+            "/1/rmd/accounts/0/accountBalance/amount": "271814.23",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/1/rmd/gross/amount": "11185.77",
+            "/1/cash/amount": "11185.77"
+          }
+        },
+        {
+          "id": "10-years-younger",
+          "changes": {
+            "/plan/householdRmd/accounts/0/beneficiary/spouseBirthDate": "1961-05-12"
+          },
+          "expected": {
+            "/1/rmd/accounts/0/determination": {
+              "divisor": 24.6,
+              "table": "III",
+              "beneficiaryAssumption": "sole_spouse",
+              "requiredGross": {
+                "amount": "11504.07"
+              }
+            },
+            "/1/rmd/accounts/0/accountBalance/amount": "271495.93",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/1/rmd/gross/amount": "11504.07",
+            "/1/cash/amount": "11504.07"
+          }
+        },
+        {
+          "id": "not-sole",
+          "changes": {
+            "/plan/householdRmd/accounts/0/beneficiary": {
+              "designation": "not_sole_spouse"
+            }
+          },
+          "expected": {
+            "/1/rmd/accounts/0/determination": {
+              "divisor": 24.6,
+              "table": "III",
+              "beneficiaryAssumption": "not_sole_spouse",
+              "requiredGross": {
+                "amount": "11504.07"
+              }
+            },
+            "/1/rmd/accounts/0/accountBalance/amount": "271495.93",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/1/rmd/gross/amount": "11504.07",
+            "/1/cash/amount": "11504.07"
+          }
+        },
+        {
+          "id": "unspecified",
+          "changes": {},
+          "expected": {
+            "/1/rmd/accounts/0/determination": {
+              "divisor": 24.6,
+              "table": "III",
+              "beneficiaryAssumption": "unspecified",
+              "requiredGross": {
+                "amount": "11504.07"
+              }
+            },
+            "/1/rmd/accounts/0/accountBalance/amount": "271495.93",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/1/rmd/gross/amount": "11504.07",
+            "/1/cash/amount": "11504.07"
+          },
+          "omit": [
+            "/plan/householdRmd/accounts/0/beneficiary"
+          ]
+        },
+        {
+          "id": "cfr-over-publication-90-76",
+          "changes": {
+            "/plan/age": 90,
+            "/plan/retirementAge": 90,
+            "/plan/householdRmd/accounts/0/birthYear": 1936,
+            "/plan/householdRmd/accounts/0/priorDecemberBalance/amount": "147000.00",
+            "/plan/householdRmd/accounts/0/beneficiary/spouseBirthDate": "1950-12-31"
+          },
+          "expected": {
+            "/1/rmd/accounts/0/determination": {
+              "table": "II",
+              "divisor": 14.7,
+              "requiredGross": {
+                "amount": "10000.00"
+              }
+            },
+            "/1/rmd/accounts/0/accountBalance/amount": "137000.00",
+            "/1/cash/amount": "10000.00"
+          }
+        }
+      ]
+    },
+    {
       "id": "household-marketplace-2026",
       "kind": "statute",
       "edition": "2026 federal PTC, 2025 HHS poverty guidelines",
