@@ -129,6 +129,24 @@ func TestRothPoolOwnerAndQualification(t *testing.T) {
 	}
 }
 
+func TestRothUsesSmallestGrossAcrossRoundedTaxes(t *testing.T) {
+	p := earlyRothPlan(t)
+	p.HouseholdRMD.RothContributionBasis[0].RemainingRegularContributions = planning.USDFromCents(0)
+	p.HouseholdRMD.RothAccounts[0].OpeningBalance = planning.USDFromCents(100)
+	p.HouseholdRMD.OtherOrdinaryIncome = planning.USDFromCents(5000000)
+	*p.DesiredAnnualSpend = planning.USDFromCents(48)
+	rows, err := planning.Forecast(t.Context(), p, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A 4-cent draw has zero rounded tax. A 5-cent draw costs two cents
+	// in separately rounded taxes, and a 6-cent draw funds the same 4 cents.
+	draw := rows[1].RMD.OrderedDraws[0]
+	if draw.Gross.Cents() != 4 || draw.Net.Cents() != 4 || draw.FederalTax.Cents() != 0 {
+		t.Fatal(draw)
+	}
+}
+
 func TestRothMonthEndBirthday(t *testing.T) {
 	p := earlyRothPlan(t)
 	cfg := p.HouseholdRMD
