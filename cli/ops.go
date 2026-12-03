@@ -57,6 +57,8 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   finish-bank-reconciliation   Record a zero-difference bank statement receipt.
   bank-reconciliations         Read completed receipts for one destination.
   bank-correction-history      Read confirmed changes to a bank posting.
+  merchant-rules          List saved merchant category rules and their revisions.
+  save-merchant-rule      Create, edit or disable a rule for future purchases.
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
   category-envelopes   Inspect funded purposes and unassigned household cash as of a date.
   move-category-funds Assign or move cash between categories without posting a bank transaction.
@@ -288,6 +290,18 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.BankReconciliations(ctx, q.Destination) })
+	case "save-merchant-rule":
+		var q planning.MerchantRule
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveMerchantRule(ctx, q) })
+	case "merchant-rules":
+		var q struct{}
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.MerchantRules(ctx) })
 	case "attribute-bank-posting":
 		var q planning.AttributeBankPostingRequest
 		if err := contractjson.Object(raw, &q); err != nil {
