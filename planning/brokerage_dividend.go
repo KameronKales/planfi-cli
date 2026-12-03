@@ -140,7 +140,6 @@ func applyBrokerageDividend(current InvestmentAccountDetail, d BrokerageDividend
 			return current, err
 		}
 		a.AsOf = d.Date
-		updateLotTerms(a.Holdings, d.Date)
 		a.Balance = KnownBalance(balance)
 		current, err = investmentDetail(a, current.Revision+1)
 		if err != nil {

@@ -432,6 +432,7 @@ docs/card-register.md
 examples/card-register.json
 examples/card-register-60.json
 examples/card-register-csv.json
+examples/card-finance-charges.json
 examples/benchmarks/actual/card-csv.cjs
 examples/benchmarks/actual/card-csv-observed.json
 cmd/planfi/card_register_test.go
@@ -482,7 +483,9 @@ cmd/planfi/mortgage_escrow_test.go
 examples/mortgage-escrow.py
 examples/benchmarks/gnucash/escrow-observed.json
 planning/brokerage_split.go
+cmd/planfi/brokerage_holding_test.go
 cmd/planfi/brokerage_split_test.go
+examples/run-brokerage-holding-period.py
 examples/run-brokerage-splits.py
 examples/benchmarks/gnucash/stock-splits.py
 examples/benchmarks/gnucash/splits-observed.json

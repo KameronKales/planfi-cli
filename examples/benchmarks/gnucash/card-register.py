@@ -44,7 +44,7 @@ def run(scratch, fixture):
         currency = book.get_table().lookup("CURRENCY", "USD")
         accounts = {}
         for name, kind in [("cash", gnc.ACCT_TYPE_BANK), ("card", gnc.ACCT_TYPE_CREDIT),
-                           ("groceries", gnc.ACCT_TYPE_EXPENSE), ("opening", gnc.ACCT_TYPE_EQUITY)]:
+                           ("groceries", gnc.ACCT_TYPE_EXPENSE), ("card-charges", gnc.ACCT_TYPE_EXPENSE), ("opening", gnc.ACCT_TYPE_EQUITY)]:
             account = gnc.Account(book)
             account.SetName(name)
             account.SetType(kind)
@@ -56,17 +56,21 @@ def run(scratch, fixture):
             if row[0] != "txn":
                 continue
             _, identifier, timestamp, value, name = row
-            counterpart = "cash" if identifier == "PAY1" else "groceries"
+            counterpart = "groceries"
+            if identifier == "PAY1":
+                counterpart = "cash"
+            elif identifier in {"I1", "F1", "S1"}:
+                counterpart = "card-charges"
             when = datetime.fromtimestamp(int(timestamp), timezone.utc)
             amount = Decimal(value)
             posting(book, currency, accounts, when, name, [("card", amount), (counterpart, -amount)])
         values = {}
-        for key in ("cash", "card", "groceries"):
+        for key in ("cash", "card", "groceries", "card-charges"):
             balance = accounts[key].GetBalance()
             values[key] = Decimal(balance.num()) / balance.denom()
         values["netAssets"] = values["cash"] + values["card"]
         return {key: f"{value:.2f}" for key, value in values.items()}
 
 with TemporaryDirectory() as tmp:
-    observations = {name: run(Path(tmp), name) for name in ("card-register", "card-register-60")}
+    observations = {name: run(Path(tmp), name) for name in ("card-register", "card-register-60", "card-finance-charges")}
 print(json.dumps(observations, indent=2))

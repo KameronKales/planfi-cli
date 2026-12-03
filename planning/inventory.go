@@ -14,6 +14,7 @@ import (
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
@@ -25,7 +26,7 @@ type InvestmentHolding struct {
 	Value               USD                               `json:"value"`
 	AssetClass          RebalancingHoldingsAssetClassKind `json:"assetClass,omitempty"`
 	CostBasis           *USD                              `json:"costBasis,omitempty"`
-	Term                string                            `json:"term,omitempty"`
+	Term                string                            `json:"term,omitempty"` // Derived for ordinary tracked purchase lots; supplied for statement-only securities.
 	RecentPurchaseDates []string                          `json:"recentPurchaseDates,omitempty"`
 }
 
@@ -152,6 +153,8 @@ func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDet
 			return result, contractjson.At("asOf", errors.New("supply the statement date as YYYY-MM-DD"))
 		}
 	}
+	// Keep the caller's statement intact when refreshing dated purchase lots.
+	result.Account.Holdings = slices.Clone(a.Holdings)
 	seenLots := map[string]bool{}
 	for i, h := range a.Holdings {
 		if !inventoryLabel(h.Name) {
@@ -168,6 +171,7 @@ func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDet
 				return result, atItem("holdings", i, contractjson.At("lot", errors.New("duplicate brokerage lot ID")))
 			}
 			seenLots[h.Lot.ID] = true
+			result.Account.Holdings[i].Term = specialist.HoldingTerm(h.Lot.Acquired, a.AsOf)
 		}
 		if err := validateStatementLot(h); err != nil {
 			return result, atItem("holdings", i, err)
