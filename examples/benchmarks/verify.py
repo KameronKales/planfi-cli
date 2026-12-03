@@ -5,6 +5,7 @@ import runpy
 import json
 from pathlib import Path
 from decimal import Decimal
+from math import isclose
 import subprocess
 import tempfile
 
@@ -701,3 +702,37 @@ for case, peer_case in [("standard", "standard"), ("extra", "prepaid")]:
     assert Decimal("10000") - Decimal(first["firstMonthCash"]) == Decimal(observed["openingInstallment"])
     assert first["premium"][0] == observed["mortgageInsurance"]
 print("PASS mortgage-js 0.1.2 and Calculator.net first-payment controls, HPA original-schedule termination")
+
+native_rows = (here / "portfolio-performance/observed.jsonl").read_text().splitlines()
+observed = {trial["case"]: trial for trial in map(json.loads, native_rows)}
+sample = runpy.run_path(str(examples / "portfolio-benchmark.py"))["exercise"](binary)
+for row in sample["feeComparison"]:
+    peer = observed[f"fee-{100 * row['fee']}"]
+    assert isclose(row["householdPercent"], 100 * peer["householdReturn"], abs_tol=1e-10)
+    assert isclose(row["priceIndexPercent"], 100 * peer["benchmarkReturn"], abs_tol=1e-10)
+    assert isclose(row["differenceToPriceIndexPoints"], peer["differencePoints"], abs_tol=1e-10)
+for row in sample["contributionComparison"]:
+    peer = observed[f"midyear-{row['depositUSD']}"]
+    assert isclose(peer["householdReturn"], -.01, abs_tol=1e-10)
+    assert isclose(peer["benchmarkReturn"], -.01, abs_tol=1e-10)
+    assert isclose(row["activeReturnPoints"], peer["differencePoints"], abs_tol=1e-10)
+
+cases_dir = examples / "financial-cases"
+groups = json.loads((cases_dir / "planning-conformance.json").read_text())["groups"]
+income_group = next(g for g in groups if g["id"] == "portfolio-benchmark-reinvested-income")
+check_case = runpy.run_path(str(cases_dir / "check_conformance.py"))["check"]
+for name, peer_name, difference in [
+    ("price-only-context", "dividend-price-index", "differenceToPriceIndexPoints"),
+    ("matched-total-return", "dividend-reinvested-index", "activeReturnPoints"),
+]:
+    trial = deepcopy(next(c for c in income_group["cases"] if c["id"] == name))
+    peer = observed[peer_name]
+    trial["expected"] = {
+        "/household/timeWeightedReturn": peer["householdReturn"],
+        "/benchmark/return": peer["benchmarkReturn"],
+        f"/benchmark/{difference}": peer["differencePoints"],
+    }
+    with tempfile.TemporaryDirectory() as directory:
+        failures = check_case(binary, Path(directory), income_group, trial)
+        assert not failures, failures
+print("PASS Portfolio Performance 0.90.0: six actual fee, dividend-basis and cash-flow comparisons")

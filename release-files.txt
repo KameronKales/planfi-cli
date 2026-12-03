@@ -640,3 +640,9 @@ examples/mortgage-insurance.json
 examples/run-mortgage-insurance.py
 examples/benchmarks/mortgagejs/pmi-observed.json
 examples/benchmarks/mortgagejs/pmi-observe.cjs
+planning/portfolio_benchmark.go
+planning/portfolio_benchmark_test.go
+examples/portfolio-benchmark.py
+cmd/planfi/portfolio_benchmark_test.go
+examples/benchmarks/portfolio-performance/PortfolioBenchmarkPeer.java
+examples/benchmarks/portfolio-performance/observed.jsonl

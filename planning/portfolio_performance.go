@@ -137,9 +137,10 @@ func writeInvestmentFlow(tx household.Writer, f InvestmentFlow) error {
 
 // PortfolioPerformanceRequest selects account IDs and the opening and ending closing dates.
 type PortfolioPerformanceRequest struct {
-	AccountIDs []string `json:"accountIds"`
-	From       string   `json:"from"`
-	Through    string   `json:"through"`
+	Benchmark  *PortfolioBenchmark `json:"benchmark,omitempty"`
+	AccountIDs []string            `json:"accountIds"`
+	From       string              `json:"from"`
+	Through    string              `json:"through"`
 }
 
 // InvestmentPerformance expresses cash movements and gain in USD and the cumulative time-weighted and annualized ACT/365 money-weighted returns as decimals.
@@ -164,6 +165,7 @@ type AccountPerformance struct {
 
 // PortfolioPerformanceResult retains the dated underlying flows, including internal transfers.
 type PortfolioPerformanceResult struct {
+	Benchmark *BenchmarkComparison  `json:"benchmark,omitempty"`
 	From      string                `json:"from"`
 	Through   string                `json:"through"`
 	Timing    string                `json:"timing"`
@@ -201,6 +203,10 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 	}
 	if _, err := performanceDate(q.Through); err != nil || q.Through <= q.From {
 		return PortfolioPerformanceResult{}, contractjson.At("through", errors.New("supply a closing date after from"))
+	}
+	benchmark, err := compareBenchmarkLevels(q)
+	if err != nil {
+		return PortfolioPerformanceResult{}, contractjson.At("benchmark", err)
 	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (PortfolioPerformanceResult, error) {
 		r := PortfolioPerformanceResult{From: q.From, Through: q.Through, Timing: "Statement closes; deposits and transfers at opening, external withdrawals at close. Includes recorded flows in (from, through]. Personal return is annualized on actual days divided by 365, with deposits paid in and withdrawals received.", Flows: []InvestmentFlow{}, Accounts: []AccountPerformance{}}
@@ -274,6 +280,12 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 				return r, err
 			}
 			r.Accounts = append(r.Accounts, AccountPerformance{id, item})
+		}
+		if benchmark != nil {
+			if err := benchmark.compareHousehold(r.Household); err != nil {
+				return r, err
+			}
+			r.Benchmark = benchmark
 		}
 		return r, nil
 	})

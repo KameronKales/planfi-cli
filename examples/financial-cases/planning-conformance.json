@@ -17734,6 +17734,233 @@
           }
         }
       ]
+    },
+    {
+      "id": "portfolio-benchmark-reinvested-income",
+      "kind": "model_assumption",
+      "edition": "January 2026 statement close comparison, USD",
+      "scope": "An observed household total-return balance is compared to a user-selected price or reinvested-return index on the same dates.",
+      "authority": [
+        "Portfolio Performance, benchmarking and daily time-weighted returns: https://help.portfolio-performance.info/en/how-to/benchmarking/",
+        "CFA Institute benchmark guidance distinguishes total-return indices with reinvestment from price-only series: https://www.gipsstandards.org/wp-content/uploads/2023/08/gs_benchmarks_firms.pdf"
+      ],
+      "assumptions": "Household buys one share at $100 and retains a $2 dividend. The share closes at $98. No external flows, fees or changes in foreign exchange rates.",
+      "units": "Index points; decimal cumulative rates; benchmark differences in percentage points.",
+      "derivation": "Ending assets are $98 of stock and $2 cash. $100/$100−1=0%. The price-only index declines by 2%, which provides +2 points of price comparison. A reinvested benchmark ending at 100 has 0% return; the household keeps pace.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "juniper",
+              "name": "Juniper brokerage",
+              "institution": "Example Broker",
+              "owners": [
+                "Avery"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-01-02",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "juniper",
+            "revision": 1,
+            "trade": {
+              "id": "buy-1",
+              "date": "2026-01-05",
+              "side": "buy",
+              "symbol": "DEMO",
+              "shares": 1,
+              "price": {
+                "currency": "USD",
+                "amount": "100.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-dividend",
+          "input": {
+            "account": "juniper",
+            "revision": 2,
+            "dividend": {
+              "id": "distribution-1",
+              "date": "2026-01-20",
+              "symbol": "DEMO",
+              "amount": {
+                "currency": "USD",
+                "amount": "2.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "juniper",
+              "name": "Juniper brokerage",
+              "institution": "Example Broker",
+              "owners": [
+                "Avery"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "2.00"
+                  }
+                },
+                {
+                  "name": "DEMO",
+                  "symbol": "DEMO",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "98.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "lot": {
+                    "id": "buy-1",
+                    "acquired": "2026-01-05",
+                    "shares": 1
+                  }
+                }
+              ]
+            },
+            "revision": 3,
+            "reconcileTrades": true
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "input": {
+        "accountIds": [
+          "juniper"
+        ],
+        "from": "2026-01-02",
+        "through": "2026-01-31",
+        "benchmark": {
+          "name": "Synthetic index",
+          "source": "Household levels",
+          "currency": "USD",
+          "basis": "price",
+          "observations": [
+            {
+              "date": "2026-01-02",
+              "level": 100
+            },
+            {
+              "date": "2026-01-31",
+              "level": 98
+            }
+          ]
+        }
+      },
+      "cases": [
+        {
+          "id": "price-only-context",
+          "changes": {},
+          "expected": {
+            "/household/recordedDividendIncome": {
+              "currency": "USD",
+              "amount": "2.00"
+            },
+            "/household/timeWeightedReturn": 0,
+            "/benchmark/return": -0.02,
+            "/benchmark/differenceToPriceIndexPoints": 2
+          }
+        },
+        {
+          "id": "matched-total-return",
+          "changes": {
+            "/benchmark/basis": "total_return",
+            "/benchmark/observations/1/level": 100
+          },
+          "expected": {
+            "/benchmark/activeReturnPoints": 0,
+            "/benchmark/return": 0,
+            "/household/timeWeightedReturn": 0
+          }
+        },
+        {
+          "id": "behind-total-return",
+          "changes": {
+            "/benchmark/basis": "total_return",
+            "/benchmark/observations/1/level": 105
+          },
+          "expected": {
+            "/benchmark/activeReturnPoints": -5,
+            "/benchmark/return": 0.05,
+            "/household/timeWeightedReturn": 0
+          }
+        },
+        {
+          "id": "no-previous-close-fill",
+          "changes": {
+            "/benchmark/observations/1/date": "2026-01-30"
+          },
+          "expected": {
+            "/household/timeWeightedReturn": 0,
+            "/benchmark/missingDates": [
+              "2026-01-31"
+            ],
+            "/benchmark/opening/level": 100
+          }
+        },
+        {
+          "id": "missing-account-close",
+          "changes": {
+            "/through": "2026-02-01",
+            "/benchmark/observations/1/date": "2026-02-01"
+          },
+          "expected": {
+            "/benchmark/return": -0.02,
+            "/benchmark/householdUnavailable": "supply known closing valuations for every selected account on both requested dates"
+          }
+        }
+      ]
     }
   ]
 }
