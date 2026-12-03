@@ -1,0 +1,131 @@
+{
+  "statement": {
+    "bankId": "110",
+    "accountId": "0001",
+    "destination": "checking",
+    "csvMapping": {
+      "currency": "USD",
+      "dateFormat": "YYYY-MM-DD",
+      "dateColumn": "Date",
+      "payeeColumn": "Merchant",
+      "referenceColumn": "Reference",
+      "amountColumn": "Amount"
+    },
+    "statement": "Date,Merchant,Amount,Reference\n2026-01-15,Grocer,-600.00,A\n2026-02-02,Grocer,-500.00,B\n2026-02-24,Grocer refund,50.00,C\n2026-02-26,Roof repair,-1000.00,D\n",
+    "allocations": {
+      "A": [
+        {
+          "category": "groceries",
+          "amount": {
+            "currency": "USD",
+            "amount": "600.00"
+          }
+        }
+      ],
+      "B": [
+        {
+          "category": "groceries",
+          "amount": {
+            "currency": "USD",
+            "amount": "500.00"
+          }
+        }
+      ],
+      "C": [
+        {
+          "category": "groceries",
+          "amount": {
+            "currency": "USD",
+            "amount": "50.00"
+          }
+        }
+      ],
+      "D": [
+        {
+          "category": "one-time",
+          "amount": {
+            "currency": "USD",
+            "amount": "1000.00"
+          }
+        }
+      ]
+    }
+  },
+  "closes": [
+    {
+      "destination": "checking",
+      "date": "2026-01-31",
+      "bankClose": {
+        "currency": "USD",
+        "amount": "2400.00"
+      },
+      "opening": {
+        "date": "2026-01-01",
+        "amount": {
+          "currency": "USD",
+          "amount": "3000.00"
+        }
+      }
+    },
+    {
+      "destination": "checking",
+      "date": "2026-02-28",
+      "bankClose": {
+        "currency": "USD",
+        "amount": "950.00"
+      }
+    },
+    {
+      "destination": "checking",
+      "date": "2026-03-31",
+      "bankClose": {
+        "currency": "USD",
+        "amount": "950.00"
+      }
+    }
+  ],
+  "query": {
+    "firstMonth": "2026-01",
+    "lastMonth": "2026-02",
+    "destinations": [
+      "checking"
+    ],
+    "categories": [
+      "groceries"
+    ]
+  },
+  "plan": {
+    "age": 65,
+    "retirementAge": 65,
+    "years": 1,
+    "lifeExpectancy": 90,
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "10000.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualAppreciationRate": 0
+    },
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualAppreciationRate": 0
+    }
+  }
+}

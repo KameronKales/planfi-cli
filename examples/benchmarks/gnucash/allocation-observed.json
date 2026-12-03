@@ -1,0 +1,71 @@
+{
+  "0": [
+    {
+      "brokerageCash": 10000,
+      "stockMarketValue": 0,
+      "brokerage": 10000,
+      "checking": 1700,
+      "household": 11700
+    },
+    {
+      "brokerageCash": 10000,
+      "stockMarketValue": 0,
+      "brokerage": 10000,
+      "checking": 1700,
+      "household": 11700
+    },
+    {
+      "brokerageCash": 10000,
+      "stockMarketValue": 0,
+      "brokerage": 10000,
+      "checking": 1700,
+      "household": 11700
+    }
+  ],
+  "60": [
+    {
+      "brokerageCash": 4000,
+      "stockMarketValue": 6000,
+      "brokerage": 10000,
+      "checking": 1700,
+      "household": 11700
+    },
+    {
+      "brokerageCash": 4000,
+      "stockMarketValue": 6600,
+      "brokerage": 10600,
+      "checking": 1700,
+      "household": 12300
+    },
+    {
+      "brokerageCash": 4000,
+      "stockMarketValue": 7260,
+      "brokerage": 11260,
+      "checking": 1700,
+      "household": 12960
+    }
+  ],
+  "100": [
+    {
+      "brokerageCash": 0,
+      "stockMarketValue": 10000,
+      "brokerage": 10000,
+      "checking": 1700,
+      "household": 11700
+    },
+    {
+      "brokerageCash": 0,
+      "stockMarketValue": 11000,
+      "brokerage": 11000,
+      "checking": 1700,
+      "household": 12700
+    },
+    {
+      "brokerageCash": 0,
+      "stockMarketValue": 12100,
+      "brokerage": 12100,
+      "checking": 1700,
+      "household": 13800
+    }
+  ]
+}

@@ -800,6 +800,8 @@ stocks.initialValue	usd
 stocks.monthlyContribution	usd
 stocks.scaleBackAfterYears	number
 stocks.scaleBackMonthlyContribution	usd
+stocks.settledCash.annualReturn	number
+stocks.settledCash.openingBalance	usd
 strTaxLoophole.anyOtherIndividualMaxHours	number
 strTaxLoophole.averageStayNights	number
 strTaxLoophole.firstYearLoss	usd

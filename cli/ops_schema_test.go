@@ -173,6 +173,7 @@ func TestOperationContracts(t *testing.T) {
 	bankRows := spending["postings"].([]any)
 	posted := bankRows[1].(object)
 	run("attribute-bank-posting", object{"destination": posted["destination"], "fitId": posted["fitId"], "revision": posted["revision"], "allocations": []object{{"category": "groceries", "amount": object{"currency": "USD", "amount": "75.50"}}}})
+	run("retirement-spending-baseline", object{"firstMonth": "2024-01", "lastMonth": "2024-01", "destinations": []string{"checking"}, "categories": []string{"groceries"}})
 	run("save-lender-loan", object{"id": "term-loan", "date": "2024-01-01", "principal": usd, "openingEscrow": usd})
 	updated := run("category-spending", object{"month": "2024-01"}).(object)["postings"].([]any)[1].(object)
 	run("record-loan-payment", object{"fitId": updated["fitId"], "destination": updated["destination"], "revision": updated["revision"], "loanId": "term-loan", "principal": object{"currency": "USD", "amount": "70.00"}, "interest": object{"currency": "USD", "amount": "5.50"}})

@@ -39,7 +39,7 @@ const accountUsage = `Usage: planfi invest accounts COMMAND
   flow [REQUEST.json|-]        Record a deposit, withdrawal or transfer.
   performance [REQUEST.json|-] Measure growth, cumulative time-weighted and annualized personal returns.
   rebalance [REQUEST.json|-]   Preview target allocation and trades from selected account holdings.
-  forecast [REQUEST.json|-]    Project selected brokerage, IRA, pretax 401(k), or HSA balances in a saved scenario.
+  forecast [REQUEST.json|-]    Project selected brokerage, IRA, pretax 401(k), or HSA balances. Set brokerageAllocation.cashAnnualReturn to separate settled cash.
 
 For example, run planfi invest accounts list --owner Finch or
 planfi invest accounts show "Former employer plan". Use --json before invest for app output.

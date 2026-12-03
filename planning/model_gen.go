@@ -2411,8 +2411,14 @@ type Stocks struct {
 	IndividualHoldings           []Holding           `json:"individualHoldings,omitzero"`
 	AnnualReturns                []float64           `json:"annualReturns,omitzero"`
 	AnnualFee                    *float64            `json:"annualFee,omitempty"`
+	SettledCash                  *StocksSettledCash  `json:"settledCash,omitempty"`
 	Statement                    *BrokerageStatement `json:"statement,omitempty"`
 	BudgetTransferAsOf           *string             `json:"budgetTransferAsOf,omitempty"`
+}
+
+type StocksSettledCash struct {
+	OpeningBalance USD     `json:"openingBalance"`
+	AnnualReturn   float64 `json:"annualReturn"`
 }
 
 type StudentLoans struct {

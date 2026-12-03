@@ -8577,6 +8577,14 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 	}, float64(0))
 	_ = v_openingStockDeposits
 	set(v_stockValues, float64(0), add(add(readProperty(readProperty(v_input, "stocks"), "initialValue"), v_individualHoldingsValue), v_openingStockDeposits))
+	openingBrokerage := number(get(v_stockValues, float64(0)))
+	settled := get(get(v_input, "stocks"), "settledCash")
+	var brokerageCash []float64
+	var cash projection.BrokerageCash
+	if truth(settled) {
+		brokerageCash = make([]float64, len(requiredSpending))
+		cash = projection.BrokerageCash{Balance: number(get(settled, "openingBalance")), AnnualReturn: number(get(settled, "annualReturn"))}
+	}
 	var v_moveTaxAfterStocks value = float64(0)
 	_ = v_moveTaxAfterStocks
 	if truth(readProperty(v_input, "multiStatePartYearTax")) {
@@ -8591,6 +8599,10 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 	}
 	purchases := argument(arguments, 6).(*projection.Purchases)
 	set(v_stockValues, float64(0), purchases.Close(0, number(get(v_stockValues, float64(0)))))
+	if brokerageCash != nil {
+		cash.Settle(openingBrokerage, number(get(v_stockValues, float64(0))))
+		brokerageCash[0] = cash.Balance
+	}
 	var v_isFamilyMode value = call(ctx.household_calculations_usesFamilyPlanning, v_input)
 	_ = v_isFamilyMode
 	var v_retirementAge value = func() value {
@@ -8750,7 +8762,15 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 			_ = v_withdrawalStatus
 			var v_beforeGrowth value = v_value
 			_ = v_beforeGrowth
-			v_value = mul(v_value, rates.Growth(number(v_intervalStart), number(v_monthsInPeriod)/12))
+			duration := number(v_monthsInPeriod) / 12
+			factor := rates.Growth(number(v_intervalStart), duration)
+			if brokerageCash != nil {
+				cash.Settle(number(get(v_stockValues, sub(v_i, float64(1)))), number(v_value))
+				v_value = cash.Grow(number(v_value), factor, duration)
+			} else {
+				v_value = mul(v_value, factor)
+			}
+			afterGrowth := number(v_value)
 			set(v_investmentGrowth, v_i, sub(v_value, v_beforeGrowth))
 			var v_moveSavings value = call(ctx.shared_model_getRelocationAnnualSavings, v_input, v_intervalAge, v_retirementAge)
 			_ = v_moveSavings
@@ -8940,9 +8960,13 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 			v_value = add(v_value, readProperty(v_mortgageDeposits, v_i))
 			set(v_retirementCashNeeds, v_i, method(builtin("Math"), "min", v_periodWithdrawal, method(builtin("Math"), "max", float64(0), (-number(v_value)))))
 			set(v_stockValues, v_i, method(builtin("Math"), "max", float64(0), v_value))
+			if brokerageCash != nil {
+				cash.Settle(afterGrowth, number(get(v_stockValues, v_i)))
+				brokerageCash[int(number(v_i))] = cash.Balance
+			}
 		}
 	}
-	return objectOf(entry{"stockValues", v_stockValues}, entry{"ownerRelease", ownerRelease}, entry{"requiredSpending", requiredSpending}, entry{"careFunding", care}, entry{"iraMonths", iraMonths}, entry{"benefitMonths", benefitMonths}, entry{"policyGaps", policyGaps}, entry{"retiredShares", retiredShares}, entry{"retirementCashNeeds", v_retirementCashNeeds}, entry{"moveTaxAfterStocks", v_moveTaxAfterStocks}, entry{"investmentGrowth", v_investmentGrowth}, entry{"recurringInvestmentDeposits", v_recurringInvestmentDeposits}, entry{"debtPaymentRollover", v_debtPaymentRollover}, entry{"debtExtraPayments", v_debtExtraPayments})
+	return objectOf(entry{"brokerageCash", brokerageCash}, entry{"stockValues", v_stockValues}, entry{"ownerRelease", ownerRelease}, entry{"requiredSpending", requiredSpending}, entry{"careFunding", care}, entry{"iraMonths", iraMonths}, entry{"benefitMonths", benefitMonths}, entry{"policyGaps", policyGaps}, entry{"retiredShares", retiredShares}, entry{"retirementCashNeeds", v_retirementCashNeeds}, entry{"moveTaxAfterStocks", v_moveTaxAfterStocks}, entry{"investmentGrowth", v_investmentGrowth}, entry{"recurringInvestmentDeposits", v_recurringInvestmentDeposits}, entry{"debtPaymentRollover", v_debtPaymentRollover}, entry{"debtExtraPayments", v_debtExtraPayments})
 }
 
 // src/lib/speculative-investment.ts — investmentExitYear
@@ -11946,6 +11970,7 @@ func (ctx *evaluation) projectNetWorth(ordered *orderedProjection, observed []fl
 			_ = _unpack117
 			var v_stockValues value = get(_unpack117, "stockValues")
 			_ = v_stockValues
+			brokerageCash := get(_unpack117, "brokerageCash").([]float64)
 			requiredSpending := get(_unpack117, "requiredSpending").([]float64)
 			care := get(_unpack117, "careFunding").([]projection.CareFunding)
 			iraMonths := get(_unpack117, "iraMonths").([]iraMonth)
@@ -12932,7 +12957,14 @@ func (ctx *evaluation) projectNetWorth(ordered *orderedProjection, observed []fl
 					_ = v_yearsToRetirement
 					var v_portfolioRowAllocation value = call(ctx.portfolio_strategy_resolvePortfolioAllocationForRow, v_input, v_yearsToRetirement)
 					_ = v_portfolioRowAllocation
-					var v_futureValue value = mul(v_stockValue, rates.Growth(number(v_elapsedYears), number(v_yearsToRetirement)))
+					futureFactor := rates.Growth(number(v_elapsedYears), number(v_yearsToRetirement))
+					var v_futureValue value = mul(v_stockValue, futureFactor)
+					cashAtBrokerage := 0.0
+					if brokerageCash != nil {
+						cashAtBrokerage = brokerageCash[int(number(v_i))]
+						futureCash := projection.BrokerageCash{Balance: cashAtBrokerage, AnnualReturn: number(get(get(get(v_input, "stocks"), "settledCash"), "annualReturn"))}
+						v_futureValue = futureCash.Grow(number(v_stockValue), futureFactor, number(v_yearsToRetirement))
+					}
 					_ = v_futureValue
 					var v_swrDivisor value = div(float64(1), readProperty(v_input, "safeWithdrawalRate"))
 					_ = v_swrDivisor
@@ -13052,7 +13084,7 @@ func (ctx *evaluation) projectNetWorth(ordered *orderedProjection, observed []fl
 						if (monthlyOutput || number(v_month) == 0) && truth(and(v_includeBacktesting, func() value { return v_isFireAchieved })) {
 							return call(ctx.shared_model_calculateBacktestingForRow, method(builtin("Math"), "max", float64(0), sub(add(v_stockValue, v_cashValue), v_debtBalance)), v_input, v_age, equal(method(builtin("Math"), "floor", v_age), v_effectiveRetirementAge), v_year, func() value {
 								if truth(greater(add(v_stockValue, v_cashValue), float64(0))) {
-									return div(v_cashValue, add(v_stockValue, v_cashValue))
+									return div(add(v_cashValue, cashAtBrokerage), add(v_stockValue, v_cashValue))
 								}
 								return float64(0)
 							}(), readProperty(v_portfolioRowAllocation, "equityAllocation"), readProperty(v_portfolioRowAllocation, "annualFee"), futureBills)
@@ -13079,6 +13111,9 @@ func (ctx *evaluation) projectNetWorth(ordered *orderedProjection, observed []fl
 						}
 						return undefined
 					}()}, spread{v_familyPlanningFields})
+					if brokerageCash != nil {
+						set(get(row, "_num"), "brokerageCash", brokerageCash[int(number(v_i))])
+					}
 					if hasRestrictedEscrow {
 						set(get(row, "_num"), "restrictedEscrow", restrictedEscrow)
 					}

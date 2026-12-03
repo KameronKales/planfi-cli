@@ -136,6 +136,14 @@ The pinned RetireGolden engine (2e0955c0, `rothBasis.ts`) prices $6,000 of all-e
 
 The annual Roth fixture compares $100, $40 and $0 of December conversion principal against an earlier $100 withdrawal. Publication 590-B chapter 2 and Form 8606 Part III give the ordering. The 10% additional tax totals $10 on each unexcepted distribution, including recapture under Form 5329. The executable checks monthly cash, account credit and prefix agreement; PSL Tax-Calculator 6.8.5 separately checks federal tax and AGI using the resulting annual taxable income and additional tax. PSL does not allocate the owner's basis. [IRS ordering rules](https://www.irs.gov/publications/p590b#en_US_2025_publink100089892)
 
+### Brokerage cash allocation
+
+GnuCash 5.10 marked synthetic brokerage books at $100, $110 and $121 per share, with no trading after the initial purchase. Each book also held $1,700 in a separate checking account. The native price database revalued 0, 60 and 100 shares. At the first close the three brokerage totals were $10,000, $10,600 and $11,000. The mixed portfolio reached $11,260 at the second close. The calculation uses GnuCash historical quote valuations to check the equivalent PlanFi growth assumptions. With GnuCash’s Python bindings installed, run `python3 gnucash/brokerage-allocation.py` from this directory to reproduce `gnucash/allocation-observed.json`.
+
+### Historical spending in a retirement estimate
+
+Actual Budget 26.12.0 reports $600 and $450 net grocery spending in January and February and $950 closing cash after a $1,000 roof repair. Run `node actual/retirement-spending.cjs` from this directory with the pinned package installed or via `ACTUAL_API`. The source-backed PlanFi household instruction annualizes the selected complete calendar months. The package checks Actual's observed ledger amounts and tests the $6,300 annual assumption separately. [Actual Crossover Point](https://actualbudget.org/docs/reports/#crossover-point)
+
 ### In-kind brokerage deliveries
 
 The GnuCash 5.10 ledger moves shares between two securities accounts by posting paired balances at the original allocated basis. GnuCash independently verifies balanced transactions and values each remaining position at the common market quote. `gnucash/lot-transfer.py` reproduces `gnucash/lot-transfer-observed.json` with the native Python bindings. In the fractional case, 1.111111 of 3.333333 shares carry $33.67 of the original $101.01 basis, leaving $67.34. Both accounts retain their cash and the household recognizes zero gain on the move. This is an accounting comparison with specified U.S. basis allocation, rather than an independent tax engine deciding the basis.
