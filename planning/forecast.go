@@ -301,7 +301,8 @@ type forecastReportRow struct {
 			}
 		}
 	} `json:"rmdOrderedDraws"`
-	Benefits     []rawBenefitAccount `json:"benefitAccounts"`
+	Benefits     []rawBenefitAccount      `json:"benefitAccounts"`
+	HSARoom      []rawHSAContributionRoom `json:"hsaContributionRoom"`
 	RothAccounts []struct {
 		ID                string
 		Balance, Credited float64
@@ -371,7 +372,7 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 		return MonthBalance{}, err
 	}
 	if len(row.Benefits) > 0 {
-		result.Benefits, err = decodeBenefitFunding(row.Benefits)
+		result.Benefits, err = decodeBenefitFunding(row.Benefits, row.HSARoom)
 		if err != nil {
 			return MonthBalance{}, err
 		}

@@ -1,0 +1,80 @@
+{
+  "query": {
+    "date": "2026-01-01",
+    "throughDate": "2026-01-31",
+    "reserveFloor": {
+      "currency": "USD",
+      "amount": "1000.00"
+    },
+    "shareBps": 5000,
+    "accountId": "broker"
+  },
+  "opening": {
+    "date": "2026-01-01",
+    "amount": {
+      "currency": "USD",
+      "amount": "2500.00"
+    }
+  },
+  "bill": {
+    "entry": {
+      "id": "rent-bill",
+      "name": "Rent",
+      "kind": "expense",
+      "frequency": "once",
+      "startDate": "2026-01-05",
+      "category": "rent",
+      "amount": {
+        "currency": "USD",
+        "amount": "1100.00"
+      }
+    }
+  },
+  "account": {
+    "account": {
+      "id": "broker",
+      "name": "Joint brokerage",
+      "owners": [
+        "alex",
+        "sam"
+      ],
+      "institution": "Example Custodian",
+      "kind": "brokerage",
+      "asOf": "2026-01-01",
+      "balance": {
+        "status": "known",
+        "value": {
+          "currency": "USD",
+          "amount": "100.00"
+        }
+      }
+    }
+  },
+  "roof": {
+    "id": "roof",
+    "date": "2026-01-01",
+    "to": "roof",
+    "amount": {
+      "currency": "USD",
+      "amount": "200.00"
+    }
+  },
+  "rent": {
+    "id": "rent",
+    "date": "2026-01-01",
+    "to": "rent",
+    "amount": {
+      "currency": "USD",
+      "amount": "1100.00"
+    }
+  },
+  "school": {
+    "id": "school",
+    "date": "2026-01-20",
+    "to": "school",
+    "amount": {
+      "currency": "USD",
+      "amount": "350.00"
+    }
+  }
+}

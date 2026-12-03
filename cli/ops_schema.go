@@ -62,10 +62,12 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.RecordLoanPaymentRequest, planning.AttributedBankPosting]("record-loan-payment", "Apply reviewed principal and interest to an existing bank debit.", "write"),
 	operation[planning.LoanRegisterRequest, planning.LoanRegisterReport]("loan-register", "Inspect dated payments, outstanding principal and cash less this loan.", "read"),
 	operation[planning.AttributeBankPostingRequest, planning.AttributedBankPosting]("attribute-bank-posting", "Replace category allocations for an observed purchase or refund at its current revision.", "write"),
+	operation[planning.EnvelopeTargetRequest, planning.EnvelopeTargetQuote]("quote-envelope-target", "Quote monthly assignments from available cash to a category before a dated target.", "read"),
 	operation[planning.SaveCategorySpendingTargetRequest, planning.CategorySpendingPlanReport]("save-category-spending-target", "Set or clear a monthly category spending target without assigning cash.", "write"),
 	operation[planning.CategorySpendingPlanRequest, planning.CategorySpendingPlanReport]("category-spending-plan", "Compare a monthly target with posted net spending and its month-end funded balance.", "read"),
 	operation[planning.EnvelopeRequest, planning.EnvelopeReport]("category-envelopes", "Read household cash, unassigned cash and category balances as of a date.", "read"),
 	operation[planning.CategoryMove, planning.EnvelopeReport]("move-category-funds", "Assign available cash, release it or move it between categories without a bank posting.", "write"),
+	operation[planning.InvestableSurplusRequest, planning.InvestableSurplusResult]("investable-surplus", "Quote a share of unassigned cash above the household reserve through a chosen date for a named brokerage.", "read"),
 	operation[planning.RetirementSpendingBaselineRequest, planning.RetirementSpendingBaselineResult]("retirement-spending-baseline", "Estimate annual retirement spending from named categories and reconciled bank accounts across complete months.", "read"),
 	operation[planning.CategorySpendingRequest, planning.CategorySpendingReport]("category-spending", "Reconcile posted purchases, refunds and net spending by category for one month.", "read"),
 	operation[struct{}, []planning.BankTransfer]("bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
@@ -76,6 +78,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.PostBrokerageInterestRequest, planning.InvestmentAccountDetail]("post-brokerage-interest", "Credit an actual positive USD bank-sweep interest payment to a taxable brokerage.", "write"),
 	operation[planning.PostBrokerageSplitRequest, planning.InvestmentAccountDetail]("post-brokerage-split", "Apply a same-security split to all open lots in a taxable brokerage.", "write"),
 	operation[planning.PostBrokerageDividendRequest, planning.InvestmentAccountDetail]("post-brokerage-dividend", "Post a USD dividend and optional linked same-day reinvestment.", "write"),
+	operation[planning.BrokerageLotTransferRequest, planning.BrokerageLotTransferResult]("transfer-brokerage-lot", "Move a specific tracked equity lot in kind between the same owners’ taxable brokerages, preserving acquisition date and basis.", "write"),
 	operation[planning.PostBrokerageTradeRequest, planning.InvestmentAccountDetail]("post-brokerage-trade", "Post a settled US equity purchase or specific-lot sale. A new sale receipt includes the acquisition date and holding term.", "write"),
 	operation[planning.InvestmentFlow, planning.InvestmentFlow]("save-investment-flow", "Record one actual deposit, withdrawal or owned-account transfer by stable ID.", "write"),
 	operation[planning.PortfolioPerformanceRequest, planning.PortfolioPerformanceResult]("portfolio-performance", "Measure gain, cumulative time-weighted and annualized personal returns from statements and flows.", "read"),
@@ -286,6 +289,8 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "number", "minimum": 0, "maximum": 1}
 	case owner == reflect.TypeFor[planning.ScheduledInvestmentDeposit]() && key == "month":
 		return monthsSchema
+	case owner == reflect.TypeFor[planning.InvestableSurplusRequest]() && key == "shareBps":
+		return schema{"type": "integer", "minimum": 0, "maximum": 10000, "description": "Percentage in basis points, e.g. 5000 means 50 percent."}
 	case key == "reserveFloor" || (owner == reflect.TypeFor[planning.ScheduledInvestmentDeposit]() && key == "amount") || (owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && (key == "initialBalance" || key == "targetBalance")):
 		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}}
 	case owner == reflect.TypeFor[planning.BankCSVMapping]() && key == "accountType":
@@ -296,10 +301,12 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "string", "enum": []string{"unknown", "ordinary", "qualified"}, "default": "unknown", "description": "Use ordinary for an entirely nonqualified payout and qualified for a confirmed qualified payout."}
 	case owner == reflect.TypeFor[planning.BrokerageSplit]() && (key == "newShares" || key == "oldShares"):
 		return schema{"type": "integer", "minimum": 1}
+	case (owner == reflect.TypeFor[planning.BrokerageLot]() || owner == reflect.TypeFor[planning.BrokerageExecution]() || owner == reflect.TypeFor[planning.BrokerageLotMovement]()) && key == "acquisitionType":
+		return schema{"type": "string", "enum": []string{"purchase", "inherited"}, "description": "Inherited stock uses the supplied section 1014 basis and long-term character. Omit for an ordinary dated purchase."}
 	case owner == reflect.TypeFor[planning.BrokerageExecution]() && key == "term":
-		return schema{"type": "string", "enum": []string{"short", "long"}, "description": "Holding period for a newly recorded ordinary specific-lot sale."}
+		return schema{"type": "string", "enum": []string{"short", "long"}, "description": "Sale character for this specific lot. Eligible inherited stock is long-term."}
 	case owner == reflect.TypeFor[planning.BrokerageExecution]() && key == "acquired":
-		return schema{"type": "string", "format": "date", "description": "Purchase trade date of the disposed lot."}
+		return schema{"type": "string", "format": "date", "description": "Actual acquisition date of the disposed lot."}
 	case owner == reflect.TypeFor[planning.BrokerageSplit]() && key == "date":
 		return schema{"type": "string", "format": "date"}
 	case key == "shares" && (owner == reflect.TypeFor[planning.BrokerageTrade]() || owner == reflect.TypeFor[planning.BrokerageLot]() || owner == reflect.TypeFor[planning.BrokerageReinvestment]()):

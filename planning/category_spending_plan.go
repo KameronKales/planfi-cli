@@ -118,13 +118,7 @@ func categorySpendingPlan(ctx context.Context, tx household.Reader, q CategorySp
 		if err != nil {
 			return out, err
 		}
-		out.FundedAtMonthEnd = KnownBalance(USD{})
-		for _, envelope := range envelopes.Categories {
-			if envelope.Category == q.Category {
-				out.FundedAtMonthEnd = KnownBalance(envelope.Balance)
-				break
-			}
-		}
+		out.FundedAtMonthEnd = KnownBalance(envelopes.categoryBalance(q.Category))
 	}
 	return out, nil
 }

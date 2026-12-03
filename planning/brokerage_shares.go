@@ -152,20 +152,21 @@ func (r *BrokerageReinvestment) SetQuantity(q ShareQuantity) {
 // JSON has one numeric shares field. The Go structs retain their existing
 // integer field so applications can still construct whole-share postings.
 type wireBrokerageLot struct {
-	ID       string        `json:"id"`
-	Acquired string        `json:"acquired"`
-	Shares   ShareQuantity `json:"shares"`
+	AcquisitionType BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
+	ID              string                   `json:"id"`
+	Acquired        string                   `json:"acquired"`
+	Shares          ShareQuantity            `json:"shares"`
 }
 
 func (l BrokerageLot) MarshalJSON() ([]byte, error) {
-	return json.Marshal(wireBrokerageLot{l.ID, l.Acquired, l.Quantity()})
+	return json.Marshal(wireBrokerageLot{ID: l.ID, Acquired: l.Acquired, Shares: l.Quantity(), AcquisitionType: l.AcquisitionType})
 }
 func (l *BrokerageLot) UnmarshalJSON(raw []byte) error {
 	var w wireBrokerageLot
 	if err := contractjson.Object(raw, &w); err != nil {
 		return err
 	}
-	*l = BrokerageLot{ID: w.ID, Acquired: w.Acquired}
+	*l = BrokerageLot{ID: w.ID, Acquired: w.Acquired, AcquisitionType: w.AcquisitionType}
 	l.SetQuantity(w.Shares)
 	return nil
 }

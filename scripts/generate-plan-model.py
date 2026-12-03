@@ -41,6 +41,9 @@ path_names = {
     "householdRmd.medicareSurcharges.people[].partD": "MedicareCoverageMonths",
     "householdRmd.medicareSurcharges.historicalIncome[]": "MedicareHistoricalIncome",
     "householdRmd.medicareSurcharges.additionalIncome[]": "MedicareAdditionalIncome",
+    "householdBenefits.spousalHsaAllocation": "SpousalHSAAllocation",
+    "householdBenefits.spousalHsaAllocation.spouses[]": "HSASpouse",
+    "householdBenefits.spousalHsaAllocation.spouses[].coverage[]": "HSACoveragePeriod",
     "householdBenefits.stateTax": "WorkplaceStateTaxElection",
     "householdBenefits.stateTax.move": "WorkplaceResidencyMove",
     "householdBenefits.accounts[]": "BenefitAccount",
@@ -134,7 +137,9 @@ def data_type(index, path):
     if kind == "enum":
         if index not in types:
             fallback = enum_field_names.get(path.rsplit(".", 1)[-1], pathname(path) + "Kind")
-            name = enum_names.get(index, "RothExceptionCode" if path == "householdRmd.rothContributionBasis[].exceptions[].code" else fallback)
+            field_types = {"householdRmd.rothContributionBasis[].exceptions[].code": "RothExceptionCode",
+                           "householdBenefits.spousalHsaAllocation.spouses[].coverage[].coverage": "HSAEligibility"}
+            name = enum_names.get(index, field_types.get(path, fallback))
             types[index] = name
             entries = [f'{name}{ident(v)} {name} = {json.dumps(v)}' for v in n["values"]]
             decls[name] = f"type {name} string\n\nconst (\n" + "\n".join(entries) + "\n)"

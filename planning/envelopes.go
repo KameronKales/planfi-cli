@@ -72,47 +72,16 @@ func (h *Household) MoveCategoryFunds(ctx context.Context, q CategoryMove) (Enve
 		if err != nil {
 			return empty, err
 		}
-		available := report.AvailableToAssign.Cents()
-		if q.From != "" {
-			available = 0
-		}
-		for _, e := range report.Categories {
-			if q.From != "" && e.Category == q.From {
-				available = e.Balance.Cents()
-			}
-			if q.From == "" && e.Category == q.To && e.Balance.Cents() < 0 {
-				// The portion covering an existing deficit requires no new cash.
-				available += min(max(0, report.Unassigned.Cents()-available), -e.Balance.Cents())
-			}
-		}
+		available := report.assignmentCapacity(q.From, q.To)
 		if q.Amount.Cents() > available {
 			return empty, contractjson.At("amount", errors.New("insufficient funds at the source after that day's postings"))
 		}
-		// Earlier moves can spend only money that remains available after
-		// later assignments from the same source. Check each affected date once.
-		checked := map[string]bool{}
-		for _, m := range p.EnvelopeMoves {
-			if m.Date <= q.Date || m.From != q.From || checked[m.Date] {
-				continue
-			}
-			checked[m.Date] = true
-			later, err := envelopeReport(ctx, p, m.Date)
-			if err != nil {
-				return empty, err
-			}
-			remaining := later.Unassigned.Cents()
-			if q.From != "" {
-				remaining = 0
-				for _, e := range later.Categories {
-					if e.Category == q.From {
-						remaining = e.Balance.Cents()
-						break
-					}
-				}
-			}
-			if q.Amount.Cents() > remaining {
-				return empty, contractjson.At("amount", fmt.Errorf("a later move on %s has already assigned those funds", m.Date))
-			}
+		limit, limitingDate, err := laterAssignmentLimit(ctx, p, q.Date, q.From, available)
+		if err != nil {
+			return empty, err
+		}
+		if q.Amount.Cents() > limit {
+			return empty, contractjson.At("amount", fmt.Errorf("a later move on %s has already assigned those funds", limitingDate))
 		}
 		if err := budget.SaveEnvelopeMove(ctx, tx, move); err != nil {
 			return empty, err
@@ -120,6 +89,57 @@ func (h *Household) MoveCategoryFunds(ctx context.Context, q CategoryMove) (Enve
 		p.EnvelopeMoves = append(p.EnvelopeMoves, move)
 		return envelopeReport(ctx, p, q.Date)
 	})
+}
+
+func (r EnvelopeReport) categoryBalance(category string) USD {
+	for _, entry := range r.Categories {
+		if entry.Category == category {
+			return entry.Balance
+		}
+	}
+	return USD{}
+}
+
+// assignmentCapacity uses the same dated cash and deficit policy for a quote and a move.
+func (r EnvelopeReport) assignmentCapacity(from, to string) int64 {
+	if from != "" {
+		return r.categoryBalance(from).Cents()
+	}
+	free := r.AvailableToAssign.Cents()
+	balance := r.categoryBalance(to).Cents()
+	if balance < 0 && r.Unassigned.Cents() > free {
+		// Covering an existing deficit can reassign cash up to the unassigned total.
+		extra := r.Unassigned.Cents() - free
+		if balance > -extra {
+			extra = -balance
+		}
+		return free + extra
+	}
+	return free
+}
+
+// A backdated assignment cannot consume cash committed to an existing later move.
+func laterAssignmentLimit(ctx context.Context, p budget.Plan, date, from string, available int64) (int64, string, error) {
+	var limitingDate string
+	checked := map[string]bool{}
+	for _, move := range p.EnvelopeMoves {
+		if move.Date <= date || move.From != from || checked[move.Date] {
+			continue
+		}
+		checked[move.Date] = true
+		later, err := envelopeReport(ctx, p, move.Date)
+		if err != nil {
+			return 0, "", err
+		}
+		remaining := later.Unassigned.Cents()
+		if from != "" {
+			remaining = later.categoryBalance(from).Cents()
+		}
+		if remaining < available {
+			available, limitingDate = remaining, move.Date
+		}
+	}
+	return max(0, available), limitingDate, nil
 }
 
 func envelopeReport(ctx context.Context, p budget.Plan, date string) (EnvelopeReport, error) {
@@ -134,6 +154,13 @@ func envelopeReport(ctx context.Context, p budget.Plan, date string) (EnvelopeRe
 	if err != nil {
 		return out, err
 	}
+	return envelopeReportFromCalendar(p, date, window)
+}
+
+// Reuse one household projection when comparing envelope balances on several dates.
+func envelopeReportFromCalendar(p budget.Plan, date string, window CashCalendar) (EnvelopeReport, error) {
+	out := EnvelopeReport{Date: date, Categories: []CategoryEnvelope{}, Moves: []CategoryMove{}}
+	var err error
 	bank := map[string][]budget.PostingAllocation{}
 	for _, b := range p.BankPostings {
 		bank["@bank/"+b.Key] = p.Attribution(b)
@@ -206,19 +233,16 @@ func envelopeReport(ctx context.Context, p budget.Plan, date string) (EnvelopeRe
 	if err != nil {
 		return out, err
 	}
-	free := out.Unassigned
 	for name, bal := range balances {
 		out.Unassigned, err = addMoney(out.Unassigned, USDFromCents(-bal.Cents()))
 		if err != nil {
 			return out, err
 		}
-		if bal.Cents() > 0 {
-			free, err = addMoney(free, USDFromCents(-bal.Cents()))
-			if err != nil {
-				return out, err
-			}
-		}
 		out.Categories = append(out.Categories, CategoryEnvelope{Category: name, Balance: bal})
+	}
+	free, err := unreservedEnvelopeCash(out)
+	if err != nil {
+		return out, err
 	}
 	out.AvailableToAssign = USDFromCents(max(0, free.Cents()))
 	slices.SortFunc(out.Categories, func(a, b CategoryEnvelope) int { return strings.Compare(a.Category, b.Category) })
@@ -229,6 +253,24 @@ func envelopeReport(ctx context.Context, p budget.Plan, date string) (EnvelopeRe
 		return strings.Compare(a.ID, b.ID)
 	})
 	return out, nil
+}
+
+// Negative category balances cannot finance new allocations. Positive category
+// balances and issuer payment reserves are separate claims on operating cash.
+func unreservedEnvelopeCash(r EnvelopeReport) (USD, error) {
+	free, err := moneyDifference(r.Cash, r.CardPaymentReserve)
+	if err != nil {
+		return USD{}, err
+	}
+	for _, c := range r.Categories {
+		if c.Balance.Cents() > 0 {
+			free, err = moneyDifference(free, c.Balance)
+			if err != nil {
+				return USD{}, err
+			}
+		}
+	}
+	return free, nil
 }
 
 // reserveCardPayments reserves cash for posted card charges until the payment

@@ -55,4 +55,6 @@ Read the [account guide](accounts.md) to reconcile a brokerage statement or reco
 
 For future bank imports, [create a reusable merchant category rule](merchant-rules.md).
 
+To find how much today's paycheck can cover toward a dated bill, [quote monthly funding for an envelope](operations.md#plan-monthly-funding-before-an-envelope-deadline).
+
 To compare a grocery cap with purchases and refunds while tracking cash separately, [review a monthly category spending target](operations.md#compare-monthly-spending-with-a-category-target).

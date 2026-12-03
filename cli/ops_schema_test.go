@@ -188,6 +188,7 @@ func TestOperationContracts(t *testing.T) {
 	run("budget-calendar", object{"month": "2024-02", "reserveFloor": usd})
 	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})
 	run("move-category-funds", object{"id": "reserve-car", "date": "2024-02-01", "to": "repairs", "amount": object{"currency": "USD", "amount": "1.00"}})
+	run("quote-envelope-target", object{"date": "2024-02-01", "category": "repairs", "target": usd, "dueDate": "2024-05-01"})
 	run("save-category-spending-target", object{"month": "2024-02", "category": "repairs", "target": usd})
 	run("category-spending-plan", object{"month": "2024-02", "category": "repairs"})
 	run("category-envelopes", object{"date": "2024-02-01"})
@@ -202,6 +203,7 @@ func TestOperationContracts(t *testing.T) {
 	run("get-investment-account", object{"account": "Former employer plan"})
 	brokerage := object{"id": "synthetic-joint", "name": "Joint", "kind": "brokerage", "owners": []string{"Finch", "River"}, "institution": "Cinder", "asOf": "2026-01-31", "balance": object{"status": "known", "value": usd}}
 	run("save-investment-account", object{"account": brokerage})
+	run("investable-surplus", object{"date": "2024-02-01", "throughDate": "2024-02-15", "accountId": "synthetic-joint", "reserveFloor": usd, "shareBps": 5000})
 	run("rebalance-with-accounts", object{"accountIds": []string{"synthetic-joint"}, "targets": []object{{"assetClass": "bonds", "targetPct": 1}}, "filingStatus": "single", "ordinaryTaxableIncome": usd})
 
 	tradeAccount := object{"id": "trade-broker", "name": "Broker", "kind": "brokerage", "owners": []string{"Finch"}, "institution": "Broker", "asOf": "2026-01-31", "balance": object{"status": "known", "value": usd}, "holdings": []object{{"name": "Cash", "assetClass": "cash", "value": usd}}}
@@ -253,6 +255,9 @@ func TestOperationContracts(t *testing.T) {
 	edit := run("edit-scenario", object{"scenario": "alt", "revision": fork["revision"], "path": "stocks.annualAppreciationRate", "value": 0.02}).(object)
 	run("compare-scenarios", object{"baseline": "base", "alternative": "alt", "months": 2})
 	run("archive-scenario", object{"scenario": "alt", "revision": edit["revision"]})
+	receiver := object{"id": "receiving", "kind": "brokerage", "name": "New custodian", "institution": "Example", "owners": []string{"Finch"}, "asOf": "2026-02-06", "balance": object{"status": "known", "value": object{"currency": "USD", "amount": "0.00"}}}
+	run("save-investment-account", object{"account": receiver})
+	run("transfer-brokerage-lot", object{"id": "deliver", "date": "2026-02-06", "fromAccount": "trade-broker", "toAccount": "receiving", "fromRevision": 5, "toRevision": 1, "lotId": "first-buy", "shares": 0.25, "price": usd})
 	for op := range contracts {
 		if !visited[op] {
 			t.Errorf("no fixture for published operation %s", op)

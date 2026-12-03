@@ -3,6 +3,8 @@ package planning
 import (
 	"math"
 	"testing"
+
+	"github.com/KameronKales/planfi-cli/household/memory"
 )
 
 func TestSpecificLotRoundingAndLimits(t *testing.T) {
@@ -36,5 +38,42 @@ func TestExecutionMarksOnlyTradedSymbolAndSelectedLot(t *testing.T) {
 	h := result.Account.Holdings
 	if h[0].Value.Cents() != 16900 || h[1].Value.Cents() != 14000 || h[1].CostBasis.Cents() != 10067 || h[1].Term != "long" || h[2].Value.Cents() != 21000 || h[2].CostBasis.Cents() != 25000 || h[2].Term != "short" || h[3].Value.Cents() != 1000 || result.Execution.RealizedGain.Cents() != 1866 {
 		t.Fatal(result)
+	}
+}
+
+func TestFractionalTransfersConservePreviouslyRoundedCent(t *testing.T) {
+	ctx := t.Context()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	usd := USDFromCents
+	micros, err := ParseShareQuantity("0.000100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	half, err := ParseShareQuantity("0.000050")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"source", "first", "second"} {
+		a := InvestmentAccount{ID: id, Name: id, Owners: []string{"Avery"}, Kind: "brokerage", Institution: id, AsOf: "2026-01-01", Balance: KnownBalance(usd(0))}
+		if id == "source" {
+			lot := &BrokerageLot{ID: "penny", Acquired: "2020-01-01"}
+			lot.SetQuantity(micros)
+			a.Holdings = []InvestmentHolding{{Name: "Micro", Symbol: "M", AssetClass: "us_equity", Value: usd(1), CostBasis: new(usd(1)), Lot: lot}}
+			a.Balance = KnownBalance(usd(1))
+		}
+		if _, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: a}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, id := range []string{"first", "second"} {
+		q := BrokerageLotTransferRequest{ID: "moved-" + id, Date: "2026-01-01", FromAccount: "source", ToAccount: id, FromRevision: int64(i + 1), ToRevision: 1, LotID: "penny", Shares: half, Price: usd(10000)}
+		r, err := h.TransferBrokerageLot(ctx, q)
+		if err != nil || r.Movement.TransferValue.Cents() != int64(1-i) || r.Movement.AllocatedBasis.Cents() != int64(1-i) {
+			t.Fatal(r, err)
+		}
 	}
 }
