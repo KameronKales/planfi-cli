@@ -12,6 +12,10 @@ import (
 )
 
 type BankStatementRequest struct {
+	// CSVSourceID distinguishes independent files with identical original bytes.
+	CSVSourceID string `json:"csvSourceId,omitempty"`
+	// CSVReferences maps a preview token to an explicit source identity decision.
+	CSVReferences map[string]CSVReferenceChoice `json:"csvReferences,omitempty"`
 	// CSVMapping selects mapped CSV input. Omit for OFX/QFX.
 	CSVMapping      *BankCSVMapping             `json:"csvMapping,omitempty"`
 	LoanCorrections map[string]LoanPaymentSplit `json:"loanCorrections,omitempty"`
@@ -31,6 +35,7 @@ type BankStatementRequest struct {
 	Transfers map[string]BankTransferSelection `json:"transfers,omitempty"`
 }
 type BankStatementRow struct {
+	ReferenceReview    *CSVReferenceReview     `json:"referenceReview,omitempty"`
 	CSVLine            int                     `json:"csvLine,omitempty"`
 	MerchantRule       *MerchantRuleMatch      `json:"merchantRule,omitempty"`
 	ConflictingRules   []string                `json:"conflictingRules,omitempty"`
@@ -79,6 +84,13 @@ func (h *Household) ImportBankStatement(ctx context.Context, q BankStatementRequ
 			}
 			if err := budget.SaveBankPosting(ctx, tx, p); err != nil {
 				return report, err
+			}
+		}
+		for _, row := range report.Rows {
+			if v := row.ReferenceReview; v != nil && v.SavedFITID == "" {
+				if err := budget.SaveCSVReference(ctx, tx, v.RowToken, v.resolution); err != nil {
+					return report, err
+				}
 			}
 		}
 		if b := report.StatementClose; b != nil {
@@ -143,14 +155,26 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			corrections[c.ID] = c
 		}
 	}
+	if err := reviewCSVReferences(q, statement.rows, known, corrections, plan.CSVReferences); err != nil {
+		return report, nil, err
+	}
 	changed := map[string]bool{}
 	correctionRows := map[string]bool{}
 	for _, r := range statement.rows {
 		if err := ctx.Err(); err != nil {
 			return report, nil, err
 		}
-		seen[r.id] = true
-		row := BankStatementRow{CSVLine: r.line, FITID: r.id, Date: r.date, Payee: r.name, Amount: r.amount, Status: "new"}
+		row := BankStatementRow{ReferenceReview: r.review, CSVLine: r.line, FITID: r.id, Date: r.date, Payee: r.name, Amount: r.amount, Status: "new"}
+		if r.id != "" {
+			seen[r.id] = true
+		}
+		if r.id == "" || r.review != nil && r.review.resolution == "" {
+			row.Status = "needs-reference"
+			row.Reason = "review this source row and match a candidate or assign a new durable reference"
+			report.Rows = append(report.Rows, row)
+			report.Ready = false
+			continue
+		}
 		if r.action != "" && statement.creditCard {
 			return report, nil, errors.New("issuer correction records require separate review; ordinary card purchases, refunds and payments are supported")
 		}
@@ -171,8 +195,12 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		}
 		selection, selectedTransfer := q.Transfers[r.id]
 		_, selectedSchedule := q.Matches[r.id]
-		key := fmt.Sprintf("%x", sha256.Sum256([]byte(q.BankID+"\x00"+q.AccountID+"\x00"+r.id)))
-		p := budget.BankPosting{FromCSV: r.line != 0, CreditCard: statement.creditCard, Bank: q.BankID, Account: q.AccountID, Destination: q.Destination, FITID: r.id, Date: r.date, Name: r.name, Cents: r.amount.cents, Key: key, BankKind: r.kind}
+		canonicalID := r.id
+		if r.review != nil {
+			canonicalID = r.review.resolution
+		}
+		key := fmt.Sprintf("%x", sha256.Sum256([]byte(q.BankID+"\x00"+q.AccountID+"\x00"+canonicalID)))
+		p := budget.BankPosting{LocallyNamed: r.review != nil && r.review.nativeID == "", FromCSV: r.line != 0, CreditCard: statement.creditCard, Bank: q.BankID, Account: q.AccountID, Destination: q.Destination, FITID: canonicalID, Date: r.date, Name: r.name, Cents: r.amount.cents, Key: key, BankKind: r.kind}
 		allocations, attributed := q.Allocations[r.id]
 		if attributed {
 			p.Allocations, err = bankAllocations(allocations, p.Cents)
@@ -184,7 +212,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			}
 			row.Allocations = allocations
 		}
-		if previous, ok := corrections[r.id]; ok {
+		if previous, ok := corrections[canonicalID]; ok {
 			row.Status = "conflict"
 			row.Reason = "this FITID identifies an existing bank correction"
 			if previous.Action == "REPLACE" && r.date == previous.Date && r.name == previous.Name && r.amount.Cents() == previous.Cents && r.matchesKind(previous.Kind, false) && !selectedTransfer && !selectedSchedule && (!attributed || slices.Equal(p.Allocations, previous.Allocations)) {
@@ -196,12 +224,12 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			report.Rows = append(report.Rows, row)
 			continue
 		}
-		if old, ok := known[r.id]; ok {
+		if old, ok := known[canonicalID]; ok {
 			if old.LastCorrectionID != "" {
 				row.Status = "conflict"
 				row.Reason = "this bank FITID has a recorded correction"
 				for _, c := range corrections {
-					if c.Target == r.id && c.Original == r.id && c.BeforeDate == r.date && c.BeforeName == r.name && c.BeforeCents == r.amount.Cents() && (c.BeforeKind == "" || r.matchesKind(c.BeforeKind, c.BeforeCSV)) && !selectedTransfer && (!selectedSchedule || q.Matches[r.id] == old.Schedule || old.Schedule == "" && q.Matches[r.id] == "separate") && (!attributed || slices.Equal(p.Allocations, c.BeforeAllocations)) {
+					if c.Target == canonicalID && c.Original == canonicalID && c.BeforeDate == r.date && c.BeforeName == r.name && c.BeforeCents == r.amount.Cents() && (c.BeforeKind == "" || r.matchesKind(c.BeforeKind, c.BeforeCSV)) && !selectedTransfer && (!selectedSchedule || q.Matches[r.id] == old.Schedule || old.Schedule == "" && q.Matches[r.id] == "separate") && (!attributed || slices.Equal(p.Allocations, c.BeforeAllocations)) {
 						row.Status = "duplicate"
 						row.Reason = "the original posting has a recorded correction"
 						break
@@ -213,11 +241,12 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 				report.Rows = append(report.Rows, row)
 				continue
 			}
-			same := old.Date == p.Date && old.Cents == p.Cents && old.Name == p.Name && r.matchesPostingKind(old)
+			same := old.Date == p.Date && old.Cents == p.Cents && old.Name == p.Name && (r.matchesPostingKind(old) || r.matchesConfirmedTransfer(old, selection))
 			// A confirmed correction can promote one previously unmatched ordinary
 			// posting. The same bank record and its audit history are retained.
 			if same && selectedTransfer && old.LoanPayment == nil && old.TransferID == "" && old.Schedule == "" && (len(old.Allocations) == 0 || old.MerchantRuleID != "") && !selectedSchedule {
 				p.Revision = old.Revision
+				p.LocallyNamed = old.LocallyNamed
 				row.Reclassified = true
 			} else {
 				row.Schedule = old.Schedule
@@ -286,7 +315,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			row.Reclassified = false
 			report.Ready = false
 		}
-		known[r.id] = p
+		known[canonicalID] = p
 		postings = append(postings, p)
 		report.Rows = append(report.Rows, row)
 	}

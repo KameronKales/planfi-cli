@@ -154,6 +154,13 @@ func TestOperationContracts(t *testing.T) {
 	run("preview-bank-statement", decode(cardFile).(object)["card"])
 	run("preview-bank-statement", csv)
 	run("import-bank-statement", csv)
+	noID := object{"bankId": "demo-no-id", "accountId": "savings", "destination": "reviewed-savings",
+		"csvMapping": object{"dateColumn": "Date", "payeeColumn": "Payee", "amountColumn": "Amount", "dateFormat": "YYYY-MM-DD", "currency": "USD", "referencePolicy": "review_missing"},
+		"statement":  "Date,Payee,Amount\n2026-04-01,Parking,-2.35\n"}
+	preview := run("preview-bank-statement", noID).(object)
+	review := preview["rows"].([]any)[0].(object)["referenceReview"].(object)
+	noID["csvReferences"] = object{review["rowToken"].(string): object{"fitId": "PARKING", "action": "new", "candidateVersion": review["candidateVersion"]}}
+	run("import-bank-statement", noID)
 	bank := decode(bankFile)
 	run("preview-bank-statement", bank)
 	run("import-bank-statement", bank)

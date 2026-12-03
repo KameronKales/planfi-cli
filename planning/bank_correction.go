@@ -186,6 +186,15 @@ func (h *Household) BankCorrectionHistory(ctx context.Context, q BankCorrectionH
 			return nil, err
 		}
 		original := q.FITID
+		for _, p := range plan.BankPostings {
+			if p.Destination == q.Destination {
+				key := issuerReferenceScope(p.Bank, p.Account, p.Destination) + csvReviewDigest(q.FITID)
+				if local := plan.CSVReferences[key]; local != "" {
+					original = local
+				}
+				break
+			}
+		}
 		next := map[string]budget.BankCorrection{}
 		for _, c := range plan.BankCorrections {
 			if c.Destination != q.Destination {

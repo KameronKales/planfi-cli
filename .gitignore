@@ -96,3 +96,4 @@ __pycache__/
 !/examples/benchmarks/retiregolden/roth-basis-observed.json
 !/examples/benchmarks/retiregolden/roth-recapture-observed.json
 !/examples/benchmarks/gnucash/splits-observed.json
+!examples/benchmarks/actual/reviewed-csv-observed.json

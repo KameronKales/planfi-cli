@@ -7,6 +7,7 @@ import (
 
 // BankPosting preserves a bank observation separately from editable schedules.
 type BankPosting struct {
+	LocallyNamed                      bool            `json:",omitempty"`
 	FromCSV                           bool            `json:",omitempty"`
 	LoanPayment                       *LoanPayment    `json:",omitempty"`
 	MerchantRuleID                    string          `json:",omitempty"`
@@ -41,4 +42,11 @@ func (p BankPosting) MatchedDate() string {
 		return p.ScheduleDate
 	}
 	return p.Date
+}
+
+// SaveCSVReference records an explicitly reviewed source row alongside its posting.
+// Its source-bound key remains valid after account reclassification or corrections.
+func SaveCSVReference(ctx context.Context, tx storage.Writer, token, fitID string) error {
+	_, err := (store{tx}).save(ctx, "@bank-csv-reference/"+token, "", fitID)
+	return err
 }

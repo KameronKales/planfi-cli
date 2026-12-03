@@ -48,6 +48,7 @@ type Plan struct {
 	BankCorrections     []BankCorrection     `json:"-"`
 	BankLedgerBalances  []BankLedgerBalance  `json:"-"`
 	BankCloses          []BankClose          `json:"-"`
+	CSVReferences       map[string]string    `json:"-"`
 	BankPostings        []BankPosting        `json:"-"`
 	Transfers           []Transfer           `json:"transfers,omitempty"`
 	cursor              int64

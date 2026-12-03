@@ -22,7 +22,8 @@ type BankCSVMapping struct {
 	DateFormat      string `json:"dateFormat"`
 	DateColumn      string `json:"dateColumn"`
 	PayeeColumn     string `json:"payeeColumn"`
-	ReferenceColumn string `json:"referenceColumn"`
+	ReferenceColumn string `json:"referenceColumn,omitempty"`
+	ReferencePolicy string `json:"referencePolicy,omitempty"`
 	AmountColumn    string `json:"amountColumn,omitempty"`
 	DebitColumn     string `json:"debitColumn,omitempty"`
 	CreditColumn    string `json:"creditColumn,omitempty"`
@@ -92,7 +93,10 @@ func (m BankCSVMapping) resolve(header []string) (csvColumns, error) {
 	if c.dateLayout == "" {
 		return c, errors.New("csvMapping.dateFormat must be YYYY-MM-DD, MM/DD/YYYY or DD/MM/YYYY")
 	}
-	if m.ReferenceColumn == "" {
+	if m.ReferencePolicy != "" && m.ReferencePolicy != "review_missing" {
+		return c, errors.New("csvMapping.referencePolicy must be review_missing when supplied")
+	}
+	if m.ReferenceColumn == "" && m.ReferencePolicy == "" {
 		return c, errors.New("csvMapping.referenceColumn is required: supply a stable reference per transaction; date, payee and amount cannot identify repeated purchases")
 	}
 	byName := make(map[string]int, len(header))
@@ -106,7 +110,11 @@ func (m BankCSVMapping) resolve(header []string) (csvColumns, error) {
 		name  string
 		index *int
 	}
-	fields := []field{{m.DateColumn, &c.date}, {m.PayeeColumn, &c.payee}, {m.ReferenceColumn, &c.reference}}
+	fields := []field{{m.DateColumn, &c.date}, {m.PayeeColumn, &c.payee}}
+	c.reference = -1
+	if m.ReferenceColumn != "" {
+		fields = append(fields, field{m.ReferenceColumn, &c.reference})
+	}
 	switch {
 	case m.AmountColumn != "" && m.DebitColumn == "" && m.CreditColumn == "":
 		fields = append(fields, field{m.AmountColumn, &c.signed})
@@ -206,11 +214,14 @@ func parseBankCSV(q BankStatementRequest) (depositStatement, error) {
 			return out, fmt.Errorf("CSV: %w", err)
 		}
 		line, _ := reader.FieldPos(0)
-		id := strings.TrimSpace(record[columns.reference])
-		if id == "" {
+		id := ""
+		if columns.reference >= 0 {
+			id = strings.TrimSpace(record[columns.reference])
+		}
+		if id == "" && q.CSVMapping.ReferencePolicy != "review_missing" {
 			return out, fmt.Errorf("CSV line %d: missing stable reference; supply the same ID on every export of this transaction", line)
 		}
-		if first, ok := seen[id]; ok {
+		if first, ok := seen[id]; id != "" && ok {
 			return out, fmt.Errorf("CSV line %d: reference %q also appears on line %d; resolve the duplicate before importing", line, id, first)
 		}
 		seen[id] = line

@@ -10,6 +10,7 @@ import (
 )
 
 type bankTransaction struct {
+	review               *CSVReferenceReview
 	line                 int
 	id, date, name, kind string
 	target, action       string

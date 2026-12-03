@@ -150,6 +150,10 @@ def main():
                         str(work / "examples/brokerage-dividends.json")], env=env, cwd=home, check=True, timeout=60)
         subprocess.run([sys.executable, str(work / "examples/run-fractional-brokerage.py"), str(exe),
                         str(work / "examples/brokerage-dividends.json")], env=env, cwd=home, check=True, timeout=60)
+        subprocess.run([sys.executable, str(work / "examples/run-reviewed-csv.py"), str(exe),
+                        *(str(work / "examples" / name) for name in ("bank-noid-first.csv", "bank-noid-overlap.csv",
+                                                                     "bank-issuer-reference.csv"))],
+                       env=env, cwd=home, check=True, timeout=60)
         subprocess.run([sys.executable, str(work / "examples/benchmarks/verify.py"), str(exe)],
                        env=env, cwd=home, check=True, timeout=120)
         sample_calendar = run("budget", "example", "cash-calendar")

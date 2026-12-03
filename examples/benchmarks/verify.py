@@ -338,3 +338,24 @@ with tempfile.TemporaryDirectory() as directory:
     splits = runpy.run_path(str(examples / "run-brokerage-splits.py"))["exercise"](binary, directory)
     assert splits == json.loads((here / "gnucash/splits-observed.json").read_text())
     print("PASS GnuCash 5.10: forward and reverse stock splits, both lot quantities, preserved basis and account value")
+
+    db = "no-ids.sqlite"
+    run("set-opening-cash", {"date": "2026-01-01", "amount": usd("1000.00")}, db)
+    mapping = dict(dateColumn="Date", payeeColumn="Payee", amountColumn="Amount", currency="USD",
+                   dateFormat="YYYY-MM-DD", referencePolicy="review_missing")
+    observations = []
+    for sample, receipts in [("first", [("new", "A"), ("new", "B")]),
+                             ("overlap", [("match", "B"), ("new", "REFUND")])]:
+        q = dict(bankId="demo", accountId="123", destination="checking", csvMapping=mapping,
+                 statement=(examples / f"bank-noid-{sample}.csv").read_text())
+        rows = run("preview-bank-statement", q, db)["rows"]
+        q["csvReferences"] = {}
+        for row, (action, ref) in zip(rows, receipts, strict=True):
+            review = row["referenceReview"]
+            q["csvReferences"][review["rowToken"]] = dict(action=action, fitId=ref, candidateVersion=review["candidateVersion"])
+        posted = run("import-bank-statement", q, db)["rows"]
+        cash = run("budget-month", {"month": "2026-01"}, db)["closing"]["value"]["amount"]
+        observations.append(dict(rows=len(posted), added=sum(r["status"] == "new" for r in posted),
+                                 cents=int(Decimal(cash) * 100)))
+    assert observations == json.loads((here / "actual/reviewed-csv-observed.json").read_text())
+    print("PASS Actual Budget 26.12.0: original no-ID CSVs, two distinct purchases, refund on an overlapping export")
