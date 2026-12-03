@@ -3,6 +3,7 @@ package specialist
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 )
 
@@ -98,6 +99,7 @@ type benefitYear struct {
 	employers           map[[2]string]benefitEmployerYear
 	hsaOwners           map[string]bool
 	familyContributions bool
+	spouses             []spouseHSARoom
 }
 
 func newBenefitYear() benefitYear {
@@ -132,6 +134,17 @@ func (b *benefitYear) checkDeposits(p benefitPosition, r benefitRow, limits bene
 		}
 		b.employers[company] = employer
 	case "hsa":
+		for i := range b.spouses {
+			spouse := &b.spouses[i]
+			if spouse.owner != p.owner {
+				continue
+			}
+			if deposit > float64(spouse.limit-spouse.contributed)/100 {
+				panic(failure{fmt.Sprintf("householdBenefits.spousalHsaAllocation: %s's employee and employer HSA deposits reach $%.2f in %04d-%02d, above the $%.2f annual owner limit", p.owner, float64(spouse.contributed)/100+deposit, year, month, float64(spouse.limit)/100)})
+			}
+			spouse.contributed += int64(math.Round(deposit * 100))
+			return
+		}
 		coverage := get(p.input, "hsaCoverage")
 		eligible := get(p.input, "eligibleMonths")
 		if nullish(coverage) || nullish(eligible) {
@@ -268,6 +281,14 @@ func (ctx *evaluation) householdBenefits(plan value, months int) []benefitMonth 
 	}
 	statePolicy := workplaceStateElection(get(cfg, "stateTax"))
 	limits := ctx.benefitLimits2026()
+	var spouseLimits []spouseHSARoom
+	if election := get(cfg, "spousalHsaAllocation"); !nullish(election) {
+		years := make(map[string]int, len(births))
+		for id, birth := range births {
+			years[id] = birth.Year()
+		}
+		spouseLimits = spousalHSALimits(election, limits, years)
+	}
 	rows := make([]benefitMonth, months+1)
 	var annual benefitYear
 	for i := range rows {
@@ -275,8 +296,14 @@ func (ctx *evaluation) householdBenefits(plan value, months int) []benefitMonth 
 		year, month := first+(i-1)/12, (i-1)%12+1
 		if month == 1 {
 			annual = newBenefitYear()
+			if len(spouseLimits) > 0 && year == spouseLimits[0].year {
+				annual.spouses = slices.Clone(spouseLimits)
+			}
 		}
 		row := &rows[i]
+		if i == 0 {
+			row.hsaRooms = slices.Clone(spouseLimits)
+		}
 		row.stateElected = statePolicy != nil
 		for n := range positions {
 			p := &positions[n]
@@ -293,6 +320,9 @@ func (ctx *evaluation) householdBenefits(plan value, months int) []benefitMonth 
 			row.accounts = append(row.accounts, r)
 			row.balance = quotedCents(row.balance + r.balance)
 			row.cashChange = quotedCents(row.cashChange + r.cashChange)
+		}
+		if i > 0 {
+			row.hsaRooms = slices.Clone(annual.spouses)
 		}
 	}
 	return rows

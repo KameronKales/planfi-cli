@@ -11497,6 +11497,796 @@
           }
         }
       ]
+    },
+    {
+      "id": "brokerage-cash-portfolio-allocation",
+      "edition": "Synthetic household policy, 2026",
+      "kind": "household_policy",
+      "authority": [
+        "User specifies portfolio and net cash return separately.",
+        "GnuCash 5.10 marked synthetic positions at quotes of $100, $110 and $121. See examples/benchmarks/gnucash/allocation-observed.json.",
+        "https://www.gnucash.org/docs/v5/C/gnucash-guide/chapter_invest.html"
+      ],
+      "scope": "USD brokerage and checking balances, complete opening observations, two years without flows or rebalancing.",
+      "assumptions": "Checking holds $1,700 earning 0%. Equity appreciates 10% annually; variant interest is net of fees.",
+      "units": "USD cents and effective annual rates.",
+      "derivation": "Household = checking + opening cash times (1 + cash return)^years + opening equities times 1.10^years.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 40,
+          "retirementAge": 65,
+          "years": 2,
+          "lifeExpectancy": 95,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "1700.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0.1,
+            "settledCash": {
+              "openingBalance": {
+                "currency": "USD",
+                "amount": "4000.00"
+              },
+              "annualReturn": 0
+            }
+          }
+        },
+        "months": 24
+      },
+      "cases": [
+        {
+          "id": "all-cash",
+          "changes": {
+            "/plan/stocks/settledCash/openingBalance/amount": "10000.00",
+            "/plan/stocks/settledCash/annualReturn": 0
+          },
+          "expected": {
+            "/0/netWorth/amount": "11700.00",
+            "/12/netWorth/amount": "11700.00",
+            "/24/netWorth/amount": "11700.00",
+            "/12/brokerageCash/amount": "10000.00",
+            "/24/brokerageCash/amount": "10000.00",
+            "/24/cash/amount": "1700.00"
+          }
+        },
+        {
+          "id": "mixed-no-rebalance",
+          "changes": {
+            "/plan/stocks/settledCash/openingBalance/amount": "4000.00",
+            "/plan/stocks/settledCash/annualReturn": 0
+          },
+          "expected": {
+            "/0/netWorth/amount": "11700.00",
+            "/12/netWorth/amount": "12300.00",
+            "/24/netWorth/amount": "12960.00",
+            "/12/brokerageCash/amount": "4000.00",
+            "/24/brokerageCash/amount": "4000.00",
+            "/24/cash/amount": "1700.00"
+          }
+        },
+        {
+          "id": "all-equity",
+          "changes": {
+            "/plan/stocks/settledCash/openingBalance/amount": "0.00",
+            "/plan/stocks/settledCash/annualReturn": 0
+          },
+          "expected": {
+            "/0/netWorth/amount": "11700.00",
+            "/12/netWorth/amount": "12700.00",
+            "/24/netWorth/amount": "13800.00",
+            "/12/brokerageCash/amount": "0.00",
+            "/24/brokerageCash/amount": "0.00",
+            "/24/cash/amount": "1700.00"
+          }
+        },
+        {
+          "id": "cash-earns-interest",
+          "changes": {
+            "/plan/stocks/settledCash/openingBalance/amount": "4000.00",
+            "/plan/stocks/settledCash/annualReturn": 0.05
+          },
+          "expected": {
+            "/0/netWorth/amount": "11700.00",
+            "/12/netWorth/amount": "12500.00",
+            "/24/netWorth/amount": "13370.00",
+            "/12/brokerageCash/amount": "4200.00",
+            "/24/brokerageCash/amount": "4410.00",
+            "/24/cash/amount": "1700.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "observed-retirement-spending",
+      "kind": "household_policy",
+      "edition": "2026-01 through 2026-03, nominal household instruction",
+      "scope": "Selected bank accounts and selected categories across whole months. January and February statements completed; March has no closing evidence.",
+      "authority": [
+        "Synthetic household instruction to average all selected complete months, count category refunds and exclude one-off roof repairs.",
+        "Actual Budget 26.12.0 supports category-selected spending for the crossover point. https://actualbudget.org/docs/reports/#crossover-point"
+      ],
+      "assumptions": "No inflation adjustment. Interest rates and tax law do not enter the estimate. The selected sources are checking and groceries.",
+      "units": "USD cents; divide net spending times 12 by the number of selected months; round only the final annual amount half up.",
+      "derivation": "January $600 and February $500 less $50 give $1,050 across two months, or $6,300 annualized. Including the $1,000 roof increases that to $12,300. An unreconciled March supplies no denominator.",
+      "command": [
+        "ops",
+        "retirement-spending-baseline"
+      ],
+      "input": {
+        "firstMonth": "2026-01",
+        "lastMonth": "2026-02",
+        "destinations": [
+          "checking"
+        ],
+        "categories": [
+          "groceries"
+        ]
+      },
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "110",
+            "accountId": "0001",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount"
+            },
+            "statement": "Date,Merchant,Amount,Reference\n2026-01-15,Grocer,-600.00,A\n2026-02-02,Grocer,-500.00,B\n2026-02-24,Grocer refund,50.00,C\n2026-02-26,Roof repair,-1000.00,D\n",
+            "allocations": {
+              "A": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "600.00"
+                  }
+                }
+              ],
+              "B": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "500.00"
+                  }
+                }
+              ],
+              "C": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                }
+              ],
+              "D": [
+                {
+                  "category": "one-time",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "checking",
+            "date": "2026-01-31",
+            "bankClose": {
+              "currency": "USD",
+              "amount": "2400.00"
+            },
+            "opening": {
+              "date": "2026-01-01",
+              "amount": {
+                "currency": "USD",
+                "amount": "3000.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "checking",
+            "date": "2026-02-28",
+            "bankClose": {
+              "currency": "USD",
+              "amount": "950.00"
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "two-reconciled-months",
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/observedNet/amount": "1050.00",
+            "/desiredAnnualSpend/amount": "6300.00",
+            "/months/0/net/amount": "600.00",
+            "/months/1/net/amount": "450.00"
+          }
+        },
+        {
+          "id": "include-one-off",
+          "changes": {
+            "/categories": [
+              "groceries",
+              "one-time"
+            ]
+          },
+          "expected": {
+            "/desiredAnnualSpend/amount": "12300.00"
+          }
+        },
+        {
+          "id": "only-february",
+          "changes": {
+            "/firstMonth": "2026-02"
+          },
+          "expected": {
+            "/desiredAnnualSpend/amount": "5400.00"
+          }
+        },
+        {
+          "id": "missing-march-statement",
+          "changes": {
+            "/lastMonth": "2026-03"
+          },
+          "missing_input": "No March statement certifies zero activity.",
+          "expected": {
+            "/status": "incomplete",
+            "/months/2/coverage/0/status": "uncovered-period",
+            "/observedNet/amount": "1050.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "spousal-hsa-limits",
+      "kind": "statute",
+      "edition": "US federal tax year 2026. Rev. Proc. 2025-19, Publication 969 and Form 8889 lines 3, 6 and 7.",
+      "authority": [
+        "https://www.irs.gov/pub/irs-drop/rp-25-19.pdf",
+        "https://www.irs.gov/publications/p969",
+        "https://www.irs.gov/instructions/i8889"
+      ],
+      "scope": "Married eligible people, separate HSA accounts. Regular monthly eligibility method; no MSA, qualified HSA funding distribution or last-month-rule election.",
+      "assumptions": "$100,000 opening household cash, explicitly declared first-day statuses throughout 2026, zero growth/other income.",
+      "units": "USD cents; statutory year 2026, 12 first-day eligibility decisions.",
+      "derivation": "Family HDHP $8,750, self-only $4,400. If both qualify and either has family coverage, share those months once. Half of $8,750 is $4,375. Own age 55 at year end adds $1,000 times eligible months / 12. Employer dollars count in the beneficiary’s limit and do not spend household cash. Round each final individual ceiling down to cents.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 40,
+          "retirementAge": 65,
+          "years": 2,
+          "lifeExpectancy": 95,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "100000.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdBenefits": {
+            "firstCalendarYear": 2026,
+            "ordinaryMarginalRate": 0,
+            "accounts": [
+              {
+                "id": "avery-hsa",
+                "ownerId": "Avery",
+                "kind": "hsa",
+                "birthDate": "1986-07-01",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualReturn": 0,
+                "events": [
+                  {
+                    "year": 2026,
+                    "month": 1,
+                    "employee": {
+                      "currency": "USD",
+                      "amount": "4375.00"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "taylor-hsa",
+                "ownerId": "Taylor",
+                "kind": "hsa",
+                "birthDate": "1986-07-01",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualReturn": 0,
+                "events": [
+                  {
+                    "year": 2026,
+                    "month": 1,
+                    "employee": {
+                      "currency": "USD",
+                      "amount": "4375.00"
+                    }
+                  }
+                ]
+              }
+            ],
+            "spousalHsaAllocation": {
+              "year": 2026,
+              "spouses": [
+                {
+                  "ownerId": "Avery",
+                  "coverage": [
+                    {
+                      "startMonth": 1,
+                      "endMonth": 12,
+                      "coverage": "family"
+                    }
+                  ]
+                },
+                {
+                  "ownerId": "Taylor",
+                  "coverage": [
+                    {
+                      "startMonth": 1,
+                      "endMonth": 12,
+                      "coverage": "family"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "months": 1
+      },
+      "cases": [
+        {
+          "id": "equal-family",
+          "changes": {},
+          "expected": {
+            "/1/cash/amount": "91250.00",
+            "/1/benefits/accounts/0/balance/amount": "4375.00",
+            "/1/benefits/hsaContributionRoom/0/limit/amount": "4375.00",
+            "/1/benefits/hsaContributionRoom/0/contributed/amount": "4375.00",
+            "/1/benefits/hsaContributionRoom/0/remaining/amount": "0.00",
+            "/1/benefits/accounts/1/balance/amount": "4375.00",
+            "/1/benefits/hsaContributionRoom/1/limit/amount": "4375.00",
+            "/1/benefits/hsaContributionRoom/1/contributed/amount": "4375.00",
+            "/1/benefits/hsaContributionRoom/1/remaining/amount": "0.00"
+          }
+        },
+        {
+          "id": "agreed-split",
+          "changes": {
+            "/plan/householdBenefits/spousalHsaAllocation": {
+              "year": 2026,
+              "spouses": [
+                {
+                  "ownerId": "Avery",
+                  "coverage": [
+                    {
+                      "startMonth": 1,
+                      "endMonth": 12,
+                      "coverage": "family"
+                    }
+                  ]
+                },
+                {
+                  "ownerId": "Taylor",
+                  "coverage": [
+                    {
+                      "startMonth": 1,
+                      "endMonth": 12,
+                      "coverage": "family"
+                    }
+                  ]
+                }
+              ],
+              "firstSpouseFamilyShare": {
+                "currency": "USD",
+                "amount": "6000"
+              }
+            },
+            "/plan/householdBenefits/accounts/0/events/0/employee/amount": "6000",
+            "/plan/householdBenefits/accounts/1/events/0/employee/amount": "2750"
+          },
+          "expected": {
+            "/1/cash/amount": "91250.00",
+            "/1/benefits/accounts/0/balance/amount": "6000.00",
+            "/1/benefits/hsaContributionRoom/0/limit/amount": "6000.00",
+            "/1/benefits/hsaContributionRoom/0/contributed/amount": "6000.00",
+            "/1/benefits/hsaContributionRoom/0/remaining/amount": "0.00",
+            "/1/benefits/accounts/1/balance/amount": "2750.00",
+            "/1/benefits/hsaContributionRoom/1/limit/amount": "2750.00",
+            "/1/benefits/hsaContributionRoom/1/contributed/amount": "2750.00",
+            "/1/benefits/hsaContributionRoom/1/remaining/amount": "0.00"
+          }
+        },
+        {
+          "id": "both-age-55",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/birthDate": "1971-12-31",
+            "/plan/householdBenefits/accounts/1/birthDate": "1970-01-02",
+            "/plan/householdBenefits/accounts/0/events/0/employee/amount": "5375",
+            "/plan/householdBenefits/accounts/1/events/0/employee/amount": "5375"
+          },
+          "expected": {
+            "/1/cash/amount": "89250.00",
+            "/1/benefits/accounts/0/balance/amount": "5375.00",
+            "/1/benefits/hsaContributionRoom/0/limit/amount": "5375.00",
+            "/1/benefits/hsaContributionRoom/0/contributed/amount": "5375.00",
+            "/1/benefits/hsaContributionRoom/0/remaining/amount": "0.00",
+            "/1/benefits/accounts/1/balance/amount": "5375.00",
+            "/1/benefits/hsaContributionRoom/1/limit/amount": "5375.00",
+            "/1/benefits/hsaContributionRoom/1/contributed/amount": "5375.00",
+            "/1/benefits/hsaContributionRoom/1/remaining/amount": "0.00"
+          }
+        },
+        {
+          "id": "one-employer",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/events": [
+              {
+                "year": 2026,
+                "month": 1,
+                "employee": {
+                  "currency": "USD",
+                  "amount": "3375"
+                },
+                "employer": {
+                  "currency": "USD",
+                  "amount": "1000"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/cash/amount": "92250.00",
+            "/1/benefits/accounts/0/balance/amount": "4375.00",
+            "/1/benefits/hsaContributionRoom/0/limit/amount": "4375.00",
+            "/1/benefits/hsaContributionRoom/0/contributed/amount": "4375.00",
+            "/1/benefits/hsaContributionRoom/0/remaining/amount": "0.00",
+            "/1/benefits/accounts/1/balance/amount": "4375.00",
+            "/1/benefits/hsaContributionRoom/1/limit/amount": "4375.00",
+            "/1/benefits/hsaContributionRoom/1/contributed/amount": "4375.00",
+            "/1/benefits/hsaContributionRoom/1/remaining/amount": "0.00"
+          }
+        },
+        {
+          "id": "midyear-medicare",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/events/0/employee/amount": "6562.50",
+            "/plan/householdBenefits/accounts/1/events/0/employee/amount": "2187.50",
+            "/plan/householdBenefits/spousalHsaAllocation/spouses/1/coverage": [
+              {
+                "startMonth": 1,
+                "endMonth": 6,
+                "coverage": "self"
+              },
+              {
+                "startMonth": 7,
+                "endMonth": 12,
+                "coverage": "medicare"
+              }
+            ]
+          },
+          "expected": {
+            "/1/cash/amount": "91250.00",
+            "/1/benefits/accounts/0/balance/amount": "6562.50",
+            "/1/benefits/hsaContributionRoom/0/limit/amount": "6562.50",
+            "/1/benefits/hsaContributionRoom/0/contributed/amount": "6562.50",
+            "/1/benefits/hsaContributionRoom/0/remaining/amount": "0.00",
+            "/1/benefits/accounts/1/balance/amount": "2187.50",
+            "/1/benefits/hsaContributionRoom/1/limit/amount": "2187.50",
+            "/1/benefits/hsaContributionRoom/1/contributed/amount": "2187.50",
+            "/1/benefits/hsaContributionRoom/1/remaining/amount": "0.00"
+          }
+        },
+        {
+          "id": "one-joint-month-two-personal-months",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/events/0/employee/amount": "731.25",
+            "/plan/householdBenefits/accounts/1/events/0/employee/amount": "731.25",
+            "/plan/householdBenefits/spousalHsaAllocation/spouses/0/coverage": [
+              {
+                "startMonth": 1,
+                "endMonth": 1,
+                "coverage": "family"
+              },
+              {
+                "startMonth": 2,
+                "endMonth": 2,
+                "coverage": "self"
+              },
+              {
+                "startMonth": 3,
+                "endMonth": 12,
+                "coverage": "ineligible"
+              }
+            ],
+            "/plan/householdBenefits/spousalHsaAllocation/spouses/1/coverage": [
+              {
+                "startMonth": 1,
+                "endMonth": 2,
+                "coverage": "self"
+              },
+              {
+                "startMonth": 3,
+                "endMonth": 12,
+                "coverage": "ineligible"
+              }
+            ]
+          },
+          "expected": {
+            "/1/cash/amount": "98537.50",
+            "/1/benefits/accounts/0/balance/amount": "731.25",
+            "/1/benefits/hsaContributionRoom/0/limit/amount": "731.25",
+            "/1/benefits/hsaContributionRoom/0/contributed/amount": "731.25",
+            "/1/benefits/hsaContributionRoom/0/remaining/amount": "0.00",
+            "/1/benefits/accounts/1/balance/amount": "731.25",
+            "/1/benefits/hsaContributionRoom/1/limit/amount": "731.25",
+            "/1/benefits/hsaContributionRoom/1/contributed/amount": "731.25",
+            "/1/benefits/hsaContributionRoom/1/remaining/amount": "0.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "spousal-hsa-employer-wages",
+      "kind": "statute",
+      "edition": "US federal tax year 2026, married joint filing, regular income tax; PSL Tax-Calculator 6.8.5.",
+      "authority": [
+        "https://www.irs.gov/publications/p969",
+        "https://www.irs.gov/irb/2025-45_IRB",
+        "https://github.com/PSLmodels/Tax-Calculator"
+      ],
+      "scope": "Compare excluded employer HSA dollars to taxable additional wages; no other taxes or deductions.",
+      "assumptions": "Ages 40, starting cash $100,000. Wage cash supplied via gross baseline-income funding before income tax; no withholding, growth or spending.",
+      "units": "USD cents, 2026 joint filing unit.",
+      "derivation": "Standard deduction $32,200. First $24,800 of taxable income at 10%, then 12%. $80,000 amounts to $5,240 tax; $88,750 yields $6,290. Employer HSA funds are excluded from wages and stay in the two accounts.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 40,
+          "retirementAge": 65,
+          "years": 2,
+          "lifeExpectancy": 95,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "100000.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdBenefits": {
+            "firstCalendarYear": 2026,
+            "accounts": [
+              {
+                "id": "avery-hsa",
+                "ownerId": "Avery",
+                "kind": "hsa",
+                "birthDate": "1986-07-01",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualReturn": 0,
+                "events": [
+                  {
+                    "year": 2026,
+                    "month": 1,
+                    "employer": {
+                      "currency": "USD",
+                      "amount": "4375.00"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "taylor-hsa",
+                "ownerId": "Taylor",
+                "kind": "hsa",
+                "birthDate": "1986-07-01",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualReturn": 0,
+                "events": [
+                  {
+                    "year": 2026,
+                    "month": 1,
+                    "employer": {
+                      "currency": "USD",
+                      "amount": "4375.00"
+                    }
+                  }
+                ]
+              }
+            ],
+            "spousalHsaAllocation": {
+              "year": 2026,
+              "spouses": [
+                {
+                  "ownerId": "Avery",
+                  "coverage": [
+                    {
+                      "startMonth": 1,
+                      "endMonth": 12,
+                      "coverage": "family"
+                    }
+                  ]
+                },
+                {
+                  "ownerId": "Taylor",
+                  "coverage": [
+                    {
+                      "startMonth": 1,
+                      "endMonth": 12,
+                      "coverage": "family"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "married_joint",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "80000"
+            },
+            "incomeTaxFunding": {
+              "incomeBasis": "gross",
+              "annualFederalWithholding": {
+                "currency": "USD",
+                "amount": "0"
+              }
+            },
+            "accounts": [
+              {
+                "birthYear": 1986,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "0"
+                },
+                "annualReturn": 0
+              }
+            ]
+          }
+        },
+        "months": 12
+      },
+      "cases": [
+        {
+          "id": "employer-contributions",
+          "changes": {
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "80000"
+          },
+          "expected": {
+            "/12/cash/amount": "174760.00",
+            "/12/rmd/incomeTax/totalLiability/amount": "5240.00",
+            "/12/benefits/accounts/0/balance/amount": "4375.00",
+            "/12/benefits/accounts/1/balance/amount": "4375.00"
+          },
+          "reference": {
+            "wages": 80000,
+            "iitax": 5240
+          }
+        },
+        {
+          "id": "taxable-compensation",
+          "changes": {
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "88750",
+            "/plan/householdBenefits/accounts/0/events": [],
+            "/plan/householdBenefits/accounts/1/events": []
+          },
+          "expected": {
+            "/12/cash/amount": "182460.00",
+            "/12/rmd/incomeTax/totalLiability/amount": "6290.00",
+            "/12/benefits/accounts/0/balance/amount": "0.00",
+            "/12/benefits/accounts/1/balance/amount": "0.00"
+          },
+          "reference": {
+            "wages": 88750,
+            "iitax": 6290
+          }
+        }
+      ]
     }
   ]
 }

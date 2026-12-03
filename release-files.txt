@@ -514,3 +514,17 @@ examples/roth-exception-home-seasoned.json
 examples/roth-exception-home-unseasoned.json
 examples/benchmarks/retiregolden/roth-exceptions.mjs
 examples/benchmarks/retiregolden/roth-exceptions-observed.json
+examples/benchmarks/gnucash/brokerage-allocation.py
+examples/benchmarks/gnucash/allocation-observed.json
+examples/brokerage-cash-allocation.py
+planning/retirement_spending_baseline.go
+cmd/planfi/retirement_spending_baseline_test.go
+examples/retirement-spending-baseline.json
+examples/run-retirement-spending-baseline.py
+examples/benchmarks/actual/retirement-spending.cjs
+examples/benchmarks/actual/retirement-spending-observed.json
+internal/specialist/spousal_hsa.go
+internal/validation/spousal_hsa.go
+cmd/planfi/spousal_hsa_test.go
+examples/run-spousal-hsa.py
+examples/spousal-hsa.json

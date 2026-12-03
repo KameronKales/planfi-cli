@@ -17,6 +17,8 @@ import (
 
 // MonthBalance uses month 0 for opening balances and month N for the Nth projection.
 type MonthBalance struct {
+	// BrokerageCash is included in brokerage assets. It is separate from Cash.
+	BrokerageCash       *USD                       `json:"brokerageCash,omitempty"`
 	RestrictedEscrow    *USD                       `json:"restrictedEscrow,omitempty"`
 	MarketplacePremiums *MarketplacePremiumFunding `json:"marketplacePremiums,omitempty"`
 	WorkplaceStateTax   *WorkplaceStateFunding     `json:"workplaceStateTax,omitempty"`
@@ -270,6 +272,7 @@ type PurchaseLoan struct {
 func (r MonthBalance) Equal(other MonthBalance) bool {
 	return sameMarketplace(r.MarketplacePremiums, other.MarketplacePremiums) && sameWorkplaceState(r.WorkplaceStateTax, other.WorkplaceStateTax) && sameMedicare(r.MedicarePremiums, other.MedicarePremiums) && sameBenefitFunding(r.Benefits, other.Benefits) && sameDistribution(r.RMD, other.RMD) && r.Month == other.Month && r.NetWorth == other.NetWorth &&
 		r.LiquidNetWorth == other.LiquidNetWorth && r.Cash == other.Cash &&
+		(r.BrokerageCash == nil) == (other.BrokerageCash == nil) && escrowCents(r.BrokerageCash) == escrowCents(other.BrokerageCash) &&
 		(r.RestrictedEscrow == nil) == (other.RestrictedEscrow == nil) && escrowCents(r.RestrictedEscrow) == escrowCents(other.RestrictedEscrow) && r.DebtService == other.DebtService && r.DebtBalance == other.DebtBalance && r.MortgageArrears == other.MortgageArrears && r.RetirementSpending == other.RetirementSpending && r.WorkingCareSpending == other.WorkingCareSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
 }
 
@@ -298,7 +301,8 @@ type forecastReportRow struct {
 			}
 		}
 	} `json:"rmdOrderedDraws"`
-	Benefits     []rawBenefitAccount `json:"benefitAccounts"`
+	Benefits     []rawBenefitAccount      `json:"benefitAccounts"`
+	HSARoom      []rawHSAContributionRoom `json:"hsaContributionRoom"`
 	RothAccounts []struct {
 		ID                string
 		Balance, Credited float64
@@ -345,6 +349,13 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 	if err != nil {
 		return MonthBalance{}, err
 	}
+	if n := row.Numeric["brokerageCash"]; n != nil {
+		a, err := projectedUSD(*n)
+		if err != nil {
+			return MonthBalance{}, err
+		}
+		result.BrokerageCash = &a
+	}
 	if n := row.Numeric["restrictedEscrow"]; n != nil {
 		a, e := projectedUSD(*n)
 		if e != nil {
@@ -361,7 +372,7 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 		return MonthBalance{}, err
 	}
 	if len(row.Benefits) > 0 {
-		result.Benefits, err = decodeBenefitFunding(row.Benefits)
+		result.Benefits, err = decodeBenefitFunding(row.Benefits, row.HSARoom)
 		if err != nil {
 			return MonthBalance{}, err
 		}

@@ -1151,6 +1151,21 @@ const (
 	GuaranteedIncomeModeKindAnnuity GuaranteedIncomeModeKind = "annuity"
 )
 
+type HSACoveragePeriod struct {
+	StartMonth Integer        `json:"startMonth"`
+	EndMonth   Integer        `json:"endMonth"`
+	Coverage   HSAEligibility `json:"coverage"`
+}
+
+type HSAEligibility string
+
+const (
+	HSAEligibilitySelf       HSAEligibility = "self"
+	HSAEligibilityFamily     HSAEligibility = "family"
+	HSAEligibilityIneligible HSAEligibility = "ineligible"
+	HSAEligibilityMedicare   HSAEligibility = "medicare"
+)
+
 type HSARetirement struct {
 	CurrentAge                  Integer                                          `json:"currentAge"`
 	RetirementAge               Integer                                          `json:"retirementAge"`
@@ -1178,6 +1193,11 @@ const (
 	HSARetirementDrawdownModeKindNonMedical   HSARetirementDrawdownModeKind = "non_medical"
 	HSARetirementDrawdownModeKindBlended      HSARetirementDrawdownModeKind = "blended"
 )
+
+type HSASpouse struct {
+	OwnerID  string              `json:"ownerId"`
+	Coverage []HSACoveragePeriod `json:"coverage"`
+}
 
 type HarvestLot struct {
 	ID                  *string                       `json:"id,omitempty"`
@@ -1284,6 +1304,7 @@ type HouseholdBenefits struct {
 	OrdinaryMarginalRate *float64                   `json:"ordinaryMarginalRate,omitempty"`
 	Accounts             []BenefitAccount           `json:"accounts"`
 	StateTax             *WorkplaceStateTaxElection `json:"stateTax,omitempty"`
+	SpousalHSAAllocation *SpousalHSAAllocation      `json:"spousalHsaAllocation,omitempty"`
 }
 
 type HouseholdBenefitsAccountsEmploymentKind string
@@ -2335,6 +2356,12 @@ const (
 	SpendingStrategyStrategyKindConstantPct SpendingStrategyStrategyKind = "constant_pct"
 )
 
+type SpousalHSAAllocation struct {
+	Year                   Integer     `json:"year"`
+	Spouses                []HSASpouse `json:"spouses"`
+	FirstSpouseFamilyShare *USD        `json:"firstSpouseFamilyShare,omitempty"`
+}
+
 type StartupEquity struct {
 	Shares                     float64                     `json:"shares"`
 	StrikePricePerShare        *UnitPrice                  `json:"strikePricePerShare,omitempty"`
@@ -2411,8 +2438,14 @@ type Stocks struct {
 	IndividualHoldings           []Holding           `json:"individualHoldings,omitzero"`
 	AnnualReturns                []float64           `json:"annualReturns,omitzero"`
 	AnnualFee                    *float64            `json:"annualFee,omitempty"`
+	SettledCash                  *StocksSettledCash  `json:"settledCash,omitempty"`
 	Statement                    *BrokerageStatement `json:"statement,omitempty"`
 	BudgetTransferAsOf           *string             `json:"budgetTransferAsOf,omitempty"`
+}
+
+type StocksSettledCash struct {
+	OpeningBalance USD     `json:"openingBalance"`
+	AnnualReturn   float64 `json:"annualReturn"`
 }
 
 type StudentLoans struct {

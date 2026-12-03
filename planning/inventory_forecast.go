@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -19,26 +20,47 @@ import (
 // InventoryForecastRequest selects dated inventory balances as opening amounts
 // for one projection of a saved scenario. The selection is not persisted.
 type InventoryForecastRequest struct {
-	LoanLiabilities       []LoanRegisterRequest    `json:"loanLiabilities,omitempty"`
-	CardLiabilities       []CardLiabilitySelection `json:"cardLiabilities,omitempty"`
-	Scenario              string                   `json:"scenario"`
-	AccountIDs            []string                 `json:"accountIds,omitempty"`
-	ExpectedRevisions     map[string]int64         `json:"expectedRevisions,omitempty"`
-	Months                int                      `json:"months"`
-	ExpectedSourceVersion *ForecastSourceVersion   `json:"expectedSourceVersion,omitempty"`
+	BrokerageAllocation   *BrokerageAllocationPolicy `json:"brokerageAllocation,omitempty"`
+	LoanLiabilities       []LoanRegisterRequest      `json:"loanLiabilities,omitempty"`
+	CardLiabilities       []CardLiabilitySelection   `json:"cardLiabilities,omitempty"`
+	Scenario              string                     `json:"scenario"`
+	AccountIDs            []string                   `json:"accountIds,omitempty"`
+	ExpectedRevisions     map[string]int64           `json:"expectedRevisions,omitempty"`
+	Months                int                        `json:"months"`
+	ExpectedSourceVersion *ForecastSourceVersion     `json:"expectedSourceVersion,omitempty"`
+}
+
+// BrokerageAllocationPolicy separates explicitly classified cash from the
+// remainder of the brokerage portfolio. CashAnnualReturn is a decimal rate net of fees.
+type BrokerageAllocationPolicy struct {
+	CashAnnualReturn float64 `json:"cashAnnualReturn"`
+}
+
+func (p *BrokerageAllocationPolicy) UnmarshalJSON(raw []byte) error {
+	type wire BrokerageAllocationPolicy
+	return contractjson.Object(raw, (*wire)(p))
+}
+
+// BrokerageOpening reports where the statement went. Unclassified is the part
+// of Invested without an identified asset class, including any unitemized balance.
+type BrokerageOpening struct {
+	SettledCash  USD `json:"settledCash"`
+	Invested     USD `json:"invested"`
+	Unclassified USD `json:"unclassified"`
 }
 
 // InventoryForecastSource identifies the exact statement balance used at a
 // JSON Pointer into the effective planning document.
 type InventoryForecastSource struct {
-	ReconciliationRevision string `json:"reconciliationRevision,omitempty"`
-	Kind                   string `json:"kind,omitempty"`
-	AccountID              string `json:"accountId"`
-	Employer               string `json:"employer,omitempty"`
-	AsOf                   string `json:"asOf"`
-	Revision               int64  `json:"revision"`
-	Amount                 USD    `json:"amount"`
-	Target                 string `json:"target"`
+	BrokerageAllocation    *BrokerageOpening `json:"brokerageAllocation,omitempty"`
+	ReconciliationRevision string            `json:"reconciliationRevision,omitempty"`
+	Kind                   string            `json:"kind,omitempty"`
+	AccountID              string            `json:"accountId"`
+	Employer               string            `json:"employer,omitempty"`
+	AsOf                   string            `json:"asOf"`
+	Revision               int64             `json:"revision"`
+	Amount                 USD               `json:"amount"`
+	Target                 string            `json:"target"`
 }
 
 // ForecastBudgetSource identifies the effective linked or copied cash observation.
@@ -242,7 +264,12 @@ func staleForecastSource(source string) error {
 func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, q InventoryForecastRequest) ([]InventoryForecastSource, error) {
 	seen := make(map[string]bool, len(q.AccountIDs))
 	sources := make([]InventoryForecastSource, 0, len(q.AccountIDs))
-	var brokerage USD
+	var brokerage, settled USD
+	hasBrokerage := false
+	policy := q.BrokerageAllocation
+	if policy != nil && (math.IsNaN(policy.CashAnnualReturn) || policy.CashAnnualReturn < -1 || policy.CashAnnualReturn > 1) {
+		return nil, contractjson.At("brokerageAllocation", errors.New("use a decimal cash annual return between -1 and 1"))
+	}
 	const stockTarget = "/stocks/initialValue"
 	for i, id := range q.AccountIDs {
 		if err := ctx.Err(); err != nil {
@@ -279,14 +306,26 @@ func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, 
 		if err != nil {
 			return nil, atItem("accountIds", i, err)
 		}
+		source := InventoryForecastSource{AccountID: id, Employer: a.Employer, AsOf: a.AsOf, Revision: detail.Revision, Amount: amount, Target: target}
 		if target == stockTarget {
+			hasBrokerage = true
+			if policy != nil {
+				allocation, err := classifyBrokerage(detail, amount)
+				if err != nil {
+					return nil, atItem("accountIds", i, err)
+				}
+				source.BrokerageAllocation = &allocation
+				settled, err = addMoney(settled, allocation.SettledCash)
+				if err != nil {
+					return nil, atItem("accountIds", i, err)
+				}
+			}
 			brokerage, err = addMoney(brokerage, amount)
 			if err != nil {
 				return nil, atItem("accountIds", i, err)
 			}
 			p.Stocks.InitialValue = brokerage
 		}
-		source := InventoryForecastSource{AccountID: id, Employer: a.Employer, AsOf: a.AsOf, Revision: detail.Revision, Amount: amount, Target: target}
 		if detail.Execution != nil {
 			source.Kind = "trade-estimate"
 		} else if detail.Dividend != nil {
@@ -298,12 +337,35 @@ func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, 
 		}
 		sources = append(sources, source)
 	}
+	if policy != nil {
+		if !hasBrokerage {
+			return nil, contractjson.At("brokerageAllocation", errors.New("select at least one brokerage account"))
+		}
+		p.Stocks.SettledCash = &StocksSettledCash{OpeningBalance: settled, AnnualReturn: policy.CashAnnualReturn}
+	}
 	for id := range q.ExpectedRevisions {
 		if !seen[id] {
 			return nil, contractjson.At("expectedRevisions", fmt.Errorf("account %q is not selected", id))
 		}
 	}
 	return sources, nil
+}
+
+func classifyBrokerage(detail InvestmentAccountDetail, amount USD) (BrokerageOpening, error) {
+	if detail.ItemizedValue.cents > amount.cents {
+		return BrokerageOpening{}, fmt.Errorf("holding values for %q exceed the statement balance; reconcile the statement before projecting its allocation", detail.Account.ID)
+	}
+	opening := BrokerageOpening{Unclassified: USDFromCents(amount.cents - detail.ItemizedValue.cents)}
+	for _, holding := range detail.Account.Holdings {
+		switch {
+		case holding.Lot == nil && settledUSD(holding):
+			opening.SettledCash.cents += holding.Value.cents
+		case holding.AssetClass == "":
+			opening.Unclassified.cents += holding.Value.cents
+		}
+	}
+	opening.Invested = USDFromCents(amount.cents - opening.SettledCash.cents)
+	return opening, nil
 }
 
 // Household IRA rows have tax and owner assumptions independent of brokerage.
@@ -358,8 +420,8 @@ func inventoryTarget(p *Plan, a InvestmentAccount, amount USD) (string, error) {
 	}
 	switch a.Kind {
 	case "brokerage":
-		if len(p.Stocks.IndividualHoldings) > 0 || p.Stocks.Statement != nil || p.Stocks.BudgetTransferAsOf != nil {
-			return "", errors.New("use a scenario without separate brokerage holdings, a reconciled statement or posted brokerage transfers before selecting inventory brokerage balances")
+		if p.Stocks.SettledCash != nil || len(p.Stocks.IndividualHoldings) > 0 || p.Stocks.Statement != nil || p.Stocks.BudgetTransferAsOf != nil {
+			return "", errors.New("use a scenario without a separate settled-cash allocation, brokerage holdings, a reconciled statement or posted brokerage transfers before selecting inventory brokerage balances")
 		}
 		return "/stocks/initialValue", nil
 	case "401k", "hsa":
