@@ -399,3 +399,11 @@ examples/qualified-charitable-distribution.json
 internal/specialist/qualified_charity.go
 internal/validation/qualified_charity.go
 planning/qualified_charity.go
+examples/linked-budget-expenses.py
+internal/budget/expense_links.go
+internal/budget/expense_links_test.go
+internal/invest/expense_links.go
+internal/projection/budget_expenses.go
+internal/validation/budget_expenses.go
+planning/budget_expenses_test.go
+cli/linked_budget_expenses_test.go

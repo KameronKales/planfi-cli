@@ -104,6 +104,8 @@ type Plan struct {
 	HouseholdShape         *HouseholdShape         `json:"householdShape,omitempty"`
 	HouseholdRMD           *HouseholdRMD           `json:"householdRmd,omitempty"`
 	HouseholdBenefits      *HouseholdBenefits      `json:"householdBenefits,omitempty"`
+	BudgetExpenseLinks     *BudgetExpenseLinks     `json:"budgetExpenseLinks,omitempty"`
+	BudgetExpenseSchedule  *BudgetExpenseSchedule  `json:"budgetExpenseSchedule,omitempty"`
 }
 
 type AccountBalances struct {
@@ -254,6 +256,36 @@ type BonusAllocation struct {
 	KidsPct         *float64         `json:"kidsPct,omitempty"`
 	GoalAllocations []GoalAllocation `json:"goalAllocations,omitzero"`
 	FunPct          *float64         `json:"funPct,omitempty"`
+}
+
+type BudgetExpenseElection struct {
+	EntryID     string `json:"entryId"`
+	FromDate    string `json:"fromDate"`
+	ThroughDate string `json:"throughDate"`
+}
+
+type BudgetExpenseLinks struct {
+	FirstMonth string                  `json:"firstMonth"`
+	Entries    []BudgetExpenseElection `json:"entries"`
+}
+
+type BudgetExpenseOccurrence struct {
+	Date   string `json:"date"`
+	Amount USD    `json:"amount"`
+}
+
+type BudgetExpenseSchedule struct {
+	FirstMonth string                `json:"firstMonth"`
+	Bills      []BudgetExpenseSource `json:"bills"`
+}
+
+type BudgetExpenseSource struct {
+	EntryID     string                    `json:"entryId"`
+	Name        string                    `json:"name"`
+	Revision    string                    `json:"revision"`
+	FromDate    string                    `json:"fromDate"`
+	ThroughDate string                    `json:"throughDate"`
+	Occurrences []BudgetExpenseOccurrence `json:"occurrences"`
 }
 
 type Cash struct {

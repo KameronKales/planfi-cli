@@ -39,7 +39,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
   portfolio-performance       Measure gain, cumulative time-weighted and annualized personal returns from statements and flows.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
-  forecast-with-accounts      Preview selected balances and read sourceVersion to pin a later forecast.
+  forecast-with-accounts      Preview selected balances or linked recurring expenses and pin a later forecast with sourceVersion.
   investment-target   Find the monthly deposit needed to reach a target balance.
   forecast-summary  Summarize monthly retirement funding and liquidity.
   saved-forecast-summary  Summarize a saved scenario's funding and liquidity.
