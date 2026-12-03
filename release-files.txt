@@ -538,3 +538,4 @@ examples/investable-surplus.json
 examples/run-investable-surplus.py
 examples/benchmarks/actual/investable-surplus.cjs
 examples/benchmarks/actual/investable-surplus-observed.json
+examples/run-inherited-stock.py

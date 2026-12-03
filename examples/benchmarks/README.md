@@ -157,3 +157,7 @@ The GnuCash 5.10 ledger moves shares between two securities accounts by posting 
 ### Reserve-aware investable surplus
 
 Actual Budget 26.12.0 tracks $1,400 closing cash, $200 still reserved for a roof and $0 remaining on an already-funded $1,100 rent bill. That leaves $1,200 free to budget. Run `node actual/investable-surplus.cjs` with the pinned package installed or supplied via `ACTUAL_API`. Separately, the synthetic household elects a $1,000 additional unassigned reserve and invests 50% of the difference, leading to a $100 quote. The PlanFi comparison also changes the bill, horizon, and assignment date. [Actual envelope budgeting](https://actualbudget.org/docs/getting-started/envelope-budgeting/)
+
+### Inherited taxable stock
+
+The public comparison uses identical dates, proceeds and documented basis. Ten shares acquired February 1 and sold March 1 for $1,100 with $1,000 basis have $100 gain. IRC 1223(9) makes eligible inherited property long-term. Ordinary purchased shares use the observed trade dates. PSL Tax-Calculator 6.8.5 prices the resulting $100 long- and short-term gain at $15 and $22 with $100,000 single ordinary taxable income. Tax-Calculator prices the characters determined using IRS guidance. [IRS Publication 550](https://www.irs.gov/publications/p550) · [IRS Publication 551](https://www.irs.gov/publications/p551)

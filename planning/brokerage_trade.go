@@ -14,12 +14,24 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
-// BrokerageLot identifies the remaining shares of a specific purchase.
+// BrokerageAcquisitionType identifies the applicable holding-period rule. An
+// omitted type retains the legacy purchase-by-date treatment.
+type BrokerageAcquisitionType string
+
+const (
+	BrokeragePurchase BrokerageAcquisitionType = "purchase"
+	// BrokerageInherited is for inherited capital assets whose supplied basis
+	// is determined under IRC section 1014 (section 1223(9)).
+	BrokerageInherited BrokerageAcquisitionType = "inherited"
+)
+
+// BrokerageLot identifies a dated specific lot with caller-supplied basis.
 type BrokerageLot struct {
-	ID          string `json:"id"`
-	Acquired    string `json:"acquired"`
-	Shares      int64  `json:"shares"` // Whole-share component; Quantity includes fractions.
-	shareMicros int32
+	ID              string                   `json:"id"`
+	Acquired        string                   `json:"acquired"`
+	AcquisitionType BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
+	Shares          int64                    `json:"shares"` // Whole-share component; Quantity includes fractions.
+	shareMicros     int32
 }
 
 // BrokerageTrade describes a settled USD US-equity fill. Dates are trade dates;
@@ -50,10 +62,11 @@ type BrokerageExecution struct {
 	CashChange     USD            `json:"cashChange"`
 	AllocatedBasis USD            `json:"allocatedBasis"`
 	RealizedGain   USD            `json:"realizedGain"`
-	// Acquired and Term describe a newly recorded ordinary specific-lot sale.
+	// Acquired, Term and any declared acquisition type describe a newly recorded specific-lot sale.
 	// Purchases and historical receipts predating these fields omit both.
-	Acquired string `json:"acquired,omitempty"`
-	Term     string `json:"term,omitempty"`
+	Acquired        string                   `json:"acquired,omitempty"`
+	Term            string                   `json:"term,omitempty"`
+	AcquisitionType BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
 }
 
 // Brokerage activity snapshots share the existing account/valuation transaction and backup
@@ -67,12 +80,31 @@ type storedBrokerageSnapshot struct {
 	Split     *BrokerageSplitReceipt    `json:"split,omitempty"`
 }
 
+func (l BrokerageLot) holdingTerm(date string) string {
+	if l.AcquisitionType == BrokerageInherited {
+		return "long"
+	}
+	return specialist.HoldingTerm(l.Acquired, date)
+}
+
+func (l BrokerageLot) normalizedPurchase() BrokerageLot {
+	if l.AcquisitionType == "" {
+		l.AcquisitionType = BrokeragePurchase
+	}
+	return l
+}
+
 func validateBrokerageLot(a InvestmentAccount, h InvestmentHolding) error {
 	if h.Lot == nil {
 		return nil
 	}
 	if a.Kind != "brokerage" || h.AssetClass != "us_equity" || !inventoryLabel(h.Symbol) || h.Symbol != strings.ToUpper(h.Symbol) || h.CostBasis == nil {
 		return errors.New("a tracked lot requires a brokerage US equity, symbol and cost basis")
+	}
+	switch h.Lot.AcquisitionType {
+	case "", BrokeragePurchase, BrokerageInherited:
+	default:
+		return contractjson.At("lot", contractjson.At("acquisitionType", errors.New("use purchase or inherited; inherited requires documented section 1014 basis")))
 	}
 	if !inventoryLabel(h.Lot.ID) || h.Lot.Quantity().cmp(ShareQuantity{}) <= 0 {
 		return errors.New("a tracked lot requires a stable ID and positive shares")
@@ -169,7 +201,7 @@ func matchTradePositions(current InvestmentAccount, prior InvestmentAccountDetai
 			return fmt.Errorf("statement lot %q has no matching execution", id)
 		}
 		x, y := current.Holdings[i], prior.Account.Holdings[j]
-		if *x.Lot != *y.Lot || x.Symbol != y.Symbol || *x.CostBasis != *y.CostBasis {
+		if x.Lot.normalizedPurchase() != y.Lot.normalizedPurchase() || x.Symbol != y.Symbol || *x.CostBasis != *y.CostBasis {
 			return fmt.Errorf("statement shares, security, acquisition date or basis differ for lot %q", id)
 		}
 	}
@@ -247,13 +279,15 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 			return current, errors.New("commission exceeds gross sale proceeds")
 		}
 		e.Acquired = h.Lot.Acquired
-		e.Term = specialist.HoldingTerm(e.Acquired, t.Date)
+		e.Term = h.Lot.holdingTerm(t.Date)
+		e.AcquisitionType = h.Lot.AcquisitionType
 		e.AllocatedBasis = soldBasis(*h.CostBasis, t.Quantity(), h.Lot.Quantity())
 		e.RealizedGain = USDFromCents(e.CashChange.cents - e.AllocatedBasis.cents)
 		h.CostBasis = &USD{h.CostBasis.cents - e.AllocatedBasis.cents}
 		remaining := h.Lot.Quantity().remaining(t.Quantity())
-		h.Lot = &BrokerageLot{ID: h.Lot.ID, Acquired: h.Lot.Acquired}
-		h.Lot.SetQuantity(remaining)
+		lot := *h.Lot
+		lot.SetQuantity(remaining)
+		h.Lot = &lot
 	}
 	cash, err := addMoney(a.Holdings[pos.cash].Value, e.CashChange)
 	if err != nil {

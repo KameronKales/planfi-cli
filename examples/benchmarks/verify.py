@@ -499,3 +499,7 @@ assert peer["closingCashCents"] - peer["roofCents"] - peer["rentCents"] == peer[
 assert 100 * Decimal(quote["sameRentFunded"]["unreserved"]) == peer["toBudgetCents"]
 assert 100 * Decimal(quote["sameRentFunded"]["proposal"]) == (peer["toBudgetCents"] - 100000) // 2
 print("PASS Actual 26.12.0 funded rent and roof balances, $1,200 unassigned and $100 proposed transfer")
+
+with tempfile.TemporaryDirectory() as directory:
+    runpy.run_path(str(examples / "run-inherited-stock.py"))["exercise"](binary, directory)
+print("PASS inherited vs purchased taxable stock, $15/$22 rebalance, $100 realized gain and retained acquisition dates")
