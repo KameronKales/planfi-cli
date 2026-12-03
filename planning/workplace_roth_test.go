@@ -153,3 +153,22 @@ func TestObservedWorkplaceRothBreakdown(t *testing.T) {
 		t.Fatal("frozen plan replay", err)
 	}
 }
+
+func TestDesignatedRothRejectsInconsistentTotals(t *testing.T) {
+	ctx := t.Context()
+	p := workplaceRothPlan(t)
+	a := &p.HouseholdBenefits.Accounts[0]
+	a.DesignatedRoth.OpeningBalance = planning.USDFromCents(a.OpeningBalance.Cents() + 1)
+	if _, err := planning.Forecast(ctx, p, 1); err == nil || !strings.Contains(err.Error(), "combined statement") {
+		t.Fatal("modeled Roth balance exceeds total", err)
+	}
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	statement := planning.InvestmentAccount{ID: a.ID, Name: "Plan", Institution: "Custodian", Owners: []string{a.OwnerID}, Employer: *a.Employer, AsOf: "2025-12-31", Kind: "401k", Balance: planning.KnownBalance(a.OpeningBalance), DesignatedRothBalance: &a.DesignatedRoth.OpeningBalance}
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: statement}); err == nil || !strings.Contains(err.Error(), "plan total") {
+		t.Fatal("statement Roth balance exceeds total", err)
+	}
+}
