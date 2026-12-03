@@ -27,7 +27,7 @@
 {"kind":"number","checks":[{"kind":"number_format"},{"kind":"greater_than","value":1,"inclusive":true},{"kind":"less_than","value":10,"inclusive":true}]},
 {"kind":"default","inner":25,"default":1},
 {"kind":"default","inner":20,"default":18},
-{"kind":"object","fields":[["mode",11],["leftover529Balance",13],["accountOpenYears",14],["beneficiaryRothContributionsThisYear",13],["beneficiaryEarnedIncome",15],["rollYears",17],["recentContributions5yr",13],["rothGrowthRate",19],["yearsToRetirement",21],["giftPerDonor",22],["married",24],["beneficiaryCount",26],["superfundGrowthRate",19],["yearsUntilCollege",27],["taxYear",8]]},
+{"kind":"object","fields":[["mode",11],["leftover529Balance",13],["accountOpenYears",14],["beneficiaryRothContributionsThisYear",13],["beneficiaryEarnedIncome",15],["rollYears",17],["recentContributions5yr",13],["rothGrowthRate",19],["yearsToRetirement",21],["giftPerDonor",22],["married",24],["beneficiaryCount",26],["superfundGrowthRate",19],["yearsUntilCollege",27],["taxYear",8],["accountOpenedOn",243],["firstTransferDate",243],["beneficiaryAge",556],["priorLifetimeRollovers",31],["priorRolloversThisYear",31],["beneficiaryTraditionalContributionsThisYear",31],["recentContributionEarnings5yr",8]]},
 {"kind":"enum","values":["MYGA","FIA","RILA","VA_GLWB"]},
 {"kind":"default","inner":29,"default":"MYGA"},
 {"kind":"optional","inner":12},

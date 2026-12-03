@@ -825,21 +825,28 @@ const (
 )
 
 type EducationAccountOptimization struct {
-	Mode                                 *EducationAccountOptimizationModeKind `json:"mode,omitempty"`
-	Leftover529Balance                   *USD                                  `json:"leftover529Balance,omitempty"`
-	AccountOpenYears                     *float64                              `json:"accountOpenYears,omitempty"`
-	BeneficiaryRothContributionsThisYear *USD                                  `json:"beneficiaryRothContributionsThisYear,omitempty"`
-	BeneficiaryEarnedIncome              *USD                                  `json:"beneficiaryEarnedIncome,omitempty"`
-	RollYears                            *Integer                              `json:"rollYears,omitempty"`
-	RecentContributions5Yr               *USD                                  `json:"recentContributions5yr,omitempty"`
-	RothGrowthRate                       *float64                              `json:"rothGrowthRate,omitempty"`
-	YearsToRetirement                    *Integer                              `json:"yearsToRetirement,omitempty"`
-	GiftPerDonor                         *USD                                  `json:"giftPerDonor,omitempty"`
-	Married                              *bool                                 `json:"married,omitempty"`
-	BeneficiaryCount                     *Integer                              `json:"beneficiaryCount,omitempty"`
-	SuperfundGrowthRate                  *float64                              `json:"superfundGrowthRate,omitempty"`
-	YearsUntilCollege                    *Integer                              `json:"yearsUntilCollege,omitempty"`
-	TaxYear                              *float64                              `json:"taxYear,omitempty"`
+	Mode                                        *EducationAccountOptimizationModeKind `json:"mode,omitempty"`
+	Leftover529Balance                          *USD                                  `json:"leftover529Balance,omitempty"`
+	AccountOpenYears                            *float64                              `json:"accountOpenYears,omitempty"`
+	BeneficiaryRothContributionsThisYear        *USD                                  `json:"beneficiaryRothContributionsThisYear,omitempty"`
+	BeneficiaryEarnedIncome                     *USD                                  `json:"beneficiaryEarnedIncome,omitempty"`
+	RollYears                                   *Integer                              `json:"rollYears,omitempty"`
+	RecentContributions5Yr                      *USD                                  `json:"recentContributions5yr,omitempty"`
+	RothGrowthRate                              *float64                              `json:"rothGrowthRate,omitempty"`
+	YearsToRetirement                           *Integer                              `json:"yearsToRetirement,omitempty"`
+	GiftPerDonor                                *USD                                  `json:"giftPerDonor,omitempty"`
+	Married                                     *bool                                 `json:"married,omitempty"`
+	BeneficiaryCount                            *Integer                              `json:"beneficiaryCount,omitempty"`
+	SuperfundGrowthRate                         *float64                              `json:"superfundGrowthRate,omitempty"`
+	YearsUntilCollege                           *Integer                              `json:"yearsUntilCollege,omitempty"`
+	TaxYear                                     *float64                              `json:"taxYear,omitempty"`
+	AccountOpenedOn                             *string                               `json:"accountOpenedOn,omitempty"`
+	FirstTransferDate                           *string                               `json:"firstTransferDate,omitempty"`
+	BeneficiaryAge                              *Integer                              `json:"beneficiaryAge,omitempty"`
+	PriorLifetimeRollovers                      *USD                                  `json:"priorLifetimeRollovers,omitempty"`
+	PriorRolloversThisYear                      *USD                                  `json:"priorRolloversThisYear,omitempty"`
+	BeneficiaryTraditionalContributionsThisYear *USD                                  `json:"beneficiaryTraditionalContributionsThisYear,omitempty"`
+	RecentContributionEarnings5Yr               *USD                                  `json:"recentContributionEarnings5yr,omitempty"`
 }
 
 type EducationAccountOptimizationModeKind string

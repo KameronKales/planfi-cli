@@ -2560,7 +2560,7 @@ func (ctx *evaluation) account_529_optimization_buildHeadline(arguments ...value
 	_ = v_parts
 	if truth(v_rollover) {
 		if truth(greater(readProperty(v_rollover, "totalRolledOver"), float64(0))) {
-			_ = method(v_parts, "push", add(add(concat("Roll ", call(ctx.account_529_optimization_fmt, readProperty(v_rollover, "totalRolledOver")), " of leftover 529 into the beneficiary's Roth over ", readProperty(v_rollover, "yearsToExhaust"), " year(s)"), func() value {
+			_ = method(v_parts, "push", add(add(concat("Under the stated assumptions, up to ", format529Transfer(readProperty(v_rollover, "totalRolledOver")), " of leftover 529 funds can move to the beneficiary's Roth over ", readProperty(v_rollover, "lastTransferYear"), " projection year(s), including ", format529Transfer(readProperty(v_rollover, "availableNow")), " on the first transfer date"), func() value {
 				if truth(greater(readProperty(v_rollover, "projectedRothValueAtRetirement"), float64(0))) {
 					return concat(", growing to ~", call(ctx.account_529_optimization_fmt, readProperty(v_rollover, "projectedRothValueAtRetirement")), " by retirement")
 				}
@@ -2619,22 +2619,6 @@ func (ctx *evaluation) account_529_optimization_analyze529Optimization(arguments
 	_ = _unpack29
 	var v_mode value = get(_unpack29, "mode")
 	_ = v_mode
-	var v_leftover529Balance value = get(_unpack29, "leftover529Balance")
-	_ = v_leftover529Balance
-	var v_accountOpenYears value = get(_unpack29, "accountOpenYears")
-	_ = v_accountOpenYears
-	var v_beneficiaryRothContributionsThisYear value = get(_unpack29, "beneficiaryRothContributionsThisYear")
-	_ = v_beneficiaryRothContributionsThisYear
-	var v_beneficiaryEarnedIncome value = get(_unpack29, "beneficiaryEarnedIncome")
-	_ = v_beneficiaryEarnedIncome
-	var v_rollYears value = get(_unpack29, "rollYears")
-	_ = v_rollYears
-	var v_recentContributions5yr value = get(_unpack29, "recentContributions5yr")
-	_ = v_recentContributions5yr
-	var v_rothGrowthRate value = get(_unpack29, "rothGrowthRate")
-	_ = v_rothGrowthRate
-	var v_yearsToRetirement value = get(_unpack29, "yearsToRetirement")
-	_ = v_yearsToRetirement
 	var v_giftPerDonor value = get(_unpack29, "giftPerDonor")
 	_ = v_giftPerDonor
 	var v_married value = get(_unpack29, "married")
@@ -2648,65 +2632,7 @@ func (ctx *evaluation) account_529_optimization_analyze529Optimization(arguments
 	var v_rollover value = nil
 	_ = v_rollover
 	if truth(or(equal(v_mode, "rollover"), func() value { return equal(v_mode, "both") })) {
-		var v_baseIRALimit value = call(ctx.tax_limits_getIRALimit, float64(25))
-		_ = v_baseIRALimit
-		var v_annualRolloverLimit value = method(builtin("Math"), "max", float64(0), sub(method(builtin("Math"), "min", v_baseIRALimit, v_beneficiaryEarnedIncome), v_beneficiaryRothContributionsThisYear))
-		_ = v_annualRolloverLimit
-		var v_eligibleBalance value = method(builtin("Math"), "max", float64(0), sub(v_leftover529Balance, v_recentContributions5yr))
-		_ = v_eligibleBalance
-		var v_cappedEligible value = method(builtin("Math"), "min", v_eligibleBalance, readProperty(tax_limits_SECURE_2_0_529_TO_ROTH, "lifetimeCap"))
-		_ = v_cappedEligible
-		var v_rollable value = v_cappedEligible
-		_ = v_rollable
-		var v_perYearRollover value = arrayOf()
-		_ = v_perYearRollover
-		var v_cumulative value = float64(0)
-		_ = v_cumulative
-		var v_yearsToExhaust value = float64(0)
-		_ = v_yearsToExhaust
-		{
-			var v_y value = float64(1)
-			_ = v_y
-			for ; truth(lessEqual(v_y, v_rollYears)); v_y = add(v_y, float64(1)) {
-				var v_thisYear value = method(builtin("Math"), "min", v_annualRolloverLimit, sub(v_rollable, v_cumulative))
-				_ = v_thisYear
-				if truth(lessEqual(v_thisYear, float64(0))) {
-					break
-				}
-				_ = method(v_perYearRollover, "push", v_thisYear)
-				v_cumulative = add(v_cumulative, v_thisYear)
-				if truth(greaterEqual(v_cumulative, v_rollable)) {
-					v_yearsToExhaust = v_y
-					break
-				}
-			}
-		}
-		var v_totalRolledOver value = v_cumulative
-		_ = v_totalRolledOver
-		var v_projectedRothValueAtRetirement value = float64(0)
-		_ = v_projectedRothValueAtRetirement
-		{
-			var v_i value = float64(0)
-			_ = v_i
-			for ; truth(less(v_i, readProperty(v_perYearRollover, "length"))); v_i = add(v_i, float64(1)) {
-				var v_yearsGrowing value = sub(v_yearsToRetirement, v_i)
-				_ = v_yearsGrowing
-				v_projectedRothValueAtRetirement = add(v_projectedRothValueAtRetirement, mul(readProperty(v_perYearRollover, v_i), method(builtin("Math"), "pow", add(float64(1), v_rothGrowthRate), v_yearsGrowing)))
-			}
-		}
-		var v_eligibleNow value = greaterEqual(v_accountOpenYears, readProperty(tax_limits_SECURE_2_0_529_TO_ROTH, "accountMinAgeYears"))
-		_ = v_eligibleNow
-		var v_blockedByLifetimeCap value = and(equal(v_cappedEligible, readProperty(tax_limits_SECURE_2_0_529_TO_ROTH, "lifetimeCap")), func() value {
-			return greaterEqual(v_eligibleBalance, readProperty(tax_limits_SECURE_2_0_529_TO_ROTH, "lifetimeCap"))
-		})
-		_ = v_blockedByLifetimeCap
-		var v_blockedBySeasoning value = greater(v_recentContributions5yr, float64(0))
-		_ = v_blockedBySeasoning
-		var v_earnedIncomeConstrained value = less(v_beneficiaryEarnedIncome, v_baseIRALimit)
-		_ = v_earnedIncomeConstrained
-		var v_lifetimeCapRemaining value = method(builtin("Math"), "max", float64(0), sub(readProperty(tax_limits_SECURE_2_0_529_TO_ROTH, "lifetimeCap"), v_totalRolledOver))
-		_ = v_lifetimeCapRemaining
-		v_rollover = objectOf(entry{"annualRolloverLimit", v_annualRolloverLimit}, entry{"eligibleNow", v_eligibleNow}, entry{"perYearRollover", v_perYearRollover}, entry{"yearsToExhaust", v_yearsToExhaust}, entry{"totalRolledOver", v_totalRolledOver}, entry{"lifetimeCapRemaining", v_lifetimeCapRemaining}, entry{"blockedByLifetimeCap", v_blockedByLifetimeCap}, entry{"blockedBySeasoning", v_blockedBySeasoning}, entry{"earnedIncomeConstrained", v_earnedIncomeConstrained}, entry{"projectedRothValueAtRetirement", v_projectedRothValueAtRetirement})
+		v_rollover = ctx.rollover529(v_parsed)
 		_ = call(v_noteDefault, "leftover529Balance", "leftover 529 balance assumed $0")
 		_ = call(v_noteDefault, "accountOpenYears", "account age assumed 15 years (seasoning met)")
 		_ = call(v_noteDefault, "beneficiaryRothContributionsThisYear", "beneficiary made $0 of other Roth contributions this year")
@@ -2758,7 +2684,7 @@ func (ctx *evaluation) account_529_optimization_analyze529Optimization(arguments
 	if truth(equal(readProperty(v_raw, "mode"), undefined)) {
 		_ = method(v_assumed_defaults, "push", "mode defaulted to 'both' (rollover + superfunding)")
 	}
-	var v_disclosures value = arrayOf("MAGI / income phaseout does NOT apply to 529→Roth rollovers — a key advantage over direct Roth IRA contributions (§529(c)(3)(E)).", "Superfunding requires a Form 709 gift-tax-return election to apply 5-year averaging (IRC §529(c)(2)(B)); the gift is reported pro-rata over 5 calendar years.", concat("529→Roth rollovers require the 529 account to have been open ≥", readProperty(tax_limits_SECURE_2_0_529_TO_ROTH, "accountMinAgeYears"), " years, and contributions (plus earnings) made within the last ", readProperty(tax_limits_SECURE_2_0_529_TO_ROTH, "contributionSeasoningYears"), " years are not rollover-eligible."), "Some states may recapture previously claimed state-income-tax deductions when 529 funds are rolled to a Roth IRA — check your state rules.", concat("Estate-removal figures are informational; gifts above the lifetime estate/gift exemption (currently $", method(estate_tax_calculator_FEDERAL_ESTATE_EXEMPTION_HIGH, "toLocaleString"), "/person) may incur transfer tax."))
+	var v_disclosures value = arrayOf("MAGI / income phaseout does NOT apply to 529→Roth rollovers — a key advantage over direct Roth IRA contributions (§529(c)(3)(E)).", "Superfunding requires a Form 709 gift-tax-return election to apply 5-year averaging (IRC §529(c)(2)(B)); the gift is reported pro-rata over 5 calendar years.", concat("529→Roth rollovers require the 529 account to have been open ≥", readProperty(tax_limits_SECURE_2_0_529_TO_ROTH, "accountMinAgeYears"), " years, and contributions (plus earnings) made within the last ", readProperty(tax_limits_SECURE_2_0_529_TO_ROTH, "contributionSeasoningYears"), " years are not rollover-eligible."), "Some states may recapture previously claimed state-income-tax deductions when 529 funds are rolled to a Roth IRA — check your state rules.", "Gifts above the applicable lifetime estate and gift exemption may incur transfer tax.")
 	_ = v_disclosures
 	var v_headline value = call(ctx.account_529_optimization_buildHeadline, v_mode, v_rollover, v_superfunding)
 	_ = v_headline

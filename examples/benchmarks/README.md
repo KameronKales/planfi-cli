@@ -219,3 +219,19 @@ python3 examples/benchmarks/verify.py ./planfi
 ### Equal-weight retirement path severity
 
 `python3 examples/benchmarks/owl/explicit-paths.py` in the pinned Owl 2026.11.19 environment reproduces the sequence of annual vector identities drawn by IID and moving-block sampling with seed 2026. The offline verifier uses the two orders to form twelve two-month stresses. It assigns a synthetic −20% shock to row ID 1973 and +25% to row ID 1974. These shocks are household inputs; the peer supplies the ordering. Independent decimal ledgers calculate each month's available money, amount paid and unpaid dollars, then check PlanFi's per-path results and both mean denominators. [Owl sampling model](https://github.com/mdlacasse/Owl/blob/main/src/owlplanner/rate_models/historical_bootstrap.md)
+
+The 529 direct-transfer example compares four dated decisions against 26 USC
+§529(c)(3)(E). The adjacent native reference covers investment growth after
+the allowed transfers. Reproduce its observations with
+`python -m pip install numpy-financial==1.0.0` and
+`python examples/benchmarks/numpyfinancial/529-growth.py`. Future transfers
+use the selected year's IRA limits and constant earnings.
+[Statute](https://uscode.house.gov/us/usc/119-124/t26/s529/)
+· [Vanguard consumer guidance](https://investor.vanguard.com/investor-resources-education/education-college-savings/529-roth-rollover)
+· [numpy-financial future value](https://numpy.org/numpy-financial/latest/fv.html)
+
+Fidelity also publishes Carol’s $30,000 account with four $7,500 transfers at
+a fixed IRA limit and no investment growth during the transfers. The
+conformance suite reproduces the four-year $30,000 result at the same assumed
+limit. Its later $480,680 illustration uses a second growth phase, which this
+comparison excludes. [Published Fidelity example](https://www.fidelity.com/learning-center/personal-finance/529-rollover-to-roth)
