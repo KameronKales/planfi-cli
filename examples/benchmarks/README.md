@@ -139,3 +139,7 @@ The annual Roth fixture compares $100, $40 and $0 of December conversion princip
 ### Brokerage cash allocation
 
 GnuCash 5.10 marked synthetic brokerage books at $100, $110 and $121 per share, with no trading after the initial purchase. Each book also held $1,700 in a separate checking account. The native price database revalued 0, 60 and 100 shares. At the first close the three brokerage totals were $10,000, $10,600 and $11,000. The mixed portfolio reached $11,260 at the second close. The calculation uses GnuCash historical quote valuations to check the equivalent PlanFi growth assumptions. With GnuCash’s Python bindings installed, run `python3 gnucash/brokerage-allocation.py` from this directory to reproduce `gnucash/allocation-observed.json`.
+
+### Historical spending in a retirement estimate
+
+Actual Budget 26.12.0 reports $600 and $450 net grocery spending in January and February and $950 closing cash after a $1,000 roof repair. Run `node actual/retirement-spending.cjs` from this directory with the pinned package installed or via `ACTUAL_API`. The source-backed PlanFi household instruction annualizes the selected complete calendar months. The package checks Actual's observed ledger amounts and tests the $6,300 annual assumption separately. [Actual Crossover Point](https://actualbudget.org/docs/reports/#crossover-point)
