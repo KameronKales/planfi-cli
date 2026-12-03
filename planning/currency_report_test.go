@@ -3,6 +3,7 @@ package planning
 import (
 	"errors"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/household/memory"
@@ -132,5 +133,122 @@ func TestCurrencyReportFromExistingBankEvidence(t *testing.T) {
 	}
 	if b.result.NetWorth.Value.Amount != "70.00" || b.result.Accounts[1].Source != "budget-opening" || len(b.result.Accounts[1].Components) != 1 || b.result.Accounts[1].Components[0].Native.Amount != "75.00" {
 		t.Fatal(b.result)
+	}
+}
+
+func TestCurrencyAccountIdentityAndObservedZero(t *testing.T) {
+	ctx := t.Context()
+	for _, kind := range []string{"loan", "invest", "bank"} {
+		for _, nativeFirst := range []bool{true, false} {
+			h, _ := WithStore(memory.New())
+			native := func() error {
+				_, err := h.SaveCurrencyBudgetRecords(ctx, SaveCurrencyBudgetRecordsRequest{Accounts: []CurrencyAccount{{"shared-id", "2026-01-01", CurrencyAmount{"EUR", "0.00"}}}})
+				return err
+			}
+			legacy := func() error {
+				switch kind {
+				case "loan":
+					_, err := h.SaveLenderLoan(ctx, LenderLoan{ID: "shared-id", Date: "2026-01-01", Principal: USDFromCents(10000)})
+					return err
+				case "invest":
+					_, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: InvestmentAccount{ID: "shared-id", Name: "Shared", Institution: "Example", Kind: "brokerage", AsOf: "2026-01-01", Owners: []string{"Robin"}, Balance: KnownBalance(USDFromCents(10000))}})
+					return err
+				default:
+					q := testFXBankRequest()
+					q.Destination = "shared-id"
+					_, err := h.ImportBankStatement(ctx, q)
+					return err
+				}
+			}
+			first, second := legacy, native
+			if nativeFirst {
+				first, second = native, legacy
+			}
+			if err := first(); err != nil {
+				t.Fatal(kind, nativeFirst, err)
+			}
+			if err := second(); err == nil {
+				t.Fatal("accepted duplicate ID", kind, nativeFirst)
+			}
+			if nativeFirst {
+				r, err := h.HouseholdCurrencyReport(ctx, HouseholdCurrencyReportRequest{"2026-01-01"})
+				if err != nil || r.NetWorth.Value == nil || r.NetWorth.Value.Amount != "0.00" {
+					t.Fatal(r, err)
+				}
+			}
+			h.Close()
+		}
+	}
+}
+
+func testFXBankRequest() BankStatementRequest {
+	return BankStatementRequest{BankID: "demo", AccountID: "100", Destination: "checking", Statement: "Date,Payee,Amount,Ref\n2026-01-10,Household transfer,-120.00,FX1\n2026-01-22,Returned funds,24.00,FX2\n", CSVMapping: &BankCSVMapping{Currency: "USD", DateFormat: "YYYY-MM-DD", DateColumn: "Date", PayeeColumn: "Payee", AmountColumn: "Amount", ReferenceColumn: "Ref"}}
+}
+func TestCurrencyMixedBankTransfers(t *testing.T) {
+	ctx := t.Context()
+	h, _ := WithStore(memory.New())
+	defer h.Close()
+	if _, err := h.ImportBankStatement(ctx, testFXBankRequest()); err != nil {
+		t.Fatal(err)
+	}
+	eur := CurrencyAmount{"EUR", "100.00"}
+	q := SaveCurrencyBudgetRecordsRequest{Accounts: []CurrencyAccount{{"eu", "2026-01-01", CurrencyAmount{"EUR", "0.00"}}}, Postings: []CurrencyPosting{{ID: "x", Date: "2026-01-12", Account: "checking", Kind: "transfer", To: "eu", Amount: CurrencyAmount{"USD", "120.00"}, Received: &eur, BankLeg: &CurrencyBankLeg{"FX1", "2026-01-10"}}}}
+	if _, err := h.SaveExchangeRates(ctx, SaveExchangeRatesRequest{[]StatementQuote{{"EUR", "USD", "1.20", "2026-01-01", "bank"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveCurrencyBudgetRecords(ctx, q); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := h.SaveCurrencyBudgetRecords(ctx, q); err != nil || s.Unchanged != 2 {
+		t.Fatal(s, err)
+	}
+	spending, err := h.CategorySpending(ctx, CategorySpendingRequest{"2026-01"})
+	if err != nil || spending.Net.Cents() != 0 {
+		t.Fatal(spending, err)
+	}
+	close := USDFromCents(10400)
+	j, err := h.ExportBankJournal(ctx, BankJournalRequest{Destination: "checking", Opening: &DatedCash{Date: "2026-01-01", Amount: USDFromCents(20000)}, Through: "2026-01-31", BankClose: &close})
+	if err != nil || !strings.Contains(j.Journal, "Equity:Clearing:Transfers") || strings.Contains(j.Journal, "Expenses:Uncategorized") {
+		t.Fatal(j, err)
+	}
+	replay := q.Postings[0]
+	replay.ID = "other"
+	if _, err := h.SaveCurrencyBudgetRecords(ctx, SaveCurrencyBudgetRecordsRequest{Postings: []CurrencyPosting{replay}}); err == nil {
+		t.Fatal("second claim on same bank leg")
+	}
+	rec := CurrencyAmount{"USD", "24.00"}
+	reverse := CurrencyPosting{ID: "back", Date: "2026-01-20", Kind: "transfer", Account: "eu", To: "checking", Amount: CurrencyAmount{"EUR", "20.00"}, Received: &rec, BankLeg: &CurrencyBankLeg{"FX2", "2026-01-22"}}
+	if _, err := h.SaveCurrencyBudgetRecords(ctx, SaveCurrencyBudgetRecordsRequest{Postings: []CurrencyPosting{reverse}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, date := range []string{"2026-01-11", "2026-01-21", "2026-01-31"} {
+		r, err := h.HouseholdCurrencyReport(ctx, HouseholdCurrencyReportRequest{date})
+		if err != nil || len(r.Postings) != 0 {
+			t.Fatal(date, r, err)
+		}
+		expected := "120.00"
+		if date == "2026-01-31" {
+			expected = "96.00"
+		}
+		if r.KnownNetWorth.Amount != expected {
+			t.Fatal(date, r)
+		}
+	}
+	if _, err := h.SaveCurrencyBudgetRecords(ctx, SaveCurrencyBudgetRecordsRequest{UnlinkBankTransfers: []string{"x"}}); err != nil {
+		t.Fatal(err)
+	}
+	spending, err = h.CategorySpending(ctx, CategorySpendingRequest{"2026-01"})
+	if err != nil || spending.Net.Cents() != 12000 {
+		t.Fatal(spending, err)
+	}
+	bad := q.Postings[0]
+	bad.BankLeg = &CurrencyBankLeg{"FX1", "2026-01-11"}
+	if _, err := h.SaveCurrencyBudgetRecords(ctx, SaveCurrencyBudgetRecordsRequest{Postings: []CurrencyPosting{bad}}); err == nil {
+		t.Fatal("different settlement date")
+	}
+	bad.BankLeg = q.Postings[0].BankLeg
+	bad.Amount.Amount = "119.99"
+	if _, err := h.SaveCurrencyBudgetRecords(ctx, SaveCurrencyBudgetRecordsRequest{Postings: []CurrencyPosting{bad}}); err == nil {
+		t.Fatal("different signed amount")
 	}
 }

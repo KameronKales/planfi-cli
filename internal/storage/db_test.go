@@ -223,3 +223,34 @@ func TestPortfolioValuationUpgradeRetainsLatestV7Revision(t *testing.T) {
 		t.Fatal(revision, raw, e)
 	}
 }
+
+func TestCurrencyUpgradeKeepsV8InvestmentAndBudget(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "old.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations[:8] {
+		if _, err = db.Exec(migration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = db.Exec(fmt.Sprintf("PRAGMA application_id=%d; PRAGMA user_version=8;", applicationID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO investment_account VALUES('kept',1,'{"source":"old"}'); INSERT INTO investment_valuation VALUES('kept','00000000000000000001',1,'{"source":"old"}'); INSERT INTO plan VALUES('@balance','kept-revision','{"as_of":"2026-01-01","cash_cents":12500}');`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	db, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var source, revision string
+	var count int
+	if err = db.QueryRow(`SELECT account_json,(SELECT revision FROM plan WHERE id='@balance'),(SELECT count(*) FROM household_currency_record) FROM investment_valuation WHERE account_id='kept'`).Scan(&source, &revision, &count); err != nil || source != `{"source":"old"}` || revision != "kept-revision" || count != 0 {
+		t.Fatal(source, revision, count, err)
+	}
+}

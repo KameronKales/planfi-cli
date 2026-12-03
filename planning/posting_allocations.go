@@ -32,17 +32,18 @@ type AttributeBankPostingRequest struct {
 	Allocations []PostingAllocation `json:"allocations"`
 }
 type AttributedBankPosting struct {
-	LoanPayment  *LoanPaymentSplit   `json:"loanPayment,omitempty"`
-	MerchantRule *MerchantRuleMatch  `json:"merchantRule,omitempty"`
-	Destination  string              `json:"destination"`
-	CurrentFITID string              `json:"currentFitId,omitempty"`
-	FITID        string              `json:"fitId"`
-	Revision     string              `json:"revision"`
-	Date         string              `json:"date"`
-	Payee        string              `json:"payee"`
-	Kind         string              `json:"kind"`
-	Amount       USD                 `json:"amount"`
-	Allocations  []PostingAllocation `json:"allocations,omitempty"`
+	NativeTransferID string              `json:"nativeTransferId,omitempty"`
+	LoanPayment      *LoanPaymentSplit   `json:"loanPayment,omitempty"`
+	MerchantRule     *MerchantRuleMatch  `json:"merchantRule,omitempty"`
+	Destination      string              `json:"destination"`
+	CurrentFITID     string              `json:"currentFitId,omitempty"`
+	FITID            string              `json:"fitId"`
+	Revision         string              `json:"revision"`
+	Date             string              `json:"date"`
+	Payee            string              `json:"payee"`
+	Kind             string              `json:"kind"`
+	Amount           USD                 `json:"amount"`
+	Allocations      []PostingAllocation `json:"allocations,omitempty"`
 }
 type CategorySpendingRequest struct {
 	Month string `json:"month"`
@@ -84,7 +85,7 @@ func presentAllocations(parts []budget.PostingAllocation) []PostingAllocation {
 }
 
 func attributedPosting(plan budget.Plan, p budget.BankPosting) AttributedBankPosting {
-	r := AttributedBankPosting{CurrentFITID: p.LastCorrectionID, MerchantRule: postingMerchantRule(p), Destination: p.Destination, FITID: p.FITID, Revision: p.Revision, Date: p.Date, Payee: p.Name, Amount: USDFromCents(p.Cents), Allocations: presentAllocations(plan.Attribution(p)), Kind: "income"}
+	r := AttributedBankPosting{NativeTransferID: p.NativeTransferID, CurrentFITID: p.LastCorrectionID, MerchantRule: postingMerchantRule(p), Destination: p.Destination, FITID: p.FITID, Revision: p.Revision, Date: p.Date, Payee: p.Name, Amount: USDFromCents(p.Cents), Allocations: presentAllocations(plan.Attribution(p)), Kind: "income"}
 	switch {
 	case p.LoanPayment != nil:
 		r.Kind = "loan-payment"

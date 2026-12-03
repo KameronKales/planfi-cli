@@ -105,6 +105,7 @@ func nativePostingInput(p CurrencyPosting, accounts map[string]CurrencyAccount) 
 	return nil
 }
 
+// SaveCurrencyBudgetRecords records native openings, transactions, and monthly budgets in one transaction.
 func (h *Household) SaveCurrencyBudgetRecords(ctx context.Context, q SaveCurrencyBudgetRecordsRequest) (SaveCurrencyBudgetRecordsResult, error) {
 	if len(q.Accounts)+len(q.Postings)+len(q.Targets)+len(q.UnlinkBankTransfers) == 0 {
 		return SaveCurrencyBudgetRecordsResult{}, contractjson.Invalid(errors.New("supply accounts, postings or monthly targets"))

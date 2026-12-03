@@ -56,15 +56,27 @@ type CurrencyCategory struct {
 	RemainingNative *CurrencyValue  `json:"remainingNative,omitempty"`
 	Remaining       *CurrencyValue  `json:"remaining,omitempty"`
 }
+type CurrencyTransferDetail struct {
+	ID         string           `json:"id"`
+	From       string           `json:"from"`
+	To         string           `json:"to"`
+	DebitDate  string           `json:"debitDate"`
+	CreditDate string           `json:"creditDate"`
+	Debited    *CurrencyAmount  `json:"debited,omitempty"`
+	Received   *CurrencyAmount  `json:"received,omitempty"`
+	BankLeg    *CurrencyBankLeg `json:"bankLeg,omitempty"`
+	Status     string           `json:"status"`
+}
 type HouseholdCurrencyReport struct {
-	AsOf                string                 `json:"asOf"`
-	Currency            string                 `json:"currency"`
-	Accounts            []CurrencyAccountValue `json:"accounts"`
-	Postings            []CurrencySpendingLine `json:"postings"`
-	Categories          []CurrencyCategory     `json:"categories"`
-	KnownNetWorth       CurrencyAmount         `json:"knownNetWorth"`
-	NetWorth            CurrencyValue          `json:"netWorth"`
-	MissingAccountCount int                    `json:"missingAccountCount"`
+	Transfers           []CurrencyTransferDetail `json:"transfers,omitempty"`
+	AsOf                string                   `json:"asOf"`
+	Currency            string                   `json:"currency"`
+	Accounts            []CurrencyAccountValue   `json:"accounts"`
+	Postings            []CurrencySpendingLine   `json:"postings"`
+	Categories          []CurrencyCategory       `json:"categories"`
+	KnownNetWorth       CurrencyAmount           `json:"knownNetWorth"`
+	NetWorth            CurrencyValue            `json:"netWorth"`
+	MissingAccountCount int                      `json:"missingAccountCount"`
 }
 
 func knownCurrency(v CurrencyAmount) CurrencyValue { return CurrencyValue{Status: "known", Value: &v} }
@@ -162,6 +174,29 @@ func (b *currencyReportBuilder) nativeBudget(tx household.Reader, p budget.Plan)
 		return strings.Compare(a.ID, c.ID)
 	})
 	for _, v := range postings {
+		if v.Kind == "transfer" {
+			from, to := v.Date, v.Date
+			if v.BankLeg != nil {
+				if nativeIDs[v.Account] {
+					to = v.BankLeg.Date
+				} else {
+					from = v.BankLeg.Date
+				}
+			}
+			if min(from, to) <= b.result.AsOf {
+				transfer := CurrencyTransferDetail{ID: v.ID, From: v.Account, To: v.To, DebitDate: from, CreditDate: to, BankLeg: v.BankLeg, Status: "in-transit"}
+				if from <= b.result.AsOf {
+					transfer.Debited = &v.Amount
+				}
+				if to <= b.result.AsOf {
+					transfer.Received = v.Received
+				}
+				if from <= b.result.AsOf && to <= b.result.AsOf {
+					transfer.Status = "settled"
+				}
+				b.result.Transfers = append(b.result.Transfers, transfer)
+			}
+		}
 		if v.BankLeg != nil {
 			// The imported bank register already includes its observed USD leg. Apply
 			// only the native cash leg here and carry ownership between settlement dates.
@@ -422,6 +457,12 @@ func (b *currencyReportBuilder) investments(tx household.Reader) error {
 		}
 		d, ok := valuationAsOf(h, b.result.AsOf)
 		if !ok {
+			if current.Account.AsOf == "" {
+				if err := b.addAccount("invest", current.Account.ID, "", nil); err != nil {
+					return err
+				}
+				b.result.Accounts[len(b.result.Accounts)-1].Reported = missingCurrency("missing-statement-date")
+			}
 			return nil
 		}
 		var m *CurrencyAmount

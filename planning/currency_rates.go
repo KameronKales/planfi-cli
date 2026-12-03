@@ -138,6 +138,8 @@ func saveCurrencyRecord[T any](w household.Writer, kind, id string, value T) (bo
 	}
 	return true, w.Put(key, raw)
 }
+
+// SetReportingCurrency changes the presentation currency without rewriting source records.
 func (h *Household) SetReportingCurrency(ctx context.Context, q ReportingCurrency) (ReportingCurrency, error) {
 	if _, ok := nativeCurrencyPrecision(q.Currency); !ok {
 		return q, contractjson.At("currency", errors.New("supply a supported ISO currency"))
@@ -185,6 +187,8 @@ func validateExchangeRate(q StatementQuote) error {
 	}
 	return nil
 }
+
+// SaveExchangeRates atomically appends dated provider observations. Replays are idempotent.
 func (h *Household) SaveExchangeRates(ctx context.Context, q SaveExchangeRatesRequest) (SaveExchangeRatesResult, error) {
 	if len(q.Rates) > 50000 {
 		return SaveExchangeRatesResult{}, contractjson.At("rates", errors.New("at most 50000 observations per atomic batch"))
@@ -195,6 +199,9 @@ func (h *Household) SaveExchangeRates(ctx context.Context, q SaveExchangeRatesRe
 	return transaction(ctx, h.db.Update, func(w household.Writer) (SaveExchangeRatesResult, error) {
 		var out SaveExchangeRatesResult
 		for i, v := range q.Rates {
+			if err := ctx.Err(); err != nil {
+				return out, err
+			}
 			if err := validateExchangeRate(v); err != nil {
 				return out, atItem("rates", i, err)
 			}
