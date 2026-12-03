@@ -10,6 +10,21 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
+// RestrictedEscrow totals lender-held assets without adding them to liquid
+// balances or making them available to fund retirement spending.
+func RestrictedEscrow(debts []any) (float64, bool) {
+	var total float64
+	observed := false
+	for _, item := range debts {
+		debt, _ := item.(map[string]any)
+		if balance, ok := debt["restrictedEscrow"].(float64); ok {
+			total += balance
+			observed = true
+		}
+	}
+	return total, observed
+}
+
 // HouseholdLoans settles owner-occupied mortgages and consumer debts against
 // the same monthly funds, then posts any cash needed for a property closing.
 type HouseholdLoans struct {

@@ -8529,6 +8529,346 @@
           "expected_behavior": "Convert oldest conversion-year layers after regular contributions, with the taxable amount consumed first within the year and any applicable five-year recapture. An exception may reduce the additional tax."
         }
       ]
+    },
+    {
+      "id": "mortgage-escrow-30",
+      "kind": "household_policy",
+      "edition": "GnuCash 5.10, December 2026",
+      "scope": "Servicer-held USD escrow for one borrower.",
+      "authority": [
+        "https://www.consumerfinance.gov/ask-cfpb/what-is-escrow-en-140/",
+        "https://www.consumerfinance.gov/rules-policy/regulations/1024/34/",
+        "Native GnuCash 5.10 results in examples/benchmarks/gnucash/escrow-observed.json"
+      ],
+      "assumptions": "Checking opens at $2,000, principal at $1,000, zero starting escrow. No other assets or debts.",
+      "units": "USD cents",
+      "derivation": "Checking falls by principal, interest and escrow. Principal reduces debt, escrow remains a restricted asset. A servicer payment reduces escrow and household net assets by $25.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "2000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-lender-loan",
+          "input": {
+            "id": "term",
+            "date": "2026-01-01",
+            "principal": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "100",
+            "accountId": "demo",
+            "destination": "checking",
+            "statement": "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF>\n<BANKACCTFROM><BANKID>100</BANKID><ACCTID>demo</ACCTID><ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM>\n<BANKTRANLIST><STMTTRN><TRNTYPE>PAYMENT</TRNTYPE><DTPOSTED>20260131</DTPOSTED>\n<TRNAMT>-140.00</TRNAMT><FITID>JAN</FITID><NAME>Mortgage servicer</NAME>\n</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+          }
+        },
+        {
+          "operation": "category-spending",
+          "input": {
+            "month": "2026-01"
+          }
+        },
+        {
+          "operation": "record-loan-payment",
+          "input": {
+            "loanId": "term",
+            "destination": "checking",
+            "fitId": "JAN",
+            "principal": {
+              "currency": "USD",
+              "amount": "100.00"
+            },
+            "interest": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "escrow": {
+              "currency": "USD",
+              "amount": "30.00"
+            }
+          },
+          "fromPrevious": {
+            "revision": "/postings/0/revision"
+          }
+        },
+        {
+          "operation": "record-escrow-disbursement",
+          "input": {
+            "loanId": "term",
+            "id": "county-tax",
+            "date": "2026-02-15",
+            "category": "property-tax",
+            "amount": {
+              "currency": "USD",
+              "amount": "25.00"
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "loan-register"
+      ],
+      "input": {
+        "loanId": "term",
+        "date": "2026-01-31"
+      },
+      "cases": [
+        {
+          "id": "before-tax",
+          "changes": {
+            "/date": "2026-01-31"
+          },
+          "expected": {
+            "/escrow/balance": {
+              "currency": "USD",
+              "amount": "30.00"
+            },
+            "/escrow/disbursed": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/remainingDebt": {
+              "currency": "USD",
+              "amount": "900.00"
+            },
+            "/cashOutlay": {
+              "currency": "USD",
+              "amount": "140.00"
+            },
+            "/householdCash/value": {
+              "currency": "USD",
+              "amount": "1860.00"
+            },
+            "/interestExpense": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/netAssets/value": {
+              "currency": "USD",
+              "amount": "990.00"
+            }
+          }
+        },
+        {
+          "id": "after-tax",
+          "changes": {
+            "/date": "2026-02-15"
+          },
+          "expected": {
+            "/escrow/balance": {
+              "currency": "USD",
+              "amount": "5.00"
+            },
+            "/escrow/disbursed": {
+              "currency": "USD",
+              "amount": "25.00"
+            },
+            "/remainingDebt": {
+              "currency": "USD",
+              "amount": "900.00"
+            },
+            "/cashOutlay": {
+              "currency": "USD",
+              "amount": "140.00"
+            },
+            "/householdCash/value": {
+              "currency": "USD",
+              "amount": "1860.00"
+            },
+            "/interestExpense": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/netAssets/value": {
+              "currency": "USD",
+              "amount": "965.00"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "mortgage-escrow-45",
+      "kind": "household_policy",
+      "edition": "GnuCash 5.10, December 2026",
+      "scope": "Servicer-held USD escrow for one borrower.",
+      "authority": [
+        "https://www.consumerfinance.gov/ask-cfpb/what-is-escrow-en-140/",
+        "https://www.consumerfinance.gov/rules-policy/regulations/1024/34/",
+        "Native GnuCash 5.10 results in examples/benchmarks/gnucash/escrow-observed.json"
+      ],
+      "assumptions": "Checking opens at $2,000, principal at $1,000, zero starting escrow. No other assets or debts.",
+      "units": "USD cents",
+      "derivation": "Checking falls by principal, interest and escrow. Principal reduces debt, escrow remains a restricted asset. A servicer payment reduces escrow and household net assets by $25.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "2000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-lender-loan",
+          "input": {
+            "id": "term",
+            "date": "2026-01-01",
+            "principal": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "100",
+            "accountId": "demo",
+            "destination": "checking",
+            "statement": "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF>\n<BANKACCTFROM><BANKID>100</BANKID><ACCTID>demo</ACCTID><ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM>\n<BANKTRANLIST><STMTTRN><TRNTYPE>PAYMENT</TRNTYPE><DTPOSTED>20260131</DTPOSTED>\n<TRNAMT>-155.00</TRNAMT><FITID>JAN</FITID><NAME>Mortgage servicer</NAME>\n</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+          }
+        },
+        {
+          "operation": "category-spending",
+          "input": {
+            "month": "2026-01"
+          }
+        },
+        {
+          "operation": "record-loan-payment",
+          "input": {
+            "loanId": "term",
+            "destination": "checking",
+            "fitId": "JAN",
+            "principal": {
+              "currency": "USD",
+              "amount": "100.00"
+            },
+            "interest": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "escrow": {
+              "currency": "USD",
+              "amount": "45.00"
+            }
+          },
+          "fromPrevious": {
+            "revision": "/postings/0/revision"
+          }
+        },
+        {
+          "operation": "record-escrow-disbursement",
+          "input": {
+            "loanId": "term",
+            "id": "county-tax",
+            "date": "2026-02-15",
+            "category": "property-tax",
+            "amount": {
+              "currency": "USD",
+              "amount": "25.00"
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "loan-register"
+      ],
+      "input": {
+        "loanId": "term",
+        "date": "2026-01-31"
+      },
+      "cases": [
+        {
+          "id": "before-tax",
+          "changes": {
+            "/date": "2026-01-31"
+          },
+          "expected": {
+            "/escrow/balance": {
+              "currency": "USD",
+              "amount": "45.00"
+            },
+            "/escrow/disbursed": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/remainingDebt": {
+              "currency": "USD",
+              "amount": "900.00"
+            },
+            "/cashOutlay": {
+              "currency": "USD",
+              "amount": "155.00"
+            },
+            "/householdCash/value": {
+              "currency": "USD",
+              "amount": "1845.00"
+            },
+            "/interestExpense": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/netAssets/value": {
+              "currency": "USD",
+              "amount": "990.00"
+            }
+          }
+        },
+        {
+          "id": "after-tax",
+          "changes": {
+            "/date": "2026-02-15"
+          },
+          "expected": {
+            "/escrow/balance": {
+              "currency": "USD",
+              "amount": "20.00"
+            },
+            "/escrow/disbursed": {
+              "currency": "USD",
+              "amount": "25.00"
+            },
+            "/remainingDebt": {
+              "currency": "USD",
+              "amount": "900.00"
+            },
+            "/cashOutlay": {
+              "currency": "USD",
+              "amount": "155.00"
+            },
+            "/householdCash/value": {
+              "currency": "USD",
+              "amount": "1845.00"
+            },
+            "/interestExpense": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/netAssets/value": {
+              "currency": "USD",
+              "amount": "965.00"
+            }
+          }
+        }
+      ]
     }
   ]
 }

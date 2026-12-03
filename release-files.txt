@@ -453,3 +453,7 @@ planning/brokerage_shares.go
 planning/brokerage_shares_test.go
 cmd/planfi/brokerage_fraction_test.go
 examples/run-fractional-brokerage.py
+planning/mortgage_escrow.go
+cmd/planfi/mortgage_escrow_test.go
+examples/mortgage-escrow.py
+examples/benchmarks/gnucash/escrow-observed.json

@@ -54,12 +54,13 @@ type CategorySpending struct {
 	Net       USD    `json:"net"`
 }
 type CategorySpendingReport struct {
-	Month      string                  `json:"month"`
-	Categories []CategorySpending      `json:"categories"`
-	Postings   []AttributedBankPosting `json:"postings"`
-	Purchases  USD                     `json:"purchases"`
-	Refunds    USD                     `json:"refunds"`
-	Net        USD                     `json:"net"`
+	EscrowDisbursements []EscrowDisbursement    `json:"escrowDisbursements,omitempty"`
+	Month               string                  `json:"month"`
+	Categories          []CategorySpending      `json:"categories"`
+	Postings            []AttributedBankPosting `json:"postings"`
+	Purchases           USD                     `json:"purchases"`
+	Refunds             USD                     `json:"refunds"`
+	Net                 USD                     `json:"net"`
 }
 
 func bankAllocations(parts []PostingAllocation, cents int64) ([]budget.PostingAllocation, error) {
@@ -187,6 +188,20 @@ func (h *Household) CategorySpending(ctx context.Context, q CategorySpendingRequ
 				t.Net = USDFromCents(t.Purchases.Cents() - t.Refunds.Cents())
 				totals[line.Category] = t
 			}
+		}
+		for _, d := range p.EscrowDisbursements {
+			if !strings.HasPrefix(d.Date, q.Month+"-") {
+				continue
+			}
+			out.EscrowDisbursements = append(out.EscrowDisbursements, presentDisbursement(d))
+			t := totals[d.Category]
+			t.Category = d.Category
+			t.Purchases, err = addMoney(t.Purchases, USDFromCents(d.Cents))
+			if err != nil {
+				return out, err
+			}
+			t.Net = USDFromCents(t.Purchases.Cents() - t.Refunds.Cents())
+			totals[d.Category] = t
 		}
 		for _, t := range totals {
 			out.Purchases, err = addMoney(out.Purchases, t.Purchases)

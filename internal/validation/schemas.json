@@ -270,7 +270,7 @@
 {"kind":"optional","inner":267},
 {"kind":"object","fields":[["taxable",242],["traditional",242],["roth",242],["traditionalOwners",268]]},
 {"kind":"optional","inner":269},
-{"kind":"object","fields":[["name",80],["balance",12],["rate",63],["minPayment",12],["extraPayment",242],["assetValue",31],["assetName",243]]},
+{"kind":"object","fields":[["name",80],["balance",12],["rate",63],["minPayment",12],["extraPayment",242],["assetValue",31],["assetName",243],["restrictedEscrow",31]]},
 {"kind":"array","inner":271},
 {"kind":"optional","inner":272},
 {"kind":"default","inner":273,"default":[]},

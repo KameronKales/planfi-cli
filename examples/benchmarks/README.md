@@ -89,3 +89,5 @@ The same GnuCash 5.10 ledger now varies the payment to $12.50 and $25, buying 0.
 ### Spend regular Roth contributions before age 59½
 
 RetireGolden at `2e0955c0ec77d6df743cd5262bd1e23251f36308` split draws of $9,000, $10,000 and $11,000 against $10,000 regular contribution basis for owners aged 50 and 60. At age 50 only the $11,000 case produces $1,000 of taxable earnings and $100 additional tax. Its age-60 proxy does not affect the two tested ages. Reproduce the recording by bundling the pinned `packages/engine/src/strategies/rothBasis.ts` using esbuild with `--platform=node --format=esm --outfile=/tmp/retiregolden-roth.mjs`, then running `RETIREGOLDEN_ROTH=/tmp/retiregolden-roth.mjs node examples/benchmarks/retiregolden/roth-basis.mjs`. [Peer source](https://github.com/RetireGolden/RetireGolden/blob/2e0955c0ec77d6df743cd5262bd1e23251f36308/packages/engine/src/strategies/rothBasis.ts)
+
+Regenerate `gnucash/escrow-observed.json` with the native GnuCash 5.10 bindings and `python3 gnucash/lender-loan.py --escrow`. The two balances before and after the tax payment independently constrain checking, restricted escrow, debt, spending and net worth.

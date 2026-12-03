@@ -290,6 +290,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 	income.payment = projection.NewGuaranteedPayment(income.guaranteed, members, events, f.age)
 
 	debts, _ := in["debts"].([]any)
+	restrictedEscrow, hasRestrictedEscrow := projection.RestrictedEscrow(debts)
 	debtAssets := 0.0
 	for _, d := range in.arr("debts") {
 		debtAssets += d.f("assetValue")
@@ -447,7 +448,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		}
 		balance := settlement.DebtBalance + unpaidMoveTax + purchases.Debt
 		edu, separate := goals.educationBalance(y, m)
-		total := equity + st.balance + cashValue + specValue + lifeValue + debtAssets - balance + edu
+		total := equity + st.balance + cashValue + specValue + lifeValue + debtAssets + restrictedEscrow - balance + edu
 		liquid := st.balance + cashValue - balance
 		growth := jsPow(1+in.f("annualSalaryGrowthRate"), float64(y))
 		salary := multiply(in.f("annualSalary"), growth)
@@ -529,15 +530,16 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		}
 		totalContrib := broker + cashContrib + tax + freed + extra
 		num := forecastObject{
-			"realEstateEquity":            equity,
-			"stockValue":                  st.balance,
-			"cashValue":                   cashValue,
-			"speculativeValue":            specValue,
-			"lifestyleGoalValue":          lifeValue,
-			"totalNetWorth":               total,
-			"liquidNetWorth":              liquid,
-			"debtBalance":                 balance,
-			"debtAssetValue":              debtAssets,
+			"realEstateEquity":   equity,
+			"stockValue":         st.balance,
+			"cashValue":          cashValue,
+			"speculativeValue":   specValue,
+			"lifestyleGoalValue": lifeValue,
+			"totalNetWorth":      total,
+			"liquidNetWorth":     liquid,
+			"debtBalance":        balance,
+			"debtAssetValue":     debtAssets,
+
 			"annualRetirementSpending":    spending,
 			"requiredRetirementSpending":  st.requiredSpending,
 			"requiredWorkingCareSpending": st.care.Working,
@@ -560,6 +562,9 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 			"coastPct":                    coast,
 			"portfolioIncomeCoveragePct":  coverage,
 			"totalMonthlyContributions":   totalContrib,
+		}
+		if hasRestrictedEscrow {
+			num["restrictedEscrow"] = restrictedEscrow
 		}
 		if moveTaxAfterStocks > 0 {
 			num["unpaidMoveTax"] = unpaidMoveTax

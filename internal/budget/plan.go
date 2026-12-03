@@ -41,20 +41,21 @@ type SavedBalance struct {
 	Revision string `json:"revision"`
 }
 type Plan struct {
-	LenderLoans        []LenderLoan        `json:"-"`
-	MerchantRules      []MerchantRule      `json:"-"`
-	EnvelopeMoves      []EnvelopeMove      `json:"-"`
-	BankCorrections    []BankCorrection    `json:"-"`
-	BankLedgerBalances []BankLedgerBalance `json:"-"`
-	BankCloses         []BankClose         `json:"-"`
-	BankPostings       []BankPosting       `json:"-"`
-	Transfers          []Transfer          `json:"transfers,omitempty"`
-	cursor             int64
-	Closes             []MonthClose    `json:"month_end_checks"`
-	Allowances         []CardAllowance `json:"card_allowances"`
-	Cards              []SavedCard     `json:"cards"`
-	Balance            *SavedBalance   `json:"starting_cash"`
-	Entries            []SavedEntry    `json:"entries"`
+	EscrowDisbursements []EscrowDisbursement `json:"-"`
+	LenderLoans         []LenderLoan         `json:"-"`
+	MerchantRules       []MerchantRule       `json:"-"`
+	EnvelopeMoves       []EnvelopeMove       `json:"-"`
+	BankCorrections     []BankCorrection     `json:"-"`
+	BankLedgerBalances  []BankLedgerBalance  `json:"-"`
+	BankCloses          []BankClose          `json:"-"`
+	BankPostings        []BankPosting        `json:"-"`
+	Transfers           []Transfer           `json:"transfers,omitempty"`
+	cursor              int64
+	Closes              []MonthClose    `json:"month_end_checks"`
+	Allowances          []CardAllowance `json:"card_allowances"`
+	Cards               []SavedCard     `json:"cards"`
+	Balance             *SavedBalance   `json:"starting_cash"`
+	Entries             []SavedEntry    `json:"entries"`
 }
 type CashFlow struct {
 	Transfers int64 `json:"net_transfer_cents,omitempty"`

@@ -65,6 +65,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   merchant-rules          List saved merchant category rules and their revisions.
   save-merchant-rule      Create, edit or disable a rule for future purchases.
   save-lender-loan  Save a dated opening principal for a lender loan.
+  record-escrow-disbursement  Record a tax or insurance payment from restricted escrow.
   record-loan-payment  Apply reviewed principal and interest to an existing bank debit.
   loan-register  Inspect dated payments, outstanding principal and cash less this loan.
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
@@ -330,6 +331,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveLenderLoan(ctx, q) })
+	case "record-escrow-disbursement":
+		var q planning.EscrowDisbursement
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.RecordEscrowDisbursement(ctx, q) })
 	case "record-loan-payment":
 		var q planning.RecordLoanPaymentRequest
 		if err := contractjson.Object(raw, &q); err != nil {

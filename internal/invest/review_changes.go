@@ -63,13 +63,13 @@ func signedUSD(n float64) string {
 
 func reviewChanges(p, r review) []string {
 	out := []string{}
-	for _, b := range []struct{ key, name string }{{"totalNetWorth", "Net worth"}, {"cashValue", "Cash"}, {"stockValue", "Investments"}, {"realEstateEquity", "Property equity"}, {"debtBalance", "Debt outstanding"}, {"debtAssetValue", "Assets securing debt"}, {"educationBalance", "Education savings"}, {"speculativeValue", "Other investments"}, {"lifestyleGoalValue", "Lifestyle assets"}} {
+	for _, b := range []struct{ key, name string }{{"totalNetWorth", "Net worth"}, {"cashValue", "Cash"}, {"stockValue", "Investments"}, {"realEstateEquity", "Property equity"}, {"debtBalance", "Debt outstanding"}, {"debtAssetValue", "Assets securing debt"}, {"restrictedEscrow", "Restricted mortgage escrow"}, {"educationBalance", "Education savings"}, {"speculativeValue", "Other investments"}, {"lifestyleGoalValue", "Lifestyle assets"}} {
 		if delta := r.Balances[b.key] - p.Balances[b.key]; math.Abs(delta) >= 0.005 {
 			out = append(out, fmt.Sprintf("%s %s.", b.name, signedUSD(delta)))
 		}
 	}
 	var attributed float64
-	for _, k := range []string{"cashValue", "stockValue", "realEstateEquity", "debtAssetValue", "educationBalance", "speculativeValue", "lifestyleGoalValue"} {
+	for _, k := range []string{"cashValue", "stockValue", "realEstateEquity", "debtAssetValue", "restrictedEscrow", "educationBalance", "speculativeValue", "lifestyleGoalValue"} {
 		attributed += r.Balances[k] - p.Balances[k]
 	}
 	attributed -= r.Balances["debtBalance"] - p.Balances["debtBalance"]

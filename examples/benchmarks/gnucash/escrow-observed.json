@@ -1,0 +1,40 @@
+[
+  {
+    "contribution": 30,
+    "jan": {
+      "cash": "1860.00",
+      "escrow": "30.00",
+      "debt": "900.00",
+      "interest": "10.00",
+      "propertyTax": "0.00",
+      "netAssets": "990.00"
+    },
+    "feb": {
+      "cash": "1860.00",
+      "escrow": "5.00",
+      "debt": "900.00",
+      "interest": "10.00",
+      "propertyTax": "25.00",
+      "netAssets": "965.00"
+    }
+  },
+  {
+    "contribution": 45,
+    "jan": {
+      "cash": "1845.00",
+      "escrow": "45.00",
+      "debt": "900.00",
+      "interest": "10.00",
+      "propertyTax": "0.00",
+      "netAssets": "990.00"
+    },
+    "feb": {
+      "cash": "1845.00",
+      "escrow": "20.00",
+      "debt": "900.00",
+      "interest": "10.00",
+      "propertyTax": "25.00",
+      "netAssets": "965.00"
+    }
+  }
+]

@@ -423,6 +423,8 @@ Run `ops forecast-with-accounts` with `{"scenario":"with-dues","months":3}` to s
 
 Use `save-lender-loan`, `record-loan-payment` and `loan-register` to track principal and interest against an imported bank payment. Select `loanLiabilities` when forecasting a modeled debt from a dated Budget close. [Loan register and worked example](lender-loans.md)
 
+Mortgage payments can include restricted escrow. Use `record-escrow-disbursement` when the servicer pays a bill from that balance. [Dated escrow and linked net worth](lender-loans.md#when-the-servicer-collects-escrow)
+
 ### Brokerage dividends
 
 `post-brokerage-dividend` accepts an account ID, observed revision and a dividend with stable ID, payment date, paying equity symbol and positive USD amount. Optional `reinvestment` holds same-day shares, price and commission. The receipt records income, cash retained and new lot basis in one revision. Call `ops schema post-brokerage-dividend` for the request and result shapes. See the cash and reinvestment examples in [the Invest guide](invest.md#cash-dividends-and-reinvestments).

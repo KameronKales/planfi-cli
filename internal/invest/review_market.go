@@ -194,6 +194,9 @@ func reviewResults(raw json.RawMessage, h engine.History) (map[string]float64, D
 		}
 		balances[k] = *row[k]
 	}
+	if reserve := row["restrictedEscrow"]; reserve != nil {
+		balances["restrictedEscrow"] = *reserve
+	}
 	d, err = AnalyzeDecision(raw, h)
 	return balances, d, err
 }
