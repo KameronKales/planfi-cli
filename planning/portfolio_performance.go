@@ -137,10 +137,12 @@ func writeInvestmentFlow(tx household.Writer, f InvestmentFlow) error {
 
 // PortfolioPerformanceRequest selects account IDs and the opening and ending closing dates.
 type PortfolioPerformanceRequest struct {
-	Benchmark  *PortfolioBenchmark `json:"benchmark,omitempty"`
-	AccountIDs []string            `json:"accountIds"`
-	From       string              `json:"from"`
-	Through    string              `json:"through"`
+	// SecurityAttribution may be "complete-records" when the caller has provided all security marks and activity.
+	SecurityAttribution string              `json:"securityAttribution,omitempty"`
+	Benchmark           *PortfolioBenchmark `json:"benchmark,omitempty"`
+	AccountIDs          []string            `json:"accountIds"`
+	From                string              `json:"from"`
+	Through             string              `json:"through"`
 }
 
 // InvestmentPerformance expresses cash movements and gain in USD and the cumulative time-weighted and annualized ACT/365 money-weighted returns as decimals.
@@ -165,13 +167,14 @@ type AccountPerformance struct {
 
 // PortfolioPerformanceResult retains the dated underlying flows, including internal transfers.
 type PortfolioPerformanceResult struct {
-	Benchmark *BenchmarkComparison  `json:"benchmark,omitempty"`
-	From      string                `json:"from"`
-	Through   string                `json:"through"`
-	Timing    string                `json:"timing"`
-	Household InvestmentPerformance `json:"household"`
-	Accounts  []AccountPerformance  `json:"accounts"`
-	Flows     []InvestmentFlow      `json:"flows"`
+	SecurityAttribution *SecurityAttributionReport `json:"securityAttribution,omitempty"`
+	Benchmark           *BenchmarkComparison       `json:"benchmark,omitempty"`
+	From                string                     `json:"from"`
+	Through             string                     `json:"through"`
+	Timing              string                     `json:"timing"`
+	Household           InvestmentPerformance      `json:"household"`
+	Accounts            []AccountPerformance       `json:"accounts"`
+	Flows               []InvestmentFlow           `json:"flows"`
 }
 
 type valuationsByAccount map[string]map[string]Balance
@@ -204,6 +207,9 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 	if _, err := performanceDate(q.Through); err != nil || q.Through <= q.From {
 		return PortfolioPerformanceResult{}, contractjson.At("through", errors.New("supply a closing date after from"))
 	}
+	if q.SecurityAttribution != "" && q.SecurityAttribution != "complete-records" {
+		return PortfolioPerformanceResult{}, contractjson.At("securityAttribution", errors.New("use complete-records only when both statements identify every security and all activity is recorded"))
+	}
 	benchmark, err := compareBenchmarkLevels(q)
 	if err != nil {
 		return PortfolioPerformanceResult{}, contractjson.At("benchmark", err)
@@ -211,6 +217,7 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 	return transaction(ctx, h.db.View, func(tx household.Reader) (PortfolioPerformanceResult, error) {
 		r := PortfolioPerformanceResult{From: q.From, Through: q.Through, Timing: "Statement closes; deposits and transfers at opening, external withdrawals at close. Includes recorded flows in (from, through]. Personal return is annualized on actual days divided by 365, with deposits paid in and withdrawals received.", Flows: []InvestmentFlow{}, Accounts: []AccountPerformance{}}
 		vals := valuationsByAccount{}
+		var histories [][]InvestmentAccountDetail
 		dividends := map[string]USD{}
 		interest := map[string]USD{}
 		for i, id := range q.AccountIDs {
@@ -220,6 +227,9 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 			hist, err := readValuations(tx, id)
 			if err != nil {
 				return r, atItem("accountIds", i, err)
+			}
+			if q.SecurityAttribution != "" {
+				histories = append(histories, hist)
 			}
 			vals[id] = map[string]Balance{}
 			for _, d := range hist {
@@ -280,6 +290,12 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 				return r, err
 			}
 			r.Accounts = append(r.Accounts, AccountPerformance{id, item})
+		}
+		if q.SecurityAttribution != "" {
+			r.SecurityAttribution, err = securityAttribution(q, histories, r)
+			if err != nil {
+				return r, err
+			}
 		}
 		if benchmark != nil {
 			if err := benchmark.compareHousehold(r.Household); err != nil {

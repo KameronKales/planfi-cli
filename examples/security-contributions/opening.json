@@ -1,0 +1,37 @@
+{
+  "account": {
+    "id": "house",
+    "name": "Family brokerage",
+    "owners": [
+      "Robin"
+    ],
+    "institution": "Example custody",
+    "kind": "brokerage",
+    "asOf": "2024-12-31",
+    "balance": {
+      "status": "known",
+      "value": {
+        "currency": "USD",
+        "amount": "100.00"
+      }
+    },
+    "holdings": [
+      {
+        "name": "A",
+        "symbol": "A",
+        "value": {
+          "currency": "USD",
+          "amount": "50.00"
+        }
+      },
+      {
+        "name": "B",
+        "symbol": "B",
+        "value": {
+          "currency": "USD",
+          "amount": "50.00"
+        }
+      }
+    ]
+  }
+}

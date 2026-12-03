@@ -572,6 +572,8 @@ The reporting interval begins after the opening statement close and includes the
 
 Personal return solves for the annual rate that grows each dated deposit and the opening capital to the closing value plus withdrawals, using actual calendar days divided by 365. The $9,000 was invested for 183 days. Each report describes the selected accounts, with their internal transfers canceling. This measure needs both endpoint valuations and the external cash movements. It can still be available when an intermediate statement required for time-weighted reporting is missing. Use `examples/personal-return-deposit.json` and `examples/personal-return-control.json` with the same saved-account commands above.
 
+See [security contributions](security-contributions.md) to identify the holdings that produced a portfolio's gain.
+
 In Go, read `InvestmentPerformance.AnnualizedMoneyWeightedReturn` as an optional decimal rate. The matching JSON field is `annualizedMoneyWeightedReturn`. `moneyWeightedUnavailable` explains absent capital, no solution, multiple solutions, or a series whose unique rate cannot be certified numerically. A complete unrecovered loss returns −100%. Results round to eight decimal places where representable, retaining the distinction from a complete loss. The solver declines near-tangent solutions and series requiring more than 64 levels of sign-change isolation. [Portfolio Performance money-weighted return methodology](https://help.portfolio-performance.info/en/concepts/performance/money-weighted/)
 
 
