@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Product Manager"
+  short_description: "Turn evidence and financial decisions into buildable specs"
+  default_prompt: "Use $planfi-product-manager to turn a selected research opportunity or direct request into a testable PlanFi implementation spec."

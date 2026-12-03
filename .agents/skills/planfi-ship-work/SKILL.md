@@ -7,9 +7,13 @@ description: Ship a PlanFi change from a GitHub ticket with acceptance criteria 
 
 ## 1. Write the ticket
 
+For discovery, use [market research](../planfi-market-research/SKILL.md) to answer a competitor question in a standalone brief. When a build spec is requested, give the [product manager](../planfi-product-manager/SKILL.md) the selected opportunity and evidence, or the direct feature request. Carry the spec's scope, contracts, numbered criteria and open questions into the implementation ticket. A research-only or spec-only request ends with its deliverable.
+
 Find the existing GitHub issue or open one before implementation. Describe the decision or problem from the caller's perspective. Write observable acceptance criteria. Include a runnable example, expected outcome and relevant failure cases. For a financial change specify amounts, units, timing and rounding. Identify affected interfaces, offline docs and pages on planfi.app. Give each ticket its own branch, acceptance evidence and PR. Honor requests to take tickets in order. Within a ticket, run independent investigations and checks concurrently. When the maintainer asks for a parallel batch, independent tickets can use separate worktrees. Identify actual dependencies before deciding merge order.
 
 ## 2. Implement the criteria
+
+For changes to a household decision or formula, have the [financial specialist](../planfi-financial-specialist/SKILL.md) identify controlling assumptions, expected amounts and a boundary before implementation. Carry that review into the model audit and attach any first divergent date or amount to the PR evidence.
 
 Use a topic branch. Follow AGENTS.md and CONTRIBUTING.md. Keep calculations in their owning package and use the same implementation at public CLI and library entry points. Use the repository's specialist workflows for model audits, typed operations, data, migrations and releases when applicable.
 
