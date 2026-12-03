@@ -17167,6 +17167,220 @@
           }
         }
       ]
+    },
+    {
+      "id": "survivor-selected-debt",
+      "kind": "household_policy",
+      "edition": "US term insurance planning; nominal household instruction",
+      "scope": "Ten-year income replacement and selected death benefits in USD",
+      "authority": [
+        "Published DIME household https://www.financialtalkshow.com/calculators/insurance/life-insurance-needs/",
+        "Household instruction to discharge a joint obligation. https://consumer.ftc.gov/articles/debts-and-deceased-relatives"
+      ],
+      "assumptions": "One death, no discounting or taxes. Mortgage and education need stay unchanged. Only the selected joint car balance is repaid.",
+      "units": "USD; reserve elections are precise to a cent.",
+      "derivation": "$800,000 income replacement + $250,000 mortgage + $50,000 education + $25,000 selected auto payoff, minus $100,000 cover and $20,000 available cash = $1,005,000. Omitting the auto payoff gives $980,000. Applying zero savings instead of $20,000 increases the need dollar for dollar.",
+      "command": [
+        "invest",
+        "calculate",
+        "insurance-needs",
+        "-"
+      ],
+      "input": {
+        "age": 40,
+        "retirementAge": 65,
+        "years": 25,
+        "lifeExpectancy": 90,
+        "annualSalary": {
+          "currency": "USD",
+          "amount": "80000.00"
+        },
+        "desiredAnnualSpend": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "safeWithdrawalRate": 0.04,
+        "inflationRate": 0,
+        "cash": {
+          "initialValue": {
+            "currency": "USD",
+            "amount": "20000.00"
+          },
+          "annualAppreciationRate": 0,
+          "monthlyContribution": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        },
+        "stocks": {
+          "initialValue": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "annualAppreciationRate": 0,
+          "monthlyContribution": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        },
+        "realEstate": [
+          {
+            "name": "Primary home",
+            "initialValue": {
+              "currency": "USD",
+              "amount": "400000.00"
+            },
+            "annualAppreciationRate": 0,
+            "mortgage": {
+              "principal": {
+                "currency": "USD",
+                "amount": "250000.00"
+              },
+              "annualInterestRate": 0.04,
+              "years": 30
+            },
+            "rentalIncome": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        ],
+        "debts": [
+          {
+            "name": "Joint car loan",
+            "balance": {
+              "currency": "USD",
+              "amount": "25000.00"
+            },
+            "rate": 0.04,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "500.00"
+            }
+          },
+          {
+            "name": "Business equipment",
+            "balance": {
+              "currency": "USD",
+              "amount": "32100.00"
+            },
+            "rate": 0.04,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "500.00"
+            }
+          }
+        ],
+        "insuranceNeeds": {
+          "enabled": true,
+          "remainingEducationFunding": {
+            "currency": "USD",
+            "amount": "50000.00"
+          },
+          "earners": [
+            {
+              "incomeReplacementYears": 10,
+              "mortgagePayoffShare": 1,
+              "existingCoverage": {
+                "currency": "USD",
+                "amount": "100000.00"
+              },
+              "finalExpenses": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "debtPayoffs": [
+                "Joint car loan"
+              ]
+            }
+          ],
+          "liquidAssets": {
+            "currency": "USD",
+            "amount": "20000.00"
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "selected",
+          "changes": {},
+          "expected": {
+            "/life/0/coverageGap": 1005000,
+            "/life/0/liquidAssetsApplied": 20000,
+            "/life/0/selectedDebtPayoff": 25000,
+            "/life/0/mortgagePayoff": 250000,
+            "/life/0/finalExpenses": 0
+          }
+        },
+        {
+          "id": "no-debt",
+          "changes": {
+            "/insuranceNeeds/earners/0/debtPayoffs": []
+          },
+          "expected": {
+            "/life/0/coverageGap": 980000,
+            "/life/0/liquidAssetsApplied": 20000,
+            "/life/0/selectedDebtPayoff": 0,
+            "/life/0/mortgagePayoff": 250000,
+            "/life/0/finalExpenses": 0
+          }
+        },
+        {
+          "id": "explicit-zero",
+          "changes": {
+            "/insuranceNeeds/earners/0/debtPayoffs": [],
+            "/insuranceNeeds/liquidAssets/amount": "0.00"
+          },
+          "expected": {
+            "/life/0/coverageGap": 1000000,
+            "/life/0/liquidAssetsApplied": 0,
+            "/life/0/selectedDebtPayoff": 0,
+            "/life/0/mortgagePayoff": 250000,
+            "/life/0/finalExpenses": 0
+          }
+        },
+        {
+          "id": "one-cent",
+          "changes": {
+            "/insuranceNeeds/earners/0/debtPayoffs": [],
+            "/insuranceNeeds/liquidAssets/amount": "0.01"
+          },
+          "expected": {
+            "/life/0/coverageGap": 999999.99,
+            "/life/0/liquidAssetsApplied": 0.01,
+            "/life/0/selectedDebtPayoff": 0,
+            "/life/0/mortgagePayoff": 250000,
+            "/life/0/finalExpenses": 0
+          }
+        },
+        {
+          "id": "omitted-savings",
+          "changes": {},
+          "expected": {
+            "/life/0/coverageGap": 1005000,
+            "/life/0/liquidAssetsApplied": 20000,
+            "/life/0/selectedDebtPayoff": 25000,
+            "/life/0/mortgagePayoff": 250000,
+            "/life/0/finalExpenses": 0
+          },
+          "omit": [
+            "/insuranceNeeds/liquidAssets"
+          ]
+        },
+        {
+          "id": "sufficient",
+          "changes": {
+            "/insuranceNeeds/earners/0/existingCoverage/amount": "1250000.00"
+          },
+          "expected": {
+            "/life/0/coverageGap": 0,
+            "/life/0/liquidAssetsApplied": 20000,
+            "/life/0/selectedDebtPayoff": 25000,
+            "/life/0/mortgagePayoff": 250000,
+            "/life/0/finalExpenses": 0
+          }
+        }
+      ]
     }
   ]
 }

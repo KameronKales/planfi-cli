@@ -2204,7 +2204,7 @@ func (ctx *evaluation) insurance_calculator_deriveLiquidAssets(arguments ...valu
 	_ = v_input
 	var v_needs value = argument(arguments, 1)
 	_ = v_needs
-	if truth(greater(readProperty(v_needs, "liquidAssets"), float64(0))) {
+	if !nullish(readProperty(v_needs, "liquidAssets")) {
 		return readProperty(v_needs, "liquidAssets")
 	}
 	var v_stocks value = coalesce(optionalValue(readProperty(v_input, "stocks"), func(_chain16 value) value { return readProperty(_chain16, "initialValue") }), func() value { return float64(0) })
@@ -2246,10 +2246,10 @@ func (ctx *evaluation) insurance_calculator_buildTermLadder(arguments ...value) 
 	_ = v_baseTerm
 	var v_rungs value = arrayOf()
 	_ = v_rungs
-	var v_base value = method(builtin("Math"), "round", mul(v_coverage, float64(0.5)))
+	var v_base value = method(builtin("Math"), "min", v_coverage, method(builtin("Math"), "round", mul(v_coverage, float64(0.5))))
 	_ = v_base
 	_ = method(v_rungs, "push", objectOf(entry{"termYears", v_baseTerm}, entry{"coverage", v_base}, entry{"rationale", "Base layer covering final expenses and long-horizon obligations"}))
-	var v_mid value = method(builtin("Math"), "round", mul(v_coverage, float64(0.3)))
+	var v_mid value = method(builtin("Math"), "min", sub(v_coverage, v_base), method(builtin("Math"), "round", mul(v_coverage, float64(0.3))))
 	_ = v_mid
 	_ = method(v_rungs, "push", objectOf(entry{"termYears", method(builtin("Math"), "max", float64(10), method(builtin("Math"), "round", mul(v_baseTerm, float64(0.66))))}, entry{"coverage", v_mid}, entry{"rationale", "Mid layer covering peak income-replacement years"}))
 	var v_short value = sub(sub(v_coverage, v_base), v_mid)
@@ -2271,7 +2271,7 @@ func (ctx *evaluation) insurance_calculator_computeInsuranceNeeds(arguments ...v
 	var v_input value = argument(arguments, 0)
 	_ = v_input
 	var v_needs value = coalesce(readProperty(v_input, "insuranceNeeds"), func() value {
-		return objectOf(entry{"enabled", true}, entry{"liquidAssets", float64(0)}, entry{"remainingEducationFunding", float64(0)}, entry{"earners", arrayOf()}, entry{"disability", undefined})
+		return objectOf(entry{"enabled", true}, entry{"remainingEducationFunding", float64(0)}, entry{"earners", arrayOf()}, entry{"disability", undefined})
 	})
 	_ = v_needs
 	var v_earners value = call(ctx.insurance_calculator_getEarners, v_input)
@@ -2314,7 +2314,8 @@ func (ctx *evaluation) insurance_calculator_computeInsuranceNeeds(arguments ...v
 		_ = v_educationShare
 		var v_finalExpenses value = readProperty(v_profile, "finalExpenses")
 		_ = v_finalExpenses
-		var v_grossNeed value = add(add(add(v_incomeReplacement, v_mortgagePayoff), v_educationShare), v_finalExpenses)
+		payoffs, payoffTotal := selectedSurvivorDebts(v_input, v_profile)
+		var v_grossNeed value = add(add(add(add(v_incomeReplacement, v_mortgagePayoff), v_educationShare), v_finalExpenses), payoffTotal)
 		_ = v_grossNeed
 		var v_liquidApplied value = method(builtin("Math"), "min", v_grossNeed, mul(v_totalLiquid, v_incomeShare))
 		_ = v_liquidApplied
@@ -2322,7 +2323,7 @@ func (ctx *evaluation) insurance_calculator_computeInsuranceNeeds(arguments ...v
 		_ = v_afterAssets
 		var v_recommended value = method(builtin("Math"), "max", float64(0), sub(v_afterAssets, readProperty(v_profile, "existingCoverage")))
 		_ = v_recommended
-		return objectOf(entry{"earnerName", readProperty(v_earner, "name")}, entry{"annualSalary", v_salary}, entry{"incomeReplacementYears", readProperty(v_profile, "incomeReplacementYears")}, entry{"incomeReplacement", v_incomeReplacement}, entry{"mortgagePayoff", v_mortgagePayoff}, entry{"educationFunding", v_educationShare}, entry{"finalExpenses", v_finalExpenses}, entry{"grossNeed", v_grossNeed}, entry{"liquidAssetsApplied", v_liquidApplied}, entry{"existingCoverage", readProperty(v_profile, "existingCoverage")}, entry{"recommendedCoverage", v_recommended}, entry{"coverageGap", v_recommended}, entry{"termLadder", call(ctx.insurance_calculator_buildTermLadder, v_recommended, readProperty(v_profile, "incomeReplacementYears"))})
+		return objectOf(spread{payoffs}, entry{"earnerName", readProperty(v_earner, "name")}, entry{"annualSalary", v_salary}, entry{"incomeReplacementYears", readProperty(v_profile, "incomeReplacementYears")}, entry{"incomeReplacement", v_incomeReplacement}, entry{"mortgagePayoff", v_mortgagePayoff}, entry{"educationFunding", v_educationShare}, entry{"finalExpenses", v_finalExpenses}, entry{"grossNeed", v_grossNeed}, entry{"liquidAssetsApplied", v_liquidApplied}, entry{"existingCoverage", readProperty(v_profile, "existingCoverage")}, entry{"recommendedCoverage", v_recommended}, entry{"coverageGap", v_recommended}, entry{"termLadder", call(ctx.insurance_calculator_buildTermLadder, v_recommended, readProperty(v_profile, "incomeReplacementYears"))})
 	})
 	_ = v_life
 	var v_disabilityProfile value = coalesce(readProperty(v_needs, "disability"), func() value { return call(ctx.insurance_calculator_defaultDisability) })

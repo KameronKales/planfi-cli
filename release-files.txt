@@ -625,3 +625,8 @@ examples/benchmarks/gnucash/native-currency.py
 examples/benchmarks/gnucash/native-currency-observed.json
 planning/native_valuation.go
 planning/native_valuation_test.go
+internal/validation/survivor_payoffs.go
+internal/specialist/survivor_payoffs.go
+survivor_payoffs_test.go
+examples/run-survivor-payoffs.py
+examples/survivor-payoffs.json
