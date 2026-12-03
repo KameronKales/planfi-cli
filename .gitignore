@@ -12,12 +12,12 @@
 !/internal/invest/arguments.json
 !/internal/invest/examples.json
 !/internal/invest/market.json
-!/examples/household-fx-*.json
 !/examples/dated-envelope-target.json
 !/examples/monthly-category-plan.json
 !/examples/care-and-debt.json
 !/examples/brokerage-trades.json
 !/examples/benchmarks/gnucash/brokerage-observed.json
+!/examples/household-fx-*.json
 !/examples/benchmarks/retiregolden/earnings-observed.json
 !/examples/benchmarks/retiregolden/fra-adjustment-observed.json
 !/examples/benchmarks/retiregolden/grace-year-observed.json

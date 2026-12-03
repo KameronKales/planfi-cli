@@ -41,6 +41,10 @@ Use `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{...})` or `
 
 Each month the account compounds by the monthly equivalents of the gross return and fee retention, then receives the contribution. The solver finds the smallest whole-cent deposit that reaches the target when the final balance rounds to cents. An opening balance that reaches the target on its own requires $0.00 per month. The calculation assumes steady returns and excludes taxes, withdrawals and contribution limits. [Runnable three-month example](invest.md#how-much-should-i-invest-each-month)
 
+## Household reporting currency
+
+Value cash, recorded liabilities and investments at closing rates, and compare native category budgets with spending converted on the posting date. [Household currency guide](household-currency.md)
+
 ## Call a calculator from Go
 
 In a new directory, initialize your application and add the latest available PlanFi module. During the private preview, authenticate Git and set `GOPRIVATE=github.com/KameronKales/planfi-cli` in your environment before running these commands.
@@ -670,7 +674,3 @@ The optional portfolio inputs are `cashFraction` (default zero), `equityAllocati
 Each supplied path counts once, including identical returns under distinct names. `distinctReturnSequences` counts distinct equity/bond inputs. `fundedShare` divides `fundedCount` by `pathCount` and uses 0–1. `meanUnpaidAll` uses every path and `meanUnpaidFailed` uses only `failedCount`; the latter is omitted if all paths fund spending. Monetary means use underlying losses before rounding to cents. `worstPathIds` includes failing paths tied at the largest reported unpaid amount; it is empty if none fail. A fully paid last withdrawal can leave zero. `firstUnfundedMonth` uses one-based month numbers. These shares describe the chosen stresses. Assigning a real-world probability requires additional assumptions about how returns occur.
 
 Run `python3 examples/run-spending-paths.py ./planfi` to check two sets with the same 50% funding share. Worst unpaid spending is $2.50 for the two-path set and $34.00 for the four-path set, with failed-only averages of $2.50 and $18.25. [Synthetic paths](../examples/spending-return-paths.json)
-
-## Household reporting currency
-
-Value cash, recorded liabilities and investments at closing rates, and compare native category budgets with spending converted on the posting date. [Household currency guide](household-currency.md)

@@ -12,6 +12,10 @@ planfi invest
 
 Enter your age, retirement horizon, balances and contributions. Enter an annual investment return after inflation. For example, type `5` for a 5% real return or `-20` for a 20% loss. Plan files express those percentages as `0.05` and `-0.20`. The starter projection reports balances and spending in today’s dollars. PlanFi prints projected net worth today, at retirement and at five-year intervals. Invest saves the scenario in the selected household store. Run the binary again to reopen it, or use `planfi invest start -plan second` to create another scenario. You can use Invest without entering any Budget data.
 
+## Household reporting currency
+
+Value cash, recorded liabilities and investments at closing rates, and compare native category budgets with spending converted on the posting date. [Household currency guide](household-currency.md)
+
 ## Find a calculator by input
 
 Run `planfi invest calculators -search pension` to find calculators with “pension” in the name or an input path. Each match includes the input paths and an `exampleCommand` you can paste into a shell. For example, the `guaranteed-income` result includes `pensionMonthly`. Run `planfi invest fields guaranteed-income` to inspect its inputs. Run `planfi invest calculators` for the alphabetical list of names.
@@ -947,7 +951,3 @@ Read `availableNow` for the amount transferable in the first slot. `lastTransfer
 Enter `priorLifetimeRollovers` across all of this beneficiary’s 529 accounts. `priorRolloversThisYear` is the portion of that amount transferred earlier this year. Supply other current-year traditional and Roth IRA contributions in `beneficiaryTraditionalContributionsThisYear` and `beneficiaryRothContributionsThisYear`, excluding the 529 transfers already reported. Use `beneficiaryAge` for the age reached by year end (default 25). Compensation and the applicable IRA limit constrain transfers. The projection holds the tax edition and compensation fixed, applies the age-50 catch-up when applicable, and assumes zero competing contributions in later years.
 
 `recentContributions5yr` and `recentContributionEarnings5yr` remove the contributions and their attributable gain or loss in the five-year exclusion window. The schedule draws only from the balance currently seasoned; it does not infer when newer money will age in. Use provider records to confirm eligibility and the direct transfer into the same beneficiary’s Roth IRA. Use the tax year containing the proposed transfer. A prior-year designation before the IRA contribution deadline, state recapture, beneficiary changes and actual distributions require separate review. Run `python3 examples/529-rollover-window.py ./planfi` with a build accepting the date fields. [26 USC §529(c)(3)(E)](https://uscode.house.gov/us/usc/119-124/t26/s529/) · [Vanguard’s 2026 conditions](https://investor.vanguard.com/investor-resources-education/education-college-savings/529-roth-rollover)
-
-## Household reporting currency
-
-Value cash, recorded liabilities and investments at closing rates, and compare native category budgets with spending converted on the posting date. [Household currency guide](household-currency.md)
