@@ -84,11 +84,23 @@ type OrdinaryIncomeTax struct {
 // RothDrawTaxation reports the regular contribution and federal tax components of a
 // named Roth IRA withdrawal. RemainingOwnerBasis is measured after this source draws.
 type RothDrawTaxation struct {
-	RegularContributions USD `json:"regularContributions"`
-	TaxableEarnings      USD `json:"taxableEarnings"`
-	OrdinaryTax          USD `json:"ordinaryTax"`
-	AdditionalTax        USD `json:"additionalTax"`
-	RemainingOwnerBasis  USD `json:"remainingOwnerBasis"`
+	ConversionLayers     []RothConversionDraw `json:"conversionLayers,omitempty"`
+	RegularContributions USD                  `json:"regularContributions"`
+	TaxableEarnings      USD                  `json:"taxableEarnings"`
+	OrdinaryTax          USD                  `json:"ordinaryTax"`
+	AdditionalTax        USD                  `json:"additionalTax"`
+	RemainingOwnerBasis  USD                  `json:"remainingOwnerBasis"`
+}
+
+// RothConversionDraw reports principal classified by its original conversion
+// tax year. RecapturePrincipal is included in PreviouslyTaxable.
+type RothConversionDraw struct {
+	Year                 int `json:"year"`
+	PreviouslyTaxable    USD `json:"previouslyTaxable"`
+	PreviouslyNontaxable USD `json:"previouslyNontaxable"`
+	RecapturePrincipal   USD `json:"recapturePrincipal"`
+	RemainingTaxable     USD `json:"remainingTaxable"`
+	RemainingNontaxable  USD `json:"remainingNontaxable"`
 }
 
 type AccountSpendingDraw struct {
@@ -188,7 +200,10 @@ func sameRetirementAccount(a, b RetirementAccountMonth) bool {
 func sameSpendingDraw(a, b AccountSpendingDraw) bool {
 	x, y := a.RothTaxation, b.RothTaxation
 	a.RothTaxation, b.RothTaxation = nil, nil
-	return a == b && (x == y || x != nil && y != nil && *x == *y)
+	if a != b || x == nil || y == nil {
+		return a == b && x == y
+	}
+	return x.RegularContributions == y.RegularContributions && x.TaxableEarnings == y.TaxableEarnings && x.OrdinaryTax == y.OrdinaryTax && x.AdditionalTax == y.AdditionalTax && x.RemainingOwnerBasis == y.RemainingOwnerBasis && slices.Equal(x.ConversionLayers, y.ConversionLayers)
 }
 
 func sameDistribution(a, b *DistributionFunding) bool {
@@ -242,6 +257,10 @@ type forecastReportRow struct {
 		Gross, FederalTax, Net   float64
 		RothTaxation             *struct {
 			RegularContributions, TaxableEarnings, OrdinaryTax, AdditionalTax, RemainingOwnerBasis float64
+			ConversionLayers                                                                       []struct {
+				Year                                                                                               int
+				PreviouslyTaxable, PreviouslyNontaxable, RecapturePrincipal, RemainingTaxable, RemainingNontaxable float64
+			}
 		}
 	} `json:"rmdOrderedDraws"`
 	Benefits     []rawBenefitAccount `json:"benefitAccounts"`
@@ -379,6 +398,18 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 					if *item.out, err = projectedUSD(item.dollars); err != nil {
 						return MonthBalance{}, err
 					}
+				}
+				for _, rawLayer := range values.ConversionLayers {
+					layer := RothConversionDraw{Year: rawLayer.Year}
+					for _, v := range []struct {
+						out    *USD
+						amount float64
+					}{{&layer.PreviouslyTaxable, rawLayer.PreviouslyTaxable}, {&layer.PreviouslyNontaxable, rawLayer.PreviouslyNontaxable}, {&layer.RecapturePrincipal, rawLayer.RecapturePrincipal}, {&layer.RemainingTaxable, rawLayer.RemainingTaxable}, {&layer.RemainingNontaxable, rawLayer.RemainingNontaxable}} {
+						if *v.out, err = projectedUSD(v.amount); err != nil {
+							return MonthBalance{}, err
+						}
+					}
+					tax.ConversionLayers = append(tax.ConversionLayers, layer)
 				}
 				o.RothTaxation = &tax
 			}

@@ -83,6 +83,15 @@ func validateWithdrawalOrder(rmd map[string]any, path string, traditional, roth 
 // The basis belongs to the owner, even when a withdrawal comes from a different IRA.
 func earlyRothOwners(rmd map[string]any, path string, roth map[string]string) (map[string]bool, error) {
 	owners := make(map[string]bool)
+	layered := make(map[string]bool)
+	firstRothYear := make(map[string]int)
+	order, _ := rmd["withdrawalOrder"].([]any)
+	for _, item := range order {
+		source := item.(map[string]any)
+		if y, ok := source["firstRothContributionYear"].(float64); ok {
+			firstRothYear[source["ownerId"].(string)] = int(y)
+		}
+	}
 	pools, _ := rmd["rothContributionBasis"].([]any)
 	for i, raw := range pools {
 		pool := raw.(map[string]any)
@@ -91,11 +100,26 @@ func earlyRothOwners(rmd map[string]any, path string, roth map[string]string) (m
 			return nil, invalid(fmt.Sprintf("%s.rothContributionBasis[%d].ownerId", path, i), "enter complete regular contribution basis once per distinct owner")
 		}
 		owners[owner] = true
+		field := fmt.Sprintf("%s.rothContributionBasis[%d].conversionLayers", path, i)
+		layers, supplied := pool["conversionLayers"].([]any)
+		layered[owner] = pool["basisHistory"] == "regular_contributions_conversions_and_earnings"
+		if layered[owner] != supplied {
+			return nil, invalid(field, "supply a complete conversion-year array (including an explicit empty array) only with the conversion-layer basis history")
+		}
+		seen := map[int]bool{}
+		for j, raw := range layers {
+			layer := raw.(map[string]any)
+			year := int(layer["year"].(float64))
+			if seen[year] || year < 1998 || year < firstRothYear[owner] || year >= int(rmd["firstCalendarYear"].(float64)) {
+				return nil, invalid(fmt.Sprintf("%s[%d].year", field, j), "enter one remaining amount per prior conversion tax year, on or after the owner's first Roth year")
+			}
+			seen[year] = true
+		}
 	}
 	conversions, _ := rmd["conversions"].([]any)
 	for i, raw := range conversions {
 		id, _ := raw.(map[string]any)["destinationId"].(string)
-		if owners[roth[id]] {
+		if owners[roth[id]] && !layered[roth[id]] {
 			return nil, invalid(fmt.Sprintf("%s.conversions[%d].destinationId", path, i), "a conversion adds a separate Roth basis layer; remove the regular-contributions-only election for this owner")
 		}
 	}

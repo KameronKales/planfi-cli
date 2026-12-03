@@ -918,3 +918,6 @@ householdRmd.retirementEarningsTest.year	number
 householdRmd.retirementEarningsTest.earnerIndex	number
 householdRmd.retirementEarningsTest.monthlyCountableEarnings[]	usd
 householdRmd.rothContributionBasis[].remainingRegularContributions	usd
+householdRmd.rothContributionBasis[].conversionLayers[].year	number
+householdRmd.rothContributionBasis[].conversionLayers[].remainingTaxable	usd
+householdRmd.rothContributionBasis[].conversionLayers[].remainingNontaxable	usd

@@ -456,6 +456,8 @@ Mortgage payments can include restricted escrow. Use `record-escrow-disbursement
 
 For `post-brokerage-trade`, `post-brokerage-dividend` reinvestments, and itemized brokerage lots, supply `shares` as a JSON number with up to six fractional digits of value. For example, `0.25`, `0.250000` and `25e-2` denote the same quarter share. Brokerage fill and reinvestment prices use USD cents. The forecast and quote interfaces that use `UnitPrice` also support subcent prices. Retain the original decimal representation when integrating with a language whose default numeric decoder rounds large numbers. See [fractional brokerage lots](invest.md#fractional-brokerage-lots) for cash rounding, Go migration and the runnable statement example.
 
+Run `planfi --json ops forecast examples/roth-conversion-recapture.json` to inspect conversion-year principal and early-distribution tax in the named Roth IRA spending ledger. Saved forecast receipts replay the same per-year amounts.
+
 ### Same-security stock splits
 
 Submit `{"account":"juniper","revision":3,"split":{"id":"issuer-split","date":"2026-01-15","symbol":"DEMO","newShares":2,"oldShares":1}}` to `post-brokerage-split`. The result contains one account revision and a `split.lots` array of original lot IDs and exact before/after quantities. The receipt records the ratio in lowest terms. Split, trade and dividend IDs share the same account-scoped namespace. See the two [worked stock-split statements](invest.md#stock-splits-in-a-brokerage-account).

@@ -25,6 +25,7 @@ cli/welcome.go
 cmd/planfi/marketplace_test.go
 cmd/planfi/retirement_earnings_test.go
 cmd/planfi/early_roth_test.go
+cmd/planfi/roth_conversion_recapture_test.go
 cmd/planfi/VERSION
 cmd/planfi/accounts_test.go
 cmd/planfi/backup_test.go
@@ -113,6 +114,8 @@ examples/benchmarks/retiregolden/earnings.mjs
 examples/benchmarks/retiregolden/roth-basis.mjs
 examples/benchmarks/retiregolden/earnings-observed.json
 examples/benchmarks/retiregolden/roth-basis-observed.json
+examples/benchmarks/retiregolden/roth-recapture.mjs
+examples/benchmarks/retiregolden/roth-recapture-observed.json
 examples/bank-reconciliation.json
 examples/bank-reconciliation-statement.json
 examples/bank-reconciliation-deposit.json
@@ -409,6 +412,7 @@ examples/social-security-tax.json
 examples/social-security-earnings.json
 examples/withdrawal-order.json
 examples/early-roth-spending.json
+examples/roth-conversion-recapture.json
 internal/specialist/social_security_tax.go
 internal/specialist/withdrawal_order.go
 internal/specialist/roth_spending.go

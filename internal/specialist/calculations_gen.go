@@ -5,6 +5,7 @@ package specialist
 import (
 	"github.com/KameronKales/planfi-cli/internal/projection"
 	"github.com/KameronKales/planfi-cli/internal/retirement"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 	"math"
 )
 
@@ -12682,6 +12683,9 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 					var ira iraMonth
 					if iraMonths != nil {
 						ira = iraMonths[int(number(v_i))]
+						if !sizing && ira.conversionConflict != "" {
+							panic(&validation.Error{Path: "householdRmd.conversions", Message: ira.conversionConflict})
+						}
 						accumulatedIRACash = accumulatedIRACash*number(v_cashGrowthPerPeriod) + ira.deposit + (ira.income.net + ira.ss.net() - ira.income.usedForSpending)
 						v_baseCashValue = add(v_baseCashValue, accumulatedIRACash)
 					}

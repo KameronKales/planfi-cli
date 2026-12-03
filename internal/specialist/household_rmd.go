@@ -42,6 +42,7 @@ type ordinaryIncomeMonth struct {
 }
 
 type iraMonth struct {
+	conversionConflict                                                                       string
 	marketplace                                                                              marketplaceMonth
 	gifts                                                                                    []charitablePayment
 	giftYearMAGI                                                                             *float64
@@ -158,7 +159,16 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 		}
 	}
 	annualBasis := len(owners) > 0 && len(order) == 0
-	if annualBasis {
+	// A later funded conversion can change the tax characterization of an
+	// earlier nonqualified draw in its tax year, even for a partial report.
+	lookAhead := false
+	for _, pool := range pools {
+		if pool.layered && len(elements(get(cfg, "conversions"))) > 0 {
+			lookAhead = true
+			break
+		}
+	}
+	if annualBasis || lookAhead {
 		months = ((months + 11) / 12) * 12
 	}
 	rows := make([]iraMonth, months+1)
@@ -169,7 +179,8 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 		draw := orderedDraw{orderedSource: source}
 		if pool := pools[source.owner]; source.kind != "traditional" && pool != nil {
 			draw.kind = "rothIRA"
-			draw.rothTaxation = &rothDrawTax{remaining: pool.remaining}
+			opening := pool.split(0, firstYear, 1)
+			draw.rothTaxation = &opening
 		}
 		rows[0].ordered = append(rows[0].ordered, draw)
 	}
@@ -424,6 +435,13 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 				dest.balance = quotedCents(dest.balance + converted)
 				dest.converted += converted
 				row.converted += converted
+				if pool := pools[text(get(inputs[i], "ownerId"))]; converted > 0 && pool != nil && pool.layered {
+					if pool.lastEarningsYear == year && pool.firstEarningsMonth < month {
+						firstDraw := (year-firstYear)*12 + pool.firstEarningsMonth
+						rows[firstDraw].conversionConflict = fmt.Sprintf("funded conversion for owner %s in %04d-%02d follows a nonqualified earnings draw in %04d-%02d; annual Roth reallocation across those months is not supported", text(get(inputs[i], "ownerId")), year, month, year, pool.firstEarningsMonth)
+					}
+					pool.creditConversion(year, converted)
+				}
 				row.unconverted += quotedCents(requested - converted)
 			}
 		}

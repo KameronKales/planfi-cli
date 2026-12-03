@@ -1050,9 +1050,12 @@
 {"kind":"optional","inner":1047},
 {"kind":"object","fields":[["year",935],["earnerIndex",20],["birthDate",114],["benefitBasis",1044],["claimStatus",1045],["earningsSource",1046],["monthlyCountableEarnings",1048]]},
 {"kind":"optional","inner":1049},
-{"kind":"enum","values":["regular_contributions_and_earnings_only"]},
+{"kind":"enum","values":["regular_contributions_and_earnings_only","regular_contributions_conversions_and_earnings"]},
 {"kind":"enum","values":["none"]},
-{"kind":"object","fields":[["ownerId",114],["remainingRegularContributions",12],["basisHistory",1051],["penaltyException",1052]]},
+{"kind":"object","fields":[["ownerId",114],["remainingRegularContributions",12],["basisHistory",1051],["penaltyException",1052],["conversionLayers",1058]]},
 {"kind":"array","inner":1053},
-{"kind":"optional","inner":1054}
+{"kind":"optional","inner":1054},
+{"kind":"object","fields":[["year",934],["remainingTaxable",12],["remainingNontaxable",12]]},
+{"kind":"array","inner":1056},
+{"kind":"optional","inner":1057}
 ]}

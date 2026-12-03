@@ -238,6 +238,28 @@ with tempfile.TemporaryDirectory() as directory:
             assert draw["rothTaxation"][key] == usd(f"{observation[peer]:.2f}")
     print("PASS RetireGolden 2e0955c: six regular Roth contribution and earnings distributions")
 
+    recapture = json.loads((here / "retiregolden/roth-recapture-observed.json").read_text())
+    assert recapture["revision"] == "2e0955c0ec77d6df743cd5262bd1e23251f36308"
+    for observation in recapture["observations"]:
+        request = json.loads((examples / "roth-conversion-recapture.json").read_text())
+        year = observation["year"]
+        request["plan"]["householdRmd"]["firstCalendarYear"] = year
+        row = run("forecast", request)[1]
+        draws = row["rmd"]["orderedDraws"]
+        peer = observation["draws"]
+        assert [d["accountId"] for d in draws] == [d["account"] for d in peer]
+        assert [Decimal(d["gross"]["amount"]) for d in draws] == [d["gross"] for d in peer] == [250, 450]
+        assert [Decimal(d["rothTaxation"]["taxableEarnings"]["amount"]) for d in draws] == [d["taxableEarnings"] for d in peer] == [0, 0]
+        # Form 5329 allocates the 2022 layer's previously taxable principal first.
+        # The peer takes its taxable share proportionally for a partial draw.
+        statutory, peer_tax = {2026: (40, 32), 2027: (0, 0)}[year]
+        assert [Decimal(d["rothTaxation"]["additionalTax"]["amount"]) for d in draws] == [0, statutory]
+        assert [d["additionalTax"] for d in peer] == [0, peer_tax]
+        assert Decimal(row["retirementSpending"]["funded"]["amount"]) == 700 - statutory
+        assert sum(d["net"] for d in peer) == 700 - peer_tax
+    print("PASS IRS/RetireGolden 2e0955c: 2026 mixed Roth conversion additional tax USD 40/32; 2027 USD 0/0")
+
+
     for observation in json.loads((here / "retiregolden/earnings-observed.json").read_text()):
         wages = usd(f'{observation["wages"]:.2f}')
         earnings["plan"]["earners"][0]["annualSalary"] = wages

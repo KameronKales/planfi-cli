@@ -8524,9 +8524,225 @@
           }
         },
         {
-          "id": "unmodeled-conversion-layers",
-          "unsupported": "This owner elected regular contributions and earnings only. A nonempty conversion history or elected exception is rejected.",
-          "expected_behavior": "Convert oldest conversion-year layers after regular contributions, with the taxable amount consumed first within the year and any applicable five-year recapture. An exception may reduce the additional tax."
+          "id": "roth-penalty-exceptions",
+          "unsupported": "The owner-held Roth spending election requires penaltyException none. Disability, qualified first home, education, and other exceptions require separate eligibility and tax treatment.",
+          "expected_behavior": "Apply the qualifying amount and exception code on Form 5329 Part I when an exception applies."
+        }
+      ]
+    },
+    {
+      "id": "roth-conversion-recapture",
+      "kind": "statute",
+      "edition": "US federal. Pub. 590-B (2025), Roth IRA ordering and aggregation; Form 5329 (2025), Part I, line 1. Apply the stated five-tax-year clock in 2026 and 2027.",
+      "authority": [
+        "IRS Publication 590-B, chapter 2, Ordering Rules for Distributions: https://www.irs.gov/publications/p590b",
+        "IRS Instructions for Form 5329, Part I, line 1, Recapture amount subject to the additional tax on early distributions: https://www.irs.gov/instructions/i5329"
+      ],
+      "scope": "Complete remaining history in owner-held Roth IRAs; no additional-tax exception.",
+      "assumptions": "Age 50 in January 2026, $100 regular basis, 2021 taxable/nontaxable $100/$100 and 2022 $400/$100, $700 accessible across two accounts.",
+      "units": "USD cents, calendar tax years, beginning-of-month distributions.",
+      "derivation": "A $250 draw uses $100 regular, $100 previously taxable and $50 nontaxable from 2021. A $450 draw uses $50 from 2021 and $400 previously taxable from 2022. Only $400 is inside its five-year period; Form 5329 additional tax is $40, ordinary income $0. On January 1, 2027 the 2022 conversion exits the period.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 50,
+          "retirementAge": 50,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "8400.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "accounts": [
+              {
+                "birthYear": 1976,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "250.00"
+                },
+                "annualReturn": 0
+              },
+              {
+                "id": "second",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "450.00"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "withdrawalOrder": [
+              {
+                "accountId": "roth",
+                "ownerId": "Juniper",
+                "ownerBirthDate": "1976-01-01",
+                "firstRothContributionYear": 2015
+              },
+              {
+                "accountId": "second",
+                "ownerId": "Juniper",
+                "ownerBirthDate": "1976-01-01",
+                "firstRothContributionYear": 2015
+              }
+            ],
+            "rothContributionBasis": [
+              {
+                "ownerId": "Juniper",
+                "remainingRegularContributions": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                },
+                "basisHistory": "regular_contributions_conversions_and_earnings",
+                "penaltyException": "none",
+                "conversionLayers": [
+                  {
+                    "year": 2021,
+                    "remainingTaxable": {
+                      "currency": "USD",
+                      "amount": "100.00"
+                    },
+                    "remainingNontaxable": {
+                      "currency": "USD",
+                      "amount": "100.00"
+                    }
+                  },
+                  {
+                    "year": 2022,
+                    "remainingTaxable": {
+                      "currency": "USD",
+                      "amount": "400.00"
+                    },
+                    "remainingNontaxable": {
+                      "currency": "USD",
+                      "amount": "100.00"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "months": 1
+      },
+      "cases": [
+        {
+          "id": "within-five-tax-years",
+          "changes": {
+            "/plan/householdRmd/firstCalendarYear": 2026
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/regularContributions/amount": "100.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/conversionLayers/0/previouslyTaxable/amount": "100.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/conversionLayers/0/previouslyNontaxable/amount": "50.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/conversionLayers/0/previouslyNontaxable/amount": "50.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/conversionLayers/1/previouslyTaxable/amount": "400.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/conversionLayers/1/recapturePrincipal/amount": "400.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/taxableEarnings/amount": "0.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/additionalTax/amount": "40.00",
+            "/1/retirementSpending/funded/amount": "660.00",
+            "/1/retirementSpending/unmet/amount": "40.00"
+          }
+        },
+        {
+          "id": "year-five-expired",
+          "changes": {
+            "/plan/householdRmd/firstCalendarYear": 2027
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/regularContributions/amount": "100.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/conversionLayers/0/previouslyTaxable/amount": "100.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/conversionLayers/0/previouslyNontaxable/amount": "50.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/conversionLayers/0/previouslyNontaxable/amount": "50.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/conversionLayers/1/previouslyTaxable/amount": "400.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/conversionLayers/1/recapturePrincipal/amount": "0.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/taxableEarnings/amount": "0.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/additionalTax/amount": "0.00",
+            "/1/retirementSpending/funded/amount": "700.00",
+            "/1/retirementSpending/unmet/amount": "0.00"
+          }
+        },
+        {
+          "id": "earnings-after-all-principal",
+          "changes": {
+            "/plan/householdRmd/rothAccounts/1/openingBalance": {
+              "currency": "USD",
+              "amount": "700.00"
+            },
+            "/plan/desiredAnnualSpend": {
+              "currency": "USD",
+              "amount": "10800.00"
+            },
+            "/plan/householdRmd/otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "50000.00"
+            }
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/1/rothTaxation/conversionLayers/1/previouslyNontaxable/amount": "100.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/conversionLayers/1/recapturePrincipal/amount": "400.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/taxableEarnings/amount": "150.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/ordinaryTax/amount": "18.00",
+            "/1/rmd/orderedDraws/1/rothTaxation/additionalTax/amount": "55.00",
+            "/1/retirementSpending/funded/amount": "877.00",
+            "/1/retirementSpending/unmet/amount": "23.00"
+          }
+        },
+        {
+          "id": "later-funded-conversion-reclassifies-earlier-earnings",
+          "unsupported": "A funded conversion later in the same tax year would change this same owner’s previously modeled nonqualified earnings withdrawal. The current month-by-month spending ledger reports both dates in an invalid_input response.",
+          "expected_behavior": "Aggregate the owner’s distributions and conversions over the tax year and reallocate the earlier distribution to converted principal. At age 50, a January $100 gross distribution and a fully taxable $100 December conversion with no other basis yield zero annual taxable Roth earnings, $100 of conversion income and $10 of additional tax."
         }
       ]
     },

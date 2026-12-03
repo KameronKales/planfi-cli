@@ -1,31 +1,52 @@
 package specialist
 
 import (
+	"math"
+	"slices"
 	"sort"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/internal/retirement"
 )
 
-// IRS Publication 590-B orders regular contributions before earnings across all
-// Roth IRAs of one owner. Conversions and exceptions are excluded at validation.
+// For all Roth IRAs of one owner, IRS Publication 590-B orders regular
+// contributions first, conversion years oldest first, and earnings last.
 type rothPool struct {
-	remaining     float64
-	penaltyYear   int
-	earlyEarnings float64
-	qualifiedAge  time.Time
-	firstYear     int
+	layers                               []rothLayer
+	layered                              bool
+	lastEarningsYear, firstEarningsMonth int
+	remaining                            float64
+	penaltyYear                          int
+	penaltyBaseCents                     int64
+	qualifiedAge                         time.Time
+	firstYear                            int
+}
+
+type rothLayer struct {
+	year                int
+	taxable, nontaxable float64 // Remaining principal, classified at conversion.
+}
+
+type rothLayerDraw struct {
+	rothLayer
+	fromTaxable, fromNontaxable, recapture float64
 }
 
 type rothDrawTax struct {
+	layers                                            []rothLayerDraw
 	regular, taxable, ordinary, additional, remaining float64
-	earlyEarnings                                     float64
+	penaltyBaseCents                                  int64
 }
 
 func rothPools(cfg value) map[string]*rothPool {
 	pools := map[string]*rothPool{}
 	for _, item := range elements(get(cfg, "rothContributionBasis")) {
-		pools[text(get(item, "ownerId"))] = &rothPool{remaining: number(get(item, "remainingRegularContributions"))}
+		pool := &rothPool{remaining: number(get(item, "remainingRegularContributions")), layered: text(get(item, "basisHistory")) == "regular_contributions_conversions_and_earnings"}
+		for _, l := range elements(get(item, "conversionLayers")) {
+			pool.layers = append(pool.layers, rothLayer{int(number(get(l, "year"))), number(get(l, "remainingTaxable")), number(get(l, "remainingNontaxable"))})
+		}
+		slices.SortFunc(pool.layers, func(a, b rothLayer) int { return a.year - b.year })
+		pools[text(get(item, "ownerId"))] = pool
 	}
 	for _, source := range elements(get(cfg, "withdrawalOrder")) {
 		pool := pools[text(get(source, "ownerId"))]
@@ -45,18 +66,46 @@ func (p *rothPool) split(gross float64, year, month int) rothDrawTax {
 	regular := min(gross, p.remaining)
 	d := rothDrawTax{regular: regular, remaining: quotedCents(p.remaining - regular)}
 	early := p.qualifiedAge.After(time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC))
+	left := quotedCents(gross - regular)
+	recapture := 0.
+	for _, layer := range p.layers {
+		draw := rothLayerDraw{rothLayer: layer}
+		draw.fromTaxable = min(left, layer.taxable)
+		left = quotedCents(left - draw.fromTaxable)
+		draw.fromNontaxable = min(left, layer.nontaxable)
+		left = quotedCents(left - draw.fromNontaxable)
+		draw.taxable = quotedCents(layer.taxable - draw.fromTaxable)
+		draw.nontaxable = quotedCents(layer.nontaxable - draw.fromNontaxable)
+		if early && year < layer.year+5 {
+			draw.recapture = draw.fromTaxable
+			recapture += draw.recapture
+		}
+		d.layers = append(d.layers, draw)
+	}
 	if early || year < p.firstYear+5 {
-		d.taxable = quotedCents(gross - regular)
+		d.taxable = left
 		if early {
-			prior := p.earlyEarnings
+			prior := p.penaltyBaseCents
 			if year != p.penaltyYear {
 				prior = 0
 			}
-			d.earlyEarnings = quotedCents(prior + d.taxable)
-			d.additional = quotedCents(quotedCents(.10*d.earlyEarnings) - quotedCents(.10*prior))
+			d.penaltyBaseCents = prior + int64(math.Round(d.taxable*100)) + int64(math.Round(recapture*100))
+			// The additional tax is ten percent of the annual base. Half cents
+			// round up, including a 35-cent annual base producing four tax cents.
+			d.additional = float64((d.penaltyBaseCents+5)/10-(prior+5)/10) / 100
 		}
 	}
 	return d
+}
+
+// The named withdrawal election supports fully pretax modeled traditional IRAs.
+func (p *rothPool) creditConversion(year int, amount float64) {
+	last := len(p.layers) - 1
+	if last < 0 || p.layers[last].year != year {
+		p.layers = append(p.layers, rothLayer{year: year})
+		last++
+	}
+	p.layers[last].taxable = quotedCents(p.layers[last].taxable + amount)
 }
 
 // grossForRothSpending maximizes funded cents up to target, then minimizes gross.
