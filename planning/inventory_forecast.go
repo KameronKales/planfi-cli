@@ -287,7 +287,9 @@ func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, 
 			p.Stocks.InitialValue = brokerage
 		}
 		source := InventoryForecastSource{AccountID: id, Employer: a.Employer, AsOf: a.AsOf, Revision: detail.Revision, Amount: amount, Target: target}
-		if detail.Execution != nil {
+		if detail.Transfer != nil {
+			source.Kind = "transfer-estimate"
+		} else if detail.Execution != nil {
 			source.Kind = "trade-estimate"
 		} else if detail.Dividend != nil {
 			source.Kind = "dividend-estimate"

@@ -510,3 +510,7 @@ examples/roth-exception-home-seasoned.json
 examples/roth-exception-home-unseasoned.json
 examples/benchmarks/retiregolden/roth-exceptions.mjs
 examples/benchmarks/retiregolden/roth-exceptions-observed.json
+planning/brokerage_transfer.go
+examples/brokerage-lot-transfer.py
+examples/benchmarks/gnucash/lot-transfer.py
+examples/benchmarks/gnucash/lot-transfer-observed.json

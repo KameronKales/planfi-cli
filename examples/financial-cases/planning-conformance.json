@@ -11388,6 +11388,184 @@
           }
         }
       ]
+    },
+    {
+      "id": "broker-to-broker-in-kind-transfer",
+      "kind": "household_policy",
+      "edition": "U.S. same-beneficial-owner taxable brokerages, synthetic 2026 instructions.",
+      "authority": [
+        "https://help.portfolio-performance.info/en/reference/transaction/transfer/",
+        "https://www.law.cornell.edu/cfr/text/26/1.6045A-1",
+        "GnuCash 5.10 synthetic balanced transfer and native marked valuations; examples/benchmarks/gnucash/lot-transfer-observed.json."
+      ],
+      "scope": "One identified tracked common equity lot. Beneficial ownership and registration stay the same. No sale or cash in lieu.",
+      "assumptions": "Ten shares acquired January 1, 2020 for $300. Both custodians accept the requested units at a common price of $50 per share.",
+      "units": "USD cents and exact share quantities.",
+      "derivation": "Market value equals transferred shares times $50, and basis equals the fraction of the original $300. Remaining lot retains residual basis.",
+      "command": [
+        "ops",
+        "transfer-brokerage-lot"
+      ],
+      "setup": [
+        {
+          "command": [
+            "ops",
+            "save-investment-account"
+          ],
+          "input": {
+            "account": {
+              "id": "cedar",
+              "name": "cedar",
+              "kind": "brokerage",
+              "institution": "cedar",
+              "owners": [
+                "Avery"
+              ],
+              "asOf": "2026-02-27",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "500.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                },
+                {
+                  "name": "Example shares",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "500.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "300.00"
+                  },
+                  "lot": {
+                    "id": "source",
+                    "acquired": "2020-01-01",
+                    "shares": 10
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "command": [
+            "ops",
+            "save-investment-account"
+          ],
+          "input": {
+            "account": {
+              "id": "alder",
+              "name": "alder",
+              "kind": "brokerage",
+              "institution": "alder",
+              "owners": [
+                "Avery"
+              ],
+              "asOf": "2026-02-27",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "input": {
+        "id": "deliver",
+        "fromAccount": "cedar",
+        "toAccount": "alder",
+        "fromRevision": 1,
+        "toRevision": 1,
+        "lotId": "source",
+        "date": "2026-03-02",
+        "shares": 4,
+        "price": {
+          "currency": "USD",
+          "amount": "50.00"
+        }
+      },
+      "cases": [
+        {
+          "id": "move-1-of-ten",
+          "changes": {
+            "/shares": 1
+          },
+          "expected": {
+            "/movement/acquired": "2020-01-01",
+            "/movement/destinationLotId": "deliver",
+            "/movement/allocatedBasis/amount": "30.00",
+            "/movement/transferValue/amount": "50.00",
+            "/fromAccount/account/balance/value/amount": "450.00",
+            "/toAccount/account/balance/value/amount": "50.00",
+            "/toAccount/account/holdings/0/value/amount": "0.00",
+            "/toAccount/account/holdings/1/lot/shares": 1,
+            "/toAccount/account/holdings/1/lot/acquired": "2020-01-01",
+            "/toAccount/account/holdings/1/costBasis/amount": "30.00"
+          }
+        },
+        {
+          "id": "move-4-of-ten",
+          "changes": {
+            "/shares": 4
+          },
+          "expected": {
+            "/movement/acquired": "2020-01-01",
+            "/movement/destinationLotId": "deliver",
+            "/movement/allocatedBasis/amount": "120.00",
+            "/movement/transferValue/amount": "200.00",
+            "/fromAccount/account/balance/value/amount": "300.00",
+            "/toAccount/account/balance/value/amount": "200.00",
+            "/toAccount/account/holdings/0/value/amount": "0.00",
+            "/toAccount/account/holdings/1/lot/shares": 4,
+            "/toAccount/account/holdings/1/lot/acquired": "2020-01-01",
+            "/toAccount/account/holdings/1/costBasis/amount": "120.00"
+          }
+        },
+        {
+          "id": "move-10-of-ten",
+          "changes": {
+            "/shares": 10
+          },
+          "expected": {
+            "/movement/acquired": "2020-01-01",
+            "/movement/destinationLotId": "deliver",
+            "/movement/allocatedBasis/amount": "300.00",
+            "/movement/transferValue/amount": "500.00",
+            "/fromAccount/account/balance/value/amount": "0.00",
+            "/toAccount/account/balance/value/amount": "500.00",
+            "/toAccount/account/holdings/0/value/amount": "0.00",
+            "/toAccount/account/holdings/1/lot/shares": 10,
+            "/toAccount/account/holdings/1/lot/acquired": "2020-01-01",
+            "/toAccount/account/holdings/1/costBasis/amount": "300.00"
+          }
+        }
+      ]
     }
   ]
 }
