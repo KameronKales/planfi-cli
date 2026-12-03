@@ -273,6 +273,21 @@ with tempfile.TemporaryDirectory() as directory:
         assert sum(Decimal(payment["amount"]) for payment in payments) == observation["paid"]
     print("PASS RetireGolden 2e0955c: all 24 monthly payments across the retirement earnings limit")
 
+    for observed in json.loads((here / "retiregolden/grace-year-observed.json").read_text()):
+        request = json.loads((examples / "social-security-grace-year.json").read_text())
+        if observed["wages"] == 24480:
+            record = request["plan"]["householdRmd"]["retirementEarningsTest"]["monthlyWork"]
+            for month in record[:6]:
+                month["wages"] = usd("3580.00")
+        rows = run("forecast", request)[1:]
+        paid = [Decimal(row["rmd"]["incomeTax"]["socialSecurity"]["earningsTest"]["benefitsPaid"]["amount"]) for row in rows]
+        assert paid == ([0] * 6 + [1200] * 6 if observed["wages"] == 24480 else [0] * 6 + [1200] * 3 + [0] * 3)
+        assert observed["months"] == ([0] * 6 + [1200] * 6 if observed["wages"] == 24480 else [0] * 12)
+    run("create-scenario", {"scenario": "ssa-grace-year", "plan": request["plan"]})
+    grace_receipt = run("saved-forecast-receipt", {"scenario": "ssa-grace-year", "months":12})
+    assert grace_receipt["rows"] == run("replay-forecast",grace_receipt)
+    print("PASS SSA initial grace year and RetireGolden annual-only peer: $3,600/$0; $7,200/$7,200 at annual limit")
+
     run("create-scenario", {"scenario": "working-retiree", "plan": earnings["plan"]})
     request = {"scenario": "working-retiree", "months": 12}
     receipt = run("saved-forecast-receipt", request)

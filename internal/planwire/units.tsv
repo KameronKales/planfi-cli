@@ -917,6 +917,8 @@ rmd.beneficiary.throughYear	number
 householdRmd.retirementEarningsTest.year	number
 householdRmd.retirementEarningsTest.earnerIndex	number
 householdRmd.retirementEarningsTest.monthlyCountableEarnings[]	usd
+householdRmd.retirementEarningsTest.monthlyWork[].wages	usd
+householdRmd.retirementEarningsTest.monthlyWork[].netSelfEmploymentEarnings	usd
 householdRmd.rothContributionBasis[].remainingRegularContributions	usd
 householdRmd.rothContributionBasis[].conversionLayers[].year	number
 householdRmd.rothContributionBasis[].conversionLayers[].remainingTaxable	usd

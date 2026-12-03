@@ -1411,6 +1411,7 @@ type HouseholdRMDRetirementEarningsTestClaimStatusKind string
 const (
 	HouseholdRMDRetirementEarningsTestClaimStatusKindPriorEntitlementNoGraceMonths HouseholdRMDRetirementEarningsTestClaimStatusKind = "prior_entitlement_no_grace_months"
 	HouseholdRMDRetirementEarningsTestClaimStatusKindSpecialMonthlyRule            HouseholdRMDRetirementEarningsTestClaimStatusKind = "special_monthly_rule"
+	HouseholdRMDRetirementEarningsTestClaimStatusKindInitialGraceYear              HouseholdRMDRetirementEarningsTestClaimStatusKind = "initial_grace_year"
 )
 
 type HouseholdRMDRetirementEarningsTestEarningsSourceKind string
@@ -1418,6 +1419,7 @@ type HouseholdRMDRetirementEarningsTestEarningsSourceKind string
 const (
 	HouseholdRMDRetirementEarningsTestEarningsSourceKindModeledPayroll           HouseholdRMDRetirementEarningsTestEarningsSourceKind = "modeled_payroll"
 	HouseholdRMDRetirementEarningsTestEarningsSourceKindMonthlyCountableEarnings HouseholdRMDRetirementEarningsTestEarningsSourceKind = "monthly_countable_earnings"
+	HouseholdRMDRetirementEarningsTestEarningsSourceKindMonthlyGraceYearWork     HouseholdRMDRetirementEarningsTestEarningsSourceKind = "monthly_grace_year_work"
 )
 
 type HouseholdRMDRothContributionBasisBasisHistoryKind string
@@ -2109,6 +2111,7 @@ type RetirementEarningsTestElection struct {
 	ClaimStatus              HouseholdRMDRetirementEarningsTestClaimStatusKind    `json:"claimStatus"`
 	EarningsSource           HouseholdRMDRetirementEarningsTestEarningsSourceKind `json:"earningsSource"`
 	MonthlyCountableEarnings []USD                                                `json:"monthlyCountableEarnings,omitzero"`
+	MonthlyWork              []RetirementWorkMonth                                `json:"monthlyWork,omitzero"`
 }
 
 type RetirementWithdrawalSchedule struct {
@@ -2122,6 +2125,12 @@ type RetirementWithdrawalSource struct {
 	OwnerID                   string   `json:"ownerId"`
 	OwnerBirthDate            string   `json:"ownerBirthDate"`
 	FirstRothContributionYear *Integer `json:"firstRothContributionYear,omitempty"`
+}
+
+type RetirementWorkMonth struct {
+	Wages                     USD  `json:"wages"`
+	NetSelfEmploymentEarnings USD  `json:"netSelfEmploymentEarnings"`
+	SubstantialSelfEmployment bool `json:"substantialSelfEmployment"`
 }
 
 type RothContributionBasisElection struct {

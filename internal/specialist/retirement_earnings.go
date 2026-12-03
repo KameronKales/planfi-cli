@@ -4,32 +4,26 @@ import (
 	"math"
 	"strconv"
 	"time"
-)
 
-// January 1 births use the preceding cohort. Age is attained the day before
-// the birthday, including the preceding month for births on its first day.
-func fullRetirementMonth(birth time.Time) time.Time {
-	cohort := birth.Year()
-	if birth.Month() == time.January && birth.Day() == 1 {
-		cohort--
-	}
-	months := 65*12 + 2*min(6, max(0, cohort-1937)) + 2*min(6, max(0, cohort-1954))
-	if birth.Day() == 1 {
-		months--
-	}
-	return time.Date(birth.Year(), birth.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, months, 0)
-}
+	"github.com/KameronKales/planfi-cli/internal/retirement"
+)
 
 type workBenefitYear struct {
 	owner                                  int
 	fullRetirementMonth                    string
 	countable, exempt, entitlement, charge float64
 	eligibleMonths                         int
+	grace                                  []value
+	graceEstablished                       bool
+	claimMonth                             time.Time
+	firstMonth, benefitIndex               int
 }
 
 type workBenefitMonth struct {
 	rule                  *workBenefitYear
 	entitlement, withheld float64
+	index                 int
+	status                string
 }
 
 func (ctx *evaluation) retirementEarningsYear(plan value, yearIndex int) *workBenefitYear {
@@ -39,11 +33,17 @@ func (ctx *evaluation) retirementEarningsYear(plan value, yearIndex int) *workBe
 	}
 	year := int(number(get(cfg, "year")))
 	birth, _ := time.Parse(time.DateOnly, text(get(cfg, "birthDate")))
-	fra := fullRetirementMonth(birth)
+	fra := retirement.FullRetirementMonth(birth)
 	r := &workBenefitYear{owner: int(number(get(cfg, "earnerIndex"))), fullRetirementMonth: fra.Format("2006-01")}
-	for _, benefit := range elements(get(plan, "socialSecurity")) {
+	r.grace = elements(get(cfg, "monthlyWork"))
+	for i, benefit := range elements(get(plan, "socialSecurity")) {
 		if get(benefit, "earnerIndex") == float64(r.owner) {
 			r.entitlement = number(get(benefit, "monthlyAmount"))
+			r.benefitIndex = i
+			r.claimMonth = retirement.RetirementEntitlementMonth(birth, number(get(benefit, "startAge")))
+			if r.claimMonth.Year() == year {
+				r.firstMonth = int(r.claimMonth.Month()) - 1
+			}
 		}
 	}
 	if fra.Year() < year {
@@ -59,7 +59,15 @@ func (ctx *evaluation) retirementEarningsYear(plan value, yearIndex int) *workBe
 		r.eligibleMonths = int(fra.Month()) - 1
 	}
 	r.exempt = number(get(record, limit))
-	if get(cfg, "earningsSource") == "monthly_countable_earnings" {
+	if len(r.grace) > 0 {
+		for i, month := range r.grace[:r.eligibleMonths] {
+			if i >= r.firstMonth && r.nonservice(month) {
+				r.graceEstablished = true
+			}
+			r.countable += number(get(month, "wages")) + number(get(month, "netSelfEmploymentEarnings"))
+		}
+		r.countable = max(0, r.countable)
+	} else if get(cfg, "earningsSource") == "monthly_countable_earnings" {
 		for _, amount := range elements(get(cfg, "monthlyCountableEarnings"))[:r.eligibleMonths] {
 			r.countable += number(amount)
 		}
@@ -83,13 +91,34 @@ func (ctx *evaluation) retirementEarningsYear(plan value, yearIndex int) *workBe
 	return r
 }
 
+func (rule *workBenefitYear) nonservice(month value) bool {
+	return number(get(month, "wages")) <= rule.exempt/12 && !truth(get(month, "substantialSelfEmployment"))
+}
+
 // Annual reconciliation allocates the assessed dollars to the earliest
 // payable entitlements. An actual full-check suspension/refund can occur later.
 func (rule *workBenefitYear) month(m int, remaining *float64) *workBenefitMonth {
 	if rule == nil {
 		return nil
 	}
-	out := &workBenefitMonth{rule: rule, entitlement: rule.entitlement}
+	out := &workBenefitMonth{rule: rule, entitlement: rule.entitlement, index: m}
+	if len(rule.grace) > 0 {
+		record := rule.grace[m]
+		switch {
+		case m < rule.firstMonth:
+			out.entitlement = 0
+			out.status = "pre_entitlement"
+		case m >= rule.eligibleMonths:
+			out.status = "at_or_after_fra"
+		case rule.nonservice(record):
+			out.status = "nonservice"
+		default:
+			out.status = "service"
+		}
+		if out.status != "service" {
+			return out
+		}
+	}
 	if m < rule.eligibleMonths {
 		out.withheld = min(rule.entitlement, *remaining)
 		*remaining = quotedCents(*remaining - out.withheld)
@@ -105,10 +134,15 @@ func (r workBenefitMonth) write(row *object, period []iraMonth) {
 			withheld += m.ss.work.withheld
 		}
 	}
-	set(row, "retirementEarningsTest", objectOf(
+	report := objectOf(
 		entry{"earnerIndex", float64(r.rule.owner)}, entry{"fullRetirementMonth", r.rule.fullRetirementMonth},
 		entry{"countableEarnings", r.rule.countable}, entry{"exemptAmount", r.rule.exempt},
 		entry{"annualAssessed", r.rule.charge}, entry{"grossEntitlement", quotedCents(gross)},
 		entry{"workWithholding", quotedCents(withheld)}, entry{"benefitsPaid", quotedCents(gross - withheld)},
-	))
+	)
+	if len(r.rule.grace) > 0 {
+		record := r.rule.grace[r.index]
+		set(report, "graceYear", objectOf(entry{"entitlementMonth", r.rule.claimMonth.Format("2006-01")}, entry{"established", r.rule.graceEstablished}, entry{"monthlyExemptAmount", r.rule.exempt / 12}, entry{"monthlyWages", get(record, "wages")}, entry{"substantialSelfEmployment", get(record, "substantialSelfEmployment")}, entry{"status", r.status}))
+	}
+	set(row, "retirementEarningsTest", report)
 }

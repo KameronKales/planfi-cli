@@ -50,6 +50,9 @@ func (s SocialBenefits) Annual(age float64, ownAnnual func(int) float64) float64
 
 func (w BenefitWindow) Active(age float64) bool { return age+1e-9 >= w.Start && age+1e-9 < w.End }
 
+// OwnActive reports whether the age-based projection includes this entry.
+func (s SocialBenefits) OwnActive(index int, age float64) bool { return s.own[index].Active(age) }
+
 // GuaranteedPayment expresses the recipient's payment ages on the household clock.
 type GuaranteedPayment struct {
 	ageOffset                 float64

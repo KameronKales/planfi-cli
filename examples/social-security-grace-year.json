@@ -1,0 +1,257 @@
+{
+  "plan": {
+    "age": 62,
+    "retirementAge": 67,
+    "years": 6,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "45000.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "10000"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "single",
+      "otherOrdinaryIncome": {
+        "currency": "USD",
+        "amount": "40000.00"
+      },
+      "accounts": [
+        {
+          "birthYear": 1964,
+          "annualReturn": 0,
+          "priorDecemberBalance": {
+            "currency": "USD",
+            "amount": "100000"
+          },
+          "ownerId": "Juniper",
+          "id": "traditional",
+          "openingNondeductibleBasis": {
+            "currency": "USD",
+            "amount": "0"
+          }
+        }
+      ],
+      "rothAccounts": [
+        {
+          "id": "roth",
+          "ownerId": "Juniper",
+          "openingBalance": {
+            "currency": "USD",
+            "amount": "0"
+          },
+          "annualReturn": 0
+        }
+      ],
+      "seniorDeductions": {
+        "taxpayerBirthDates": [
+          "1964-07-02"
+        ]
+      },
+      "incomeTaxFunding": {
+        "incomeBasis": "gross",
+        "annualFederalWithholding": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "socialSecurityTax": {
+          "annualTaxExemptInterest": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "withholdingRate": 0
+        }
+      },
+      "retirementEarningsTest": {
+        "year": 2026,
+        "earnerIndex": 0,
+        "birthDate": "1964-07-02",
+        "benefitBasis": "gross_entitlement",
+        "claimStatus": "initial_grace_year",
+        "earningsSource": "monthly_grace_year_work",
+        "monthlyWork": [
+          {
+            "wages": {
+              "currency": "USD",
+              "amount": "6000.00"
+            },
+            "netSelfEmploymentEarnings": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "substantialSelfEmployment": false
+          },
+          {
+            "wages": {
+              "currency": "USD",
+              "amount": "6000.00"
+            },
+            "netSelfEmploymentEarnings": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "substantialSelfEmployment": false
+          },
+          {
+            "wages": {
+              "currency": "USD",
+              "amount": "6000.00"
+            },
+            "netSelfEmploymentEarnings": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "substantialSelfEmployment": false
+          },
+          {
+            "wages": {
+              "currency": "USD",
+              "amount": "6000.00"
+            },
+            "netSelfEmploymentEarnings": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "substantialSelfEmployment": false
+          },
+          {
+            "wages": {
+              "currency": "USD",
+              "amount": "6000.00"
+            },
+            "netSelfEmploymentEarnings": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "substantialSelfEmployment": false
+          },
+          {
+            "wages": {
+              "currency": "USD",
+              "amount": "7000.00"
+            },
+            "netSelfEmploymentEarnings": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "substantialSelfEmployment": false
+          },
+          {
+            "wages": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "netSelfEmploymentEarnings": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "substantialSelfEmployment": false
+          },
+          {
+            "wages": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "netSelfEmploymentEarnings": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "substantialSelfEmployment": false
+          },
+          {
+            "wages": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "netSelfEmploymentEarnings": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "substantialSelfEmployment": false
+          },
+          {
+            "wages": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "netSelfEmploymentEarnings": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "substantialSelfEmployment": true
+          },
+          {
+            "wages": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "netSelfEmploymentEarnings": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "substantialSelfEmployment": true
+          },
+          {
+            "wages": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "netSelfEmploymentEarnings": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "substantialSelfEmployment": true
+          }
+        ]
+      }
+    },
+    "socialSecurity": [
+      {
+        "name": "Alex",
+        "earnerIndex": 0,
+        "startAge": 62,
+        "monthlyAmount": {
+          "currency": "USD",
+          "amount": "1200.00"
+        }
+      }
+    ],
+    "earners": [
+      {
+        "name": "Alex",
+        "age": 62,
+        "retirementAge": 67,
+        "annualSalary": {
+          "currency": "USD",
+          "amount": "37000.00"
+        },
+        "annualSalaryGrowthRate": 0,
+        "workStatus": "full_time"
+      }
+    ]
+  },
+  "months": 12
+}

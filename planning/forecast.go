@@ -188,7 +188,13 @@ func equalIncomeTax(a, b *OrdinaryIncomeTax) bool {
 	s, t := *xs, *ys
 	u, v := s.EarningsTest, t.EarningsTest
 	s.EarningsTest, t.EarningsTest = nil, nil
-	return s == t && (u == v || u != nil && v != nil && *u == *v)
+	if s != t || u == nil || v == nil {
+		return s == t && u == v
+	}
+	aWork, bWork := *u, *v
+	g, h := aWork.GraceYear, bWork.GraceYear
+	aWork.GraceYear, bWork.GraceYear = nil, nil
+	return aWork == bWork && (g == h || g != nil && h != nil && *g == *h)
 }
 
 func sameRetirementAccount(a, b RetirementAccountMonth) bool {

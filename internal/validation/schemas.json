@@ -1044,11 +1044,11 @@
 {"kind":"object","fields":[["designation",1040],["spouseId",943],["spouseBirthDate",943],["throughYear",1041]]},
 {"kind":"optional","inner":1042},
 {"kind":"enum","values":["gross_entitlement","already_adjusted"]},
-{"kind":"enum","values":["prior_entitlement_no_grace_months","special_monthly_rule"]},
-{"kind":"enum","values":["modeled_payroll","monthly_countable_earnings"]},
+{"kind":"enum","values":["prior_entitlement_no_grace_months","special_monthly_rule","initial_grace_year"]},
+{"kind":"enum","values":["modeled_payroll","monthly_countable_earnings","monthly_grace_year_work"]},
 {"kind":"array","inner":12},
 {"kind":"optional","inner":1047},
-{"kind":"object","fields":[["year",935],["earnerIndex",20],["birthDate",114],["benefitBasis",1044],["claimStatus",1045],["earningsSource",1046],["monthlyCountableEarnings",1048]]},
+{"kind":"object","fields":[["year",935],["earnerIndex",20],["birthDate",114],["benefitBasis",1044],["claimStatus",1045],["earningsSource",1046],["monthlyCountableEarnings",1048],["monthlyWork",1061]]},
 {"kind":"optional","inner":1049},
 {"kind":"enum","values":["regular_contributions_and_earnings_only","regular_contributions_conversions_and_earnings"]},
 {"kind":"enum","values":["none"]},
@@ -1057,5 +1057,8 @@
 {"kind":"optional","inner":1054},
 {"kind":"object","fields":[["year",934],["remainingTaxable",12],["remainingNontaxable",12]]},
 {"kind":"array","inner":1056},
-{"kind":"optional","inner":1057}
+{"kind":"optional","inner":1057},
+{"kind":"object","fields":[["wages",12],["netSelfEmploymentEarnings",7],["substantialSelfEmployment",23]]},
+{"kind":"array","inner":1059},
+{"kind":"optional","inner":1060}
 ]}
