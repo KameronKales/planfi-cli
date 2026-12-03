@@ -1800,11 +1800,19 @@ type Momentum struct {
 }
 
 type Mortgage struct {
-	Principal           USD                `json:"principal"`
-	AnnualInterestRate  float64            `json:"annualInterestRate"`
-	Years               float64            `json:"years"`
-	ExtraMonthlyPayment *USD               `json:"extraMonthlyPayment,omitempty"`
-	Refinance           *MortgageRefinance `json:"refinance,omitempty"`
+	Principal                USD                      `json:"principal"`
+	AnnualInterestRate       float64                  `json:"annualInterestRate"`
+	Years                    float64                  `json:"years"`
+	ExtraMonthlyPayment      *USD                     `json:"extraMonthlyPayment,omitempty"`
+	Refinance                *MortgageRefinance       `json:"refinance,omitempty"`
+	PrivateMortgageInsurance *MortgageInsurancePolicy `json:"privateMortgageInsurance,omitempty"`
+}
+
+type MortgageInsurancePolicy struct {
+	Coverage                   RealEstateMortgagePrivateMortgageInsuranceCoverageKind `json:"coverage"`
+	OriginalValue              USD                                                    `json:"originalValue"`
+	MonthlyPremium             USD                                                    `json:"monthlyPremium"`
+	FirstUnbilledAfterApproval *float64                                               `json:"firstUnbilledAfterApproval,omitempty"`
 }
 
 type MortgagePrepay struct {
@@ -2041,6 +2049,12 @@ type RealEstate struct {
 	ManagementFeePercent              *float64 `json:"managementFeePercent,omitempty"`
 	Exchange1031                      *bool    `json:"exchange1031,omitempty"`
 }
+
+type RealEstateMortgagePrivateMortgageInsuranceCoverageKind string
+
+const (
+	RealEstateMortgagePrivateMortgageInsuranceCoverageKindUsHpaStandardFixedAtOrigination RealEstateMortgagePrivateMortgageInsuranceCoverageKind = "us_hpa_standard_fixed_at_origination"
+)
 
 type Rebalancing struct {
 	FilingStatus          FilingStatus          `json:"filingStatus"`

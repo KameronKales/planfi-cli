@@ -320,6 +320,9 @@ func (p parser) node(id int, v any, present bool, path string) (any, error) {
 			if err := validateSurvivorPayoffs(o, path); err != nil {
 				return nil, err
 			}
+			if err := validateMortgageInsurance(o, path); err != nil {
+				return nil, err
+			}
 			if err := validateBudgetExpenses(o, path); err != nil {
 				return nil, err
 			}

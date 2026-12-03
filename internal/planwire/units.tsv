@@ -657,6 +657,9 @@ realEstate[].monthlyPropertyTaxExpense	usd
 realEstate[].mortgage.annualInterestRate	number
 realEstate[].mortgage.extraMonthlyPayment	usd
 realEstate[].mortgage.principal	usd
+realEstate[].mortgage.privateMortgageInsurance.firstUnbilledAfterApproval	number
+realEstate[].mortgage.privateMortgageInsurance.monthlyPremium	usd
+realEstate[].mortgage.privateMortgageInsurance.originalValue	usd
 realEstate[].mortgage.refinance.closingCosts	usd
 realEstate[].mortgage.refinance.newRate	number
 realEstate[].mortgage.refinance.newTermMonths	number

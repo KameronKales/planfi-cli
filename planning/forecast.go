@@ -34,7 +34,8 @@ type MonthBalance struct {
 	// DebtBalance includes property mortgages, other modeled debts and unpaid move tax.
 	DebtBalance USD `json:"debtBalance"`
 	// MortgageArrears is the past-due portion already included in DebtBalance.
-	MortgageArrears USD `json:"mortgageArrears"`
+	MortgageArrears          USD                        `json:"mortgageArrears"`
+	PrivateMortgageInsurance []MortgageInsurancePayment `json:"privateMortgageInsurance,omitempty"`
 	// DebtService records this period’s funding of modeled installment and revolving debts.
 	DebtService DebtService `json:"debtService"`
 	// PurchaseLoans lists financed purchases from closing onward, including paid-off loans.
@@ -272,7 +273,7 @@ type PurchaseLoan struct {
 
 // Equal compares the reported balances and each purchase loan in plan order.
 func (r MonthBalance) Equal(other MonthBalance) bool {
-	return sameMarketplace(r.MarketplacePremiums, other.MarketplacePremiums) && sameWorkplaceState(r.WorkplaceStateTax, other.WorkplaceStateTax) && sameMedicare(r.MedicarePremiums, other.MedicarePremiums) && sameBenefitFunding(r.Benefits, other.Benefits) && sameDistribution(r.RMD, other.RMD) && r.Month == other.Month && r.NetWorth == other.NetWorth &&
+	return slices.Equal(r.PrivateMortgageInsurance, other.PrivateMortgageInsurance) && sameMarketplace(r.MarketplacePremiums, other.MarketplacePremiums) && sameWorkplaceState(r.WorkplaceStateTax, other.WorkplaceStateTax) && sameMedicare(r.MedicarePremiums, other.MedicarePremiums) && sameBenefitFunding(r.Benefits, other.Benefits) && sameDistribution(r.RMD, other.RMD) && r.Month == other.Month && r.NetWorth == other.NetWorth &&
 		r.LiquidNetWorth == other.LiquidNetWorth && r.Cash == other.Cash &&
 		(r.ReimbursementReceivable == nil) == (other.ReimbursementReceivable == nil) && escrowCents(r.ReimbursementReceivable) == escrowCents(other.ReimbursementReceivable) &&
 		(r.BrokerageCash == nil) == (other.BrokerageCash == nil) && escrowCents(r.BrokerageCash) == escrowCents(other.BrokerageCash) &&
@@ -280,6 +281,7 @@ func (r MonthBalance) Equal(other MonthBalance) bool {
 }
 
 type forecastReportRow struct {
+	MortgageInsurance         []rawMortgageInsurance        `json:"privateMortgageInsurance"`
 	ReductionFactorAdjustment *rawReductionFactorAdjustment `json:"reductionFactorAdjustment"`
 	EarningsTest              *rawRetirementEarningsTest    `json:"retirementEarningsTest"`
 	MarketplacePremiums       *rawMarketplace               `json:"marketplacePremiums"`
@@ -573,6 +575,14 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 	}
 	total := *debt
 	arrears := 0.0
+	for _, premium := range row.MortgageInsurance {
+		v, err := premium.typed()
+		if err != nil {
+			return MonthBalance{}, err
+		}
+		result.PrivateMortgageInsurance = append(result.PrivateMortgageInsurance, v)
+		arrears += premium.UnpaidPremium
+	}
 	for _, property := range row.Properties {
 		if property.Mortgage == nil {
 			return MonthBalance{}, errors.New("missing property mortgage balance")

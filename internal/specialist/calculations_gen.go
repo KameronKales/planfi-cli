@@ -12852,7 +12852,7 @@ func (ctx *evaluation) projectNetWorth(ordered *orderedProjection, observed []fl
 						accumulatedIRACash += change
 						iraMonths[monthIndex].marketplace = ira.marketplace
 					}
-					var v_debtBalance value = add(settlement.DebtBalance+unpaidIncomeTax+unpaidMedicare+unpaidMarketplace, add(v_unpaidMoveTax, purchasePeriod.Debt))
+					var v_debtBalance value = add(settlement.DebtBalance+settlement.UnpaidInsurance+unpaidIncomeTax+unpaidMedicare+unpaidMarketplace, add(v_unpaidMoveTax, purchasePeriod.Debt))
 					_ = v_debtBalance
 					var v_debtAssetValue value = call(ctx.debt_model_totalDebtAssetValue, readProperty(v_input, "debts"))
 					_ = v_debtAssetValue
@@ -13041,7 +13041,7 @@ func (ctx *evaluation) projectNetWorth(ordered *orderedProjection, observed []fl
 						}
 						return undefined
 					}()}, entry{"totalNetWorth", ctx.shared_model_NetWorthCalculator_formatUSD(v_totalNetWorth)}, entry{"liquidNetWorth", ctx.shared_model_NetWorthCalculator_formatUSD(v_liquidNetWorth)}, entry{"debtBalance", func() value {
-						if purchasePeriod.Debt > 0 || truth(or(greater(readProperty(v_allDebtsForLiability, "length"), float64(0)), func() value { return greater(v_moveTaxAfterStocks, float64(0)) })) {
+						if purchasePeriod.Debt > 0 || settlement.UnpaidInsurance > 0 || truth(or(greater(readProperty(v_allDebtsForLiability, "length"), float64(0)), func() value { return greater(v_moveTaxAfterStocks, float64(0)) })) {
 							return ctx.shared_model_NetWorthCalculator_formatUSD(v_debtBalance)
 						}
 						return undefined
@@ -13050,6 +13050,11 @@ func (ctx *evaluation) projectNetWorth(ordered *orderedProjection, observed []fl
 							return greater(readProperty(readProperty(v_input, "speculativeInvestments"), "length"), float64(0))
 						})) {
 							return v_speculativeDetails
+						}
+						return undefined
+					}()}, entry{"privateMortgageInsurance", func() value {
+						if len(settlement.Insurance) > 0 {
+							return fromPlain(settlement.Insurance)
 						}
 						return undefined
 					}()}, entry{"lifestyleGoalDetails", func() value {
