@@ -8277,6 +8277,216 @@
           }
         }
       ]
+    },
+    {
+      "id": "early-roth-contributions",
+      "kind": "statute",
+      "edition": "US federal 2026; Publication 590-B (2025) chapter 2 and IRC 408A(d)(4), 72(t)",
+      "scope": "Owner-held Roth IRA regular contributions and earnings, no exceptions, inherited IRAs or conversions.",
+      "authority": [
+        "https://www.irs.gov/publications/p590b#en_US_2025_publink100089915",
+        "https://www.law.cornell.edu/uscode/text/26/408A#d_4",
+        "RetireGolden 2e0955c0ec77d6df743cd5262bd1e23251f36308, examples/benchmarks/retiregolden/roth-basis-observed.json"
+      ],
+      "assumptions": "First contribution in 2015. Across all Roth IRAs, single owner has remaining regular contributions of $10,000 and $2,500 earnings. No other assets, zero growth. The pension case supplies income to price the marginal tax only.",
+      "units": "Nominal USD, rounded to cents. Incremental ordinary tax and annual additional tax are funded by the gross distribution.",
+      "derivation": "For a 50-year-old, $9,000 and $10,000 are wholly regular contributions. At $11,000 gross, $1,000 enters income and the 10% additional tax is $100. At $50,000 pension income the additional $1,000 is in the 12% bracket. Age 60 after five tax years qualifies the full distribution.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 50,
+          "retirementAge": 50,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "120000.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "accounts": [
+              {
+                "birthYear": 1976,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "12500.00"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "withdrawalOrder": [
+              {
+                "accountId": "roth",
+                "ownerId": "Juniper",
+                "ownerBirthDate": "1976-01-01",
+                "firstRothContributionYear": 2015
+              }
+            ],
+            "rothContributionBasis": [
+              {
+                "ownerId": "Juniper",
+                "remainingRegularContributions": {
+                  "currency": "USD",
+                  "amount": "10000.00"
+                },
+                "basisHistory": "regular_contributions_and_earnings_only",
+                "penaltyException": "none"
+              }
+            ]
+          }
+        },
+        "months": 1
+      },
+      "cases": [
+        {
+          "id": "below-basis",
+          "changes": {
+            "/plan/desiredAnnualSpend/amount": "108000.00",
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "0.00"
+          },
+          "expected": {
+            "/1/retirementSpending/funded/amount": "9000.00",
+            "/1/retirementSpending/unmet/amount": "0.00",
+            "/1/rmd/rothAccounts/0/balance/amount": "3500.00",
+            "/1/rmd/orderedDraws/0/gross/amount": "9000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/regularContributions/amount": "9000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/ordinaryTax/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/remainingOwnerBasis/amount": "1000.00"
+          }
+        },
+        {
+          "id": "at-basis",
+          "changes": {
+            "/plan/desiredAnnualSpend/amount": "120000.00",
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "0.00"
+          },
+          "expected": {
+            "/1/retirementSpending/funded/amount": "10000.00",
+            "/1/retirementSpending/unmet/amount": "0.00",
+            "/1/rmd/rothAccounts/0/balance/amount": "2500.00",
+            "/1/rmd/orderedDraws/0/gross/amount": "10000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/regularContributions/amount": "10000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/ordinaryTax/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/remainingOwnerBasis/amount": "0.00"
+          }
+        },
+        {
+          "id": "early-earnings",
+          "changes": {
+            "/plan/desiredAnnualSpend/amount": "130800.00",
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "0.00"
+          },
+          "expected": {
+            "/1/retirementSpending/funded/amount": "10900.00",
+            "/1/retirementSpending/unmet/amount": "0.00",
+            "/1/rmd/rothAccounts/0/balance/amount": "1500.00",
+            "/1/rmd/orderedDraws/0/gross/amount": "11000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/regularContributions/amount": "10000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "1000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/ordinaryTax/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "100.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/remainingOwnerBasis/amount": "0.00"
+          }
+        },
+        {
+          "id": "pension-and-earnings",
+          "changes": {
+            "/plan/desiredAnnualSpend/amount": "129360.00",
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "50000.00"
+          },
+          "expected": {
+            "/1/retirementSpending/funded/amount": "10780.00",
+            "/1/retirementSpending/unmet/amount": "0.00",
+            "/1/rmd/rothAccounts/0/balance/amount": "1500.00",
+            "/1/rmd/orderedDraws/0/gross/amount": "11000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/regularContributions/amount": "10000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "1000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/ordinaryTax/amount": "120.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "100.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/remainingOwnerBasis/amount": "0.00"
+          }
+        },
+        {
+          "id": "qualified-earnings",
+          "changes": {
+            "/plan/desiredAnnualSpend/amount": "132000.00",
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "0.00",
+            "/plan/age": 60,
+            "/plan/retirementAge": 60,
+            "/plan/householdRmd/accounts/0/birthYear": 1966,
+            "/plan/householdRmd/withdrawalOrder/0/ownerBirthDate": "1966-01-01"
+          },
+          "expected": {
+            "/1/retirementSpending/funded/amount": "11000.00",
+            "/1/retirementSpending/unmet/amount": "0.00",
+            "/1/rmd/rothAccounts/0/balance/amount": "1500.00",
+            "/1/rmd/orderedDraws/0/gross/amount": "11000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/regularContributions/amount": "10000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/ordinaryTax/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/remainingOwnerBasis/amount": "0.00"
+          }
+        },
+        {
+          "id": "unmodeled-conversion-layers",
+          "unsupported": "This owner elected regular contributions and earnings only. A nonempty conversion history or elected exception is rejected.",
+          "expected_behavior": "Convert oldest conversion-year layers after regular contributions, with the taxable amount consumed first within the year and any applicable five-year recapture. An exception may reduce the additional tax."
+        }
+      ]
     }
   ]
 }

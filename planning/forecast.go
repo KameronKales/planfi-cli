@@ -80,13 +80,24 @@ type OrdinaryIncomeTax struct {
 }
 
 // AccountSpendingDraw reconciles a selected account's gross, tax and cash used for spending.
+// RothDrawTaxation reports the regular contribution and federal tax components of a
+// named Roth IRA withdrawal. RemainingOwnerBasis is measured after this source draws.
+type RothDrawTaxation struct {
+	RegularContributions USD `json:"regularContributions"`
+	TaxableEarnings      USD `json:"taxableEarnings"`
+	OrdinaryTax          USD `json:"ordinaryTax"`
+	AdditionalTax        USD `json:"additionalTax"`
+	RemainingOwnerBasis  USD `json:"remainingOwnerBasis"`
+}
+
 type AccountSpendingDraw struct {
-	AccountID  string `json:"accountId"`
-	OwnerID    string `json:"ownerId"`
-	Kind       string `json:"kind"`
-	Gross      USD    `json:"gross"`
-	FederalTax USD    `json:"federalTax"`
-	Net        USD    `json:"net"`
+	RothTaxation *RothDrawTaxation `json:"rothTaxation,omitempty"`
+	AccountID    string            `json:"accountId"`
+	OwnerID      string            `json:"ownerId"`
+	Kind         string            `json:"kind"`
+	Gross        USD               `json:"gross"`
+	FederalTax   USD               `json:"federalTax"`
+	Net          USD               `json:"net"`
 }
 
 type DistributionFunding struct {
@@ -173,6 +184,12 @@ func sameRetirementAccount(a, b RetirementAccountMonth) bool {
 	return a == b && (x == y || x != nil && y != nil && *x == *y)
 }
 
+func sameSpendingDraw(a, b AccountSpendingDraw) bool {
+	x, y := a.RothTaxation, b.RothTaxation
+	a.RothTaxation, b.RothTaxation = nil, nil
+	return a == b && (x == y || x != nil && y != nil && *x == *y)
+}
+
 func sameDistribution(a, b *DistributionFunding) bool {
 	if a == nil || b == nil {
 		return a == b
@@ -180,7 +197,7 @@ func sameDistribution(a, b *DistributionFunding) bool {
 	if !slices.Equal(a.QualifiedCharitablePayments, b.QualifiedCharitablePayments) || !sameGiftMAGI(a.QualifiedCharitableYearMAGI, b.QualifiedCharitableYearMAGI) || !equalIncomeTax(a.IncomeTax, b.IncomeTax) {
 		return false
 	}
-	return slices.Equal(a.OrderedDraws, b.OrderedDraws) && slices.Equal(a.RothAccounts, b.RothAccounts) && a.Converted == b.Converted && a.Unconverted == b.Unconverted && a.ConversionTaxFromCash == b.ConversionTaxFromCash && slices.Equal(a.Basis, b.Basis) && a.TaxTreatment == b.TaxTreatment && a.CalendarYear == b.CalendarYear && a.AccountBalance == b.AccountBalance &&
+	return slices.EqualFunc(a.OrderedDraws, b.OrderedDraws, sameSpendingDraw) && slices.Equal(a.RothAccounts, b.RothAccounts) && a.Converted == b.Converted && a.Unconverted == b.Unconverted && a.ConversionTaxFromCash == b.ConversionTaxFromCash && slices.Equal(a.Basis, b.Basis) && a.TaxTreatment == b.TaxTreatment && a.CalendarYear == b.CalendarYear && a.AccountBalance == b.AccountBalance &&
 		a.Gross == b.Gross && a.GrossToday == b.GrossToday && a.VoluntaryWithdrawal == b.VoluntaryWithdrawal &&
 		a.UnmetWithdrawalTarget == b.UnmetWithdrawalTarget && a.EmployeeContribution == b.EmployeeContribution &&
 		a.EmployerContribution == b.EmployerContribution && a.FederalTax == b.FederalTax &&
@@ -222,6 +239,9 @@ type forecastReportRow struct {
 	OrderedDraws        []struct {
 		AccountID, OwnerID, Kind string
 		Gross, FederalTax, Net   float64
+		RothTaxation             *struct {
+			RegularContributions, TaxableEarnings, OrdinaryTax, AdditionalTax, RemainingOwnerBasis float64
+		}
 	} `json:"rmdOrderedDraws"`
 	Benefits     []rawBenefitAccount `json:"benefitAccounts"`
 	RothAccounts []struct {
@@ -338,6 +358,21 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 			}
 			if o.Net, err = projectedUSD(raw.Net); err != nil {
 				return MonthBalance{}, err
+			}
+			if values := raw.RothTaxation; values != nil {
+				tax := RothDrawTaxation{}
+				for _, item := range []struct {
+					out     *USD
+					dollars float64
+				}{
+					{&tax.RegularContributions, values.RegularContributions}, {&tax.TaxableEarnings, values.TaxableEarnings},
+					{&tax.OrdinaryTax, values.OrdinaryTax}, {&tax.AdditionalTax, values.AdditionalTax}, {&tax.RemainingOwnerBasis, values.RemainingOwnerBasis},
+				} {
+					if *item.out, err = projectedUSD(item.dollars); err != nil {
+						return MonthBalance{}, err
+					}
+				}
+				o.RothTaxation = &tax
 			}
 			flow.OrderedDraws = append(flow.OrderedDraws, o)
 		}

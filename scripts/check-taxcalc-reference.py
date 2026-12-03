@@ -140,12 +140,35 @@ def check_earnings_test_tax(group):
         print(f"PASS earnings test: {field} {actual}")
 
 
+def check_roth_earnings_tax(group):
+    """Verify the filing-unit cost of the independently determined Roth earnings."""
+    cases = [c for c in group["cases"] if c["id"] in ("early-earnings", "pension-and-earnings")]
+    for case in cases:
+        pension = float(case["changes"]["/plan/householdRmd/otherOrdinaryIncome/amount"])
+        prefix = "/1/rmd/orderedDraws/0/rothTaxation/"
+        expected = case["expected"]
+        earnings = float(expected[prefix + "taxableEarnings/amount"])
+        additional = float(expected[prefix + "additionalTax/amount"])
+        units = [dict(RECID=i+1, MARS=1, XTOT=1, age_head=50, e01500=pension, e01700=pension,
+                      e01400=ira, e09900=penalty)
+                 for i, (ira, penalty) in enumerate([(0, 0), (earnings, 0), (earnings, additional)])]
+        records = Records(data=pd.DataFrame(units), start_year=2026, gfactors=None, weights=None, adjust_ratios=None)
+        model = Calculator(policy=Policy(), records=records)
+        model.advance_to_year(2026)
+        model.calc_all()
+        base, with_earnings, total = model.array("iitax")
+        assert round(with_earnings-base, 2) == float(expected[prefix + "ordinaryTax/amount"])
+        assert round(total-with_earnings, 2) == additional
+        print(f"PASS {case['id']}: Roth earnings regular tax {with_earnings-base:.2f}, additional {additional:.2f}")
+
+
 def main():
     if version("taxcalc") != "6.8.5":
         raise SystemExit("Install taxcalc==6.8.5 to reproduce this reference edition")
     suite = Path(__file__).resolve().parents[1] / "examples/financial-cases/planning-conformance.json"
     groups = {g["id"]: g for g in json.loads(suite.read_text())["groups"]}
     check_household_ss(groups["household-taxable-social-security"])
+    check_roth_earnings_tax(groups["early-roth-contributions"])
     check_earnings_test_tax(groups["retirement-earnings-test"])
     check_rmd_bracket(groups["rmd"])
     check_senior_units(groups["senior-distribution-tax"])
