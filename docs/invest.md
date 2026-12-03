@@ -12,6 +12,10 @@ planfi invest
 
 Enter your age, retirement horizon, balances and contributions. Enter an annual investment return after inflation. For example, type `5` for a 5% real return or `-20` for a 20% loss. Plan files express those percentages as `0.05` and `-0.20`. The starter projection reports balances and spending in today’s dollars. PlanFi prints projected net worth today, at retirement and at five-year intervals. Invest saves the scenario in the selected household store. Run the binary again to reopen it, or use `planfi invest start -plan second` to create another scenario. You can use Invest without entering any Budget data.
 
+## Household reporting currency
+
+Value cash, recorded liabilities and investments at closing rates, and compare native category budgets with spending converted on the posting date. [Household currency guide](household-currency.md)
+
 ## Find a calculator by input
 
 Run `planfi invest calculators -search pension` to find calculators with “pension” in the name or an input path. Each match includes the input paths and an `exampleCommand` you can paste into a shell. For example, the `guaranteed-income` result includes `pensionMonthly`. Run `planfi invest fields guaranteed-income` to inspect its inputs. Run `planfi invest calculators` for the alphabetical list of names.

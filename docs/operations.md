@@ -41,6 +41,10 @@ Use `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{...})` or `
 
 Each month the account compounds by the monthly equivalents of the gross return and fee retention, then receives the contribution. The solver finds the smallest whole-cent deposit that reaches the target when the final balance rounds to cents. An opening balance that reaches the target on its own requires $0.00 per month. The calculation assumes steady returns and excludes taxes, withdrawals and contribution limits. [Runnable three-month example](invest.md#how-much-should-i-invest-each-month)
 
+## Household reporting currency
+
+Value cash, recorded liabilities and investments at closing rates, and compare native category budgets with spending converted on the posting date. [Household currency guide](household-currency.md)
+
 ## Call a calculator from Go
 
 In a new directory, initialize your application and add the latest available PlanFi module. During the private preview, authenticate Git and set `GOPRIVATE=github.com/KameronKales/planfi-cli` in your environment before running these commands.

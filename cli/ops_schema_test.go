@@ -70,6 +70,16 @@ func TestOperationContracts(t *testing.T) {
 	}
 	type object = map[string]any
 	example := decode(mustCommand(t, cfg, db, "", "ops", "example")).(object)
+	run("set-reporting-currency", object{"currency": "GBP"})
+	run("save-exchange-rates", object{"rates": []any{object{"baseCurrency": "EUR", "quoteCurrency": "GBP", "rate": "0.80", "date": "2026-01-10", "source": "contract"}}})
+	run("save-currency-budget-records", object{"accounts": []any{object{"id": "euro-cash", "date": "2026-01-01", "opening": object{"currency": "EUR", "amount": "100.00"}}}})
+	fxReport := run("household-currency-report", object{"asOf": "2026-01-31"}).(object)
+	for _, invalid := range []object{{"status": "known"}, {"status": "unknown"}, {"status": "estimate"}, {"status": "unknown", "reason": "missing-rate", "value": object{"currency": "GBP", "amount": "1.00"}}} {
+		fxReport["netWorth"] = invalid
+		if err := contracts["household-currency-report"].result.Validate(fxReport); err == nil {
+			t.Fatalf("accepted impossible currency result: %+v", invalid)
+		}
+	}
 	plan := example["plan"]
 	run("forecast", plan)
 	run("forecast", example)

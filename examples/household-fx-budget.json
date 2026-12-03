@@ -1,0 +1,35 @@
+{
+  "accounts": [
+    {
+      "id": "euro-cash",
+      "date": "2026-01-01",
+      "opening": {
+        "currency": "EUR",
+        "amount": "100.00"
+      }
+    }
+  ],
+  "postings": [
+    {
+      "id": "groceries-10",
+      "account": "euro-cash",
+      "date": "2026-01-10",
+      "kind": "expense",
+      "category": "groceries",
+      "amount": {
+        "currency": "EUR",
+        "amount": "20.00"
+      }
+    }
+  ],
+  "targets": [
+    {
+      "month": "2026-01",
+      "category": "groceries",
+      "target": {
+        "currency": "GBP",
+        "amount": "30.00"
+      }
+    }
+  ]
+}

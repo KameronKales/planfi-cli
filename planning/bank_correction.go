@@ -92,6 +92,10 @@ func reviewBankCorrection(q BankStatementRequest, r bankTransaction, known map[s
 		row.Reason = "stale or ambiguous target; use the current active bank FITID and one correction per posting per import"
 		return none, false
 	}
+	if p.NativeTransferID != "" {
+		row.Reason = "unlink the native bank transfer before correcting its original evidence"
+		return none, false
+	}
 	if p.TransferID != "" || r.kind == "XFER" {
 		row.Reason = "review owned transfers separately; this correction path supports ordinary bank postings"
 		return none, false

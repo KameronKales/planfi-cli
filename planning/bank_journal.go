@@ -114,7 +114,7 @@ func bankJournal(plan budget.Plan, q BankJournalRequest) (BankJournal, error) {
 		switch {
 		case p.LoanPayment != nil:
 			journal.WriteString("  Equity:Clearing:Loans\n")
-		case p.TransferID != "" || p.CardPayment:
+		case p.TransferID != "" || p.NativeTransferID != "" || p.CardPayment:
 			journal.WriteString("  Equity:Clearing:Transfers\n")
 		default:
 			parts := plan.Attribution(p)

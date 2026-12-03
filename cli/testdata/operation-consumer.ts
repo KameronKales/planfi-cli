@@ -45,3 +45,20 @@ if ('plan' in projection) {
 const interest: Interest['interest']['amount'] = { currency: 'USD', amount: '0.01' };
 // @ts-expect-error brokerage interest is also a decimal string, with its positive range checked by the CLI
 const badInterest: Interest['interest']['amount'] = { currency: 'USD', amount: 0.01 };
+
+import type { Response as HouseholdCurrencyResponse } from './household-currency-report';
+declare const currencyResponse: HouseholdCurrencyResponse;
+if (currencyResponse.ok) {
+  const value = currencyResponse.result.netWorth;
+  if (value.status === 'known') {
+    const amount: string = value.value.amount;
+    // @ts-expect-error a known amount has no missing-input reason
+    value.reason;
+    void amount;
+  } else {
+    const reason: string = value.reason;
+    // @ts-expect-error an unknown amount does not carry a value
+    value.value;
+    void reason;
+  }
+}

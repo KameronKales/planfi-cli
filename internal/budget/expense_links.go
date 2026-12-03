@@ -53,7 +53,7 @@ func (p Plan) ExpenseSource(link ExpenseElection) (ExpenseSource, error) {
 			continue
 		}
 		matched[b.MatchedDate()] = true
-		if !b.Deleted && !b.CardPayment && b.TransferID == "" && b.Cents < 0 {
+		if !b.Deleted && !b.CardPayment && b.TransferID == "" && b.NativeTransferID == "" && b.Cents < 0 {
 			add(b.Date, -b.Cents)
 		}
 	}

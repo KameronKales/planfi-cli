@@ -67,6 +67,11 @@ func (h *Household) SaveCategorySpendingTarget(ctx context.Context, q SaveCatego
 		target.Cents = q.Target.Cents()
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (CategorySpendingPlanReport, error) {
+		if _, err := tx.Get(currencyKey("target", q.Month+"/"+q.Category)); err == nil {
+			return CategorySpendingPlanReport{}, contractjson.At("target", errors.New("this month and category already have a native spending target"))
+		} else if !errors.Is(err, household.ErrNotFound) {
+			return CategorySpendingPlanReport{}, err
+		}
 		if err := budget.SaveSpendingTarget(ctx, tx, target, q.Clear); err != nil {
 			return CategorySpendingPlanReport{}, err
 		}

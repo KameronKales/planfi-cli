@@ -71,6 +71,10 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   preview-bank-reconciliation  Compare posted register cash with one dated bank statement.
   finish-bank-reconciliation   Record a zero-difference bank statement receipt.
   bank-reconciliations         Read completed receipts for one destination.
+  set-reporting-currency      Set the currency in which the household sees its budget and net worth.
+  save-exchange-rates         Store dated exchange-rate observations in either direction.
+  save-currency-budget-records Record native account openings, spending, transfers and monthly targets.
+  household-currency-report   Show household net worth at closing rates and spending at posting-date rates.
   bank-register-changes       Refresh one account register from an optional change cursor.
   bank-correction-history      Read confirmed changes to a bank posting.
   merchant-rules          List saved merchant category rules and their revisions.
@@ -405,6 +409,30 @@ func typedOperation(ctx context.Context, path, op, source string, raw []byte) (r
 			}
 			return h.PreviewBankReconciliation(ctx, q)
 		})
+	case "set-reporting-currency":
+		var q planning.ReportingCurrency
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SetReportingCurrency(ctx, q) })
+	case "save-exchange-rates":
+		var q planning.SaveExchangeRatesRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveExchangeRates(ctx, q) })
+	case "save-currency-budget-records":
+		var q planning.SaveCurrencyBudgetRecordsRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveCurrencyBudgetRecords(ctx, q) })
+	case "household-currency-report":
+		var q planning.HouseholdCurrencyReportRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.HouseholdCurrencyReport(ctx, q) })
 	case "bank-register-changes":
 		var q planning.BankRegisterChangesRequest
 		if err := contractjson.Object(raw, &q); err != nil {

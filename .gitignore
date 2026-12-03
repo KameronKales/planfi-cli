@@ -17,6 +17,7 @@
 !/examples/care-and-debt.json
 !/examples/brokerage-trades.json
 !/examples/benchmarks/gnucash/brokerage-observed.json
+!/examples/household-fx-*.json
 !/examples/benchmarks/retiregolden/earnings-observed.json
 !/examples/benchmarks/retiregolden/fra-adjustment-observed.json
 !/examples/benchmarks/retiregolden/grace-year-observed.json

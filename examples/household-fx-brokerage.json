@@ -1,0 +1,19 @@
+{
+  "account": {
+    "id": "brokerage",
+    "name": "Dollar brokerage",
+    "owners": [
+      "Robin"
+    ],
+    "institution": "Example broker",
+    "kind": "brokerage",
+    "asOf": "2026-01-01",
+    "balance": {
+      "status": "known",
+      "value": {
+        "currency": "USD",
+        "amount": "120.00"
+      }
+    }
+  }
+}

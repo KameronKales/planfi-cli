@@ -20250,6 +20250,626 @@
           }
         }
       ]
+    },
+    {
+      "id": "household-fx-balances",
+      "kind": "model_assumption",
+      "edition": "Synthetic January 2026 household observations",
+      "scope": "Native cash and spending, existing USD brokerage and a GBP reporting household.",
+      "authority": [
+        "Household policy: use eligible quoted market rates at the account close and at the date of each expense.",
+        "PocketSmith documents base-currency account, spending and budget totals: https://learn.pocketsmith.com/multi-currency/6a6X8SseDBfyRznV6vJTS3/multi-currency-an-overview/6a6X8SseDAA5o85oTGHWtJ"
+      ],
+      "assumptions": "Only the supplied observations are available. Each conversion rounds once to destination minor units, half away from zero.",
+      "units": "Signed ISO currency amounts in major units; rate is quote units per one base unit.",
+      "derivation": "EUR 100 less EUR 20 leaves EUR 80. At close GBP 0.90 per EUR the cash is GBP 72 and USD 120 / 1.20 * 0.90 is GBP 90. The EUR 20 expense occurred at 0.80 and cost GBP 16. At 0.75 the close becomes GBP 60 + GBP 75 without changing the debit. A EUR 25 budget leaves EUR 5.",
+      "command": [
+        "ops",
+        "household-currency-report"
+      ],
+      "input": {
+        "asOf": "2026-01-31"
+      },
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "GBP"
+          }
+        },
+        {
+          "operation": "save-currency-budget-records",
+          "input": {
+            "accounts": [
+              {
+                "id": "euro-cash",
+                "date": "2026-01-01",
+                "opening": {
+                  "currency": "EUR",
+                  "amount": "100.00"
+                }
+              }
+            ],
+            "postings": [
+              {
+                "id": "groceries-10",
+                "account": "euro-cash",
+                "date": "2026-01-10",
+                "kind": "expense",
+                "category": "groceries",
+                "amount": {
+                  "currency": "EUR",
+                  "amount": "20.00"
+                }
+              }
+            ],
+            "targets": [
+              {
+                "month": "2026-01",
+                "category": "groceries",
+                "target": {
+                  "currency": "GBP",
+                  "amount": "30.00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brokerage",
+              "name": "Dollar brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example broker",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-exchange-rates",
+          "input": {
+            "rates": [
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "GBP",
+                "rate": "0.80",
+                "date": "2026-01-10",
+                "source": "Synthetic household rates"
+              },
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "GBP",
+                "rate": "0.90",
+                "date": "2026-01-31",
+                "source": "Synthetic household rates"
+              },
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "USD",
+                "rate": "1.20",
+                "date": "2026-01-31",
+                "source": "Synthetic household rates"
+              }
+            ]
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "close",
+          "expected": {
+            "/netWorth/value/amount": "162.00",
+            "/categories/0/spending/value/amount": "16.00",
+            "/categories/0/remaining/value/amount": "14.00"
+          },
+          "changes": {}
+        },
+        {
+          "id": "before-cross",
+          "expected": {
+            "/netWorth/status": "unknown",
+            "/missingAccountCount": 1,
+            "/knownNetWorth/amount": "64.00",
+            "/categories/0/spending/value/amount": "16.00"
+          },
+          "changes": {
+            "/asOf": "2026-01-10"
+          }
+        },
+        {
+          "id": "before-any-opening",
+          "changes": {
+            "/asOf": "2025-12-31"
+          },
+          "expected": {
+            "/netWorth/status": "unknown",
+            "/netWorth/reason": "no-observed-accounts",
+            "/knownNetWorth/amount": "0.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-fx-changed-close",
+      "kind": "model_assumption",
+      "edition": "Synthetic January 2026 household observations",
+      "scope": "Native cash and spending, existing USD brokerage and a GBP reporting household.",
+      "authority": [
+        "Household policy: use eligible quoted market rates at the account close and at the date of each expense.",
+        "PocketSmith documents base-currency account, spending and budget totals: https://learn.pocketsmith.com/multi-currency/6a6X8SseDBfyRznV6vJTS3/multi-currency-an-overview/6a6X8SseDAA5o85oTGHWtJ"
+      ],
+      "assumptions": "Only the supplied observations are available. Each conversion rounds once to destination minor units, half away from zero.",
+      "units": "Signed ISO currency amounts in major units; rate is quote units per one base unit.",
+      "derivation": "EUR 100 less EUR 20 leaves EUR 80. At close GBP 0.90 per EUR the cash is GBP 72 and USD 120 / 1.20 * 0.90 is GBP 90. The EUR 20 expense occurred at 0.80 and cost GBP 16. At 0.75 the close becomes GBP 60 + GBP 75 without changing the debit. A EUR 25 budget leaves EUR 5.",
+      "command": [
+        "ops",
+        "household-currency-report"
+      ],
+      "input": {
+        "asOf": "2026-01-31"
+      },
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "GBP"
+          }
+        },
+        {
+          "operation": "save-currency-budget-records",
+          "input": {
+            "accounts": [
+              {
+                "id": "euro-cash",
+                "date": "2026-01-01",
+                "opening": {
+                  "currency": "EUR",
+                  "amount": "100.00"
+                }
+              }
+            ],
+            "postings": [
+              {
+                "id": "groceries-10",
+                "account": "euro-cash",
+                "date": "2026-01-10",
+                "kind": "expense",
+                "category": "groceries",
+                "amount": {
+                  "currency": "EUR",
+                  "amount": "20.00"
+                }
+              }
+            ],
+            "targets": [
+              {
+                "month": "2026-01",
+                "category": "groceries",
+                "target": {
+                  "currency": "GBP",
+                  "amount": "30.00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brokerage",
+              "name": "Dollar brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example broker",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-exchange-rates",
+          "input": {
+            "rates": [
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "GBP",
+                "rate": "0.80",
+                "date": "2026-01-10",
+                "source": "Synthetic household rates"
+              },
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "GBP",
+                "rate": "0.75",
+                "date": "2026-01-31",
+                "source": "Synthetic household rates"
+              },
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "USD",
+                "rate": "1.20",
+                "date": "2026-01-31",
+                "source": "Synthetic household rates"
+              }
+            ]
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "changed-rate",
+          "expected": {
+            "/netWorth/value/amount": "135.00",
+            "/categories/0/spending/value/amount": "16.00",
+            "/categories/0/remaining/value/amount": "14.00"
+          },
+          "changes": {}
+        }
+      ]
+    },
+    {
+      "id": "household-fx-missing-rate",
+      "kind": "model_assumption",
+      "edition": "Synthetic January 2026 household observations",
+      "scope": "Native cash and spending, existing USD brokerage and a GBP reporting household.",
+      "authority": [
+        "Household policy: use eligible quoted market rates at the account close and at the date of each expense.",
+        "PocketSmith documents base-currency account, spending and budget totals: https://learn.pocketsmith.com/multi-currency/6a6X8SseDBfyRznV6vJTS3/multi-currency-an-overview/6a6X8SseDAA5o85oTGHWtJ"
+      ],
+      "assumptions": "Only the supplied observations are available. Each conversion rounds once to destination minor units, half away from zero.",
+      "units": "Signed ISO currency amounts in major units; rate is quote units per one base unit.",
+      "derivation": "EUR 100 less EUR 20 leaves EUR 80. At close GBP 0.90 per EUR the cash is GBP 72 and USD 120 / 1.20 * 0.90 is GBP 90. The EUR 20 expense occurred at 0.80 and cost GBP 16. At 0.75 the close becomes GBP 60 + GBP 75 without changing the debit. A EUR 25 budget leaves EUR 5.",
+      "command": [
+        "ops",
+        "household-currency-report"
+      ],
+      "input": {
+        "asOf": "2026-01-31"
+      },
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "GBP"
+          }
+        },
+        {
+          "operation": "save-currency-budget-records",
+          "input": {
+            "accounts": [
+              {
+                "id": "euro-cash",
+                "date": "2026-01-01",
+                "opening": {
+                  "currency": "EUR",
+                  "amount": "100.00"
+                }
+              }
+            ],
+            "postings": [
+              {
+                "id": "groceries-10",
+                "account": "euro-cash",
+                "date": "2026-01-10",
+                "kind": "expense",
+                "category": "groceries",
+                "amount": {
+                  "currency": "EUR",
+                  "amount": "20.00"
+                }
+              }
+            ],
+            "targets": [
+              {
+                "month": "2026-01",
+                "category": "groceries",
+                "target": {
+                  "currency": "GBP",
+                  "amount": "30.00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brokerage",
+              "name": "Dollar brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example broker",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "no-rates",
+          "expected": {
+            "/netWorth/status": "unknown",
+            "/missingAccountCount": 2,
+            "/categories/0/spending/status": "unknown",
+            "/categories/0/remaining/status": "unknown"
+          },
+          "missing_input": "No exchange rates for the native cash, USD brokerage or grocery posting.",
+          "changes": {}
+        }
+      ]
+    },
+    {
+      "id": "household-fx-native-limit",
+      "kind": "model_assumption",
+      "edition": "Synthetic January 2026 household observations",
+      "scope": "Native cash and spending, existing USD brokerage and a GBP reporting household.",
+      "authority": [
+        "Household policy: use eligible quoted market rates at the account close and at the date of each expense.",
+        "PocketSmith documents base-currency account, spending and budget totals: https://learn.pocketsmith.com/multi-currency/6a6X8SseDBfyRznV6vJTS3/multi-currency-an-overview/6a6X8SseDAA5o85oTGHWtJ"
+      ],
+      "assumptions": "Only the supplied observations are available. Each conversion rounds once to destination minor units, half away from zero.",
+      "units": "Signed ISO currency amounts in major units; rate is quote units per one base unit.",
+      "derivation": "EUR 100 less EUR 20 leaves EUR 80. At close GBP 0.90 per EUR the cash is GBP 72 and USD 120 / 1.20 * 0.90 is GBP 90. The EUR 20 expense occurred at 0.80 and cost GBP 16. At 0.75 the close becomes GBP 60 + GBP 75 without changing the debit. A EUR 25 budget leaves EUR 5.",
+      "command": [
+        "ops",
+        "household-currency-report"
+      ],
+      "input": {
+        "asOf": "2026-01-31"
+      },
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "GBP"
+          }
+        },
+        {
+          "operation": "save-currency-budget-records",
+          "input": {
+            "accounts": [
+              {
+                "id": "euro-cash",
+                "date": "2026-01-01",
+                "opening": {
+                  "currency": "EUR",
+                  "amount": "100.00"
+                }
+              }
+            ],
+            "postings": [
+              {
+                "id": "groceries-10",
+                "account": "euro-cash",
+                "date": "2026-01-10",
+                "kind": "expense",
+                "category": "groceries",
+                "amount": {
+                  "currency": "EUR",
+                  "amount": "20.00"
+                }
+              }
+            ],
+            "targets": [
+              {
+                "month": "2026-01",
+                "category": "groceries",
+                "target": {
+                  "currency": "EUR",
+                  "amount": "25.00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brokerage",
+              "name": "Dollar brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example broker",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-exchange-rates",
+          "input": {
+            "rates": [
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "GBP",
+                "rate": "0.80",
+                "date": "2026-01-10",
+                "source": "Synthetic household rates"
+              },
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "GBP",
+                "rate": "0.90",
+                "date": "2026-01-31",
+                "source": "Synthetic household rates"
+              },
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "USD",
+                "rate": "1.20",
+                "date": "2026-01-31",
+                "source": "Synthetic household rates"
+              }
+            ]
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "euro-limit",
+          "expected": {
+            "/netWorth/value/amount": "162.00",
+            "/categories/0/spending/value/amount": "16.00",
+            "/categories/0/remaining/value/amount": "4.50",
+            "/categories/0/remainingNative/value/amount": "5.00",
+            "/categories/0/spendingNative/value/currency": "EUR"
+          },
+          "changes": {}
+        }
+      ]
+    },
+    {
+      "id": "household-fx-owned-transfer",
+      "kind": "model_assumption",
+      "edition": "Synthetic January 2026 household observations",
+      "scope": "Native cash and spending, existing USD brokerage and a GBP reporting household.",
+      "authority": [
+        "Household policy: use eligible quoted market rates at the account close and at the date of each expense.",
+        "PocketSmith documents base-currency account, spending and budget totals: https://learn.pocketsmith.com/multi-currency/6a6X8SseDBfyRznV6vJTS3/multi-currency-an-overview/6a6X8SseDAA5o85oTGHWtJ"
+      ],
+      "assumptions": "Only the supplied observations are available. Each conversion rounds once to destination minor units, half away from zero.",
+      "units": "Signed ISO currency amounts in major units; rate is quote units per one base unit.",
+      "derivation": "The USD 120 posted bank debit and EUR 100 native credit are two legs of one transfer. USD 120 remains in transit on January 11; after January 12 it is held as EUR 100. The bank opening is unknown. No category spending is recorded.",
+      "command": [
+        "ops",
+        "household-currency-report"
+      ],
+      "input": {
+        "asOf": "2026-01-31"
+      },
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "demo",
+            "accountId": "100",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Payee",
+              "amountColumn": "Amount",
+              "referenceColumn": "Ref"
+            },
+            "statement": "Date,Payee,Amount,Ref\n2026-01-10,Household transfer,-120.00,FX1\n"
+          }
+        },
+        {
+          "operation": "save-currency-budget-records",
+          "input": {
+            "accounts": [
+              {
+                "id": "euro-savings",
+                "date": "2026-01-01",
+                "opening": {
+                  "currency": "EUR",
+                  "amount": "0.00"
+                }
+              }
+            ],
+            "postings": [
+              {
+                "id": "fx-move",
+                "date": "2026-01-12",
+                "account": "checking",
+                "to": "euro-savings",
+                "kind": "transfer",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                },
+                "received": {
+                  "currency": "EUR",
+                  "amount": "100.00"
+                },
+                "bankLeg": {
+                  "fitId": "FX1",
+                  "date": "2026-01-10"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-exchange-rates",
+          "input": {
+            "rates": [
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "USD",
+                "rate": "1.20",
+                "date": "2026-01-01",
+                "source": "Synthetic transfer"
+              }
+            ]
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "settled-once",
+          "expected": {
+            "/knownNetWorth/amount": "120.00",
+            "/missingAccountCount": 1,
+            "/accounts/1/native/amount": "100.00",
+            "/postings": []
+          },
+          "changes": {}
+        },
+        {
+          "id": "between-legs",
+          "changes": {
+            "/asOf": "2026-01-11"
+          },
+          "expected": {
+            "/knownNetWorth/amount": "120.00",
+            "/accounts/2/source": "transfer-in-transit",
+            "/accounts/2/native/amount": "120.00",
+            "/postings": []
+          }
+        }
+      ]
     }
   ]
 }
