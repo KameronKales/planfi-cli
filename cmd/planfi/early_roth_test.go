@@ -147,6 +147,37 @@ func TestRothUsesSmallestGrossAcrossRoundedTaxes(t *testing.T) {
 	}
 }
 
+func TestRothMaximizesFundedSpendingWithLimitedBalances(t *testing.T) {
+	p := earlyRothPlan(t)
+	cfg := p.HouseholdRMD
+	cfg.RothContributionBasis[0].RemainingRegularContributions = planning.USDFromCents(0)
+	cfg.RothAccounts[0].OpeningBalance = planning.USDFromCents(5)
+	cfg.OtherOrdinaryIncome = planning.USDFromCents(5000000)
+	*p.DesiredAnnualSpend = planning.USDFromCents(60)
+	rows, err := planning.Forecast(t.Context(), p, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := rows[1]; r.RetirementSpending.Funded.Cents() != 4 || r.RetirementSpending.Unmet.Cents() != 1 || r.RMD.RothAccounts[0].Balance.Cents() != 1 {
+		t.Fatal(r)
+	}
+	second := cfg.RothAccounts[0]
+	second.ID = "second"
+	second.OpeningBalance = planning.USDFromCents(10)
+	cfg.RothAccounts = append(cfg.RothAccounts, second)
+	source := cfg.WithdrawalOrder[0]
+	source.AccountID = "second"
+	cfg.WithdrawalOrder = append(cfg.WithdrawalOrder, source)
+	rows, err = planning.Forecast(t.Context(), p, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := rows[1].RMD.OrderedDraws
+	if rows[1].RetirementSpending.Funded.Cents() != 5 || d[0].Gross.Cents() != 4 || d[1].Gross.Cents() != 3 || d[1].FederalTax.Cents() != 2 {
+		t.Fatal(rows[1], d)
+	}
+}
+
 func TestRothMonthEndBirthday(t *testing.T) {
 	p := earlyRothPlan(t)
 	cfg := p.HouseholdRMD
