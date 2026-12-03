@@ -913,3 +913,6 @@ householdRmd.marketplaceCoverage.additionalAnnualMagi	usd
 budgetExpenseSchedule.bills[].occurrences[].amount	usd
 householdRmd.accounts[].beneficiary.throughYear	number
 rmd.beneficiary.throughYear	number
+householdRmd.retirementEarningsTest.year	number
+householdRmd.retirementEarningsTest.earnerIndex	number
+householdRmd.retirementEarningsTest.monthlyCountableEarnings[]	usd

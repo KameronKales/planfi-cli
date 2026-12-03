@@ -1018,6 +1018,7 @@
       },
       "2026": {
         "value": 24480,
+        "attainmentYearLimit": 65160,
         "status": "enacted",
         "citation": "SSA retirement earnings test",
         "note": "below FRA; in the year you reach FRA the limit is $65,160 ($1 withheld per $3)"

@@ -1361,6 +1361,7 @@ type HouseholdRMD struct {
 	WithdrawalOrder                  []RetirementWithdrawalSource      `json:"withdrawalOrder,omitzero"`
 	MedicareSurcharges               *MedicareSurchargePolicy          `json:"medicareSurcharges,omitempty"`
 	MarketplaceCoverage              *MarketplaceCoverage              `json:"marketplaceCoverage,omitempty"`
+	RetirementEarningsTest           *RetirementEarningsTestElection   `json:"retirementEarningsTest,omitempty"`
 }
 
 type HouseholdRMDConversionsTaxPaymentSourceKind string
@@ -1394,6 +1395,27 @@ type HouseholdRMDQualifiedCharitableDistributionsQualificationKind string
 
 const (
 	HouseholdRMDQualifiedCharitableDistributionsQualificationKindDirectEligibleCharityNoOffset HouseholdRMDQualifiedCharitableDistributionsQualificationKind = "direct_eligible_charity_no_offset"
+)
+
+type HouseholdRMDRetirementEarningsTestBenefitBasisKind string
+
+const (
+	HouseholdRMDRetirementEarningsTestBenefitBasisKindGrossEntitlement HouseholdRMDRetirementEarningsTestBenefitBasisKind = "gross_entitlement"
+	HouseholdRMDRetirementEarningsTestBenefitBasisKindAlreadyAdjusted  HouseholdRMDRetirementEarningsTestBenefitBasisKind = "already_adjusted"
+)
+
+type HouseholdRMDRetirementEarningsTestClaimStatusKind string
+
+const (
+	HouseholdRMDRetirementEarningsTestClaimStatusKindPriorEntitlementNoGraceMonths HouseholdRMDRetirementEarningsTestClaimStatusKind = "prior_entitlement_no_grace_months"
+	HouseholdRMDRetirementEarningsTestClaimStatusKindSpecialMonthlyRule            HouseholdRMDRetirementEarningsTestClaimStatusKind = "special_monthly_rule"
+)
+
+type HouseholdRMDRetirementEarningsTestEarningsSourceKind string
+
+const (
+	HouseholdRMDRetirementEarningsTestEarningsSourceKindModeledPayroll           HouseholdRMDRetirementEarningsTestEarningsSourceKind = "modeled_payroll"
+	HouseholdRMDRetirementEarningsTestEarningsSourceKindMonthlyCountableEarnings HouseholdRMDRetirementEarningsTestEarningsSourceKind = "monthly_countable_earnings"
 )
 
 type HouseholdRothConversion struct {
@@ -2056,6 +2078,16 @@ type RetirementContributionSchedule struct {
 	AnnualEmployer     USD      `json:"annualEmployer"`
 	AnnualIncreaseRate *float64 `json:"annualIncreaseRate,omitempty"`
 	AmountBaseYear     *Integer `json:"amountBaseYear,omitempty"`
+}
+
+type RetirementEarningsTestElection struct {
+	Year                     Integer                                              `json:"year"`
+	EarnerIndex              Integer                                              `json:"earnerIndex"`
+	BirthDate                string                                               `json:"birthDate"`
+	BenefitBasis             HouseholdRMDRetirementEarningsTestBenefitBasisKind   `json:"benefitBasis"`
+	ClaimStatus              HouseholdRMDRetirementEarningsTestClaimStatusKind    `json:"claimStatus"`
+	EarningsSource           HouseholdRMDRetirementEarningsTestEarningsSourceKind `json:"earningsSource"`
+	MonthlyCountableEarnings []USD                                                `json:"monthlyCountableEarnings,omitzero"`
 }
 
 type RetirementWithdrawalSchedule struct {

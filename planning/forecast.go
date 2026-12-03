@@ -55,11 +55,12 @@ type RothAccountMonth struct {
 
 // SocialSecurityTaxLedger reports current-month cash and full-year tax assumptions.
 type SocialSecurityTaxLedger struct {
-	GrossBenefits     USD `json:"grossBenefits"`
-	Withholding       USD `json:"withholding"`
-	AnnualBenefits    USD `json:"annualBenefits"`
-	ProvisionalIncome USD `json:"provisionalIncome"`
-	TaxableBenefits   USD `json:"taxableBenefits"`
+	EarningsTest      *RetirementEarningsTestLedger `json:"earningsTest,omitempty"`
+	GrossBenefits     USD                           `json:"grossBenefits"`
+	Withholding       USD                           `json:"withholding"`
+	AnnualBenefits    USD                           `json:"annualBenefits"`
+	ProvisionalIncome USD                           `json:"provisionalIncome"`
+	TaxableBenefits   USD                           `json:"taxableBenefits"`
 }
 
 // OrdinaryIncomeTax reports the opted-in income stream. Liability is recognized
@@ -157,7 +158,13 @@ func equalIncomeTax(a, b *OrdinaryIncomeTax) bool {
 	x, y := *a, *b
 	xs, ys := x.SocialSecurity, y.SocialSecurity
 	x.SocialSecurity, y.SocialSecurity = nil, nil
-	return x == y && (xs == ys || xs != nil && ys != nil && *xs == *ys)
+	if x != y || xs == nil || ys == nil {
+		return x == y && xs == ys
+	}
+	s, t := *xs, *ys
+	u, v := s.EarningsTest, t.EarningsTest
+	s.EarningsTest, t.EarningsTest = nil, nil
+	return s == t && (u == v || u != nil && v != nil && *u == *v)
 }
 
 func sameRetirementAccount(a, b RetirementAccountMonth) bool {
@@ -206,11 +213,12 @@ func (r MonthBalance) Equal(other MonthBalance) bool {
 }
 
 type forecastReportRow struct {
-	MarketplacePremiums *rawMarketplace        `json:"marketplacePremiums"`
-	Gifts               []charitablePaymentRow `json:"rmdCharitablePayments"`
-	GiftYearMAGI        *float64               `json:"rmdCharitableYearMagi"`
-	WorkplaceStateTax   *rawWorkplaceState     `json:"workplaceStateTax"`
-	MedicarePremiums    *rawMedicarePremiums   `json:"medicarePremiums"`
+	EarningsTest        *rawRetirementEarningsTest `json:"retirementEarningsTest"`
+	MarketplacePremiums *rawMarketplace            `json:"marketplacePremiums"`
+	Gifts               []charitablePaymentRow     `json:"rmdCharitablePayments"`
+	GiftYearMAGI        *float64                   `json:"rmdCharitableYearMagi"`
+	WorkplaceStateTax   *rawWorkplaceState         `json:"workplaceStateTax"`
+	MedicarePremiums    *rawMedicarePremiums       `json:"medicarePremiums"`
 	OrderedDraws        []struct {
 		AccountID, OwnerID, Kind string
 		Gross, FederalTax, Net   float64
@@ -309,6 +317,9 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 					if *dst, err = rowMoney(row.Numeric, key); err != nil {
 						return MonthBalance{}, err
 					}
+				}
+				if ss.EarningsTest, err = row.EarningsTest.decode(); err != nil {
+					return MonthBalance{}, err
 				}
 				funding.SocialSecurity = &ss
 			}

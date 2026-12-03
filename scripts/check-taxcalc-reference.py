@@ -120,12 +120,33 @@ def check_household_ss(group):
     print(f"PASS Social Security conversion: c02500 {taxable}, iitax {totals}")
 
 
+def check_earnings_test_tax(group):
+    """Compare federal tax on the two independently established benefit payments."""
+    cases = [case for case in group["cases"] if "reference" in case]
+    units = []
+    for i, case in enumerate(cases):
+        ref = case["reference"]
+        units.append(dict(RECID=i+1, MARS=1, XTOT=1, age_head=63, e00200=ref["wages"],
+                          e00200p=ref["wages"], e02400=ref["benefitsPaid"]))
+    records = Records(data=pd.DataFrame(units), start_year=2026, gfactors=None, weights=None, adjust_ratios=None)
+    model = Calculator(policy=Policy(), records=records)
+    model.advance_to_year(2026)
+    model.calc_all()
+    for field, path in [("c02500", "socialSecurity/taxableBenefits"), ("iitax", "totalLiability")]:
+        expected = [float(case["expected"][f"/12/rmd/incomeTax/{path}/amount"]) for case in cases]
+        actual = [round(value, 2) for value in model.array(field)]
+        if actual != expected:
+            raise ValueError(f"Earnings test {field}: {actual}, expected {expected}")
+        print(f"PASS earnings test: {field} {actual}")
+
+
 def main():
     if version("taxcalc") != "6.8.5":
         raise SystemExit("Install taxcalc==6.8.5 to reproduce this reference edition")
     suite = Path(__file__).resolve().parents[1] / "examples/financial-cases/planning-conformance.json"
     groups = {g["id"]: g for g in json.loads(suite.read_text())["groups"]}
     check_household_ss(groups["household-taxable-social-security"])
+    check_earnings_test_tax(groups["retirement-earnings-test"])
     check_rmd_bracket(groups["rmd"])
     check_senior_units(groups["senior-distribution-tax"])
     check_baseline_income_tax(groups["baseline-income-tax"])
