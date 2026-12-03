@@ -34,6 +34,9 @@ func ForecastNotes(plan Plan) []ForecastNote {
 		}
 		notes = append(notes, ForecastNote{"account_distributions", field, "The monthly spending target measures household consumption. Calculate required distributions for each eligible owner and account using the applicable prior year-end balance.", "rmd-projection"})
 	}
+	if plan.HouseholdRMD != nil && plan.HouseholdRMD.RetirementEarningsTest != nil {
+		notes = append(notes, ForecastNote{Code: "retirement_earnings_test", Field: "householdRmd.retirementEarningsTest", Message: earningsTestScope})
+	}
 	if plan.EmergencyFund != nil {
 		notes = append(notes, ForecastNote{"reserve_target", "emergencyFund", "The reserve analysis compares savings with essential expenses. Enter cash on the household balance sheet once in cash.initialValue.", "emergency-fund"})
 	}

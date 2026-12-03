@@ -15,6 +15,7 @@
 !/examples/care-and-debt.json
 !/examples/brokerage-trades.json
 !/examples/benchmarks/gnucash/brokerage-observed.json
+!/examples/benchmarks/retiregolden/earnings-observed.json
 !/examples/account-cash.json
 !/examples/investment-account.json
 !/examples/cash-calendar.json
@@ -64,6 +65,7 @@ __pycache__/
 !/examples/household-benefits.json
 !examples/rebalance-inventory.json
 !/examples/social-security-tax.json
+!/examples/social-security-earnings.json
 !/examples/withdrawal-order.json
 
 

@@ -195,3 +195,20 @@ with tempfile.TemporaryDirectory() as directory:
         assert cash["value"] == usd(peer["cash"]) and position["lot"]["shares"] == peer["shares"]
         assert receipt["execution"]["realizedGain"] == usd(peer["realizedGain"])
     print("PASS GnuCash 5.10: executed specific-lot sale with and without commission")
+
+    earnings = json.loads((examples / "social-security-earnings.json").read_text())
+    for observation in json.loads((here / "retiregolden/earnings-observed.json").read_text()):
+        wages = usd(f'{observation["wages"]:.2f}')
+        earnings["plan"]["earners"][0]["annualSalary"] = wages
+        earnings["plan"]["householdRmd"]["otherOrdinaryIncome"] = wages
+        rows = run("forecast", earnings)[1:]
+        payments = [row["rmd"]["incomeTax"]["socialSecurity"]["earningsTest"]["benefitsPaid"] for row in rows]
+        assert payments == [usd(f"{payment:.2f}") for payment in observation["months"]]
+        assert sum(Decimal(payment["amount"]) for payment in payments) == observation["paid"]
+    print("PASS RetireGolden 2e0955c: all 24 monthly payments across the retirement earnings limit")
+
+    run("create-scenario", {"scenario": "working-retiree", "plan": earnings["plan"]})
+    request = {"scenario": "working-retiree", "months": 12}
+    receipt = run("saved-forecast-receipt", request)
+    assert receipt["rows"] == run("saved-forecast", request) == run("replay-forecast", receipt)
+    print("PASS earnings test: saved forecast, receipt and replay agree in all 13 rows")

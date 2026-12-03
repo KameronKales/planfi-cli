@@ -611,6 +611,9 @@ func validateSeniorFilers(policy, status any, year float64, path string) error {
 }
 
 func validateHouseholdRMD(rmd, plan map[string]any, rawCash any, path string) error {
+	if err := validateEarningsTest(rmd, plan, path); err != nil {
+		return err
+	}
 	if err := validateMarketplace(rmd, plan, path); err != nil {
 		return err
 	}
