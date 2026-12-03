@@ -1,6 +1,7 @@
 """Independently verify PlanFi's federal gain and RMD bracket cases with PSL Tax-Calculator."""
 from importlib.metadata import version
 import json
+import runpy
 from pathlib import Path
 
 import pandas as pd
@@ -235,6 +236,10 @@ def main():
         raise SystemExit("Install taxcalc==6.8.5 to reproduce this reference edition")
     suite = Path(__file__).resolve().parents[1] / "examples/financial-cases/planning-conformance.json"
     groups = {g["id"]: g for g in json.loads(suite.read_text())["groups"]}
+    workplace_bench = suite.parents[1] / "benchmarks/taxcalc"
+    reference = runpy.run_path(str(workplace_bench / "workplace-roth.py"))["workplace_return_reference"]()
+    assert reference == json.loads((workplace_bench / "workplace-roth-observed.json").read_text())
+    print("PASS designated Roth and pre-tax workplace federal outcomes against the pinned benchmark")
     check_spousal_hsa_compensation(groups["spousal-hsa-employer-wages"])
     check_annual_roth_order(groups["annual-roth-conversion-order"])
     check_dated_brokerage_rebalance(groups["dated-brokerage-rebalance"])
