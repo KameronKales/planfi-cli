@@ -292,3 +292,39 @@ func TestRegisterInheritedCategoryChanges(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRegisterCursorAcrossHistoryPages(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	request := planning.BankRegisterChangesRequest{Destination: "checking"}
+	first, err := h.BankRegisterChanges(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revision := ""
+	for c := int64(1); c <= 256; c++ {
+		revision, err = h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(c), revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	middle, err := h.BankRegisterChanges(ctx, request)
+	if err != nil || middle.Cursor.Sequence != 256 {
+		t.Fatal(middle, err)
+	}
+	q := bankFixture[planning.BankStatementRequest](t, "bank-csv-first")
+	if _, err = h.ImportBankStatement(ctx, q); err != nil {
+		t.Fatal(err)
+	}
+	for _, cursor := range []planning.BankRegisterCursor{first.Cursor, middle.Cursor} {
+		request.Cursor = &cursor
+		page, err := h.BankRegisterChanges(ctx, request)
+		if err != nil || len(page.Upserts) != 2 || page.Upserts[0].Posting.Amount.Cents() != -7550 || page.Upserts[1].Posting.Amount.Cents() != 20000 {
+			t.Fatal(page, err)
+		}
+	}
+}
