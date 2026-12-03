@@ -134,3 +134,49 @@ func TestBankRegisterCache(t *testing.T) {
 		})
 	}
 }
+
+func TestRegisterCursorWithStatementBalances(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "checked.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	q := planning.BankRegisterChangesRequest{Destination: "checking"}
+	first, err := h.BankRegisterChanges(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.Cursor = &first.Cursor
+	bad := bankFixture[planning.BankStatementRequest](t, "bank-csv-mismatch")
+	if _, err = h.ImportBankStatement(ctx, bad); err == nil {
+		t.Fatal("accepted a statement with two offsetting balance errors")
+	}
+	page, err := h.BankRegisterChanges(ctx, q)
+	if err != nil || page.Cursor != first.Cursor || len(page.Upserts)+len(page.Removed) != 0 {
+		t.Fatal("failed import advanced the cursor", page, err)
+	}
+	good := bankFixture[planning.BankStatementRequest](t, "bank-csv-checked")
+	if _, err = h.ImportBankStatement(ctx, good); err != nil {
+		t.Fatal(err)
+	}
+	page, err = h.BankRegisterChanges(ctx, q)
+	if err != nil || len(page.Upserts) != 3 || len(page.Removed) != 0 {
+		t.Fatal(page, err)
+	}
+	var cents int64
+	for _, row := range page.Upserts {
+		cents += row.Posting.Amount.Cents()
+	}
+	if cents != -705 {
+		t.Fatalf("net change was %d cents; expected -705", cents)
+	}
+	q.Cursor = &page.Cursor
+	if _, err = h.ImportBankStatement(ctx, good); err != nil {
+		t.Fatal(err)
+	}
+	retry, err := h.BankRegisterChanges(ctx, q)
+	if err != nil || retry.Cursor != page.Cursor || len(retry.Upserts)+len(retry.Removed) != 0 {
+		t.Fatal("duplicate import changed the cache", retry, err)
+	}
+}
