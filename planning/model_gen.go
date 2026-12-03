@@ -1423,7 +1423,8 @@ const (
 type HouseholdRMDRothContributionBasisBasisHistoryKind string
 
 const (
-	HouseholdRMDRothContributionBasisBasisHistoryKindRegularContributionsAndEarningsOnly HouseholdRMDRothContributionBasisBasisHistoryKind = "regular_contributions_and_earnings_only"
+	HouseholdRMDRothContributionBasisBasisHistoryKindRegularContributionsAndEarningsOnly        HouseholdRMDRothContributionBasisBasisHistoryKind = "regular_contributions_and_earnings_only"
+	HouseholdRMDRothContributionBasisBasisHistoryKindRegularContributionsConversionsAndEarnings HouseholdRMDRothContributionBasisBasisHistoryKind = "regular_contributions_conversions_and_earnings"
 )
 
 type HouseholdRMDRothContributionBasisPenaltyExceptionKind string
@@ -1829,6 +1830,12 @@ type NUA struct {
 	TaxYear                       *float64     `json:"taxYear,omitempty"`
 }
 
+type OpeningRothConversion struct {
+	Year                Integer `json:"year"`
+	RemainingTaxable    USD     `json:"remainingTaxable"`
+	RemainingNontaxable USD     `json:"remainingNontaxable"`
+}
+
 type OpportunityZone struct {
 	FilingStatus           FilingStatus `json:"filingStatus"`
 	EligibleGain           USD          `json:"eligibleGain"`
@@ -2122,6 +2129,7 @@ type RothContributionBasisElection struct {
 	RemainingRegularContributions USD                                                   `json:"remainingRegularContributions"`
 	BasisHistory                  HouseholdRMDRothContributionBasisBasisHistoryKind     `json:"basisHistory"`
 	PenaltyException              HouseholdRMDRothContributionBasisPenaltyExceptionKind `json:"penaltyException"`
+	ConversionLayers              []OpeningRothConversion                               `json:"conversionLayers,omitzero"`
 }
 
 type STRTaxLoophole struct {

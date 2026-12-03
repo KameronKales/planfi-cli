@@ -25,6 +25,7 @@ cli/welcome.go
 cmd/planfi/marketplace_test.go
 cmd/planfi/retirement_earnings_test.go
 cmd/planfi/early_roth_test.go
+cmd/planfi/roth_conversion_recapture_test.go
 cmd/planfi/VERSION
 cmd/planfi/accounts_test.go
 cmd/planfi/backup_test.go
@@ -409,6 +410,7 @@ examples/social-security-tax.json
 examples/social-security-earnings.json
 examples/withdrawal-order.json
 examples/early-roth-spending.json
+examples/roth-conversion-recapture.json
 internal/specialist/social_security_tax.go
 internal/specialist/withdrawal_order.go
 internal/specialist/roth_spending.go

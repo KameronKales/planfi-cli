@@ -92,4 +92,5 @@ __pycache__/
 !/examples/brokerage-dividends.json
 !/examples/benchmarks/gnucash/dividend-observed.json
 !/examples/early-roth-spending.json
+!/examples/roth-conversion-recapture.json
 !/examples/benchmarks/retiregolden/roth-basis-observed.json

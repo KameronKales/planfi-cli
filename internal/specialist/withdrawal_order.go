@@ -111,7 +111,13 @@ func (r *iraMonth) drawOrdered(need float64, order []orderedSource, accounts []i
 			draw.kind = "rothIRA"
 			draw.rothTaxation = &details
 			pool.remaining = details.remaining
-			pool.earlyEarnings, pool.penaltyYear = details.earlyEarnings, r.calendarYear
+			pool.penaltyBaseCents, pool.penaltyYear = details.penaltyBaseCents, r.calendarYear
+			for i, used := range details.layers {
+				pool.layers[i] = used.rothLayer
+			}
+			if details.taxable > 0 && pool.lastEarningsYear != r.calendarYear {
+				pool.lastEarningsYear, pool.firstEarningsMonth = r.calendarYear, month
+			}
 			*distributed = quotedCents(*distributed + details.taxable)
 			*cumulativeTax = quotedCents(*cumulativeTax + details.ordinary)
 			draw.tax = quotedCents(details.ordinary + details.additional)
@@ -166,7 +172,25 @@ func (r iraMonth) writeOrderedForecast(row *object, period []iraMonth) {
 		}
 		item := objectOf(entry{"accountId", source.id}, entry{"ownerId", source.owner}, entry{"kind", source.kind}, entry{"gross", quotedCents(gross)}, entry{"federalTax", quotedCents(due)}, entry{"net", quotedCents(net)})
 		if roth := source.rothTaxation; roth != nil {
-			set(item, "rothTaxation", objectOf(entry{"regularContributions", quotedCents(regular)}, entry{"taxableEarnings", quotedCents(taxable)}, entry{"ordinaryTax", quotedCents(ordinary)}, entry{"additionalTax", quotedCents(additional)}, entry{"remainingOwnerBasis", roth.remaining}))
+			taxation := objectOf(entry{"regularContributions", quotedCents(regular)}, entry{"taxableEarnings", quotedCents(taxable)}, entry{"ordinaryTax", quotedCents(ordinary)}, entry{"additionalTax", quotedCents(additional)}, entry{"remainingOwnerBasis", roth.remaining})
+			layers := arrayOf()
+			for _, close := range roth.layers {
+				var taxable, nontaxable, recapture float64
+				for _, m := range period {
+					for _, used := range m.ordered[i].rothTaxation.layers {
+						if used.year == close.year {
+							taxable += used.fromTaxable
+							nontaxable += used.fromNontaxable
+							recapture += used.recapture
+						}
+					}
+				}
+				layers.items = append(layers.items, objectOf(entry{"year", float64(close.year)}, entry{"previouslyTaxable", quotedCents(taxable)}, entry{"previouslyNontaxable", quotedCents(nontaxable)}, entry{"recapturePrincipal", quotedCents(recapture)}, entry{"remainingTaxable", close.taxable}, entry{"remainingNontaxable", close.nontaxable}))
+			}
+			if len(layers.items) > 0 {
+				set(taxation, "conversionLayers", layers)
+			}
+			set(item, "rothTaxation", taxation)
 		}
 		details.items = append(details.items, item)
 	}
