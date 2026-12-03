@@ -210,7 +210,7 @@ type PurchaseLoan struct {
 func (r MonthBalance) Equal(other MonthBalance) bool {
 	return sameMarketplace(r.MarketplacePremiums, other.MarketplacePremiums) && sameWorkplaceState(r.WorkplaceStateTax, other.WorkplaceStateTax) && sameMedicare(r.MedicarePremiums, other.MedicarePremiums) && sameBenefitFunding(r.Benefits, other.Benefits) && sameDistribution(r.RMD, other.RMD) && r.Month == other.Month && r.NetWorth == other.NetWorth &&
 		r.LiquidNetWorth == other.LiquidNetWorth && r.Cash == other.Cash &&
-		escrowCents(r.RestrictedEscrow) == escrowCents(other.RestrictedEscrow) && r.DebtService == other.DebtService && r.DebtBalance == other.DebtBalance && r.MortgageArrears == other.MortgageArrears && r.RetirementSpending == other.RetirementSpending && r.WorkingCareSpending == other.WorkingCareSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
+		(r.RestrictedEscrow == nil) == (other.RestrictedEscrow == nil) && escrowCents(r.RestrictedEscrow) == escrowCents(other.RestrictedEscrow) && r.DebtService == other.DebtService && r.DebtBalance == other.DebtBalance && r.MortgageArrears == other.MortgageArrears && r.RetirementSpending == other.RetirementSpending && r.WorkingCareSpending == other.WorkingCareSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
 }
 
 type forecastReportRow struct {

@@ -107,7 +107,7 @@ func escrowReport(p budget.Plan, l budget.LenderLoan, date string) (*LoanEscrowR
 			return nil, err
 		}
 	}
-	if l.OpeningEscrow == 0 && r.Contributed.Cents() == 0 && len(r.Disbursements) == 0 {
+	if !l.EscrowOpened && r.Contributed.Cents() == 0 && len(r.Disbursements) == 0 {
 		return nil, nil
 	}
 	sort.Slice(r.Disbursements, func(i, j int) bool {

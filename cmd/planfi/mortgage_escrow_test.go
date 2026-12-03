@@ -39,8 +39,13 @@ func TestEscrowChronologyAndCorrections(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = h.SaveLenderLoan(ctx, planning.LenderLoan{ID: "other", Principal: usd(50000), Date: "2024-01-01"}); err != nil {
+			zero := usd(0)
+			if _, err = h.SaveLenderLoan(ctx, planning.LenderLoan{ID: "other", Principal: usd(50000), Date: "2024-01-01", OpeningEscrow: &zero}); err != nil {
 				t.Fatal(err)
+			}
+			zeroReport, e := h.LoanRegister(ctx, planning.LoanRegisterRequest{LoanID: "other", Date: "2024-01-01"})
+			if e != nil || zeroReport.Escrow == nil || zeroReport.Escrow.Balance.Cents() != 0 || zeroReport.Loan.OpeningEscrow == nil {
+				t.Fatal(zeroReport, e)
 			}
 			first := readMerchantExample[planning.BankStatementRequest](t, "merchant-first")
 			first.Statement = strings.Replace(first.Statement, "-32.00", "-140.00", 1)

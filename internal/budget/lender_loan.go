@@ -7,6 +7,7 @@ import (
 
 type LenderLoan struct {
 	ID, Date      string
+	EscrowOpened  bool  `json:",omitempty"`
 	OpeningEscrow int64 `json:",omitempty"`
 	Principal     int64
 	Revision      string `json:"-"`

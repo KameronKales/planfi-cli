@@ -99,9 +99,9 @@ func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoa
 		if err != nil {
 			return LenderLoan{}, err
 		}
-		l := budget.LenderLoan{ID: q.ID, Date: q.Date, Principal: q.Principal.Cents(), Revision: q.Revision, OpeningEscrow: escrowCents(q.OpeningEscrow)}
+		l := budget.LenderLoan{ID: q.ID, Date: q.Date, Principal: q.Principal.Cents(), Revision: q.Revision, EscrowOpened: q.OpeningEscrow != nil, OpeningEscrow: escrowCents(q.OpeningEscrow)}
 		old, err := findLenderLoan(p, l.ID)
-		if err == nil && old.Date == l.Date && old.Principal == l.Principal && old.OpeningEscrow == l.OpeningEscrow {
+		if err == nil && old.Date == l.Date && old.Principal == l.Principal && old.OpeningEscrow == l.OpeningEscrow && old.EscrowOpened == l.EscrowOpened {
 			q.Revision = old.Revision
 			return q, nil
 		}
@@ -192,7 +192,11 @@ func lenderReport(ctx context.Context, p budget.Plan, q LoanRegisterRequest) (Lo
 	if !validBankDate(q.Date) || q.Date < l.Date {
 		return r, contractjson.At("date", errors.New("supply a date on or after the opening principal"))
 	}
-	r.Loan = LenderLoan{ID: l.ID, Date: l.Date, Principal: USDFromCents(l.Principal), Revision: l.Revision, OpeningEscrow: presentEscrow(l.OpeningEscrow)}
+	r.Loan = LenderLoan{ID: l.ID, Date: l.Date, Principal: USDFromCents(l.Principal), Revision: l.Revision}
+	if l.EscrowOpened {
+		opening := USDFromCents(l.OpeningEscrow)
+		r.Loan.OpeningEscrow = &opening
+	}
 	for _, b := range p.BankPostings {
 		if b.Deleted || b.Date > q.Date || b.LoanPayment == nil || b.LoanPayment.LoanID != l.ID {
 			continue

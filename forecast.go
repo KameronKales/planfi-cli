@@ -291,9 +291,13 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 
 	debts, _ := in["debts"].([]any)
 	debtAssets, restrictedEscrow := 0.0, 0.0
+	hasRestrictedEscrow := false
 	for _, d := range in.arr("debts") {
 		debtAssets += d.f("assetValue")
-		restrictedEscrow += d.f("restrictedEscrow")
+		if _, ok := d["restrictedEscrow"]; ok {
+			hasRestrictedEscrow = true
+			restrictedEscrow += d.f("restrictedEscrow")
+		}
 	}
 	lumps := forecastLumps(in)
 	phases, err := forecastMoves(in, f.retirement)
@@ -563,7 +567,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 			"portfolioIncomeCoveragePct":  coverage,
 			"totalMonthlyContributions":   totalContrib,
 		}
-		if restrictedEscrow > 0 {
+		if hasRestrictedEscrow {
 			num["restrictedEscrow"] = restrictedEscrow
 		}
 		if moveTaxAfterStocks > 0 {
