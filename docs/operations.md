@@ -518,14 +518,6 @@ Use a development build. Give `ops quote-envelope-target` an envelope, its inten
 ```sh
 db="$(mktemp -d)/household.sqlite"
 jq -c '.[]' examples/dated-envelope-target.json | while IFS= read -r step; do
-
-## Compare monthly spending with a category target
-
-Use a development build and a synthetic `--db FILE`. Run the [monthly grocery example](../examples/monthly-category-plan.json) in order. Each item names an `ops` operation and its input. From Go, call `Household.SaveCategorySpendingTarget` and `Household.CategorySpendingPlan`.
-
-```sh
-db="$(mktemp -d)/household.sqlite"
-jq -c '.[]' examples/monthly-category-plan.json | while IFS= read -r step; do
   printf '%s' "$step" | jq '.input' | planfi --db "$db" --json ops "$(printf '%s' "$step" | jq -r .operation)"
 done
 ```
@@ -547,6 +539,19 @@ The quote follows each relevant date's projected household operating cash, sched
 With $2,500 cash, $1,100 rent due January 5 and a $1,000 independent floor, a 50% share proposes $200. A funded $200 roof reserve reduces that to $100. Funding the very same rent in advance leaves the $100 proposal unchanged. A future $350 school earmark instead lowers the proposal to $25 for a January 31 horizon. Run `python3 examples/run-investable-surplus.py ./planfi` to compare the horizons, cents and account balances. The quote uses combined household operating cash. Review the originating bank account and timing before authorizing any actual payment. [Runnable household inputs](../examples/investable-surplus.json)
 
 An eligible inherited taxable US-equity lot accepts `lot.acquisitionType: "inherited"` in `save-investment-account`. Preserve the actual `acquired` date and supply its documented `costBasis`. The statement, account-backed rebalance and posted sale recognize long-term character immediately. New sale receipts retain the declared provenance. Run `python3 examples/run-inherited-stock.py ./planfi`. [Taxable brokerage guide](invest.md#sell-a-taxable-stock-lot-received-by-inheritance)
+
+`save-reimbursement-claim` and `reimbursement-claims` record and review a payer's share of an observed purchase. A dated `reimbursementClaims` election on `forecast-with-accounts` and `saved-forecast-receipt` values any remaining claim as a noncash asset. [Budget example](budget.md#track-an-expense-someone-else-owes-you) · [Invest selection](invest.md#include-outstanding-reimbursement-claims)
+
+## Compare monthly spending with a category target
+
+Use a development build and a synthetic `--db FILE`. Run the [monthly grocery example](../examples/monthly-category-plan.json) in order. Each item names an `ops` operation and its input. From Go, call `Household.SaveCategorySpendingTarget` and `Household.CategorySpendingPlan`.
+
+```sh
+db="$(mktemp -d)/household.sqlite"
+jq -c '.[]' examples/monthly-category-plan.json | while IFS= read -r step; do
+  printf '%s' "$step" | jq '.input' | planfi --db "$db" --json ops "$(printf '%s' "$step" | jq -r .operation)"
+done
+```
 
 For January, $410 in groceries less a $20 refund leaves $390 net posted. The $400 target leaves $10 to spend within that plan. An envelope with $75 carried forward and $250 assigned shows a $65 deficit. These figures answer different household questions. Changing the target changes the variance. Moving cash changes the envelope balance.
 

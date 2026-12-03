@@ -1,0 +1,12 @@
+{
+  "partialReimbursementCents": {
+    "travel_cash": 85000,
+    "family_travel": 6000,
+    "owed": 9000
+  },
+  "expenseWriteoffCents": {
+    "travel_cash": 85000,
+    "family_travel": 15000,
+    "owed": 0
+  }
+}

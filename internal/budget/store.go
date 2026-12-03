@@ -20,6 +20,18 @@ type record struct {
 	Revision string `json:"revision"`
 	Payload  string `json:"payload"`
 }
+
+// ReimbursementRecord preserves the version used for optimistic writes.
+type ReimbursementRecord struct {
+	Revision string
+	Document json.RawMessage
+}
+
+func SaveReimbursementRecord(ctx context.Context, tx storage.Writer, id, previous string, document json.RawMessage) error {
+	_, err := (store{tx}).save(ctx, "@reimbursement/"+id, previous, document)
+	return err
+}
+
 type planRow struct {
 	id string
 	record
@@ -73,7 +85,12 @@ func decodePlan(rows []planRow) (Plan, error) {
 	p := Plan{Closes: []MonthClose{}, Allowances: []CardAllowance{}, Entries: []SavedEntry{}, Cards: []SavedCard{}}
 	for _, row := range rows {
 		id, rev, payload := row.id, row.Revision, row.Payload
-		if token, ok := strings.CutPrefix(id, "@bank-csv-reference/"); ok {
+		if claimID, ok := strings.CutPrefix(id, "@reimbursement/"); ok {
+			if p.ReimbursementClaims == nil {
+				p.ReimbursementClaims = make(map[string]ReimbursementRecord)
+			}
+			p.ReimbursementClaims[claimID] = ReimbursementRecord{Revision: rev, Document: json.RawMessage(payload)}
+		} else if token, ok := strings.CutPrefix(id, "@bank-csv-reference/"); ok {
 			var fitID string
 			if err := json.Unmarshal([]byte(payload), &fitID); err != nil {
 				return p, err

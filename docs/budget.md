@@ -57,4 +57,14 @@ For future bank imports, [create a reusable merchant category rule](merchant-rul
 
 To find how much today's paycheck can cover toward a dated bill, [quote monthly funding for an envelope](operations.md#plan-monthly-funding-before-an-envelope-deadline).
 
+### Track an expense someone else owes you
+
+A $300 trip can cost the family $60 while an employer owes $240. Import the checking debit and a later $150 credit through the bank statement workflow. The claim register links those observed rows by their destination and original FITID. At the February close it shows $850 in checking, $90 owed, and $60 of household cost. A $90 denial raises that cost to $150 and leaves the cash balance at $850. An actual final $90 payment brings checking to $940.
+
+Use `ops save-reimbursement-claim` with a stable claim ID, payer, purchase reference, claimedAmount, and revision 0. Supply the saved revision when editing the full claim. Repayments each select one positive checking posting and the credited USD amount. A write-off records its own ID, date and amount. Use `ops reimbursement-claims` with a date and optional claimIds or payer to review the close. The register measures economic cost separately from the underlying cash category postings. A split allocation on the purchase and matching refund allocations on the credits preserve the category history.
+
+The operation accepts imported ordinary checking transactions, including reviewed CSV and OFX. One expense can back one active claim. Explicitly allocate each reimbursement credit up to its posted amount across claims. Apply merchant refunds to the household's or the payer's share according to the actual agreement: review the purchase and revised claim, and include only credits that settle the payer's obligation. Automated matching, tax treatment and future receipt dates are outside this register. A changed bank posting marks its claims for review. Inspect the current bank evidence and resave using the claim revision, or void an erroneous claim by passing `void: true` and the saved claim with its current revision. A voided claim leaves the actual cash postings in place. A register's `reviewedOutstanding` excludes unresolved claims.
+
+Run `python3 examples/reimbursement-claims.py ./planfi` for both settlements, the dated Invest selection and the original receipt replay.
+
 To compare a grocery cap with purchases and refunds while tracking cash separately, [review a monthly category spending target](operations.md#compare-monthly-spending-with-a-category-target).
