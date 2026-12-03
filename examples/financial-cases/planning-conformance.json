@@ -9562,6 +9562,211 @@
           }
         }
       ]
+    },
+    {
+      "id": "dated-brokerage-rebalance",
+      "kind": "statute",
+      "edition": "2026 regular federal income tax, ordinary purchased US listed stock",
+      "scope": "United States taxable brokerage; single filer, no other capital gains, losses or surtaxes.",
+      "authority": [
+        "https://www.irs.gov/taxtopics/tc409",
+        "https://www.irs.gov/publications/p550#en_US_2025_publink100010543",
+        "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf"
+      ],
+      "assumptions": "The dated statements retain an earlier short label. Both hold ten shares bought March 3, 2025 for $800, now worth $1,000, and $20 settled USD. Liquidate ordinary stock into bonds. The stock sale ignores adjustments, commissions and state tax.",
+      "units": "2026 USD to cents; no fractional-cent amounts in these cases.",
+      "derivation": "Counting begins the day after purchase and ends on sale. Through March 3, 2026 the holding period is one year. At $100,000 other taxable income the $200 gain is taxed at 22%, or $44. From March 4 the gain is long term, taxed at 15%, or $30. At $30,000 other taxable income the rates are 12% and 0%; reallocating USD cash realizes zero gain.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "anniversary",
+              "name": "anniversary",
+              "institution": "Example",
+              "owners": [
+                "Alder"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-03",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1020.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled USD",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "20.00"
+                  }
+                },
+                {
+                  "name": "Ordinary stock",
+                  "assetClass": "us_equity",
+                  "symbol": "EX",
+                  "term": "short",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "800.00"
+                  },
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "ordinary",
+                    "acquired": "2025-03-03",
+                    "shares": 10
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "following",
+              "name": "following",
+              "institution": "Example",
+              "owners": [
+                "Alder"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-04",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1020.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled USD",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "20.00"
+                  }
+                },
+                {
+                  "name": "Ordinary stock",
+                  "assetClass": "us_equity",
+                  "symbol": "EX",
+                  "term": "short",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "800.00"
+                  },
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "ordinary",
+                    "acquired": "2025-03-03",
+                    "shares": 10
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "rebalance-with-accounts"
+      ],
+      "input": {
+        "accountIds": [
+          "anniversary"
+        ],
+        "filingStatus": "single",
+        "ordinaryTaxableIncome": {
+          "currency": "USD",
+          "amount": "100000.00"
+        },
+        "taxYear": 2026,
+        "targets": [
+          {
+            "assetClass": "bonds",
+            "targetPct": 1
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "anniversary",
+          "changes": {
+            "/accountIds/0": "anniversary",
+            "/ordinaryTaxableIncome/amount": "100000.00"
+          },
+          "reference": {
+            "term": "short",
+            "gain": 200,
+            "taxableIncome": 100000
+          },
+          "expected": {
+            "/sources/0/account/holdings/1/term": "short",
+            "/proposal/estimatedTax/amount": "44.00"
+          }
+        },
+        {
+          "id": "day-after",
+          "changes": {
+            "/accountIds/0": "following",
+            "/ordinaryTaxableIncome/amount": "100000.00"
+          },
+          "reference": {
+            "term": "long",
+            "gain": 200,
+            "taxableIncome": 100000
+          },
+          "expected": {
+            "/sources/0/account/holdings/1/term": "long",
+            "/proposal/estimatedTax/amount": "30.00"
+          }
+        },
+        {
+          "id": "lower-income-anniversary",
+          "changes": {
+            "/accountIds/0": "anniversary",
+            "/ordinaryTaxableIncome/amount": "30000.00"
+          },
+          "reference": {
+            "term": "short",
+            "gain": 200,
+            "taxableIncome": 30000
+          },
+          "expected": {
+            "/sources/0/account/holdings/1/term": "short",
+            "/proposal/estimatedTax/amount": "24.00"
+          }
+        },
+        {
+          "id": "lower-income-day-after",
+          "changes": {
+            "/accountIds/0": "following",
+            "/ordinaryTaxableIncome/amount": "30000.00"
+          },
+          "reference": {
+            "term": "long",
+            "gain": 200,
+            "taxableIncome": 30000
+          },
+          "expected": {
+            "/sources/0/account/holdings/1/term": "long",
+            "/proposal/estimatedTax/amount": "0.00"
+          }
+        }
+      ]
     }
   ]
 }

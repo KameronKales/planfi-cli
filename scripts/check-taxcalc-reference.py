@@ -162,11 +162,39 @@ def check_roth_earnings_tax(group):
         print(f"PASS {case['id']}: Roth earnings regular tax {with_earnings-base:.2f}, additional {additional:.2f}")
 
 
+def check_dated_brokerage_rebalance(group):
+    """Compare taxable brokerage sale estimates after the ordinary standard deduction."""
+    units = []
+    for case in group["cases"]:
+        ref = case["reference"]
+        pension = ref["taxableIncome"] + 16100  # 2026 single, under 65
+        for gain in (0, ref["gain"]):
+            units.append(dict(RECID=len(units)+1, MARS=1, XTOT=1, age_head=50,
+                              e01500=pension, e01700=pension,
+                              p22250=gain if ref["term"] == "short" else 0,
+                              p23250=gain if ref["term"] == "long" else 0))
+    records = Records(data=pd.DataFrame(units), start_year=2026, gfactors=None,
+                      weights=None, adjust_ratios=None)
+    model = Calculator(policy=Policy(), records=records)
+    model.advance_to_year(2026)
+    model.calc_all()
+    tax = model.array("iitax")
+    taxable = model.array("c04800")
+    for i, case in enumerate(group["cases"]):
+        before = 2*i
+        difference = round(tax[before+1] - tax[before], 2)
+        expected = float(case["expected"]["/proposal/estimatedTax/amount"])
+        if taxable[before] != case["reference"]["taxableIncome"] or difference != expected:
+            raise ValueError(f"{case['id']}: taxable={taxable[before]}, incremental tax={difference}, expected={expected}")
+        print(f"PASS brokerage {case['id']}: taxable income {taxable[before]:.2f}, incremental iitax {difference:.2f}")
+
+
 def main():
     if version("taxcalc") != "6.8.5":
         raise SystemExit("Install taxcalc==6.8.5 to reproduce this reference edition")
     suite = Path(__file__).resolve().parents[1] / "examples/financial-cases/planning-conformance.json"
     groups = {g["id"]: g for g in json.loads(suite.read_text())["groups"]}
+    check_dated_brokerage_rebalance(groups["dated-brokerage-rebalance"])
     check_household_ss(groups["household-taxable-social-security"])
     check_roth_earnings_tax(groups["early-roth-contributions"])
     check_earnings_test_tax(groups["retirement-earnings-test"])

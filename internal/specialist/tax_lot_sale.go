@@ -14,6 +14,15 @@ func validateDatedLotSale(input value, day string) {
 	}
 }
 
+// HoldingTerm classifies an ordinary purchased security using validated ISO
+// purchase and disposition trade dates under the federal calendar-year rule.
+func HoldingTerm(acquired, sold string) string {
+	if longTermLot(acquired, sold) {
+		return "long"
+	}
+	return "short"
+}
+
 func longTermLot(acquired, sold string) bool {
 	purchase, _ := time.Parse(time.DateOnly, acquired) // validated before lot selection
 	anniversary := purchase.AddDate(1, 0, 0)

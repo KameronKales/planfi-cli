@@ -174,7 +174,7 @@ func TestBrokerageSplitAcrossStores(t *testing.T) {
 			initial.Trade.Price = usd(4000)
 			old, err := h.PostBrokerageTrade(ctx, initial)
 			check(err)
-			if !reflect.DeepEqual(old, firstBuy) {
+			if !reflect.DeepEqual(old, firstBuy) || old.Execution.Acquired != "" || old.Execution.Term != "" {
 				t.Fatal(old)
 			}
 			trade := planning.PostBrokerageTradeRequest{Account: "juniper", Revision: 5, Trade: planning.BrokerageTrade{ID: "issuer", Date: "2026-02-02", Side: "sell", Symbol: "DEMO", LotID: "buy-2", Price: usd(2200)}}
@@ -189,7 +189,8 @@ func TestBrokerageSplitAcrossStores(t *testing.T) {
 			trade.Trade.ID = "sell"
 			sold, err := h.PostBrokerageTrade(ctx, trade)
 			check(err)
-			if sold.Revision != 6 || sold.Execution.AllocatedBasis.Cents() != 3000 || sold.Execution.RealizedGain.Cents() != 300 {
+			if sold.Revision != 6 || sold.Execution.AllocatedBasis.Cents() != 3000 || sold.Execution.RealizedGain.Cents() != 300 ||
+				sold.Execution.Acquired != "2026-01-06" || sold.Execution.Term != "short" {
 				t.Fatal(sold)
 			}
 			reverse := q

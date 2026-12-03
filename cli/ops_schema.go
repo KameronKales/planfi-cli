@@ -72,7 +72,7 @@ var operationDefinitions = []operationDefinition{
 	operation[investmentAccountLookup, []planning.InvestmentAccountDetail]("investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"),
 	operation[planning.PostBrokerageSplitRequest, planning.InvestmentAccountDetail]("post-brokerage-split", "Apply a same-security split to all open lots in a taxable brokerage.", "write"),
 	operation[planning.PostBrokerageDividendRequest, planning.InvestmentAccountDetail]("post-brokerage-dividend", "Post a USD dividend and optional linked same-day reinvestment.", "write"),
-	operation[planning.PostBrokerageTradeRequest, planning.InvestmentAccountDetail]("post-brokerage-trade", "Post a settled US equity purchase or specific-lot sale and return its revisioned receipt.", "write"),
+	operation[planning.PostBrokerageTradeRequest, planning.InvestmentAccountDetail]("post-brokerage-trade", "Post a settled US equity purchase or specific-lot sale. A new sale receipt includes the acquisition date and holding term.", "write"),
 	operation[planning.InvestmentFlow, planning.InvestmentFlow]("save-investment-flow", "Record one actual deposit, withdrawal or owned-account transfer by stable ID.", "write"),
 	operation[planning.PortfolioPerformanceRequest, planning.PortfolioPerformanceResult]("portfolio-performance", "Measure gain, cumulative time-weighted and annualized personal returns from statements and flows.", "read"),
 	operation[planning.InventoryForecastRequest, planning.InventoryForecastResult]("forecast-with-accounts", "Preview a saved scenario with selected statements. Copy sourceVersion to expectedSourceVersion to accept the reviewed sources.", "read"),
@@ -290,6 +290,10 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "string", "enum": []string{"unknown", "ordinary", "qualified"}, "default": "unknown", "description": "Use ordinary for an entirely nonqualified payout and qualified for a confirmed qualified payout."}
 	case owner == reflect.TypeFor[planning.BrokerageSplit]() && (key == "newShares" || key == "oldShares"):
 		return schema{"type": "integer", "minimum": 1}
+	case owner == reflect.TypeFor[planning.BrokerageExecution]() && key == "term":
+		return schema{"type": "string", "enum": []string{"short", "long"}, "description": "Holding period for a newly recorded ordinary specific-lot sale."}
+	case owner == reflect.TypeFor[planning.BrokerageExecution]() && key == "acquired":
+		return schema{"type": "string", "format": "date", "description": "Purchase trade date of the disposed lot."}
 	case owner == reflect.TypeFor[planning.BrokerageSplit]() && key == "date":
 		return schema{"type": "string", "format": "date"}
 	case key == "shares" && (owner == reflect.TypeFor[planning.BrokerageTrade]() || owner == reflect.TypeFor[planning.BrokerageLot]() || owner == reflect.TypeFor[planning.BrokerageReinvestment]()):

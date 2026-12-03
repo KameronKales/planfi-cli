@@ -11,6 +11,7 @@ import (
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
 // BrokerageLot identifies the remaining shares of a specific purchase.
@@ -49,6 +50,10 @@ type BrokerageExecution struct {
 	CashChange     USD            `json:"cashChange"`
 	AllocatedBasis USD            `json:"allocatedBasis"`
 	RealizedGain   USD            `json:"realizedGain"`
+	// Acquired and Term describe a newly recorded ordinary specific-lot sale.
+	// Purchases and historical receipts predating these fields omit both.
+	Acquired string `json:"acquired,omitempty"`
+	Term     string `json:"term,omitempty"`
 }
 
 // Brokerage activity snapshots share the existing account/valuation transaction and backup
@@ -215,6 +220,8 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 		if e.CashChange.cents < 0 {
 			return current, errors.New("commission exceeds gross sale proceeds")
 		}
+		e.Acquired = h.Lot.Acquired
+		e.Term = specialist.HoldingTerm(e.Acquired, t.Date)
 		e.AllocatedBasis = soldBasis(*h.CostBasis, t.Quantity(), h.Lot.Quantity())
 		e.RealizedGain = USDFromCents(e.CashChange.cents - e.AllocatedBasis.cents)
 		h.CostBasis = &USD{h.CostBasis.cents - e.AllocatedBasis.cents}
@@ -232,7 +239,6 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 	a.Holdings[pos.cash].Value = cash
 	a.Holdings = slices.DeleteFunc(a.Holdings, func(h InvestmentHolding) bool { return h.Lot != nil && h.Lot.Quantity() == (ShareQuantity{}) })
 	var total USD
-	updateLotTerms(a.Holdings, t.Date)
 	for i := range a.Holdings {
 		h := &a.Holdings[i]
 		if h.Lot != nil && h.Symbol == t.Symbol {
@@ -251,21 +257,6 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 	d, err := investmentDetail(a, current.Revision+1)
 	d.Execution = &e
 	return d, err
-}
-
-func updateLotTerms(holdings []InvestmentHolding, date string) {
-	asOf, _ := performanceDate(date)
-	for i := range holdings {
-		h := &holdings[i]
-		if h.Lot == nil {
-			continue
-		}
-		acquired, _ := performanceDate(h.Lot.Acquired)
-		h.Term = "short"
-		if acquired.Before(asOf.AddDate(-1, 0, 0)) {
-			h.Term = "long"
-		}
-	}
 }
 
 func (d InvestmentAccountDetail) isBrokerageActivity() bool {

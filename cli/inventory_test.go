@@ -135,6 +135,13 @@ func TestPostTradeFromObservedOpeningLot(t *testing.T) {
 	if receipt["realizedGain"].(map[string]any)["amount"] != "17.00" || receipt["allocatedBasis"].(map[string]any)["amount"] != "101.00" {
 		t.Fatal(receipt)
 	}
+	if receipt["acquired"] != "2026-01-05" || receipt["term"] != "short" {
+		t.Fatal(receipt)
+	}
+	var display bytes.Buffer
+	if err := cfg.Run(t.Context(), []string{"invest", "-db", db, "accounts", "show", "juniper"}, nil, &display); err != nil || !strings.Contains(display.String(), "short-term, acquired 2026-01-05") {
+		t.Fatal(display.String(), err)
+	}
 	// A copied household retains the original receipt and accepts a retry without reposting.
 	copyPath := filepath.Join(t.TempDir(), "copy.sqlite")
 	mustCommand(t, cfg, db, "", "data", "copy", copyPath)

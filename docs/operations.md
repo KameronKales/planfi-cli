@@ -478,3 +478,7 @@ Run `planfi --json ops forecast examples/roth-conversion-recapture.json` to insp
 ### Same-security stock splits
 
 Submit `{"account":"juniper","revision":3,"split":{"id":"issuer-split","date":"2026-01-15","symbol":"DEMO","newShares":2,"oldShares":1}}` to `post-brokerage-split`. The result contains one account revision and a `split.lots` array of original lot IDs and exact before/after quantities. The receipt records the ratio in lowest terms. Split, trade and dividend IDs share the same account-scoped namespace. See the two [worked stock-split statements](invest.md#stock-splits-in-a-brokerage-account).
+
+### Holding periods in saved taxable brokerages
+
+`save-investment-account` and `rebalance-with-accounts` derive a tracked ordinary purchase lot's `term` from `lot.acquired` and the dated statement. In `post-brokerage-trade`, a new sale returns the original purchase trade date as `execution.acquired` and the sale-date holding period as `execution.term` (`short` or `long`). Read both fields from `BrokerageExecution` in Go. Buys and historical sale receipts recorded by earlier clients omit the two fields. Retrying an old trade preserves its original receipt. Statement-only securities use the supplied holding term. Plain settled USD needs only its value and asset class. Run `python3 examples/run-brokerage-holding-period.py ./planfi` for the dated sale and estimated-tax responses.

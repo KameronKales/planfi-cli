@@ -359,3 +359,8 @@ with tempfile.TemporaryDirectory() as directory:
                                  cents=int(Decimal(cash) * 100)))
     assert observations == json.loads((here / "actual/reviewed-csv-observed.json").read_text())
     print("PASS Actual Budget 26.12.0: original no-ID CSVs, two distinct purchases, refund on an overlapping export")
+
+    dated_sales = runpy.run_path(str(examples / "run-brokerage-holding-period.py"))["exercise"](binary, directory)
+    observed = [(row["term"], row["gain"], row["estimatedTax"]) for row in dated_sales]
+    assert observed == [("short", "200.00", "44.00"), ("long", "200.00", "30.00")]
+    print("PASS dated brokerage sales: $44 short-term and $30 long-term tax, matched to PSL Tax-Calculator 6.8.5")

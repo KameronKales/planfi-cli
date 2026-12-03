@@ -199,7 +199,7 @@ func TestDividendAcrossStores(t *testing.T) {
 			sale := planning.PostBrokerageTradeRequest{Account: "cash", Revision: 5, Trade: planning.BrokerageTrade{ID: "sold-reinvestment", Date: through, Side: "sell", Symbol: "DEMO", LotID: "second", Shares: 1, Price: usd(5000)}}
 			fill, err := h.PostBrokerageTrade(ctx, sale)
 			check(err)
-			if fill.Execution.RealizedGain.Cents() != 900 {
+			if fill.Execution.RealizedGain.Cents() != 900 || fill.Execution.Acquired != through || fill.Execution.Term != "short" {
 				t.Fatal(fill)
 			}
 			statement := fixture.Cash.Statement
