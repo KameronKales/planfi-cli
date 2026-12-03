@@ -2,6 +2,10 @@
 
 A Go app can call the `planning` package in process. Any app that can launch a binary can send the same inputs and receive the same result types with `planfi --json ops`. Both run on the local machine. A standalone forecast needs only a plan. A saved forecast, monthly budget or dated review uses your selected household store. Choose SQLite or PostgreSQL with `planning.Open`, or inject a custom implementation with `planning.WithStore`. [Store selection and adapter contract](storage.md)
 
+## Simulate retirement spending
+
+Use `planfi --json ops simulate-spending-paths examples/retirement-sampling-months.json` to sample joint stock/bond observations and see the unpaid spending for each path. The [sampling guide](retirement-sampling.md) covers monthly draws, moving blocks, data provenance and the Go entry point.
+
 ## Discover the application operations
 
 Run `planfi --json ops list` (also available as `planfi --json ops catalog` on older builds) to list the operations that read JSON from stdin. Each entry includes a name, description and `householdAccess` value. `none` runs without storage, `read` reads a selected household, and `write` can commit a change. `use-budget-cash` reports `action-dependent` because inspection reads and link, copy or unlink can write.

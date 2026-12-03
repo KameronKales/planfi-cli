@@ -18259,6 +18259,143 @@
           }
         }
       ]
+    },
+    {
+      "id": "seeded-retirement-spending",
+      "kind": "model_assumption",
+      "edition": "December 2026, PCG-DXSM moving blocks v1",
+      "authority": [
+        "Household-selected stress history and month-end cash needs.",
+        "https://github.com/mdlacasse/Owl/blob/main/src/owlplanner/rate_models/historical_bootstrap.md"
+      ],
+      "scope": "Monthly real synthetic stock/bond pairs; standalone withdrawal schedules.",
+      "units": "Real USD and monthly real decimal total returns.",
+      "assumptions": "Returns are paired, equally weighted, sampled with replacement. Withdrawals follow growth; a zero closing balance after paying a bill counts as funded.",
+      "derivation": "Four seed-47 IID draws are LL/LH/HL/HH. With $200 opening and $90 due twice, their shortfalls are $34/$2.50/$0/$0. A two-month block can only draw LH. A 50:50 allocation has zero return each month, leaving $20 for every path.",
+      "command": [
+        "ops",
+        "simulate-spending-paths"
+      ],
+      "input": {
+        "startingBalance": {
+          "currency": "USD",
+          "amount": "200.00"
+        },
+        "withdrawals": [
+          {
+            "currency": "USD",
+            "amount": "90.00"
+          },
+          {
+            "currency": "USD",
+            "amount": "90.00"
+          }
+        ],
+        "seed": 47,
+        "pathCount": 4,
+        "history": {
+          "source": "Synthetic paired months",
+          "firstMonth": "2000-01",
+          "equityReturns": [
+            -0.2,
+            0.25
+          ],
+          "bondReturns": [
+            0.2,
+            -0.25
+          ]
+        }
+      },
+      "cases": [
+        {
+          "id": "iid",
+          "changes": {},
+          "expected": {
+            "/draws/0/blockStartMonths": [
+              "2000-01",
+              "2000-01"
+            ],
+            "/assessment/distinctReturnSequences": 4,
+            "/assessment/fundedCount": 2,
+            "/assessment/meanUnpaidAll/amount": "9.13",
+            "/assessment/worstUnpaid/amount": "34.00"
+          }
+        },
+        {
+          "id": "another-seed",
+          "changes": {
+            "/seed": 0
+          },
+          "expected": {
+            "/assessment/fundedCount": 3,
+            "/assessment/worstUnpaid/amount": "2.50"
+          }
+        },
+        {
+          "id": "moving-block",
+          "changes": {
+            "/blockMonths": 2
+          },
+          "expected": {
+            "/assessment/fundedCount": 0,
+            "/assessment/distinctReturnSequences": 1,
+            "/assessment/meanUnpaidAll/amount": "2.50",
+            "/assessment/worstUnpaid/amount": "2.50"
+          }
+        },
+        {
+          "id": "paired-hedge",
+          "changes": {
+            "/equityAllocation": 0.5
+          },
+          "expected": {
+            "/assessment/fundedCount": 4,
+            "/assessment/outcomes/0/endingBalance/amount": "20.00",
+            "/assessment/worstUnpaid/amount": "0.00"
+          }
+        },
+        {
+          "id": "last-cent",
+          "changes": {
+            "/startingBalance": {
+              "currency": "USD",
+              "amount": "179.99"
+            },
+            "/equityAllocation": 0.5
+          },
+          "expected": {
+            "/assessment/fundedCount": 0,
+            "/assessment/meanUnpaidAll/amount": "0.01"
+          }
+        },
+        {
+          "id": "truncated-final-block",
+          "changes": {
+            "/blockMonths": 2,
+            "/withdrawals": [
+              {
+                "currency": "USD",
+                "amount": "90.00"
+              },
+              {
+                "currency": "USD",
+                "amount": "90.00"
+              },
+              {
+                "currency": "USD",
+                "amount": "1.00"
+              }
+            ]
+          },
+          "expected": {
+            "/draws/0/blockStartMonths": [
+              "2000-01",
+              "2000-01"
+            ],
+            "/assessment/outcomes/0/totalUnpaid/amount": "3.50"
+          }
+        }
+      ]
     }
   ]
 }

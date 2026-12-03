@@ -124,3 +124,5 @@ __pycache__/
 !/examples/spending-return-paths.json
 !/examples/benchmarks/owl/explicit-paths-observed.json
 !examples/benchmarks/numpyfinancial/529-growth-observed.json
+!examples/retirement-sampling-months.json
+!examples/retirement-sampling-blocks.json

@@ -98,6 +98,7 @@ docs/integration.md
 docs/invest.md
 docs/market-data.md
 docs/operations.md
+docs/retirement-sampling.md
 docs/releases.md
 docs/review.md
 docs/scenario-guide.md
@@ -195,6 +196,8 @@ examples/investment-target.json
 examples/one-year-stock-loss.json
 examples/plan.go
 examples/plan.json
+examples/retirement-sampling-months.json
+examples/retirement-sampling-blocks.json
 examples/quotes.json
 examples/rentals.json
 examples/retirement-account-lifecycle.json
@@ -647,8 +650,11 @@ cmd/planfi/portfolio_benchmark_test.go
 examples/benchmarks/portfolio-performance/PortfolioBenchmarkPeer.java
 examples/benchmarks/portfolio-performance/observed.jsonl
 planning/path_severity.go
+planning/seeded_paths.go
+planning/seeded_paths_test.go
 planning/path_severity_test.go
 cmd/planfi/path_severity_test.go
+cmd/planfi/seeded_paths_test.go
 examples/spending-return-paths.json
 examples/run-spending-paths.py
 examples/benchmarks/explicit-path-losses.py
