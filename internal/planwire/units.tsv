@@ -926,3 +926,8 @@ householdRmd.rothContributionBasis[].remainingRegularContributions	usd
 householdRmd.rothContributionBasis[].conversionLayers[].year	number
 householdRmd.rothContributionBasis[].conversionLayers[].remainingTaxable	usd
 householdRmd.rothContributionBasis[].conversionLayers[].remainingNontaxable	usd
+householdRmd.rothContributionBasis[].exceptions[].year	number
+householdRmd.rothContributionBasis[].exceptions[].month	number
+householdRmd.rothContributionBasis[].exceptions[].qualifiedAmount	usd
+householdRmd.rothContributionBasis[].exceptions[].priorEventDistributions	usd
+householdRmd.rothContributionBasis[].priorFirstHomeDistributions	usd

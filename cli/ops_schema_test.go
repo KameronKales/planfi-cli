@@ -73,6 +73,11 @@ func TestOperationContracts(t *testing.T) {
 	plan := example["plan"]
 	run("forecast", plan)
 	run("forecast", example)
+	exceptionFile, err := os.ReadFile("../examples/roth-exception-home-seasoned.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("forecast", decode(exceptionFile))
 	v := run("validate-forecast", example).(object)
 	if notes, ok := v["notes"].([]any); !ok || len(notes) != 0 {
 		t.Fatal(v)

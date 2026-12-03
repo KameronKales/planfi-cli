@@ -78,6 +78,9 @@ func (r *iraMonth) drawOrdered(need float64, order []orderedSource, accounts []i
 		// distributions, including conversions and benefits in the same month.
 		pool := pools[source.owner]
 		elected := source.kind != "traditional" && pool != nil
+		if elected {
+			pool.beginExceptionYear(r.calendarYear)
+		}
 		price := func(cents int) (gross, ordinary, net float64, roth rothDrawTax) {
 			gross = float64(cents) / 100
 			taxable := 0.
@@ -85,7 +88,7 @@ func (r *iraMonth) drawOrdered(need float64, order []orderedSource, accounts []i
 				taxable = gross
 			}
 			if elected {
-				roth = pool.split(gross, r.calendarYear, month)
+				roth = pool.split(gross, r.calendarYear, month, source.id, balance)
 				taxable = roth.taxable
 			}
 			if taxable > 0 {
@@ -110,6 +113,7 @@ func (r *iraMonth) drawOrdered(need float64, order []orderedSource, accounts []i
 		if elected {
 			draw.kind = "rothIRA"
 			draw.rothTaxation = &details
+			pool.commitExceptions(details)
 			pool.remaining = details.remaining
 			pool.penaltyBaseCents, pool.penaltyYear = details.penaltyBaseCents, r.calendarYear
 			for i, used := range details.layers {
@@ -190,6 +194,7 @@ func (r iraMonth) writeOrderedForecast(row *object, period []iraMonth) {
 			if len(layers.items) > 0 {
 				set(taxation, "conversionLayers", layers)
 			}
+			r.writeRothExceptions(taxation, period, i)
 			set(item, "rothTaxation", taxation)
 		}
 		details.items = append(details.items, item)

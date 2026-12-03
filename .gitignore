@@ -102,3 +102,5 @@ __pycache__/
 !/examples/benchmarks/gnucash/splits-observed.json
 !/examples/benchmarks/gnucash/interest-observed.json
 !examples/benchmarks/actual/reviewed-csv-observed.json
+!examples/roth-exception-*.json
+!examples/benchmarks/retiregolden/roth-exceptions-observed.json

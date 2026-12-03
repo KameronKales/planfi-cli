@@ -1051,8 +1051,8 @@
 {"kind":"object","fields":[["year",935],["earnerIndex",20],["birthDate",114],["benefitBasis",1044],["claimStatus",1045],["earningsSource",1046],["monthlyCountableEarnings",1048],["monthlyWork",1061],["reductionFactorAdjustment",1063]]},
 {"kind":"optional","inner":1049},
 {"kind":"enum","values":["regular_contributions_and_earnings_only","regular_contributions_conversions_and_earnings"]},
-{"kind":"enum","values":["none"]},
-{"kind":"object","fields":[["ownerId",114],["remainingRegularContributions",12],["basisHistory",1051],["penaltyException",1052],["conversionLayers",1058]]},
+{"kind":"enum","values":["none","documented"]},
+{"kind":"object","fields":[["ownerId",114],["remainingRegularContributions",12],["basisHistory",1051],["penaltyException",1052],["conversionLayers",1058],["exceptions",1067],["priorFirstHomeDistributions",31]]},
 {"kind":"array","inner":1053},
 {"kind":"optional","inner":1054},
 {"kind":"object","fields":[["year",934],["remainingTaxable",12],["remainingNontaxable",12]]},
@@ -1062,5 +1062,8 @@
 {"kind":"array","inner":1059},
 {"kind":"optional","inner":1060},
 {"kind":"object","fields":[["primaryInsuranceAmount",0],["priorCreditingMonths",20],["post2026CreditingMonths",20]]},
-{"kind":"optional","inner":1062}
-]}
+{"kind":"optional","inner":1062},
+{"kind":"enum","values":["02","03","05","07","08","09","10","11","19","20","22","23"]},
+{"kind":"object","fields":[["code",1064],["year",935],["month",966],["qualifiedAmount",0],["accountId",943],["eventDate",943],["eventId",943],["priorEventDistributions",31]]},
+{"kind":"array","inner":1065},
+{"kind":"optional","inner":1066}]}

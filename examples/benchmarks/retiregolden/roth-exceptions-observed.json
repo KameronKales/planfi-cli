@@ -1,0 +1,20 @@
+{
+  "revision": "2e0955c0ec77d6df743cd5262bd1e23251f36308",
+  "observed": [
+    {
+      "sample": "education",
+      "taxableEarnings": 6000,
+      "additionalTax": 600
+    },
+    {
+      "sample": "home-seasoned",
+      "taxableEarnings": 6000,
+      "additionalTax": 600
+    },
+    {
+      "sample": "home-unseasoned",
+      "taxableEarnings": 6000,
+      "additionalTax": 600
+    }
+  ]
+}

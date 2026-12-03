@@ -500,3 +500,11 @@ examples/benchmarks/gnucash/stock-splits.py
 examples/benchmarks/gnucash/interest-observed.json
 examples/benchmarks/gnucash/sweep-interest.py
 examples/benchmarks/gnucash/splits-observed.json
+cmd/planfi/roth_distribution_exceptions_test.go
+internal/specialist/roth_exceptions.go
+internal/validation/roth_exceptions.go
+examples/roth-exception-education.json
+examples/roth-exception-home-seasoned.json
+examples/roth-exception-home-unseasoned.json
+examples/benchmarks/retiregolden/roth-exceptions.mjs
+examples/benchmarks/retiregolden/roth-exceptions-observed.json

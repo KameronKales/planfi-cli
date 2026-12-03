@@ -1432,7 +1432,8 @@ const (
 type HouseholdRMDRothContributionBasisPenaltyExceptionKind string
 
 const (
-	HouseholdRMDRothContributionBasisPenaltyExceptionKindNone HouseholdRMDRothContributionBasisPenaltyExceptionKind = "none"
+	HouseholdRMDRothContributionBasisPenaltyExceptionKindNone       HouseholdRMDRothContributionBasisPenaltyExceptionKind = "none"
+	HouseholdRMDRothContributionBasisPenaltyExceptionKindDocumented HouseholdRMDRothContributionBasisPenaltyExceptionKind = "documented"
 )
 
 type HouseholdRothConversion struct {
@@ -2146,7 +2147,37 @@ type RothContributionBasisElection struct {
 	BasisHistory                  HouseholdRMDRothContributionBasisBasisHistoryKind     `json:"basisHistory"`
 	PenaltyException              HouseholdRMDRothContributionBasisPenaltyExceptionKind `json:"penaltyException"`
 	ConversionLayers              []OpeningRothConversion                               `json:"conversionLayers,omitzero"`
+	Exceptions                    []RothDistributionException                           `json:"exceptions,omitzero"`
+	PriorFirstHomeDistributions   *USD                                                  `json:"priorFirstHomeDistributions,omitempty"`
 }
+
+type RothDistributionException struct {
+	Code                    RothExceptionCode `json:"code"`
+	Year                    Integer           `json:"year"`
+	Month                   Integer           `json:"month"`
+	QualifiedAmount         USD               `json:"qualifiedAmount"`
+	AccountID               *string           `json:"accountId,omitempty"`
+	EventDate               *string           `json:"eventDate,omitempty"`
+	EventID                 *string           `json:"eventId,omitempty"`
+	PriorEventDistributions *USD              `json:"priorEventDistributions,omitempty"`
+}
+
+type RothExceptionCode string
+
+const (
+	RothExceptionCode02 RothExceptionCode = "02"
+	RothExceptionCode03 RothExceptionCode = "03"
+	RothExceptionCode05 RothExceptionCode = "05"
+	RothExceptionCode07 RothExceptionCode = "07"
+	RothExceptionCode08 RothExceptionCode = "08"
+	RothExceptionCode09 RothExceptionCode = "09"
+	RothExceptionCode10 RothExceptionCode = "10"
+	RothExceptionCode11 RothExceptionCode = "11"
+	RothExceptionCode19 RothExceptionCode = "19"
+	RothExceptionCode20 RothExceptionCode = "20"
+	RothExceptionCode22 RothExceptionCode = "22"
+	RothExceptionCode23 RothExceptionCode = "23"
+)
 
 type STRTaxLoophole struct {
 	AverageStayNights                  float64       `json:"averageStayNights"`

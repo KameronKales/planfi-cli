@@ -127,3 +127,7 @@ Actual Budget 26.12.0's native `getScheduleDates` expands a monthly last-day rec
 ### Credited brokerage cash interest
 
 Run `/usr/bin/python3 examples/benchmarks/gnucash/sweep-interest.py` with GnuCash 5.10 Python bindings to regenerate `gnucash/interest-observed.json`. Separate, balanced entries debit the cash account and credit the owner's equity or bank interest income. A $4.17 owner deposit on $1,000 and $4.17 bank interest close at the same $1,004.17, yet only interest produces investment gain. A $20 contribution plus $4.17 interest yields $1,024.17. The offline verifier posts each case through PlanFi and compares all four balances. [Portfolio Performance interest](https://help.portfolio-performance.info/en/reference/transaction/interest/) · [IRS Topic 403](https://www.irs.gov/taxtopics/tc403)
+
+### Partial early Roth IRA exceptions
+
+The pinned RetireGolden engine (2e0955c0, `rothBasis.ts`) prices $6,000 of all-earnings early withdrawals at $600 additional tax; its API has no qualified-expense input. Reproduce its unchanged control with `RETIREGOLDEN_ROTH=/path/to/bundled-rothBasis.mjs node examples/benchmarks/retiregolden/roth-exceptions.mjs`. Public forecasts match that control with no election. With $4,000 of documented education or first-home relief they charge $200 additional tax. A seasoned home also reduces taxable earnings to $2,000. The federal reference job prices those earnings independently in Tax-Calculator. Exception eligibility and character come from Forms 5329 and 8606, recorded in the decision bench.

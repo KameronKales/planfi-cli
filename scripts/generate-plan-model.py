@@ -61,6 +61,7 @@ path_names = {
     "householdRmd.rothAccounts[]": "HouseholdRothIRA",
     "householdRmd.conversions[]": "HouseholdRothConversion",
     "householdRmd.accounts[].contributions[]": "RetirementContributionSchedule",
+    "householdRmd.rothContributionBasis[].exceptions[]": "RothDistributionException",
     "householdRmd.rothContributionBasis[].conversionLayers[]": "OpeningRothConversion",
     "householdRmd.rothContributionBasis[]": "RothContributionBasisElection",
     "householdRmd.withdrawalOrder[]": "RetirementWithdrawalSource",
@@ -133,7 +134,7 @@ def data_type(index, path):
     if kind == "enum":
         if index not in types:
             fallback = enum_field_names.get(path.rsplit(".", 1)[-1], pathname(path) + "Kind")
-            name = enum_names.get(index, fallback)
+            name = enum_names.get(index, "RothExceptionCode" if path == "householdRmd.rothContributionBasis[].exceptions[].code" else fallback)
             types[index] = name
             entries = [f'{name}{ident(v)} {name} = {json.dumps(v)}' for v in n["values"]]
             decls[name] = f"type {name} string\n\nconst (\n" + "\n".join(entries) + "\n)"
