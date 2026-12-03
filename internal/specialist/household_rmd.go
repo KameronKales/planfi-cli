@@ -169,7 +169,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 		draw := orderedDraw{orderedSource: source}
 		if pool := pools[source.owner]; source.kind != "traditional" && pool != nil {
 			draw.kind = "rothIRA"
-			opening := pool.split(0, firstYear, 1)
+			opening := pool.split(0, firstYear, 1, "", 0)
 			draw.rothTaxation = &opening
 		}
 		rows[0].ordered = append(rows[0].ordered, draw)
@@ -260,6 +260,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 		inflationFactor := math.Pow(1+inflation, float64(yearIndex))
 		if month == 1 {
 			for owner, pool := range pools {
+				pool.beginExceptionYear(year)
 				pool.unposted, pool.hasPosted = 0, false
 				if projection != nil && pool.layered {
 					pool.unposted = float64(projection.annual[rothOwnerYear{owner, year}]) / 100
@@ -658,6 +659,9 @@ func (r iraMonth) writeForecast(row *object, period []iraMonth) {
 		set(numeric, "incomeRefund", quotedCents(refund))
 		set(numeric, "incomeTaxUnpaid", r.income.unpaid)
 		if r.ss.elected {
+			if r.ss.adjustment != nil {
+				r.ss.adjustment.write(row, r.ss.monthIndex)
+			}
 			if r.ss.work != nil {
 				r.ss.work.write(row, period)
 			}

@@ -327,3 +327,158 @@ func TestInitialGraceValidation(t *testing.T) {
 		}
 	}
 }
+
+func fraAdjustmentPlan(t *testing.T) planning.Plan {
+	t.Helper()
+	data, err := os.ReadFile("../../examples/social-security-fra-adjustment.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request struct{ Plan planning.Plan }
+	if err = json.Unmarshal(data, &request); err != nil {
+		t.Fatal(err)
+	}
+	return request.Plan
+}
+
+func TestReductionFactorPublicForecast(t *testing.T) {
+	for _, tc := range []struct{ janAdjustment, credits, feb, award int64 }{
+		{-438300, 0, 146000, 146000}, {-438000, 1, 146000, 147000}, {-300, 1, 146000, 147000}, {0, 2, 145900, 148000},
+	} {
+		p := fraAdjustmentPlan(t)
+		e := p.HouseholdRMD.RetirementEarningsTest
+		e.MonthlyCountableEarnings[0] = planning.USDFromCents(1159050 + tc.janAdjustment)
+		rows, err := planning.Forecast(t.Context(), p, 13)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, _ := json.Marshal(map[string]any{"plan": p, "months": 13})
+		var cli []planning.MonthBalance
+		if err = json.Unmarshal(operationResult(t, isolatedCLI(t), string(req), "ops", "forecast"), &cli); err != nil {
+			t.Fatal(err)
+		}
+		short, err := planning.Forecast(t.Context(), p, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, row := range rows {
+			if !row.Equal(cli[i]) || i < len(short) && !row.Equal(short[i]) {
+				t.Fatalf("month %d changed in CLI or short projection", i)
+			}
+			if i == 0 {
+				continue
+			}
+			ss := row.RMD.IncomeTax.SocialSecurity
+			a := ss.ReductionFactorAdjustment
+			if a == nil || a.Effective != (i >= 7) || a.FullRetirementMonth != "2026-07" || a.OriginalReductionMonths != 34 || int64(a.WorkCreditingMonths) != tc.credits || a.AdjustedReductionMonths != 34-int(tc.credits) || a.AdjustedMonthlyBenefit.Cents() != tc.award || int64(a.WorkCreditingMonthsToDate) != min(int64(i), tc.credits) {
+				t.Fatalf("month %d: %+v", i, a)
+			}
+			if i == 2 && ss.GrossBenefits.Cents() != tc.feb || i >= 7 && ss.GrossBenefits.Cents() != tc.award {
+				t.Fatal(i, ss)
+			}
+			if i >= 7 && i <= 12 && ss.EarningsTest.GrossEntitlement != ss.GrossBenefits {
+				t.Fatal(i, ss.EarningsTest)
+			}
+		}
+	}
+}
+
+func TestLaterReductionFactorAndOwner(t *testing.T) {
+	p := fraAdjustmentPlan(t)
+	e := p.HouseholdRMD.RetirementEarningsTest
+	e.BirthDate = "1963-01-02"
+	p.Earners[0].Age = 63
+	p.SocialSecurity[0].StartAge = 62
+	p.SocialSecurity[0].MonthlyAmount = planning.USDFromCents(126000)
+	e.ReductionFactorAdjustment.PriorCreditingMonths = 1
+	e.ReductionFactorAdjustment.Post2026CreditingMonths = 2
+	e.MonthlyCountableEarnings = make([]planning.USD, 12)
+	e.MonthlyCountableEarnings[0] = planning.USDFromCents(2700200)
+	other := p.Earners[0]
+	p.Earners = append(p.Earners, other)
+	idx := planning.Integer(1)
+	p.SocialSecurity = append(p.SocialSecurity, planning.SocialSecurity{StartAge: 62, EarnerIndex: &idx, MonthlyAmount: planning.USDFromCents(50000)})
+	rows, err := planning.Forecast(t.Context(), p, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []int{48, 49, 50} {
+		ss := rows[m].RMD.IncomeTax.SocialSecurity
+		if a := ss.ReductionFactorAdjustment; a.OriginalReductionMonths != 60 || a.AdjustedReductionMonths != 55 || a.Effective != (m >= 49) || a.AdjustedMonthlyBenefit.Cents() != 129700 {
+			t.Fatal(m, a)
+		}
+		if m == 48 && ss.GrossBenefits.Cents() != 176000 || m >= 49 && ss.GrossBenefits.Cents() != 179700 {
+			t.Fatal(m, ss)
+		}
+	}
+}
+
+func TestReductionFactorRespectsNonserviceMonths(t *testing.T) {
+	p := graceYearPlan(t)
+	e := p.HouseholdRMD.RetirementEarningsTest
+	// $1,800 PIA with 60 early months pays $1,260. Three protected months give no credit.
+	p.SocialSecurity[0].MonthlyAmount = planning.USDFromCents(126000)
+	e.ReductionFactorAdjustment = &planning.ReductionFactorAdjustmentElection{PrimaryInsuranceAmount: planning.USDFromCents(180000)}
+	rows, err := planning.Forecast(t.Context(), p, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := rows[9].RMD.IncomeTax.SocialSecurity.ReductionFactorAdjustment
+	if a.WorkCreditingMonths != 3 || a.WorkCreditingMonthsToDate != 0 || a.AdjustedMonthlyBenefit.Cents() != 128200 || rows[9].RMD.IncomeTax.SocialSecurity.GrossBenefits.Cents() != 126000 {
+		t.Fatal(a)
+	}
+}
+
+func TestReductionFactorValidation(t *testing.T) {
+	for _, tc := range []struct {
+		field string
+		edit  func(*planning.Plan)
+	}{
+		{"primaryInsuranceAmount", func(p *planning.Plan) {
+			p.HouseholdRMD.RetirementEarningsTest.ReductionFactorAdjustment.PrimaryInsuranceAmount = planning.USDFromCents(180001)
+		}},
+		{"primaryInsuranceAmount", func(p *planning.Plan) { p.SocialSecurity[0].MonthlyAmount = planning.USDFromCents(150000) }},
+		{"priorCreditingMonths", func(p *planning.Plan) {
+			p.HouseholdRMD.RetirementEarningsTest.ReductionFactorAdjustment.PriorCreditingMonths = 29
+		}},
+		{"post2026CreditingMonths", func(p *planning.Plan) {
+			p.HouseholdRMD.RetirementEarningsTest.ReductionFactorAdjustment.Post2026CreditingMonths = 1
+		}},
+	} {
+		p := fraAdjustmentPlan(t)
+		tc.edit(&p)
+		if _, err := planning.Forecast(t.Context(), p, 1); err == nil || !strings.Contains(err.Error(), tc.field) {
+			t.Fatal(tc.field, err)
+		}
+	}
+	p := fraAdjustmentPlan(t)
+	p.HouseholdRMD.RetirementEarningsTest.ReductionFactorAdjustment = nil
+	rows, err := planning.Forecast(t.Context(), p, 13)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ss := rows[13].RMD.IncomeTax.SocialSecurity
+	if ss.ReductionFactorAdjustment != nil || ss.GrossBenefits.Cents() != 146000 {
+		t.Fatal(ss)
+	}
+}
+
+func TestReductionFactorCrossesThirtySixMonthBreakpoint(t *testing.T) {
+	p := fraAdjustmentPlan(t)
+	e := p.HouseholdRMD.RetirementEarningsTest
+	p.SocialSecurity[0].StartAge = 63.75
+	p.SocialSecurity[0].MonthlyAmount = planning.USDFromCents(79600)
+	e.ReductionFactorAdjustment.PrimaryInsuranceAmount = planning.USDFromCents(100090)
+	e.MonthlyCountableEarnings = make([]planning.USD, 12)
+	for _, tc := range []struct{ earnings, credits, award int64 }{{6754800, 1, 80000}, {6755100, 2, 80600}} {
+		e.MonthlyCountableEarnings[0] = planning.USDFromCents(tc.earnings)
+		rows, err := planning.Forecast(t.Context(), p, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := rows[7].RMD.IncomeTax.SocialSecurity.ReductionFactorAdjustment
+		if a.OriginalReductionMonths != 37 || int64(a.WorkCreditingMonths) != tc.credits || a.AdjustedMonthlyBenefit.Cents() != tc.award {
+			t.Fatal(a)
+		}
+	}
+}

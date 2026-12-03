@@ -915,6 +915,9 @@ budgetExpenseSchedule.bills[].occurrences[].amount	usd
 householdRmd.accounts[].beneficiary.throughYear	number
 rmd.beneficiary.throughYear	number
 householdRmd.retirementEarningsTest.year	number
+householdRmd.retirementEarningsTest.reductionFactorAdjustment.primaryInsuranceAmount	usd
+householdRmd.retirementEarningsTest.reductionFactorAdjustment.priorCreditingMonths	number
+householdRmd.retirementEarningsTest.reductionFactorAdjustment.post2026CreditingMonths	number
 householdRmd.retirementEarningsTest.earnerIndex	number
 householdRmd.retirementEarningsTest.monthlyCountableEarnings[]	usd
 householdRmd.retirementEarningsTest.monthlyWork[].wages	usd
@@ -923,3 +926,8 @@ householdRmd.rothContributionBasis[].remainingRegularContributions	usd
 householdRmd.rothContributionBasis[].conversionLayers[].year	number
 householdRmd.rothContributionBasis[].conversionLayers[].remainingTaxable	usd
 householdRmd.rothContributionBasis[].conversionLayers[].remainingNontaxable	usd
+householdRmd.rothContributionBasis[].exceptions[].year	number
+householdRmd.rothContributionBasis[].exceptions[].month	number
+householdRmd.rothContributionBasis[].exceptions[].qualifiedAmount	usd
+householdRmd.rothContributionBasis[].exceptions[].priorEventDistributions	usd
+householdRmd.rothContributionBasis[].priorFirstHomeDistributions	usd

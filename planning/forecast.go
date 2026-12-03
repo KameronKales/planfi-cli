@@ -56,12 +56,13 @@ type RothAccountMonth struct {
 
 // SocialSecurityTaxLedger reports current-month cash and full-year tax assumptions.
 type SocialSecurityTaxLedger struct {
-	EarningsTest      *RetirementEarningsTestLedger `json:"earningsTest,omitempty"`
-	GrossBenefits     USD                           `json:"grossBenefits"`
-	Withholding       USD                           `json:"withholding"`
-	AnnualBenefits    USD                           `json:"annualBenefits"`
-	ProvisionalIncome USD                           `json:"provisionalIncome"`
-	TaxableBenefits   USD                           `json:"taxableBenefits"`
+	ReductionFactorAdjustment *ReductionFactorAdjustmentLedger `json:"reductionFactorAdjustment,omitempty"`
+	EarningsTest              *RetirementEarningsTestLedger    `json:"earningsTest,omitempty"`
+	GrossBenefits             USD                              `json:"grossBenefits"`
+	Withholding               USD                              `json:"withholding"`
+	AnnualBenefits            USD                              `json:"annualBenefits"`
+	ProvisionalIncome         USD                              `json:"provisionalIncome"`
+	TaxableBenefits           USD                              `json:"taxableBenefits"`
 }
 
 // OrdinaryIncomeTax reports the opted-in income stream. Liability is recognized
@@ -84,12 +85,26 @@ type OrdinaryIncomeTax struct {
 // RothDrawTaxation reports the regular contribution and federal tax components of a
 // named Roth IRA withdrawal. RemainingOwnerBasis is measured after this source draws.
 type RothDrawTaxation struct {
-	ConversionLayers     []RothConversionDraw `json:"conversionLayers,omitempty"`
-	RegularContributions USD                  `json:"regularContributions"`
-	TaxableEarnings      USD                  `json:"taxableEarnings"`
-	OrdinaryTax          USD                  `json:"ordinaryTax"`
-	AdditionalTax        USD                  `json:"additionalTax"`
-	RemainingOwnerBasis  USD                  `json:"remainingOwnerBasis"`
+	Exceptions            []RothExceptionApplication `json:"exceptions,omitempty"`
+	FirstHomeLifetimeUsed *USD                       `json:"firstHomeLifetimeUsed,omitempty"`
+	ConversionLayers      []RothConversionDraw       `json:"conversionLayers,omitempty"`
+	RegularContributions  USD                        `json:"regularContributions"`
+	TaxableEarnings       USD                        `json:"taxableEarnings"`
+	OrdinaryTax           USD                        `json:"ordinaryTax"`
+	AdditionalTax         USD                        `json:"additionalTax"`
+	RemainingOwnerBasis   USD                        `json:"remainingOwnerBasis"`
+}
+
+// RothExceptionApplication identifies qualified-distribution dollars separately
+// from otherwise penalized dollars covered by a documented exception.
+type RothExceptionApplication struct {
+	Code                  string `json:"code"`
+	Year                  int    `json:"year"`
+	Month                 int    `json:"month"`
+	EventID               string `json:"eventId,omitempty"`
+	QualifiedDistribution USD    `json:"qualifiedDistribution"`
+	PenaltyExempt         USD    `json:"penaltyExempt"`
+	RemainingEligible     USD    `json:"remainingEligible"`
 }
 
 // RothConversionDraw reports principal classified by its original conversion
@@ -186,6 +201,11 @@ func equalIncomeTax(a, b *OrdinaryIncomeTax) bool {
 		return x == y && xs == ys
 	}
 	s, t := *xs, *ys
+	xarf, yarf := s.ReductionFactorAdjustment, t.ReductionFactorAdjustment
+	if xarf != yarf && (xarf == nil || yarf == nil || *xarf != *yarf) {
+		return false
+	}
+	s.ReductionFactorAdjustment, t.ReductionFactorAdjustment = nil, nil
 	u, v := s.EarningsTest, t.EarningsTest
 	s.EarningsTest, t.EarningsTest = nil, nil
 	if s != t || u == nil || v == nil {
@@ -209,7 +229,7 @@ func sameSpendingDraw(a, b AccountSpendingDraw) bool {
 	if a != b || x == nil || y == nil {
 		return a == b && x == y
 	}
-	return x.RegularContributions == y.RegularContributions && x.TaxableEarnings == y.TaxableEarnings && x.OrdinaryTax == y.OrdinaryTax && x.AdditionalTax == y.AdditionalTax && x.RemainingOwnerBasis == y.RemainingOwnerBasis && slices.Equal(x.ConversionLayers, y.ConversionLayers)
+	return x.RegularContributions == y.RegularContributions && x.TaxableEarnings == y.TaxableEarnings && x.OrdinaryTax == y.OrdinaryTax && x.AdditionalTax == y.AdditionalTax && x.RemainingOwnerBasis == y.RemainingOwnerBasis && slices.Equal(x.ConversionLayers, y.ConversionLayers) && slices.Equal(x.Exceptions, y.Exceptions) && (x.FirstHomeLifetimeUsed == y.FirstHomeLifetimeUsed || x.FirstHomeLifetimeUsed != nil && y.FirstHomeLifetimeUsed != nil && *x.FirstHomeLifetimeUsed == *y.FirstHomeLifetimeUsed)
 }
 
 func sameDistribution(a, b *DistributionFunding) bool {
@@ -252,16 +272,23 @@ func (r MonthBalance) Equal(other MonthBalance) bool {
 }
 
 type forecastReportRow struct {
-	EarningsTest        *rawRetirementEarningsTest `json:"retirementEarningsTest"`
-	MarketplacePremiums *rawMarketplace            `json:"marketplacePremiums"`
-	Gifts               []charitablePaymentRow     `json:"rmdCharitablePayments"`
-	GiftYearMAGI        *float64                   `json:"rmdCharitableYearMagi"`
-	WorkplaceStateTax   *rawWorkplaceState         `json:"workplaceStateTax"`
-	MedicarePremiums    *rawMedicarePremiums       `json:"medicarePremiums"`
-	OrderedDraws        []struct {
+	ReductionFactorAdjustment *rawReductionFactorAdjustment `json:"reductionFactorAdjustment"`
+	EarningsTest              *rawRetirementEarningsTest    `json:"retirementEarningsTest"`
+	MarketplacePremiums       *rawMarketplace               `json:"marketplacePremiums"`
+	Gifts                     []charitablePaymentRow        `json:"rmdCharitablePayments"`
+	GiftYearMAGI              *float64                      `json:"rmdCharitableYearMagi"`
+	WorkplaceStateTax         *rawWorkplaceState            `json:"workplaceStateTax"`
+	MedicarePremiums          *rawMedicarePremiums          `json:"medicarePremiums"`
+	OrderedDraws              []struct {
 		AccountID, OwnerID, Kind string
 		Gross, FederalTax, Net   float64
 		RothTaxation             *struct {
+			FirstHomeLifetimeUsed *float64
+			Exceptions            []struct {
+				Code, EventID                                           string
+				Year, Month                                             int
+				QualifiedDistribution, PenaltyExempt, RemainingEligible float64
+			}
 			RegularContributions, TaxableEarnings, OrdinaryTax, AdditionalTax, RemainingOwnerBasis float64
 			ConversionLayers                                                                       []struct {
 				Year                                                                                               int
@@ -375,6 +402,12 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 					return MonthBalance{}, err
 				}
 				funding.SocialSecurity = &ss
+				if ss.ReductionFactorAdjustment, err = row.ReductionFactorAdjustment.decode(); err != nil {
+					return MonthBalance{}, err
+				}
+				if ss.ReductionFactorAdjustment != nil && ss.EarningsTest != nil {
+					ss.EarningsTest.Scope = reductionFactorScope
+				}
 			}
 			flow.IncomeTax = &funding
 		}
@@ -404,6 +437,25 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 					if *item.out, err = projectedUSD(item.dollars); err != nil {
 						return MonthBalance{}, err
 					}
+				}
+				if values.FirstHomeLifetimeUsed != nil {
+					amount, err := projectedUSD(*values.FirstHomeLifetimeUsed)
+					if err != nil {
+						return MonthBalance{}, err
+					}
+					tax.FirstHomeLifetimeUsed = &amount
+				}
+				for _, e := range values.Exceptions {
+					use := RothExceptionApplication{Code: e.Code, Year: e.Year, Month: e.Month, EventID: e.EventID}
+					for _, pair := range []struct {
+						out     *USD
+						dollars float64
+					}{{&use.QualifiedDistribution, e.QualifiedDistribution}, {&use.PenaltyExempt, e.PenaltyExempt}, {&use.RemainingEligible, e.RemainingEligible}} {
+						if *pair.out, err = projectedUSD(pair.dollars); err != nil {
+							return MonthBalance{}, err
+						}
+					}
+					tax.Exceptions = append(tax.Exceptions, use)
 				}
 				for _, rawLayer := range values.ConversionLayers {
 					layer := RothConversionDraw{Year: rawLayer.Year}

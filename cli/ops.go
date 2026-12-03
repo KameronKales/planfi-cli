@@ -29,6 +29,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   forecast          Project a supplied plan, without a household database.
                     For early Roth IRA spending, supply householdRmd.rothContributionBasis and withdrawalOrder.
+                    Use documented exceptions for an eligible owner, calendar month, Form 5329 code and qualified amount.
                     For a younger sole spouse, supply beneficiary on each householdRmd.accounts entry.
                     For 2026 federal Marketplace premiums, supply householdRmd.marketplaceCoverage and incomeTaxFunding.
                     For a worker receiving Social Security in 2026, supply householdRmd.retirementEarningsTest and incomeTaxFunding.socialSecurityTax.

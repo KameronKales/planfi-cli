@@ -146,3 +146,54 @@ func (r workBenefitMonth) write(row *object, period []iraMonth) {
 	}
 	set(row, "retirementEarningsTest", report)
 }
+
+// reductionFactorAdjustment prices a single worker's fixed-PIA benefit.
+// Credit months come from the identical annual/grace settlement used for cash.
+type reductionFactorAdjustment struct {
+	index, owner, fraIndex, originalMonths, prior, later, workMonths, remaining int
+	fraMonth                                                                    string
+	original, adjusted                                                          float64
+	creditedThrough                                                             [12]int
+}
+
+func (ctx *evaluation) reductionFactor(plan value) *reductionFactorAdjustment {
+	cfg := get(get(get(plan, "householdRmd"), "retirementEarningsTest"), "reductionFactorAdjustment")
+	if nullish(cfg) {
+		return nil
+	}
+	key := plan.(*object)
+	if cached := ctx.reductionCache[key]; cached != nil {
+		return cached
+	}
+	work := ctx.retirementEarningsYear(plan, 0)
+	fra, _ := time.Parse("2006-01", work.fullRetirementMonth)
+	jan := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	a := &reductionFactorAdjustment{index: work.benefitIndex, owner: work.owner, fraIndex: retirement.MonthsBetween(jan, fra), fraMonth: work.fullRetirementMonth, originalMonths: retirement.MonthsBetween(work.claimMonth, fra), prior: int(number(get(cfg, "priorCreditingMonths"))), later: int(number(get(cfg, "post2026CreditingMonths"))), original: work.entitlement}
+	remaining := work.charge
+	for i := range a.creditedThrough {
+		if work.month(i, &remaining).withheld > 0 {
+			a.workMonths++
+		}
+		a.creditedThrough[i] = a.workMonths
+	}
+	a.remaining = a.originalMonths - a.prior - a.workMonths - a.later
+	a.adjusted = float64(retirement.ReducedRetirementDollars(int64(math.Round(number(get(cfg, "primaryInsuranceAmount"))*100)), a.remaining))
+	if ctx.reductionCache == nil {
+		ctx.reductionCache = make(map[*object]*reductionFactorAdjustment)
+	}
+	ctx.reductionCache[key] = a
+	return a
+}
+
+func (a *reductionFactorAdjustment) write(row *object, month int) {
+	through := a.workMonths
+	if month < 12 {
+		through = a.creditedThrough[month]
+	}
+	set(row, "reductionFactorAdjustment", objectOf(
+		entry{"earnerIndex", float64(a.owner)}, entry{"fullRetirementMonth", a.fraMonth}, entry{"effective", month >= a.fraIndex},
+		entry{"originalReductionMonths", float64(a.originalMonths)}, entry{"priorCreditingMonths", float64(a.prior)},
+		entry{"workCreditingMonths", float64(a.workMonths)}, entry{"workCreditingMonthsToDate", float64(through)}, entry{"post2026CreditingMonths", float64(a.later)},
+		entry{"adjustedReductionMonths", float64(a.remaining)}, entry{"originalMonthlyBenefit", a.original}, entry{"adjustedMonthlyBenefit", a.adjusted},
+	))
+}

@@ -7647,17 +7647,21 @@
       "id": "retirement-earnings-test",
       "kind": "statute",
       "edition": "US Social Security and federal income tax, calendar 2026",
-      "scope": "One previously entitled worker, annual retirement earnings test, no grace months, active own benefit only.",
+      "scope": "One worker with an existing own retirement award. The annual work test determines paid benefits. Elected FRA cases apply crediting months to the original early reduction and the same current PIA.",
       "authority": [
         "https://www.ssa.gov/cola/factsheets/2026.html",
         "https://www.ssa.gov/benefits/retirement/planner/whileworking.html",
         "https://secure.ssa.gov/apps10/poms.nsf/lnx/0302501080",
         "https://www.irs.gov/publications/p915",
-        "RetireGolden 2e0955c0ec77d6df743cd5262bd1e23251f36308, examples/benchmarks/retiregolden/earnings-observed.json"
+        "RetireGolden 2e0955c0ec77d6df743cd5262bd1e23251f36308, examples/benchmarks/retiregolden/earnings-observed.json",
+        "https://secure.ssa.gov/poms.nsf/lnx/0300615482",
+        "https://secure.ssa.gov/poms.nsf/lnx/0300615490",
+        "https://secure.ssa.gov/poms.nsf/lnx/0300615101",
+        "https://secure.ssa.gov/poms.nsf/lnx/0300601020"
       ],
-      "assumptions": "Single, age 63, $1,200 monthly gross, no federal withholding, no cash growth or additional funding, no COLA; $10,000 opening cash.",
+      "assumptions": "Single, age 63, $1,200 monthly gross, no federal withholding, no cash growth or additional funding, no COLA; $10,000 opening cash. FRA cases use a September 2, 1959 birth, claim at 64, July 2026 FRA, current $1,800 PIA and no other crediting months.",
       "units": "USD, annual excess charge rounded down to whole dollars; monthly cash rounded to cents.",
-      "derivation": "At $24,480 in wages there is zero excess, so all $14,400 is paid. Provisional income $31,680 gives $3,340 taxable. At $38,880 the charge is ($38,880 minus $24,480)/2 = $7,200. Only $7,200 of benefits is paid; the 85% cap gives $6,120 taxable. PlanFi posts the wages plus benefits paid to cash; single standard deduction $16,100 and 2026 regular tax yield $47,708 or $52,860 closing cash.",
+      "derivation": "At $24,480 in wages there is zero excess, so all $14,400 is paid. Provisional income $31,680 gives $3,340 taxable. At $38,880 the charge is ($38,880 minus $24,480)/2 = $7,200. Only $7,200 of benefits is paid; the 85% cap gives $6,120 taxable. PlanFi posts the wages plus benefits paid to cash; single standard deduction $16,100 and 2026 regular tax yield $47,708 or $52,860 closing cash. The 34-month original award is $1,800 × 146/180 = $1,460. The FRA-year charge on $69,543 before July is ($69,543 − $65,160)/3 = $1,461. January and a $1 partial February each earn one month. At FRA the rate rises to $1,800 × 148/180 = $1,480. Six months at each rate minus the assessment gives $16,179 paid, 85% taxable. Reducing pre-July wages by $3 yields one credit and $1,470 ongoing. PSL Tax-Calculator independently checks the corresponding federal estimates.",
       "command": [
         "ops",
         "forecast"
@@ -7823,8 +7827,99 @@
         },
         {
           "id": "fra-recomputation",
-          "unsupported": "Recomputation of a reduced benefit for months withheld before FRA is outside the monthly cash reconciliation.",
-          "expected_behavior": "The projection discloses this limitation and uses the supplied benefit in later years."
+          "changes": {
+            "/months": 13,
+            "/plan/age": 67,
+            "/plan/retirementAge": 70,
+            "/plan/earners/0/age": 67,
+            "/plan/earners/0/retirementAge": 70,
+            "/plan/earners/0/annualSalary/amount": "139086",
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "139086",
+            "/plan/householdRmd/accounts/0/birthYear": 1959,
+            "/plan/householdRmd/seniorDeductions/taxpayerBirthDates/0": "1959-09-02",
+            "/plan/socialSecurity/0/startAge": 64,
+            "/plan/socialSecurity/0/monthlyAmount/amount": "1460.00",
+            "/plan/householdRmd/retirementEarningsTest": {
+              "year": 2026,
+              "earnerIndex": 0,
+              "birthDate": "1959-09-02",
+              "benefitBasis": "gross_entitlement",
+              "claimStatus": "prior_entitlement_no_grace_months",
+              "earningsSource": "modeled_payroll",
+              "reductionFactorAdjustment": {
+                "primaryInsuranceAmount": {
+                  "currency": "USD",
+                  "amount": "1800.00"
+                },
+                "priorCreditingMonths": 0,
+                "post2026CreditingMonths": 0
+              }
+            }
+          },
+          "expected": {
+            "/1/rmd/incomeTax/socialSecurity/reductionFactorAdjustment/workCreditingMonthsToDate": 1,
+            "/2/rmd/incomeTax/socialSecurity/reductionFactorAdjustment/workCreditingMonthsToDate": 2,
+            "/6/rmd/incomeTax/socialSecurity/reductionFactorAdjustment/effective": false,
+            "/7/rmd/incomeTax/socialSecurity/reductionFactorAdjustment/effective": true,
+            "/7/rmd/incomeTax/socialSecurity/reductionFactorAdjustment/adjustedMonthlyBenefit/amount": "1480.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "16179.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "13752.15",
+            "/12/rmd/incomeTax/totalLiability/amount": "24604.03",
+            "/13/rmd/incomeTax/socialSecurity/grossBenefits/amount": "1480.00"
+          },
+          "reference": {
+            "wages": 139086,
+            "age": 67,
+            "benefitsPaid": 16179
+          }
+        },
+        {
+          "id": "fra-one-credit",
+          "changes": {
+            "/months": 13,
+            "/plan/age": 67,
+            "/plan/retirementAge": 70,
+            "/plan/earners/0/age": 67,
+            "/plan/earners/0/retirementAge": 70,
+            "/plan/earners/0/annualSalary/amount": "139080",
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "139080",
+            "/plan/householdRmd/accounts/0/birthYear": 1959,
+            "/plan/householdRmd/seniorDeductions/taxpayerBirthDates/0": "1959-09-02",
+            "/plan/socialSecurity/0/startAge": 64,
+            "/plan/socialSecurity/0/monthlyAmount/amount": "1460.00",
+            "/plan/householdRmd/retirementEarningsTest": {
+              "year": 2026,
+              "earnerIndex": 0,
+              "birthDate": "1959-09-02",
+              "benefitBasis": "gross_entitlement",
+              "claimStatus": "prior_entitlement_no_grace_months",
+              "earningsSource": "modeled_payroll",
+              "reductionFactorAdjustment": {
+                "primaryInsuranceAmount": {
+                  "currency": "USD",
+                  "amount": "1800.00"
+                },
+                "priorCreditingMonths": 0,
+                "post2026CreditingMonths": 0
+              }
+            }
+          },
+          "expected": {
+            "/1/rmd/incomeTax/socialSecurity/reductionFactorAdjustment/workCreditingMonthsToDate": 1,
+            "/2/rmd/incomeTax/socialSecurity/reductionFactorAdjustment/workCreditingMonthsToDate": 1,
+            "/6/rmd/incomeTax/socialSecurity/reductionFactorAdjustment/effective": false,
+            "/7/rmd/incomeTax/socialSecurity/reductionFactorAdjustment/effective": true,
+            "/7/rmd/incomeTax/socialSecurity/reductionFactorAdjustment/adjustedMonthlyBenefit/amount": "1470.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "16120.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "13702.00",
+            "/12/rmd/incomeTax/totalLiability/amount": "24589.74",
+            "/13/rmd/incomeTax/socialSecurity/grossBenefits/amount": "1470.00"
+          },
+          "reference": {
+            "wages": 139080,
+            "age": 67,
+            "benefitsPaid": 16120
+          }
         }
       ]
     },

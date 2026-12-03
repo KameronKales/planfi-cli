@@ -39,3 +39,19 @@ func FullRetirementMonth(birth time.Time) time.Time {
 	}
 	return time.Date(birth.Year(), birth.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, months, 0)
 }
+
+// MonthsBetween counts complete calendar-month boundaries.
+func MonthsBetween(from, to time.Time) int {
+	return (to.Year()-from.Year())*12 + int(to.Month()) - int(from.Month())
+}
+
+// ReducedRetirementDollars applies POMS RS 00615.101 to a dime-rounded PIA,
+// then lowers the gross monthly payment to the whole dollar (RS 00601.020).
+func ReducedRetirementDollars(piaCents int64, months int) int64 {
+	numerator, denominator := int64(180-months), int64(180)
+	if months > 36 {
+		numerator, denominator = int64(192-(months-36)), 240
+	}
+	dimes := piaCents / 10
+	return (dimes/denominator*numerator + dimes%denominator*numerator/denominator) / 10
+}

@@ -77,6 +77,8 @@ planfi ops example | planfi --json ops forecast
 
 `ops example` wraps the sample plan in a forecast request with `months` set to 12. Both `ops forecast` and `invest forecast` accept this request or the plan itself. For a bare plan, `ops forecast` projects 12 months. Use `invest forecast -monthly -months 12` to get a detailed report for that same period. The investment demo projects the same plan over 120 months. Row 0 holds the opening balance and row 12 holds the balance after twelve months. [Sample plan](../examples/plan.json)
 
+A worker’s FRA recomputation is available in `ops forecast`, saved forecasts and receipts. Run `planfi --json ops forecast examples/social-security-fra-adjustment.json` to compare a partial work deduction with a full one. July’s `rmd.incomeTax.socialSecurity.reductionFactorAdjustment` records the two credits and $1,480 monthly rate. [Inputs and rounding](invest.md#recompute-the-monthly-award-at-full-retirement-age)
+
 Run `planfi --json ops forecast examples/social-security-grace-year.json` for the 2026 initial grace-year decision. Read `rmd.incomeTax.socialSecurity.earningsTest.graceYear.status` and `benefitsPaid` in each completed month. The same ledger is captured by saved forecast receipts. [Worker inputs and limits](invest.md#retiring-during-the-initial-social-security-grace-year)
 
 With `--json ops forecast`, read `result[12].netWorth` for the typed USD amount. With `--json invest forecast -monthly -months 12`, read `result.data.summary[12]._num.totalNetWorth` for the detailed report’s numeric dollars. The typed sample returns this value at month 12.

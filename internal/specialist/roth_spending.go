@@ -12,15 +12,20 @@ import (
 // For all Roth IRAs of one owner, IRS Publication 590-B orders regular
 // contributions first, conversion years oldest first, and earnings last.
 type rothPool struct {
-	layers           []rothLayer
-	layered          bool
-	unposted         float64 // Annual taxable principal still scheduled for a later month.
-	hasPosted        bool
-	remaining        float64
-	penaltyYear      int
-	penaltyBaseCents int64
-	qualifiedAge     time.Time
-	firstYear        int
+	exceptions                  []rothException
+	eventUsed                   map[string]float64
+	homeUsed, yearQualifiedHome float64
+	trackHome                   bool
+	homeYear                    int
+	layers                      []rothLayer
+	layered                     bool
+	unposted                    float64 // Annual taxable principal still scheduled for a later month.
+	hasPosted                   bool
+	remaining                   float64
+	penaltyYear                 int
+	penaltyBaseCents            int64
+	qualifiedAge                time.Time
+	firstYear                   int
 }
 
 type rothLayer struct {
@@ -34,6 +39,8 @@ type rothLayerDraw struct {
 }
 
 type rothDrawTax struct {
+	exceptions                                        []rothExceptionUse
+	homeUsed                                          *float64
 	layers                                            []rothLayerDraw
 	regular, taxable, ordinary, additional, remaining float64
 	penaltyBaseCents                                  int64
@@ -43,6 +50,7 @@ func rothPools(cfg value) map[string]*rothPool {
 	pools := map[string]*rothPool{}
 	for _, item := range elements(get(cfg, "rothContributionBasis")) {
 		pool := &rothPool{remaining: number(get(item, "remainingRegularContributions")), layered: text(get(item, "basisHistory")) == "regular_contributions_conversions_and_earnings"}
+		pool.loadExceptions(item)
 		for _, l := range elements(get(item, "conversionLayers")) {
 			pool.layers = append(pool.layers, rothLayer{int(number(get(l, "year"))), number(get(l, "remainingTaxable")), number(get(l, "remainingNontaxable"))})
 		}
@@ -63,11 +71,31 @@ func rothPools(cfg value) map[string]*rothPool {
 
 // Model funding at the beginning of the spending month. Probe without mutating
 // the shared pool until the funded gross withdrawal has been selected.
-func (p *rothPool) split(gross float64, year, month int) rothDrawTax {
-	regular := min(gross, p.remaining)
-	d := rothDrawTax{regular: regular, remaining: quotedCents(p.remaining - regular)}
+func (p *rothPool) split(gross float64, year, month int, account string, balance float64) rothDrawTax {
+	d := rothDrawTax{}
 	early := p.qualifiedAge.After(time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC))
-	left := quotedCents(gross - regular)
+	seasoned := year >= p.firstYear+5
+	homeUsed := p.homeUsed
+	if account != "" {
+		d.exceptions = p.eligibleExceptions(year, month, account, balance)
+		if early && seasoned {
+			for i := range d.exceptions {
+				e := &d.exceptions[i]
+				if e.code != "09" && e.code != "03" {
+					continue
+				}
+				e.qualified = min(gross, e.remaining)
+				gross = quotedCents(gross - e.qualified)
+				e.remaining = quotedCents(e.remaining - e.qualified)
+				if e.code == "09" {
+					homeUsed = quotedCents(homeUsed + e.qualified)
+				}
+			}
+		}
+	}
+	d.regular = min(gross, p.remaining)
+	d.remaining = quotedCents(p.remaining - d.regular)
+	left := quotedCents(gross - d.regular)
 	recapture := 0.
 	for _, layer := range p.layers {
 		draw := rothLayerDraw{rothLayer: layer}
@@ -90,17 +118,31 @@ func (p *rothPool) split(gross float64, year, month int) rothDrawTax {
 			if year != p.penaltyYear {
 				prior = 0
 			}
-			d.penaltyBaseCents = prior + int64(math.Round(d.taxable*100)) + int64(math.Round(recapture*100))
+			base := quotedCents(d.taxable + recapture)
+			for i := range d.exceptions {
+				e := &d.exceptions[i]
+				e.exempt = min(base, e.remaining)
+				base = quotedCents(base - e.exempt)
+				e.remaining = quotedCents(e.remaining - e.exempt)
+				if e.code == "09" {
+					homeUsed = quotedCents(homeUsed + e.exempt)
+				}
+			}
+			d.penaltyBaseCents = prior + int64(math.Round(base*100))
 			// The additional tax is ten percent of the annual base. Half cents
 			// round up, including a 35-cent annual base producing four tax cents.
 			d.additional = float64((d.penaltyBaseCents+5)/10-(prior+5)/10) / 100
 		}
+	}
+	if p.trackHome {
+		d.homeUsed = &homeUsed
 	}
 	return d
 }
 
 // The named withdrawal election supports fully pretax modeled traditional IRAs.
 func (p *rothPool) creditConversion(year int, amount float64) {
+	p.beginExceptionYear(year)
 	last := len(p.layers) - 1
 	if last < 0 || p.layers[last].year != year {
 		p.layers = append(p.layers, rothLayer{year: year})
