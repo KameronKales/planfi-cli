@@ -290,14 +290,10 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 	income.payment = projection.NewGuaranteedPayment(income.guaranteed, members, events, f.age)
 
 	debts, _ := in["debts"].([]any)
-	debtAssets, restrictedEscrow := 0.0, 0.0
-	hasRestrictedEscrow := false
+	restrictedEscrow, hasRestrictedEscrow := projection.RestrictedEscrow(debts)
+	debtAssets := 0.0
 	for _, d := range in.arr("debts") {
 		debtAssets += d.f("assetValue")
-		if _, ok := d["restrictedEscrow"]; ok {
-			hasRestrictedEscrow = true
-			restrictedEscrow += d.f("restrictedEscrow")
-		}
 	}
 	lumps := forecastLumps(in)
 	phases, err := forecastMoves(in, f.retirement)

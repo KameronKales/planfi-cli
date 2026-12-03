@@ -11918,6 +11918,8 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 			_ = v_amtCreditCarryforward
 			var v_transfers value = ctx.shared_model_NetWorthCalculator_mortgageTransfers(v_input, v_periods, v_monthly)
 			_ = v_transfers
+			loanObservations, _ := plain(get(v_input, "debts")).([]any)
+			restrictedEscrow, hasRestrictedEscrow := projection.RestrictedEscrow(loanObservations)
 			properties, _ := plain(get(v_input, "realEstate")).([]any)
 			var rolloverLimits []float64
 			if len(properties) > 0 && (ctx.enteredSalary || truth(get(get(v_input, "earners"), "length"))) {
@@ -12821,7 +12823,7 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 					}()
 					_ = v_educationBalance
 					var v_totalNetWorth value = add(sub(add(add(add(add(add(v_realEstateEquity, v_stockValue), v_cashValue), v_speculativeValue), v_lifestyleGoalValue), v_debtAssetValue), v_debtBalance), coalesce(v_educationBalance, func() value { return float64(0) }))
-					v_totalNetWorth = add(v_totalNetWorth, ira.balance+ira.rothTotal+benefit.balance)
+					v_totalNetWorth = add(v_totalNetWorth, ira.balance+ira.rothTotal+benefit.balance+restrictedEscrow)
 					var v_liquidNetWorth value = sub(add(v_stockValue, v_cashValue), v_debtBalance)
 					_ = v_liquidNetWorth
 					var v_benchmark value = call(ctx.shared_model_getRetirementBenchmark, method(builtin("Math"), "floor", v_age))
@@ -13060,6 +13062,9 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 						}
 						return undefined
 					}()}, spread{v_familyPlanningFields})
+					if hasRestrictedEscrow {
+						set(get(row, "_num"), "restrictedEscrow", restrictedEscrow)
+					}
 					if iraMonths != nil || benefitMonths != nil {
 						index := int(number(v_i))
 						start := index

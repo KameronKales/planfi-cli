@@ -186,3 +186,32 @@ func TestEscrowChronologyAndCorrections(t *testing.T) {
 		})
 	}
 }
+
+func TestRestrictedEscrowWithRetirementAccountSpending(t *testing.T) {
+	plan := earlyRothPlan(t)
+	usd := planning.USDFromCents
+	plan.Cash.InitialValue = usd(219962)
+	plan.DesiredAnnualSpend = usd(1297962 * 12)
+	plan.Debts = []planning.Debt{{Name: "mortgage", Balance: usd(97766)}}
+	income := usd(5000000)
+	plan.HouseholdRMD.OtherOrdinaryIncome = income
+	for _, reserve := range []int64{0, 2595} {
+		balance := usd(reserve)
+		plan.Debts[0].RestrictedEscrow = &balance
+		rows, err := planning.Forecast(t.Context(), plan, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows[0].NetWorth.Cents() != 1372196+reserve || rows[1].NetWorth.Cents() != 52234+reserve {
+			t.Fatalf("reserve %d opening and ending net worth %s, %s", reserve, rows[0].NetWorth, rows[1].NetWorth)
+		}
+		for _, row := range rows {
+			if row.RestrictedEscrow == nil || row.RestrictedEscrow.Cents() != reserve {
+				t.Fatalf("missing observed reserve at month %d: %v", row.Month, row.RestrictedEscrow)
+			}
+		}
+		if rows[1].Cash.Cents() != 0 || rows[1].RetirementSpending.CashDraw.Cents() != 219962 || rows[1].RMD.RothAccounts[0].Balance.Cents() != 150000 {
+			t.Fatal(rows[1])
+		}
+	}
+}
