@@ -538,6 +538,47 @@ with tempfile.TemporaryDirectory() as directory:
         assert result["days"][-1]["closing"]["value"] == usd("247.75")
     print("PASS Actual Budget 26.12.0: last-day settlement dates under exact, previous and following weekday instructions")
 
+    funding_case = next(g for g in groups if g["id"] == "source-account-investment-window")
+    observed = json.loads((here / "actual/funding-window-observed.json").read_text())
+    assert observed["peer"] == "Actual Budget 26.12.0"
+    for variant in ("early", "late"):
+        reference = observed[variant]
+        db = f"funding-{variant}.sqlite"
+        for step in funding_case["setup"]:
+            run(step["operation"], step["input"], db)
+        request = deepcopy(funding_case["input"])
+        source = request["fundingSource"]
+        transfer = next(s for s in reference["schedules"] if s["name"] == "Rebalance cash")
+        source["transfers"][0]["date"], = transfer["dates"]
+        calendar = run("project-account-cash", {"month": "2026-01", "accounts": source["accounts"],
+                                                "transfers": source["transfers"]}, db)
+        days = calendar["household"]
+        assert len(days) == reference["observedDays"] == 31
+        changes = {row["date"]: row for row in reference["changes"]}
+        limits = {}
+        for i, row in enumerate(days):
+            day = row["date"]
+            if day in changes:
+                close = changes[day]
+            checking, savings = close["checkingCents"], close["savingsCents"]
+            for name, expected in (("checking", checking), ("savings", savings)):
+                account_day = calendar["accounts"][name]["days"][i]
+                assert account_day["date"] == day
+                assert 100 * as_decimal(account_day["closing"]["value"]) == expected, (variant, day, name)
+            assert 100 * as_decimal(row["closing"]["value"]) == checking + savings, (variant, day)
+            # These two reserve floors and the share are PlanFi household
+            # instructions applied to Actual's observed closing balances.
+            limits[day] = min(max(0, checking - 10000), max(0, checking + savings - 100000) // 2)
+        for day in ("2026-01-01", "2026-01-04", "2026-01-05", "2026-01-07", "2026-01-31"):
+            request["date"] = day
+            quote = run("investable-surplus", request, db)
+            tail = [d for d in limits if d >= day]
+            policy_cap = min(limits[d] for d in tail)
+            earliest = next(d for d in tail if all(limits[future] >= 20000 for future in tail if future >= d))
+            assert 100 * as_decimal(quote["proposedTransfer"]) == policy_cap, (variant, day)
+            assert quote["fundingSource"]["target"]["earliestDate"] == earliest, (variant, day)
+    print("PASS Actual Budget 26.12.0: 62 account calendar days and ten dated investment alternatives")
+
     sweep = runpy.run_path(str(examples / "run-brokerage-interest.py"))["exercise"](binary, directory)
     assert sweep == json.loads((here / "gnucash/interest-observed.json").read_text())
     print("PASS GnuCash 5.10: actual brokerage sweep interest versus an equal contribution, and combined sources")

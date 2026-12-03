@@ -583,3 +583,9 @@ internal/validation/beneficiary_administrator.go
 internal/validation/beneficiary_administrator_test.go
 internal/validation/workplace_roth_receipt.go
 planning/inherited_workplace_receipt_test.go
+cmd/planfi/brokerage_funding_window_test.go
+examples/benchmarks/actual/funding-window-observed.json
+examples/benchmarks/actual/funding-window.cjs
+examples/brokerage-funding-window.py
+planning/surplus_funding.go
+planning/surplus_funding_test.go

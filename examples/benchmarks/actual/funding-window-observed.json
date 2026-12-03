@@ -1,0 +1,75 @@
+{
+  "peer": "Actual Budget 26.12.0",
+  "early": {
+    "schedules": [
+      {
+        "name": "Rebalance cash",
+        "dates": [
+          "2026-01-04"
+        ],
+        "amountCents": -60000
+      },
+      {
+        "name": "Rent",
+        "dates": [
+          "2026-01-05"
+        ],
+        "amountCents": -110000
+      }
+    ],
+    "observedDays": 31,
+    "changes": [
+      {
+        "date": "2026-01-01",
+        "checkingCents": 120000,
+        "savingsCents": 130000
+      },
+      {
+        "date": "2026-01-04",
+        "checkingCents": 180000,
+        "savingsCents": 70000
+      },
+      {
+        "date": "2026-01-05",
+        "checkingCents": 70000,
+        "savingsCents": 70000
+      }
+    ]
+  },
+  "late": {
+    "schedules": [
+      {
+        "name": "Rebalance cash",
+        "dates": [
+          "2026-01-07"
+        ],
+        "amountCents": -60000
+      },
+      {
+        "name": "Rent",
+        "dates": [
+          "2026-01-05"
+        ],
+        "amountCents": -110000
+      }
+    ],
+    "observedDays": 31,
+    "changes": [
+      {
+        "date": "2026-01-01",
+        "checkingCents": 120000,
+        "savingsCents": 130000
+      },
+      {
+        "date": "2026-01-05",
+        "checkingCents": 10000,
+        "savingsCents": 130000
+      },
+      {
+        "date": "2026-01-07",
+        "checkingCents": 70000,
+        "savingsCents": 70000
+      }
+    ]
+  }
+}

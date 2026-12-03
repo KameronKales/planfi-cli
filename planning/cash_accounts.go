@@ -66,6 +66,10 @@ func atItem(field string, i int, err error) error {
 
 // ProjectAccountCash forecasts end-of-day checking and savings balances without a store.
 func ProjectAccountCash(ctx context.Context, q AccountCashRequest) (AccountCashForecast, error) {
+	return projectAccountCashThrough(ctx, q, "")
+}
+
+func projectAccountCashThrough(ctx context.Context, q AccountCashRequest, cutoff string) (AccountCashForecast, error) {
 	if err := ctx.Err(); err != nil {
 		return AccountCashForecast{}, err
 	}
@@ -112,7 +116,7 @@ func ProjectAccountCash(ctx context.Context, q AccountCashRequest) (AccountCashF
 	}
 	out := AccountCashForecast{Accounts: make(map[string]CashCalendar, len(q.Accounts))}
 	for i, a := range q.Accounts {
-		c, err := calendarFor(ctx, *plans[a.ID], q.Month, q.ThroughMonth, a.ReserveFloor)
+		c, err := calendarThrough(ctx, *plans[a.ID], q.Month, q.ThroughMonth, a.ReserveFloor, cutoff)
 		if err != nil {
 			return AccountCashForecast{}, err
 		}

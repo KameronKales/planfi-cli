@@ -76,7 +76,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   reimbursement-claims  Review outstanding claims by date and payer.
   loan-register  Inspect dated payments, outstanding principal and cash less this loan.
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
-  investable-surplus    Quote a one-time brokerage deposit after dated Budget reserves.
+  investable-surplus    Quote brokerage cash after household reserves, or find a target date from one funding account.
   quote-envelope-target   Plan monthly assignments to reach a category balance before its due date.
   save-category-spending-target  Set or clear a monthly category spending target.
   category-spending-plan  Compare the target to posted spending and funded cash.
