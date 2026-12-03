@@ -1,5 +1,6 @@
 """Compare PlanFi to independently observed peers using invented households."""
 import argparse
+import runpy
 import json
 from pathlib import Path
 from decimal import Decimal
@@ -154,6 +155,15 @@ with tempfile.TemporaryDirectory() as directory:
     assert categorized["categories"][0]["net"] == usd("80.00")
     assert merchant("budget-month", month_request)["closing"]["value"] == usd("420.00")
     print("PASS Actual Budget 26.12.0: merchant rule produced USD 80 groceries and USD 420 remaining cash after replay")
+
+    loan_example = runpy.run_path(str(examples / "loan-register.py"))["example"]
+    for peer in json.loads((here / "gnucash/lender-observed.json").read_text()):
+        register = loan_example(binary, Path(directory), peer["principal"])
+        for field in ("householdCash", "netAssets"):
+            assert register[field]["value"] == usd(peer[field])
+        for field in ("remainingDebt", "interestExpense"):
+            assert register[field] == usd(peer[field])
+    print("PASS GnuCash 5.10: regular and accelerated principal, interest, cash and net assets")
 
     card_peers = json.loads((here / "gnucash/card-observed.json").read_text())
     for name, expected in card_peers.items():

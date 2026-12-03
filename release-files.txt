@@ -417,3 +417,10 @@ examples/run-brokerage-trades.py
 examples/brokerage-trades.json
 examples/benchmarks/gnucash/brokerage-trades.py
 examples/benchmarks/gnucash/brokerage-observed.json
+internal/budget/lender_loan.go
+planning/lender_loan.go
+cmd/planfi/lender_loan_test.go
+docs/lender-loans.md
+examples/loan-register.py
+examples/benchmarks/gnucash/lender-loan.py
+examples/benchmarks/gnucash/lender-observed.json

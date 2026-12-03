@@ -15,6 +15,8 @@ import (
 
 // BankCorrectionEvidence identifies the reviewed change in both cash and category attribution.
 type BankCorrectionEvidence struct {
+	BeforeLoanPayment *LoanPaymentSplit       `json:"beforeLoanPayment,omitempty"`
+	AfterLoanPayment  *LoanPaymentSplit       `json:"afterLoanPayment,omitempty"`
 	BeforeAllocations []PostingAllocation     `json:"beforeAllocations,omitempty"`
 	AfterAllocations  []PostingAllocation     `json:"afterAllocations,omitempty"`
 	ID                string                  `json:"id"`
@@ -29,6 +31,8 @@ type BankCorrectionEvidence struct {
 
 func correctionEvidence(c budget.BankCorrection) BankCorrectionEvidence {
 	out := BankCorrectionEvidence{ID: c.ID, OriginalFITID: c.Original, TargetFITID: c.Target, Action: c.Action, Before: BankReconciliationItem{FITID: c.Target, Date: c.BeforeDate, Payee: c.BeforeName, Amount: USDFromCents(c.BeforeCents)}}
+	out.BeforeLoanPayment = presentLoanPayment(c.BeforeLoanPayment)
+	out.AfterLoanPayment = presentLoanPayment(c.LoanPayment)
 	out.BeforeAllocations = presentAllocations(c.BeforeAllocations)
 	out.AfterAllocations = presentAllocations(c.Allocations)
 	newCents := int64(0)
@@ -62,6 +66,10 @@ func reviewBankCorrection(q BankStatementRequest, r bankTransaction, known map[s
 				return none, false
 			}
 		}
+		if split, supplied := q.LoanCorrections[r.id]; supplied && (old.LoanPayment == nil || split != *presentLoanPayment(old.LoanPayment)) {
+			row.Reason = "this correction FITID already has different loan evidence"
+			return none, false
+		}
 		ev := correctionEvidence(old)
 		row.Correction = &ev
 		row.Status = "duplicate"
@@ -89,6 +97,23 @@ func reviewBankCorrection(q BankStatementRequest, r bankTransaction, known map[s
 		return none, false
 	}
 	c := budget.BankCorrection{Bank: p.Bank, Account: p.Account, Destination: p.Destination, ID: r.id, Target: r.target, Original: original, Action: r.action, Date: r.date, Name: r.name, Kind: r.kind, Cents: r.amount.cents, BeforeDate: p.Date, BeforeName: p.Name, BeforeKind: p.BankKind, BeforeCents: p.Cents, PriorRevision: p.Revision}
+	c.BeforeLoanPayment = p.LoanPayment
+	split, reviewed := q.LoanCorrections[r.id]
+	if p.LoanPayment != nil && r.action == "REPLACE" {
+		if !reviewed || split.LoanID != p.LoanPayment.LoanID {
+			row.Reason = "supply the reviewed loanCorrections principal and interest split for this replacement FITID"
+			return none, false
+		}
+		payment, err := split.payment(r.amount.Cents())
+		if err != nil {
+			row.Reason = err.Error()
+			return none, false
+		}
+		c.LoanPayment = payment
+	} else if reviewed {
+		row.Reason = "loanCorrections requires a replacement of a reviewed loan debit"
+		return none, false
+	}
 	c.BeforeAllocations = p.Allocations
 	parts, supplied := q.Allocations[r.id]
 	if supplied && (r.action == "DELETE" || len(parts) == 0 || r.amount.Cents() > 0 && p.Schedule != "") {
@@ -97,6 +122,9 @@ func reviewBankCorrection(q BankStatementRequest, r bankTransaction, known map[s
 	}
 	if r.action == "REPLACE" {
 		c.Allocations = p.Allocations
+		if reviewed && !supplied && budget.ValidatePostingAllocations(c.Allocations, r.amount.Cents()) != nil {
+			c.Allocations = nil
+		}
 		if supplied {
 			var err error
 			c.Allocations, err = bankAllocations(parts, r.amount.Cents())
@@ -126,6 +154,7 @@ func reviewBankCorrection(q BankStatementRequest, r bankTransaction, known map[s
 	}
 	p.MerchantRuleID, p.MerchantRuleRevision = "", ""
 	p.Correction = &c
+	p.LoanPayment = c.LoanPayment
 	p.Allocations = c.Allocations
 	p.LastCorrectionID = r.id
 	p.Deleted = r.action == "DELETE"

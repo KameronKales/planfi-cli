@@ -60,6 +60,9 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   bank-correction-history      Read confirmed changes to a bank posting.
   merchant-rules          List saved merchant category rules and their revisions.
   save-merchant-rule      Create, edit or disable a rule for future purchases.
+  save-lender-loan  Save a dated opening principal for a lender loan.
+  record-loan-payment  Apply reviewed principal and interest to an existing bank debit.
+  loan-register  Inspect dated payments, outstanding principal and cash less this loan.
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
   category-envelopes   Inspect funded purposes and unassigned household cash as of a date.
   move-category-funds Assign or move cash between categories without posting a bank transaction.
@@ -89,6 +92,7 @@ type savedForecastRequest struct {
 	Months   int    `json:"months"`
 }
 type savedReceiptRequest struct {
+	LoanLiabilities       []planning.LoanRegisterRequest    `json:"loanLiabilities,omitempty"`
 	CardLiabilities       []planning.CardLiabilitySelection `json:"cardLiabilities,omitempty"`
 	Scenario              string                            `json:"scenario"`
 	Months                int                               `json:"months"`
@@ -310,6 +314,24 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.MerchantRules(ctx) })
+	case "save-lender-loan":
+		var q planning.LenderLoan
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveLenderLoan(ctx, q) })
+	case "record-loan-payment":
+		var q planning.RecordLoanPaymentRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.RecordLoanPayment(ctx, q) })
+	case "loan-register":
+		var q planning.LoanRegisterRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.LoanRegister(ctx, q) })
 	case "attribute-bank-posting":
 		var q planning.AttributeBankPostingRequest
 		if err := contractjson.Object(raw, &q); err != nil {
@@ -375,8 +397,8 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
-			if q.AccountIDs != nil || q.ExpectedRevisions != nil || q.CardLiabilities != nil || q.ExpectedSourceVersion != nil {
-				return h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{Scenario: q.Scenario, Months: q.Months, CardLiabilities: q.CardLiabilities, AccountIDs: q.AccountIDs, ExpectedRevisions: q.ExpectedRevisions, ExpectedSourceVersion: q.ExpectedSourceVersion})
+			if q.AccountIDs != nil || q.ExpectedRevisions != nil || q.CardLiabilities != nil || q.LoanLiabilities != nil || q.ExpectedSourceVersion != nil {
+				return h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{Scenario: q.Scenario, Months: q.Months, CardLiabilities: q.CardLiabilities, LoanLiabilities: q.LoanLiabilities, AccountIDs: q.AccountIDs, ExpectedRevisions: q.ExpectedRevisions, ExpectedSourceVersion: q.ExpectedSourceVersion})
 			}
 			return h.ForecastWithReceipt(ctx, q.Scenario, q.Months)
 		})

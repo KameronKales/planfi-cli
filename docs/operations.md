@@ -418,3 +418,7 @@ Choose existing recurring expenses by ID and inclusive posting dates. Selected a
 Run `ops forecast-with-accounts` with `{"scenario":"with-dues","months":3}` to see each contributing bill, source revision, dates and amounts in `budgetExpenseSchedule`. With live bills selected, account IDs are optional. Submit the returned `sourceVersion` as `expectedSourceVersion` on `saved-forecast-receipt` to detect changes before accepting the forecast. Missing or deleted sources require fixing the link. Receipts, extracted plans and forks freeze the resolved schedule. Use a saved household to calculate live links.
 
 `Household.PostBrokerageTrade` and `ops post-brokerage-trade` accept a `PostBrokerageTradeRequest` with account ID, observed revision, and a dated settled fill. The resulting `InvestmentAccountDetail` includes updated cash and holdings and an `execution` with the original terms, signed cash change, allocated sale basis and realized gain. Trade IDs are scoped to an account. Retried identical trades return their original detail. Pass `reconcileTrades: true` to `SaveInvestmentAccount` to compare an observed statement with the executed positions. See the [worked brokerage trade example](invest.md#record-an-executed-trade).
+
+### Lender payments and outstanding principal
+
+Use `save-lender-loan`, `record-loan-payment` and `loan-register` to track principal and interest against an imported bank payment. Select `loanLiabilities` when forecasting a modeled debt from a dated Budget close. [Loan register and worked example](lender-loans.md)

@@ -32,8 +32,10 @@ type AttributeBankPostingRequest struct {
 	Allocations []PostingAllocation `json:"allocations"`
 }
 type AttributedBankPosting struct {
+	LoanPayment  *LoanPaymentSplit   `json:"loanPayment,omitempty"`
 	MerchantRule *MerchantRuleMatch  `json:"merchantRule,omitempty"`
 	Destination  string              `json:"destination"`
+	CurrentFITID string              `json:"currentFitId,omitempty"`
 	FITID        string              `json:"fitId"`
 	Revision     string              `json:"revision"`
 	Date         string              `json:"date"`
@@ -81,8 +83,11 @@ func presentAllocations(parts []budget.PostingAllocation) []PostingAllocation {
 }
 
 func attributedPosting(plan budget.Plan, p budget.BankPosting) AttributedBankPosting {
-	r := AttributedBankPosting{MerchantRule: postingMerchantRule(p), Destination: p.Destination, FITID: p.FITID, Revision: p.Revision, Date: p.Date, Payee: p.Name, Amount: USDFromCents(p.Cents), Allocations: presentAllocations(plan.Attribution(p)), Kind: "income"}
+	r := AttributedBankPosting{CurrentFITID: p.LastCorrectionID, MerchantRule: postingMerchantRule(p), Destination: p.Destination, FITID: p.FITID, Revision: p.Revision, Date: p.Date, Payee: p.Name, Amount: USDFromCents(p.Cents), Allocations: presentAllocations(plan.Attribution(p)), Kind: "income"}
 	switch {
+	case p.LoanPayment != nil:
+		r.Kind = "loan-payment"
+		r.LoanPayment = presentLoanPayment(p.LoanPayment)
 	case p.TransferID != "":
 		r.Kind = "owned-transfer"
 	case p.Cents < 0:
@@ -111,6 +116,9 @@ func (h *Household) AttributeBankPosting(ctx context.Context, q AttributeBankPos
 			}
 			if p.Revision != q.Revision {
 				return empty, ErrRevisionConflict
+			}
+			if p.LoanPayment != nil {
+				return empty, contractjson.Invalid(errors.New("review the lender split using record-loan-payment"))
 			}
 			if p.TransferID != "" || p.Cents > 0 && p.Schedule != "" && len(q.Allocations) > 0 {
 				return empty, contractjson.Invalid(errors.New("a confirmed transfer or matched income posting cannot be attributed as spending"))
@@ -156,13 +164,19 @@ func (h *Household) CategorySpending(ctx context.Context, q CategorySpendingRequ
 			post := attributedPosting(p, b)
 			out.Postings = append(out.Postings, post)
 			parts := post.Allocations
+			if post.LoanPayment != nil {
+				parts = nil
+				if interest := post.LoanPayment.Interest; interest.Cents() > 0 {
+					parts = []PostingAllocation{{Category: "interest", Amount: interest}}
+				}
+			}
 			if post.Kind == "purchase" && len(parts) == 0 {
 				parts = []PostingAllocation{{Amount: USDFromCents(-b.Cents)}}
 			}
 			for _, line := range parts {
 				t := totals[line.Category]
 				t.Category = line.Category
-				if post.Kind == "purchase" {
+				if post.Kind == "purchase" || post.Kind == "loan-payment" {
 					t.Purchases, err = addMoney(t.Purchases, line.Amount)
 				} else {
 					t.Refunds, err = addMoney(t.Refunds, line.Amount)
