@@ -18,6 +18,7 @@ type Entry struct {
 	ID              string `json:"id" jsonschema:"Stable lowercase slug, e.g. rent or primary-pay. Reuse it when editing."`
 	Category        string `json:"category,omitempty" jsonschema:"Optional lowercase grouping such as credit-card, paycheck, or childcare"`
 	PayDays         []int  `json:"pay_days,omitempty" jsonschema:"For semimonthly income only: two distinct nominal days in ascending order, e.g. [15,30]"`
+	NextWeekday     bool   `json:"next_weekday,omitempty" jsonschema:"Roll Saturday or Sunday forward to Monday for weekly and calendar-month schedules. No holiday adjustments."`
 	PreviousWeekday bool   `json:"previous_weekday,omitempty" jsonschema:"For weekly or calendar-month schedules: move Saturday or Sunday back to Friday after clamping to month end. No holiday adjustments."`
 	Name            string `json:"name"`
 	Kind            string `json:"kind" jsonschema:"income or expense"`
@@ -135,6 +136,12 @@ func (e Entry) validate() error {
 	} else if len(e.PayDays) != 0 {
 		return contractjson.At("payDays", errors.New("pay_days is for semimonthly income"))
 	}
+	if e.NextWeekday && e.PreviousWeekday {
+		return contractjson.At("nextWeekday", errors.New("choose next_weekday or previous_weekday"))
+	}
+	if e.NextWeekday && (e.Frequency == "once" || e.Frequency == "biweekly") {
+		return contractjson.At("nextWeekday", errors.New("next_weekday requires a weekly or calendar-month schedule"))
+	}
 	if e.PreviousWeekday && (e.Frequency == "once" || e.Frequency == "biweekly") {
 		return contractjson.At("previousWeekday", errors.New("previous_weekday requires a weekly or calendar-month schedule"))
 	}
@@ -183,12 +190,23 @@ func eachOccurrence(e Entry, lo, hi time.Time, visit func(nominal, posted time.T
 				due = due.AddDate(0, 0, -2)
 			}
 		}
+		if e.NextWeekday {
+			switch due.Weekday() {
+			case time.Saturday:
+				due = due.AddDate(0, 0, 2)
+			case time.Sunday:
+				due = due.AddDate(0, 0, 1)
+			}
+		}
 		if !due.Before(lo) && !due.After(hi) {
 			visit(nominal, due)
 		}
 	}
-	// A weekend posting can fall into the requested window from the next month.
-	limit := hi
+	// A nominal weekend outside the requested window can settle inside it.
+	start, limit := lo, hi
+	if e.NextWeekday {
+		start = lo.AddDate(0, 0, -2)
+	}
 	if e.PreviousWeekday {
 		limit = hi.AddDate(0, 0, 2)
 	}
@@ -200,7 +218,7 @@ func eachOccurrence(e Entry, lo, hi time.Time, visit func(nominal, posted time.T
 		if e.Frequency == "biweekly" {
 			interval = 14
 		}
-		days := max(0, int((lo.Unix()-first.Unix())/86400))
+		days := max(0, int((start.Unix()-first.Unix())/86400))
 		offset := interval * ((days + interval - 1) / interval)
 		for d := first.AddDate(0, 0, offset); !d.After(limit); d = d.AddDate(0, 0, interval) {
 			add(d)
@@ -217,7 +235,7 @@ func eachOccurrence(e Entry, lo, hi time.Time, visit func(nominal, posted time.T
 		if e.Frequency != "semimonthly" {
 			days = []int{first.Day()}
 		}
-		for m := monthStart(lo); !m.After(limit); m = m.AddDate(0, 1, 0) {
+		for m := monthStart(start); !m.After(limit); m = m.AddDate(0, 1, 0) {
 			monthsSinceStart := 12*(m.Year()-first.Year()) + int(m.Month()) - int(first.Month())
 			if monthsSinceStart < 0 || monthsSinceStart%interval != 0 {
 				continue
@@ -263,10 +281,10 @@ const estimateID = "@ordinary-card-estimate"
 func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) CashFlow {
 	var flow CashFlow
 	from, through := lo.Format(time.DateOnly), hi.Format(time.DateOnly)
-	matched := make(map[[2]string]bool)
+	matched := make(map[[2]string]int)
 	for _, b := range p.BankPostings {
 		if b.Schedule != "" {
-			matched[[2]string{b.Schedule, b.MatchedDate()}] = true
+			matched[[2]string{b.Schedule, b.MatchedDate()}]++
 		}
 		if b.Deleted {
 			continue
@@ -317,7 +335,9 @@ func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) Ca
 		}
 		eachOccurrence(e.Entry, lo, hi, func(nominal, posted time.Time) {
 			event := e.scheduledEvent(nominal, posted)
-			if matched[[2]string{event.ID, event.Date}] {
+			key := [2]string{event.ID, event.Date}
+			if matched[key] > 0 {
+				matched[key]--
 				return
 			}
 			if e.Kind == "income" {

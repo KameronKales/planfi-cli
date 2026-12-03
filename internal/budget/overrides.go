@@ -21,6 +21,7 @@ func (e SavedEntry) allowsOverride(month string) bool {
 	}
 	schedule := e.Entry
 	schedule.PreviousWeekday = false
+	schedule.NextWeekday = false
 	return len(dueDates(schedule, m, m.AddDate(0, 1, -1))) == 1
 }
 func (s budgetService) setBillOverride(ctx context.Context, i billOverrideInput) (receipt, error) {

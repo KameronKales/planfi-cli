@@ -74,6 +74,18 @@ Set an entry’s `frequency` to `weekly`, `quarterly` or `annual` for either inc
 
 For these schedules, `previousWeekday: true` moves a weekend occurrence to Friday. Start and end dates are inclusive and apply to the nominal date before the adjustment. For example, a quarterly bill starting March 1, 2024 and ending June 1 posts on March 1 and May 31 with the adjustment. Enter the amount per occurrence. The same rule applies in the Go API, saved Budget plans and both standalone calendars.
 
+### Settle a weekend bill on Monday
+
+Set `nextWeekday: true` on a weekly, monthly, semimonthly, quarterly or annual entry. Saturday and Sunday move to the following Monday. Choose `previousWeekday: true` for the prior Friday, or omit both for the nominal date. Weekdays are Monday through Friday without a holiday calendar. One-time and biweekly entries use their stated dates. The legacy Budget JSON field is `next_weekday`; Go callers set `planning.Entry.NextWeekday`.
+
+The [three-month utility schedule](../examples/next-weekday.json) opens with $1,000 cash and an $800 reserve. Run it directly:
+
+```sh
+planfi --json ops project-cash-calendar examples/next-weekday.json
+```
+
+January 31, 2026 falls on Saturday. January closes at $1,000. The $250.75 bill settles February 2 and cash first breaches the reserve at $749.25. February's nominal occurrence settles March 2 at $498.50. The March 31 debit closes at $247.75. Removing the election places the first breach on January 31. Start and end dates and bill-override months refer to the nominal occurrence; each cash report and bank match uses its posting date. If two paydays land on the same Monday, each remains a separate cash flow and a confirmed bank deposit settles one occurrence.
+
 ## How much can I spend before payday?
 
 Each eligible day includes `spendingCapacity.amount`, the extra one-time amount you could spend after that day’s scheduled postings while keeping all remaining daily closes at or above the reserve through the requested end month. `limitingDate` is the first date with the lowest remaining close. With $1,000 in checking, a $700.07 bill tomorrow and a $200 floor, today’s capacity is $99.93. Spending $99.94 would leave tomorrow’s balance one cent below the floor.
