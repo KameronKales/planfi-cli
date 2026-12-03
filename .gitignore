@@ -123,3 +123,4 @@ __pycache__/
 !/examples/benchmarks/mortgagejs/pmi-observed.json
 !/examples/spending-return-paths.json
 !/examples/benchmarks/owl/explicit-paths-observed.json
+!examples/benchmarks/numpyfinancial/529-growth-observed.json

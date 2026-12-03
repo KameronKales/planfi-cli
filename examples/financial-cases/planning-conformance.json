@@ -18154,6 +18154,111 @@
           }
         }
       ]
+    },
+    {
+      "id": "529-rollover-transfer-window",
+      "kind": "statute",
+      "edition": "2026",
+      "scope": "US designated beneficiary, direct trustee transfers",
+      "authority": [
+        "26 USC §529(c)(3)(E) — https://uscode.house.gov/us/usc/119-124/t26/s529/",
+        "Fidelity, Carol four-transfer example under a constant $7,500 ceiling — https://www.fidelity.com/learning-center/personal-finance/529-rollover-to-roth",
+        "IRS Notice 2025-67 — https://www.irs.gov/pub/irs-drop/n-25-67.pdf"
+      ],
+      "assumptions": "July 1, 2011 opening. Consider transfers annually starting with the selected date. Currently seasoned assets and constant compensation only. Hold tax limits fixed after 2026.",
+      "units": "USD; annual slots from the requested date",
+      "derivation": "The day before the 15th anniversary allows zero now; the anniversary permits $7,500. After $34,500 of prior qualified transfers the remaining room is $500. The $7,500 annual limit is reduced by traditional and Roth IRA contributions and previous transfers in this tax year.",
+      "command": [
+        "invest",
+        "calculate",
+        "account-529-optimization",
+        "-"
+      ],
+      "input": {
+        "mode": "rollover",
+        "taxYear": 2026,
+        "accountOpenedOn": "2011-07-01",
+        "firstTransferDate": "2026-06-30",
+        "leftover529Balance": 12000,
+        "beneficiaryEarnedIncome": 10000,
+        "rollYears": 2,
+        "yearsToRetirement": 2,
+        "rothGrowthRate": 0.1,
+        "priorLifetimeRollovers": 0
+      },
+      "cases": [
+        {
+          "id": "before-anniversary",
+          "changes": {},
+          "expected": {
+            "/rollover/availableNow": 0,
+            "/rollover/totalRolledOver": 7500,
+            "/rollover/eligibleNow": false,
+            "/rollover/lastTransferYear": 2
+          }
+        },
+        {
+          "id": "mature-after-horizon",
+          "changes": {
+            "/rollYears": 1
+          },
+          "expected": {
+            "/rollover/availableNow": 0,
+            "/rollover/totalRolledOver": 0,
+            "/rollover/lastTransferYear": 0
+          }
+        },
+        {
+          "id": "anniversary",
+          "changes": {
+            "/firstTransferDate": "2026-07-01"
+          },
+          "expected": {
+            "/rollover/availableNow": 7500,
+            "/rollover/totalRolledOver": 12000,
+            "/rollover/eligibleNow": true
+          }
+        },
+        {
+          "id": "limited-by-prior-transfers",
+          "changes": {
+            "/firstTransferDate": "2026-07-01",
+            "/priorLifetimeRollovers": 34500
+          },
+          "expected": {
+            "/rollover/availableNow": 500,
+            "/rollover/lifetimeCapRemaining": 0,
+            "/rollover/totalRolledOver": 500
+          }
+        },
+        {
+          "id": "last-cent",
+          "changes": {
+            "/firstTransferDate": "2026-07-01",
+            "/priorLifetimeRollovers": 34999.99
+          },
+          "expected": {
+            "/rollover/availableNow": 0.01,
+            "/rollover/totalRolledOver": 0.01
+          }
+        },
+        {
+          "id": "fidelity-published-transfers",
+          "changes": {
+            "/firstTransferDate": "2026-07-01",
+            "/leftover529Balance": 30000,
+            "/rollYears": 4,
+            "/rothGrowthRate": 0,
+            "/yearsToRetirement": 4
+          },
+          "expected": {
+            "/rollover/totalRolledOver": 30000,
+            "/rollover/yearsToExhaust": 4,
+            "/rollover/availableNow": 7500,
+            "/rollover/projectedRothValueAtRetirement": 30000
+          }
+        }
+      ]
     }
   ]
 }

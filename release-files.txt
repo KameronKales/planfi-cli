@@ -654,3 +654,9 @@ examples/run-spending-paths.py
 examples/benchmarks/explicit-path-losses.py
 examples/benchmarks/owl/explicit-paths.py
 examples/benchmarks/owl/explicit-paths-observed.json
+examples/529-rollover-window.py
+examples/benchmarks/numpyfinancial/529-growth-observed.json
+examples/benchmarks/numpyfinancial/529-growth.py
+internal/specialist/rollover529.go
+internal/validation/rollover529.go
+rollover529_test.go

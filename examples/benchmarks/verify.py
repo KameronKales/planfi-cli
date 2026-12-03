@@ -738,3 +738,8 @@ for name, peer_name, difference in [
 print("PASS Portfolio Performance 0.90.0: six actual fee, dividend-basis and cash-flow comparisons")
 
 runpy.run_path(str(here / "explicit-path-losses.py"))["verify"](binary, here / "owl/explicit-paths-observed.json")
+
+rollovers = runpy.run_path(str(examples / "529-rollover-window.py"))["run"](binary)
+growth = json.loads((here / "numpyfinancial/529-growth-observed.json").read_text())
+assert {name: report["valueInTwoYears"] for name, report in rollovers.items()} == growth
+print("PASS numpy-financial 1.0.0 cash-flow growth for four dated 529-to-Roth schedules")
