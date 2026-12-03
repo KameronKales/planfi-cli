@@ -9,6 +9,7 @@ import "time"
 type WorkplaceBeneficiaryCalendar struct {
 	ParticipantBirth, RecipientBirth, Death, RequiredBeginningDate time.Time
 	PlanAtDeath, RecipientClass, Election                          string
+	AdministratorDeadline                                          int
 }
 
 // ApplicableAgeYear is the year the participant would reach the statutory
@@ -36,6 +37,8 @@ func (c WorkplaceBeneficiaryCalendar) AfterRBD() bool {
 // if the applicable original beneficiary has only a lifetime schedule.
 func (c WorkplaceBeneficiaryCalendar) DeadlineYear() int {
 	switch c.Election {
+	case "administrator_schedule":
+		return c.AdministratorDeadline
 	case "five_year":
 		return c.Death.Year() + 5
 	case "ten_year":
@@ -51,7 +54,7 @@ func (c WorkplaceBeneficiaryCalendar) HasAnnualMinimum(year int) bool {
 	if year <= c.Death.Year() || (c.DeadlineYear() != 0 && year >= c.DeadlineYear()) {
 		return false
 	}
-	if c.AfterRBD() {
+	if c.Election == "administrator_schedule" || c.AfterRBD() {
 		return true
 	}
 	switch c.Election {
@@ -65,5 +68,5 @@ func (c WorkplaceBeneficiaryCalendar) HasAnnualMinimum(year int) bool {
 }
 
 func (c WorkplaceBeneficiaryCalendar) UsesPlanMinimum() bool {
-	return c.PlanAtDeath != "all_roth" || c.Election == "spouse_as_employee"
+	return c.Election == "administrator_schedule" || c.PlanAtDeath != "all_roth" || c.Election == "spouse_as_employee"
 }

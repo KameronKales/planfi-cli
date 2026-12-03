@@ -15,6 +15,8 @@ type beneficiaryRothState struct {
 	allocated           map[int]float64
 	required, satisfied float64
 	deadline            int
+	receiptDate         time.Time
+	initializedYear     int
 }
 
 func newBeneficiaryRothState(roth value) *beneficiaryRothState {
@@ -26,6 +28,7 @@ func newBeneficiaryRothState(roth value) *beneficiaryRothState {
 	s := &beneficiaryRothState{calendar: retirement.WorkplaceBeneficiaryCalendar{
 		ParticipantBirth: parse("participantBirthDate"), Death: parse("deathDate"), RequiredBeginningDate: parse("requiredBeginningDate"),
 		PlanAtDeath: text(get(b, "planAtDeath")), RecipientClass: text(get(b, "recipientClass")), Election: text(get(b, "election")),
+		AdministratorDeadline: int(benefitAmount(get(b, "administratorSchedule"), "deadlineYear")),
 	}, allocated: make(map[int]float64)}
 	for _, entry := range elements(get(b, "planAllocatedMinimums")) {
 		s.allocated[int(number(get(entry, "year")))] = number(get(entry, "amount"))
@@ -62,9 +65,15 @@ func (s beneficiaryRothState) denominator(year int) float64 {
 // Only the plan can allocate a mixed plan's aggregate RMD to its Roth source.
 func (p *benefitPosition) beginBeneficiaryRothYear(_ *evaluation, year, month int) {
 	s := p.beneficiary
-	if s == nil || month != 1 {
+	if s == nil || s.initializedYear == year {
 		return
 	}
+	receiptYear, receiptMonth := s.receiptDate.Year(), int(s.receiptDate.Month())
+	onReceipt := !s.receiptDate.IsZero() && year == receiptYear && month == receiptMonth
+	if !s.receiptDate.IsZero() && (year < receiptYear || year == receiptYear && month < receiptMonth) || (month != 1 && !onReceipt) {
+		return
+	}
+	s.initializedYear = year
 	s.calendar.RecipientBirth = p.birth
 	s.deadline = s.calendar.DeadlineYear()
 	s.required, s.satisfied = 0, 0
@@ -75,7 +84,7 @@ func (p *benefitPosition) beginBeneficiaryRothYear(_ *evaluation, year, month in
 	if !s.calendar.HasAnnualMinimum(year) {
 		return
 	}
-	if s.calendar.UsesPlanMinimum() {
+	if s.calendar.UsesPlanMinimum() || onReceipt {
 		required, ok := s.allocated[year]
 		if !ok && p.rothBalance > 0 {
 			panic(&validation.Error{Path: fmt.Sprintf("householdBenefits.accounts[%d].designatedRoth.beneficiary.planAllocatedMinimums", p.accountIndex), Message: fmt.Sprintf("supply the administrator's planAllocatedMinimums amount for %d (including a documented zero) for this inherited Roth source; remaining plan obligations are separate", year)})

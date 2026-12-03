@@ -574,3 +574,12 @@ planning/workplace_payout_exception_test.go
 planning/workplace_payout_test.go
 planning/workplace_roth_inventory_basis_test.go
 workplace_beneficiary_table_test.go
+cmd/planfi/inherited_roth_receipt_test.go
+examples/inherited-roth-receipt.json
+examples/inherited-roth-receipt.py
+internal/specialist/beneficiary_administrator_test.go
+internal/specialist/inherited_workplace_receipt.go
+internal/validation/beneficiary_administrator.go
+internal/validation/beneficiary_administrator_test.go
+internal/validation/workplace_roth_receipt.go
+planning/inherited_workplace_receipt_test.go

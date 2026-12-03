@@ -9,6 +9,9 @@ type benefitMonth struct {
 }
 
 type benefitRow struct {
+	beneficiaryTaxRecipient, beneficiaryRecipientID                                            string
+	hasReceipt                                                                                 bool
+	receivedValue, receivedBasis, deathRequired, deathSatisfied                                float64
 	hasRothBasis, isBeneficiary                                                                bool
 	rothBasis, beneficiaryRequired, beneficiarySatisfied                                       float64
 	beneficiaryDeadline                                                                        int
@@ -28,6 +31,8 @@ func (r benefitMonth) writeForecast(row *object, period []benefitMonth) {
 		var total benefitRow
 		for _, month := range period {
 			a := month.accounts[i]
+			total.receivedValue += a.receivedValue
+			total.receivedBasis += a.receivedBasis
 			total.rothPayout.gross += a.rothPayout.gross
 			total.rothPayout.basisReturned += a.rothPayout.basisReturned
 			total.rothPayout.taxableEarnings += a.rothPayout.taxableEarnings
@@ -73,7 +78,18 @@ func (r benefitMonth) writeForecast(row *object, period []benefitMonth) {
 					entry{"paidToRecipient", quotedCents(total.rothPayout.paidToRecipient)}))
 			}
 			if closing.isBeneficiary {
-				set(roth, "beneficiary", objectOf(entry{"annualRequired", closing.beneficiaryRequired}, entry{"satisfied", closing.beneficiarySatisfied}, entry{"deadlineYear", float64(closing.beneficiaryDeadline)}))
+				b := objectOf(entry{"annualRequired", closing.beneficiaryRequired}, entry{"satisfied", closing.beneficiarySatisfied}, entry{"deadlineYear", float64(closing.beneficiaryDeadline)})
+				if closing.beneficiaryTaxRecipient != "" {
+					set(b, "taxRecipient", closing.beneficiaryTaxRecipient)
+					set(b, "recipientId", closing.beneficiaryRecipientID)
+				}
+				if closing.hasReceipt {
+					set(b, "receivedValue", quotedCents(total.receivedValue))
+					set(b, "receivedBasis", quotedCents(total.receivedBasis))
+					set(b, "deathYearRequired", closing.deathRequired)
+					set(b, "deathYearSatisfied", closing.deathSatisfied)
+				}
+				set(roth, "beneficiary", b)
 			}
 			set(account, "designatedRoth", roth)
 		}

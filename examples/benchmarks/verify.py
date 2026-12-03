@@ -238,6 +238,14 @@ with tempfile.TemporaryDirectory() as directory:
     groups = json.loads((examples / "financial-cases/planning-conformance.json").read_text())["groups"]
     payout_group = next(g for g in groups if g["id"] == "workplace-roth-cash-payouts")
     heirs = {c["id"]: c for c in payout_group["cases"] if c["id"].startswith("beneficiary-")}
+    def use_individual_federal_return(plan, account):
+        plan["householdBenefits"].pop("ordinaryMarginalRate")
+        unit = json.loads((examples / "workplace-roth-tax.json").read_text())["plan"]["householdRmd"]
+        unit["accounts"][0].update(ownerId=account["ownerId"], birthYear=1976)
+        unit["seniorDeductions"]["taxpayerBirthDates"] = [account["birthDate"]]
+        plan["householdRmd"] = unit
+        return unit
+
     for scenario, heir_case in [("baseline", None), ("early_owner", None),
                                ("preclock_beneficiary", "beneficiary-still-preclock"),
                                ("qualified_beneficiary", "beneficiary-clock-complete")]:
@@ -250,11 +258,7 @@ with tempfile.TemporaryDirectory() as directory:
         # Match the recipient's filing unit for the year. Put the payment in
         # December alongside the settlement of the baseline income tax.
         request["months"] = 12
-        plan["householdBenefits"].pop("ordinaryMarginalRate")
-        unit = json.loads((examples / "workplace-roth-tax.json").read_text())["plan"]["householdRmd"]
-        unit["accounts"][0].update(ownerId=account["ownerId"], birthYear=1976)
-        unit["seniorDeductions"]["taxpayerBirthDates"] = [account["birthDate"]]
-        plan["householdRmd"] = unit
+        unit = use_individual_federal_return(plan, account)
         if scenario == "baseline":
             account["events"] = []
         else:
@@ -275,6 +279,32 @@ with tempfile.TemporaryDirectory() as directory:
         annual_income = as_decimal(unit["otherOrdinaryIncome"])
         assert as_decimal(last["cash"]) == opening_cash + annual_income + gross - combined, (scenario, last["cash"])
     print("PASS PSLmodels Tax-Calculator 6.8.5: designated Roth cash, taxable pension, regular tax and Form 5329 tax")
+    receipt_group = next(g for g in groups if g["id"] == "dated-inherited-workplace-roth")
+    mixed_receipt = next(c for c in receipt_group["cases"] if c["id"] == "unpaid-participant-amount-on-receipt")
+    for name in ("asset_receipt_only", "unpaid_death_year_cash"):
+        request = deepcopy(receipt_group["input"])
+        plan = request["plan"]
+        account = plan["householdBenefits"]["accounts"][0]
+        if name == "unpaid_death_year_cash":
+            election = mixed_receipt["changes"]["/plan/householdBenefits/accounts/0/designatedRoth/beneficiary"]
+            account["designatedRoth"]["beneficiary"] = deepcopy(election)
+        account["events"] = []
+        use_individual_federal_return(plan, account)
+        rows = run("forecast", request)
+        before, received, last = rows[5], rows[6], rows[12]
+        benefit = last["benefits"]["accounts"][0]
+        actual = payout_peer[name]
+        assert as_decimal(before["benefits"]["accounts"][0]["balance"]) == 0
+        assert as_decimal(received["benefits"]["accounts"][0]["balance"]) == 10000
+        assert as_decimal(received["benefits"]["accounts"][0]["cashChange"]) == 0
+        gross = Decimal(str(actual["grossPension"]))
+        assert as_decimal(benefit["balance"]) == 10000 - gross, name
+        assert as_decimal(benefit["taxable"]) == Decimal(str(actual["taxablePension"])), name
+        assert as_decimal(benefit["taxable"]) + 60000 == Decimal(str(actual["adjustedGrossIncome"])), name
+        assert as_decimal(benefit["penalty"]) == 0
+        assert as_decimal(last["rmd"]["incomeTax"]["totalLiability"]) == Decimal(str(actual["totalFederalTax"])), name
+        assert as_decimal(last["cash"]) == 70000 + gross - Decimal(str(actual["totalFederalTax"])), name
+    print("PASS PSLmodels Tax-Calculator 6.8.5: dated receipt is an asset; only later death-year cash affects taxable pension")
     loan_example = runpy.run_path(str(examples / "loan-register.py"))["example"]
     for peer in json.loads((here / "gnucash/lender-observed.json").read_text()):
         register = loan_example(binary, Path(directory), peer["principal"])

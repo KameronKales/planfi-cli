@@ -13,6 +13,7 @@ import (
 // deposits come from modeled cash; employers add outside assets. Payroll cash
 // and other ordinary income already reflect any elected contribution exclusion.
 type benefitPosition struct {
+	inheritedReceipt          *inheritedWorkplaceReceipt
 	accountIndex              int
 	input                     value
 	id, owner, kind, employer string
@@ -51,6 +52,11 @@ func newBenefitPosition(input value) benefitPosition {
 		p.balance = quotedCents(p.balance - p.rothBalance)
 		p.firstRothYear = int(benefitAmount(roth, "firstContributionYear"))
 		p.initRothPayout(roth)
+		p.inheritedReceipt = readInheritedWorkplaceReceipt(roth)
+		if s := p.inheritedReceipt; s != nil {
+			p.hasRothBasis = true
+			p.beneficiary.receiptDate = s.date
+		}
 	}
 	var err error
 	p.birth, err = time.Parse(time.DateOnly, text(get(input, "birthDate")))
@@ -244,11 +250,12 @@ func (p *benefitPosition) settle(ctx *evaluation, year, month int, rate float64,
 		if p.hasRothBasis {
 			p.rothBasis = quotedCents(p.rothBasis + r.rothEmployee)
 		}
+		rothAvailable = p.settleInheritedReceipt(ctx, &r, year, month, rothAvailable)
 		if !nullish(cashPayout) || p.beneficiary != nil {
 			elected := benefitAmount(cashPayout, "amount")
 			extra := float64(0)
 			if p.beneficiary != nil {
-				extra = beneficiaryRothDue(ctx, p, year, month, rothAvailable, elected)
+				extra = p.inheritedDue(ctx, year, month, rothAvailable, elected)
 			}
 			r.rothWithdrawal = quotedCents(elected + extra)
 			r.rothPayout = p.settleRothPayout(year, month, cashPayout, r.rothWithdrawal, rothAvailable)
@@ -370,7 +377,9 @@ func (ctx *evaluation) householdBenefits(plan value, months int) []benefitMonth 
 			if i > 0 {
 				if month == 1 {
 					ctx.setWorkplaceRequirement(p, year)
-					p.beginBeneficiaryRothYear(ctx, year, month)
+					if s := p.inheritedReceipt; s == nil || year > s.date.Year() {
+						p.beginBeneficiaryRothYear(ctx, year, month)
+					}
 				}
 				r = p.settle(ctx, year, month, rate, &annual, limits)
 				if payment := statePolicy.post(ctx, year, month, &r); payment != nil {
@@ -379,6 +388,16 @@ func (ctx *evaluation) householdBenefits(plan value, months int) []benefitMonth 
 			}
 			if b := p.beneficiary; b != nil {
 				r.isBeneficiary = true
+				if b.calendar.Election == "administrator_schedule" {
+					schedule := get(get(get(p.input, "designatedRoth"), "beneficiary"), "administratorSchedule")
+					r.beneficiaryTaxRecipient, r.beneficiaryRecipientID = text(get(schedule, "taxRecipient")), p.owner
+				}
+				if s := p.inheritedReceipt; s != nil {
+					r.hasReceipt = true
+					if i > 0 && year == b.calendar.Death.Year() && year == s.date.Year() && month >= int(s.date.Month()) {
+						r.deathRequired, r.deathSatisfied = s.deathRequired, s.deathSatisfied
+					}
+				}
 				r.beneficiaryRequired, r.beneficiarySatisfied, r.beneficiaryDeadline = b.required, b.satisfied, b.deadline
 			}
 			row.accounts = append(row.accounts, r)

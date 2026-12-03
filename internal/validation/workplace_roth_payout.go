@@ -12,7 +12,8 @@ func validateWorkplaceRothHistory(a, roth map[string]any, path string, birth tim
 	path += ".designatedRoth"
 	basis, known := roth["openingBasis"].(float64)
 	layers, history := roth["inPlanRollovers"].([]any)
-	if history && !known {
+	beneficiary, _ := roth["beneficiary"].(map[string]any)
+	if history && !known && !(beneficiary["receipt"] != nil && len(layers) == 0) {
 		return invalid(path+".openingBasis", "enter the documented investment in the contract, including the outstanding in-plan rollover basis")
 	}
 	first, _ := roth["firstContributionYear"].(float64)
@@ -66,7 +67,8 @@ func validateWorkplaceCashPayout(a, roth, event, payout map[string]any, path str
 	if !ok || first > float64(payment.Year()) {
 		return invalid(path, "supply the documented first designated Roth contribution year on or before the payment")
 	}
-	if _, ok := roth["openingBasis"].(float64); !ok {
+	beneficiaryCfg, _ := roth["beneficiary"].(map[string]any)
+	if _, ok := roth["openingBasis"].(float64); !ok && beneficiaryCfg["receipt"] == nil {
 		return invalid(path, "supply the documented opening after-tax basis, including explicit zero")
 	}
 	date := payment.Format(time.DateOnly)
