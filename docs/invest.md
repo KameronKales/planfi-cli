@@ -866,3 +866,7 @@ python3 examples/workplace-roth-payouts.py ./planfi
 ./planfi --db workplace-example.sqlite --json invest forecast examples/workplace-roth-payouts.json
 jq '.plan' examples/workplace-roth-payouts.json | ./planfi --db workplace-example.sqlite --json invest forecast -
 ```
+
+### How much retirement spending keeps my cash reserve intact?
+
+Run a saved scenario at several annual spending levels with `ops compare-retirement-spending`. Choose a cash floor and a horizon in months. You can add your reconciled Budget spending as another alternative. Every alternative uses the same household assumptions. Inspect the first reserve breach and unpaid spending alongside the ending balance. A payment late in the forecast can restore cash after an earlier shortfall. [Worked example and typed request](operations.md#compare-retirement-spending)

@@ -171,6 +171,15 @@ func TestBaselinePartialMonthNetRefundAndRounding(t *testing.T) {
 			if tc.annual >= 0 && got.DesiredAnnualSpend.Cents() != tc.annual {
 				t.Fatal(got)
 			}
+			if tc.status == "net-refunds" {
+				if err := h.CreateScenario(ctx, "refund", f.Plan); err != nil {
+					t.Fatal(err)
+				}
+				r, err := h.CompareRetirementSpending(ctx, planning.SpendingChoicesRequest{Scenario: "refund", Months: 1, AnnualSpending: []planning.USD{{}}, ObservedBaseline: &q})
+				if err != nil || r.Status != "incomplete_baseline" || r.ObservedBaseline == nil || r.ObservedBaseline.Status != "net-refunds" || r.HighestFeasible != nil || len(r.Choices) != 1 || !r.Choices[0].Feasible {
+					t.Fatal(r, err)
+				}
+			}
 		})
 	}
 }

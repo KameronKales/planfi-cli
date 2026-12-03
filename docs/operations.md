@@ -566,3 +566,29 @@ For January, $410 in groceries less a $20 refund leaves $390 net posted. The $40
 `basis: posted_to_date` means the variance uses the currently recorded bank, card, loan-expense and escrow activity included in `category-spending`. An empty history shows zero posted transactions and does not establish that all accounts have been reconciled. `fundedAtMonthEnd` uses the dated Budget envelope policy, including assignments and scheduled activity through the end of the month. It is unknown when the month end falls outside the opening cash observation’s ten-year projection window or no opening observation exists. Use the [reconciled spending baseline](operations.md#estimate-retirement-spending-from-completed-statements) for a retirement assumption based on complete statements.
 
 Send the latest returned `revision` to replace the amount. To clear a target, send `"clear": true` with that revision and omit `target`. A known $0.00 limit gives a numeric variance. An unset limit makes both the target and variance unknown. Targets apply to the selected calendar month only.
+
+### Compare retirement spending
+
+Run `ops compare-retirement-spending` or call `Household.CompareRetirementSpending` with a saved scenario, a horizon in months, a cash floor and up to 32 explicit annual amounts. Add `observedBaseline` with the calendar months, reconciled bank destinations and categories you expect to carry into retirement. Exclude expenses already modeled separately. A missing statement or a net refund can leave the annual estimate unavailable. The response identifies that condition and withholds a winner.
+
+For a saved scenario named `retired`, save the following as `choices.json` and run `planfi --db household.sqlite --json ops compare-retirement-spending choices.json` against its household database. Omit `observedBaseline` to compare only the amounts you provide.
+
+```json
+{
+  "scenario": "retired",
+  "months": 24,
+  "cashFloor": {"currency": "USD", "amount": "4000.00"},
+  "annualSpending": [
+    {"currency": "USD", "amount": "5700.00"},
+    {"currency": "USD", "amount": "6000.00"}
+  ],
+  "observedBaseline": {
+    "firstMonth": "2026-01", "lastMonth": "2026-02",
+    "destinations": ["checking"], "categories": ["groceries"]
+  }
+}
+```
+
+The comparison checks opening cash at month zero and each monthly closing balance. The highest feasible choice must fund required spending and care while keeping cash at or above your floor. Each row shows the earliest month with the lowest cash, the first breach when present, unmet spending and terminal balances. Loan arrears, unpaid federal income or move tax, and unpaid Medicare or Marketplace premiums can also disqualify an amount, even if a later payment cures the liability. For a plan with a dynamic spending strategy, the operation substitutes the fixed annual amount on each temporary projection and returns the saved settings in `overriddenSpendingStrategy`. The saved plan keeps its strategy. Choose a horizon that includes at least one month with a positive retired spending share. The result reports the number of those months in `retirementSpendingMonths`. An amount between the tested choices may also work. These are deterministic monthly results under your saved assumptions. Intramonth balances and probabilities of success require separate analysis.
+
+In the two-year example, the household starts with $16,000, earns zero and wants $4,000 available throughout. Reconciled groceries imply $6,300 per year. Spending $6,000 instead keeps exactly $4,000 when everything starts in cash. Putting $1,000 in a qualified Roth account that pays in month 24 leaves exactly the same ending cash but just $3,500 in month 23. Of the tested choices, $5,700 protects the reserve in that scenario. Run `python3 examples/run-retirement-spending-choices.py ./planfi` with a build that lists this operation. [Example program](../examples/run-retirement-spending-choices.py) · [Synthetic statement and assumptions](../examples/retirement-spending-baseline.json)

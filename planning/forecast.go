@@ -722,6 +722,11 @@ func forecastEnginePlan(ctx context.Context, plan json.RawMessage, months int) (
 }
 
 func project(ctx context.Context, plan json.RawMessage, months int, history engine.History) ([]MonthBalance, error) {
+	return projectMonthly(ctx, plan, months, history, nil)
+}
+
+// observe reads supplemental engine evidence without changing persisted forecast receipts.
+func projectMonthly(ctx context.Context, plan json.RawMessage, months int, history engine.History, observe func(forecastReportRow) error) ([]MonthBalance, error) {
 	// The typed monthly forecast excludes historical windows, which do not
 	// contribute to balances and can dominate runtime for a retired household.
 	report, err := engine.ProjectContext(ctx, planwire.Projection{Numeric: plan, Reported: plan}, true, months, false, history)
@@ -739,6 +744,11 @@ func project(ctx context.Context, plan json.RawMessage, months int, history engi
 	for i, row := range rows {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if observe != nil {
+			if err := observe(row); err != nil {
+				return nil, fmt.Errorf("month %d: %w", i, err)
+			}
 		}
 		result[i], err = row.monthBalance(i)
 		if err != nil {

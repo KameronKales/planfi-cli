@@ -15798,6 +15798,715 @@
           }
         }
       ]
+    },
+    {
+      "kind": "household_policy",
+      "edition": "January 2026–December 2027, nominal USD household spending policy",
+      "authority": [
+        "Synthetic household instruction to meet all forecast spending while keeping cash at or above the specified floor from opening through the final month.",
+        "Owl 2026.11.19, maxSpending with a terminal bequest. https://pypi.org/project/owlplanner/2026.11.19/"
+      ],
+      "units": "USD cents; month 0 is opening cash and months 1–24 are forecast closes. The floor is inclusive.",
+      "command": [
+        "ops",
+        "compare-retirement-spending"
+      ],
+      "id": "retirement-spending-choices-reserve",
+      "scope": "Retired household with $16,000 cash and a $4,000 monthly reserve. Select the highest feasible amount among the offered choices.",
+      "assumptions": "Zero growth, inflation, taxes, wages and other assets. One reconciled January grocery debit of $525. February has a zero-activity close. March has no statement.",
+      "derivation": "Available spending over 24 months is $12,000. $500 per month preserves exactly $4,000; $500.01 ends at $3,999.76. Annualized January groceries require $525 monthly, first breaking the floor at month 23.",
+      "setup": [
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "retired",
+            "plan": {
+              "age": 65,
+              "retirementAge": 65,
+              "years": 2,
+              "lifeExpectancy": 90,
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "16000.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              }
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "110",
+            "accountId": "0001",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount"
+            },
+            "statement": "Date,Merchant,Amount,Reference\n2026-01-15,Grocer,-525.00,A\n",
+            "allocations": {
+              "A": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "525.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "checking",
+            "date": "2026-01-31",
+            "bankClose": {
+              "currency": "USD",
+              "amount": "2475.00"
+            },
+            "opening": {
+              "date": "2026-01-01",
+              "amount": {
+                "currency": "USD",
+                "amount": "3000.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "checking",
+            "date": "2026-02-28",
+            "bankClose": {
+              "currency": "USD",
+              "amount": "2475.00"
+            }
+          }
+        }
+      ],
+      "input": {
+        "scenario": "retired",
+        "months": 24,
+        "cashFloor": {
+          "currency": "USD",
+          "amount": "4000.00"
+        },
+        "annualSpending": [
+          {
+            "currency": "USD",
+            "amount": "6000.12"
+          },
+          {
+            "currency": "USD",
+            "amount": "6000.00"
+          }
+        ],
+        "observedBaseline": {
+          "firstMonth": "2026-01",
+          "lastMonth": "2026-01",
+          "destinations": [
+            "checking"
+          ],
+          "categories": [
+            "groceries"
+          ]
+        }
+      },
+      "cases": [
+        {
+          "id": "selected-observed-and-cent-boundary",
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/highestFeasible/amount": "6000.00",
+            "/observedBaseline/desiredAnnualSpend/amount": "6300.00",
+            "/choices/0/feasible": true,
+            "/choices/0/sources": [
+              "explicit"
+            ],
+            "/choices/0/minimumCashMonth": 24,
+            "/choices/0/annualSpending/amount": "6000.00",
+            "/choices/0/minimumCash/amount": "4000.00",
+            "/choices/0/terminalNetWorth/amount": "4000.00",
+            "/choices/1/feasible": false,
+            "/choices/1/firstReserveBreachMonth": 24,
+            "/choices/1/annualSpending/amount": "6000.12",
+            "/choices/1/terminalCash/amount": "3999.76",
+            "/choices/1/unmetRetirementSpending/amount": "0.00",
+            "/choices/2/feasible": false,
+            "/choices/2/sources": [
+              "observed_budget"
+            ],
+            "/choices/2/firstReserveBreachMonth": 23,
+            "/choices/2/annualSpending/amount": "6300.00",
+            "/choices/2/terminalCash/amount": "3400.00"
+          }
+        },
+        {
+          "id": "sparse-choices-return-only-tested-amount",
+          "changes": {
+            "/annualSpending": [
+              {
+                "currency": "USD",
+                "amount": "5400.00"
+              }
+            ]
+          },
+          "expected": {
+            "/status": "complete",
+            "/highestFeasible/amount": "5400.00",
+            "/choices/0/feasible": true,
+            "/choices/0/annualSpending/amount": "5400.00",
+            "/choices/0/terminalCash/amount": "5200.00"
+          },
+          "omit": [
+            "/observedBaseline"
+          ]
+        },
+        {
+          "id": "observed-zero-with-coverage",
+          "changes": {
+            "/annualSpending": [
+              {
+                "currency": "USD",
+                "amount": "9000.00"
+              }
+            ],
+            "/observedBaseline/firstMonth": "2026-02",
+            "/observedBaseline/lastMonth": "2026-02"
+          },
+          "expected": {
+            "/status": "complete",
+            "/observedBaseline/desiredAnnualSpend/amount": "0.00",
+            "/highestFeasible/amount": "0.00",
+            "/choices/0/feasible": true,
+            "/choices/0/sources": [
+              "observed_budget"
+            ],
+            "/choices/0/annualSpending/amount": "0.00",
+            "/choices/0/terminalCash/amount": "16000.00"
+          }
+        },
+        {
+          "id": "uncovered-month",
+          "changes": {
+            "/observedBaseline/lastMonth": "2026-03"
+          },
+          "expected": {
+            "/status": "incomplete_baseline",
+            "/observedBaseline/status": "incomplete",
+            "/observedBaseline/months/2/coverage/0/status": "uncovered-period"
+          },
+          "missing_input": "March has no reconciliation. A partial selection does not establish a zero-spending month."
+        },
+        {
+          "id": "no-offered-amount-meets-policy",
+          "changes": {
+            "/annualSpending": [
+              {
+                "currency": "USD",
+                "amount": "6000.12"
+              }
+            ]
+          },
+          "expected": {
+            "/status": "none_feasible",
+            "/choices/0/feasible": false,
+            "/choices/0/firstReserveBreachMonth": 24,
+            "/choices/0/terminalCash/amount": "3999.76"
+          },
+          "omit": [
+            "/observedBaseline"
+          ]
+        },
+        {
+          "id": "no-floor-unpaid-spend",
+          "changes": {
+            "/annualSpending": [
+              {
+                "currency": "USD",
+                "amount": "9000.00"
+              }
+            ],
+            "/cashFloor": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          },
+          "expected": {
+            "/status": "none_feasible",
+            "/choices/0/feasible": false,
+            "/choices/0/annualSpending/amount": "9000.00",
+            "/choices/0/terminalCash/amount": "0.00",
+            "/choices/0/unmetRetirementSpending/amount": "2000.00"
+          },
+          "omit": [
+            "/observedBaseline"
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "household_policy",
+      "edition": "January 2026–December 2027, nominal USD household spending policy",
+      "authority": [
+        "Synthetic household instruction to meet all forecast spending while keeping cash at or above the specified floor from opening through the final month.",
+        "Owl 2026.11.19, maxSpending with a terminal bequest. https://pypi.org/project/owlplanner/2026.11.19/",
+        "IRS, Designated Roth accounts: five taxable years and age 59½ for this qualified distribution. https://www.irs.gov/retirement-plans/retirement-plans-faqs-on-designated-roth-accounts"
+      ],
+      "units": "USD cents; month 0 is opening cash and months 1–24 are forecast closes. The floor is inclusive.",
+      "command": [
+        "ops",
+        "compare-retirement-spending"
+      ],
+      "id": "retirement-spending-choices-dated-roth",
+      "scope": "Cash reserve evaluated monthly when a qualified $1,000 designated Roth payment arrives in the final month.",
+      "assumptions": "January 2026 opening $15,000 cash and $1,000 in a former employer designated Roth 401(k). Born 1960, first Roth contribution 2017; known December 2027 tax-free cash payout. No growth, fees, inflation, or other cash flows.",
+      "derivation": "Before the month-24 payment, 23 draws of $475 leave $4,075; 23 of $500 leave $3,500. The latter finishes at exactly $4,000, despite having already breached. At $500.01, month 22 has $3,999.78.",
+      "setup": [
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "retired",
+            "plan": {
+              "age": 65,
+              "retirementAge": 65,
+              "years": 2,
+              "lifeExpectancy": 90,
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "15000.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "householdBenefits": {
+                "firstCalendarYear": 2026,
+                "accounts": [
+                  {
+                    "id": "work",
+                    "kind": "401k",
+                    "ownerId": "Cedar",
+                    "birthDate": "1960-01-02",
+                    "employment": "former",
+                    "employer": "Example Company",
+                    "openingBalance": {
+                      "currency": "USD",
+                      "amount": "1000.00"
+                    },
+                    "annualReturn": 0,
+                    "designatedRoth": {
+                      "openingBalance": {
+                        "currency": "USD",
+                        "amount": "1000.00"
+                      },
+                      "firstContributionYear": 2017
+                    },
+                    "events": [
+                      {
+                        "year": 2027,
+                        "month": 12,
+                        "rothWithdrawal": {
+                          "currency": "USD",
+                          "amount": "1000.00"
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "ordinaryMarginalRate": 0
+              }
+            }
+          }
+        }
+      ],
+      "input": {
+        "scenario": "retired",
+        "months": 24,
+        "cashFloor": {
+          "currency": "USD",
+          "amount": "4000.00"
+        },
+        "annualSpending": [
+          {
+            "currency": "USD",
+            "amount": "6000.00"
+          },
+          {
+            "currency": "USD",
+            "amount": "5700.00"
+          },
+          {
+            "currency": "USD",
+            "amount": "6000.12"
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "late-cash-does-not-cure-earlier-breach",
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/highestFeasible/amount": "5700.00",
+            "/choices/0/feasible": true,
+            "/choices/0/minimumCashMonth": 23,
+            "/choices/0/annualSpending/amount": "5700.00",
+            "/choices/0/minimumCash/amount": "4075.00",
+            "/choices/0/terminalCash/amount": "4600.00",
+            "/choices/1/feasible": false,
+            "/choices/1/firstReserveBreachMonth": 23,
+            "/choices/1/minimumCashMonth": 23,
+            "/choices/1/annualSpending/amount": "6000.00",
+            "/choices/1/minimumCash/amount": "3500.00",
+            "/choices/1/terminalCash/amount": "4000.00",
+            "/choices/1/terminalNetWorth/amount": "4000.00",
+            "/choices/2/feasible": false,
+            "/choices/2/firstReserveBreachMonth": 22,
+            "/choices/2/minimumCashMonth": 23,
+            "/choices/2/annualSpending/amount": "6000.12",
+            "/choices/2/minimumCash/amount": "3499.77",
+            "/choices/2/terminalCash/amount": "3999.76"
+          }
+        }
+      ]
+    },
+    {
+      "id": "retirement-spending-choices-move-tax",
+      "kind": "household_policy",
+      "edition": "2026 Pennsylvania to Florida move, gross incremental tax under supplied flat rates.",
+      "scope": "A retired household tests zero discretionary spending with a zero-dollar cash floor. Prior wages enter only the part-year tax calculation.",
+      "authority": [
+        "Household requires payment of the modeled tax as well as all spending and monthly cash reserves.",
+        "Pennsylvania Department of Revenue, personal income tax rate on compensation. https://www.pa.gov/agencies/revenue/resources/tax-types-and-information/personal-income-tax",
+        "Pennsylvania Department of Revenue, nonresidents and part-year residents. https://www.pa.gov/agencies/revenue/resources/tax-types-and-information/personal-income-tax/nonresidents-and-part-year-residents",
+        "Florida Department of Revenue, no personal income tax. https://floridarevenue.com/forms_library/current/brochure/gt800025.pdf"
+      ],
+      "assumptions": "All 20 wage workdays were in Pennsylvania. The forecast receives no additional wages. No withholding, forgiveness, credits, investment assets or other cash flows. The forecast assesses the modeled incremental amount at opening.",
+      "units": "Nominal USD cents. This compares a modeled gross liability before tax-return rounding.",
+      "derivation": "$1,000 × 20/20 × 3.07% = $30.70 of Pennsylvania tax. Florida tax is zero. With a $0 opening, $30.70 is still due. At $30.69 only a cent remains due; $30.70 pays exactly. All three plans close with $0 cash and no unmet retirement spending.",
+      "setup": [
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "unpaid",
+            "plan": {
+              "age": 65,
+              "retirementAge": 65,
+              "years": 1,
+              "lifeExpectancy": 90,
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "multiStatePartYearTax": {
+                "oldState": "PA",
+                "newState": "FL",
+                "daysInOldState": 100,
+                "daysInNewState": 265,
+                "wages": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                },
+                "wagesWorkdaysInOldState": 20,
+                "totalWorkdays": 20,
+                "oldStateFlatRate": 0.0307,
+                "newStateFlatRate": 0,
+                "taxYear": 2026
+              }
+            }
+          }
+        },
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "penny-short",
+            "plan": {
+              "age": 65,
+              "retirementAge": 65,
+              "years": 1,
+              "lifeExpectancy": 90,
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "30.69"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "multiStatePartYearTax": {
+                "oldState": "PA",
+                "newState": "FL",
+                "daysInOldState": 100,
+                "daysInNewState": 265,
+                "wages": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                },
+                "wagesWorkdaysInOldState": 20,
+                "totalWorkdays": 20,
+                "oldStateFlatRate": 0.0307,
+                "newStateFlatRate": 0,
+                "taxYear": 2026
+              }
+            }
+          }
+        },
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "paid",
+            "plan": {
+              "age": 65,
+              "retirementAge": 65,
+              "years": 1,
+              "lifeExpectancy": 90,
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "30.70"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "multiStatePartYearTax": {
+                "oldState": "PA",
+                "newState": "FL",
+                "daysInOldState": 100,
+                "daysInNewState": 265,
+                "wages": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                },
+                "wagesWorkdaysInOldState": 20,
+                "totalWorkdays": 20,
+                "oldStateFlatRate": 0.0307,
+                "newStateFlatRate": 0,
+                "taxYear": 2026
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "compare-retirement-spending"
+      ],
+      "input": {
+        "scenario": "unpaid",
+        "months": 2,
+        "cashFloor": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "annualSpending": [
+          {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "unpaid",
+          "changes": {
+            "/scenario": "unpaid"
+          },
+          "expected": {
+            "/status": "none_feasible",
+            "/choices/0/feasible": false,
+            "/choices/0/terminalCash/amount": "0.00",
+            "/choices/0/minimumCash/amount": "0.00",
+            "/choices/0/unmetRetirementSpending/amount": "0.00",
+            "/choices/0/terminalDebt": {
+              "currency": "USD",
+              "amount": "30.70"
+            },
+            "/choices/0/unpaidObligations": [
+              {
+                "kind": "unpaid_move_tax",
+                "firstMonth": 0,
+                "peak": {
+                  "currency": "USD",
+                  "amount": "30.70"
+                },
+                "terminal": {
+                  "currency": "USD",
+                  "amount": "30.70"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "penny-short",
+          "changes": {
+            "/scenario": "penny-short"
+          },
+          "expected": {
+            "/status": "none_feasible",
+            "/choices/0/feasible": false,
+            "/choices/0/terminalCash/amount": "0.00",
+            "/choices/0/minimumCash/amount": "0.00",
+            "/choices/0/unmetRetirementSpending/amount": "0.00",
+            "/choices/0/terminalDebt": {
+              "currency": "USD",
+              "amount": "0.01"
+            },
+            "/choices/0/unpaidObligations": [
+              {
+                "kind": "unpaid_move_tax",
+                "firstMonth": 0,
+                "peak": {
+                  "currency": "USD",
+                  "amount": "0.01"
+                },
+                "terminal": {
+                  "currency": "USD",
+                  "amount": "0.01"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "paid",
+          "changes": {
+            "/scenario": "paid"
+          },
+          "expected": {
+            "/status": "complete",
+            "/choices/0/feasible": true,
+            "/choices/0/terminalCash/amount": "0.00",
+            "/choices/0/minimumCash/amount": "0.00",
+            "/choices/0/unmetRetirementSpending/amount": "0.00",
+            "/choices/0/terminalDebt": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/choices/0/unpaidObligations": [],
+            "/highestFeasible": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        }
+      ]
     }
   ]
 }

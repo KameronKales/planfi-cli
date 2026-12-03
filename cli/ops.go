@@ -82,6 +82,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   category-spending-plan  Compare the target to posted spending and funded cash.
   category-envelopes   Inspect funded purposes and unassigned household cash as of a date.
   move-category-funds Assign or move cash between categories without posting a bank transaction.
+  compare-retirement-spending  Test annual spending amounts against monthly cash and funding constraints.
   retirement-spending-baseline  Estimate annual retirement spending from reconciled bank categories.
   category-spending   Inspect gross bank purchases, refunds and net spending by category.
   bank-transfers     List paired and pending transfers between owned deposit accounts.
@@ -439,6 +440,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.InvestableSurplus(ctx, q) })
+	case "compare-retirement-spending":
+		var q planning.SpendingChoicesRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CompareRetirementSpending(ctx, q) })
 	case "retirement-spending-baseline":
 		var q planning.RetirementSpendingBaselineRequest
 		if err := contractjson.Object(raw, &q); err != nil {

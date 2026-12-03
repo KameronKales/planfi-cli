@@ -173,7 +173,14 @@ func TestOperationContracts(t *testing.T) {
 	bankRows := spending["postings"].([]any)
 	posted := bankRows[1].(object)
 	run("attribute-bank-posting", object{"destination": posted["destination"], "fitId": posted["fitId"], "revision": posted["revision"], "allocations": []object{{"category": "groceries", "amount": object{"currency": "USD", "amount": "75.50"}}}})
-	run("retirement-spending-baseline", object{"firstMonth": "2024-01", "lastMonth": "2024-01", "destinations": []string{"checking"}, "categories": []string{"groceries"}})
+	observedSpending := object{"firstMonth": "2024-01", "lastMonth": "2024-01", "destinations": []string{"checking"}, "categories": []string{"groceries"}}
+	run("retirement-spending-baseline", observedSpending)
+	choicesFixture, err := os.ReadFile("../examples/retirement-spending-baseline.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("create-scenario", object{"scenario": "choices", "plan": decode(choicesFixture).(object)["plan"]})
+	run("compare-retirement-spending", object{"scenario": "choices", "months": 1, "cashFloor": usd, "annualSpending": []object{usd}, "observedBaseline": observedSpending})
 	run("save-reimbursement-claim", object{"revision": 0, "claim": object{"id": "meals", "payer": "Example Employer", "expense": object{"fitId": posted["fitId"], "destination": posted["destination"]}, "claimedAmount": object{"currency": "USD", "amount": "50.00"}}})
 	run("reimbursement-claims", object{"date": "2024-01-31"})
 	run("save-lender-loan", object{"id": "term-loan", "date": "2024-01-01", "principal": usd, "openingEscrow": usd})

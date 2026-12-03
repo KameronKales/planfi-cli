@@ -28,6 +28,27 @@ with tempfile.TemporaryDirectory() as directory:
             input=json.dumps(request), capture_output=True, text=True, check=True)
         return json.loads(result.stdout)["result"]
 
+    peer_spending = json.loads((here / "owl/spending-choices-observed.json").read_text())
+    cash_plan = json.loads((examples / "retirement-spending-baseline.json").read_text())["plan"]
+    cash_plan["years"] = 2
+    cash_plan["cash"]["initialValue"] = usd("16000.00")
+    run("create-scenario", {"scenario": "all-cash", "plan": cash_plan}, "spending.sqlite")
+    for observed in peer_spending["cases"]:
+        maximum = Decimal(str(observed["annualSpending"][0]))
+        assert all(Decimal(str(value)) == maximum for value in observed["annualSpending"])
+        winner = usd(f"{maximum:.2f}")
+        # One more cent per month must breach the bequest in this declining-cash case.
+        query = {"scenario": "all-cash", "annualSpending": [winner, usd(f"{maximum + Decimal('0.12'):.2f}")],
+                 "cashFloor": usd(f"{observed['bequest']:.2f}")}
+        for months, closing in zip((12, 24), observed["taxableCashAtYearEnd"], strict=True):
+            compared = run("compare-retirement-spending", {**query, "months": months}, "spending.sqlite")
+            choice = compared["choices"][0]
+            assert choice["annualSpending"] == winner and choice["feasible"]
+            assert as_decimal(choice["terminalCash"]) == Decimal(str(closing))
+        assert compared["highestFeasible"] == winner
+        assert not compared["choices"][1]["feasible"]
+    print("PASS Owl 2026.11.19 / HiGHS 1.16.0: three two-year spending maxima, six annual cash closes")
+
     peer = json.loads((here / "gnucash/reimbursements-observed.json").read_text())
     claims = runpy.run_path(str(examples / "reimbursement-claims.py"))
     denied = claims["example"](binary, Path(directory) / "reimbursement.sqlite", "written-off")
