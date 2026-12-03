@@ -55,6 +55,7 @@ cmd/planfi/posting_allocations_test.go
 cmd/planfi/store_test.go
 cmd/planfi/bank_reconciliation_test.go
 cmd/planfi/bank_correction_test.go
+cmd/planfi/bank_csv_test.go
 cmd/planfi/bank_transfer_test.go
 cmd/planfi/version_test.go
 cmd/planfi/wealth_test.go
@@ -120,6 +121,8 @@ examples/bank-correction-delete.json
 examples/category-envelopes.json
 examples/split-refund.json
 examples/bank-statement.json
+examples/bank-csv-first.json
+examples/bank-csv-next.json
 examples/owned-transfer-checking.json
 examples/owned-transfer-savings.json
 examples/account-cash.json
@@ -363,6 +366,8 @@ planning/model.go
 planning/model_gen.go
 planning/model_test.go
 planning/ofx.go
+planning/bank_csv.go
+planning/bank_csv_test.go
 planning/ofx_test.go
 planning/envelopes.go
 planning/posting_allocations.go
@@ -374,6 +379,8 @@ examples/merchant-rule.json
 examples/merchant-first.json
 examples/merchant-next.json
 examples/benchmarks/actual/merchant-rules.cjs
+examples/benchmarks/actual/bank-csv.cjs
+examples/benchmarks/actual/csv-observed.json
 planning/statement.go
 planning/bank_reconciliation.go
 planning/bank_correction.go

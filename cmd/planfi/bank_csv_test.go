@@ -1,0 +1,220 @@
+package main
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+// One known $1,000 opening feeds both Budget and an Invest cash link.
+func TestBankCSVAcrossStores(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			var h *planning.Household
+			var err error
+			switch backend {
+			case "memory":
+				h, err = planning.WithStore(memory.New())
+			case "sqlite":
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "case.sqlite"))
+			case "postgres":
+				h, err = planning.Open(ctx, disposablePostgres(t))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+			first := bankFixture[planning.BankStatementRequest](t, "bank-csv-first")
+			next := bankFixture[planning.BankStatementRequest](t, "bank-csv-next")
+			if _, err = h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(100000), ""); err != nil {
+				t.Fatal(err)
+			}
+			if err = h.CreateScenario(ctx, "linked", testPlan()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "linked", Month: "2026-01", Action: planning.LinkBudgetCash, Revision: 1}); err != nil {
+				t.Fatal(err)
+			}
+			cash := func(cents int64) {
+				t.Helper()
+				rows, err := h.Forecast(ctx, "linked", 1)
+				if err != nil || rows[0].Cash.Cents() != cents {
+					t.Fatalf("want %d cents, rows %v err %v", cents, rows, err)
+				}
+			}
+			view, err := h.PreviewBankStatement(ctx, first)
+			if err != nil || !view.Ready || len(view.Rows) != 2 || view.Rows[1].Payee != "Market, Inc." || view.Rows[1].CSVLine != 3 || view.Rows[1].Amount.Cents() != -7550 {
+				t.Fatal(view, err)
+			}
+			cash(100000)
+			for _, bad := range []string{",10.00,R1", ",10.001,R1", ",10.00,"} {
+				problem := next
+				problem.Statement = strings.Replace(problem.Statement, ",10.00,R1", bad, 1)
+				if bad == ",10.00,R1" {
+					problem.Statement = strings.Replace(problem.Statement, "2026-01-07", "2026-02-30", 1)
+				}
+				if _, err := h.ImportBankStatement(ctx, problem); err == nil || !strings.Contains(err.Error(), "line 3") {
+					t.Fatal(err)
+				}
+				cash(100000)
+			}
+			imported := func(q planning.BankStatementRequest, want ...string) {
+				t.Helper()
+				r, err := h.ImportBankStatement(ctx, q)
+				if err != nil || !r.Ready || len(r.Rows) != len(want) {
+					t.Fatal(r, err)
+				}
+				for i, status := range want {
+					if r.Rows[i].Status != status {
+						t.Fatal(r.Rows)
+					}
+				}
+			}
+			imported(first, "new", "new")
+			cash(112450)
+			imported(next, "duplicate", "new")
+			cash(113450)
+			imported(next, "duplicate", "duplicate")
+			cash(113450)
+			// Alternate format with the same pair of bank/account identifiers and FITID.
+			ofx := first
+			ofx.CSVMapping = nil
+			ofx.Statement = "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF><BANKACCTFROM><BANKID>110</BANKID><ACCTID>0001</ACCTID><ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20260106</DTPOSTED><TRNAMT>-75.50</TRNAMT><FITID>M1</FITID><NAME>Market, Inc.</NAME></STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+			imported(ofx, "duplicate")
+			cash(113450)
+			// A genuine second purchase with the same date, payee and amount gets its own posting.
+			ofx.Statement = strings.Replace(ofx.Statement, ">M1<", ">M2<", 1)
+			imported(ofx, "new")
+			cash(105900)
+			twin := first
+			twin.Statement = strings.Replace(first.Statement, ",M1", ",M2", 1)
+			imported(twin, "duplicate", "duplicate")
+			cash(105900)
+			conflict := next
+			conflict.Statement = strings.Replace(next.Statement, "-75.50,M1", "-75.51,M1", 1)
+			r, err := h.PreviewBankStatement(ctx, conflict)
+			if err != nil || r.Ready || r.Rows[0].Status != "conflict" || r.Rows[0].CSVLine != 2 {
+				t.Fatal(r, err)
+			}
+			if _, err = h.ImportBankStatement(ctx, conflict); err == nil {
+				t.Fatal("conflict applied")
+			}
+			cash(105900)
+			close := planning.USDFromCents(105900)
+			receipt, err := h.FinishBankReconciliation(ctx, planning.BankReconciliationRequest{Destination: "checking", Date: "2026-01-31", Opening: &planning.DatedCash{Date: "2026-01-01", Amount: planning.USDFromCents(100000)}, BankClose: &close})
+			if err != nil || len(receipt.Selected) != 4 || receipt.Status != "reconciled" {
+				t.Fatal(receipt, err)
+			}
+		})
+	}
+}
+
+func TestBankCSVCLI(t *testing.T) {
+	c := isolatedCLI(t)
+	operationResult(t, c, `{"date":"2026-01-01","amount":{"amount":"1000.00","currency":"USD"}}`, "ops", "set-opening-cash")
+	for _, item := range []struct{ fixture, operation, first, second, cash string }{
+		{"bank-csv-first", "preview-bank-statement", "new", "new", "1000.00"},
+		{"bank-csv-first", "import-bank-statement", "new", "new", "1124.50"},
+		{"bank-csv-next", "import-bank-statement", "duplicate", "new", "1134.50"},
+		{"bank-csv-next", "import-bank-statement", "duplicate", "duplicate", "1134.50"},
+	} {
+		q := bankFixture[planning.BankStatementRequest](t, item.fixture)
+		body, err := json.Marshal(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r planning.BankStatementResult
+		if err = json.Unmarshal(operationResult(t, c, string(body), "ops", item.operation), &r); err != nil || !r.Ready || r.Rows[0].Status != item.first || r.Rows[1].Status != item.second {
+			t.Fatal(r, err)
+		}
+		b := operationResult(t, c, `{"month":"2026-01"}`, "ops", "budget-month")
+		var month planning.BudgetMonth
+		if err = json.Unmarshal(b, &month); err != nil {
+			t.Fatal(err)
+		}
+		close, known := month.Closing.Value()
+		if !known || close.String() != item.cash {
+			t.Fatalf("closing %v (%v), want %s", close, known, item.cash)
+		}
+	}
+}
+
+func TestBankCSVDepositPaymentReplayAndCorrection(t *testing.T) {
+	ctx := t.Context()
+	csv := bankFixture[planning.BankStatementRequest](t, "bank-csv-first")
+	csv.Statement = "Date,Merchant,Amount,Reference\n2026-01-06,Servicer,-140.00,P1\n"
+	payment := csv
+	payment.CSVMapping = nil
+	payment.Statement = "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF><BANKACCTFROM><BANKID>110</BANKID><ACCTID>0001</ACCTID><ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>PAYMENT</TRNTYPE><DTPOSTED>20260106</DTPOSTED><TRNAMT>-140.00</TRNAMT><FITID>P1</FITID><NAME>Servicer</NAME></STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+	for _, pair := range [][2]planning.BankStatementRequest{{csv, payment}, {payment, csv}} {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(q planning.BankStatementRequest, want string) {
+			t.Helper()
+			report, err := h.ImportBankStatement(ctx, q)
+			if err != nil || report.Rows[0].Status != want {
+				t.Fatal(report, err)
+			}
+		}
+		check(pair[0], "new")
+		check(pair[1], "duplicate")
+		changed := payment
+		changed.Statement = strings.Replace(changed.Statement, ">PAYMENT<", ">XFER<", 1)
+		report, err := h.PreviewBankStatement(ctx, changed)
+		if err != nil || report.Ready {
+			t.Fatal(report, err)
+		}
+		if pair[0].CSVMapping == nil {
+			changed.Statement = strings.Replace(payment.Statement, ">PAYMENT<", ">DEBIT<", 1)
+			report, err = h.PreviewBankStatement(ctx, changed)
+			if err != nil || report.Ready {
+				t.Fatal("OFX-only kind mismatch accepted", report, err)
+			}
+		}
+		change := payment
+		change.Statement = strings.Replace(change.Statement, "<FITID>P1</FITID>", "<FITID>P2</FITID><CORRECTFITID>P1</CORRECTFITID><CORRECTACTION>REPLACE</CORRECTACTION>", 1)
+		change.Statement = strings.Replace(change.Statement, "-140.00", "-141.00", 1)
+		report, err = h.PreviewBankStatement(ctx, change)
+		if err != nil || report.Rows[0].Correction == nil {
+			t.Fatal(report, err)
+		}
+		change.ConfirmCorrections = map[string]string{"P2": report.Rows[0].Correction.ConfirmationToken}
+		check(change, "correction-confirmed")
+		check(pair[0], "duplicate")
+		check(pair[1], "duplicate")
+		replacement := csv
+		replacement.Statement = strings.ReplaceAll(strings.ReplaceAll(csv.Statement, "-140.00", "-141.00"), "P1", "P2")
+		check(replacement, "duplicate")
+		h.Close()
+	}
+}
+
+func TestBankCSVUsesSchedulesAndMerchantRules(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	q := bankFixture[planning.BankStatementRequest](t, "bank-csv-first")
+	if _, err = h.SaveEntry(ctx, planning.Entry{ID: "pay", Name: "Payroll", StartDate: "2026-01-05", Frequency: planning.Once, Kind: planning.Income, Amount: planning.USDFromCents(20000)}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = h.SaveMerchantRule(ctx, planning.MerchantRule{ID: "market", PayeeContains: "Market", Category: "groceries"}); err != nil {
+		t.Fatal(err)
+	}
+	report, err := h.ImportBankStatement(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Rows[0].Status != "matched" || report.Rows[0].Schedule != "pay" || report.Rows[1].MerchantRule == nil || len(report.Rows[1].Allocations) != 1 || report.Rows[1].Allocations[0].Category != "groceries" {
+		t.Fatal(report.Rows)
+	}
+}

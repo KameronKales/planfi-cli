@@ -96,7 +96,7 @@ func reviewBankCorrection(q BankStatementRequest, r bankTransaction, known map[s
 		row.Reason = "review owned transfers separately; this correction path supports ordinary bank postings"
 		return none, false
 	}
-	c := budget.BankCorrection{Bank: p.Bank, Account: p.Account, Destination: p.Destination, ID: r.id, Target: r.target, Original: original, Action: r.action, Date: r.date, Name: r.name, Kind: r.kind, Cents: r.amount.cents, BeforeDate: p.Date, BeforeName: p.Name, BeforeKind: p.BankKind, BeforeCents: p.Cents, PriorRevision: p.Revision}
+	c := budget.BankCorrection{Bank: p.Bank, Account: p.Account, Destination: p.Destination, ID: r.id, Target: r.target, Original: original, Action: r.action, Date: r.date, Name: r.name, Kind: r.kind, Cents: r.amount.cents, BeforeDate: p.Date, BeforeName: p.Name, BeforeKind: p.BankKind, BeforeCSV: p.FromCSV, BeforeCents: p.Cents, PriorRevision: p.Revision}
 	c.BeforeLoanPayment = p.LoanPayment
 	split, reviewed := q.LoanCorrections[r.id]
 	if p.LoanPayment != nil && r.action == "REPLACE" {
@@ -163,6 +163,7 @@ func reviewBankCorrection(q BankStatementRequest, r bankTransaction, known map[s
 			p.ScheduleDate = p.MatchedDate()
 		}
 		p.Date, p.Name, p.Cents, p.BankKind = r.date, r.name, r.amount.cents, r.kind
+		p.FromCSV = false
 	}
 	row.Status = "correction-confirmed"
 	return p, true

@@ -1,0 +1,29 @@
+[
+  {
+    "sample": "first",
+    "payees": [
+      "Payroll",
+      "Market, Inc."
+    ],
+    "added": 2,
+    "closingCents": 112450
+  },
+  {
+    "sample": "next",
+    "payees": [
+      "Market, Inc.",
+      "Refund"
+    ],
+    "added": 1,
+    "closingCents": 113450
+  },
+  {
+    "sample": "next",
+    "payees": [
+      "Market, Inc.",
+      "Refund"
+    ],
+    "added": 0,
+    "closingCents": 113450
+  }
+]
