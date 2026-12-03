@@ -117,6 +117,7 @@ __pycache__/
 !/examples/prioritized-envelope-targets.json
 !/examples/benchmarks/actual/envelope-priorities-observed.json
 !/examples/native-currency-statement.json
+!/examples/fx-reserve-*.json
 !/examples/benchmarks/gnucash/native-currency-observed.json
 !/examples/survivor-payoffs.json
 !/examples/mortgage-insurance.json

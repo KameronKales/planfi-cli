@@ -116,6 +116,9 @@ docs/walkthrough.md
 examples/discover-operations.py
 examples/marketplace-household.json
 examples/joint-life-rmd.json
+examples/fx-reserve-usd.json
+examples/fx-reserve-jan.json
+examples/fx-reserve-feb.json
 examples/advanced-plan.json
 examples/care-and-debt.json
 examples/benchmarks/actual/envelopes.cjs

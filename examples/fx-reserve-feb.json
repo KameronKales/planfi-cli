@@ -1,0 +1,27 @@
+{
+  "account": {
+    "id": "euro-reserve",
+    "name": "Euro reserve",
+    "owners": [
+      "Robin"
+    ],
+    "institution": "Example European Custodian",
+    "kind": "brokerage",
+    "asOf": "2026-02-28",
+    "balance": {
+      "status": "unknown"
+    }
+  },
+  "nativeStatement": {
+    "currency": "EUR",
+    "amount": "100.00",
+    "quote": {
+      "baseCurrency": "USD",
+      "quoteCurrency": "EUR",
+      "rate": "0.90",
+      "date": "2026-02-27",
+      "source": "Synthetic EUR per USD custodian close"
+    }
+  },
+  "revision": 1
+}

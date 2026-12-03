@@ -539,12 +539,29 @@ planfi --db household.sqlite invest accounts list --as-of 2026-01-31
 planfi --db household.sqlite invest accounts history euro-reserve
 ```
 
-Use the account's `asOf` for its statement date. Beside `account`, enter `nativeStatement.currency`, the original decimal-string `amount`, and an optional `quote`. Specify the native currency as `baseCurrency`, USD as `quoteCurrency`, a positive decimal `rate` in USD per native unit, its `date` on or before the statement close, and its `source`. An older quote keeps its original date visible. The caller selects any maximum quote age. Start with `account.balance: {"status":"unknown"}` so PlanFi computes the USD amount. If you also supply a known USD balance it must equal the translation. Optional holdings use USD and are already included in the account total.
+Use the account's `asOf` for its statement date. Beside `account`, enter `nativeStatement.currency`, the original decimal-string `amount`, and an optional `quote`. Enter the two currencies in the order printed by the custodian. The positive decimal `rate` is the number of `quoteCurrency` units per one `baseCurrency` unit. The pair must contain both USD and the native currency. Include its `date` on or before the statement close and its `source`. An older quote keeps its original date visible. The caller selects any maximum quote age. Start with `account.balance: {"status":"unknown"}` so PlanFi computes the USD amount. If you also supply a known USD balance it must equal the translation. Optional holdings use USD and are already included in the account total.
 
 A nonzero native quantity without a quote has an unknown USD balance. The inventory returns the sum of known accounts in `knownBalanceTotal` and counts unpriced and other unknown accounts in `unknownBalanceCount`. A native zero has a known USD value of zero even without a quote. PlanFi retains the original quantity string, the rate string, and the supplied source and dates. It converts with exact decimal arithmetic and rounds once to the nearest USD cent, rounding a half cent up.
 
 Use `invest accounts export ID` to edit a statement. For a later observation, update the account date, quote date, rate and source, then save the exported request with its revision. An as-of inventory selects the newest retained dated observation through that day for each account. It shows the date actually used and applies any filters to the historical owner, account kind and institution. Undated accounts and accounts first observed later have no dated evidence in that view. A correction entered later for the same statement date wins for that date; history retains each original revision. The USD difference between statements can appear as a valuation gain or loss in performance. This workflow records market values. Use explicit transactions and applicable tax records for exchanges and dispositions.
 
+
+### When the custodian quotes euros per U.S. dollar
+
+A January quote of 0.80 EUR per USD values EUR 100.00 at $125.00. Enter USD as the base and EUR as the quote currency. PlanFi divides the euro amount by 0.80 and retains the source rate. At 0.90 the same statement units are worth $111.11. With $10 in the domestic account, the $130 reserve target is met in January ($135.00) and missed in February ($121.11).
+
+For an existing household with these observations, run `planfi --json invest accounts list --as-of 2026-01-31`. To reproduce the example from the source checkout, use a fresh database.
+
+```sh
+scratch=$(mktemp -d)
+planfi --db "$scratch/plan.sqlite" invest accounts save examples/fx-reserve-usd.json
+planfi --db "$scratch/plan.sqlite" invest accounts save examples/fx-reserve-jan.json
+planfi --db "$scratch/plan.sqlite" invest accounts save examples/fx-reserve-feb.json
+planfi --db "$scratch/plan.sqlite" --json invest accounts list --as-of 2026-01-31
+planfi --db "$scratch/plan.sqlite" --json invest accounts list --as-of 2026-02-28
+```
+
+Inspect `result.knownBalanceTotal` and each account’s saved quote. Both closes report USD and round once to the nearest cent, rounding half a cent up.
 
 ## How much of my balance growth came from investing?
 

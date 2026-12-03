@@ -17090,6 +17090,206 @@
       ]
     },
     {
+      "id": "inverse-custodian-quote",
+      "kind": "model_assumption",
+      "edition": "Synthetic 2026 custodian observations; ISO 4217",
+      "scope": "USD reporting for one EUR reserve and one USD reserve.",
+      "authority": [
+        "Household instruction: use the original dated custodian quote and round USD once at cents, half up.",
+        "GnuCash 5.10 native PriceDB matches the 0.80 and 0.90 EUR/USD balances: https://www.gnucash.org/docs/v5/C/gnucash-guide/chapter_currency.html"
+      ],
+      "assumptions": "No trades or cash flows. The $10 statement remains effective while the foreign account receives another close.",
+      "units": "EUR and USD amounts; quote is EUR per USD.",
+      "derivation": "100 / 0.80 + 10 = 135.00; 100 / 0.90 + 10 rounds to 121.11. Two reports bracket a $130 target.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "domestic-reserve",
+              "name": "Dollar reserve",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example US Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "10.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "euro-reserve",
+              "name": "Euro reserve",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example European Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "unknown"
+              }
+            },
+            "nativeStatement": {
+              "currency": "EUR",
+              "amount": "100.00",
+              "quote": {
+                "baseCurrency": "USD",
+                "quoteCurrency": "EUR",
+                "rate": "0.80",
+                "date": "2026-01-30",
+                "source": "Synthetic EUR per USD custodian close"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "euro-reserve",
+              "name": "Euro reserve",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example European Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-02-28",
+              "balance": {
+                "status": "unknown"
+              }
+            },
+            "nativeStatement": {
+              "currency": "EUR",
+              "amount": "100.00",
+              "quote": {
+                "baseCurrency": "USD",
+                "quoteCurrency": "EUR",
+                "rate": "0.90",
+                "date": "2026-02-27",
+                "source": "Synthetic EUR per USD custodian close"
+              }
+            },
+            "revision": 1
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "list-investment-accounts"
+      ],
+      "input": {
+        "asOf": "2026-01-31"
+      },
+      "cases": [
+        {
+          "id": "meets-target",
+          "changes": {
+            "/asOf": "2026-01-31"
+          },
+          "expected": {
+            "/knownBalanceTotal/amount": "135.00",
+            "/unknownBalanceCount": 0,
+            "/accounts/1/nativeStatement/amount": "100.00",
+            "/accounts/1/nativeStatement/quote/baseCurrency": "USD",
+            "/accounts/1/nativeStatement/quote/quoteCurrency": "EUR",
+            "/accounts/1/nativeStatement/quote/rate": "0.80",
+            "/accounts/1/nativeStatement/quote/date": "2026-01-30"
+          }
+        },
+        {
+          "id": "later-close",
+          "changes": {
+            "/asOf": "2026-02-28"
+          },
+          "expected": {
+            "/knownBalanceTotal/amount": "121.11",
+            "/unknownBalanceCount": 0,
+            "/accounts/1/nativeStatement/amount": "100.00",
+            "/accounts/1/nativeStatement/quote/baseCurrency": "USD",
+            "/accounts/1/nativeStatement/quote/quoteCurrency": "EUR",
+            "/accounts/1/nativeStatement/quote/rate": "0.90",
+            "/accounts/1/nativeStatement/quote/date": "2026-02-27"
+          }
+        }
+      ]
+    },
+    {
+      "id": "inverse-custodian-rounding",
+      "kind": "model_assumption",
+      "edition": "Synthetic 2026 custodian observations; ISO 4217",
+      "scope": "Exact half-cent at statement translation.",
+      "authority": [
+        "Household instruction: use the original dated custodian quote and round USD once at cents, half up.",
+        "GnuCash 5.10 native PriceDB matches the 0.80 and 0.90 EUR/USD balances: https://www.gnucash.org/docs/v5/C/gnucash-guide/chapter_currency.html"
+      ],
+      "assumptions": "No other assets. The same EUR quantity is translated using the supplied reciprocal quote.",
+      "units": "EUR and USD amounts; quote is EUR per USD.",
+      "derivation": "EUR 1.01 divided by 2 is USD 0.505. An infinitesimally higher denominator makes the USD value just below half a cent. Round once after exact division.",
+      "command": [
+        "ops",
+        "save-investment-account"
+      ],
+      "input": {
+        "account": {
+          "id": "euro-reserve",
+          "name": "Euro reserve",
+          "owners": [
+            "Robin"
+          ],
+          "institution": "Example European Custodian",
+          "kind": "brokerage",
+          "asOf": "2026-01-31",
+          "balance": {
+            "status": "unknown"
+          }
+        },
+        "nativeStatement": {
+          "currency": "EUR",
+          "amount": "1.01",
+          "quote": {
+            "baseCurrency": "USD",
+            "quoteCurrency": "EUR",
+            "rate": "0.80",
+            "date": "2026-01-30",
+            "source": "Synthetic EUR per USD custodian close"
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "half-cent",
+          "changes": {
+            "/nativeStatement/quote/rate": "2"
+          },
+          "expected": {
+            "/account/balance/value/amount": "0.51",
+            "/nativeStatement/quote/rate": "2"
+          }
+        },
+        {
+          "id": "below-tie",
+          "changes": {
+            "/nativeStatement/quote/rate": "2.000000000001"
+          },
+          "expected": {
+            "/account/balance/value/amount": "0.50",
+            "/nativeStatement/quote/rate": "2.000000000001"
+          }
+        }
+      ]
+    },
+    {
       "id": "native-valuation-cent-rounding",
       "kind": "model_assumption",
       "edition": "ISO List One 2026-09-17 and synthetic 2026 observations",
