@@ -18304,7 +18304,9 @@
             0.2,
             -0.25
           ]
-        }
+        },
+        "blockMonths": 1,
+        "equityAllocation": 1
       },
       "cases": [
         {
