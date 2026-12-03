@@ -6556,6 +6556,182 @@
           }
         }
       ]
+    },
+    {
+      "id": "linked-recurring-budget-bills",
+      "kind": "household_policy",
+      "edition": "2026-12",
+      "scope": "USD retirement cash draw, February through April 2026",
+      "authority": [
+        "Synthetic household election to fund dated Budget dues in retirement."
+      ],
+      "assumptions": "One retiree, zero income, returns, fees, inflation and manual spending. January closing cash is $12,000.",
+      "units": "USD cents, completed monthly period after January 31 opening row.",
+      "derivation": "Selected dues of $100 are charged on the first day of each of the three months. $12,000 minus $300 equals $11,700. Omitting the election leaves $12,000.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "12000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "dues",
+              "name": "Dues",
+              "kind": "expense",
+              "frequency": "monthly",
+              "startDate": "2026-02-01",
+              "amount": {
+                "currency": "USD",
+                "amount": "100.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "linked",
+            "plan": {
+              "age": 65,
+              "retirementAge": 65,
+              "lifeExpectancy": 85,
+              "years": 2,
+              "inflationRate": 0,
+              "safeWithdrawalRate": 0.04,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "budgetExpenseLinks": {
+                "firstMonth": "2026-02",
+                "entries": [
+                  {
+                    "entryId": "dues",
+                    "fromDate": "2026-02-01",
+                    "throughDate": "2026-04-30"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "operation": "use-budget-cash",
+          "input": {
+            "scenario": "linked",
+            "revision": 1,
+            "action": "link",
+            "month": "2026-01"
+          }
+        },
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "independent",
+            "plan": {
+              "age": 65,
+              "retirementAge": 65,
+              "lifeExpectancy": 85,
+              "years": 2,
+              "inflationRate": 0,
+              "safeWithdrawalRate": 0.04,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              }
+            }
+          }
+        },
+        {
+          "operation": "use-budget-cash",
+          "input": {
+            "scenario": "independent",
+            "revision": 1,
+            "action": "link",
+            "month": "2026-01"
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "saved-forecast"
+      ],
+      "input": {
+        "scenario": "linked",
+        "months": 3
+      },
+      "cases": [
+        {
+          "id": "selected",
+          "changes": {},
+          "expected": {
+            "/1/cash/amount": "11900.00",
+            "/2/cash/amount": "11800.00",
+            "/3/cash/amount": "11700.00"
+          }
+        },
+        {
+          "id": "balance-only",
+          "changes": {
+            "/scenario": "independent"
+          },
+          "expected": {
+            "/3/cash/amount": "12000.00"
+          }
+        }
+      ]
     }
   ]
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/invest"
 )
@@ -61,12 +62,13 @@ type ForecastSourceVersion struct {
 }
 
 type InventoryForecastResult struct {
-	SourceVersion    ForecastSourceVersion     `json:"sourceVersion"`
-	BudgetCashSource *ForecastBudgetSource     `json:"budgetCashSource,omitempty"`
-	Scenario         string                    `json:"scenario"`
-	ScenarioRevision int64                     `json:"scenarioRevision"`
-	Sources          []InventoryForecastSource `json:"sources"`
-	Rows             []MonthBalance            `json:"rows"`
+	BudgetExpenseSchedule *BudgetExpenseSchedule    `json:"budgetExpenseSchedule,omitempty"`
+	SourceVersion         ForecastSourceVersion     `json:"sourceVersion"`
+	BudgetCashSource      *ForecastBudgetSource     `json:"budgetCashSource,omitempty"`
+	Scenario              string                    `json:"scenario"`
+	ScenarioRevision      int64                     `json:"scenarioRevision"`
+	Sources               []InventoryForecastSource `json:"sources"`
+	Rows                  []MonthBalance            `json:"rows"`
 }
 
 // ForecastWithAccounts reads the saved scenario, effective Budget cash, market
@@ -114,19 +116,25 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 	if err := validateMonths(q.Months); err != nil {
 		return invest.ForecastInputs{}, result, err
 	}
-	if len(q.AccountIDs) == 0 && len(q.CardLiabilities) == 0 {
-		return invest.ForecastInputs{}, result, contractjson.At("accountIds", errors.New("select at least one inventory account ID or reconciled card liability"))
-	}
 	var sources []InventoryForecastSource
 	var cash *ForecastBudgetSource
 	inputs, err := transaction(ctx, h.db.View, func(tx household.Reader) (invest.ForecastInputs, error) {
 		inputs, err := invest.ScenarioInputs(tx, h.path, q.Scenario, time.Now().UTC(), evidence)
 		if err != nil {
+			if q.ExpectedSourceVersion != nil && errors.Is(err, budget.ErrExpenseSource) {
+				return inputs, fmt.Errorf("%w: %v", staleForecastSource("Budget expense"), err)
+			}
 			return inputs, err
 		}
 		plan, err := decodeStoredPlan(inputs.Scenario.Input)
 		if err != nil {
 			return inputs, err
+		}
+		if len(q.AccountIDs) == 0 && len(q.CardLiabilities) == 0 && plan.BudgetExpenseSchedule == nil {
+			if q.ExpectedSourceVersion != nil {
+				return inputs, staleForecastSource("account or Budget expense selection")
+			}
+			return inputs, contractjson.At("accountIds", errors.New("select at least one inventory account ID, reconciled card liability or linked Budget expense"))
 		}
 		var cashRevision string
 		if obs := invest.EffectiveBudgetCash(inputs.Scenario.Input); obs != nil {
@@ -164,10 +172,16 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 			}
 			sources = append(sources, selected...)
 		}
+		if plan.BudgetExpenseSchedule != nil && len(sources) > 0 {
+			first, _ := time.Parse("2006-01", plan.BudgetExpenseSchedule.FirstMonth)
+			if sources[0].AsOf != first.AddDate(0, 0, -1).Format(time.DateOnly) {
+				return inputs, contractjson.At("budgetExpenseSchedule.firstMonth", errors.New("select statements closing immediately before the first forecast month"))
+			}
+		}
 		if len(q.CardLiabilities) > 0 && cash == nil {
 			return inputs, errors.New("select dated Budget cash before forecasting reconciled card liabilities")
 		}
-		if cash != nil {
+		if cash != nil && len(sources) > 0 {
 			cutoff := cash.AsOf
 			if cash.Kind == "opening" {
 				day, err := time.Parse(time.DateOnly, cash.AsOf)
@@ -192,7 +206,7 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 			return inputs, err
 		}
 		if v := q.ExpectedSourceVersion; v != nil && v.ContentDigest != digest {
-			return inputs, staleForecastSource("scenario or selected statement contents")
+			return inputs, staleForecastSource("scenario, Budget expense or selected statement contents")
 		}
 		version := ForecastSourceVersion{Scenario: inputs.Scenario.ID, ScenarioRevision: inputs.Scenario.Revision,
 			ContentDigest: digest, BudgetCashRevision: cashRevision, AccountRevisions: make(map[string]int64, len(sources))}
@@ -202,7 +216,7 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 			}
 			version.AccountRevisions[source.AccountID] = source.Revision
 		}
-		result = InventoryForecastResult{SourceVersion: version, Scenario: version.Scenario, ScenarioRevision: version.ScenarioRevision, Sources: sources, BudgetCashSource: cash}
+		result = InventoryForecastResult{BudgetExpenseSchedule: plan.BudgetExpenseSchedule, SourceVersion: version, Scenario: version.Scenario, ScenarioRevision: version.ScenarioRevision, Sources: sources, BudgetCashSource: cash}
 		return inputs, nil
 	})
 	return inputs, result, err

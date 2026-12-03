@@ -257,3 +257,9 @@ func TestGoalAndRetirementPostingDates(t *testing.T) {
 		}
 	}
 }
+
+func TestDatedBudgetExpensesOnBothProjectionPaths(t *testing.T) {
+	raw := json.RawMessage(`{"age":65,"retirementAge":65,"years":2,"desiredAnnualSpend":120,"safeWithdrawalRate":0.04,"stocks":{"initialValue":0,"monthlyContribution":0,"annualAppreciationRate":0},"cash":{"initialValue":12000,"monthlyContribution":0,"annualAppreciationRate":0},"budgetExpenseSchedule":{"firstMonth":"2026-02","bills":[{"entryId":"dues","name":"Building dues","revision":"r1","fromDate":"2026-02-01","throughDate":"2026-04-30","occurrences":[{"date":"2026-02-01","amount":100.37},{"date":"2026-04-01","amount":0}]}]}}`)
+	compareForecastPaths(t, raw, true, 4, History{})
+	compareForecastPaths(t, raw, false, 0, History{})
+}

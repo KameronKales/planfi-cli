@@ -25,7 +25,7 @@ func fastForecastInput(input forecastObject) bool {
 		case "emergencyFund", "householdShape", "milestoneEvents":
 			// Informational panels are echoed in data.input.
 			continue
-		case "accountBalances", "age", "annualSalary", "annualSalaryGrowthRate", "cash",
+		case "budgetExpenseSchedule", "accountBalances", "age", "annualSalary", "annualSalaryGrowthRate", "cash",
 			"cashFlowIncomes", "debts", "desiredAnnualSpend", "divorceQdro", "earners",
 			"educationAccount", "effectiveTaxRate", "estimatedTaxAnnualized", "familyGoals",
 			"fundingWaterfall", "guaranteedIncome", "hasBonus", "hasInheritance", "householdSavings",
