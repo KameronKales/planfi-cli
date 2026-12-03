@@ -510,3 +510,8 @@ examples/roth-exception-home-seasoned.json
 examples/roth-exception-home-unseasoned.json
 examples/benchmarks/retiregolden/roth-exceptions.mjs
 examples/benchmarks/retiregolden/roth-exceptions-observed.json
+internal/specialist/spousal_hsa.go
+internal/validation/spousal_hsa.go
+cmd/planfi/spousal_hsa_test.go
+examples/run-spousal-hsa.py
+examples/spousal-hsa.json

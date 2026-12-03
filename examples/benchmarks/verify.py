@@ -439,3 +439,6 @@ with tempfile.TemporaryDirectory() as directory:
 
 runpy.run_path(str(examples / "run-roth-annual-order.py"))["exercise"](binary, examples / "roth-annual-order.json")
 print("PASS IRS Pub 590-B annual Roth aggregation, dated account and partial-year checks at $100/$40/$0")
+
+runpy.run_path(str(examples / "run-spousal-hsa.py"))["compare"](binary, examples / "spousal-hsa.json")
+print("PASS IRS Form 8889 regular monthly method: separate family HSA accounts, employer funds and catch-ups")
