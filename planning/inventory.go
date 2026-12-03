@@ -19,6 +19,7 @@ import (
 
 // InvestmentHolding is one statement line's market value on its account's AsOf date.
 type InvestmentHolding struct {
+	Lot                 *BrokerageLot                     `json:"lot,omitempty"`
 	Name                string                            `json:"name"`
 	Symbol              string                            `json:"symbol,omitempty"`
 	Value               USD                               `json:"value"`
@@ -59,18 +60,20 @@ func KnownBalance(amount USD) Balance { return Balance{value: amount, known: tru
 // SaveInvestmentAccountRequest replaces a complete account snapshot. Revision
 // zero creates an account. An edit must include the most recently read revision.
 type SaveInvestmentAccountRequest struct {
-	Account  InvestmentAccount `json:"account"`
-	Revision int64             `json:"revision,omitempty"`
+	Account         InvestmentAccount `json:"account"`
+	Revision        int64             `json:"revision,omitempty"`
+	ReconcileTrades bool              `json:"reconcileTrades,omitempty"`
 }
 
 // InvestmentAccountDetail reconciles itemized values to the statement balance.
 // UnitemizedBalance can be negative when holdings exceed the statement balance.
 type InvestmentAccountDetail struct {
-	Account           InvestmentAccount `json:"account"`
-	Revision          int64             `json:"revision"`
-	ItemizedValue     USD               `json:"itemizedValue"`
-	UnitemizedBalance Balance           `json:"unitemizedBalance"`
-	HoldingsStatus    string            `json:"holdingsStatus"`
+	Execution         *BrokerageExecution `json:"execution,omitempty"`
+	Account           InvestmentAccount   `json:"account"`
+	Revision          int64               `json:"revision"`
+	ItemizedValue     USD                 `json:"itemizedValue"`
+	UnitemizedBalance Balance             `json:"unitemizedBalance"`
+	HoldingsStatus    string              `json:"holdingsStatus"`
 }
 
 type InvestmentAccountFilter struct {
@@ -147,12 +150,22 @@ func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDet
 			return result, contractjson.At("asOf", errors.New("supply the statement date as YYYY-MM-DD"))
 		}
 	}
+	seenLots := map[string]bool{}
 	for i, h := range a.Holdings {
 		if !inventoryLabel(h.Name) {
 			return result, atItem("holdings", i, contractjson.At("name", errors.New("supply a holding name")))
 		}
 		if h.Symbol != "" && !inventoryLabel(h.Symbol) {
 			return result, atItem("holdings", i, contractjson.At("symbol", errors.New("supply a symbol without surrounding whitespace or control characters")))
+		}
+		if err := validateBrokerageLot(a, h); err != nil {
+			return result, atItem("holdings", i, err)
+		}
+		if h.Lot != nil {
+			if seenLots[h.Lot.ID] {
+				return result, atItem("holdings", i, contractjson.At("lot", errors.New("duplicate brokerage lot ID")))
+			}
+			seenLots[h.Lot.ID] = true
 		}
 		if err := validateStatementLot(h); err != nil {
 			return result, atItem("holdings", i, err)
@@ -185,14 +198,26 @@ func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDet
 }
 
 func (r inventoryRecord) detail(id string) (InvestmentAccountDetail, error) {
+	var payload storedTradeSnapshot
+	raw := []byte(r.Document)
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return InvestmentAccountDetail{}, err
+	}
 	var a InvestmentAccount
-	if err := json.Unmarshal([]byte(r.Document), &a); err != nil {
+	if payload.Account != nil {
+		if payload.Execution == nil {
+			return InvestmentAccountDetail{}, errors.New("invalid stored trade snapshot")
+		}
+		a = *payload.Account
+	} else if err := json.Unmarshal(raw, &a); err != nil {
 		return InvestmentAccountDetail{}, err
 	}
 	if a.ID != id || r.Revision <= 0 {
 		return InvestmentAccountDetail{}, errors.New("invalid stored investment account identity or revision")
 	}
-	return investmentDetail(a, r.Revision)
+	d, err := investmentDetail(a, r.Revision)
+	d.Execution = payload.Execution
+	return d, err
 }
 func readInvestmentAccount(r household.Reader, id string) (InvestmentAccountDetail, error) {
 	rec, err := storage.Get[inventoryRecord](r, storage.K("inventory", id))
@@ -211,47 +236,76 @@ func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentA
 	if err != nil {
 		return InvestmentAccountDetail{}, contractjson.At("account", err)
 	}
-	raw, err := json.Marshal(q.Account)
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (InvestmentAccountDetail, error) {
+		if q.ReconcileTrades {
+			if detail.HoldingsStatus != "reconciled" {
+				return detail, contractjson.At("account", errors.New("fully itemize the observed statement balance before reconciliation"))
+			}
+			history, err := readValuations(tx, q.Account.ID)
+			if err != nil {
+				return detail, err
+			}
+			last := lastTradeSnapshot(history)
+			if last == nil {
+				return detail, errors.New("this account has no executed trades to reconcile")
+			}
+			if q.Account.AsOf < last.Account.AsOf {
+				return detail, errors.New("statement date precedes latest trade")
+			}
+			if err := matchTradePositions(q.Account, last.Account, true); err != nil {
+				return detail, err
+			}
+		}
+		return writeInvestmentSnapshot(tx, detail, q.Revision)
+	})
+}
+
+func writeInvestmentSnapshot(tx household.Writer, detail InvestmentAccountDetail, revision int64) (InvestmentAccountDetail, error) {
+	a := detail.Account
+	var document any = a
+	if detail.Execution != nil {
+		document = storedTradeSnapshot{&a, detail.Execution}
+	}
+	raw, err := json.Marshal(document)
 	if err != nil {
+		return detail, err
+	}
+
+	key := storage.K("inventory", a.ID)
+	old, err := storage.Get[inventoryRecord](tx, key)
+	if err != nil && !errors.Is(err, household.ErrNotFound) {
 		return InvestmentAccountDetail{}, err
 	}
-	return transaction(ctx, h.db.Update, func(tx household.Writer) (InvestmentAccountDetail, error) {
-		key := storage.K("inventory", q.Account.ID)
-		old, err := storage.Get[inventoryRecord](tx, key)
-		if err != nil && !errors.Is(err, household.ErrNotFound) {
-			return InvestmentAccountDetail{}, err
-		}
-		if old.Revision != q.Revision {
-			return InvestmentAccountDetail{}, fmt.Errorf("%w: investment account %q is at revision %d", ErrRevisionConflict, q.Account.ID, old.Revision)
-		}
-		rec := inventoryRecord{Revision: detail.Revision, Document: string(raw)}
-		current := rec
-		if old.Revision > 0 {
-			// Earlier stores retain only their latest observation. Seed its history once.
-			has, err := storage.Exists(tx, valuationKey(q.Account.ID, old.Revision))
-			if err != nil {
-				return detail, err
-			}
-			if !has {
-				if err := writeValuation(tx, q.Account.ID, old); err != nil {
-					return detail, err
-				}
-			}
-			prior, err := old.detail(q.Account.ID)
-			if err != nil {
-				return detail, err
-			}
-			if q.Account.AsOf != "" && q.Account.AsOf < prior.Account.AsOf {
-				// The revision advances, but a backdated statement must not
-				// replace the more recent opening balance used by a forecast.
-				current.Document = old.Document
-			}
-		}
-		if err := writeValuation(tx, q.Account.ID, rec); err != nil {
+	if old.Revision != revision {
+		return InvestmentAccountDetail{}, fmt.Errorf("%w: investment account %q is at revision %d", ErrRevisionConflict, a.ID, old.Revision)
+	}
+	rec := inventoryRecord{Revision: detail.Revision, Document: string(raw)}
+	current := rec
+	if old.Revision > 0 {
+		// Earlier stores retain only their latest observation. Seed its history once.
+		has, err := storage.Exists(tx, valuationKey(a.ID, old.Revision))
+		if err != nil {
 			return detail, err
 		}
-		return detail, storage.Put(tx, key, current)
-	})
+		if !has {
+			if err := writeValuation(tx, a.ID, old); err != nil {
+				return detail, err
+			}
+		}
+		prior, err := old.detail(a.ID)
+		if err != nil {
+			return detail, err
+		}
+		if a.AsOf != "" && a.AsOf < prior.Account.AsOf {
+			// The revision advances, but a backdated statement must not
+			// replace the more recent opening balance used by a forecast.
+			current.Document = old.Document
+		}
+	}
+	if err := writeValuation(tx, a.ID, rec); err != nil {
+		return detail, err
+	}
+	return detail, storage.Put(tx, key, current)
 }
 
 func (q InvestmentAccountFilter) matches(a InvestmentAccount) bool {

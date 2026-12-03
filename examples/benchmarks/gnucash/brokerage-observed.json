@@ -1,0 +1,14 @@
+[
+  {
+    "saleFee": "2.00",
+    "cash": "733.00",
+    "shares": 6,
+    "realizedGain": "36.00"
+  },
+  {
+    "saleFee": "0.00",
+    "cash": "735.00",
+    "shares": 6,
+    "realizedGain": "38.00"
+  }
+]

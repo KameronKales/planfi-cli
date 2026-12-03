@@ -259,7 +259,11 @@ func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, 
 			}
 			p.Stocks.InitialValue = brokerage
 		}
-		sources = append(sources, InventoryForecastSource{AccountID: id, Employer: a.Employer, AsOf: a.AsOf, Revision: detail.Revision, Amount: amount, Target: target})
+		source := InventoryForecastSource{AccountID: id, Employer: a.Employer, AsOf: a.AsOf, Revision: detail.Revision, Amount: amount, Target: target}
+		if detail.Execution != nil {
+			source.Kind = "trade-estimate"
+		}
+		sources = append(sources, source)
 	}
 	for id := range q.ExpectedRevisions {
 		if !seen[id] {

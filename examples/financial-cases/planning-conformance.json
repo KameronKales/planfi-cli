@@ -6556,6 +6556,128 @@
           }
         }
       ]
+    },
+    {
+      "id": "executed-brokerage-sale",
+      "kind": "model_assumption",
+      "edition": "2026-12; GnuCash 5.10 lot scrubber",
+      "scope": "Settled whole-share USD US equities in a taxable account; specific identification before tax adjustments.",
+      "authority": [
+        "https://www.gnucash.org/docs/v5/C/gnucash-guide/invest-sell1.html; independent GnuCash 5.10 run of the cited single-lot fixture."
+      ],
+      "assumptions": "One buy of ten shares at $50 plus a $5 commission followed by four shares sold at $60, no other transactions.",
+      "units": "USD cents; proportional remaining basis rounded half up per sale.",
+      "derivation": "Buy basis = 10 × 50 + 5 = 505. Four shares take 202 basis. Net proceeds 240 − 2 = 238 give gain 36, ending cash 495 + 238 = 733 and equity 6 × 60 = 360. Removing sale commission increases cash and gain by 2.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "juniper",
+              "name": "Juniper brokerage",
+              "institution": "Example Broker",
+              "owners": [
+                "Avery"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-01-02",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "juniper",
+            "revision": 1,
+            "trade": {
+              "id": "buy-1",
+              "date": "2026-01-05",
+              "side": "buy",
+              "symbol": "DEMO",
+              "shares": 10,
+              "price": {
+                "currency": "USD",
+                "amount": "50.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "5.00"
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "post-brokerage-trade"
+      ],
+      "input": {
+        "account": "juniper",
+        "revision": 2,
+        "trade": {
+          "id": "sell-1",
+          "date": "2026-02-02",
+          "side": "sell",
+          "lotId": "buy-1",
+          "symbol": "DEMO",
+          "shares": 4,
+          "price": {
+            "currency": "USD",
+            "amount": "60.00"
+          },
+          "commission": {
+            "currency": "USD",
+            "amount": "2.00"
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "sale-commission",
+          "changes": {},
+          "expected": {
+            "/execution/realizedGain/amount": "36.00",
+            "/execution/allocatedBasis/amount": "202.00",
+            "/account/holdings/0/value/amount": "733.00",
+            "/account/holdings/1/lot/shares": 6,
+            "/account/holdings/1/costBasis/amount": "303.00",
+            "/account/balance/value/amount": "1093.00",
+            "/revision": 3
+          }
+        },
+        {
+          "id": "no-sale-commission",
+          "changes": {
+            "/trade/commission/amount": "0.00"
+          },
+          "expected": {
+            "/execution/realizedGain/amount": "38.00",
+            "/execution/allocatedBasis/amount": "202.00",
+            "/account/holdings/0/value/amount": "735.00",
+            "/account/holdings/1/lot/shares": 6,
+            "/account/holdings/1/costBasis/amount": "303.00",
+            "/account/balance/value/amount": "1095.00",
+            "/revision": 3
+          }
+        }
+      ]
     }
   ]
 }

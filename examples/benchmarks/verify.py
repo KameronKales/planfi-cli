@@ -146,3 +146,17 @@ with tempfile.TemporaryDirectory() as directory:
         assert month["closing"]["value"] == usd(expected["cash"])
         assert Decimal(expected["cash"]) + Decimal(expected["card"]) == Decimal(expected["netAssets"])
     print("PASS GnuCash 5.10: card purchase, refund, two payment sizes and their checking/card balances")
+
+    trades = json.loads((examples / "brokerage-trades.json").read_text())
+    observed = json.loads((here / "gnucash/brokerage-observed.json").read_text())
+    for peer in observed:
+        db = "broker-" + peer["saleFee"] + ".sqlite"
+        run("save-investment-account", trades["opening"], db)
+        run("post-brokerage-trade", trades["buy"], db)
+        sale = trades["sale"]
+        sale["trade"]["commission"] = usd(peer["saleFee"])
+        receipt = run("post-brokerage-trade", sale, db)
+        cash, position = receipt["account"]["holdings"]
+        assert cash["value"] == usd(peer["cash"]) and position["lot"]["shares"] == peer["shares"]
+        assert receipt["execution"]["realizedGain"] == usd(peer["realizedGain"])
+    print("PASS GnuCash 5.10: executed specific-lot sale with and without commission")

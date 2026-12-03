@@ -164,6 +164,9 @@ func TestOperationContracts(t *testing.T) {
 	run("save-investment-account", object{"account": brokerage})
 	run("rebalance-with-accounts", object{"accountIds": []string{"synthetic-joint"}, "targets": []object{{"assetClass": "bonds", "targetPct": 1}}, "filingStatus": "single", "ordinaryTaxableIncome": usd})
 
+	tradeAccount := object{"id": "trade-broker", "name": "Broker", "kind": "brokerage", "owners": []string{"Finch"}, "institution": "Broker", "asOf": "2026-01-31", "balance": object{"status": "known", "value": usd}, "holdings": []object{{"name": "Cash", "assetClass": "cash", "value": usd}}}
+	run("save-investment-account", object{"account": tradeAccount})
+	run("post-brokerage-trade", object{"account": "trade-broker", "revision": 1, "trade": object{"id": "first-buy", "date": "2026-02-02", "side": "buy", "symbol": "DEMO", "shares": 1, "price": usd, "commission": object{"currency": "USD", "amount": "0.00"}}})
 	run("investment-valuations", object{"account": "synthetic-joint"})
 	run("save-investment-flow", object{"id": "actual-in", "date": "2026-02-01", "toAccount": "synthetic-joint", "amount": usd})
 	run("portfolio-performance", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28"})

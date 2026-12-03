@@ -28,7 +28,7 @@ def binary_support(names):
     # packaging change needs independent review before extending this selection.
     fixed = {"LICENSE", "README.md", "CONTRIBUTING.md", "THIRD-PARTY-NOTICES", "go.mod",
              "internal/specialist/tax-rules-2026.json", "testdata/tax-conformance.json",
-             "examples/forecast.py", "examples/accept_forecast.py", "examples/saved_household.py", "examples/go-household/main.go"}
+             "examples/forecast.py", "examples/run-brokerage-trades.py", "examples/accept_forecast.py", "examples/saved_household.py", "examples/go-household/main.go"}
     return fixed | {name for name in names if (
         (name.startswith("docs/") and name.endswith(".md"))
         or name.startswith("docs/assets/")

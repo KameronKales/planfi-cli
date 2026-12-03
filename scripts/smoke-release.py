@@ -144,6 +144,8 @@ def main():
         listed = json.loads(run("--db", account_db, "--json", "invest", "accounts", "list"))["result"]
         if listed["knownBalanceTotal"]["amount"] != "5400.07":
             raise ValueError("Packaged account inventory total differs from the statement")
+        subprocess.run([sys.executable, str(work / "examples/run-brokerage-trades.py"), str(exe),
+                        str(work / "examples/brokerage-trades.json")], env=env, cwd=home, check=True, timeout=60)
         subprocess.run([sys.executable, str(work / "examples/benchmarks/verify.py"), str(exe)],
                        env=env, cwd=home, check=True, timeout=120)
         sample_calendar = run("budget", "example", "cash-calendar")

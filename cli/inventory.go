@@ -31,6 +31,7 @@ const accountUsage = `Usage: planfi invest accounts COMMAND
   export ID|NAME                Print the current account as a revision-checked save request.
   save [REQUEST.json|-]        Create or update the complete account from JSON.
   history ID                   Show retained statements and corrections.
+  trade [REQUEST.json|-]       Record a settled whole-share purchase or specific-lot sale.
   flow [REQUEST.json|-]        Record a deposit, withdrawal or transfer.
   performance [REQUEST.json|-] Measure growth, cumulative time-weighted and annualized personal returns.
   rebalance [REQUEST.json|-]   Preview target allocation and trades from selected account holdings.
@@ -64,6 +65,8 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 			return errors.New("usage: planfi invest accounts history ID")
 		}
 		return withInventoryHistory(ctx, path, args[0], out)
+	case "trade":
+		return operations(ctx, path, append([]string{"post-brokerage-trade"}, args...), in, out)
 	case "flow", "performance":
 		op := "portfolio-performance"
 		if action == "flow" {
@@ -168,7 +171,7 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 		}
 		return printAccount(out, d)
 	default:
-		return inputcli.UnknownName("account action", action, "planfi invest accounts", []string{"list", "show", "add", "export", "save", "example", "forecast", "history", "flow", "performance", "setup"}, "planfi invest accounts help")
+		return inputcli.UnknownName("account action", action, "planfi invest accounts", []string{"list", "show", "add", "export", "save", "example", "forecast", "history", "flow", "trade", "performance", "setup"}, "planfi invest accounts help")
 	}
 }
 
@@ -227,9 +230,15 @@ func printAccount(out io.Writer, d planning.InvestmentAccountDetail) error {
 			if holding.Symbol != "" {
 				label += " (" + holding.Symbol + ")"
 			}
+			if holding.Lot != nil {
+				label += fmt.Sprintf(" · %d shares · lot %s · basis $%s", holding.Lot.Shares, holding.Lot.ID, holding.CostBasis)
+			}
 			fmt.Fprintf(out, "  %s: $%s\n", label, holding.Value)
 		}
 		fmt.Fprintf(out, "Itemized value: $%s\nBalance less itemized value: %s (%s)\n", d.ItemizedValue, displayedBalance(d.UnitemizedBalance), d.HoldingsStatus)
+	}
+	if d.Execution != nil {
+		fmt.Fprintf(out, "Execution %s (%s), cash change $%s, realized gain $%s\n", d.Execution.Trade.ID, d.Execution.Trade.Side, d.Execution.CashChange, d.Execution.RealizedGain)
 	}
 	_, err := fmt.Fprintf(out, "Revision: %d\n", d.Revision)
 	return err

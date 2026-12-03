@@ -386,3 +386,10 @@ examples/qualified-charitable-distribution.json
 internal/specialist/qualified_charity.go
 internal/validation/qualified_charity.go
 planning/qualified_charity.go
+planning/brokerage_trade.go
+planning/brokerage_trade_test.go
+cmd/planfi/brokerage_trade_test.go
+examples/run-brokerage-trades.py
+examples/brokerage-trades.json
+examples/benchmarks/gnucash/brokerage-trades.py
+examples/benchmarks/gnucash/brokerage-observed.json
