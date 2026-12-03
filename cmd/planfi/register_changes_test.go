@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
+	"strings"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"path/filepath"
@@ -189,38 +189,106 @@ func TestRegisterCursorWithStatementBalances(t *testing.T) {
 // The legacy history format can legitimately have equal millisecond timestamps.
 func TestRegisterCursorRejectsDivergentPrefix(t *testing.T) {
 	ctx := t.Context()
-	forged := func(first string) *planning.Household {
+	makeHousehold := func(debit string) *planning.Household {
 		store := memory.New()
-		if err := store.Update(ctx, func(w household.Writer) error {
-			for i, id := range []string{first, "unrelated-final-edit"} {
-				raw, err := json.Marshal(map[string]any{"at_ms": 1, "actor": "local", "id": id, "old_payload": nil, "new_payload": nil})
-				if err != nil {
-					return err
-				}
-				key := household.Key{Collection: "v1/history", Parts: []string{fmt.Sprintf("%020d", i+1)}}
-				if err = w.Put(key, raw); err != nil {
-					return err
-				}
-			}
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
 		h, err := planning.WithStore(store)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { h.Close() })
+		q := bankFixture[planning.BankStatementRequest](t, "bank-csv-first")
+		q.Statement = strings.Replace(q.Statement, "-75.50", debit, 1)
+		if _, err = h.ImportBankStatement(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(100000), ""); err != nil {
+			t.Fatal(err)
+		}
+		// Both branches close with exactly the same event bytes and sequence.
+		err = store.Update(ctx, func(w household.Writer) error {
+			rows, err := w.Scan("v1/history", household.ScanOptions{Reverse: true, Limit: 1})
+			if err != nil {
+				return err
+			}
+			var event map[string]any
+			if err = json.Unmarshal(rows[0].Value, &event); err != nil {
+				return err
+			}
+			if event["id"] != "@cash" {
+				t.Fatalf("unexpected final event %v", event)
+			}
+			event["at_ms"] = float64(123456789)
+			raw, err := json.Marshal(event)
+			if err != nil {
+				return err
+			}
+			return w.Put(household.Key{Collection: "v1/history", Parts: rows[0].Parts}, raw)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		return h
 	}
-	left, right := forged("paid-a"), forged("paid-b")
+	left, right := makeHousehold("-75.50"), makeHousehold("-75.51")
 	q := planning.BankRegisterChangesRequest{Destination: "checking"}
 	first, err := left.BankRegisterChanges(ctx, q)
 	if err != nil {
 		t.Fatal(err)
 	}
+	other, err := right.BankRegisterChanges(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Cursor.Sequence != other.Cursor.Sequence || first.Upserts[0].Posting.Amount.Cents() != -7550 || other.Upserts[0].Posting.Amount.Cents() != -7551 {
+		t.Fatal(first, other)
+	}
 	q.Cursor = &first.Cursor
 	if _, err = right.BankRegisterChanges(ctx, q); err == nil {
 		t.Fatal("accepted a divergent prefix with an identical final event")
+	}
+}
+
+func TestRegisterInheritedCategoryChanges(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	e := planning.Entry{ID: "bill", Name: "Fixture debit", Kind: planning.Expense, Category: "utilities", Amount: planning.USDFromCents(7550), Frequency: planning.Once, StartDate: "2024-01-16"}
+	rev, err := h.SaveEntry(ctx, e, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := bankFixture[planning.BankStatementRequest](t, "bank-statement")
+	if _, err = h.ImportBankStatement(ctx, q); err != nil {
+		t.Fatal(err)
+	}
+	request := planning.BankRegisterChangesRequest{Destination: "checking"}
+	full, err := h.BankRegisterChanges(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := full.Upserts[1].Posting.Allocations; len(got) != 1 || got[0].Category != "utilities" {
+		t.Fatal(full)
+	}
+	request.Cursor = &full.Cursor
+	for _, category := range []string{"pending", "housing"} {
+		e.Category = category
+		rev, err = h.SaveEntry(ctx, e, rev)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	delta, err := h.BankRegisterChanges(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(delta.Upserts) != 1 || len(delta.Removed) != 0 {
+		t.Fatal(delta)
+	}
+	got := delta.Upserts[0].Posting
+	if got.FITID != "JUN-02" || got.Revision != full.Upserts[1].Posting.Revision || len(got.Allocations) != 1 || got.Allocations[0].Category != "housing" || got.Allocations[0].Amount.Cents() != 7550 {
+		t.Fatal(got)
 	}
 }
