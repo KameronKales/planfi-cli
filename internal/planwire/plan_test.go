@@ -2,9 +2,11 @@ package planwire
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
@@ -79,5 +81,18 @@ func TestExactNumber(t *testing.T) {
 		if _, err := ExactNumber(v); err == nil {
 			t.Errorf("accepted lossy numeric input %s", v)
 		}
+	}
+}
+
+func TestUnwrapReturnsSyntaxCauseForMalformedForecast(t *testing.T) {
+	raw := []byte("{\n \"plan\": @}")
+	_, _, err := Unwrap(raw)
+	var syntax *json.SyntaxError
+	if !errors.Is(err, contractjson.ErrInvalidInput) || !errors.As(err, &syntax) || syntax.Offset != 12 {
+		t.Fatalf("error = %v, syntax = %#v", err, syntax)
+	}
+	_, _, err = Unwrap([]byte("[]"))
+	if !errors.Is(err, contractjson.ErrInvalidInput) || errors.As(err, &syntax) || !strings.Contains(err.Error(), "expected a plan object") {
+		t.Fatal(err)
 	}
 }

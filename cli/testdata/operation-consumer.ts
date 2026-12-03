@@ -1,7 +1,7 @@
 import type { Request as CashRequest, Response as CashResponse } from './set-opening-cash';
 import type { Response as RecordsResponse } from './budget-records';
 import type { Request as Selection } from './use-budget-cash';
-import type { Request as Forecast } from './forecast';
+import type { Request as Forecast, Response as ForecastResponse } from './forecast';
 import type { Request as Interest } from './post-brokerage-interest';
 
 const cash: CashRequest = { date: '2026-01-01', amount: { currency: 'USD', amount: '100.01' } };
@@ -27,6 +27,16 @@ if (!save.ok) {
 const status: Selection = { action: 'status', scenario: 'demo' };
 // @ts-expect-error a linking write requires a revision
 const link: Selection = { action: 'link', scenario: 'demo' };
+declare const forecastReply: ForecastResponse;
+if (!forecastReply.ok) {
+  const source: string | undefined = forecastReply.error.source;
+  const line: number | undefined = forecastReply.error.line;
+  const column: number | undefined = forecastReply.error.column;
+  // @ts-expect-error a source label is a filename or stdin
+  const numericSource: number | undefined = forecastReply.error.source;
+  // @ts-expect-error semantic errors can omit a syntax location
+  const requiredLine: number = forecastReply.error.line;
+}
 declare const projection: Forecast;
 if ('plan' in projection) {
   const horizon: number = projection.months;
