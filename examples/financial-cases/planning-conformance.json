@@ -20373,7 +20373,8 @@
             "/netWorth/value/amount": "162.00",
             "/categories/0/spending/value/amount": "16.00",
             "/categories/0/remaining/value/amount": "14.00"
-          }
+          },
+          "changes": {}
         },
         {
           "id": "before-cross",
@@ -20522,7 +20523,8 @@
             "/netWorth/value/amount": "135.00",
             "/categories/0/spending/value/amount": "16.00",
             "/categories/0/remaining/value/amount": "14.00"
-          }
+          },
+          "changes": {}
         }
       ]
     },
@@ -20622,7 +20624,8 @@
             "/categories/0/spending/status": "unknown",
             "/categories/0/remaining/status": "unknown"
           },
-          "missing_input": "No exchange rates for the native cash, USD brokerage or grocery posting."
+          "missing_input": "No exchange rates for the native cash, USD brokerage or grocery posting.",
+          "changes": {}
         }
       ]
     },
@@ -20750,7 +20753,8 @@
             "/categories/0/remaining/value/amount": "4.50",
             "/categories/0/remainingNative/value/amount": "5.00",
             "/categories/0/spendingNative/value/currency": "EUR"
-          }
+          },
+          "changes": {}
         }
       ]
     },
@@ -20850,7 +20854,8 @@
             "/missingAccountCount": 1,
             "/accounts/1/native/amount": "100.00",
             "/postings": []
-          }
+          },
+          "changes": {}
         },
         {
           "id": "between-legs",
