@@ -207,6 +207,199 @@
       ]
     },
     {
+      "id": "reimbursable-checking-expense",
+      "kind": "household_policy",
+      "edition": "2026-01 through 2026-03 synthetic checking transactions",
+      "scope": "One household purchase, one third-party payer, actual statement receipts, explicitly approved write-off.",
+      "authority": [
+        "Household instruction: claim $240 of the $300 checking outlay and recognize any February repayment and the March denial on their dates.",
+        "GnuCash 5.10, current assets and receivables, https://wiki.gnucash.org/docs/C/gnucash-guide/accts-oa5.html"
+      ],
+      "assumptions": "No collection fee or interest. The claim is held at its face value until settlement.",
+      "units": "USD, exact integer cents; dated calendar closes.",
+      "derivation": "The personal share is $300 - $240 = $60. On February 14 the $150 credit reduces the receivable to $90. On March 15 a $90 write-off eliminates the receivable and raises cost to $150.",
+      "command": [
+        "ops",
+        "reimbursement-claims"
+      ],
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "demo",
+            "accountId": "100",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Payee",
+              "amountColumn": "Amount",
+              "referenceColumn": "Ref"
+            },
+            "statement": "Date,Payee,Amount,Ref\n2026-01-30,Trip,-300,T\n2026-02-14,Employer,150,P\n"
+          }
+        },
+        {
+          "operation": "save-reimbursement-claim",
+          "input": {
+            "revision": 0,
+            "claim": {
+              "id": "travel",
+              "payer": "Employer",
+              "expense": {
+                "destination": "checking",
+                "fitId": "T"
+              },
+              "claimedAmount": {
+                "currency": "USD",
+                "amount": "240.00"
+              },
+              "repayments": [
+                {
+                  "posting": {
+                    "destination": "checking",
+                    "fitId": "P"
+                  },
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "150.00"
+                  }
+                }
+              ],
+              "writeOffs": [
+                {
+                  "id": "denied",
+                  "date": "2026-03-15",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "90.00"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "input": {
+        "date": "2026-01-31"
+      },
+      "cases": [
+        {
+          "id": "open",
+          "changes": {
+            "/date": "2026-01-31"
+          },
+          "expected": {
+            "/reviewedOutstanding": {
+              "currency": "USD",
+              "amount": "240.00"
+            },
+            "/claims/0/outlay": {
+              "currency": "USD",
+              "amount": "300.00"
+            },
+            "/claims/0/repaid": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claims/0/writtenOff": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claims/0/householdCost": {
+              "currency": "USD",
+              "amount": "60.00"
+            }
+          }
+        },
+        {
+          "id": "before-payment",
+          "changes": {
+            "/date": "2026-02-13"
+          },
+          "expected": {
+            "/reviewedOutstanding": {
+              "currency": "USD",
+              "amount": "240.00"
+            },
+            "/claims/0/outlay": {
+              "currency": "USD",
+              "amount": "300.00"
+            },
+            "/claims/0/repaid": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claims/0/writtenOff": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claims/0/householdCost": {
+              "currency": "USD",
+              "amount": "60.00"
+            }
+          }
+        },
+        {
+          "id": "paid-part",
+          "changes": {
+            "/date": "2026-02-14"
+          },
+          "expected": {
+            "/reviewedOutstanding": {
+              "currency": "USD",
+              "amount": "90.00"
+            },
+            "/claims/0/outlay": {
+              "currency": "USD",
+              "amount": "300.00"
+            },
+            "/claims/0/repaid": {
+              "currency": "USD",
+              "amount": "150.00"
+            },
+            "/claims/0/writtenOff": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claims/0/householdCost": {
+              "currency": "USD",
+              "amount": "60.00"
+            }
+          }
+        },
+        {
+          "id": "denied",
+          "changes": {
+            "/date": "2026-03-15"
+          },
+          "expected": {
+            "/reviewedOutstanding": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claims/0/outlay": {
+              "currency": "USD",
+              "amount": "300.00"
+            },
+            "/claims/0/repaid": {
+              "currency": "USD",
+              "amount": "150.00"
+            },
+            "/claims/0/writtenOff": {
+              "currency": "USD",
+              "amount": "90.00"
+            },
+            "/claims/0/householdCost": {
+              "currency": "USD",
+              "amount": "150.00"
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "household-marketplace-2026",
       "kind": "statute",
       "edition": "2026 federal PTC, 2025 HHS poverty guidelines",
@@ -6177,6 +6370,115 @@
                 }
               }
             ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "dated-envelope-target",
+      "kind": "household_policy",
+      "edition": "2026-12, household equal-cents policy",
+      "scope": "Synthetic household saving actual assigned USD toward a dated bill.",
+      "authority": [
+        "Household instruction to have $1,000 for roof repairs before July 1. Actual describes category goal templates at https://actualbudget.org/docs/experimental/goal-templates/"
+      ],
+      "assumptions": "Use known envelope balances after dated activity. Today and each later month start before the bill are funding opportunities. Assign remainder cents earliest. Quotes do not move money.",
+      "units": "USD cents, Gregorian calendar dates; earliest installments receive one cent until the remainder is exhausted.",
+      "derivation": "$1,000 minus $200 is $800. 80,000 cents divided by three is 26,666 remainder two. Only $1,000 minus $200 minus $625 = $175 is free. The April gap is $266.67 minus $175 = $91.67. A May 1 exclusive deadline leaves only April.",
+      "command": [
+        "ops",
+        "quote-envelope-target"
+      ],
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-04-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "roof-seed",
+            "date": "2026-04-01",
+            "to": "roof",
+            "amount": {
+              "currency": "USD",
+              "amount": "200.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "rent-seed",
+            "date": "2026-04-01",
+            "to": "rent",
+            "amount": {
+              "currency": "USD",
+              "amount": "625.00"
+            }
+          }
+        }
+      ],
+      "input": {
+        "date": "2026-04-01",
+        "category": "roof",
+        "dueDate": "2026-07-01",
+        "target": {
+          "currency": "USD",
+          "amount": "1000.00"
+        }
+      },
+      "cases": [
+        {
+          "id": "three-months",
+          "changes": {},
+          "expected": {
+            "/opportunities": 3,
+            "/remaining/amount": "800.00",
+            "/availableToday/amount": "175.00",
+            "/affordableNow/amount": "175.00",
+            "/shortfallNow/amount": "91.67",
+            "/installments/0/amount/amount": "266.67",
+            "/installments/1/amount/amount": "266.67",
+            "/installments/2/amount/amount": "266.66"
+          }
+        },
+        {
+          "id": "one-month",
+          "changes": {
+            "/dueDate": "2026-05-01"
+          },
+          "expected": {
+            "/opportunities": 1,
+            "/shortfallNow/amount": "625.00"
+          }
+        },
+        {
+          "id": "deadline-today",
+          "changes": {
+            "/dueDate": "2026-04-01"
+          },
+          "expected": {
+            "/opportunities": 0,
+            "/status": "deadline_reached",
+            "/remaining/amount": "800.00"
+          }
+        },
+        {
+          "id": "overfunded",
+          "changes": {
+            "/target/amount": "199.99"
+          },
+          "expected": {
+            "/status": "funded",
+            "/funded/amount": "200.00",
+            "/remaining/amount": "0.00"
           }
         }
       ]
@@ -12175,6 +12477,772 @@
           "reference": {
             "wages": 88750,
             "iitax": 6290
+          }
+        }
+      ]
+    },
+    {
+      "id": "broker-to-broker-in-kind-transfer",
+      "kind": "household_policy",
+      "edition": "U.S. same-beneficial-owner taxable brokerages, synthetic 2026 instructions.",
+      "authority": [
+        "https://help.portfolio-performance.info/en/reference/transaction/transfer/",
+        "https://www.law.cornell.edu/cfr/text/26/1.6045A-1",
+        "GnuCash 5.10 synthetic balanced transfer and native marked valuations; examples/benchmarks/gnucash/lot-transfer-observed.json."
+      ],
+      "scope": "One identified tracked common equity lot. Beneficial ownership and registration stay the same. No sale or cash in lieu.",
+      "assumptions": "Ten shares acquired January 1, 2020 for $300. Both custodians accept the requested units at a common price of $50 per share.",
+      "units": "USD cents and exact share quantities.",
+      "derivation": "Market value equals transferred shares times $50, and basis equals the fraction of the original $300. Remaining lot retains residual basis.",
+      "command": [
+        "ops",
+        "transfer-brokerage-lot"
+      ],
+      "setup": [
+        {
+          "input": {
+            "account": {
+              "id": "cedar",
+              "name": "cedar",
+              "kind": "brokerage",
+              "institution": "cedar",
+              "owners": [
+                "Avery"
+              ],
+              "asOf": "2026-02-27",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "500.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                },
+                {
+                  "name": "Example shares",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "500.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "300.00"
+                  },
+                  "lot": {
+                    "id": "source",
+                    "acquired": "2020-01-01",
+                    "shares": 10
+                  }
+                }
+              ]
+            }
+          },
+          "operation": "save-investment-account"
+        },
+        {
+          "input": {
+            "account": {
+              "id": "alder",
+              "name": "alder",
+              "kind": "brokerage",
+              "institution": "alder",
+              "owners": [
+                "Avery"
+              ],
+              "asOf": "2026-02-27",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                }
+              ]
+            }
+          },
+          "operation": "save-investment-account"
+        }
+      ],
+      "input": {
+        "id": "deliver",
+        "fromAccount": "cedar",
+        "toAccount": "alder",
+        "fromRevision": 1,
+        "toRevision": 1,
+        "lotId": "source",
+        "date": "2026-03-02",
+        "shares": 4,
+        "price": {
+          "currency": "USD",
+          "amount": "50.00"
+        }
+      },
+      "cases": [
+        {
+          "id": "move-1-of-ten",
+          "changes": {
+            "/shares": 1
+          },
+          "expected": {
+            "/movement/acquired": "2020-01-01",
+            "/movement/destinationLotId": "deliver",
+            "/movement/allocatedBasis/amount": "30.00",
+            "/movement/transferValue/amount": "50.00",
+            "/fromAccount/account/balance/value/amount": "450.00",
+            "/toAccount/account/balance/value/amount": "50.00",
+            "/toAccount/account/holdings/0/value/amount": "0.00",
+            "/toAccount/account/holdings/1/lot/shares": 1,
+            "/toAccount/account/holdings/1/lot/acquired": "2020-01-01",
+            "/toAccount/account/holdings/1/costBasis/amount": "30.00"
+          }
+        },
+        {
+          "id": "move-4-of-ten",
+          "changes": {
+            "/shares": 4
+          },
+          "expected": {
+            "/movement/acquired": "2020-01-01",
+            "/movement/destinationLotId": "deliver",
+            "/movement/allocatedBasis/amount": "120.00",
+            "/movement/transferValue/amount": "200.00",
+            "/fromAccount/account/balance/value/amount": "300.00",
+            "/toAccount/account/balance/value/amount": "200.00",
+            "/toAccount/account/holdings/0/value/amount": "0.00",
+            "/toAccount/account/holdings/1/lot/shares": 4,
+            "/toAccount/account/holdings/1/lot/acquired": "2020-01-01",
+            "/toAccount/account/holdings/1/costBasis/amount": "120.00"
+          }
+        },
+        {
+          "id": "move-10-of-ten",
+          "changes": {
+            "/shares": 10
+          },
+          "expected": {
+            "/movement/acquired": "2020-01-01",
+            "/movement/destinationLotId": "deliver",
+            "/movement/allocatedBasis/amount": "300.00",
+            "/movement/transferValue/amount": "500.00",
+            "/fromAccount/account/balance/value/amount": "0.00",
+            "/toAccount/account/balance/value/amount": "500.00",
+            "/toAccount/account/holdings/0/value/amount": "0.00",
+            "/toAccount/account/holdings/1/lot/shares": 10,
+            "/toAccount/account/holdings/1/lot/acquired": "2020-01-01",
+            "/toAccount/account/holdings/1/costBasis/amount": "300.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "reserve-aware-investable-surplus",
+      "kind": "household_policy",
+      "edition": "2026 January household policy, USD",
+      "scope": "Select a named taxable brokerage. Quote one prospective transfer after the chosen day's activity, preserving a positive free cash reserve and all funded purposes, to the inclusive horizon.",
+      "authority": [
+        "Household elects a $1,000 additional reserve and 50 percent of eligible free cash.",
+        "Actual Budget 26.12.0 envelope ledger. https://actualbudget.org/docs/getting-started/envelope-budgeting/",
+        "Boldin documents allocating an elected share of excess income. PlanFi's specific daily free-cash rule is a household policy. https://help.boldin.com/en/articles/4312422-what-is-excess-income"
+      ],
+      "assumptions": "$2,500 starting cash. $1,100 rent on January 5. $350 assigned to school on January 20; no reimbursement, borrowing or future brokerage return.",
+      "units": "USD cents and integer basis points. Choose the earliest minimum daily cash less positive earmarks and card reserve. Subtract an independent cash floor. Floor the nonnegative percentage once to cents.",
+      "derivation": "Jan 5 leaves $1,400. Jan 20 assignment leaves $1,050 free. A $1,000 additional reserve leaves $50; half is $25. Earlier horizon leaves $400; half is $200. A 33.33% share of $50 is $16.665; round down to $16.66.",
+      "command": [
+        "ops",
+        "investable-surplus"
+      ],
+      "input": {
+        "date": "2026-01-01",
+        "throughDate": "2026-01-31",
+        "reserveFloor": {
+          "currency": "USD",
+          "amount": "1000.00"
+        },
+        "shareBps": 5000,
+        "accountId": "broker"
+      },
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "2500.00"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "rent-bill",
+              "name": "Rent",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-01-05",
+              "category": "rent",
+              "amount": {
+                "currency": "USD",
+                "amount": "1100.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "broker",
+              "name": "Joint brokerage",
+              "owners": [
+                "alex",
+                "sam"
+              ],
+              "institution": "Example Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "school",
+            "date": "2026-01-20",
+            "to": "school",
+            "amount": {
+              "currency": "USD",
+              "amount": "350.00"
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "dated-school-commitment",
+          "changes": {},
+          "expected": {
+            "/limitingDate": "2026-01-20",
+            "/householdCash/amount": "1400.00",
+            "/categoryReserve/amount": "350.00",
+            "/unreservedCash/amount": "1050.00",
+            "/surplus/amount": "50.00",
+            "/proposedTransfer/amount": "25.00"
+          }
+        },
+        {
+          "id": "end-before-commitment",
+          "changes": {
+            "/throughDate": "2026-01-19"
+          },
+          "expected": {
+            "/limitingDate": "2026-01-05",
+            "/proposedTransfer/amount": "200.00"
+          }
+        },
+        {
+          "id": "round-share-down",
+          "changes": {
+            "/shareBps": 3333
+          },
+          "expected": {
+            "/proposedTransfer/amount": "16.66"
+          }
+        },
+        {
+          "id": "floor-already-breached",
+          "changes": {
+            "/reserveFloor/amount": "1060.00"
+          },
+          "expected": {
+            "/limitingDate": "2026-01-20",
+            "/surplus/amount": "0.00",
+            "/proposedTransfer/amount": "0.00"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "statute",
+      "edition": "United States 2026 single regular income tax. IRC 1223(9), Publication 550 Holding Period, Publication 551 Inherited Property.",
+      "authority": [
+        "https://www.irs.gov/publications/p550",
+        "https://www.irs.gov/publications/p551#en_US_202512_publink1000257012",
+        "https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section1223&num=0&edition=prelim",
+        "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf"
+      ],
+      "scope": "Fully itemized USD taxable brokerage, US-equity capital asset satisfying the inherited-basis rule. No wash sales, estate elections, other gains, offsets or surtaxes.",
+      "assumptions": "Ten shares acquired February 1, 2026, worth $1,100 on March 1. Supplied eligible basis $1,000 or $1,200. Single filer, $100,000 ordinary taxable income before the sale.",
+      "units": "USD cents, actual trade day, single filing year.",
+      "derivation": "Gain = proceeds minus documented remaining basis. IRC section 1223(9) gives the inherited section 1014 lot long-term character. At $100,000 of other single taxable income, a $100 long-term gain costs $15; an ordinary acquisition held one month costs $22. A $100 loss retains the inherited long-term character.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "inherited",
+              "name": "inherited",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "assetClass": "cash"
+                },
+                {
+                  "name": "Issuer",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "original",
+                    "acquired": "2026-02-01",
+                    "shares": 10,
+                    "acquisitionType": "inherited"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "ordinary",
+              "name": "ordinary",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "assetClass": "cash"
+                },
+                {
+                  "name": "Issuer",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "original",
+                    "acquired": "2026-02-01",
+                    "shares": 10
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "inherited-loss",
+              "name": "inherited-loss",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "assetClass": "cash"
+                },
+                {
+                  "name": "Issuer",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1200.00"
+                  },
+                  "lot": {
+                    "id": "original",
+                    "acquired": "2026-02-01",
+                    "shares": 10,
+                    "acquisitionType": "inherited"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "id": "inherited-stock-rebalance",
+      "command": [
+        "ops",
+        "rebalance-with-accounts"
+      ],
+      "input": {
+        "accountIds": [
+          "anniversary"
+        ],
+        "filingStatus": "single",
+        "ordinaryTaxableIncome": {
+          "currency": "USD",
+          "amount": "100000.00"
+        },
+        "taxYear": 2026,
+        "targets": [
+          {
+            "assetClass": "bonds",
+            "targetPct": 1
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "inherited-first-month",
+          "changes": {
+            "/accountIds/0": "inherited",
+            "/ordinaryTaxableIncome/amount": "100000.00"
+          },
+          "expected": {
+            "/proposal/estimatedTax/amount": "15.00"
+          },
+          "reference": {
+            "term": "long",
+            "taxableIncome": 100000,
+            "gain": 100
+          }
+        },
+        {
+          "id": "ordinary-first-month",
+          "changes": {
+            "/accountIds/0": "ordinary",
+            "/ordinaryTaxableIncome/amount": "100000.00"
+          },
+          "expected": {
+            "/proposal/estimatedTax/amount": "22.00"
+          },
+          "reference": {
+            "term": "short",
+            "taxableIncome": 100000,
+            "gain": 100
+          }
+        }
+      ]
+    },
+    {
+      "kind": "statute",
+      "edition": "United States 2026 single regular income tax. IRC 1223(9), Publication 550 Holding Period, Publication 551 Inherited Property.",
+      "authority": [
+        "https://www.irs.gov/publications/p550",
+        "https://www.irs.gov/publications/p551#en_US_202512_publink1000257012",
+        "https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section1223&num=0&edition=prelim",
+        "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf"
+      ],
+      "scope": "Fully itemized USD taxable brokerage, US-equity capital asset satisfying the inherited-basis rule. No wash sales, estate elections, other gains, offsets or surtaxes.",
+      "assumptions": "Ten shares acquired February 1, 2026, worth $1,100 on March 1. Supplied eligible basis $1,000 or $1,200. Single filer, $100,000 ordinary taxable income before the sale.",
+      "units": "USD cents, actual trade day, single filing year.",
+      "derivation": "Gain = proceeds minus documented remaining basis. IRC section 1223(9) gives the inherited section 1014 lot long-term character. At $100,000 of other single taxable income, a $100 long-term gain costs $15; an ordinary acquisition held one month costs $22. A $100 loss retains the inherited long-term character.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "inherited",
+              "name": "inherited",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "assetClass": "cash"
+                },
+                {
+                  "name": "Issuer",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "original",
+                    "acquired": "2026-02-01",
+                    "shares": 10,
+                    "acquisitionType": "inherited"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "ordinary",
+              "name": "ordinary",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "assetClass": "cash"
+                },
+                {
+                  "name": "Issuer",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "original",
+                    "acquired": "2026-02-01",
+                    "shares": 10
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "inherited-loss",
+              "name": "inherited-loss",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "assetClass": "cash"
+                },
+                {
+                  "name": "Issuer",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1200.00"
+                  },
+                  "lot": {
+                    "id": "original",
+                    "acquired": "2026-02-01",
+                    "shares": 10,
+                    "acquisitionType": "inherited"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "id": "inherited-stock-sales",
+      "command": [
+        "ops",
+        "post-brokerage-trade"
+      ],
+      "input": {
+        "account": "inherited",
+        "revision": 1,
+        "trade": {
+          "id": "sale",
+          "date": "2026-03-01",
+          "side": "sell",
+          "lotId": "original",
+          "symbol": "EX",
+          "shares": 10,
+          "price": {
+            "currency": "USD",
+            "amount": "110.00"
+          },
+          "commission": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "inherited-sale",
+          "changes": {
+            "/account": "inherited"
+          },
+          "expected": {
+            "/execution/acquired": "2026-02-01",
+            "/execution/term": "long",
+            "/execution/realizedGain/amount": "100.00",
+            "/execution/allocatedBasis/amount": "1000.00",
+            "/execution/cashChange/amount": "1100.00",
+            "/execution/acquisitionType": "inherited"
+          }
+        },
+        {
+          "id": "ordinary-sale",
+          "changes": {
+            "/account": "ordinary"
+          },
+          "expected": {
+            "/execution/acquired": "2026-02-01",
+            "/execution/term": "short",
+            "/execution/realizedGain/amount": "100.00",
+            "/execution/allocatedBasis/amount": "1000.00",
+            "/execution/cashChange/amount": "1100.00"
+          }
+        },
+        {
+          "id": "inherited-loss-sale",
+          "changes": {
+            "/account": "inherited-loss"
+          },
+          "expected": {
+            "/execution/acquired": "2026-02-01",
+            "/execution/term": "long",
+            "/execution/realizedGain/amount": "-100.00",
+            "/execution/allocatedBasis/amount": "1200.00",
+            "/execution/cashChange/amount": "1100.00",
+            "/execution/acquisitionType": "inherited"
           }
         }
       ]

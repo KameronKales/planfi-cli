@@ -941,3 +941,4 @@ householdBenefits.spousalHsaAllocation.firstSpouseFamilyShare	usd
 householdBenefits.spousalHsaAllocation.spouses[].coverage[].endMonth	number
 householdBenefits.spousalHsaAllocation.spouses[].coverage[].startMonth	number
 householdBenefits.spousalHsaAllocation.year	number
+reimbursementReceivable	usd

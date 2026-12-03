@@ -94,6 +94,7 @@ examples/joint-life-rmd.json
 examples/advanced-plan.json
 examples/care-and-debt.json
 examples/benchmarks/actual/envelopes.cjs
+examples/benchmarks/actual/dated-target.cjs
 examples/benchmarks/actual/split-refund.cjs
 examples/benchmarks/actual/bank-corrections.cjs
 examples/benchmarks/actual/bank-correction-balances.json
@@ -126,6 +127,7 @@ examples/bank-reconciliation-deposit.json
 examples/bank-correction-replace.json
 examples/bank-correction-delete.json
 examples/category-envelopes.json
+examples/dated-envelope-target.json
 examples/split-refund.json
 examples/bank-statement.json
 examples/bank-csv-first.json
@@ -386,6 +388,8 @@ planning/csv_reference.go
 planning/bank_csv_test.go
 planning/ofx_test.go
 planning/envelopes.go
+planning/envelope_target.go
+planning/envelope_target_test.go
 planning/posting_allocations.go
 planning/merchant_rules.go
 internal/budget/merchant_rules.go
@@ -475,6 +479,11 @@ planning/lender_loan.go
 cmd/planfi/lender_loan_test.go
 docs/lender-loans.md
 examples/loan-register.py
+planning/reimbursement.go
+planning/reimbursement_test.go
+examples/reimbursement-claims.py
+examples/benchmarks/gnucash/reimbursements.py
+examples/benchmarks/gnucash/reimbursements-observed.json
 examples/benchmarks/gnucash/lender-loan.py
 examples/benchmarks/gnucash/lender-observed.json
 planning/brokerage_dividend.go
@@ -525,6 +534,17 @@ internal/validation/spousal_hsa.go
 cmd/planfi/spousal_hsa_test.go
 examples/run-spousal-hsa.py
 examples/spousal-hsa.json
+planning/brokerage_transfer.go
+examples/brokerage-lot-transfer.py
+examples/benchmarks/gnucash/lot-transfer.py
+examples/benchmarks/gnucash/lot-transfer-observed.json
+planning/investable_surplus.go
+cmd/planfi/investable_surplus_test.go
+examples/investable-surplus.json
+examples/run-investable-surplus.py
+examples/benchmarks/actual/investable-surplus.cjs
+examples/benchmarks/actual/investable-surplus-observed.json
+examples/run-inherited-stock.py
 examples/workplace-roth.py
 examples/workplace-roth-tax.json
 examples/benchmarks/taxcalc/workplace-roth.py

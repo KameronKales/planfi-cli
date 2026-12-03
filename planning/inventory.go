@@ -14,7 +14,6 @@ import (
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
-	"github.com/KameronKales/planfi-cli/internal/specialist"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
@@ -71,6 +70,7 @@ type SaveInvestmentAccountRequest struct {
 // InvestmentAccountDetail reconciles itemized values to the statement balance.
 // UnitemizedBalance can be negative when holdings exceed the statement balance.
 type InvestmentAccountDetail struct {
+	Transfer          *BrokerageLotMovement     `json:"transfer,omitempty"`
 	Execution         *BrokerageExecution       `json:"execution,omitempty"`
 	Dividend          *BrokerageDividendReceipt `json:"dividend,omitempty"`
 	Interest          *BrokerageInterestReceipt `json:"interest,omitempty"`
@@ -177,7 +177,7 @@ func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDet
 				return result, atItem("holdings", i, contractjson.At("lot", errors.New("duplicate brokerage lot ID")))
 			}
 			seenLots[h.Lot.ID] = true
-			result.Account.Holdings[i].Term = specialist.HoldingTerm(h.Lot.Acquired, a.AsOf)
+			result.Account.Holdings[i].Term = h.Lot.holdingTerm(a.AsOf)
 		}
 		if err := validateStatementLot(h); err != nil {
 			return result, atItem("holdings", i, err)
@@ -218,7 +218,7 @@ func (r inventoryRecord) detail(id string) (InvestmentAccountDetail, error) {
 	var a InvestmentAccount
 	if payload.Account != nil {
 		receipts := 0
-		for _, present := range []bool{payload.Execution != nil, payload.Dividend != nil, payload.Split != nil, payload.Interest != nil} {
+		for _, present := range []bool{payload.Execution != nil, payload.Dividend != nil, payload.Split != nil, payload.Interest != nil, payload.Transfer != nil} {
 			if present {
 				receipts++
 			}
@@ -238,6 +238,7 @@ func (r inventoryRecord) detail(id string) (InvestmentAccountDetail, error) {
 	d.Dividend = payload.Dividend
 	d.Split = payload.Split
 	d.Interest = payload.Interest
+	d.Transfer = payload.Transfer
 	return d, err
 }
 func readInvestmentAccount(r household.Reader, id string) (InvestmentAccountDetail, error) {
@@ -285,7 +286,7 @@ func writeInvestmentSnapshot(tx household.Writer, detail InvestmentAccountDetail
 	a := detail.Account
 	var document any = a
 	if detail.isBrokerageActivity() {
-		document = storedBrokerageSnapshot{Account: &a, Execution: detail.Execution, Dividend: detail.Dividend, Split: detail.Split, Interest: detail.Interest}
+		document = storedBrokerageSnapshot{Account: &a, Execution: detail.Execution, Dividend: detail.Dividend, Split: detail.Split, Interest: detail.Interest, Transfer: detail.Transfer}
 	}
 	raw, err := json.Marshal(document)
 	if err != nil {

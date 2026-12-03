@@ -14,12 +14,24 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
-// BrokerageLot identifies the remaining shares of a specific purchase.
+// BrokerageAcquisitionType identifies the applicable holding-period rule. An
+// omitted type retains the legacy purchase-by-date treatment.
+type BrokerageAcquisitionType string
+
+const (
+	BrokeragePurchase BrokerageAcquisitionType = "purchase"
+	// BrokerageInherited is for inherited capital assets whose supplied basis
+	// is determined under IRC section 1014 (section 1223(9)).
+	BrokerageInherited BrokerageAcquisitionType = "inherited"
+)
+
+// BrokerageLot identifies a dated specific lot with caller-supplied basis.
 type BrokerageLot struct {
-	ID          string `json:"id"`
-	Acquired    string `json:"acquired"`
-	Shares      int64  `json:"shares"` // Whole-share component; Quantity includes fractions.
-	shareMicros int32
+	ID              string                   `json:"id"`
+	Acquired        string                   `json:"acquired"`
+	AcquisitionType BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
+	Shares          int64                    `json:"shares"` // Whole-share component; Quantity includes fractions.
+	shareMicros     int32
 }
 
 // BrokerageTrade describes a settled USD US-equity fill. Dates are trade dates;
@@ -50,20 +62,36 @@ type BrokerageExecution struct {
 	CashChange     USD            `json:"cashChange"`
 	AllocatedBasis USD            `json:"allocatedBasis"`
 	RealizedGain   USD            `json:"realizedGain"`
-	// Acquired and Term describe a newly recorded ordinary specific-lot sale.
+	// Acquired, Term and any declared acquisition type describe a newly recorded specific-lot sale.
 	// Purchases and historical receipts predating these fields omit both.
-	Acquired string `json:"acquired,omitempty"`
-	Term     string `json:"term,omitempty"`
+	Acquired        string                   `json:"acquired,omitempty"`
+	Term            string                   `json:"term,omitempty"`
+	AcquisitionType BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
 }
 
 // Brokerage activity snapshots share the existing account/valuation transaction and backup
 // format. Ordinary observations retain their original account JSON document.
 type storedBrokerageSnapshot struct {
+	Transfer  *BrokerageLotMovement     `json:"transfer,omitempty"`
 	Account   *InvestmentAccount        `json:"account"`
 	Execution *BrokerageExecution       `json:"execution,omitempty"`
 	Dividend  *BrokerageDividendReceipt `json:"dividend,omitempty"`
 	Interest  *BrokerageInterestReceipt `json:"interest,omitempty"`
 	Split     *BrokerageSplitReceipt    `json:"split,omitempty"`
+}
+
+func (l BrokerageLot) holdingTerm(date string) string {
+	if l.AcquisitionType == BrokerageInherited {
+		return "long"
+	}
+	return specialist.HoldingTerm(l.Acquired, date)
+}
+
+func (l BrokerageLot) normalizedPurchase() BrokerageLot {
+	if l.AcquisitionType == "" {
+		l.AcquisitionType = BrokeragePurchase
+	}
+	return l
 }
 
 func validateBrokerageLot(a InvestmentAccount, h InvestmentHolding) error {
@@ -72,6 +100,11 @@ func validateBrokerageLot(a InvestmentAccount, h InvestmentHolding) error {
 	}
 	if a.Kind != "brokerage" || h.AssetClass != "us_equity" || !inventoryLabel(h.Symbol) || h.Symbol != strings.ToUpper(h.Symbol) || h.CostBasis == nil {
 		return errors.New("a tracked lot requires a brokerage US equity, symbol and cost basis")
+	}
+	switch h.Lot.AcquisitionType {
+	case "", BrokeragePurchase, BrokerageInherited:
+	default:
+		return contractjson.At("lot", contractjson.At("acquisitionType", errors.New("use purchase or inherited; inherited requires documented section 1014 basis")))
 	}
 	if !inventoryLabel(h.Lot.ID) || h.Lot.Quantity().cmp(ShareQuantity{}) <= 0 {
 		return errors.New("a tracked lot requires a stable ID and positive shares")
@@ -106,6 +139,10 @@ type trackedPositions struct {
 }
 
 func brokeragePositions(a InvestmentAccount, allowStatementLines bool) (trackedPositions, error) {
+	return inspectBrokeragePositions(a, allowStatementLines, true)
+}
+
+func inspectBrokeragePositions(a InvestmentAccount, allowStatementLines, requireCash bool) (trackedPositions, error) {
 	pos := trackedPositions{cash: -1, lots: map[string]int{}}
 	for i, h := range a.Holdings {
 		switch {
@@ -125,7 +162,7 @@ func brokeragePositions(a InvestmentAccount, allowStatementLines bool) (trackedP
 			return pos, errors.New("itemize settled cash and each US equity purchase lot; statement-only holdings cannot be traded")
 		}
 	}
-	if pos.cash < 0 {
+	if pos.cash < 0 && requireCash {
 		if allowStatementLines {
 			return pos, errors.New("identify a settled USD cash line without a symbol; omit its basis or use its observed cash value")
 		}
@@ -138,15 +175,21 @@ func matchTradePositions(current InvestmentAccount, prior InvestmentAccountDetai
 	if current.Kind != "brokerage" {
 		return errors.New("select a taxable brokerage")
 	}
-	a, err := brokeragePositions(current, prior.Interest != nil)
+	a, err := inspectBrokeragePositions(current, prior.Interest != nil || prior.Transfer != nil, prior.Transfer == nil)
 	if err != nil {
 		return err
 	}
-	b, err := brokeragePositions(prior.Account, prior.Interest != nil)
+	b, err := inspectBrokeragePositions(prior.Account, prior.Interest != nil || prior.Transfer != nil, prior.Transfer == nil)
 	if err != nil {
 		return err
 	}
-	if matchCash && current.Holdings[a.cash].Value != prior.Account.Holdings[b.cash].Value {
+	cashValue := func(account InvestmentAccount, index int) USD {
+		if index < 0 {
+			return USD{}
+		}
+		return account.Holdings[index].Value
+	}
+	if matchCash && cashValue(current, a.cash) != cashValue(prior.Account, b.cash) {
 		return errors.New("statement cash differs from the executed balance")
 	}
 	if len(a.lots) != len(b.lots) {
@@ -158,7 +201,7 @@ func matchTradePositions(current InvestmentAccount, prior InvestmentAccountDetai
 			return fmt.Errorf("statement lot %q has no matching execution", id)
 		}
 		x, y := current.Holdings[i], prior.Account.Holdings[j]
-		if *x.Lot != *y.Lot || x.Symbol != y.Symbol || *x.CostBasis != *y.CostBasis {
+		if x.Lot.normalizedPurchase() != y.Lot.normalizedPurchase() || x.Symbol != y.Symbol || *x.CostBasis != *y.CostBasis {
 			return fmt.Errorf("statement shares, security, acquisition date or basis differ for lot %q", id)
 		}
 	}
@@ -236,13 +279,15 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 			return current, errors.New("commission exceeds gross sale proceeds")
 		}
 		e.Acquired = h.Lot.Acquired
-		e.Term = specialist.HoldingTerm(e.Acquired, t.Date)
+		e.Term = h.Lot.holdingTerm(t.Date)
+		e.AcquisitionType = h.Lot.AcquisitionType
 		e.AllocatedBasis = soldBasis(*h.CostBasis, t.Quantity(), h.Lot.Quantity())
 		e.RealizedGain = USDFromCents(e.CashChange.cents - e.AllocatedBasis.cents)
 		h.CostBasis = &USD{h.CostBasis.cents - e.AllocatedBasis.cents}
 		remaining := h.Lot.Quantity().remaining(t.Quantity())
-		h.Lot = &BrokerageLot{ID: h.Lot.ID, Acquired: h.Lot.Acquired}
-		h.Lot.SetQuantity(remaining)
+		lot := *h.Lot
+		lot.SetQuantity(remaining)
+		h.Lot = &lot
 	}
 	cash, err := addMoney(a.Holdings[pos.cash].Value, e.CashChange)
 	if err != nil {
@@ -275,7 +320,7 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 }
 
 func (d InvestmentAccountDetail) isBrokerageActivity() bool {
-	return d.Execution != nil || d.Dividend != nil || d.Split != nil || d.Interest != nil
+	return d.Execution != nil || d.Dividend != nil || d.Split != nil || d.Interest != nil || d.Transfer != nil
 }
 
 // PostBrokerageTrade records an executed fill atomically. Identical IDs and
@@ -333,6 +378,8 @@ func (h *Household) postBrokerageActivity(ctx context.Context, account string, r
 				if p.interest != nil && d.Interest.Interest == *p.interest {
 					return d, nil
 				}
+			case d.Transfer != nil && d.Transfer.Transfer.ID == id:
+				return d, contractjson.At(field, contractjson.At("id", errors.New("this brokerage ID identifies an in-kind lot transfer")))
 			case d.Split != nil && d.Split.Split.ID == id:
 				if p.split != nil && d.Split.Split == *p.split {
 					return d, nil

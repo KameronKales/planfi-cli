@@ -511,4 +511,35 @@ Only a `complete` result supplies an amount to copy into the Invest plan's `desi
 
 Run `planfi --json ops forecast examples/spousal-hsa.json` to see each spouse’s 2026 HSA limit and remaining contribution room in `benefits.hsaContributionRoom`. Dated employee deposits spend household cash and employer deposits add outside funds. The annual ceiling uses both spouses’ first-day coverage and owner-specific catch-ups. The same rows are available in saved forecasts, replay and the public Go API.
 
+## Plan monthly funding before an envelope deadline
+
+Use a development build. Give `ops quote-envelope-target` an envelope, its intended balance and the date by which the cash must already be there. Go callers use `Household.QuoteEnvelopeTarget`. Run the [dated roof example](../examples/dated-envelope-target.json) on an empty synthetic household:
+
+```sh
+db="$(mktemp -d)/household.sqlite"
+jq -c '.[]' examples/dated-envelope-target.json | while IFS= read -r step; do
+  printf '%s' "$step" | jq '.input' | planfi --db "$db" --json ops "$(printf '%s' "$step" | jq -r .operation)"
+done
+```
+
+The April 1 example starts with $1,000 cash, $625 reserved for rent and $200 for the roof. The roof needs another $800 before July 1. The proposed dates are April 1, May 1 and June 1. Their installments are $266.67, $266.67 and $266.66. Earlier installments receive the extra cents. Only $175 is available immediately, leaving $91.67 of the April installment uncovered. The example then records the $175 assignment. On May 1 the remaining $625 divides into two $312.50 installments.
+
+A quote reads the ledger as of the requested date. It counts today once and each following month start strictly before the deadline. Recompute after a balance changes. A quote for one envelope assumes that envelope has first claim on the available cash for this decision. Multiple quotes can draw on the same dollars. Use a reviewed `move-category-funds` operation to record a real assignment.
+
+`funded` is the current signed balance. `committedNet` counts already recorded, future-dated assignments into and out of the category strictly before the deadline. `remaining` is the additional amount the household must assign. The quote protects other funded categories, card reserves and existing dated moves. It assumes no new category spending or income before the deadline. Future spending or a change in available cash calls for a fresh quote. An unmet deadline returns `deadline_reached` with the unpaid balance and an empty schedule. An unknown cash balance requires an opening observation.
+
+`ops transfer-brokerage-lot` moves one specified lot between same-owner taxable brokerage accounts in a single transaction. Both snapshots carry the original basis and acquisition date. The performance report shows the paired dollar value under `kind: "in-kind"`. [Account transfer example](invest.md#move-shares-between-your-taxable-brokerages)
+
+### Quote a one-time transfer to a brokerage
+
+Use `ops investable-surplus` or Go's `Household.InvestableSurplus` to review what your household could invest after a chosen day's postings. Select a saved taxable brokerage ID, a deposit date, an inclusive horizon, a nonnegative unassigned cash floor, and a share in integer basis points (5,000 means 50%). The floor is cash to protect **in addition to** positive category balances and the reserve for unpaid card charges. This is one transfer over a defined period; the quote creates no trade, deposit, or ledger entry.
+
+The quote follows each relevant date's projected household operating cash, scheduled payments and category moves. It subtracts positive funded envelope balances and outstanding card-payment reserves. An earmarked bill consumes that category as it comes due. The first date with the lowest unreserved cash determines the quote. A negative envelope cannot fund a new transfer. Only cash above the additional floor is eligible, and the elected share rounds down to a cent. Inspect `limitingDate`, `householdCash`, `categoryReserve`, `cardPaymentReserve`, signed `unreservedCash`, `surplus` and `proposedTransfer`. A real zero or negative cash balance yields a zero quote; a missing opening balance requires an observation first. Choose a transfer date after closed Budget months.
+
+With $2,500 cash, $1,100 rent due January 5 and a $1,000 independent floor, a 50% share proposes $200. A funded $200 roof reserve reduces that to $100. Funding the very same rent in advance leaves the $100 proposal unchanged. A future $350 school earmark instead lowers the proposal to $25 for a January 31 horizon. Run `python3 examples/run-investable-surplus.py ./planfi` to compare the horizons, cents and account balances. The quote uses combined household operating cash. Review the originating bank account and timing before authorizing any actual payment. [Runnable household inputs](../examples/investable-surplus.json)
+
+An eligible inherited taxable US-equity lot accepts `lot.acquisitionType: "inherited"` in `save-investment-account`. Preserve the actual `acquired` date and supply its documented `costBasis`. The statement, account-backed rebalance and posted sale recognize long-term character immediately. New sale receipts retain the declared provenance. Run `python3 examples/run-inherited-stock.py ./planfi`. [Taxable brokerage guide](invest.md#sell-a-taxable-stock-lot-received-by-inheritance)
+
+`save-reimbursement-claim` and `reimbursement-claims` record and review a payer's share of an observed purchase. A dated `reimbursementClaims` election on `forecast-with-accounts` and `saved-forecast-receipt` values any remaining claim as a noncash asset. [Budget example](budget.md#track-an-expense-someone-else-owes-you) · [Invest selection](invest.md#include-outstanding-reimbursement-claims)
+
 Within `ops forecast`, `householdBenefits.accounts[].designatedRoth` splits one workplace 401(k) into its pre-tax and Roth portions. For `forecast-with-accounts`, the dated 401(k) inventory supplies `designatedRothBalance` as part of its published total. [Workplace statement example](invest.md#split-a-workplace-401k-statement-into-pre-tax-and-designated-roth-money)

@@ -716,11 +716,17 @@ Each post-split lot must fit the supported precision of one millionth of a share
 
 ### Holding periods and the tax on a proposed brokerage sale
 
-A stock purchase starts its US federal holding period the day after the purchase trade date. The sale trade date counts. A sale on the first anniversary is short-term. The following day qualifies for long-term treatment. Use the trade dates on the broker's confirmation. A split carries forward the original lot date. A dividend reinvestment creates a new purchase. These rules cover ordinary purchased stock. Gifted, inherited and wash-adjusted lots can have other holding periods. [IRS Publication 550, Holding Period](https://www.irs.gov/publications/p550#en_US_2025_publink100010543)
+A stock purchase starts its US federal holding period the day after the purchase trade date. The sale trade date counts. A sale on the first anniversary is short-term. The following day qualifies for long-term treatment. Use the trade dates on the broker's confirmation. A split carries forward the original lot date. A dividend reinvestment creates a new purchase. These rules cover ordinary purchased stock. Gifted and wash-adjusted lots can have other holding periods. Eligible inherited stock uses the long-term rule below. [IRS Publication 550, Holding Period](https://www.irs.gov/publications/p550#en_US_2025_publink100010543)
 
 Run `python3 examples/run-brokerage-holding-period.py ./planfi`. It creates two temporary brokerage accounts with $20 settled USD and ten shares bought on March 3, 2025 for $800 total. Selling for $1,000 on March 3, 2026 realizes $200 of short-term gain. On March 4, the same $200 is long-term. With $100,000 in other taxable income for a single filer, the 2026 federal rebalance estimate is $44 on the anniversary or $30 the following day. The illustration excludes state tax, wash sales and offsetting gains or losses. The specific-lot sale records the realized gain separately from the preview's tax estimate.
 
 For tracked lots enter the purchase date once. Saved accounts derive the term as of each statement, even when an older snapshot says short or omits the term. For a statement-only security, enter its broker-reported basis and term. An ordinary USD cash balance needs no holding term. New sale receipts retain the acquisition date and holding term after the last share has been sold. Older receipts continue to replay with the fields they originally recorded.
+
+### Sell a taxable stock lot received by inheritance
+
+Use `acquisitionType: "inherited"` on a US-equity lot whose documented basis is determined under IRC section 1014. Enter the actual acquisition date and the total adjusted USD basis of the remaining shares. Estate or broker records often supply the date-of-death fair market value. That can increase or decrease basis. Obtain the applicable figure when an alternate valuation, estate-gift exception or other special basis rule applies. This election records known tax treatment and does not calculate a valuation or change an IRA beneficiary designation.
+
+Ten shares with $1,000 documented basis received February 1 and sold March 1 for $1,100 realize $100 long-term gain. The otherwise identical ordinary purchase realizes $100 short-term gain. At $100,000 of ordinary taxable income for a single filer in 2026, the rebalance estimates are $15 and $22. The actual sale retains acquisition date, basis allocated, realized gain and holding period even after the last share is sold. A same-owner in-kind transfer carries the inherited treatment to both remaining and delivered shares; a split preserves it too. Keep the provenance when reconciling the next statement. Ordinary lots can omit `acquisitionType` or use `"purchase"`. Run `python3 examples/run-inherited-stock.py ./planfi` to see both outcomes. [IRS Publication 550](https://www.irs.gov/publications/p550) · [IRS Publication 551](https://www.irs.gov/publications/p551#en_US_202512_publink1000257012)
 
 ### Actual interest on brokerage cash
 
@@ -777,6 +783,36 @@ This setting gives settled USD cash its own effective annual return, net of fees
 Under `rows`, `brokerageCash` is already included in net worth and available inside the taxable portfolio. `cash` still shows the scenario’s own or linked Budget cash. The forecast invests net additions and uses settled cash for net portfolio outflows before selling invested assets. Holdings drift between dates. Set the cash return explicitly and use the account’s same-close statement when linking checking. To capture the calculation, pass the same policy and the preview’s `sourceVersion` as `expectedSourceVersion` to `ops saved-forecast-receipt`.
 
 At 0% brokerage cash and 10% equity growth, $4,000 cash plus $6,000 equity reaches $10,600 in one year and $11,260 in two. A separate $1,700 checking balance brings the first year's household total to $12,300. Run `python3 examples/brokerage-cash-allocation.py ./planfi` to compare an all-cash, mixed, all-stock and balance-only account. For a standalone plan the equivalent `stocks.settledCash` object sets `openingBalance` and `annualReturn`. That opening amount is part of `stocks.initialValue`.
+
+## Move shares between your taxable brokerages
+
+Use `planfi invest accounts transfer REQUEST.json` or `planfi --json ops transfer-brokerage-lot REQUEST.json` when a broker delivers actual shares to another custodian for the same beneficial owners. Enter the two latest account revisions, a stable movement ID and the specific lot leaving the first broker.
+
+```json
+{
+  "id": "move-four",
+  "date": "2026-03-02",
+  "fromAccount": "cedar",
+  "toAccount": "alder",
+  "fromRevision": 1,
+  "toRevision": 1,
+  "lotId": "original",
+  "shares": 4,
+  "price": {"currency": "USD", "amount": "50.00"}
+}
+```
+
+Ten shares originally bought for $300 and worth $500 now become six shares at Cedar with $180 basis and four at Alder with $120 original basis. Both accounts retain the original acquisition date. The receipt’s `movement.destinationLotId` identifies the new lot at Alder, even if Alder already uses the source lot’s identifier. The accounts move together and an identical retry returns both original revisions. The household receives no cash or realized gain. Selling all four for $220 later recognizes a $100 gain, subject to the original holding period.
+
+Provide a known, fully itemized source and destination or an observed empty destination. The transfer-date price marks the source lot, while unrelated securities keep their carrying values. Up to six decimal places of shares are supported. Allocate basis to the nearest cent, leaving residual basis and market value at the source. An unchanged unit price on a later transfer preserves previously apportioned cents. The example assumes the actual delivery of shares, without cash in lieu, fees, gifts, retirement rollovers or ownership changes.
+
+After reconciling both custodians’ closing statements, `ops portfolio-performance` shows one `in-kind` flow for the transfer value. For the $200 move, the accounts record −$200 and +$200, and the household records $0 external flow. `ops investment-valuations` preserves each account’s earlier observations. Run `python3 examples/brokerage-lot-transfer.py ./planfi` for the complete transfer, observed closes and subsequent sale. [Portfolio Performance securities transfer](https://help.portfolio-performance.info/en/reference/transaction/transfer/) · [Broker transfer statements](https://www.law.cornell.edu/cfr/text/26/1.6045A-1)
+
+### Include outstanding reimbursement claims
+
+For a saved scenario, pass `"reimbursementClaims":{"date":"2026-02-28","claimIds":["trip"]}` to `ops forecast-with-accounts` or `ops saved-forecast-receipt`. Select the same close as linked Budget cash and any other accounts. The selected balances replace the plan's opening `reimbursementReceivable`. A standalone plan can supply that positive or zero USD amount directly. The projection holds it at face value until the user selects a new close. It contributes to total net worth. Cash, liquid net worth and retirement spending use the actual available assets. Thus $850 checking and $90 outstanding start at $940 total and $850 liquid, with zero growth assumed on the receivable. Use the claim register to inspect repayments/write-offs. New selections reflect actual changes. The source version binds the accepted claim and reviewed bank evidence, and saved receipts replay their original amounts.
+
+[Run the two settlement cases](../examples/reimbursement-claims.py)
 
 ## Split a workplace 401(k) statement into pre-tax and designated Roth money
 
