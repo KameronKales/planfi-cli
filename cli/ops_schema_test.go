@@ -291,6 +291,7 @@ func TestOperationContracts(t *testing.T) {
 	run("investment-valuations", object{"account": "synthetic-joint"})
 	run("save-investment-flow", object{"id": "actual-in", "date": "2026-02-01", "toAccount": "synthetic-joint", "amount": usd})
 	run("portfolio-performance", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28"})
+	run("currency-security-report", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28", "completeRecords": true, "currency": "GBP"})
 	run("security-report", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28", "completeRecords": true})
 	attribution := object{"accountIds": []any{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28", "securityAttribution": "complete-records"}
 	run("portfolio-performance", attribution)

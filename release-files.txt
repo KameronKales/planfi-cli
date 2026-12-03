@@ -731,3 +731,14 @@ examples/security-report/losses.json
 examples/security-report/report.json
 planning/security_report.go
 planning/security_report_test.go
+cmd/planfi/currency_security_report_test.go
+docs/security-report-currency.md
+examples/security-currency/after-purchase.json
+examples/security-currency/buy.json
+examples/security-currency/closing.json
+examples/security-currency/opening.json
+examples/security-currency/pounds.json
+examples/security-currency/rates.json
+examples/security-currency/report.json
+planning/currency_security_report.go
+planning/currency_security_report_test.go

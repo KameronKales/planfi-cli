@@ -195,17 +195,58 @@ func (v valuationsByAccount) closing(ids []string, date string) (Balance, error)
 	return KnownBalance(sum), nil
 }
 
+func validatePerformanceSelection(q PortfolioPerformanceRequest) error {
+	if len(q.AccountIDs) == 0 {
+		return contractjson.At("accountIds", errors.New("select one or more account IDs"))
+	}
+	if _, err := performanceDate(q.From); err != nil {
+		return contractjson.At("from", err)
+	}
+	if _, err := performanceDate(q.Through); err != nil || q.Through <= q.From {
+		return contractjson.At("through", errors.New("supply a closing date after from"))
+	}
+	seen := map[string]bool{}
+	for i, id := range q.AccountIDs {
+		if seen[id] {
+			return atItem("accountIds", i, errors.New("duplicate account ID"))
+		}
+		seen[id] = true
+	}
+	return nil
+}
+
+func selectedInvestmentFlows(tx household.Reader, q PortfolioPerformanceRequest) ([]InvestmentFlow, error) {
+	flows := []InvestmentFlow{}
+	selected := map[string]bool{}
+	for _, id := range q.AccountIDs {
+		selected[id] = true
+	}
+	rows, err := storage.Scan(tx, "investflow")
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		var rec investmentFlowRecord
+		var f InvestmentFlow
+		if err = json.Unmarshal(row.Value, &rec); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal([]byte(rec.Document), &f); err != nil {
+			return nil, err
+		}
+		if f.Date > q.From && f.Date <= q.Through && (selected[f.FromAccount] || selected[f.ToAccount]) {
+			flows = append(flows, f)
+		}
+	}
+	slices.SortStableFunc(flows, func(a, b InvestmentFlow) int { return cmp.Compare(a.Date, b.Date) })
+	return flows, nil
+}
+
 // PortfolioPerformance measures actual growth between two statement closes.
 // A missing value at a cash-flow boundary prevents an exact linked return.
 func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerformanceRequest) (PortfolioPerformanceResult, error) {
-	if len(q.AccountIDs) == 0 {
-		return PortfolioPerformanceResult{}, contractjson.At("accountIds", errors.New("select one or more account IDs"))
-	}
-	if _, err := performanceDate(q.From); err != nil {
-		return PortfolioPerformanceResult{}, contractjson.At("from", err)
-	}
-	if _, err := performanceDate(q.Through); err != nil || q.Through <= q.From {
-		return PortfolioPerformanceResult{}, contractjson.At("through", errors.New("supply a closing date after from"))
+	if err := validatePerformanceSelection(q); err != nil {
+		return PortfolioPerformanceResult{}, err
 	}
 	if q.SecurityAttribution != "" && q.SecurityAttribution != "complete-records" {
 		return PortfolioPerformanceResult{}, contractjson.At("securityAttribution", errors.New("use complete-records only when both statements identify every security and all activity is recorded"))
@@ -221,9 +262,6 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 		dividends := map[string]USD{}
 		interest := map[string]USD{}
 		for i, id := range q.AccountIDs {
-			if _, seen := vals[id]; seen {
-				return r, atItem("accountIds", i, errors.New("duplicate account ID"))
-			}
 			hist, err := readValuations(tx, id)
 			if err != nil {
 				return r, atItem("accountIds", i, err)
@@ -250,24 +288,10 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 				}
 			}
 		}
-		rows, err := storage.Scan(tx, "investflow")
+		r.Flows, err = selectedInvestmentFlows(tx, q)
 		if err != nil {
 			return r, err
 		}
-		for _, row := range rows {
-			var rec investmentFlowRecord
-			var f InvestmentFlow
-			if err = json.Unmarshal(row.Value, &rec); err != nil {
-				return r, err
-			}
-			if err = json.Unmarshal([]byte(rec.Document), &f); err != nil {
-				return r, err
-			}
-			if f.Date > q.From && f.Date <= q.Through && (vals[f.FromAccount] != nil || vals[f.ToAccount] != nil) {
-				r.Flows = append(r.Flows, f)
-			}
-		}
-		slices.SortStableFunc(r.Flows, func(a, b InvestmentFlow) int { return cmp.Compare(a.Date, b.Date) })
 		r.Household, err = calculatePerformance(q, vals, r.Flows)
 		if err != nil {
 			return r, err
@@ -292,7 +316,7 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 			r.Accounts = append(r.Accounts, AccountPerformance{id, item})
 		}
 		if q.SecurityAttribution != "" {
-			r.SecurityAttribution, err = securityAttribution(q, histories, r)
+			r.SecurityAttribution, err = securityAttribution(q, histories, r, nil)
 			if err != nil {
 				return r, err
 			}

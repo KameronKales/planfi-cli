@@ -1,0 +1,19 @@
+{
+  "account": "house",
+  "revision": 1,
+  "trade": {
+    "id": "second",
+    "date": "2025-07-02",
+    "side": "buy",
+    "symbol": "ABC",
+    "price": {
+      "currency": "USD",
+      "amount": "50.00"
+    },
+    "commission": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "shares": 1
+  }
+}

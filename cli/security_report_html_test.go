@@ -43,3 +43,19 @@ func TestSecurityReportStandaloneDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCurrencySecurityHTMLPrecision(t *testing.T) {
+	for _, tc := range []struct{ code, amount, digits, minor string }{{"JPY", "-3", "0", "-3"}, {"BHD", "-3.001", "3", "-3001"}} {
+		m := planning.CurrencyAmount{Currency: tc.code, Amount: tc.amount}
+		r := planning.CurrencySecurityReportResult{Currency: tc.code, Rows: []planning.CurrencySecurityContribution{{Symbol: "A", Opening: m, Closing: m, Gain: m}}, FilteredGain: planning.CurrencyValue{Status: "known", Value: &m}}
+		var b bytes.Buffer
+		if err := writeCurrencySecurityReport(&b, r); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{`data-currency="` + tc.code + `" data-precision="` + tc.digits + `"`, `data-gain="` + tc.minor + `"`, tc.amount + " " + tc.code} {
+			if !strings.Contains(b.String(), want) {
+				t.Fatalf("%s HTML missing %s", tc.code, want)
+			}
+		}
+	}
+}
