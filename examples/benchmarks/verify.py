@@ -200,11 +200,14 @@ with tempfile.TemporaryDirectory() as directory:
             peer_field = "cash" if account == "checking" else "card"
             assert receipt["calculated"]["value"] == usd(expected[peer_field])
         spending = run("category-spending", {"month": "2024-01"}, db)
-        assert spending["net"] == usd(expected["groceries"])
+        categories = {row["category"]: row["net"]["amount"] for row in spending["categories"]}
+        assert categories["groceries"] == expected["groceries"]
+        assert categories.get("card-charges", "0.00") == expected["card-charges"]
+        assert Decimal(spending["net"]["amount"]) == Decimal(expected["groceries"]) + Decimal(expected["card-charges"])
         month = run("budget-month", {"month": "2024-01"}, db)
         assert month["closing"]["value"] == usd(expected["cash"])
         assert Decimal(expected["cash"]) + Decimal(expected["card"]) == Decimal(expected["netAssets"])
-    print("PASS GnuCash 5.10: card purchase, refund, two payment sizes and their checking/card balances")
+    print("PASS GnuCash 5.10: card purchase, refund, issuer interest and fees, two payment sizes and their checking/card balances")
 
     trades = json.loads((examples / "brokerage-trades.json").read_text())
     observed = json.loads((here / "gnucash/brokerage-observed.json").read_text())
