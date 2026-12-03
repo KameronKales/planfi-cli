@@ -24,6 +24,10 @@ planfi --json ops forecast < request.json
 
 Try the complete discovery, schema and forecast path with `python3 examples/discover-operations.py ./planfi`. It checks the missing-operation error and reports the bundled forecast’s month 0 and month 12 balances.
 
+## Generate TypeScript operation declarations
+
+Run `planfi ops typescript NAME` to export the request, result and JSON response types from the development CLI. See the [operation declarations guide](operation-typescript.md) for a direct CLI walkthrough.
+
 ## Investment target
 
 Use `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{...})` or `planfi --json ops investment-target` to solve for a constant monthly investment. Both return `monthlyContribution` and `projectedBalance` in USD. The operation runs offline and requires no household. Inspect its contract with `planfi --json ops schema investment-target`.

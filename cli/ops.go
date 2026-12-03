@@ -48,6 +48,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
   portfolio-performance       Measure actual returns and compare with an optional dated USD benchmark.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
+  typescript NAME             Generate matching TypeScript Request, Result and Response declarations.
   forecast-with-accounts      Preview selected balances or linked recurring expenses and pin a later forecast with sourceVersion.
   simulate-spending-paths Generate repeatable stock/bond paths and compare unpaid retirement spending.
   assess-spending-paths   Compare unpaid retirement spending across named real-return paths.
@@ -663,7 +664,7 @@ func operationHelp(name string, out io.Writer) error {
 		_, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s\nList operation names, descriptions and household access. Both planfi ops list and planfi ops catalog show the same registry.\nInspect an operation with planfi ops schema NAME and find bundled forecast requests with planfi ops examples.\n", name)
 		return err
 	}
-	utilities := map[string]string{"example": "example [NAME]", "examples": "examples", "schema": "schema NAME"}
+	utilities := map[string]string{"example": "example [NAME]", "examples": "examples", "schema": "schema NAME", "typescript": "typescript NAME"}
 	if syntax, ok := utilities[name]; ok {
 		_, err := fmt.Fprintf(out, "Usage: planfi ops %s\n", syntax)
 		return err
@@ -723,6 +724,12 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 			return contractjson.Invalid(fmt.Errorf("usage: planfi ops %s", args[0]))
 		}
 		return json.NewEncoder(out).Encode(listOperations())
+	}
+	if args[0] == "typescript" {
+		if len(args) != 2 {
+			return contractjson.Invalid(errors.New("usage: planfi ops typescript NAME"))
+		}
+		return operationTypeScript(args[1], out)
 	}
 	if args[0] == "schema" {
 		if len(args) != 2 {

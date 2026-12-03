@@ -41,6 +41,10 @@ jobs:
         run: |
           go generate ./planning
           git diff --exit-code -- planning/model_gen.go
+      - name: Type-check an independent TypeScript consumer
+        env:
+          PLANFI_REQUIRE_TYPESCRIPT: "1"
+        run: npx --yes --package=typescript@5.9.3 -- go test ./cli -count=1 -run '^TestTypeScriptCompiler$'
       - name: Test the CLI and library
         run: go test ./...
       - name: Run the two-household developer example
