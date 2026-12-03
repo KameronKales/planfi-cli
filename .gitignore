@@ -113,3 +113,4 @@ __pycache__/
 !/examples/workplace-roth-payouts.json
 !/examples/inherited-roth-receipt.json
 !/examples/benchmarks/actual/funding-window-observed.json
+!/examples/benchmarks/owl/spending-choices-observed.json

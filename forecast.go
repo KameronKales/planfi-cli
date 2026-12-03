@@ -568,6 +568,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 
 			"annualRetirementSpending":    spending,
 			"requiredRetirementSpending":  st.requiredSpending,
+			"retirementSpendingShare":     st.retiredShare,
 			"requiredWorkingCareSpending": st.care.Working,
 			"workingCareCashDraw":         workingCareDraw,
 			"unfundedWorkingCareSpending": st.care.CashNeed - workingCareDraw,

@@ -589,3 +589,9 @@ examples/benchmarks/actual/funding-window.cjs
 examples/brokerage-funding-window.py
 planning/surplus_funding.go
 planning/surplus_funding_test.go
+examples/benchmarks/owl/spending-choices-observed.json
+examples/benchmarks/owl/spending-choices.py
+examples/run-retirement-spending-choices.py
+planning/spending_choices.go
+cmd/planfi/spending_choices_test.go
+planning/spending_choices_test.go

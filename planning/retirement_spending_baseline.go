@@ -22,6 +22,11 @@ type RetirementSpendingBaselineRequest struct {
 	Categories   []string `json:"categories"`
 }
 
+func (q *RetirementSpendingBaselineRequest) UnmarshalJSON(raw []byte) error {
+	type fields RetirementSpendingBaselineRequest
+	return contractjson.Object(raw, (*fields)(q))
+}
+
 type SpendingStatementCoverage struct {
 	Destination string `json:"destination"`
 	Status      string `json:"status"`
@@ -175,10 +180,14 @@ func selectedSpendingTotals(plan budget.Plan, q RetirementSpendingBaselineReques
 	return totals, nil
 }
 
-// RetirementSpendingBaseline reads one household snapshot and estimates the annual spending
-// represented by its explicitly selected bank categories. It never edits a retirement plan.
-func (h *Household) RetirementSpendingBaseline(ctx context.Context, q RetirementSpendingBaselineRequest) (RetirementSpendingBaselineResult, error) {
-	var empty RetirementSpendingBaselineResult
+type spendingBaselineSelection struct {
+	query               RetirementSpendingBaselineRequest
+	first, last         time.Time
+	sources, categories map[string]bool
+}
+
+func selectSpendingBaseline(q RetirementSpendingBaselineRequest) (spendingBaselineSelection, error) {
+	var empty spendingBaselineSelection
 	first, err := time.Parse("2006-01", q.FirstMonth)
 	if err != nil || !validBankDate(q.FirstMonth+"-01") {
 		return empty, contractjson.At("firstMonth", errors.New("supply YYYY-MM in the statement date range"))
@@ -195,56 +204,72 @@ func (h *Household) RetirementSpendingBaseline(ctx context.Context, q Retirement
 	if err != nil {
 		return empty, err
 	}
+	return spendingBaselineSelection{q, first, last, sources, categories}, nil
+}
+
+// RetirementSpendingBaseline reads one household snapshot and estimates the annual spending
+// represented by its explicitly selected bank categories. It never edits a retirement plan.
+func (h *Household) RetirementSpendingBaseline(ctx context.Context, q RetirementSpendingBaselineRequest) (RetirementSpendingBaselineResult, error) {
+	selection, err := selectSpendingBaseline(q)
+	if err != nil {
+		return RetirementSpendingBaselineResult{}, err
+	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (RetirementSpendingBaselineResult, error) {
-		plan, err := budget.Records(ctx, tx)
-		if err != nil {
-			return empty, err
-		}
-		totals, err := selectedSpendingTotals(plan, q, sources, categories)
-		if err != nil {
-			return empty, err
-		}
-		coverage := map[string]spendingSource{}
-		destinations := slices.Sorted(slices.Values(q.Destinations))
-		for _, d := range destinations {
-			coverage[d], err = observedSpendingSource(plan, d)
-			if err != nil {
-				return empty, err
-			}
-		}
-		result := RetirementSpendingBaselineResult{Status: "complete", Categories: slices.Sorted(slices.Values(q.Categories))}
-		for date := first; !date.After(last); date = date.AddDate(0, 1, 0) {
-			month := date.Format("2006-01")
-			row := RetirementSpendingMonth{Month: month, Status: "complete", Net: totals[month]}
-			for _, d := range destinations {
-				c := coverage[d].coverage(d, date)
-				row.Coverage = append(row.Coverage, c)
-				if c.Status != "complete" {
-					row.Status = "incomplete"
-					result.Status = "incomplete"
-				}
-			}
-			result.Months = append(result.Months, row)
-			result.ObservedNet, err = addMoney(result.ObservedNet, row.Net)
-			if err != nil {
-				return empty, err
-			}
-		}
-		if result.Status == "incomplete" {
-			return result, nil
-		}
-		if result.ObservedNet.Cents() < 0 {
-			result.Status = "net-refunds"
-			return result, nil
-		}
-		// Half up, once, after multiplying by twelve. The intermediate can exceed int64.
-		months := int64(len(result.Months))
-		cents := new(big.Int).Mul(big.NewInt(result.ObservedNet.Cents()), big.NewInt(12))
-		cents.Add(cents, big.NewInt(months/2)).Quo(cents, big.NewInt(months))
-		if !cents.IsInt64() {
-			return empty, errors.New("annual spending exceeds signed 64-bit cents")
-		}
-		result.DesiredAnnualSpend = new(USDFromCents(cents.Int64()))
-		return result, nil
+		return selection.read(ctx, tx)
 	})
+}
+
+func (sel spendingBaselineSelection) read(ctx context.Context, tx household.Reader) (RetirementSpendingBaselineResult, error) {
+	var empty RetirementSpendingBaselineResult
+	q := sel.query
+	plan, err := budget.Records(ctx, tx)
+	if err != nil {
+		return empty, err
+	}
+	totals, err := selectedSpendingTotals(plan, q, sel.sources, sel.categories)
+	if err != nil {
+		return empty, err
+	}
+	coverage := map[string]spendingSource{}
+	destinations := slices.Sorted(slices.Values(q.Destinations))
+	for _, d := range destinations {
+		coverage[d], err = observedSpendingSource(plan, d)
+		if err != nil {
+			return empty, err
+		}
+	}
+	result := RetirementSpendingBaselineResult{Status: "complete", Categories: slices.Sorted(slices.Values(q.Categories))}
+	for date := sel.first; !date.After(sel.last); date = date.AddDate(0, 1, 0) {
+		month := date.Format("2006-01")
+		row := RetirementSpendingMonth{Month: month, Status: "complete", Net: totals[month]}
+		for _, d := range destinations {
+			c := coverage[d].coverage(d, date)
+			row.Coverage = append(row.Coverage, c)
+			if c.Status != "complete" {
+				row.Status = "incomplete"
+				result.Status = "incomplete"
+			}
+		}
+		result.Months = append(result.Months, row)
+		result.ObservedNet, err = addMoney(result.ObservedNet, row.Net)
+		if err != nil {
+			return empty, err
+		}
+	}
+	if result.Status == "incomplete" {
+		return result, nil
+	}
+	if result.ObservedNet.Cents() < 0 {
+		result.Status = "net-refunds"
+		return result, nil
+	}
+	// Half up, once, after multiplying by twelve. The intermediate can exceed int64.
+	months := int64(len(result.Months))
+	cents := new(big.Int).Mul(big.NewInt(result.ObservedNet.Cents()), big.NewInt(12))
+	cents.Add(cents, big.NewInt(months/2)).Quo(cents, big.NewInt(months))
+	if !cents.IsInt64() {
+		return empty, errors.New("annual spending exceeds signed 64-bit cents")
+	}
+	result.DesiredAnnualSpend = new(USDFromCents(cents.Int64()))
+	return result, nil
 }

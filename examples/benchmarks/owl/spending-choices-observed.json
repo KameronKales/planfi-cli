@@ -1,0 +1,39 @@
+{
+  "owlplanner": "2026.11.19",
+  "highspy": "1.16.0",
+  "cases": [
+    {
+      "bequest": 4000,
+      "annualSpending": [
+        6000.0,
+        6000.0
+      ],
+      "taxableCashAtYearEnd": [
+        10000.0,
+        4000.0
+      ]
+    },
+    {
+      "bequest": 10000,
+      "annualSpending": [
+        3000.0,
+        3000.0
+      ],
+      "taxableCashAtYearEnd": [
+        13000.0,
+        10000.0
+      ]
+    },
+    {
+      "bequest": 16000,
+      "annualSpending": [
+        0.0,
+        0.0
+      ],
+      "taxableCashAtYearEnd": [
+        16000.0,
+        16000.0
+      ]
+    }
+  ]
+}
