@@ -78,6 +78,8 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
   investable-surplus    Quote a one-time brokerage deposit after dated Budget reserves.
   quote-envelope-target   Plan monthly assignments to reach a category balance before its due date.
+  save-category-spending-target  Set or clear a monthly category spending target.
+  category-spending-plan  Compare the target to posted spending and funded cash.
   category-envelopes   Inspect funded purposes and unassigned household cash as of a date.
   move-category-funds Assign or move cash between categories without posting a bank transaction.
   retirement-spending-baseline  Estimate annual retirement spending from reconciled bank categories.
@@ -407,6 +409,18 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.QuoteEnvelopeTarget(ctx, q) })
+	case "save-category-spending-target":
+		var q planning.SaveCategorySpendingTargetRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveCategorySpendingTarget(ctx, q) })
+	case "category-spending-plan":
+		var q planning.CategorySpendingPlanRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CategorySpendingPlan(ctx, q) })
 	case "category-envelopes":
 		var q planning.EnvelopeRequest
 		if err := contractjson.Object(raw, &q); err != nil {

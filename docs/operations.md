@@ -543,3 +543,20 @@ An eligible inherited taxable US-equity lot accepts `lot.acquisitionType: "inher
 `save-reimbursement-claim` and `reimbursement-claims` record and review a payer's share of an observed purchase. A dated `reimbursementClaims` election on `forecast-with-accounts` and `saved-forecast-receipt` values any remaining claim as a noncash asset. [Budget example](budget.md#track-an-expense-someone-else-owes-you) · [Invest selection](invest.md#include-outstanding-reimbursement-claims)
 
 Within `ops forecast`, `householdBenefits.accounts[].designatedRoth` splits one workplace 401(k) into its pre-tax and Roth portions. For `forecast-with-accounts`, the dated 401(k) inventory supplies `designatedRothBalance` as part of its published total. [Workplace statement example](invest.md#split-a-workplace-401k-statement-into-pre-tax-and-designated-roth-money)
+
+## Compare monthly spending with a category target
+
+Use a development build and a synthetic `--db FILE`. Run the [monthly grocery example](../examples/monthly-category-plan.json) in order. Each item names an `ops` operation and its input. From Go, call `Household.SaveCategorySpendingTarget` and `Household.CategorySpendingPlan`.
+
+```sh
+db="$(mktemp -d)/household.sqlite"
+jq -c '.[]' examples/monthly-category-plan.json | while IFS= read -r step; do
+  printf '%s' "$step" | jq '.input' | planfi --db "$db" --json ops "$(printf '%s' "$step" | jq -r .operation)"
+done
+```
+
+For January, $410 in groceries less a $20 refund leaves $390 net posted. The $400 target leaves $10 to spend within that plan. An envelope with $75 carried forward and $250 assigned shows a $65 deficit. These figures answer different household questions. Changing the target changes the variance. Moving cash changes the envelope balance.
+
+`basis: posted_to_date` means the variance uses the currently recorded bank, card, loan-expense and escrow activity included in `category-spending`. An empty history shows zero posted transactions and does not establish that all accounts have been reconciled. `fundedAtMonthEnd` uses the dated Budget envelope policy, including assignments and scheduled activity through the end of the month. It is unknown when the month end falls outside the opening cash observation’s ten-year projection window or no opening observation exists. Use the [reconciled spending baseline](operations.md#estimate-retirement-spending-from-completed-statements) for a retirement assumption based on complete statements.
+
+Send the latest returned `revision` to replace the amount. To clear a target, send `"clear": true` with that revision and omit `target`. A known $0.00 limit gives a numeric variance. An unset limit makes both the target and variance unknown. Targets apply to the selected calendar month only.

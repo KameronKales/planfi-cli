@@ -1,0 +1,91 @@
+[
+  {
+    "operation": "set-opening-cash",
+    "input": {
+      "date": "2025-12-01",
+      "amount": {
+        "currency": "USD",
+        "amount": "1000.00"
+      }
+    }
+  },
+  {
+    "operation": "move-category-funds",
+    "input": {
+      "date": "2025-12-31",
+      "id": "carry",
+      "to": "groceries",
+      "amount": {
+        "currency": "USD",
+        "amount": "75.00"
+      }
+    }
+  },
+  {
+    "operation": "move-category-funds",
+    "input": {
+      "date": "2026-01-01",
+      "id": "assign",
+      "to": "groceries",
+      "amount": {
+        "currency": "USD",
+        "amount": "250.00"
+      }
+    }
+  },
+  {
+    "operation": "import-bank-statement",
+    "input": {
+      "bankId": "110",
+      "accountId": "0001",
+      "destination": "checking",
+      "csvMapping": {
+        "currency": "USD",
+        "dateFormat": "YYYY-MM-DD",
+        "dateColumn": "Date",
+        "payeeColumn": "Merchant",
+        "referenceColumn": "Reference",
+        "amountColumn": "Amount"
+      },
+      "statement": "Date,Merchant,Amount,Reference\n2026-01-03,Grocer,-410,V1\n2026-01-15,Grocer return,20,V2\n",
+      "allocations": {
+        "V1": [
+          {
+            "category": "groceries",
+            "amount": {
+              "currency": "USD",
+              "amount": "410.00"
+            }
+          }
+        ],
+        "V2": [
+          {
+            "category": "groceries",
+            "amount": {
+              "currency": "USD",
+              "amount": "20.00"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "operation": "save-category-spending-target",
+    "input": {
+      "month": "2026-01",
+      "category": "groceries",
+      "target": {
+        "currency": "USD",
+        "amount": "400.00"
+      }
+    }
+  },
+  {
+    "operation": "category-spending-plan",
+    "input": {
+      "month": "2026-01",
+      "category": "groceries"
+    }
+  }
+]

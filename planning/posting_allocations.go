@@ -174,66 +174,72 @@ func (h *Household) CategorySpending(ctx context.Context, q CategorySpendingRequ
 		if err != nil {
 			return CategorySpendingReport{}, err
 		}
-		out := CategorySpendingReport{Month: q.Month, Categories: []CategorySpending{}, Postings: []AttributedBankPosting{}}
-		totals := map[string]CategorySpending{}
-		for _, b := range p.BankPostings {
-			if b.Deleted || !strings.HasPrefix(b.Date, q.Month+"-") {
-				continue
-			}
-			post := attributedPosting(p, b)
-			out.Postings = append(out.Postings, post)
-			for _, line := range spendingParts(post) {
-				t := totals[line.Category]
-				t.Category = line.Category
-				if post.Kind == "purchase" || post.Kind == "loan-payment" {
-					t.Purchases, err = addMoney(t.Purchases, line.Amount)
-				} else {
-					t.Refunds, err = addMoney(t.Refunds, line.Amount)
-				}
-				if err != nil {
-					return out, err
-				}
-				t.Net = USDFromCents(t.Purchases.Cents() - t.Refunds.Cents())
-				totals[line.Category] = t
-			}
+		return postedCategorySpending(p, q.Month)
+	})
+}
+
+// postedCategorySpending uses the caller's transaction snapshot.
+func postedCategorySpending(p budget.Plan, month string) (CategorySpendingReport, error) {
+	var err error
+	out := CategorySpendingReport{Month: month, Categories: []CategorySpending{}, Postings: []AttributedBankPosting{}}
+	totals := map[string]CategorySpending{}
+	for _, b := range p.BankPostings {
+		if b.Deleted || !strings.HasPrefix(b.Date, month+"-") {
+			continue
 		}
-		for _, d := range p.EscrowDisbursements {
-			if !strings.HasPrefix(d.Date, q.Month+"-") {
-				continue
+		post := attributedPosting(p, b)
+		out.Postings = append(out.Postings, post)
+		for _, line := range spendingParts(post) {
+			t := totals[line.Category]
+			t.Category = line.Category
+			if post.Kind == "purchase" || post.Kind == "loan-payment" {
+				t.Purchases, err = addMoney(t.Purchases, line.Amount)
+			} else {
+				t.Refunds, err = addMoney(t.Refunds, line.Amount)
 			}
-			out.EscrowDisbursements = append(out.EscrowDisbursements, presentDisbursement(d))
-			t := totals[d.Category]
-			t.Category = d.Category
-			t.Purchases, err = addMoney(t.Purchases, USDFromCents(d.Cents))
 			if err != nil {
 				return out, err
 			}
 			t.Net = USDFromCents(t.Purchases.Cents() - t.Refunds.Cents())
-			totals[d.Category] = t
+			totals[line.Category] = t
 		}
-		for _, t := range totals {
-			out.Purchases, err = addMoney(out.Purchases, t.Purchases)
-			if err != nil {
-				return out, err
-			}
-			out.Refunds, err = addMoney(out.Refunds, t.Refunds)
-			if err != nil {
-				return out, err
-			}
-			out.Categories = append(out.Categories, t)
+	}
+	for _, d := range p.EscrowDisbursements {
+		if !strings.HasPrefix(d.Date, month+"-") {
+			continue
 		}
-		sort.Slice(out.Categories, func(i, j int) bool { return out.Categories[i].Category < out.Categories[j].Category })
-		sort.Slice(out.Postings, func(i, j int) bool {
-			a, b := out.Postings[i], out.Postings[j]
-			if a.Date != b.Date {
-				return a.Date < b.Date
-			}
-			if a.Destination != b.Destination {
-				return a.Destination < b.Destination
-			}
-			return a.FITID < b.FITID
-		})
-		out.Net = USDFromCents(out.Purchases.Cents() - out.Refunds.Cents())
-		return out, nil
+		out.EscrowDisbursements = append(out.EscrowDisbursements, presentDisbursement(d))
+		t := totals[d.Category]
+		t.Category = d.Category
+		t.Purchases, err = addMoney(t.Purchases, USDFromCents(d.Cents))
+		if err != nil {
+			return out, err
+		}
+		t.Net = USDFromCents(t.Purchases.Cents() - t.Refunds.Cents())
+		totals[d.Category] = t
+	}
+	for _, t := range totals {
+		out.Purchases, err = addMoney(out.Purchases, t.Purchases)
+		if err != nil {
+			return out, err
+		}
+		out.Refunds, err = addMoney(out.Refunds, t.Refunds)
+		if err != nil {
+			return out, err
+		}
+		out.Categories = append(out.Categories, t)
+	}
+	sort.Slice(out.Categories, func(i, j int) bool { return out.Categories[i].Category < out.Categories[j].Category })
+	sort.Slice(out.Postings, func(i, j int) bool {
+		a, b := out.Postings[i], out.Postings[j]
+		if a.Date != b.Date {
+			return a.Date < b.Date
+		}
+		if a.Destination != b.Destination {
+			return a.Destination < b.Destination
+		}
+		return a.FITID < b.FITID
 	})
+	out.Net = USDFromCents(out.Purchases.Cents() - out.Refunds.Cents())
+	return out, nil
 }

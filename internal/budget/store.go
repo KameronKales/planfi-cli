@@ -138,6 +138,13 @@ func decodePlan(rows []planRow) (Plan, error) {
 			}
 			loan.Revision = rev
 			p.LenderLoans = append(p.LenderLoans, loan)
+		} else if strings.HasPrefix(id, "@spending-target/") {
+			var target SpendingTarget
+			if err := json.Unmarshal([]byte(payload), &target); err != nil {
+				return p, err
+			}
+			target.Revision = rev
+			p.SpendingTargets = append(p.SpendingTargets, target)
 		} else if strings.HasPrefix(id, "@merchant-rule/") {
 			var r MerchantRule
 			if err := json.Unmarshal([]byte(payload), &r); err != nil {

@@ -65,6 +65,8 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.LoanRegisterRequest, planning.LoanRegisterReport]("loan-register", "Inspect dated payments, outstanding principal and cash less this loan.", "read"),
 	operation[planning.AttributeBankPostingRequest, planning.AttributedBankPosting]("attribute-bank-posting", "Replace category allocations for an observed purchase or refund at its current revision.", "write"),
 	operation[planning.EnvelopeTargetRequest, planning.EnvelopeTargetQuote]("quote-envelope-target", "Quote monthly assignments from available cash to a category before a dated target.", "read"),
+	operation[planning.SaveCategorySpendingTargetRequest, planning.CategorySpendingPlanReport]("save-category-spending-target", "Set or clear a monthly category spending target without assigning cash.", "write"),
+	operation[planning.CategorySpendingPlanRequest, planning.CategorySpendingPlanReport]("category-spending-plan", "Compare a monthly target with posted net spending and its month-end funded balance.", "read"),
 	operation[planning.EnvelopeRequest, planning.EnvelopeReport]("category-envelopes", "Read household cash, unassigned cash and category balances as of a date.", "read"),
 	operation[planning.CategoryMove, planning.EnvelopeReport]("move-category-funds", "Assign available cash, release it or move it between categories without a bank posting.", "write"),
 	operation[planning.InvestableSurplusRequest, planning.InvestableSurplusResult]("investable-surplus", "Quote a share of unassigned cash above the household reserve through a chosen date for a named brokerage.", "read"),

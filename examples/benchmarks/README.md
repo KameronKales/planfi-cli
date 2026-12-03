@@ -167,3 +167,5 @@ For reimbursable checking expenses, GnuCash 5.10 posts a trip to a receivable an
 ### Qualified designated Roth income
 
 Tax-Calculator 6.8.5 prices the 2026 federal liability for a single age-75 taxpayer with $60,000 taxable interest. To reproduce the external comparison run `python3 taxcalc/workplace-roth.py` with that version installed. Baseline tax is $4,054. A $500 qualified Roth payout leaves that unchanged. A $500 or $1,000 taxable workplace distribution raises it by $60 or $120. PlanFi independently derives the required amount from the prior December pre-tax balance. Tax-Calculator takes the taxable classification as an input.
+
+Run `node examples/benchmarks/actual/monthly-spending-plan.cjs` with the same Actual API to check monthly net spending and envelope funding. Actual 26.12.0 reports $390 spent and a $65 deficit for the grocery example. A separate $400 household spending limit leaves $10 under target. PlanFi stores that limit for the specific month, with separate controls for edits, clearing it, and a $0 target.
