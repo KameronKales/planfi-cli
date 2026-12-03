@@ -312,3 +312,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert Decimal(cash["amount"]) * 100 == peer["checking"]
         assert Decimal(card["amount"]) * 100 == peer["card"]
     print("PASS Actual Budget 26.12.0: signed issuer CSV and checking balances after purchase, refund and payment")
+
+    splits = runpy.run_path(str(examples / "run-brokerage-splits.py"))["exercise"](binary, directory)
+    assert splits == json.loads((here / "gnucash/splits-observed.json").read_text())
+    print("PASS GnuCash 5.10: forward and reverse stock splits, both lot quantities, preserved basis and account value")

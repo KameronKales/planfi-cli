@@ -93,3 +93,4 @@ __pycache__/
 !/examples/benchmarks/gnucash/dividend-observed.json
 !/examples/early-roth-spending.json
 !/examples/benchmarks/retiregolden/roth-basis-observed.json
+!/examples/benchmarks/gnucash/splits-observed.json

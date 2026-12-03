@@ -195,6 +195,7 @@ func TestOperationContracts(t *testing.T) {
 	payment := object{"id": "cash-payout", "date": "2026-02-03", "symbol": "DEMO", "amount": usd}
 	dividend := object{"account": "trade-broker", "revision": 2, "dividend": payment}
 	run("post-brokerage-dividend", dividend)
+	run("post-brokerage-split", object{"account": "trade-broker", "revision": 3, "split": object{"id": "split", "date": "2026-02-05", "symbol": "DEMO", "newShares": 1, "oldShares": 2}})
 	reinvestment := object{"shares": 0.25, "price": usd}
 	payment["reinvestment"] = reinvestment
 	if err := contracts["post-brokerage-dividend"].request.Validate(dividend); err != nil {

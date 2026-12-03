@@ -584,7 +584,7 @@ Use `invest accounts trade REQUEST.json` or the typed `post-brokerage-trade` ope
 
 The execution snapshot marks the traded symbol at its fill price and carries other symbols at their last saved values. Account-backed forecasts label this source `trade-estimate`. Supply a dated observed statement to measure actual performance. Set `reconcileTrades: true` on `save-investment-account` to check cash, lot IDs, symbols, acquisition dates, quantities and basis against the latest execution before recording the observed closing values. In the example the observed account closes at $1,093, with $733 cash and $360 stock. Its $93 investment gain since opening includes market movement and fees. Internal trades generate no deposit or withdrawal. Read `invest accounts history ID` to distinguish execution receipts from statements.
 
-Execution tracking supports whole and fractional US equity shares, USD fills, explicitly identified lots, and nonnegative commissions capped at sale proceeds. Record reinvested dividends with the dividend operation. Short positions, corporate actions, unsettled cash, foreign currency and tax adjustments including wash sales are outside this model. Existing statement-only accounts and what-if rebalancing continue to accept their original inputs.
+Execution tracking supports whole and fractional US equity shares, USD fills, explicitly identified lots, and nonnegative commissions capped at sale proceeds. Record reinvested dividends with the dividend operation. Short positions, mergers and spinoffs, unsettled cash, foreign currency and tax adjustments including wash sales are outside this model. Existing statement-only accounts and what-if rebalancing continue to accept their original inputs.
 
 
 ### Which table determines my traditional IRA distribution?
@@ -655,3 +655,19 @@ This election covers owner-held regular contributions and earnings. Set `basisHi
 Read each `rmd.orderedDraws[].rothTaxation` for regular contributions, taxable earnings, incremental ordinary federal tax, additional tax and owner basis after the draw. The order draws enough gross dollars to cover the spending gap and both taxes. With $130,800 annual spending in the example, January requires $10,900 net. It draws $11,000, including $1,000 taxable earnings. With no other income, ordinary federal tax is $0 and $100 pays the 10% additional tax. A $50,000 taxable pension puts those earnings in the 12% band, leaving $10,780 net from the same gross draw. The other-ordinary-income field prices that marginal tax. Elect income tax funding separately to post pension receipts to household cash.
 
 Qualification uses the first day of the funding month and the five-tax-year period that starts January 1 of the owner’s first Roth IRA contribution year. Once the owner reaches 59½, the age-based additional tax ends. Earnings can still be ordinary income before the five-tax-year period ends. Traditional IRA withdrawals and qualified Roth draws without this election retain their existing treatment. [IRS Publication 590-B, chapter 2](https://www.irs.gov/publications/p590b#en_US_2025_publink100089915) · [26 USC §408A(d)](https://www.law.cornell.edu/uscode/text/26/408A#d)
+
+### Stock splits in a brokerage account
+
+Run the two statement examples in a temporary household:
+
+```sh
+python3 examples/run-brokerage-splits.py ./planfi
+```
+
+Use `invest accounts split REQUEST.json`, `ops post-brokerage-split`, or `Household.PostBrokerageSplit` for a noncash split of the same US equity in a fully itemized taxable account. Enter the issuer's effective date, uppercase symbol, stable activity ID, and positive integer `newShares` and `oldShares`. For a 2-for-1 split enter 2 and 1. For a 1-for-2 reverse split enter 1 and 2. The operation uses the current account revision, and equivalent ratios replay the original receipt. For same-day fills, post in the broker's effective order.
+
+Every open lot of that security changes quantity by the ratio. Each keeps its original acquisition date, lot ID, total basis and last marked total value. The resulting value is a `split-estimate`. Supply a separate observed statement to measure performance and set `reconcileTrades: true` to check cash and lots. A later sale uses the original lot ID and its post-split quantity.
+
+An account with $820 cash and two $40 lots of 3 and 1.5 shares has $120 and $60 basis. A 2-for-1 split yields 6 and 3 shares. A 1-for-2 reverse yields 1.5 and 0.75. At the adjusted price both accounts remain worth $1,000, with zero external flow and zero split gain. In the forward case, selling 1.5 shares of the second lot at $22 realizes $3 on $30 basis.
+
+Each post-split lot must fit the supported precision of one millionth of a share. A ratio that needs rounding is rejected before any lot changes. Enter this action only when the broker retains the exact resulting shares. Cash paid for fractions, taxable distributions, issuer or symbol changes, mergers and spinoffs require different accounting. [IRS Publication 550, Basis of Investment Property](https://www.irs.gov/publications/p550) · [GnuCash stock splits](https://www.gnucash.org/docs/v5/C/gnucash-guide/invest-splitsnmergers1.html#invest-simplesplit)
