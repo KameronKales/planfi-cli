@@ -906,3 +906,8 @@ householdRmd.medicareSurcharges.historicalIncome[].magi	usd
 householdRmd.medicareSurcharges.additionalIncome[].incomeYear	number
 householdRmd.medicareSurcharges.additionalIncome[].additionalMagi	usd
 householdRmd.qualifiedCharitableDistributions[].amount	usd
+householdRmd.marketplaceCoverage.householdSize	number
+householdRmd.marketplaceCoverage.monthlyBenchmarkPremium	usd
+householdRmd.marketplaceCoverage.monthlyEnrollmentPremium	usd
+householdRmd.marketplaceCoverage.additionalAnnualMagi	usd
+budgetExpenseSchedule.bills[].occurrences[].amount	usd

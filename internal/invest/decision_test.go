@@ -226,3 +226,38 @@ func TestCompareDecisionAndLegacyOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareDatedHouseholdWindows(t *testing.T) {
+	raw, err := os.ReadFile("../../examples/household-historical.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var q struct {
+		Baseline, Alternative json.RawMessage
+		Options               struct{ Market json.RawMessage }
+	}
+	if err := json.Unmarshal(raw, &q); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	write := func(name string, raw []byte) string {
+		t.Helper()
+		file := filepath.Join(dir, name)
+		if err := os.WriteFile(file, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	args := []string{"compare", "-decision", "-household-history", "-market", write("market", q.Options.Market), write("base", q.Baseline), write("benefit", q.Alternative)}
+	var out bytes.Buffer
+	if err := Run(append([]string{"--db", filepath.Join(dir, "house.sqlite")}, args...), nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	var result decisionComparison
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if h := result.Scenario.HouseholdHistorical; h == nil || h.FullyFundedWindows != 13 || h.HardestPeriod.EndingReserve != 6000 || result.Baseline.HouseholdHistorical.HardestPeriod.UnfundedSpending != 18000 {
+		t.Fatal(h)
+	}
+}

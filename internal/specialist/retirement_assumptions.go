@@ -5,6 +5,14 @@ import (
 	"math"
 )
 
+func specialistBudgetExpenseMonths(input value) projection.BudgetExpenseMonths {
+	schedule := get(input, "budgetExpenseSchedule")
+	if nullish(schedule) {
+		return nil
+	}
+	return projection.NewBudgetExpenseMonths(plain(schedule).(map[string]any))
+}
+
 func stockReturns(input value) projection.StockReturns {
 	stocks := get(input, "stocks")
 	overrides, _ := get(stocks, "annualReturns").(*array)

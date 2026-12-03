@@ -27,7 +27,11 @@ object_names = {
 }
 # These anonymous schema objects have useful domain names.
 path_names = {
+    "budgetExpenseLinks.entries[]": "BudgetExpenseElection",
+    "budgetExpenseSchedule.bills[]": "BudgetExpenseSource",
+    "budgetExpenseSchedule.bills[].occurrences[]": "BudgetExpenseOccurrence",
     "householdRmd.qualifiedCharitableDistributions[]": "QualifiedCharitableDistribution",
+    "householdRmd.marketplaceCoverage": "MarketplaceCoverage",
     "householdRmd.medicareSurcharges": "MedicareSurchargePolicy",
     "householdRmd.medicareSurcharges.people[]": "MedicareBeneficiary",
     "householdRmd.medicareSurcharges.people[].partB": "MedicareCoverageMonths",

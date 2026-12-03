@@ -8674,6 +8674,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 		return float64(12)
 	}()
 	_ = v_monthsInPeriod
+	billMonths := specialistBudgetExpenseMonths(v_input)
 	rates := stockReturns(v_input)
 	var v_lumpSumsAppliedForYear value = construct("Set")
 	_ = v_lumpSumsAppliedForYear
@@ -8773,6 +8774,8 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 					cap = number(mul(v_value, readProperty(v_input, "safeWithdrawalRate")))
 				}
 				*careMonth = projection.MonthlyCareFunding(careCost, specialistBridgePremium(v_input, v_intervalStart), share)
+				months := int(number(v_monthsInPeriod))
+				expense += billMonths.AnnualRate((int(number(v_i))-1)*months, months)
 				required, withdrawal, gap := projection.RetirementSpending(expense, income, share, careMonth.RetiredHealth, cap, number(v_monthsInPeriod))
 				if iraMonths != nil {
 					withdrawal, gap = iraMonths[int(number(v_i))].fund(withdrawal, gap)
@@ -11752,7 +11755,9 @@ func (ctx *evaluation) shared_model_calculateBacktestingForRow(arguments ...valu
 			return coalesce(readProperty(v_input, "desiredAnnualSpend"), func() value { return float64(50000) })
 		}()
 	}()
-	_ = v_baseSpending
+	if bills := argument(arguments, 8); !nullish(bills) && number(bills) != 0 {
+		v_baseSpending = add(v_baseSpending, bills)
+	}
 	var v_retirementIncome value = sub(sub(add(add(add(add(call(ctx.shared_model_getOngoingRetirementIncome, v_input, v_currentAge, v_year), call(ctx.shared_model_getTemporaryRetirementIncome, v_input, v_currentAge, v_year, call(ctx.household_calculations_getEffectiveRetirementAge, v_input))), call(ctx.shared_model_getRelocationAnnualSavings, v_input, v_currentAge, call(ctx.household_calculations_getEffectiveRetirementAge, v_input))), call(ctx.shared_model_getCharitableGivingBenefit, v_input)), call(ctx.shared_model_getHouseholdFreeCashFlow, v_input)), call(ctx.long_term_care_getLongTermCareCost, v_input, v_currentAge, v_year)), call(ctx.medicare_enrollment_getMedicareEnrollmentPenaltyCost, v_input, v_currentAge, v_year))
 	_ = v_retirementIncome
 	var v_adjustedSpending value = max(0, number(v_baseSpending)-number(v_retirementIncome)+12*specialistBridgePremium(v_input, sub(v_currentAge, call(ctx.household_calculations_getEffectiveAge, v_input))))
@@ -11939,6 +11944,7 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 			accumulatedIRACash := 0.0
 			unpaidIncomeTax := 0.0
 			unpaidMedicare := 0.0
+			unpaidMarketplace := 0.0
 			policyGaps := get(_unpack117, "policyGaps").([]float64)
 			retiredShares := get(_unpack117, "retiredShares").([]float64)
 			ownerRelease := get(_unpack117, "ownerRelease").([]float64)
@@ -12006,6 +12012,7 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 				return arrayOf()
 			}()})
 			debtRows, _ := plain(v_allDebtsForLiability).([]any)
+			billMonths := specialistBudgetExpenseMonths(v_input)
 			housing := projection.NewHouseholdLoans(properties, debtRows)
 
 			{
@@ -12790,7 +12797,17 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 						accumulatedIRACash -= ira.medicare.paid
 						iraMonths[monthIndex].medicare = ira.medicare
 					}
-					var v_debtBalance value = add(settlement.DebtBalance+unpaidIncomeTax+unpaidMedicare, add(v_unpaidMoveTax, purchasePeriod.Debt))
+					if iraMonths != nil && (ira.marketplace.due > 0 || ira.marketplace.credit > 0 || unpaidMarketplace > 0) {
+						due := quotedCents(unpaidMarketplace + ira.marketplace.due)
+						ira.marketplace.paid = min(due, quotedCents(max(0, number(v_cashValue)+ira.marketplace.credit)))
+						unpaidMarketplace = quotedCents(due - ira.marketplace.paid)
+						ira.marketplace.unpaid = unpaidMarketplace
+						change := ira.marketplace.credit - ira.marketplace.paid
+						v_cashValue = add(v_cashValue, change)
+						accumulatedIRACash += change
+						iraMonths[monthIndex].marketplace = ira.marketplace
+					}
+					var v_debtBalance value = add(settlement.DebtBalance+unpaidIncomeTax+unpaidMedicare+unpaidMarketplace, add(v_unpaidMoveTax, purchasePeriod.Debt))
 					_ = v_debtBalance
 					var v_debtAssetValue value = call(ctx.debt_model_totalDebtAssetValue, readProperty(v_input, "debts"))
 					_ = v_debtAssetValue
@@ -12841,7 +12858,10 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 							return readProperty(v_input, "desiredAnnualSpend")
 						}()
 					}()
-					_ = v_baseAnnualSpend
+					futureBills := billMonths.AnnualRate(int(math.Round(number(v_elapsedYears)*12)), 12)
+					if futureBills != 0 {
+						v_baseAnnualSpend = add(v_baseAnnualSpend, futureBills)
+					}
 					var v_ongoingIncome value = call(ctx.shared_model_getOngoingRetirementIncome, v_input, v_age, v_year)
 					_ = v_ongoingIncome
 					var v_retirementIncome value = add(v_ongoingIncome, call(ctx.shared_model_getTemporaryRetirementIncome, v_input, v_age, v_year, v_effectiveRetirementAgeConst))
@@ -13016,7 +13036,7 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 									return div(v_cashValue, add(v_stockValue, v_cashValue))
 								}
 								return float64(0)
-							}(), readProperty(v_portfolioRowAllocation, "equityAllocation"), readProperty(v_portfolioRowAllocation, "annualFee"))
+							}(), readProperty(v_portfolioRowAllocation, "equityAllocation"), readProperty(v_portfolioRowAllocation, "annualFee"), futureBills)
 						}
 						return nil
 					}()}, entry{"incomeEvents", func() value {

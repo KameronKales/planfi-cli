@@ -22,6 +22,8 @@
 !/examples/investment-target.json
 !/examples/plan.json
 !/examples/baseline-income-tax.json
+!/examples/household-historical.json
+!/examples/marketplace-household.json
 !/internal/validation/schemas.json
 !/testdata/forecast-history.jsonl
 
@@ -66,6 +68,9 @@ __pycache__/
 
 !/examples/bank-reconciliation*.json
 
+!/examples/merchant-rule.json
+!/examples/merchant-first.json
+!/examples/merchant-next.json
 !/examples/split-refund.json
 !/examples/bank-correction*.json
 !/examples/benchmarks/actual/bank-correction-balances.json

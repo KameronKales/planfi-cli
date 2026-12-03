@@ -2,6 +2,10 @@
 
 **Run dated December 2, 2026.** Run `python3 examples/benchmarks/verify.py ./planfi` from a checkout or unpacked source with the account-aware Roth conversion and bank-statement operations. Each invocation uses a disposable SQLite household. The three checks also run in Contributor checks. The comparison covers these particular tasks and editions. A general ranking of financial planning products would require a broader protocol.
 
+## Marketplace subsidy and a Roth conversion
+
+A single 60-year-old starts with $100,000 cash and $100,000 in an IRA, $62,600 ordinary income, equal baseline spending, and $14,655.60 annual silver benchmark premiums. A $1 conversion raises federal ACA MAGI over the 2026 income limit. Both the native Owl/HiGHS run and PlanFi produce $6,234.96 versus $14,655.60 net premiums and $88,433.04 versus $80,012.28 closing cash. Compare annual balances. PlanFi posts full premiums monthly and credits in December. The existing Owl reproduction below includes both cases.
+
 ## Retirement conversion
 
 Owl 2026.11.19, HiGHS 1.16.0, 2026 federal rules. One unmarried filer born January 2, 1961, zero growth, fees and inflation, $55,000 ordinary income, $55,000 expenses, $10,000 taxable cash, $100,000 traditional, $0 Roth. Fix conversions at $0 or $10,000 and fund taxes from cash. No state tax or Medicare premium. Owl requires two years, fixes conversions explicitly in both years, and solves both scenarios to optimality. Compare the first calendar year. PlanFi posts the conversion in January. Zero growth makes timing within that year neutral.
@@ -65,5 +69,7 @@ Actual Budget API 26.12.0 and PlanFi were run on the same invented cash flows. B
 GnuCash 5.10 produced the [recorded balances](gnucash/card-observed.json) from both published card fixtures. With the GnuCash Python bindings and the existing libofx reader from `gnucash/run.sh` available, run `/usr/bin/python3 examples/benchmarks/gnucash/card-register.py /path/to/parse-ofx`. The peer books purchases and refunds against groceries and the payment against checking. Both payments leave $900 in net assets. The normal offline verifier compares the PlanFi register, category spending and cash against these observations.
 
 The Owl comparison also runs a 73-year-old in 2026 with a fully pretax $265,000 traditional IRA, $55,000 annual ordinary income and spending, $10,000 opening cash and zero growth. With no gift, Owl reports a $10,000 household payout, $65,000 MAGI, $4,654 federal tax and $15,346 year-end cash. At $4,000 of direct charitable giving before the required payment, it reports $6,000, $61,000, $4,174 and $11,826 respectively. Both runs close the IRA at $255,000. The comparison uses the same standard deduction and holds Roth conversions at zero. [Owl charitable distributions](https://github.com/mdlacasse/Owl/blob/main/info/modeling-capabilities.md)
+
+The merchant-rule comparison imports two dated purchases with distinct payee suffixes and replays the second. Execute `actual/merchant-rules.cjs` with `@actual-app/api@26.12.0` installed. Actual and PlanFi both report $80 groceries and $420 cash from $500 opening. The PlanFi example explicitly categorizes the first purchase.
 
 The brokerage comparison posts a purchase and sale into native GnuCash 5.10, runs its lot scrubber and reads its cash, remaining shares and realized gain accounts. Regenerate `gnucash/brokerage-observed.json` with the GnuCash Python bindings by running `python3 gnucash/brokerage-trades.py`. The ordinary benchmark checks both commissions against the public PlanFi posting operation from fresh temporary households.

@@ -93,6 +93,11 @@ func TestOperationContracts(t *testing.T) {
 
 	run("forecast-summary", example)
 	run("compare-plans", object{"baseline": plan, "alternative": plan})
+	historyFixture, err := os.ReadFile("../examples/household-historical.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("compare-plans", decode(historyFixture))
 	empty := object{}
 	run("budget-records", empty)
 	emptyMonth := run("budget-month", object{"month": "2024-02"}).(object)
@@ -134,6 +139,8 @@ func TestOperationContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	run("save-merchant-rule", object{"id": "fixture-merchant", "payeeContains": "Unused merchant", "category": "groceries"})
+	run("merchant-rules", object{})
 	bank := decode(bankFile)
 	run("preview-bank-statement", bank)
 	run("import-bank-statement", bank)

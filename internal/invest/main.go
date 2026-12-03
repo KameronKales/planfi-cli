@@ -39,7 +39,7 @@ var helpEntries = []commandHelp{
 	{"accounts [list|show|add|export|save|example|forecast|history|flow|performance]  or  accounts [setup] [-plan ID] [-statement USD -as-of DATE [-holdings FILE]]", "List household accounts by owner or custodian, inspect holdings or reconcile a scenario brokerage.", "planfi invest accounts list  (run planfi invest accounts help for examples)"},
 	{"transfer [-plan ID] [-list | -id REF -on DATE -from ACCOUNT -to ACCOUNT -amount USD]", "Post a balanced, dated transfer between checking cash and brokerage.", "planfi invest transfer -id deposit-1 -on 2024-01-15 -from cash -to brokerage -amount 500"},
 	{"use-budget-cash [-plan ID] [-revision N] [-month YYYY-MM|latest|current|opening] [-link | -unlink | -status]", "Copy, link, inspect or unlink Budget cash.", "planfi invest use-budget-cash -month latest -link"},
-	{"compare [-decision [-text]] [-market FILE] FILE|@ID FILE|@ID", "Compare net worth or retirement decisions for two scenarios.", "planfi invest compare -decision @default @higher-saving"},
+	{"compare [-decision [-text] [-household-history]] [-market FILE] FILE|@ID FILE|@ID", "Compare net worth or retirement decisions for two scenarios.", "planfi invest compare -decision @default @higher-saving"},
 	{"quote [-as-of DATE] SYMBOL PRICE", "Save a local stock or ETF price in USD.", "planfi invest quote EXAMPLE 25"},
 	{"fields [-search TEXT | -schema] [NAME]", "Browse editable fields, or export the full machine-readable schema.", "planfi invest fields -search stocks.initialValue"},
 	{"calculators [-search TEXT] [-catalog]", "Find specialist calculators by name or input field.", "planfi invest calculators -search pension"},

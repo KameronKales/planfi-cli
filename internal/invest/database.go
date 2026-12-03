@@ -58,13 +58,19 @@ func resolvedScenarioAt(tx storage.Reader, id string, resolveCash bool, asOf tim
 		return s, err
 	}
 	if s.CashSource == "" {
-		return s, checkBudgetSnapshot(tx, s)
+		if err := checkBudgetSnapshot(tx, s); err != nil {
+			return s, err
+		}
+		err = resolveBudgetExpenses(tx, &s)
+		return s, err
 	}
 	obs, err := budget.CashAt(tx, s.CashSource, asOf)
 	if err != nil {
 		return s, fmt.Errorf("linked Budget cash (%s): %w", s.CashSource, err)
 	}
-	err = applyCash(tx, &s, s.CashSource, obs)
+	if err = applyCash(tx, &s, s.CashSource, obs); err == nil {
+		err = resolveBudgetExpenses(tx, &s)
+	}
 	return s, err
 }
 
