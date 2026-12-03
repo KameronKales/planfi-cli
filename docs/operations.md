@@ -509,4 +509,23 @@ A complete period includes all calendar days between the opening and closing sta
 
 Only a `complete` result supplies an amount to copy into the Invest plan's `desiredAnnualSpend`. Account for any overlapping `budgetExpenseLinks`, separately modeled health care, or other scheduled costs first. Copying this figure into a separate plan leaves saved Budget and Invest records intact. To run an example that replays the receipts and checks a $525 first-month retirement requirement, use `python3 examples/run-retirement-spending-baseline.py ./planfi`. [Download the synthetic ledger and plan](../examples/retirement-spending-baseline.json)
 
+Run `planfi --json ops forecast examples/spousal-hsa.json` to see each spouse’s 2026 HSA limit and remaining contribution room in `benefits.hsaContributionRoom`. Dated employee deposits spend household cash and employer deposits add outside funds. The annual ceiling uses both spouses’ first-day coverage and owner-specific catch-ups. The same rows are available in saved forecasts, replay and the public Go API.
+
+## Plan monthly funding before an envelope deadline
+
+Use a development build. Give `ops quote-envelope-target` an envelope, its intended balance and the date by which the cash must already be there. Go callers use `Household.QuoteEnvelopeTarget`. Run the [dated roof example](../examples/dated-envelope-target.json) on an empty synthetic household:
+
+```sh
+db="$(mktemp -d)/household.sqlite"
+jq -c '.[]' examples/dated-envelope-target.json | while IFS= read -r step; do
+  printf '%s' "$step" | jq '.input' | planfi --db "$db" --json ops "$(printf '%s' "$step" | jq -r .operation)"
+done
+```
+
+The April 1 example starts with $1,000 cash, $625 reserved for rent and $200 for the roof. The roof needs another $800 before July 1. The proposed dates are April 1, May 1 and June 1. Their installments are $266.67, $266.67 and $266.66. Earlier installments receive the extra cents. Only $175 is available immediately, leaving $91.67 of the April installment uncovered. The example then records the $175 assignment. On May 1 the remaining $625 divides into two $312.50 installments.
+
+A quote reads the ledger as of the requested date. It counts today once and each following month start strictly before the deadline. Recompute after a balance changes. A quote for one envelope assumes that envelope has first claim on the available cash for this decision. Multiple quotes can draw on the same dollars. Use a reviewed `move-category-funds` operation to record a real assignment.
+
+`funded` is the current signed balance. `committedNet` counts already recorded, future-dated assignments into and out of the category strictly before the deadline. `remaining` is the additional amount the household must assign. The quote protects other funded categories, card reserves and existing dated moves. It assumes no new category spending or income before the deadline. Future spending or a change in available cash calls for a fresh quote. An unmet deadline returns `deadline_reached` with the unpaid balance and an empty schedule. An unknown cash balance requires an opening observation.
+
 `ops transfer-brokerage-lot` moves one specified lot between same-owner taxable brokerage accounts in a single transaction. Both snapshots carry the original basis and acquisition date. The performance report shows the paired dollar value under `kind: "in-kind"`. [Account transfer example](invest.md#move-shares-between-your-taxable-brokerages)

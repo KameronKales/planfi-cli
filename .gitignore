@@ -12,6 +12,7 @@
 !/internal/invest/arguments.json
 !/internal/invest/examples.json
 !/internal/invest/market.json
+!/examples/dated-envelope-target.json
 !/examples/care-and-debt.json
 !/examples/brokerage-trades.json
 !/examples/benchmarks/gnucash/brokerage-observed.json
@@ -106,3 +107,4 @@ __pycache__/
 !examples/benchmarks/retiregolden/roth-exceptions-observed.json
 
 !/examples/roth-annual-order.json
+!/examples/spousal-hsa.json

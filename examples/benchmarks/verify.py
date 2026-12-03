@@ -488,3 +488,6 @@ assert [int(100 * Decimal(x)) for x in spending["monthlyNet"]] == [actual["janGr
 assert 100 * Decimal(spending["februaryClosing"]) == actual["febClosingCents"]
 assert 100 * (Decimal(spending["includingRoof"]) - Decimal(spending["annual"])) == 6 * actual["febRoofCents"]
 print("PASS Actual 26.12.0 category returns and statement cash; selected retirement estimate $6,300 vs $4,200")
+
+runpy.run_path(str(examples / "run-spousal-hsa.py"))["compare"](binary, examples / "spousal-hsa.json")
+print("PASS IRS Form 8889 regular monthly method: separate family HSA accounts, employer funds and catch-ups")
