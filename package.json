@@ -5,7 +5,7 @@
   "scripts": {
     "changeset": "changeset",
     "version:cli": "changeset version && node scripts/sync-version.cjs && npm install --package-lock-only --ignore-scripts --no-audit --no-fund",
-    "lint:agents": "npx --yes agnix@0.62.0 --strict --ignore-inline-suppressions AGENTS.md"
+    "lint:agents": "npx --yes agnix@0.62.0 --strict --ignore-inline-suppressions AGENTS.md .agents/skills"
   },
   "devDependencies": {
     "@changesets/cli": "2.31.1"

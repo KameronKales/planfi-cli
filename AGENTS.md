@@ -2,6 +2,8 @@
 
 Use the [PlanFi shipping skill](.agents/skills/planfi-ship-work/SKILL.md) for each change.
 
+For a household decision or formula review, start with the [financial specialist](.agents/skills/planfi-financial-specialist/SKILL.md). For a competitive question, run [market research](.agents/skills/planfi-market-research/SKILL.md) on its own. To turn a selected opportunity or direct request into a buildable ticket, use the [product manager](.agents/skills/planfi-product-manager/SKILL.md). Pass its numbered acceptance criteria and financial cases to the shipping workflow.
+
 ## Project overview
 
 PlanFi is a local-first Go financial planning engine. One binary runs Invest, Budget and dated household reviews. Use synthetic households in tests, docs and examples. Use a database inside `t.TempDir()` or an explicit temporary `--db FILE` for manual runs. The default path can contain a real household.
