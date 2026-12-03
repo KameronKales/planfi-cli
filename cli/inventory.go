@@ -250,7 +250,11 @@ func printAccount(out io.Writer, d planning.InvestmentAccountDetail) error {
 		fmt.Fprintf(out, "Dividend %s (%s), income $%s, cash change $%s, reinvested basis $%s\n", d.Dividend.Dividend.ID, d.Dividend.Dividend.Symbol, d.Dividend.Dividend.Amount, d.Dividend.CashChange, d.Dividend.ReinvestedBasis)
 	}
 	if d.Execution != nil {
-		fmt.Fprintf(out, "Execution %s (%s), cash change $%s, realized gain $%s\n", d.Execution.Trade.ID, d.Execution.Trade.Side, d.Execution.CashChange, d.Execution.RealizedGain)
+		fmt.Fprintf(out, "Execution %s (%s), cash change $%s, realized gain $%s", d.Execution.Trade.ID, d.Execution.Trade.Side, d.Execution.CashChange, d.Execution.RealizedGain)
+		if d.Execution.Term != "" {
+			fmt.Fprintf(out, " (%s-term, acquired %s)", d.Execution.Term, d.Execution.Acquired)
+		}
+		fmt.Fprintln(out)
 	}
 	_, err := fmt.Fprintf(out, "Revision: %d\n", d.Revision)
 	return err

@@ -188,7 +188,10 @@ func (q InventoryRebalanceRequest) propose(result InventoryRebalanceResult) (Inv
 				result.Missing = append(result.Missing, a.ID+"/"+h.Name+": enter assetClass")
 				continue
 			}
-			if kind == "taxable" && (h.CostBasis == nil || h.Term == "") {
+			// Plain settled USD is already denominated in the unit of account.
+			// A security reported as a cash equivalent can carry its own tax data.
+			settledUSD := h.AssetClass == "cash" && h.Symbol == "" && (h.CostBasis == nil || *h.CostBasis == h.Value)
+			if kind == "taxable" && !settledUSD && (h.CostBasis == nil || h.Term == "") {
 				result.Missing = append(result.Missing, a.ID+"/"+h.Name+": enter taxable costBasis and holding term")
 				continue
 			}
