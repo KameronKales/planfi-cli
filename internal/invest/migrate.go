@@ -21,6 +21,7 @@ import (
 const dataHelp = `Usage: planfi data [-db FILE] COMMAND
 
   sources              Describe packaged data, original sources and refresh options.
+  exchange-rates       Import dated ECB currency rates. Run data exchange-rates -help.
   quotes               List cached prices, load a snapshot or refresh a vendor feed.
   history              Inspect, import or refresh historical returns.
   rentals              Inspect or load rental-market observations.
@@ -38,6 +39,11 @@ func DataContext(ctx context.Context, args []string, out io.Writer, resolve quot
 	return DataMode(ctx, args, nil, out, resolve, cli.Auto)
 }
 func DataMode(ctx context.Context, args []string, in io.Reader, out io.Writer, resolve quotes.Resolver, mode cli.Mode) error {
+	return DataWithExchangeRates(ctx, args, in, out, resolve, mode, nil)
+}
+
+// DataWithExchangeRates connects the public household writer to the data commands.
+func DataWithExchangeRates(ctx context.Context, args []string, in io.Reader, out io.Writer, resolve quotes.Resolver, mode cli.Mode, exchangeRates func(context.Context, string, []string, io.Reader, io.Writer) error) error {
 	f := flag.NewFlagSet("data", flag.ContinueOnError)
 	if mode == cli.JSON {
 		f.SetOutput(out)
@@ -54,6 +60,11 @@ func DataMode(ctx context.Context, args []string, in io.Reader, out io.Writer, r
 	}
 	a := app{ctx: ctx, dbPath: *path, mode: mode}
 	switch args[0] {
+	case "exchange-rates":
+		if exchangeRates == nil {
+			return errors.New("run planfi data exchange-rates through the PlanFi CLI")
+		}
+		return exchangeRates(ctx, *path, args[1:], in, out)
 	case "tax":
 		return taxCommand(args[1:], out)
 	case "quotes", "history", "rentals":

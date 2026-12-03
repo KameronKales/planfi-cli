@@ -30,6 +30,7 @@ def binary_support(names):
     security_inputs = {name for name in names if Path(name).parent.as_posix() in security_input_dirs and name.endswith(".json")}
     fixed = {"LICENSE", "README.md", "CONTRIBUTING.md", "THIRD-PARTY-NOTICES", "go.mod",
              "internal/specialist/tax-rules-2026.json", "testdata/tax-conformance.json",
+             "examples/ecb-household-rates.xml",
              "scripts/check-withdrawal-order-reference.py", "examples/go-household/main.go"}
     return fixed | security_inputs | {name for name in names if (
         (name.startswith("docs/") and name.endswith(".md"))

@@ -102,6 +102,7 @@ def binary(task):
     examples += sorted(path for path in (source / "examples/benchmarks").rglob("*") if path.is_file())
     references = ["LICENSE", "README.md", "CONTRIBUTING.md", "THIRD-PARTY-NOTICES", "go.mod",
                   "internal/specialist/tax-rules-2026.json", "testdata/tax-conformance.json",
+                  "examples/ecb-household-rates.xml",
                   "scripts/check-withdrawal-order-reference.py"]
     for path in [*(source / name for name in references), *documents, *examples]:
         members.append((path.relative_to(source).as_posix(), path.read_bytes(), 0o644))

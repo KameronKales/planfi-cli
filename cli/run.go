@@ -259,7 +259,7 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 		}
 		return invest.Review(ctx, rest, out, strings.TrimSpace(releaseVersion))
 	case "data":
-		return invest.DataMode(ctx, rest, in, out, o.config.resolveQuotes, o.mode)
+		return invest.DataWithExchangeRates(ctx, rest, in, out, o.config.resolveQuotes, o.mode, exchangeRates)
 	case "invest":
 		return invest.RunWithAccountInventory(ctx, rest, in, out, o.mode, investmentAccounts)
 	case "budget":
@@ -284,6 +284,10 @@ func helpTopic(ctx context.Context, o options, args []string, in io.Reader, out 
 	case "guide":
 		return docs.Show(args[1:], out)
 	case "data":
+		if len(args) == 2 && args[1] == "exchange-rates" {
+			_, err := io.WriteString(out, exchangeRateHelp)
+			return err
+		}
 		if len(args) == 1 {
 			return dispatch(ctx, o, []string{"data", "help"}, in, out)
 		}

@@ -30,6 +30,7 @@ cli/advanced_test.go
 cli/debt_service_test.go
 cli/developer_test.go
 cli/housing_test.go
+cli/exchange_rates.go
 cli/inventory.go
 cli/inventory_test.go
 cli/ops.go
@@ -125,6 +126,7 @@ examples/household-fx-linked.json
 examples/household-fx-brokerage.json
 examples/household-fx-report.json
 examples/joint-life-rmd.json
+examples/ecb-household-rates.xml
 examples/fx-reserve-usd.json
 examples/fx-reserve-jan.json
 examples/fx-reserve-feb.json
@@ -648,12 +650,15 @@ examples/benchmarks/actual/envelope-priorities.cjs
 examples/prioritized-envelope-targets.json
 examples/run-prioritized-envelope-targets.py
 planning/envelope_priorities.go
+cmd/planfi/ecb_rates_test.go
 cmd/planfi/native_valuation_test.go
 cmd/planfi/household_currency_test.go
 examples/native-currency-statement.json
 examples/native-currency-valuation.py
 examples/benchmarks/gnucash/native-currency.py
 examples/benchmarks/gnucash/native-currency-observed.json
+planning/ecb_rates.go
+planning/ecb_rates_test.go
 planning/native_valuation.go
 planning/currency_rates.go
 planning/currency_report_test.go

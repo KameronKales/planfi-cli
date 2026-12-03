@@ -38,7 +38,9 @@ Rental markets: one fictional Sample Harbor example. Import your own observation
 Tax calculations: reviewed rules built into this release.
   planfi data tax                            Show supported calculation years and figures
   planfi data tax standard_deduction 2026 single
-Use -watch with a source to refresh while this command runs. Ctrl-C stops it.
+ECB euro reference rates: one-shot refresh or original XML import; explicit dated observations.
+  planfi --db household.sqlite data exchange-rates -currencies USD,GBP
+Use -watch with a supported source to refresh while this command runs. Ctrl-C stops it.
 See docs/data-sources.md and docs/market-data.md for formats, attribution and examples.
 `
 
