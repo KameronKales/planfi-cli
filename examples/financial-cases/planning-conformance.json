@@ -7822,9 +7822,348 @@
           }
         },
         {
-          "id": "first-year-grace-or-fra-recomputation",
-          "unsupported": "Monthly grace-year eligibility and the later FRA benefit increase require separate case information.",
-          "expected_behavior": "The result scopes the annual election to 2026 and discloses both limitations. A special monthly-rule election is rejected."
+          "id": "fra-recomputation",
+          "unsupported": "Recomputation of a reduced benefit for months withheld before FRA is outside the monthly cash reconciliation.",
+          "expected_behavior": "The projection discloses this limitation and uses the supplied benefit in later years."
+        }
+      ]
+    },
+    {
+      "id": "social-security-initial-grace-year",
+      "kind": "statute",
+      "edition": "US Social Security 2026 and IRS Publication 915",
+      "scope": "Initial grace year for a single worker. Annual floor and entitlement-month retirement test.",
+      "authority": [
+        "https://www.ssa.gov/benefits/retirement/planner/rule.html",
+        "https://secure.ssa.gov/poms.nsf/lnx/0302501030",
+        "https://www.ssa.gov/help/iClaim_startBenefits.html",
+        "https://www.irs.gov/publications/p915"
+      ],
+      "assumptions": "SSA June retirement example. Synthetic $1,200 monthly gross award beginning July 2026. $37,000 in wages before retirement. $3,000 net from substantial self-employment in October–December. Zero other wages or services.",
+      "units": "USD. Whole-dollar annual assessment and monthly wages measured to the cent.",
+      "derivation": "($40,000 minus $24,480)/2 = $7,760 of annual excess. Three whole nonservice months protect $3,600 of the six $1,200 entitled checks. Only $3,600 can be withheld. Federal taxable benefits reach 85% of $3,600, or $3,060. The annual excess remains the upper bound on deductions in service months.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 62,
+          "retirementAge": 67,
+          "years": 6,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "45000.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "40000.00"
+            },
+            "accounts": [
+              {
+                "birthYear": 1964,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "100000"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "seniorDeductions": {
+              "taxpayerBirthDates": [
+                "1964-07-02"
+              ]
+            },
+            "incomeTaxFunding": {
+              "incomeBasis": "gross",
+              "annualFederalWithholding": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "socialSecurityTax": {
+                "annualTaxExemptInterest": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "withholdingRate": 0
+              }
+            },
+            "retirementEarningsTest": {
+              "year": 2026,
+              "earnerIndex": 0,
+              "birthDate": "1964-07-02",
+              "benefitBasis": "gross_entitlement",
+              "claimStatus": "initial_grace_year",
+              "earningsSource": "monthly_grace_year_work",
+              "monthlyWork": [
+                {
+                  "wages": {
+                    "currency": "USD",
+                    "amount": "6000.00"
+                  },
+                  "netSelfEmploymentEarnings": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "substantialSelfEmployment": false
+                },
+                {
+                  "wages": {
+                    "currency": "USD",
+                    "amount": "6000.00"
+                  },
+                  "netSelfEmploymentEarnings": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "substantialSelfEmployment": false
+                },
+                {
+                  "wages": {
+                    "currency": "USD",
+                    "amount": "6000.00"
+                  },
+                  "netSelfEmploymentEarnings": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "substantialSelfEmployment": false
+                },
+                {
+                  "wages": {
+                    "currency": "USD",
+                    "amount": "6000.00"
+                  },
+                  "netSelfEmploymentEarnings": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "substantialSelfEmployment": false
+                },
+                {
+                  "wages": {
+                    "currency": "USD",
+                    "amount": "6000.00"
+                  },
+                  "netSelfEmploymentEarnings": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "substantialSelfEmployment": false
+                },
+                {
+                  "wages": {
+                    "currency": "USD",
+                    "amount": "7000.00"
+                  },
+                  "netSelfEmploymentEarnings": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "substantialSelfEmployment": false
+                },
+                {
+                  "wages": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "netSelfEmploymentEarnings": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "substantialSelfEmployment": false
+                },
+                {
+                  "wages": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "netSelfEmploymentEarnings": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "substantialSelfEmployment": false
+                },
+                {
+                  "wages": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "netSelfEmploymentEarnings": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "substantialSelfEmployment": false
+                },
+                {
+                  "wages": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "netSelfEmploymentEarnings": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "substantialSelfEmployment": true
+                },
+                {
+                  "wages": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "netSelfEmploymentEarnings": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "substantialSelfEmployment": true
+                },
+                {
+                  "wages": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "netSelfEmploymentEarnings": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "substantialSelfEmployment": true
+                }
+              ]
+            }
+          },
+          "socialSecurity": [
+            {
+              "name": "Alex",
+              "earnerIndex": 0,
+              "startAge": 62,
+              "monthlyAmount": {
+                "currency": "USD",
+                "amount": "1200.00"
+              }
+            }
+          ],
+          "earners": [
+            {
+              "name": "Alex",
+              "age": 62,
+              "retirementAge": 67,
+              "annualSalary": {
+                "currency": "USD",
+                "amount": "37000.00"
+              },
+              "annualSalaryGrowthRate": 0,
+              "workStatus": "full_time"
+            }
+          ]
+        },
+        "months": 12
+      },
+      "cases": [
+        {
+          "id": "ssa-june-retirement",
+          "changes": {},
+          "expected": {
+            "/6/rmd/incomeTax/socialSecurity/earningsTest/grossEntitlement/amount": "0.00",
+            "/7/rmd/incomeTax/socialSecurity/earningsTest/graceYear/status": "nonservice",
+            "/7/rmd/incomeTax/socialSecurity/earningsTest/graceYear/established": true,
+            "/7/rmd/incomeTax/socialSecurity/earningsTest/annualAssessed/amount": "7760.00",
+            "/9/rmd/incomeTax/socialSecurity/grossBenefits/amount": "1200.00",
+            "/10/rmd/incomeTax/socialSecurity/earningsTest/workWithholding/amount": "1200.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "3600.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "3060.00"
+          }
+        },
+        {
+          "id": "monthly-limit-inclusive",
+          "changes": {
+            "/plan/householdRmd/retirementEarningsTest/monthlyWork/6/wages/amount": "2040.00"
+          },
+          "expected": {
+            "/7/rmd/incomeTax/socialSecurity/earningsTest/benefitsPaid/amount": "1200.00"
+          }
+        },
+        {
+          "id": "monthly-limit-plus-cent",
+          "changes": {
+            "/plan/householdRmd/retirementEarningsTest/monthlyWork/6/wages/amount": "2040.01"
+          },
+          "expected": {
+            "/7/rmd/incomeTax/socialSecurity/earningsTest/benefitsPaid/amount": "0.00"
+          }
+        },
+        {
+          "id": "annual-charge-more-favorable",
+          "changes": {
+            "/plan/householdRmd/retirementEarningsTest/monthlyWork/0/wages/amount": "3580.00",
+            "/plan/householdRmd/retirementEarningsTest/monthlyWork/1/wages/amount": "3580.00",
+            "/plan/householdRmd/retirementEarningsTest/monthlyWork/2/wages/amount": "3580.00",
+            "/plan/householdRmd/retirementEarningsTest/monthlyWork/3/wages/amount": "3580.00",
+            "/plan/householdRmd/retirementEarningsTest/monthlyWork/4/wages/amount": "3580.00",
+            "/plan/householdRmd/retirementEarningsTest/monthlyWork/5/wages/amount": "3580.00"
+          },
+          "expected": {
+            "/10/rmd/incomeTax/socialSecurity/earningsTest/graceYear/status": "service",
+            "/10/rmd/incomeTax/socialSecurity/earningsTest/annualAssessed/amount": "0.00",
+            "/10/rmd/incomeTax/socialSecurity/earningsTest/benefitsPaid/amount": "1200.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "7200.00"
+          }
+        },
+        {
+          "id": "no-entitled-nonservice-month",
+          "changes": {
+            "/plan/householdRmd/retirementEarningsTest/monthlyWork/6/substantialSelfEmployment": true,
+            "/plan/householdRmd/retirementEarningsTest/monthlyWork/7/substantialSelfEmployment": true,
+            "/plan/householdRmd/retirementEarningsTest/monthlyWork/8/substantialSelfEmployment": true
+          },
+          "expected": {
+            "/7/rmd/incomeTax/socialSecurity/earningsTest/graceYear/established": false,
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "0.00"
+          }
         }
       ]
     },

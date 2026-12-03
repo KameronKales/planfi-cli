@@ -38,7 +38,11 @@ func ForecastNotes(plan Plan) []ForecastNote {
 		notes = append(notes, ForecastNote{Code: "roth_contribution_basis", Field: "householdRmd.rothContributionBasis", Message: "Regular contributions fund named Roth draws first across each owner's Roth IRAs. The opening basis covers all prior regular contributions and distributions. This election assumes no conversion layers, additional contributions, or penalty exceptions. The gross draw funds any ordinary and additional federal tax."})
 	}
 	if plan.HouseholdRMD != nil && plan.HouseholdRMD.RetirementEarningsTest != nil {
-		notes = append(notes, ForecastNote{Code: "retirement_earnings_test", Field: "householdRmd.retirementEarningsTest", Message: earningsTestScope})
+		scope := earningsTestScope
+		if plan.HouseholdRMD.RetirementEarningsTest.ClaimStatus == "initial_grace_year" {
+			scope = graceYearScope
+		}
+		notes = append(notes, ForecastNote{Code: "retirement_earnings_test", Field: "householdRmd.retirementEarningsTest", Message: scope})
 	}
 	if plan.EmergencyFund != nil {
 		notes = append(notes, ForecastNote{"reserve_target", "emergencyFund", "The reserve analysis compares savings with essential expenses. Enter cash on the household balance sheet once in cash.initialValue.", "emergency-fund"})

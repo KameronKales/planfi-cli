@@ -16,6 +16,7 @@
 !/examples/brokerage-trades.json
 !/examples/benchmarks/gnucash/brokerage-observed.json
 !/examples/benchmarks/retiregolden/earnings-observed.json
+!/examples/benchmarks/retiregolden/grace-year-observed.json
 !/examples/account-cash.json
 !/examples/investment-account.json
 !/examples/cash-calendar.json
@@ -69,6 +70,7 @@ __pycache__/
 !examples/rebalance-inventory.json
 !/examples/social-security-tax.json
 !/examples/social-security-earnings.json
+!/examples/social-security-grace-year.json
 !/examples/withdrawal-order.json
 
 

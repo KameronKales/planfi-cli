@@ -52,6 +52,14 @@ func (ctx *evaluation) socialSecurityTaxYear(plan, election value, year int) soc
 		gross := quotedCents(amount / 12)
 		workMonth := work.month(m, &remaining)
 		if workMonth != nil {
+			if len(work.grace) > 0 {
+				// Replace this worker’s approximate age window with the dated award.
+				// Keep annualRate on the original clock for the spending offset.
+				if ctx.benefitWindows(plan).OwnActive(work.benefitIndex, age) {
+					gross -= work.entitlement
+				}
+				gross += workMonth.entitlement
+			}
 			gross = quotedCents(gross - workMonth.withheld)
 		}
 		withheld := quotedCents(gross * rate)

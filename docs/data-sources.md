@@ -72,6 +72,8 @@ planfi data tax rmd_uniform_lifetime 2025 75
 planfi data tax savers_credit 2026 single 30000
 ```
 
+The monthly initial grace-year limits are one twelfth of the applicable annual limit, $2,040 or $5,430 in 2026. [SSA monthly rule](https://www.ssa.gov/benefits/retirement/planner/rule.html)
+
 The 2026 `ss_earnings_test_exempt` record exposes the existing published limits as numeric fields. `value` is the below-FRA annual amount and `attainmentYearLimit` is the annual limit for earnings before the FRA month in the attainment year. [SSA annual exempt amounts](https://www.ssa.gov/oact/cola/rtea.html)
 
 This source revision reports rules version `2026.7` and calculation year 2026. Some individual statutory figures also have entries for 2024, 2025, 2027, 2030 or 2033. Check the specific parameter and year you intend to use. Each lookup returns the value, its statutory status, the citation and a source locator. Bracket lookups also return the selected range. Their lower bound is inclusive, their upper bound exclusive, and a null upper bound means unbounded.

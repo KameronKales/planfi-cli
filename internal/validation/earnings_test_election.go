@@ -3,6 +3,8 @@ package validation
 import (
 	"math"
 	"time"
+
+	"github.com/KameronKales/planfi-cli/internal/retirement"
 )
 
 func validateEarningsTest(rmd, plan map[string]any, path string) error {
@@ -17,10 +19,18 @@ func validateEarningsTest(rmd, plan map[string]any, path string) error {
 	if cfg["benefitBasis"] != "gross_entitlement" {
 		return invalid(path+".benefitBasis", "omit the earnings-test election for a monthly benefit already adjusted for work")
 	}
-	if cfg["claimStatus"] != "prior_entitlement_no_grace_months" {
-		return invalid(path+".claimStatus", "the special monthly retirement rule is outside this annual-test projection; supply estimated benefits paid without this election")
+	grace := cfg["claimStatus"] == "initial_grace_year"
+	if !grace && cfg["claimStatus"] != "prior_entitlement_no_grace_months" {
+		return invalid(path+".claimStatus", "select initial_grace_year for this worker’s first grace year, or supply benefits paid for another special monthly rule")
 	}
 	months, specified := cfg["monthlyCountableEarnings"].([]any)
+	work, hasWork := cfg["monthlyWork"].([]any)
+	if grace != (cfg["earningsSource"] == "monthly_grace_year_work") {
+		return invalid(path+".earningsSource", "use monthly_grace_year_work with initial_grace_year")
+	}
+	if grace && (len(work) != 12 || specified) || !grace && hasWork {
+		return invalid(path+".monthlyWork", "supply exactly twelve wage, net self-employment and substantial-service records only with initial_grace_year, without a duplicate monthlyCountableEarnings record")
+	}
 	if (cfg["earningsSource"] == "monthly_countable_earnings" && len(months) != 12) || (cfg["earningsSource"] == "modeled_payroll" && specified) {
 		return invalid(path+".monthlyCountableEarnings", "supply all twelve months of this worker's wages and net self-employment earnings only with monthly_countable_earnings")
 	}
@@ -51,11 +61,16 @@ func validateEarningsTest(rmd, plan map[string]any, path string) error {
 		matches++
 		history, _ := b["earningsHistory"].([]any)
 		start := b["startAge"].(float64)
-		claimMonth := time.Date(birth.Year(), birth.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, int(math.Round(12*start)), 0)
-		if start == 62 && birth.Day() > 2 {
-			claimMonth = claimMonth.AddDate(0, 1, 0)
-		}
-		if start < 62 || start > age || claimMonth.Year() >= 2026 || len(history) > 0 {
+		claimMonth := retirement.RetirementEntitlementMonth(birth, start)
+		if grace {
+			fra := retirement.FullRetirementMonth(birth)
+			if fra.Format("2006-01") <= "2026-01" || !claimMonth.Before(fra) {
+				return invalid(path+".claimStatus", "the initial grace year requires entitlement before the full retirement age month during the 2026 earnings test")
+			}
+			if start < 62 || claimMonth.Year() > 2026 || math.Abs(12*start-math.Round(12*start)) > 1e-7 || len(history) > 0 {
+				return invalid(path+".claimStatus", "supply a fixed monthly retirement benefit whose claiming age identifies an entitlement month on or before December 2026")
+			}
+		} else if start < 62 || start > age || claimMonth.Year() >= 2026 || len(history) > 0 {
 			return invalid(path+".claimStatus", "supply this worker's previously claimed fixed monthly gross entitlement with a startAge already reached before the election year")
 		}
 	}
