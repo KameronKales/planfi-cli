@@ -938,7 +938,7 @@
 {"kind":"number","checks":[{"kind":"greater_than","value":-1,"inclusive":true},{"kind":"less_than","value":1,"inclusive":true}]},
 {"kind":"object","fields":[["birthYear",934],["priorDecemberBalance",12],["annualReturn",936],["id",943],["contributions",945],["sourceEarnerId",943],["deferFirstRmd",205],["ownerId",943],["openingNondeductibleBasis",31]]},
 {"kind":"array","inner":937,"checks":[{"kind":"min_length","value":1}]},
-{"kind":"object","fields":[["firstCalendarYear",935],["filingStatus",54],["otherOrdinaryIncome",12],["accounts",1013],["withdrawals",947],["annualTaxAssumptions",953],["seniorDeductions",965],["rothAccounts",970],["conversions",973],["qualifiedCharitableDistributions",1024],["incomeTaxFunding",976],["withdrawalOrder",997],["medicareSurcharges",1012]]},
+{"kind":"object","fields":[["firstCalendarYear",935],["filingStatus",54],["otherOrdinaryIncome",12],["accounts",1013],["withdrawals",947],["annualTaxAssumptions",953],["seniorDeductions",965],["rothAccounts",970],["conversions",973],["qualifiedCharitableDistributions",1024],["incomeTaxFunding",976],["withdrawalOrder",997],["medicareSurcharges",1012],["marketplaceCoverage",1029]]},
 {"kind":"optional","inner":939},
 {"kind":"optional","inner":936},
 {"kind":"object","fields":[["startYear",935],["endYear",935],["annualEmployee",12],["annualEmployer",12],["annualIncreaseRate",941],["amountBaseYear",948]]},
@@ -1023,5 +1023,10 @@
 {"kind":"enum","values":["direct_eligible_charity_no_offset"]},
 {"kind":"object","fields":[["id",114],["sourceId",114],["ownerId",114],["ownerBirthDate",114],["date",114],["recipient",114],["amount",12],["qualification",1021]]},
 {"kind":"array","inner":1022},
-{"kind":"optional","inner":1023}
+{"kind":"optional","inner":1023},
+{"kind":"optional","inner":114},
+{"kind":"enum","values":["charge_gross","gross_in_spending","net_in_spending"]},
+{"kind":"enum","values":["eligible_federal_coverage","no_federal_credit"]},
+{"kind":"object","fields":[["startMonth",114],["endMonth",114],["medicareStartMonth",1025],["householdSize",440],["state",114],["monthlyBenchmarkPremium",12],["monthlyEnrollmentPremium",12],["additionalAnnualMagi",7],["eligibility",1027],["premiumTreatment",1026]]},
+{"kind":"optional","inner":1028}
 ]}

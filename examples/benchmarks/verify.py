@@ -24,6 +24,17 @@ with tempfile.TemporaryDirectory() as directory:
         return json.loads(result.stdout)["result"]
 
     owl = json.loads((here / "owl/observed.json").read_text())
+    marketplace = json.loads((examples / "marketplace-household.json").read_text())
+    conversion = marketplace["plan"]["householdRmd"]["conversions"].pop()
+    for peer in owl["marketplace"]:
+        if peer["conversion"]:
+            marketplace["plan"]["householdRmd"]["conversions"] = [conversion]
+        last = run("forecast", marketplace)[-1]
+        annual = last["marketplacePremiums"]["annual"]
+        actual = [annual["magi"], annual["netPremium"], annual["federalIncomeTax"], last["cash"],
+                  last["rmd"]["accountBalance"], last["rmd"]["rothAccounts"][0]["balance"]]
+        assert actual == [usd(f"{peer[k]:.2f}") for k in ("income", "cost", "tax", "cash", "ira", "roth")]
+    print("PASS Owl 2026.11.19: Marketplace premium, federal tax, and three accounts around $62,600 MAGI")
     fixture = json.loads((examples / "baseline-income-tax.json").read_text())
     plan = fixture["plan"]
     rmd = plan["householdRmd"]

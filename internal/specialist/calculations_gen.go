@@ -11939,6 +11939,7 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 			accumulatedIRACash := 0.0
 			unpaidIncomeTax := 0.0
 			unpaidMedicare := 0.0
+			unpaidMarketplace := 0.0
 			policyGaps := get(_unpack117, "policyGaps").([]float64)
 			retiredShares := get(_unpack117, "retiredShares").([]float64)
 			ownerRelease := get(_unpack117, "ownerRelease").([]float64)
@@ -12790,7 +12791,17 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 						accumulatedIRACash -= ira.medicare.paid
 						iraMonths[monthIndex].medicare = ira.medicare
 					}
-					var v_debtBalance value = add(settlement.DebtBalance+unpaidIncomeTax+unpaidMedicare, add(v_unpaidMoveTax, purchasePeriod.Debt))
+					if iraMonths != nil && (ira.marketplace.due > 0 || ira.marketplace.credit > 0 || unpaidMarketplace > 0) {
+						due := quotedCents(unpaidMarketplace + ira.marketplace.due)
+						ira.marketplace.paid = min(due, quotedCents(max(0, number(v_cashValue)+ira.marketplace.credit)))
+						unpaidMarketplace = quotedCents(due - ira.marketplace.paid)
+						ira.marketplace.unpaid = unpaidMarketplace
+						change := ira.marketplace.credit - ira.marketplace.paid
+						v_cashValue = add(v_cashValue, change)
+						accumulatedIRACash += change
+						iraMonths[monthIndex].marketplace = ira.marketplace
+					}
+					var v_debtBalance value = add(settlement.DebtBalance+unpaidIncomeTax+unpaidMedicare+unpaidMarketplace, add(v_unpaidMoveTax, purchasePeriod.Debt))
 					_ = v_debtBalance
 					var v_debtAssetValue value = call(ctx.debt_model_totalDebtAssetValue, readProperty(v_input, "debts"))
 					_ = v_debtAssetValue

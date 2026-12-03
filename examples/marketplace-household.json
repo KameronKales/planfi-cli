@@ -1,0 +1,117 @@
+{
+  "plan": {
+    "age": 60,
+    "retirementAge": 60,
+    "years": 3,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "62600.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "100000.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "single",
+      "otherOrdinaryIncome": {
+        "currency": "USD",
+        "amount": "62600.00"
+      },
+      "accounts": [
+        {
+          "birthYear": 1966,
+          "annualReturn": 0,
+          "priorDecemberBalance": {
+            "currency": "USD",
+            "amount": "100000"
+          },
+          "ownerId": "Juniper",
+          "id": "traditional",
+          "openingNondeductibleBasis": {
+            "currency": "USD",
+            "amount": "0"
+          }
+        }
+      ],
+      "rothAccounts": [
+        {
+          "id": "roth",
+          "ownerId": "Juniper",
+          "openingBalance": {
+            "currency": "USD",
+            "amount": "0"
+          },
+          "annualReturn": 0
+        }
+      ],
+      "conversions": [
+        {
+          "sourceId": "traditional",
+          "destinationId": "roth",
+          "year": 2026,
+          "month": 1,
+          "amount": {
+            "currency": "USD",
+            "amount": "1.00"
+          },
+          "taxPaymentSource": "cash"
+        }
+      ],
+      "seniorDeductions": {
+        "taxpayerBirthDates": [
+          "1966-01-02"
+        ]
+      },
+      "incomeTaxFunding": {
+        "incomeBasis": "gross",
+        "annualFederalWithholding": {
+          "currency": "USD",
+          "amount": "0.00"
+        }
+      },
+      "marketplaceCoverage": {
+        "startMonth": "2026-01",
+        "endMonth": "2026-12",
+        "householdSize": 1,
+        "state": "CA",
+        "monthlyEnrollmentPremium": {
+          "currency": "USD",
+          "amount": "1221.30"
+        },
+        "monthlyBenchmarkPremium": {
+          "currency": "USD",
+          "amount": "1221.30"
+        },
+        "additionalAnnualMagi": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "eligibility": "eligible_federal_coverage",
+        "premiumTreatment": "charge_gross"
+      }
+    }
+  },
+  "months": 12
+}

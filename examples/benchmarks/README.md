@@ -2,6 +2,10 @@
 
 **Run dated December 2, 2026.** Run `python3 examples/benchmarks/verify.py ./planfi` from a checkout or unpacked source with the account-aware Roth conversion and bank-statement operations. Each invocation uses a disposable SQLite household. The three checks also run in Contributor checks. The comparison covers these particular tasks and editions. A general ranking of financial planning products would require a broader protocol.
 
+## Marketplace subsidy and a Roth conversion
+
+A single 60-year-old starts with $100,000 cash and $100,000 in an IRA, $62,600 ordinary income, equal baseline spending, and $14,655.60 annual silver benchmark premiums. A $1 conversion raises federal ACA MAGI over the 2026 income limit. Both the native Owl/HiGHS run and PlanFi produce $6,234.96 versus $14,655.60 net premiums and $88,433.04 versus $80,012.28 closing cash. Compare annual balances. PlanFi posts full premiums monthly and credits in December. The existing Owl reproduction below includes both cases.
+
 ## Retirement conversion
 
 Owl 2026.11.19, HiGHS 1.16.0, 2026 federal rules. One unmarried filer born January 2, 1961, zero growth, fees and inflation, $55,000 ordinary income, $55,000 expenses, $10,000 taxable cash, $100,000 traditional, $0 Roth. Fix conversions at $0 or $10,000 and fund taxes from cash. No state tax or Medicare premium. Owl requires two years, fixes conversions explicitly in both years, and solves both scenarios to optimality. Compare the first calendar year. PlanFi posts the conversion in January. Zero growth makes timing within that year neutral.
