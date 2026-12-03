@@ -468,7 +468,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		}
 		balance := settlement.DebtBalance + unpaidMoveTax + purchases.Debt
 		edu, separate := goals.educationBalance(y, m)
-		total := equity + st.balance + cashValue + specValue + lifeValue + debtAssets + restrictedEscrow - balance + edu
+		total := in.f("reimbursementReceivable") + equity + st.balance + cashValue + specValue + lifeValue + debtAssets + restrictedEscrow - balance + edu
 		liquid := st.balance + cashValue - balance
 		growth := jsPow(1+in.f("annualSalaryGrowthRate"), float64(y))
 		salary := multiply(in.f("annualSalary"), growth)
@@ -591,6 +591,9 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		}
 		if in.obj("stocks").obj("settledCash") != nil {
 			num["brokerageCash"] = st.brokerageCash
+		}
+		if _, ok := in["reimbursementReceivable"]; ok {
+			num["reimbursementReceivable"] = in.f("reimbursementReceivable")
 		}
 		if hasRestrictedEscrow {
 			num["restrictedEscrow"] = restrictedEscrow

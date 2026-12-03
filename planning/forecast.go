@@ -17,6 +17,8 @@ import (
 
 // MonthBalance uses month 0 for opening balances and month N for the Nth projection.
 type MonthBalance struct {
+	// ReimbursementReceivable is an outstanding noncash asset, held at face value.
+	ReimbursementReceivable *USD `json:"reimbursementReceivable,omitempty"`
 	// BrokerageCash is included in brokerage assets. It is separate from Cash.
 	BrokerageCash       *USD                       `json:"brokerageCash,omitempty"`
 	RestrictedEscrow    *USD                       `json:"restrictedEscrow,omitempty"`
@@ -272,6 +274,7 @@ type PurchaseLoan struct {
 func (r MonthBalance) Equal(other MonthBalance) bool {
 	return sameMarketplace(r.MarketplacePremiums, other.MarketplacePremiums) && sameWorkplaceState(r.WorkplaceStateTax, other.WorkplaceStateTax) && sameMedicare(r.MedicarePremiums, other.MedicarePremiums) && sameBenefitFunding(r.Benefits, other.Benefits) && sameDistribution(r.RMD, other.RMD) && r.Month == other.Month && r.NetWorth == other.NetWorth &&
 		r.LiquidNetWorth == other.LiquidNetWorth && r.Cash == other.Cash &&
+		(r.ReimbursementReceivable == nil) == (other.ReimbursementReceivable == nil) && escrowCents(r.ReimbursementReceivable) == escrowCents(other.ReimbursementReceivable) &&
 		(r.BrokerageCash == nil) == (other.BrokerageCash == nil) && escrowCents(r.BrokerageCash) == escrowCents(other.BrokerageCash) &&
 		(r.RestrictedEscrow == nil) == (other.RestrictedEscrow == nil) && escrowCents(r.RestrictedEscrow) == escrowCents(other.RestrictedEscrow) && r.DebtService == other.DebtService && r.DebtBalance == other.DebtBalance && r.MortgageArrears == other.MortgageArrears && r.RetirementSpending == other.RetirementSpending && r.WorkingCareSpending == other.WorkingCareSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
 }
@@ -348,6 +351,13 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 	result.MarketplacePremiums, err = row.MarketplacePremiums.decode()
 	if err != nil {
 		return MonthBalance{}, err
+	}
+	if n := row.Numeric["reimbursementReceivable"]; n != nil {
+		a, e := projectedUSD(*n)
+		if e != nil {
+			return MonthBalance{}, e
+		}
+		result.ReimbursementReceivable = &a
 	}
 	if n := row.Numeric["brokerageCash"]; n != nil {
 		a, err := projectedUSD(*n)

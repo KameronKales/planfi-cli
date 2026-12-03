@@ -72,6 +72,8 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   save-lender-loan  Save a dated opening principal for a lender loan.
   record-escrow-disbursement  Record a tax or insurance payment from restricted escrow.
   record-loan-payment  Apply reviewed principal and interest to an existing bank debit.
+  save-reimbursement-claim  Record a purchase claim, repayment or write-off.
+  reimbursement-claims  Review outstanding claims by date and payer.
   loan-register  Inspect dated payments, outstanding principal and cash less this loan.
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
   investable-surplus    Quote a one-time brokerage deposit after dated Budget reserves.
@@ -109,14 +111,15 @@ type savedForecastRequest struct {
 	Months   int    `json:"months"`
 }
 type savedReceiptRequest struct {
-	BrokerageAllocation   *planning.BrokerageAllocationPolicy `json:"brokerageAllocation,omitempty"`
-	LoanLiabilities       []planning.LoanRegisterRequest      `json:"loanLiabilities,omitempty"`
-	CardLiabilities       []planning.CardLiabilitySelection   `json:"cardLiabilities,omitempty"`
-	Scenario              string                              `json:"scenario"`
-	Months                int                                 `json:"months"`
-	AccountIDs            []string                            `json:"accountIds,omitempty"`
-	ExpectedRevisions     map[string]int64                    `json:"expectedRevisions,omitempty"`
-	ExpectedSourceVersion *planning.ForecastSourceVersion     `json:"expectedSourceVersion,omitempty"`
+	ReimbursementClaims   *planning.ReimbursementClaimsSelection `json:"reimbursementClaims,omitempty"`
+	BrokerageAllocation   *planning.BrokerageAllocationPolicy    `json:"brokerageAllocation,omitempty"`
+	LoanLiabilities       []planning.LoanRegisterRequest         `json:"loanLiabilities,omitempty"`
+	CardLiabilities       []planning.CardLiabilitySelection      `json:"cardLiabilities,omitempty"`
+	Scenario              string                                 `json:"scenario"`
+	Months                int                                    `json:"months"`
+	AccountIDs            []string                               `json:"accountIds,omitempty"`
+	ExpectedRevisions     map[string]int64                       `json:"expectedRevisions,omitempty"`
+	ExpectedSourceVersion *planning.ForecastSourceVersion        `json:"expectedSourceVersion,omitempty"`
 }
 type reviewRequest struct {
 	Scenario string `json:"scenario"`
@@ -374,6 +377,18 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.RecordLoanPayment(ctx, q) })
+	case "save-reimbursement-claim":
+		var q planning.SaveReimbursementClaimRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveReimbursementClaim(ctx, q) })
+	case "reimbursement-claims":
+		var q planning.ReimbursementClaimsRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ReimbursementClaims(ctx, q) })
 	case "loan-register":
 		var q planning.LoanRegisterRequest
 		if err := contractjson.Object(raw, &q); err != nil {
@@ -463,8 +478,8 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
-			if q.BrokerageAllocation != nil || q.AccountIDs != nil || q.ExpectedRevisions != nil || q.CardLiabilities != nil || q.LoanLiabilities != nil || q.ExpectedSourceVersion != nil {
-				return h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{BrokerageAllocation: q.BrokerageAllocation, Scenario: q.Scenario, Months: q.Months, CardLiabilities: q.CardLiabilities, LoanLiabilities: q.LoanLiabilities, AccountIDs: q.AccountIDs, ExpectedRevisions: q.ExpectedRevisions, ExpectedSourceVersion: q.ExpectedSourceVersion})
+			if q.ReimbursementClaims != nil || q.BrokerageAllocation != nil || q.AccountIDs != nil || q.ExpectedRevisions != nil || q.CardLiabilities != nil || q.LoanLiabilities != nil || q.ExpectedSourceVersion != nil {
+				return h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{ReimbursementClaims: q.ReimbursementClaims, BrokerageAllocation: q.BrokerageAllocation, Scenario: q.Scenario, Months: q.Months, CardLiabilities: q.CardLiabilities, LoanLiabilities: q.LoanLiabilities, AccountIDs: q.AccountIDs, ExpectedRevisions: q.ExpectedRevisions, ExpectedSourceVersion: q.ExpectedSourceVersion})
 			}
 			return h.ForecastWithReceipt(ctx, q.Scenario, q.Months)
 		})

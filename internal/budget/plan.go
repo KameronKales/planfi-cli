@@ -42,16 +42,17 @@ type SavedBalance struct {
 	Revision string `json:"revision"`
 }
 type Plan struct {
-	EscrowDisbursements []EscrowDisbursement `json:"-"`
-	LenderLoans         []LenderLoan         `json:"-"`
-	MerchantRules       []MerchantRule       `json:"-"`
-	EnvelopeMoves       []EnvelopeMove       `json:"-"`
-	BankCorrections     []BankCorrection     `json:"-"`
-	BankLedgerBalances  []BankLedgerBalance  `json:"-"`
-	BankCloses          []BankClose          `json:"-"`
-	CSVReferences       map[string]string    `json:"-"`
-	BankPostings        []BankPosting        `json:"-"`
-	Transfers           []Transfer           `json:"transfers,omitempty"`
+	ReimbursementClaims map[string]ReimbursementRecord `json:"-"`
+	EscrowDisbursements []EscrowDisbursement           `json:"-"`
+	LenderLoans         []LenderLoan                   `json:"-"`
+	MerchantRules       []MerchantRule                 `json:"-"`
+	EnvelopeMoves       []EnvelopeMove                 `json:"-"`
+	BankCorrections     []BankCorrection               `json:"-"`
+	BankLedgerBalances  []BankLedgerBalance            `json:"-"`
+	BankCloses          []BankClose                    `json:"-"`
+	CSVReferences       map[string]string              `json:"-"`
+	BankPostings        []BankPosting                  `json:"-"`
+	Transfers           []Transfer                     `json:"transfers,omitempty"`
 	cursor              int64
 	Closes              []MonthClose    `json:"month_end_checks"`
 	Allowances          []CardAllowance `json:"card_allowances"`

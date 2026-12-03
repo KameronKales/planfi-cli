@@ -60,6 +60,8 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.LenderLoan, planning.LenderLoan]("save-lender-loan", "Save a dated opening principal for a lender loan.", "write"),
 	operation[planning.EscrowDisbursement, planning.EscrowDisbursement]("record-escrow-disbursement", "Record a servicer payment from restricted mortgage escrow.", "write"),
 	operation[planning.RecordLoanPaymentRequest, planning.AttributedBankPosting]("record-loan-payment", "Apply reviewed principal and interest to an existing bank debit.", "write"),
+	operation[planning.SaveReimbursementClaimRequest, planning.SavedReimbursementClaim]("save-reimbursement-claim", "Save a third-party claim against a checking purchase and its reviewed repayments and write-offs.", "write"),
+	operation[planning.ReimbursementClaimsRequest, planning.ReimbursementClaimsReport]("reimbursement-claims", "Review outstanding claims, actual repayments and household cost at a dated close.", "read"),
 	operation[planning.LoanRegisterRequest, planning.LoanRegisterReport]("loan-register", "Inspect dated payments, outstanding principal and cash less this loan.", "read"),
 	operation[planning.AttributeBankPostingRequest, planning.AttributedBankPosting]("attribute-bank-posting", "Replace category allocations for an observed purchase or refund at its current revision.", "write"),
 	operation[planning.EnvelopeTargetRequest, planning.EnvelopeTargetQuote]("quote-envelope-target", "Quote monthly assignments from available cash to a category before a dated target.", "read"),
@@ -313,7 +315,7 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "string", "format": "date"}
 	case key == "months" && t.Kind() == reflect.Int:
 		return monthsSchema
-	case key == "revision" && owner == reflect.TypeFor[planning.BudgetCashRequest]():
+	case key == "revision" && (owner == reflect.TypeFor[planning.BudgetCashRequest]() || owner == reflect.TypeFor[planning.SaveReimbursementClaimRequest]()):
 		return schema{"type": "integer", "minimum": 0}
 	case key == "revision" && t.Kind() == reflect.Int64:
 		return schema{"type": "integer", "minimum": 1}
