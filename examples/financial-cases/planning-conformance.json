@@ -20074,6 +20074,182 @@
           }
         }
       ]
+    },
+    {
+      "id": "private-security-report",
+      "kind": "model_assumption",
+      "edition": "USD exact statement-close attribution, December 2026",
+      "scope": "Select loss-making securities and distinguish their subtotal from household performance.",
+      "authority": [
+        "Household reporting instruction: filter the USD gain for named positions without changing the household denominator. Portfolio Performance securities table: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "Endpoint statements identify all securities. Settled transactions, distributions and transfers are recorded. Unitemized dollars are cash or other residual.",
+      "units": "USD cents and percentage points of opening portfolio capital in periods without flows across the selection.",
+      "derivation": "A closes at $65, B at $45 from equal $50 openings. A gained $15 and B lost $5. The household gained $10. The loser selection sums to -$5, the winners to $15, and searching for a third symbol matches nothing for a known zero.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2024-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "A",
+                  "symbol": "A",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "B",
+                  "symbol": "B",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "revision": 1,
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "110.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "A",
+                  "symbol": "A",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "65.00"
+                  }
+                },
+                {
+                  "name": "B",
+                  "symbol": "B",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "45.00"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "security-report"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "from": "2024-12-31",
+        "through": "2025-12-31",
+        "completeRecords": true,
+        "view": {
+          "outcome": "loss"
+        }
+      },
+      "cases": [
+        {
+          "id": "losses",
+          "changes": {},
+          "expected": {
+            "/rows/0/symbol": "B",
+            "/filteredGain/value": {
+              "currency": "USD",
+              "amount": "-5.00"
+            },
+            "/householdGain/value": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/securityCount": 2
+          }
+        },
+        {
+          "id": "winners",
+          "changes": {
+            "/view/outcome": "gain"
+          },
+          "expected": {
+            "/rows/0/symbol": "A",
+            "/filteredGain/value": {
+              "currency": "USD",
+              "amount": "15.00"
+            },
+            "/householdGain/value": {
+              "currency": "USD",
+              "amount": "10.00"
+            }
+          }
+        },
+        {
+          "id": "breakeven",
+          "changes": {
+            "/view/outcome": "flat"
+          },
+          "expected": {
+            "/rows": [],
+            "/filteredGain/value": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/householdGain/value": {
+              "currency": "USD",
+              "amount": "10.00"
+            }
+          }
+        },
+        {
+          "id": "missing-closing-valuation",
+          "changes": {
+            "/through": "2026-01-01"
+          },
+          "expected": {
+            "/filteredGain": {
+              "status": "unknown"
+            },
+            "/householdGain": {
+              "status": "unknown"
+            }
+          }
+        }
+      ]
     }
   ]
 }

@@ -699,3 +699,12 @@ examples/security-personal-return/purchase-early.json
 examples/security-personal-return/purchase-late.json
 examples/security-personal-return/purchase-midyear.json
 examples/security-personal-return/request.json
+cli/security_report_assets/report.html
+cli/security_report_assets/report.js
+cli/security_report_html.go
+cli/security_report_html_test.go
+cmd/planfi/security_report_test.go
+examples/security-report/losses.json
+examples/security-report/report.json
+planning/security_report.go
+planning/security_report_test.go

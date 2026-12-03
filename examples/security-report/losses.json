@@ -1,0 +1,13 @@
+{
+  "accountIds": [
+    "house"
+  ],
+  "from": "2024-12-31",
+  "through": "2025-12-31",
+  "completeRecords": true,
+  "view": {
+    "outcome": "loss",
+    "sortBy": "symbol",
+    "direction": "ascending"
+  }
+}

@@ -43,3 +43,23 @@ planfi --db "$db" --json ops portfolio-performance < request.json
 ```
 
 The account gained $10 and returned 10% in all three runs. The security's personal return was 10.0144% with the January 1 purchase, 13.4878% with July 1, and 19.9502% with December 29 because the second $50 was invested for different lengths of time.
+
+## Explore or share a private report
+
+With a CLI built from this revision, save [report.json](../examples/security-report/report.json) and [losses.json](../examples/security-report/losses.json) beside the [opening](../examples/security-contributions/opening.json), [closing](../examples/security-contributions/closing.json) and [corrected closing](../examples/security-contributions/correction.json) statements. To explore a synthetic household, run:
+
+```sh
+db="$(mktemp -d)/household.sqlite"
+planfi --db "$db" --json ops save-investment-account < opening.json
+planfi --db "$db" --json ops save-investment-account < closing.json
+planfi --db "$db" ops security-report --html < report.json > report.html
+planfi --db "$db" --json ops security-report < losses.json
+planfi --db "$db" --json ops save-investment-account < correction.json
+planfi --db "$db" --json ops security-report < losses.json
+```
+
+Open `report.html` in a browser. It works offline. Sort a column, search a symbol, filter on gain or closing value, or hide an optional column. The gain in displayed rows updates as you filter. In the original sample, the losing position is B at −$5 while the household gained $10. After the correction both positions gained $5. The filtered JSON then returns no losing positions and a known $0 subtotal. Generate the HTML again to include a later statement.
+
+Use your own database path and edit the account IDs and dates for a real household. Set `completeRecords` to true only when the statements identify every security and all intervening trades, distributions and transfers have been recorded. Unknown attribution remains unknown. Zero closing value can mean a worthless or transferred position as well as a sale. Unavailable personal returns sort last in either direction.
+
+The request’s optional `view` accepts `symbolContains`, `outcome` (all, gain, loss, flat), `closingValue` (all, positive, zero), `sortBy` (symbol, opening, closing, gain, personalReturn), and `direction` (ascending, descending). The default order is highest gain first. Equal metrics use symbol order. The HTML includes only the requested rows plus household-level totals, and its browser controls can narrow those rows further. Keep the file private if it contains household information. From Go, use `Household.SecurityReport(ctx, planning.SecurityReportRequest{...})` for the same typed rows and subtotals.
