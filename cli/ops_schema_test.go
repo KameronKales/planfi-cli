@@ -139,6 +139,8 @@ func TestOperationContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	run("save-merchant-rule", object{"id": "fixture-merchant", "payeeContains": "Unused merchant", "category": "groceries"})
+	run("merchant-rules", object{})
 	bank := decode(bankFile)
 	run("preview-bank-statement", bank)
 	run("import-bank-statement", bank)

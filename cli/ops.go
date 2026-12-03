@@ -28,6 +28,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   example [NAME]    Print a forecast request. Defaults to monthly-saving.
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   forecast          Project a supplied plan, without a household database.
+                    For 2026 federal Marketplace premiums, supply householdRmd.marketplaceCoverage and incomeTaxFunding.
                     For Medicare income-related premiums, supply householdRmd.medicareSurcharges.
                     For part-year MA/FL private 401(k) payments, supply householdBenefits.stateTax.
   compare-plans     Compare two supplied plans, including historical decision analysis.
@@ -38,7 +39,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
   portfolio-performance       Measure gain, cumulative time-weighted and annualized personal returns from statements and flows.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
-  forecast-with-accounts      Preview selected balances and read sourceVersion to pin a later forecast.
+  forecast-with-accounts      Preview selected balances or linked recurring expenses and pin a later forecast with sourceVersion.
   investment-target   Find the monthly deposit needed to reach a target balance.
   forecast-summary  Summarize monthly retirement funding and liquidity.
   saved-forecast-summary  Summarize a saved scenario's funding and liquidity.
@@ -56,6 +57,8 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   finish-bank-reconciliation   Record a zero-difference bank statement receipt.
   bank-reconciliations         Read completed receipts for one destination.
   bank-correction-history      Read confirmed changes to a bank posting.
+  merchant-rules          List saved merchant category rules and their revisions.
+  save-merchant-rule      Create, edit or disable a rule for future purchases.
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
   category-envelopes   Inspect funded purposes and unassigned household cash as of a date.
   move-category-funds Assign or move cash between categories without posting a bank transaction.
@@ -288,6 +291,18 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.BankReconciliations(ctx, q.Destination) })
+	case "save-merchant-rule":
+		var q planning.MerchantRule
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveMerchantRule(ctx, q) })
+	case "merchant-rules":
+		var q struct{}
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.MerchantRules(ctx) })
 	case "attribute-bank-posting":
 		var q planning.AttributeBankPostingRequest
 		if err := contractjson.Object(raw, &q); err != nil {

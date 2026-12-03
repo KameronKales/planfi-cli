@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"github.com/KameronKales/planfi-cli/internal/projection"
 	"math"
 	"sort"
 )
@@ -28,6 +29,7 @@ type forecastYear struct {
 	retiredCount                                                                int
 }
 type forecastFamily struct {
+	bills           projection.BudgetExpenseMonths
 	enteredSalary   bool
 	earners, events []forecastObject
 	age, retirement float64
@@ -37,7 +39,7 @@ type forecastFamily struct {
 }
 
 func newForecastFamily(input forecastObject) forecastFamily {
-	f := forecastFamily{input: input, earners: input.arr("earners"), events: input.arr("lifeEvents"), age: input.f("age"), retirement: input.f("retirementAge", 65), years: make(map[int]*forecastYear)}
+	f := forecastFamily{input: input, bills: projection.NewBudgetExpenseMonths(input.obj("budgetExpenseSchedule")), earners: input.arr("earners"), events: input.arr("lifeEvents"), age: input.f("age"), retirement: input.f("retirementAge", 65), years: make(map[int]*forecastYear)}
 	if f.retirement == 0 {
 		f.retirement = 65
 	}

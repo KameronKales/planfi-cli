@@ -106,7 +106,7 @@ func forecastInvestment(ctx context.Context, f *forecastFamily, goals *forecastG
 		r.care = projection.MonthlyCareFunding(income.care.MonthlyCost(income.care.CurrentAge+elapsed), f.bridgePremium(elapsed), share)
 		if status != "none" {
 			r.requiredSpending, withdraw, r.policyGap = projection.RetirementSpending(
-				state.spend-move, income.ongoing(intervalAge, state),
+				state.spend-move+f.bills.AnnualRate(start, step), income.ongoing(intervalAge, state),
 				share, r.care.RetiredHealth, cap, float64(step))
 			value -= withdraw
 		}
@@ -222,6 +222,9 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		return nil, fmt.Errorf("invalid plan: %w", err)
 	}
 	in := forecastObject(normalized.(map[string]any))
+	if in.obj("budgetExpenseLinks") != nil {
+		return nil, &validation.Error{Path: "budgetExpenseLinks", Message: "use a saved household forecast to resolve linked bills or extract its frozen plan first"}
+	}
 	if in.obj("householdBenefits").obj("stateTax") != nil && ((monthly && months > 12) || (!monthly && in.f("years") > 1)) {
 		return nil, &validation.Error{Path: "householdBenefits.stateTax", Message: "2026 workplace resident-state tax covers only the first 12 forecast months; shorten the projection or omit the election"}
 	}
@@ -475,6 +478,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		if len(f.earners) == 0 {
 			baseSpend = in.f("desiredAnnualSpend")
 		}
+		baseSpend += f.bills.AnnualRate(i*step, 12)
 		spending := max(0, baseSpend+care-move) + 12*f.bridgePremium(t)
 		need := max(0, spending-ongoing)
 		target := need / swr

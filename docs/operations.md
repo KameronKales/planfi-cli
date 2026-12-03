@@ -370,6 +370,8 @@ printf '%s\n' '{"month":"2024-01"}' | planfi --db family.sqlite ops category-spe
 
 In a statement request, `allocations` maps a bank FITID to an array of positive USD amounts and distinct lowercase category IDs. The amounts must sum to the absolute bank amount. Allocating a credit designates a refund. Ordinary unallocated credits continue to represent income. Owned-account transfers cannot carry spending splits. A debit matched to a scheduled bill inherits its category until you explicitly split it.
 
+[Reusable merchant rules](merchant-rules.md) can allocate new purchases during statement preview and import. Use `save-merchant-rule` to create, edit or disable and `merchant-rules` to inspect the rule revisions.
+
 `category-spending` shows gross purchases, gross refunds, net spending and the underlying signed bank observations. Purchases without a category appear in the empty-category bucket. A later-month refund reduces spending in its posting month, including to a negative net. Use `attribute-bank-posting` with `destination`, `fitId`, the current posting `revision` and a new `allocations` array to replace a split. An empty array clears the explicit allocation. Reading the original unannotated statement again retains saved edits. One bank observation remains one cash movement throughout.
 
 Go applications call `Household.PreviewBankStatement`, `ImportBankStatement`, `CategorySpending` and `AttributeBankPosting` against the same household.
@@ -400,3 +402,17 @@ The development `forecast-with-accounts` operation returns `sourceVersion`. To c
 A projected monthly cash close is identified by the effective observation, including its selector, date, source kind and amount. Edits that leave that observation unchanged and changes to unselected statements keep the version usable. Changing a selected card’s reconciled entries, amount or date also invalidates the reviewed sources. A newly discovered posting can make a prior card close ineligible for a fresh capture. A new revision of the selected scenario or a selected investment statement requires a fresh review, even when the amount stays the same. Reordering the selected investment accounts preserves the version. Keep the customer's horizon and other request options with the preview. The version covers these household sources. To reproduce all original inputs, market observations and monthly rows return the saved receipt to `replay-forecast`.
 
 Run `python3 examples/accept_forecast.py ./planfi` from the source checkout or full archive. The example opens with $1,349.50 in cash and $651 in two brokerage accounts. A $40 expense increase requires the app to refresh before accepting $1,960.50. The original $2,000.50 projection still replays. [Runnable consumer](../examples/accept_forecast.py)
+
+### Carry recurring Budget bills into retirement
+
+With a development build, run `python3 examples/linked-budget-expenses.py ./planfi`. The script creates a temporary household with $12,000 at the January close. Three monthly $100 bills leave $11,700 in April. Changing the bill to $150 lowers the April close to $11,550. The earlier receipt still replays the $11,700 result.
+
+Set `budgetExpenseLinks` on an Invest plan when creating or editing the saved scenario. In Go, set `planning.Plan.BudgetExpenseLinks` and call `Household.Forecast` or `Household.ForecastWithAccounts`. Forecast month one is the named calendar month. A linked Budget close or selected brokerage statement must end immediately before it. A Budget opening must fall on its first day. For calendar-year retirement tax models, use January of their first modeled year.
+
+```json
+{"firstMonth":"2026-02","entries":[{"entryId":"dues","fromDate":"2026-02-01","throughDate":"2026-04-30"}]}
+```
+
+Choose existing recurring expenses by ID and inclusive posting dates. Selected amounts add to `desiredAnnualSpend` in their actual months. Enter only other spending in that manual amount. The forecast uses its usual retired spending share, portfolio draw policy and available recurring income. Working household members continue to use contributions after expenses. The annual spending indicator includes bills in the next twelve months from each row. Amounts follow the Budget schedule and any monthly overrides, including a zero-dollar override. Card-funded bills use the charge date for retirement spending. A matched bank debit replaces its scheduled occurrence. Card settlements, unmatched transactions and transfers do not add another bill. Overlapping selections for one ID are rejected.
+
+Run `ops forecast-with-accounts` with `{"scenario":"with-dues","months":3}` to see each contributing bill, source revision, dates and amounts in `budgetExpenseSchedule`. With live bills selected, account IDs are optional. Submit the returned `sourceVersion` as `expectedSourceVersion` on `saved-forecast-receipt` to detect changes before accepting the forecast. Missing or deleted sources require fixing the link. Receipts, extracted plans and forks freeze the resolved schedule. Use a saved household to calculate live links.

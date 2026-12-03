@@ -305,6 +305,9 @@ func (p parser) node(id int, v any, present bool, path string) (any, error) {
 			}
 		}
 		if id == schemas.Names["NetWorthInputSchema"] {
+			if err := validateBudgetExpenses(o, path); err != nil {
+				return nil, err
+			}
 			if rmd, ok := o["householdRmd"].(map[string]any); ok {
 				if err := validateHouseholdRMD(rmd, o, m["cash"], childPath(path, "householdRmd")); err != nil {
 					return nil, err
@@ -596,6 +599,9 @@ func validateSeniorFilers(policy, status any, year float64, path string) error {
 }
 
 func validateHouseholdRMD(rmd, plan map[string]any, rawCash any, path string) error {
+	if err := validateMarketplace(rmd, plan, path); err != nil {
+		return err
+	}
 	if err := validateMedicareSurcharges(rmd, path); err != nil {
 		return err
 	}

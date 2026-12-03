@@ -22,6 +22,7 @@ cli/ops_schema_test.go
 cli/run.go
 cli/scenarios_test.go
 cli/welcome.go
+cmd/planfi/marketplace_test.go
 cmd/planfi/VERSION
 cmd/planfi/accounts_test.go
 cmd/planfi/backup_test.go
@@ -82,6 +83,7 @@ docs/spending-funding.md
 docs/staggered-retirement.md
 docs/storage.md
 docs/walkthrough.md
+examples/marketplace-household.json
 examples/advanced-plan.json
 examples/care-and-debt.json
 examples/benchmarks/actual/envelopes.cjs
@@ -256,6 +258,7 @@ internal/projection/stock_returns.go
 internal/projection/year.go
 internal/rental/rental.go
 internal/rental/rental_test.go
+internal/specialist/marketplace.go
 internal/specialist/calculate.go
 internal/retirement/rmd.go
 internal/specialist/calculations_gen.go
@@ -299,6 +302,7 @@ internal/storage/scenario.go
 internal/storage/sql_records.go
 internal/storage/sqlite_disabled.go
 internal/storage/sqlite_enabled.go
+internal/validation/marketplace.go
 internal/validation/benefit_accounts.go
 internal/validation/workplace_state.go
 internal/validation/benefits.go
@@ -311,6 +315,7 @@ internal/validation/withdrawal_order.go
 internal/validation/medicare.go
 market.go
 mortgage.go
+planning/marketplace.go
 planning/budget_cash.go
 planning/cash_accounts.go
 planning/cash_accounts_test.go
@@ -346,6 +351,14 @@ planning/ofx.go
 planning/ofx_test.go
 planning/envelopes.go
 planning/posting_allocations.go
+planning/merchant_rules.go
+internal/budget/merchant_rules.go
+cmd/planfi/merchant_rules_test.go
+docs/merchant-rules.md
+examples/merchant-rule.json
+examples/merchant-first.json
+examples/merchant-next.json
+examples/benchmarks/actual/merchant-rules.cjs
 planning/statement.go
 planning/bank_reconciliation.go
 planning/bank_correction.go
@@ -389,3 +402,11 @@ planning/household_history_test.go
 internal/specialist/qualified_charity.go
 internal/validation/qualified_charity.go
 planning/qualified_charity.go
+examples/linked-budget-expenses.py
+internal/budget/expense_links.go
+internal/budget/expense_links_test.go
+internal/invest/expense_links.go
+internal/projection/budget_expenses.go
+internal/validation/budget_expenses.go
+planning/budget_expenses_test.go
+cli/linked_budget_expenses_test.go
