@@ -118,3 +118,4 @@ __pycache__/
 !/examples/benchmarks/actual/envelope-priorities-observed.json
 !/examples/native-currency-statement.json
 !/examples/benchmarks/gnucash/native-currency-observed.json
+!/examples/survivor-payoffs.json

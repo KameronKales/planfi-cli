@@ -1590,6 +1590,7 @@ type InsuranceNeedsEarners struct {
 	MortgagePayoffShare    *float64 `json:"mortgagePayoffShare,omitempty"`
 	ExistingCoverage       *USD     `json:"existingCoverage,omitempty"`
 	FinalExpenses          *USD     `json:"finalExpenses,omitempty"`
+	DebtPayoffs            []string `json:"debtPayoffs,omitzero"`
 }
 
 type KiddieTax struct {

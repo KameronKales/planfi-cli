@@ -681,3 +681,13 @@ with tempfile.TemporaryDirectory() as directory:
         assert cents == {"roof": observation["roofCents"], "insurance": observation["insuranceCents"]}
         assert peer["availableCents"] - 100 * as_decimal(quote["totalProposed"]) == observation["remainingCents"]
     print("PASS Actual Budget 26.12.0: native priority templates allocate $175 across two dated goals in either order")
+
+# DIME worksheet from Financial Talk Show: debt + income + mortgage + education,
+# minus existing cash resources and life cover. This checks the published
+# numbers and a separately chosen reserve without requiring a network service.
+with tempfile.TemporaryDirectory() as directory:
+    choices = runpy.run_path(str(examples / "run-survivor-payoffs.py"))["compare"](
+        binary, examples / "survivor-payoffs.json", Path(directory))
+    assert Decimal(choices["joint loan selected"]) == 25000 + 80000*10 + 250000 + 50000 - 100000 - 20000
+    assert Decimal(choices["all savings protected"]) - Decimal(choices["joint loan excluded"]) == 20000
+print("PASS published DIME coverage worksheet and separate survivor reserve elections")

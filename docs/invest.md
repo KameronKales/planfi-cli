@@ -890,3 +890,11 @@ jq '.plan' examples/workplace-roth-payouts.json | ./planfi --db workplace-exampl
 ### How much retirement spending keeps my cash reserve intact?
 
 Run a saved scenario at several annual spending levels with `ops compare-retirement-spending`. Choose a cash floor and a horizon in months. You can add your reconciled Budget spending as another alternative. Every alternative uses the same household assumptions. Inspect the first reserve breach and unpaid spending alongside the ending balance. A payment late in the forecast can restore cash after an earlier shortfall. [Worked example and typed request](operations.md#compare-retirement-spending)
+
+### How much additional life insurance would fund the survivor's plan?
+
+Run `planfi --json invest calculate insurance-needs examples/survivor-payoffs.json`. For each insured person, set `insuranceNeeds.earners[i].debtPayoffs` to the exact, unique names of outstanding nonmortgage balances in `debts` that the family wants to discharge on that person's death. The output includes the selected balances and their total alongside mortgage, education and final expenses. A debt can feature in separate estimates for different insured people. Confirm legal responsibility and coverage needs for your own household. [FTC guidance](https://consumer.ftc.gov/articles/debts-and-deceased-relatives)
+
+Omitting `insuranceNeeds.liquidAssets` uses opening cash plus stocks. Set it to an explicit USD amount of `"0.00"` to protect all savings. The calculator shares the selected household resources between earners in proportion to their salaries, or equally when total salary is zero. Each earner's estimate uses the profile at the same position in the plan.
+
+For $800,000 of income replacement, $250,000 of mortgage payoff, $50,000 of education and a selected $25,000 joint car payoff, subtract $100,000 of existing coverage and $20,000 of savings to get $1,005,000 in additional life insurance. Excluding the car gives $980,000. Protecting the savings as well gives $1,000,000. Run `python3 examples/run-survivor-payoffs.py ./planfi` to check the five elections. [Worked household](../examples/survivor-payoffs.json)
