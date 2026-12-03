@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/big"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -160,10 +161,11 @@ func reportingCurrency(r household.Reader) (string, error) {
 	return q.Currency, err
 }
 func validateExchangeRate(q StatementQuote) error {
-	for key, value := range map[string]string{"baseCurrency": q.BaseCurrency, "quoteCurrency": q.QuoteCurrency} {
-		if _, ok := nativeCurrencyPrecision(value); !ok {
-			return contractjson.At(key, errors.New("use a supported ISO currency"))
-		}
+	if _, ok := nativeCurrencyPrecision(q.BaseCurrency); !ok {
+		return contractjson.At("baseCurrency", errors.New("use a supported ISO currency"))
+	}
+	if _, ok := nativeCurrencyPrecision(q.QuoteCurrency); !ok {
+		return contractjson.At("quoteCurrency", errors.New("use a supported ISO currency"))
 	}
 	if q.BaseCurrency == q.QuoteCurrency {
 		return contractjson.At("quoteCurrency", errors.New("use two different currencies"))
@@ -174,8 +176,11 @@ func validateExchangeRate(q StatementQuote) error {
 	if !inventoryLabel(q.Source) {
 		return contractjson.At("source", errors.New("identify the rate provider or statement"))
 	}
-	rate, ok := new(big.Rat).SetString(q.Rate)
-	if !statementDecimal.MatchString(q.Rate) || !ok || rate.Sign() <= 0 {
+	if !statementDecimal.MatchString(q.Rate) {
+		return contractjson.At("rate", errors.New("supply a decimal with at most 20 integer and 12 fractional digits"))
+	}
+	rate, _ := new(big.Rat).SetString(q.Rate)
+	if rate.Sign() <= 0 {
 		return contractjson.At("rate", errors.New("supply a positive decimal rate with at most 12 fractional digits"))
 	}
 	return nil
@@ -212,62 +217,71 @@ func (h *Household) SaveExchangeRates(ctx context.Context, q SaveExchangeRatesRe
 	})
 }
 
-type currencyRates []StatementQuote
+type currencyPair [2]string
 
-func (rates currencyRates) sorted() currencyRates {
-	slices.SortFunc(rates, func(a, b StatementQuote) int {
-		if a.Date != b.Date {
-			return strings.Compare(b.Date, a.Date)
-		}
-		return strings.Compare(a.Source, b.Source)
-	})
-	return rates
+func currencyPairKey(a, b string) currencyPair {
+	if a > b {
+		a, b = b, a
+	}
+	return currencyPair{a, b}
 }
-func paired(q StatementQuote, from, to string) bool {
-	return q.BaseCurrency == from && q.QuoteCurrency == to || q.QuoteCurrency == from && q.BaseCurrency == to
+
+type currencyRates map[currencyPair][]StatementQuote
+
+func indexCurrencyRates(quotes []StatementQuote) currencyRates {
+	rates := make(currencyRates)
+	for _, q := range quotes {
+		pair := currencyPairKey(q.BaseCurrency, q.QuoteCurrency)
+		rates[pair] = append(rates[pair], q)
+	}
+	for _, pair := range rates {
+		slices.SortFunc(pair, func(a, b StatementQuote) int {
+			if a.Date != b.Date {
+				return strings.Compare(b.Date, a.Date)
+			}
+			return strings.Compare(a.Source, b.Source)
+		})
+	}
+	return rates
 }
 func rateFactor(q StatementQuote, from string) *big.Rat {
 	rate, _ := new(big.Rat).SetString(q.Rate)
-	if from != q.BaseCurrency {
+	if q.BaseCurrency != from {
 		return rate.Inv(rate)
 	}
 	return rate
 }
+func (rates currencyRates) eligible(a, b, date string) []StatementQuote {
+	pair := rates[currencyPairKey(a, b)]
+	i := sort.Search(len(pair), func(i int) bool { return pair[i].Date <= date })
+	return pair[i:]
+}
 
-// Prefer a direct observation, then two original EUR legs from one provider on one date.
+// Choose the newest eligible observation. A direct pair wins a same-date tie.
 func (rates currencyRates) path(from, to, date string) ([]StatementQuote, bool) {
 	if from == to {
 		return nil, true
 	}
-	for _, q := range rates {
-		if q.Date <= date && paired(q, from, to) {
-			return []StatementQuote{q}, true
+	direct := rates.eligible(from, to, date)
+	if from != "EUR" && to != "EUR" {
+		first, second := rates.eligible(from, "EUR", date), rates.eligible("EUR", to, date)
+		for i, j := 0, 0; i < len(first) && j < len(second); {
+			a, b := first[i], second[j]
+			if len(direct) > 0 && (a.Date <= direct[0].Date || b.Date <= direct[0].Date) {
+				break
+			}
+			switch {
+			case a.Date > b.Date || a.Date == b.Date && a.Source < b.Source:
+				i++
+			case b.Date > a.Date || b.Date == a.Date && b.Source < a.Source:
+				j++
+			default:
+				return []StatementQuote{a, b}, true
+			}
 		}
 	}
-	if from == "EUR" || to == "EUR" {
-		return nil, false
-	}
-	var first, second *StatementQuote
-	var prevDate, prevSource string
-	for i := range rates {
-		q := &rates[i]
-		if q.Date > date {
-			continue
-		}
-		if q.Date != prevDate || q.Source != prevSource {
-			first = nil
-			second = nil
-			prevDate, prevSource = q.Date, q.Source
-		}
-		if paired(*q, from, "EUR") {
-			first = q
-		}
-		if paired(*q, "EUR", to) {
-			second = q
-		}
-		if first != nil && second != nil {
-			return []StatementQuote{*first, *second}, true
-		}
+	if len(direct) > 0 {
+		return direct[:1], true
 	}
 	return nil, false
 }

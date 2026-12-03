@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -279,31 +280,53 @@ func (b *currencyReportBuilder) existingBudget(ctx context.Context, p budget.Pla
 			}
 		}
 	}
-	for id := range destinations {
-		m, date, err := registerBalance(p, id, asOf)
-		if err != nil {
-			return err
-		}
-		if err = b.addAccount("bank-register", id, date, m); err != nil {
-			return err
-		}
-	}
-	// The general USD opening is an aggregate. Never add it to individual bank asset balances.
-	hasDeposit := false
+	// If an imported deposit account lacks its own opening, use a known household USD opening
+	// and all subsequent posted deposit activity for one combined cash balance.
 	cards := map[string]bool{}
 	for _, r := range p.BankPostings {
 		if r.CreditCard {
 			cards[r.Destination] = true
 		}
 	}
+	type bankValue struct {
+		m    *CurrencyAmount
+		date string
+	}
+	balances := map[string]bankValue{}
+	missingDeposit := false
+	hasDeposit := false
 	for id := range destinations {
+		m, date, err := registerBalance(p, id, asOf)
+		if err != nil {
+			return err
+		}
+		balances[id] = bankValue{m, date}
 		if !cards[id] {
 			hasDeposit = true
-			break
+			missingDeposit = missingDeposit || m == nil
 		}
 	}
-	if !hasDeposit && p.Balance != nil && p.Balance.Date <= asOf {
-		m := currencyAmount("USD", p.Balance.Cents)
+	useOpening := p.Balance != nil && p.Balance.Date <= asOf && (!hasDeposit || missingDeposit)
+	for id, v := range balances {
+		if useOpening && !cards[id] {
+			continue
+		}
+		if err := b.addAccount("bank-register", id, v.date, v.m); err != nil {
+			return err
+		}
+	}
+	if useOpening {
+		n := p.Balance.Cents
+		var err error
+		for _, r := range p.BankPostings {
+			if !r.Deleted && !r.CreditCard && r.Date >= p.Balance.Date && r.Date <= asOf {
+				n, err = checkedCurrencySum(n, r.Cents)
+				if err != nil {
+					return err
+				}
+			}
+		}
+		m := currencyAmount("USD", n)
 		if err := b.addAccount("budget-opening", "household-cash", p.Balance.Date, &m); err != nil {
 			return err
 		}
@@ -351,14 +374,18 @@ func (b *currencyReportBuilder) investments(tx household.Reader) error {
 			n := currencyAmount("USD", v.Cents())
 			m = &n
 		}
-		if d.NativeStatement != nil && d.NativeStatement.Quote != nil && m != nil && b.result.Currency == "USD" {
-			// The account's original statement quote is an explicit fallback only when no household rate is available.
-			if _, ok := b.rates.path(m.Currency, "USD", b.result.AsOf); !ok {
+		if d.NativeStatement != nil && d.NativeStatement.Quote != nil {
+			// A custodian quote is evidence for this account only. Respect a saved provider
+			// observation for the same source, date and pair if one already exists.
+			q := *d.NativeStatement.Quote
+			k := currencyPairKey(q.BaseCurrency, q.QuoteCurrency)
+			if !slices.ContainsFunc(b.rates[k], func(r StatementQuote) bool { return r.Date == q.Date && r.Source == q.Source }) {
+				local := maps.Clone(b.rates)
+				pair := append(slices.Clone(local[k]), q)
+				local[k] = indexCurrencyRates(pair)[k]
 				original := b.rates
-				b.rates = currencyRates{*d.NativeStatement.Quote}
-				err = b.addAccount("invest", d.Account.ID, d.Account.AsOf, m)
-				b.rates = original
-				return err
+				b.rates = local
+				defer func() { b.rates = original }()
 			}
 		}
 		return b.addAccount("invest", d.Account.ID, d.Account.AsOf, m)
@@ -501,7 +528,7 @@ func (h *Household) HouseholdCurrencyReport(ctx context.Context, q HouseholdCurr
 		if err != nil {
 			return empty, err
 		}
-		b := currencyReportBuilder{result: HouseholdCurrencyReport{AsOf: q.AsOf, Currency: c, Accounts: []CurrencyAccountValue{}, Categories: []CurrencyCategory{}, Postings: []CurrencySpendingLine{}}, rates: currencyRates(quotes).sorted(), targets: map[string]CurrencyAmount{}}
+		b := currencyReportBuilder{result: HouseholdCurrencyReport{AsOf: q.AsOf, Currency: c, Accounts: []CurrencyAccountValue{}, Categories: []CurrencyCategory{}, Postings: []CurrencySpendingLine{}}, rates: indexCurrencyRates(quotes), targets: map[string]CurrencyAmount{}}
 		for _, t := range p.SpendingTargets {
 			if t.Month == q.AsOf[:7] {
 				b.targets[t.Category] = currencyAmount("USD", t.Cents)

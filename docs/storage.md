@@ -98,6 +98,8 @@ Verification opens the specified file read-only and checks its PlanFi identity, 
 
 The binary applies ordered SQL migrations in a transaction and records the current version in SQLite’s `user_version`. It checks the PlanFi application ID and recognizes the previous unversioned Budget schema. The migration preserves Budget revision IDs and history cursors.
 
+Schema version 9 adds the household reporting currency, dated exchange rates, native register records and category targets. Data copy, verification and backup retain those records. Existing USD amounts keep their original units. [Household currency guide](household-currency.md)
+
 | Data | Representation |
 | --- | --- |
 | Budget | Existing `plan` records and `plan_history` audit trail, with currency in integer USD cents |

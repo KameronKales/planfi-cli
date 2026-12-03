@@ -1,0 +1,25 @@
+{
+  "rates": [
+    {
+      "baseCurrency": "EUR",
+      "quoteCurrency": "GBP",
+      "rate": "0.80",
+      "date": "2026-01-10",
+      "source": "Synthetic household rates"
+    },
+    {
+      "baseCurrency": "EUR",
+      "quoteCurrency": "GBP",
+      "rate": "0.90",
+      "date": "2026-01-31",
+      "source": "Synthetic household rates"
+    },
+    {
+      "baseCurrency": "EUR",
+      "quoteCurrency": "USD",
+      "rate": "1.20",
+      "date": "2026-01-31",
+      "source": "Synthetic household rates"
+    }
+  ]
+}
