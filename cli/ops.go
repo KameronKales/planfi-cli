@@ -77,6 +77,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   loan-register  Inspect dated payments, outstanding principal and cash less this loan.
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
   investable-surplus    Quote brokerage cash after household reserves, or find a target date from one funding account.
+  quote-envelope-priorities Split assignable cash across dated targets in household priority order.
   quote-envelope-target   Plan monthly assignments to reach a category balance before its due date.
   save-category-spending-target  Set or clear a monthly category spending target.
   category-spending-plan  Compare the target to posted spending and funded cash.
@@ -404,6 +405,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.AttributeBankPosting(ctx, q) })
+	case "quote-envelope-priorities":
+		var q planning.EnvelopePrioritiesRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.QuoteEnvelopePriorities(ctx, q) })
 	case "quote-envelope-target":
 		var q planning.EnvelopeTargetRequest
 		if err := contractjson.Object(raw, &q); err != nil {

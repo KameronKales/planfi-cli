@@ -592,3 +592,17 @@ For a saved scenario named `retired`, save the following as `choices.json` and r
 The comparison checks opening cash at month zero and each monthly closing balance. The highest feasible choice must fund required spending and care while keeping cash at or above your floor. Each row shows the earliest month with the lowest cash, the first breach when present, unmet spending and terminal balances. Loan arrears, unpaid federal income or move tax, and unpaid Medicare or Marketplace premiums can also disqualify an amount, even if a later payment cures the liability. For a plan with a dynamic spending strategy, the operation substitutes the fixed annual amount on each temporary projection and returns the saved settings in `overriddenSpendingStrategy`. The saved plan keeps its strategy. Choose a horizon that includes at least one month with a positive retired spending share. The result reports the number of those months in `retirementSpendingMonths`. An amount between the tested choices may also work. These are deterministic monthly results under your saved assumptions. Intramonth balances and probabilities of success require separate analysis.
 
 In the two-year example, the household starts with $16,000, earns zero and wants $4,000 available throughout. Reconciled groceries imply $6,300 per year. Spending $6,000 instead keeps exactly $4,000 when everything starts in cash. Putting $1,000 in a qualified Roth account that pays in month 24 leaves exactly the same ending cash but just $3,500 in month 23. Of the tested choices, $5,700 protects the reserve in that scenario. Run `python3 examples/run-retirement-spending-choices.py ./planfi` with a build that lists this operation. [Example program](../examples/run-retirement-spending-choices.py) · [Synthetic statement and assumptions](../examples/retirement-spending-baseline.json)
+
+### Split available cash across dated targets
+
+On a current source build, use `ops quote-envelope-priorities` or `Household.QuoteEnvelopePriorities`. Supply the review date and an ordered `targets` array. Each target contains a distinct category, its desired balance and an exclusive due date. Put the category you want to fund first at the start of the array.
+
+The [example input](../examples/prioritized-envelope-targets.json) leaves $175 unassigned after setting money aside for rent and roof repairs. The household needs $120 for insurance now and a $266.67 roof installment. Insurance first proposes $120 for insurance and $55 for the roof. Roof first proposes $175 for the roof. Run both orders against a disposable household:
+
+```sh
+python3 examples/run-prioritized-envelope-targets.py ./planfi
+```
+
+Read each item's `requiredNow`, `proposed` and `shortfall` as this review's installment, affordable assignment and unfunded installment. `funded` is today's category balance. `committedNet` counts existing future assignments into and out of that category strictly before the deadline. The quote respects other existing assignments and the cash reserved for credit card payments. An overdue target reports `deadline_reached` if it still needs funding. Its installment is zero because the funding window has closed.
+
+The quote leaves the Budget ledger untouched. To accept it, post each positive proposal in the returned order using `move-category-funds` with an individual retry-safe move ID. Recheck the ledger if another transaction or assignment intervenes. A new quote uses the balances and commitments recorded at that time.
