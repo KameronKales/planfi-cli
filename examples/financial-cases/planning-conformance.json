@@ -207,6 +207,110 @@
       ]
     },
     {
+      "id": "ecb-reference-report",
+      "kind": "household_policy",
+      "edition": "EUR-reference-2026-01",
+      "scope": "Household reporting currency, foreign investment balances on dated closes",
+      "authority": [
+        "European Central Bank, euro foreign exchange reference rates in currency units per euro. https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
+        "Household instruction: use the two supplied fictional January 2026 publications for GBP reporting."
+      ],
+      "assumptions": "One USD 120 account with no flows, GBP reporting, synthetic original-format ECB publications. No fees.",
+      "units": "Native major units per EUR, final GBP to two decimals.",
+      "derivation": "120 / 1.20 = 100 EUR. At 0.80 GBP/EUR this is GBP 80.00. At 0.75 it is GBP 75.00. Saturday retains Friday’s published rate.",
+      "command": [
+        "ops",
+        "household-currency-report"
+      ],
+      "input": {
+        "asOf": "2026-01-08"
+      },
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "GBP"
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "dollar-brokerage",
+              "name": "Dollar brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "command": [
+            "data",
+            "exchange-rates",
+            "-file",
+            "-",
+            "-currencies",
+            "USD,GBP",
+            "-from",
+            "2026-01-08",
+            "-through",
+            "2026-01-09"
+          ],
+          "stdin": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Fictional observations for the PlanFi household example. -->\n<gesmes:Envelope xmlns:gesmes=\"http://www.gesmes.org/xml/2002-08-01\" xmlns=\"http://www.ecb.int/vocabulary/2002-08-01/eurofxref\">\n  <gesmes:subject>Reference rates</gesmes:subject>\n  <gesmes:Sender><gesmes:name>European Central Bank</gesmes:name></gesmes:Sender>\n  <Cube>\n    <Cube time=\"2026-01-09\"><Cube currency=\"USD\" rate=\"1.20\"/><Cube currency=\"GBP\" rate=\"0.75\"/></Cube>\n    <Cube time=\"2026-01-08\"><Cube currency=\"USD\" rate=\"1.20\"/><Cube currency=\"GBP\" rate=\"0.80\"/></Cube>\n  </Cube>\n</gesmes:Envelope>\n"
+        }
+      ],
+      "cases": [
+        {
+          "id": "first-close",
+          "changes": {},
+          "expected": {
+            "/netWorth/status": "known",
+            "/netWorth/value": {
+              "currency": "GBP",
+              "amount": "80.00"
+            }
+          }
+        },
+        {
+          "id": "second-close",
+          "changes": {
+            "/asOf": "2026-01-09"
+          },
+          "expected": {
+            "/netWorth/status": "known",
+            "/netWorth/value": {
+              "currency": "GBP",
+              "amount": "75.00"
+            }
+          }
+        },
+        {
+          "id": "weekend",
+          "changes": {
+            "/asOf": "2026-01-10"
+          },
+          "expected": {
+            "/netWorth/status": "known",
+            "/netWorth/value": {
+              "currency": "GBP",
+              "amount": "75.00"
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "reimbursable-checking-expense",
       "kind": "household_policy",
       "edition": "2026-01 through 2026-03 synthetic checking transactions",

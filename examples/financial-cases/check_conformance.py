@@ -42,9 +42,9 @@ def differences(path, expected, actual):
         yield f"{path}: expected {expected!r}, got {actual!r}"
 
 
-def run_request(binary, work, command, request):
+def run_request(binary, work, command, request=None, *, stdin=None):
     proc = subprocess.run([binary, "--db", str(work / "case.sqlite"), "--json", *command],
-                          input=json.dumps(request), capture_output=True, text=True, cwd=work, timeout=30)
+                          input=stdin if stdin is not None else json.dumps(request), capture_output=True, text=True, cwd=work, timeout=30)
     reply = json.loads(proc.stdout)
     if proc.returncode or reply.get("apiVersion") != 1 or reply.get("ok") is not True:
         raise ValueError(f"{' '.join(command)} exit {proc.returncode}: {reply.get('error', proc.stderr)}")
@@ -66,6 +66,9 @@ def check(binary, work, group, case):
         parent[key] = new
     previous = None
     for step in group.get("setup", []):
+        if "stdin" in step:
+            previous = run_request(binary, work, step["command"], stdin=step["stdin"])
+            continue
         step_request = copy.deepcopy(step["input"])
         for field, pointer in step.get("fromPrevious", {}).items():
             step_request[field] = lookup(previous, keys(pointer))
