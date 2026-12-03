@@ -66,7 +66,7 @@ func (r bankTransaction) matchesPostingKind(old budget.BankPosting) bool {
 		csvKind, ofxKind = old.BankKind, r.kind
 	}
 	// An issuer's PAYMENT credit can match only a confirmed card payment, never a refund.
-	return csvKind == "DEBIT" && ofxKind == "POS" || csvKind == "CREDIT" && ofxKind == "PAYMENT" && old.CardPayment
+	return csvKind == "DEBIT" && (ofxKind == "POS" || cardFinanceCharge(ofxKind)) || csvKind == "CREDIT" && ofxKind == "PAYMENT" && old.CardPayment
 }
 
 func (q BankStatementRequest) parse() (depositStatement, error) {

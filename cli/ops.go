@@ -75,6 +75,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   category-spending   Inspect gross bank purchases, refunds and net spending by category.
   bank-transfers     List paired and pending transfers between owned deposit accounts.
   preview-bank-statement  Review bank and credit-card postings in OFX/QFX or mapped CSV, schedule matches and bank corrections.
+                          Issuer OFX accepts negative posted INT, FEE and SRVCHG charges.
                           Choose csvMapping.accountType=credit-card for an issuer CSV. Omit for deposits.
                           For CSV, map dates, payees and signed or debit/credit amounts. Supply a referenceColumn or use
                           referencePolicy review_missing and return reviewed csvReferences from preview.

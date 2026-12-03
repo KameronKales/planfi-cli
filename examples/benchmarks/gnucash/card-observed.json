@@ -3,12 +3,21 @@
     "cash": "920.00",
     "card": "-20.00",
     "groceries": "100.00",
+    "card-charges": "0.00",
     "netAssets": "900.00"
   },
   "card-register-60": {
     "cash": "940.00",
     "card": "-40.00",
     "groceries": "100.00",
+    "card-charges": "0.00",
     "netAssets": "900.00"
+  },
+  "card-finance-charges": {
+    "cash": "920.00",
+    "card": "-38.09",
+    "groceries": "100.00",
+    "card-charges": "18.09",
+    "netAssets": "881.91"
   }
 }

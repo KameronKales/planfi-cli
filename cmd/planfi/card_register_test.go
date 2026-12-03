@@ -249,3 +249,117 @@ func TestUnfundedCardSpendingAndLateRefund(t *testing.T) {
 	verify("2024-01-31", 2000, -5000, 95000, 90000)
 	verify("2024-02-29", 0, -2000, 94000, 92000)
 }
+
+func TestIssuerFinanceChargesAndSettlement(t *testing.T) {
+	for _, payment := range []string{"80", "60"} {
+		ctx := t.Context()
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := bankFixture[cardRegisterFixture](t, "card-finance-charges")
+		if payment == "60" {
+			other := bankFixture[cardRegisterFixture](t, "card-register-60")
+			q.Checking = other.Checking
+			q.Card.Statement = strings.ReplaceAll(strings.ReplaceAll(q.Card.Statement, ">80.00<", ">60.00<"), ">-38.09<", ">-58.09<")
+		}
+		if _, err = h.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(100000), ""); err != nil {
+			t.Fatal(err)
+		}
+		poison := q.Card
+		poison.Statement = strings.Replace(poison.Statement, ">-1.25<", ">1.25<", 1)
+		if _, err = h.ImportBankStatement(ctx, poison); err == nil {
+			t.Fatal("positive issuer charge imported")
+		}
+		r, err := h.PreviewBankStatement(ctx, q.Card)
+		if err != nil || !r.Ready || len(r.Rows) != 6 || r.Rows[0].Status != "new" {
+			t.Fatal(r, err)
+		}
+		if _, err = h.ImportBankStatement(ctx, q.Card); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = h.ImportBankStatement(ctx, q.Checking); err != nil {
+			t.Fatal(err)
+		}
+		spend, err := h.CategorySpending(ctx, planning.CategorySpendingRequest{Month: "2024-01"})
+		if err != nil || spend.Net.Cents() != 11809 || len(spend.Categories) != 2 || spend.Categories[0].Category != "card-charges" || spend.Categories[0].Net.Cents() != 1809 {
+			t.Fatal(spend, err)
+		}
+		for _, close := range []planning.BankReconciliationRequest{q.Reconciliation.Card, q.Reconciliation.Checking} {
+			if _, err = h.FinishBankReconciliation(ctx, close); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cash, owed := int64(92000), int64(3809)
+		if payment == "60" {
+			cash, owed = 94000, 5809
+		}
+		// The debt selection requires a named liability in the scenario. Its own opening amounts and other assets are immaterial here.
+		pl := testPlan()
+		pl.Debts = []planning.Debt{{Name: "visa", MinPayment: planning.USDFromCents(100)}}
+		if err = h.CreateScenario(ctx, "linked", pl); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "linked", Month: "2024-01", Action: planning.LinkBudgetCash, Revision: 1}); err != nil {
+			t.Fatal(err)
+		}
+		f, err := h.ForecastWithAccounts(ctx, planning.InventoryForecastRequest{Scenario: "linked", Months: 1, CardLiabilities: []planning.CardLiabilitySelection{{Destination: "visa", Date: "2024-01-31"}}})
+		if err != nil || f.Rows[0].Cash.Cents() != cash || f.Rows[0].DebtBalance.Cents() != owed {
+			t.Fatal(f, err)
+		}
+		h.Close()
+	}
+}
+
+func TestIssuerChargeNativeTypeSurvivesCSVReplay(t *testing.T) {
+	csv := bankFixture[cardRegisterFixture](t, "card-register-csv").Card
+	native := bankFixture[cardRegisterFixture](t, "card-finance-charges").Card
+	csv.Statement += "2024-01-15,Issuer interest,-12.34,I1\r\n2024-01-15,Annual fee,-4.50,F1\r\n2024-01-15,Service charge,-1.25,S1\r\n"
+	csv.Allocations = native.Allocations
+	for _, pair := range [][2]planning.BankStatementRequest{{csv, native}, {native, csv}} {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = h.ImportBankStatement(t.Context(), pair[0]); err != nil {
+			t.Fatal(err)
+		}
+		result, err := h.ImportBankStatement(t.Context(), pair[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range result.Rows {
+			if row.Status != "duplicate" {
+				t.Fatal(result)
+			}
+		}
+		changed := native
+		changed.Statement = strings.Replace(changed.Statement, "<TRNTYPE>INT<", "<TRNTYPE>FEE<", 1)
+		r, err := h.PreviewBankStatement(t.Context(), changed)
+		if err != nil || r.Ready || r.Rows[3].Status != "conflict" {
+			t.Fatal(r, err)
+		}
+		h.Close()
+	}
+}
+
+func TestIssuerCostsRequireNegativeCardAmount(t *testing.T) {
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	q := bankFixture[cardRegisterFixture](t, "card-register")
+	for _, kind := range []string{"INT", "FEE", "SRVCHG"} {
+		deposit := q.Checking
+		deposit.Statement = strings.Replace(deposit.Statement, "<TRNTYPE>DEBIT<", "<TRNTYPE>"+kind+"<", 1)
+		if _, err = h.PreviewBankStatement(t.Context(), deposit); err == nil {
+			t.Fatal("issuer-only type accepted in deposit account", kind)
+		}
+		issuer := q.Card
+		issuer.Statement = strings.Replace(issuer.Statement, "<TRNTYPE>CREDIT<", "<TRNTYPE>"+kind+"<", 1)
+		if _, err = h.PreviewBankStatement(t.Context(), issuer); err == nil {
+			t.Fatal("positive card charge accepted", kind)
+		}
+	}
+}

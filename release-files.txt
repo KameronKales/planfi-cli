@@ -430,6 +430,7 @@ docs/card-register.md
 examples/card-register.json
 examples/card-register-60.json
 examples/card-register-csv.json
+examples/card-finance-charges.json
 examples/benchmarks/actual/card-csv.cjs
 examples/benchmarks/actual/card-csv-observed.json
 cmd/planfi/card_register_test.go

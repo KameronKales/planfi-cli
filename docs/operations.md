@@ -435,7 +435,7 @@ Envelope reports use closing cash from the household Budget calendar, starting a
 
 ### Credit-card statement register
 
-The development build accepts an owned USD card in the existing statement and reconciliation operations. Use explicit `cardPayment` transfer selections on both sides. With dated Budget cash, `forecast-with-accounts` and `saved-forecast-receipt` accept `cardLiabilities` alongside investment account IDs. Each selection supplies the card destination and reconciled statement date. [Inputs and worked examples](card-register.md)
+The development build accepts an owned USD card in the existing statement and reconciliation operations, including native posted OFX interest (INT), fees (FEE) and service charges (SRVCHG) with negative amounts. Use explicit `cardPayment` transfer selections on both sides. With dated Budget cash, `forecast-with-accounts` and `saved-forecast-receipt` accept `cardLiabilities` alongside investment account IDs. Each selection supplies the card destination and reconciled statement date. [Inputs and worked examples](card-register.md)
 
 ## Accept a combined forecast after reviewing its sources
 
