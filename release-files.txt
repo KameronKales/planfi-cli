@@ -528,3 +528,7 @@ internal/validation/spousal_hsa.go
 cmd/planfi/spousal_hsa_test.go
 examples/run-spousal-hsa.py
 examples/spousal-hsa.json
+planning/brokerage_transfer.go
+examples/brokerage-lot-transfer.py
+examples/benchmarks/gnucash/lot-transfer.py
+examples/benchmarks/gnucash/lot-transfer-observed.json

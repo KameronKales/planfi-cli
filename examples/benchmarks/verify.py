@@ -179,6 +179,36 @@ with tempfile.TemporaryDirectory() as directory:
             assert actual["netAssets"]["value"] == usd(observed["netAssets"])
     print("PASS GnuCash 5.10: mortgage principal, interest and two escrow deposits before/after a tax payment")
 
+    transfer_peer = json.loads((here / "gnucash/lot-transfer-observed.json").read_text())
+    for key, shares, basis, part, price in [
+        ("whole", 10, "300.00", 4, "50.00"),
+        ("fractional", 3.333333, "101.01", 1.111111, "60.00"),
+        ("residual", 3, "100.00", 1, "50.00"),
+    ]:
+        peer = transfer_peer[key]
+        db = "in-kind-" + key + ".sqlite"
+        holding = {"name": "Synthetic", "symbol": "SYN", "assetClass": "us_equity",
+                   "value": usd(peer["totalMarketValue"]), "costBasis": usd(basis),
+                   "lot": {"id": "original", "acquired": "2020-01-01", "shares": shares}}
+        for name, positions, balance in [("from", [holding], peer["totalMarketValue"]), ("to", [], "0.00")]:
+            run("save-investment-account", {"account": {"id": name, "name": name, "institution": name,
+                "owners": ["Avery"], "kind": "brokerage", "asOf": "2026-01-01",
+                "balance": {"status": "known", "value": usd(balance)}, "holdings": positions}}, db)
+        moved = run("transfer-brokerage-lot", {"id": "movement", "date": "2026-01-02",
+            "fromAccount": "from", "toAccount": "to", "fromRevision": 1, "toRevision": 1,
+            "lotId": "original", "shares": part, "price": usd(price)}, db)
+        for endpoint in ["from", "to"]:
+            account = moved[endpoint + "Account"]["account"]
+            position, = (item for item in account["holdings"] if item.get("symbol") == "SYN")
+            assert Decimal(str(position["lot"]["shares"])) == Decimal(peer[endpoint]["quantity"])
+            assert position["costBasis"] == usd(peer[endpoint]["basis"])
+            assert position["value"] == account["balance"]["value"] == usd(peer[endpoint]["marketValue"])
+            assert sum(Decimal(item["value"]["amount"]) for item in account["holdings"]
+                       if item.get("assetClass") == "cash") == Decimal(peer["cash"])
+            assert position["lot"]["acquired"] == "2020-01-01"
+        assert peer["realizedGains"] == "0.00" and "execution" not in moved["fromAccount"]
+    print("PASS GnuCash 5.10: in-kind whole and fractional quantities, basis, unchanged cash and market value")
+
     loan_example = runpy.run_path(str(examples / "loan-register.py"))["example"]
     for peer in json.loads((here / "gnucash/lender-observed.json").read_text()):
         register = loan_example(binary, Path(directory), peer["principal"])

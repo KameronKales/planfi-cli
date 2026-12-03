@@ -777,3 +777,27 @@ This setting gives settled USD cash its own effective annual return, net of fees
 Under `rows`, `brokerageCash` is already included in net worth and available inside the taxable portfolio. `cash` still shows the scenario’s own or linked Budget cash. The forecast invests net additions and uses settled cash for net portfolio outflows before selling invested assets. Holdings drift between dates. Set the cash return explicitly and use the account’s same-close statement when linking checking. To capture the calculation, pass the same policy and the preview’s `sourceVersion` as `expectedSourceVersion` to `ops saved-forecast-receipt`.
 
 At 0% brokerage cash and 10% equity growth, $4,000 cash plus $6,000 equity reaches $10,600 in one year and $11,260 in two. A separate $1,700 checking balance brings the first year's household total to $12,300. Run `python3 examples/brokerage-cash-allocation.py ./planfi` to compare an all-cash, mixed, all-stock and balance-only account. For a standalone plan the equivalent `stocks.settledCash` object sets `openingBalance` and `annualReturn`. That opening amount is part of `stocks.initialValue`.
+
+## Move shares between your taxable brokerages
+
+Use `planfi invest accounts transfer REQUEST.json` or `planfi --json ops transfer-brokerage-lot REQUEST.json` when a broker delivers actual shares to another custodian for the same beneficial owners. Enter the two latest account revisions, a stable movement ID and the specific lot leaving the first broker.
+
+```json
+{
+  "id": "move-four",
+  "date": "2026-03-02",
+  "fromAccount": "cedar",
+  "toAccount": "alder",
+  "fromRevision": 1,
+  "toRevision": 1,
+  "lotId": "original",
+  "shares": 4,
+  "price": {"currency": "USD", "amount": "50.00"}
+}
+```
+
+Ten shares originally bought for $300 and worth $500 now become six shares at Cedar with $180 basis and four at Alder with $120 original basis. Both accounts retain the original acquisition date. The receipt’s `movement.destinationLotId` identifies the new lot at Alder, even if Alder already uses the source lot’s identifier. The accounts move together and an identical retry returns both original revisions. The household receives no cash or realized gain. Selling all four for $220 later recognizes a $100 gain, subject to the original holding period.
+
+Provide a known, fully itemized source and destination or an observed empty destination. The transfer-date price marks the source lot, while unrelated securities keep their carrying values. Up to six decimal places of shares are supported. Allocate basis to the nearest cent, leaving residual basis and market value at the source. An unchanged unit price on a later transfer preserves previously apportioned cents. The example assumes the actual delivery of shares, without cash in lieu, fees, gifts, retirement rollovers or ownership changes.
+
+After reconciling both custodians’ closing statements, `ops portfolio-performance` shows one `in-kind` flow for the transfer value. For the $200 move, the accounts record −$200 and +$200, and the household records $0 external flow. `ops investment-valuations` preserves each account’s earlier observations. Run `python3 examples/brokerage-lot-transfer.py ./planfi` for the complete transfer, observed closes and subsequent sale. [Portfolio Performance securities transfer](https://help.portfolio-performance.info/en/reference/transaction/transfer/) · [Broker transfer statements](https://www.law.cornell.edu/cfr/text/26/1.6045A-1)

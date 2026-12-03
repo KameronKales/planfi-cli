@@ -43,6 +43,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   post-brokerage-split        Apply a forward or reverse split to all lots of one brokerage security.
   post-brokerage-interest     Credit ordinary bank-sweep interest to settled brokerage cash.
   post-brokerage-dividend     Post a cash dividend and optional linked reinvestment.
+  transfer-brokerage-lot       Move shares and original basis between same-owner taxable brokerages.
   post-brokerage-trade        Record one executed taxable brokerage purchase or specific-lot sale.
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
   portfolio-performance       Measure gain, cumulative time-weighted and annualized personal returns from statements and flows.
@@ -253,6 +254,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.InvestmentValuations(ctx, q.Account) })
+	case "transfer-brokerage-lot":
+		var q planning.BrokerageLotTransferRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.TransferBrokerageLot(ctx, q) })
 	case "post-brokerage-trade":
 		var q planning.PostBrokerageTradeRequest
 		if err := contractjson.Object(raw, &q); err != nil {
