@@ -175,6 +175,31 @@ func TestInheritedBrokerageLotAcrossStores(t *testing.T) {
 			if err != nil || latest.Account.Holdings[1].Term != "long" {
 				t.Fatal(latest, err)
 			}
+			receiving := planning.InvestmentAccount{ID: "second", Name: "Second taxable custodian", Owners: account.Owners, Kind: "brokerage", Institution: "Other", AsOf: "2026-02-28", Balance: planning.KnownBalance(usd(0))}
+			to, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: receiving})
+			if err != nil {
+				t.Fatal(err)
+			}
+			transfer := planning.BrokerageLotTransferRequest{ID: "delivery", Date: "2026-03-01", FromAccount: account.ID, ToAccount: receiving.ID, FromRevision: latest.Revision, ToRevision: to.Revision, LotID: "estate", Shares: planning.WholeShares(2), Price: usd(1500)}
+			moved, err := h.TransferBrokerageLot(ctx, transfer)
+			if err != nil || moved.Movement.AcquisitionType != planning.BrokerageInherited || moved.Movement.AllocatedBasis.Cents() != 3335 {
+				t.Fatal(moved, err)
+			}
+			for _, id := range []string{account.ID, receiving.ID} {
+				mark, err := h.InvestmentAccount(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				lot := mark.Account.Holdings[1]
+				if lot.Lot.AcquisitionType != planning.BrokerageInherited || lot.Lot.Acquired != "2026-02-01" || lot.Term != "long" || lot.Lot.Shares != 2 {
+					t.Fatal(lot)
+				}
+				sale := planning.PostBrokerageTradeRequest{Account: id, Revision: mark.Revision, Trade: planning.BrokerageTrade{ID: "liquidate", Date: "2026-03-02", Side: "sell", LotID: lot.Lot.ID, Symbol: "EX", Shares: 2, Price: usd(1700)}}
+				receipt, err := h.PostBrokerageTrade(ctx, sale)
+				if err != nil || receipt.Execution.Term != "long" || receipt.Execution.AcquisitionType != planning.BrokerageInherited || receipt.Execution.RealizedGain.Cents() != 65 {
+					t.Fatal(receipt, err)
+				}
+			}
 			changed.AcquisitionType = "gift"
 			bad := account
 			bad.ID = "bad"

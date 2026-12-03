@@ -34,6 +34,7 @@ type BrokerageLotMovement struct {
 	DestinationLotID string                      `json:"destinationLotId"`
 	Symbol           string                      `json:"symbol"`
 	Acquired         string                      `json:"acquired"`
+	AcquisitionType  BrokerageAcquisitionType    `json:"acquisitionType,omitempty"`
 	TransferValue    USD                         `json:"transferValue"`
 	AllocatedBasis   USD                         `json:"allocatedBasis"`
 }
@@ -239,10 +240,12 @@ func moveBrokerageLot(q BrokerageLotTransferRequest, from, to InvestmentAccountD
 		}
 	}
 	basis := soldBasis(*holding.CostBasis, q.Shares, full)
-	movement := BrokerageLotMovement{Transfer: q, DestinationLotID: q.ID, Symbol: holding.Symbol, Acquired: holding.Lot.Acquired, TransferValue: value, AllocatedBasis: basis}
+	movement := BrokerageLotMovement{Transfer: q, DestinationLotID: q.ID, Symbol: holding.Symbol, Acquired: holding.Lot.Acquired, AcquisitionType: holding.Lot.AcquisitionType, TransferValue: value, AllocatedBasis: basis}
 	destination := holding
-	destination.Lot = &BrokerageLot{ID: q.ID, Acquired: holding.Lot.Acquired}
-	destination.Lot.SetQuantity(q.Shares)
+	delivered := *holding.Lot
+	delivered.ID = q.ID
+	delivered.SetQuantity(q.Shares)
+	destination.Lot = &delivered
 	destination.CostBasis = &basis
 	destination.Value = value
 	b.Holdings = slices.Clone(b.Holdings)
@@ -256,8 +259,9 @@ func moveBrokerageLot(q BrokerageLotTransferRequest, from, to InvestmentAccountD
 		a.Holdings = slices.Delete(a.Holdings, i, i+1)
 	} else {
 		h := &a.Holdings[i]
-		h.Lot = &BrokerageLot{ID: q.LotID, Acquired: movement.Acquired}
-		h.Lot.SetQuantity(full.remaining(q.Shares))
+		remainder := *holding.Lot
+		remainder.SetQuantity(full.remaining(q.Shares))
+		h.Lot = &remainder
 		h.CostBasis = new(USDFromCents(holding.CostBasis.cents - basis.cents))
 		h.Value = USDFromCents(fullValue.cents - value.cents)
 	}
