@@ -249,3 +249,61 @@ func TestRothAnnualOrderForecastAndReceipt(t *testing.T) {
 		t.Fatalf("intervening traditional spending: %v", err)
 	}
 }
+
+func TestRothAnnualSummaryAndFirstHomeCarry(t *testing.T) {
+	data, err := os.ReadFile("../../examples/roth-annual-order.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req struct{ Plan planning.Plan }
+	if err = json.Unmarshal(data, &req); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(req.Plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := operationResult(t, isolatedCLI(t), string(body), "invest", "forecast", "-")
+	var report struct {
+		Data struct {
+			Summary []struct {
+				Draws []struct {
+					Gross, Net, FederalTax float64
+					Tax                    struct {
+						TaxableEarnings  float64
+						ConversionLayers []struct{ RecapturePrincipal, RemainingTaxable float64 }
+					} `json:"rothTaxation"`
+				} `json:"rmdOrderedDraws"`
+			}
+		}
+	}
+	if err = json.Unmarshal(raw, &report); err != nil {
+		t.Fatal(err)
+	}
+	year := report.Data.Summary[1].Draws[0]
+	if year.Gross != 100 || year.Net != 90 || year.FederalTax != 10 || year.Tax.TaxableEarnings != 0 ||
+		len(year.Tax.ConversionLayers) != 1 || year.Tax.ConversionLayers[0].RecapturePrincipal != 100 || year.Tax.ConversionLayers[0].RemainingTaxable != 0 {
+		t.Fatalf("annual receipt: %+v", year)
+	}
+
+	// For a seasoned home purchase, the prior-year Form 8606 basis chart
+	// refigures line 23 before the line 20 homebuyer reduction.
+	h := req.Plan.HouseholdRMD
+	*req.Plan.DesiredAnnualSpend = planning.USDFromCents(120000)
+	h.RothAccounts[0].OpeningBalance = planning.USDFromCents(500000)
+	pool := &h.RothContributionBasis[0]
+	pool.RemainingRegularContributions = planning.USDFromCents(110000)
+	pool.PenaltyException = "documented"
+	pool.PriorFirstHomeDistributions = new(planning.USDFromCents(0))
+	pool.Exceptions = []planning.RothDistributionException{{Code: "09", Year: 2026, Month: 1, QualifiedAmount: planning.USDFromCents(10000)}}
+	rows, err := planning.Forecast(t.Context(), req.Plan, 13)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, next := rows[1].RMD.OrderedDraws[0], rows[13].RMD.OrderedDraws[0]
+	if first.Gross.Cents() != 10000 || first.RothTaxation.Exceptions[0].QualifiedDistribution.Cents() != 10000 ||
+		rows[12].RMD.RothAccounts[1].Credited.Cents() != 10000 || next.Gross.Cents() != 11111 ||
+		next.RothTaxation.TaxableEarnings.Cents() != 11111 || next.RothTaxation.AdditionalTax.Cents() != 1111 {
+		t.Fatalf("year-close Form 8606 home carry: %+v / %+v", first, next)
+	}
+}
