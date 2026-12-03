@@ -273,6 +273,23 @@ with tempfile.TemporaryDirectory() as directory:
         assert sum(Decimal(payment["amount"]) for payment in payments) == observation["paid"]
     print("PASS RetireGolden 2e0955c: all 24 monthly payments across the retirement earnings limit")
 
+    for peer in json.loads((here / "retiregolden/fra-adjustment-observed.json").read_text()):
+        request = json.loads((examples / "social-security-fra-adjustment.json").read_text())
+        adjustment_plan = request["plan"]
+        wages = peer["annualWages"]
+        adjustment_plan["householdRmd"]["retirementEarningsTest"]["monthlyCountableEarnings"] = [usd(f"{wages/12:.2f}")] * 12
+        adjustment_plan["householdRmd"]["otherOrdinaryIncome"] = adjustment_plan["earners"][0]["annualSalary"] = usd(f"{wages:.2f}")
+        rows = run("forecast", request)[1:]
+        ledgers = [r["rmd"]["incomeTax"]["socialSecurity"] for r in rows]
+        assert [Decimal(s["grossBenefits"]["amount"]) for s in ledgers[:12]] == [Decimal(str(x)) for x in peer["paid"]]
+        credit = ledgers[6]["reductionFactorAdjustment"]
+        assert credit["workCreditingMonths"] == peer["credits"] == (2 if wages == 139086 else 1)
+        assert credit["adjustedMonthlyBenefit"] == ledgers[12]["grossBenefits"]
+    run("create-scenario", {"scenario": "full-retirement-age", "plan": adjustment_plan})
+    arf_receipt = run("saved-forecast-receipt", {"scenario":"full-retirement-age", "months":13})
+    assert arf_receipt["rows"] == run("replay-forecast", arf_receipt)
+    print("PASS SSA/RetireGolden FRA adjustment: $1,470/$1,480 ongoing awards, including the $1 partial deduction")
+
     for observed in json.loads((here / "retiregolden/grace-year-observed.json").read_text()):
         request = json.loads((examples / "social-security-grace-year.json").read_text())
         if observed["wages"] == 24480:

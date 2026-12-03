@@ -121,12 +121,12 @@ def check_household_ss(group):
 
 
 def check_earnings_test_tax(group):
-    """Compare federal tax on the two independently established benefit payments."""
+    """Compare federal tax on independently established payments before and after FRA."""
     cases = [case for case in group["cases"] if "reference" in case]
     units = []
     for i, case in enumerate(cases):
         ref = case["reference"]
-        units.append(dict(RECID=i+1, MARS=1, XTOT=1, age_head=63, e00200=ref["wages"],
+        units.append(dict(RECID=i+1, MARS=1, XTOT=1, age_head=ref.get("age", 63), e00200=ref["wages"],
                           e00200p=ref["wages"], e02400=ref["benefitsPaid"]))
     records = Records(data=pd.DataFrame(units), start_year=2026, gfactors=None, weights=None, adjust_ratios=None)
     model = Calculator(policy=Policy(), records=records)

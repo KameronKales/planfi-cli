@@ -1,0 +1,181 @@
+{
+  "plan": {
+    "age": 67,
+    "retirementAge": 70,
+    "years": 6,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "45000.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "10000"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "single",
+      "otherOrdinaryIncome": {
+        "currency": "USD",
+        "amount": "139086.00"
+      },
+      "accounts": [
+        {
+          "birthYear": 1959,
+          "annualReturn": 0,
+          "priorDecemberBalance": {
+            "currency": "USD",
+            "amount": "100000"
+          },
+          "ownerId": "Juniper",
+          "id": "traditional",
+          "openingNondeductibleBasis": {
+            "currency": "USD",
+            "amount": "0"
+          }
+        }
+      ],
+      "rothAccounts": [
+        {
+          "id": "roth",
+          "ownerId": "Juniper",
+          "openingBalance": {
+            "currency": "USD",
+            "amount": "0"
+          },
+          "annualReturn": 0
+        }
+      ],
+      "seniorDeductions": {
+        "taxpayerBirthDates": [
+          "1959-09-02"
+        ]
+      },
+      "incomeTaxFunding": {
+        "incomeBasis": "gross",
+        "annualFederalWithholding": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "socialSecurityTax": {
+          "annualTaxExemptInterest": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "withholdingRate": 0
+        }
+      },
+      "retirementEarningsTest": {
+        "year": 2026,
+        "earnerIndex": 0,
+        "birthDate": "1959-09-02",
+        "benefitBasis": "gross_entitlement",
+        "claimStatus": "prior_entitlement_no_grace_months",
+        "earningsSource": "monthly_countable_earnings",
+        "monthlyCountableEarnings": [
+          {
+            "currency": "USD",
+            "amount": "11590.50"
+          },
+          {
+            "currency": "USD",
+            "amount": "11590.50"
+          },
+          {
+            "currency": "USD",
+            "amount": "11590.50"
+          },
+          {
+            "currency": "USD",
+            "amount": "11590.50"
+          },
+          {
+            "currency": "USD",
+            "amount": "11590.50"
+          },
+          {
+            "currency": "USD",
+            "amount": "11590.50"
+          },
+          {
+            "currency": "USD",
+            "amount": "11590.50"
+          },
+          {
+            "currency": "USD",
+            "amount": "11590.50"
+          },
+          {
+            "currency": "USD",
+            "amount": "11590.50"
+          },
+          {
+            "currency": "USD",
+            "amount": "11590.50"
+          },
+          {
+            "currency": "USD",
+            "amount": "11590.50"
+          },
+          {
+            "currency": "USD",
+            "amount": "11590.50"
+          }
+        ],
+        "reductionFactorAdjustment": {
+          "primaryInsuranceAmount": {
+            "currency": "USD",
+            "amount": "1800.00"
+          },
+          "priorCreditingMonths": 0,
+          "post2026CreditingMonths": 0
+        }
+      }
+    },
+    "socialSecurity": [
+      {
+        "name": "Alex",
+        "earnerIndex": 0,
+        "startAge": 64,
+        "monthlyAmount": {
+          "currency": "USD",
+          "amount": "1460.00"
+        }
+      }
+    ],
+    "earners": [
+      {
+        "name": "Alex",
+        "age": 67,
+        "retirementAge": 70,
+        "annualSalary": {
+          "currency": "USD",
+          "amount": "139086.00"
+        },
+        "annualSalaryGrowthRate": 0,
+        "workStatus": "full_time"
+      }
+    ]
+  },
+  "months": 13
+}

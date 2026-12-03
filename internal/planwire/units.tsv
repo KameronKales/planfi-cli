@@ -915,6 +915,9 @@ budgetExpenseSchedule.bills[].occurrences[].amount	usd
 householdRmd.accounts[].beneficiary.throughYear	number
 rmd.beneficiary.throughYear	number
 householdRmd.retirementEarningsTest.year	number
+householdRmd.retirementEarningsTest.reductionFactorAdjustment.primaryInsuranceAmount	usd
+householdRmd.retirementEarningsTest.reductionFactorAdjustment.priorCreditingMonths	number
+householdRmd.retirementEarningsTest.reductionFactorAdjustment.post2026CreditingMonths	number
 householdRmd.retirementEarningsTest.earnerIndex	number
 householdRmd.retirementEarningsTest.monthlyCountableEarnings[]	usd
 householdRmd.retirementEarningsTest.monthlyWork[].wages	usd

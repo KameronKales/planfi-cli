@@ -654,6 +654,9 @@ func (r iraMonth) writeForecast(row *object, period []iraMonth) {
 		set(numeric, "incomeRefund", quotedCents(refund))
 		set(numeric, "incomeTaxUnpaid", r.income.unpaid)
 		if r.ss.elected {
+			if r.ss.adjustment != nil {
+				r.ss.adjustment.write(row, r.ss.monthIndex)
+			}
 			if r.ss.work != nil {
 				r.ss.work.write(row, period)
 			}
