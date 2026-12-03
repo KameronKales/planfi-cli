@@ -192,3 +192,33 @@ func TestRothExceptionInputEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestDocumentedReliefOnConversionRecapture(t *testing.T) {
+	p := exceptionPlan(t)
+	h := p.HouseholdRMD
+	b := &h.RothContributionBasis[0]
+	b.BasisHistory = "regular_contributions_conversions_and_earnings"
+	b.ConversionLayers = []planning.OpeningRothConversion{{Year: 2025, RemainingTaxable: planning.USDFromCents(600000)}}
+	for _, test := range []struct {
+		additional, net int64
+		second          bool
+	}{{20000, 580000, false}, {0, 600000, true}} {
+		if test.second {
+			second := b.Exceptions[0]
+			second.Code = "05"
+			b.Exceptions = append(b.Exceptions, second)
+		}
+		rows, err := planning.Forecast(t.Context(), p, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := rows[1].RMD.OrderedDraws[0]
+		tax := d.RothTaxation
+		if d.Net.Cents() != test.net || tax.AdditionalTax.Cents() != test.additional || tax.OrdinaryTax.Cents() != 0 || tax.TaxableEarnings.Cents() != 0 || tax.ConversionLayers[0].RecapturePrincipal.Cents() != 600000 || tax.Exceptions[0].PenaltyExempt.Cents() != 400000 {
+			t.Fatal(d, tax)
+		}
+		if test.second && (tax.Exceptions[1].PenaltyExempt.Cents() != 200000 || tax.Exceptions[1].RemainingEligible.Cents() != 200000) {
+			t.Fatal(tax.Exceptions)
+		}
+	}
+}
