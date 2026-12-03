@@ -106,6 +106,7 @@ docs/spending-funding.md
 docs/staggered-retirement.md
 docs/storage.md
 docs/walkthrough.md
+examples/discover-operations.py
 examples/marketplace-household.json
 examples/joint-life-rmd.json
 examples/advanced-plan.json

@@ -21,7 +21,7 @@ import (
 const maxReceiptBytes = 64 << 20
 
 const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
-  catalog           List all JSON application operations, descriptions and household access.
+  catalog, list     List all JSON application operations, descriptions and household access.
   schema NAME       Print the request and result JSON Schemas for a listed operation.
   validate-forecast Check a supplied plan and horizon before running a projection.
   examples          List bundled synthetic forecast requests by name.
@@ -638,7 +638,11 @@ type revisionReceipt struct {
 }
 
 func operationHelp(name string, out io.Writer) error {
-	utilities := map[string]string{"example": "example [NAME]", "examples": "examples", "schema": "schema NAME", "catalog": "catalog"}
+	if name == "catalog" || name == "list" {
+		_, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s\nList operation names, descriptions and household access. Both planfi ops list and planfi ops catalog show the same registry.\nInspect an operation with planfi ops schema NAME and find bundled forecast requests with planfi ops examples.\n", name)
+		return err
+	}
+	utilities := map[string]string{"example": "example [NAME]", "examples": "examples", "schema": "schema NAME"}
 	if syntax, ok := utilities[name]; ok {
 		_, err := fmt.Fprintf(out, "Usage: planfi ops %s\n", syntax)
 		return err
@@ -689,9 +693,9 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 	if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
 		return operationHelp(args[0], out)
 	}
-	if args[0] == "catalog" {
+	if args[0] == "catalog" || args[0] == "list" {
 		if len(args) != 1 {
-			return contractjson.Invalid(errors.New("usage: planfi ops catalog"))
+			return contractjson.Invalid(fmt.Errorf("usage: planfi ops %s", args[0]))
 		}
 		return json.NewEncoder(out).Encode(listOperations())
 	}
