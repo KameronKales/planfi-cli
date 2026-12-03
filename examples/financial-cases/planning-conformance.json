@@ -18481,6 +18481,119 @@
           }
         }
       ]
+    },
+    {
+      "id": "portable-bank-journal",
+      "kind": "household_policy",
+      "edition": "November 2026 synthetic household statement",
+      "scope": "single posted USD deposit register with the declared opening and independent closing assertion",
+      "authority": [
+        {
+          "title": "hledger journal conventions",
+          "url": "https://hledger.org/hledger.html#balance-assertions",
+          "locator": "balances immediately after a posting"
+        }
+      ],
+      "assumptions": "A market purchase of $81.27 is split $55.44 and $25.83. A $5.13 refund belongs to groceries.",
+      "units": "USD rounded to statement cents; bank closing less calculated account balance",
+      "derivation": "1000 - 81.27 + 5.13 = 923.86. Ending after only the market debit yields 918.73. Grocery expenses after the refund are 50.31.",
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "110",
+            "accountId": "0001",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount"
+            },
+            "statement": "Date,Merchant,Amount,Reference\n2026-11-04,Town Market,-81.27,MKT-1\n2026-11-12,Town Market refund,5.13,MKT-2\n",
+            "allocations": {
+              "MKT-1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "55.44"
+                  }
+                },
+                {
+                  "category": "household",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "25.83"
+                  }
+                }
+              ],
+              "MKT-2": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "5.13"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "export-bank-journal"
+      ],
+      "input": {
+        "destination": "checking",
+        "opening": {
+          "date": "2026-11-01",
+          "amount": {
+            "currency": "USD",
+            "amount": "1000.00"
+          }
+        },
+        "through": "2026-11-30",
+        "bankClose": {
+          "currency": "USD",
+          "amount": "923.86"
+        }
+      },
+      "cases": [
+        {
+          "id": "whole-statement",
+          "changes": {},
+          "expected": {
+            "/closing/amount": "923.86",
+            "/postingCount": 2
+          }
+        },
+        {
+          "id": "before-refund",
+          "changes": {
+            "/through": "2026-11-10",
+            "/bankClose/amount": "918.73"
+          },
+          "expected": {
+            "/closing/amount": "918.73",
+            "/postingCount": 1
+          }
+        },
+        {
+          "id": "no-postings",
+          "changes": {
+            "/through": "2026-11-03",
+            "/bankClose/amount": "1000.00"
+          },
+          "expected": {
+            "/closing/amount": "1000.00",
+            "/postingCount": 0
+          }
+        }
+      ]
     }
   ]
 }

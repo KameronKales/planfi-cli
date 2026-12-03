@@ -141,6 +141,8 @@ examples/benchmarks/retiregolden/grace-year-observed.json
 examples/benchmarks/retiregolden/roth-basis-observed.json
 examples/benchmarks/retiregolden/roth-recapture.mjs
 examples/benchmarks/retiregolden/roth-recapture-observed.json
+examples/bank-journal-statement.json
+examples/bank-journal-export.json
 examples/bank-csv-checked.json
 examples/bank-csv-mismatch.json
 examples/bank-reconciliation.json
@@ -409,6 +411,8 @@ planning/model_gen.go
 planning/model_test.go
 planning/ofx.go
 planning/bank_csv.go
+planning/bank_journal.go
+planning/bank_journal_test.go
 planning/csv_reference.go
 planning/bank_csv_test.go
 planning/ofx_test.go

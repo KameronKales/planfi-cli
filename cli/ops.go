@@ -343,6 +343,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return planning.ProjectCashCalendar(ctx, q)
+	case "export-bank-journal":
+		var q planning.BankJournalRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ExportBankJournal(ctx, q) })
 	case "preview-bank-reconciliation", "finish-bank-reconciliation":
 		var q planning.BankReconciliationRequest
 		if err := contractjson.Object(raw, &q); err != nil {
@@ -698,6 +704,10 @@ The result contains revision, linked and observation, with a dated USD amount wh
 }
 
 func operations(ctx context.Context, path string, args []string, in io.Reader, out io.Writer) error {
+	journalText := len(args) >= 2 && args[0] == "export-bank-journal" && args[1] == "--text"
+	if journalText {
+		args = append([]string{args[0]}, args[2:]...)
+	}
 	if len(args) == 0 || len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
 		_, err := io.WriteString(out, opsUsage)
 		return err
@@ -796,6 +806,10 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 			return fmt.Errorf("forecast receipt exceeds %d MiB; use the Go API for this household", maxReceiptBytes>>20)
 		}
 		_, err = out.Write(append(raw, '\n'))
+		return err
+	}
+	if journalText {
+		_, err := io.WriteString(out, v.(planning.BankJournal).Journal)
 		return err
 	}
 	return json.NewEncoder(out).Encode(v)
