@@ -136,6 +136,9 @@ examples/owned-transfer-checking.json
 examples/owned-transfer-savings.json
 examples/account-cash.json
 examples/cash-calendar.json
+examples/next-weekday.json
+examples/benchmarks/actual/next-weekday.cjs
+examples/benchmarks/actual/next-weekday-observed.json
 examples/financial-cases/boat.json
 examples/financial-cases/car.json
 examples/financial-cases/cash.json

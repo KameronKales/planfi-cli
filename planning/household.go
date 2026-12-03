@@ -130,17 +130,19 @@ const (
 
 // Entry is a dated income or expense.
 type Entry struct {
-	ID              string    `json:"id"`
-	Name            string    `json:"name"`
-	Kind            EntryKind `json:"kind"`
-	Frequency       Frequency `json:"frequency"`
-	StartDate       string    `json:"startDate"`
-	EndDate         string    `json:"endDate,omitempty"`
-	Category        string    `json:"category,omitempty"`
-	CardID          string    `json:"cardId,omitempty"`
-	PreviousWeekday bool      `json:"previousWeekday,omitempty"`
-	Amount          USD       `json:"amount"`
-	PayDays         []int     `json:"payDays,omitempty"`
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Kind      EntryKind `json:"kind"`
+	Frequency Frequency `json:"frequency"`
+	StartDate string    `json:"startDate"`
+	EndDate   string    `json:"endDate,omitempty"`
+	Category  string    `json:"category,omitempty"`
+	CardID    string    `json:"cardId,omitempty"`
+	// NextWeekday moves a weekend occurrence to Monday after month-end clamping.
+	NextWeekday     bool  `json:"nextWeekday,omitempty"`
+	PreviousWeekday bool  `json:"previousWeekday,omitempty"`
+	Amount          USD   `json:"amount"`
+	PayDays         []int `json:"payDays,omitempty"`
 }
 
 func (e *Entry) UnmarshalJSON(b []byte) error {
@@ -152,7 +154,7 @@ func (e Entry) budgetEntry() budget.Entry {
 	return budget.Entry{
 		ID: e.ID, Name: e.Name, Kind: string(e.Kind), Frequency: string(e.Frequency),
 		Start: e.StartDate, End: e.EndDate, Amount: e.Amount.Cents(), PayDays: e.PayDays,
-		Category: e.Category, CardID: e.CardID, PreviousWeekday: e.PreviousWeekday,
+		Category: e.Category, CardID: e.CardID, PreviousWeekday: e.PreviousWeekday, NextWeekday: e.NextWeekday,
 	}
 }
 
@@ -338,7 +340,7 @@ func (h *Household) BudgetRecords(ctx context.Context) (BudgetRecords, error) {
 			out.Entries = append(out.Entries, EntryRecord{
 				Entry: Entry{ID: e.ID, Name: e.Name, Kind: EntryKind(e.Kind), Frequency: Frequency(e.Frequency),
 					StartDate: e.Start, EndDate: e.End, Category: e.Category, CardID: e.CardID,
-					PreviousWeekday: e.PreviousWeekday, PayDays: e.PayDays, Amount: USDFromCents(e.Amount)},
+					PreviousWeekday: e.PreviousWeekday, NextWeekday: e.NextWeekday, PayDays: e.PayDays, Amount: USDFromCents(e.Amount)},
 				Revision: e.Revision,
 			})
 		}

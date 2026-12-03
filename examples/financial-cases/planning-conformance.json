@@ -10249,6 +10249,169 @@
           }
         }
       ]
+    },
+    {
+      "id": "following-weekday-bill",
+      "kind": "household_policy",
+      "edition": "January–March 2026 household settlement instruction",
+      "authority": [
+        "Household instruction and USD amounts in examples/next-weekday.json",
+        "Actual Budget 26.12.0 getScheduleDates; examples/benchmarks/actual/next-weekday-observed.json",
+        "https://actualbudget.org/docs/budgeting/schedules/"
+      ],
+      "scope": "Monthly USD checking debit moved to the following weekday when month end is Saturday or Sunday. No holidays.",
+      "units": "USD rounded to cents at each civil date close.",
+      "assumptions": "$1,000 checking, $800 reserve and $250.75 last-day utility bill. The monthly anchor stays on day 31 and is clamped to the last calendar day.",
+      "derivation": "January 31 and February 28 are Saturdays. Following Monday posts charges February 2, March 2 and March 31. $1,000 − 3 × $250.75 = $247.75. Without an adjustment the first debit posts January 31.",
+      "command": [
+        "ops",
+        "project-cash-calendar"
+      ],
+      "input": {
+        "month": "2026-01",
+        "throughMonth": "2026-03",
+        "openingCash": {
+          "date": "2026-01-01",
+          "amount": {
+            "currency": "USD",
+            "amount": "1000.00"
+          }
+        },
+        "reserveFloor": {
+          "currency": "USD",
+          "amount": "800.00"
+        },
+        "entries": [
+          {
+            "id": "utilities",
+            "name": "Utilities",
+            "kind": "expense",
+            "category": "utilities",
+            "frequency": "monthly",
+            "startDate": "2026-01-31",
+            "amount": {
+              "currency": "USD",
+              "amount": "250.75"
+            },
+            "nextWeekday": true
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "monday",
+          "changes": {
+            "/entries/0/nextWeekday": true
+          },
+          "expected": {
+            "/reserve/breaches/0/from": "2026-02-02",
+            "/days/30/closing/value/amount": "1000.00",
+            "/days/31/closing/value/amount": "1000.00",
+            "/days/32/closing/value/amount": "749.25",
+            "/days/60/closing/value/amount": "498.50",
+            "/days/89/closing/value/amount": "247.75"
+          }
+        },
+        {
+          "id": "nominal",
+          "changes": {
+            "/entries/0/nextWeekday": false
+          },
+          "expected": {
+            "/reserve/breaches/0/from": "2026-01-31",
+            "/days/30/closing/value/amount": "749.25",
+            "/days/31/closing/value/amount": "749.25",
+            "/days/32/closing/value/amount": "749.25",
+            "/days/60/closing/value/amount": "498.50",
+            "/days/89/closing/value/amount": "247.75"
+          }
+        }
+      ]
+    },
+    {
+      "id": "same-day-payday-matches",
+      "kind": "household_policy",
+      "edition": "February 2026 settlement instruction",
+      "scope": "Two semimonthly USD paydays settling on Monday and one observed bank credit.",
+      "authority": [
+        "Household schedules both February 14 and 15 paydays on the next weekday and observes one February 16 credit."
+      ],
+      "assumptions": "$1,000 opening; two independent $100 installments paid to the same account, only the first verified.",
+      "units": "USD whole cents at the day end.",
+      "derivation": "One $100 bank posting replaces one $100 estimate, leaving the other $100 estimate payable. Projected closing cash remains $1,200.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-02-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "pay",
+              "name": "Payroll",
+              "kind": "income",
+              "frequency": "semimonthly",
+              "startDate": "2026-02-01",
+              "endDate": "2026-02-15",
+              "payDays": [
+                14,
+                15
+              ],
+              "nextWeekday": true,
+              "amount": {
+                "currency": "USD",
+                "amount": "100.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "110",
+            "accountId": "0001",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount"
+            },
+            "statement": "Date,Merchant,Amount,Reference\n2026-02-16,Payroll,100.00,PAY1\n"
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "budget-calendar"
+      ],
+      "input": {
+        "month": "2026-02",
+        "reserveFloor": {
+          "currency": "USD",
+          "amount": "0.00"
+        }
+      },
+      "cases": [
+        {
+          "id": "one-of-two-cleared",
+          "changes": {},
+          "expected": {
+            "/days/14/closing/value/amount": "1000.00",
+            "/days/15/closing/value/amount": "1200.00",
+            "/days/15/netChange/amount": "200.00"
+          }
+        }
+      ]
     }
   ]
 }

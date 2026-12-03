@@ -382,3 +382,15 @@ with tempfile.TemporaryDirectory() as directory:
     observed = [(row["term"], row["gain"], row["estimatedTax"]) for row in dated_sales]
     assert observed == [("short", "200.00", "44.00"), ("long", "200.00", "30.00")]
     print("PASS dated brokerage sales: $44 short-term and $30 long-term tax, matched to PSL Tax-Calculator 6.8.5")
+
+    calendar = json.loads((examples / "next-weekday.json").read_text())
+    observed = json.loads((here / "actual/next-weekday-observed.json").read_text())
+    for mode, dates in observed.items():
+        entry = calendar["entries"][0]
+        entry["nextWeekday"] = mode == "after"
+        entry["previousWeekday"] = mode == "before"
+        result = run("project-cash-calendar", calendar)
+        assert [day["date"] for day in result["days"] if day["postings"]] == dates
+        assert result["reserve"]["breaches"][0]["from"] == dates[0]
+        assert result["days"][-1]["closing"]["value"] == usd("247.75")
+    print("PASS Actual Budget 26.12.0: last-day settlement dates under exact, previous and following weekday instructions")

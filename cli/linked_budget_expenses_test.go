@@ -3,6 +3,7 @@ package cli_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -46,5 +47,41 @@ func TestZeroBillOverrideAndDeletedSource(t *testing.T) {
 	r, err = command(t, cli.Config{}, db, string(raw), "ops", "saved-forecast-receipt")
 	if err == nil || r.Error.Code != "revision_conflict" {
 		t.Fatal(r, err)
+	}
+}
+
+func TestNextWeekdayBillOverrideAndLinkedForecast(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "settlement.sqlite")
+	run := func(input string, args ...string) json.RawMessage {
+		return mustCommand(t, cli.Config{}, db, input, args...)
+	}
+	run(`{"date":"2026-01-01","amount":{"currency":"USD","amount":"1000.00"}}`, "ops", "set-opening-cash")
+	var saved struct{ Revision string }
+	err := json.Unmarshal(run(`{"entry":{"id":"utilities","name":"Utilities","kind":"expense","frequency":"monthly","startDate":"2026-01-31","endDate":"2026-01-31","nextWeekday":true,"amount":{"currency":"USD","amount":"250.75"}}}`, "ops", "save-entry"), &saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(fmt.Sprintf(`{"id":"utilities","month":"2026-01","amount_cents":25076,"revision":%q}`, saved.Revision), "budget", "set-bill-override", "-")
+	var records planning.BudgetRecords
+	if err = json.Unmarshal(run("{}", "ops", "budget-records"), &records); err != nil || !records.Entries[0].Entry.NextWeekday {
+		t.Fatal(records, err)
+	}
+	plan, err := os.ReadFile("../examples/plan.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(fmt.Sprintf(`{"scenario":"home","plan":%s}`, plan), "ops", "create-scenario")
+	run(`{"scenario":"home","action":"link","month":"2026-02","revision":1}`, "ops", "use-budget-cash")
+	var forecast []planning.MonthBalance
+	if err = json.Unmarshal(run(`{"scenario":"home","months":1}`, "ops", "saved-forecast"), &forecast); err != nil || forecast[0].Cash.Cents() != 74924 {
+		t.Fatal(forecast, err)
+	}
+	var jan planning.BudgetMonth
+	if err = json.Unmarshal(run(`{"month":"2026-01"}`, "ops", "budget-month"), &jan); err != nil {
+		t.Fatal(err)
+	}
+	close, ok := jan.Closing.Value()
+	if !ok || close.Cents() != 100000 {
+		t.Fatal(close)
 	}
 }
