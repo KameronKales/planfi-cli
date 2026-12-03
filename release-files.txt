@@ -680,3 +680,11 @@ examples/benchmarks/numpyfinancial/529-growth.py
 internal/specialist/rollover529.go
 internal/validation/rollover529.go
 rollover529_test.go
+planning/security_attribution.go
+planning/security_attribution_test.go
+docs/security-contributions.md
+examples/security-contributions/opening.json
+examples/security-contributions/closing.json
+examples/security-contributions/correction.json
+examples/security-contributions/request.json
+cmd/planfi/security_contribution_test.go

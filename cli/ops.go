@@ -46,7 +46,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   transfer-brokerage-lot       Move shares and original basis between same-owner taxable brokerages.
   post-brokerage-trade        Record one executed taxable brokerage purchase or specific-lot sale.
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
-  portfolio-performance       Measure actual returns and compare with an optional dated USD benchmark.
+  portfolio-performance       Measure actual returns, benchmark comparisons and optional per-security gains.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
   typescript NAME             Generate matching TypeScript Request, Result and Response declarations.
   forecast-with-accounts      Preview selected balances or linked recurring expenses and pin a later forecast with sourceVersion.
