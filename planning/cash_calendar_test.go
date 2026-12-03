@@ -218,3 +218,48 @@ func TestOneTimeSpendingCapacity(t *testing.T) {
 		}
 	}
 }
+
+func TestFollowingWeekdayBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		frequency               planning.Frequency
+		start, end, month, want string
+	}{
+		{"weekly", planning.Weekly, "2026-01-31", "2026-02-01", "2026-02", "2026-02-02"},
+		{"quarterly", planning.Quarterly, "2026-02-28", "2026-05-28", "2026-03", "2026-03-02"},
+		{"annual", planning.Annual, "2025-05-31", "2026-05-31", "2026-06", "2026-06-01"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entry := planning.Entry{ID: "bill", Name: "Bill", Kind: planning.Expense, Frequency: tc.frequency, StartDate: tc.start, EndDate: tc.end, Amount: planning.USDFromCents(10017), NextWeekday: true}
+			q := planning.CashCalendarRequest{Month: tc.month, Entries: []planning.Entry{entry}}
+			calendar, err := planning.ProjectCashCalendar(t.Context(), q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var dates []string
+			for _, d := range calendar.Days {
+				for range d.Postings {
+					dates = append(dates, d.Date)
+				}
+			}
+			if !reflect.DeepEqual(dates, []string{tc.want}) {
+				t.Fatal(dates)
+			}
+			entry.PreviousWeekday = true
+			q.Entries[0] = entry
+			if _, err = planning.ProjectCashCalendar(t.Context(), q); err == nil {
+				t.Fatal("conflicting date elections accepted")
+			}
+		})
+	}
+}
+
+func TestNextWeekdayUnsupportedCadence(t *testing.T) {
+	for _, frequency := range []planning.Frequency{planning.Once, planning.Biweekly} {
+		e := planning.Entry{ID: "salary", Name: "Payroll", Kind: planning.Income, Frequency: frequency, StartDate: "2026-01-01", NextWeekday: true, Amount: planning.USDFromCents(100)}
+		_, err := planning.ProjectCashCalendar(t.Context(), planning.CashCalendarRequest{Month: "2026-01", Entries: []planning.Entry{e}})
+		if err == nil {
+			t.Fatal("unsupported weekday adjustment accepted", frequency)
+		}
+	}
+}

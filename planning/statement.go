@@ -122,7 +122,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		return report, nil, fmt.Errorf("merchant rules changed; preview the statement again: %w", ErrRevisionConflict)
 	}
 	known := map[string]budget.BankPosting{}
-	claimed := map[[2]string]bool{}
+	claimed := map[[2]string]int{}
 	transfers := map[string][]budget.BankPosting{}
 	accountKinds := map[string]bool{}
 	for _, p := range plan.BankPostings {
@@ -140,9 +140,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		if same {
 			known[p.FITID] = p
 		}
-		if !p.Deleted && p.Schedule != "" {
-			claimed[[2]string{p.MatchedDate(), p.Schedule}] = true
-		}
+
 	}
 	// Build each required month lazily. Bank observations already in the
 	// calendar are excluded from possible schedule matches.
@@ -366,7 +364,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 	return report, postings, nil
 }
 
-func reviewSchedule(ctx context.Context, plan budget.Plan, months map[string][]budget.Event, claimed map[[2]string]bool, q BankStatementRequest, r bankTransaction, row *BankStatementRow) error {
+func reviewSchedule(ctx context.Context, plan budget.Plan, months map[string][]budget.Event, claimed map[[2]string]int, q BankStatementRequest, r bankTransaction, row *BankStatementRow) error {
 	month := r.date[:7]
 	if _, ok := months[month]; !ok {
 		window, err := budget.ProjectCalendarWindow(ctx, plan, month, month)
@@ -375,6 +373,9 @@ func reviewSchedule(ctx context.Context, plan budget.Plan, months map[string][]b
 		}
 		months[month] = window.Events
 	}
+	// The calendar already excludes persisted matches. Multiple paydays of one
+	// schedule can land on the same weekday, so count in-flight matches individually.
+	seenOccurrences := map[string]int{}
 	for _, event := range months[month] {
 		if event.Date != r.date || strings.HasPrefix(event.ID, "@") || !strings.EqualFold(strings.TrimSpace(event.Name), r.name) {
 			continue
@@ -383,8 +384,11 @@ func reviewSchedule(ctx context.Context, plan budget.Plan, months map[string][]b
 		if event.Kind == "expense" {
 			cents = -cents
 		}
-		if cents == r.amount.cents && !claimed[[2]string{r.date, event.ID}] {
-			row.Candidates = append(row.Candidates, event.ID)
+		if cents == r.amount.cents {
+			if seenOccurrences[event.ID] == claimed[[2]string{r.date, event.ID}] {
+				row.Candidates = append(row.Candidates, event.ID)
+			}
+			seenOccurrences[event.ID]++
 		}
 	}
 	choice, selected := q.Matches[r.id]
@@ -400,7 +404,7 @@ func reviewSchedule(ctx context.Context, plan budget.Plan, months map[string][]b
 	}
 	if row.Schedule != "" {
 		row.Status = "matched"
-		claimed[[2]string{r.date, row.Schedule}] = true
+		claimed[[2]string{r.date, row.Schedule}]++
 	}
 	return nil
 }

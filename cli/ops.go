@@ -60,6 +60,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   budget-month      Read a monthly Budget overview.
   project-account-cash  Forecast daily cash by account with same-day transfers and household totals.
   project-cash-calendar  Project daily cash and reserve breaches from a supplied schedule, offline.
+                         Set nextWeekday on a recurring entry to move weekends to Monday.
   preview-bank-reconciliation  Compare posted register cash with one dated bank statement.
   finish-bank-reconciliation   Record a zero-difference bank statement receipt.
   bank-reconciliations         Read completed receipts for one destination.

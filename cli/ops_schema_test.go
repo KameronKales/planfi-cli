@@ -115,7 +115,7 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatal(reserve)
 	}
 	for _, frequency := range []string{"weekly", "quarterly", "annual"} {
-		run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{object{"id": "bill", "name": "Bill", "amount": usd, "kind": "expense", "frequency": frequency, "startDate": "2024-02-29"}}})
+		run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{object{"id": "bill", "name": "Bill", "amount": usd, "kind": "expense", "frequency": frequency, "startDate": "2024-02-29", "nextWeekday": true}}})
 	}
 	goal := decode(mustCommand(t, cfg, db, "", "invest", "example", "investment-target")).(object)
 	run("investment-target", goal)

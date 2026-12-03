@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -288,5 +289,72 @@ func TestCardCSVRejectsAccountTypeChangeAndSpellingErrors(t *testing.T) {
 	cash, known := field[planning.Balance](t, month, "closing").Value()
 	if !known || cash.Cents() != 88000 {
 		t.Fatal(cash, known)
+	}
+}
+
+func TestTwoPaydaysSettleTogether(t *testing.T) {
+	for _, policy := range []struct {
+		name, day string
+		monday    bool
+	}{{"Friday", "2026-02-13", false}, {"Monday", "2026-02-16", true}} {
+		for _, sameFile := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/same-file=%t", policy.name, sameFile), func(t *testing.T) {
+				ctx := t.Context()
+				path := filepath.Join(t.TempDir(), "salary.sqlite")
+				h, err := planning.Open(ctx, path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = h.SetOpeningCash(ctx, "2026-02-01", planning.USDFromCents(100000), ""); err != nil {
+					t.Fatal(err)
+				}
+				entry := planning.Entry{ID: "salary", Name: "Payroll", Kind: planning.Income, Frequency: planning.Semimonthly, PayDays: []int{14, 15}, StartDate: "2026-02-01", EndDate: "2026-02-15", Amount: planning.USDFromCents(10000), NextWeekday: policy.monday, PreviousWeekday: !policy.monday}
+				if _, err = h.SaveEntry(ctx, entry, ""); err != nil {
+					t.Fatal(err)
+				}
+				imported := func(ids []string, statuses []string, want int64) {
+					t.Helper()
+					q := bankFixture[planning.BankStatementRequest](t, "bank-csv-first")
+					q.Statement = "Date,Merchant,Amount,Reference\n"
+					for _, id := range ids {
+						q.Statement += policy.day + ",Payroll,100.00," + id + "\n"
+					}
+					r, err := h.ImportBankStatement(ctx, q)
+					if err != nil || len(r.Rows) != len(statuses) {
+						t.Fatal(r, err)
+					}
+					for i, row := range r.Rows {
+						if row.Status != statuses[i] {
+							t.Fatal(row)
+						}
+					}
+					m, err := h.MonthlyBudget(ctx, "2026-02")
+					if err != nil {
+						t.Fatal(err)
+					}
+					close, ok := m.Closing.Value()
+					if !ok || close.Cents() != want {
+						t.Fatal(close)
+					}
+				}
+				both := []string{"pay-14", "pay-15"}
+				if sameFile {
+					imported(both, []string{"matched", "matched"}, 120000)
+				} else {
+					imported(both[:1], []string{"matched"}, 120000)
+					if err := h.Close(); err != nil {
+						t.Fatal(err)
+					}
+					h, err = planning.Open(ctx, path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					imported(both[1:], []string{"matched"}, 120000)
+				}
+				defer h.Close()
+				imported(both, []string{"duplicate", "duplicate"}, 120000)
+				imported([]string{"extra"}, []string{"new"}, 130000)
+			})
+		}
 	}
 }

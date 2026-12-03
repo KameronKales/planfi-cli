@@ -1,0 +1,30 @@
+{
+  "month": "2026-01",
+  "throughMonth": "2026-03",
+  "openingCash": {
+    "date": "2026-01-01",
+    "amount": {
+      "currency": "USD",
+      "amount": "1000.00"
+    }
+  },
+  "reserveFloor": {
+    "currency": "USD",
+    "amount": "800.00"
+  },
+  "entries": [
+    {
+      "id": "utilities",
+      "name": "Utilities",
+      "kind": "expense",
+      "category": "utilities",
+      "frequency": "monthly",
+      "startDate": "2026-01-31",
+      "amount": {
+        "currency": "USD",
+        "amount": "250.75"
+      },
+      "nextWeekday": true
+    }
+  ]
+}

@@ -125,6 +125,8 @@ Dollar balances, contributions and spending use `{"currency":"USD","amount":"110
 
 Budget posts exact whole cents. The investment engine compounds with its existing floating-point precision and rounds each reported balance once, to the nearest cent, with half-cent ties away from zero. The displayed monthly balances are never fed back into subsequent projections. Results at or beyond 2⁴⁶ dollars in magnitude return an error because the engine loses cent resolution there. Annual account growth is a fraction, so 5% is `0.05`. Follow each field’s documented convention for other percentages.
 
+Use `entries[].nextWeekday` in a supplied calendar or `nextWeekday` on a saved schedule to move weekend occurrences to Monday. [Worked example and supported frequencies](cash-calendar.md#settle-a-weekend-bill-on-monday)
+
 A new Budget household has known zero scheduled income and expenses. Its opening and closing balances need a cash observation. Income, expenses, transfers and net change describe the whole calendar month. Opening is known only if the first day is covered. Closing is known only if the final day is covered or reconciled. The optional `coverage` object gives the exact dates, balances and scheduled flows for the covered interval, including a partial first or last month. `closingSource` is `unknown`, `projected` or `reconciled`. A confirmed month also includes `reconciliation.originalProjection`, `actual` and `variance`. Net change describes scheduled flows, so a reconciliation can cause the change in observed cash to differ from net change.
 
 | Situation | JSON balance |
