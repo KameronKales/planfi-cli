@@ -102,13 +102,13 @@ def main():
                 if required not in notices:
                     raise ValueError("Packaged math attribution is incomplete")
             exe.write_bytes(bundle.read(exe.name))
-            forecast_example = Path(bundle.extract("examples/forecast.py", work))
-            accept_example = Path(bundle.extract("examples/accept_forecast.py", work))
-            cash_app_example = Path(bundle.extract("examples/saved_household.py", work))
+            forecast_example = Path(bundle.extract("scripts/verification/forecast.py", work))
+            accept_example = Path(bundle.extract("scripts/verification/accept_forecast.py", work))
+            cash_app_example = Path(bundle.extract("scripts/verification/saved_household.py", work))
             sample_plan = json.loads(bundle.read("examples/plan.json"))
             archived_calendar = json.loads(bundle.read("examples/cash-calendar.json"))
             for member in bundle.namelist():
-                if member.startswith("examples/"):
+                if member.startswith(("examples/", "scripts/verification/")):
                     bundle.extract(member, work)
             guide_pages = {Path(name).stem: bundle.read(name).decode("utf-8")
                            for name in bundle.namelist() if name.startswith("docs/") and name.endswith(".md")}
@@ -144,13 +144,13 @@ def main():
         listed = json.loads(run("--db", account_db, "--json", "invest", "accounts", "list"))["result"]
         if listed["knownBalanceTotal"]["amount"] != "5400.07":
             raise ValueError("Packaged account inventory total differs from the statement")
-        subprocess.run([sys.executable, str(work / "examples/run-brokerage-trades.py"), str(exe),
+        subprocess.run([sys.executable, str(work / "scripts/verification/run-brokerage-trades.py"), str(exe),
                         str(work / "examples/brokerage-trades.json")], env=env, cwd=home, check=True, timeout=60)
-        subprocess.run([sys.executable, str(work / "examples/run-brokerage-dividends.py"), str(exe),
+        subprocess.run([sys.executable, str(work / "scripts/verification/run-brokerage-dividends.py"), str(exe),
                         str(work / "examples/brokerage-dividends.json")], env=env, cwd=home, check=True, timeout=60)
-        subprocess.run([sys.executable, str(work / "examples/run-fractional-brokerage.py"), str(exe),
+        subprocess.run([sys.executable, str(work / "scripts/verification/run-fractional-brokerage.py"), str(exe),
                         str(work / "examples/brokerage-dividends.json")], env=env, cwd=home, check=True, timeout=60)
-        subprocess.run([sys.executable, str(work / "examples/run-reviewed-csv.py"), str(exe),
+        subprocess.run([sys.executable, str(work / "scripts/verification/run-reviewed-csv.py"), str(exe),
                         *(str(work / "examples" / name) for name in ("bank-noid-first.csv", "bank-noid-overlap.csv",
                                                                      "bank-issuer-reference.csv"))],
                        env=env, cwd=home, check=True, timeout=60)
@@ -170,7 +170,7 @@ def main():
                        env=env, cwd=home, check=True, timeout=180)
         check_forecast_examples(run, home)
         decisions = json.loads(subprocess.check_output(
-            [sys.executable, str(work / "examples/financial-cases/staggered_retirement.py"), str(exe)],
+            [sys.executable, str(work / "scripts/verification/staggered_retirement.py"), str(exe)],
             env=env, cwd=home, timeout=120))
         base = decisions["retire-62-65"]
         later = decisions["retire-62-66"]

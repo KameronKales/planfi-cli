@@ -58,6 +58,6 @@ def compare(cli, fixture):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
-    parser.add_argument("fixture", type=Path, nargs="?", default=Path(__file__).with_name("mortgage-insurance.json"))
+    parser.add_argument("fixture", type=Path, nargs="?", default=(Path(__file__).resolve().parents[2] / "examples").joinpath("mortgage-insurance.json"))
     args = parser.parse_args()
     print(json.dumps(compare(args.cli.resolve(), json.loads(args.fixture.read_text())), indent=2))

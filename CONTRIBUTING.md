@@ -20,6 +20,10 @@ In a Codex chat opened on the checkout, invoke a repository skill by name. For e
 
 Pass the brief itself (a path or its text) and the selected opportunity when starting a fresh chat. A direct feature request can also serve as the PM's input.
 
+## Write a runnable example
+
+Show the public CLI operation and a request it accepts. Show the read against an existing household separately from setup writes against an explicit temporary database. Put multi-step examples in `docs/walkthroughs/` so `planfi guide example NAME` can display them offline. Keep assertions and language-specific test drivers in contributor verification. Run the printed commands with the advertised binary and publish matching instructions and input files on the website.
+
 ## Report a calculation you cannot reproduce
 
 Open a GitHub issue with the PlanFi version, the command, a small synthetic input and the expected and observed results. For tax or historical-data discrepancies, include the year, jurisdiction or dataset edition and the source you checked. Use invented balances and names in examples. For a feature request, describe the financial decision you are trying to make and the output your household or app needs.
@@ -56,3 +60,17 @@ SQLite schema upgrades are ordered SQL files in `internal/storage`. Preserve the
 Use a Git checkout for release maintenance. The standalone source ZIP contains the files needed to build and test the engine. The checkout also includes npm, Changesets and GitHub Actions configuration.
 
 For a user-facing change, run `npm ci` and `npm run changeset`, select `planfi-cli`, and describe the change for both CLI and Go users. Commit the generated Markdown file alongside the implementation. For a calculation change, answer **“Could this upgrade change a user’s answer?”** in a `Calculation impact:` paragraph in the changeset body. Give the affected inputs, the previous and new results, and any migration. For an equivalent refactor, name the behavior and test that establish equivalence. Choose the bump using the [calculation compatibility policy](docs/releases.md#calculation-compatibility).
+
+## Verify a financial decision against its rules
+
+From the checkout or a release ZIP containing the suite, run:
+
+```sh
+python3 examples/financial-cases/check_conformance.py ./planfi --report evidence.json
+```
+
+Each case uses a fresh temporary household. The report identifies the executable by version and SHA-256, names the rule edition, and identifies mismatches by result field. A supported mismatch exits nonzero. The suite reports unsupported elections separately. It also verifies that a calendar with missing opening cash reports unknown balances. An insufficient-input result is counted separately from a fully determined answer.
+
+The fixtures cover wash-sale timing and IRA basis, a household's inclusive allocation bands, the federal tax on a long-term gain, the Uniform Lifetime Table, and end-of-day cash settlement. The tax cases compare with independent Tax-Calculator outputs for the same synthetic filing units. The first-RMD cases compare January payment with deferral to April 1. They check the intervening December balance, both annual obligations, payment dates and incremental federal tax across a bracket boundary. [Run the RMD example](docs/invest.md#defer-the-first-distribution-until-april-1)
+
+Contributor CI runs the suite, intentionally corrupts a temporary expectation to prove the gate fails, and verifies the gain cases and the first-RMD bracket crossing with PSL Tax-Calculator 6.8.5. To reproduce the independent comparison in a checkout, install `taxcalc==6.8.5` in a disposable Python environment and run `python scripts/check-taxcalc-reference.py`. For the RMD comparison, both engines hold 2026 rules fixed and use the base standard deduction only. The reference excludes the additional aged standard deduction and senior deduction to isolate the modeled bracket calculation. The CLI bench and packaged smoke tests need only Python's standard library. All case inputs and authorities are in [the versioned fixtures](examples/financial-cases/planning-conformance.json).

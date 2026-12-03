@@ -93,14 +93,16 @@ def binary(task):
     # The staging tree only contains files approved by release-files.txt.
     documents = sorted((source / "docs").rglob("*.md")) + sorted((source / "docs/assets").iterdir())
     example_root = source / "examples"
-    examples = sorted(path for path in example_root.iterdir() if path.suffix in {".json", ".py", ".csv"})
+    examples = sorted(path for path in example_root.iterdir() if path.suffix in {".json", ".csv"})
+    examples += sorted((example_root / "retirement-spending").glob("*.json"))
     examples.append(example_root / "go-household/main.go")
     examples += sorted((source / "examples/financial-cases").iterdir())
     examples += sorted(path for path in (source / "examples/benchmarks").rglob("*") if path.is_file())
+    verification = sorted((source / "scripts/verification").glob("*.py"))
     references = ["LICENSE", "README.md", "CONTRIBUTING.md", "THIRD-PARTY-NOTICES", "go.mod",
                   "internal/specialist/tax-rules-2026.json", "testdata/tax-conformance.json",
                   "scripts/check-withdrawal-order-reference.py"]
-    for path in [*(source / name for name in references), *documents, *examples]:
+    for path in [*(source / name for name in references), *documents, *examples, *verification]:
         members.append((path.relative_to(source).as_posix(), path.read_bytes(), 0o644))
     archive(work / "dist" / f"{name}-{version}-{system}-{arch}.zip", members)
     print(f"Built {name} for {system}/{arch}", flush=True)

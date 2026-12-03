@@ -59,6 +59,6 @@ def run_example(binary, fixture):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("fixture", type=Path, nargs="?", default=Path(__file__).with_name("native-currency-statement.json"))
+    parser.add_argument("fixture", type=Path, nargs="?", default=(Path(__file__).resolve().parents[2] / "examples").joinpath("native-currency-statement.json"))
     args = parser.parse_args()
     print(json.dumps(run_example(args.binary.resolve(), json.loads(args.fixture.read_text())), indent=2))

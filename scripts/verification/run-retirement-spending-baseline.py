@@ -44,6 +44,6 @@ def exercise(binary, fixture):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("fixture", nargs="?", type=Path, default=Path(__file__).with_name("retirement-spending-baseline.json"))
+    parser.add_argument("fixture", nargs="?", type=Path, default=(Path(__file__).resolve().parents[2] / "examples").joinpath("retirement-spending-baseline.json"))
     args = parser.parse_args()
     print(json.dumps(exercise(args.binary, args.fixture), indent=2))

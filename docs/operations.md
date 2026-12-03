@@ -18,7 +18,7 @@ planfi --json ops forecast < request.json
 
 `validate-forecast` accepts a bare plan for a twelve-month horizon or `{"plan": ..., "months": 24}`. It checks the input using the engine’s plan rules before any projection or household read. Its result includes `valid`, `months` and a `notes` array of method limits for the selected inputs. Each note provides a stable `code`, a plan-relative `field`, a `message` and an optional `calculator`. The monthly-saving example has an empty notes array. A successful validation still leaves funding, account balances, missing observations and other projection outcomes to the forecast itself.
 
-Try the complete discovery, schema and forecast path with `python3 examples/discover-operations.py ./planfi`. It checks the missing-operation error and reports the bundled forecast’s month 0 and month 12 balances.
+Try the complete discovery, schema and forecast path with `./planfi guide example discover-operations`. It checks the missing-operation error and reports the bundled forecast’s month 0 and month 12 balances.
 
 ## Investment target
 
@@ -91,7 +91,7 @@ With `--json ops forecast`, read `result[12].netWorth` for the typed USD amount.
 
 Run `planfi ops examples` to list bundled scenarios and `planfi ops example NAME` to print a ready-to-run request. The retire-and-buy example includes the first month after the purchase. [Edit an input and compare forecasts](integration.md#compare-two-retirement-plans-from-the-binary)
 
-From a checkout, run `go run ./examples/go-household` for a complete in-memory household. It imports `github.com/KameronKales/planfi-cli/household/memory` and opens the household with `planning.WithStore(memory.New())`. [Go program](../examples/go-household/main.go) · [Python subprocess example](../examples/forecast.py)
+From a checkout, run `go run ./examples/go-household` for a complete in-memory household. It imports `github.com/KameronKales/planfi-cli/household/memory` and opens the household with `planning.WithStore(memory.New())`. [Go program](../examples/go-household/main.go) · [CLI walkthrough](walkthroughs/forecast.md)
 
 ```text
 Month 12 net worth: $36187.26
@@ -261,7 +261,7 @@ planfi --json ops replay-forecast < forecast-receipt.json |
   jq -e --slurpfile saved forecast-receipt.json 'if .ok then .result == $saved[0].rows else error(.error.message) end'
 ```
 
-A successful comparison prints `true` for all 13 rows together. To capture without jq, omit `--json` from the capture command and redirect its stdout straight to the receipt file. Both capture forms yield the same receipt structure. [Python capture and replay](integration.md#capture-and-replay-a-receipt-in-python)
+A successful comparison prints `true` for all 13 rows together. To capture without jq, omit `--json` from the capture command and redirect its stdout straight to the receipt file. Both capture forms yield the same receipt structure. [CLI capture and replay](integration.md#capture-and-replay-a-receipt)
 
 Replay uses the captured inputs even after a quote, Budget balance or scenario changes. It checks the engine and rules versions and compares every monthly balance. The CLI accepts receipts up to 64 MiB. An application can also use `h.ForecastWithReceipt(ctx, id, months)`, serialize the returned `planning.ForecastReceipt`, and later call `planning.ReplayForecast(ctx, receipt)` without opening a store. The `integrityDigest` field binds the scenario label, revision, time, effective plan, market evidence and monthly rows using SHA-256. Replay checks this digest before recalculating. Whitespace and JSON object order may change.
 
@@ -354,7 +354,7 @@ If a later OFX/QFX or CSV supplies a previously unseen issuer ID matching a user
 Run this offline example using original downloads and a development binary:
 
 ```sh
-python3 examples/run-reviewed-csv.py ./planfi examples/bank-noid-first.csv examples/bank-noid-overlap.csv examples/bank-issuer-reference.csv
+./planfi guide example reviewed-csv
 ```
 
 All four households record the first two $10 purchases and one $4 refund on $1,000 cash. A linked later issuer ID leaves three entries and $984. A confirmed third purchase leaves four entries and $974.
@@ -406,7 +406,7 @@ A projected or reconciled cash close must share the statement closing date. An o
 
 For a portable result, pass the same request to `ops saved-forecast-receipt`. Its format-5 receipt includes `accountSources` and, when applicable, `budgetCashSource`, alongside the effective opening plan and monthly rows. Save the result object. Pass it to `ops replay-forecast` to reproduce each row offline. Receipts without a selection continue to use format 4. Go applications use `Household.ForecastWithAccountsReceipt(ctx, q)` with the same `planning.InventoryForecastRequest` as `ForecastWithAccounts`.
 
-Run `python3 examples/dated_household.py ./planfi` with a development build whose `ops schema saved-forecast-receipt` includes `accountIds`. The February check counts a $500 transfer once. After a revised $800 brokerage valuation, the example captures $1,300, edits both cash and brokerage and verifies all 13 original rows. [Runnable Python example](../examples/dated_household.py)
+Run `./planfi guide example dated-household` with a development build whose `ops schema saved-forecast-receipt` includes `accountIds`. The February check counts a $500 transfer once. After a revised $800 brokerage valuation, the example captures $1,300, edits both cash and brokerage and verifies all 13 original rows. [CLI walkthrough](walkthroughs/dated-household.md)
 
 Call `Household.InvestmentValuations(ctx, id)` or `ops investment-valuations` for every retained statement revision. `Household.SaveInvestmentFlow` / `ops save-investment-flow` takes a stable ID, date, positive USD amount and source and/or destination account ID. For example, record `{"id":"feb-deposit","date":"2026-02-01","toAccount":"birch","amount":{"currency":"USD","amount":"500.00"}}`. `Household.PortfolioPerformance` / `ops portfolio-performance` takes `accountIds`, `from` and `through`. Its account and household reports include USD gain, cumulative `timeWeightedReturn` and annualized ACT/365 `annualizedMoneyWeightedReturn`. Each rate has a separate reason field when unavailable (`unavailable` and `moneyWeightedUnavailable`, respectively). See the [worked example and flow conventions](invest.md#how-much-of-my-balance-growth-came-from-investing).
 
@@ -455,11 +455,11 @@ The development `forecast-with-accounts` operation returns `sourceVersion`. To c
 
 A projected monthly cash close is identified by the effective observation, including its selector, date, source kind and amount. Edits that leave that observation unchanged and changes to unselected statements keep the version usable. Changing a selected card’s reconciled entries, amount or date also invalidates the reviewed sources. A newly discovered posting can make a prior card close ineligible for a fresh capture. A new revision of the selected scenario or a selected investment statement requires a fresh review, even when the amount stays the same. Reordering the selected investment accounts preserves the version. Keep the customer's horizon and other request options with the preview. The version covers these household sources. To reproduce all original inputs, market observations and monthly rows return the saved receipt to `replay-forecast`.
 
-Run `python3 examples/accept_forecast.py ./planfi` from the source checkout or full archive. The example opens with $1,349.50 in cash and $651 in two brokerage accounts. A $40 expense increase requires the app to refresh before accepting $1,960.50. The original $2,000.50 projection still replays. [Runnable consumer](../examples/accept_forecast.py)
+Run `./planfi guide example accept-forecast` from the source checkout or full archive. The example opens with $1,349.50 in cash and $651 in two brokerage accounts. A $40 expense increase requires the app to refresh before accepting $1,960.50. The original $2,000.50 projection still replays. [Runnable consumer](walkthroughs/accept-forecast.md)
 
 ### Carry recurring Budget bills into retirement
 
-With a development build, run `python3 examples/linked-budget-expenses.py ./planfi`. The script creates a temporary household with $12,000 at the January close. Three monthly $100 bills leave $11,700 in April. Changing the bill to $150 lowers the April close to $11,550. The earlier receipt still replays the $11,700 result.
+With a development build, run `./planfi guide example linked-budget-expenses`. The sample setup creates a temporary household with $12,000 at the January close. Three monthly $100 bills leave $11,700 in April. Changing the bill to $150 lowers the April close to $11,550. The earlier receipt still replays the $11,700 result.
 
 Set `budgetExpenseLinks` on an Invest plan when creating or editing the saved scenario. In Go, set `planning.Plan.BudgetExpenseLinks` and call `Household.Forecast` or `Household.ForecastWithAccounts`. Forecast month one is the named calendar month. A linked Budget close or selected brokerage statement must end immediately before it. A Budget opening must fall on its first day. For calendar-year retirement tax models, use January of their first modeled year.
 
@@ -487,7 +487,7 @@ For `post-brokerage-trade`, `post-brokerage-dividend` reinvestments, and itemize
 
 Run `planfi --json ops forecast examples/roth-conversion-recapture.json` to inspect conversion-year principal and early-distribution tax in the named Roth IRA spending ledger. Saved forecast receipts replay the same per-year amounts.
 
-Run `planfi --json ops forecast examples/roth-annual-order.json` for a January withdrawal before a December conversion. The conversion year in `orderedDraws[].rothTaxation.conversionLayers` identifies the principal used. The receiving account's `credited` field identifies when money actually moved. Use `python3 examples/run-roth-annual-order.py ./planfi examples/roth-annual-order.json` to compare $100, $40 and $0 actually converted and verify the one-month forecast against the 12-month result. Named conversions require sufficient cash on the conversion date for their federal income tax.
+Run `planfi --json ops forecast examples/roth-annual-order.json` for a January withdrawal before a December conversion. The conversion year in `orderedDraws[].rothTaxation.conversionLayers` identifies the principal used. The receiving account's `credited` field identifies when money actually moved. Use `./planfi guide example roth-annual-order` to compare $100, $40 and $0 actually converted and verify the one-month forecast against the 12-month result. Named conversions require sufficient cash on the conversion date for their federal income tax.
 
 ### Same-security stock splits
 
@@ -495,11 +495,11 @@ Submit `{"account":"juniper","revision":3,"split":{"id":"issuer-split","date":"2
 
 ### Holding periods in saved taxable brokerages
 
-`save-investment-account` and `rebalance-with-accounts` derive a tracked ordinary purchase lot's `term` from `lot.acquired` and the dated statement. In `post-brokerage-trade`, a new sale returns the original purchase trade date as `execution.acquired` and the sale-date holding period as `execution.term` (`short` or `long`). Read both fields from `BrokerageExecution` in Go. Buys and historical sale receipts recorded by earlier clients omit the two fields. Retrying an old trade preserves its original receipt. Statement-only securities use the supplied holding term. Plain settled USD needs only its value and asset class. Run `python3 examples/run-brokerage-holding-period.py ./planfi` for the dated sale and estimated-tax responses.
+`save-investment-account` and `rebalance-with-accounts` derive a tracked ordinary purchase lot's `term` from `lot.acquired` and the dated statement. In `post-brokerage-trade`, a new sale returns the original purchase trade date as `execution.acquired` and the sale-date holding period as `execution.term` (`short` or `long`). Read both fields from `BrokerageExecution` in Go. Buys and historical sale receipts recorded by earlier clients omit the two fields. Retrying an old trade preserves its original receipt. Statement-only securities use the supplied holding term. Plain settled USD needs only its value and asset class. Run `./planfi guide example brokerage-holding-period` for the dated sale and estimated-tax responses.
 
 ### Post an actual brokerage interest credit
 
-`Household.PostBrokerageInterest`, `ops post-brokerage-interest` and `invest accounts interest` accept a `PostBrokerageInterestRequest` with the account ID, observed revision and an `interest` object. Supply stable `id`, credit `date` (YYYY-MM-DD) and positive USD `amount`. The returned `InvestmentAccountDetail.interest` contains the credit and its `cashChange`. The ID namespace includes dividends, trades and splits. An exact retry returns the first receipt; conflicting terms fail before a revision is written. Read `recordedInterestIncome` alongside `recordedDividendIncome` and `netExternalFlow` in `portfolio-performance`. In Go use keyed struct literals when constructing `InvestmentAccountDetail` or `InvestmentPerformance`. Run `python3 examples/run-brokerage-interest.py ./planfi`.
+`Household.PostBrokerageInterest`, `ops post-brokerage-interest` and `invest accounts interest` accept a `PostBrokerageInterestRequest` with the account ID, observed revision and an `interest` object. Supply stable `id`, credit `date` (YYYY-MM-DD) and positive USD `amount`. The returned `InvestmentAccountDetail.interest` contains the credit and its `cashChange`. The ID namespace includes dividends, trades and splits. An exact retry returns the first receipt; conflicting terms fail before a revision is written. Read `recordedInterestIncome` alongside `recordedDividendIncome` and `netExternalFlow` in `portfolio-performance`. In Go use keyed struct literals when constructing `InvestmentAccountDetail` or `InvestmentPerformance`. Run `./planfi guide example brokerage-interest`.
 
 For named early Roth IRA spending, public Go and `ops forecast` accept an owner's dated `exceptions` alongside `penaltyException: "documented"`. Compare a partially eligible [education withdrawal](../examples/roth-exception-education.json) with [qualified first-home spending](../examples/roth-exception-home-seasoned.json). The public draw shows each qualified distribution, penalty-exempt amount and funded spending. [Inputs, codes and evidence](invest.md#document-a-partial-early-roth-ira-distribution-exception)
 
@@ -513,7 +513,13 @@ A complete period includes all calendar days between the opening and closing sta
 
 `desiredAnnualSpend` equals observed net spending times twelve divided by the number of selected months, rounded once to the nearest cent, half up. With January groceries of $600 and February groceries of $500 less a $50 refund, the estimate is $6,300 per year. An empty reconciled March changes it to $4,200. The operation assumes prices from the observation period are representative, with no adjustment for inflation or seasonality. Review the selected window and prices before using a long or unusual history.
 
-Only a `complete` result supplies an amount to copy into the Invest plan's `desiredAnnualSpend`. Account for any overlapping `budgetExpenseLinks`, separately modeled health care, or other scheduled costs first. Copying this figure into a separate plan leaves saved Budget and Invest records intact. To run an example that replays the receipts and checks a $525 first-month retirement requirement, use `python3 examples/run-retirement-spending-baseline.py ./planfi`. [Download the synthetic ledger and plan](../examples/retirement-spending-baseline.json)
+Only a `complete` result supplies an amount to copy into the Invest plan's `desiredAnnualSpend`. Review overlapping linked bills, health care and other scheduled costs first. For an existing reconciled household, use its database path and choose the months, destinations and categories in the request.
+
+```sh
+./planfi --db household.sqlite --json ops retirement-spending-baseline < examples/retirement-spending/groceries.json
+```
+
+For a fresh sample household, follow the [complete spending walkthrough](walkthroughs/retirement-spending-baseline.md) or run `./planfi guide example retirement-spending-baseline`.
 
 Run `planfi --json ops forecast examples/spousal-hsa.json` to see each spouse’s 2026 HSA limit and remaining contribution room in `benefits.hsaContributionRoom`. Dated employee deposits spend household cash and employer deposits add outside funds. The annual ceiling uses both spouses’ first-day coverage and owner-specific catch-ups. The same rows are available in saved forecasts, replay and the public Go API.
 
@@ -542,7 +548,7 @@ Use `ops investable-surplus` or Go's `Household.InvestableSurplus` to review wha
 
 The quote follows each relevant date's projected household operating cash, scheduled payments and category moves. It subtracts positive funded envelope balances and outstanding card-payment reserves. An earmarked bill consumes that category as it comes due. The first date with the lowest unreserved cash determines the quote. A negative envelope cannot fund a new transfer. Only cash above the additional floor is eligible, and the elected share rounds down to a cent. Inspect `limitingDate`, `householdCash`, `categoryReserve`, `cardPaymentReserve`, signed `unreservedCash`, `surplus` and `proposedTransfer`. A real zero or negative cash balance yields a zero quote; a missing opening balance requires an observation first. Choose a transfer date after closed Budget months.
 
-With $2,500 cash, $1,100 rent due January 5 and a $1,000 independent floor, a 50% share proposes $200. A funded $200 roof reserve reduces that to $100. Funding the very same rent in advance leaves the $100 proposal unchanged. A future $350 school earmark instead lowers the proposal to $25 for a January 31 horizon. Run `python3 examples/run-investable-surplus.py ./planfi` to compare the horizons, cents and account balances. The quote uses combined household operating cash. Review the originating bank account and timing before authorizing any actual payment. [Runnable household inputs](../examples/investable-surplus.json)
+With $2,500 cash, $1,100 rent due January 5 and a $1,000 independent floor, a 50% share proposes $200. A funded $200 roof reserve reduces that to $100. Funding the very same rent in advance leaves the $100 proposal unchanged. A future $350 school earmark instead lowers the proposal to $25 for a January 31 horizon. Run `./planfi guide example investable-surplus` to compare the horizons, cents and account balances. The quote uses combined household operating cash. Review the originating bank account and timing before authorizing any actual payment. [Runnable household inputs](../examples/investable-surplus.json)
 
 ### Investable surplus funding source
 
@@ -550,7 +556,7 @@ On `investable-surplus`, keep the top-level `accountId` for the receiving broker
 
 The top-level `proposedTransfer` is the amount available for the requested day. `fundingSource.householdShare` is the share of unassigned household cash left after dated reserves. `fundingSource.available` is the paying account's capacity above its own floor. The lower amount limits today's proposal. The result identifies the constraint and dates for both timelines. If a target was requested, inspect `fundingSource.target.status` and `earliestDate`. A feasible target also reports that day’s `capacity`, `sourceLimitingDate`, `householdLimitingDate` and `limitingConstraint` for the remaining period. A `not_feasible` result has no date in the selected period. Run the [worked checking and savings example](budget.md#when-can-i-move-money-from-checking-to-my-brokerage).
 
-An eligible inherited taxable US-equity lot accepts `lot.acquisitionType: "inherited"` in `save-investment-account`. Preserve the actual `acquired` date and supply its documented `costBasis`. The statement, account-backed rebalance and posted sale recognize long-term character immediately. New sale receipts retain the declared provenance. Run `python3 examples/run-inherited-stock.py ./planfi`. [Taxable brokerage guide](invest.md#sell-a-taxable-stock-lot-received-by-inheritance)
+An eligible inherited taxable US-equity lot accepts `lot.acquisitionType: "inherited"` in `save-investment-account`. Preserve the actual `acquired` date and supply its documented `costBasis`. The statement, account-backed rebalance and posted sale recognize long-term character immediately. New sale receipts retain the declared provenance. Run `./planfi guide example inherited-stock`. [Taxable brokerage guide](invest.md#sell-a-taxable-stock-lot-received-by-inheritance)
 
 `save-reimbursement-claim` and `reimbursement-claims` record and review a payer's share of an observed purchase. A dated `reimbursementClaims` election on `forecast-with-accounts` and `saved-forecast-receipt` values any remaining claim as a noncash asset. [Budget example](budget.md#track-an-expense-someone-else-owes-you) · [Invest selection](invest.md#include-outstanding-reimbursement-claims)
 
@@ -597,7 +603,7 @@ For a saved scenario named `retired`, save the following as `choices.json` and r
 
 The comparison checks opening cash at month zero and each monthly closing balance. The highest feasible choice must fund required spending and care while keeping cash at or above your floor. Each row shows the earliest month with the lowest cash, the first breach when present, unmet spending and terminal balances. Loan arrears, unpaid federal income or move tax, and unpaid Medicare or Marketplace premiums can also disqualify an amount, even if a later payment cures the liability. For a plan with a dynamic spending strategy, the operation substitutes the fixed annual amount on each temporary projection and returns the saved settings in `overriddenSpendingStrategy`. The saved plan keeps its strategy. Choose a horizon that includes at least one month with a positive retired spending share. The result reports the number of those months in `retirementSpendingMonths`. An amount between the tested choices may also work. These are deterministic monthly results under your saved assumptions. Intramonth balances and probabilities of success require separate analysis.
 
-In the two-year example, the household starts with $16,000, earns zero and wants $4,000 available throughout. Reconciled groceries imply $6,300 per year. Spending $6,000 instead keeps exactly $4,000 when everything starts in cash. Putting $1,000 in a qualified Roth account that pays in month 24 leaves exactly the same ending cash but just $3,500 in month 23. Of the tested choices, $5,700 protects the reserve in that scenario. Run `python3 examples/run-retirement-spending-choices.py ./planfi` with a build that lists this operation. [Example program](../examples/run-retirement-spending-choices.py) · [Synthetic statement and assumptions](../examples/retirement-spending-baseline.json)
+In the two-year example, the household starts with $16,000, earns zero and wants $4,000 available throughout. Reconciled groceries imply $6,300 per year. Spending $6,000 instead keeps exactly $4,000 when everything starts in cash. Putting $1,000 in a qualified Roth account that pays in month 24 leaves exactly the same ending cash but just $3,500 in month 23. Of the tested choices, $5,700 protects the reserve in that scenario. Run `./planfi guide example retirement-spending-choices` with a build that lists this operation. [CLI walkthrough](walkthroughs/retirement-spending-choices.md) · [Synthetic statement and assumptions](../examples/retirement-spending-baseline.json)
 
 ### Split available cash across dated targets
 
@@ -606,7 +612,7 @@ On a current source build, use `ops quote-envelope-priorities` or `Household.Quo
 The [example input](../examples/prioritized-envelope-targets.json) leaves $175 unassigned after setting money aside for rent and roof repairs. The household needs $120 for insurance now and a $266.67 roof installment. Insurance first proposes $120 for insurance and $55 for the roof. Roof first proposes $175 for the roof. Run both orders against a disposable household:
 
 ```sh
-python3 examples/run-prioritized-envelope-targets.py ./planfi
+./planfi guide example prioritized-envelope-targets
 ```
 
 Read each item's `requiredNow`, `proposed` and `shortfall` as this review's installment, affordable assignment and unfunded installment. `funded` is today's category balance. `committedNet` counts existing future assignments into and out of that category strictly before the deadline. The quote respects other existing assignments and the cash reserved for credit card payments. An overdue target reports `deadline_reached` if it still needs funding. Its installment is zero because the funding window has closed.
@@ -632,7 +638,7 @@ Pass an optional `benchmark` to `ops portfolio-performance` or `Household.Portfo
 
 Each calendar date must be unique and each level positive and finite. Only observations on the two named closes enter the cumulative index return. Pass an empty observation array to report missing dates. A missing endpoint appears in `benchmark.missingDates`; an independently known household return remains available. Missing household capital or statements can leave the benchmark return available with a `householdUnavailable` explanation. In either case a difference requires both returns.
 
-The response echoes source, currency, basis and the two observations used. `benchmark.return` and `household.timeWeightedReturn` are decimal fractions. For `total_return` the difference in **percentage points** is `activeReturnPoints = 100 × (household return − benchmark return)`. Select `price` for levels that exclude distributions; this returns the separately labeled `differenceToPriceIndexPoints`. Benchmark comparisons use household time-weighted return regardless of deposit timing. Annualized personal return remains a separate field. [Runnable example](../examples/portfolio-benchmark.py)
+The response echoes source, currency, basis and the two observations used. `benchmark.return` and `household.timeWeightedReturn` are decimal fractions. For `total_return` the difference in **percentage points** is `activeReturnPoints = 100 × (household return − benchmark return)`. Select `price` for levels that exclude distributions; this returns the separately labeled `differenceToPriceIndexPoints`. Benchmark comparisons use household time-weighted return regardless of deposit timing. Annualized personal return remains a separate field. [Runnable example](walkthroughs/portfolio-benchmark.md)
 
 ### Assess spending paths
 
@@ -642,4 +648,4 @@ The optional portfolio inputs are `cashFraction` (default zero), `equityAllocati
 
 Each supplied path counts once, including identical returns under distinct names. `distinctReturnSequences` counts distinct equity/bond inputs. `fundedShare` divides `fundedCount` by `pathCount` and uses 0–1. `meanUnpaidAll` uses every path and `meanUnpaidFailed` uses only `failedCount`; the latter is omitted if all paths fund spending. Monetary means use underlying losses before rounding to cents. `worstPathIds` includes failing paths tied at the largest reported unpaid amount; it is empty if none fail. A fully paid last withdrawal can leave zero. `firstUnfundedMonth` uses one-based month numbers. These shares describe the chosen stresses. Assigning a real-world probability requires additional assumptions about how returns occur.
 
-Run `python3 examples/run-spending-paths.py ./planfi` to check two sets with the same 50% funding share. Worst unpaid spending is $2.50 for the two-path set and $34.00 for the four-path set, with failed-only averages of $2.50 and $18.25. [Synthetic paths](../examples/spending-return-paths.json)
+Run `./planfi guide example spending-paths` to check two sets with the same 50% funding share. Worst unpaid spending is $2.50 for the two-path set and $34.00 for the four-path set, with failed-only averages of $2.50 and $18.25. [Synthetic paths](../examples/spending-return-paths.json)

@@ -1,0 +1,10 @@
+{
+  "firstMonth": "2026-01",
+  "lastMonth": "2026-03",
+  "destinations": [
+    "checking"
+  ],
+  "categories": [
+    "groceries"
+  ]
+}

@@ -35,11 +35,11 @@ A bare plan requests twelve months. For a different horizon send `{"plan": ..., 
 | Any runtime with subprocess support | Execute `planfi --json ops forecast` and send the file contents on stdin. | Decode the JSON envelope, check exit status and `ok`, then read `result`. Keep the decimal amount and currency together. |
 | Interactive terminal | Run `planfi invest forecast -monthly -months 12 plan.json` for the detailed Invest report. | Use the typed operation above for an application that consumes monthly rows. |
 
-The public quickstart includes complete Go and Python programs that accept the same downloaded plan. Both run locally. From a source checkout or a full release ZIP, `python3 examples/forecast.py ./planfi` runs the standalone sample forecast using a temporary database. For the Budget link, cash edit and receipt replay, follow the [saved-forecast example](#capture-and-replay-a-receipt-in-python). A saved household is optional for a standalone forecast. [Runnable examples](https://planfi.app/articles/getting-started/quick-start/#integrate) · [Typed operations and storage adapters](operations.md)
+Run the standalone sample with `planfi ops example | planfi --json ops forecast`. For a stored household, follow the [receipt walkthrough](walkthroughs/dated-household.md).
 
 ## Save cash for two households
 
-[Download the runnable example and follow the guide](https://planfi.app/articles/getting-started/saved-household/). From a checkout or a ZIP containing the example, run `python3 examples/saved_household.py ./planfi`. In PowerShell, run `py -3 examples/saved_household.py .\planfi.exe`. It creates two temporary SQLite households.
+Follow the [two-household CLI walkthrough](walkthroughs/saved-household.md) to create and edit the two temporary SQLite households. [Website guide](https://planfi.app/articles/getting-started/saved-household/)
 
 Your application verifies the session and checks membership before selecting the configured household file or PostgreSQL connection. Maple and Cedar start with $1,000 and $800. When Maple’s user asks to read or write Cedar, the host rejects the request before opening Cedar’s store.
 
@@ -101,64 +101,16 @@ The advanced sample shows the complete set of keys for a debt, pension and mortg
 
 For an older Invest or browser export with raw numeric dollars, import it into a fresh SQLite file. Extracting the named scenario writes a current plan that either forecast command can read. Browser imports keep the IDs in the original backup. The original bytes, including unknown extension values, are available through `data original`. An unrepresentable subcent account amount stops the entire import. [Import and export commands](storage.md#bring-over-existing-data)
 
-## Capture and replay a receipt in Python
+## Capture and replay a receipt
 
-A successful `--json` capture puts the receipt in `reply["result"]`. Save that object. Pass that saved object to replay. Replay's `result` contains the monthly rows.
+After setting up a sample scenario, capture the reviewed forecast and replay its rows from the saved receipt. Use the same database and scenario name you used during setup. The standalone replay reads the receipt from stdin. [Complete setup and revision checks](walkthroughs/accept-forecast.md)
 
-Run this example with Python 3 and PlanFi on your PATH. It creates a synthetic scenario in a temporary directory, saves a receipt, reloads it from disk and verifies every row offline. The scenario uses January’s projected closing cash of $1,250.00. [Select cash and capture a receipt in shell](operations.md#keep-a-forecast-receipt)
-
-```python
-import json
-from pathlib import Path
-import subprocess
-from tempfile import TemporaryDirectory
-
-binary = "planfi"  # Or the full path to the extracted executable.
-
-def planfi(database, *args, body=None):
-    command = [str(binary), "--json"]
-    if database is not None:
-        command.extend(["--db", str(database)])
-    process = subprocess.run(
-        [*command, *args],
-        input="" if body is None else json.dumps(body),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=30,
-    )
-    reply = json.loads(process.stdout)
-    if reply["apiVersion"] != 1:
-        raise RuntimeError("Unsupported PlanFi response version")
-    if process.returncode or not reply["ok"]:
-        raise RuntimeError(reply["error"]["message"])
-    return reply["result"]
-
-with TemporaryDirectory() as directory:
-    household = Path(directory) / "household.sqlite"
-    plan = planfi(household, "ops", "example")["plan"]
-    planfi(household, "ops", "create-scenario", body={"scenario": "sample", "plan": plan})
-
-    planfi(household, "ops", "set-opening-cash",
-           body={"date": "2026-01-01", "amount": {"currency": "USD", "amount": "1250.00"}})
-    month = planfi(household, "ops", "budget-month", body={"month": "2026-01"})
-    selection = planfi(household, "ops", "use-budget-cash",
-                       body={"scenario": "sample", "action": "link", "revision": 1, "month": "2026-01"})
-    assert selection["observation"]["value"]["amount"] == month["closing"]["value"]
-
-    # planfi() checks the response and returns reply["result"].
-    receipt = planfi(household, "ops", "saved-forecast-receipt",
-                     body={"scenario": "sample", "months": 12})
-    path = Path(directory) / "receipt.json"
-    path.write_text(json.dumps(receipt), encoding="utf-8")
-    captured_digest = receipt["integrityDigest"]  # Persist separately for later audit.
-
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    if saved["integrityDigest"] != captured_digest:
-        raise ValueError("Receipt differs from the captured audit digest")
-    rows = planfi(None, "ops", "replay-forecast", body=saved)
-    assert rows == saved["rows"]
-    print(f"Verified {len(rows)} monthly rows")  # 13, including month zero
+```sh
+work=$(mktemp -d)
+./planfi --db household.sqlite ops saved-forecast-receipt > "$work/receipt.json" <<'JSON'
+{"scenario":"river","months":2}
+JSON
+./planfi --json ops replay-forecast < "$work/receipt.json"
 ```
 
 ## Guided sessions

@@ -32,7 +32,9 @@ def binary_support(names):
     return fixed | {name for name in names if (
         (name.startswith("docs/") and name.endswith(".md"))
         or name.startswith("docs/assets/")
-        or (Path(name).parent == Path("examples") and name.endswith((".json", ".py", ".csv")))
+        or (Path(name).parent == Path("examples") and name.endswith((".json", ".csv")))
+        or (name.startswith("examples/retirement-spending/") and name.endswith(".json"))
+        or (name.startswith("scripts/verification/") and name.endswith(".py"))
         or name.startswith("examples/financial-cases/")
         or name.startswith("examples/benchmarks/")
     )}

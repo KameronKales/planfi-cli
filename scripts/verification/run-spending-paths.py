@@ -33,6 +33,6 @@ def compare(binary, fixture):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("fixture", type=Path, nargs="?", default=Path(__file__).with_name("spending-return-paths.json"))
+    parser.add_argument("fixture", type=Path, nargs="?", default=(Path(__file__).resolve().parents[2] / "examples").joinpath("spending-return-paths.json"))
     args = parser.parse_args()
     print(json.dumps(compare(args.binary.resolve(), args.fixture), indent=2))
