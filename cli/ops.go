@@ -75,6 +75,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
   category-envelopes   Inspect funded purposes and unassigned household cash as of a date.
   move-category-funds Assign or move cash between categories without posting a bank transaction.
+  retirement-spending-baseline  Estimate annual retirement spending from reconciled bank categories.
   category-spending   Inspect gross bank purchases, refunds and net spending by category.
   bank-transfers     List paired and pending transfers between owned deposit accounts.
   preview-bank-statement  Review bank and credit-card postings in OFX/QFX or mapped CSV, schedule matches and bank corrections.
@@ -388,6 +389,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.MoveCategoryFunds(ctx, q) })
+	case "retirement-spending-baseline":
+		var q planning.RetirementSpendingBaselineRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.RetirementSpendingBaseline(ctx, q) })
 	case "category-spending":
 		var q planning.CategorySpendingRequest
 		if err := contractjson.Object(raw, &q); err != nil {
