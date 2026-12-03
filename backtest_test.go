@@ -271,3 +271,29 @@ func TestHistoricalMedianAndContract(t *testing.T) {
 		}
 	}
 }
+
+func TestDatedWithdrawalsRespectMarketOrder(t *testing.T) {
+	opts := BacktestOptions{}
+	h := History{MonthlyReturns: []float64{-.5, 1}, YearlyDates: []string{"2000-01"}}
+	// 200 -> 100 -> 25 -> 50, then 25 unpaid. Swap the returns and
+	// 200 -> 400 -> 325 -> 162.50 -> 87.50.
+	for _, tc := range []struct{ early, late, unpaid, ending float64 }{
+		{-.5, 1, 25, 0}, {1, -.5, 0, 87.5},
+	} {
+		h.MonthlyReturns[0], h.MonthlyReturns[1] = tc.early, tc.late
+		out, err := h.ReplayWithdrawalSchedule(t.Context(), 200, []float64{75, 75}, opts)
+		if err != nil || out.HardestWindow.UnfundedSpending != tc.unpaid || out.HardestWindow.EndingReserve != tc.ending {
+			t.Fatal(out, err)
+		}
+	}
+	// Missing a large first payment leaves only subsequent scheduled amounts unpaid.
+	out, err := h.ReplayWithdrawalSchedule(t.Context(), 0, []float64{51.25, 0}, opts)
+	if err != nil || out.HardestWindow.UnfundedSpending != 51.25 {
+		t.Fatal(out, err)
+	}
+	for _, invalid := range [][]float64{nil, {0, -1}, {math.Inf(1)}} {
+		if _, err := h.ReplayWithdrawalSchedule(t.Context(), 200, invalid, opts); err == nil {
+			t.Fatal("invalid dated withdrawal", invalid)
+		}
+	}
+}

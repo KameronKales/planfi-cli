@@ -115,8 +115,9 @@ type scenarioRequest struct {
 }
 
 type comparePlansRequest struct {
-	Baseline    planning.Plan `json:"baseline"`
-	Alternative planning.Plan `json:"alternative"`
+	Options     planning.DecisionOptions `json:"options,omitempty"`
+	Baseline    planning.Plan            `json:"baseline"`
+	Alternative planning.Plan            `json:"alternative"`
 }
 
 type monthRequest struct {
@@ -339,7 +340,7 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 		if err := contractjson.Object(raw, &q); err != nil {
 			return nil, err
 		}
-		return planning.ComparePlans(ctx, q.Baseline, q.Alternative)
+		return planning.ComparePlansWithOptions(ctx, q.Baseline, q.Alternative, q.Options)
 	case "use-budget-cash":
 		var q planning.BudgetCashRequest
 		if err := contractjson.Object(raw, &q); err != nil {
