@@ -174,10 +174,10 @@ func TestAdministratorRothScheduleErrorsBothCommands(t *testing.T) {
 			expectedPath := "taxRecipient"
 			switch test {
 			case "reset to 2035":
-				expectedPath="deadlineYear"
+				expectedPath = "deadlineYear"
 				b.AdministratorSchedule.DeadlineYear = new(planning.Integer(2035))
 			case "missing explicit 2027 zero":
-				expectedPath="planAllocatedMinimums"
+				expectedPath = "planAllocatedMinimums"
 				b.PlanAllocatedMinimums = append(b.PlanAllocatedMinimums[:1], b.PlanAllocatedMinimums[2:]...)
 			case "missing fiduciary tax recipient":
 				b.AdministratorSchedule.TaxRecipient = "individual"
@@ -199,7 +199,7 @@ func TestAdministratorRothScheduleErrorsBothCommands(t *testing.T) {
 			for _, surface := range []string{"ops", "invest"} {
 				out, err := c.call(string(body), "--json", surface, "forecast", "-")
 				var response envelope
-				if decode := json.Unmarshal([]byte(out), &response); decode != nil || err == nil || response.OK || response.Error == nil || response.Error.Code != "invalid_input" || !strings.HasSuffix(response.Error.Path,expectedPath) {
+				if decode := json.Unmarshal([]byte(out), &response); decode != nil || err == nil || response.OK || response.Error == nil || response.Error.Code != "invalid_input" || !strings.HasSuffix(response.Error.Path, expectedPath) {
 					t.Fatalf("%s %s: %s (%v)", test, surface, out, err)
 				}
 			}
