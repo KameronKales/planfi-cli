@@ -358,3 +358,35 @@ func TestTwoPaydaysSettleTogether(t *testing.T) {
 		}
 	}
 }
+
+func TestBankCSVRunningBalanceWorkflow(t *testing.T) {
+	c := isolatedCLI(t)
+	bad := bankFixture[planning.BankStatementRequest](t, "bank-csv-mismatch")
+	raw, err := json.Marshal(bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"preview-bank-statement", "import-bank-statement"} {
+		out, err := c.call(string(raw), "--json", "ops", op)
+		if err == nil || !strings.Contains(out, "CSV line 3: running balance mismatch: calculated 91.94 USD, statement 91.95 USD") {
+			t.Fatal(out, err)
+		}
+	}
+	good := bankFixture[planning.BankStatementRequest](t, "bank-csv-checked")
+	raw, err = json.Marshal(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"new", "duplicate"} {
+		out := operationResult(t, c, string(raw), "ops", "import-bank-statement")
+		var result planning.BankStatementResult
+		if err := json.Unmarshal(out, &result); err != nil || len(result.Rows) != 3 {
+			t.Fatal(string(out), err)
+		}
+		for _, r := range result.Rows {
+			if r.Status != status {
+				t.Fatalf("want %s, got %+v", status, r)
+			}
+		}
+	}
+}
