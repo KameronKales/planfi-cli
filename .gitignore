@@ -114,3 +114,5 @@ __pycache__/
 !/examples/inherited-roth-receipt.json
 !/examples/benchmarks/actual/funding-window-observed.json
 !/examples/benchmarks/owl/spending-choices-observed.json
+!/examples/native-currency-statement.json
+!/examples/benchmarks/gnucash/native-currency-observed.json

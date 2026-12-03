@@ -49,6 +49,15 @@ with tempfile.TemporaryDirectory() as directory:
         assert not compared["choices"][1]["feasible"]
     print("PASS Owl 2026.11.19 / HiGHS 1.16.0: three two-year spending maxima, six annual cash closes")
 
+    native_runner = runpy.run_path(str(examples / "native-currency-valuation.py"))
+    native_fixture = json.loads((examples / "native-currency-statement.json").read_text())
+    native_rows = {row["date"]: row for row in native_runner["run_example"](binary, native_fixture)}
+    for snapshot in json.loads((here / "gnucash/native-currency-observed.json").read_text()):
+        mark = native_rows[snapshot["date"]]
+        assert Decimal(mark["foreignUSD"]) * 100 == snapshot["foreignCentsUSD"]
+        assert Decimal(mark["knownHouseholdUSD"]) * 100 == snapshot["totalCentsUSD"]
+    print("PASS GnuCash 5.10: two historical EUR/USD marks, native cent rounding and domestic USD inclusion")
+
     peer = json.loads((here / "gnucash/reimbursements-observed.json").read_text())
     claims = runpy.run_path(str(examples / "reimbursement-claims.py"))
     denied = claims["example"](binary, Path(directory) / "reimbursement.sqlite", "written-off")

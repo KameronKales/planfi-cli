@@ -595,3 +595,10 @@ examples/run-retirement-spending-choices.py
 planning/spending_choices.go
 cmd/planfi/spending_choices_test.go
 planning/spending_choices_test.go
+cmd/planfi/native_valuation_test.go
+examples/native-currency-statement.json
+examples/native-currency-valuation.py
+examples/benchmarks/gnucash/native-currency.py
+examples/benchmarks/gnucash/native-currency-observed.json
+planning/native_valuation.go
+planning/native_valuation_test.go

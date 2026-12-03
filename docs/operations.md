@@ -139,6 +139,10 @@ A new Budget household has known zero scheduled income and expenses. Its opening
 
 In Go, read `amount, known := month.Closing.Value()` and check `known` before displaying cash. A required forecast or review balance missing from the engine produces an error.
 
+## Translate a native-currency statement
+
+Use `ops save-investment-account` with the top-level `nativeStatement` described in the [investment guide](invest.md#show-a-foreign-statement-in-usd). Its original amount, currency and quote are returned alongside `account.balance` by the save, account lookup and valuation history operations. `ops list-investment-accounts` accepts an optional inclusive `asOf` date. Go callers can use `NativeStatementBalance.ValueUSD(asOf)` directly, or supply the same evidence to `Household.SaveInvestmentAccount` and read as-of totals with `Household.InvestmentAccounts`. For an unquoted nonzero amount, check the boolean returned by `Balance.Value()` before using its USD value. [Runnable JSON input](../examples/native-currency-statement.json)
+
 ## Read and write a household
 
 Select a household using `--db` or `PLANFI_DB`. A path opens a SQLite file. A PostgreSQL URL connects to the selected database and household. Each CLI operation takes a single JSON object on stdin. The standalone sample and forecast work without a database.

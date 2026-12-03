@@ -16507,6 +16507,295 @@
           }
         }
       ]
+    },
+    {
+      "id": "native-statement-reporting-history",
+      "kind": "model_assumption",
+      "edition": "ISO List One 2026-09-17 and synthetic 2026 observations",
+      "scope": "Investment statement reporting in USD by a household with one EUR account and one USD account.",
+      "authority": [
+        "Household retains two statement balances and converts the EUR close once using a direct USD-per-EUR rate.",
+        "ISO 4217 currency codes and decimal places, SIX List One (2026-09-17): https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml",
+        "GnuCash multiple currency reporting: https://www.gnucash.org/docs/v5/C/gnucash-guide/chapter_currency.html"
+      ],
+      "assumptions": "USD 10.00 observed in January is carried forward. EUR 100.00 uses rates 1.10 then 1.20; no exchange transactions, fees, tax, purchases or distributions.",
+      "units": "Native currency units and USD per native unit as exact decimals; USD totals rounded once to cents, with half-cent ties up.",
+      "derivation": "10 + 100 × 1.10 = 120; 10 + 100 × 1.20 = 130. With no EUR quote, only USD 10 is known. An explicitly observed zero adds zero at every positive rate.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "domestic-reserve",
+              "name": "Euro reserve",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example European Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "10.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "euro-reserve",
+              "name": "Euro reserve",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example European Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "unknown"
+              }
+            },
+            "nativeStatement": {
+              "currency": "EUR",
+              "amount": "100.00",
+              "quote": {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "USD",
+                "rate": "1.10",
+                "date": "2026-01-30",
+                "source": "Synthetic custodian closing quote"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "euro-reserve",
+              "name": "Euro reserve",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example European Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-02-28",
+              "balance": {
+                "status": "unknown"
+              }
+            },
+            "nativeStatement": {
+              "currency": "EUR",
+              "amount": "100.00",
+              "quote": {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "USD",
+                "rate": "1.20",
+                "date": "2026-02-27",
+                "source": "Synthetic custodian closing quote"
+              }
+            },
+            "revision": 1
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "euro-reserve",
+              "name": "Euro reserve",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example European Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-03-31",
+              "balance": {
+                "status": "unknown"
+              }
+            },
+            "nativeStatement": {
+              "currency": "EUR",
+              "amount": "100.00"
+            },
+            "revision": 2
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "euro-reserve",
+              "name": "Euro reserve",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example European Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-04-30",
+              "balance": {
+                "status": "unknown"
+              }
+            },
+            "nativeStatement": {
+              "currency": "EUR",
+              "amount": "0.00"
+            },
+            "revision": 3
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "list-investment-accounts"
+      ],
+      "input": {
+        "asOf": "2026-01-31"
+      },
+      "cases": [
+        {
+          "id": "first-close",
+          "changes": {
+            "/asOf": "2026-01-31"
+          },
+          "expected": {
+            "/knownBalanceTotal/amount": "120.00",
+            "/unknownBalanceCount": 0,
+            "/accounts/1/nativeStatement/amount": "100.00",
+            "/accounts/1/nativeStatement/quote/rate": "1.10"
+          }
+        },
+        {
+          "id": "carry-prior-close",
+          "changes": {
+            "/asOf": "2026-02-27"
+          },
+          "expected": {
+            "/knownBalanceTotal/amount": "120.00",
+            "/unknownBalanceCount": 0,
+            "/accounts/1/nativeStatement/amount": "100.00",
+            "/accounts/1/nativeStatement/quote/rate": "1.10"
+          }
+        },
+        {
+          "id": "new-rate",
+          "changes": {
+            "/asOf": "2026-02-28"
+          },
+          "expected": {
+            "/knownBalanceTotal/amount": "130.00",
+            "/unknownBalanceCount": 0,
+            "/accounts/1/nativeStatement/amount": "100.00",
+            "/accounts/1/nativeStatement/quote/rate": "1.20"
+          }
+        },
+        {
+          "id": "nonzero-unpriced",
+          "changes": {
+            "/asOf": "2026-03-31"
+          },
+          "expected": {
+            "/knownBalanceTotal/amount": "10.00",
+            "/unknownBalanceCount": 1,
+            "/accounts/1/nativeStatement/amount": "100.00"
+          }
+        },
+        {
+          "id": "zero-unpriced",
+          "changes": {
+            "/asOf": "2026-04-30"
+          },
+          "expected": {
+            "/knownBalanceTotal/amount": "10.00",
+            "/unknownBalanceCount": 0,
+            "/accounts/1/nativeStatement/amount": "0.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "native-valuation-cent-rounding",
+      "kind": "model_assumption",
+      "edition": "ISO List One 2026-09-17 and synthetic 2026 observations",
+      "scope": "Direct nonnegative USD statement translation at half a cent.",
+      "authority": [
+        "Household retains two statement balances and converts the EUR close once using a direct USD-per-EUR rate.",
+        "ISO 4217 currency codes and decimal places, SIX List One (2026-09-17): https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml",
+        "GnuCash multiple currency reporting: https://www.gnucash.org/docs/v5/C/gnucash-guide/chapter_currency.html"
+      ],
+      "assumptions": "A EUR 0.01 statement, with no other assets or flows. EUR uses two minor digits.",
+      "units": "Native currency units and USD per native unit as exact decimals; USD totals rounded once to cents, with half-cent ties up.",
+      "derivation": "0.01 × 1.499999999999 = 0.01499999999999 rounds to 0.01; at or above 1.50 the result rounds to 0.02.",
+      "command": [
+        "ops",
+        "save-investment-account"
+      ],
+      "input": {
+        "account": {
+          "id": "euro-reserve",
+          "name": "Euro reserve",
+          "owners": [
+            "Robin"
+          ],
+          "institution": "Example European Custodian",
+          "kind": "brokerage",
+          "asOf": "2026-01-31",
+          "balance": {
+            "status": "unknown"
+          }
+        },
+        "nativeStatement": {
+          "currency": "EUR",
+          "amount": "0.01",
+          "quote": {
+            "baseCurrency": "EUR",
+            "quoteCurrency": "USD",
+            "rate": "1.10",
+            "date": "2026-01-30",
+            "source": "Synthetic custodian closing quote"
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "below",
+          "changes": {
+            "/nativeStatement/quote/rate": "1.499999999999"
+          },
+          "expected": {
+            "/account/balance/value/amount": "0.01",
+            "/nativeStatement/amount": "0.01",
+            "/nativeStatement/quote/rate": "1.499999999999"
+          }
+        },
+        {
+          "id": "tie",
+          "changes": {
+            "/nativeStatement/quote/rate": "1.50"
+          },
+          "expected": {
+            "/account/balance/value/amount": "0.02",
+            "/nativeStatement/amount": "0.01",
+            "/nativeStatement/quote/rate": "1.50"
+          }
+        },
+        {
+          "id": "above",
+          "changes": {
+            "/nativeStatement/quote/rate": "1.500000000001"
+          },
+          "expected": {
+            "/account/balance/value/amount": "0.02",
+            "/nativeStatement/amount": "0.01",
+            "/nativeStatement/quote/rate": "1.500000000001"
+          }
+        }
+      ]
     }
   ]
 }

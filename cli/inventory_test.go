@@ -278,3 +278,38 @@ func TestActualInterestCLI(t *testing.T) {
 		t.Fatal(out.String(), err)
 	}
 }
+
+func TestNativeStatementDirectionsAndExport(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "acct.sqlite")
+	raw, err := os.ReadFile("../examples/native-currency-statement.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := cli.Config{}
+	mustCommand(t, cfg, db, string(raw), "invest", "accounts", "save", "-")
+	var text bytes.Buffer
+	if err = cfg.Run(t.Context(), []string{"invest", "-db", db, "accounts", "show", "euro-reserve"}, nil, &text); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"100.00 EUR", "1.10 USD/EUR", "2026-01-30", "Synthetic custodian"} {
+		if !strings.Contains(text.String(), s) {
+			t.Fatal(text.String())
+		}
+	}
+	var editable planning.SaveInvestmentAccountRequest
+	if err = json.Unmarshal(mustCommand(t, cfg, db, "", "invest", "accounts", "export", "euro-reserve"), &editable); err != nil {
+		t.Fatal(err)
+	}
+	if editable.NativeStatement == nil || editable.NativeStatement.Quote.Rate != "1.10" || editable.Revision != 1 || editable.Account.Balance != (planning.Balance{}) {
+		t.Fatal(editable)
+	}
+	editable.Account.AsOf = "2026-02-28"
+	editable.NativeStatement.Quote.Rate = "1.20"
+	editable.NativeStatement.Quote.Date = "2026-02-27"
+	body, _ := json.Marshal(editable)
+	mustCommand(t, cfg, db, string(body), "invest", "accounts", "save", "-")
+	var earlier planning.InvestmentInventory
+	if err = json.Unmarshal(mustCommand(t, cfg, db, "", "invest", "accounts", "list", "--as-of", "2026-01-31"), &earlier); err != nil || earlier.KnownBalanceTotal.String() != "110.00" || earlier.Accounts[0].NativeStatement.Quote.Rate != "1.10" {
+		t.Fatal(earlier, err)
+	}
+}
