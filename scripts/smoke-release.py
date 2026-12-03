@@ -110,7 +110,7 @@ def main():
             for member in bundle.namelist():
                 if member.startswith(("examples/", "scripts/verification/")):
                     bundle.extract(member, work)
-            guide_pages = {Path(name).stem: bundle.read(name).decode("utf-8")
+            guide_pages = {Path(name): bundle.read(name).decode("utf-8")
                            for name in bundle.namelist() if name.startswith("docs/") and name.endswith(".md")}
         exe.chmod(0o700)
         env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home),
@@ -197,9 +197,13 @@ def main():
             raise ValueError("The sample projection must run independently of a household")
         if "$30,873" not in run("demo"):
             raise ValueError("The demo no longer matches the published ten-year example")
-        for topic, contents in guide_pages.items():
-            if run("--db", str(demo_db), "guide", "start" if topic == "README" else topic) != contents:
-                raise ValueError(f"Offline guide differs from archived guide: {topic}")
+        for page, contents in guide_pages.items():
+            if page.parent == Path("docs/walkthroughs"):
+                topic = ["example", page.stem]
+            else:
+                topic = ["start" if page.stem == "README" else page.stem]
+            if run("--db", str(demo_db), "guide", *topic) != contents:
+                raise ValueError(f"Offline guide differs from archived guide: {page}")
         for day, expected in [(15, -20000), (3, 130000), (5, 130000)]:
             result = json.loads(run("--json", "--db", str(demo_db), "demo", "budget", "-payday", str(day)))["result"]
             if result["rent_day_closing_cents"] != expected or result["month_end_closing_cents"] != 130000:
