@@ -191,7 +191,8 @@ func TestRestrictedEscrowWithRetirementAccountSpending(t *testing.T) {
 	plan := earlyRothPlan(t)
 	usd := planning.USDFromCents
 	plan.Cash.InitialValue = usd(219962)
-	plan.DesiredAnnualSpend = usd(1297962 * 12)
+	annual := usd(1297962 * 12)
+	plan.DesiredAnnualSpend = &annual
 	plan.Debts = []planning.Debt{{Name: "mortgage", Balance: usd(97766)}}
 	income := usd(5000000)
 	plan.HouseholdRMD.OtherOrdinaryIncome = income
