@@ -58,6 +58,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.MerchantRule, planning.MerchantRule]("save-merchant-rule", "Create, edit or disable a merchant category rule at its current revision.", "write"),
 	operation[struct{}, []planning.MerchantRule]("merchant-rules", "List merchant category rules and their current revisions.", "read"),
 	operation[planning.LenderLoan, planning.LenderLoan]("save-lender-loan", "Save a dated opening principal for a lender loan.", "write"),
+	operation[planning.EscrowDisbursement, planning.EscrowDisbursement]("record-escrow-disbursement", "Record a servicer payment from restricted mortgage escrow.", "write"),
 	operation[planning.RecordLoanPaymentRequest, planning.AttributedBankPosting]("record-loan-payment", "Apply reviewed principal and interest to an existing bank debit.", "write"),
 	operation[planning.LoanRegisterRequest, planning.LoanRegisterReport]("loan-register", "Inspect dated payments, outstanding principal and cash less this loan.", "read"),
 	operation[planning.AttributeBankPostingRequest, planning.AttributedBankPosting]("attribute-bank-posting", "Replace category allocations for an observed purchase or refund at its current revision.", "write"),

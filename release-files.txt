@@ -442,3 +442,7 @@ examples/brokerage-dividends.json
 examples/run-brokerage-dividends.py
 examples/benchmarks/gnucash/dividends.py
 examples/benchmarks/gnucash/dividend-observed.json
+planning/mortgage_escrow.go
+cmd/planfi/mortgage_escrow_test.go
+examples/mortgage-escrow.py
+examples/benchmarks/gnucash/escrow-observed.json

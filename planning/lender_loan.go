@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/budget"
@@ -15,17 +16,20 @@ import (
 
 // LenderLoan opens a lender principal balance before postings on Date.
 type LenderLoan struct {
-	ID        string `json:"id"`
-	Date      string `json:"date"`
-	Principal USD    `json:"principal"`
-	Revision  string `json:"revision,omitempty"`
+	OpeningEscrow *USD   `json:"openingEscrow,omitempty"`
+	ID            string `json:"id"`
+	Date          string `json:"date"`
+	Principal     USD    `json:"principal"`
+	Revision      string `json:"revision,omitempty"`
 }
 type LoanPaymentSplit struct {
+	Escrow    *USD   `json:"escrow,omitempty"`
 	LoanID    string `json:"loanId"`
 	Principal USD    `json:"principal"`
 	Interest  USD    `json:"interest"`
 }
 type RecordLoanPaymentRequest struct {
+	Escrow      *USD   `json:"escrow,omitempty"`
 	LoanID      string `json:"loanId"`
 	Principal   USD    `json:"principal"`
 	Interest    USD    `json:"interest"`
@@ -38,6 +42,7 @@ type LoanRegisterRequest struct {
 	Date   string `json:"date"`
 }
 type LoanRegisterReport struct {
+	Escrow             *LoanEscrowReport       `json:"escrow,omitempty"`
 	Loan               LenderLoan              `json:"loan"`
 	Date               string                  `json:"date"`
 	Payments           []AttributedBankPosting `json:"payments"`
@@ -46,22 +51,22 @@ type LoanRegisterReport struct {
 	InterestExpense    USD                     `json:"interestExpense"`
 	RemainingDebt      USD                     `json:"remainingDebt"`
 	HouseholdCash      Balance                 `json:"householdCash"`
-	// NetAssets covers household Budget cash less this loan only.
+	// NetAssets covers household Budget cash and this loan’s restricted escrow, less its principal.
 	NetAssets Balance `json:"netAssets"`
 }
 
 func (s LoanPaymentSplit) payment(cents int64) (*budget.LoanPayment, error) {
 	principal, interest := s.Principal.Cents(), s.Interest.Cents()
-	if cents >= 0 || principal < 0 || interest < 0 || principal > -cents || interest != -cents-principal {
-		return nil, contractjson.Invalid(errors.New("principal and interest must be nonnegative and add up to the full bank debit"))
+	if cents >= 0 || principal < 0 || interest < 0 || principal > -cents || interest > -cents-principal || escrowCents(s.Escrow) != -cents-principal-interest {
+		return nil, contractjson.Invalid(errors.New("principal, interest and any escrow must be nonnegative and add up to the full bank debit"))
 	}
-	return &budget.LoanPayment{LoanID: s.LoanID, Principal: principal, Interest: interest}, nil
+	return &budget.LoanPayment{LoanID: s.LoanID, Principal: principal, Interest: interest, Escrow: escrowCents(s.Escrow)}, nil
 }
 func presentLoanPayment(p *budget.LoanPayment) *LoanPaymentSplit {
 	if p == nil {
 		return nil
 	}
-	return &LoanPaymentSplit{LoanID: p.LoanID, Principal: USDFromCents(p.Principal), Interest: USDFromCents(p.Interest)}
+	return &LoanPaymentSplit{LoanID: p.LoanID, Principal: USDFromCents(p.Principal), Interest: USDFromCents(p.Interest), Escrow: presentEscrow(p.Escrow)}
 }
 func findLenderLoan(p budget.Plan, id string) (budget.LenderLoan, error) {
 	for _, l := range p.LenderLoans {
@@ -82,21 +87,21 @@ func validateLoanRegister(p budget.Plan, l budget.LenderLoan) error {
 		}
 		remaining -= b.LoanPayment.Principal
 	}
-	return nil
+	return validateEscrow(p, l)
 }
 
 func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoan, error) {
-	if !budget.ValidEnvelopeID(q.ID) || !validBankDate(q.Date) || q.Principal.Cents() <= 0 {
-		return LenderLoan{}, contractjson.Invalid(errors.New("supply a lowercase loan ID, opening date and positive principal"))
+	if !budget.ValidEnvelopeID(q.ID) || !validBankDate(q.Date) || q.Principal.Cents() <= 0 || escrowCents(q.OpeningEscrow) < 0 {
+		return LenderLoan{}, contractjson.Invalid(errors.New("supply a lowercase loan ID, opening date, positive principal and nonnegative opening escrow"))
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (LenderLoan, error) {
 		p, err := budget.Records(ctx, tx)
 		if err != nil {
 			return LenderLoan{}, err
 		}
-		l := budget.LenderLoan{ID: q.ID, Date: q.Date, Principal: q.Principal.Cents(), Revision: q.Revision}
+		l := budget.LenderLoan{ID: q.ID, Date: q.Date, Principal: q.Principal.Cents(), Revision: q.Revision, OpeningEscrow: escrowCents(q.OpeningEscrow)}
 		old, err := findLenderLoan(p, l.ID)
-		if err == nil && old.Date == l.Date && old.Principal == l.Principal {
+		if err == nil && old.Date == l.Date && old.Principal == l.Principal && old.OpeningEscrow == l.OpeningEscrow {
 			q.Revision = old.Revision
 			return q, nil
 		}
@@ -135,7 +140,7 @@ func (h *Household) RecordLoanPayment(ctx context.Context, q RecordLoanPaymentRe
 			if b.TransferID != "" || b.CreditCard {
 				return empty, contractjson.Invalid(errors.New("choose a deposit-account loan debit"))
 			}
-			split, err := (LoanPaymentSplit{LoanID: q.LoanID, Principal: q.Principal, Interest: q.Interest}).payment(b.Cents)
+			split, err := (LoanPaymentSplit{LoanID: q.LoanID, Principal: q.Principal, Interest: q.Interest, Escrow: q.Escrow}).payment(b.Cents)
 			if err != nil {
 				return empty, err
 			}
@@ -145,8 +150,18 @@ func (h *Household) RecordLoanPayment(ctx context.Context, q RecordLoanPaymentRe
 			if b.Revision != q.Revision {
 				return empty, ErrRevisionConflict
 			}
+			previous := b.LoanPayment
 			b.LoanPayment = split
 			p.BankPostings[i] = b
+			if previous != nil && previous.LoanID != l.ID {
+				prior, e := findLenderLoan(p, previous.LoanID)
+				if e != nil {
+					return empty, e
+				}
+				if e = validateEscrow(p, prior); e != nil {
+					return empty, e
+				}
+			}
 			if err := validateLoanRegister(p, l); err != nil {
 				return empty, err
 			}
@@ -177,7 +192,7 @@ func lenderReport(ctx context.Context, p budget.Plan, q LoanRegisterRequest) (Lo
 	if !validBankDate(q.Date) || q.Date < l.Date {
 		return r, contractjson.At("date", errors.New("supply a date on or after the opening principal"))
 	}
-	r.Loan = LenderLoan{ID: l.ID, Date: l.Date, Principal: USDFromCents(l.Principal), Revision: l.Revision}
+	r.Loan = LenderLoan{ID: l.ID, Date: l.Date, Principal: USDFromCents(l.Principal), Revision: l.Revision, OpeningEscrow: presentEscrow(l.OpeningEscrow)}
 	for _, b := range p.BankPostings {
 		if b.Deleted || b.Date > q.Date || b.LoanPayment == nil || b.LoanPayment.LoanID != l.ID {
 			continue
@@ -211,6 +226,16 @@ func lenderReport(ctx context.Context, p budget.Plan, q LoanRegisterRequest) (Lo
 	if err != nil {
 		return r, err
 	}
+	r.Escrow, err = escrowReport(p, l, q.Date)
+	if err != nil {
+		return r, err
+	}
+	if r.Escrow != nil {
+		r.CashOutlay, err = addMoney(r.CashOutlay, r.Escrow.Contributed)
+		if err != nil {
+			return r, err
+		}
+	}
 	month := q.Date[:7]
 	calendar, err := calendarFor(ctx, p, month, month, USD{})
 	if err != nil {
@@ -226,6 +251,12 @@ func lenderReport(ctx context.Context, p budget.Plan, q LoanRegisterRequest) (Lo
 		net, err := moneyDifference(cash, r.RemainingDebt)
 		if err != nil {
 			return r, err
+		}
+		if r.Escrow != nil {
+			net, err = addMoney(net, r.Escrow.Balance)
+			if err != nil {
+				return r, err
+			}
 		}
 		r.NetAssets = KnownBalance(net)
 	}
@@ -262,6 +293,12 @@ func applyLoanLiabilities(ctx context.Context, tx household.Reader, plan *Plan, 
 				}
 				target = fmt.Sprintf("/debts/%d/balance", j)
 				plan.Debts[j].Balance = r.RemainingDebt
+				// The linked register replaces both opening balances, including zero escrow.
+				plan.Debts[j].RestrictedEscrow = nil
+				if r.Escrow != nil {
+					balance := r.Escrow.Balance
+					plan.Debts[j].RestrictedEscrow = &balance
+				}
 			}
 		}
 		if target == "" {
@@ -276,7 +313,13 @@ func applyLoanLiabilities(ctx context.Context, tx household.Reader, plan *Plan, 
 		if err != nil {
 			return nil, err
 		}
-		sources = append(sources, InventoryForecastSource{Kind: "lender-loan", ReconciliationRevision: fmt.Sprintf("sha256:%x", sha256.Sum256(raw)), AccountID: q.LoanID, AsOf: q.Date, Amount: r.RemainingDebt, Target: target})
+		source := InventoryForecastSource{Kind: "lender-loan", ReconciliationRevision: fmt.Sprintf("sha256:%x", sha256.Sum256(raw)), AccountID: q.LoanID, AsOf: q.Date, Amount: r.RemainingDebt, Target: target}
+		sources = append(sources, source)
+		if r.Escrow != nil {
+			source.Target = strings.TrimSuffix(target, "balance") + "restrictedEscrow"
+			source.Amount = r.Escrow.Balance
+			sources = append(sources, source)
+		}
 	}
 	return sources, nil
 }

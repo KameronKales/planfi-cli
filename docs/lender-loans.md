@@ -12,4 +12,20 @@ Go clients use `planning.Household.SaveLenderLoan`, `RecordLoanPayment`, `LoanRe
 
 Run the [two-case example](../examples/loan-register.py) with `python3 examples/loan-register.py ./planfi`. It starts with $2,000 in cash and a $1,000 term loan. The standard payment leaves $1,890 cash and $900 debt. Paying an extra $50 of principal leaves $1,840 cash and $850 debt. Both cases show $10 interest and $990 in cash less debt. The script verifies a matched schedule, repeat import and linked forecast receipt.
 
-This workflow covers USD term loans with observed payments. Supply an exact split from the lender. Escrow, fees, capitalized interest, new advances and foreign currencies require separate accounting.
+This workflow covers USD term loans with observed payments. Supply an exact split from the lender. Fees, capitalized interest, new advances and foreign currencies require separate accounting.
+
+## When the servicer collects escrow
+
+Read the principal, interest and escrow amounts from the lender’s statement. Include the optional USD `escrow` component in `record-loan-payment` or a reviewed replacement in `loanCorrections`. Together the components must equal the single bank debit. If payments began before this register, set `openingEscrow` on the opening lender observation to the escrow balance available before that day's funding and disbursements.
+
+When the servicer actually pays a bill, use `record-escrow-disbursement` with the loan ID, a stable disbursement ID, the bill date, a spending category and the paid amount. For example:
+
+```json
+{"loanId":"mortgage","id":"county-tax","date":"2026-02-15","category":"property-tax","amount":{"currency":"USD","amount":"25.00"}}
+```
+
+A repeated statement line returns the saved record. Supply its current revision to correct the amount, date or category. PlanFi checks that escrow covers each payment on its date, including later bills affected by a backdated edit. In monthly spending, a contribution earns no expense. Interest is counted on the bank posting date, and the servicer bill is counted in its chosen category on the payment date. In the loan register, cash outlay is the total paid from checking. The escrow section shows contributions, disbursements and the restricted balance. Net assets cover checking plus this loan’s escrow less its principal.
+
+In a linked Invest forecast, the selected loan replaces both modeled principal and restricted escrow at the common closing date. Restricted escrow increases net worth, stays outside cash and liquid net worth, and remains fixed over the projection. Refresh the household close after recording new servicer activity. Future escrow deposits and bills are not inferred. Preserve a forecast receipt to replay an earlier close. Applications can also supply `debts[].restrictedEscrow` for a standalone scenario.
+
+Run `python3 examples/mortgage-escrow.py ./planfi` to check a $140 debit with $100 principal, $10 interest and $30 escrow, and repeat with $45 of escrow. In the first case checking ends at $1,860 and debt at $900. Raising escrow to $45 leaves $1,845 in checking. After the servicer pays the $25 bill, restricted escrow is $5 or $20 and net assets total $965 in both households. [CFPB explanation of escrow](https://www.consumerfinance.gov/ask-cfpb/what-is-escrow-en-140/)

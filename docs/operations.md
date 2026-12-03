@@ -426,3 +426,5 @@ Use `save-lender-loan`, `record-loan-payment` and `loan-register` to track princ
 ### Brokerage dividends
 
 `post-brokerage-dividend` accepts an account ID, observed revision and a dividend with stable ID, payment date, paying equity symbol and positive USD amount. Optional `reinvestment` holds same-day shares, price and commission. The receipt records income, cash retained and new lot basis in one revision. Call `ops schema post-brokerage-dividend` for the request and result shapes. See the cash and reinvestment examples in [the Invest guide](invest.md#cash-dividends-and-reinvestments).
+
+Mortgage payments can include restricted escrow. Use `record-escrow-disbursement` when the servicer pays a bill from that balance. [Dated escrow and linked net worth](lender-loans.md#when-the-servicer-collects-escrow)

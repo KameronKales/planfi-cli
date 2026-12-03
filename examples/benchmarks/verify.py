@@ -165,6 +165,19 @@ with tempfile.TemporaryDirectory() as directory:
     assert merchant("budget-month", month_request)["closing"]["value"] == usd("420.00")
     print("PASS Actual Budget 26.12.0: merchant rule produced USD 80 groceries and USD 420 remaining cash after replay")
 
+    escrow_example = runpy.run_path(str(examples / "mortgage-escrow.py"))["example"]
+    for peer in json.loads((here / "gnucash/escrow-observed.json").read_text()):
+        balances = escrow_example(binary, Path(directory), peer["contribution"])
+        for key, actual in zip(("jan", "feb"), balances):
+            observed = peer[key]
+            assert actual["householdCash"]["value"] == usd(observed["cash"])
+            assert actual["remainingDebt"] == usd(observed["debt"])
+            assert actual["interestExpense"] == usd(observed["interest"])
+            assert actual["escrow"]["disbursed"] == usd(observed["propertyTax"])
+            assert actual["escrow"]["balance"] == usd(observed["escrow"])
+            assert actual["netAssets"]["value"] == usd(observed["netAssets"])
+    print("PASS GnuCash 5.10: mortgage principal, interest and two escrow deposits before/after a tax payment")
+
     loan_example = runpy.run_path(str(examples / "loan-register.py"))["example"]
     for peer in json.loads((here / "gnucash/lender-observed.json").read_text()):
         register = loan_example(binary, Path(directory), peer["principal"])

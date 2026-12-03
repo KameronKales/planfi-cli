@@ -83,3 +83,5 @@ The term-loan controls use GnuCash 5.10 checking, liability and interest account
 ### Cash dividends and reinvestment
 
 Run `/usr/bin/python3 examples/benchmarks/gnucash/dividends.py` with the GnuCash 5.10 Python bindings to regenerate `gnucash/dividend-observed.json`. Its two balanced books buy ten $50 shares with $1,000 opening cash, then post $50 dividend income. One book keeps the payment in cash. The other buys one additional share. The verifier compares settled cash, shares, basis, ending value and income against PlanFi's reconciled statement and performance report for each book. [GnuCash investment guide](https://www.gnucash.org/docs/v5/C/gnucash-guide/invest-dividends1.html)
+
+Regenerate `gnucash/escrow-observed.json` with the native GnuCash 5.10 bindings and `python3 gnucash/lender-loan.py --escrow`. The two balances before and after the tax payment independently constrain checking, restricted escrow, debt, spending and net worth.

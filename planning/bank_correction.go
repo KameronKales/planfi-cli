@@ -66,7 +66,7 @@ func reviewBankCorrection(q BankStatementRequest, r bankTransaction, known map[s
 				return none, false
 			}
 		}
-		if split, supplied := q.LoanCorrections[r.id]; supplied && (old.LoanPayment == nil || split != *presentLoanPayment(old.LoanPayment)) {
+		if split, supplied := q.LoanCorrections[r.id]; supplied && !matchesLoanEvidence(split, old.LoanPayment, old.Cents) {
 			row.Reason = "this correction FITID already has different loan evidence"
 			return none, false
 		}

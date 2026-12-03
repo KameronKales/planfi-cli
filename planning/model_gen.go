@@ -490,13 +490,14 @@ const (
 )
 
 type Debt struct {
-	Name         string  `json:"name"`
-	Balance      USD     `json:"balance"`
-	Rate         float64 `json:"rate"`
-	MinPayment   USD     `json:"minPayment"`
-	ExtraPayment *USD    `json:"extraPayment,omitempty"`
-	AssetValue   *USD    `json:"assetValue,omitempty"`
-	AssetName    *string `json:"assetName,omitempty"`
+	Name             string  `json:"name"`
+	Balance          USD     `json:"balance"`
+	Rate             float64 `json:"rate"`
+	MinPayment       USD     `json:"minPayment"`
+	ExtraPayment     *USD    `json:"extraPayment,omitempty"`
+	AssetValue       *USD    `json:"assetValue,omitempty"`
+	AssetName        *string `json:"assetName,omitempty"`
+	RestrictedEscrow *USD    `json:"restrictedEscrow,omitempty"`
 }
 
 type DebtConsolidation struct {

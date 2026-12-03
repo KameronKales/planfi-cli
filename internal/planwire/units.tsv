@@ -148,6 +148,7 @@ debts[].balance	usd
 debts[].extraPayment	usd
 debts[].minPayment	usd
 debts[].rate	number
+debts[].restrictedEscrow	usd
 deferredComp.bridgeOtherTaxableIncome	usd
 deferredComp.currentAge	number
 deferredComp.deferralAmount	usd

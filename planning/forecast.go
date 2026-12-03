@@ -17,6 +17,7 @@ import (
 
 // MonthBalance uses month 0 for opening balances and month N for the Nth projection.
 type MonthBalance struct {
+	RestrictedEscrow    *USD                       `json:"restrictedEscrow,omitempty"`
 	MarketplacePremiums *MarketplacePremiumFunding `json:"marketplacePremiums,omitempty"`
 	WorkplaceStateTax   *WorkplaceStateFunding     `json:"workplaceStateTax,omitempty"`
 	MedicarePremiums    *MedicarePremiumFunding    `json:"medicarePremiums,omitempty"`
@@ -209,7 +210,7 @@ type PurchaseLoan struct {
 func (r MonthBalance) Equal(other MonthBalance) bool {
 	return sameMarketplace(r.MarketplacePremiums, other.MarketplacePremiums) && sameWorkplaceState(r.WorkplaceStateTax, other.WorkplaceStateTax) && sameMedicare(r.MedicarePremiums, other.MedicarePremiums) && sameBenefitFunding(r.Benefits, other.Benefits) && sameDistribution(r.RMD, other.RMD) && r.Month == other.Month && r.NetWorth == other.NetWorth &&
 		r.LiquidNetWorth == other.LiquidNetWorth && r.Cash == other.Cash &&
-		r.DebtService == other.DebtService && r.DebtBalance == other.DebtBalance && r.MortgageArrears == other.MortgageArrears && r.RetirementSpending == other.RetirementSpending && r.WorkingCareSpending == other.WorkingCareSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
+		escrowCents(r.RestrictedEscrow) == escrowCents(other.RestrictedEscrow) && r.DebtService == other.DebtService && r.DebtBalance == other.DebtBalance && r.MortgageArrears == other.MortgageArrears && r.RetirementSpending == other.RetirementSpending && r.WorkingCareSpending == other.WorkingCareSpending && slices.Equal(r.PurchaseLoans, other.PurchaseLoans)
 }
 
 type forecastReportRow struct {
@@ -269,6 +270,13 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 	result.MarketplacePremiums, err = row.MarketplacePremiums.decode()
 	if err != nil {
 		return MonthBalance{}, err
+	}
+	if n := row.Numeric["restrictedEscrow"]; n != nil {
+		a, e := projectedUSD(*n)
+		if e != nil {
+			return MonthBalance{}, e
+		}
+		result.RestrictedEscrow = &a
 	}
 	result.MedicarePremiums, err = row.MedicarePremiums.decode()
 	if err != nil {
