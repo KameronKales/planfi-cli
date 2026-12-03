@@ -19,11 +19,25 @@ func TestMortgageInsuranceDelinquencyAndCure(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := result.Insurance[0].(map[string]any)
+		if month == 5 && p["status"] != "threshold_met_payments_past_due" {
+			t.Fatal(p)
+		}
 		if month == 6 && (p["status"] != "waiting_for_current_payments" || p["premiumDue"] != 81.0 || result.UnpaidInsurance != 162.0) {
 			t.Fatal(p)
 		}
 		if month == 7 && (p["status"] != "automatic_78" || p["premiumDue"] != 0.0 || p["premiumPaid"] != 162.0 || result.UnpaidInsurance != 0.0) {
 			t.Fatal(p)
 		}
+	}
+}
+
+func TestMortgageInsuranceContractRoundsHalfCent(t *testing.T) {
+	// $80,005.20 at 5% / 12 accrues exactly $333.355, posted as $333.36.
+	m := map[string]any{"annualInterestRate": 0.05, "privateMortgageInsurance": map[string]any{"originalValue": 100000.0, "monthlyPremium": 81.0}}
+	p := newMortgageInsurance(m, 80005.20)
+	l := homeLoan{term: 120, installment: 850.00}
+	p.settle(&l, 1, func(target float64, _ bool) float64 { return target })
+	if p.original.balance != 79488.56 {
+		t.Fatal(p.original.balance)
 	}
 }

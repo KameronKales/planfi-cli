@@ -85,9 +85,7 @@ func NewHouseholdLoans(properties, debts []any) *HouseholdLoans {
 	for _, item := range debts {
 		d, _ := item.(map[string]any)
 		if balance := amount(d, "balance"); balance > 0 {
-			annualRate, _ := new(big.Rat).SetString(strconv.FormatFloat(amount(d, "rate"), 'g', -1, 64))
-			monthlyRate := annualRate.Quo(annualRate, big.NewRat(12, 1))
-			h.debts = append(h.debts, installmentDebt{balance: debtMoney(balance), monthlyRate: monthlyRate, minimum: debtMoney(amount(d, "minPayment")), extra: debtMoney(amount(d, "extraPayment"))})
+			h.debts = append(h.debts, installmentDebt{balance: debtMoney(balance), monthlyRate: decimalMonthlyRate(amount(d, "rate")), minimum: debtMoney(amount(d, "minPayment")), extra: debtMoney(amount(d, "extraPayment"))})
 		}
 	}
 	return h
@@ -115,6 +113,11 @@ func fundedDebtMoney(n float64) float64 { return math.Floor(n*100+1e-9) / 100 }
 type installmentDebt struct {
 	balance, minimum, extra, arrears float64
 	monthlyRate                      *big.Rat
+}
+
+func decimalMonthlyRate(annualRate float64) *big.Rat {
+	rate, _ := new(big.Rat).SetString(strconv.FormatFloat(annualRate, 'g', -1, 64))
+	return rate.Quo(rate, big.NewRat(12, 1))
 }
 
 // Interest is posted in cents. Use the decimal APR to distinguish $0.015

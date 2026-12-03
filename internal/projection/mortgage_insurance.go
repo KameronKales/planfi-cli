@@ -5,7 +5,8 @@ import "math"
 // mortgageInsurance tracks the original amortization separately from the
 // borrower's actual balance. Extra and missed payments change only the latter.
 type mortgageInsurance struct {
-	value, premium, scheduled, arrears       float64
+	original                                 installmentDebt
+	value, premium, arrears                  float64
 	approved, eligible, termination          int
 	ended                                    string
 	billed, paid, installmentPaid, extraPaid float64
@@ -17,7 +18,7 @@ func newMortgageInsurance(m map[string]any, principal float64) *mortgageInsuranc
 		return nil
 	}
 	return &mortgageInsurance{value: amount(p, "originalValue"), premium: amount(p, "monthlyPremium"),
-		scheduled: principal, approved: int(amount(p, "firstUnbilledAfterApproval"))}
+		original: installmentDebt{balance: principal, monthlyRate: decimalMonthlyRate(amount(m, "annualInterestRate"))}, approved: int(amount(p, "firstUnbilledAfterApproval"))}
 }
 
 func (p *mortgageInsurance) atThreshold(principal float64, pct int) bool {
@@ -29,11 +30,11 @@ func (p *mortgageInsurance) atThreshold(principal float64, pct int) bool {
 func (p *mortgageInsurance) settle(l *homeLoan, n int, fund func(float64, bool) float64) {
 	p.billed, p.paid = 0, 0
 	// The original level-payment schedule posts interest and installments in cents.
-	p.scheduled = debtMoney(max(0, p.scheduled+debtMoney(p.scheduled*l.rate)-debtMoney(l.installment)))
-	if p.termination == 0 && p.atThreshold(p.scheduled, 78) {
+	p.original.balance = debtMoney(max(0, p.original.balance+p.original.interest()-debtMoney(l.installment)))
+	if p.termination == 0 && p.atThreshold(p.original.balance, 78) {
 		p.termination = n
 	}
-	if p.eligible == 0 && p.atThreshold(p.scheduled, 80) {
+	if p.eligible == 0 && p.atThreshold(p.original.balance, 80) {
 		p.eligible = n
 	}
 	// Bring existing premiums current first. A late payment never increases principal.
@@ -63,6 +64,8 @@ func (p *mortgageInsurance) receipt(l *homeLoan, n int) map[string]any {
 		switch {
 		case p.termination > 0 || n > l.term/2:
 			status = "waiting_for_current_payments"
+		case p.eligible > 0 && (l.arrears >= 0.005 || p.arrears > 0):
+			status = "threshold_met_payments_past_due"
 		case p.eligible > 0:
 			status = "eligible_to_request"
 		default:
@@ -70,7 +73,7 @@ func (p *mortgageInsurance) receipt(l *homeLoan, n int) map[string]any {
 		}
 	}
 	return map[string]any{"propertyIndex": float64(l.index), "payment": float64(n), "status": status,
-		"scheduledPrincipal": p.scheduled, "actualPrincipal": l.balance, "principalAndInterestPaid": p.installmentPaid,
+		"scheduledPrincipal": p.original.balance, "actualPrincipal": l.balance, "principalAndInterestPaid": p.installmentPaid,
 		"extraPrincipalPaid": p.extraPaid, "premiumDue": p.billed, "premiumPaid": p.paid, "unpaidPremium": p.arrears,
 		"firstEligiblePayment": float64(p.eligible), "scheduled78Payment": float64(p.termination)}
 }
