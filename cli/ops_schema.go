@@ -66,10 +66,11 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.CategoryMove, planning.EnvelopeReport]("move-category-funds", "Assign available cash, release it or move it between categories without a bank posting.", "write"),
 	operation[planning.CategorySpendingRequest, planning.CategorySpendingReport]("category-spending", "Reconcile posted purchases, refunds and net spending by category for one month.", "read"),
 	operation[struct{}, []planning.BankTransfer]("bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
-	operation[planning.BankStatementRequest, planning.BankStatementResult]("import-bank-statement", "Apply a reviewed USD OFX/QFX or mapped CSV statement and explicitly confirmed corrections atomically.", "write"),
-	operation[planning.BankStatementRequest, planning.BankStatementResult]("preview-bank-statement", "Preview OFX/QFX or mapped CSV postings, schedule matches, conflicts and bank correction evidence.", "read"),
+	operation[planning.BankStatementRequest, planning.BankStatementResult]("import-bank-statement", "Apply a reviewed USD bank or credit-card statement in OFX/QFX or mapped CSV and explicitly confirmed corrections atomically.", "write"),
+	operation[planning.BankStatementRequest, planning.BankStatementResult]("preview-bank-statement", "Preview bank and credit-card postings in OFX/QFX or mapped CSV, schedule matches, conflicts and bank correction evidence.", "read"),
 	operation[planning.InventoryRebalanceRequest, planning.InventoryRebalanceResult]("rebalance-with-accounts", "Preview an allocation and account-specific trades using selected statement revisions.", "read"),
 	operation[investmentAccountLookup, []planning.InvestmentAccountDetail]("investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"),
+	operation[planning.PostBrokerageSplitRequest, planning.InvestmentAccountDetail]("post-brokerage-split", "Apply a same-security split to all open lots in a taxable brokerage.", "write"),
 	operation[planning.PostBrokerageDividendRequest, planning.InvestmentAccountDetail]("post-brokerage-dividend", "Post a USD dividend and optional linked same-day reinvestment.", "write"),
 	operation[planning.PostBrokerageTradeRequest, planning.InvestmentAccountDetail]("post-brokerage-trade", "Post a settled US equity purchase or specific-lot sale and return its revisioned receipt.", "write"),
 	operation[planning.InvestmentFlow, planning.InvestmentFlow]("save-investment-flow", "Record one actual deposit, withdrawal or owned-account transfer by stable ID.", "write"),
@@ -204,6 +205,8 @@ func (w *wireSchema) describe(t reflect.Type) schema {
 	case reflect.TypeFor[planning.Plan]():
 		w.hasPlan = true
 		return planRef
+	case reflect.TypeFor[planning.ShareQuantity]():
+		return brokerageShareSchema()
 	case reflect.TypeFor[planning.USD]():
 		return planwire.USDSchema()
 	case reflect.TypeFor[time.Time]():
@@ -257,6 +260,10 @@ func (w *wireSchema) describe(t reflect.Type) schema {
 	}
 }
 
+func brokerageShareSchema() schema {
+	return schema{"type": "number", "exclusiveMinimum": 0, "multipleOf": 0.000001, "description": "Exact brokerage shares, to one millionth of a share."}
+}
+
 func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schema {
 	switch {
 	case (owner == reflect.TypeFor[scenarioRequest]() && key == "plan") || (owner == reflect.TypeFor[planning.ForecastReceipt]() && key == "effectivePlan"):
@@ -277,10 +284,16 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return monthsSchema
 	case key == "reserveFloor" || (owner == reflect.TypeFor[planning.ScheduledInvestmentDeposit]() && key == "amount") || (owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && (key == "initialBalance" || key == "targetBalance")):
 		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}}
+	case owner == reflect.TypeFor[planning.BankCSVMapping]() && key == "accountType":
+		return schema{"type": "string", "enum": []string{"deposit", "credit-card"}, "default": "deposit", "description": "Choose credit-card for a signed issuer CSV. Omit for checking or savings."}
 	case owner == reflect.TypeFor[planning.BrokerageDividend]() && key == "taxCharacter":
 		return schema{"type": "string", "enum": []string{"unknown", "ordinary", "qualified"}, "default": "unknown", "description": "Use ordinary for an entirely nonqualified payout and qualified for a confirmed qualified payout."}
+	case owner == reflect.TypeFor[planning.BrokerageSplit]() && (key == "newShares" || key == "oldShares"):
+		return schema{"type": "integer", "minimum": 1}
+	case owner == reflect.TypeFor[planning.BrokerageSplit]() && key == "date":
+		return schema{"type": "string", "format": "date"}
 	case key == "shares" && (owner == reflect.TypeFor[planning.BrokerageTrade]() || owner == reflect.TypeFor[planning.BrokerageLot]() || owner == reflect.TypeFor[planning.BrokerageReinvestment]()):
-		return schema{"type": "number", "exclusiveMinimum": 0, "multipleOf": 0.000001, "description": "Exact brokerage shares, to one millionth of a share."}
+		return brokerageShareSchema()
 	case (owner == reflect.TypeFor[planning.DatedCash]() || owner == reflect.TypeFor[planning.CashTransfer]() || owner == reflect.TypeFor[planning.BrokerageDividend]()) && key == "date":
 		return schema{"type": "string", "format": "date"}
 	case key == "months":

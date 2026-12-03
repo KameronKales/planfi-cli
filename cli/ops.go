@@ -39,6 +39,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   get-investment-account      Read one account and its holdings by ID or name.
   save-investment-account     Save a dated balance or optional holdings.
   investment-valuations       Read retained statement revisions and corrections for one named account.
+  post-brokerage-split        Apply a forward or reverse split to all lots of one brokerage security.
   post-brokerage-dividend     Post a cash dividend and optional linked reinvestment.
   post-brokerage-trade        Record one executed taxable brokerage purchase or specific-lot sale.
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
@@ -73,7 +74,8 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   move-category-funds Assign or move cash between categories without posting a bank transaction.
   category-spending   Inspect gross bank purchases, refunds and net spending by category.
   bank-transfers     List paired and pending transfers between owned deposit accounts.
-  preview-bank-statement  Review OFX/QFX or mapped CSV postings, schedule matches and bank corrections.
+  preview-bank-statement  Review bank and credit-card postings in OFX/QFX or mapped CSV, schedule matches and bank corrections.
+                          Choose csvMapping.accountType=credit-card for an issuer CSV. Omit for deposits.
                           For CSV, supply csvMapping with dateFormat, referenceColumn and signed or debit/credit column names.
   import-bank-statement   Apply reviewed postings and explicitly confirmed corrections.
   budget-calendar   Read the daily cash calendar for a saved household.
@@ -255,6 +257,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.PostBrokerageDividend(ctx, q) })
+	case "post-brokerage-split":
+		var q planning.PostBrokerageSplitRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.PostBrokerageSplit(ctx, q) })
 	case "save-investment-flow":
 		var q planning.InvestmentFlow
 		if err := contractjson.Object(raw, &q); err != nil {

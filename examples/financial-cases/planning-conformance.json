@@ -9206,6 +9206,279 @@
           }
         }
       ]
+    },
+    {
+      "id": "issuer-csv-card-close",
+      "kind": "household_policy",
+      "edition": "January 2024 statement; Actual Budget 26.12.0",
+      "scope": "USD credit card and payment from an owned checking account.",
+      "authority": [
+        "Household selected credit-card issuer CSV in examples/card-register-csv.json",
+        "Actual Budget 26.12.0 examples/benchmarks/actual/card-csv-observed.json"
+      ],
+      "assumptions": "Zero prior debt. Signed charge −120, merchant refund +20, payment +80. Only the payment moves checking cash.",
+      "units": "Signed USD to the nearest cent at the January 31 close.",
+      "derivation": "0 − 120 + 20 + 80 = −20. A reported −19.99 close leaves one cent unresolved.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2024-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "demo",
+            "accountId": "CARD-X",
+            "destination": "visa",
+            "statement": "Date,Merchant,Amount,Reference\r\n2024-01-10,Groceries,-120.00,P1\r\n2024-01-11,Groceries refund,20.00,R1\r\n2024-01-20,Checking payment,80.00,PAY1\r\n",
+            "allocations": {
+              "P1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "120.00"
+                  }
+                }
+              ],
+              "R1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "20.00"
+                  }
+                }
+              ]
+            },
+            "transfers": {
+              "PAY1": {
+                "id": "payment-jan",
+                "counterparty": "checking",
+                "cardPayment": true
+              }
+            },
+            "csvMapping": {
+              "accountType": "credit-card",
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240120120000<TRNAMT>-80.00<FITID>CP1<NAME>Visa payment</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>920.00<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n",
+            "transfers": {
+              "CP1": {
+                "id": "payment-jan",
+                "counterparty": "visa",
+                "cardPayment": true
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "preview-bank-reconciliation"
+      ],
+      "input": {
+        "destination": "visa",
+        "date": "2024-01-31",
+        "opening": {
+          "date": "2024-01-01",
+          "amount": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        },
+        "bankClose": {
+          "currency": "USD",
+          "amount": "-20.00"
+        }
+      },
+      "cases": [
+        {
+          "id": "signed-close",
+          "changes": {
+            "/bankClose/amount": "-20.00"
+          },
+          "expected": {
+            "/calculated/value/amount": "-20.00",
+            "/status": "balanced",
+            "/difference/value/amount": "0.00"
+          }
+        },
+        {
+          "id": "one-cent-unresolved",
+          "changes": {
+            "/bankClose/amount": "-19.99"
+          },
+          "expected": {
+            "/calculated/value/amount": "-20.00",
+            "/status": "difference",
+            "/difference/value/amount": "0.01"
+          }
+        }
+      ]
+    },
+    {
+      "id": "brokerage-stock-split",
+      "kind": "model_assumption",
+      "edition": "GnuCash 5.10; December 2026",
+      "scope": "Same-security forward and reverse splits of exactly representable US equity lots without cash in lieu.",
+      "authority": [
+        "GnuCash stock splits, https://www.gnucash.org/docs/v5/C/gnucash-guide/invest-splitsnmergers1.html#invest-simplesplit",
+        "IRS Publication 550, Basis of Investment Property, Stock splits, https://www.irs.gov/publications/p550"
+      ],
+      "assumptions": "A $1,000 opening balance and two lots of 3 and 1.5 shares bought at $40 without fees. No external flows or price movement.",
+      "units": "USD to cents; share quantities to one millionth. Each lot must divide exactly.",
+      "derivation": "The lots retain their $120 and $60 basis and $820 settled cash. The 2-for-1 ratio doubles each quantity and halves the implied quote. The 1-for-2 ratio halves the quantities and doubles the quote. Both produce a $1,000 account.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "juniper",
+              "name": "Juniper brokerage",
+              "institution": "Example Broker",
+              "owners": [
+                "Avery"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-01-02",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "juniper",
+            "revision": 1,
+            "trade": {
+              "id": "buy-1",
+              "date": "2026-01-05",
+              "side": "buy",
+              "symbol": "DEMO",
+              "shares": 3,
+              "price": {
+                "currency": "USD",
+                "amount": "40.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "juniper",
+            "revision": 2,
+            "trade": {
+              "id": "buy-2",
+              "date": "2026-01-06",
+              "side": "buy",
+              "symbol": "DEMO",
+              "shares": 1.5,
+              "price": {
+                "currency": "USD",
+                "amount": "40.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "post-brokerage-split"
+      ],
+      "input": {
+        "account": "juniper",
+        "revision": 3,
+        "split": {
+          "id": "split",
+          "date": "2026-01-15",
+          "symbol": "DEMO",
+          "newShares": 2,
+          "oldShares": 1
+        }
+      },
+      "cases": [
+        {
+          "id": "forward",
+          "changes": {
+            "/split/newShares": 2,
+            "/split/oldShares": 1
+          },
+          "expected": {
+            "/revision": 4,
+            "/account/balance/value/amount": "1000.00",
+            "/account/holdings/0/value/amount": "820.00",
+            "/account/holdings/1/costBasis/amount": "120.00",
+            "/account/holdings/2/costBasis/amount": "60.00",
+            "/account/holdings/1/lot/shares": 6,
+            "/account/holdings/2/lot/shares": 3,
+            "/split/lots/1/before": 1.5,
+            "/split/lots/1/after": 3
+          }
+        },
+        {
+          "id": "reverse",
+          "changes": {
+            "/split/newShares": 1,
+            "/split/oldShares": 2
+          },
+          "expected": {
+            "/revision": 4,
+            "/account/balance/value/amount": "1000.00",
+            "/account/holdings/0/value/amount": "820.00",
+            "/account/holdings/1/costBasis/amount": "120.00",
+            "/account/holdings/2/costBasis/amount": "60.00",
+            "/account/holdings/1/lot/shares": 1.5,
+            "/account/holdings/2/lot/shares": 0.75,
+            "/split/lots/1/before": 1.5,
+            "/split/lots/1/after": 0.75
+          }
+        }
+      ]
     }
   ]
 }

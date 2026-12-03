@@ -316,7 +316,7 @@ The invented statement reports January 31 bank cash of $1,124.50. Set January 1 
 
 ### Map a bank CSV to posted transactions
 
-Go callers supply `BankStatementRequest.CSVMapping` (a `*planning.BankCSVMapping`) and the UTF-8 CSV text in `Statement`. CLI callers supply `csvMapping` and `statement` in the same JSON request. Use `ops schema preview-bank-statement` for the field names. Omit the mapping for OFX/QFX. Map one USD checking or savings account per file. Use the same `bankId`, `accountId` and `destination` across all exports for that account.
+Go callers supply `BankStatementRequest.CSVMapping` (a `*planning.BankCSVMapping`) and the UTF-8 CSV text in `Statement`. CLI callers supply `csvMapping` and `statement` in the same JSON request. Use `ops schema preview-bank-statement` for the field names. Omit the mapping for OFX/QFX. Map one USD deposit account or credit card per file. Use the same `bankId`, `accountId` and `destination` across all exports for that account.
 
 Supply `currency: USD`, an explicit `dateFormat` (`YYYY-MM-DD`, `MM/DD/YYYY` or `DD/MM/YYYY`), and the exact `dateColumn`, `payeeColumn` and `referenceColumn` header names. Supply `amountColumn` for signed dollars, or both `debitColumn` and `creditColumn` with a positive amount on exactly one side and blank or zero on the other. Use comma-delimited headers and records with standard CSV quoting. Dollar values support up to two decimal places. Header names must be unique, and each mapping must refer to a different header. Errors identify the source line for malformed records; the whole file must pass before any postings are committed.
 
@@ -326,6 +326,8 @@ To load a real export from disk without retyping its contents, copy the example 
 jq --rawfile rows ./checking.csv '.statement = $rows' my-mapping.json > mapped-statement.json
 planfi --db family.sqlite --json ops preview-bank-statement mapped-statement.json
 ```
+
+On an issuer export set `csvMapping.accountType` to `"credit-card"`. Omitted or `"deposit"` selects a deposit account. Charges are negative and card refunds or payments are positive. Read the [credit-card CSV example and reconciliation steps](card-register.md) before importing a card into a new destination.
 
 Each source transaction needs a stable reference. A CSV reference equal to a bank FITID for the same account and matching transaction details identifies the same posting in either format. Two purchases with identical dates, names and amounts can be different transactions. If the bank supplies no IDs, review the records and attach durable references to your working copy before importing; reuse those same IDs for the same transactions in later files. Changed details with a saved ID appear as a conflict, and duplicate references within one CSV need review. CSV files carry posted transactions only. For a bank correction use the correction workflow. Supply the bank’s observed end balance in `bankClose` when reconciling.
 
@@ -455,3 +457,7 @@ Mortgage payments can include restricted escrow. Use `record-escrow-disbursement
 For `post-brokerage-trade`, `post-brokerage-dividend` reinvestments, and itemized brokerage lots, supply `shares` as a JSON number with up to six fractional digits of value. For example, `0.25`, `0.250000` and `25e-2` denote the same quarter share. Brokerage fill and reinvestment prices use USD cents. The forecast and quote interfaces that use `UnitPrice` also support subcent prices. Retain the original decimal representation when integrating with a language whose default numeric decoder rounds large numbers. See [fractional brokerage lots](invest.md#fractional-brokerage-lots) for cash rounding, Go migration and the runnable statement example.
 
 Run `planfi --json ops forecast examples/roth-conversion-recapture.json` to inspect conversion-year principal and early-distribution tax in the named Roth IRA spending ledger. Saved forecast receipts replay the same per-year amounts.
+
+### Same-security stock splits
+
+Submit `{"account":"juniper","revision":3,"split":{"id":"issuer-split","date":"2026-01-15","symbol":"DEMO","newShares":2,"oldShares":1}}` to `post-brokerage-split`. The result contains one account revision and a `split.lots` array of original lot IDs and exact before/after quantities. The receipt records the ratio in lowest terms. Split, trade and dividend IDs share the same account-scoped namespace. See the two [worked stock-split statements](invest.md#stock-splits-in-a-brokerage-account).

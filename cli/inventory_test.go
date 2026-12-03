@@ -212,3 +212,37 @@ func TestFractionalShareErrorPointersAndRetry(t *testing.T) {
 		t.Fatal(reply.Error, err)
 	}
 }
+
+func TestSplitConvenienceCommandAndErrorPointer(t *testing.T) {
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "split.sqlite")
+	raw, err := os.ReadFile("../examples/brokerage-dividends.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct{ Opening, Buy json.RawMessage }
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	mustCommand(t, cfg, db, string(fixture.Opening), "invest", "accounts", "save", "-")
+	mustCommand(t, cfg, db, string(fixture.Buy), "invest", "accounts", "trade", "-")
+	body := `{"account":"juniper","revision":2,"split":{"id":"corp-1","date":"2026-01-06","symbol":"DEMO","newShares":2,"oldShares":1}}`
+	bad := strings.Replace(body, `"newShares":2`, `"newShares":0`, 1)
+	reply, err := command(t, cfg, db, bad, "invest", "accounts", "split", "-")
+	if err == nil || reply.Error.Pointer != "/split/newShares" {
+		t.Fatal(reply.Error, err)
+	}
+	result := mustCommand(t, cfg, db, body, "invest", "accounts", "split", "-")
+	var detail planning.InvestmentAccountDetail
+	if err := json.Unmarshal(result, &detail); err != nil || detail.Split == nil || len(detail.Split.Lots) != 1 {
+		t.Fatal(string(result), err)
+	}
+	lot := detail.Split.Lots[0]
+	if lot.Before != planning.WholeShares(10) || lot.After != planning.WholeShares(20) {
+		t.Fatal(lot)
+	}
+	var out bytes.Buffer
+	if err := cfg.Run(t.Context(), []string{"invest", "-db", db, "accounts", "show", "juniper"}, nil, &out); err != nil || !strings.Contains(out.String(), "2 new for 1 old shares") {
+		t.Fatal(out.String(), err)
+	}
+}
