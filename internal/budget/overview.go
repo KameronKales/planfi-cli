@@ -121,7 +121,7 @@ func monthSummaries(p Plan, selection string, today time.Time, count int) ([]Mon
 		if err != nil {
 			return nil, err
 		}
-		horizon = shiftMonth(opening, 120)
+		horizon = cashHorizon(opening)
 		end := first.AddDate(0, count, -1)
 		if end.After(horizon) {
 			end = horizon

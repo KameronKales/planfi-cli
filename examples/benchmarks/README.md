@@ -143,3 +143,5 @@ GnuCash 5.10 marked synthetic brokerage books at $100, $110 and $121 per share, 
 ### Historical spending in a retirement estimate
 
 Actual Budget 26.12.0 reports $600 and $450 net grocery spending in January and February and $950 closing cash after a $1,000 roof repair. Run `node actual/retirement-spending.cjs` from this directory with the pinned package installed or via `ACTUAL_API`. The source-backed PlanFi household instruction annualizes the selected complete calendar months. The package checks Actual's observed ledger amounts and tests the $6,300 annual assumption separately. [Actual Crossover Point](https://actualbudget.org/docs/reports/#crossover-point)
+
+Run `node examples/benchmarks/actual/monthly-spending-plan.cjs` with the same Actual API to check monthly net spending and envelope funding. Actual 26.12.0 reports $390 spent and a $65 deficit for the grocery example. A separate $400 household spending limit leaves $10 under target. PlanFi stores that limit for the specific month, with separate controls for edits, clearing it, and a $0 target.

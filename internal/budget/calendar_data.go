@@ -73,7 +73,7 @@ func ProjectCalendarWindow(ctx context.Context, p Plan, month, throughMonth stri
 		if from.Before(opening) {
 			from = opening
 		}
-		if horizon := shiftMonth(opening, 120); through.After(horizon) {
+		if horizon := cashHorizon(opening); through.After(horizon) {
 			through = horizon
 		}
 		if !from.After(through) {

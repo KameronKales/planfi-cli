@@ -52,6 +52,7 @@ cmd/planfi/retirement_account_lifecycle_test.go
 cmd/planfi/review_test.go
 cmd/planfi/inventory_store_test.go
 cmd/planfi/envelopes_test.go
+cmd/planfi/category_spending_plan_test.go
 cmd/planfi/posting_allocations_test.go
 cmd/planfi/store_test.go
 cmd/planfi/bank_reconciliation_test.go
@@ -94,6 +95,7 @@ examples/joint-life-rmd.json
 examples/advanced-plan.json
 examples/care-and-debt.json
 examples/benchmarks/actual/envelopes.cjs
+examples/benchmarks/actual/monthly-spending-plan.cjs
 examples/benchmarks/actual/split-refund.cjs
 examples/benchmarks/actual/bank-corrections.cjs
 examples/benchmarks/actual/bank-correction-balances.json
@@ -126,6 +128,7 @@ examples/bank-reconciliation-deposit.json
 examples/bank-correction-replace.json
 examples/bank-correction-delete.json
 examples/category-envelopes.json
+examples/monthly-category-plan.json
 examples/split-refund.json
 examples/bank-statement.json
 examples/bank-csv-first.json
@@ -385,9 +388,11 @@ planning/csv_reference.go
 planning/bank_csv_test.go
 planning/ofx_test.go
 planning/envelopes.go
+planning/category_spending_plan.go
 planning/posting_allocations.go
 planning/merchant_rules.go
 internal/budget/merchant_rules.go
+internal/budget/spending_target.go
 cmd/planfi/merchant_rules_test.go
 docs/merchant-rules.md
 examples/merchant-rule.json

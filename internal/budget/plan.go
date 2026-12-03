@@ -45,6 +45,7 @@ type Plan struct {
 	EscrowDisbursements []EscrowDisbursement `json:"-"`
 	LenderLoans         []LenderLoan         `json:"-"`
 	MerchantRules       []MerchantRule       `json:"-"`
+	SpendingTargets     []SpendingTarget     `json:"-"`
 	EnvelopeMoves       []EnvelopeMove       `json:"-"`
 	BankCorrections     []BankCorrection     `json:"-"`
 	BankLedgerBalances  []BankLedgerBalance  `json:"-"`
@@ -163,6 +164,18 @@ func monthStart(d time.Time) time.Time {
 }
 
 // Clamp in the destination month without changing the original day anchor.
+// CashCovers reports whether the recorded opening balance supports a projected cash
+// observation on the given date, including the last covered day.
+func (p Plan) CashCovers(day string) bool {
+	if p.Balance == nil || day < p.Balance.Date {
+		return false
+	}
+	opening, err := date(p.Balance.Date)
+	return err == nil && day <= cashHorizon(opening).Format(time.DateOnly)
+}
+
+func cashHorizon(opening time.Time) time.Time { return shiftMonth(opening, 120) }
+
 func shiftMonth(d time.Time, n int) time.Time {
 	first := monthStart(d).AddDate(0, n, 0)
 	last := first.AddDate(0, 1, -1).Day()
@@ -409,7 +422,7 @@ func forecast(p Plan, through time.Time) (Forecast, error) {
 	if err != nil {
 		return Forecast{}, err
 	}
-	if through.Before(start) || through.After(shiftMonth(start, 120)) {
+	if through.Before(start) || through.After(cashHorizon(start)) {
 		return Forecast{}, fmt.Errorf("forecast through date must lie within ten years of opening cash on %s", p.Balance.Date)
 	}
 	f := Forecast{From: p.Balance.Date, Through: through.Format(time.DateOnly), Ending: p.Balance.Cents}

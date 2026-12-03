@@ -508,3 +508,20 @@ A complete period includes all calendar days between the opening and closing sta
 `desiredAnnualSpend` equals observed net spending times twelve divided by the number of selected months, rounded once to the nearest cent, half up. With January groceries of $600 and February groceries of $500 less a $50 refund, the estimate is $6,300 per year. An empty reconciled March changes it to $4,200. The operation assumes prices from the observation period are representative, with no adjustment for inflation or seasonality. Review the selected window and prices before using a long or unusual history.
 
 Only a `complete` result supplies an amount to copy into the Invest plan's `desiredAnnualSpend`. Account for any overlapping `budgetExpenseLinks`, separately modeled health care, or other scheduled costs first. Copying this figure into a separate plan leaves saved Budget and Invest records intact. To run an example that replays the receipts and checks a $525 first-month retirement requirement, use `python3 examples/run-retirement-spending-baseline.py ./planfi`. [Download the synthetic ledger and plan](../examples/retirement-spending-baseline.json)
+
+## Compare monthly spending with a category target
+
+Use a development build and a synthetic `--db FILE`. Run the [monthly grocery example](../examples/monthly-category-plan.json) in order. Each item names an `ops` operation and its input. From Go, call `Household.SaveCategorySpendingTarget` and `Household.CategorySpendingPlan`.
+
+```sh
+db="$(mktemp -d)/household.sqlite"
+jq -c '.[]' examples/monthly-category-plan.json | while IFS= read -r step; do
+  printf '%s' "$step" | jq '.input' | planfi --db "$db" --json ops "$(printf '%s' "$step" | jq -r .operation)"
+done
+```
+
+For January, $410 in groceries less a $20 refund leaves $390 net posted. The $400 target leaves $10 to spend within that plan. An envelope with $75 carried forward and $250 assigned shows a $65 deficit. These figures answer different household questions. Changing the target changes the variance. Moving cash changes the envelope balance.
+
+`basis: posted_to_date` means the variance uses the currently recorded bank, card, loan-expense and escrow activity included in `category-spending`. An empty history shows zero posted transactions and does not establish that all accounts have been reconciled. `fundedAtMonthEnd` uses the dated Budget envelope policy, including assignments and scheduled activity through the end of the month. It is unknown when the month end falls outside the opening cash observation’s ten-year projection window or no opening observation exists. Use the [reconciled spending baseline](operations.md#estimate-retirement-spending-from-completed-statements) for a retirement assumption based on complete statements.
+
+Send the latest returned `revision` to replace the amount. To clear a target, send `"clear": true` with that revision and omit `target`. A known $0.00 limit gives a numeric variance. An unset limit makes both the target and variance unknown. Targets apply to the selected calendar month only.

@@ -54,3 +54,5 @@ Read the [account guide](accounts.md) to reconcile a brokerage statement or reco
 [Reconcile credit-card purchases, refunds and checking payments](card-register.md) to see checking cash, card debt and net spending together.
 
 For future bank imports, [create a reusable merchant category rule](merchant-rules.md).
+
+To compare a grocery cap with purchases and refunds while tracking cash separately, [review a monthly category spending target](operations.md#compare-monthly-spending-with-a-category-target).

@@ -67,7 +67,7 @@ var commands = map[string]command{
 }
 
 func help(w io.Writer) {
-	fmt.Fprintln(w, "Usage: planfi budget [-db FILE] COMMAND [INPUT.json|-]\n       planfi budget help [COMMAND]\n       planfi budget example cash-calendar|account-cash\n       planfi budget [-db FILE] start\n\nUse - to read JSON from stdin. Omit the input to use {}.\nBank statements: planfi ops preview-bank-statement REQUEST.json and planfi ops import-bank-statement REQUEST.json. Read posted purchases and refunds with planfi ops category-spending. Assign funds with planfi ops move-category-funds and read balances with planfi ops category-envelopes.")
+	fmt.Fprintln(w, "Usage: planfi budget [-db FILE] COMMAND [INPUT.json|-]\n       planfi budget help [COMMAND]\n       planfi budget example cash-calendar|account-cash\n       planfi budget [-db FILE] start\n\nUse - to read JSON from stdin. Omit the input to use {}.\nBank statements: planfi ops preview-bank-statement REQUEST.json and planfi ops import-bank-statement REQUEST.json. Read posted purchases and refunds with planfi ops category-spending. Assign funds with planfi ops move-category-funds and read balances with planfi ops category-envelopes. Compare posted spending with a monthly limit using planfi ops category-spending-plan.")
 	names := make([]string, 0, len(commands))
 	for name := range commands {
 		names = append(names, name)

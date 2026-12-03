@@ -6182,6 +6182,135 @@
       ]
     },
     {
+      "id": "monthly-category-spending-plan",
+      "kind": "household_policy",
+      "edition": "2026-12, household budget",
+      "scope": "A single category in an invented USD household, calendar-month limit.",
+      "authority": [
+        "Household sets a $400 January spending cap independent of how much cash was assigned. Monarch category budgets: https://help.monarch.com/hc/en-us/articles/360048883631-Creating-Your-Budget-in-Monarch"
+      ],
+      "assumptions": "Posted purchases and refunds are observed to date. Funding includes brought-forward cash and assignments. Spending target does not carry to another month. No assumed statement completeness.",
+      "units": "Exact cents; signed positive variance means remaining room in the spending target.",
+      "derivation": "$410 purchased minus a $20 refund is $390 net. $400 minus $390 is $10 under target; $75 carried plus $250 assigned minus $390 leaves a $65 envelope deficit. A separate February target has not been set.",
+      "command": [
+        "ops",
+        "category-spending-plan"
+      ],
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2025-12-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "date": "2025-12-31",
+            "id": "carry",
+            "to": "groceries",
+            "amount": {
+              "currency": "USD",
+              "amount": "75.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "date": "2026-01-01",
+            "id": "assign",
+            "to": "groceries",
+            "amount": {
+              "currency": "USD",
+              "amount": "250.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "110",
+            "accountId": "0001",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount"
+            },
+            "statement": "Date,Merchant,Amount,Reference\n2026-01-03,Grocer,-410,V1\n2026-01-15,Grocer return,20,V2\n",
+            "allocations": {
+              "V1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "410.00"
+                  }
+                }
+              ],
+              "V2": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "20.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-category-spending-target",
+          "input": {
+            "month": "2026-01",
+            "category": "groceries",
+            "target": {
+              "currency": "USD",
+              "amount": "400.00"
+            }
+          }
+        }
+      ],
+      "input": {
+        "month": "2026-01",
+        "category": "groceries"
+      },
+      "cases": [
+        {
+          "id": "under-target-underfunded",
+          "changes": {},
+          "expected": {
+            "/netPosted/amount": "390.00",
+            "/variance/value/amount": "10.00",
+            "/target/value/amount": "400.00",
+            "/fundedAtMonthEnd/value/amount": "-65.00",
+            "/basis": "posted_to_date"
+          }
+        },
+        {
+          "id": "target-does-not-roll",
+          "changes": {
+            "/month": "2026-02"
+          },
+          "expected": {
+            "/target/status": "unknown",
+            "/variance/status": "unknown",
+            "/netPosted/amount": "0.00",
+            "/fundedAtMonthEnd/value/amount": "-65.00"
+          }
+        }
+      ]
+    },
+    {
       "id": "envelope-rollover",
       "kind": "household_policy",
       "edition": "2026-12; Actual API 26.12.0",
