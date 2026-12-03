@@ -31,10 +31,11 @@
     if (direction === "descending") order = -order;
     return order || symbols(x.symbol, y.symbol);
   }
-  function usd(cents) {
-    const magnitude = cents < 0n ? -cents : cents;
-    return (cents < 0n ? "-" : "") + (magnitude / 100n) + "." +
-      String(magnitude % 100n).padStart(2, "0") + " USD";
+  function money(minor) {
+    const digits = Number(table.dataset.precision);
+    const magnitude = String(minor < 0n ? -minor : minor).padStart(digits + 1, "0");
+    const amount = digits ? magnitude.slice(0, -digits) + "." + magnitude.slice(-digits) : magnitude;
+    return (minor < 0n ? "-" : "") + amount + " " + table.dataset.currency;
   }
   function update() {
     let displayed = 0, gain = 0n;
@@ -53,7 +54,7 @@
       if (h.dataset.key === sort) h.setAttribute("aria-sort", direction);
       else h.removeAttribute("aria-sort");
     }
-    document.getElementById("subtotal").textContent = usd(gain);
+    document.getElementById("subtotal").textContent = money(gain);
     document.getElementById("count").textContent = displayed + (displayed === 1 ? " security displayed" : " securities displayed");
     document.getElementById("empty").hidden = displayed !== 0;
   }

@@ -62,3 +62,14 @@ if (currencyResponse.ok) {
     void reason;
   }
 }
+
+import type { Result as CurrencySecurityReport } from './currency-security-report';
+declare const securityReport: CurrencySecurityReport;
+const perSecurityAmount: string = securityReport.rows[0].gain.amount;
+const annualReturn: number | undefined = securityReport.rows[0].annualizedMoneyWeightedReturn;
+if (securityReport.filteredGain.status === 'known') {
+  const subtotalCurrency: string = securityReport.filteredGain.value.currency;
+} else {
+  // @ts-expect-error an unknown translated gain has no monetary value
+  securityReport.filteredGain.value.amount;
+}

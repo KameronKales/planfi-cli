@@ -47,6 +47,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   transfer-brokerage-lot       Move shares and original basis between same-owner taxable brokerages.
   post-brokerage-trade        Record one executed taxable brokerage purchase or specific-lot sale.
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
+  currency-security-report    Compare dated gains in household currency; use --html for a private offline file.
   security-report             Filter and sort stored security gains; use --html for an offline interactive file.
   portfolio-performance       Measure actual returns, benchmark comparisons and optional per-security gains.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
@@ -344,6 +345,12 @@ func typedOperation(ctx context.Context, path, op, source string, raw []byte) (r
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveInvestmentFlow(ctx, q) })
+	case "currency-security-report":
+		var q planning.CurrencySecurityReportRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CurrencySecurityReport(ctx, q) })
 	case "security-report":
 		var q planning.SecurityReportRequest
 		if err := contractjson.Object(raw, &q); err != nil {
@@ -784,7 +791,7 @@ The result contains revision, linked and observation, with a dated USD amount wh
 
 func operations(ctx context.Context, path string, args []string, in io.Reader, out io.Writer) error {
 	journalText := len(args) >= 2 && args[0] == "export-bank-journal" && args[1] == "--text"
-	reportHTML := len(args) >= 2 && args[0] == "security-report" && args[1] == "--html"
+	reportHTML := len(args) >= 2 && (args[0] == "security-report" || args[0] == "currency-security-report") && args[1] == "--html"
 	if journalText || reportHTML {
 		args = append([]string{args[0]}, args[2:]...)
 	}
@@ -897,6 +904,9 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 		return err
 	}
 	if reportHTML {
+		if report, ok := v.(planning.CurrencySecurityReportResult); ok {
+			return writeCurrencySecurityReport(out, report)
+		}
 		return writeSecurityReport(out, v.(planning.SecurityReportResult))
 	}
 	if journalText {

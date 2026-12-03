@@ -123,6 +123,10 @@ func (h *Household) SecurityReport(ctx context.Context, q SecurityReportRequest)
 	if err != nil {
 		return r, err
 	}
+	return filterSecurityReport(r, performance)
+}
+
+func filterSecurityReport(r SecurityReportResult, performance PortfolioPerformanceResult) (SecurityReportResult, error) {
 	data := performance.SecurityAttribution
 	r.HouseholdGain = performance.Household.InvestmentGain
 	r.RemainingGain = data.RemainingGain
@@ -139,7 +143,7 @@ func (h *Household) SecurityReport(ctx context.Context, q SecurityReportRequest)
 		}
 	}
 	if !subtotal.IsInt64() {
-		return r, errors.New("filtered security gain exceeds the supported USD range")
+		return r, errors.New("filtered security gain exceeds the supported minor-unit range")
 	}
 	r.FilteredGain = KnownBalance(USDFromCents(subtotal.Int64()))
 	slices.SortFunc(r.Rows, r.View.compare)

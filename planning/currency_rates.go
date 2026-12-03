@@ -21,6 +21,9 @@ type CurrencyAmount struct {
 	Amount   string `json:"amount"`
 }
 
+// MinorUnits returns the signed integer amount at the currency’s ISO minor-unit precision.
+func (m CurrencyAmount) MinorUnits() (int64, error) { return m.minor() }
+
 func (m CurrencyAmount) minor() (int64, error) {
 	precision, ok := nativeCurrencyPrecision(m.Currency)
 	if !ok {

@@ -22,7 +22,7 @@ func TestSecurityAttributionCashAndTransfers(t *testing.T) {
 	b := []InvestmentAccountDetail{mark("second", start, 0), moved("second"), fill, mark("second", end, 7500)}
 	flow := InvestmentFlow{FromAccount: "first", ToAccount: "second", Date: mid, Kind: "in-kind", Amount: usd(5000)}
 	p := PortfolioPerformanceResult{Household: InvestmentPerformance{Opening: KnownBalance(usd(10000)), InvestmentGain: KnownBalance(usd(499))}, Flows: []InvestmentFlow{flow}}
-	report, err := securityAttribution(q, [][]InvestmentAccountDetail{a, b}, p)
+	report, err := securityAttribution(q, [][]InvestmentAccountDetail{a, b}, p, nil)
 	if err != nil || len(report.Securities) != 1 {
 		t.Fatal(report, err)
 	}
@@ -36,7 +36,7 @@ func TestSecurityAttributionCashAndTransfers(t *testing.T) {
 		t.Fatal(item)
 	}
 	q.AccountIDs = []string{"second"}
-	report, err = securityAttribution(q, [][]InvestmentAccountDetail{b}, p)
+	report, err = securityAttribution(q, [][]InvestmentAccountDetail{b}, p, nil)
 	if err != nil || report.Securities[0].NetInKindReceived != usd(5000) || report.Securities[0].Gain != usd(499) || report.Securities[0].OpeningPortfolioPoints != nil {
 		t.Fatal(report, err)
 	}
@@ -61,7 +61,7 @@ func TestSecurityPersonalReturnRealizedCash(t *testing.T) {
 	}
 	q := PortfolioPerformanceRequest{AccountIDs: []string{"family"}, From: begin, Through: end, SecurityAttribution: "complete-records"}
 	p := PortfolioPerformanceResult{Household: InvestmentPerformance{Opening: KnownBalance(usd(5000)), InvestmentGain: KnownBalance(usd(0))}}
-	result, err := securityAttribution(q, [][]InvestmentAccountDetail{history}, p)
+	result, err := securityAttribution(q, [][]InvestmentAccountDetail{history}, p, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestSecurityPersonalReturnBoundaries(t *testing.T) {
 			return InvestmentAccountDetail{Account: InvestmentAccount{ID: "a", AsOf: date, Holdings: []InvestmentHolding{{Name: "ABC", Symbol: "ABC", Value: USDFromCents(amount)}}}}
 		}
 		p := PortfolioPerformanceResult{Household: InvestmentPerformance{Opening: KnownBalance(USDFromCents(c.opening)), InvestmentGain: KnownBalance(USDFromCents(c.closing - c.opening))}}
-		got, err := securityAttribution(q, [][]InvestmentAccountDetail{{observe(b, c.opening), observe(e, c.closing)}}, p)
+		got, err := securityAttribution(q, [][]InvestmentAccountDetail{{observe(b, c.opening), observe(e, c.closing)}}, p, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

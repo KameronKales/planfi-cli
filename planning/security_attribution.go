@@ -2,6 +2,7 @@ package planning
 
 import (
 	"errors"
+	"math"
 	"math/big"
 	"slices"
 	"strings"
@@ -29,7 +30,7 @@ type SecurityAttributionReport struct {
 	Unavailable   string                 `json:"unavailable,omitempty"`
 }
 
-func securityAttribution(q PortfolioPerformanceRequest, histories [][]InvestmentAccountDetail, performance PortfolioPerformanceResult) (*SecurityAttributionReport, error) {
+func securityAttribution(q PortfolioPerformanceRequest, histories [][]InvestmentAccountDetail, performance PortfolioPerformanceResult, fx *securityExchange) (*SecurityAttributionReport, error) {
 	report := &SecurityAttributionReport{Securities: []SecurityContribution{}}
 	gain, known := performance.Household.InvestmentGain.Value()
 	if !known {
@@ -82,7 +83,10 @@ func securityAttribution(q PortfolioPerformanceRequest, histories [][]Investment
 			default:
 				continue // Cash interest and stock splits contribute no security cash settlement.
 			}
-			var err error
+			amount, err := fx.translate(amount, date)
+			if err != nil {
+				return nil, err
+			}
 			*dst, err = addMoney(*dst, amount)
 			if err != nil {
 				return nil, err
@@ -91,6 +95,9 @@ func securityAttribution(q PortfolioPerformanceRequest, histories [][]Investment
 			// arrivals supply capital; cash from dividends and sells returns it.
 			capital := amount
 			if d.Transfer == nil {
+				if amount.cents == math.MinInt64 {
+					return nil, errors.New("security capital flow exceeds the supported minor-unit range")
+				}
 				capital = USDFromCents(-amount.cents)
 			}
 			if capitalFlows[symbol] == nil {
@@ -120,8 +127,11 @@ func securityAttribution(q PortfolioPerformanceRequest, histories [][]Investment
 				if index == 1 {
 					dst = &current.Closing
 				}
-				var err error
-				*dst, err = addMoney(*dst, h.Value)
+				value, err := fx.translate(h.Value, d.Account.AsOf)
+				if err != nil {
+					return nil, err
+				}
+				*dst, err = addMoney(*dst, value)
 				if err != nil {
 					return nil, err
 				}
@@ -138,7 +148,7 @@ func securityAttribution(q PortfolioPerformanceRequest, histories [][]Investment
 	}
 	remainder := big.NewInt(gain.cents)
 	for _, r := range rows {
-		v := big.NewInt(r.Closing.cents - r.Opening.cents)
+		v := new(big.Int).Sub(big.NewInt(r.Closing.cents), big.NewInt(r.Opening.cents))
 		v.Add(v, big.NewInt(r.TradingAndDividendCash.cents))
 		v.Sub(v, big.NewInt(r.NetInKindReceived.cents))
 		if !v.IsInt64() {

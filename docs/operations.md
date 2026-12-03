@@ -45,6 +45,8 @@ Each month the account compounds by the monthly equivalents of the gross return 
 
 Value cash, recorded liabilities and investments at closing rates, and compare native category budgets with spending converted on the posting date. [Household currency guide](household-currency.md)
 
+For translated security gains, inspect `planfi ops schema currency-security-report`. The [dated security report](security-report-currency.md) works through the Go library, JSON CLI and private offline HTML.
+
 ## Call a calculator from Go
 
 In a new directory, initialize your application and add the latest available PlanFi module. During the private preview, authenticate Git and set `GOPRIVATE=github.com/KameronKales/planfi-cli` in your environment before running these commands.

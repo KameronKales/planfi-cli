@@ -91,6 +91,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.BrokerageLotTransferRequest, planning.BrokerageLotTransferResult]("transfer-brokerage-lot", "Move a specific tracked equity lot in kind between the same owners’ taxable brokerages, preserving acquisition date and basis.", "write"),
 	operation[planning.PostBrokerageTradeRequest, planning.InvestmentAccountDetail]("post-brokerage-trade", "Post a settled US equity purchase or specific-lot sale. A new sale receipt includes the acquisition date and holding term.", "write"),
 	operation[planning.InvestmentFlow, planning.InvestmentFlow]("save-investment-flow", "Record one actual deposit, withdrawal or owned-account transfer by stable ID.", "write"),
+	operation[planning.CurrencySecurityReportRequest, planning.CurrencySecurityReportResult]("currency-security-report", "Measure each security's performance using dated FX in the household reporting currency. Use --html for a private interactive file.", "read"),
 	operation[planning.SecurityReportRequest, planning.SecurityReportResult]("security-report", "Filter and sort observed security performance. Use --html to write a private offline report.", "read"),
 	operation[planning.PortfolioPerformanceRequest, planning.PortfolioPerformanceResult]("portfolio-performance", "Measure household returns with optional dated benchmark and per-security contribution reports.", "read"),
 	operation[planning.InventoryForecastRequest, planning.InventoryForecastResult]("forecast-with-accounts", "Preview selected statements. Set brokerageAllocation.cashAnnualReturn to model settled cash separately. Copy sourceVersion to expectedSourceVersion to accept the reviewed sources.", "read"),
@@ -302,7 +303,10 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 			return schema{"type": "string", "enum": values}
 		}
 	}
-	if owner == reflect.TypeFor[planning.SecurityReportRequest]() && key == "completeRecords" {
+	if owner == reflect.TypeFor[planning.CurrencySecurityReportRequest]() && key == "currency" {
+		return schema{"type": "string", "description": "Optional reporting currency. Omit to use the stored household setting, initially USD."}
+	}
+	if (owner == reflect.TypeFor[planning.SecurityReportRequest]() || owner == reflect.TypeFor[planning.CurrencySecurityReportRequest]()) && key == "completeRecords" {
 		return schema{"type": "boolean", "const": true, "description": "Confirm fully identified endpoint securities and complete intervening activity."}
 	}
 	switch {

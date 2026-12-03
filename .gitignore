@@ -136,3 +136,5 @@ __pycache__/
 !examples/security-contributions/*.json
 !examples/security-report/*.json
 !examples/security-personal-return/*.json
+
+!examples/security-currency/*.json
