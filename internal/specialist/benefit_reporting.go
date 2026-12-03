@@ -9,6 +9,8 @@ type benefitMonth struct {
 }
 
 type benefitRow struct {
+	hasRoth                                                                                    bool
+	rothBalance, preTaxBalance, rothEmployee, rothWithdrawal                                   float64
 	id, kind                                                                                   string
 	balance, employee, employer, required, qualified, other, taxable, tax, penalty, cashChange float64
 }
@@ -22,6 +24,8 @@ func (r benefitMonth) writeForecast(row *object, period []benefitMonth) {
 		var total benefitRow
 		for _, month := range period {
 			a := month.accounts[i]
+			total.rothEmployee += a.rothEmployee
+			total.rothWithdrawal += a.rothWithdrawal
 			total.employee += a.employee
 			total.employer += a.employer
 			total.required += a.required
@@ -33,12 +37,16 @@ func (r benefitMonth) writeForecast(row *object, period []benefitMonth) {
 			total.cashChange += a.cashChange
 		}
 		benefitTax += total.tax
-		out.items = append(out.items, objectOf(
+		account := objectOf(
 			entry{"id", closing.id}, entry{"kind", closing.kind}, entry{"balance", quotedCents(closing.balance)},
 			entry{"employee", quotedCents(total.employee)}, entry{"employer", quotedCents(total.employer)},
 			entry{"required", quotedCents(total.required)}, entry{"qualified", quotedCents(total.qualified)},
 			entry{"other", quotedCents(total.other)}, entry{"taxable", quotedCents(total.taxable)},
-			entry{"tax", quotedCents(total.tax)}, entry{"penalty", quotedCents(total.penalty)}, entry{"cashChange", quotedCents(total.cashChange)}))
+			entry{"tax", quotedCents(total.tax)}, entry{"penalty", quotedCents(total.penalty)}, entry{"cashChange", quotedCents(total.cashChange)})
+		if closing.hasRoth {
+			set(account, "designatedRoth", objectOf(entry{"balance", closing.rothBalance}, entry{"preTaxBalance", closing.preTaxBalance}, entry{"employee", quotedCents(total.rothEmployee)}, entry{"withdrawal", quotedCents(total.rothWithdrawal)}))
+		}
+		out.items = append(out.items, account)
 	}
 	set(row, "benefitAccounts", out)
 	if len(r.hsaRooms) > 0 {

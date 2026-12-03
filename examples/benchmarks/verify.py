@@ -218,6 +218,19 @@ with tempfile.TemporaryDirectory() as directory:
         assert peer["realizedGains"] == "0.00" and "execution" not in moved["fromAccount"]
     print("PASS GnuCash 5.10: in-kind whole and fractional quantities, basis, unchanged cash and market value")
 
+    workplace_peer = json.loads((here / "taxcalc/workplace-roth-observed.json").read_text())["scenarios"]
+    for amount, front, label in [(0, 0, "pretax_1000"), (12300, 0, "pretax_500"),
+                                 (24600, 0, "base"), (24600, 500, "qualified_roth_500")]:
+        fixture = json.loads((examples / "workplace-roth-tax.json").read_text())
+        plan_account = fixture["plan"]["householdBenefits"]["accounts"][0]
+        plan_account["designatedRoth"]["openingBalance"] = usd(f"{amount:.2f}")
+        plan_account["events"] = [] if not front else [{"year": 2026, "month": 1, "rothWithdrawal": usd(f"{front:.2f}")}]
+        last = run("forecast", fixture)[-1]
+        federal = last["rmd"]["incomeTax"]
+        assert federal["baselineLiability"] == usd(f"{workplace_peer['base']['tax']:.2f}")
+        assert federal["totalLiability"] == usd(f"{workplace_peer[label]['tax']:.2f}")
+        assert last["benefits"]["accounts"][0]["tax"] == usd(f"{workplace_peer[label]['increase']:.2f}")
+    print("PASS PSLmodels Tax-Calculator 6.8.5: qualified designated Roth payouts and pre-tax workplace RMD federal tax")
     loan_example = runpy.run_path(str(examples / "loan-register.py"))["example"]
     for peer in json.loads((here / "gnucash/lender-observed.json").read_text()):
         register = loan_example(binary, Path(directory), peer["principal"])

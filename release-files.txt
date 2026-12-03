@@ -365,6 +365,7 @@ planning/medicare.go
 planning/forecast_notes.go
 planning/forecast_notes_test.go
 planning/benefit_funding.go
+planning/workplace_roth_test.go
 planning/workplace_state.go
 planning/funding.go
 planning/funding_test.go
@@ -549,3 +550,7 @@ examples/run-investable-surplus.py
 examples/benchmarks/actual/investable-surplus.cjs
 examples/benchmarks/actual/investable-surplus-observed.json
 examples/run-inherited-stock.py
+examples/workplace-roth.py
+examples/workplace-roth-tax.json
+examples/benchmarks/taxcalc/workplace-roth.py
+examples/benchmarks/taxcalc/workplace-roth-observed.json

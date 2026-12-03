@@ -26,10 +26,10 @@ func validateWorkplaceStateTax(benefits, plan map[string]any, path string) error
 			return invalid(path+".move.to", "select a different supported state or omit the move")
 		}
 	}
-	accounts := map[string]any{}
+	accounts := map[string]map[string]any{}
 	for _, raw := range benefits["accounts"].([]any) {
 		a := raw.(map[string]any)
-		accounts[a["id"].(string)] = a["kind"]
+		accounts[a["id"].(string)] = a
 	}
 	ids := cfg["privatePretax401kIds"].([]any)
 	if len(ids) == 0 {
@@ -38,7 +38,10 @@ func validateWorkplaceStateTax(benefits, plan map[string]any, path string) error
 	seen := map[string]bool{}
 	for i, v := range ids {
 		id := v.(string)
-		if seen[id] || accounts[id] != "401k" {
+		if accounts[id]["designatedRoth"] != nil {
+			return invalid(fmt.Sprintf("%s.privatePretax401kIds[%d]", path, i), "this state election certifies a fully pretax private plan; omit the mixed Roth account from the state election")
+		}
+		if seen[id] || accounts[id]["kind"] != "401k" {
 			return invalid(fmt.Sprintf("%s.privatePretax401kIds[%d]", path, i), "select a distinct modeled private 401(k) account ID with zero state basis")
 		}
 		seen[id] = true

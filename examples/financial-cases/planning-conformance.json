@@ -13375,6 +13375,206 @@
           }
         }
       ]
+    },
+    {
+      "id": "designated-roth-owner-and-workplace-rmd",
+      "kind": "statute",
+      "edition": "U.S. federal 2026, living participant and previous December 31 balances.",
+      "authority": [
+        "IRS retirement plan RMD FAQ, https://www.irs.gov/retirement-plans/retirement-plan-and-ira-required-minimum-distributions-faqs",
+        "IRS designated Roth accounts, https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-designated-roth-account",
+        "IRS Pub 590-B Uniform Lifetime Table (age 75, divisor 24.6).",
+        "PSLmodels Tax-Calculator 6.8.5, 2026 federal taxable distributions against $60,000 of other taxable income, examples/benchmarks/taxcalc/workplace-roth-observed.json."
+      ],
+      "scope": "Single 75-year-old former employee; qualified age-based Roth payout, no rollover, beneficiary or special first-distribution election.",
+      "assumptions": "One physical workplace 401(k) has $24,600, zero returns, various tax treatments. The workplace five-year period began 2020. Taxpayer has $60,000 other taxable income and no other retirement distributions.",
+      "units": "USD cents and calendar tax years.",
+      "derivation": "Divide only pre-tax principal by 24.6. Designated Roth has zero owner lifetime RMD. In this marginal bracket each $500 of additional taxable distributions raises modeled federal liability by $60. Qualified Roth payouts do not change taxable income.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 75,
+          "retirementAge": 75,
+          "years": 2,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "60000.00"
+            },
+            "accounts": [
+              {
+                "id": "zero-ira",
+                "ownerId": "Cedar",
+                "birthYear": 1951,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "rothAccounts": [],
+            "conversions": [],
+            "seniorDeductions": {
+              "taxpayerBirthDates": [
+                "1951-06-01"
+              ]
+            },
+            "incomeTaxFunding": {
+              "incomeBasis": "gross",
+              "annualFederalWithholding": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          },
+          "householdBenefits": {
+            "firstCalendarYear": 2026,
+            "accounts": [
+              {
+                "id": "work",
+                "kind": "401k",
+                "ownerId": "Cedar",
+                "birthDate": "1951-06-01",
+                "employment": "former",
+                "employer": "Example Company",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "24600.00"
+                },
+                "annualReturn": 0,
+                "designatedRoth": {
+                  "openingBalance": {
+                    "currency": "USD",
+                    "amount": "12300.00"
+                  },
+                  "firstContributionYear": 2020
+                },
+                "events": [
+                  {
+                    "year": 2026,
+                    "month": 1,
+                    "rothWithdrawal": {
+                      "currency": "USD",
+                      "amount": "500.00"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "months": 12
+      },
+      "cases": [
+        {
+          "id": "wholly-pretax",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/designatedRoth/openingBalance/amount": "0.00",
+            "/plan/householdBenefits/accounts/0/events": []
+          },
+          "expected": {
+            "/12/benefits/accounts/0/required/amount": "1000.00",
+            "/12/benefits/accounts/0/taxable/amount": "1000.00",
+            "/12/benefits/accounts/0/designatedRoth/balance/amount": "0.00",
+            "/12/benefits/accounts/0/designatedRoth/preTaxBalance/amount": "23600.00",
+            "/1/benefits/accounts/0/designatedRoth/withdrawal/amount": "0.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "4054.00",
+            "/12/rmd/incomeTax/totalLiability/amount": "4174.00"
+          }
+        },
+        {
+          "id": "one-mixed-plan",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/designatedRoth/openingBalance/amount": "12300.00",
+            "/plan/householdBenefits/accounts/0/events": []
+          },
+          "expected": {
+            "/12/benefits/accounts/0/required/amount": "500.00",
+            "/12/benefits/accounts/0/taxable/amount": "500.00",
+            "/12/benefits/accounts/0/designatedRoth/balance/amount": "12300.00",
+            "/12/benefits/accounts/0/designatedRoth/preTaxBalance/amount": "11800.00",
+            "/1/benefits/accounts/0/designatedRoth/withdrawal/amount": "0.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "4054.00",
+            "/12/rmd/incomeTax/totalLiability/amount": "4114.00"
+          }
+        },
+        {
+          "id": "wholly-designated-roth",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/designatedRoth/openingBalance/amount": "24600.00",
+            "/plan/householdBenefits/accounts/0/events": []
+          },
+          "expected": {
+            "/12/benefits/accounts/0/required/amount": "0.00",
+            "/12/benefits/accounts/0/taxable/amount": "0.00",
+            "/12/benefits/accounts/0/designatedRoth/balance/amount": "24600.00",
+            "/12/benefits/accounts/0/designatedRoth/preTaxBalance/amount": "0.00",
+            "/1/benefits/accounts/0/designatedRoth/withdrawal/amount": "0.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "4054.00",
+            "/12/rmd/incomeTax/totalLiability/amount": "4054.00"
+          }
+        },
+        {
+          "id": "qualified-payout-and-separate-rmd",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/designatedRoth/openingBalance/amount": "12300.00",
+            "/plan/householdBenefits/accounts/0/events": [
+              {
+                "year": 2026,
+                "month": 1,
+                "rothWithdrawal": {
+                  "currency": "USD",
+                  "amount": "500.00"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/12/benefits/accounts/0/required/amount": "500.00",
+            "/12/benefits/accounts/0/taxable/amount": "500.00",
+            "/12/benefits/accounts/0/designatedRoth/balance/amount": "11800.00",
+            "/12/benefits/accounts/0/designatedRoth/preTaxBalance/amount": "11800.00",
+            "/1/benefits/accounts/0/designatedRoth/withdrawal/amount": "500.00",
+            "/12/rmd/incomeTax/baselineLiability/amount": "4054.00",
+            "/12/rmd/incomeTax/totalLiability/amount": "4114.00"
+          }
+        }
+      ]
     }
   ]
 }
