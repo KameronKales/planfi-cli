@@ -532,3 +532,9 @@ planning/brokerage_transfer.go
 examples/brokerage-lot-transfer.py
 examples/benchmarks/gnucash/lot-transfer.py
 examples/benchmarks/gnucash/lot-transfer-observed.json
+planning/investable_surplus.go
+cmd/planfi/investable_surplus_test.go
+examples/investable-surplus.json
+examples/run-investable-surplus.py
+examples/benchmarks/actual/investable-surplus.cjs
+examples/benchmarks/actual/investable-surplus-observed.json

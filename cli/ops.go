@@ -74,6 +74,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   record-loan-payment  Apply reviewed principal and interest to an existing bank debit.
   loan-register  Inspect dated payments, outstanding principal and cash less this loan.
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
+  investable-surplus    Quote a one-time brokerage deposit after dated Budget reserves.
   quote-envelope-target   Plan monthly assignments to reach a category balance before its due date.
   category-envelopes   Inspect funded purposes and unassigned household cash as of a date.
   move-category-funds Assign or move cash between categories without posting a bank transaction.
@@ -403,6 +404,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.MoveCategoryFunds(ctx, q) })
+	case "investable-surplus":
+		var q planning.InvestableSurplusRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.InvestableSurplus(ctx, q) })
 	case "retirement-spending-baseline":
 		var q planning.RetirementSpendingBaselineRequest
 		if err := contractjson.Object(raw, &q); err != nil {
