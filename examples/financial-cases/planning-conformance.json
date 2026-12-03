@@ -8959,8 +8959,37 @@
         },
         {
           "id": "roth-penalty-exceptions",
-          "unsupported": "The owner-held Roth spending election requires penaltyException none. Disability, qualified first home, education, and other exceptions require separate eligibility and tax treatment.",
-          "expected_behavior": "Apply the qualifying amount and exception code on Form 5329 Part I when an exception applies."
+          "changes": {
+            "/plan/desiredAnnualSpend/amount": "150000.00",
+            "/plan/householdRmd/rothContributionBasis": [
+              {
+                "ownerId": "Juniper",
+                "remainingRegularContributions": {
+                  "currency": "USD",
+                  "amount": "10000.00"
+                },
+                "basisHistory": "regular_contributions_and_earnings_only",
+                "penaltyException": "documented",
+                "exceptions": [
+                  {
+                    "code": "08",
+                    "qualifiedAmount": {
+                      "currency": "USD",
+                      "amount": "1000.00"
+                    },
+                    "year": 2026,
+                    "month": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "150.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "2500.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/penaltyExempt/amount": "1000.00",
+            "/1/retirementSpending/funded/amount": "12350.00"
+          }
         }
       ]
     },
@@ -10700,6 +10729,433 @@
             "/household/netExternalFlow/amount": "20.00",
             "/household/investmentGain/value/amount": "4.17",
             "/accounts/0/performance/recordedInterestIncome/amount": "4.17"
+          }
+        }
+      ]
+    },
+    {
+      "id": "roth-ira-exception-amounts",
+      "kind": "statute",
+      "edition": "US federal 2026, 2025 final Forms 5329 and 8606, IRC §§72(t) and 408A(d).",
+      "scope": "Living owner of a personal Roth IRA, age 50, cash exhausted, January distributions for supported spending purposes.",
+      "authority": [
+        "IRS Publication 590-B chapter 2, Qualified Distributions and Additional Tax on Early Distributions. https://www.irs.gov/publications/p590b",
+        "IRS Form 5329 Part I lines 1–3 and codes 03, 08 and 09. https://www.irs.gov/instructions/i5329",
+        "IRS Form 8606 Part III lines 19–25 and subsequent-year lines 22/24 basis worksheets. https://www.irs.gov/instructions/i8606",
+        "Notice 2025-67, 2026 domestic-abuse limit of $10,500. https://www.irs.gov/pub/irs-drop/n-25-67.pdf"
+      ],
+      "assumptions": "$56,000 other ordinary income, 12% marginal bracket, $6,000 balance entirely earnings, zero return, $7,000 spending need, $4,000 documented eligible. Home lifetime usage of $6,000 unless varied.",
+      "units": "USD cents, federal income and additional tax shown separately; first of the spending month.",
+      "derivation": "Education leaves $6,000 of taxable earnings. The $4,000 qualifying amount shelters $400 of additional tax (net $5,080). A seasoned qualified home or disability first excludes $4,000 gross: ordinary $240, additional $200, net $5,560. When only $1 remains of the home lifetime limit, $5,999 is taxable at 12% and subject to the 10% additional tax.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 50,
+          "retirementAge": 50,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "84000.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "56000.00"
+            },
+            "accounts": [
+              {
+                "birthYear": 1976,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "6000.00"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "withdrawalOrder": [
+              {
+                "accountId": "roth",
+                "ownerId": "Juniper",
+                "ownerBirthDate": "1976-01-01",
+                "firstRothContributionYear": 2015
+              }
+            ],
+            "rothContributionBasis": [
+              {
+                "ownerId": "Juniper",
+                "remainingRegularContributions": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "basisHistory": "regular_contributions_and_earnings_only",
+                "penaltyException": "documented",
+                "exceptions": [
+                  {
+                    "code": "08",
+                    "year": 2026,
+                    "month": 1,
+                    "qualifiedAmount": {
+                      "currency": "USD",
+                      "amount": "4000.00"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "months": 1
+      },
+      "cases": [
+        {
+          "id": "qualified-education",
+          "changes": {
+            "/plan/householdRmd/withdrawalOrder/0/firstRothContributionYear": 2021,
+            "/plan/householdRmd/rothContributionBasis": [
+              {
+                "ownerId": "Juniper",
+                "remainingRegularContributions": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "basisHistory": "regular_contributions_and_earnings_only",
+                "penaltyException": "documented",
+                "exceptions": [
+                  {
+                    "code": "08",
+                    "qualifiedAmount": {
+                      "currency": "USD",
+                      "amount": "4000.00"
+                    },
+                    "year": 2026,
+                    "month": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "6000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/ordinaryTax/amount": "720.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "200.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/qualifiedDistribution/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/penaltyExempt/amount": "4000.00",
+            "/1/retirementSpending/funded/amount": "5080.00"
+          }
+        },
+        {
+          "id": "education-young-clock",
+          "changes": {
+            "/plan/householdRmd/withdrawalOrder/0/firstRothContributionYear": 2022,
+            "/plan/householdRmd/rothContributionBasis": [
+              {
+                "ownerId": "Juniper",
+                "remainingRegularContributions": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "basisHistory": "regular_contributions_and_earnings_only",
+                "penaltyException": "documented",
+                "exceptions": [
+                  {
+                    "code": "08",
+                    "qualifiedAmount": {
+                      "currency": "USD",
+                      "amount": "4000.00"
+                    },
+                    "year": 2026,
+                    "month": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "6000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/ordinaryTax/amount": "720.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "200.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/qualifiedDistribution/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/penaltyExempt/amount": "4000.00",
+            "/1/retirementSpending/funded/amount": "5080.00"
+          }
+        },
+        {
+          "id": "home-five-years",
+          "changes": {
+            "/plan/householdRmd/withdrawalOrder/0/firstRothContributionYear": 2021,
+            "/plan/householdRmd/rothContributionBasis": [
+              {
+                "ownerId": "Juniper",
+                "remainingRegularContributions": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "basisHistory": "regular_contributions_and_earnings_only",
+                "penaltyException": "documented",
+                "exceptions": [
+                  {
+                    "code": "09",
+                    "qualifiedAmount": {
+                      "currency": "USD",
+                      "amount": "4000.00"
+                    },
+                    "year": 2026,
+                    "month": 1
+                  }
+                ],
+                "priorFirstHomeDistributions": {
+                  "currency": "USD",
+                  "amount": "6000.00"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "2000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/ordinaryTax/amount": "240.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "200.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/qualifiedDistribution/amount": "4000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/penaltyExempt/amount": "0.00",
+            "/1/retirementSpending/funded/amount": "5560.00"
+          }
+        },
+        {
+          "id": "home-four-years",
+          "changes": {
+            "/plan/householdRmd/withdrawalOrder/0/firstRothContributionYear": 2022,
+            "/plan/householdRmd/rothContributionBasis": [
+              {
+                "ownerId": "Juniper",
+                "remainingRegularContributions": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "basisHistory": "regular_contributions_and_earnings_only",
+                "penaltyException": "documented",
+                "exceptions": [
+                  {
+                    "code": "09",
+                    "qualifiedAmount": {
+                      "currency": "USD",
+                      "amount": "4000.00"
+                    },
+                    "year": 2026,
+                    "month": 1
+                  }
+                ],
+                "priorFirstHomeDistributions": {
+                  "currency": "USD",
+                  "amount": "6000.00"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "6000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/ordinaryTax/amount": "720.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "200.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/qualifiedDistribution/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/penaltyExempt/amount": "4000.00",
+            "/1/retirementSpending/funded/amount": "5080.00"
+          }
+        },
+        {
+          "id": "home-one-dollar-left",
+          "changes": {
+            "/plan/householdRmd/withdrawalOrder/0/firstRothContributionYear": 2021,
+            "/plan/householdRmd/rothContributionBasis": [
+              {
+                "ownerId": "Juniper",
+                "remainingRegularContributions": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "basisHistory": "regular_contributions_and_earnings_only",
+                "penaltyException": "documented",
+                "exceptions": [
+                  {
+                    "code": "09",
+                    "qualifiedAmount": {
+                      "currency": "USD",
+                      "amount": "4000.00"
+                    },
+                    "year": 2026,
+                    "month": 1
+                  }
+                ],
+                "priorFirstHomeDistributions": {
+                  "currency": "USD",
+                  "amount": "9999.00"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "5999.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/ordinaryTax/amount": "719.88",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "599.90",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/qualifiedDistribution/amount": "1.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/penaltyExempt/amount": "0.00",
+            "/1/retirementSpending/funded/amount": "4680.22"
+          }
+        },
+        {
+          "id": "home-exhausted",
+          "changes": {
+            "/plan/householdRmd/withdrawalOrder/0/firstRothContributionYear": 2021,
+            "/plan/householdRmd/rothContributionBasis": [
+              {
+                "ownerId": "Juniper",
+                "remainingRegularContributions": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "basisHistory": "regular_contributions_and_earnings_only",
+                "penaltyException": "documented",
+                "exceptions": [
+                  {
+                    "code": "09",
+                    "qualifiedAmount": {
+                      "currency": "USD",
+                      "amount": "4000.00"
+                    },
+                    "year": 2026,
+                    "month": 1
+                  }
+                ],
+                "priorFirstHomeDistributions": {
+                  "currency": "USD",
+                  "amount": "10000.00"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "6000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/ordinaryTax/amount": "720.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "600.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/qualifiedDistribution/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/penaltyExempt/amount": "0.00",
+            "/1/retirementSpending/funded/amount": "4680.00"
+          }
+        },
+        {
+          "id": "disabled-five-years",
+          "changes": {
+            "/plan/householdRmd/withdrawalOrder/0/firstRothContributionYear": 2021,
+            "/plan/householdRmd/rothContributionBasis": [
+              {
+                "ownerId": "Juniper",
+                "remainingRegularContributions": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "basisHistory": "regular_contributions_and_earnings_only",
+                "penaltyException": "documented",
+                "exceptions": [
+                  {
+                    "code": "03",
+                    "qualifiedAmount": {
+                      "currency": "USD",
+                      "amount": "4000.00"
+                    },
+                    "year": 2026,
+                    "month": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "2000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/ordinaryTax/amount": "240.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "200.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/qualifiedDistribution/amount": "4000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/penaltyExempt/amount": "0.00",
+            "/1/retirementSpending/funded/amount": "5560.00"
+          }
+        },
+        {
+          "id": "disabled-four-years",
+          "changes": {
+            "/plan/householdRmd/withdrawalOrder/0/firstRothContributionYear": 2022,
+            "/plan/householdRmd/rothContributionBasis": [
+              {
+                "ownerId": "Juniper",
+                "remainingRegularContributions": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "basisHistory": "regular_contributions_and_earnings_only",
+                "penaltyException": "documented",
+                "exceptions": [
+                  {
+                    "code": "03",
+                    "qualifiedAmount": {
+                      "currency": "USD",
+                      "amount": "4000.00"
+                    },
+                    "year": 2026,
+                    "month": 1
+                  }
+                ]
+              }
+            ]
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "6000.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/ordinaryTax/amount": "720.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "200.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/qualifiedDistribution/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/penaltyExempt/amount": "4000.00",
+            "/1/retirementSpending/funded/amount": "5080.00"
           }
         }
       ]

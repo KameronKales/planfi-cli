@@ -229,7 +229,9 @@ func sameSpendingDraw(a, b AccountSpendingDraw) bool {
 	if a != b || x == nil || y == nil {
 		return a == b && x == y
 	}
-	return x.RegularContributions == y.RegularContributions && x.TaxableEarnings == y.TaxableEarnings && x.OrdinaryTax == y.OrdinaryTax && x.AdditionalTax == y.AdditionalTax && x.RemainingOwnerBasis == y.RemainingOwnerBasis && slices.Equal(x.ConversionLayers, y.ConversionLayers) && slices.Equal(x.Exceptions, y.Exceptions) && (x.FirstHomeLifetimeUsed == y.FirstHomeLifetimeUsed || x.FirstHomeLifetimeUsed != nil && y.FirstHomeLifetimeUsed != nil && *x.FirstHomeLifetimeUsed == *y.FirstHomeLifetimeUsed)
+	sameHome := x.FirstHomeLifetimeUsed == y.FirstHomeLifetimeUsed ||
+		x.FirstHomeLifetimeUsed != nil && y.FirstHomeLifetimeUsed != nil && *x.FirstHomeLifetimeUsed == *y.FirstHomeLifetimeUsed
+	return sameHome && x.RegularContributions == y.RegularContributions && x.TaxableEarnings == y.TaxableEarnings && x.OrdinaryTax == y.OrdinaryTax && x.AdditionalTax == y.AdditionalTax && x.RemainingOwnerBasis == y.RemainingOwnerBasis && slices.Equal(x.ConversionLayers, y.ConversionLayers) && slices.Equal(x.Exceptions, y.Exceptions)
 }
 
 func sameDistribution(a, b *DistributionFunding) bool {

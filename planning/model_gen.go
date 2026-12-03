@@ -1429,23 +1429,6 @@ const (
 	HouseholdRMDRothContributionBasisBasisHistoryKindRegularContributionsConversionsAndEarnings HouseholdRMDRothContributionBasisBasisHistoryKind = "regular_contributions_conversions_and_earnings"
 )
 
-type HouseholdRMDRothContributionBasisExceptionsCodeKind string
-
-const (
-	HouseholdRMDRothContributionBasisExceptionsCodeKind02 HouseholdRMDRothContributionBasisExceptionsCodeKind = "02"
-	HouseholdRMDRothContributionBasisExceptionsCodeKind03 HouseholdRMDRothContributionBasisExceptionsCodeKind = "03"
-	HouseholdRMDRothContributionBasisExceptionsCodeKind05 HouseholdRMDRothContributionBasisExceptionsCodeKind = "05"
-	HouseholdRMDRothContributionBasisExceptionsCodeKind07 HouseholdRMDRothContributionBasisExceptionsCodeKind = "07"
-	HouseholdRMDRothContributionBasisExceptionsCodeKind08 HouseholdRMDRothContributionBasisExceptionsCodeKind = "08"
-	HouseholdRMDRothContributionBasisExceptionsCodeKind09 HouseholdRMDRothContributionBasisExceptionsCodeKind = "09"
-	HouseholdRMDRothContributionBasisExceptionsCodeKind10 HouseholdRMDRothContributionBasisExceptionsCodeKind = "10"
-	HouseholdRMDRothContributionBasisExceptionsCodeKind11 HouseholdRMDRothContributionBasisExceptionsCodeKind = "11"
-	HouseholdRMDRothContributionBasisExceptionsCodeKind19 HouseholdRMDRothContributionBasisExceptionsCodeKind = "19"
-	HouseholdRMDRothContributionBasisExceptionsCodeKind20 HouseholdRMDRothContributionBasisExceptionsCodeKind = "20"
-	HouseholdRMDRothContributionBasisExceptionsCodeKind22 HouseholdRMDRothContributionBasisExceptionsCodeKind = "22"
-	HouseholdRMDRothContributionBasisExceptionsCodeKind23 HouseholdRMDRothContributionBasisExceptionsCodeKind = "23"
-)
-
 type HouseholdRMDRothContributionBasisPenaltyExceptionKind string
 
 const (
@@ -2169,15 +2152,32 @@ type RothContributionBasisElection struct {
 }
 
 type RothDistributionException struct {
-	Code                    HouseholdRMDRothContributionBasisExceptionsCodeKind `json:"code"`
-	Year                    Integer                                             `json:"year"`
-	Month                   Integer                                             `json:"month"`
-	QualifiedAmount         USD                                                 `json:"qualifiedAmount"`
-	AccountID               *string                                             `json:"accountId,omitempty"`
-	EventDate               *string                                             `json:"eventDate,omitempty"`
-	EventID                 *string                                             `json:"eventId,omitempty"`
-	PriorEventDistributions *USD                                                `json:"priorEventDistributions,omitempty"`
+	Code                    RothExceptionCode `json:"code"`
+	Year                    Integer           `json:"year"`
+	Month                   Integer           `json:"month"`
+	QualifiedAmount         USD               `json:"qualifiedAmount"`
+	AccountID               *string           `json:"accountId,omitempty"`
+	EventDate               *string           `json:"eventDate,omitempty"`
+	EventID                 *string           `json:"eventId,omitempty"`
+	PriorEventDistributions *USD              `json:"priorEventDistributions,omitempty"`
 }
+
+type RothExceptionCode string
+
+const (
+	RothExceptionCode02 RothExceptionCode = "02"
+	RothExceptionCode03 RothExceptionCode = "03"
+	RothExceptionCode05 RothExceptionCode = "05"
+	RothExceptionCode07 RothExceptionCode = "07"
+	RothExceptionCode08 RothExceptionCode = "08"
+	RothExceptionCode09 RothExceptionCode = "09"
+	RothExceptionCode10 RothExceptionCode = "10"
+	RothExceptionCode11 RothExceptionCode = "11"
+	RothExceptionCode19 RothExceptionCode = "19"
+	RothExceptionCode20 RothExceptionCode = "20"
+	RothExceptionCode22 RothExceptionCode = "22"
+	RothExceptionCode23 RothExceptionCode = "23"
+)
 
 type STRTaxLoophole struct {
 	AverageStayNights                  float64       `json:"averageStayNights"`

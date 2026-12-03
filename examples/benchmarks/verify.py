@@ -416,5 +416,26 @@ with tempfile.TemporaryDirectory() as directory:
     assert sweep == json.loads((here / "gnucash/interest-observed.json").read_text())
     print("PASS GnuCash 5.10: actual brokerage sweep interest versus an equal contribution, and combined sources")
 
+    controls = json.loads((here / "retiregolden/roth-exceptions-observed.json").read_text())
+    for control in controls["observed"]:
+        sample = control["sample"]
+        q = json.loads((examples / f"roth-exception-{sample}.json").read_text())
+        basis = q["plan"]["householdRmd"]["rothContributionBasis"][0]
+        reference = run("forecast", q)[1]["rmd"]["orderedDraws"][0]
+        # RetireGolden has no named exception input. Compare like-for-like first.
+        basis.pop("exceptions")
+        basis.pop("priorFirstHomeDistributions", None)
+        basis["penaltyException"] = "none"
+        untreated = run("forecast", q)[1]["rmd"]["orderedDraws"][0]["rothTaxation"]
+        assert Decimal(untreated["additionalTax"]["amount"]) == control["additionalTax"] == 600
+        assert Decimal(untreated["taxableEarnings"]["amount"]) == control["taxableEarnings"] == 6000
+        qualified = sample == "home-seasoned"
+        tax = reference["rothTaxation"]
+        assert tax["taxableEarnings"] == usd("2000.00" if qualified else "6000.00")
+        assert tax["ordinaryTax"] == usd("240.00" if qualified else "720.00")
+        assert tax["additionalTax"] == usd("200.00")
+        assert reference["net"] == usd("5560.00" if qualified else "5080.00")
+    print("PASS RetireGolden early earnings control and IRS-qualified amounts for three Roth IRA distributions")
+
 runpy.run_path(str(examples / "run-roth-annual-order.py"))["exercise"](binary, examples / "roth-annual-order.json")
 print("PASS IRS Pub 590-B annual Roth aggregation, dated account and partial-year checks at $100/$40/$0")
