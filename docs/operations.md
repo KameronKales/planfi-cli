@@ -131,6 +131,10 @@ for _, loan := range rows[13].PurchaseLoans {
 }
 ```
 
+## Refresh a bank register
+
+Use `bank-register-changes` on the development CLI to read a snapshot or refresh a cached destination from its previous cursor. The [register changes guide](bank-register-changes.md) explains how to apply upserts and removals.
+
 ## Money and missing balances
 
 Dollar balances, contributions and spending use `{"currency":"USD","amount":"1100.07"}`. The amount is a dollar decimal **string** with an optional minus sign and up to two fractional digits. Reported balances always have two fractional digits. Unit prices use the same currency and decimal-string fields and can carry subcent precision, for example `{"currency":"USD","amount":"42.125"}` per share. Use `planning.ParseUnitPrice("42.125")` to construct that value in Go. Share quantities, ages and rates are JSON numbers. Run `planfi invest fields -search stocks` to inspect a field and its units. Go can use `planning.ParseUSD("1100.07")` or explicitly construct the same amount with `planning.USDFromCents(110007)`. Use `m.String()` for decimal dollars and `m.Cents()` for exact integer arithmetic. Other languages can parse the amount with their decimal type or retain the string for display.

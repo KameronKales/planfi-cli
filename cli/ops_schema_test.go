@@ -103,6 +103,7 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	run("compare-plans", decode(historyFixture))
+	run("bank-register-changes", object{"destination": "checking"})
 	empty := object{}
 	run("budget-records", empty)
 	emptyMonth := run("budget-month", object{"month": "2024-02"}).(object)

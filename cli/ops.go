@@ -69,6 +69,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   preview-bank-reconciliation  Compare posted register cash with one dated bank statement.
   finish-bank-reconciliation   Record a zero-difference bank statement receipt.
   bank-reconciliations         Read completed receipts for one destination.
+  bank-register-changes       Refresh one account register from an optional change cursor.
   bank-correction-history      Read confirmed changes to a bank posting.
   merchant-rules          List saved merchant category rules and their revisions.
   save-merchant-rule      Create, edit or disable a rule for future purchases.
@@ -361,6 +362,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			}
 			return h.PreviewBankReconciliation(ctx, q)
 		})
+	case "bank-register-changes":
+		var q planning.BankRegisterChangesRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.BankRegisterChanges(ctx, q) })
 	case "bank-correction-history":
 		var q planning.BankCorrectionHistoryRequest
 		if err := contractjson.Object(raw, &q); err != nil {
