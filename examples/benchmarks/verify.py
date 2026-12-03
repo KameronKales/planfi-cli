@@ -398,3 +398,6 @@ with tempfile.TemporaryDirectory() as directory:
     sweep = runpy.run_path(str(examples / "run-brokerage-interest.py"))["exercise"](binary, directory)
     assert sweep == json.loads((here / "gnucash/interest-observed.json").read_text())
     print("PASS GnuCash 5.10: actual brokerage sweep interest versus an equal contribution, and combined sources")
+
+runpy.run_path(str(examples / "run-roth-annual-order.py"))["exercise"](binary, examples / "roth-annual-order.json")
+print("PASS IRS Pub 590-B annual Roth aggregation, dated account and partial-year checks at $100/$40/$0")

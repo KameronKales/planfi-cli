@@ -189,11 +189,33 @@ def check_dated_brokerage_rebalance(group):
         print(f"PASS brokerage {case['id']}: taxable income {taxable[before]:.2f}, incremental iitax {difference:.2f}")
 
 
+def check_annual_roth_order(group):
+    """Verify annual income tax after independently deriving the Roth ordering."""
+    cases = [case for case in group["cases"] if case["changes"]["/months"] == 12]
+    units = []
+    for case in cases:
+        expected = case["expected"]
+        prefix = "/1/rmd/orderedDraws/0/rothTaxation/"
+        taxable = float(expected[prefix + "taxableEarnings/amount"])
+        taxable += float(expected["/12/rmd/rothAccounts/1/credited/amount"])
+        units.append(dict(RECID=len(units)+1, MARS=1, XTOT=1, age_head=50,
+                          e01400=taxable, e09900=float(expected[prefix + "additionalTax/amount"])))
+    records = Records(data=pd.DataFrame(units), start_year=2026, gfactors=None,
+                      weights=None, adjust_ratios=None)
+    model = Calculator(policy=Policy(), records=records)
+    model.advance_to_year(2026)
+    model.calc_all()
+    for case, agi, tax in zip(cases, model.array("c00100"), model.array("iitax")):
+        assert round(agi, 2) == 100 and round(tax, 2) == 10, (case["id"], agi, tax)
+        print(f"PASS {case['id']}: combined earnings and conversion AGI {agi:.2f}, federal tax {tax:.2f}")
+
+
 def main():
     if version("taxcalc") != "6.8.5":
         raise SystemExit("Install taxcalc==6.8.5 to reproduce this reference edition")
     suite = Path(__file__).resolve().parents[1] / "examples/financial-cases/planning-conformance.json"
     groups = {g["id"]: g for g in json.loads(suite.read_text())["groups"]}
+    check_annual_roth_order(groups["annual-roth-conversion-order"])
     check_dated_brokerage_rebalance(groups["dated-brokerage-rebalance"])
     check_household_ss(groups["household-taxable-social-security"])
     check_roth_earnings_tax(groups["early-roth-contributions"])

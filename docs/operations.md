@@ -479,6 +479,8 @@ For `post-brokerage-trade`, `post-brokerage-dividend` reinvestments, and itemize
 
 Run `planfi --json ops forecast examples/roth-conversion-recapture.json` to inspect conversion-year principal and early-distribution tax in the named Roth IRA spending ledger. Saved forecast receipts replay the same per-year amounts.
 
+Run `planfi --json ops forecast examples/roth-annual-order.json` for a January withdrawal before a December conversion. The conversion year in `orderedDraws[].rothTaxation.conversionLayers` identifies the principal used. The receiving account's `credited` field identifies when money actually moved. Use `python3 examples/run-roth-annual-order.py ./planfi examples/roth-annual-order.json` to compare $100, $40 and $0 actually converted and verify the one-month forecast against the 12-month result. Named conversions require sufficient cash on the conversion date for their federal income tax.
+
 ### Same-security stock splits
 
 Submit `{"account":"juniper","revision":3,"split":{"id":"issuer-split","date":"2026-01-15","symbol":"DEMO","newShares":2,"oldShares":1}}` to `post-brokerage-split`. The result contains one account revision and a `split.lots` array of original lot IDs and exact before/after quantities. The receipt records the ratio in lowest terms. Split, trade and dividend IDs share the same account-scoped namespace. See the two [worked stock-split statements](invest.md#stock-splits-in-a-brokerage-account).

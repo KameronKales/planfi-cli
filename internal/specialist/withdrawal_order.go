@@ -2,6 +2,7 @@
 package specialist
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -33,35 +34,91 @@ func orderedSources(cfg value) []orderedSource {
 	return order
 }
 
-// The cash projection determines the residual after scheduled distributions,
-// brokerage and accessible cash. Changes to prior account balances can change
-// later RMDs. Reconcile the two ledgers in chronological order until they agree.
+// Roth ordering is annual and owner-specific; account cash and taxable
+// conversion income remain dated. Every sizing pass observes amounts that
+// actually left a traditional IRA after intervening withdrawals and RMDs.
+type rothOwnerYear struct {
+	owner string
+	year  int
+}
+
+type orderedProjection struct {
+	insufficientTaxMonth int // First conversion whose elected cash payment was unfunded.
+	needs                []float64
+	annual               map[rothOwnerYear]int64 // Confirmed conversion principal in cents.
+	posted               map[rothOwnerYear]int64 // Measured in the current sizing pass.
+}
+
+func rothOrderingHorizon(cfg value, months int) int {
+	if months == 0 || months%12 == 0 {
+		return months
+	}
+	firstYear := int(number(get(cfg, "firstCalendarYear")))
+	lastYear := firstYear + (months-1)/12
+	owners := rothPools(cfg)
+	horizon := months
+	for _, event := range elements(get(cfg, "conversions")) {
+		if int(number(get(event, "year"))) != lastYear {
+			continue
+		}
+		for _, account := range elements(get(cfg, "rothAccounts")) {
+			pool := owners[text(get(account, "ownerId"))]
+			if pool != nil && pool.layered && get(account, "id") == get(event, "destinationId") {
+				horizon = max(horizon, (lastYear-firstYear)*12+int(number(get(event, "month"))))
+			}
+		}
+	}
+	return horizon
+}
+
+// Reconcile actual source balances, annual conversion character, and the
+// household's cash needs together. Look through the last relevant conversion
+// of a partial tax year, then return exactly the horizon the caller requested.
 func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(args ...value) value {
 	plan := argument(args, 0)
-	if nullish(get(get(plan, "householdRmd"), "withdrawalOrder")) {
+	cfg := get(plan, "householdRmd")
+	if nullish(get(cfg, "withdrawalOrder")) {
 		return ctx.projectNetWorth(nil, nil, false, args...)
 	}
 	months := int(number(get(plan, "years"))) * 12
+	sizingArgs := args
 	if truth(argument(args, 1)) {
 		months = 360
 		if n := argument(args, 2); !isUndefined(n) {
 			months = int(number(n))
 		}
+		if horizon := rothOrderingHorizon(cfg, months); horizon != months {
+			months = horizon
+			sizingArgs = slices.Clone(args)
+			sizingArgs[2] = float64(months)
+		}
 	}
-	needs := make([]float64, months+1)
-	observed := make([]float64, len(needs))
-	for pass := 0; pass <= months; pass++ {
+	order := &orderedProjection{needs: make([]float64, months+1)}
+	observed := make([]float64, len(order.needs))
+	// A changed tax classification can change gross withdrawals and leave
+	// more money for a scheduled conversion. Allow additional cent-level
+	// convergence beyond the existing chronological cash-funding passes.
+	for pass := 0; pass <= months+64; pass++ {
 		ctx.checkContext()
-		out := ctx.projectNetWorth(needs, observed, true, args...)
+		order.posted = make(map[rothOwnerYear]int64)
+		order.insufficientTaxMonth = 0
+		out := ctx.projectNetWorth(order, observed, true, sizingArgs...)
 		if !truth(get(out, "success")) {
 			return out
 		}
-		if slices.Equal(needs, observed) {
-			return ctx.projectNetWorth(needs, nil, false, args...)
+		if slices.Equal(order.needs, observed) && maps.Equal(order.annual, order.posted) {
+			if order.insufficientTaxMonth > 0 {
+				// Return the real cash-funding diagnosis even when the requested
+				// display horizon ends before the conversion.
+				return ctx.projectNetWorth(order, nil, false, sizingArgs...)
+			}
+			order.posted = nil
+			return ctx.projectNetWorth(order, nil, false, args...)
 		}
-		copy(needs, observed)
+		copy(order.needs, observed)
+		order.annual = order.posted
 	}
-	panic(failure{"householdRmd.withdrawalOrder: monthly cash and account funding did not reconcile"})
+	panic(failure{"householdRmd.withdrawalOrder: cash funding, source balances and annual Roth conversion ordering did not reconcile"})
 }
 
 func (r *iraMonth) drawOrdered(need float64, order []orderedSource, accounts []iraAccount, pools map[string]*rothPool, tax func(float64) float64, distributed, cumulativeTax *float64, baseTax float64, month int) {
@@ -115,8 +172,14 @@ func (r *iraMonth) drawOrdered(need float64, order []orderedSource, accounts []i
 			for i, used := range details.layers {
 				pool.layers[i] = used.rothLayer
 			}
-			if details.taxable > 0 && pool.lastEarningsYear != r.calendarYear {
-				pool.lastEarningsYear, pool.firstEarningsMonth = r.calendarYear, month
+			// The tax ordering for this year includes later funded conversions,
+			// but their principal is not an available balance on this date.
+			if n := len(details.layers); n > 0 && details.layers[n-1].year == r.calendarYear && pool.unposted > 0 {
+				l := &details.layers[n-1]
+				l.taxable = max(0, quotedCents(l.taxable-pool.unposted))
+				if l.fromTaxable == 0 && l.taxable == 0 && !pool.hasPosted {
+					details.layers = details.layers[:n-1]
+				}
 			}
 			*distributed = quotedCents(*distributed + details.taxable)
 			*cumulativeTax = quotedCents(*cumulativeTax + details.ordinary)

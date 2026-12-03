@@ -125,3 +125,7 @@ Actual Budget 26.12.0's native `getScheduleDates` expands a monthly last-day rec
 ### Credited brokerage cash interest
 
 Run `/usr/bin/python3 examples/benchmarks/gnucash/sweep-interest.py` with GnuCash 5.10 Python bindings to regenerate `gnucash/interest-observed.json`. Separate, balanced entries debit the cash account and credit the owner's equity or bank interest income. A $4.17 owner deposit on $1,000 and $4.17 bank interest close at the same $1,004.17, yet only interest produces investment gain. A $20 contribution plus $4.17 interest yields $1,024.17. The offline verifier posts each case through PlanFi and compares all four balances. [Portfolio Performance interest](https://help.portfolio-performance.info/en/reference/transaction/interest/) · [IRS Topic 403](https://www.irs.gov/taxtopics/tc403)
+
+### Annual Roth distribution ordering
+
+The annual Roth fixture compares $100, $40 and $0 of December conversion principal against an earlier $100 withdrawal. Publication 590-B chapter 2 and Form 8606 Part III give the ordering. The 10% additional tax totals $10 on each unexcepted distribution, including recapture under Form 5329. The executable checks monthly cash, account credit and prefix agreement; PSL Tax-Calculator 6.8.5 separately checks federal tax and AGI using the resulting annual taxable income and additional tax. PSL does not allocate the owner's basis. [IRS ordering rules](https://www.irs.gov/publications/p590b#en_US_2025_publink100089892)

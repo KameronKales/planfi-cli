@@ -42,7 +42,6 @@ type ordinaryIncomeMonth struct {
 }
 
 type iraMonth struct {
-	conversionConflict                                                                       string
 	marketplace                                                                              marketplaceMonth
 	gifts                                                                                    []charitablePayment
 	giftYearMAGI                                                                             *float64
@@ -130,7 +129,7 @@ func (s seniorTax) deduction(distributed float64) float64 {
 	return float64(s.eligible) * (s.aged + max(0, s.enhanced-reduction))
 }
 
-func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitMonth, orderedNeeds []float64) []iraMonth {
+func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitMonth, projection *orderedProjection) []iraMonth {
 	cfg := get(plan, "householdRmd")
 	if !truth(cfg) {
 		return nil
@@ -159,16 +158,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 		}
 	}
 	annualBasis := len(owners) > 0 && len(order) == 0
-	// A later funded conversion can change the tax characterization of an
-	// earlier nonqualified draw in its tax year, even for a partial report.
-	lookAhead := false
-	for _, pool := range pools {
-		if pool.layered && len(elements(get(cfg, "conversions"))) > 0 {
-			lookAhead = true
-			break
-		}
-	}
-	if annualBasis || lookAhead {
+	if annualBasis {
 		months = ((months + 11) / 12) * 12
 	}
 	rows := make([]iraMonth, months+1)
@@ -269,6 +259,15 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 		row.calendarYear = year
 		inflationFactor := math.Pow(1+inflation, float64(yearIndex))
 		if month == 1 {
+			for owner, pool := range pools {
+				pool.unposted, pool.hasPosted = 0, false
+				if projection != nil && pool.layered {
+					pool.unposted = float64(projection.annual[rothOwnerYear{owner, year}]) / 100
+					if pool.unposted > 0 {
+						pool.creditConversion(year, pool.unposted)
+					}
+				}
+			}
 			status = get(cfg, "filingStatus")
 			other := get(cfg, "otherOrdinaryIncome")
 			filers := get(cfg, "seniorDeductions")
@@ -435,12 +434,17 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 				dest.balance = quotedCents(dest.balance + converted)
 				dest.converted += converted
 				row.converted += converted
-				if pool := pools[text(get(inputs[i], "ownerId"))]; converted > 0 && pool != nil && pool.layered {
-					if pool.lastEarningsYear == year && pool.firstEarningsMonth < month {
-						firstDraw := (year-firstYear)*12 + pool.firstEarningsMonth
-						rows[firstDraw].conversionConflict = fmt.Sprintf("funded conversion for owner %s in %04d-%02d follows a nonqualified earnings draw in %04d-%02d; annual Roth reallocation across those months is not supported", text(get(inputs[i], "ownerId")), year, month, year, pool.firstEarningsMonth)
+				ownerID := text(get(inputs[i], "ownerId"))
+				if pool := pools[ownerID]; converted > 0 && pool != nil && pool.layered {
+					pool.hasPosted = true
+					if projection != nil && projection.posted != nil {
+						projection.posted[rothOwnerYear{ownerID, year}] += int64(math.Round(converted * 100))
 					}
-					pool.creditConversion(year, converted)
+					reserved := min(pool.unposted, converted)
+					pool.unposted = quotedCents(pool.unposted - reserved)
+					if converted > reserved {
+						pool.creditConversion(year, quotedCents(converted-reserved))
+					}
 				}
 				row.unconverted += quotedCents(requested - converted)
 			}
@@ -495,8 +499,8 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 					taxYTD = total
 				}
 			}
-			if len(order) > 0 && index < len(orderedNeeds) {
-				flow.drawOrdered(orderedNeeds[index], order, accounts, pools, tax, &distributedYTD, &taxYTD, baseTax, month)
+			if len(order) > 0 && projection != nil && index < len(projection.needs) {
+				flow.drawOrdered(projection.needs[index], order, accounts, pools, tax, &distributedYTD, &taxYTD, baseTax, month)
 				if len(owners) > 0 {
 					reconcileIRABasis(rows[index:index+1], inputs, owners, openingBasis)
 				}
