@@ -1,0 +1,93 @@
+{
+  "plan": {
+    "age": 45,
+    "retirementAge": 65,
+    "years": 12,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "1000.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "householdBenefits": {
+      "firstCalendarYear": 2026,
+      "accounts": [
+        {
+          "id": "work",
+          "kind": "401k",
+          "ownerId": "Cedar",
+          "birthDate": "1981-02-01",
+          "employment": "former",
+          "employer": "Example Company",
+          "openingBalance": {
+            "currency": "USD",
+            "amount": "10000.00"
+          },
+          "annualReturn": 0,
+          "designatedRoth": {
+            "firstContributionYear": 2023,
+            "openingBalance": {
+              "currency": "USD",
+              "amount": "10000.00"
+            },
+            "openingBasis": {
+              "currency": "USD",
+              "amount": "8000.00"
+            },
+            "inPlanRollovers": []
+          },
+          "events": [
+            {
+              "year": 2026,
+              "month": 1,
+              "rothCashPayout": {
+                "amount": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                },
+                "planAccess": "separation"
+              }
+            },
+            {
+              "year": 2026,
+              "month": 2,
+              "rothCashPayout": {
+                "amount": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                },
+                "planAccess": "separation"
+              }
+            }
+          ],
+          "separationYear": 2025
+        }
+      ],
+      "ordinaryMarginalRate": 0.12
+    }
+  },
+  "months": 12
+}

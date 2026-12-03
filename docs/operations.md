@@ -542,7 +542,7 @@ An eligible inherited taxable US-equity lot accepts `lot.acquisitionType: "inher
 
 `save-reimbursement-claim` and `reimbursement-claims` record and review a payer's share of an observed purchase. A dated `reimbursementClaims` election on `forecast-with-accounts` and `saved-forecast-receipt` values any remaining claim as a noncash asset. [Budget example](budget.md#track-an-expense-someone-else-owes-you) · [Invest selection](invest.md#include-outstanding-reimbursement-claims)
 
-Within `ops forecast`, `householdBenefits.accounts[].designatedRoth` splits one workplace 401(k) into its pre-tax and Roth portions. For `forecast-with-accounts`, the dated 401(k) inventory supplies `designatedRothBalance` as part of its published total. [Workplace statement example](invest.md#split-a-workplace-401k-statement-into-pre-tax-and-designated-roth-money)
+Within `ops forecast`, `householdBenefits.accounts[].designatedRoth` splits one workplace 401(k) into its pre-tax and Roth portions. For `forecast-with-accounts`, the dated 401(k) inventory supplies `designatedRothBalance` as part of its published total. For a participant or beneficiary cash payout with documented basis, use a dated `rothCashPayout` election and inspect `benefits.accounts[].designatedRoth.payout` in the monthly response. [Workplace statement example](invest.md#split-a-workplace-401k-statement-into-pre-tax-and-designated-roth-money) · [Designated Roth cash payouts](invest.md#forecast-a-designated-roth-cash-payout) · [Inherited workplace account elections](inherited-workplace-roth.md)
 
 ## Compare monthly spending with a category target
 

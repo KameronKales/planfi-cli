@@ -942,3 +942,17 @@ householdBenefits.spousalHsaAllocation.spouses[].coverage[].endMonth	number
 householdBenefits.spousalHsaAllocation.spouses[].coverage[].startMonth	number
 householdBenefits.spousalHsaAllocation.year	number
 reimbursementReceivable	usd
+householdBenefits.accounts[].designatedRoth.openingBasis	usd
+householdBenefits.accounts[].designatedRoth.inPlanRollovers[].year	number
+householdBenefits.accounts[].designatedRoth.inPlanRollovers[].taxableBasis	usd
+householdBenefits.accounts[].designatedRoth.inPlanRollovers[].nontaxableBasis	usd
+householdBenefits.accounts[].designatedRoth.publicSafetyServiceAtSeparation.yearsOfService	number
+householdBenefits.accounts[].events[].rothCashPayout.amount	usd
+householdBenefits.accounts[].events[].rothCashPayout.penaltyException.amount	usd
+householdBenefits.accounts[].designatedRoth.beneficiary.planAllocatedMinimums[].amount	usd
+householdBenefits.accounts[].designatedRoth.beneficiary.planAllocatedMinimums[].year	number
+householdBenefits.accounts[].events[].rothCashPayout.directLevyPayment	usd
+householdBenefits.accounts[].events[].rothCashPayout.penaltyException.eligibleGross	usd
+householdBenefits.accounts[].events[].rothCashPayout.penaltyException.vestedBalance	usd
+householdBenefits.accounts[].events[].rothCashPayout.penaltyException.indexedDollarLimit	usd
+householdBenefits.accounts[].events[].rothCashPayout.penaltyException.eligibleRecaptureAmount	usd

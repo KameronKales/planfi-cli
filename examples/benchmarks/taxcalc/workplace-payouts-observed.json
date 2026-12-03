@@ -1,0 +1,41 @@
+{
+  "version": "6.8.5",
+  "year": 2026,
+  "filingStatus": "single",
+  "taxpayerAge": 50,
+  "taxableInterest": 60000,
+  "returns": {
+    "baseline": {
+      "grossPension": 0,
+      "taxablePension": 0,
+      "additionalTaxInput": 0,
+      "adjustedGrossIncome": 60000.0,
+      "regularTax": 5020.0,
+      "totalFederalTax": 5020.0
+    },
+    "early_owner": {
+      "grossPension": 1000,
+      "taxablePension": 200,
+      "additionalTaxInput": 20,
+      "adjustedGrossIncome": 60200.0,
+      "regularTax": 5044.0,
+      "totalFederalTax": 5064.0
+    },
+    "preclock_beneficiary": {
+      "grossPension": 1000,
+      "taxablePension": 200,
+      "additionalTaxInput": 0,
+      "adjustedGrossIncome": 60200.0,
+      "regularTax": 5044.0,
+      "totalFederalTax": 5044.0
+    },
+    "qualified_beneficiary": {
+      "grossPension": 1000,
+      "taxablePension": 0,
+      "additionalTaxInput": 0,
+      "adjustedGrossIncome": 60000.0,
+      "regularTax": 5020.0,
+      "totalFederalTax": 5020.0
+    }
+  }
+}

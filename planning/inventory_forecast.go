@@ -53,6 +53,7 @@ type BrokerageOpening struct {
 // InventoryForecastSource identifies the exact statement balance used at a
 // JSON Pointer into the effective planning document.
 type InventoryForecastSource struct {
+	DesignatedRothBasis    *USD              `json:"designatedRothBasis,omitempty"`
 	DesignatedRothBalance  *USD              `json:"designatedRothBalance,omitempty"`
 	BrokerageAllocation    *BrokerageOpening `json:"brokerageAllocation,omitempty"`
 	ReconciliationRevision string            `json:"reconciliationRevision,omitempty"`
@@ -320,7 +321,10 @@ func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, 
 		if err != nil {
 			return nil, atItem("accountIds", i, err)
 		}
-		source := InventoryForecastSource{DesignatedRothBalance: a.DesignatedRothBalance, AccountID: id, Employer: a.Employer, AsOf: a.AsOf, Revision: detail.Revision, Amount: amount, Target: target}
+		source := InventoryForecastSource{
+			AccountID: id, Employer: a.Employer, AsOf: a.AsOf, Revision: detail.Revision, Amount: amount, Target: target,
+			DesignatedRothBalance: a.DesignatedRothBalance, DesignatedRothBasis: a.DesignatedRothBasis,
+		}
 		if target == stockTarget {
 			hasBrokerage = true
 			if policy != nil {
@@ -406,6 +410,9 @@ func inventoryTarget(p *Plan, a InvestmentAccount, amount USD) (string, error) {
 					return "", fmt.Errorf("account %q needs both a statement designatedRothBalance and a modeled designatedRoth breakdown; specify zero only when confirmed by the statement", a.ID)
 				}
 				cfg.Accounts[i].DesignatedRoth.OpeningBalance = *a.DesignatedRothBalance
+				if a.DesignatedRothBasis != nil {
+					cfg.Accounts[i].DesignatedRoth.OpeningBasis = a.DesignatedRothBasis
+				}
 			}
 			cfg.Accounts[i].OpeningBalance = amount
 			return fmt.Sprintf("/householdBenefits/accounts/%d/openingBalance", i), nil

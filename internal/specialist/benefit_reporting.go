@@ -9,6 +9,10 @@ type benefitMonth struct {
 }
 
 type benefitRow struct {
+	hasRothBasis, isBeneficiary                                                                bool
+	rothBasis, beneficiaryRequired, beneficiarySatisfied                                       float64
+	beneficiaryDeadline                                                                        int
+	rothPayout                                                                                 workplaceRothPayout
 	hasRoth                                                                                    bool
 	rothBalance, preTaxBalance, rothEmployee, rothWithdrawal                                   float64
 	id, kind                                                                                   string
@@ -24,6 +28,15 @@ func (r benefitMonth) writeForecast(row *object, period []benefitMonth) {
 		var total benefitRow
 		for _, month := range period {
 			a := month.accounts[i]
+			total.rothPayout.gross += a.rothPayout.gross
+			total.rothPayout.basisReturned += a.rothPayout.basisReturned
+			total.rothPayout.taxableEarnings += a.rothPayout.taxableEarnings
+			total.rothPayout.qualifiedAmount += a.rothPayout.qualifiedAmount
+			total.rothPayout.recaptureAmount += a.rothPayout.recaptureAmount
+			total.rothPayout.penaltyExempt += a.rothPayout.penaltyExempt
+			total.rothPayout.additionalTax += a.rothPayout.additionalTax
+			total.rothPayout.paidToIRS += a.rothPayout.paidToIRS
+			total.rothPayout.paidToRecipient += a.rothPayout.paidToRecipient
 			total.rothEmployee += a.rothEmployee
 			total.rothWithdrawal += a.rothWithdrawal
 			total.employee += a.employee
@@ -44,7 +57,25 @@ func (r benefitMonth) writeForecast(row *object, period []benefitMonth) {
 			entry{"other", quotedCents(total.other)}, entry{"taxable", quotedCents(total.taxable)},
 			entry{"tax", quotedCents(total.tax)}, entry{"penalty", quotedCents(total.penalty)}, entry{"cashChange", quotedCents(total.cashChange)})
 		if closing.hasRoth {
-			set(account, "designatedRoth", objectOf(entry{"balance", closing.rothBalance}, entry{"preTaxBalance", closing.preTaxBalance}, entry{"employee", quotedCents(total.rothEmployee)}, entry{"withdrawal", quotedCents(total.rothWithdrawal)}))
+			roth := objectOf(entry{"balance", closing.rothBalance}, entry{"preTaxBalance", closing.preTaxBalance}, entry{"employee", quotedCents(total.rothEmployee)}, entry{"withdrawal", quotedCents(total.rothWithdrawal)})
+			if closing.hasRothBasis {
+				set(roth, "remainingBasis", closing.rothBasis)
+			}
+			if total.rothPayout.gross > 0 {
+				set(roth, "payout", objectOf(entry{"gross", quotedCents(total.rothPayout.gross)},
+					entry{"basisReturned", quotedCents(total.rothPayout.basisReturned)},
+					entry{"taxableEarnings", quotedCents(total.rothPayout.taxableEarnings)},
+					entry{"qualifiedAmount", quotedCents(total.rothPayout.qualifiedAmount)},
+					entry{"recaptureAmount", quotedCents(total.rothPayout.recaptureAmount)},
+					entry{"penaltyExempt", quotedCents(total.rothPayout.penaltyExempt)},
+					entry{"additionalTax", quotedCents(total.rothPayout.additionalTax)},
+					entry{"paidToIRS", quotedCents(total.rothPayout.paidToIRS)},
+					entry{"paidToRecipient", quotedCents(total.rothPayout.paidToRecipient)}))
+			}
+			if closing.isBeneficiary {
+				set(roth, "beneficiary", objectOf(entry{"annualRequired", closing.beneficiaryRequired}, entry{"satisfied", closing.beneficiarySatisfied}, entry{"deadlineYear", float64(closing.beneficiaryDeadline)}))
+			}
+			set(account, "designatedRoth", roth)
 		}
 		out.items = append(out.items, account)
 	}

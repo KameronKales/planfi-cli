@@ -18,6 +18,9 @@ examples = here.parent
 def usd(amount):
     return {"currency": "USD", "amount": amount}
 
+def as_decimal(money):
+    return Decimal(money["amount"])
+
 with tempfile.TemporaryDirectory() as directory:
     def run(op, request, database="trial.sqlite"):
         result = subprocess.run(
@@ -231,6 +234,47 @@ with tempfile.TemporaryDirectory() as directory:
         assert federal["totalLiability"] == usd(f"{workplace_peer[label]['tax']:.2f}")
         assert last["benefits"]["accounts"][0]["tax"] == usd(f"{workplace_peer[label]['increase']:.2f}")
     print("PASS PSLmodels Tax-Calculator 6.8.5: qualified designated Roth payouts and pre-tax workplace RMD federal tax")
+    payout_peer = json.loads((here / "taxcalc/workplace-payouts-observed.json").read_text())["returns"]
+    groups = json.loads((examples / "financial-cases/planning-conformance.json").read_text())["groups"]
+    payout_group = next(g for g in groups if g["id"] == "workplace-roth-cash-payouts")
+    heirs = {c["id"]: c for c in payout_group["cases"] if c["id"].startswith("beneficiary-")}
+    for scenario, heir_case in [("baseline", None), ("early_owner", None),
+                               ("preclock_beneficiary", "beneficiary-still-preclock"),
+                               ("qualified_beneficiary", "beneficiary-clock-complete")]:
+        request = deepcopy(payout_group["input"])
+        plan = request["plan"]
+        account = plan["householdBenefits"]["accounts"][0]
+        if heir_case:
+            account = deepcopy(heirs[heir_case]["changes"]["/plan/householdBenefits/accounts/0"])
+            plan["householdBenefits"]["accounts"] = [account]
+        # Match the recipient's filing unit for the year. Put the payment in
+        # December alongside the settlement of the baseline income tax.
+        request["months"] = 12
+        plan["householdBenefits"].pop("ordinaryMarginalRate")
+        unit = json.loads((examples / "workplace-roth-tax.json").read_text())["plan"]["householdRmd"]
+        unit["accounts"][0].update(ownerId=account["ownerId"], birthYear=1976)
+        unit["seniorDeductions"]["taxpayerBirthDates"] = [account["birthDate"]]
+        plan["householdRmd"] = unit
+        if scenario == "baseline":
+            account["events"] = []
+        else:
+            account["events"][0]["month"] = 12
+        last = run("forecast", request)[-1]
+        federal = last["rmd"]["incomeTax"]
+        benefit = last["benefits"]["accounts"][0]
+        reference = payout_peer[scenario]
+        assert as_decimal(benefit["taxable"]) + 60000 == Decimal(str(reference["adjustedGrossIncome"])), scenario
+        assert as_decimal(federal["baselineLiability"]) == Decimal(str(payout_peer["baseline"]["regularTax"])), scenario
+        assert as_decimal(benefit["penalty"]) == Decimal(str(reference["additionalTaxInput"])), scenario
+        assert as_decimal(benefit["tax"]) == Decimal(str(reference["regularTax"] - payout_peer["baseline"]["regularTax"])), scenario
+        combined = as_decimal(federal["totalLiability"]) + as_decimal(benefit["penalty"])
+        assert combined == Decimal(str(reference["totalFederalTax"])), (scenario, combined, reference)
+        gross = Decimal(str(reference["grossPension"]))
+        assert as_decimal(benefit["cashChange"]) == gross - as_decimal(benefit["tax"]) - as_decimal(benefit["penalty"]), scenario
+        opening_cash = as_decimal(plan["cash"]["initialValue"])
+        annual_income = as_decimal(unit["otherOrdinaryIncome"])
+        assert as_decimal(last["cash"]) == opening_cash + annual_income + gross - combined, (scenario, last["cash"])
+    print("PASS PSLmodels Tax-Calculator 6.8.5: designated Roth cash, taxable pension, regular tax and Form 5329 tax")
     loan_example = runpy.run_path(str(examples / "loan-register.py"))["example"]
     for peer in json.loads((here / "gnucash/lender-observed.json").read_text()):
         register = loan_example(binary, Path(directory), peer["principal"])
