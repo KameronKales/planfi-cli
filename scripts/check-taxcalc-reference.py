@@ -218,6 +218,7 @@ def main():
     groups = {g["id"]: g for g in json.loads(suite.read_text())["groups"]}
     check_annual_roth_order(groups["annual-roth-conversion-order"])
     check_dated_brokerage_rebalance(groups["dated-brokerage-rebalance"])
+    check_dated_brokerage_rebalance(groups["inherited-stock-rebalance"])
     check_household_ss(groups["household-taxable-social-security"])
     check_roth_earnings_tax(groups["early-roth-contributions"])
     check_roth_earnings_tax(groups["roth-ira-exception-amounts"], exceptions=True)

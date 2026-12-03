@@ -293,10 +293,12 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "string", "enum": []string{"unknown", "ordinary", "qualified"}, "default": "unknown", "description": "Use ordinary for an entirely nonqualified payout and qualified for a confirmed qualified payout."}
 	case owner == reflect.TypeFor[planning.BrokerageSplit]() && (key == "newShares" || key == "oldShares"):
 		return schema{"type": "integer", "minimum": 1}
+	case (owner == reflect.TypeFor[planning.BrokerageLot]() || owner == reflect.TypeFor[planning.BrokerageExecution]()) && key == "acquisitionType":
+		return schema{"type": "string", "enum": []string{"purchase", "inherited"}, "description": "Inherited stock uses the supplied section 1014 basis and long-term character. Omit for an ordinary dated purchase."}
 	case owner == reflect.TypeFor[planning.BrokerageExecution]() && key == "term":
-		return schema{"type": "string", "enum": []string{"short", "long"}, "description": "Holding period for a newly recorded ordinary specific-lot sale."}
+		return schema{"type": "string", "enum": []string{"short", "long"}, "description": "Sale character for this specific lot. Eligible inherited stock is long-term."}
 	case owner == reflect.TypeFor[planning.BrokerageExecution]() && key == "acquired":
-		return schema{"type": "string", "format": "date", "description": "Purchase trade date of the disposed lot."}
+		return schema{"type": "string", "format": "date", "description": "Actual acquisition date of the disposed lot."}
 	case owner == reflect.TypeFor[planning.BrokerageSplit]() && key == "date":
 		return schema{"type": "string", "format": "date"}
 	case key == "shares" && (owner == reflect.TypeFor[planning.BrokerageTrade]() || owner == reflect.TypeFor[planning.BrokerageLot]() || owner == reflect.TypeFor[planning.BrokerageReinvestment]()):

@@ -110,3 +110,79 @@ func TestReplaysPreHoldingPeriodReceipt(t *testing.T) {
 		t.Fatal(string(actual), err)
 	}
 }
+
+func TestInheritedBrokerageLotAcrossStores(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			target := filepath.Join(t.TempDir(), "holdings.sqlite")
+			if backend == "postgres" {
+				target = disposablePostgres(t)
+			}
+			h, err := planning.Open(ctx, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { h.Close() }()
+			usd := planning.USDFromCents
+			basis := usd(10005)
+			stock := planning.InvestmentHolding{Name: "Inherited stock", Symbol: "EX", AssetClass: "us_equity", CostBasis: &basis, Value: usd(11000), Lot: &planning.BrokerageLot{ID: "estate", Shares: 3, Acquired: "2026-02-01", AcquisitionType: planning.BrokerageInherited}}
+			account := planning.InvestmentAccount{ID: "estate-stock", Name: "Robin brokerage", Owners: []string{"Robin"}, Kind: "brokerage", Institution: "Example", AsOf: "2026-02-01", Balance: planning.KnownBalance(usd(11000)), Holdings: []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: usd(0)}, stock}}
+			saved, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: account})
+			if err != nil || saved.Account.Holdings[1].Term != "long" {
+				t.Fatal(saved, err)
+			}
+			// The split changes units only; original date and documented lot basis carry.
+			split, err := h.PostBrokerageSplit(ctx, planning.PostBrokerageSplitRequest{Account: account.ID, Revision: saved.Revision, Split: planning.BrokerageSplit{ID: "split", Symbol: "EX", Date: "2026-02-02", NewShares: 2, OldShares: 1}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sell := planning.PostBrokerageTradeRequest{Account: account.ID, Revision: split.Revision, Trade: planning.BrokerageTrade{ID: "partial", Symbol: "EX", Date: "2026-02-03", Side: "sell", LotID: "estate", Shares: 2, Price: usd(1500)}}
+			sold, err := h.PostBrokerageTrade(ctx, sell)
+			if err != nil {
+				t.Fatal(err)
+			}
+			x := sold.Execution
+			remainder := sold.Account.Holdings[1]
+			if x.AcquisitionType != planning.BrokerageInherited || x.Term != "long" || x.Acquired != "2026-02-01" || x.AllocatedBasis.Cents() != 3335 || x.RealizedGain.Cents() != -335 || remainder.CostBasis.Cents() != 6670 || remainder.Lot.AcquisitionType != planning.BrokerageInherited || remainder.Lot.Shares != 4 {
+				t.Fatal(x, remainder)
+			}
+			statement := planning.SaveInvestmentAccountRequest{Account: sold.Account, Revision: sold.Revision, ReconcileTrades: true}
+			statement.Account.AsOf = "2026-02-28"
+			changed := *remainder.Lot
+			statement.Account.Holdings = append([]planning.InvestmentHolding(nil), sold.Account.Holdings...)
+			changed.AcquisitionType = planning.BrokeragePurchase
+			statement.Account.Holdings[1].Lot = &changed
+			if _, err = h.SaveInvestmentAccount(ctx, statement); err == nil {
+				t.Fatal("reconciliation silently lost inherited treatment")
+			}
+			statement.Account.Holdings[1] = remainder
+			if _, err = h.SaveInvestmentAccount(ctx, statement); err != nil {
+				t.Fatal(err)
+			}
+			if err = h.Close(); err != nil {
+				t.Fatal(err)
+			}
+			h, err = planning.Open(ctx, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			replay, err := h.PostBrokerageTrade(ctx, sell)
+			if err != nil || !reflect.DeepEqual(replay, sold) {
+				t.Fatal("historical execution changed", err)
+			}
+			latest, err := h.InvestmentAccount(ctx, account.ID)
+			if err != nil || latest.Account.Holdings[1].Term != "long" {
+				t.Fatal(latest, err)
+			}
+			changed.AcquisitionType = "gift"
+			bad := account
+			bad.ID = "bad"
+			bad.Holdings = append([]planning.InvestmentHolding(nil), account.Holdings...)
+			bad.Holdings[1].Lot = &changed
+			if _, err = h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: bad}); err == nil {
+				t.Fatal("accepted unmodeled gifted basis")
+			}
+		})
+	}
+}

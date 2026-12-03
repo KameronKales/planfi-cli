@@ -11512,6 +11512,464 @@
           }
         }
       ]
+    },
+    {
+      "kind": "statute",
+      "edition": "United States 2026 single regular income tax. IRC 1223(9), Publication 550 Holding Period, Publication 551 Inherited Property.",
+      "authority": [
+        "https://www.irs.gov/publications/p550",
+        "https://www.irs.gov/publications/p551#en_US_202512_publink1000257012",
+        "https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section1223&num=0&edition=prelim",
+        "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf"
+      ],
+      "scope": "Fully itemized USD taxable brokerage, US-equity capital asset satisfying the inherited-basis rule. No wash sales, estate elections, other gains, offsets or surtaxes.",
+      "assumptions": "Ten shares acquired February 1, 2026, worth $1,100 on March 1. Supplied eligible basis $1,000 or $1,200. Single filer, $100,000 ordinary taxable income before the sale.",
+      "units": "USD cents, actual trade day, single filing year.",
+      "derivation": "Gain = proceeds minus documented remaining basis. IRC section 1223(9) gives the inherited section 1014 lot long-term character. At $100,000 of other single taxable income, a $100 long-term gain costs $15; an ordinary acquisition held one month costs $22. A $100 loss retains the inherited long-term character.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "inherited",
+              "name": "inherited",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "assetClass": "cash"
+                },
+                {
+                  "name": "Issuer",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "original",
+                    "acquired": "2026-02-01",
+                    "shares": 10,
+                    "acquisitionType": "inherited"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "ordinary",
+              "name": "ordinary",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "assetClass": "cash"
+                },
+                {
+                  "name": "Issuer",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "original",
+                    "acquired": "2026-02-01",
+                    "shares": 10
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "inherited-loss",
+              "name": "inherited-loss",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "assetClass": "cash"
+                },
+                {
+                  "name": "Issuer",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1200.00"
+                  },
+                  "lot": {
+                    "id": "original",
+                    "acquired": "2026-02-01",
+                    "shares": 10,
+                    "acquisitionType": "inherited"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "id": "inherited-stock-rebalance",
+      "command": [
+        "ops",
+        "rebalance-with-accounts"
+      ],
+      "input": {
+        "accountIds": [
+          "anniversary"
+        ],
+        "filingStatus": "single",
+        "ordinaryTaxableIncome": {
+          "currency": "USD",
+          "amount": "100000.00"
+        },
+        "taxYear": 2026,
+        "targets": [
+          {
+            "assetClass": "bonds",
+            "targetPct": 1
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "inherited-first-month",
+          "changes": {
+            "/accountIds/0": "inherited",
+            "/ordinaryTaxableIncome/amount": "100000.00"
+          },
+          "expected": {
+            "/proposal/estimatedTax/amount": "15.00"
+          },
+          "reference": {
+            "term": "long",
+            "taxableIncome": 100000,
+            "gain": 100
+          }
+        },
+        {
+          "id": "ordinary-first-month",
+          "changes": {
+            "/accountIds/0": "ordinary",
+            "/ordinaryTaxableIncome/amount": "100000.00"
+          },
+          "expected": {
+            "/proposal/estimatedTax/amount": "22.00"
+          },
+          "reference": {
+            "term": "short",
+            "taxableIncome": 100000,
+            "gain": 100
+          }
+        }
+      ]
+    },
+    {
+      "kind": "statute",
+      "edition": "United States 2026 single regular income tax. IRC 1223(9), Publication 550 Holding Period, Publication 551 Inherited Property.",
+      "authority": [
+        "https://www.irs.gov/publications/p550",
+        "https://www.irs.gov/publications/p551#en_US_202512_publink1000257012",
+        "https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section1223&num=0&edition=prelim",
+        "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf"
+      ],
+      "scope": "Fully itemized USD taxable brokerage, US-equity capital asset satisfying the inherited-basis rule. No wash sales, estate elections, other gains, offsets or surtaxes.",
+      "assumptions": "Ten shares acquired February 1, 2026, worth $1,100 on March 1. Supplied eligible basis $1,000 or $1,200. Single filer, $100,000 ordinary taxable income before the sale.",
+      "units": "USD cents, actual trade day, single filing year.",
+      "derivation": "Gain = proceeds minus documented remaining basis. IRC section 1223(9) gives the inherited section 1014 lot long-term character. At $100,000 of other single taxable income, a $100 long-term gain costs $15; an ordinary acquisition held one month costs $22. A $100 loss retains the inherited long-term character.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "inherited",
+              "name": "inherited",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "assetClass": "cash"
+                },
+                {
+                  "name": "Issuer",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "original",
+                    "acquired": "2026-02-01",
+                    "shares": 10,
+                    "acquisitionType": "inherited"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "ordinary",
+              "name": "ordinary",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "assetClass": "cash"
+                },
+                {
+                  "name": "Issuer",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "original",
+                    "acquired": "2026-02-01",
+                    "shares": 10
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "inherited-loss",
+              "name": "inherited-loss",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-03-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "assetClass": "cash"
+                },
+                {
+                  "name": "Issuer",
+                  "symbol": "EX",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1200.00"
+                  },
+                  "lot": {
+                    "id": "original",
+                    "acquired": "2026-02-01",
+                    "shares": 10,
+                    "acquisitionType": "inherited"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "id": "inherited-stock-sales",
+      "command": [
+        "ops",
+        "post-brokerage-trade"
+      ],
+      "input": {
+        "account": "inherited",
+        "revision": 1,
+        "trade": {
+          "id": "sale",
+          "date": "2026-03-01",
+          "side": "sell",
+          "lotId": "original",
+          "symbol": "EX",
+          "shares": 10,
+          "price": {
+            "currency": "USD",
+            "amount": "110.00"
+          },
+          "commission": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "inherited-sale",
+          "changes": {
+            "/account": "inherited"
+          },
+          "expected": {
+            "/execution/acquired": "2026-02-01",
+            "/execution/term": "long",
+            "/execution/realizedGain/amount": "100.00",
+            "/execution/allocatedBasis/amount": "1000.00",
+            "/execution/cashChange/amount": "1100.00",
+            "/execution/acquisitionType": "inherited"
+          }
+        },
+        {
+          "id": "ordinary-sale",
+          "changes": {
+            "/account": "ordinary"
+          },
+          "expected": {
+            "/execution/acquired": "2026-02-01",
+            "/execution/term": "short",
+            "/execution/realizedGain/amount": "100.00",
+            "/execution/allocatedBasis/amount": "1000.00",
+            "/execution/cashChange/amount": "1100.00"
+          }
+        },
+        {
+          "id": "inherited-loss-sale",
+          "changes": {
+            "/account": "inherited-loss"
+          },
+          "expected": {
+            "/execution/acquired": "2026-02-01",
+            "/execution/term": "long",
+            "/execution/realizedGain/amount": "-100.00",
+            "/execution/allocatedBasis/amount": "1200.00",
+            "/execution/cashChange/amount": "1100.00",
+            "/execution/acquisitionType": "inherited"
+          }
+        }
+      ]
     }
   ]
 }

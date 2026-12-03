@@ -513,3 +513,4 @@ examples/benchmarks/retiregolden/roth-exceptions-observed.json
 examples/benchmarks/gnucash/brokerage-allocation.py
 examples/benchmarks/gnucash/allocation-observed.json
 examples/brokerage-cash-allocation.py
+examples/run-inherited-stock.py

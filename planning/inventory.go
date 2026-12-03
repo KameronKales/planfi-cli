@@ -14,7 +14,6 @@ import (
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
-	"github.com/KameronKales/planfi-cli/internal/specialist"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
@@ -172,7 +171,7 @@ func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDet
 				return result, atItem("holdings", i, contractjson.At("lot", errors.New("duplicate brokerage lot ID")))
 			}
 			seenLots[h.Lot.ID] = true
-			result.Account.Holdings[i].Term = specialist.HoldingTerm(h.Lot.Acquired, a.AsOf)
+			result.Account.Holdings[i].Term = h.Lot.holdingTerm(a.AsOf)
 		}
 		if err := validateStatementLot(h); err != nil {
 			return result, atItem("holdings", i, err)

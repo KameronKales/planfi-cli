@@ -450,3 +450,7 @@ with tempfile.TemporaryDirectory() as directory:
             for field in ("checking", "brokerage", "brokerageCash", "household"):
                 assert Decimal(report[field]) == ledger[field], (case, year_index, field)
     print("PASS GnuCash 5.10: separate brokerage cash and stock position values at three dated prices")
+
+with tempfile.TemporaryDirectory() as directory:
+    runpy.run_path(str(examples / "run-inherited-stock.py"))["exercise"](binary, directory)
+print("PASS inherited vs purchased taxable stock, $15/$22 rebalance, $100 realized gain and retained acquisition dates")

@@ -139,3 +139,7 @@ The annual Roth fixture compares $100, $40 and $0 of December conversion princip
 ### Brokerage cash allocation
 
 GnuCash 5.10 marked synthetic brokerage books at $100, $110 and $121 per share, with no trading after the initial purchase. Each book also held $1,700 in a separate checking account. The native price database revalued 0, 60 and 100 shares. At the first close the three brokerage totals were $10,000, $10,600 and $11,000. The mixed portfolio reached $11,260 at the second close. The calculation uses GnuCash historical quote valuations to check the equivalent PlanFi growth assumptions. With GnuCash’s Python bindings installed, run `python3 gnucash/brokerage-allocation.py` from this directory to reproduce `gnucash/allocation-observed.json`.
+
+### Inherited taxable stock
+
+The public comparison uses identical dates, proceeds and documented basis. Ten shares acquired February 1 and sold March 1 for $1,100 with $1,000 basis have $100 gain. IRC 1223(9) makes eligible inherited property long-term. Ordinary purchased shares use the observed trade dates. PSL Tax-Calculator 6.8.5 prices the resulting $100 long- and short-term gain at $15 and $22 with $100,000 single ordinary taxable income. Tax-Calculator prices the characters determined using IRS guidance. [IRS Publication 550](https://www.irs.gov/publications/p550) · [IRS Publication 551](https://www.irs.gov/publications/p551)
