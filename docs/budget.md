@@ -50,3 +50,5 @@ Use [bank statement reconciliation](bank-reconciliation.md) to check one deposit
 Read the [account guide](accounts.md) to reconcile a brokerage statement or record a dated cash transfer.
 
 [Reconcile credit-card purchases, refunds and checking payments](card-register.md) to see checking cash, card debt and net spending together.
+
+For future bank imports, [create a reusable merchant category rule](merchant-rules.md).

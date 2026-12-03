@@ -55,6 +55,8 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.BankReconciliationRequest, planning.BankReconciliation]("finish-bank-reconciliation", "Confirm a zero-difference account statement and preserve the selected postings.", "write"),
 	operation[planning.BankCorrectionHistoryRequest, []planning.BankCorrectionEvidence]("bank-correction-history", "Read the confirmed correction chain for a bank posting.", "read"),
 	operation[bankDestinationRequest, []planning.BankReconciliation]("bank-reconciliations", "List completed statement receipts for an owned account.", "read"),
+	operation[planning.MerchantRule, planning.MerchantRule]("save-merchant-rule", "Create, edit or disable a merchant category rule at its current revision.", "write"),
+	operation[struct{}, []planning.MerchantRule]("merchant-rules", "List merchant category rules and their current revisions.", "read"),
 	operation[planning.AttributeBankPostingRequest, planning.AttributedBankPosting]("attribute-bank-posting", "Replace category allocations for an observed purchase or refund at its current revision.", "write"),
 	operation[planning.EnvelopeRequest, planning.EnvelopeReport]("category-envelopes", "Read household cash, unassigned cash and category balances as of a date.", "read"),
 	operation[planning.CategoryMove, planning.EnvelopeReport]("move-category-funds", "Assign available cash, release it or move it between categories without a bank posting.", "write"),

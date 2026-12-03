@@ -1,0 +1,6 @@
+{
+  "id": "rowan-market",
+  "destination": "checking",
+  "payeeContains": "Rowan Market",
+  "category": "groceries"
+}

@@ -32,14 +32,15 @@ type AttributeBankPostingRequest struct {
 	Allocations []PostingAllocation `json:"allocations"`
 }
 type AttributedBankPosting struct {
-	Destination string              `json:"destination"`
-	FITID       string              `json:"fitId"`
-	Revision    string              `json:"revision"`
-	Date        string              `json:"date"`
-	Payee       string              `json:"payee"`
-	Kind        string              `json:"kind"`
-	Amount      USD                 `json:"amount"`
-	Allocations []PostingAllocation `json:"allocations,omitempty"`
+	MerchantRule *MerchantRuleMatch  `json:"merchantRule,omitempty"`
+	Destination  string              `json:"destination"`
+	FITID        string              `json:"fitId"`
+	Revision     string              `json:"revision"`
+	Date         string              `json:"date"`
+	Payee        string              `json:"payee"`
+	Kind         string              `json:"kind"`
+	Amount       USD                 `json:"amount"`
+	Allocations  []PostingAllocation `json:"allocations,omitempty"`
 }
 type CategorySpendingRequest struct {
 	Month string `json:"month"`
@@ -80,7 +81,7 @@ func presentAllocations(parts []budget.PostingAllocation) []PostingAllocation {
 }
 
 func attributedPosting(plan budget.Plan, p budget.BankPosting) AttributedBankPosting {
-	r := AttributedBankPosting{Destination: p.Destination, FITID: p.FITID, Revision: p.Revision, Date: p.Date, Payee: p.Name, Amount: USDFromCents(p.Cents), Allocations: presentAllocations(plan.Attribution(p)), Kind: "income"}
+	r := AttributedBankPosting{MerchantRule: postingMerchantRule(p), Destination: p.Destination, FITID: p.FITID, Revision: p.Revision, Date: p.Date, Payee: p.Name, Amount: USDFromCents(p.Cents), Allocations: presentAllocations(plan.Attribution(p)), Kind: "income"}
 	switch {
 	case p.TransferID != "":
 		r.Kind = "owned-transfer"
@@ -121,7 +122,8 @@ func (h *Household) AttributeBankPosting(ctx context.Context, q AttributeBankPos
 					return empty, err
 				}
 			}
-			if !slices.Equal(parts, p.Allocations) {
+			if !slices.Equal(parts, p.Allocations) || p.MerchantRuleID != "" {
+				p.MerchantRuleID, p.MerchantRuleRevision = "", ""
 				p.Allocations = parts
 				p.Revision, err = budget.SavePostingAllocations(ctx, tx, p, q.Revision)
 				if err != nil {

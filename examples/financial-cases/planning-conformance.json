@@ -5604,6 +5604,218 @@
       ]
     },
     {
+      "id": "merchant-import-enabled",
+      "kind": "household_policy",
+      "edition": "December 2026; Actual Budget API 26.12.0",
+      "scope": "Synthetic January 2024 checking register; merchant import classification in USD.",
+      "authority": [
+        "Household-created Rowan Market grocery rule. Actual Budget payee rules: https://actualbudget.org/docs/transactions/payees/"
+      ],
+      "assumptions": "First $32 debit explicitly assigned to groceries; one later $48 purchase with a distinct FITID; replay both observations.",
+      "units": "USD to cents with posting dates in January. No fees or rounding.",
+      "derivation": "$500 less $32 less $48 leaves $420 in either case. With the rule enabled groceries total $80. Disabling it before the next import leaves $48 unassigned.",
+      "command": [
+        "ops",
+        "category-spending"
+      ],
+      "input": {
+        "month": "2024-01"
+      },
+      "setup": [
+        {
+          "operation": "save-merchant-rule",
+          "input": {
+            "id": "rowan-market",
+            "destination": "checking",
+            "payeeContains": "Rowan Market",
+            "category": "groceries"
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF><BANKACCTFROM><BANKID>111111111</BANKID><ACCTID>FICT-1001</ACCTID><ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20240108</DTPOSTED><TRNAMT>-32.00</TRNAMT><FITID>MARKET01</FITID><NAME>Rowan Market POS 0001</NAME></STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>",
+            "allocations": {
+              "MARKET01": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "32.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF><BANKACCTFROM><BANKID>111111111</BANKID><ACCTID>FICT-1001</ACCTID><ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20240116</DTPOSTED><TRNAMT>-48.00</TRNAMT><FITID>MARKET02</FITID><NAME>Rowan Market POS 0002</NAME></STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF><BANKACCTFROM><BANKID>111111111</BANKID><ACCTID>FICT-1001</ACCTID><ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20240116</DTPOSTED><TRNAMT>-48.00</TRNAMT><FITID>MARKET02</FITID><NAME>Rowan Market POS 0002</NAME></STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "replayed-register",
+          "changes": {},
+          "expected": {
+            "/categories": [
+              {
+                "category": "groceries",
+                "net": {
+                  "currency": "USD",
+                  "amount": "80.00"
+                }
+              }
+            ],
+            "/net/amount": "80.00",
+            "/postings": [
+              {
+                "fitId": "MARKET01",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "-32.00"
+                }
+              },
+              {
+                "fitId": "MARKET02",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "-48.00"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "merchant-import-disabled",
+      "kind": "household_policy",
+      "edition": "December 2026; Actual Budget API 26.12.0",
+      "scope": "Synthetic January 2024 checking register; merchant import classification in USD.",
+      "authority": [
+        "Household-created Rowan Market grocery rule. Actual Budget payee rules: https://actualbudget.org/docs/transactions/payees/"
+      ],
+      "assumptions": "First $32 debit explicitly assigned to groceries; one later $48 purchase with a distinct FITID; replay both observations.",
+      "units": "USD to cents with posting dates in January. No fees or rounding.",
+      "derivation": "$500 less $32 less $48 leaves $420 in either case. With the rule enabled groceries total $80. Disabling it before the next import leaves $48 unassigned.",
+      "command": [
+        "ops",
+        "category-spending"
+      ],
+      "input": {
+        "month": "2024-01"
+      },
+      "setup": [
+        {
+          "operation": "save-merchant-rule",
+          "input": {
+            "id": "rowan-market",
+            "destination": "checking",
+            "payeeContains": "Rowan Market",
+            "category": "groceries",
+            "disabled": true
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF><BANKACCTFROM><BANKID>111111111</BANKID><ACCTID>FICT-1001</ACCTID><ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20240108</DTPOSTED><TRNAMT>-32.00</TRNAMT><FITID>MARKET01</FITID><NAME>Rowan Market POS 0001</NAME></STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>",
+            "allocations": {
+              "MARKET01": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "32.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF><BANKACCTFROM><BANKID>111111111</BANKID><ACCTID>FICT-1001</ACCTID><ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20240116</DTPOSTED><TRNAMT>-48.00</TRNAMT><FITID>MARKET02</FITID><NAME>Rowan Market POS 0002</NAME></STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF><BANKACCTFROM><BANKID>111111111</BANKID><ACCTID>FICT-1001</ACCTID><ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20240116</DTPOSTED><TRNAMT>-48.00</TRNAMT><FITID>MARKET02</FITID><NAME>Rowan Market POS 0002</NAME></STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "replayed-register",
+          "changes": {},
+          "expected": {
+            "/categories": [
+              {
+                "category": "",
+                "net": {
+                  "currency": "USD",
+                  "amount": "48.00"
+                }
+              },
+              {
+                "category": "groceries",
+                "net": {
+                  "currency": "USD",
+                  "amount": "32.00"
+                }
+              }
+            ],
+            "/net/amount": "80.00",
+            "/postings": [
+              {
+                "fitId": "MARKET01",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "-32.00"
+                }
+              },
+              {
+                "fitId": "MARKET02",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "-48.00"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "id": "envelope-rollover",
       "kind": "household_policy",
       "edition": "2026-12; Actual API 26.12.0",

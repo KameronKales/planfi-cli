@@ -124,6 +124,7 @@ func reviewBankCorrection(q BankStatementRequest, r bankTransaction, known map[s
 		row.Reason = "stale confirmation token; preview the current posting again"
 		return none, false
 	}
+	p.MerchantRuleID, p.MerchantRuleRevision = "", ""
 	p.Correction = &c
 	p.Allocations = c.Allocations
 	p.LastCorrectionID = r.id
