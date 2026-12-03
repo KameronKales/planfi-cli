@@ -130,7 +130,7 @@ func TestCurrencyReportFromExistingBankEvidence(t *testing.T) {
 	if err := b.finish(); err != nil {
 		t.Fatal(err)
 	}
-	if b.result.NetWorth.Value.Amount != "70.00" || b.result.Accounts[1].Source != "bank-register" {
+	if b.result.NetWorth.Value.Amount != "70.00" || b.result.Accounts[1].Source != "budget-opening" || len(b.result.Accounts[1].Components) != 1 || b.result.Accounts[1].Components[0].Native.Amount != "75.00" {
 		t.Fatal(b.result)
 	}
 }

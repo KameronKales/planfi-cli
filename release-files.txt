@@ -120,6 +120,8 @@ examples/household-fx-currency.json
 examples/household-fx-rates.json
 examples/household-fx-alternate.json
 examples/household-fx-budget.json
+examples/household-fx-bank.json
+examples/household-fx-linked.json
 examples/household-fx-brokerage.json
 examples/household-fx-report.json
 examples/joint-life-rmd.json
@@ -657,6 +659,9 @@ planning/currency_rates.go
 planning/currency_report_test.go
 planning/currency_budget.go
 planning/currency_report.go
+planning/currency_bank_link.go
+planning/currency_transit.go
+planning/currency_transit_test.go
 planning/native_valuation_test.go
 internal/validation/survivor_payoffs.go
 internal/specialist/survivor_payoffs.go

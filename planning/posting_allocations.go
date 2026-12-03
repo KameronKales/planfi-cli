@@ -89,7 +89,7 @@ func attributedPosting(plan budget.Plan, p budget.BankPosting) AttributedBankPos
 	case p.LoanPayment != nil:
 		r.Kind = "loan-payment"
 		r.LoanPayment = presentLoanPayment(p.LoanPayment)
-	case p.TransferID != "":
+	case p.TransferID != "" || p.NativeTransferID != "":
 		r.Kind = "owned-transfer"
 	case p.Cents < 0:
 		r.Kind = "purchase"
@@ -121,7 +121,7 @@ func (h *Household) AttributeBankPosting(ctx context.Context, q AttributeBankPos
 			if p.LoanPayment != nil {
 				return empty, contractjson.Invalid(errors.New("review the lender split using record-loan-payment"))
 			}
-			if p.TransferID != "" || p.Cents > 0 && p.Schedule != "" && len(q.Allocations) > 0 {
+			if p.TransferID != "" || p.NativeTransferID != "" || p.Cents > 0 && p.Schedule != "" && len(q.Allocations) > 0 {
 				return empty, contractjson.Invalid(errors.New("a confirmed transfer or matched income posting cannot be attributed as spending"))
 			}
 			var parts []budget.PostingAllocation

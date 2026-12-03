@@ -313,11 +313,14 @@ func periodFlow(p Plan, lo, hi time.Time, cards cardMonth, visit func(Event)) Ca
 		if b.CreditCard {
 			continue
 		} // Purchases and refunds affect category spending and card debt, not deposit cash.
-		if b.CardPayment {
+		if b.CardPayment || b.NativeTransferID != "" {
 			flow.Transfers += b.Cents
 			if visit != nil {
 				event.Kind = "transfer"
 				event.Category = "card-payment"
+				if b.NativeTransferID != "" {
+					event.Category = "native-transfer"
+				}
 				visit(event)
 			}
 			continue

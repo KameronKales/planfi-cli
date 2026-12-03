@@ -20,14 +20,15 @@ type CurrencyAccount struct {
 
 // CurrencyPosting carries original statement units. For a transfer both settled legs belong to this record.
 type CurrencyPosting struct {
-	ID       string          `json:"id"`
-	Date     string          `json:"date"`
-	Account  string          `json:"account"`
-	Kind     string          `json:"kind"`
-	Amount   CurrencyAmount  `json:"amount"`
-	Category string          `json:"category,omitempty"`
-	To       string          `json:"to,omitempty"`
-	Received *CurrencyAmount `json:"received,omitempty"`
+	BankLeg  *CurrencyBankLeg `json:"bankLeg,omitempty"`
+	ID       string           `json:"id"`
+	Date     string           `json:"date"`
+	Account  string           `json:"account"`
+	Kind     string           `json:"kind"`
+	Amount   CurrencyAmount   `json:"amount"`
+	Category string           `json:"category,omitempty"`
+	To       string           `json:"to,omitempty"`
+	Received *CurrencyAmount  `json:"received,omitempty"`
 }
 type CurrencyBudgetTarget struct {
 	Month    string         `json:"month"`
@@ -37,9 +38,10 @@ type CurrencyBudgetTarget struct {
 	Previous *CurrencyAmount `json:"previous,omitempty"`
 }
 type SaveCurrencyBudgetRecordsRequest struct {
-	Accounts []CurrencyAccount      `json:"accounts,omitempty"`
-	Postings []CurrencyPosting      `json:"postings,omitempty"`
-	Targets  []CurrencyBudgetTarget `json:"targets,omitempty"`
+	UnlinkBankTransfers []string               `json:"unlinkBankTransfers,omitempty"`
+	Accounts            []CurrencyAccount      `json:"accounts,omitempty"`
+	Postings            []CurrencyPosting      `json:"postings,omitempty"`
+	Targets             []CurrencyBudgetTarget `json:"targets,omitempty"`
 }
 type SaveCurrencyBudgetRecordsResult struct {
 	Saved     int `json:"saved"`
@@ -104,7 +106,7 @@ func nativePostingInput(p CurrencyPosting, accounts map[string]CurrencyAccount) 
 }
 
 func (h *Household) SaveCurrencyBudgetRecords(ctx context.Context, q SaveCurrencyBudgetRecordsRequest) (SaveCurrencyBudgetRecordsResult, error) {
-	if len(q.Accounts)+len(q.Postings)+len(q.Targets) == 0 {
+	if len(q.Accounts)+len(q.Postings)+len(q.Targets)+len(q.UnlinkBankTransfers) == 0 {
 		return SaveCurrencyBudgetRecordsResult{}, contractjson.Invalid(errors.New("supply accounts, postings or monthly targets"))
 	}
 	return transaction(ctx, h.db.Update, func(w household.Writer) (SaveCurrencyBudgetRecordsResult, error) {
@@ -121,6 +123,9 @@ func (h *Household) SaveCurrencyBudgetRecords(ctx context.Context, q SaveCurrenc
 			return result, err
 		}
 		occupied := legacyDestinations(plan)
+		for _, l := range plan.LenderLoans {
+			occupied[l.ID] = true
+		}
 		known, err := currencyRecords[CurrencyAccount](w, "account")
 		if err != nil {
 			return result, err
@@ -133,6 +138,11 @@ func (h *Household) SaveCurrencyBudgetRecords(ctx context.Context, q SaveCurrenc
 			if !inventoryLabel(a.ID) || !validBankDate(a.Date) || occupied[a.ID] {
 				return result, atItem("accounts", i, errors.New("supply a distinct account ID outside existing bank destinations and a valid opening date"))
 			}
+			if _, err := readInvestmentAccount(w, a.ID); err == nil {
+				return result, atItem("accounts", i, errors.New("existing investment account uses this ID"))
+			} else if !errors.Is(err, household.ErrNotFound) {
+				return result, err
+			}
 			if _, err := a.Opening.minor(); err != nil {
 				return result, atItem("accounts", i, err)
 			}
@@ -143,8 +153,15 @@ func (h *Household) SaveCurrencyBudgetRecords(ctx context.Context, q SaveCurrenc
 			count(ch)
 			accounts[a.ID] = a
 		}
+		for i, id := range q.UnlinkBankTransfers {
+			ch, err := unlinkCurrencyPosting(ctx, w, id, &plan)
+			if err != nil {
+				return result, atItem("unlinkBankTransfers", i, err)
+			}
+			count(ch)
+		}
 		for i, p := range q.Postings {
-			if err := nativePostingInput(p, accounts); err != nil {
+			if err := linkCurrencyPosting(ctx, w, p, accounts, &plan); err != nil {
 				return result, atItem("postings", i, err)
 			}
 			ch, err := saveCurrencyRecord(w, "posting", p.ID, p)

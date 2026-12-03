@@ -1,0 +1,33 @@
+{
+  "accounts": [
+    {
+      "id": "euro-savings",
+      "date": "2026-01-01",
+      "opening": {
+        "currency": "EUR",
+        "amount": "0.00"
+      }
+    }
+  ],
+  "postings": [
+    {
+      "id": "fx-move",
+      "date": "2026-01-12",
+      "account": "checking",
+      "to": "euro-savings",
+      "kind": "transfer",
+      "amount": {
+        "currency": "USD",
+        "amount": "120.00"
+      },
+      "received": {
+        "currency": "EUR",
+        "amount": "100.00"
+      },
+      "bankLeg": {
+        "fitId": "FX1",
+        "date": "2026-01-10"
+      }
+    }
+  ]
+}

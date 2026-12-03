@@ -95,6 +95,9 @@ func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoa
 		return LenderLoan{}, contractjson.Invalid(errors.New("supply a lowercase loan ID, opening date, positive principal and nonnegative opening escrow"))
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (LenderLoan, error) {
+		if err := checkNativeDestination(tx, q.ID); err != nil {
+			return LenderLoan{}, err
+		}
 		p, err := budget.Records(ctx, tx)
 		if err != nil {
 			return LenderLoan{}, err
@@ -137,7 +140,7 @@ func (h *Household) RecordLoanPayment(ctx context.Context, q RecordLoanPaymentRe
 			if b.Deleted || b.Destination != q.Destination || id != q.FITID {
 				continue
 			}
-			if b.TransferID != "" || b.CreditCard {
+			if b.TransferID != "" || b.NativeTransferID != "" || b.CreditCard {
 				return empty, contractjson.Invalid(errors.New("choose a deposit-account loan debit"))
 			}
 			split, err := (LoanPaymentSplit{LoanID: q.LoanID, Principal: q.Principal, Interest: q.Interest, Escrow: q.Escrow}).payment(b.Cents)

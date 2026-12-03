@@ -7,6 +7,7 @@ import (
 
 // BankPosting preserves a bank observation separately from editable schedules.
 type BankPosting struct {
+	NativeTransferID                  string          `json:",omitempty"`
 	LocallyNamed                      bool            `json:",omitempty"`
 	FromCSV                           bool            `json:",omitempty"`
 	LoanPayment                       *LoanPayment    `json:",omitempty"`

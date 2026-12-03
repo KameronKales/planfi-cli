@@ -26,12 +26,18 @@ type CurrencyValue struct {
 	Reason string           `json:"reason,omitempty"`
 	Rates  []StatementQuote `json:"rates,omitempty"`
 }
+type CurrencyRegisterComponent struct {
+	ID     string          `json:"id"`
+	Date   string          `json:"date,omitempty"`
+	Native *CurrencyAmount `json:"native,omitempty"`
+}
 type CurrencyAccountValue struct {
-	Source   string          `json:"source"`
-	ID       string          `json:"id"`
-	Date     string          `json:"date,omitempty"`
-	Native   *CurrencyAmount `json:"native,omitempty"`
-	Reported CurrencyValue   `json:"reported"`
+	Components []CurrencyRegisterComponent `json:"components,omitempty"`
+	Source     string                      `json:"source"`
+	ID         string                      `json:"id"`
+	Date       string                      `json:"date,omitempty"`
+	Native     *CurrencyAmount             `json:"native,omitempty"`
+	Reported   CurrencyValue               `json:"reported"`
 }
 type CurrencySpendingLine struct {
 	Account          string         `json:"account"`
@@ -135,8 +141,10 @@ func (b *currencyReportBuilder) nativeBudget(tx household.Reader, p budget.Plan)
 		}
 	}
 	sums := map[string]int64{}
+	nativeIDs := map[string]bool{}
 	occupied := legacyDestinations(p)
 	for _, a := range accounts {
+		nativeIDs[a.ID] = true
 		if occupied[a.ID] {
 			return fmt.Errorf("bank and native accounts share %q; reconcile the duplicate source", a.ID)
 		}
@@ -154,6 +162,52 @@ func (b *currencyReportBuilder) nativeBudget(tx household.Reader, p budget.Plan)
 		return strings.Compare(a.ID, c.ID)
 	})
 	for _, v := range postings {
+		if v.BankLeg != nil {
+			// The imported bank register already includes its observed USD leg. Apply
+			// only the native cash leg here and carry ownership between settlement dates.
+			account := v.To
+			native := *v.Received
+			n, err := native.minor()
+			if err != nil {
+				return err
+			}
+			sendingDate, receivingDate := v.BankLeg.Date, v.Date
+			if nativeIDs[v.Account] {
+				account = v.Account
+				native = v.Amount
+				n, err = native.minor()
+				if err != nil {
+					return err
+				}
+				n = -n
+				sendingDate, receivingDate = v.Date, v.BankLeg.Date
+			}
+			if v.Date <= b.result.AsOf {
+				sums[account], err = checkedCurrencySum(sums[account], n)
+				if err != nil {
+					return err
+				}
+			}
+			var transit *CurrencyAmount
+			if sendingDate <= b.result.AsOf && b.result.AsOf < receivingDate {
+				m := v.Amount
+				transit = &m
+			}
+			if receivingDate <= b.result.AsOf && b.result.AsOf < sendingDate {
+				vMinor, err := v.Received.minor()
+				if err != nil {
+					return err
+				}
+				m := currencyAmount(v.Received.Currency, -vMinor)
+				transit = &m
+			}
+			if transit != nil {
+				if err := b.addAccount("transfer-in-transit", v.ID, min(sendingDate, receivingDate), transit); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		if v.Date > b.result.AsOf {
 			continue
 		}
@@ -280,8 +334,8 @@ func (b *currencyReportBuilder) existingBudget(ctx context.Context, p budget.Pla
 			}
 		}
 	}
-	// If an imported deposit account lacks its own opening, use a known household USD opening
-	// and all subsequent posted deposit activity for one combined cash balance.
+	// The household opening includes deposit accounts beyond those individually itemized.
+	// Individual register closes are supporting components, never extra cash.
 	cards := map[string]bool{}
 	for _, r := range p.BankPostings {
 		if r.CreditCard {
@@ -293,8 +347,7 @@ func (b *currencyReportBuilder) existingBudget(ctx context.Context, p budget.Pla
 		date string
 	}
 	balances := map[string]bankValue{}
-	missingDeposit := false
-	hasDeposit := false
+	var components []CurrencyRegisterComponent
 	for id := range destinations {
 		m, date, err := registerBalance(p, id, asOf)
 		if err != nil {
@@ -302,11 +355,10 @@ func (b *currencyReportBuilder) existingBudget(ctx context.Context, p budget.Pla
 		}
 		balances[id] = bankValue{m, date}
 		if !cards[id] {
-			hasDeposit = true
-			missingDeposit = missingDeposit || m == nil
+			components = append(components, CurrencyRegisterComponent{ID: id, Date: date, Native: m})
 		}
 	}
-	useOpening := p.Balance != nil && p.Balance.Date <= asOf && (!hasDeposit || missingDeposit)
+	useOpening := p.Balance != nil && p.Balance.Date <= asOf
 	for id, v := range balances {
 		if useOpening && !cards[id] {
 			continue
@@ -319,7 +371,7 @@ func (b *currencyReportBuilder) existingBudget(ctx context.Context, p budget.Pla
 		n := p.Balance.Cents
 		var err error
 		for _, r := range p.BankPostings {
-			if !r.Deleted && !r.CreditCard && r.Date >= p.Balance.Date && r.Date <= asOf {
+			if !r.Deleted && !r.CreditCard && (r.TransferID == "" || r.CardPayment) && r.Date >= p.Balance.Date && r.Date <= asOf {
 				n, err = checkedCurrencySum(n, r.Cents)
 				if err != nil {
 					return err
@@ -330,6 +382,11 @@ func (b *currencyReportBuilder) existingBudget(ctx context.Context, p budget.Pla
 		if err := b.addAccount("budget-opening", "household-cash", p.Balance.Date, &m); err != nil {
 			return err
 		}
+		slices.SortFunc(components, func(a, b CurrencyRegisterComponent) int { return strings.Compare(a.ID, b.ID) })
+		b.result.Accounts[len(b.result.Accounts)-1].Components = components
+	}
+	if err := b.addInTransit(p, useOpening); err != nil {
+		return err
 	}
 	for _, d := range p.EscrowDisbursements {
 		if err := b.addSpending(d.LoanID, d.ID, d.Date, d.Category, currencyAmount("USD", d.Cents)); err != nil {
@@ -428,6 +485,9 @@ func (b *currencyReportBuilder) finish() error {
 	}
 	r.KnownNetWorth = currencyAmount(r.Currency, net.minor)
 	r.NetWorth = net.value(r.Currency)
+	if len(r.Accounts) == 0 {
+		r.NetWorth = missingCurrency("no-observed-accounts")
+	}
 	slices.SortFunc(r.Accounts, func(a, c CurrencyAccountValue) int {
 		if a.Source != c.Source {
 			return strings.Compare(a.Source, c.Source)
