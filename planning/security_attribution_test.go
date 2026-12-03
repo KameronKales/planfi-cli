@@ -30,10 +30,45 @@ func TestSecurityAttributionCashAndTransfers(t *testing.T) {
 	if item.NetInKindReceived != usd(0) || item.Gain != usd(499) || item.TradingAndDividendCash != usd(-2001) || item.OpeningPortfolioPoints == nil || *item.OpeningPortfolioPoints != 4.99 || report.RemainingGain != KnownBalance(usd(0)) {
 		t.Fatal(report)
 	}
+	// Across both accounts the internal $50 transfer cancels. The only
+	// additional capital is $20.01 invested for 17 of the 31 days.
+	if item.AnnualizedMoneyWeightedReturn == nil || *item.AnnualizedMoneyWeightedReturn != 1.53211867 {
+		t.Fatal(item)
+	}
 	q.AccountIDs = []string{"second"}
 	report, err = securityAttribution(q, [][]InvestmentAccountDetail{b}, p)
 	if err != nil || report.Securities[0].NetInKindReceived != usd(5000) || report.Securities[0].Gain != usd(499) || report.Securities[0].OpeningPortfolioPoints != nil {
 		t.Fatal(report, err)
+	}
+	// Selecting only the receiving account introduces $70.01 on January 15.
+	single := report.Securities[0]
+	if single.AnnualizedMoneyWeightedReturn == nil || *single.AnnualizedMoneyWeightedReturn != 3.38526706 {
+		t.Fatal(single)
+	}
+}
+
+func TestSecurityPersonalReturnRealizedCash(t *testing.T) {
+	usd := USDFromCents
+	const begin, distribution, end = "2024-01-01", "2024-07-01", "2024-12-31"
+	mark := func(day string, cents int64) InvestmentAccountDetail {
+		return InvestmentAccountDetail{Account: InvestmentAccount{ID: "family", AsOf: day, Holdings: []InvestmentHolding{{Symbol: "A", Value: usd(cents)}}}}
+	}
+	history := []InvestmentAccountDetail{
+		mark(begin, 5000),
+		{Account: InvestmentAccount{ID: "family", AsOf: distribution}, Execution: &BrokerageExecution{Trade: BrokerageTrade{Symbol: "A", Date: distribution, Side: "sell"}, CashChange: usd(2000)}},
+		{Account: InvestmentAccount{ID: "family", AsOf: distribution}, Dividend: &BrokerageDividendReceipt{Dividend: BrokerageDividend{Symbol: "A", Date: distribution}, CashChange: usd(500)}},
+		mark(end, 2500),
+	}
+	q := PortfolioPerformanceRequest{AccountIDs: []string{"family"}, From: begin, Through: end, SecurityAttribution: "complete-records"}
+	p := PortfolioPerformanceResult{Household: InvestmentPerformance{Opening: KnownBalance(usd(5000)), InvestmentGain: KnownBalance(usd(0))}}
+	result, err := securityAttribution(q, [][]InvestmentAccountDetail{history}, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Half the original capital came back in cash and half remains invested.
+	row := result.Securities[0]
+	if row.Gain != usd(0) || row.AnnualizedMoneyWeightedReturn == nil || *row.AnnualizedMoneyWeightedReturn != 0 {
+		t.Fatal(row)
 	}
 }
 
@@ -67,5 +102,34 @@ func TestSecurityAttributionRequiresRecords(t *testing.T) {
 	reported, err := h.PortfolioPerformance(ctx, q)
 	if err != nil || reported.SecurityAttribution.Unavailable == "" || len(reported.SecurityAttribution.Securities) != 0 || reported.SecurityAttribution.RemainingGain != (Balance{}) {
 		t.Fatal(reported, err)
+	}
+}
+
+func TestSecurityPersonalReturnBoundaries(t *testing.T) {
+	const b, e = "2024-01-01", "2024-12-31"
+	q := PortfolioPerformanceRequest{AccountIDs: []string{"a"}, From: b, Through: e, SecurityAttribution: "complete-records"}
+	for _, c := range []struct{ opening, closing int64 }{{5000, 5000}, {5000, 0}, {0, 0}} {
+		observe := func(date string, amount int64) InvestmentAccountDetail {
+			return InvestmentAccountDetail{Account: InvestmentAccount{ID: "a", AsOf: date, Holdings: []InvestmentHolding{{Name: "ABC", Symbol: "ABC", Value: USDFromCents(amount)}}}}
+		}
+		p := PortfolioPerformanceResult{Household: InvestmentPerformance{Opening: KnownBalance(USDFromCents(c.opening)), InvestmentGain: KnownBalance(USDFromCents(c.closing - c.opening))}}
+		got, err := securityAttribution(q, [][]InvestmentAccountDetail{{observe(b, c.opening), observe(e, c.closing)}}, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := got.Securities[0]
+		if c.opening == 0 {
+			if row.AnnualizedMoneyWeightedReturn != nil || row.MoneyWeightedUnavailable == "" {
+				t.Fatal(row)
+			}
+			continue
+		}
+		want := 0.
+		if c.closing == 0 {
+			want = -1
+		}
+		if row.AnnualizedMoneyWeightedReturn == nil || *row.AnnualizedMoneyWeightedReturn != want || row.MoneyWeightedUnavailable != "" {
+			t.Fatal(row)
+		}
 	}
 }

@@ -688,3 +688,11 @@ examples/security-contributions/closing.json
 examples/security-contributions/correction.json
 examples/security-contributions/request.json
 cmd/planfi/security_contribution_test.go
+examples/security-personal-return/closing-early.json
+examples/security-personal-return/closing-late.json
+examples/security-personal-return/closing-midyear.json
+examples/security-personal-return/opening.json
+examples/security-personal-return/purchase-early.json
+examples/security-personal-return/purchase-late.json
+examples/security-personal-return/purchase-midyear.json
+examples/security-personal-return/request.json

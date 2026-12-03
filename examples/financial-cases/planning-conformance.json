@@ -19328,6 +19328,552 @@
           }
         }
       ]
+    },
+    {
+      "id": "security-personal-return-early",
+      "kind": "model_assumption",
+      "edition": "Actual days/365, 2023–2024 USD statement interval",
+      "scope": "Money-weighted return on capital invested in one security, net of settled costs.",
+      "authority": [
+        "Portfolio Performance 0.90.0 getIrr, security report: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "The household has one $50 share and $50 cash on December 31, 2023. It spends its $50 cash on a second share on 2024-01-01. Both shares are worth $55 on December 30, 2024.",
+      "units": "Annual compound decimal rate, USD cents, actual days/365.",
+      "derivation": "Solve 50*(1+r) + 50*(1+r)^((end−purchase)/365) = 110. Total household annualized return stays 10%; both assets end at $110 and the share gain is $10. Native Portfolio Performance independently reproduced the security rates.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2023-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2023-12-31",
+                    "shares": 1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "house",
+            "revision": 1,
+            "trade": {
+              "id": "second",
+              "date": "2024-01-01",
+              "side": "buy",
+              "symbol": "ABC",
+              "price": {
+                "currency": "USD",
+                "amount": "50.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "shares": 1
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2024-12-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "110.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2023-12-31",
+                    "shares": 1
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "second",
+                    "acquired": "2024-01-01",
+                    "shares": 1
+                  }
+                }
+              ]
+            },
+            "revision": 2,
+            "reconcileTrades": true
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "from": "2023-12-31",
+        "through": "2024-12-30",
+        "securityAttribution": "complete-records"
+      },
+      "cases": [
+        {
+          "id": "purchase-date",
+          "changes": {},
+          "expected": {
+            "/securityAttribution/securities/0/annualizedMoneyWeightedReturn": 0.10014382,
+            "/securityAttribution/securities/0/gain": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/household/annualizedMoneyWeightedReturn": 0.1
+          }
+        }
+      ]
+    },
+    {
+      "id": "security-personal-return-midyear",
+      "kind": "model_assumption",
+      "edition": "Actual days/365, 2023–2024 USD statement interval",
+      "scope": "Money-weighted return on capital invested in one security, net of settled costs.",
+      "authority": [
+        "Portfolio Performance 0.90.0 getIrr, security report: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "The household has one $50 share and $50 cash on December 31, 2023. It spends its $50 cash on a second share on 2024-07-01. Both shares are worth $55 on December 30, 2024.",
+      "units": "Annual compound decimal rate, USD cents, actual days/365.",
+      "derivation": "Solve 50*(1+r) + 50*(1+r)^((end−purchase)/365) = 110. Total household annualized return stays 10%; both assets end at $110 and the share gain is $10. Native Portfolio Performance independently reproduced the security rates.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2023-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2023-12-31",
+                    "shares": 1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "house",
+            "revision": 1,
+            "trade": {
+              "id": "second",
+              "date": "2024-07-01",
+              "side": "buy",
+              "symbol": "ABC",
+              "price": {
+                "currency": "USD",
+                "amount": "50.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "shares": 1
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2024-12-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "110.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2023-12-31",
+                    "shares": 1
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "second",
+                    "acquired": "2024-07-01",
+                    "shares": 1
+                  }
+                }
+              ]
+            },
+            "revision": 2,
+            "reconcileTrades": true
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "from": "2023-12-31",
+        "through": "2024-12-30",
+        "securityAttribution": "complete-records"
+      },
+      "cases": [
+        {
+          "id": "purchase-date",
+          "changes": {},
+          "expected": {
+            "/securityAttribution/securities/0/annualizedMoneyWeightedReturn": 0.13487807,
+            "/securityAttribution/securities/0/gain": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/household/annualizedMoneyWeightedReturn": 0.1
+          }
+        }
+      ]
+    },
+    {
+      "id": "security-personal-return-late",
+      "kind": "model_assumption",
+      "edition": "Actual days/365, 2023–2024 USD statement interval",
+      "scope": "Money-weighted return on capital invested in one security, net of settled costs.",
+      "authority": [
+        "Portfolio Performance 0.90.0 getIrr, security report: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "The household has one $50 share and $50 cash on December 31, 2023. It spends its $50 cash on a second share on 2024-12-29. Both shares are worth $55 on December 30, 2024.",
+      "units": "Annual compound decimal rate, USD cents, actual days/365.",
+      "derivation": "Solve 50*(1+r) + 50*(1+r)^((end−purchase)/365) = 110. Total household annualized return stays 10%; both assets end at $110 and the share gain is $10. Native Portfolio Performance independently reproduced the security rates.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2023-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2023-12-31",
+                    "shares": 1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "house",
+            "revision": 1,
+            "trade": {
+              "id": "second",
+              "date": "2024-12-29",
+              "side": "buy",
+              "symbol": "ABC",
+              "price": {
+                "currency": "USD",
+                "amount": "50.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "shares": 1
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2024-12-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "110.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2023-12-31",
+                    "shares": 1
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "second",
+                    "acquired": "2024-12-29",
+                    "shares": 1
+                  }
+                }
+              ]
+            },
+            "revision": 2,
+            "reconcileTrades": true
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "from": "2023-12-31",
+        "through": "2024-12-30",
+        "securityAttribution": "complete-records"
+      },
+      "cases": [
+        {
+          "id": "purchase-date",
+          "changes": {},
+          "expected": {
+            "/securityAttribution/securities/0/annualizedMoneyWeightedReturn": 0.1995015,
+            "/securityAttribution/securities/0/gain": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/household/annualizedMoneyWeightedReturn": 0.1
+          }
+        }
+      ]
     }
   ]
 }
