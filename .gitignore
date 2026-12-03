@@ -112,3 +112,4 @@ __pycache__/
 !/examples/benchmarks/taxcalc/workplace-payouts-observed.json
 !/examples/workplace-roth-payouts.json
 !/examples/inherited-roth-receipt.json
+!/examples/benchmarks/actual/funding-window-observed.json

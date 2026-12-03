@@ -68,3 +68,24 @@ The operation accepts imported ordinary checking transactions, including reviewe
 Run `python3 examples/reimbursement-claims.py ./planfi` for both settlements, the dated Invest selection and the original receipt replay.
 
 To compare a grocery cap with purchases and refunds while tracking cash separately, [review a monthly category spending target](operations.md#compare-monthly-spending-with-a-category-target).
+
+## When can I move money from checking to my brokerage?
+
+Rent of $1,100 comes out of checking on January 5. Checking starts the month with $1,200, savings holds $1,300, and you want to keep at least $100 in checking. Across both accounts, your policy keeps $1,000 unassigned and allows you to invest half of anything above it. After rent the household has $1,400, giving a $200 household limit.
+
+| Timing of the savings transfer | Checking low through January 31 | Brokerage transfer available January 1 | First feasible target date |
+| --- | ---: | ---: | --- |
+| $600 reaches checking January 4 | $700 | $200 | January 1 for $200 |
+| $600 reaches checking January 7 | $100 | $0 | January 7 for $200 |
+| $125 reaches checking January 4 | $225 | $125 | January 1 for $125 |
+| $600 reaches checking January 7, then $550 goes back to savings January 20 | $100 | $0 | No date through January 31 for $200 |
+
+Transfer dates in the last column are alternatives for **one** proposed brokerage deposit. A date qualifies only when every remaining day through the stated horizon still respects the constraints. In the last row checking temporarily reaches $700 on January 7, but would fall to $150 after the later return. A $200 brokerage transfer would breach the $100 checking floor. The household share applies once. When checking has $125 available the household can use all $125 under its $200 limit.
+
+Run the example with a source build that exposes `fundingSource` in `ops schema investable-surplus`. It creates a temporary household, compares the four schedules and checks the saved records afterward. The quote uses end-of-day balances. Check your bank's posting order and holds if an intraday overdraft is possible.
+
+```sh
+python3 examples/brokerage-funding-window.py ./planfi
+```
+
+[Funding source fields and quote results](operations.md#investable-surplus-funding-source)

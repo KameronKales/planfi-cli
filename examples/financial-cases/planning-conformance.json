@@ -15225,6 +15225,579 @@
           }
         }
       ]
+    },
+    {
+      "id": "source-account-investment-window",
+      "kind": "household_policy",
+      "edition": "January 2026 USD household instruction and native Actual Budget 26.12.0 ledger.",
+      "scope": "One optional transfer from checking to an existing U.S. taxable brokerage after the selected day’s postings, protecting each remaining daily close through the inclusive end date.",
+      "authority": [
+        "Household instructions: retain $1,000 of unallocated combined operating cash and $100 in checking. Invest at most half the free household cash. The illustrative brokerage transfer is never posted.",
+        "Actual Budget 26.12.0, native date schedules and account balances. Input ledger and observed closes in examples/benchmarks/actual/funding-window.cjs and funding-window-observed.json. https://actualbudget.org/docs/experimental/balance-forecast-report/"
+      ],
+      "assumptions": "Open with $1,200 checking and $1,300 savings. Pay $1,100 January 5 rent from checking. Move $600 from savings to checking on the stated date. Unchanged daily balances between these events; no credit or borrowing.",
+      "units": "USD cents. Compute the elected household share in basis points and round toward zero once.",
+      "derivation": "Rent leaves $1,400 combined. The $1,000 floor leaves $400, of which 50% is $200. With an early transfer the lowest remaining checking close is $700, yielding $600 source capacity. With a late transfer checking falls to $100 exactly before re-funding, so a $200 one-time transfer has to wait until January 7. A cash transfer creates neither household income nor expense.",
+      "command": [
+        "ops",
+        "investable-surplus"
+      ],
+      "input": {
+        "date": "2026-01-01",
+        "throughDate": "2026-01-31",
+        "reserveFloor": {
+          "currency": "USD",
+          "amount": "1000.00"
+        },
+        "shareBps": 5000,
+        "accountId": "broker",
+        "fundingSource": {
+          "accountId": "checking",
+          "accounts": [
+            {
+              "id": "checking",
+              "openingCash": {
+                "date": "2026-01-01",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "1200.00"
+                }
+              },
+              "reserveFloor": {
+                "currency": "USD",
+                "amount": "100.00"
+              },
+              "entries": [
+                {
+                  "id": "rent-bill",
+                  "name": "Rent",
+                  "kind": "expense",
+                  "frequency": "once",
+                  "startDate": "2026-01-05",
+                  "category": "rent",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "savings",
+              "openingCash": {
+                "date": "2026-01-01",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "1300.00"
+                }
+              },
+              "reserveFloor": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "entries": []
+            }
+          ],
+          "transfers": [
+            {
+              "id": "to-checking",
+              "date": "2026-01-04",
+              "from": "savings",
+              "to": "checking",
+              "amount": {
+                "currency": "USD",
+                "amount": "600.00"
+              }
+            }
+          ],
+          "targetTransfer": {
+            "currency": "USD",
+            "amount": "200.00"
+          }
+        }
+      },
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "2500.00"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "rent-bill",
+              "name": "Rent",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-01-05",
+              "category": "rent",
+              "amount": {
+                "currency": "USD",
+                "amount": "1100.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "broker",
+              "name": "Joint brokerage",
+              "owners": [
+                "alex",
+                "sam"
+              ],
+              "institution": "Example Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "fund-before-rent",
+          "changes": {},
+          "expected": {
+            "/limitingDate": "2026-01-05",
+            "/proposedTransfer/amount": "200.00",
+            "/fundingSource/accountId": "checking",
+            "/fundingSource/limitingDate": "2026-01-05",
+            "/fundingSource/closingCash/amount": "700.00",
+            "/fundingSource/available/amount": "600.00",
+            "/fundingSource/householdShare/amount": "200.00",
+            "/fundingSource/limitingConstraint": "household",
+            "/fundingSource/target/status": "feasible",
+            "/fundingSource/target/earliestDate": "2026-01-01",
+            "/fundingSource/target/householdLimitingDate": "2026-01-05",
+            "/fundingSource/target/sourceLimitingDate": "2026-01-05",
+            "/fundingSource/target/capacity/amount": "200.00",
+            "/fundingSource/target/limitingConstraint": "household"
+          }
+        },
+        {
+          "id": "fund-after-rent",
+          "changes": {
+            "/fundingSource/transfers/0/date": "2026-01-07"
+          },
+          "expected": {
+            "/limitingDate": "2026-01-05",
+            "/proposedTransfer/amount": "0.00",
+            "/fundingSource/accountId": "checking",
+            "/fundingSource/limitingDate": "2026-01-05",
+            "/fundingSource/closingCash/amount": "100.00",
+            "/fundingSource/available/amount": "0.00",
+            "/fundingSource/householdShare/amount": "200.00",
+            "/fundingSource/limitingConstraint": "source",
+            "/fundingSource/target/status": "feasible",
+            "/fundingSource/target/earliestDate": "2026-01-07",
+            "/fundingSource/target/householdLimitingDate": "2026-01-07",
+            "/fundingSource/target/sourceLimitingDate": "2026-01-07",
+            "/fundingSource/target/capacity/amount": "200.00",
+            "/fundingSource/target/limitingConstraint": "household"
+          }
+        },
+        {
+          "id": "fund-on-rent-day",
+          "changes": {
+            "/fundingSource/transfers/0/date": "2026-01-05"
+          },
+          "expected": {
+            "/limitingDate": "2026-01-05",
+            "/proposedTransfer/amount": "200.00",
+            "/fundingSource/accountId": "checking",
+            "/fundingSource/limitingDate": "2026-01-05",
+            "/fundingSource/closingCash/amount": "700.00",
+            "/fundingSource/available/amount": "600.00",
+            "/fundingSource/householdShare/amount": "200.00",
+            "/fundingSource/limitingConstraint": "household",
+            "/fundingSource/target/status": "feasible",
+            "/fundingSource/target/earliestDate": "2026-01-01"
+          }
+        },
+        {
+          "id": "equal-independent-limits",
+          "changes": {
+            "/fundingSource/accounts/0/reserveFloor": {
+              "currency": "USD",
+              "amount": "500.00"
+            }
+          },
+          "expected": {
+            "/limitingDate": "2026-01-05",
+            "/proposedTransfer/amount": "200.00",
+            "/fundingSource/accountId": "checking",
+            "/fundingSource/limitingDate": "2026-01-05",
+            "/fundingSource/closingCash/amount": "700.00",
+            "/fundingSource/available/amount": "200.00",
+            "/fundingSource/householdShare/amount": "200.00",
+            "/fundingSource/limitingConstraint": "both",
+            "/fundingSource/target/status": "feasible",
+            "/fundingSource/target/earliestDate": "2026-01-01",
+            "/fundingSource/target/householdLimitingDate": "2026-01-05",
+            "/fundingSource/target/sourceLimitingDate": "2026-01-05",
+            "/fundingSource/target/capacity/amount": "200.00",
+            "/fundingSource/target/limitingConstraint": "both"
+          }
+        },
+        {
+          "id": "source-one-cent-short",
+          "changes": {
+            "/fundingSource/accounts/0/reserveFloor": {
+              "currency": "USD",
+              "amount": "500.01"
+            }
+          },
+          "expected": {
+            "/limitingDate": "2026-01-05",
+            "/proposedTransfer/amount": "199.99",
+            "/fundingSource/accountId": "checking",
+            "/fundingSource/limitingDate": "2026-01-05",
+            "/fundingSource/closingCash/amount": "700.00",
+            "/fundingSource/available/amount": "199.99",
+            "/fundingSource/householdShare/amount": "200.00",
+            "/fundingSource/limitingConstraint": "source",
+            "/fundingSource/target/status": "not_feasible"
+          }
+        },
+        {
+          "id": "household-share-one-cent-short",
+          "changes": {
+            "/reserveFloor": {
+              "currency": "USD",
+              "amount": "1000.01"
+            }
+          },
+          "expected": {
+            "/limitingDate": "2026-01-05",
+            "/proposedTransfer/amount": "199.99",
+            "/fundingSource/accountId": "checking",
+            "/fundingSource/limitingDate": "2026-01-05",
+            "/fundingSource/closingCash/amount": "700.00",
+            "/fundingSource/available/amount": "600.00",
+            "/fundingSource/householdShare/amount": "199.99",
+            "/fundingSource/limitingConstraint": "household",
+            "/fundingSource/target/status": "not_feasible"
+          }
+        },
+        {
+          "id": "one-share-only",
+          "changes": {
+            "/shareBps": 3333,
+            "/fundingSource/accounts/0/reserveFloor": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "/fundingSource/targetTransfer": {
+              "currency": "USD",
+              "amount": "133.32"
+            }
+          },
+          "expected": {
+            "/limitingDate": "2026-01-05",
+            "/proposedTransfer/amount": "133.32",
+            "/fundingSource/accountId": "checking",
+            "/fundingSource/limitingDate": "2026-01-05",
+            "/fundingSource/closingCash/amount": "700.00",
+            "/fundingSource/available/amount": "200.00",
+            "/fundingSource/householdShare/amount": "133.32",
+            "/fundingSource/limitingConstraint": "household",
+            "/fundingSource/target/status": "feasible",
+            "/fundingSource/target/earliestDate": "2026-01-01"
+          }
+        },
+        {
+          "id": "target-after-window",
+          "changes": {
+            "/fundingSource/transfers/0/date": "2026-01-31",
+            "/throughDate": "2026-01-30"
+          },
+          "expected": {
+            "/limitingDate": "2026-01-05",
+            "/proposedTransfer/amount": "0.00",
+            "/fundingSource/accountId": "checking",
+            "/fundingSource/limitingDate": "2026-01-05",
+            "/fundingSource/closingCash/amount": "100.00",
+            "/fundingSource/available/amount": "0.00",
+            "/fundingSource/householdShare/amount": "200.00",
+            "/fundingSource/limitingConstraint": "source",
+            "/fundingSource/target/status": "not_feasible"
+          }
+        },
+        {
+          "id": "target-on-last-day",
+          "changes": {
+            "/fundingSource/transfers/0/date": "2026-01-31"
+          },
+          "expected": {
+            "/limitingDate": "2026-01-05",
+            "/proposedTransfer/amount": "0.00",
+            "/fundingSource/accountId": "checking",
+            "/fundingSource/limitingDate": "2026-01-05",
+            "/fundingSource/closingCash/amount": "100.00",
+            "/fundingSource/available/amount": "0.00",
+            "/fundingSource/householdShare/amount": "200.00",
+            "/fundingSource/limitingConstraint": "source",
+            "/fundingSource/target/status": "feasible",
+            "/fundingSource/target/earliestDate": "2026-01-31",
+            "/fundingSource/target/householdLimitingDate": "2026-01-31",
+            "/fundingSource/target/sourceLimitingDate": "2026-01-31",
+            "/fundingSource/target/capacity/amount": "200.00",
+            "/fundingSource/target/limitingConstraint": "household"
+          }
+        },
+        {
+          "id": "one-day-window-before-rent",
+          "changes": {
+            "/throughDate": "2026-01-01"
+          },
+          "expected": {
+            "/limitingDate": "2026-01-01",
+            "/proposedTransfer/amount": "750.00",
+            "/fundingSource/accountId": "checking",
+            "/fundingSource/limitingDate": "2026-01-01",
+            "/fundingSource/closingCash/amount": "1200.00",
+            "/fundingSource/available/amount": "1100.00",
+            "/fundingSource/householdShare/amount": "750.00",
+            "/fundingSource/limitingConstraint": "household",
+            "/fundingSource/target/status": "feasible",
+            "/fundingSource/target/earliestDate": "2026-01-01",
+            "/fundingSource/target/householdLimitingDate": "2026-01-01",
+            "/fundingSource/target/sourceLimitingDate": "2026-01-01",
+            "/fundingSource/target/capacity/amount": "750.00",
+            "/fundingSource/target/limitingConstraint": "household"
+          }
+        }
+      ]
+    },
+    {
+      "id": "source-account-and-envelope-release",
+      "kind": "household_policy",
+      "edition": "January 2026 USD household instruction and native Actual Budget 26.12.0 ledger.",
+      "scope": "One optional transfer from checking to an existing U.S. taxable brokerage after the selected day’s postings, protecting each remaining daily close through the inclusive end date.",
+      "authority": [
+        "Household instructions: retain $1,000 of unallocated combined operating cash and $100 in checking. Invest at most half the free household cash. The illustrative brokerage transfer is never posted.",
+        "Actual Budget 26.12.0, native date schedules and account balances. Input ledger and observed closes in examples/benchmarks/actual/funding-window.cjs and funding-window-observed.json. https://actualbudget.org/docs/experimental/balance-forecast-report/"
+      ],
+      "assumptions": "As above with $250 already earmarked for the roof on January 1; the household releases the assignment on January 9. Internal bank transfer occurs January 7.",
+      "units": "USD cents. Compute the elected household share in basis points and round toward zero once.",
+      "derivation": "Until January 7 checking cannot fund even $0.01 safely. The roof restricts the household share to ($1,400 − $250 − $1,000)/2 = $75 until January 9. The $75 target first clears both limits January 7; $200 first clears January 9. Releasing an assignment moves no bank cash.",
+      "command": [
+        "ops",
+        "investable-surplus"
+      ],
+      "input": {
+        "date": "2026-01-01",
+        "throughDate": "2026-01-31",
+        "reserveFloor": {
+          "currency": "USD",
+          "amount": "1000.00"
+        },
+        "shareBps": 5000,
+        "accountId": "broker",
+        "fundingSource": {
+          "accountId": "checking",
+          "accounts": [
+            {
+              "id": "checking",
+              "openingCash": {
+                "date": "2026-01-01",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "1200.00"
+                }
+              },
+              "reserveFloor": {
+                "currency": "USD",
+                "amount": "100.00"
+              },
+              "entries": [
+                {
+                  "id": "rent-bill",
+                  "name": "Rent",
+                  "kind": "expense",
+                  "frequency": "once",
+                  "startDate": "2026-01-05",
+                  "category": "rent",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1100.00"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "savings",
+              "openingCash": {
+                "date": "2026-01-01",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "1300.00"
+                }
+              },
+              "reserveFloor": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "entries": []
+            }
+          ],
+          "transfers": [
+            {
+              "id": "to-checking",
+              "date": "2026-01-07",
+              "from": "savings",
+              "to": "checking",
+              "amount": {
+                "currency": "USD",
+                "amount": "600.00"
+              }
+            }
+          ],
+          "targetTransfer": {
+            "currency": "USD",
+            "amount": "200.00"
+          }
+        }
+      },
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "2500.00"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "rent-bill",
+              "name": "Rent",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-01-05",
+              "category": "rent",
+              "amount": {
+                "currency": "USD",
+                "amount": "1100.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "broker",
+              "name": "Joint brokerage",
+              "owners": [
+                "alex",
+                "sam"
+              ],
+              "institution": "Example Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "fund-roof",
+            "date": "2026-01-01",
+            "to": "roof",
+            "amount": {
+              "currency": "USD",
+              "amount": "250.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "release-roof",
+            "date": "2026-01-09",
+            "from": "roof",
+            "amount": {
+              "currency": "USD",
+              "amount": "250.00"
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "wait-for-earmark-release",
+          "changes": {},
+          "expected": {
+            "/limitingDate": "2026-01-05",
+            "/proposedTransfer/amount": "0.00",
+            "/fundingSource/accountId": "checking",
+            "/fundingSource/limitingDate": "2026-01-05",
+            "/fundingSource/closingCash/amount": "100.00",
+            "/fundingSource/available/amount": "0.00",
+            "/fundingSource/householdShare/amount": "75.00",
+            "/fundingSource/limitingConstraint": "source",
+            "/fundingSource/target/status": "feasible",
+            "/fundingSource/target/earliestDate": "2026-01-09",
+            "/categoryReserve/amount": "250.00",
+            "/fundingSource/target/householdLimitingDate": "2026-01-09",
+            "/fundingSource/target/sourceLimitingDate": "2026-01-09",
+            "/fundingSource/target/capacity/amount": "200.00",
+            "/fundingSource/target/limitingConstraint": "household"
+          }
+        },
+        {
+          "id": "wait-for-checking-transfer",
+          "changes": {
+            "/fundingSource/targetTransfer": {
+              "currency": "USD",
+              "amount": "75.00"
+            }
+          },
+          "expected": {
+            "/limitingDate": "2026-01-05",
+            "/proposedTransfer/amount": "0.00",
+            "/fundingSource/accountId": "checking",
+            "/fundingSource/limitingDate": "2026-01-05",
+            "/fundingSource/closingCash/amount": "100.00",
+            "/fundingSource/available/amount": "0.00",
+            "/fundingSource/householdShare/amount": "75.00",
+            "/fundingSource/limitingConstraint": "source",
+            "/fundingSource/target/status": "feasible",
+            "/fundingSource/target/earliestDate": "2026-01-07",
+            "/fundingSource/target/householdLimitingDate": "2026-01-07",
+            "/fundingSource/target/sourceLimitingDate": "2026-01-07",
+            "/fundingSource/target/capacity/amount": "75.00",
+            "/fundingSource/target/limitingConstraint": "household"
+          }
+        }
+      ]
     }
   ]
 }

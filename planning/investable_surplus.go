@@ -12,30 +12,32 @@ import (
 // InvestableSurplusRequest prices a single transfer after today's postings. The
 // reserve floor is additional to earmarked categories and issuer payment reserves.
 type InvestableSurplusRequest struct {
-	Date         string `json:"date"`
-	ThroughDate  string `json:"throughDate"`
-	AccountID    string `json:"accountId"`
-	ReserveFloor *USD   `json:"reserveFloor"`
-	ShareBps     *int   `json:"shareBps"`
+	Date          string                `json:"date"`
+	ThroughDate   string                `json:"throughDate"`
+	AccountID     string                `json:"accountId"`
+	ReserveFloor  *USD                  `json:"reserveFloor"`
+	ShareBps      *int                  `json:"shareBps"`
+	FundingSource *SurplusFundingSource `json:"fundingSource,omitempty"`
 }
 
 // InvestableSurplusResult identifies the first limiting day and its cash commitments.
 // ProposedTransfer rounds down to a whole cent to stay within the selected share.
 type InvestableSurplusResult struct {
-	Status             string `json:"status"`
-	Date               string `json:"date"`
-	ThroughDate        string `json:"throughDate"`
-	AccountID          string `json:"accountId"`
-	AccountName        string `json:"accountName"`
-	ShareBps           int    `json:"shareBps"`
-	ReserveFloor       USD    `json:"reserveFloor"`
-	LimitingDate       string `json:"limitingDate"`
-	HouseholdCash      USD    `json:"householdCash"`
-	CategoryReserve    USD    `json:"categoryReserve"`
-	CardPaymentReserve USD    `json:"cardPaymentReserve"`
-	UnreservedCash     USD    `json:"unreservedCash"`
-	Surplus            USD    `json:"surplus"`
-	ProposedTransfer   USD    `json:"proposedTransfer"`
+	Status             string               `json:"status"`
+	Date               string               `json:"date"`
+	ThroughDate        string               `json:"throughDate"`
+	AccountID          string               `json:"accountId"`
+	AccountName        string               `json:"accountName"`
+	ShareBps           int                  `json:"shareBps"`
+	ReserveFloor       USD                  `json:"reserveFloor"`
+	LimitingDate       string               `json:"limitingDate"`
+	HouseholdCash      USD                  `json:"householdCash"`
+	CategoryReserve    USD                  `json:"categoryReserve"`
+	CardPaymentReserve USD                  `json:"cardPaymentReserve"`
+	UnreservedCash     USD                  `json:"unreservedCash"`
+	Surplus            USD                  `json:"surplus"`
+	ProposedTransfer   USD                  `json:"proposedTransfer"`
+	FundingSource      *SurplusFundingQuote `json:"fundingSource,omitempty"`
 }
 
 // surplusDates also captures events invisible to the operating cash calendar.
@@ -110,7 +112,13 @@ func (h *Household) InvestableSurplus(ctx context.Context, q InvestableSurplusRe
 				return empty, contractjson.At("date", errors.New("choose a transfer date after all closed Budget months"))
 			}
 		}
-		window, err := calendarFor(ctx, p, p.Balance.Date[:7], q.ThroughDate[:7], USD{})
+		// The original household-only operation projects complete calendar months.
+		// With a source election, neither calendar needs days past the exact horizon.
+		cutoff := ""
+		if q.FundingSource != nil {
+			cutoff = q.ThroughDate
+		}
+		window, err := calendarThrough(ctx, p, p.Balance.Date[:7], q.ThroughDate[:7], USD{}, cutoff)
 		if err != nil {
 			return empty, err
 		}
@@ -119,49 +127,59 @@ func (h *Household) InvestableSurplus(ctx context.Context, q InvestableSurplusRe
 		if err != nil {
 			return empty, err
 		}
+		var coverage []surplusCashDay
+		var free USD
 		for _, day := range window.Days {
 			if day.Date < q.Date || day.Date > q.ThroughDate {
 				continue
 			}
-			if !dates[day.Date] && day.Reconciliation == nil && len(day.Postings) == 0 {
-				continue
-			}
-			if err = ctx.Err(); err != nil {
+			if err := ctx.Err(); err != nil {
 				return empty, err
 			}
-			report, err := envelopeReportFromCalendar(p, day.Date, window)
-			if err != nil {
-				return empty, err
+			if dates[day.Date] || day.Reconciliation != nil || len(day.Postings) > 0 {
+				report, err := envelopeReportFromCalendar(p, day.Date, window)
+				if err != nil {
+					return empty, err
+				}
+				free, err = unreservedEnvelopeCash(report)
+				if err != nil {
+					return empty, err
+				}
+				if result.LimitingDate == "" || free.cents < result.UnreservedCash.cents {
+					result.LimitingDate = day.Date
+					result.HouseholdCash = report.Cash
+					afterCard, err := moneyDifference(report.Cash, report.CardPaymentReserve)
+					if err != nil {
+						return empty, err
+					}
+					result.CategoryReserve, err = moneyDifference(afterCard, free)
+					if err != nil {
+						return empty, err
+					}
+					result.CardPaymentReserve = report.CardPaymentReserve
+					result.UnreservedCash = free
+				}
 			}
-			free, err := unreservedEnvelopeCash(report)
-			if err != nil {
-				return empty, err
+			if q.FundingSource != nil {
+				closing, ok := day.Closing.Value()
+				if !ok {
+					return empty, contractjson.At("throughDate", errors.New("the saved household needs covered operating cash on every requested date, including "+day.Date))
+				}
+				coverage = append(coverage, surplusCashDay{day.Date, closing, free})
 			}
-			if result.LimitingDate != "" && result.UnreservedCash.Cents() <= free.Cents() {
-				continue
-			}
-			result.LimitingDate = day.Date
-			result.HouseholdCash = report.Cash
-			afterCard, err := moneyDifference(report.Cash, report.CardPaymentReserve)
-			if err != nil {
-				return empty, err
-			}
-			result.CategoryReserve, err = moneyDifference(afterCard, free)
-			if err != nil {
-				return empty, err
-			}
-			result.CardPaymentReserve = report.CardPaymentReserve
-			result.UnreservedCash = free
 		}
 		if result.LimitingDate == "" {
 			return empty, contractjson.At("date", errors.New("no covered cash date in the selected period"))
 		}
-		if result.UnreservedCash.Cents() > q.ReserveFloor.Cents() {
-			cents := result.UnreservedCash.Cents() - q.ReserveFloor.Cents()
-			result.Surplus = USDFromCents(cents)
-			// Decompose before multiplying to avoid overflow for large household balances.
-			share := int64(*q.ShareBps)
-			result.ProposedTransfer = USDFromCents(cents/10000*share + cents%10000*share/10000)
+		result.Surplus = aboveFloor(result.UnreservedCash, result.ReserveFloor)
+		result.ProposedTransfer = surplusShare(result.Surplus, result.ShareBps)
+		if q.FundingSource != nil {
+			funding, err := quoteFundingSource(ctx, q, coverage)
+			if err != nil {
+				return empty, err
+			}
+			result.FundingSource = &funding
+			result.ProposedTransfer = USDFromCents(min(result.ProposedTransfer.cents, funding.Available.cents))
 		}
 		return result, nil
 	})

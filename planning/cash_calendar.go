@@ -132,6 +132,11 @@ func (h *Household) CashCalendar(ctx context.Context, period CashCalendarPeriod)
 }
 
 func calendarFor(ctx context.Context, p budget.Plan, month, throughMonth string, floor USD) (CashCalendar, error) {
+	return calendarThrough(ctx, p, month, throughMonth, floor, "")
+}
+
+// cutoff is an optional inclusive last posting date within the final month.
+func calendarThrough(ctx context.Context, p budget.Plan, month, throughMonth string, floor USD, cutoff string) (CashCalendar, error) {
 	if err := ctx.Err(); err != nil {
 		return CashCalendar{}, err
 	}
@@ -141,6 +146,13 @@ func calendarFor(ctx context.Context, p budget.Plan, month, throughMonth string,
 	window, err := budget.ProjectCalendarWindow(ctx, p, month, throughMonth)
 	if err != nil {
 		return CashCalendar{}, err
+	}
+	if cutoff != "" {
+		window.End, err = time.Parse(time.DateOnly, cutoff)
+		if err != nil {
+			return CashCalendar{}, err
+		}
+		window.Through = min(window.Through, cutoff)
 	}
 	out := CashCalendar{Month: month, ThroughMonth: window.End.Format("2006-01"), ReserveFloor: floor}
 	cash := USDFromCents(window.Opening)

@@ -69,7 +69,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.CategorySpendingPlanRequest, planning.CategorySpendingPlanReport]("category-spending-plan", "Compare a monthly target with posted net spending and its month-end funded balance.", "read"),
 	operation[planning.EnvelopeRequest, planning.EnvelopeReport]("category-envelopes", "Read household cash, unassigned cash and category balances as of a date.", "read"),
 	operation[planning.CategoryMove, planning.EnvelopeReport]("move-category-funds", "Assign available cash, release it or move it between categories without a bank posting.", "write"),
-	operation[planning.InvestableSurplusRequest, planning.InvestableSurplusResult]("investable-surplus", "Quote a share of unassigned cash above the household reserve through a chosen date for a named brokerage.", "read"),
+	operation[planning.InvestableSurplusRequest, planning.InvestableSurplusResult]("investable-surplus", "Quote a one-time transfer to a named brokerage through a chosen date, optionally capped by a funding account with the first feasible date for a target.", "read"),
 	operation[planning.RetirementSpendingBaselineRequest, planning.RetirementSpendingBaselineResult]("retirement-spending-baseline", "Estimate annual retirement spending from named categories and reconciled bank accounts across complete months.", "read"),
 	operation[planning.CategorySpendingRequest, planning.CategorySpendingReport]("category-spending", "Reconcile posted purchases, refunds and net spending by category for one month.", "read"),
 	operation[struct{}, []planning.BankTransfer]("bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
