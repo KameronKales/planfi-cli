@@ -105,7 +105,7 @@ func (h *Household) PostBrokerageDividend(ctx context.Context, q PostBrokerageDi
 
 func applyBrokerageDividend(current InvestmentAccountDetail, d BrokerageDividend) (InvestmentAccountDetail, error) {
 	a := current.Account
-	pos, err := brokeragePositions(a)
+	pos, err := brokeragePositions(a, false)
 	if err != nil {
 		return current, err
 	}
@@ -120,7 +120,7 @@ func applyBrokerageDividend(current InvestmentAccountDetail, d BrokerageDividend
 	if err != nil {
 		return current, err
 	}
-	a.Holdings[pos.cash].Value = cash
+	a.Holdings[pos.cash].setCashValue(cash)
 	if d.Reinvestment != nil {
 		current.Account = a
 		current, err = applyBrokerageTrade(current, d.purchase())

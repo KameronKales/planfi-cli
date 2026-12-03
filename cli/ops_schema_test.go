@@ -203,6 +203,13 @@ func TestOperationContracts(t *testing.T) {
 	dividend := object{"account": "trade-broker", "revision": 2, "dividend": payment}
 	run("post-brokerage-dividend", dividend)
 	run("post-brokerage-split", object{"account": "trade-broker", "revision": 3, "split": object{"id": "split", "date": "2026-02-05", "symbol": "DEMO", "newShares": 1, "oldShares": 2}})
+	run("post-brokerage-interest", object{"account": "trade-broker", "revision": 4, "interest": object{"id": "sweep", "date": "2026-02-06", "amount": usd}})
+	for _, invalidAmount := range []string{"0.00", "-1.00"} {
+		q := object{"account": "trade-broker", "revision": 5, "interest": object{"id": "invalid", "date": "2026-02-06", "amount": object{"currency": "USD", "amount": invalidAmount}}}
+		if err := contracts["post-brokerage-interest"].request.Validate(q); err == nil {
+			t.Fatal("schema accepted nonpositive interest", invalidAmount)
+		}
+	}
 	reinvestment := object{"shares": 0.25, "price": usd}
 	payment["reinvestment"] = reinvestment
 	if err := contracts["post-brokerage-dividend"].request.Validate(dividend); err != nil {

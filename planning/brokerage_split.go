@@ -104,7 +104,7 @@ func applyBrokerageSplit(current InvestmentAccountDetail, s BrokerageSplit) (Inv
 	if a.Kind != "brokerage" || current.HoldingsStatus != "reconciled" {
 		return current, errors.New("select a fully itemized taxable brokerage with a known balance")
 	}
-	if _, err := brokeragePositions(a); err != nil {
+	if _, err := brokeragePositions(a, false); err != nil {
 		return current, err
 	}
 	if s.Date < a.AsOf {

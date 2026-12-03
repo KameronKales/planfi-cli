@@ -62,6 +62,7 @@ type storedBrokerageSnapshot struct {
 	Account   *InvestmentAccount        `json:"account"`
 	Execution *BrokerageExecution       `json:"execution,omitempty"`
 	Dividend  *BrokerageDividendReceipt `json:"dividend,omitempty"`
+	Interest  *BrokerageInterestReceipt `json:"interest,omitempty"`
 	Split     *BrokerageSplitReceipt    `json:"split,omitempty"`
 }
 
@@ -90,16 +91,25 @@ func lastBrokerageActivity(history []InvestmentAccountDetail) *InvestmentAccount
 	return nil
 }
 
+// Keep an explicitly reported par basis on domestic cash at par through later
+// activity. An absent or ambiguous statement basis retains its original meaning.
+func (h *InvestmentHolding) setCashValue(value USD) {
+	if h.CostBasis != nil && settledUSD(*h) {
+		h.CostBasis = &value
+	}
+	h.Value = value
+}
+
 type trackedPositions struct {
 	cash int
 	lots map[string]int
 }
 
-func brokeragePositions(a InvestmentAccount) (trackedPositions, error) {
+func brokeragePositions(a InvestmentAccount, allowStatementLines bool) (trackedPositions, error) {
 	pos := trackedPositions{cash: -1, lots: map[string]int{}}
 	for i, h := range a.Holdings {
 		switch {
-		case h.AssetClass == "cash" && h.Lot == nil:
+		case h.AssetClass == "cash" && h.Lot == nil && (!allowStatementLines || settledUSD(h)):
 			if pos.cash >= 0 {
 				return pos, errors.New("itemize one settled USD cash line")
 			}
@@ -109,29 +119,34 @@ func brokeragePositions(a InvestmentAccount) (trackedPositions, error) {
 				return pos, fmt.Errorf("duplicate lot %q", h.Lot.ID)
 			}
 			pos.lots[h.Lot.ID] = i
+		case allowStatementLines:
+			continue
 		default:
 			return pos, errors.New("itemize settled cash and each US equity purchase lot; statement-only holdings cannot be traded")
 		}
 	}
 	if pos.cash < 0 {
+		if allowStatementLines {
+			return pos, errors.New("identify a settled USD cash line without a symbol; omit its basis or use its observed cash value")
+		}
 		return pos, errors.New("itemize one settled USD cash line, including a zero balance")
 	}
 	return pos, nil
 }
 
-func matchTradePositions(current, prior InvestmentAccount, matchCash bool) error {
+func matchTradePositions(current InvestmentAccount, prior InvestmentAccountDetail, matchCash bool) error {
 	if current.Kind != "brokerage" {
 		return errors.New("select a taxable brokerage")
 	}
-	a, err := brokeragePositions(current)
+	a, err := brokeragePositions(current, prior.Interest != nil)
 	if err != nil {
 		return err
 	}
-	b, err := brokeragePositions(prior)
+	b, err := brokeragePositions(prior.Account, prior.Interest != nil)
 	if err != nil {
 		return err
 	}
-	if matchCash && current.Holdings[a.cash].Value != prior.Holdings[b.cash].Value {
+	if matchCash && current.Holdings[a.cash].Value != prior.Account.Holdings[b.cash].Value {
 		return errors.New("statement cash differs from the executed balance")
 	}
 	if len(a.lots) != len(b.lots) {
@@ -142,7 +157,7 @@ func matchTradePositions(current, prior InvestmentAccount, matchCash bool) error
 		if !ok {
 			return fmt.Errorf("statement lot %q has no matching execution", id)
 		}
-		x, y := current.Holdings[i], prior.Holdings[j]
+		x, y := current.Holdings[i], prior.Account.Holdings[j]
 		if *x.Lot != *y.Lot || x.Symbol != y.Symbol || *x.CostBasis != *y.CostBasis {
 			return fmt.Errorf("statement shares, security, acquisition date or basis differ for lot %q", id)
 		}
@@ -180,7 +195,7 @@ func (t BrokerageTrade) validate() error {
 
 func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (InvestmentAccountDetail, error) {
 	a := current.Account
-	pos, err := brokeragePositions(a)
+	pos, err := brokeragePositions(a, false)
 	if err != nil {
 		return current, err
 	}
@@ -236,7 +251,7 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 	if cash.cents < 0 {
 		return current, errors.New("insufficient settled cash for purchase and commission")
 	}
-	a.Holdings[pos.cash].Value = cash
+	a.Holdings[pos.cash].setCashValue(cash)
 	a.Holdings = slices.DeleteFunc(a.Holdings, func(h InvestmentHolding) bool { return h.Lot != nil && h.Lot.Quantity() == (ShareQuantity{}) })
 	var total USD
 	for i := range a.Holdings {
@@ -260,7 +275,7 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 }
 
 func (d InvestmentAccountDetail) isBrokerageActivity() bool {
-	return d.Execution != nil || d.Dividend != nil || d.Split != nil
+	return d.Execution != nil || d.Dividend != nil || d.Split != nil || d.Interest != nil
 }
 
 // PostBrokerageTrade records an executed fill atomically. Identical IDs and
@@ -275,6 +290,7 @@ func (h *Household) PostBrokerageTrade(ctx context.Context, q PostBrokerageTrade
 type brokeragePosting struct {
 	trade    *BrokerageTrade
 	dividend *BrokerageDividend
+	interest *BrokerageInterest
 	split    *BrokerageSplit
 }
 
@@ -282,6 +298,8 @@ func (p brokeragePosting) terms() (field, id, date string, opensLot bool) {
 	switch {
 	case p.trade != nil:
 		return "trade", p.trade.ID, p.trade.Date, p.trade.Side == "buy"
+	case p.interest != nil:
+		return "interest", p.interest.ID, p.interest.Date, false
 	case p.dividend != nil:
 		return "dividend", p.dividend.ID, p.dividend.Date, p.dividend.Reinvestment != nil
 	default:
@@ -311,6 +329,10 @@ func (h *Household) postBrokerageActivity(ctx context.Context, account string, r
 				if p.dividend != nil && reflect.DeepEqual(d.Dividend.Dividend, *p.dividend) {
 					return d, nil
 				}
+			case d.Interest != nil && d.Interest.Interest.ID == id:
+				if p.interest != nil && d.Interest.Interest == *p.interest {
+					return d, nil
+				}
 			case d.Split != nil && d.Split.Split.ID == id:
 				if p.split != nil && d.Split.Split == *p.split {
 					return d, nil
@@ -331,7 +353,7 @@ func (h *Household) postBrokerageActivity(ctx context.Context, account string, r
 			if date < prior.Account.AsOf {
 				return current, contractjson.At(field, errors.New("activity date precedes latest execution"))
 			}
-			if err := matchTradePositions(current.Account, prior.Account, false); err != nil {
+			if err := matchTradePositions(current.Account, *prior, false); err != nil {
 				return current, err
 			}
 		}
@@ -350,6 +372,11 @@ func (h *Household) postBrokerageActivity(ctx context.Context, account string, r
 			d, err = applyBrokerageTrade(current, *p.trade)
 			if err != nil {
 				return d, contractjson.At("trade", err)
+			}
+		case p.interest != nil:
+			d, err = applyBrokerageInterest(current, *p.interest)
+			if err != nil {
+				return d, contractjson.At("interest", err)
 			}
 		case p.dividend != nil:
 			d, err = applyBrokerageDividend(current, *p.dividend)

@@ -1,0 +1,20 @@
+{
+  "interest": {
+    "cash": "1004.17",
+    "interest": "4.17",
+    "netExternalFlow": "0.00",
+    "gain": "4.17"
+  },
+  "owner-deposit": {
+    "cash": "1004.17",
+    "interest": "0.00",
+    "netExternalFlow": "4.17",
+    "gain": "0.00"
+  },
+  "both": {
+    "cash": "1024.17",
+    "interest": "4.17",
+    "netExternalFlow": "20.00",
+    "gain": "4.17"
+  }
+}

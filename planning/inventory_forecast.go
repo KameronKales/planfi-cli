@@ -291,6 +291,8 @@ func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, 
 			source.Kind = "trade-estimate"
 		} else if detail.Dividend != nil {
 			source.Kind = "dividend-estimate"
+		} else if detail.Interest != nil {
+			source.Kind = "interest-estimate"
 		} else if detail.Split != nil {
 			source.Kind = "split-estimate"
 		}

@@ -138,6 +138,7 @@ type PortfolioPerformanceRequest struct {
 type InvestmentPerformance struct {
 	Opening                       Balance  `json:"opening"`
 	Closing                       Balance  `json:"closing"`
+	RecordedInterestIncome        USD      `json:"recordedInterestIncome"`
 	RecordedDividendIncome        USD      `json:"recordedDividendIncome"`
 	NetExternalFlow               USD      `json:"netExternalFlow"`
 	InvestmentGain                Balance  `json:"investmentGain"`
@@ -196,7 +197,8 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 	return transaction(ctx, h.db.View, func(tx household.Reader) (PortfolioPerformanceResult, error) {
 		r := PortfolioPerformanceResult{From: q.From, Through: q.Through, Timing: "Statement closes; deposits and transfers at opening, external withdrawals at close. Includes recorded flows in (from, through]. Personal return is annualized on actual days divided by 365, with deposits paid in and withdrawals received.", Flows: []InvestmentFlow{}, Accounts: []AccountPerformance{}}
 		vals := valuationsByAccount{}
-		income := map[string]USD{}
+		dividends := map[string]USD{}
+		interest := map[string]USD{}
 		for i, id := range q.AccountIDs {
 			if _, seen := vals[id]; seen {
 				return r, atItem("accountIds", i, errors.New("duplicate account ID"))
@@ -210,11 +212,17 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 				if !d.isBrokerageActivity() && d.Account.AsOf != "" {
 					vals[id][d.Account.AsOf] = d.Account.Balance
 				}
-				if d.Dividend != nil && d.Account.AsOf > q.From && d.Account.AsOf <= q.Through {
-					income[id], err = addMoney(income[id], d.Dividend.Dividend.Amount)
-					if err != nil {
-						return r, err
-					}
+				if d.Account.AsOf <= q.From || d.Account.AsOf > q.Through {
+					continue
+				}
+				switch {
+				case d.Dividend != nil:
+					dividends[id], err = addMoney(dividends[id], d.Dividend.Dividend.Amount)
+				case d.Interest != nil:
+					interest[id], err = addMoney(interest[id], d.Interest.Interest.Amount)
+				}
+				if err != nil {
+					return r, err
 				}
 			}
 		}
@@ -247,8 +255,13 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 			if err != nil {
 				return r, err
 			}
-			item.RecordedDividendIncome = income[id]
-			r.Household.RecordedDividendIncome, err = addMoney(r.Household.RecordedDividendIncome, income[id])
+			item.RecordedInterestIncome = interest[id]
+			r.Household.RecordedInterestIncome, err = addMoney(r.Household.RecordedInterestIncome, item.RecordedInterestIncome)
+			if err != nil {
+				return r, err
+			}
+			item.RecordedDividendIncome = dividends[id]
+			r.Household.RecordedDividendIncome, err = addMoney(r.Household.RecordedDividendIncome, item.RecordedDividendIncome)
 			if err != nil {
 				return r, err
 			}

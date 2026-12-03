@@ -394,3 +394,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert result["reserve"]["breaches"][0]["from"] == dates[0]
         assert result["days"][-1]["closing"]["value"] == usd("247.75")
     print("PASS Actual Budget 26.12.0: last-day settlement dates under exact, previous and following weekday instructions")
+
+    sweep = runpy.run_path(str(examples / "run-brokerage-interest.py"))["exercise"](binary, directory)
+    assert sweep == json.loads((here / "gnucash/interest-observed.json").read_text())
+    print("PASS GnuCash 5.10: actual brokerage sweep interest versus an equal contribution, and combined sources")
