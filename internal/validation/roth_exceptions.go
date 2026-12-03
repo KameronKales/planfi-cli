@@ -63,6 +63,10 @@ func validateRothExceptions(pool map[string]any, where string, firstYear int, ro
 			limit := 5000.
 			if code == "22" {
 				limit = 10500
+				if global, known := eventPrior["22"]; known && global != prior {
+					return invalid(path+".priorEventDistributions", "supply the owner’s total prior domestic-abuse distributions across plans consistently")
+				}
+				eventPrior["22"] = prior
 			}
 			p, existing := eventPrior[key]
 			if prior > limit || existing && (p != prior || eventDates[key] != date) {
@@ -74,6 +78,9 @@ func validateRothExceptions(pool map[string]any, where string, firstYear int, ro
 			home = true
 		}
 		key := fmt.Sprintf("%d/%d/%s/%s", year, month, code, id)
+		if code == "22" {
+			key = fmt.Sprintf("%d/%d/%s", year, month, code)
+		}
 		if seen[key] {
 			return invalid(path, "combine this owner's expenses for the same code, event and month into one election")
 		}

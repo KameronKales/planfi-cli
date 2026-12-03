@@ -140,11 +140,12 @@ def check_earnings_test_tax(group):
         print(f"PASS earnings test: {field} {actual}")
 
 
-def check_roth_earnings_tax(group):
+def check_roth_earnings_tax(group, exceptions=False):
     """Verify the filing-unit cost of the independently determined Roth earnings."""
-    cases = [c for c in group["cases"] if c["id"] in ("early-earnings", "pension-and-earnings")]
+    cases = group["cases"] if exceptions else [c for c in group["cases"] if c["id"] in ("early-earnings", "pension-and-earnings")]
     for case in cases:
-        pension = float(case["changes"]["/plan/householdRmd/otherOrdinaryIncome/amount"])
+        pension = float(case["changes"].get("/plan/householdRmd/otherOrdinaryIncome/amount",
+                                            group["input"]["plan"]["householdRmd"]["otherOrdinaryIncome"]["amount"]))
         prefix = "/1/rmd/orderedDraws/0/rothTaxation/"
         expected = case["expected"]
         earnings = float(expected[prefix + "taxableEarnings/amount"])
@@ -197,6 +198,7 @@ def main():
     check_dated_brokerage_rebalance(groups["dated-brokerage-rebalance"])
     check_household_ss(groups["household-taxable-social-security"])
     check_roth_earnings_tax(groups["early-roth-contributions"])
+    check_roth_earnings_tax(groups["roth-ira-exception-amounts"], exceptions=True)
     check_earnings_test_tax(groups["retirement-earnings-test"])
     check_rmd_bracket(groups["rmd"])
     check_senior_units(groups["senior-distribution-tax"])

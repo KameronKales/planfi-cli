@@ -89,7 +89,7 @@ func (p *rothPool) eligibleExceptions(year, month int, account string, balance f
 		case "19":
 			limit = min(limit, 5000-p.eventUsed[e.eventKey()])
 		case "22":
-			limit = min(limit, 10500-p.eventUsed[e.eventKey()], math.Floor(balance*100/2+1e-7)/100)
+			limit = min(limit, min(10500, math.Floor(balance*100/2+1e-7)/100)-p.eventUsed[e.eventKey()])
 		case "23":
 			limit = min(limit, 1000, balance-1000)
 		}
