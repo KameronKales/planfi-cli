@@ -55,6 +55,7 @@ func TestLenderLoanLifecycle(t *testing.T) {
 				t.Fatal(err)
 			}
 			first := readMerchantExample[planning.BankStatementRequest](t, "merchant-first")
+			first.Statement = strings.Replace(first.Statement, "<TRNTYPE>DEBIT</TRNTYPE>", "<TRNTYPE>PAYMENT</TRNTYPE>", 1)
 			first.Statement = strings.Replace(first.Statement, "-32.00", "-110.00", 1)
 			first.Allocations["MARKET01"] = []planning.PostingAllocation{{Category: "old-interest", Amount: money(1000)}, {Category: "old-principal", Amount: money(10000)}}
 			if _, err = h.ImportBankStatement(ctx, first); err != nil {

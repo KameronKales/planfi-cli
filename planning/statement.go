@@ -173,7 +173,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			if err != nil {
 				return report, nil, fmt.Errorf("FITID %q: %w", r.id, err)
 			}
-			if selectedTransfer || r.kind == "XFER" || r.kind == "PAYMENT" || (p.Cents > 0 && selectedSchedule && q.Matches[r.id] != "separate") {
+			if selectedTransfer || r.kind == "XFER" || statement.creditCard && r.kind == "PAYMENT" || (p.Cents > 0 && selectedSchedule && q.Matches[r.id] != "separate") {
 				return report, nil, fmt.Errorf("FITID %q: select a spending allocation or transfer/income match", r.id)
 			}
 			row.Allocations = allocations
@@ -239,7 +239,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		if !selectedTransfer {
 			row.TransferCandidates = pendingBankTransfers(transfers, p)
 		}
-		if selectedTransfer || r.kind == "XFER" || r.kind == "PAYMENT" {
+		if selectedTransfer || r.kind == "XFER" || statement.creditCard && r.kind == "PAYMENT" {
 			row.Reason = reviewTransferLeg(selection, selectedSchedule, p, transfers[selection.ID])
 			if card, known := accountKinds[selection.Counterparty]; known && row.Reason == "" && ((p.CreditCard || card) != selection.CardPayment || p.CreditCard && card) {
 				row.Reason = "a card payment must link one deposit account and one credit card"
