@@ -207,6 +207,23 @@ with tempfile.TemporaryDirectory() as directory:
     print("PASS GnuCash 5.10: executed specific-lot sale with and without commission")
 
     earnings = json.loads((examples / "social-security-earnings.json").read_text())
+    for observation in json.loads((here / "retiregolden/roth-basis-observed.json").read_text()):
+        request = json.loads((examples / "early-roth-spending.json").read_text())
+        plan = request["plan"]
+        age = observation["age"]
+        plan.update(age=age, retirementAge=age)
+        plan["householdRmd"]["accounts"][0]["birthYear"] = 2026 - age
+        plan["householdRmd"]["withdrawalOrder"][0]["ownerBirthDate"] = f"{2026-age}-01-01"
+        net = observation["gross"] - observation["additional"]
+        plan["desiredAnnualSpend"] = usd(f"{net*12:.2f}")
+        row = run("forecast", request)[1]
+        draw = row["rmd"]["orderedDraws"][0]
+        assert draw["gross"] == usd(f"{observation['gross']:.2f}")
+        for key, peer in [("regularContributions","regular"), ("taxableEarnings","taxable"),
+                          ("additionalTax","additional"), ("remainingOwnerBasis","remaining")]:
+            assert draw["rothTaxation"][key] == usd(f"{observation[peer]:.2f}")
+    print("PASS RetireGolden 2e0955c: six regular Roth contribution and earnings distributions")
+
     for observation in json.loads((here / "retiregolden/earnings-observed.json").read_text()):
         wages = usd(f'{observation["wages"]:.2f}')
         earnings["plan"]["earners"][0]["annualSalary"] = wages

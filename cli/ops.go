@@ -28,6 +28,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   example [NAME]    Print a forecast request. Defaults to monthly-saving.
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   forecast          Project a supplied plan, without a household database.
+                    For early Roth IRA spending, supply householdRmd.rothContributionBasis and withdrawalOrder.
                     For a younger sole spouse, supply beneficiary on each householdRmd.accounts entry.
                     For 2026 federal Marketplace premiums, supply householdRmd.marketplaceCoverage and incomeTaxFunding.
                     For a worker receiving Social Security in 2026, supply householdRmd.retirementEarningsTest and incomeTaxFunding.socialSecurityTax.

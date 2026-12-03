@@ -15,6 +15,7 @@ type orderedSource struct {
 type orderedDraw struct {
 	orderedSource
 	gross, tax, net float64
+	rothTaxation    *rothDrawTax
 }
 
 func orderedSources(cfg value) []orderedSource {
@@ -63,7 +64,7 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateNetWorth(args ..
 	panic(failure{"householdRmd.withdrawalOrder: monthly cash and account funding did not reconcile"})
 }
 
-func (r *iraMonth) drawOrdered(need float64, order []orderedSource, accounts []iraAccount, tax func(float64) float64, distributed, cumulativeTax *float64, baseTax float64, month int) {
+func (r *iraMonth) drawOrdered(need float64, order []orderedSource, accounts []iraAccount, pools map[string]*rothPool, tax func(float64) float64, distributed, cumulativeTax *float64, baseTax float64, month int) {
 	for _, source := range order {
 		draw := orderedDraw{orderedSource: source}
 		balance := 0.
@@ -75,18 +76,47 @@ func (r *iraMonth) drawOrdered(need float64, order []orderedSource, accounts []i
 		available := int(math.Floor(balance*100 + 1e-6))
 		// Tax is measured against this filing unit's already-priced income and
 		// distributions, including conversions and benefits in the same month.
-		price := func(cents int) (gross, taxDue, net float64) {
+		pool := pools[source.owner]
+		elected := source.kind != "traditional" && pool != nil
+		price := func(cents int) (gross, ordinary, net float64, roth rothDrawTax) {
 			gross = float64(cents) / 100
+			taxable := 0.
 			if source.kind == "traditional" {
-				taxDue = quotedCents(quotedCents(tax(*distributed+gross)-baseTax) - *cumulativeTax)
+				taxable = gross
 			}
-			return gross, taxDue, quotedCents(gross - taxDue)
+			if elected {
+				roth = pool.split(gross, r.calendarYear, month)
+				taxable = roth.taxable
+			}
+			if taxable > 0 {
+				ordinary = quotedCents(quotedCents(tax(*distributed+taxable)-baseTax) - *cumulativeTax)
+			}
+			roth.ordinary = ordinary
+			return gross, ordinary, quotedCents(gross - ordinary - roth.additional), roth
 		}
-		cents := sort.Search(available, func(cents int) bool {
-			_, _, net := price(cents)
-			return net >= need
-		})
-		draw.gross, draw.tax, draw.net = price(cents)
+		netCents := func(cents int) int {
+			_, _, net, _ := price(cents)
+			return int(math.Round(net * 100))
+		}
+		target := int(math.Round(need * 100))
+		var cents int
+		if elected {
+			cents = grossForRothSpending(target, available, netCents)
+		} else {
+			cents = sort.Search(available, func(c int) bool { return netCents(c) >= target })
+		}
+		var details rothDrawTax
+		draw.gross, draw.tax, draw.net, details = price(cents)
+		if elected {
+			draw.kind = "rothIRA"
+			draw.rothTaxation = &details
+			pool.remaining = details.remaining
+			pool.earlyEarnings, pool.penaltyYear = details.earlyEarnings, r.calendarYear
+			*distributed = quotedCents(*distributed + details.taxable)
+			*cumulativeTax = quotedCents(*cumulativeTax + details.ordinary)
+			draw.tax = quotedCents(details.ordinary + details.additional)
+			r.tax = quotedCents(r.tax + draw.tax)
+		}
 		need = quotedCents(max(0, need-draw.net))
 		r.orderedNet = quotedCents(r.orderedNet + draw.net)
 		if source.kind == "traditional" {
@@ -122,12 +152,23 @@ func (r iraMonth) writeOrderedForecast(row *object, period []iraMonth) {
 	details := arrayOf()
 	for i, source := range r.ordered {
 		var gross, due, net float64
+		var regular, taxable, ordinary, additional float64
 		for _, month := range period {
 			gross += month.ordered[i].gross
 			due += month.ordered[i].tax
 			net += month.ordered[i].net
+			if roth := month.ordered[i].rothTaxation; roth != nil {
+				regular += roth.regular
+				taxable += roth.taxable
+				ordinary += roth.ordinary
+				additional += roth.additional
+			}
 		}
-		details.items = append(details.items, objectOf(entry{"accountId", source.id}, entry{"ownerId", source.owner}, entry{"kind", source.kind}, entry{"gross", quotedCents(gross)}, entry{"federalTax", quotedCents(due)}, entry{"net", quotedCents(net)}))
+		item := objectOf(entry{"accountId", source.id}, entry{"ownerId", source.owner}, entry{"kind", source.kind}, entry{"gross", quotedCents(gross)}, entry{"federalTax", quotedCents(due)}, entry{"net", quotedCents(net)})
+		if roth := source.rothTaxation; roth != nil {
+			set(item, "rothTaxation", objectOf(entry{"regularContributions", quotedCents(regular)}, entry{"taxableEarnings", quotedCents(taxable)}, entry{"ordinaryTax", quotedCents(ordinary)}, entry{"additionalTax", quotedCents(additional)}, entry{"remainingOwnerBasis", roth.remaining}))
+		}
+		details.items = append(details.items, item)
 	}
 	set(row, "rmdOrderedDraws", details)
 }

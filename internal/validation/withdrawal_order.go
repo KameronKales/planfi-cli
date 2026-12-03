@@ -3,11 +3,20 @@ package validation
 import (
 	"fmt"
 	"time"
+
+	"github.com/KameronKales/planfi-cli/internal/retirement"
 )
 
 func validateWithdrawalOrder(rmd map[string]any, path string, traditional, roth map[string]string, ownerBirth map[string]float64) error {
+	basisOwners, err := earlyRothOwners(rmd, path, roth)
+	if err != nil {
+		return err
+	}
 	raw, ok := rmd["withdrawalOrder"].([]any)
 	if !ok {
+		if len(basisOwners) != 0 {
+			return invalid(path+".withdrawalOrder", "select a named Roth IRA for each regular contribution basis election")
+		}
 		return nil
 	}
 	field := path + ".withdrawalOrder"
@@ -46,12 +55,13 @@ func validateWithdrawalOrder(rmd map[string]any, path string, traditional, roth 
 			return invalid(p+".ownerBirthDate", "supply the owner's consistent ISO birth date matching their traditional IRA records")
 		}
 		births[owner] = date
-		if birth.AddDate(59, 6, 0).After(opening) {
+		tracksRothBasis := isRoth && basisOwners[owner]
+		if !tracksRothBasis && retirement.Age59AndHalf(birth).After(opening) {
 			return invalid(p+".ownerBirthDate", "named withdrawals require age 59½ by the forecast opening on %s", opening.Format("2006-01-02"))
 		}
 		first, hasFirst := source["firstRothContributionYear"].(float64)
 		switch {
-		case isRoth && (!hasFirst || int(first)+5 > firstYear || int(first) < birth.Year()):
+		case isRoth && (!hasFirst || (!tracksRothBasis && int(first)+5 > firstYear) || int(first) > firstYear || int(first) < birth.Year()):
 			return invalid(p+".firstRothContributionYear", "enter the owner's first Roth contribution tax year and complete the five-tax-year holding period by forecast opening")
 		case !isRoth && hasFirst:
 			return invalid(p+".firstRothContributionYear", "enter this field only for a qualified Roth source")
@@ -62,5 +72,32 @@ func validateWithdrawalOrder(rmd map[string]any, path string, traditional, roth 
 			rothYears[owner] = int(first)
 		}
 	}
+	for owner := range basisOwners {
+		if _, ok := rothYears[owner]; !ok {
+			return invalid(path+".withdrawalOrder", "select a Roth IRA for the elected owner %s", owner)
+		}
+	}
 	return nil
+}
+
+// The basis belongs to the owner, even when a withdrawal comes from a different IRA.
+func earlyRothOwners(rmd map[string]any, path string, roth map[string]string) (map[string]bool, error) {
+	owners := make(map[string]bool)
+	pools, _ := rmd["rothContributionBasis"].([]any)
+	for i, raw := range pools {
+		pool := raw.(map[string]any)
+		owner := pool["ownerId"].(string)
+		if owner == "" || owners[owner] {
+			return nil, invalid(fmt.Sprintf("%s.rothContributionBasis[%d].ownerId", path, i), "enter complete regular contribution basis once per distinct owner")
+		}
+		owners[owner] = true
+	}
+	conversions, _ := rmd["conversions"].([]any)
+	for i, raw := range conversions {
+		id, _ := raw.(map[string]any)["destinationId"].(string)
+		if owners[roth[id]] {
+			return nil, invalid(fmt.Sprintf("%s.conversions[%d].destinationId", path, i), "a conversion adds a separate Roth basis layer; remove the regular-contributions-only election for this owner")
+		}
+	}
+	return owners, nil
 }

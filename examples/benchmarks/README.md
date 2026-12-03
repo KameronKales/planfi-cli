@@ -83,3 +83,7 @@ The term-loan controls use GnuCash 5.10 checking, liability and interest account
 ### Cash dividends and reinvestment
 
 Run `/usr/bin/python3 examples/benchmarks/gnucash/dividends.py` with the GnuCash 5.10 Python bindings to regenerate `gnucash/dividend-observed.json`. Its two balanced books buy ten $50 shares with $1,000 opening cash, then post $50 dividend income. One book keeps the payment in cash. The other buys one additional share. The verifier compares settled cash, shares, basis, ending value and income against PlanFi's reconciled statement and performance report for each book. [GnuCash investment guide](https://www.gnucash.org/docs/v5/C/gnucash-guide/invest-dividends1.html)
+
+### Spend regular Roth contributions before age 59½
+
+RetireGolden at `2e0955c0ec77d6df743cd5262bd1e23251f36308` split draws of $9,000, $10,000 and $11,000 against $10,000 regular contribution basis for owners aged 50 and 60. At age 50 only the $11,000 case produces $1,000 of taxable earnings and $100 additional tax. Its age-60 proxy does not affect the two tested ages. Reproduce the recording by bundling the pinned `packages/engine/src/strategies/rothBasis.ts` using esbuild with `--platform=node --format=esm --outfile=/tmp/retiregolden-roth.mjs`, then running `RETIREGOLDEN_ROTH=/tmp/retiregolden-roth.mjs node examples/benchmarks/retiregolden/roth-basis.mjs`. [Peer source](https://github.com/RetireGolden/RetireGolden/blob/2e0955c0ec77d6df743cd5262bd1e23251f36308/packages/engine/src/strategies/rothBasis.ts)
