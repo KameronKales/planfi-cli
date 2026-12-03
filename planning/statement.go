@@ -105,6 +105,9 @@ func (h *Household) ImportBankStatement(ctx context.Context, q BankStatementRequ
 }
 func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRequest) (BankStatementResult, []budget.BankPosting, error) {
 	report := BankStatementResult{Destination: q.Destination, Ready: true}
+	if err := checkNativeDestination(tx, q.Destination); err != nil {
+		return report, nil, err
+	}
 	statement, err := q.parse()
 	if err != nil {
 		return report, nil, err

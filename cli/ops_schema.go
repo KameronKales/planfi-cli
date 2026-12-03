@@ -38,6 +38,10 @@ func operation[I, O any](name, description, access string) operationDefinition {
 // The catalog contains the JSON document operations. Catalog (also list), schema, example
 // and examples take command-line arguments and never consume an input document.
 var operationDefinitions = []operationDefinition{
+	operation[planning.ReportingCurrency, planning.ReportingCurrency]("set-reporting-currency", "Set the currency in which the household sees its budget and net worth.", "write"),
+	operation[planning.SaveExchangeRatesRequest, planning.SaveExchangeRatesResult]("save-exchange-rates", "Store dated exchange-rate observations in either direction.", "write"),
+	operation[planning.SaveCurrencyBudgetRecordsRequest, planning.SaveCurrencyBudgetRecordsResult]("save-currency-budget-records", "Record native account openings, spending, transfers and monthly targets.", "write"),
+	operation[planning.HouseholdCurrencyReportRequest, planning.HouseholdCurrencyReport]("household-currency-report", "Show household net worth at closing rates and spending at posting-date rates.", "read"),
 	operation[planning.BankRegisterChangesRequest, planning.BankRegisterChangesResult]("bank-register-changes", "Read a bank register snapshot or changed postings and removed IDs since an account cursor.", "read"),
 	operation[scenarioRevisionRequest, planning.ScenarioInfo]("archive-scenario", "Archive a saved scenario at its observed revision.", "write"),
 	operation[planning.CashCalendarPeriod, planning.CashCalendar]("budget-calendar", "Read daily cash, dated postings and reserve breaches from one saved household.", "read"),

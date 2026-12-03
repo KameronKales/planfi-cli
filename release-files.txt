@@ -361,6 +361,7 @@ internal/storage/backup.go
 internal/storage/copy.go
 internal/storage/007.sql
 internal/storage/008.sql
+internal/storage/009.sql
 internal/storage/db.go
 internal/storage/db_test.go
 internal/storage/private_unix.go
@@ -644,6 +645,9 @@ examples/native-currency-valuation.py
 examples/benchmarks/gnucash/native-currency.py
 examples/benchmarks/gnucash/native-currency-observed.json
 planning/native_valuation.go
+planning/currency_rates.go
+planning/currency_budget.go
+planning/currency_report.go
 planning/native_valuation_test.go
 internal/validation/survivor_payoffs.go
 internal/specialist/survivor_payoffs.go

@@ -70,6 +70,10 @@ func TestOperationContracts(t *testing.T) {
 	}
 	type object = map[string]any
 	example := decode(mustCommand(t, cfg, db, "", "ops", "example")).(object)
+	run("set-reporting-currency", object{"currency": "GBP"})
+	run("save-exchange-rates", object{"rates": []any{object{"baseCurrency": "EUR", "quoteCurrency": "GBP", "rate": "0.80", "date": "2026-01-10", "source": "contract"}}})
+	run("save-currency-budget-records", object{"accounts": []any{object{"id": "euro-cash", "date": "2026-01-01", "opening": object{"currency": "EUR", "amount": "100.00"}}}})
+	run("household-currency-report", object{"asOf": "2026-01-31"})
 	plan := example["plan"]
 	run("forecast", plan)
 	run("forecast", example)
