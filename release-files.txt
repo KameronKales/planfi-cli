@@ -646,3 +646,11 @@ examples/portfolio-benchmark.py
 cmd/planfi/portfolio_benchmark_test.go
 examples/benchmarks/portfolio-performance/PortfolioBenchmarkPeer.java
 examples/benchmarks/portfolio-performance/observed.jsonl
+planning/path_severity.go
+planning/path_severity_test.go
+cmd/planfi/path_severity_test.go
+examples/spending-return-paths.json
+examples/run-spending-paths.py
+examples/benchmarks/explicit-path-losses.py
+examples/benchmarks/owl/explicit-paths.py
+examples/benchmarks/owl/explicit-paths-observed.json

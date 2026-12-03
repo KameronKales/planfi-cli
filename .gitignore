@@ -121,3 +121,5 @@ __pycache__/
 !/examples/survivor-payoffs.json
 !/examples/mortgage-insurance.json
 !/examples/benchmarks/mortgagejs/pmi-observed.json
+!/examples/spending-return-paths.json
+!/examples/benchmarks/owl/explicit-paths-observed.json

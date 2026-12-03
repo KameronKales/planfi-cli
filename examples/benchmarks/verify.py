@@ -736,3 +736,5 @@ for name, peer_name, difference in [
         failures = check_case(binary, Path(directory), income_group, trial)
         assert not failures, failures
 print("PASS Portfolio Performance 0.90.0: six actual fee, dividend-basis and cash-flow comparisons")
+
+runpy.run_path(str(here / "explicit-path-losses.py"))["verify"](binary, here / "owl/explicit-paths-observed.json")
