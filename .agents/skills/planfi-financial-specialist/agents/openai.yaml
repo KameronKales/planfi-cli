@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Financial Specialist"
+  short_description: "Review household decisions and derive testable financial outcomes"
+  default_prompt: "Use $planfi-financial-specialist to check a financial decision, derive an independent expectation, and report the public result."

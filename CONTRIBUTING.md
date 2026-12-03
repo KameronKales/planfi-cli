@@ -12,6 +12,14 @@ For a map of the codebase and focused feature tests, read [AGENTS.md](AGENTS.md)
 
 Start every change with the [ticket-to-PR shipping workflow](https://github.com/KameronKales/planfi-cli/blob/main/.agents/skills/planfi-ship-work/SKILL.md). It covers acceptance criteria, implementation, tests, offline documentation, the companion website and pull requests.
 
+In a Codex chat opened on the checkout, invoke a repository skill by name. For example:
+
+- `$planfi-financial-specialist Check the one-month spending boundary in the worked funding example against the local binary.`
+- `$planfi-market-research Compare how Owl, Actual Budget, Boldin and PlanFi explain a change in retirement spending. Return the brief only.`
+- `$planfi-product-manager Use opportunity SC-1 in the research brief to write a spec an implementation agent can pick up.`
+
+Pass the brief itself (a path or its text) and the selected opportunity when starting a fresh chat. A direct feature request can also serve as the PM's input.
+
 ## Report a calculation you cannot reproduce
 
 Open a GitHub issue with the PlanFi version, the command, a small synthetic input and the expected and observed results. For tax or historical-data discrepancies, include the year, jurisdiction or dataset edition and the source you checked. Use invented balances and names in examples. For a feature request, describe the financial decision you are trying to make and the output your household or app needs.

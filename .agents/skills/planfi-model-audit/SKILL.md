@@ -5,6 +5,8 @@ description: Verify a PlanFi financial result or formula change against independ
 
 # Audit a PlanFi calculation
 
+When the appropriate household decision, election or success measure is unclear, use the [financial specialist](../planfi-financial-specialist/SKILL.md) to scope it. Use the resulting ledger and neighboring case as audit inputs. Return the observed public result and first divergence to the review or spec.
+
 Identify the decision, units, dates and precise output field. Record the binary version or commit and the active dataset or tax-rule edition. Work with invented inputs and an explicit temporary database. Use the CLI checkout’s `CONTRIBUTING.md` for the owning calculation and `docs/data-sources.md` for reference data.
 
 Write the expected outcome before running the engine. A useful minimal case makes two plausible implementations give different answers. Examples include a bill paid before a paycheck in a month that ends positive, a one-cent shortfall on the final retirement withdrawal, or a transfer that should affect each side exactly once. Change one assumption and predict which balances must move and which must stay fixed.

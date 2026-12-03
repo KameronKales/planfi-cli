@@ -56,6 +56,7 @@ jobs:
         run: |
           python3 examples/financial-cases/check_conformance.py "$RUNNER_TEMP/planfi" --report "$RUNNER_TEMP/planning-conformance.json"
           python3 scripts/test-conformance-gate.py "$RUNNER_TEMP/planfi"
+          python3 .agents/skills/planfi-financial-specialist/scripts/check_funding.py "$RUNNER_TEMP/planfi"
       - name: Reproduce peer decision benchmarks
         run: python3 examples/benchmarks/verify.py "$RUNNER_TEMP/planfi"
       - name: Check named IRA withdrawal order with an independent optimizer

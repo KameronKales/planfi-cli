@@ -1,0 +1,21 @@
+---
+name: planfi-product-manager
+description: Write a detailed PlanFi product specification from a research brief, ticket, or direct feature request. Use when an implementation agent needs public contracts, financial acceptance criteria, verification steps and a scoped delivery plan.
+---
+
+# Specify one shippable outcome
+
+Read the selected opportunity ID and its evidence or start from the caller's direct request. Restate the user, decision, current workflow, friction and desired outcome. Inspect the current public contract and nearby tickets before proposing an interface. Preserve source links and uncertainty. A spec can be delivered in the response. Use the repository's ticket and branch workflow when implementation is requested.
+
+Write the spec so an agent with the checkout can take it up without the original conversation.
+
+| Section | What the implementer needs |
+| --- | --- |
+| Problem and success | Actor, decision, observed baseline, workaround, evidence ID, success measure and a reason to build or defer. |
+| Scope and contract | Smallest usable slice and exclusions. Give the exact CLI/Go or other affected entry points, synthetic input, resulting fields, units, ordering and errors. Describe compatibility for existing callers and saved households. |
+| Financial semantics | State the controlling rule, household instruction or model assumption. Request a [financial review](../planfi-financial-specialist/SKILL.md) for any claim that can change a household answer. Carry its independent expectations, boundaries and unresolved elections into the spec. |
+| Acceptance | Number the criteria. For each, give setup, action, observable result and a test or command. Cover the normal case, a neighboring input, and relevant empty, invalid or missing values. For stored operations specify read/write effects, consistency and retry behavior. |
+| Implementation handoff | Name the owning packages, existing contracts to reuse, test locations, dependencies and execution order. Use the [typed operation workflow](../planfi-typed-operation/SKILL.md) for public operations. Identify affected offline guides, example, release note, website and rollout or migration needs. |
+| Readiness | Separate confirmed decisions from assumptions. State a product choice for reversible details. Assign an owner and next evidence for any blocking question. Mark ready only when a builder can distinguish a passing implementation from a plausible wrong one. |
+
+Finish with the first implementation step and map each acceptance criterion to evidence the [shipping workflow](../planfi-ship-work/SKILL.md) can put in the PR. Keep proposed behavior and current observations clearly labeled. See the [worked implementation handoff](examples/scenario-spec.md) from a [market research brief](../planfi-market-research/examples/scenario-brief.md).
