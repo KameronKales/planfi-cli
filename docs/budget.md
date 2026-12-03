@@ -55,6 +55,8 @@ Read the [account guide](accounts.md) to reconcile a brokerage statement or reco
 
 For future bank imports, [create a reusable merchant category rule](merchant-rules.md).
 
+To find how much today's paycheck can cover toward a dated bill, [quote monthly funding for an envelope](operations.md#plan-monthly-funding-before-an-envelope-deadline).
+
 ### Track an expense someone else owes you
 
 A $300 trip can cost the family $60 while an employer owes $240. Import the checking debit and a later $150 credit through the bank statement workflow. The claim register links those observed rows by their destination and original FITID. At the February close it shows $850 in checking, $90 owed, and $60 of household cost. A $90 denial raises that cost to $150 and leaves the cash balance at $850. An actual final $90 payment brings checking to $940.

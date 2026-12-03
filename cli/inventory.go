@@ -34,6 +34,7 @@ const accountUsage = `Usage: planfi invest accounts COMMAND
   interest [REQUEST.json|-]    Credit ordinary bank-sweep interest to settled brokerage cash.
   dividend [REQUEST.json|-]    Record a cash dividend or reinvest it in the paying security.
   split [REQUEST.json|-]       Record a forward or reverse split for all open lots of a security.
+  transfer [REQUEST.json|-]   Move a specific lot in kind between two same-owner taxable accounts.
   trade [REQUEST.json|-]       Record a settled equity purchase or specific-lot sale.
   flow [REQUEST.json|-]        Record a deposit, withdrawal or transfer.
   performance [REQUEST.json|-] Measure growth, cumulative time-weighted and annualized personal returns.
@@ -74,6 +75,8 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 		return operations(ctx, path, append([]string{"post-brokerage-interest"}, args...), in, out)
 	case "dividend":
 		return operations(ctx, path, append([]string{"post-brokerage-dividend"}, args...), in, out)
+	case "transfer":
+		return operations(ctx, path, append([]string{"transfer-brokerage-lot"}, args...), in, out)
 	case "trade":
 		return operations(ctx, path, append([]string{"post-brokerage-trade"}, args...), in, out)
 	case "flow", "performance":
@@ -180,7 +183,7 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 		}
 		return printAccount(out, d)
 	default:
-		return inputcli.UnknownName("account action", action, "planfi invest accounts", []string{"list", "show", "add", "export", "save", "example", "forecast", "history", "flow", "trade", "dividend", "interest", "split", "performance", "setup"}, "planfi invest accounts help")
+		return inputcli.UnknownName("account action", action, "planfi invest accounts", []string{"list", "show", "add", "export", "save", "example", "forecast", "history", "flow", "transfer", "trade", "dividend", "interest", "split", "performance", "setup"}, "planfi invest accounts help")
 	}
 }
 
@@ -245,6 +248,9 @@ func printAccount(out io.Writer, d planning.InvestmentAccountDetail) error {
 			fmt.Fprintf(out, "  %s: $%s\n", label, holding.Value)
 		}
 		fmt.Fprintf(out, "Itemized value: $%s\nBalance less itemized value: %s (%s)\n", d.ItemizedValue, displayedBalance(d.UnitemizedBalance), d.HoldingsStatus)
+	}
+	if d.Transfer != nil {
+		fmt.Fprintf(out, "In-kind transfer %s: %s shares of %s from %s to %s, carrying $%s basis\n", d.Transfer.Transfer.ID, d.Transfer.Transfer.Shares.String(), d.Transfer.Symbol, d.Transfer.Transfer.FromAccount, d.Transfer.Transfer.ToAccount, d.Transfer.AllocatedBasis)
 	}
 	if d.Split != nil {
 		fmt.Fprintf(out, "Split %s (%s), %d new for %d old shares across %d lots\n", d.Split.Split.ID, d.Split.Split.Symbol, d.Split.Split.NewShares, d.Split.Split.OldShares, len(d.Split.Lots))

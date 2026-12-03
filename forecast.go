@@ -691,8 +691,10 @@ func DecodeMonthlyRows[T any](ctx context.Context, report any, months int) ([]T,
 	case map[string]any:
 		if success, ok := r["success"].(bool); ok && !success {
 			if message, ok := r["error"].(string); ok && message != "" {
-				if detail, found := strings.CutPrefix(message, "householdRmd.conversions: "); found {
-					return nil, &validation.Error{Path: "householdRmd.conversions", Message: detail}
+				for _, path := range []string{"householdRmd.conversions", "householdBenefits.spousalHsaAllocation.firstSpouseFamilyShare", "householdBenefits.spousalHsaAllocation"} {
+					if detail, found := strings.CutPrefix(message, path+": "); found {
+						return nil, &validation.Error{Path: path, Message: detail}
+					}
 				}
 				return nil, errors.New(message)
 			}

@@ -989,7 +989,7 @@
 {"kind":"optional","inner":986},
 {"kind":"object","fields":[["id",114],["ownerId",114],["kind",978],["employer",943],["birthDate",114],["retirementDate",943],["openingBalance",12],["annualReturn",936],["employment",980],["separationYear",981],["stillWorkingDeferral",205],["moreThanFivePercentOwner",205],["allowInService",205],["compensation",31],["hsaCoverage",983],["eligibleMonths",985],["events",987]]},
 {"kind":"array","inner":988},
-{"kind":"object","fields":[["firstCalendarYear",935],["ordinaryMarginalRate",159],["accounts",989],["stateTax",1020]]},
+{"kind":"object","fields":[["firstCalendarYear",935],["ordinaryMarginalRate",159],["accounts",989],["stateTax",1020],["spousalHsaAllocation",1076]]},
 {"kind":"optional","inner":990},
 {"kind":"object","fields":[["annualTaxExemptInterest",12],["withholdingRate",63]]},
 {"kind":"optional","inner":992},
@@ -1068,4 +1068,11 @@
 {"kind":"array","inner":1065},
 {"kind":"optional","inner":1066},
 {"kind":"object","fields":[["openingBalance",12],["annualReturn",907]]},
-{"kind":"optional","inner":1068}]}
+{"kind":"optional","inner":1068},
+{"kind":"enum","values":["self","family","ineligible","medicare"]},
+{"kind":"object","fields":[["startMonth",966],["endMonth",966],["coverage",1070]]},
+{"kind":"array","inner":1071},
+{"kind":"object","fields":[["ownerId",114],["coverage",1072]]},
+{"kind":"array","inner":1073},
+{"kind":"object","fields":[["year",935],["spouses",1074],["firstSpouseFamilyShare",31]]},
+{"kind":"optional","inner":1075}]}

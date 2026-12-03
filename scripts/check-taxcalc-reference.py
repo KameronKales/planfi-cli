@@ -211,13 +211,34 @@ def check_annual_roth_order(group):
         print(f"PASS {case['id']}: combined earnings and conversion AGI {agi:.2f}, federal tax {tax:.2f}")
 
 
+def check_spousal_hsa_compensation(group):
+    """Compare employer HSA exclusion using entered wages, not an extra deduction."""
+    units = [dict(RECID=i+1, MARS=2, XTOT=2, age_head=40, age_spouse=40,
+                  e00200=case["reference"]["wages"], e00200p=40000,
+                  e00200s=case["reference"]["wages"]-40000)
+             for i, case in enumerate(group["cases"])]
+    records = Records(data=pd.DataFrame(units), start_year=2026, gfactors=None,
+                      weights=None, adjust_ratios=None)
+    model = Calculator(policy=Policy(), records=records)
+    model.advance_to_year(2026)
+    model.calc_all()
+    for case, agi, iitax in zip(group["cases"], model.array("c00100"), model.array("iitax")):
+        expected = case["expected"]
+        assert round(agi, 2) == case["reference"]["wages"]
+        assert round(iitax, 2) == float(expected["/12/rmd/incomeTax/totalLiability/amount"])
+        assert round(100000+agi-iitax, 2) == float(expected["/12/cash/amount"])
+        print(f"PASS {case['id']}: AGI {agi:.2f}, regular federal tax {iitax:.2f}")
+
+
 def main():
     if version("taxcalc") != "6.8.5":
         raise SystemExit("Install taxcalc==6.8.5 to reproduce this reference edition")
     suite = Path(__file__).resolve().parents[1] / "examples/financial-cases/planning-conformance.json"
     groups = {g["id"]: g for g in json.loads(suite.read_text())["groups"]}
+    check_spousal_hsa_compensation(groups["spousal-hsa-employer-wages"])
     check_annual_roth_order(groups["annual-roth-conversion-order"])
     check_dated_brokerage_rebalance(groups["dated-brokerage-rebalance"])
+    check_dated_brokerage_rebalance(groups["inherited-stock-rebalance"])
     check_household_ss(groups["household-taxable-social-security"])
     check_roth_earnings_tax(groups["early-roth-contributions"])
     check_roth_earnings_tax(groups["roth-ira-exception-amounts"], exceptions=True)

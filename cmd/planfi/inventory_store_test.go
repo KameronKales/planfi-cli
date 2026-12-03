@@ -160,6 +160,7 @@ func TestInvestmentInventoryAcrossStores(t *testing.T) {
 					}
 				}
 			}
+			testInKindLotAcrossStores(t, h)
 		})
 	}
 }
@@ -230,5 +231,128 @@ func TestInventoryGuardsAndKnownZero(t *testing.T) {
 	save(a)
 	if _, err = h.InvestmentAccounts(ctx, planning.InvestmentAccountFilter{}); err == nil {
 		t.Fatal("inventory total overflow accepted")
+	}
+}
+
+func testInKindLotAcrossStores(t *testing.T, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+	usd := planning.USDFromCents
+	quantity := func(raw string) planning.ShareQuantity {
+		t.Helper()
+		q, err := planning.ParseShareQuantity(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q
+	}
+	lot := &planning.BrokerageLot{ID: "original", Acquired: "2020-01-01"}
+	lot.SetQuantity(quantity("3.333333"))
+	account := func(id string, owners []string, position bool) planning.InvestmentAccount {
+		a := planning.InvestmentAccount{ID: id, Name: id, Institution: id, Kind: "brokerage", AsOf: "2026-03-01", Owners: owners, Balance: planning.KnownBalance(usd(0))}
+		if position {
+			a.Balance = planning.KnownBalance(usd(20000))
+			a.Holdings = []planning.InvestmentHolding{{Name: "EQ", AssetClass: "us_equity", Symbol: "EQ", CostBasis: new(usd(10101)), Value: usd(20000), Lot: lot}}
+		}
+		return a
+	}
+	for _, a := range []planning.InvestmentAccount{account("lot-from", []string{"Avery", "Mira"}, true), account("lot-to", []string{"Mira", "Avery"}, true), account("unrelated", []string{"Avery"}, false)} {
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: a}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := planning.BrokerageLotTransferRequest{ID: "moved", Date: "2026-03-02", FromAccount: "lot-from", ToAccount: "lot-to", FromRevision: 1, ToRevision: 1, LotID: "original", Shares: quantity("1.111111"), Price: usd(6000)}
+	bad := q
+	bad.ToAccount = "unrelated"
+	if _, err := h.TransferBrokerageLot(ctx, bad); err == nil {
+		t.Fatal("accepted changed ownership")
+	}
+	bad = q
+	bad.Date = "2026-02-01"
+	if _, err := h.TransferBrokerageLot(ctx, bad); err == nil {
+		t.Fatal("accepted backdated movement")
+	}
+	bad = q
+	bad.Shares = quantity("3.333334")
+	if _, err := h.TransferBrokerageLot(ctx, bad); err == nil {
+		t.Fatal("moved more shares than held")
+	}
+	bad = q
+	bad.ToRevision = 2
+	if _, err := h.TransferBrokerageLot(ctx, bad); !errors.Is(err, planning.ErrRevisionConflict) {
+		t.Fatal("accepted stale destination revision", err)
+	}
+	// Simulate an existing manual flow ID. Detecting the collision occurs after
+	// the two snapshot writes, so this exercises actual transaction rollback.
+	if _, err := h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{ID: "existing-flow", Date: q.Date, ToAccount: "lot-to", Amount: usd(1)}); err != nil {
+		t.Fatal(err)
+	}
+	bad = q
+	bad.ID = "existing-flow"
+	if _, err := h.TransferBrokerageLot(ctx, bad); err == nil {
+		t.Fatal("overwrote preexisting investment flow")
+	}
+	for _, id := range []string{q.FromAccount, q.ToAccount} {
+		d, err := h.InvestmentAccount(ctx, id)
+		if err != nil || d.Revision != 1 {
+			t.Fatal("partial revision", id, d.Revision, err)
+		}
+		history, err := h.InvestmentValuations(ctx, id)
+		if err != nil || len(history) != 1 {
+			t.Fatal("partial history", id, len(history), err)
+		}
+	}
+	got, err := h.TransferBrokerageLot(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := got.FromAccount.Account.Holdings[0]
+	target := got.ToAccount.Account.Holdings[1]
+	if source.Lot.Quantity() != quantity("2.222222") || source.Value != usd(13333) || *source.CostBasis != usd(6734) || target.Lot.Quantity() != q.Shares || target.Value != usd(6667) || *target.CostBasis != usd(3367) || target.Lot.Acquired != lot.Acquired || target.Lot.ID != q.ID {
+		t.Fatal(got)
+	}
+	if original := got.ToAccount.Account.Holdings[0]; original.Lot.ID != "original" || original.Lot.Quantity() != quantity("3.333333") {
+		t.Fatal("overwrote destination holding", original)
+	}
+	bad = q
+	bad.Shares = quantity("0.5")
+	if _, err := h.TransferBrokerageLot(ctx, bad); err == nil {
+		t.Fatal("reused ID for another movement")
+	}
+	remaining := q
+	remaining.Shares = quantity("2.222222")
+	remaining.ID = "final-piece"
+	remaining.FromRevision = 2
+	remaining.ToRevision = 2
+	last, err := h.TransferBrokerageLot(ctx, remaining)
+	if err != nil || len(last.FromAccount.Account.Holdings) != 0 || last.Movement.AllocatedBasis != usd(6734) || last.Movement.TransferValue != usd(13333) {
+		t.Fatal(last, err)
+	}
+	prior, err := h.TransferBrokerageLot(ctx, q)
+	if err != nil || !reflect.DeepEqual(got, prior) {
+		t.Fatal("changed historical transfer receipt on replay", err)
+	}
+
+	// Both writers observe the same two revisions. Exactly one may move this
+	// lot, independent of scheduling or backend.
+	results := make(chan error, 2)
+	for _, id := range []string{"writer-one", "writer-two"} {
+		m := planning.BrokerageLotTransferRequest{ID: id, Date: q.Date, FromAccount: q.ToAccount, ToAccount: q.FromAccount, FromRevision: 3, ToRevision: 3, LotID: "original", Shares: quantity("2.222222"), Price: q.Price}
+		go func() { _, e := h.TransferBrokerageLot(ctx, m); results <- e }()
+	}
+	winners, stale := 0, 0
+	for range 2 {
+		e := <-results
+		switch {
+		case e == nil:
+			winners++
+		case errors.Is(e, planning.ErrRevisionConflict):
+			stale++
+		default:
+			t.Fatal(e)
+		}
+	}
+	if winners != 1 || stale != 1 {
+		t.Fatalf("two-observer transfer writers: winners %d, stale %d", winners, stale)
 	}
 }
