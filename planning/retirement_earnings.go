@@ -70,3 +70,42 @@ func (r *rawRetirementEarningsTest) decode() (*RetirementEarningsTestLedger, err
 	}
 	return &result, nil
 }
+
+const reductionFactorScope = "2026 work deductions determine crediting months for this worker’s reduced retirement award. The recomputed fixed-PIA benefit starts in the FRA entitlement month. Benefit processing or deposit dates may differ."
+
+// ReductionFactorAdjustmentLedger reports the elected worker's prospective
+// full-year credit total and the count through this month of the 2026 work test.
+type ReductionFactorAdjustmentLedger struct {
+	EarnerIndex               int    `json:"earnerIndex"`
+	FullRetirementMonth       string `json:"fullRetirementMonth"`
+	Effective                 bool   `json:"effective"`
+	OriginalReductionMonths   int    `json:"originalReductionMonths"`
+	PriorCreditingMonths      int    `json:"priorCreditingMonths"`
+	WorkCreditingMonths       int    `json:"workCreditingMonths"`
+	WorkCreditingMonthsToDate int    `json:"workCreditingMonthsToDate"`
+	Post2026CreditingMonths   int    `json:"post2026CreditingMonths"`
+	AdjustedReductionMonths   int    `json:"adjustedReductionMonths"`
+	OriginalMonthlyBenefit    USD    `json:"originalMonthlyBenefit"`
+	AdjustedMonthlyBenefit    USD    `json:"adjustedMonthlyBenefit"`
+}
+type rawReductionFactorAdjustment struct {
+	EarnerIndex, OriginalReductionMonths, PriorCreditingMonths, WorkCreditingMonths, WorkCreditingMonthsToDate, Post2026CreditingMonths, AdjustedReductionMonths int
+	FullRetirementMonth                                                                                                                                          string
+	Effective                                                                                                                                                    bool
+	OriginalMonthlyBenefit, AdjustedMonthlyBenefit                                                                                                               float64
+}
+
+func (r *rawReductionFactorAdjustment) decode() (*ReductionFactorAdjustmentLedger, error) {
+	if r == nil {
+		return nil, nil
+	}
+	old, err := projectedUSD(r.OriginalMonthlyBenefit)
+	if err != nil {
+		return nil, err
+	}
+	adjusted, err := projectedUSD(r.AdjustedMonthlyBenefit)
+	if err != nil {
+		return nil, err
+	}
+	return &ReductionFactorAdjustmentLedger{EarnerIndex: r.EarnerIndex, OriginalReductionMonths: r.OriginalReductionMonths, PriorCreditingMonths: r.PriorCreditingMonths, WorkCreditingMonths: r.WorkCreditingMonths, WorkCreditingMonthsToDate: r.WorkCreditingMonthsToDate, Post2026CreditingMonths: r.Post2026CreditingMonths, AdjustedReductionMonths: r.AdjustedReductionMonths, FullRetirementMonth: r.FullRetirementMonth, Effective: r.Effective, OriginalMonthlyBenefit: old, AdjustedMonthlyBenefit: adjusted}, nil
+}

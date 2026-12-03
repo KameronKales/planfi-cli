@@ -112,8 +112,10 @@ examples/benchmarks/owl/observed.json
 examples/benchmarks/owl/requirements.txt
 examples/benchmarks/verify.py
 examples/benchmarks/retiregolden/earnings.mjs
+examples/benchmarks/retiregolden/fra-adjustment.mjs
 examples/benchmarks/retiregolden/roth-basis.mjs
 examples/benchmarks/retiregolden/earnings-observed.json
+examples/benchmarks/retiregolden/fra-adjustment-observed.json
 examples/benchmarks/retiregolden/grace-year-observed.json
 examples/benchmarks/retiregolden/roth-basis-observed.json
 examples/benchmarks/retiregolden/roth-recapture.mjs
@@ -422,6 +424,7 @@ testdata/tax-conformance.json
 version.go
 examples/social-security-tax.json
 examples/social-security-earnings.json
+examples/social-security-fra-adjustment.json
 examples/social-security-grace-year.json
 examples/withdrawal-order.json
 examples/early-roth-spending.json

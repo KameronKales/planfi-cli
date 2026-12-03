@@ -33,6 +33,7 @@ path_names = {
     "householdRmd.qualifiedCharitableDistributions[]": "QualifiedCharitableDistribution",
     "householdRmd.marketplaceCoverage": "MarketplaceCoverage",
     "householdRmd.retirementEarningsTest": "RetirementEarningsTestElection",
+    "householdRmd.retirementEarningsTest.reductionFactorAdjustment": "ReductionFactorAdjustmentElection",
     "householdRmd.retirementEarningsTest.monthlyWork[]": "RetirementWorkMonth",
     "householdRmd.medicareSurcharges": "MedicareSurchargePolicy",
     "householdRmd.medicareSurcharges.people[]": "MedicareBeneficiary",

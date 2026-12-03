@@ -1048,7 +1048,7 @@
 {"kind":"enum","values":["modeled_payroll","monthly_countable_earnings","monthly_grace_year_work"]},
 {"kind":"array","inner":12},
 {"kind":"optional","inner":1047},
-{"kind":"object","fields":[["year",935],["earnerIndex",20],["birthDate",114],["benefitBasis",1044],["claimStatus",1045],["earningsSource",1046],["monthlyCountableEarnings",1048],["monthlyWork",1061]]},
+{"kind":"object","fields":[["year",935],["earnerIndex",20],["birthDate",114],["benefitBasis",1044],["claimStatus",1045],["earningsSource",1046],["monthlyCountableEarnings",1048],["monthlyWork",1061],["reductionFactorAdjustment",1063]]},
 {"kind":"optional","inner":1049},
 {"kind":"enum","values":["regular_contributions_and_earnings_only","regular_contributions_conversions_and_earnings"]},
 {"kind":"enum","values":["none"]},
@@ -1060,5 +1060,7 @@
 {"kind":"optional","inner":1057},
 {"kind":"object","fields":[["wages",12],["netSelfEmploymentEarnings",7],["substantialSelfEmployment",23]]},
 {"kind":"array","inner":1059},
-{"kind":"optional","inner":1060}
+{"kind":"optional","inner":1060},
+{"kind":"object","fields":[["primaryInsuranceAmount",0],["priorCreditingMonths",20],["post2026CreditingMonths",20]]},
+{"kind":"optional","inner":1062}
 ]}

@@ -62,6 +62,11 @@ func validateEarningsTest(rmd, plan map[string]any, path string) error {
 		history, _ := b["earningsHistory"].([]any)
 		start := b["startAge"].(float64)
 		claimMonth := retirement.RetirementEntitlementMonth(birth, start)
+		if adjustment, ok := cfg["reductionFactorAdjustment"].(map[string]any); ok {
+			if err := validateReductionFactor(adjustment, path+".reductionFactorAdjustment", birth, claimMonth, start, b["monthlyAmount"].(float64)); err != nil {
+				return err
+			}
+		}
 		if grace {
 			fra := retirement.FullRetirementMonth(birth)
 			if fra.Format("2006-01") <= "2026-01" || !claimMonth.Before(fra) {
@@ -101,6 +106,26 @@ func validateEarningsTest(rmd, plan map[string]any, path string) error {
 	}
 	if funding["socialSecurityTax"] == nil {
 		return invalid(path, "elect incomeTaxFunding.socialSecurityTax for the election year to post benefits paid to cash and federal tax")
+	}
+	return nil
+}
+
+func validateReductionFactor(cfg map[string]any, path string, birth, claim time.Time, start, award float64) error {
+	fra := retirement.FullRetirementMonth(birth)
+	original := retirement.MonthsBetween(claim, fra)
+	if fra.Year() < 2026 || original < 1 || original > 60 || math.Abs(start*12-math.Round(start*12)) > 1e-7 {
+		return invalid(path, "supply a worker's own early retirement award with a whole-month claiming age and FRA in or after 2026")
+	}
+	piaCents := int64(math.Round(cfg["primaryInsuranceAmount"].(float64) * 100))
+	if piaCents%10 != 0 || award != float64(retirement.ReducedRetirementDollars(piaCents, original)) {
+		return invalid(path+".primaryInsuranceAmount", "supply the dime-rounded current PIA whose original claim-to-FRA reduction gives the worker's stated whole-dollar monthly award, before premiums, taxes and work deductions")
+	}
+	jan := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if cfg["priorCreditingMonths"].(float64) > float64(max(0, retirement.MonthsBetween(claim, jan))) {
+		return invalid(path+".priorCreditingMonths", "credits cannot exceed months of entitlement before January 2026")
+	}
+	if cfg["post2026CreditingMonths"].(float64) > float64(max(0, retirement.MonthsBetween(jan.AddDate(1, 0, 0), fra))) {
+		return invalid(path+".post2026CreditingMonths", "enter only crediting months between the end of the modeled earnings-test year and the FRA month")
 	}
 	return nil
 }
