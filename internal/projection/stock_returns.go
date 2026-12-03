@@ -55,3 +55,24 @@ func BridgePremium(age, retirementAge, endAge, premium float64) float64 {
 	}
 	return 0
 }
+
+// BrokerageCash tracks the settled-cash portion of a taxable portfolio. Its
+// balance is included in the portfolio total, independently of household cash.
+type BrokerageCash struct {
+	Balance      float64
+	AnnualReturn float64
+}
+
+// Settle applies a period's net portfolio outflow to cash first. Net additions
+// are invested. Updating the existing balance preserves allocation drift.
+func (c *BrokerageCash) Settle(before, after float64) {
+	c.Balance = min(max(0, after), max(0, c.Balance-max(0, before-after)))
+}
+
+// Grow applies the portfolio return only to invested assets. The supplied cash
+// rate is net of fees and uses the same effective annual convention.
+func (c *BrokerageCash) Grow(total, factor, years float64) float64 {
+	invested := jsmath.Mul(total-c.Balance, factor)
+	c.Balance = jsmath.Mul(c.Balance, jsmath.Pow(1+c.AnnualReturn, years))
+	return invested + c.Balance
+}

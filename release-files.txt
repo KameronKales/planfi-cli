@@ -510,3 +510,6 @@ examples/roth-exception-home-seasoned.json
 examples/roth-exception-home-unseasoned.json
 examples/benchmarks/retiregolden/roth-exceptions.mjs
 examples/benchmarks/retiregolden/roth-exceptions-observed.json
+examples/benchmarks/gnucash/brokerage-allocation.py
+examples/benchmarks/gnucash/allocation-observed.json
+examples/brokerage-cash-allocation.py

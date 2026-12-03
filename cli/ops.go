@@ -105,13 +105,14 @@ type savedForecastRequest struct {
 	Months   int    `json:"months"`
 }
 type savedReceiptRequest struct {
-	LoanLiabilities       []planning.LoanRegisterRequest    `json:"loanLiabilities,omitempty"`
-	CardLiabilities       []planning.CardLiabilitySelection `json:"cardLiabilities,omitempty"`
-	Scenario              string                            `json:"scenario"`
-	Months                int                               `json:"months"`
-	AccountIDs            []string                          `json:"accountIds,omitempty"`
-	ExpectedRevisions     map[string]int64                  `json:"expectedRevisions,omitempty"`
-	ExpectedSourceVersion *planning.ForecastSourceVersion   `json:"expectedSourceVersion,omitempty"`
+	BrokerageAllocation   *planning.BrokerageAllocationPolicy `json:"brokerageAllocation,omitempty"`
+	LoanLiabilities       []planning.LoanRegisterRequest      `json:"loanLiabilities,omitempty"`
+	CardLiabilities       []planning.CardLiabilitySelection   `json:"cardLiabilities,omitempty"`
+	Scenario              string                              `json:"scenario"`
+	Months                int                                 `json:"months"`
+	AccountIDs            []string                            `json:"accountIds,omitempty"`
+	ExpectedRevisions     map[string]int64                    `json:"expectedRevisions,omitempty"`
+	ExpectedSourceVersion *planning.ForecastSourceVersion     `json:"expectedSourceVersion,omitempty"`
 }
 type reviewRequest struct {
 	Scenario string `json:"scenario"`
@@ -434,8 +435,8 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
-			if q.AccountIDs != nil || q.ExpectedRevisions != nil || q.CardLiabilities != nil || q.LoanLiabilities != nil || q.ExpectedSourceVersion != nil {
-				return h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{Scenario: q.Scenario, Months: q.Months, CardLiabilities: q.CardLiabilities, LoanLiabilities: q.LoanLiabilities, AccountIDs: q.AccountIDs, ExpectedRevisions: q.ExpectedRevisions, ExpectedSourceVersion: q.ExpectedSourceVersion})
+			if q.BrokerageAllocation != nil || q.AccountIDs != nil || q.ExpectedRevisions != nil || q.CardLiabilities != nil || q.LoanLiabilities != nil || q.ExpectedSourceVersion != nil {
+				return h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{BrokerageAllocation: q.BrokerageAllocation, Scenario: q.Scenario, Months: q.Months, CardLiabilities: q.CardLiabilities, LoanLiabilities: q.LoanLiabilities, AccountIDs: q.AccountIDs, ExpectedRevisions: q.ExpectedRevisions, ExpectedSourceVersion: q.ExpectedSourceVersion})
 			}
 			return h.ForecastWithReceipt(ctx, q.Scenario, q.Months)
 		})
