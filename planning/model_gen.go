@@ -211,14 +211,15 @@ type BenefitAccount struct {
 }
 
 type BenefitAccountEvent struct {
-	Year                Integer `json:"year"`
-	Month               Integer `json:"month"`
-	Employee            *USD    `json:"employee,omitempty"`
-	Employer            *USD    `json:"employer,omitempty"`
-	QualifiedWithdrawal *USD    `json:"qualifiedWithdrawal,omitempty"`
-	OtherWithdrawal     *USD    `json:"otherWithdrawal,omitempty"`
-	RothEmployee        *USD    `json:"rothEmployee,omitempty"`
-	RothWithdrawal      *USD    `json:"rothWithdrawal,omitempty"`
+	Year                Integer                  `json:"year"`
+	Month               Integer                  `json:"month"`
+	Employee            *USD                     `json:"employee,omitempty"`
+	Employer            *USD                     `json:"employer,omitempty"`
+	QualifiedWithdrawal *USD                     `json:"qualifiedWithdrawal,omitempty"`
+	OtherWithdrawal     *USD                     `json:"otherWithdrawal,omitempty"`
+	RothEmployee        *USD                     `json:"rothEmployee,omitempty"`
+	RothWithdrawal      *USD                     `json:"rothWithdrawal,omitempty"`
+	RothCashPayout      *WorkplaceRothCashPayout `json:"rothCashPayout,omitempty"`
 }
 
 type BoatGoal struct {
@@ -1312,8 +1313,14 @@ type HouseholdBenefits struct {
 }
 
 type HouseholdBenefitsAccountsDesignatedRoth struct {
-	OpeningBalance        USD      `json:"openingBalance"`
-	FirstContributionYear *Integer `json:"firstContributionYear,omitempty"`
+	OpeningBalance                  USD                           `json:"openingBalance"`
+	FirstContributionYear           *Integer                      `json:"firstContributionYear,omitempty"`
+	OpeningBasis                    *USD                          `json:"openingBasis,omitempty"`
+	InPlanRollovers                 []WorkplaceRothRolloverBasis  `json:"inPlanRollovers,omitzero"`
+	DisabilityDate                  *string                       `json:"disabilityDate,omitempty"`
+	DisabilityEndDate               *string                       `json:"disabilityEndDate,omitempty"`
+	PublicSafetyServiceAtSeparation *WorkplacePublicSafetyService `json:"publicSafetyServiceAtSeparation,omitempty"`
+	Beneficiary                     *WorkplaceRothBeneficiary     `json:"beneficiary,omitempty"`
 }
 
 type HouseholdBenefitsAccountsEmploymentKind string
@@ -2645,6 +2652,18 @@ type VehicleGoal struct {
 	DepreciationRate           *float64 `json:"depreciationRate,omitempty"`
 }
 
+type WorkplacePublicSafetyClass string
+
+const (
+	WorkplacePublicSafetyClassEligiblePublicSafety     WorkplacePublicSafetyClass = "eligible_public_safety"
+	WorkplacePublicSafetyClassPrivateSectorFirefighter WorkplacePublicSafetyClass = "private_sector_firefighter"
+)
+
+type WorkplacePublicSafetyService struct {
+	Category       WorkplacePublicSafetyClass `json:"category"`
+	YearsOfService Integer                    `json:"yearsOfService"`
+}
+
 type WorkplaceResidenceState string
 
 const (
@@ -2655,6 +2674,111 @@ const (
 type WorkplaceResidencyMove struct {
 	Date string                  `json:"date"`
 	To   WorkplaceResidenceState `json:"to"`
+}
+
+type WorkplaceRothAccess string
+
+const (
+	WorkplaceRothAccessSeparation                               WorkplaceRothAccess = "separation"
+	WorkplaceRothAccessAge59Half                                WorkplaceRothAccess = "age_59_half"
+	WorkplaceRothAccessHardship                                 WorkplaceRothAccess = "hardship"
+	WorkplaceRothAccessDisability                               WorkplaceRothAccess = "disability"
+	WorkplaceRothAccessBeneficiary                              WorkplaceRothAccess = "beneficiary"
+	WorkplaceRothAccessAdministratorConfirmedDistributableEvent WorkplaceRothAccess = "administrator_confirmed_distributable_event"
+)
+
+type WorkplaceRothAllocatedMinimum struct {
+	Year   Integer `json:"year"`
+	Amount USD     `json:"amount"`
+}
+
+type WorkplaceRothBeneficiary struct {
+	ParticipantID         string                           `json:"participantId"`
+	ParticipantBirthDate  string                           `json:"participantBirthDate"`
+	DeathDate             string                           `json:"deathDate"`
+	RequiredBeginningDate *string                          `json:"requiredBeginningDate,omitempty"`
+	RecipientClass        WorkplaceRothRecipientClass      `json:"recipientClass"`
+	PlanAtDeath           WorkplaceRothPlanAtDeath         `json:"planAtDeath"`
+	Election              WorkplaceRothBeneficiaryElection `json:"election"`
+	PlanAllocatedMinimums []WorkplaceRothAllocatedMinimum  `json:"planAllocatedMinimums,omitzero"`
+}
+
+type WorkplaceRothBeneficiaryElection string
+
+const (
+	WorkplaceRothBeneficiaryElectionTenYear          WorkplaceRothBeneficiaryElection = "ten_year"
+	WorkplaceRothBeneficiaryElectionFiveYear         WorkplaceRothBeneficiaryElection = "five_year"
+	WorkplaceRothBeneficiaryElectionLifeExpectancy   WorkplaceRothBeneficiaryElection = "life_expectancy"
+	WorkplaceRothBeneficiaryElectionSpouseDelay      WorkplaceRothBeneficiaryElection = "spouse_delay"
+	WorkplaceRothBeneficiaryElectionSpouseAsEmployee WorkplaceRothBeneficiaryElection = "spouse_as_employee"
+)
+
+type WorkplaceRothCashPayout struct {
+	Amount            USD                        `json:"amount"`
+	PlanAccess        WorkplaceRothAccess        `json:"planAccess"`
+	RolloverSource    *WorkplaceRothPayoutSource `json:"rolloverSource,omitempty"`
+	PenaltyException  *WorkplaceRothException    `json:"penaltyException,omitempty"`
+	DirectLevyPayment *USD                       `json:"directLevyPayment,omitempty"`
+}
+
+type WorkplaceRothException struct {
+	Code                                         WorkplaceRothExceptionCode `json:"code"`
+	Amount                                       USD                        `json:"amount"`
+	EvidenceDate                                 *string                    `json:"evidenceDate,omitempty"`
+	EligibleGross                                *USD                       `json:"eligibleGross,omitempty"`
+	EligibilityConfirmed                         *bool                      `json:"eligibilityConfirmed,omitempty"`
+	VestedBalance                                *USD                       `json:"vestedBalance,omitempty"`
+	EventID                                      *string                    `json:"eventId,omitempty"`
+	IndexedDollarLimit                           *USD                       `json:"indexedDollarLimit,omitempty"`
+	InterveningRepaymentOrContributionsConfirmed *bool                      `json:"interveningRepaymentOrContributionsConfirmed,omitempty"`
+}
+
+type WorkplaceRothExceptionCode string
+
+const (
+	WorkplaceRothExceptionCode02                               WorkplaceRothExceptionCode = "02"
+	WorkplaceRothExceptionCode05                               WorkplaceRothExceptionCode = "05"
+	WorkplaceRothExceptionCode10                               WorkplaceRothExceptionCode = "10"
+	WorkplaceRothExceptionCode11                               WorkplaceRothExceptionCode = "11"
+	WorkplaceRothExceptionCode19                               WorkplaceRothExceptionCode = "19"
+	WorkplaceRothExceptionCode20                               WorkplaceRothExceptionCode = "20"
+	WorkplaceRothExceptionCode22                               WorkplaceRothExceptionCode = "22"
+	WorkplaceRothExceptionCode23                               WorkplaceRothExceptionCode = "23"
+	WorkplaceRothExceptionCodeQualifiedDisasterFullCurrentYear WorkplaceRothExceptionCode = "qualified_disaster_full_current_year"
+	WorkplaceRothExceptionCodeQualifiedLongTermCare            WorkplaceRothExceptionCode = "qualified_long_term_care"
+)
+
+type WorkplaceRothPayoutSource string
+
+const (
+	WorkplaceRothPayoutSourcePooled                  WorkplaceRothPayoutSource = "pooled"
+	WorkplaceRothPayoutSourceSeparateRolloverAccount WorkplaceRothPayoutSource = "separate_rollover_account"
+)
+
+type WorkplaceRothPlanAtDeath string
+
+const (
+	WorkplaceRothPlanAtDeathAllRoth        WorkplaceRothPlanAtDeath = "all_roth"
+	WorkplaceRothPlanAtDeathMixedBeforeRbd WorkplaceRothPlanAtDeath = "mixed_before_rbd"
+	WorkplaceRothPlanAtDeathMixedAfterRbd  WorkplaceRothPlanAtDeath = "mixed_after_rbd"
+)
+
+type WorkplaceRothRecipientClass string
+
+const (
+	WorkplaceRothRecipientClassIndividual     WorkplaceRothRecipientClass = "individual"
+	WorkplaceRothRecipientClassSpouse         WorkplaceRothRecipientClass = "spouse"
+	WorkplaceRothRecipientClassMinorChild     WorkplaceRothRecipientClass = "minor_child"
+	WorkplaceRothRecipientClassDisabled       WorkplaceRothRecipientClass = "disabled"
+	WorkplaceRothRecipientClassChronicallyIll WorkplaceRothRecipientClass = "chronically_ill"
+	WorkplaceRothRecipientClassWithinTenYears WorkplaceRothRecipientClass = "within_ten_years"
+	WorkplaceRothRecipientClassEstate         WorkplaceRothRecipientClass = "estate"
+)
+
+type WorkplaceRothRolloverBasis struct {
+	Year            Integer `json:"year"`
+	TaxableBasis    USD     `json:"taxableBasis"`
+	NontaxableBasis USD     `json:"nontaxableBasis"`
 }
 
 type WorkplaceStateTaxElection struct {

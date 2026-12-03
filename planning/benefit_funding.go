@@ -1,6 +1,9 @@
 package planning
 
-import "slices"
+import (
+	"reflect"
+	"slices"
+)
 
 // BenefitFunding reconciles employer-plan and HSA balances with household cash.
 type BenefitFunding struct {
@@ -43,14 +46,47 @@ type BenefitAccountMonth struct {
 
 // DesignatedRothMonth reconciles the Roth and pre-tax portions of an employer plan.
 type DesignatedRothMonth struct {
-	Balance       USD `json:"balance"`
-	PreTaxBalance USD `json:"preTaxBalance"`
-	Employee      USD `json:"employee"`
-	Withdrawal    USD `json:"withdrawal"`
+	RemainingBasis *USD                           `json:"remainingBasis,omitempty"`
+	Payout         *WorkplaceRothPayoutMonth      `json:"payout,omitempty"`
+	Beneficiary    *WorkplaceRothBeneficiaryMonth `json:"beneficiary,omitempty"`
+	Balance        USD                            `json:"balance"`
+	PreTaxBalance  USD                            `json:"preTaxBalance"`
+	Employee       USD                            `json:"employee"`
+	Withdrawal     USD                            `json:"withdrawal"`
 }
 
+// WorkplaceRothPayoutMonth shows the taxable and tax-free cash paid from one plan.
+// RecaptureAmount can increase the additional-tax base without increasing ordinary income.
+type WorkplaceRothPayoutMonth struct {
+	Gross           USD `json:"gross"`
+	BasisReturned   USD `json:"basisReturned"`
+	TaxableEarnings USD `json:"taxableEarnings"`
+	QualifiedAmount USD `json:"qualifiedAmount"`
+	RecaptureAmount USD `json:"recaptureAmount"`
+	PenaltyExempt   USD `json:"penaltyExempt"`
+	AdditionalTax   USD `json:"additionalTax"`
+	PaidToIRS       USD `json:"paidToIRS"`
+	PaidToRecipient USD `json:"paidToRecipient"`
+}
+
+// WorkplaceRothBeneficiaryMonth records the inherited plan's separate distribution obligation.
+type WorkplaceRothBeneficiaryMonth struct {
+	AnnualRequired USD `json:"annualRequired"`
+	Satisfied      USD `json:"satisfied"`
+	DeadlineYear   int `json:"deadlineYear,omitempty"`
+}
+
+type rawBenefitRoth struct {
+	Balance, PreTaxBalance, Employee, Withdrawal float64
+	RemainingBasis                               *float64
+	Payout                                       *struct{ Gross, BasisReturned, TaxableEarnings, QualifiedAmount, RecaptureAmount, PenaltyExempt, AdditionalTax, PaidToIRS, PaidToRecipient float64 }
+	Beneficiary                                  *struct {
+		AnnualRequired, Satisfied float64
+		DeadlineYear              int
+	}
+}
 type rawBenefitAccount struct {
-	DesignatedRoth                                                                             *struct{ Balance, PreTaxBalance, Employee, Withdrawal float64 }
+	DesignatedRoth                                                                             *rawBenefitRoth
 	ID, Kind                                                                                   string
 	Balance, Employee, Employer, Required, Qualified, Other, Taxable, Tax, Penalty, CashChange float64
 }
@@ -71,6 +107,38 @@ func decodeBenefitFunding(raw []rawBenefitAccount, rooms []rawHSAContributionRoo
 				if err != nil {
 					return nil, err
 				}
+			}
+			if roth.RemainingBasis != nil {
+				u, err := projectedUSD(*roth.RemainingBasis)
+				if err != nil {
+					return nil, err
+				}
+				out.RemainingBasis = &u
+			}
+			if p := roth.Payout; p != nil {
+				v := &WorkplaceRothPayoutMonth{}
+				for _, f := range []struct {
+					out   *USD
+					input float64
+				}{{&v.Gross, p.Gross}, {&v.BasisReturned, p.BasisReturned}, {&v.TaxableEarnings, p.TaxableEarnings}, {&v.QualifiedAmount, p.QualifiedAmount}, {&v.RecaptureAmount, p.RecaptureAmount}, {&v.PenaltyExempt, p.PenaltyExempt}, {&v.AdditionalTax, p.AdditionalTax}, {&v.PaidToIRS, p.PaidToIRS}, {&v.PaidToRecipient, p.PaidToRecipient}} {
+					amount, err := projectedUSD(f.input)
+					if err != nil {
+						return nil, err
+					}
+					*f.out = amount
+				}
+				out.Payout = v
+			}
+			if b := roth.Beneficiary; b != nil {
+				required, err := projectedUSD(b.AnnualRequired)
+				if err != nil {
+					return nil, err
+				}
+				satisfied, err := projectedUSD(b.Satisfied)
+				if err != nil {
+					return nil, err
+				}
+				out.Beneficiary = &WorkplaceRothBeneficiaryMonth{AnnualRequired: required, Satisfied: satisfied, DeadlineYear: b.DeadlineYear}
 			}
 			r.DesignatedRoth = &out
 		}
@@ -112,7 +180,7 @@ func sameBenefitFunding(a, b *BenefitFunding) bool {
 	}
 	return slices.EqualFunc(a.Accounts, b.Accounts, func(left, right BenefitAccountMonth) bool {
 		l, r := left.DesignatedRoth, right.DesignatedRoth
-		if (l == nil) != (r == nil) || (l != nil && *l != *r) {
+		if !reflect.DeepEqual(l, r) {
 			return false
 		}
 		left.DesignatedRoth, right.DesignatedRoth = nil, nil

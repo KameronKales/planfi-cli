@@ -27,6 +27,12 @@ object_names = {
 }
 # These anonymous schema objects have useful domain names.
 path_names = {
+    "householdBenefits.accounts[].events[].rothCashPayout": "WorkplaceRothCashPayout",
+    "householdBenefits.accounts[].events[].rothCashPayout.penaltyException": "WorkplaceRothException",
+    "householdBenefits.accounts[].designatedRoth.inPlanRollovers[]": "WorkplaceRothRolloverBasis",
+    "householdBenefits.accounts[].designatedRoth.publicSafetyServiceAtSeparation": "WorkplacePublicSafetyService",
+    "householdBenefits.accounts[].designatedRoth.beneficiary": "WorkplaceRothBeneficiary",
+    "householdBenefits.accounts[].designatedRoth.beneficiary.planAllocatedMinimums[]": "WorkplaceRothAllocatedMinimum",
     "budgetExpenseLinks.entries[]": "BudgetExpenseElection",
     "budgetExpenseSchedule.bills[]": "BudgetExpenseSource",
     "budgetExpenseSchedule.bills[].occurrences[]": "BudgetExpenseOccurrence",
@@ -138,7 +144,14 @@ def data_type(index, path):
         if index not in types:
             fallback = enum_field_names.get(path.rsplit(".", 1)[-1], pathname(path) + "Kind")
             field_types = {"householdRmd.rothContributionBasis[].exceptions[].code": "RothExceptionCode",
-                           "householdBenefits.spousalHsaAllocation.spouses[].coverage[].coverage": "HSAEligibility"}
+                           "householdBenefits.spousalHsaAllocation.spouses[].coverage[].coverage": "HSAEligibility",
+                           "householdBenefits.accounts[].events[].rothCashPayout.planAccess": "WorkplaceRothAccess",
+                           "householdBenefits.accounts[].events[].rothCashPayout.rolloverSource": "WorkplaceRothPayoutSource",
+                           "householdBenefits.accounts[].events[].rothCashPayout.penaltyException.code": "WorkplaceRothExceptionCode",
+                           "householdBenefits.accounts[].designatedRoth.publicSafetyServiceAtSeparation.category": "WorkplacePublicSafetyClass",
+                           "householdBenefits.accounts[].designatedRoth.beneficiary.recipientClass": "WorkplaceRothRecipientClass",
+                           "householdBenefits.accounts[].designatedRoth.beneficiary.election": "WorkplaceRothBeneficiaryElection",
+                           "householdBenefits.accounts[].designatedRoth.beneficiary.planAtDeath": "WorkplaceRothPlanAtDeath"}
             name = enum_names.get(index, field_types.get(path, fallback))
             types[index] = name
             entries = [f'{name}{ident(v)} {name} = {json.dumps(v)}' for v in n["values"]]

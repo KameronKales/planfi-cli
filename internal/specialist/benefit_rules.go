@@ -13,6 +13,7 @@ import (
 // deposits come from modeled cash; employers add outside assets. Payroll cash
 // and other ordinary income already reflect any elected contribution exclusion.
 type benefitPosition struct {
+	accountIndex              int
 	input                     value
 	id, owner, kind, employer string
 	birth                     time.Time
@@ -23,6 +24,10 @@ type benefitPosition struct {
 	rothBalance               float64
 	hasRoth                   bool
 	firstRothYear             int
+	hasRothBasis              bool
+	rothBasis                 float64
+	rollovers                 []workplaceRollover
+	beneficiary               *beneficiaryRothState
 }
 
 func benefitAmount(obj value, name string) float64 {
@@ -45,11 +50,16 @@ func newBenefitPosition(input value) benefitPosition {
 		p.rothBalance = benefitAmount(roth, "openingBalance")
 		p.balance = quotedCents(p.balance - p.rothBalance)
 		p.firstRothYear = int(benefitAmount(roth, "firstContributionYear"))
+		p.initRothPayout(roth)
 	}
 	var err error
 	p.birth, err = time.Parse(time.DateOnly, text(get(input, "birthDate")))
 	if err != nil {
 		panic(failure{fmt.Sprintf("householdBenefits account %q needs a valid birthDate", p.id)})
+	}
+	if b := p.beneficiary; b != nil {
+		b.calendar.RecipientBirth = p.birth
+		b.deadline = b.calendar.DeadlineYear()
 	}
 	if raw := get(input, "retirementDate"); !nullish(raw) {
 		p.retirement, err = time.Parse(time.DateOnly, text(raw))
@@ -202,7 +212,7 @@ func (b *benefitYear) checkDeposits(p benefitPosition, r benefitRow, limits bene
 
 func (ctx *evaluation) setWorkplaceRequirement(p *benefitPosition, year int) {
 	p.required, p.satisfied = 0, 0
-	if p.kind != "401k" {
+	if p.kind != "401k" || p.beneficiary != nil {
 		return
 	}
 	age := year - p.birth.Year()
@@ -217,19 +227,32 @@ func (ctx *evaluation) setWorkplaceRequirement(p *benefitPosition, year int) {
 	p.required = quotedCents(p.balance / divisor)
 }
 
-func (p *benefitPosition) settle(year, month int, rate float64, annual *benefitYear, limits benefitLimits) benefitRow {
-	r := benefitRow{id: p.id, kind: p.kind, hasRoth: p.hasRoth}
+func (p *benefitPosition) settle(ctx *evaluation, year, month int, rate float64, annual *benefitYear, limits benefitLimits) benefitRow {
+	r := benefitRow{id: p.id, kind: p.kind, hasRoth: p.hasRoth, hasRothBasis: p.hasRothBasis}
+	var cashPayout value
 	if event, exists := p.events[year*12+month]; exists {
 		r.employee, r.employer = benefitAmount(event, "employee"), benefitAmount(event, "employer")
 		r.qualified, r.other = benefitAmount(event, "qualifiedWithdrawal"), benefitAmount(event, "otherWithdrawal")
 		r.rothEmployee, r.rothWithdrawal = benefitAmount(event, "rothEmployee"), benefitAmount(event, "rothWithdrawal")
+		cashPayout = get(event, "rothCashPayout")
 		r.employee = quotedCents(r.employee + r.rothEmployee)
 	}
 	annual.checkDeposits(*p, r, limits, year, month)
 	available := quotedCents(quotedCents(p.balance*p.growth) + r.employee - r.rothEmployee + r.employer)
 	if p.hasRoth {
 		rothAvailable := quotedCents(quotedCents(p.rothBalance*p.growth) + r.rothEmployee)
-		if r.rothWithdrawal > 0 {
+		if p.hasRothBasis {
+			p.rothBasis = quotedCents(p.rothBasis + r.rothEmployee)
+		}
+		if !nullish(cashPayout) || p.beneficiary != nil {
+			elected := benefitAmount(cashPayout, "amount")
+			extra := float64(0)
+			if p.beneficiary != nil {
+				extra = beneficiaryRothDue(ctx, p, year, month, rothAvailable, elected)
+			}
+			r.rothWithdrawal = quotedCents(elected + extra)
+			r.rothPayout = p.settleRothPayout(year, month, cashPayout, r.rothWithdrawal, rothAvailable)
+		} else if r.rothWithdrawal > 0 {
 			payment := time.Date(year, time.Month(month)+1, 0, 0, 0, 0, 0, time.UTC)
 			if !retirement.QualifiedWorkplaceRothByAge(p.birth, payment, p.firstRothYear) {
 				benefitError(p.id, year, month, "this designated Roth payout requires age 59½ and five taxable years from this plan's documented first contribution; nonqualified, disability, death and rollover payouts need separate treatment")
@@ -241,13 +264,17 @@ func (p *benefitPosition) settle(year, month int, rate float64, annual *benefitY
 				benefitError(p.id, year, month, "requested designated Roth distribution exceeds the Roth portion")
 			}
 		}
+		if p.hasRothBasis && nullish(cashPayout) && p.beneficiary == nil && r.rothWithdrawal > 0 {
+			r.rothPayout = p.settleRothPayout(year, month, nil, r.rothWithdrawal, rothAvailable)
+		}
 		p.rothBalance = quotedCents(rothAvailable - r.rothWithdrawal)
+		r.rothBasis = p.rothBasis
 	}
 	voluntary := quotedCents(r.qualified + r.other)
 	if voluntary > available {
 		benefitError(p.id, year, month, "requested distributions exceed this account's available balance")
 	}
-	r.taxable = r.other
+	r.taxable = quotedCents(r.other + r.rothPayout.taxableEarnings)
 	if p.kind == "hsa" {
 		if p.ageMonths(year, month) < 65*12 {
 			r.penalty = quotedCents(0.20 * r.other)
@@ -284,8 +311,9 @@ func (p *benefitPosition) settle(year, month int, rate float64, annual *benefitY
 			r.taxable = quotedCents(r.taxable + r.required)
 		}
 	}
+	r.penalty = quotedCents(r.penalty + r.rothPayout.additionalTax)
 	r.tax = quotedCents(r.taxable * rate)
-	r.cashChange = quotedCents(voluntary + r.rothWithdrawal + r.required - r.employee - r.tax - r.penalty)
+	r.cashChange = quotedCents(voluntary + r.rothWithdrawal - r.rothPayout.paidToIRS + r.required - r.employee - r.tax - r.penalty)
 	p.balance = quotedCents(available - voluntary - r.required)
 	r.preTaxBalance, r.rothBalance = p.balance, p.rothBalance
 	r.balance = quotedCents(p.balance + p.rothBalance)
@@ -301,8 +329,9 @@ func (ctx *evaluation) householdBenefits(plan value, months int) []benefitMonth 
 	rate := benefitAmount(cfg, "ordinaryMarginalRate")
 	var positions []benefitPosition
 	births := map[string]time.Time{}
-	for _, input := range elements(get(cfg, "accounts")) {
+	for i, input := range elements(get(cfg, "accounts")) {
 		p := newBenefitPosition(input)
+		p.accountIndex = i
 		if birth, seen := births[p.owner]; seen && !birth.Equal(p.birth) {
 			benefitError(p.id, first, 1, "accounts for one owner need the same birth date")
 		}
@@ -337,15 +366,20 @@ func (ctx *evaluation) householdBenefits(plan value, months int) []benefitMonth 
 		row.stateElected = statePolicy != nil
 		for n := range positions {
 			p := &positions[n]
-			r := benefitRow{id: p.id, kind: p.kind, balance: quotedCents(p.balance + p.rothBalance), hasRoth: p.hasRoth, preTaxBalance: p.balance, rothBalance: p.rothBalance}
+			r := benefitRow{id: p.id, kind: p.kind, balance: quotedCents(p.balance + p.rothBalance), hasRoth: p.hasRoth, preTaxBalance: p.balance, rothBalance: p.rothBalance, hasRothBasis: p.hasRothBasis, rothBasis: p.rothBasis}
 			if i > 0 {
 				if month == 1 {
 					ctx.setWorkplaceRequirement(p, year)
+					p.beginBeneficiaryRothYear(ctx, year, month)
 				}
-				r = p.settle(year, month, rate, &annual, limits)
+				r = p.settle(ctx, year, month, rate, &annual, limits)
 				if payment := statePolicy.post(ctx, year, month, &r); payment != nil {
 					row.payments = append(row.payments, *payment)
 				}
+			}
+			if b := p.beneficiary; b != nil {
+				r.isBeneficiary = true
+				r.beneficiaryRequired, r.beneficiarySatisfied, r.beneficiaryDeadline = b.required, b.satisfied, b.deadline
 			}
 			row.accounts = append(row.accounts, r)
 			row.balance = quotedCents(row.balance + r.balance)

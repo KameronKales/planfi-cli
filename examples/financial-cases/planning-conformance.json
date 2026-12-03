@@ -1676,7 +1676,7 @@
       "authority": [
         "https://www.irs.gov/publications/p590b (Table I and balance measurement date)"
       ],
-      "derivation": "$316,000 / 31.6 = $10,000. After a 10% loss and minimum withdrawal, $274,400 / 30.6 = $8,967.32.",
+      "derivation": "$316,000 / 31.6 = $10,000. After a 10% loss and minimum withdrawal, $274,400 / 30.6 = $8,967.32. At age 101, Table I gives 2.6 and a first annual distribution of $2,600 / 2.6 = $1,000.",
       "assumptions": "Nonspouse designated beneficiary age 55 in first distribution year, 10-year rule, owner past required beginning date unless indicated.",
       "command": [
         "invest",
@@ -1762,6 +1762,19 @@
             "/lumpYear10/schedule/0/requiredRmd": 0,
             "/lumpYear10/schedule/0/withdrawal": 0,
             "/lumpYear10/schedule/9/endingBalance": 0
+          }
+        },
+        {
+          "id": "table-i-age-101",
+          "changes": {
+            "/beneficiaryAge": 101,
+            "/growthRate": 0,
+            "/balance": 2600
+          },
+          "expected": {
+            "/lumpYear10/schedule/0/requiredRmd": 1000,
+            "/evenSpread/schedule/0/requiredRmd": 1000,
+            "/bracketFill/schedule/0/requiredRmd": 1000
           }
         }
       ]
@@ -13572,6 +13585,845 @@
             "/1/benefits/accounts/0/designatedRoth/withdrawal/amount": "500.00",
             "/12/rmd/incomeTax/baselineLiability/amount": "4054.00",
             "/12/rmd/incomeTax/totalLiability/amount": "4114.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "workplace-roth-cash-payouts",
+      "kind": "statute",
+      "edition": "U.S. federal 2026, nonannuity cash distributions; post-2019 death and 2025 final RMD regulations.",
+      "authority": [
+        "26 CFR §1.402A-1 Q&As 2–4 and 9. Qualification, participation clock, earnings fraction and apportioned basis. https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol6/xhtml/CFR-2025-title26-vol6-sec1-402A-1.html",
+        "IRS 2025 Instructions for Form 5329, Part I line 2, exceptions 01, 03, 04 and 05. https://www.irs.gov/instructions/i5329",
+        "IRS Notice 2026-13, second Appendix, designated Roth participant and beneficiary payments. https://www.irs.gov/irb/2026-06_IRB",
+        "IRS Notice 2010-84 Q&As 12–13. Five-year in-plan rollover recapture including pooled versus separate rollover accounts. https://www.irs.gov/irb/2010-51_IRB",
+        "Treasury Decision 10001, 26 CFR §§1.401(a)(9)-3(a)(2), (c) and 1.401(a)(9)-5(e). https://www.federalregister.gov/d/2024-14542",
+        "PSLmodels Tax-Calculator 6.8.5 under unmodified 2026 federal policy. End-to-end matched return evidence in examples/benchmarks/taxcalc/workplace-payouts-observed.json.",
+        "IRS Publication 590-B (2025), Appendix B Table I, age 101 divisor 2.6. https://www.irs.gov/pub/irs-pdf/p590b.pdf"
+      ],
+      "scope": "Cash from a single U.S. 401(k) to a former participant or a named recipient of a separate beneficiary account. Selected plan access, benefit elections and remaining basis are documented. No rollovers to other plans, annuities or withholding estimates.",
+      "assumptions": "January 2026 opens with $10,000 Roth assets, generally $8,000 remaining basis, $10,000 household cash, no growth, deposits or spending and 12% marginal ordinary income tax. The plan permits each illustrated payout. Participant had only designated Roth money at death. Deadline cases assume unchanged federal rules.",
+      "units": "USD cents; cashChange is net of modeled ordinary and additional tax. Calendar years count from January 1.",
+      "derivation": "Before qualification, $1,000 × ($10,000 − $8,000) / $10,000 yields $200 taxable. The early owner pays $24 ordinary and $20 additional tax; death removes the $20. The same 80% principal ratio applies to the second payment. The five-tax-year clock for a 2021 first contribution has finished in 2026; for 2022 it has not. Allocated recent taxable rollover basis also enters the 10% base when no exception applies. Inherited deadline years equal death year plus the applicable number of years. An eligible disabled beneficiary age 101 has a $1,000 first annual distribution on $2,600 divided by the Single Life Table period of 2.6.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 50,
+          "retirementAge": 50,
+          "years": 10,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdBenefits": {
+            "firstCalendarYear": 2026,
+            "accounts": [
+              {
+                "id": "plan",
+                "kind": "401k",
+                "ownerId": "Casey",
+                "birthDate": "1976-02-01",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "10000.00"
+                },
+                "annualReturn": 0,
+                "employment": "former",
+                "employer": "Example Inc.",
+                "separationYear": 2025,
+                "designatedRoth": {
+                  "openingBalance": {
+                    "currency": "USD",
+                    "amount": "10000.00"
+                  },
+                  "openingBasis": {
+                    "currency": "USD",
+                    "amount": "8000.00"
+                  },
+                  "firstContributionYear": 2024,
+                  "inPlanRollovers": []
+                },
+                "events": [
+                  {
+                    "year": 2026,
+                    "month": 1,
+                    "rothCashPayout": {
+                      "amount": {
+                        "currency": "USD",
+                        "amount": "1000.00"
+                      },
+                      "planAccess": "separation"
+                    }
+                  }
+                ]
+              }
+            ],
+            "ordinaryMarginalRate": 0.12
+          }
+        },
+        "months": 1
+      },
+      "cases": [
+        {
+          "id": "early-owner-and-repeated-payout",
+          "changes": {
+            "/months": 2,
+            "/plan/householdBenefits/accounts/0/events": [
+              {
+                "year": 2026,
+                "month": 1,
+                "rothCashPayout": {
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "planAccess": "separation"
+                }
+              },
+              {
+                "year": 2026,
+                "month": 2,
+                "rothCashPayout": {
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "500.00"
+                  },
+                  "planAccess": "separation"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/gross/amount": "1000.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/basisReturned/amount": "800.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "200.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/recaptureAmount/amount": "0.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "20.00",
+            "/1/benefits/accounts/0/tax/amount": "24.00",
+            "/1/benefits/accounts/0/taxable/amount": "200.00",
+            "/1/benefits/accounts/0/penalty/amount": "20.00",
+            "/1/benefits/accounts/0/cashChange/amount": "956.00",
+            "/1/benefits/accounts/0/designatedRoth/remainingBasis/amount": "7200.00",
+            "/1/benefits/accounts/0/designatedRoth/balance/amount": "9000.00",
+            "/2/benefits/accounts/0/designatedRoth/payout/gross/amount": "500.00",
+            "/2/benefits/accounts/0/designatedRoth/payout/basisReturned/amount": "400.00",
+            "/2/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "100.00",
+            "/2/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "10.00",
+            "/2/benefits/accounts/0/tax/amount": "12.00",
+            "/2/benefits/accounts/0/cashChange/amount": "478.00",
+            "/2/benefits/accounts/0/designatedRoth/remainingBasis/amount": "6800.00",
+            "/2/benefits/accounts/0/balance/amount": "8500.00",
+            "/2/cash/amount": "11434.00"
+          }
+        },
+        {
+          "id": "zero-basis-entirely-taxable",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/designatedRoth/openingBasis": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/basisReturned/amount": "0.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "1000.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "100.00",
+            "/1/benefits/accounts/0/tax/amount": "120.00",
+            "/1/benefits/accounts/0/cashChange/amount": "780.00"
+          }
+        },
+        {
+          "id": "underwater-partial-payout",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/designatedRoth/openingBasis": {
+              "currency": "USD",
+              "amount": "12000.00"
+            }
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/basisReturned/amount": "1000.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "0.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "0.00",
+            "/1/benefits/accounts/0/tax/amount": "0.00",
+            "/1/benefits/accounts/0/cashChange/amount": "1000.00",
+            "/1/benefits/accounts/0/designatedRoth/remainingBasis/amount": "11000.00"
+          }
+        },
+        {
+          "id": "beneficiary-still-preclock",
+          "changes": {
+            "/plan/householdBenefits/accounts/0": {
+              "id": "plan",
+              "kind": "401k",
+              "ownerId": "Casey",
+              "birthDate": "1976-02-01",
+              "openingBalance": {
+                "currency": "USD",
+                "amount": "10000.00"
+              },
+              "annualReturn": 0,
+              "employment": "former",
+              "employer": "Example Inc.",
+              "designatedRoth": {
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "10000.00"
+                },
+                "openingBasis": {
+                  "currency": "USD",
+                  "amount": "8000.00"
+                },
+                "firstContributionYear": 2022,
+                "inPlanRollovers": [],
+                "beneficiary": {
+                  "participantId": "Riley",
+                  "participantBirthDate": "1950-01-01",
+                  "deathDate": "2025-12-02",
+                  "recipientClass": "individual",
+                  "planAtDeath": "all_roth",
+                  "election": "ten_year"
+                }
+              },
+              "events": [
+                {
+                  "year": 2026,
+                  "month": 1,
+                  "rothCashPayout": {
+                    "amount": {
+                      "currency": "USD",
+                      "amount": "1000.00"
+                    },
+                    "planAccess": "beneficiary"
+                  }
+                }
+              ]
+            }
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/gross/amount": "1000.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "200.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/qualifiedAmount/amount": "0.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "0.00",
+            "/1/benefits/accounts/0/tax/amount": "24.00",
+            "/1/benefits/accounts/0/required/amount": "0.00",
+            "/1/benefits/accounts/0/cashChange/amount": "976.00",
+            "/1/benefits/accounts/0/designatedRoth/balance/amount": "9000.00"
+          }
+        },
+        {
+          "id": "beneficiary-clock-complete",
+          "changes": {
+            "/plan/householdBenefits/accounts/0": {
+              "id": "plan",
+              "kind": "401k",
+              "ownerId": "Casey",
+              "birthDate": "1976-02-01",
+              "openingBalance": {
+                "currency": "USD",
+                "amount": "10000.00"
+              },
+              "annualReturn": 0,
+              "employment": "former",
+              "employer": "Example Inc.",
+              "designatedRoth": {
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "10000.00"
+                },
+                "openingBasis": {
+                  "currency": "USD",
+                  "amount": "8000.00"
+                },
+                "firstContributionYear": 2021,
+                "inPlanRollovers": [],
+                "beneficiary": {
+                  "participantId": "Riley",
+                  "participantBirthDate": "1950-01-01",
+                  "deathDate": "2025-12-02",
+                  "recipientClass": "individual",
+                  "planAtDeath": "all_roth",
+                  "election": "ten_year"
+                }
+              },
+              "events": [
+                {
+                  "year": 2026,
+                  "month": 1,
+                  "rothCashPayout": {
+                    "amount": {
+                      "currency": "USD",
+                      "amount": "1000.00"
+                    },
+                    "planAccess": "beneficiary"
+                  }
+                }
+              ]
+            }
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/gross/amount": "1000.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "0.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/qualifiedAmount/amount": "1000.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "0.00",
+            "/1/benefits/accounts/0/tax/amount": "0.00",
+            "/1/benefits/accounts/0/required/amount": "0.00",
+            "/1/benefits/accounts/0/cashChange/amount": "1000.00",
+            "/1/benefits/accounts/0/designatedRoth/balance/amount": "9000.00"
+          }
+        },
+        {
+          "id": "in-plan-pooled",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/designatedRoth": {
+              "openingBalance": {
+                "currency": "USD",
+                "amount": "10000.00"
+              },
+              "openingBasis": {
+                "currency": "USD",
+                "amount": "8000.00"
+              },
+              "firstContributionYear": 2024,
+              "inPlanRollovers": [
+                {
+                  "year": 2024,
+                  "taxableBasis": {
+                    "currency": "USD",
+                    "amount": "400.00"
+                  },
+                  "nontaxableBasis": {
+                    "currency": "USD",
+                    "amount": "600.00"
+                  }
+                }
+              ]
+            },
+            "/plan/householdBenefits/accounts/0/events": [
+              {
+                "year": 2026,
+                "month": 1,
+                "rothCashPayout": {
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "planAccess": "separation",
+                  "rolloverSource": "pooled"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/basisReturned/amount": "800.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "200.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/recaptureAmount/amount": "0.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "20.00",
+            "/1/benefits/accounts/0/tax/amount": "24.00",
+            "/1/benefits/accounts/0/penalty/amount": "20.00",
+            "/1/benefits/accounts/0/cashChange/amount": "956.00"
+          }
+        },
+        {
+          "id": "in-plan-separate_rollover_account",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/designatedRoth": {
+              "openingBalance": {
+                "currency": "USD",
+                "amount": "10000.00"
+              },
+              "openingBasis": {
+                "currency": "USD",
+                "amount": "8000.00"
+              },
+              "firstContributionYear": 2024,
+              "inPlanRollovers": [
+                {
+                  "year": 2024,
+                  "taxableBasis": {
+                    "currency": "USD",
+                    "amount": "400.00"
+                  },
+                  "nontaxableBasis": {
+                    "currency": "USD",
+                    "amount": "600.00"
+                  }
+                }
+              ]
+            },
+            "/plan/householdBenefits/accounts/0/events": [
+              {
+                "year": 2026,
+                "month": 1,
+                "rothCashPayout": {
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "planAccess": "separation",
+                  "rolloverSource": "separate_rollover_account"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/basisReturned/amount": "800.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "200.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/recaptureAmount/amount": "400.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "60.00",
+            "/1/benefits/accounts/0/tax/amount": "24.00",
+            "/1/benefits/accounts/0/penalty/amount": "60.00",
+            "/1/benefits/accounts/0/cashChange/amount": "916.00"
+          }
+        },
+        {
+          "id": "individual-deadline",
+          "changes": {
+            "/plan/householdBenefits/accounts/0": {
+              "id": "plan",
+              "kind": "401k",
+              "ownerId": "Casey",
+              "birthDate": "1976-02-01",
+              "openingBalance": {
+                "currency": "USD",
+                "amount": "10000.00"
+              },
+              "annualReturn": 0,
+              "employment": "former",
+              "employer": "Example Inc.",
+              "designatedRoth": {
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "10000.00"
+                },
+                "openingBasis": {
+                  "currency": "USD",
+                  "amount": "8000.00"
+                },
+                "firstContributionYear": 2024,
+                "inPlanRollovers": [],
+                "beneficiary": {
+                  "participantId": "Riley",
+                  "participantBirthDate": "1950-01-01",
+                  "deathDate": "2025-12-02",
+                  "recipientClass": "individual",
+                  "planAtDeath": "all_roth",
+                  "election": "ten_year"
+                }
+              },
+              "events": []
+            },
+            "/months": 120
+          },
+          "expected": {
+            "/119/benefits/accounts/0/balance/amount": "10000.00",
+            "/119/benefits/accounts/0/required/amount": "0.00",
+            "/120/benefits/accounts/0/balance/amount": "0.00",
+            "/120/benefits/accounts/0/required/amount": "0.00",
+            "/120/benefits/accounts/0/designatedRoth/beneficiary/annualRequired/amount": "10000.00",
+            "/120/benefits/accounts/0/designatedRoth/payout/gross/amount": "10000.00",
+            "/120/benefits/accounts/0/designatedRoth/payout/qualifiedAmount/amount": "10000.00",
+            "/120/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "0.00",
+            "/120/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "0.00"
+          }
+        },
+        {
+          "id": "estate-deadline",
+          "changes": {
+            "/plan/householdBenefits/accounts/0": {
+              "id": "plan",
+              "kind": "401k",
+              "ownerId": "Casey",
+              "birthDate": "1950-01-01",
+              "openingBalance": {
+                "currency": "USD",
+                "amount": "10000.00"
+              },
+              "annualReturn": 0,
+              "employment": "former",
+              "employer": "Example Inc.",
+              "designatedRoth": {
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "10000.00"
+                },
+                "openingBasis": {
+                  "currency": "USD",
+                  "amount": "8000.00"
+                },
+                "firstContributionYear": 2024,
+                "inPlanRollovers": [],
+                "beneficiary": {
+                  "participantId": "Riley",
+                  "participantBirthDate": "1950-01-01",
+                  "deathDate": "2025-12-02",
+                  "recipientClass": "estate",
+                  "planAtDeath": "all_roth",
+                  "election": "five_year"
+                }
+              },
+              "events": []
+            },
+            "/months": 60
+          },
+          "expected": {
+            "/59/benefits/accounts/0/balance/amount": "10000.00",
+            "/59/benefits/accounts/0/required/amount": "0.00",
+            "/60/benefits/accounts/0/balance/amount": "0.00",
+            "/60/benefits/accounts/0/required/amount": "0.00",
+            "/60/benefits/accounts/0/designatedRoth/beneficiary/annualRequired/amount": "10000.00",
+            "/60/benefits/accounts/0/designatedRoth/payout/gross/amount": "10000.00",
+            "/60/benefits/accounts/0/designatedRoth/payout/qualifiedAmount/amount": "10000.00",
+            "/60/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "0.00",
+            "/60/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "0.00"
+          }
+        },
+        {
+          "id": "documented-disability-2022",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/designatedRoth": {
+              "openingBalance": {
+                "currency": "USD",
+                "amount": "10000.00"
+              },
+              "openingBasis": {
+                "currency": "USD",
+                "amount": "8000.00"
+              },
+              "firstContributionYear": 2022,
+              "inPlanRollovers": [],
+              "disabilityDate": "2025-12-15"
+            },
+            "/plan/householdBenefits/accounts/0/events": [
+              {
+                "year": 2026,
+                "month": 1,
+                "rothCashPayout": {
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "planAccess": "disability"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "200.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/qualifiedAmount/amount": "0.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "0.00",
+            "/1/benefits/accounts/0/tax/amount": "24.00",
+            "/1/benefits/accounts/0/cashChange/amount": "976.00"
+          }
+        },
+        {
+          "id": "documented-disability-2021",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/designatedRoth": {
+              "openingBalance": {
+                "currency": "USD",
+                "amount": "10000.00"
+              },
+              "openingBasis": {
+                "currency": "USD",
+                "amount": "8000.00"
+              },
+              "firstContributionYear": 2021,
+              "inPlanRollovers": [],
+              "disabilityDate": "2025-12-15"
+            },
+            "/plan/householdBenefits/accounts/0/events": [
+              {
+                "year": 2026,
+                "month": 1,
+                "rothCashPayout": {
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "planAccess": "disability"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "0.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/qualifiedAmount/amount": "1000.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "0.00",
+            "/1/benefits/accounts/0/tax/amount": "0.00",
+            "/1/benefits/accounts/0/cashChange/amount": "1000.00"
+          }
+        },
+        {
+          "id": "documented-medical-partial-exception",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/events": [
+              {
+                "year": 2026,
+                "month": 1,
+                "rothCashPayout": {
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "planAccess": "separation",
+                  "penaltyException": {
+                    "code": "05",
+                    "amount": {
+                      "currency": "USD",
+                      "amount": "125.00"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "200.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/penaltyExempt/amount": "125.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "7.50",
+            "/1/benefits/accounts/0/tax/amount": "24.00",
+            "/1/benefits/accounts/0/penalty/amount": "7.50",
+            "/1/benefits/accounts/0/cashChange/amount": "968.50"
+          }
+        },
+        {
+          "id": "separation-in-year-turning-54",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/birthDate": "1970-12-31",
+            "/plan/householdBenefits/accounts/0/separationYear": 2024
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "200.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "20.00",
+            "/1/benefits/accounts/0/tax/amount": "24.00",
+            "/1/benefits/accounts/0/cashChange/amount": "956.00"
+          }
+        },
+        {
+          "id": "separation-in-year-turning-55",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/birthDate": "1970-12-31",
+            "/plan/householdBenefits/accounts/0/separationYear": 2025
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "200.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "0.00",
+            "/1/benefits/accounts/0/tax/amount": "24.00",
+            "/1/benefits/accounts/0/cashChange/amount": "976.00"
+          }
+        },
+        {
+          "id": "fractional-cent-allocation-residual",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/openingBalance": {
+              "currency": "USD",
+              "amount": "3.00"
+            },
+            "/plan/householdBenefits/accounts/0/designatedRoth": {
+              "openingBalance": {
+                "currency": "USD",
+                "amount": "3.00"
+              },
+              "openingBasis": {
+                "currency": "USD",
+                "amount": "1.00"
+              },
+              "firstContributionYear": 2024,
+              "inPlanRollovers": []
+            },
+            "/months": 2,
+            "/plan/householdBenefits/accounts/0/events": [
+              {
+                "year": 2026,
+                "month": 1,
+                "rothCashPayout": {
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "0.01"
+                  },
+                  "planAccess": "separation"
+                }
+              },
+              {
+                "year": 2026,
+                "month": 2,
+                "rothCashPayout": {
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "0.02"
+                  },
+                  "planAccess": "separation"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/gross/amount": "0.01",
+            "/1/benefits/accounts/0/designatedRoth/payout/basisReturned/amount": "0.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "0.01",
+            "/2/benefits/accounts/0/designatedRoth/payout/gross/amount": "0.02",
+            "/2/benefits/accounts/0/designatedRoth/payout/basisReturned/amount": "0.01",
+            "/2/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "0.01",
+            "/2/benefits/accounts/0/balance/amount": "2.97",
+            "/2/benefits/accounts/0/designatedRoth/remainingBasis/amount": "0.99"
+          }
+        },
+        {
+          "id": "direct-irs-levy-half",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/events": [
+              {
+                "year": 2026,
+                "month": 1,
+                "rothCashPayout": {
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "planAccess": "separation",
+                  "directLevyPayment": {
+                    "currency": "USD",
+                    "amount": "500.00"
+                  },
+                  "penaltyException": {
+                    "code": "10",
+                    "amount": {
+                      "currency": "USD",
+                      "amount": "100.00"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/gross/amount": "1000.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/basisReturned/amount": "800.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "200.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/paidToIRS/amount": "500.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/paidToRecipient/amount": "500.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/penaltyExempt/amount": "100.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "10.00",
+            "/1/benefits/accounts/0/tax/amount": "24.00",
+            "/1/benefits/accounts/0/cashChange/amount": "466.00"
+          }
+        },
+        {
+          "id": "direct-irs-levy-full",
+          "changes": {
+            "/plan/householdBenefits/accounts/0/events": [
+              {
+                "year": 2026,
+                "month": 1,
+                "rothCashPayout": {
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "planAccess": "separation",
+                  "directLevyPayment": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "penaltyException": {
+                    "code": "10",
+                    "amount": {
+                      "currency": "USD",
+                      "amount": "200.00"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/1/benefits/accounts/0/designatedRoth/payout/gross/amount": "1000.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/basisReturned/amount": "800.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/taxableEarnings/amount": "200.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/paidToIRS/amount": "1000.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/paidToRecipient/amount": "0.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/penaltyExempt/amount": "200.00",
+            "/1/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "0.00",
+            "/1/benefits/accounts/0/tax/amount": "24.00",
+            "/1/benefits/accounts/0/cashChange/amount": "-24.00"
+          }
+        },
+        {
+          "id": "life-expectancy-at-age-101",
+          "changes": {
+            "/months": 12,
+            "/plan/householdBenefits/accounts/0": {
+              "id": "plan",
+              "kind": "401k",
+              "ownerId": "Casey",
+              "birthDate": "1925-07-12",
+              "openingBalance": {
+                "currency": "USD",
+                "amount": "2600.00"
+              },
+              "annualReturn": 0,
+              "employment": "former",
+              "employer": "Example Inc.",
+              "designatedRoth": {
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "2600.00"
+                },
+                "openingBasis": {
+                  "currency": "USD",
+                  "amount": "2600.00"
+                },
+                "firstContributionYear": 2015,
+                "inPlanRollovers": [],
+                "beneficiary": {
+                  "participantId": "Riley",
+                  "participantBirthDate": "1950-01-01",
+                  "deathDate": "2025-12-02",
+                  "recipientClass": "disabled",
+                  "planAtDeath": "all_roth",
+                  "election": "life_expectancy"
+                }
+              },
+              "events": []
+            }
+          },
+          "expected": {
+            "/12/benefits/accounts/0/balance/amount": "1600.00",
+            "/12/benefits/accounts/0/required/amount": "0.00",
+            "/12/benefits/accounts/0/designatedRoth/beneficiary/annualRequired/amount": "1000.00",
+            "/12/benefits/accounts/0/designatedRoth/beneficiary/satisfied/amount": "1000.00",
+            "/12/benefits/accounts/0/designatedRoth/payout/gross/amount": "1000.00",
+            "/12/benefits/accounts/0/designatedRoth/payout/qualifiedAmount/amount": "1000.00",
+            "/12/benefits/accounts/0/designatedRoth/payout/additionalTax/amount": "0.00"
           }
         }
       ]

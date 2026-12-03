@@ -10,6 +10,9 @@ import (
 
 // Cross-field checks run on the normalized model, before saving or projecting it.
 func validateBenefitAccounts(cfg, plan map[string]any, path string) error {
+	if err := validateBeneficiaryPlanIdentities(cfg, plan, path); err != nil {
+		return err
+	}
 	if err := validateWorkplaceStateTax(cfg, plan, path); err != nil {
 		return err
 	}
@@ -72,8 +75,14 @@ func validateBenefitAccounts(cfg, plan map[string]any, path string) error {
 			if opening > a["openingBalance"].(float64) {
 				return invalid(field+".designatedRoth.openingBalance", "the Roth portion cannot exceed the combined statement balance")
 			}
-			if first, ok := roth["firstContributionYear"].(float64); ok && (first < 2006 || first < float64(birth.Year()) || (opening > 0 && first >= year)) {
+			if first, ok := roth["firstContributionYear"].(float64); ok && (first < 2006 || (roth["beneficiary"] == nil && first < float64(birth.Year())) || (opening > 0 && first >= year)) {
 				return invalid(field+".designatedRoth.firstContributionYear", "use the actual first designated Roth contribution year for this workplace plan, in 2006 or later and before the statement closes for an existing balance")
+			}
+			if err := validateWorkplaceRothHistory(a, roth, field, birth, int(year)); err != nil {
+				return err
+			}
+			if err := validateWorkplaceBeneficiary(a, roth, field, int(year)); err != nil {
+				return err
 			}
 		}
 		exclude := []string{"hsaCoverage", "eligibleMonths"}
@@ -128,6 +137,13 @@ func validateBenefitAccounts(cfg, plan map[string]any, path string) error {
 				v, _ := e[name].(float64)
 				total += v
 			}
+			if payout, ok := e["rothCashPayout"].(map[string]any); ok {
+				total += payout["amount"].(float64)
+				payment := time.Date(int(key[0]), time.Month(key[1])+1, 0, 0, 0, 0, 0, time.UTC)
+				if err := validateWorkplaceCashPayout(a, roth, e, payout, p+".rothCashPayout", birth, payment); err != nil {
+					return err
+				}
+			}
 			if total == 0 {
 				return invalid(p, "enter a positive contribution, reimbursement or distribution")
 			}
@@ -143,7 +159,7 @@ func validateBenefitAccounts(cfg, plan map[string]any, path string) error {
 					first, _ := roth["firstContributionYear"].(float64)
 					payment := time.Date(int(key[0]), time.Month(key[1])+1, 0, 0, 0, 0, 0, time.UTC)
 					if !retirement.QualifiedWorkplaceRothByAge(birth, payment, int(first)) {
-						return invalid(p+".rothWithdrawal", "this age-based qualified workplace Roth payout requires age 59½ and five taxable years from the plan’s documented first contribution; nonqualified, disability and death payments are outside this projection")
+						return invalid(p+".rothWithdrawal", "this age-based qualified workplace Roth payout requires age 59½ and five taxable years from the plan’s documented first contribution; use rothCashPayout to model an actual nonqualified, disability or beneficiary payment")
 					}
 					if a["employment"] == "current" && a["allowInService"] != true {
 						separation, _ := a["retirementDate"].(string)
@@ -176,7 +192,7 @@ func validateBenefitAccounts(cfg, plan map[string]any, path string) error {
 			}
 		}
 	}
-	return nil
+	return validateWorkplaceExceptionTotals(accounts, path)
 }
 
 func checkBenefitFundingRoute(plan map[string]any, owner, kind, path string) error {
