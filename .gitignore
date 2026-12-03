@@ -133,4 +133,5 @@ __pycache__/
 !/examples/bank-journal-statement.json
 !/examples/bank-journal-export.json
 !examples/security-contributions/*.json
+!examples/security-report/*.json
 !examples/security-personal-return/*.json

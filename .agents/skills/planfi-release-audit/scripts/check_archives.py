@@ -26,10 +26,12 @@ def read_manifest(source):
 def binary_support(names):
     # Distribution contract mirrored from scripts/package-release.py. An intentional
     # packaging change needs independent review before extending this selection.
+    security_input_dirs = {"examples/security-contributions", "examples/security-personal-return", "examples/security-report"}
+    security_inputs = {name for name in names if Path(name).parent.as_posix() in security_input_dirs and name.endswith(".json")}
     fixed = {"LICENSE", "README.md", "CONTRIBUTING.md", "THIRD-PARTY-NOTICES", "go.mod",
              "internal/specialist/tax-rules-2026.json", "testdata/tax-conformance.json",
              "scripts/check-withdrawal-order-reference.py", "examples/go-household/main.go"}
-    return fixed | {name for name in names if (
+    return fixed | security_inputs | {name for name in names if (
         (name.startswith("docs/") and name.endswith(".md"))
         or name.startswith("docs/assets/")
         or (Path(name).parent == Path("examples") and name.endswith((".json", ".py", ".csv")))
