@@ -1,0 +1,78 @@
+{
+  "plan": {
+    "age": 65,
+    "retirementAge": 70,
+    "years": 1,
+    "lifeExpectancy": 80,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "10000.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualAppreciationRate": 0
+    },
+    "realEstate": [
+      {
+        "name": "Primary residence",
+        "initialValue": {
+          "currency": "USD",
+          "amount": "100000.00"
+        },
+        "annualAppreciationRate": 0,
+        "mortgage": {
+          "principal": {
+            "currency": "USD",
+            "amount": "81000.00"
+          },
+          "years": 10,
+          "annualInterestRate": 0.06,
+          "extraMonthlyPayment": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "privateMortgageInsurance": {
+            "coverage": "us_hpa_standard_fixed_at_origination",
+            "originalValue": {
+              "currency": "USD",
+              "amount": "100000.00"
+            },
+            "monthlyPremium": {
+              "currency": "USD",
+              "amount": "81.00"
+            }
+          }
+        },
+        "rentalIncome": {
+          "currency": "USD",
+          "amount": "0.00"
+        }
+      }
+    ],
+    "annualSalary": {
+      "currency": "USD",
+      "amount": "0.00"
+    }
+  },
+  "months": 6
+}

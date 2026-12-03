@@ -249,7 +249,7 @@
 {"kind":"number","checks":[{"kind":"greater_than","value":1,"inclusive":true}]},
 {"kind":"object","fields":[["newRate",8],["newTermMonths",58],["closingCosts",31]]},
 {"kind":"optional","inner":248},
-{"kind":"object","fields":[["principal",12],["annualInterestRate",63],["years",247],["extraMonthlyPayment",242],["refinance",249]]},
+{"kind":"object","fields":[["principal",12],["annualInterestRate",63],["years",247],["extraMonthlyPayment",242],["refinance",249],["privateMortgageInsurance",1109]]},
 {"kind":"object","fields":[["name",243],["initialValue",12],["annualAppreciationRate",63],["rentalIncome",12],["purchaseYearsFromNow",245],["sellYearsFromNow",245],["sellingCostPct",159],["salePriceOverride",31],["isRentalProperty",246],["monthlyMaintenanceExpense",242],["monthlyPropertyTaxExpense",242],["monthlyHomeownersInsuranceExpense",242],["monthlyHoaExpense",242],["mortgage",250],["costSegregation",246],["afterTax",246],["landValuePercent",159],["closingCostsPercent",159],["vacancyRate",159],["managementFeePercent",159],["exchange1031",246]]},
 {"kind":"array","inner":251},
 {"kind":"optional","inner":252},
@@ -1105,4 +1105,7 @@
 {"kind":"enum","values":["original_five_year","original_ten_year","eligible_death_ten_year","child_majority_ten_year","life_expectancy","spouse_substitution_five_year","spouse_substitution_life_expectancy"]},
 {"kind":"enum","values":["individual","fiduciary"]},
 {"kind":"object","fields":[["rule",1103],["taxRecipient",1104],["deadlineYear",58],["triggerDate",943],["priorBeneficiaryId",943],["priorBeneficiaryDeathDate",943]]},
-{"kind":"optional","inner":1105}]}
+{"kind":"optional","inner":1105},
+{"kind":"enum","values":["us_hpa_standard_fixed_at_origination"]},
+{"kind":"object","fields":[["coverage",1107],["originalValue",0],["monthlyPremium",12],["firstUnbilledAfterApproval",6]]},
+{"kind":"optional","inner":1108}]}

@@ -17381,6 +17381,359 @@
           }
         }
       ]
+    },
+    {
+      "id": "borrower-paid-mortgage-insurance",
+      "kind": "statute",
+      "edition": "Homeowners Protection Act, 12 USC 4902 (fixed-rate, non-high-risk original schedule), December 2026.",
+      "scope": "Single-family US primary residence and current fixed conventional loan at origination, confirmed flat borrower-paid quote.",
+      "authority": [
+        "12 USC 4902(a), (b) and (c). https://www.law.cornell.edu/uscode/text/12/4902",
+        "CFPB borrower-request and automatic termination. https://www.consumerfinance.gov/ask-cfpb/when-can-i-remove-private-mortgage-insurance-pmi-from-my-loan-en-202/",
+        "mortgage-js 0.1.2 observed opening installment at $980.27. https://github.com/tommymcglynn/mortgage-js/blob/9411f29f106b89815fd15b3500d70cfb58e9042f/index.js"
+      ],
+      "assumptions": "Original $100,000 home, $81,000 principal, 6%, 120 monthly payments, $81 premium and no ordinary earnings or investment return.",
+      "units": "USD cents. Original disclosure schedule rounds each installment and interest to cents. Eligibility is an original-value threshold; a request alone does not end insurance.",
+      "derivation": "81000 * .005 / (1 - 1.005^-120) rounds to $899.27; first principal $494.27. Five $81 bills cost $405, with first unbilled at original scheduled payment six ($77,997.06). Adding $500 extra advances 80% eligibility to payment two, without advancing automatic termination.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 65,
+          "retirementAge": 70,
+          "years": 1,
+          "lifeExpectancy": 80,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "realEstate": [
+            {
+              "name": "Primary residence",
+              "initialValue": {
+                "currency": "USD",
+                "amount": "100000.00"
+              },
+              "annualAppreciationRate": 0,
+              "mortgage": {
+                "principal": {
+                  "currency": "USD",
+                  "amount": "81000.00"
+                },
+                "years": 10,
+                "annualInterestRate": 0.06,
+                "extraMonthlyPayment": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "privateMortgageInsurance": {
+                  "coverage": "us_hpa_standard_fixed_at_origination",
+                  "originalValue": {
+                    "currency": "USD",
+                    "amount": "100000.00"
+                  },
+                  "monthlyPremium": {
+                    "currency": "USD",
+                    "amount": "81.00"
+                  }
+                }
+              },
+              "rentalIncome": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          ],
+          "annualSalary": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        },
+        "months": 6
+      },
+      "cases": [
+        {
+          "id": "current-original-schedule",
+          "changes": {},
+          "expected": {
+            "/1/cash": {
+              "currency": "USD",
+              "amount": "9019.73"
+            },
+            "/1/debtBalance": {
+              "currency": "USD",
+              "amount": "80505.73"
+            },
+            "/1/privateMortgageInsurance/0/principalAndInterestPaid": {
+              "currency": "USD",
+              "amount": "899.27"
+            },
+            "/1/privateMortgageInsurance/0/premiumPaid": {
+              "currency": "USD",
+              "amount": "81.00"
+            },
+            "/1/privateMortgageInsurance/0/unpaidPremium": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/2/privateMortgageInsurance/0/scheduledPrincipal": {
+              "currency": "USD",
+              "amount": "80008.99"
+            },
+            "/2/privateMortgageInsurance/0/status": "active",
+            "/3/privateMortgageInsurance/0/scheduledPrincipal": {
+              "currency": "USD",
+              "amount": "79509.76"
+            },
+            "/3/privateMortgageInsurance/0/firstEligiblePayment": 3,
+            "/5/privateMortgageInsurance/0/premiumDue": {
+              "currency": "USD",
+              "amount": "81.00"
+            },
+            "/6/privateMortgageInsurance/0/scheduledPrincipal": {
+              "currency": "USD",
+              "amount": "77997.06"
+            },
+            "/6/privateMortgageInsurance/0/scheduled78Payment": 6,
+            "/6/privateMortgageInsurance/0/premiumDue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/6/privateMortgageInsurance/0/status": "automatic_78"
+          }
+        },
+        {
+          "id": "extra-principal-no-request",
+          "changes": {
+            "/plan/realEstate/0/mortgage/extraMonthlyPayment": {
+              "currency": "USD",
+              "amount": "500.00"
+            }
+          },
+          "expected": {
+            "/1/cash": {
+              "currency": "USD",
+              "amount": "8519.73"
+            },
+            "/1/privateMortgageInsurance/0/extraPrincipalPaid": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "/2/privateMortgageInsurance/0/firstEligiblePayment": 2,
+            "/4/privateMortgageInsurance/0/premiumDue": {
+              "currency": "USD",
+              "amount": "81.00"
+            },
+            "/6/privateMortgageInsurance/0/scheduled78Payment": 6,
+            "/6/privateMortgageInsurance/0/status": "automatic_78"
+          }
+        },
+        {
+          "id": "confirmed-effective-month",
+          "changes": {
+            "/plan/realEstate/0/mortgage/extraMonthlyPayment": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "/plan/realEstate/0/mortgage/privateMortgageInsurance": {
+              "coverage": "us_hpa_standard_fixed_at_origination",
+              "originalValue": {
+                "currency": "USD",
+                "amount": "100000.00"
+              },
+              "monthlyPremium": {
+                "currency": "USD",
+                "amount": "81.00"
+              },
+              "firstUnbilledAfterApproval": 3
+            }
+          },
+          "expected": {
+            "/2/privateMortgageInsurance/0/premiumDue": {
+              "currency": "USD",
+              "amount": "81.00"
+            },
+            "/3/privateMortgageInsurance/0/premiumDue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/3/privateMortgageInsurance/0/status": "approved"
+          }
+        },
+        {
+          "id": "rising-market-value",
+          "changes": {
+            "/plan/realEstate/0/annualAppreciationRate": 0.2
+          },
+          "expected": {
+            "/3/privateMortgageInsurance/0/firstEligiblePayment": 3,
+            "/6/privateMortgageInsurance/0/scheduled78Payment": 6,
+            "/6/privateMortgageInsurance/0/status": "automatic_78"
+          }
+        },
+        {
+          "id": "loan-without-coverage",
+          "changes": {
+            "/plan/realEstate/0/mortgage/principal": {
+              "currency": "USD",
+              "amount": "80000.00"
+            }
+          },
+          "expected": {
+            "/1/cash": {
+              "currency": "USD",
+              "amount": "9111.84"
+            }
+          },
+          "omit": [
+            "/plan/realEstate/0/mortgage/privateMortgageInsurance"
+          ]
+        },
+        {
+          "id": "zero-quote",
+          "changes": {
+            "/plan/realEstate/0/mortgage/privateMortgageInsurance/monthlyPremium": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          },
+          "expected": {
+            "/1/cash": {
+              "currency": "USD",
+              "amount": "9100.73"
+            },
+            "/1/privateMortgageInsurance/0/premiumPaid": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/1/privateMortgageInsurance/0/unpaidPremium": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        },
+        {
+          "id": "one-cent-unpaid",
+          "changes": {
+            "/months": 1,
+            "/plan/cash/initialValue": {
+              "currency": "USD",
+              "amount": "980.26"
+            }
+          },
+          "expected": {
+            "/1/cash": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/1/debtBalance": {
+              "currency": "USD",
+              "amount": "80505.74"
+            },
+            "/1/mortgageArrears": {
+              "currency": "USD",
+              "amount": "0.01"
+            },
+            "/1/privateMortgageInsurance/0/premiumPaid": {
+              "currency": "USD",
+              "amount": "80.99"
+            },
+            "/1/privateMortgageInsurance/0/unpaidPremium": {
+              "currency": "USD",
+              "amount": "0.01"
+            },
+            "/1/privateMortgageInsurance/0/actualPrincipal": {
+              "currency": "USD",
+              "amount": "80505.73"
+            }
+          }
+        },
+        {
+          "id": "midpoint-first-following-installment",
+          "changes": {
+            "/months": 181,
+            "/plan/years": 16,
+            "/plan/age": 40,
+            "/plan/realEstate/0/mortgage/years": 30,
+            "/plan/realEstate/0/mortgage/annualInterestRate": 0.1,
+            "/plan/realEstate/0/mortgage/principal": {
+              "currency": "USD",
+              "amount": "96000.00"
+            },
+            "/plan/cash/initialValue": {
+              "currency": "USD",
+              "amount": "200000.00"
+            }
+          },
+          "expected": {
+            "/180/privateMortgageInsurance/0/premiumDue": {
+              "currency": "USD",
+              "amount": "81.00"
+            },
+            "/181/privateMortgageInsurance/0/premiumDue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/181/privateMortgageInsurance/0/status": "midpoint"
+          }
+        },
+        {
+          "id": "early-payoff",
+          "changes": {
+            "/months": 2,
+            "/plan/cash/initialValue": {
+              "currency": "USD",
+              "amount": "100000.00"
+            },
+            "/plan/realEstate/0/mortgage/extraMonthlyPayment": {
+              "currency": "USD",
+              "amount": "100000.00"
+            }
+          },
+          "expected": {
+            "/1/privateMortgageInsurance/0/status": "paid_off",
+            "/1/privateMortgageInsurance/0/actualPrincipal": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/1/privateMortgageInsurance/0/premiumPaid": {
+              "currency": "USD",
+              "amount": "81.00"
+            },
+            "/2/privateMortgageInsurance/0/status": "paid_off",
+            "/2/privateMortgageInsurance/0/premiumDue": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        }
+      ]
     }
   ]
 }

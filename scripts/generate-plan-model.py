@@ -48,6 +48,7 @@ path_names = {
     "householdRmd.medicareSurcharges.people[].partB": "MedicareCoverageMonths",
     "householdRmd.medicareSurcharges.people[].partD": "MedicareCoverageMonths",
     "householdRmd.medicareSurcharges.historicalIncome[]": "MedicareHistoricalIncome",
+    "realEstate[].mortgage.privateMortgageInsurance": "MortgageInsurancePolicy",
     "householdRmd.medicareSurcharges.additionalIncome[]": "MedicareAdditionalIncome",
     "householdBenefits.spousalHsaAllocation": "SpousalHSAAllocation",
     "householdBenefits.spousalHsaAllocation.spouses[]": "HSASpouse",

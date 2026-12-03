@@ -38,6 +38,7 @@ type homeLoan struct {
 	price, principal, rate, installment, extra  float64
 	scheduled, balance, unpaidInterest, arrears float64
 	diverged                                    bool
+	insurance                                   *mortgageInsurance
 }
 
 type MortgageAdjustment struct {
@@ -48,6 +49,8 @@ type HousingMonth struct {
 	CashPaid                                                        float64
 	DebtBalance, DebtArrears, DebtPaid, DebtExtraPaid, DebtInterest float64
 	Loans                                                           []MortgageAdjustment
+	Insurance                                                       []any
+	UnpaidInsurance                                                 float64
 }
 
 func NewHouseholdLoans(properties, debts []any) *HouseholdLoans {
@@ -76,15 +79,13 @@ func NewHouseholdLoans(properties, debts []any) *HouseholdLoans {
 			index: i, purchase: int(math.Round(yearsToPurchase * 12)), sale: sale,
 			future: yearsToPurchase > 0, rental: rental, price: amount(p, "initialValue"),
 			principal: principal, rate: rate, term: term, installment: due, extra: amount(m, "extraMonthlyPayment"),
-			scheduled: principal, balance: principal,
+			scheduled: principal, balance: principal, insurance: newMortgageInsurance(m, principal),
 		})
 	}
 	for _, item := range debts {
 		d, _ := item.(map[string]any)
 		if balance := amount(d, "balance"); balance > 0 {
-			annualRate, _ := new(big.Rat).SetString(strconv.FormatFloat(amount(d, "rate"), 'g', -1, 64))
-			monthlyRate := annualRate.Quo(annualRate, big.NewRat(12, 1))
-			h.debts = append(h.debts, installmentDebt{balance: debtMoney(balance), monthlyRate: monthlyRate, minimum: debtMoney(amount(d, "minPayment")), extra: debtMoney(amount(d, "extraPayment"))})
+			h.debts = append(h.debts, installmentDebt{balance: debtMoney(balance), monthlyRate: decimalMonthlyRate(amount(d, "rate")), minimum: debtMoney(amount(d, "minPayment")), extra: debtMoney(amount(d, "extraPayment"))})
 		}
 	}
 	return h
@@ -112,6 +113,11 @@ func fundedDebtMoney(n float64) float64 { return math.Floor(n*100+1e-9) / 100 }
 type installmentDebt struct {
 	balance, minimum, extra, arrears float64
 	monthlyRate                      *big.Rat
+}
+
+func decimalMonthlyRate(annualRate float64) *big.Rat {
+	rate, _ := new(big.Rat).SetString(strconv.FormatFloat(annualRate, 'g', -1, 64))
+	return rate.Quo(rate, big.NewRat(12, 1))
 }
 
 // Interest is posted in cents. Use the decimal APR to distinguish $0.015
@@ -163,10 +169,23 @@ func (h *HouseholdLoans) payLoans(month int, retiredShare, fundedSpending, cash,
 			due = owed
 		}
 		paid := fund(due, false)
+		if p := l.insurance; p != nil {
+			p.installmentPaid, p.extraPaid = paid, 0
+			if owed < 0.005 && p.ended == "" {
+				p.ended = "paid_off"
+			}
+		}
 		l.apply(paid)
 		l.arrears = max(0, due-paid)
 		if owed <= due {
 			payments.HomeRollover += max(0, l.installment-due)
+		}
+	}
+	// Premiums consume available funds alongside minimum debt payments.
+	for i := range h.homes {
+		l := &h.homes[i]
+		if p := l.insurance; p != nil && l.active(month) {
+			p.settle(l, month-l.purchase, fund)
 		}
 	}
 	// Each obligation gets its minimum before any receives elective principal.
@@ -190,7 +209,17 @@ func (h *HouseholdLoans) payLoans(month int, retiredShare, fundedSpending, cash,
 			continue
 		}
 		due := min(l.extra, l.balance+l.unpaidInterest)
-		l.apply(fund(due, false))
+		extra := fund(due, false)
+		l.apply(extra)
+		if p := l.insurance; p != nil {
+			p.extraPaid = extra
+			if p.eligible == 0 && p.atThreshold(l.balance, 80) {
+				p.eligible = month - l.purchase
+			}
+			if l.balance+l.unpaidInterest < 0.005 && p.ended == "" {
+				p.ended = "paid_off"
+			}
+		}
 		if l.balance+l.unpaidInterest <= 1e-8 {
 			payments.HomeRollover += max(0, l.extra-due)
 		}
@@ -255,6 +284,20 @@ func (h *HouseholdLoans) Month(month int, retiredShare, fundedSpending, cash, ea
 	}
 	for i := range h.homes {
 		l := &h.homes[i]
+		if p := l.insurance; p != nil && month >= l.purchase && month <= l.sale {
+			if l.principal == 0 {
+				p.ended = "paid_off"
+			}
+			n := month - l.purchase
+			if p.approved == n && n > 0 && (p.eligible == 0 || l.arrears >= 0.005 || p.arrears >= 0.005 || p.ended == "") {
+				return result, l.fundingError(month, "confirmed first unbilled payment requires current payments and prior or scheduled 80% eligibility; review the servicer effective installment")
+			}
+			result.Insurance = append(result.Insurance, p.receipt(l, n))
+			result.UnpaidInsurance += p.arrears
+			if month == l.sale && p.arrears > 0 {
+				return result, l.fundingError(month, "sale with outstanding mortgage insurance requires a confirmed settlement")
+			}
+		}
 		if !l.diverged || !l.active(month) {
 			continue
 		}

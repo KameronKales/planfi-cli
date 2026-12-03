@@ -442,6 +442,9 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		if err != nil {
 			return nil, err
 		}
+		if len(settlement.Insurance) > 0 {
+			row["privateMortgageInsurance"] = settlement.Insurance
+		}
 		cashValue -= settlement.CashPaid
 		allDraws += settlement.CashPaid
 		for _, adjustment := range settlement.Loans {
@@ -466,7 +469,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		if len(purchases.Details) > 0 {
 			row["lifestyleGoalDetails"] = purchases.Details
 		}
-		balance := settlement.DebtBalance + unpaidMoveTax + purchases.Debt
+		balance := settlement.DebtBalance + settlement.UnpaidInsurance + unpaidMoveTax + purchases.Debt
 		edu, separate := goals.educationBalance(y, m)
 		total := in.f("reimbursementReceivable") + equity + st.balance + cashValue + specValue + lifeValue + debtAssets + restrictedEscrow - balance + edu
 		liquid := st.balance + cashValue - balance
@@ -631,7 +634,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		if cash != nil {
 			row["cashValue"] = forecastMoney(cashValue)
 		}
-		if len(debts) > 0 || moveTaxAfterStocks > 0 || purchases.Debt > 0 {
+		if len(debts) > 0 || moveTaxAfterStocks > 0 || purchases.Debt > 0 || settlement.UnpaidInsurance > 0 {
 			row["debtBalance"] = forecastMoney(balance)
 		}
 		row["firePct"] = forecastPercent(fire)
