@@ -88,3 +88,5 @@ __pycache__/
 !/examples/qualified-charitable-distribution.json
 !/examples/brokerage-dividends.json
 !/examples/benchmarks/gnucash/dividend-observed.json
+!/examples/early-roth-spending.json
+!/examples/benchmarks/retiregolden/roth-basis-observed.json

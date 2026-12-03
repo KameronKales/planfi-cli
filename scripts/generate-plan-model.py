@@ -59,6 +59,7 @@ path_names = {
     "householdRmd.rothAccounts[]": "HouseholdRothIRA",
     "householdRmd.conversions[]": "HouseholdRothConversion",
     "householdRmd.accounts[].contributions[]": "RetirementContributionSchedule",
+    "householdRmd.rothContributionBasis[]": "RothContributionBasisElection",
     "householdRmd.withdrawalOrder[]": "RetirementWithdrawalSource",
     "householdRmd.withdrawals": "RetirementWithdrawalSchedule",
     "earners[].healthCoverageBridge": "HealthCoverageBridge",

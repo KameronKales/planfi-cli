@@ -147,6 +147,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 	requestedMonths := months
 	gifts := scheduledCharitablePayments(cfg, firstYear)
 	order := orderedSources(cfg)
+	pools := rothPools(cfg)
 	var owners []string
 	openingBasis := map[string]float64{}
 	for _, input := range inputs {
@@ -165,7 +166,12 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 		rows[0].basis = append(rows[0].basis, basisMonth{owner: owner, remaining: openingBasis[owner]})
 	}
 	for _, source := range order {
-		rows[0].ordered = append(rows[0].ordered, orderedDraw{orderedSource: source})
+		draw := orderedDraw{orderedSource: source}
+		if pool := pools[source.owner]; source.kind != "traditional" && pool != nil {
+			draw.kind = "rothIRA"
+			draw.rothTaxation = &rothDrawTax{remaining: pool.remaining}
+		}
+		rows[0].ordered = append(rows[0].ordered, draw)
 	}
 	rows[0].calendarYear = firstYear
 	rows[0].accounts = make([]iraAccountMonth, len(inputs))
@@ -472,7 +478,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 				}
 			}
 			if len(order) > 0 && index < len(orderedNeeds) {
-				flow.drawOrdered(orderedNeeds[index], order, accounts, tax, &distributedYTD, &taxYTD, baseTax, month)
+				flow.drawOrdered(orderedNeeds[index], order, accounts, pools, tax, &distributedYTD, &taxYTD, baseTax, month)
 				if len(owners) > 0 {
 					reconcileIRABasis(rows[index:index+1], inputs, owners, openingBasis)
 				}

@@ -1363,6 +1363,7 @@ type HouseholdRMD struct {
 	MedicareSurcharges               *MedicareSurchargePolicy          `json:"medicareSurcharges,omitempty"`
 	MarketplaceCoverage              *MarketplaceCoverage              `json:"marketplaceCoverage,omitempty"`
 	RetirementEarningsTest           *RetirementEarningsTestElection   `json:"retirementEarningsTest,omitempty"`
+	RothContributionBasis            []RothContributionBasisElection   `json:"rothContributionBasis,omitzero"`
 }
 
 type HouseholdRMDConversionsTaxPaymentSourceKind string
@@ -1417,6 +1418,18 @@ type HouseholdRMDRetirementEarningsTestEarningsSourceKind string
 const (
 	HouseholdRMDRetirementEarningsTestEarningsSourceKindModeledPayroll           HouseholdRMDRetirementEarningsTestEarningsSourceKind = "modeled_payroll"
 	HouseholdRMDRetirementEarningsTestEarningsSourceKindMonthlyCountableEarnings HouseholdRMDRetirementEarningsTestEarningsSourceKind = "monthly_countable_earnings"
+)
+
+type HouseholdRMDRothContributionBasisBasisHistoryKind string
+
+const (
+	HouseholdRMDRothContributionBasisBasisHistoryKindRegularContributionsAndEarningsOnly HouseholdRMDRothContributionBasisBasisHistoryKind = "regular_contributions_and_earnings_only"
+)
+
+type HouseholdRMDRothContributionBasisPenaltyExceptionKind string
+
+const (
+	HouseholdRMDRothContributionBasisPenaltyExceptionKindNone HouseholdRMDRothContributionBasisPenaltyExceptionKind = "none"
 )
 
 type HouseholdRothConversion struct {
@@ -2102,6 +2115,13 @@ type RetirementWithdrawalSource struct {
 	OwnerID                   string   `json:"ownerId"`
 	OwnerBirthDate            string   `json:"ownerBirthDate"`
 	FirstRothContributionYear *Integer `json:"firstRothContributionYear,omitempty"`
+}
+
+type RothContributionBasisElection struct {
+	OwnerID                       string                                                `json:"ownerId"`
+	RemainingRegularContributions USD                                                   `json:"remainingRegularContributions"`
+	BasisHistory                  HouseholdRMDRothContributionBasisBasisHistoryKind     `json:"basisHistory"`
+	PenaltyException              HouseholdRMDRothContributionBasisPenaltyExceptionKind `json:"penaltyException"`
 }
 
 type STRTaxLoophole struct {

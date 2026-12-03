@@ -1,16 +1,30 @@
 {
   "cash": {
     "cash": "550.00",
-    "shares": 10,
+    "shares": 10.0,
     "dividend": "50.00",
     "basis": "500.00",
     "value": "1050.00"
   },
   "reinvest": {
     "cash": "500.00",
-    "shares": 11,
+    "shares": 11.0,
     "dividend": "50.00",
     "basis": "550.00",
     "value": "1050.00"
+  },
+  "quarter": {
+    "cash": "500.00",
+    "shares": 10.25,
+    "dividend": "12.50",
+    "basis": "512.50",
+    "value": "1012.50"
+  },
+  "half": {
+    "cash": "500.00",
+    "shares": 10.5,
+    "dividend": "25.00",
+    "basis": "525.00",
+    "value": "1025.00"
   }
 }

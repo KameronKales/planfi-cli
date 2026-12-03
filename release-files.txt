@@ -24,6 +24,7 @@ cli/scenarios_test.go
 cli/welcome.go
 cmd/planfi/marketplace_test.go
 cmd/planfi/retirement_earnings_test.go
+cmd/planfi/early_roth_test.go
 cmd/planfi/VERSION
 cmd/planfi/accounts_test.go
 cmd/planfi/backup_test.go
@@ -108,7 +109,9 @@ examples/benchmarks/owl/observed.json
 examples/benchmarks/owl/requirements.txt
 examples/benchmarks/verify.py
 examples/benchmarks/retiregolden/earnings.mjs
+examples/benchmarks/retiregolden/roth-basis.mjs
 examples/benchmarks/retiregolden/earnings-observed.json
+examples/benchmarks/retiregolden/roth-basis-observed.json
 examples/bank-reconciliation.json
 examples/bank-reconciliation-statement.json
 examples/bank-reconciliation-deposit.json
@@ -267,6 +270,7 @@ internal/specialist/marketplace.go
 internal/specialist/retirement_earnings.go
 internal/specialist/calculate.go
 internal/retirement/rmd.go
+internal/retirement/age.go
 internal/specialist/calculations_gen.go
 internal/specialist/estimated_payments.go
 internal/specialist/forecast_environment.go
@@ -397,8 +401,10 @@ version.go
 examples/social-security-tax.json
 examples/social-security-earnings.json
 examples/withdrawal-order.json
+examples/early-roth-spending.json
 internal/specialist/social_security_tax.go
 internal/specialist/withdrawal_order.go
+internal/specialist/roth_spending.go
 scripts/check-withdrawal-order-reference.py
 docs/card-register.md
 examples/card-register.json
@@ -442,6 +448,10 @@ examples/brokerage-dividends.json
 examples/run-brokerage-dividends.py
 examples/benchmarks/gnucash/dividends.py
 examples/benchmarks/gnucash/dividend-observed.json
+planning/brokerage_shares.go
+planning/brokerage_shares_test.go
+cmd/planfi/brokerage_fraction_test.go
+examples/run-fractional-brokerage.py
 planning/mortgage_escrow.go
 cmd/planfi/mortgage_escrow_test.go
 examples/mortgage-escrow.py

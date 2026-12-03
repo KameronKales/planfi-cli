@@ -1,0 +1,50 @@
+[
+  {
+    "age": 50,
+    "gross": 9000,
+    "regular": 9000,
+    "taxable": 0,
+    "additional": 0,
+    "remaining": 1000
+  },
+  {
+    "age": 50,
+    "gross": 10000,
+    "regular": 10000,
+    "taxable": 0,
+    "additional": 0,
+    "remaining": 0
+  },
+  {
+    "age": 50,
+    "gross": 11000,
+    "regular": 10000,
+    "taxable": 1000,
+    "additional": 100,
+    "remaining": 0
+  },
+  {
+    "age": 60,
+    "gross": 9000,
+    "regular": 9000,
+    "taxable": 0,
+    "additional": 0,
+    "remaining": 1000
+  },
+  {
+    "age": 60,
+    "gross": 10000,
+    "regular": 10000,
+    "taxable": 0,
+    "additional": 0,
+    "remaining": 0
+  },
+  {
+    "age": 60,
+    "gross": 11000,
+    "regular": 10000,
+    "taxable": 0,
+    "additional": 0,
+    "remaining": 0
+  }
+]

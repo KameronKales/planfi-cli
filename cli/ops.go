@@ -28,6 +28,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   example [NAME]    Print a forecast request. Defaults to monthly-saving.
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   forecast          Project a supplied plan, without a household database.
+                    For early Roth IRA spending, supply householdRmd.rothContributionBasis and withdrawalOrder.
                     For a younger sole spouse, supply beneficiary on each householdRmd.accounts entry.
                     For 2026 federal Marketplace premiums, supply householdRmd.marketplaceCoverage and incomeTaxFunding.
                     For a worker receiving Social Security in 2026, supply householdRmd.retirementEarningsTest and incomeTaxFunding.socialSecurityTax.
@@ -38,7 +39,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   get-investment-account      Read one account and its holdings by ID or name.
   save-investment-account     Save a dated balance or optional holdings.
   investment-valuations       Read retained statement revisions and corrections for one named account.
-  post-brokerage-dividend     Post a cash dividend and optional linked whole-share reinvestment.
+  post-brokerage-dividend     Post a cash dividend and optional linked reinvestment.
   post-brokerage-trade        Record one executed taxable brokerage purchase or specific-lot sale.
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
   portfolio-performance       Measure gain, cumulative time-weighted and annualized personal returns from statements and flows.
