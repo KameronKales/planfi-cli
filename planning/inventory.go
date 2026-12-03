@@ -65,14 +65,16 @@ func KnownBalance(amount USD) Balance { return Balance{value: amount, known: tru
 // SaveInvestmentAccountRequest replaces a complete account snapshot. Revision
 // zero creates an account. An edit must include the most recently read revision.
 type SaveInvestmentAccountRequest struct {
-	Account         InvestmentAccount `json:"account"`
-	Revision        int64             `json:"revision,omitempty"`
-	ReconcileTrades bool              `json:"reconcileTrades,omitempty"`
+	NativeStatement *NativeStatementBalance `json:"nativeStatement,omitempty"`
+	Account         InvestmentAccount       `json:"account"`
+	Revision        int64                   `json:"revision,omitempty"`
+	ReconcileTrades bool                    `json:"reconcileTrades,omitempty"`
 }
 
 // InvestmentAccountDetail reconciles itemized values to the statement balance.
 // UnitemizedBalance can be negative when holdings exceed the statement balance.
 type InvestmentAccountDetail struct {
+	NativeStatement   *NativeStatementBalance   `json:"nativeStatement,omitempty"`
 	Transfer          *BrokerageLotMovement     `json:"transfer,omitempty"`
 	Execution         *BrokerageExecution       `json:"execution,omitempty"`
 	Dividend          *BrokerageDividendReceipt `json:"dividend,omitempty"`
@@ -86,6 +88,7 @@ type InvestmentAccountDetail struct {
 }
 
 type InvestmentAccountFilter struct {
+	AsOf        string `json:"asOf,omitempty"`
 	Owner       string `json:"owner,omitempty"`
 	Institution string `json:"institution,omitempty"`
 	Kind        string `json:"kind,omitempty"`
@@ -224,13 +227,13 @@ func (r inventoryRecord) detail(id string) (InvestmentAccountDetail, error) {
 	var a InvestmentAccount
 	if payload.Account != nil {
 		receipts := 0
-		for _, present := range []bool{payload.Execution != nil, payload.Dividend != nil, payload.Split != nil, payload.Interest != nil, payload.Transfer != nil} {
+		for _, present := range []bool{payload.NativeStatement != nil, payload.Execution != nil, payload.Dividend != nil, payload.Split != nil, payload.Interest != nil, payload.Transfer != nil} {
 			if present {
 				receipts++
 			}
 		}
 		if receipts != 1 {
-			return InvestmentAccountDetail{}, errors.New("invalid stored brokerage activity snapshot")
+			return InvestmentAccountDetail{}, errors.New("invalid stored account snapshot evidence")
 		}
 		a = *payload.Account
 	} else if err := json.Unmarshal(raw, &a); err != nil {
@@ -240,6 +243,7 @@ func (r inventoryRecord) detail(id string) (InvestmentAccountDetail, error) {
 		return InvestmentAccountDetail{}, errors.New("invalid stored investment account identity or revision")
 	}
 	d, err := investmentDetail(a, r.Revision)
+	d.NativeStatement = payload.NativeStatement
 	d.Execution = payload.Execution
 	d.Dividend = payload.Dividend
 	d.Split = payload.Split
@@ -260,10 +264,24 @@ func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentA
 	if q.Revision < 0 || q.Revision == math.MaxInt64 {
 		return InvestmentAccountDetail{}, contractjson.At("revision", errors.New("supply a valid observed revision"))
 	}
+	if q.NativeStatement != nil {
+		if _, err := performanceDate(q.Account.AsOf); err != nil {
+			return InvestmentAccountDetail{}, contractjson.At("account", contractjson.At("asOf", err))
+		}
+		translated, err := q.NativeStatement.ValueUSD(q.Account.AsOf)
+		if err != nil {
+			return InvestmentAccountDetail{}, contractjson.At("nativeStatement", err)
+		}
+		if _, supplied := q.Account.Balance.Value(); supplied && q.Account.Balance != translated {
+			return InvestmentAccountDetail{}, contractjson.At("account", contractjson.At("balance", errors.New("the supplied USD balance must agree with the native valuation; use unknown to derive USD from the statement")))
+		}
+		q.Account.Balance = translated
+	}
 	detail, err := investmentDetail(q.Account, q.Revision+1)
 	if err != nil {
 		return InvestmentAccountDetail{}, contractjson.At("account", err)
 	}
+	detail.NativeStatement = q.NativeStatement
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (InvestmentAccountDetail, error) {
 		if q.ReconcileTrades {
 			if detail.HoldingsStatus != "reconciled" {
@@ -291,8 +309,8 @@ func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentA
 func writeInvestmentSnapshot(tx household.Writer, detail InvestmentAccountDetail, revision int64) (InvestmentAccountDetail, error) {
 	a := detail.Account
 	var document any = a
-	if detail.isBrokerageActivity() {
-		document = storedBrokerageSnapshot{Account: &a, Execution: detail.Execution, Dividend: detail.Dividend, Split: detail.Split, Interest: detail.Interest, Transfer: detail.Transfer}
+	if detail.isBrokerageActivity() || detail.NativeStatement != nil {
+		document = storedBrokerageSnapshot{NativeStatement: detail.NativeStatement, Account: &a, Execution: detail.Execution, Dividend: detail.Dividend, Split: detail.Split, Interest: detail.Interest, Transfer: detail.Transfer}
 	}
 	raw, err := json.Marshal(document)
 	if err != nil {
@@ -412,10 +430,29 @@ func (h *Household) InvestmentAccount(ctx context.Context, idOrName string) (Inv
 // InvestmentAccounts returns matching accounts in ID order and totals each
 // statement balance once. Joint ownership and holdings never multiply that balance.
 func (h *Household) InvestmentAccounts(ctx context.Context, q InvestmentAccountFilter) (InvestmentInventory, error) {
+	if q.AsOf != "" {
+		if _, err := performanceDate(q.AsOf); err != nil {
+			return InvestmentInventory{}, contractjson.At("asOf", err)
+		}
+	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (InvestmentInventory, error) {
 		out := InvestmentInventory{Accounts: []InvestmentAccountDetail{}, ByInstitution: []InstitutionBalance{}}
 		byInstitution := map[string]*InstitutionBalance{}
 		err := scanInvestmentAccounts(tx, func(d InvestmentAccountDetail) error {
+			if q.AsOf != "" {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				revisions, err := readValuations(tx, d.Account.ID)
+				if err != nil {
+					return err
+				}
+				var found bool
+				d, found = valuationAsOf(revisions, q.AsOf)
+				if !found {
+					return nil // No dated evidence of ownership by this close.
+				}
+			}
 			a := d.Account
 			if !q.matches(a) {
 				return nil

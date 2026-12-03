@@ -23,7 +23,7 @@ type investmentAccountLookup struct {
 
 const accountUsage = `Usage: planfi invest accounts COMMAND
 
-  list [--owner NAME] [--custodian NAME] [--kind TYPE] [--search TEXT]
+  list [--owner NAME] [--custodian NAME] [--kind TYPE] [--search TEXT] [--as-of YYYY-MM-DD]
   show ID|NAME                 Show the account balance, date and optional holdings.
   add ID --name NAME --owner NAME --custodian NAME --kind TYPE [--employer NAME]
          [--balance USD --as-of YYYY-MM-DD]    Repeat --owner for a joint account.
@@ -98,6 +98,7 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 		flags := flag.NewFlagSet("accounts list", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
 		var q planning.InvestmentAccountFilter
+		flags.StringVar(&q.AsOf, "as-of", "", "latest retained statement for each account on or before this date")
 		flags.StringVar(&q.Owner, "owner", "", "owner")
 		flags.StringVar(&q.Institution, "custodian", "", "institution")
 		flags.StringVar(&q.Kind, "kind", "", "account kind")
@@ -106,7 +107,7 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 			return err
 		}
 		if flags.NArg() != 0 {
-			return errors.New("usage: planfi invest accounts list [--owner NAME] [--custodian NAME] [--kind TYPE] [--search TEXT]")
+			return errors.New("usage: planfi invest accounts list [--owner NAME] [--custodian NAME] [--kind TYPE] [--search TEXT] [--as-of YYYY-MM-DD]")
 		}
 		h, err := planning.Open(ctx, path)
 		if err != nil {
@@ -135,7 +136,13 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 			return err
 		}
 		if action == "export" {
-			return json.NewEncoder(out).Encode(planning.SaveInvestmentAccountRequest{Account: d.Account, Revision: d.Revision})
+			request := planning.SaveInvestmentAccountRequest{Account: d.Account, Revision: d.Revision, NativeStatement: d.NativeStatement}
+			if request.NativeStatement != nil {
+				// Editing a quote should derive a new USD valuation from the
+				// exported native evidence, without retaining the old USD total.
+				request.Account.Balance = planning.Balance{}
+			}
+			return json.NewEncoder(out).Encode(request)
 		}
 		if mode == inputcli.JSON {
 			return json.NewEncoder(out).Encode(d)
@@ -234,6 +241,15 @@ func printAccount(out io.Writer, d planning.InvestmentAccountDetail) error {
 		fmt.Fprint(out, " as of ", a.AsOf)
 	}
 	fmt.Fprintln(out)
+	if n := d.NativeStatement; n != nil {
+		fmt.Fprintf(out, "Statement quantity: %s %s", n.Amount, n.Currency)
+		if q := n.Quote; q != nil {
+			fmt.Fprintf(out, " at %s %s/%s, %s (%s)", q.Rate, q.QuoteCurrency, q.BaseCurrency, q.Date, q.Source)
+		} else {
+			fmt.Fprint(out, " (no exchange rate supplied)")
+		}
+		fmt.Fprintln(out)
+	}
 	if len(a.Holdings) == 0 {
 		fmt.Fprintln(out, "Holdings have not been itemized.")
 	} else {

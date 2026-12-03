@@ -161,6 +161,7 @@ func TestInvestmentInventoryAcrossStores(t *testing.T) {
 				}
 			}
 			testInKindLotAcrossStores(t, h)
+			testNativeStatementHistory(t, h, target)
 		})
 	}
 }

@@ -72,12 +72,13 @@ type BrokerageExecution struct {
 // Brokerage activity snapshots share the existing account/valuation transaction and backup
 // format. Ordinary observations retain their original account JSON document.
 type storedBrokerageSnapshot struct {
-	Transfer  *BrokerageLotMovement     `json:"transfer,omitempty"`
-	Account   *InvestmentAccount        `json:"account"`
-	Execution *BrokerageExecution       `json:"execution,omitempty"`
-	Dividend  *BrokerageDividendReceipt `json:"dividend,omitempty"`
-	Interest  *BrokerageInterestReceipt `json:"interest,omitempty"`
-	Split     *BrokerageSplitReceipt    `json:"split,omitempty"`
+	NativeStatement *NativeStatementBalance   `json:"nativeStatement,omitempty"`
+	Transfer        *BrokerageLotMovement     `json:"transfer,omitempty"`
+	Account         *InvestmentAccount        `json:"account"`
+	Execution       *BrokerageExecution       `json:"execution,omitempty"`
+	Dividend        *BrokerageDividendReceipt `json:"dividend,omitempty"`
+	Interest        *BrokerageInterestReceipt `json:"interest,omitempty"`
+	Split           *BrokerageSplitReceipt    `json:"split,omitempty"`
 }
 
 func (l BrokerageLot) holdingTerm(date string) string {

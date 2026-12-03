@@ -116,3 +116,5 @@ __pycache__/
 !/examples/benchmarks/owl/spending-choices-observed.json
 !/examples/prioritized-envelope-targets.json
 !/examples/benchmarks/actual/envelope-priorities-observed.json
+!/examples/native-currency-statement.json
+!/examples/benchmarks/gnucash/native-currency-observed.json

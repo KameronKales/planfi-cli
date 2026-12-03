@@ -390,6 +390,8 @@ On a qualifying employer-stock sale, only appreciation after distribution enters
 
 For a distribution from the former employer’s qualified plan, enter the age reached during the separation calendar year. Before age 59½, an unknown separation year retains the conservative penalty estimate. Special public-safety exceptions and IRA distributions are outside this election. On $10,000 of taxable basis at age 57, separation in the age-55 year gives $0 additional tax. Separation in the age-54 year gives $1,000. Run `planfi invest fields nua-employer-stock` for the input contract.
 
+
+
 ## Tax the stock sale in its payment year
 
 The plan basis adds ordinary income in the distribution year. Plan appreciation realized on sale receives long-term treatment; additional gains use the post-distribution holding period. A zero holding period means the same tax year. For a fractional year, set saleInDistributionYear explicitly if the sale occurs that year. Enter saleYearOrdinaryTaxableIncome before the modeled basis and gains to override the income assumption. With $60,000 taxable basis, a $70,000 immediate sale and $0 other taxable income, the $10,000 gain adds $1,500 of federal tax for a single filer. Run `planfi invest fields nua-employer-stock` for the input contract.
@@ -525,6 +527,24 @@ With a saved scenario, select individual accounts using `ops forecast-with-accou
 ```
 
 Standalone benefit projections require an explicit incremental ordinary tax rate, including an intentional zero. When the plan contains `householdRmd`, omit that rate and use the same opening year. The filing unit then calculates ordinary tax across IRA, workplace and taxable HSA distributions using a single set of progressive brackets, the supplied ordinary income and the elected senior deductions. In each month IRA distributions and conversions precede benefit accounts in their listed order. The HSA and early-workplace additional taxes remain separately visible. Keep these distributions out of `otherOrdinaryIncome`.
+
+### Show a foreign statement in USD
+
+A US household with EUR 100.00 at a custodian and USD 10.00 in a domestic account has USD 120.00 at a rate of 1.10 USD per EUR. A later statement of the same EUR 100.00 at 1.20 brings the total to USD 130.00. Recording the valuation leaves cash flows, dividend income and taxable transaction ledgers unchanged. [Statement input](../examples/native-currency-statement.json) · [Runnable comparison](../examples/native-currency-valuation.py)
+
+```sh
+planfi --db household.sqlite invest accounts save examples/native-currency-statement.json
+planfi --db household.sqlite invest accounts show euro-reserve
+planfi --db household.sqlite invest accounts list --as-of 2026-01-31
+planfi --db household.sqlite invest accounts history euro-reserve
+```
+
+Use the account's `asOf` for its statement date. Beside `account`, enter `nativeStatement.currency`, the original decimal-string `amount`, and an optional `quote`. Specify the native currency as `baseCurrency`, USD as `quoteCurrency`, a positive decimal `rate` in USD per native unit, its `date` on or before the statement close, and its `source`. An older quote keeps its original date visible. The caller selects any maximum quote age. Start with `account.balance: {"status":"unknown"}` so PlanFi computes the USD amount. If you also supply a known USD balance it must equal the translation. Optional holdings use USD and are already included in the account total.
+
+A nonzero native quantity without a quote has an unknown USD balance. The inventory returns the sum of known accounts in `knownBalanceTotal` and counts unpriced and other unknown accounts in `unknownBalanceCount`. A native zero has a known USD value of zero even without a quote. PlanFi retains the original quantity string, the rate string, and the supplied source and dates. It converts with exact decimal arithmetic and rounds once to the nearest USD cent, rounding a half cent up.
+
+Use `invest accounts export ID` to edit a statement. For a later observation, update the account date, quote date, rate and source, then save the exported request with its revision. An as-of inventory selects the newest retained dated observation through that day for each account. It shows the date actually used and applies any filters to the historical owner, account kind and institution. Undated accounts and accounts first observed later have no dated evidence in that view. A correction entered later for the same statement date wins for that date; history retains each original revision. The USD difference between statements can appear as a valuation gain or loss in performance. This workflow records market values. Use explicit transactions and applicable tax records for exchanges and dispositions.
+
 
 ## How much of my balance growth came from investing?
 

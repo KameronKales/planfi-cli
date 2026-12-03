@@ -210,6 +210,18 @@ func TestOperationContracts(t *testing.T) {
 	inventoryExample := decode(mustCommand(t, cfg, db, "", "invest", "accounts", "example")).(object)
 	run("save-investment-account", inventoryExample)
 	run("list-investment-accounts", object{"owner": "Finch"})
+	nativeInput, err := os.ReadFile("../examples/native-currency-statement.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := run("save-investment-account", decode(nativeInput)).(object)
+	if foreign["account"].(object)["balance"].(object)["value"].(object)["amount"] != "110.00" || foreign["nativeStatement"].(object)["amount"] != "100.00" {
+		t.Fatalf("foreign statement evidence: %v", foreign)
+	}
+	inventoryAsOf := run("list-investment-accounts", object{"owner": "Robin", "asOf": "2026-01-31"}).(object)
+	if inventoryAsOf["knownBalanceTotal"].(object)["amount"] != "110.00" {
+		t.Fatal(inventoryAsOf)
+	}
 	run("get-investment-account", object{"account": "Former employer plan"})
 	brokerage := object{"id": "synthetic-joint", "name": "Joint", "kind": "brokerage", "owners": []string{"Finch", "River"}, "institution": "Cinder", "asOf": "2026-01-31", "balance": object{"status": "known", "value": usd}}
 	run("save-investment-account", object{"account": brokerage})

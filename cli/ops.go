@@ -36,9 +36,9 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
                     For Medicare income-related premiums, supply householdRmd.medicareSurcharges.
                     For part-year MA/FL private 401(k) payments, supply householdBenefits.stateTax.
   compare-plans     Compare two supplied plans, including historical decision analysis.
-  list-investment-accounts    List household accounts and balances by custodian.
+  list-investment-accounts    List household accounts and balances by custodian, optionally as of a date.
   get-investment-account      Read one account and its holdings by ID or name.
-  save-investment-account     Save a dated balance or optional holdings.
+  save-investment-account     Save a dated statement, optional native-currency valuation and USD holdings.
   investment-valuations       Read retained statement revisions and corrections for one named account.
   post-brokerage-split        Apply a forward or reverse split to all lots of one brokerage security.
   post-brokerage-interest     Credit ordinary bank-sweep interest to settled brokerage cash.

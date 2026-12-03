@@ -1,0 +1,17 @@
+[
+  {
+    "date": "2026-01-31",
+    "foreignCentsUSD": 11000,
+    "totalCentsUSD": 12000
+  },
+  {
+    "date": "2026-02-28",
+    "foreignCentsUSD": 12000,
+    "totalCentsUSD": 13000
+  },
+  {
+    "date": "2026-05-31",
+    "foreignCentsUSD": 2,
+    "totalCentsUSD": 1002
+  }
+]
