@@ -647,3 +647,7 @@ The optional portfolio inputs are `cashFraction` (default zero), `equityAllocati
 Each supplied path counts once, including identical returns under distinct names. `distinctReturnSequences` counts distinct equity/bond inputs. `fundedShare` divides `fundedCount` by `pathCount` and uses 0–1. `meanUnpaidAll` uses every path and `meanUnpaidFailed` uses only `failedCount`; the latter is omitted if all paths fund spending. Monetary means use underlying losses before rounding to cents. `worstPathIds` includes failing paths tied at the largest reported unpaid amount; it is empty if none fail. A fully paid last withdrawal can leave zero. `firstUnfundedMonth` uses one-based month numbers. These shares describe the chosen stresses. Assigning a real-world probability requires additional assumptions about how returns occur.
 
 Run `python3 examples/run-spending-paths.py ./planfi` to check two sets with the same 50% funding share. Worst unpaid spending is $2.50 for the two-path set and $34.00 for the four-path set, with failed-only averages of $2.50 and $18.25. [Synthetic paths](../examples/spending-return-paths.json)
+
+## Generate TypeScript operation declarations
+
+Run `planfi ops typescript NAME` to export the request, result and JSON response types from the development CLI. See the [operation declarations guide](operation-typescript.md) for a direct CLI walkthrough.

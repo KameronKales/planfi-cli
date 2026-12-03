@@ -35,6 +35,9 @@ cli/inventory_test.go
 cli/ops.go
 cli/ops_schema.go
 cli/ops_schema_test.go
+cli/ops_typescript.go
+cli/ops_typescript_test.go
+cli/testdata/operation-consumer.ts
 cli/run.go
 cli/scenarios_test.go
 cli/welcome.go
@@ -99,6 +102,7 @@ docs/invest.md
 docs/market-data.md
 docs/operations.md
 docs/retirement-sampling.md
+docs/operation-typescript.md
 docs/releases.md
 docs/review.md
 docs/scenario-guide.md
