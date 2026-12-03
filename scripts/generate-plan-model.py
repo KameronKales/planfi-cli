@@ -32,6 +32,7 @@ path_names = {
     "budgetExpenseSchedule.bills[].occurrences[]": "BudgetExpenseOccurrence",
     "householdRmd.qualifiedCharitableDistributions[]": "QualifiedCharitableDistribution",
     "householdRmd.marketplaceCoverage": "MarketplaceCoverage",
+    "householdRmd.retirementEarningsTest": "RetirementEarningsTestElection",
     "householdRmd.medicareSurcharges": "MedicareSurchargePolicy",
     "householdRmd.medicareSurcharges.people[]": "MedicareBeneficiary",
     "householdRmd.medicareSurcharges.people[].partB": "MedicareCoverageMonths",
@@ -53,6 +54,8 @@ path_names = {
     "householdRmd.incomeTaxFunding.socialSecurityTax": "SocialSecurityTaxElection",
     "householdRmd.annualTaxAssumptions[].incomeTaxFunding.socialSecurityTax": "SocialSecurityTaxElection",
     "householdRmd.accounts[]": "HouseholdIRA",
+    "householdRmd.accounts[].beneficiary": "RMDBeneficiary",
+    "rmd.beneficiary": "RMDBeneficiary",
     "householdRmd.rothAccounts[]": "HouseholdRothIRA",
     "householdRmd.conversions[]": "HouseholdRothConversion",
     "householdRmd.accounts[].contributions[]": "RetirementContributionSchedule",
@@ -71,7 +74,7 @@ path_names = {
     "taxLots.recentPurchases[]": "RecentPurchase",
 }
 enum_names = {names["FilingStatusSchema"]: "FilingStatus"}
-enum_field_names = {"openingState": "WorkplaceResidenceState", "postDivorceFilingStatus": "PostDivorceFilingStatus", "incomeBasis": "IncomeBasis"}
+enum_field_names = {"designation": "RMDBeneficiaryDesignation", "openingState": "WorkplaceResidenceState", "postDivorceFilingStatus": "PostDivorceFilingStatus", "incomeBasis": "IncomeBasis"}
 # These evidence fields are written by the household, outside the engine schema.
 extra_fields = {
     "stocks": [("statement", "*BrokerageStatement"), ("budgetTransferAsOf", "*string")],

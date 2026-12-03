@@ -19169,8 +19169,12 @@ func (ctx *evaluation) rmd_projection_analyzeRmdProjection(arguments ...value) v
 	_ = v_firstProjectedAge
 	var v_rateWithoutRmd value = call(ctx.federal_tax_marginalRate, method(builtin("Math"), "max", float64(0), sub(v_otherTaxableIncome, v_stdDed)), v_status)
 	_ = v_rateWithoutRmd
+	determination := func(age value) rmdDetermination {
+		return ctx.determineRMD(int(number(age)), int(number(v_ty)+number(age)-number(v_currentAge)), get(v_parsed, "beneficiary"))
+	}
+	first := determination(v_firstProjectedAge)
 	if truth(lessEqual(v_traditionalBalance, float64(0))) {
-		return objectOf(entry{"rmd_start_age", v_rmdStartAge}, entry{"conversion_runway_years", v_conversionRunwayYears}, entry{"first_rmd_amount", float64(0)}, entry{"first_rmd_age", v_firstProjectedAge}, entry{"first_rmd_divisor", call(ctx.rmd_distributionPeriod, v_firstProjectedAge)}, entry{"lifetime_rmd_total", float64(0)}, entry{"lifetime_rmd_tax", float64(0)}, entry{"peak_rmd", objectOf(entry{"age", v_firstProjectedAge}, entry{"amount", float64(0)})}, entry{"tax_torpedo", objectOf(entry{"triggered", false}, entry{"marginal_rate_at_first_rmd_pct", call(ctx.rmd_projection_pct, v_rateWithoutRmd)}, entry{"marginal_rate_without_rmd_pct", call(ctx.rmd_projection_pct, v_rateWithoutRmd)}, entry{"note", "No traditional balance — no RMDs are required."})}, entry{"schedule", arrayOf()}, entry{"assumptions", objectOf(entry{"growth_rate", v_growthRate}, entry{"life_expectancy", v_lifeExpectancy}, entry{"filing_status", v_status})}, entry{"tax_year", v_ty})
+		return objectOf(entry{"rmd_start_age", v_rmdStartAge}, entry{"conversion_runway_years", v_conversionRunwayYears}, entry{"first_rmd_amount", float64(0)}, entry{"first_rmd_age", v_firstProjectedAge}, entry{"first_rmd_table", first.table}, entry{"beneficiary_assumption", first.assumption}, entry{"first_rmd_divisor", first.divisor}, entry{"lifetime_rmd_total", float64(0)}, entry{"lifetime_rmd_tax", float64(0)}, entry{"peak_rmd", objectOf(entry{"age", v_firstProjectedAge}, entry{"amount", float64(0)})}, entry{"tax_torpedo", objectOf(entry{"triggered", false}, entry{"marginal_rate_at_first_rmd_pct", call(ctx.rmd_projection_pct, v_rateWithoutRmd)}, entry{"marginal_rate_without_rmd_pct", call(ctx.rmd_projection_pct, v_rateWithoutRmd)}, entry{"note", "No traditional balance — no RMDs are required."})}, entry{"schedule", arrayOf()}, entry{"assumptions", objectOf(entry{"growth_rate", v_growthRate}, entry{"life_expectancy", v_lifeExpectancy}, entry{"filing_status", v_status})}, entry{"tax_year", v_ty})
 	}
 	var v_bal value = v_traditionalBalance
 	_ = v_bal
@@ -19189,7 +19193,7 @@ func (ctx *evaluation) rmd_projection_analyzeRmdProjection(arguments ...value) v
 	_ = v_lifetimeRmdTax
 	var v_firstRmdAmount value = float64(0)
 	_ = v_firstRmdAmount
-	var v_firstRmdDivisor value = call(ctx.rmd_distributionPeriod, v_firstProjectedAge)
+	var v_firstRmdDivisor value = first.divisor
 	_ = v_firstRmdDivisor
 	var v_peak value = objectOf(entry{"age", v_firstProjectedAge}, entry{"amount", float64(0)})
 	_ = v_peak
@@ -19197,7 +19201,8 @@ func (ctx *evaluation) rmd_projection_analyzeRmdProjection(arguments ...value) v
 		var v_age value = v_firstProjectedAge
 		_ = v_age
 		for ; truth(and(lessEqual(v_age, v_lifeExpectancy), func() value { return greater(v_bal, float64(0)) })); v_age = add(v_age, float64(1)) {
-			var v_divisor value = call(ctx.rmd_distributionPeriod, v_age)
+			d := determination(v_age)
+			var v_divisor value = d.divisor
 			_ = v_divisor
 			var v_rmd value = div(v_bal, v_divisor)
 			_ = v_rmd
@@ -19205,7 +19210,7 @@ func (ctx *evaluation) rmd_projection_analyzeRmdProjection(arguments ...value) v
 			_ = v_taxOnRmd
 			var v_marginal value = call(ctx.federal_tax_marginalRate, method(builtin("Math"), "max", float64(0), sub(add(v_otherTaxableIncome, v_rmd), v_stdDed)), v_status)
 			_ = v_marginal
-			_ = method(v_schedule, "push", objectOf(entry{"age", v_age}, entry{"year", add(v_ty, sub(v_age, v_currentAge))}, entry{"start_balance", call(ctx.rmd_projection_money, v_bal)}, entry{"divisor", v_divisor}, entry{"rmd", call(ctx.rmd_projection_money, v_rmd)}, entry{"marginal_rate_pct", call(ctx.rmd_projection_pct, v_marginal)}, entry{"tax_on_rmd", call(ctx.rmd_projection_money, v_taxOnRmd)}, entry{"end_balance", call(ctx.rmd_projection_money, sub(v_bal, v_rmd))}))
+			_ = method(v_schedule, "push", objectOf(entry{"age", v_age}, entry{"year", add(v_ty, sub(v_age, v_currentAge))}, entry{"start_balance", call(ctx.rmd_projection_money, v_bal)}, entry{"divisor", v_divisor}, entry{"table", d.table}, entry{"beneficiary_assumption", d.assumption}, entry{"required_gross", quotedCents(number(v_rmd))}, entry{"rmd", call(ctx.rmd_projection_money, v_rmd)}, entry{"marginal_rate_pct", call(ctx.rmd_projection_pct, v_marginal)}, entry{"tax_on_rmd", call(ctx.rmd_projection_money, v_taxOnRmd)}, entry{"end_balance", call(ctx.rmd_projection_money, sub(v_bal, v_rmd))}))
 			if truth(equal(v_age, v_firstProjectedAge)) {
 				v_firstRmdAmount = v_rmd
 				v_firstRmdDivisor = v_divisor
@@ -19223,7 +19228,7 @@ func (ctx *evaluation) rmd_projection_analyzeRmdProjection(arguments ...value) v
 	_ = v_rateWithRmd
 	var v_triggered value = greater(v_rateWithRmd, v_rateWithoutRmd)
 	_ = v_triggered
-	return objectOf(entry{"rmd_start_age", v_rmdStartAge}, entry{"conversion_runway_years", v_conversionRunwayYears}, entry{"first_rmd_amount", call(ctx.rmd_projection_money, v_firstRmdAmount)}, entry{"first_rmd_age", v_firstProjectedAge}, entry{"first_rmd_divisor", v_firstRmdDivisor}, entry{"lifetime_rmd_total", call(ctx.rmd_projection_money, v_lifetimeRmdTotal)}, entry{"lifetime_rmd_tax", call(ctx.rmd_projection_money, v_lifetimeRmdTax)}, entry{"peak_rmd", objectOf(entry{"age", readProperty(v_peak, "age")}, entry{"amount", call(ctx.rmd_projection_money, readProperty(v_peak, "amount"))})}, entry{"tax_torpedo", objectOf(entry{"triggered", v_triggered}, entry{"marginal_rate_at_first_rmd_pct", call(ctx.rmd_projection_pct, v_rateWithRmd)}, entry{"marginal_rate_without_rmd_pct", call(ctx.rmd_projection_pct, v_rateWithoutRmd)}, entry{"note", func() value {
+	return objectOf(entry{"rmd_start_age", v_rmdStartAge}, entry{"conversion_runway_years", v_conversionRunwayYears}, entry{"first_rmd_amount", call(ctx.rmd_projection_money, v_firstRmdAmount)}, entry{"first_rmd_age", v_firstProjectedAge}, entry{"first_rmd_table", first.table}, entry{"beneficiary_assumption", first.assumption}, entry{"first_rmd_divisor", v_firstRmdDivisor}, entry{"lifetime_rmd_total", call(ctx.rmd_projection_money, v_lifetimeRmdTotal)}, entry{"lifetime_rmd_tax", call(ctx.rmd_projection_money, v_lifetimeRmdTax)}, entry{"peak_rmd", objectOf(entry{"age", readProperty(v_peak, "age")}, entry{"amount", call(ctx.rmd_projection_money, readProperty(v_peak, "amount"))})}, entry{"tax_torpedo", objectOf(entry{"triggered", v_triggered}, entry{"marginal_rate_at_first_rmd_pct", call(ctx.rmd_projection_pct, v_rateWithRmd)}, entry{"marginal_rate_without_rmd_pct", call(ctx.rmd_projection_pct, v_rateWithoutRmd)}, entry{"note", func() value {
 		if truth(v_triggered) {
 			return concat("Your first RMD pushes your marginal rate from ", call(ctx.rmd_projection_pct, v_rateWithoutRmd), "% to ", call(ctx.rmd_projection_pct, v_rateWithRmd), "% — Roth conversions during your ", v_conversionRunwayYears, "-year runway can defuse this tax torpedo.")
 		}

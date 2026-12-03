@@ -1343,6 +1343,7 @@ type HouseholdIRA struct {
 	DeferFirstRMD             *bool                            `json:"deferFirstRmd,omitempty"`
 	OwnerID                   *string                          `json:"ownerId,omitempty"`
 	OpeningNondeductibleBasis *USD                             `json:"openingNondeductibleBasis,omitempty"`
+	Beneficiary               *RMDBeneficiary                  `json:"beneficiary,omitempty"`
 }
 
 type HouseholdRMD struct {
@@ -1360,6 +1361,7 @@ type HouseholdRMD struct {
 	WithdrawalOrder                  []RetirementWithdrawalSource      `json:"withdrawalOrder,omitzero"`
 	MedicareSurcharges               *MedicareSurchargePolicy          `json:"medicareSurcharges,omitempty"`
 	MarketplaceCoverage              *MarketplaceCoverage              `json:"marketplaceCoverage,omitempty"`
+	RetirementEarningsTest           *RetirementEarningsTestElection   `json:"retirementEarningsTest,omitempty"`
 }
 
 type HouseholdRMDConversionsTaxPaymentSourceKind string
@@ -1393,6 +1395,27 @@ type HouseholdRMDQualifiedCharitableDistributionsQualificationKind string
 
 const (
 	HouseholdRMDQualifiedCharitableDistributionsQualificationKindDirectEligibleCharityNoOffset HouseholdRMDQualifiedCharitableDistributionsQualificationKind = "direct_eligible_charity_no_offset"
+)
+
+type HouseholdRMDRetirementEarningsTestBenefitBasisKind string
+
+const (
+	HouseholdRMDRetirementEarningsTestBenefitBasisKindGrossEntitlement HouseholdRMDRetirementEarningsTestBenefitBasisKind = "gross_entitlement"
+	HouseholdRMDRetirementEarningsTestBenefitBasisKindAlreadyAdjusted  HouseholdRMDRetirementEarningsTestBenefitBasisKind = "already_adjusted"
+)
+
+type HouseholdRMDRetirementEarningsTestClaimStatusKind string
+
+const (
+	HouseholdRMDRetirementEarningsTestClaimStatusKindPriorEntitlementNoGraceMonths HouseholdRMDRetirementEarningsTestClaimStatusKind = "prior_entitlement_no_grace_months"
+	HouseholdRMDRetirementEarningsTestClaimStatusKindSpecialMonthlyRule            HouseholdRMDRetirementEarningsTestClaimStatusKind = "special_monthly_rule"
+)
+
+type HouseholdRMDRetirementEarningsTestEarningsSourceKind string
+
+const (
+	HouseholdRMDRetirementEarningsTestEarningsSourceKindModeledPayroll           HouseholdRMDRetirementEarningsTestEarningsSourceKind = "modeled_payroll"
+	HouseholdRMDRetirementEarningsTestEarningsSourceKindMonthlyCountableEarnings HouseholdRMDRetirementEarningsTestEarningsSourceKind = "monthly_countable_earnings"
 )
 
 type HouseholdRothConversion struct {
@@ -1900,15 +1923,31 @@ type QualifiedCharitableDistribution struct {
 }
 
 type RMD struct {
-	TraditionalBalance USD           `json:"traditionalBalance"`
-	CurrentAge         Integer       `json:"currentAge"`
-	BirthYear          *Integer      `json:"birthYear,omitempty"`
-	FilingStatus       *FilingStatus `json:"filingStatus,omitempty"`
-	OtherTaxableIncome *USD          `json:"otherTaxableIncome,omitempty"`
-	GrowthRate         *float64      `json:"growthRate,omitempty"`
-	LifeExpectancy     *Integer      `json:"lifeExpectancy,omitempty"`
-	TaxYear            *Integer      `json:"taxYear,omitempty"`
+	TraditionalBalance USD             `json:"traditionalBalance"`
+	CurrentAge         Integer         `json:"currentAge"`
+	BirthYear          *Integer        `json:"birthYear,omitempty"`
+	FilingStatus       *FilingStatus   `json:"filingStatus,omitempty"`
+	OtherTaxableIncome *USD            `json:"otherTaxableIncome,omitempty"`
+	GrowthRate         *float64        `json:"growthRate,omitempty"`
+	LifeExpectancy     *Integer        `json:"lifeExpectancy,omitempty"`
+	TaxYear            *Integer        `json:"taxYear,omitempty"`
+	OwnerID            *string         `json:"ownerId,omitempty"`
+	Beneficiary        *RMDBeneficiary `json:"beneficiary,omitempty"`
 }
+
+type RMDBeneficiary struct {
+	Designation     RMDBeneficiaryDesignation `json:"designation"`
+	SpouseID        *string                   `json:"spouseId,omitempty"`
+	SpouseBirthDate *string                   `json:"spouseBirthDate,omitempty"`
+	ThroughYear     *Integer                  `json:"throughYear,omitempty"`
+}
+
+type RMDBeneficiaryDesignation string
+
+const (
+	RMDBeneficiaryDesignationSoleSpouse    RMDBeneficiaryDesignation = "sole_spouse"
+	RMDBeneficiaryDesignationNotSoleSpouse RMDBeneficiaryDesignation = "not_sole_spouse"
+)
 
 type RealEstate struct {
 	Name                              *string  `json:"name,omitempty"`
@@ -2039,6 +2078,16 @@ type RetirementContributionSchedule struct {
 	AnnualEmployer     USD      `json:"annualEmployer"`
 	AnnualIncreaseRate *float64 `json:"annualIncreaseRate,omitempty"`
 	AmountBaseYear     *Integer `json:"amountBaseYear,omitempty"`
+}
+
+type RetirementEarningsTestElection struct {
+	Year                     Integer                                              `json:"year"`
+	EarnerIndex              Integer                                              `json:"earnerIndex"`
+	BirthDate                string                                               `json:"birthDate"`
+	BenefitBasis             HouseholdRMDRetirementEarningsTestBenefitBasisKind   `json:"benefitBasis"`
+	ClaimStatus              HouseholdRMDRetirementEarningsTestClaimStatusKind    `json:"claimStatus"`
+	EarningsSource           HouseholdRMDRetirementEarningsTestEarningsSourceKind `json:"earningsSource"`
+	MonthlyCountableEarnings []USD                                                `json:"monthlyCountableEarnings,omitzero"`
 }
 
 type RetirementWithdrawalSchedule struct {

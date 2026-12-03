@@ -339,6 +339,19 @@ func ReplayForecast(ctx context.Context, r ForecastReceipt) ([]MonthBalance, err
 	if err != nil {
 		return nil, err
 	}
+	// Older receipts predate the optional determination details. Their digest
+	// and monetary rows still verify. Only the legacy, unelected table can lack evidence.
+	for i := range rows {
+		current, saved := rows[i].RMD, r.Rows[i].RMD
+		if current == nil || saved == nil || len(current.Accounts) != len(saved.Accounts) {
+			continue
+		}
+		for j, account := range current.Accounts {
+			if saved.Accounts[j].Determination == nil && account.Determination != nil && account.Determination.BeneficiaryAssumption == "unspecified" {
+				current.Accounts[j].Determination = nil
+			}
+		}
+	}
 	if !slices.EqualFunc(rows, r.Rows, MonthBalance.Equal) {
 		return nil, contractjson.Invalid(errors.New("recalculated balances differ from the forecast receipt"))
 	}

@@ -2,6 +2,211 @@
   "suite_version": 1,
   "groups": [
     {
+      "id": "living-owner-spouse-rmd-2026",
+      "kind": "statute",
+      "edition": "2026 distribution year, revised life tables effective 2022",
+      "scope": "United States, living owner of a traditional IRA; both spouses alive all year.",
+      "authority": [
+        "IRS Publication 590-B, sole beneficiary spouse more than ten years younger and Appendix B Tables II/III, https://www.irs.gov/publications/p590b",
+        "26 CFR 1.401(a)(9)-9(d), Joint and Last Survivor Table. https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol6/xhtml/CFR-2025-title26-vol6-sec1-401a9-9.html"
+      ],
+      "assumptions": "Owner turns 75, zero growth, no other income or spending, $283,000 on December 31 of 2025. IRS eligibility requires an account-specific designation. Owl 2026.11.19 assumes reciprocal sole-spouse designations.",
+      "units": "USD to cents, spouse and owner ages attained in the distribution year.",
+      "derivation": "Divide $283,000 by 28.3, 25.3 or 24.6. The deposit equals gross because incremental federal tax is zero. Subtract the gross distribution from the IRA. At 90/76 the controlling federal regulation lists 14.7 (the publication HTML prints 14.8); $147,000 / 14.7 = $10,000.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 75,
+          "retirementAge": 75,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "married_joint",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "accounts": [
+              {
+                "birthYear": 1951,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "283000.00"
+                },
+                "id": "owner-ira",
+                "ownerId": "Owner",
+                "beneficiary": {
+                  "designation": "sole_spouse",
+                  "spouseId": "Spouse",
+                  "spouseBirthDate": "1966-05-12"
+                }
+              }
+            ]
+          }
+        },
+        "months": 1
+      },
+      "cases": [
+        {
+          "id": "15-years-younger",
+          "changes": {
+            "/plan/householdRmd/accounts/0/beneficiary/spouseBirthDate": "1966-05-12"
+          },
+          "expected": {
+            "/1/rmd/accounts/0/determination": {
+              "divisor": 28.3,
+              "table": "II",
+              "beneficiaryAssumption": "sole_spouse",
+              "requiredGross": {
+                "amount": "10000.00"
+              }
+            },
+            "/1/rmd/accounts/0/accountBalance/amount": "273000.00",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/1/rmd/gross/amount": "10000.00",
+            "/1/cash/amount": "10000.00"
+          }
+        },
+        {
+          "id": "11-years-younger",
+          "changes": {
+            "/plan/householdRmd/accounts/0/beneficiary/spouseBirthDate": "1962-05-12"
+          },
+          "expected": {
+            "/1/rmd/accounts/0/determination": {
+              "divisor": 25.3,
+              "table": "II",
+              "beneficiaryAssumption": "sole_spouse",
+              "requiredGross": {
+                "amount": "11185.77"
+              }
+            },
+            "/1/rmd/accounts/0/accountBalance/amount": "271814.23",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/1/rmd/gross/amount": "11185.77",
+            "/1/cash/amount": "11185.77"
+          }
+        },
+        {
+          "id": "10-years-younger",
+          "changes": {
+            "/plan/householdRmd/accounts/0/beneficiary/spouseBirthDate": "1961-05-12"
+          },
+          "expected": {
+            "/1/rmd/accounts/0/determination": {
+              "divisor": 24.6,
+              "table": "III",
+              "beneficiaryAssumption": "sole_spouse",
+              "requiredGross": {
+                "amount": "11504.07"
+              }
+            },
+            "/1/rmd/accounts/0/accountBalance/amount": "271495.93",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/1/rmd/gross/amount": "11504.07",
+            "/1/cash/amount": "11504.07"
+          }
+        },
+        {
+          "id": "not-sole",
+          "changes": {
+            "/plan/householdRmd/accounts/0/beneficiary": {
+              "designation": "not_sole_spouse"
+            }
+          },
+          "expected": {
+            "/1/rmd/accounts/0/determination": {
+              "divisor": 24.6,
+              "table": "III",
+              "beneficiaryAssumption": "not_sole_spouse",
+              "requiredGross": {
+                "amount": "11504.07"
+              }
+            },
+            "/1/rmd/accounts/0/accountBalance/amount": "271495.93",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/1/rmd/gross/amount": "11504.07",
+            "/1/cash/amount": "11504.07"
+          }
+        },
+        {
+          "id": "unspecified",
+          "changes": {},
+          "expected": {
+            "/1/rmd/accounts/0/determination": {
+              "divisor": 24.6,
+              "table": "III",
+              "beneficiaryAssumption": "unspecified",
+              "requiredGross": {
+                "amount": "11504.07"
+              }
+            },
+            "/1/rmd/accounts/0/accountBalance/amount": "271495.93",
+            "/1/rmd/federalTax/amount": "0.00",
+            "/1/rmd/gross/amount": "11504.07",
+            "/1/cash/amount": "11504.07"
+          },
+          "omit": [
+            "/plan/householdRmd/accounts/0/beneficiary"
+          ]
+        },
+        {
+          "id": "cfr-over-publication-90-76",
+          "changes": {
+            "/plan/age": 90,
+            "/plan/retirementAge": 90,
+            "/plan/householdRmd/accounts/0/birthYear": 1936,
+            "/plan/householdRmd/accounts/0/priorDecemberBalance/amount": "147000.00",
+            "/plan/householdRmd/accounts/0/beneficiary/spouseBirthDate": "1950-12-31"
+          },
+          "expected": {
+            "/1/rmd/accounts/0/determination": {
+              "table": "II",
+              "divisor": 14.7,
+              "requiredGross": {
+                "amount": "10000.00"
+              }
+            },
+            "/1/rmd/accounts/0/accountBalance/amount": "137000.00",
+            "/1/cash/amount": "10000.00"
+          }
+        }
+      ]
+    },
+    {
       "id": "household-marketplace-2026",
       "kind": "statute",
       "edition": "2026 federal PTC, 2025 HHS poverty guidelines",
@@ -7435,6 +7640,191 @@
             "/account/balance/value/amount": "1095.00",
             "/revision": 3
           }
+        }
+      ]
+    },
+    {
+      "id": "retirement-earnings-test",
+      "kind": "statute",
+      "edition": "US Social Security and federal income tax, calendar 2026",
+      "scope": "One previously entitled worker, annual retirement earnings test, no grace months, active own benefit only.",
+      "authority": [
+        "https://www.ssa.gov/cola/factsheets/2026.html",
+        "https://www.ssa.gov/benefits/retirement/planner/whileworking.html",
+        "https://secure.ssa.gov/apps10/poms.nsf/lnx/0302501080",
+        "https://www.irs.gov/publications/p915",
+        "RetireGolden 2e0955c0ec77d6df743cd5262bd1e23251f36308, examples/benchmarks/retiregolden/earnings-observed.json"
+      ],
+      "assumptions": "Single, age 63, $1,200 monthly gross, no federal withholding, no cash growth or additional funding, no COLA; $10,000 opening cash.",
+      "units": "USD, annual excess charge rounded down to whole dollars; monthly cash rounded to cents.",
+      "derivation": "At $24,480 in wages there is zero excess, so all $14,400 is paid. Provisional income $31,680 gives $3,340 taxable. At $38,880 the charge is ($38,880 minus $24,480)/2 = $7,200. Only $7,200 of benefits is paid; the 85% cap gives $6,120 taxable. PlanFi posts the wages plus benefits paid to cash; single standard deduction $16,100 and 2026 regular tax yield $47,708 or $52,860 closing cash.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 63,
+          "retirementAge": 67,
+          "years": 6,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "45000.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "38880.00"
+            },
+            "accounts": [
+              {
+                "birthYear": 1963,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "100000"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "seniorDeductions": {
+              "taxpayerBirthDates": [
+                "1963-01-02"
+              ]
+            },
+            "incomeTaxFunding": {
+              "incomeBasis": "gross",
+              "annualFederalWithholding": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "socialSecurityTax": {
+                "annualTaxExemptInterest": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "withholdingRate": 0
+              }
+            },
+            "retirementEarningsTest": {
+              "year": 2026,
+              "earnerIndex": 0,
+              "birthDate": "1963-01-02",
+              "benefitBasis": "gross_entitlement",
+              "claimStatus": "prior_entitlement_no_grace_months",
+              "earningsSource": "modeled_payroll"
+            }
+          },
+          "socialSecurity": [
+            {
+              "name": "Alex",
+              "earnerIndex": 0,
+              "startAge": 62,
+              "monthlyAmount": {
+                "currency": "USD",
+                "amount": "1200.00"
+              }
+            }
+          ],
+          "earners": [
+            {
+              "name": "Alex",
+              "age": 63,
+              "retirementAge": 67,
+              "annualSalary": {
+                "currency": "USD",
+                "amount": "38880.00"
+              },
+              "annualSalaryGrowthRate": 0,
+              "workStatus": "full_time"
+            }
+          ]
+        },
+        "months": 12
+      },
+      "cases": [
+        {
+          "id": "at-limit",
+          "changes": {
+            "/plan/earners/0/annualSalary/amount": "24480.00",
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "24480.00"
+          },
+          "expected": {
+            "/1/rmd/incomeTax/socialSecurity/earningsTest/workWithholding/amount": "0.00",
+            "/7/rmd/incomeTax/socialSecurity/grossBenefits/amount": "1200.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "14400.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "3340.00",
+            "/12/rmd/incomeTax/totalLiability/amount": "1172.00",
+            "/12/cash/amount": "47708.00"
+          },
+          "reference": {
+            "wages": 24480,
+            "benefitsPaid": 14400
+          }
+        },
+        {
+          "id": "six-withheld",
+          "changes": {},
+          "expected": {
+            "/1/rmd/incomeTax/socialSecurity/earningsTest/workWithholding/amount": "1200.00",
+            "/7/rmd/incomeTax/socialSecurity/grossBenefits/amount": "1200.00",
+            "/12/rmd/incomeTax/socialSecurity/annualBenefits/amount": "7200.00",
+            "/12/rmd/incomeTax/socialSecurity/taxableBenefits/amount": "6120.00",
+            "/12/rmd/incomeTax/totalLiability/amount": "3220.00",
+            "/12/cash/amount": "52860.00"
+          },
+          "reference": {
+            "wages": 38880,
+            "benefitsPaid": 7200
+          }
+        },
+        {
+          "id": "first-year-grace-or-fra-recomputation",
+          "unsupported": "Monthly grace-year eligibility and the later FRA benefit increase require separate case information.",
+          "expected_behavior": "The result scopes the annual election to 2026 and discloses both limitations. A special monthly-rule election is rejected."
         }
       ]
     },

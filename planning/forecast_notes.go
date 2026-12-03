@@ -26,13 +26,16 @@ func ForecastNotes(plan Plan) []ForecastNote {
 		}
 	}
 	if plan.HouseholdRMD != nil {
-		notes = append(notes, ForecastNote{"household_ira_distributions", "householdRmd", "Traditional account balances track entered contributions and scheduled gross withdrawals. Linked workplace contributions are assigned to one earner account. RMDs use the previous December close and count toward the annual gross target. Payments start in January by default. An account electing first-year deferral schedules its first two RMDs for April 1 of the second year. GrossToday uses first-calendar-year purchasing power. The federal estimate uses fixed 2026 brackets and the base standard deduction. Supplying seniorDeductions adds the age-based standard deduction and the income-tested temporary deduction in eligible payment years; early-distribution penalties, plan-specific eligibility and future contribution limits require separate assumptions.", "rmd-projection"})
+		notes = append(notes, ForecastNote{"household_ira_distributions", "householdRmd", "Traditional account balances track entered contributions and scheduled gross withdrawals. Linked workplace contributions are assigned to one earner account. RMDs use the previous December close and count toward the annual gross target. For each traditional IRA, enter its sole spouse beneficiary to use the joint table when the spouse is more than ten years younger. January reports the table, divisor and required amount. Payments start in January by default. An account electing first-year deferral schedules its first two RMDs for April 1 of the second year. GrossToday uses first-calendar-year purchasing power. The federal estimate uses fixed 2026 brackets and the base standard deduction. Supplying seniorDeductions adds the age-based standard deduction and the income-tested temporary deduction in eligible payment years; early-distribution penalties, plan-specific eligibility and future contribution limits require separate assumptions.", "rmd-projection"})
 	} else if plan.RMD != nil || plan.SpendingStrategy != nil {
 		field := "spendingStrategy"
 		if plan.RMD != nil {
 			field = "rmd"
 		}
 		notes = append(notes, ForecastNote{"account_distributions", field, "The monthly spending target measures household consumption. Calculate required distributions for each eligible owner and account using the applicable prior year-end balance.", "rmd-projection"})
+	}
+	if plan.HouseholdRMD != nil && plan.HouseholdRMD.RetirementEarningsTest != nil {
+		notes = append(notes, ForecastNote{Code: "retirement_earnings_test", Field: "householdRmd.retirementEarningsTest", Message: earningsTestScope})
 	}
 	if plan.EmergencyFund != nil {
 		notes = append(notes, ForecastNote{"reserve_target", "emergencyFund", "The reserve analysis compares savings with essential expenses. Enter cash on the household balance sheet once in cash.initialValue.", "emergency-fund"})

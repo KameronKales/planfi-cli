@@ -304,6 +304,18 @@ func (p parser) node(id int, v any, present bool, path string) (any, error) {
 				}
 			}
 		}
+		if id == schemas.Names["RmdProjectionSchema"] {
+			year := 2026
+			if y, ok := o["taxYear"].(float64); ok {
+				year = int(y)
+			}
+			if err := validateRMDBeneficiary(o, year, path); err != nil {
+				return nil, err
+			}
+			if o["beneficiary"] != nil && o["birthYear"] != nil && year-int(o["currentAge"].(float64)) != int(o["birthYear"].(float64)) {
+				return nil, invalid(childPath(path, "birthYear"), "use the owner's birth year consistent with the age reached during the tax year")
+			}
+		}
 		if id == schemas.Names["NetWorthInputSchema"] {
 			if err := validateBudgetExpenses(o, path); err != nil {
 				return nil, err
@@ -599,6 +611,9 @@ func validateSeniorFilers(policy, status any, year float64, path string) error {
 }
 
 func validateHouseholdRMD(rmd, plan map[string]any, rawCash any, path string) error {
+	if err := validateEarningsTest(rmd, plan, path); err != nil {
+		return err
+	}
 	if err := validateMarketplace(rmd, plan, path); err != nil {
 		return err
 	}
@@ -679,6 +694,13 @@ func validateHouseholdRMD(rmd, plan map[string]any, rawCash any, path string) er
 		account := raw.(map[string]any)
 		owner, _ := account["ownerId"].(string)
 		field := fmt.Sprintf("%s.accounts[%d]", path, i)
+		firstYear := int(rmd["firstCalendarYear"].(float64))
+		if err := validateRMDBeneficiary(account, firstYear, field); err != nil {
+			return err
+		}
+		if err := validateRMDEvents(account, plan, firstYear, field); err != nil {
+			return err
+		}
 		if _, ok := account["ownerId"]; ok {
 			if strings.TrimSpace(owner) == "" {
 				return invalid(field+".ownerId", "use a nonblank owner ID")
@@ -704,12 +726,23 @@ func validateHouseholdRMD(rmd, plan map[string]any, rawCash any, path string) er
 			}
 		}
 	}
+	spouseBirths := map[string]string{}
 	seen := make(map[string]bool)
 	links := make(map[string]bool)
 	earners, _ := plan["earners"].([]any)
 	for i, raw := range rmd["accounts"].([]any) {
 		account := raw.(map[string]any)
 		accountPath := fmt.Sprintf("%s.accounts[%d]", path, i)
+		if b, ok := account["beneficiary"].(map[string]any); ok && b["designation"] == "sole_spouse" {
+			id, date := b["spouseId"].(string), b["spouseBirthDate"].(string)
+			birth, _ := time.Parse(time.DateOnly, date)
+			previous, known := spouseBirths[id]
+			ownerYear, isOwner := ownerBirth[id]
+			if (known && previous != date) || (isOwner && ownerYear != float64(birth.Year())) {
+				return invalid(accountPath+".beneficiary.spouseBirthDate", "use a consistent birth date for this person across all accounts and ownership roles")
+			}
+			spouseBirths[id] = date
+		}
 		birth := account["birthYear"].(float64)
 		firstYear := rmd["firstCalendarYear"].(float64)
 		if account["deferFirstRmd"] == true && int(firstYear-birth) > retirement.RMDStartAge(birth) {

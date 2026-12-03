@@ -23,6 +23,7 @@ cli/run.go
 cli/scenarios_test.go
 cli/welcome.go
 cmd/planfi/marketplace_test.go
+cmd/planfi/retirement_earnings_test.go
 cmd/planfi/VERSION
 cmd/planfi/accounts_test.go
 cmd/planfi/backup_test.go
@@ -35,6 +36,7 @@ cmd/planfi/benefit_accounts_test.go
 cmd/planfi/medicare_lookback_test.go
 cmd/planfi/workplace_state_test.go
 cmd/planfi/household_rmd_test.go
+cmd/planfi/rmd_beneficiary_test.go
 cmd/planfi/withdrawal_order_test.go
 cmd/planfi/main.go
 cmd/planfi/mode_test.go
@@ -84,6 +86,7 @@ docs/staggered-retirement.md
 docs/storage.md
 docs/walkthrough.md
 examples/marketplace-household.json
+examples/joint-life-rmd.json
 examples/advanced-plan.json
 examples/care-and-debt.json
 examples/benchmarks/actual/envelopes.cjs
@@ -104,6 +107,8 @@ examples/benchmarks/owl/compare.py
 examples/benchmarks/owl/observed.json
 examples/benchmarks/owl/requirements.txt
 examples/benchmarks/verify.py
+examples/benchmarks/retiregolden/earnings.mjs
+examples/benchmarks/retiregolden/earnings-observed.json
 examples/bank-reconciliation.json
 examples/bank-reconciliation-statement.json
 examples/bank-reconciliation-deposit.json
@@ -259,6 +264,7 @@ internal/projection/year.go
 internal/rental/rental.go
 internal/rental/rental_test.go
 internal/specialist/marketplace.go
+internal/specialist/retirement_earnings.go
 internal/specialist/calculate.go
 internal/retirement/rmd.go
 internal/specialist/calculations_gen.go
@@ -269,6 +275,8 @@ internal/specialist/workplace_state.go
 internal/specialist/benefit_rules.go
 internal/specialist/benefit_rules_test.go
 internal/specialist/household_rmd.go
+internal/specialist/joint_life_table.go
+internal/specialist/rmd_beneficiary.go
 internal/specialist/medicare.go
 internal/specialist/methods.go
 internal/specialist/rental.go
@@ -303,6 +311,7 @@ internal/storage/sql_records.go
 internal/storage/sqlite_disabled.go
 internal/storage/sqlite_enabled.go
 internal/validation/marketplace.go
+internal/validation/earnings_test_election.go
 internal/validation/benefit_accounts.go
 internal/validation/workplace_state.go
 internal/validation/benefits.go
@@ -311,11 +320,13 @@ internal/validation/jsonschema.go
 internal/validation/schemas.json
 internal/validation/tax_lots.go
 internal/validation/validation.go
+internal/validation/rmd_beneficiary.go
 internal/validation/withdrawal_order.go
 internal/validation/medicare.go
 market.go
 mortgage.go
 planning/marketplace.go
+planning/retirement_earnings.go
 planning/budget_cash.go
 planning/cash_accounts.go
 planning/cash_accounts_test.go
@@ -384,6 +395,7 @@ testdata/forecast-history.jsonl
 testdata/tax-conformance.json
 version.go
 examples/social-security-tax.json
+examples/social-security-earnings.json
 examples/withdrawal-order.json
 internal/specialist/social_security_tax.go
 internal/specialist/withdrawal_order.go

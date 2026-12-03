@@ -10,6 +10,7 @@ func taxableSocialSecurity(provisional, benefits float64, status value) float64 
 }
 
 type socialSecurityMonth struct {
+	work                                                              *workBenefitMonth
 	elected                                                           bool
 	annualRate, gross, withheld, annualBenefits, provisional, taxable float64
 }
@@ -39,13 +40,22 @@ func (ctx *evaluation) socialSecurityTaxYear(plan, election value, year int) soc
 	result.exemptInterest = number(get(election, "annualTaxExemptInterest"))
 	rate := number(get(election, "withholdingRate"))
 	startAge := number(call(ctx.household_calculations_getEffectiveAge, plan))
+	work := ctx.retirementEarningsYear(plan, year)
+	var remaining float64
+	if work != nil {
+		remaining = work.charge
+	}
 	for m := range result.months {
 		elapsed := float64(year*12+m) / 12
 		age := startAge + elapsed
 		amount := number(call(ctx.shared_model_getSocialSecurityIncome, plan, age)) + number(call(ctx.shared_model_getSurvivorSSIncome, plan, elapsed))
 		gross := quotedCents(amount / 12)
+		workMonth := work.month(m, &remaining)
+		if workMonth != nil {
+			gross = quotedCents(gross - workMonth.withheld)
+		}
 		withheld := quotedCents(gross * rate)
-		result.months[m] = socialSecurityMonth{elected: true, annualRate: amount, gross: gross, withheld: withheld}
+		result.months[m] = socialSecurityMonth{work: workMonth, elected: true, annualRate: amount, gross: gross, withheld: withheld}
 		result.gross += gross
 		result.withheld += withheld
 	}
