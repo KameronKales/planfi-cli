@@ -159,7 +159,7 @@ func identifiedOFX(id, amount, extra string) planning.BankStatementRequest {
 }
 
 func TestIssuerReferencesAndCorrections(t *testing.T) {
-	for _, decision := range []string{"match", "new", "corroborate"} {
+	for _, decision := range []string{"match", "new", "corroborate", "collision-new"} {
 		t.Run(decision, func(t *testing.T) {
 			ctx := t.Context()
 			h, err := planning.WithStore(memory.New())
@@ -199,12 +199,24 @@ func TestIssuerReferencesAndCorrections(t *testing.T) {
 			}
 			local := reviewedCSV("2026-01-05,Market,-10.00\n")
 			id := "LOCAL"
-			if decision == "corroborate" {
+			if decision == "corroborate" || decision == "collision-new" {
 				id = "BANK-1"
 			}
 			apply(applyReferences(local, preview(local).Rows, "new", id), "new")
 			issuer := identifiedOFX("BANK-1", "-10.00", "")
+			if id == "BANK-1" {
+				early := identifiedOFX("EARLY", "-10.00", "<CORRECTFITID>BANK-1</CORRECTFITID><CORRECTACTION>DELETE</CORRECTACTION>")
+				if _, e := h.PreviewBankStatement(ctx, early); e == nil || !strings.Contains(e.Error(), "original issuer transaction") {
+					t.Fatal(e)
+				}
+				cash("990.00")
+			}
 			if decision == "corroborate" {
+				first := preview(issuer)
+				if first.Ready || !first.Rows[0].ReferenceReview.RequiresNewFITID {
+					t.Fatal(first)
+				}
+				apply(applyReferences(issuer, first.Rows, "match", "BANK-1"), "duplicate")
 				apply(issuer, "duplicate")
 				apply(identifiedOFX("BANK-2", "-10.00", ""), "new")
 				cash("980.00")
@@ -212,7 +224,7 @@ func TestIssuerReferencesAndCorrections(t *testing.T) {
 			}
 			issuer.Matches = map[string]string{"BANK-1": "separate"}
 			first := preview(issuer)
-			if first.Ready || first.Rows[0].FITID != "BANK-1" || !slices.Equal(first.Rows[0].ReferenceReview.CandidateFITIDs, []string{"LOCAL"}) {
+			if first.Ready || first.Rows[0].FITID != "BANK-1" || !slices.Equal(first.Rows[0].ReferenceReview.CandidateFITIDs, []string{id}) {
 				t.Fatal(first)
 			}
 			if _, err = h.ImportBankStatement(ctx, issuer); err == nil {
@@ -224,7 +236,22 @@ func TestIssuerReferencesAndCorrections(t *testing.T) {
 				chosen = "BANK-1"
 				status = "new"
 			}
-			apply(applyReferences(issuer, first.Rows, decision, chosen), status)
+			action := decision
+			if decision == "collision-new" {
+				action, chosen, status = "new", "SECOND", "new"
+				if !first.Rows[0].ReferenceReview.RequiresNewFITID {
+					t.Fatal(first)
+				}
+				changed := identifiedOFX("BANK-1", "-10.01", "")
+				v := preview(changed)
+				if v.Ready || len(v.Rows[0].ReferenceReview.CandidateFITIDs) != 0 {
+					t.Fatal(v)
+				}
+				if _, err = h.ImportBankStatement(ctx, applyReferences(changed, v.Rows, "match", "BANK-1")); err == nil {
+					t.Fatal("matched different amount")
+				}
+			}
+			apply(applyReferences(issuer, first.Rows, action, chosen), status)
 			apply(issuer, "duplicate")
 			identifiedCSV := reviewedCSV("2026-01-05,Market,-10.00,BANK-1\n")
 			identifiedCSV.CSVMapping.ReferencePolicy = ""
@@ -328,6 +355,13 @@ func TestConfirmedXFERWithCSVReferences(t *testing.T) {
 						first, second = ofx, csv
 					} else {
 						apply(first, "transfer-pending")
+					}
+					if csvFirst && reviewed {
+						r, e := h.PreviewBankStatement(ctx, second)
+						if e != nil || r.Ready {
+							t.Fatal(r, e)
+						}
+						second = applyReferences(second, r.Rows, "match", id)
 					}
 					bare := second
 					bare.Transfers = nil

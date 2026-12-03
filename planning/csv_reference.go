@@ -23,6 +23,9 @@ type CSVReferenceChoice struct {
 // CSVReferenceReview reports exact same-account posting candidates. SavedFITID
 // is present only after the household committed a choice for this original row.
 type CSVReferenceReview struct {
+	// RequiresNewFITID means the supplied issuer ID is already a household posting key.
+	// For a distinct purchase, choose a fresh canonical fitId and retain the raw issuer alias.
+	RequiresNewFITID     bool `json:"requiresNewFitId,omitempty"`
 	nativeID, resolution string
 	RowToken             string   `json:"rowToken"`
 	CandidateVersion     string   `json:"candidateVersion"`
@@ -113,11 +116,14 @@ func (idx *csvReferenceIndex) preview(r *bankTransaction) error {
 		}
 		if local := idx.saved[idx.issuerKey(r.target)]; local != "" {
 			r.target = local
+		} else if target, exists := idx.known[r.target]; exists && (target.LocallyNamed || idx.linked[r.target]) {
+			return fmt.Errorf("correction target %q has no confirmed issuer identity; preview the original issuer transaction and resolve its reference before applying a correction", r.target)
 		}
 		return nil
 	}
 	details := csvPostingDetails{r.date, r.name, r.amount.Cents()}
 	ids := idx.all[details]
+	requiresNewID := false
 	if r.id == "" {
 		// The physical line distinguishes identical records only inside this exact source.
 		key = csvReviewDigest([2]string{idx.file, strconv.Itoa(r.line)})
@@ -126,13 +132,8 @@ func (idx *csvReferenceIndex) preview(r *bankTransaction) error {
 		_, corrected := idx.corrections[r.id]
 		ids = idx.local[details]
 		if idx.saved[key] == "" {
-			switch {
-			case existing && old.LocallyNamed && idx.linked[r.id]:
-				return fmt.Errorf("issuer FITID %q collides with a local reference linked to another issuer transaction; reconcile the source identities before importing", r.id)
-			case existing && old.LocallyNamed:
-				// Native corroboration of the original local ID fixes its issuer
-				// identity once normal duplicate and correction checks pass.
-			case existing || corrected || len(ids) == 0:
+			requiresNewID = existing && (old.LocallyNamed || idx.linked[r.id])
+			if !requiresNewID && (existing || corrected || len(ids) == 0) {
 				return nil
 			}
 		}
@@ -141,10 +142,8 @@ func (idx *csvReferenceIndex) preview(r *bankTransaction) error {
 		ids = []string{}
 	}
 	v := &CSVReferenceReview{nativeID: r.id, RowToken: key, CandidateFITIDs: ids, SavedFITID: idx.saved[key],
-		CandidateVersion: csvReviewDigest([]any{key, r.date, r.name, r.amount.Cents(), ids}), resolution: idx.saved[key]}
-	if old, ok := idx.known[r.id]; ok && old.LocallyNamed && v.SavedFITID == "" {
-		v.resolution = r.id
-	}
+		RequiresNewFITID: requiresNewID, CandidateVersion: csvReviewDigest([]any{key, r.date, r.name, r.amount.Cents(), ids, requiresNewID}),
+		resolution: idx.saved[key]}
 	r.review = v
 	return nil
 }
@@ -174,7 +173,7 @@ func reviewCSVReferences(q BankStatementRequest, rows []bankTransaction, known m
 				if err := v.validateChoice(choice, known, corrections); err != nil {
 					return fmt.Errorf("transaction %d: %w", i+1, err)
 				}
-				if v.SavedFITID == "" && choice.Action == "new" && (saved[idx.issuerKey(choice.FITID)] != "" || r.id == "" && nativeIDs[choice.FITID]) {
+				if v.SavedFITID == "" && choice.Action == "new" && (saved[idx.issuerKey(choice.FITID)] != "" || choice.FITID != r.id && nativeIDs[choice.FITID]) {
 					return fmt.Errorf("new reference %q belongs to an issuer transaction", choice.FITID)
 				}
 				v.resolution = choice.FITID
@@ -220,7 +219,7 @@ func (r *CSVReferenceReview) validateChoice(choice CSVReferenceChoice, known map
 		}
 		return nil
 	}
-	if r.nativeID != "" && id != r.nativeID {
+	if r.nativeID != "" && !r.RequiresNewFITID && id != r.nativeID {
 		return errors.New("new must use the ID supplied by the issuer")
 	}
 	if _, exists := known[id]; exists {

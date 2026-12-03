@@ -1,4 +1,4 @@
-"""Run the reviewed-identity example with the original bank exports in two disposable households."""
+"""Run the reviewed-identity example with the original bank exports in disposable households."""
 import argparse
 import json
 from pathlib import Path
@@ -6,7 +6,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 
-def example(binary, first, overlap, identified, issuer_action):
+def example(binary, first, overlap, identified, local_reference, issuer_action):
+    candidates = sorted(["MARKET-A", local_reference])
     opening = {"date": "2026-01-01", "amount": {"currency": "USD", "amount": "1000.00"}}
     mapping = dict(referencePolicy="review_missing", currency="USD", dateFormat="YYYY-MM-DD",
                    dateColumn="Date", payeeColumn="Payee", amountColumn="Amount")
@@ -19,12 +20,13 @@ def example(binary, first, overlap, identified, issuer_action):
         def cash():
             return op("budget-month", {"month": "2026-01"})["closing"]["value"]["amount"]
 
-        def review(request, expected, choices):
+        def review(request, expected, choices, requires_new_fit_id=False):
             preview = op("preview-bank-statement", request)
             assert not preview["ready"] and len(choices) == len(preview["rows"])
             selections = {}
             for row, candidates, (action, fit_id) in zip(preview["rows"], expected, choices):
                 evidence = row["referenceReview"]
+                assert evidence.get("requiresNewFitId", False) == requires_new_fit_id
                 assert row["status"] == "needs-reference" and evidence["candidateFitIds"] == candidates
                 selections[evidence["rowToken"]] = dict(action=action, fitId=fit_id,
                                                          candidateVersion=evidence["candidateVersion"])
@@ -36,7 +38,7 @@ def example(binary, first, overlap, identified, issuer_action):
         # These choices were prepared before the other export arrived.
         early_choice = review(followup, [[], []], [("new", "MARKET-C"), ("new", "REFUND")])
         # The household has a receipt for each $10 purchase. Both are real.
-        choice = review(original, [[], []], [("new", "MARKET-A"), ("new", "MARKET-B")])
+        choice = review(original, [[], []], [("new", "MARKET-A"), ("new", local_reference)])
         assert cash() == "1000.00"
         assert [r["status"] for r in op("import-bank-statement", choice)["rows"]] == ["new", "new"]
         assert cash() == "980.00"
@@ -49,7 +51,7 @@ def example(binary, first, overlap, identified, issuer_action):
             raise AssertionError("A stale approval should require another preview")
         assert cash() == "980.00"
         # The household identifies the overlapping row as the second receipt.
-        choice = review(followup, [["MARKET-A", "MARKET-B"], []], [("match", "MARKET-B"), ("new", "REFUND")])
+        choice = review(followup, [candidates, []], [("match", local_reference), ("new", "REFUND")])
         assert [r["status"] for r in op("import-bank-statement", choice)["rows"]] == ["duplicate", "new"]
         for request in [choice, original, followup]:
             assert all(r["status"] == "duplicate" for r in op("import-bank-statement", request)["rows"])
@@ -57,19 +59,23 @@ def example(binary, first, overlap, identified, issuer_action):
         # A later bank-issued reference could describe a saved receipt or a third purchase.
         issuer = {**account, "csvMapping": {**mapping, "referenceColumn": "Reference"},
                   "statement": identified.read_bytes().decode("utf-8")}
+        same_id = local_reference == "ISSUER-100"
         if issuer_action == "match":
-            selection, expected_status, closing, count = "MARKET-B", "duplicate", "984.00", 3
+            selection, expected_status, closing, count = local_reference, "duplicate", "984.00", 3
         else:
-            selection, expected_status, closing, count = "ISSUER-100", "new", "974.00", 4
-        choice = review(issuer, [["MARKET-A", "MARKET-B"]], [(issuer_action, selection)])
+            # The bank ID is already in use when the local name happens to be identical.
+            selection = "MARKET-C" if same_id else "ISSUER-100"
+            expected_status, closing, count = "new", "974.00", 4
+        choice = review(issuer, [candidates], [(issuer_action, selection)], requires_new_fit_id=same_id)
         assert cash() == "984.00"
         assert op("import-bank-statement", choice)["rows"][0]["status"] == expected_status
-        assert op("import-bank-statement", issuer)["rows"][0]["status"] == "duplicate"
+        for request in [original, followup, issuer]:
+            assert all(row["status"] == "duplicate" for row in op("import-bank-statement", request)["rows"])
         assert cash() == closing
         close = op("finish-bank-reconciliation", {"destination": "checking", "opening": opening,
                    "date": "2026-01-31", "bankClose": {"currency": "USD", "amount": closing}})
         assert close["status"] == "reconciled" and len(close["selected"]) == count
-        print(f"Issuer decision {issuer_action}: two purchases $980.00, with refund $984.00; "
+        print(f"Household ID {local_reference}, issuer decision {issuer_action}: two purchases $980.00, with refund $984.00; "
               f"reconciled ${closing} ({count} entries).")
 
 
@@ -78,5 +84,6 @@ if __name__ == "__main__":
     for key in ["binary", "first", "overlap", "identified"]:
         parser.add_argument(key, type=Path)
     args = parser.parse_args()
-    for action in ["match", "new"]:
-        example(args.binary, args.first, args.overlap, args.identified, action)
+    for local_reference in ["MARKET-B", "ISSUER-100"]:
+        for action in ["match", "new"]:
+            example(args.binary, args.first, args.overlap, args.identified, local_reference, action)
