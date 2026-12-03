@@ -31,6 +31,7 @@ const accountUsage = `Usage: planfi invest accounts COMMAND
   export ID|NAME                Print the current account as a revision-checked save request.
   save [REQUEST.json|-]        Create or update the complete account from JSON.
   history ID                   Show retained statements and corrections.
+  interest [REQUEST.json|-]    Credit ordinary bank-sweep interest to settled brokerage cash.
   dividend [REQUEST.json|-]    Record a cash dividend or reinvest it in the paying security.
   split [REQUEST.json|-]       Record a forward or reverse split for all open lots of a security.
   trade [REQUEST.json|-]       Record a settled equity purchase or specific-lot sale.
@@ -69,6 +70,8 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 		return withInventoryHistory(ctx, path, args[0], out)
 	case "split":
 		return operations(ctx, path, append([]string{"post-brokerage-split"}, args...), in, out)
+	case "interest":
+		return operations(ctx, path, append([]string{"post-brokerage-interest"}, args...), in, out)
 	case "dividend":
 		return operations(ctx, path, append([]string{"post-brokerage-dividend"}, args...), in, out)
 	case "trade":
@@ -177,7 +180,7 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 		}
 		return printAccount(out, d)
 	default:
-		return inputcli.UnknownName("account action", action, "planfi invest accounts", []string{"list", "show", "add", "export", "save", "example", "forecast", "history", "flow", "trade", "dividend", "split", "performance", "setup"}, "planfi invest accounts help")
+		return inputcli.UnknownName("account action", action, "planfi invest accounts", []string{"list", "show", "add", "export", "save", "example", "forecast", "history", "flow", "trade", "dividend", "interest", "split", "performance", "setup"}, "planfi invest accounts help")
 	}
 }
 
@@ -245,6 +248,9 @@ func printAccount(out io.Writer, d planning.InvestmentAccountDetail) error {
 	}
 	if d.Split != nil {
 		fmt.Fprintf(out, "Split %s (%s), %d new for %d old shares across %d lots\n", d.Split.Split.ID, d.Split.Split.Symbol, d.Split.Split.NewShares, d.Split.Split.OldShares, len(d.Split.Lots))
+	}
+	if d.Interest != nil {
+		fmt.Fprintf(out, "Interest %s, credited $%s to settled USD cash\n", d.Interest.Interest.ID, d.Interest.CashChange)
 	}
 	if d.Dividend != nil {
 		fmt.Fprintf(out, "Dividend %s (%s), income $%s, cash change $%s, reinvested basis $%s\n", d.Dividend.Dividend.ID, d.Dividend.Dividend.Symbol, d.Dividend.Dividend.Amount, d.Dividend.CashChange, d.Dividend.ReinvestedBasis)

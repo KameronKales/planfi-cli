@@ -71,6 +71,7 @@ type SaveInvestmentAccountRequest struct {
 type InvestmentAccountDetail struct {
 	Execution         *BrokerageExecution       `json:"execution,omitempty"`
 	Dividend          *BrokerageDividendReceipt `json:"dividend,omitempty"`
+	Interest          *BrokerageInterestReceipt `json:"interest,omitempty"`
 	Split             *BrokerageSplitReceipt    `json:"split,omitempty"`
 	Account           InvestmentAccount         `json:"account"`
 	Revision          int64                     `json:"revision"`
@@ -212,7 +213,7 @@ func (r inventoryRecord) detail(id string) (InvestmentAccountDetail, error) {
 	var a InvestmentAccount
 	if payload.Account != nil {
 		receipts := 0
-		for _, present := range []bool{payload.Execution != nil, payload.Dividend != nil, payload.Split != nil} {
+		for _, present := range []bool{payload.Execution != nil, payload.Dividend != nil, payload.Split != nil, payload.Interest != nil} {
 			if present {
 				receipts++
 			}
@@ -231,6 +232,7 @@ func (r inventoryRecord) detail(id string) (InvestmentAccountDetail, error) {
 	d.Execution = payload.Execution
 	d.Dividend = payload.Dividend
 	d.Split = payload.Split
+	d.Interest = payload.Interest
 	return d, err
 }
 func readInvestmentAccount(r household.Reader, id string) (InvestmentAccountDetail, error) {
@@ -266,7 +268,7 @@ func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentA
 			if q.Account.AsOf < last.Account.AsOf {
 				return detail, errors.New("statement date precedes latest brokerage activity")
 			}
-			if err := matchTradePositions(q.Account, last.Account, true); err != nil {
+			if err := matchTradePositions(q.Account, *last, true); err != nil {
 				return detail, err
 			}
 		}
@@ -278,7 +280,7 @@ func writeInvestmentSnapshot(tx household.Writer, detail InvestmentAccountDetail
 	a := detail.Account
 	var document any = a
 	if detail.isBrokerageActivity() {
-		document = storedBrokerageSnapshot{Account: &a, Execution: detail.Execution, Dividend: detail.Dividend, Split: detail.Split}
+		document = storedBrokerageSnapshot{Account: &a, Execution: detail.Execution, Dividend: detail.Dividend, Split: detail.Split, Interest: detail.Interest}
 	}
 	raw, err := json.Marshal(document)
 	if err != nil {

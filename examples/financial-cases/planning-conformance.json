@@ -10249,6 +10249,207 @@
           }
         }
       ]
+    },
+    {
+      "id": "ordinary-brokerage-sweep-interest",
+      "kind": "model_assumption",
+      "edition": "GnuCash 5.10 cash and income journal, December 2026",
+      "scope": "Ordinary interest actually credited to USD cash in a US taxable brokerage account.",
+      "authority": [
+        "https://www.irs.gov/taxtopics/tc403",
+        "https://www.irs.gov/publications/p550#en_US_2025_publink10009864",
+        "https://help.portfolio-performance.info/en/reference/transaction/interest/",
+        "GnuCash 5.10 native balances: examples/benchmarks/gnucash/interest-observed.json"
+      ],
+      "assumptions": "A broker pays $4.17 on $1,000 in cash. The owner separately deposits $20 the following day. No other activity, tax, dividends or market gains. Each closing balance is independently observed.",
+      "units": "Credited USD, exact cents; dates inclusive through close and exclusive of opening.",
+      "derivation": "Interest raises settled cash and income together. An owner contribution raises settled cash and external flow but adds no gain. End minus opening minus external flow is earned gain: $1,024.17 - $1,000 - $20 = $4.17. Starting after the interest credit excludes it.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "oak",
+              "name": "Oak",
+              "kind": "brokerage",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "asOf": "2026-01-02",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled USD",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-interest",
+          "input": {
+            "account": "oak",
+            "revision": 1,
+            "interest": {
+              "id": "interest",
+              "date": "2026-01-03",
+              "amount": {
+                "currency": "USD",
+                "amount": "4.17"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "oak",
+              "name": "Oak",
+              "kind": "brokerage",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "asOf": "2026-01-03",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1004.17"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled USD",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1004.17"
+                  }
+                }
+              ]
+            },
+            "revision": 2,
+            "reconcileTrades": true
+          }
+        },
+        {
+          "operation": "save-investment-flow",
+          "input": {
+            "id": "deposit",
+            "date": "2026-01-04",
+            "toAccount": "oak",
+            "amount": {
+              "currency": "USD",
+              "amount": "20.00"
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "oak",
+              "name": "Oak",
+              "kind": "brokerage",
+              "institution": "Example",
+              "owners": [
+                "Robin"
+              ],
+              "asOf": "2026-01-04",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1024.17"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled USD",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1024.17"
+                  }
+                }
+              ]
+            },
+            "revision": 3
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "input": {
+        "accountIds": [
+          "oak"
+        ],
+        "from": "2026-01-02",
+        "through": "2026-01-04"
+      },
+      "cases": [
+        {
+          "id": "interest-only",
+          "changes": {
+            "/from": "2026-01-02",
+            "/through": "2026-01-03"
+          },
+          "expected": {
+            "/household/closing/value/amount": "1004.17",
+            "/household/recordedInterestIncome/amount": "4.17",
+            "/household/recordedDividendIncome/amount": "0.00",
+            "/household/netExternalFlow/amount": "0.00",
+            "/household/investmentGain/value/amount": "4.17",
+            "/accounts/0/performance/recordedInterestIncome/amount": "4.17"
+          }
+        },
+        {
+          "id": "contribution-only",
+          "changes": {
+            "/from": "2026-01-03",
+            "/through": "2026-01-04"
+          },
+          "expected": {
+            "/household/closing/value/amount": "1024.17",
+            "/household/recordedInterestIncome/amount": "0.00",
+            "/household/recordedDividendIncome/amount": "0.00",
+            "/household/netExternalFlow/amount": "20.00",
+            "/household/investmentGain/value/amount": "0.00",
+            "/accounts/0/performance/recordedInterestIncome/amount": "0.00"
+          }
+        },
+        {
+          "id": "both",
+          "changes": {
+            "/from": "2026-01-02",
+            "/through": "2026-01-04"
+          },
+          "expected": {
+            "/household/closing/value/amount": "1024.17",
+            "/household/recordedInterestIncome/amount": "4.17",
+            "/household/recordedDividendIncome/amount": "0.00",
+            "/household/netExternalFlow/amount": "20.00",
+            "/household/investmentGain/value/amount": "4.17",
+            "/accounts/0/performance/recordedInterestIncome/amount": "4.17"
+          }
+        }
+      ]
     }
   ]
 }

@@ -82,6 +82,12 @@ func validateStatementLot(h InvestmentHolding) error {
 	return nil
 }
 
+// settledUSD identifies a plain USD cash line carried at par, distinct from
+// money-market securities marked as cash equivalents.
+func settledUSD(h InvestmentHolding) bool {
+	return h.AssetClass == "cash" && h.Symbol == "" && (h.CostBasis == nil || *h.CostBasis == h.Value)
+}
+
 func validAssetClass(class string) bool {
 	switch class {
 	case "us_equity", "intl_equity", "bonds", "reit", "cash", "other":
@@ -190,8 +196,7 @@ func (q InventoryRebalanceRequest) propose(result InventoryRebalanceResult) (Inv
 			}
 			// Plain settled USD is already denominated in the unit of account.
 			// A security reported as a cash equivalent can carry its own tax data.
-			settledUSD := h.AssetClass == "cash" && h.Symbol == "" && (h.CostBasis == nil || *h.CostBasis == h.Value)
-			if kind == "taxable" && !settledUSD && (h.CostBasis == nil || h.Term == "") {
+			if kind == "taxable" && !settledUSD(h) && (h.CostBasis == nil || h.Term == "") {
 				result.Missing = append(result.Missing, a.ID+"/"+h.Name+": enter taxable costBasis and holding term")
 				continue
 			}

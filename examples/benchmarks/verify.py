@@ -382,3 +382,7 @@ with tempfile.TemporaryDirectory() as directory:
     observed = [(row["term"], row["gain"], row["estimatedTax"]) for row in dated_sales]
     assert observed == [("short", "200.00", "44.00"), ("long", "200.00", "30.00")]
     print("PASS dated brokerage sales: $44 short-term and $30 long-term tax, matched to PSL Tax-Calculator 6.8.5")
+
+    sweep = runpy.run_path(str(examples / "run-brokerage-interest.py"))["exercise"](binary, directory)
+    assert sweep == json.loads((here / "gnucash/interest-observed.json").read_text())
+    print("PASS GnuCash 5.10: actual brokerage sweep interest versus an equal contribution, and combined sources")

@@ -253,3 +253,28 @@ func TestSplitConvenienceCommandAndErrorPointer(t *testing.T) {
 		t.Fatal(out.String(), err)
 	}
 }
+
+func TestActualInterestCLI(t *testing.T) {
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "cash.sqlite")
+	raw, err := os.ReadFile("../examples/brokerage-dividends.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct{ Opening json.RawMessage }
+	if err = json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	mustCommand(t, cfg, db, string(fixture.Opening), "invest", "accounts", "save", "-")
+	q := `{"account":"juniper","revision":1,"interest":{"id":"sweep","date":"2026-01-03","amount":{"currency":"USD","amount":"4.17"}}}`
+	bad := strings.Replace(q, "4.17", "0.00", 1)
+	r, err := command(t, cfg, db, bad, "invest", "accounts", "interest", "-")
+	if err == nil || r.Error.Pointer != "/interest/amount" {
+		t.Fatal(r.Error, err)
+	}
+	mustCommand(t, cfg, db, q, "invest", "accounts", "interest", "-")
+	var out bytes.Buffer
+	if err := cfg.Run(t.Context(), []string{"invest", "-db", db, "accounts", "show", "juniper"}, nil, &out); err != nil || !strings.Contains(out.String(), "Interest sweep, credited $4.17") {
+		t.Fatal(out.String(), err)
+	}
+}
