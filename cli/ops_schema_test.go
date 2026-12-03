@@ -122,6 +122,7 @@ func TestOperationContracts(t *testing.T) {
 	for _, frequency := range []string{"weekly", "quarterly", "annual"} {
 		run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{object{"id": "bill", "name": "Bill", "amount": usd, "kind": "expense", "frequency": frequency, "startDate": "2024-02-29", "nextWeekday": true}}})
 	}
+	run("assess-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "9.99"}, "withdrawals": []any{object{"currency": "USD", "amount": "10.00"}}, "paths": []any{object{"id": "flat", "equityReturns": []any{0}}}})
 	goal := decode(mustCommand(t, cfg, db, "", "invest", "example", "investment-target")).(object)
 	run("investment-target", goal)
 	goal["scheduledDeposits"] = []any{object{"month": 2, "amount": usd}}

@@ -90,6 +90,7 @@ var operationDefinitions = []operationDefinition{
 	operation[investmentAccountLookup, planning.InvestmentAccountDetail]("get-investment-account", "Open one household account by stable ID or exact display name.", "read"),
 	operation[planning.InvestmentAccountFilter, planning.InvestmentInventory]("list-investment-accounts", "List matching account balances by institution, optionally as of a historical close.", "read"),
 	operation[planning.SaveInvestmentAccountRequest, planning.InvestmentAccountDetail]("save-investment-account", "Save a dated account, optional USD holdings and a sourced native-currency valuation.", "write"),
+	operation[planning.PathSeverityRequest, planning.PathSeverityResult]("assess-spending-paths", "Compare funding and unpaid spending across equally weighted real return paths.", "none"),
 	operation[planning.InvestmentTargetRequest, planning.InvestmentTargetResult]("investment-target", "Find the minimum monthly deposit for an investment goal.", "none"),
 	operation[listScenariosRequest, []planning.ScenarioInfo]("list-scenarios", "List active scenarios or include archived scenarios.", "read"),
 	operation[planning.AccountCashRequest, planning.AccountCashForecast]("project-account-cash", "Project daily balances, transfers and reserve breaches by operating account.", "none"),

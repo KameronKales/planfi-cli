@@ -17961,6 +17961,199 @@
           }
         }
       ]
+    },
+    {
+      "id": "explicit-retirement-spending-paths",
+      "kind": "household_policy",
+      "edition": "December 2026, real-dollar household stress levels",
+      "authority": [
+        "Synthetic household choice of explicit paths with equal weights.",
+        "https://github.com/mdlacasse/Owl/blob/main/src/owlplanner/rate_models/historical_bootstrap.md"
+      ],
+      "scope": "Shared portfolio and dated monthly withdrawal schedule over the specified paths.",
+      "units": "Real USD, decimal monthly real total return, months counted from one.",
+      "assumptions": "No tax, income or fees; retiree chooses 20% loss and 25% gain stresses. Each supplied entry has equal weight.",
+      "derivation": "$200 grows then pays $90 at each month end. LL has $56 at second payment, short $34; LH is short $2.50; HL and HH end with $38 and $110. Unpaid averaged over all four is $9.125, rounded once to $9.13.",
+      "command": [
+        "ops",
+        "assess-spending-paths"
+      ],
+      "input": {
+        "startingBalance": {
+          "currency": "USD",
+          "amount": "200.00"
+        },
+        "withdrawals": [
+          {
+            "currency": "USD",
+            "amount": "90.00"
+          },
+          {
+            "currency": "USD",
+            "amount": "90.00"
+          }
+        ],
+        "paths": [
+          {
+            "id": "LL",
+            "equityReturns": [
+              -0.2,
+              -0.2
+            ]
+          },
+          {
+            "id": "LH",
+            "equityReturns": [
+              -0.2,
+              0.25
+            ]
+          },
+          {
+            "id": "HL",
+            "equityReturns": [
+              0.25,
+              -0.2
+            ]
+          },
+          {
+            "id": "HH",
+            "equityReturns": [
+              0.25,
+              0.25
+            ]
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "four-supplied",
+          "changes": {},
+          "expected": {
+            "/pathCount": 4,
+            "/fundedCount": 2,
+            "/failedCount": 2,
+            "/fundedShare": 0.5,
+            "/meanUnpaidAll/amount": "9.13",
+            "/meanUnpaidFailed/amount": "18.25",
+            "/worstUnpaid/amount": "34.00",
+            "/worstPathIds": [
+              "LL"
+            ],
+            "/outcomes/0/firstUnfundedMonth": 2,
+            "/outcomes/3/endingBalance/amount": "110.00"
+          }
+        },
+        {
+          "id": "two-observed-orders",
+          "changes": {
+            "/paths": [
+              {
+                "id": "LH",
+                "equityReturns": [
+                  -0.2,
+                  0.25
+                ]
+              },
+              {
+                "id": "HL",
+                "equityReturns": [
+                  0.25,
+                  -0.2
+                ]
+              }
+            ]
+          },
+          "expected": {
+            "/pathCount": 2,
+            "/fundedCount": 1,
+            "/fundedShare": 0.5,
+            "/meanUnpaidAll/amount": "1.25",
+            "/meanUnpaidFailed/amount": "2.50",
+            "/worstUnpaid/amount": "2.50"
+          }
+        },
+        {
+          "id": "exact-exhaustion",
+          "changes": {
+            "/paths": [
+              {
+                "id": "flat",
+                "equityReturns": [
+                  0,
+                  0
+                ]
+              }
+            ],
+            "/startingBalance": {
+              "currency": "USD",
+              "amount": "180.00"
+            }
+          },
+          "expected": {
+            "/failedCount": 0,
+            "/fundedShare": 1,
+            "/meanUnpaidAll/amount": "0.00",
+            "/worstPathIds": [],
+            "/outcomes/0/endingBalance/amount": "0.00"
+          }
+        },
+        {
+          "id": "one-cent-short",
+          "changes": {
+            "/paths": [
+              {
+                "id": "flat",
+                "equityReturns": [
+                  0,
+                  0
+                ]
+              }
+            ],
+            "/startingBalance": {
+              "currency": "USD",
+              "amount": "179.99"
+            }
+          },
+          "expected": {
+            "/failedCount": 1,
+            "/meanUnpaidAll/amount": "0.01",
+            "/meanUnpaidFailed/amount": "0.01",
+            "/worstPathIds": [
+              "flat"
+            ]
+          }
+        },
+        {
+          "id": "repeated-loss-path",
+          "changes": {
+            "/paths": [
+              {
+                "id": "LL",
+                "equityReturns": [
+                  -0.2,
+                  -0.2
+                ]
+              },
+              {
+                "id": "LL-again",
+                "equityReturns": [
+                  -0.2,
+                  -0.2
+                ]
+              }
+            ]
+          },
+          "expected": {
+            "/pathCount": 2,
+            "/distinctReturnSequences": 1,
+            "/meanUnpaidFailed/amount": "34.00",
+            "/worstPathIds": [
+              "LL",
+              "LL-again"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

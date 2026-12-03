@@ -215,3 +215,7 @@ java --class-path "$PP_HOME/plugins/*" examples/benchmarks/portfolio-performance
 diff -u examples/benchmarks/portfolio-performance/observed.jsonl /tmp/planfi-portfolio-performance.jsonl
 python3 examples/benchmarks/verify.py ./planfi
 ```
+
+### Equal-weight retirement path severity
+
+`python3 examples/benchmarks/owl/explicit-paths.py` in the pinned Owl 2026.11.19 environment reproduces the sequence of annual vector identities drawn by IID and moving-block sampling with seed 2026. The offline verifier uses the two orders to form twelve two-month stresses. It assigns a synthetic −20% shock to row ID 1973 and +25% to row ID 1974. These shocks are household inputs; the peer supplies the ordering. Independent decimal ledgers calculate each month's available money, amount paid and unpaid dollars, then check PlanFi's per-path results and both mean denominators. [Owl sampling model](https://github.com/mdlacasse/Owl/blob/main/src/owlplanner/rate_models/historical_bootstrap.md)

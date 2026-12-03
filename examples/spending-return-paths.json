@@ -1,0 +1,46 @@
+{
+  "startingBalance": {
+    "currency": "USD",
+    "amount": "200.00"
+  },
+  "withdrawals": [
+    {
+      "currency": "USD",
+      "amount": "90.00"
+    },
+    {
+      "currency": "USD",
+      "amount": "90.00"
+    }
+  ],
+  "paths": [
+    {
+      "id": "LL",
+      "equityReturns": [
+        -0.2,
+        -0.2
+      ]
+    },
+    {
+      "id": "LH",
+      "equityReturns": [
+        -0.2,
+        0.25
+      ]
+    },
+    {
+      "id": "HL",
+      "equityReturns": [
+        0.25,
+        -0.2
+      ]
+    },
+    {
+      "id": "HH",
+      "equityReturns": [
+        0.25,
+        0.25
+      ]
+    }
+  ]
+}
