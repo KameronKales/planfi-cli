@@ -933,3 +933,4 @@ householdRmd.rothContributionBasis[].exceptions[].month	number
 householdRmd.rothContributionBasis[].exceptions[].qualifiedAmount	usd
 householdRmd.rothContributionBasis[].exceptions[].priorEventDistributions	usd
 householdRmd.rothContributionBasis[].priorFirstHomeDistributions	usd
+reimbursementReceivable	usd

@@ -25,6 +25,15 @@ with tempfile.TemporaryDirectory() as directory:
             input=json.dumps(request), capture_output=True, text=True, check=True)
         return json.loads(result.stdout)["result"]
 
+    peer = json.loads((here / "gnucash/reimbursements-observed.json").read_text())
+    claims = runpy.run_path(str(examples / "reimbursement-claims.py"))
+    denied = claims["example"](binary, Path(directory) / "reimbursement.sqlite", "written-off")
+    for keys, fields in [("partialReimbursementCents", ("februaryChecking", "februaryHouseholdCost", "februaryOwed")),
+                         ("expenseWriteoffCents", ("finalChecking", "finalHouseholdCost", "finalOwed"))]:
+        for account, field in zip(("travel_cash", "family_travel", "owed"), fields):
+            assert Decimal(denied[field]) * 100 == peer[keys][account]
+    print("PASS GnuCash 5.10: checking, household cost and claim receivable after reimbursement and denial")
+
     owl = json.loads((here / "owl/observed.json").read_text())
     joint = json.loads((examples / "joint-life-rmd.json").read_text())
     ira = joint["plan"]["householdRmd"]["accounts"][0]

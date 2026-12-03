@@ -20,14 +20,15 @@ import (
 // InventoryForecastRequest selects dated inventory balances as opening amounts
 // for one projection of a saved scenario. The selection is not persisted.
 type InventoryForecastRequest struct {
-	BrokerageAllocation   *BrokerageAllocationPolicy `json:"brokerageAllocation,omitempty"`
-	LoanLiabilities       []LoanRegisterRequest      `json:"loanLiabilities,omitempty"`
-	CardLiabilities       []CardLiabilitySelection   `json:"cardLiabilities,omitempty"`
-	Scenario              string                     `json:"scenario"`
-	AccountIDs            []string                   `json:"accountIds,omitempty"`
-	ExpectedRevisions     map[string]int64           `json:"expectedRevisions,omitempty"`
-	Months                int                        `json:"months"`
-	ExpectedSourceVersion *ForecastSourceVersion     `json:"expectedSourceVersion,omitempty"`
+	ReimbursementClaims   *ReimbursementClaimsSelection `json:"reimbursementClaims,omitempty"`
+	BrokerageAllocation   *BrokerageAllocationPolicy    `json:"brokerageAllocation,omitempty"`
+	LoanLiabilities       []LoanRegisterRequest         `json:"loanLiabilities,omitempty"`
+	CardLiabilities       []CardLiabilitySelection      `json:"cardLiabilities,omitempty"`
+	Scenario              string                        `json:"scenario"`
+	AccountIDs            []string                      `json:"accountIds,omitempty"`
+	ExpectedRevisions     map[string]int64              `json:"expectedRevisions,omitempty"`
+	Months                int                           `json:"months"`
+	ExpectedSourceVersion *ForecastSourceVersion        `json:"expectedSourceVersion,omitempty"`
 }
 
 // BrokerageAllocationPolicy separates explicitly classified cash from the
@@ -153,11 +154,11 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 		if err != nil {
 			return inputs, err
 		}
-		if len(q.AccountIDs) == 0 && len(q.CardLiabilities) == 0 && len(q.LoanLiabilities) == 0 && plan.BudgetExpenseSchedule == nil {
+		if len(q.AccountIDs) == 0 && len(q.CardLiabilities) == 0 && len(q.LoanLiabilities) == 0 && q.ReimbursementClaims == nil && plan.BudgetExpenseSchedule == nil {
 			if q.ExpectedSourceVersion != nil {
 				return inputs, staleForecastSource("account or Budget expense selection")
 			}
-			return inputs, contractjson.At("accountIds", errors.New("select at least one inventory account ID, reconciled card, lender liability or linked Budget expense"))
+			return inputs, contractjson.At("accountIds", errors.New("select at least one inventory account ID, reconciled card, lender liability, reimbursement claim or linked Budget expense"))
 		}
 		var cashRevision string
 		if obs := invest.EffectiveBudgetCash(inputs.Scenario.Input); obs != nil {
@@ -204,6 +205,15 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 				return inputs, errors.New("select dated Budget cash before forecasting lender liabilities")
 			}
 		}
+		if q.ReimbursementClaims != nil {
+			sources, err = applyClaimReceivables(ctx, tx, &plan, *q.ReimbursementClaims, sources)
+			if err != nil {
+				if q.ExpectedSourceVersion != nil && errors.Is(err, ErrInvalidInput) {
+					return inputs, fmt.Errorf("%w: %v", staleForecastSource("reimbursement claims"), err)
+				}
+				return inputs, contractjson.At("reimbursementClaims", err)
+			}
+		}
 		if plan.BudgetExpenseSchedule != nil && len(sources) > 0 {
 			first, _ := time.Parse("2006-01", plan.BudgetExpenseSchedule.FirstMonth)
 			if sources[0].AsOf != first.AddDate(0, 0, -1).Format(time.DateOnly) {
@@ -224,6 +234,9 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 			}
 			if len(q.LoanLiabilities) > 0 && cutoff != sources[0].AsOf {
 				return inputs, atItem("loanLiabilities", 0, fmt.Errorf("loan closes on %s but the selected Budget cash closes on %s", sources[0].AsOf, cutoff))
+			}
+			if q.ReimbursementClaims != nil && cutoff != q.ReimbursementClaims.Date {
+				return inputs, contractjson.At("reimbursementClaims.date", fmt.Errorf("select claims at the Budget cash close %s", cutoff))
 			}
 			if len(q.AccountIDs) == 0 && cutoff != sources[0].AsOf {
 				return inputs, atItem("cardLiabilities", 0, fmt.Errorf("card closes on %s but the selected Budget cash closes on %s", sources[0].AsOf, cutoff))
@@ -246,7 +259,7 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 		version := ForecastSourceVersion{Scenario: inputs.Scenario.ID, ScenarioRevision: inputs.Scenario.Revision,
 			ContentDigest: digest, BudgetCashRevision: cashRevision, AccountRevisions: make(map[string]int64, len(sources))}
 		for _, source := range sources {
-			if source.Kind == "reconciled-card" || source.Kind == "lender-loan" {
+			if source.Kind == "reimbursement-claim" || source.Kind == "reconciled-card" || source.Kind == "lender-loan" {
 				continue
 			}
 			version.AccountRevisions[source.AccountID] = source.Revision

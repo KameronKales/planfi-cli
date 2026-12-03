@@ -207,6 +207,199 @@
       ]
     },
     {
+      "id": "reimbursable-checking-expense",
+      "kind": "household_policy",
+      "edition": "2026-01 through 2026-03 synthetic checking transactions",
+      "scope": "One household purchase, one third-party payer, actual statement receipts, explicitly approved write-off.",
+      "authority": [
+        "Household instruction: claim $240 of the $300 checking outlay and recognize any February repayment and the March denial on their dates.",
+        "GnuCash 5.10, current assets and receivables, https://wiki.gnucash.org/docs/C/gnucash-guide/accts-oa5.html"
+      ],
+      "assumptions": "No collection fee or interest. The claim is held at its face value until settlement.",
+      "units": "USD, exact integer cents; dated calendar closes.",
+      "derivation": "The personal share is $300 - $240 = $60. On February 14 the $150 credit reduces the receivable to $90. On March 15 a $90 write-off eliminates the receivable and raises cost to $150.",
+      "command": [
+        "ops",
+        "reimbursement-claims"
+      ],
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "demo",
+            "accountId": "100",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Payee",
+              "amountColumn": "Amount",
+              "referenceColumn": "Ref"
+            },
+            "statement": "Date,Payee,Amount,Ref\n2026-01-30,Trip,-300,T\n2026-02-14,Employer,150,P\n"
+          }
+        },
+        {
+          "operation": "save-reimbursement-claim",
+          "input": {
+            "revision": 0,
+            "claim": {
+              "id": "travel",
+              "payer": "Employer",
+              "expense": {
+                "destination": "checking",
+                "fitId": "T"
+              },
+              "claimedAmount": {
+                "currency": "USD",
+                "amount": "240.00"
+              },
+              "repayments": [
+                {
+                  "posting": {
+                    "destination": "checking",
+                    "fitId": "P"
+                  },
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "150.00"
+                  }
+                }
+              ],
+              "writeOffs": [
+                {
+                  "id": "denied",
+                  "date": "2026-03-15",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "90.00"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "input": {
+        "date": "2026-01-31"
+      },
+      "cases": [
+        {
+          "id": "open",
+          "changes": {
+            "/date": "2026-01-31"
+          },
+          "expected": {
+            "/reviewedOutstanding": {
+              "currency": "USD",
+              "amount": "240.00"
+            },
+            "/claims/0/outlay": {
+              "currency": "USD",
+              "amount": "300.00"
+            },
+            "/claims/0/repaid": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claims/0/writtenOff": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claims/0/householdCost": {
+              "currency": "USD",
+              "amount": "60.00"
+            }
+          }
+        },
+        {
+          "id": "before-payment",
+          "changes": {
+            "/date": "2026-02-13"
+          },
+          "expected": {
+            "/reviewedOutstanding": {
+              "currency": "USD",
+              "amount": "240.00"
+            },
+            "/claims/0/outlay": {
+              "currency": "USD",
+              "amount": "300.00"
+            },
+            "/claims/0/repaid": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claims/0/writtenOff": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claims/0/householdCost": {
+              "currency": "USD",
+              "amount": "60.00"
+            }
+          }
+        },
+        {
+          "id": "paid-part",
+          "changes": {
+            "/date": "2026-02-14"
+          },
+          "expected": {
+            "/reviewedOutstanding": {
+              "currency": "USD",
+              "amount": "90.00"
+            },
+            "/claims/0/outlay": {
+              "currency": "USD",
+              "amount": "300.00"
+            },
+            "/claims/0/repaid": {
+              "currency": "USD",
+              "amount": "150.00"
+            },
+            "/claims/0/writtenOff": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claims/0/householdCost": {
+              "currency": "USD",
+              "amount": "60.00"
+            }
+          }
+        },
+        {
+          "id": "denied",
+          "changes": {
+            "/date": "2026-03-15"
+          },
+          "expected": {
+            "/reviewedOutstanding": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claims/0/outlay": {
+              "currency": "USD",
+              "amount": "300.00"
+            },
+            "/claims/0/repaid": {
+              "currency": "USD",
+              "amount": "150.00"
+            },
+            "/claims/0/writtenOff": {
+              "currency": "USD",
+              "amount": "90.00"
+            },
+            "/claims/0/householdCost": {
+              "currency": "USD",
+              "amount": "150.00"
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "household-marketplace-2026",
       "kind": "statute",
       "edition": "2026 federal PTC, 2025 HHS poverty guidelines",
