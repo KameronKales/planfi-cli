@@ -22,9 +22,10 @@ type BrokerageDividend struct {
 // BrokerageReinvestment is a same-day purchase of the paying symbol out of
 // this distribution. Commission increases the new lot's cost basis.
 type BrokerageReinvestment struct {
-	Shares     int64 `json:"shares"`
-	Price      USD   `json:"price"`
-	Commission USD   `json:"commission,omitempty"`
+	Shares      int64 `json:"shares"` // Whole-share component; Quantity includes fractions.
+	shareMicros int32
+	Price       USD `json:"price"`
+	Commission  USD `json:"commission,omitempty"`
 }
 
 func (d *BrokerageDividend) UnmarshalJSON(raw []byte) error {
@@ -38,11 +39,6 @@ func (d *BrokerageDividend) UnmarshalJSON(raw []byte) error {
 	}
 	*d = BrokerageDividend(value)
 	return nil
-}
-
-func (r *BrokerageReinvestment) UnmarshalJSON(raw []byte) error {
-	type wire BrokerageReinvestment
-	return contractjson.Object(raw, (*wire)(r))
 }
 
 // PostBrokerageDividendRequest records one payment in a specific account.
@@ -62,7 +58,9 @@ type BrokerageDividendReceipt struct {
 
 func (d BrokerageDividend) purchase() BrokerageTrade {
 	r := d.Reinvestment
-	return BrokerageTrade{ID: d.ID, Date: d.Date, Side: "buy", Symbol: d.Symbol, Shares: r.Shares, Price: r.Price, Commission: r.Commission}
+	trade := BrokerageTrade{ID: d.ID, Date: d.Date, Side: "buy", Symbol: d.Symbol, Price: r.Price, Commission: r.Commission}
+	trade.SetQuantity(r.Quantity())
+	return trade
 }
 
 func (d BrokerageDividend) validate() error {

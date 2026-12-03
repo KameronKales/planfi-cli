@@ -1,6 +1,7 @@
 """Regenerate the synthetic cash-dividend and reinvestment observations with GnuCash 5.10."""
 import ctypes
 from decimal import Decimal
+from fractions import Fraction
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,12 @@ def balance(account):
     return Decimal(value.num()) / Decimal(value.denom())
 
 
-def ledger(path, reinvest):
+def numeric(value):
+    fraction = Fraction(value)
+    return gnc.GncNumeric(fraction.numerator, fraction.denominator)
+
+
+def ledger(path, dividend, reinvest):
     with gnc.Session("xml://" + str(path), gnc.SessionOpenMode.SESSION_NEW_STORE) as session:
         book = session.book
         root = book.get_root_account()
@@ -46,20 +52,20 @@ def ledger(path, reinvest):
                 split = gnc.Split(book)
                 split.SetParent(tx)
                 split.SetAccount(account)
-                split.SetAmount(gnc.GncNumeric(units, 1))
-                split.SetValue(gnc.GncNumeric(dollars, 1))
+                split.SetAmount(numeric(units))
+                split.SetValue(numeric(dollars))
             tx.CommitEdit()
             assert tx.IsBalanced()
 
         post(2, 1, "Opening", [(cash, 1000, 1000), (capital, -1000, -1000)])
         post(5, 1, "Buy ten shares", [(position, 10, 500), (cash, -500, -500)])
-        post(20, 1, "Dividend", [(cash, 50, 50), (income, -50, -50)])
+        post(20, 1, "Dividend", [(cash, dividend, dividend), (income, -dividend, -dividend)])
         if reinvest:
-            post(20, 1, "Reinvest", [(position, 1, 50), (cash, -50, -50)])
+            post(20, 1, "Reinvest", [(position, dividend / 50, dividend), (cash, -dividend, -dividend)])
         # The purchase values are the cost basis of the two open lots.
         costs = [split.GetValue() for split in position.GetSplitList()]
         basis = sum(Decimal(value.num()) / Decimal(value.denom()) for value in costs)
-        return {"cash": f"{balance(cash):.2f}", "shares": int(balance(position)),
+        return {"cash": f"{balance(cash):.2f}", "shares": float(balance(position)),
                 "dividend": f"{-balance(income):.2f}", "basis": f"{basis:.2f}",
                 "value": f"{balance(cash) + 50 * balance(position):.2f}"}
 
@@ -67,5 +73,6 @@ def ledger(path, reinvest):
 if os.getenv("GNCROOT"):
     ctypes.CDLL("libgncmod-backend-xml.so").qof_backend_module_init()
 with TemporaryDirectory() as directory:
-    print(json.dumps({name: ledger(Path(directory) / f"{name}.gnucash", name == "reinvest")
-                      for name in ("cash", "reinvest")}, indent=2))
+    cases = {"cash": "50", "reinvest": "50", "quarter": "12.50", "half": "25.00"}
+    print(json.dumps({name: ledger(Path(directory) / f"{name}.gnucash", Decimal(amount), name != "cash")
+                      for name, amount in cases.items()}, indent=2))

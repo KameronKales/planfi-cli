@@ -20,7 +20,7 @@ import (
 
 type reply struct {
 	Result json.RawMessage
-	Error  *struct{ Code, Message, Path string }
+	Error  *struct{ Code, Message, Path, Pointer string }
 }
 
 func command(t *testing.T, cfg cli.Config, db, body string, args ...string) (reply, error) {

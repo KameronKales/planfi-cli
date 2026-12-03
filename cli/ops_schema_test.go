@@ -181,6 +181,16 @@ func TestOperationContracts(t *testing.T) {
 	payment := object{"id": "cash-payout", "date": "2026-02-03", "symbol": "DEMO", "amount": usd}
 	dividend := object{"account": "trade-broker", "revision": 2, "dividend": payment}
 	run("post-brokerage-dividend", dividend)
+	reinvestment := object{"shares": 0.25, "price": usd}
+	payment["reinvestment"] = reinvestment
+	if err := contracts["post-brokerage-dividend"].request.Validate(dividend); err != nil {
+		t.Fatal(err)
+	}
+	reinvestment["shares"] = 0.2500001
+	if err := contracts["post-brokerage-dividend"].request.Validate(dividend); err == nil {
+		t.Fatal("schema accepted sub-millionth shares")
+	}
+	delete(payment, "reinvestment")
 	payment["taxCharacter"] = "return_of_capital"
 	if err := contracts["post-brokerage-dividend"].request.Validate(dividend); err == nil {
 		t.Fatal("dividend schema accepted return of capital")

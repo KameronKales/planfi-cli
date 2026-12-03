@@ -32,7 +32,7 @@ const accountUsage = `Usage: planfi invest accounts COMMAND
   save [REQUEST.json|-]        Create or update the complete account from JSON.
   history ID                   Show retained statements and corrections.
   dividend [REQUEST.json|-]    Record a cash dividend or reinvest it in the paying security.
-  trade [REQUEST.json|-]       Record a settled whole-share purchase or specific-lot sale.
+  trade [REQUEST.json|-]       Record a settled equity purchase or specific-lot sale.
   flow [REQUEST.json|-]        Record a deposit, withdrawal or transfer.
   performance [REQUEST.json|-] Measure growth, cumulative time-weighted and annualized personal returns.
   rebalance [REQUEST.json|-]   Preview target allocation and trades from selected account holdings.
@@ -234,7 +234,7 @@ func printAccount(out io.Writer, d planning.InvestmentAccountDetail) error {
 				label += " (" + holding.Symbol + ")"
 			}
 			if holding.Lot != nil {
-				label += fmt.Sprintf(" · %d shares · lot %s · basis $%s", holding.Lot.Shares, holding.Lot.ID, holding.CostBasis)
+				label += fmt.Sprintf(" · %s shares · lot %s · basis $%s", holding.Lot.Quantity(), holding.Lot.ID, holding.CostBasis)
 			}
 			fmt.Fprintf(out, "  %s: $%s\n", label, holding.Value)
 		}

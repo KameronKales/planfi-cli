@@ -47,6 +47,7 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/planfi" ./cmd/planfi
           python3 examples/saved_household.py "$RUNNER_TEMP/planfi"
+          python3 examples/run-fractional-brokerage.py "$RUNNER_TEMP/planfi" examples/brokerage-dividends.json
           python3 examples/run-brokerage-dividends.py "$RUNNER_TEMP/planfi" examples/brokerage-dividends.json
           python3 examples/run-brokerage-trades.py "$RUNNER_TEMP/planfi" examples/brokerage-trades.json
           python3 examples/dated_household.py "$RUNNER_TEMP/planfi"
