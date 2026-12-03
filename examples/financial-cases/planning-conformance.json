@@ -6182,6 +6182,115 @@
       ]
     },
     {
+      "id": "dated-envelope-target",
+      "kind": "household_policy",
+      "edition": "2026-12, household equal-cents policy",
+      "scope": "Synthetic household saving actual assigned USD toward a dated bill.",
+      "authority": [
+        "Household instruction to have $1,000 for roof repairs before July 1. Actual describes category goal templates at https://actualbudget.org/docs/experimental/goal-templates/"
+      ],
+      "assumptions": "Use known envelope balances after dated activity. Today and each later month start before the bill are funding opportunities. Assign remainder cents earliest. Quotes do not move money.",
+      "units": "USD cents, Gregorian calendar dates; earliest installments receive one cent until the remainder is exhausted.",
+      "derivation": "$1,000 minus $200 is $800. 80,000 cents divided by three is 26,666 remainder two. Only $1,000 minus $200 minus $625 = $175 is free. The April gap is $266.67 minus $175 = $91.67. A May 1 exclusive deadline leaves only April.",
+      "command": [
+        "ops",
+        "quote-envelope-target"
+      ],
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-04-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "roof-seed",
+            "date": "2026-04-01",
+            "to": "roof",
+            "amount": {
+              "currency": "USD",
+              "amount": "200.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "rent-seed",
+            "date": "2026-04-01",
+            "to": "rent",
+            "amount": {
+              "currency": "USD",
+              "amount": "625.00"
+            }
+          }
+        }
+      ],
+      "input": {
+        "date": "2026-04-01",
+        "category": "roof",
+        "dueDate": "2026-07-01",
+        "target": {
+          "currency": "USD",
+          "amount": "1000.00"
+        }
+      },
+      "cases": [
+        {
+          "id": "three-months",
+          "changes": {},
+          "expected": {
+            "/opportunities": 3,
+            "/remaining/amount": "800.00",
+            "/availableToday/amount": "175.00",
+            "/affordableNow/amount": "175.00",
+            "/shortfallNow/amount": "91.67",
+            "/installments/0/amount/amount": "266.67",
+            "/installments/1/amount/amount": "266.67",
+            "/installments/2/amount/amount": "266.66"
+          }
+        },
+        {
+          "id": "one-month",
+          "changes": {
+            "/dueDate": "2026-05-01"
+          },
+          "expected": {
+            "/opportunities": 1,
+            "/shortfallNow/amount": "625.00"
+          }
+        },
+        {
+          "id": "deadline-today",
+          "changes": {
+            "/dueDate": "2026-04-01"
+          },
+          "expected": {
+            "/opportunities": 0,
+            "/status": "deadline_reached",
+            "/remaining/amount": "800.00"
+          }
+        },
+        {
+          "id": "overfunded",
+          "changes": {
+            "/target/amount": "199.99"
+          },
+          "expected": {
+            "/status": "funded",
+            "/funded/amount": "200.00",
+            "/remaining/amount": "0.00"
+          }
+        }
+      ]
+    },
+    {
       "id": "envelope-rollover",
       "kind": "household_policy",
       "edition": "2026-12; Actual API 26.12.0",

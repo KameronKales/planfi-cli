@@ -54,3 +54,5 @@ Read the [account guide](accounts.md) to reconcile a brokerage statement or reco
 [Reconcile credit-card purchases, refunds and checking payments](card-register.md) to see checking cash, card debt and net spending together.
 
 For future bank imports, [create a reusable merchant category rule](merchant-rules.md).
+
+To find how much today's paycheck can cover toward a dated bill, [quote monthly funding for an envelope](operations.md#plan-monthly-funding-before-an-envelope-deadline).

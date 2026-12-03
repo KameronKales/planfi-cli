@@ -73,6 +73,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   record-loan-payment  Apply reviewed principal and interest to an existing bank debit.
   loan-register  Inspect dated payments, outstanding principal and cash less this loan.
   attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
+  quote-envelope-target   Plan monthly assignments to reach a category balance before its due date.
   category-envelopes   Inspect funded purposes and unassigned household cash as of a date.
   move-category-funds Assign or move cash between categories without posting a bank transaction.
   retirement-spending-baseline  Estimate annual retirement spending from reconciled bank categories.
@@ -377,6 +378,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.AttributeBankPosting(ctx, q) })
+	case "quote-envelope-target":
+		var q planning.EnvelopeTargetRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.QuoteEnvelopeTarget(ctx, q) })
 	case "category-envelopes":
 		var q planning.EnvelopeRequest
 		if err := contractjson.Object(raw, &q); err != nil {

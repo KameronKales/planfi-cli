@@ -94,6 +94,7 @@ examples/joint-life-rmd.json
 examples/advanced-plan.json
 examples/care-and-debt.json
 examples/benchmarks/actual/envelopes.cjs
+examples/benchmarks/actual/dated-target.cjs
 examples/benchmarks/actual/split-refund.cjs
 examples/benchmarks/actual/bank-corrections.cjs
 examples/benchmarks/actual/bank-correction-balances.json
@@ -126,6 +127,7 @@ examples/bank-reconciliation-deposit.json
 examples/bank-correction-replace.json
 examples/bank-correction-delete.json
 examples/category-envelopes.json
+examples/dated-envelope-target.json
 examples/split-refund.json
 examples/bank-statement.json
 examples/bank-csv-first.json
@@ -385,6 +387,8 @@ planning/csv_reference.go
 planning/bank_csv_test.go
 planning/ofx_test.go
 planning/envelopes.go
+planning/envelope_target.go
+planning/envelope_target_test.go
 planning/posting_allocations.go
 planning/merchant_rules.go
 internal/budget/merchant_rules.go
