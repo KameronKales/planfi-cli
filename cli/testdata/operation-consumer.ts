@@ -2,6 +2,7 @@ import type { Request as CashRequest, Response as CashResponse } from './set-ope
 import type { Response as RecordsResponse } from './budget-records';
 import type { Request as Selection } from './use-budget-cash';
 import type { Request as Forecast } from './forecast';
+import type { Request as Interest } from './post-brokerage-interest';
 
 const cash: CashRequest = { date: '2026-01-01', amount: { currency: 'USD', amount: '100.01' } };
 // @ts-expect-error amounts on this operation are decimal strings
@@ -30,3 +31,7 @@ declare const projection: Forecast;
 if ('plan' in projection) {
   const horizon: number = projection.months;
 }
+
+const interest: Interest['interest']['amount'] = { currency: 'USD', amount: '0.01' };
+// @ts-expect-error brokerage interest is also a decimal string, with its positive range checked by the CLI
+const badInterest: Interest['interest']['amount'] = { currency: 'USD', amount: 0.01 };

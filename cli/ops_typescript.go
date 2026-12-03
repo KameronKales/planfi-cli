@@ -14,6 +14,7 @@ import (
 // money precision, field patterns and numeric bounds remain runtime checks.
 type tsSchema struct {
 	Type                 string               `json:"type"`
+	Pattern              string               `json:"pattern"`
 	Ref                  string               `json:"$ref"`
 	Defs                 map[string]*tsSchema `json:"$defs"`
 	Properties           map[string]*tsSchema `json:"properties"`
@@ -122,6 +123,11 @@ func (s *tsSchema) baseType(prefix string) (string, error) {
 	if s.Not != nil {
 		if s.Not.Type == "null" {
 			return "Exclude<Json, null>", nil
+		}
+		// A negated string pattern is still a string. The JSON validator
+		// checks exclusions such as zero or negative interest at runtime.
+		if s.Not.Pattern != "" {
+			return "string", nil
 		}
 		return "", fmt.Errorf("unsupported TypeScript schema exclusion")
 	}

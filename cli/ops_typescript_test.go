@@ -72,10 +72,13 @@ func TestOperationTypescript(t *testing.T) {
 func TestTypeScriptCompiler(t *testing.T) {
 	compiler, err := exec.LookPath("tsc")
 	if err != nil {
+		if os.Getenv("PLANFI_REQUIRE_TYPESCRIPT") != "" {
+			t.Fatal("the required TypeScript compiler is unavailable")
+		}
 		t.Skip("TypeScript compiler unavailable")
 	}
 	dir := t.TempDir()
-	for _, name := range []string{"set-opening-cash", "budget-records", "use-budget-cash", "forecast"} {
+	for _, name := range []string{"set-opening-cash", "budget-records", "use-budget-cash", "forecast", "post-brokerage-interest"} {
 		var output bytes.Buffer
 		err := (cli.Config{}).Run(t.Context(), []string{"ops", "typescript", name}, nil, &output)
 		if err != nil {
