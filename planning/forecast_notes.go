@@ -42,6 +42,9 @@ func ForecastNotes(plan Plan) []ForecastNote {
 		if plan.HouseholdRMD.RetirementEarningsTest.ClaimStatus == "initial_grace_year" {
 			scope = graceYearScope
 		}
+		if plan.HouseholdRMD.RetirementEarningsTest.ReductionFactorAdjustment != nil {
+			scope = reductionFactorScope
+		}
 		notes = append(notes, ForecastNote{Code: "retirement_earnings_test", Field: "householdRmd.retirementEarningsTest", Message: scope})
 	}
 	if plan.EmergencyFund != nil {

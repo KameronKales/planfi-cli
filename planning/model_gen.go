@@ -2052,6 +2052,12 @@ type RecentPurchase struct {
 	Account   *TaxLotsRecentPurchasesAccountKind `json:"account,omitempty"`
 }
 
+type ReductionFactorAdjustmentElection struct {
+	PrimaryInsuranceAmount  USD     `json:"primaryInsuranceAmount"`
+	PriorCreditingMonths    Integer `json:"priorCreditingMonths"`
+	Post2026CreditingMonths Integer `json:"post2026CreditingMonths"`
+}
+
 type Relocation struct {
 	From                 RelocationLocation         `json:"from"`
 	To                   RelocationLocation         `json:"to"`
@@ -2104,14 +2110,15 @@ type RetirementContributionSchedule struct {
 }
 
 type RetirementEarningsTestElection struct {
-	Year                     Integer                                              `json:"year"`
-	EarnerIndex              Integer                                              `json:"earnerIndex"`
-	BirthDate                string                                               `json:"birthDate"`
-	BenefitBasis             HouseholdRMDRetirementEarningsTestBenefitBasisKind   `json:"benefitBasis"`
-	ClaimStatus              HouseholdRMDRetirementEarningsTestClaimStatusKind    `json:"claimStatus"`
-	EarningsSource           HouseholdRMDRetirementEarningsTestEarningsSourceKind `json:"earningsSource"`
-	MonthlyCountableEarnings []USD                                                `json:"monthlyCountableEarnings,omitzero"`
-	MonthlyWork              []RetirementWorkMonth                                `json:"monthlyWork,omitzero"`
+	Year                      Integer                                              `json:"year"`
+	EarnerIndex               Integer                                              `json:"earnerIndex"`
+	BirthDate                 string                                               `json:"birthDate"`
+	BenefitBasis              HouseholdRMDRetirementEarningsTestBenefitBasisKind   `json:"benefitBasis"`
+	ClaimStatus               HouseholdRMDRetirementEarningsTestClaimStatusKind    `json:"claimStatus"`
+	EarningsSource            HouseholdRMDRetirementEarningsTestEarningsSourceKind `json:"earningsSource"`
+	MonthlyCountableEarnings  []USD                                                `json:"monthlyCountableEarnings,omitzero"`
+	MonthlyWork               []RetirementWorkMonth                                `json:"monthlyWork,omitzero"`
+	ReductionFactorAdjustment *ReductionFactorAdjustmentElection                   `json:"reductionFactorAdjustment,omitempty"`
 }
 
 type RetirementWithdrawalSchedule struct {

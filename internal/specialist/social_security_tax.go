@@ -10,6 +10,8 @@ func taxableSocialSecurity(provisional, benefits float64, status value) float64 
 }
 
 type socialSecurityMonth struct {
+	adjustment                                                        *reductionFactorAdjustment
+	monthIndex                                                        int
 	work                                                              *workBenefitMonth
 	elected                                                           bool
 	annualRate, gross, withheld, annualBenefits, provisional, taxable float64
@@ -41,6 +43,7 @@ func (ctx *evaluation) socialSecurityTaxYear(plan, election value, year int) soc
 	rate := number(get(election, "withholdingRate"))
 	startAge := number(call(ctx.household_calculations_getEffectiveAge, plan))
 	work := ctx.retirementEarningsYear(plan, year)
+	adjustment := ctx.reductionFactor(plan)
 	var remaining float64
 	if work != nil {
 		remaining = work.charge
@@ -52,18 +55,23 @@ func (ctx *evaluation) socialSecurityTaxYear(plan, election value, year int) soc
 		gross := quotedCents(amount / 12)
 		workMonth := work.month(m, &remaining)
 		if workMonth != nil {
+			award := work.entitlement
+			if adjustment != nil && year*12+m >= adjustment.fraIndex {
+				award = adjustment.adjusted
+				workMonth.entitlement = award
+			}
 			if len(work.grace) > 0 {
 				// Replace this worker’s approximate age window with the dated award.
 				// Keep annualRate on the original clock for the spending offset.
 				if ctx.benefitWindows(plan).OwnActive(work.benefitIndex, age) {
-					gross -= work.entitlement
+					gross -= award
 				}
 				gross += workMonth.entitlement
 			}
 			gross = quotedCents(gross - workMonth.withheld)
 		}
 		withheld := quotedCents(gross * rate)
-		result.months[m] = socialSecurityMonth{work: workMonth, elected: true, annualRate: amount, gross: gross, withheld: withheld}
+		result.months[m] = socialSecurityMonth{work: workMonth, adjustment: adjustment, monthIndex: year*12 + m, elected: true, annualRate: amount, gross: gross, withheld: withheld}
 		result.gross += gross
 		result.withheld += withheld
 	}
