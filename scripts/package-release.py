@@ -93,7 +93,7 @@ def binary(task):
     # The staging tree only contains files approved by release-files.txt.
     documents = sorted((source / "docs").rglob("*.md")) + sorted((source / "docs/assets").iterdir())
     example_root = source / "examples"
-    examples = sorted(example_root.glob("*.json")) + sorted(example_root.glob("*.py"))
+    examples = sorted(path for path in example_root.iterdir() if path.suffix in {".json", ".py", ".csv"})
     examples.append(example_root / "go-household/main.go")
     examples += sorted((source / "examples/financial-cases").iterdir())
     examples += sorted(path for path in (source / "examples/benchmarks").rglob("*") if path.is_file())
