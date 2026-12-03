@@ -227,6 +227,11 @@ func (w *wireSchema) describe(t reflect.Type) schema {
 		return planRef
 	case reflect.TypeFor[planning.ShareQuantity]():
 		return brokerageShareSchema()
+	case reflect.TypeFor[planning.CurrencyValue]():
+		return schema{"oneOf": []schema{
+			objectSchema(schema{"status": schema{"const": "known"}, "value": w.describe(reflect.TypeFor[planning.CurrencyAmount]()), "rates": w.describe(reflect.TypeFor[[]planning.StatementQuote]())}, "status", "value"),
+			objectSchema(schema{"status": schema{"const": "unknown"}, "reason": schema{"type": "string"}}, "status", "reason"),
+		}}
 	case reflect.TypeFor[planning.USD]():
 		return planwire.USDSchema()
 	case reflect.TypeFor[time.Time]():

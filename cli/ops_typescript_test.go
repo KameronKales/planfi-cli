@@ -78,7 +78,7 @@ func TestTypeScriptCompiler(t *testing.T) {
 		t.Skip("TypeScript compiler unavailable")
 	}
 	dir := t.TempDir()
-	for _, name := range []string{"set-opening-cash", "budget-records", "use-budget-cash", "forecast", "post-brokerage-interest"} {
+	for _, name := range []string{"set-opening-cash", "budget-records", "use-budget-cash", "forecast", "post-brokerage-interest", "household-currency-report"} {
 		var output bytes.Buffer
 		err := (cli.Config{}).Run(t.Context(), []string{"ops", "typescript", name}, nil, &output)
 		if err != nil {
