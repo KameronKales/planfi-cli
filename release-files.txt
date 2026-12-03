@@ -513,3 +513,9 @@ examples/benchmarks/retiregolden/roth-exceptions-observed.json
 examples/benchmarks/gnucash/brokerage-allocation.py
 examples/benchmarks/gnucash/allocation-observed.json
 examples/brokerage-cash-allocation.py
+planning/investable_surplus.go
+cmd/planfi/investable_surplus_test.go
+examples/investable-surplus.json
+examples/run-investable-surplus.py
+examples/benchmarks/actual/investable-surplus.cjs
+examples/benchmarks/actual/investable-surplus-observed.json

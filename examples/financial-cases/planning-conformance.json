@@ -11512,6 +11512,142 @@
           }
         }
       ]
+    },
+    {
+      "id": "reserve-aware-investable-surplus",
+      "kind": "household_policy",
+      "edition": "2026 January household policy, USD",
+      "scope": "Select a named taxable brokerage. Quote one prospective transfer after the chosen day's activity, preserving a positive free cash reserve and all funded purposes, to the inclusive horizon.",
+      "authority": [
+        "Household elects a $1,000 additional reserve and 50 percent of eligible free cash.",
+        "Actual Budget 26.12.0 envelope ledger. https://actualbudget.org/docs/getting-started/envelope-budgeting/",
+        "Boldin documents allocating an elected share of excess income. PlanFi's specific daily free-cash rule is a household policy. https://help.boldin.com/en/articles/4312422-what-is-excess-income"
+      ],
+      "assumptions": "$2,500 starting cash. $1,100 rent on January 5. $350 assigned to school on January 20; no reimbursement, borrowing or future brokerage return.",
+      "units": "USD cents and integer basis points. Choose the earliest minimum daily cash less positive earmarks and card reserve. Subtract an independent cash floor. Floor the nonnegative percentage once to cents.",
+      "derivation": "Jan 5 leaves $1,400. Jan 20 assignment leaves $1,050 free. A $1,000 additional reserve leaves $50; half is $25. Earlier horizon leaves $400; half is $200. A 33.33% share of $50 is $16.665; round down to $16.66.",
+      "command": [
+        "ops",
+        "investable-surplus"
+      ],
+      "input": {
+        "date": "2026-01-01",
+        "throughDate": "2026-01-31",
+        "reserveFloor": {
+          "currency": "USD",
+          "amount": "1000.00"
+        },
+        "shareBps": 5000,
+        "accountId": "broker"
+      },
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "2500.00"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "rent-bill",
+              "name": "Rent",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-01-05",
+              "category": "rent",
+              "amount": {
+                "currency": "USD",
+                "amount": "1100.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "broker",
+              "name": "Joint brokerage",
+              "owners": [
+                "alex",
+                "sam"
+              ],
+              "institution": "Example Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "school",
+            "date": "2026-01-20",
+            "to": "school",
+            "amount": {
+              "currency": "USD",
+              "amount": "350.00"
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "dated-school-commitment",
+          "changes": {},
+          "expected": {
+            "/limitingDate": "2026-01-20",
+            "/householdCash/amount": "1400.00",
+            "/categoryReserve/amount": "350.00",
+            "/unreservedCash/amount": "1050.00",
+            "/surplus/amount": "50.00",
+            "/proposedTransfer/amount": "25.00"
+          }
+        },
+        {
+          "id": "end-before-commitment",
+          "changes": {
+            "/throughDate": "2026-01-19"
+          },
+          "expected": {
+            "/limitingDate": "2026-01-05",
+            "/proposedTransfer/amount": "200.00"
+          }
+        },
+        {
+          "id": "round-share-down",
+          "changes": {
+            "/shareBps": 3333
+          },
+          "expected": {
+            "/proposedTransfer/amount": "16.66"
+          }
+        },
+        {
+          "id": "floor-already-breached",
+          "changes": {
+            "/reserveFloor/amount": "1060.00"
+          },
+          "expected": {
+            "/limitingDate": "2026-01-20",
+            "/surplus/amount": "0.00",
+            "/proposedTransfer/amount": "0.00"
+          }
+        }
+      ]
     }
   ]
 }

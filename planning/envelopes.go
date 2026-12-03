@@ -134,6 +134,13 @@ func envelopeReport(ctx context.Context, p budget.Plan, date string) (EnvelopeRe
 	if err != nil {
 		return out, err
 	}
+	return envelopeReportFromCalendar(p, date, window)
+}
+
+// Reuse one household projection when comparing envelope balances on several dates.
+func envelopeReportFromCalendar(p budget.Plan, date string, window CashCalendar) (EnvelopeReport, error) {
+	out := EnvelopeReport{Date: date, Categories: []CategoryEnvelope{}, Moves: []CategoryMove{}}
+	var err error
 	bank := map[string][]budget.PostingAllocation{}
 	for _, b := range p.BankPostings {
 		bank["@bank/"+b.Key] = p.Attribution(b)
@@ -206,19 +213,16 @@ func envelopeReport(ctx context.Context, p budget.Plan, date string) (EnvelopeRe
 	if err != nil {
 		return out, err
 	}
-	free := out.Unassigned
 	for name, bal := range balances {
 		out.Unassigned, err = addMoney(out.Unassigned, USDFromCents(-bal.Cents()))
 		if err != nil {
 			return out, err
 		}
-		if bal.Cents() > 0 {
-			free, err = addMoney(free, USDFromCents(-bal.Cents()))
-			if err != nil {
-				return out, err
-			}
-		}
 		out.Categories = append(out.Categories, CategoryEnvelope{Category: name, Balance: bal})
+	}
+	free, err := unreservedEnvelopeCash(out)
+	if err != nil {
+		return out, err
 	}
 	out.AvailableToAssign = USDFromCents(max(0, free.Cents()))
 	slices.SortFunc(out.Categories, func(a, b CategoryEnvelope) int { return strings.Compare(a.Category, b.Category) })
@@ -229,6 +233,24 @@ func envelopeReport(ctx context.Context, p budget.Plan, date string) (EnvelopeRe
 		return strings.Compare(a.ID, b.ID)
 	})
 	return out, nil
+}
+
+// Negative category balances cannot finance new allocations. Positive category
+// balances and issuer payment reserves are separate claims on operating cash.
+func unreservedEnvelopeCash(r EnvelopeReport) (USD, error) {
+	free, err := moneyDifference(r.Cash, r.CardPaymentReserve)
+	if err != nil {
+		return USD{}, err
+	}
+	for _, c := range r.Categories {
+		if c.Balance.Cents() > 0 {
+			free, err = moneyDifference(free, c.Balance)
+			if err != nil {
+				return USD{}, err
+			}
+		}
+	}
+	return free, nil
 }
 
 // reserveCardPayments reserves cash for posted card charges until the payment

@@ -450,3 +450,11 @@ with tempfile.TemporaryDirectory() as directory:
             for field in ("checking", "brokerage", "brokerageCash", "household"):
                 assert Decimal(report[field]) == ledger[field], (case, year_index, field)
     print("PASS GnuCash 5.10: separate brokerage cash and stock position values at three dated prices")
+
+quote = runpy.run_path(str(examples / "run-investable-surplus.py"))["exercise"](
+    binary, examples / "investable-surplus.json")
+peer = json.loads((here / "actual/investable-surplus-observed.json").read_text())
+assert peer["closingCashCents"] - peer["roofCents"] - peer["rentCents"] == peer["toBudgetCents"]
+assert 100 * Decimal(quote["sameRentFunded"]["unreserved"]) == peer["toBudgetCents"]
+assert 100 * Decimal(quote["sameRentFunded"]["proposal"]) == (peer["toBudgetCents"] - 100000) // 2
+print("PASS Actual 26.12.0 funded rent and roof balances, $1,200 unassigned and $100 proposed transfer")

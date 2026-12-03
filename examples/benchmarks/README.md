@@ -139,3 +139,7 @@ The annual Roth fixture compares $100, $40 and $0 of December conversion princip
 ### Brokerage cash allocation
 
 GnuCash 5.10 marked synthetic brokerage books at $100, $110 and $121 per share, with no trading after the initial purchase. Each book also held $1,700 in a separate checking account. The native price database revalued 0, 60 and 100 shares. At the first close the three brokerage totals were $10,000, $10,600 and $11,000. The mixed portfolio reached $11,260 at the second close. The calculation uses GnuCash historical quote valuations to check the equivalent PlanFi growth assumptions. With GnuCash’s Python bindings installed, run `python3 gnucash/brokerage-allocation.py` from this directory to reproduce `gnucash/allocation-observed.json`.
+
+### Reserve-aware investable surplus
+
+Actual Budget 26.12.0 tracks $1,400 closing cash, $200 still reserved for a roof and $0 remaining on an already-funded $1,100 rent bill. That leaves $1,200 free to budget. Run `node actual/investable-surplus.cjs` with the pinned package installed or supplied via `ACTUAL_API`. Separately, the synthetic household elects a $1,000 additional unassigned reserve and invests 50% of the difference, leading to a $100 quote. The PlanFi comparison also changes the bill, horizon, and assignment date. [Actual envelope budgeting](https://actualbudget.org/docs/getting-started/envelope-budgeting/)
