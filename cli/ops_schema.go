@@ -239,7 +239,7 @@ func (w *wireSchema) describe(t reflect.Type) schema {
 				continue
 			}
 			props[key] = w.field(t, key, f.Type)
-			if !strings.Contains(options, "omitempty") {
+			if !strings.Contains(options, "omitempty") && !strings.Contains(options, "omitzero") {
 				required = append(required, key)
 			}
 		}
