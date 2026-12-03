@@ -1,6 +1,7 @@
 package invest
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -78,10 +79,14 @@ func (a app) comparisonInput(ref string) ([]byte, error) {
 func (a app) compare(args []string) (any, error) {
 	flags := flag.NewFlagSet("compare", flag.ContinueOnError)
 	decision := flags.Bool("decision", false, "Compare funding, cash shortfalls and historical withdrawal outcomes")
+	householdHistory := flags.Bool("household-history", false, "Replay dated household retirement withdrawals alongside constant withdrawals")
 	textReport := flags.Bool("text", false, "Print a human-readable decision comparison")
 	market := flags.String("market", "", "Use the same market inputs for both scenarios")
 	if err := flags.Parse(args); err != nil {
 		return nil, err
+	}
+	if *householdHistory && !*decision {
+		return nil, errors.New("-household-history requires -decision")
 	}
 	if *textReport && !*decision {
 		return nil, errors.New("-text requires -decision")
@@ -101,7 +106,7 @@ func (a app) compare(args []string) (any, error) {
 		}
 	}
 	if *decision {
-		report, err := CompareDecisions(inputs, h)
+		report, err := CompareDecisionsWithHistory(context.Background(), inputs, h, *householdHistory)
 		if err != nil {
 			return nil, err
 		}
@@ -165,11 +170,16 @@ func (r decisionComparison) text(first, second string) decisionText {
 			fmt.Fprintf(&b, ". %s\n", g.Basis)
 		}
 		if h := d.Historical; h != nil {
-			fmt.Fprintf(&b, "  Historical withdrawals funded in %d of %d windows. Hardest period %s through %s (%d of %d months funded).\n", h.FullyFundedWindows, h.TotalWindows, h.HardestPeriod.StartMonth, h.HardestPeriod.EndMonth, h.HardestPeriod.MonthsFunded, h.RequestedMonths)
+			fmt.Fprintf(&b, "  Historical withdrawals funded in %d of %d windows (constant withdrawal). Hardest period %s through %s (%d of %d months funded).\n", h.FullyFundedWindows, h.TotalWindows, h.HardestPeriod.StartMonth, h.HardestPeriod.EndMonth, h.HardestPeriod.MonthsFunded, h.RequestedMonths)
 			e := h.PoorOpening
 			fmt.Fprintf(&b, "  The weakest opening began %s and returned %.1f%% over %d months. That sequence funded %d months and ended with $%.2f. Its matched level-return baseline funded %d months and ended with $%.2f.\n", e.Historical.StartMonth, 100*e.OpeningReturn, e.SelectionMonths, e.Historical.MonthsFunded, e.Historical.EndingReserve, e.BaselineMonthsFunded, e.BaselineEndingReserve)
 		} else {
 			fmt.Fprintf(&b, "  %s\n", d.HistoricalUnavailable)
+		}
+		if h := d.HouseholdHistorical; h != nil {
+			fmt.Fprintf(&b, "  Dated household withdrawals funded in %d of %d windows. Hardest period ended with $%.2f and $%.2f unpaid.\n", h.FullyFundedWindows, h.TotalWindows, h.HardestPeriod.EndingReserve, h.HardestPeriod.UnfundedSpending)
+		} else if d.HouseholdHistoricalUnavailable != "" {
+			fmt.Fprintln(&b, "  Household history unavailable:", d.HouseholdHistoricalUnavailable)
 		}
 		if c := d.SmallestChange; c != nil {
 			fmt.Fprintf(&b, "  A $%d annual withdrawal cut reaches the 95%% historical funding criterion (new annual withdrawal $%.2f).\n", c.ReductionUSD, c.NewAnnualWithdrawalUSD)
@@ -179,6 +189,9 @@ func (r decisionComparison) text(first, second string) decisionText {
 	fmt.Fprintf(&b, "Scenario minus baseline · minimum liquid net worth %+.2f USD", r.Difference.MinimumLiquidityUSD)
 	if p := r.Difference.PassRatePoints; p != nil {
 		fmt.Fprintf(&b, ", historical funding rate %+.1f percentage points", *p)
+	}
+	if p := r.Difference.HouseholdPassRatePoints; p != nil {
+		fmt.Fprintf(&b, ", dated household funding rate %+.1f percentage points", *p)
 	}
 	fmt.Fprintln(&b)
 	return decisionText(b.String())

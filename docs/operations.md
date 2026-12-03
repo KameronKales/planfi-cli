@@ -282,6 +282,8 @@ Use `ops list-scenarios` to discover scenario IDs and revisions. Fetch a plan, f
 
 ## Retirement decisions and scenario editing
 
+`ops compare-plans` accepts `options.householdHistory: true` to add `householdHistorical` to each retirement decision and `householdHistoricalFundingPercentagePoints` to the difference for comparable horizons. Omit `options.market` for the bundled series, or supply consecutive real monthly equity returns, optional matching bond returns, and the first month of each twelve-month block in `yearlyDates`. The Go entry point is `planning.ComparePlansWithOptions(ctx, baseline, alternative, options)`. See the [worked Social Security bridge](invest.md#replay-dated-retirement-withdrawals).
+
 The `loanArrears` object in `forecast-summary` and each `compare-plans` scenario reports the first past-due month, peak past-due USD balance and closing past-due USD balance. A later cure preserves the first month and peak. See [how loan arrears relate to spending coverage](spending-funding.md#read-loan-arrears-alongside-spending-coverage).
 
 Read `retirementSpending` and `workingCareSpending` on each forecast row or request `ops forecast-summary` for totals and the first missed month in each category. Use `ops compare-plans` for a full decision report on two supplied plans. Use `ops compare-scenarios` to compare saved assumptions and current household data over the same horizon. [Monthly spending and decision contracts](spending-funding.md) · [Saved scenario lifecycle](scenario-workflow.md) · [Staggered retirement after a 20% loss](staggered-retirement.md)

@@ -7105,6 +7105,216 @@
           }
         }
       ]
+    },
+    {
+      "id": "household-historical-withdrawals",
+      "kind": "household_policy",
+      "edition": "2026-12 synthetic real USD, monthly closes",
+      "scope": "First three years of a single US retirement household",
+      "authority": [
+        "Household instruction: $1,000 monthly spending and an optional $1,000 monthly Social Security benefit starting at age 66.",
+        "Owl 2026.11.19 Plan.runHistoricalRange carries claiming ages across market windows: https://pypi.org/project/owlplanner/2026.11.19/"
+      ],
+      "assumptions": "Age 65, fully retired at opening, 100% stocks with zero fee and 48 flat synthetic market months. No taxes or other household cash flows.",
+      "units": "Real USD at monthly close, public report rounded to cents. Each window begins at its opening balance.",
+      "derivation": "Without benefits, $18,000 covers 18 of 36 monthly withdrawals and leaves $18,000 unpaid. A benefit beginning after 12 months reduces the next 24 withdrawals to zero, leaving $6,000. Both results repeat across 48 - 36 + 1 = 13 windows.",
+      "command": [
+        "ops",
+        "compare-plans"
+      ],
+      "input": {
+        "baseline": {
+          "age": 65,
+          "retirementAge": 65,
+          "years": 3,
+          "lifeExpectancy": 68,
+          "desiredAnnualSpend": {
+            "amount": "12000.00",
+            "currency": "USD"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "amount": "18000.00",
+              "currency": "USD"
+            },
+            "monthlyContribution": {
+              "amount": "0.00",
+              "currency": "USD"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "amount": "0.00",
+              "currency": "USD"
+            },
+            "monthlyContribution": {
+              "amount": "0.00",
+              "currency": "USD"
+            },
+            "annualAppreciationRate": 0
+          },
+          "earners": [
+            {
+              "name": "Alex",
+              "age": 65,
+              "retirementAge": 65,
+              "annualSalary": {
+                "amount": "0.00",
+                "currency": "USD"
+              },
+              "annualSalaryGrowthRate": 0,
+              "workStatus": "full_time"
+            }
+          ]
+        },
+        "alternative": {
+          "age": 65,
+          "retirementAge": 65,
+          "years": 3,
+          "lifeExpectancy": 68,
+          "desiredAnnualSpend": {
+            "amount": "12000.00",
+            "currency": "USD"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "amount": "18000.00",
+              "currency": "USD"
+            },
+            "monthlyContribution": {
+              "amount": "0.00",
+              "currency": "USD"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "amount": "0.00",
+              "currency": "USD"
+            },
+            "monthlyContribution": {
+              "amount": "0.00",
+              "currency": "USD"
+            },
+            "annualAppreciationRate": 0
+          },
+          "earners": [
+            {
+              "name": "Alex",
+              "age": 65,
+              "retirementAge": 65,
+              "annualSalary": {
+                "amount": "0.00",
+                "currency": "USD"
+              },
+              "annualSalaryGrowthRate": 0,
+              "workStatus": "full_time"
+            }
+          ],
+          "socialSecurity": [
+            {
+              "name": "Alex",
+              "earnerIndex": 0,
+              "monthlyAmount": {
+                "amount": "1000.00",
+                "currency": "USD"
+              },
+              "startAge": 66
+            }
+          ]
+        },
+        "options": {
+          "householdHistory": true,
+          "market": {
+            "yearlyDates": [
+              "2000-01",
+              "2001-01",
+              "2002-01",
+              "2003-01"
+            ],
+            "monthlyReturns": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "starts-at-66",
+          "changes": {},
+          "expected": {
+            "/baseline/householdHistorical/fullyFundedWindows": 0,
+            "/baseline/householdHistorical/hardestPeriod/firstUnfundedMonth": "2001-07",
+            "/baseline/householdHistorical/unfundedSpending/amount": "18000.00",
+            "/alternative/historical/fullyFundedWindows": 0,
+            "/alternative/householdHistorical/fullyFundedWindows": 13,
+            "/alternative/householdHistorical/totalWindows": 13,
+            "/alternative/householdHistorical/hardestPeriod/endingReserve/amount": "6000.00"
+          }
+        },
+        {
+          "id": "starts-beyond-horizon",
+          "changes": {
+            "/alternative/socialSecurity/0/startAge": 69
+          },
+          "expected": {
+            "/alternative/householdHistorical/fullyFundedWindows": 0,
+            "/alternative/householdHistorical/unfundedSpending/amount": "18000.00"
+          }
+        }
+      ]
     }
   ]
 }

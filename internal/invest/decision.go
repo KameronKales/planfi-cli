@@ -38,6 +38,7 @@ type DecisionChange struct {
 }
 
 type HistoricalDecision struct {
+	Mode                   string                `json:"mode"`
 	OpeningLiquidUSD       float64               `json:"opening_liquid_usd"`
 	AnnualWithdrawalUSD    float64               `json:"annual_portfolio_withdrawal_usd"`
 	CashFraction           float64               `json:"cash_fraction"`
@@ -60,17 +61,25 @@ func (a LoanArrearsReport) writeText(w io.Writer) {
 	fmt.Fprintf(w, "  Loan payments first past due in month %d. Peak arrears $%.2f. Closing arrears $%.2f.\n", *a.FirstPastDueMonth, a.PeakUSD, a.ClosingUSD)
 }
 
+type HouseholdHistorical struct {
+	RequestedMonths    int             `json:"requestedMonths"`
+	FullyFundedWindows int             `json:"fullyFundedWindows"`
+	TotalWindows       int             `json:"totalWindows"`
+	HardestPeriod      engine.Scenario `json:"hardestPeriod"`
+}
 type DecisionReport struct {
-	MissingSurvivorElection bool                        `json:"missing_survivor_election,omitempty"`
-	LoanArrears             LoanArrearsReport           `json:"loan_arrears"`
-	HorizonMonths           int                         `json:"horizon_months"`
-	FirstSpendingShortfall  *DecisionPoint              `json:"first_spending_shortfall"`
-	MinimumLiquidity        DecisionPoint               `json:"minimum_liquid_net_worth"`
-	RetirementGoalCoverage  *GoalCoverage               `json:"retirement_spending_goal"`
-	OtherGoals              []engine.PlannedGoalFunding `json:"other_goals"`
-	Historical              *HistoricalDecision         `json:"historical"`
-	SmallestChange          *DecisionChange             `json:"smallest_tested_change"`
-	HistoricalUnavailable   string                      `json:"historical_unavailable,omitempty"`
+	HouseholdHistorical            *HouseholdHistorical        `json:"householdHistorical,omitempty"`
+	HouseholdHistoricalUnavailable string                      `json:"householdHistoricalUnavailable,omitempty"`
+	MissingSurvivorElection        bool                        `json:"missing_survivor_election,omitempty"`
+	LoanArrears                    LoanArrearsReport           `json:"loan_arrears"`
+	HorizonMonths                  int                         `json:"horizon_months"`
+	FirstSpendingShortfall         *DecisionPoint              `json:"first_spending_shortfall"`
+	MinimumLiquidity               DecisionPoint               `json:"minimum_liquid_net_worth"`
+	RetirementGoalCoverage         *GoalCoverage               `json:"retirement_spending_goal"`
+	OtherGoals                     []engine.PlannedGoalFunding `json:"other_goals"`
+	Historical                     *HistoricalDecision         `json:"historical"`
+	SmallestChange                 *DecisionChange             `json:"smallest_tested_change"`
+	HistoricalUnavailable          string                      `json:"historical_unavailable,omitempty"`
 }
 
 type decisionRow struct {
@@ -82,7 +91,7 @@ type decisionRow struct {
 	} `json:"lifestyleGoalDetails"`
 	IsFullyRetired bool
 	Numeric        struct {
-		InstallmentDebtArrears, LiquidNetWorth, UnfundedRetirementSpending, UnfundedWorkingCareSpending, AnnualRetirementSpending, AnnualRetirementIncome, StockValue, CashValue float64
+		InstallmentDebtArrears, LiquidNetWorth, UnfundedRetirementSpending, UnfundedWorkingCareSpending, AnnualRetirementSpending, AnnualRetirementIncome, StockValue, CashValue, RequiredRetirementSpending float64
 	} `json:"_num"`
 }
 
@@ -126,6 +135,10 @@ func AnalyzeDecision(raw json.RawMessage, h engine.History) (DecisionReport, err
 }
 
 func AnalyzeDecisionContext(ctx context.Context, raw json.RawMessage, h engine.History) (DecisionReport, error) {
+	return analyzeDecision(ctx, raw, h, false)
+}
+
+func analyzeDecision(ctx context.Context, raw json.RawMessage, h engine.History, householdHistory bool) (DecisionReport, error) {
 	var out DecisionReport
 	if err := ctx.Err(); err != nil {
 		return out, err
@@ -229,7 +242,11 @@ func AnalyzeDecisionContext(ctx context.Context, raw json.RawMessage, h engine.H
 		out.HistoricalUnavailable = fmt.Sprintf("This projection requires %d retirement months and history supplies %d.", goal.RetirementMonths, len(h.MonthlyReturns))
 		return out, nil
 	}
-	return assessRetirementHistory(ctx, out, r.CashValue, r.StockValue, r.LiquidNetWorth, plan, h)
+	out, err = assessRetirementHistory(ctx, out, r.CashValue, r.StockValue, r.LiquidNetWorth, plan, h)
+	if err != nil || !householdHistory || out.Historical == nil {
+		return out, err
+	}
+	return assessHouseholdHistory(ctx, out, raw, h, rows[retireMonth:])
 }
 
 func assessRetirementHistory(ctx context.Context, out DecisionReport, cashValue, stockValue, liquid float64, plan map[string]any, h engine.History) (DecisionReport, error) {
@@ -267,7 +284,7 @@ func assessRetirementHistory(ctx context.Context, out DecisionReport, cashValue,
 	if err != nil {
 		return out, err
 	}
-	out.Historical = &HistoricalDecision{in.RetirementBalance, spend, cash, equity, fee, b.RequestedMonths, b.SuccessfulScenarios, b.TotalScenarios, b.HardestWindow, early}
+	out.Historical = &HistoricalDecision{"constant_withdrawal", in.RetirementBalance, spend, cash, equity, fee, b.RequestedMonths, b.SuccessfulScenarios, b.TotalScenarios, b.HardestWindow, early}
 	// The backtest's annual ceiling is in whole dollars. Test the two adjacent
 	// reductions as actual withdrawals can contain cents.
 	if b.MaximumSafeAnnualSpending != nil && spend <= 9007199254740991 {
@@ -300,10 +317,11 @@ func assessRetirementHistory(ctx context.Context, out DecisionReport, cashValue,
 }
 
 type decisionDelta struct {
-	MinimumLiquidityUSD  float64  `json:"minimum_liquidity_usd"`
-	FirstShortfallMonths *int     `json:"first_shortfall_months_later,omitempty"`
-	CoveragePoints       *float64 `json:"retirement_coverage_percentage_points,omitempty"`
-	PassRatePoints       *float64 `json:"historical_funding_percentage_points,omitempty"`
+	HouseholdPassRatePoints *float64 `json:"householdHistoricalFundingPercentagePoints,omitempty"`
+	MinimumLiquidityUSD     float64  `json:"minimum_liquidity_usd"`
+	FirstShortfallMonths    *int     `json:"first_shortfall_months_later,omitempty"`
+	CoveragePoints          *float64 `json:"retirement_coverage_percentage_points,omitempty"`
+	PassRatePoints          *float64 `json:"historical_funding_percentage_points,omitempty"`
 }
 
 type decisionComparison struct {
@@ -317,11 +335,15 @@ func CompareDecisions(inputs [2]json.RawMessage, h engine.History) (*decisionCom
 	return CompareDecisionsContext(context.Background(), inputs, h)
 }
 func CompareDecisionsContext(ctx context.Context, inputs [2]json.RawMessage, h engine.History) (*decisionComparison, error) {
-	b, err := AnalyzeDecisionContext(ctx, inputs[0], h)
+	return CompareDecisionsWithHistory(ctx, inputs, h, false)
+}
+
+func CompareDecisionsWithHistory(ctx context.Context, inputs [2]json.RawMessage, h engine.History, householdHistory bool) (*decisionComparison, error) {
+	b, err := analyzeDecision(ctx, inputs[0], h, householdHistory)
 	if err != nil {
 		return nil, fmt.Errorf("baseline: %w", err)
 	}
-	s, err := AnalyzeDecisionContext(ctx, inputs[1], h)
+	s, err := analyzeDecision(ctx, inputs[1], h, householdHistory)
 	if err != nil {
 		return nil, fmt.Errorf("scenario: %w", err)
 	}
@@ -337,6 +359,10 @@ func CompareDecisionsContext(ctx context.Context, inputs [2]json.RawMessage, h e
 	if b.Historical != nil && s.Historical != nil && b.Historical.RequestedMonths == s.Historical.RequestedMonths {
 		v := 100 * float64(s.Historical.FullyFundedWindows-b.Historical.FullyFundedWindows) / float64(b.Historical.TotalWindows)
 		d.PassRatePoints = &v
+	}
+	if b.HouseholdHistorical != nil && s.HouseholdHistorical != nil && b.HouseholdHistorical.RequestedMonths == s.HouseholdHistorical.RequestedMonths {
+		points := 100 * float64(s.HouseholdHistorical.FullyFundedWindows-b.HouseholdHistorical.FullyFundedWindows) / float64(b.HouseholdHistorical.TotalWindows)
+		d.HouseholdPassRatePoints = &points
 	}
 	return &decisionComparison{b, s, d}, nil
 }

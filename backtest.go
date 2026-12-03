@@ -136,11 +136,21 @@ func marketDrawdown(factors []float64) float64 {
 // Each monthly return is applied before the scheduled withdrawal. An
 // underfunded withdrawal uses the remaining reserve but does not fund the month.
 func runWindow(factors []float64, start int, balance, monthlySpend float64, months int) (int, float64, bool, float64) {
+	return runWithdrawalSchedule(factors, start, balance, monthlySpend, months, nil)
+}
+
+func runWithdrawalSchedule(factors []float64, start int, balance, monthlySpend float64, months int, withdrawals []float64) (int, float64, bool, float64) {
 	// Allow only floating-point noise from recurring fractional-dollar payments.
 	// The cap is one millionth of a cent, far below any currency payment.
+	if withdrawals != nil {
+		monthlySpend = withdrawals[0]
+	}
 	tolerance := min(1e-8, 4*(math.Nextafter(1, 2)-1)*max(balance, monthlySpend)*float64(months))
 	var carry float64
 	for month, gross := range factors[start : start+months] {
+		if withdrawals != nil {
+			monthlySpend = withdrawals[month]
+		}
 		available := max(0, float64(balance*gross))
 		remaining := available - monthlySpend
 		// Compensated subtraction preserves fractional dollars lost when a
@@ -249,6 +259,28 @@ func (input BacktestInput) validateAmounts() error {
 }
 
 func (h History) backtest(ctx context.Context, input BacktestInput) (*BacktestResult, error) {
+	return h.backtestSchedule(ctx, input, nil)
+}
+
+// ReplayWithdrawalSchedule tests a dated sequence of nonnegative month-end
+// withdrawals in real dollars over every complete window of the supplied returns.
+func (h History) ReplayWithdrawalSchedule(ctx context.Context, balance float64, withdrawals []float64, options BacktestOptions) (*BacktestResult, error) {
+	if len(withdrawals) == 0 {
+		return nil, fmt.Errorf("at least one withdrawal month is required")
+	}
+	for i, spend := range withdrawals {
+		if !finite(spend) || spend < 0 {
+			return nil, fmt.Errorf("withdrawal for month %d must be finite and nonnegative", i+1)
+		}
+	}
+	if options.IncludeMaxSafeSpending || options.SafeSpendingFundingShare != nil {
+		return nil, fmt.Errorf("constant safe spending does not apply to a dated withdrawal schedule")
+	}
+	years := float64(len(withdrawals)) / 12
+	return h.backtestSchedule(ctx, BacktestInput{RetirementBalance: balance, LifeExpectancy: &years, Options: options}, withdrawals)
+}
+
+func (h History) backtestSchedule(ctx context.Context, input BacktestInput, withdrawals []float64) (*BacktestResult, error) {
 	if err := input.validateAmounts(); err != nil {
 		return nil, err
 	}
@@ -310,7 +342,7 @@ func (h History) backtest(ctx context.Context, input BacktestInput) (*BacktestRe
 		if count > 1 && count < windows {
 			start = int(math.Floor(float64(i)*(float64(last)/float64(count-1)) + 0.5))
 		}
-		elapsed, ending, survived, firstShortfall := runWindow(factors, start, input.RetirementBalance, input.AnnualSpending/12, months)
+		elapsed, ending, survived, firstShortfall := runWithdrawalSchedule(factors, start, input.RetirementBalance, input.AnnualSpending/12, months, withdrawals)
 		if math.IsInf(ending, 0) || math.IsNaN(ending) {
 			return nil, fmt.Errorf("historical window at month %d produced an ending reserve outside the supported numeric range", start+1)
 		}
@@ -320,6 +352,12 @@ func (h History) backtest(ctx context.Context, input BacktestInput) (*BacktestRe
 		if !survived {
 			s.FirstWithdrawalShortfall = firstShortfall
 			s.UnfundedSpending = firstShortfall + float64(months-elapsed-1)*(input.AnnualSpending/12)
+			if withdrawals != nil {
+				s.UnfundedSpending = firstShortfall
+				for _, spend := range withdrawals[elapsed+1:] {
+					s.UnfundedSpending += spend
+				}
+			}
 			if !finite(s.UnfundedSpending) {
 				return nil, fmt.Errorf("historical window at month %d produced an unfunded spending amount outside the supported numeric range", start+1)
 			}

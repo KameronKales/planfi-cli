@@ -208,6 +208,7 @@ internal/invest/budget_cash.go
 internal/invest/compare.go
 internal/invest/database.go
 internal/invest/decision.go
+internal/invest/household_history.go
 internal/invest/decision_test.go
 internal/invest/demo.go
 internal/invest/edit.go
@@ -396,6 +397,8 @@ examples/benchmarks/gnucash/card-observed.json
 examples/benchmarks/gnucash/card-register.py
 cmd/planfi/qualified_charity_test.go
 examples/qualified-charitable-distribution.json
+examples/household-historical.json
+planning/household_history_test.go
 internal/specialist/qualified_charity.go
 internal/validation/qualified_charity.go
 planning/qualified_charity.go

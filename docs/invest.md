@@ -64,6 +64,20 @@ Tuition reports separate amounts for the education account and the portfolio. Ch
 
 **Smallest change.** The tested lever is a reduction in annual portfolio withdrawals, in whole dollars, sufficient to fund every withdrawal in at least 95% of those historical windows. A zero means the current withdrawal already meets that criterion. A missing historical result includes the reason, such as a projection ending before full retirement or insufficient return history. All comparisons run without modifying the saved scenarios.
 
+### Replay dated retirement withdrawals
+
+Add `-household-history` to `invest compare -decision` to compare the constant-withdrawal test with the household’s changing needs. For a single downloadable request, run the typed operation from a source checkout:
+
+```sh
+planfi --json ops compare-plans examples/household-historical.json
+```
+
+The example starts with $18,000 invested and $1,000 monthly spending. The baseline spends its final $1,000 in month 18. Its hardest window has $18,000 unpaid. The alternative draws $12,000 before Social Security starts at 66. Benefits cover the next 24 payments. All 13 overlapping windows from the synthetic 48-month flat market end with $6,000. The fixed test uses the first year’s $12,000 annual withdrawal throughout and fails all 13 windows in both cases. The count describes these market sequences. It does not estimate a probability of success.
+
+The household replay starts at full retirement with the forecast’s opening liquid balance. Each month, it applies the window's real return before meeting that month’s expense net of recurring income, using the household’s effective real cash yield, fixed opening cash share, target allocation and historical investment fee. Cash and invested weights rebalance monthly. Spending can change with a dated household event such as children leaving home. Social Security, pension and annuity income offset spending from their modeled payment dates. Income beyond monthly spending reduces the withdrawal to zero. Surplus income is not reinvested. The history substitutes for projected stock returns after full retirement.
+
+An unsupported plan panel, including debt, tax elections or a changing glidepath, produces `householdHistoricalUnavailable` alongside the constant report. Short history or a horizon ending before retirement is explained by `historicalUnavailable`. Use the full forecast to evaluate account-specific payments and taxes. `householdHistorical.hardestPeriod.monthsFunded` measures consecutive months before the first shortfall. The USD `unfundedSpending` field on the typed household result totals the hardest window's unpaid spending.
+
 ## Use Budget cash in an Invest scenario
 
 Invest uses the starting cash you enter until you explicitly choose a Budget source. A **copy** saves one balance as the scenario’s starting cash. A **link** refreshes that starting cash each time you open, forecast, compare or extract the stored scenario.
