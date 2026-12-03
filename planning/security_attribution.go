@@ -10,13 +10,15 @@ import (
 // SecurityContribution explains one symbol's gain from its endpoint marks and net
 // settled activity. NetInKindReceived is positive for transfers into the selection.
 type SecurityContribution struct {
-	Symbol                 string   `json:"symbol"`
-	Opening                USD      `json:"opening"`
-	Closing                USD      `json:"closing"`
-	TradingAndDividendCash USD      `json:"tradingAndDividendCash"`
-	NetInKindReceived      USD      `json:"netInKindReceived"`
-	Gain                   USD      `json:"gain"`
-	OpeningPortfolioPoints *float64 `json:"openingPortfolioPoints,omitempty"`
+	Symbol                        string   `json:"symbol"`
+	Opening                       USD      `json:"opening"`
+	Closing                       USD      `json:"closing"`
+	TradingAndDividendCash        USD      `json:"tradingAndDividendCash"`
+	NetInKindReceived             USD      `json:"netInKindReceived"`
+	Gain                          USD      `json:"gain"`
+	OpeningPortfolioPoints        *float64 `json:"openingPortfolioPoints,omitempty"`
+	AnnualizedMoneyWeightedReturn *float64 `json:"annualizedMoneyWeightedReturn,omitempty"`
+	MoneyWeightedUnavailable      string   `json:"moneyWeightedUnavailable,omitempty"`
 }
 
 // SecurityAttributionReport reconciles the securities to the observed household gain.
@@ -35,6 +37,7 @@ func securityAttribution(q PortfolioPerformanceRequest, histories [][]Investment
 		return report, nil
 	}
 	rows := map[string]*SecurityContribution{}
+	capitalFlows := map[string]map[string]USD{}
 	row := func(symbol string) *SecurityContribution {
 		if rows[symbol] == nil {
 			rows[symbol] = &SecurityContribution{Symbol: symbol}
@@ -59,15 +62,19 @@ func securityAttribution(q PortfolioPerformanceRequest, histories [][]Investment
 			}
 			var dst *USD
 			var amount USD
+			var symbol string
 			switch {
 			case d.Execution != nil:
-				dst = &row(d.Execution.Trade.Symbol).TradingAndDividendCash
+				symbol = d.Execution.Trade.Symbol
+				dst = &row(symbol).TradingAndDividendCash
 				amount = d.Execution.CashChange
 			case d.Dividend != nil:
-				dst = &row(d.Dividend.Dividend.Symbol).TradingAndDividendCash
+				symbol = d.Dividend.Dividend.Symbol
+				dst = &row(symbol).TradingAndDividendCash
 				amount = d.Dividend.CashChange
 			case d.Transfer != nil:
-				dst = &row(d.Transfer.Symbol).NetInKindReceived
+				symbol = d.Transfer.Symbol
+				dst = &row(symbol).NetInKindReceived
 				amount = d.Transfer.TransferValue
 				if d.Account.ID == d.Transfer.Transfer.FromAccount {
 					amount = USDFromCents(-amount.cents)
@@ -77,6 +84,20 @@ func securityAttribution(q PortfolioPerformanceRequest, histories [][]Investment
 			}
 			var err error
 			*dst, err = addMoney(*dst, amount)
+			if err != nil {
+				return nil, err
+			}
+			// Investor outlays are positive for the personal-return solver. In-kind
+			// arrivals supply capital; cash from dividends and sells returns it.
+			capital := amount
+			if d.Transfer == nil {
+				capital = USDFromCents(-amount.cents)
+			}
+			if capitalFlows[symbol] == nil {
+				capitalFlows[symbol] = map[string]USD{}
+			}
+			dated := capitalFlows[symbol]
+			dated[date], err = addMoney(dated[date], capital)
 			if err != nil {
 				return nil, err
 			}
@@ -124,6 +145,7 @@ func securityAttribution(q PortfolioPerformanceRequest, histories [][]Investment
 			return nil, errors.New("security gain exceeds the supported USD range")
 		}
 		r.Gain = USDFromCents(v.Int64())
+		r.AnnualizedMoneyWeightedReturn, r.MoneyWeightedUnavailable = personalReturn(q.From, q.Through, r.Opening, r.Closing, capitalFlows[r.Symbol])
 		if points {
 			n := 100 * float64(r.Gain.cents) / float64(opening.cents)
 			r.OpeningPortfolioPoints = &n

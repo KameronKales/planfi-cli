@@ -1,0 +1,67 @@
+{
+  "account": {
+    "id": "house",
+    "name": "Family brokerage",
+    "owners": [
+      "Robin"
+    ],
+    "institution": "Example custody",
+    "kind": "brokerage",
+    "asOf": "2024-12-30",
+    "balance": {
+      "status": "known",
+      "value": {
+        "currency": "USD",
+        "amount": "110.00"
+      }
+    },
+    "holdings": [
+      {
+        "name": "Settled cash",
+        "assetClass": "cash",
+        "value": {
+          "currency": "USD",
+          "amount": "0.00"
+        }
+      },
+      {
+        "name": "ABC",
+        "symbol": "ABC",
+        "value": {
+          "currency": "USD",
+          "amount": "55.00"
+        },
+        "assetClass": "us_equity",
+        "costBasis": {
+          "currency": "USD",
+          "amount": "50.00"
+        },
+        "lot": {
+          "id": "first",
+          "acquired": "2023-12-31",
+          "shares": 1
+        }
+      },
+      {
+        "name": "ABC",
+        "symbol": "ABC",
+        "value": {
+          "currency": "USD",
+          "amount": "55.00"
+        },
+        "assetClass": "us_equity",
+        "costBasis": {
+          "currency": "USD",
+          "amount": "50.00"
+        },
+        "lot": {
+          "id": "second",
+          "acquired": "2024-12-29",
+          "shares": 1
+        }
+      }
+    ]
+  },
+  "revision": 2,
+  "reconcileTrades": true
+}
