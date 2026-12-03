@@ -1,0 +1,59 @@
+{
+  "setup": [
+    {
+      "operation": "set-opening-cash",
+      "input": {
+        "date": "2026-04-01",
+        "amount": {
+          "currency": "USD",
+          "amount": "1000.00"
+        }
+      }
+    },
+    {
+      "operation": "move-category-funds",
+      "input": {
+        "id": "roof-seed",
+        "date": "2026-04-01",
+        "to": "roof",
+        "amount": {
+          "currency": "USD",
+          "amount": "200.00"
+        }
+      }
+    },
+    {
+      "operation": "move-category-funds",
+      "input": {
+        "id": "rent-seed",
+        "date": "2026-04-01",
+        "to": "rent",
+        "amount": {
+          "currency": "USD",
+          "amount": "625.00"
+        }
+      }
+    }
+  ],
+  "quote": {
+    "date": "2026-04-01",
+    "targets": [
+      {
+        "category": "insurance",
+        "target": {
+          "currency": "USD",
+          "amount": "120.00"
+        },
+        "dueDate": "2026-05-01"
+      },
+      {
+        "category": "roof",
+        "dueDate": "2026-07-01",
+        "target": {
+          "currency": "USD",
+          "amount": "1000.00"
+        }
+      }
+    ]
+  }
+}

@@ -89,3 +89,5 @@ python3 examples/brokerage-funding-window.py ./planfi
 ```
 
 [Funding source fields and quote results](operations.md#investable-surplus-funding-source)
+
+When several bills compete for one paycheck, [compare dated targets in priority order](operations.md#split-available-cash-across-dated-targets). Preview both orders before assigning any money.

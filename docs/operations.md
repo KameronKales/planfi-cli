@@ -4,12 +4,12 @@ A Go app can call the `planning` package in process. Any app that can launch a b
 
 ## Discover the application operations
 
-Run `planfi --json ops catalog` to list the operations that read JSON from stdin. Each entry includes a name, description and `householdAccess` value. `none` runs without storage, `read` reads a selected household, and `write` can commit a change. `use-budget-cash` reports `action-dependent` because inspection reads and link, copy or unlink can write.
+Run `planfi --json ops list` (also available as `planfi --json ops catalog` on older builds) to list the operations that read JSON from stdin. Each entry includes a name, description and `householdAccess` value. `none` runs without storage, `read` reads a selected household, and `write` can commit a change. `use-budget-cash` reports `action-dependent` because inspection reads and link, copy or unlink can write.
 
 Run `planfi --json ops schema NAME` for a self-contained JSON Schema Draft 2020-12 request and result contract. Pass `result.requestSchema` to your input validator and `result.resultSchema` to your successful response validator. Validate the value inside the success envelope’s `result`. The schemas include the canonical plan wherever an operation accepts one. Runtime checks additionally enforce household revisions, cross-field financial rules and numeric precision.
 
 ```sh
-planfi --json ops catalog
+planfi --json ops list
 planfi --json ops schema forecast | jq '.result.requestSchema' > forecast.schema.json
 planfi ops example monthly-saving > request.json
 planfi --json ops validate-forecast < request.json
@@ -17,6 +17,8 @@ planfi --json ops forecast < request.json
 ```
 
 `validate-forecast` accepts a bare plan for a twelve-month horizon or `{"plan": ..., "months": 24}`. It checks the input using the engine’s plan rules before any projection or household read. Its result includes `valid`, `months` and a `notes` array of method limits for the selected inputs. Each note provides a stable `code`, a plan-relative `field`, a `message` and an optional `calculator`. The monthly-saving example has an empty notes array. A successful validation still leaves funding, account balances, missing observations and other projection outcomes to the forecast itself.
+
+Try the complete discovery, schema and forecast path with `python3 examples/discover-operations.py ./planfi`. It checks the missing-operation error and reports the bundled forecast’s month 0 and month 12 balances.
 
 ## Investment target
 
@@ -596,3 +598,17 @@ For a saved scenario named `retired`, save the following as `choices.json` and r
 The comparison checks opening cash at month zero and each monthly closing balance. The highest feasible choice must fund required spending and care while keeping cash at or above your floor. Each row shows the earliest month with the lowest cash, the first breach when present, unmet spending and terminal balances. Loan arrears, unpaid federal income or move tax, and unpaid Medicare or Marketplace premiums can also disqualify an amount, even if a later payment cures the liability. For a plan with a dynamic spending strategy, the operation substitutes the fixed annual amount on each temporary projection and returns the saved settings in `overriddenSpendingStrategy`. The saved plan keeps its strategy. Choose a horizon that includes at least one month with a positive retired spending share. The result reports the number of those months in `retirementSpendingMonths`. An amount between the tested choices may also work. These are deterministic monthly results under your saved assumptions. Intramonth balances and probabilities of success require separate analysis.
 
 In the two-year example, the household starts with $16,000, earns zero and wants $4,000 available throughout. Reconciled groceries imply $6,300 per year. Spending $6,000 instead keeps exactly $4,000 when everything starts in cash. Putting $1,000 in a qualified Roth account that pays in month 24 leaves exactly the same ending cash but just $3,500 in month 23. Of the tested choices, $5,700 protects the reserve in that scenario. Run `python3 examples/run-retirement-spending-choices.py ./planfi` with a build that lists this operation. [Example program](../examples/run-retirement-spending-choices.py) · [Synthetic statement and assumptions](../examples/retirement-spending-baseline.json)
+
+### Split available cash across dated targets
+
+On a current source build, use `ops quote-envelope-priorities` or `Household.QuoteEnvelopePriorities`. Supply the review date and an ordered `targets` array. Each target contains a distinct category, its desired balance and an exclusive due date. Put the category you want to fund first at the start of the array.
+
+The [example input](../examples/prioritized-envelope-targets.json) leaves $175 unassigned after setting money aside for rent and roof repairs. The household needs $120 for insurance now and a $266.67 roof installment. Insurance first proposes $120 for insurance and $55 for the roof. Roof first proposes $175 for the roof. Run both orders against a disposable household:
+
+```sh
+python3 examples/run-prioritized-envelope-targets.py ./planfi
+```
+
+Read each item's `requiredNow`, `proposed` and `shortfall` as this review's installment, affordable assignment and unfunded installment. `funded` is today's category balance. `committedNet` counts existing future assignments into and out of that category strictly before the deadline. The quote respects other existing assignments and the cash reserved for credit card payments. An overdue target reports `deadline_reached` if it still needs funding. Its installment is zero because the funding window has closed.
+
+The quote leaves the Budget ledger untouched. To accept it, post each positive proposal in the returned order using `move-category-funds` with an individual retry-safe move ID. Recheck the ledger if another transaction or assignment intervenes. A new quote uses the balances and commitments recorded at that time.

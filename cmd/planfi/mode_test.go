@@ -35,6 +35,9 @@ func TestPromptFreeCommandsDoNotReadOrCreateHousehold(t *testing.T) {
 		{[]string{"invest"}, true, ""},
 		{[]string{"budget"}, true, ""},
 		{[]string{"ops", "examples"}, true, ""},
+		{[]string{"ops", "list"}, true, ""},
+		{[]string{"ops", "list", "forecast"}, false, "invalid_input"},
+		{[]string{"ops", "schema", "list"}, false, "invalid_input"},
 		{[]string{"ops", "example", "retire-and-buy"}, true, ""},
 		{[]string{"ops", "example", "unknown"}, false, "invalid_input"},
 		{[]string{"ops", "example", "a", "b"}, false, "invalid_input"},
@@ -144,6 +147,24 @@ func TestFirstLaunchContextualHelp(t *testing.T) {
 	answers := "40\n65\n90\n25000\n5000\n300\n36000\n5\n2\n"
 	if got := c.must(answers, "invest"); !strings.Contains(got, "Saved scenario") {
 		t.Fatal(got)
+	}
+}
+
+func TestOperationListAlias(t *testing.T) {
+	c := isolatedCLI(t)
+	for _, mode := range [][]string{{}, {"--json"}} {
+		catalog := c.must("", append(mode, "ops", "catalog")...)
+		if got := c.must("", append(mode, "ops", "list")...); got != catalog {
+			t.Fatal("list and catalog returned different registries")
+		}
+	}
+	for _, args := range [][]string{{"ops", "list", "--help"}, {"help", "ops", "catalog"}} {
+		help := c.must("", args...)
+		for _, command := range []string{"ops list", "ops catalog", "ops schema NAME", "ops examples"} {
+			if !strings.Contains(help, command) {
+				t.Errorf("%v help lacks %q", args, command)
+			}
+		}
 	}
 }
 

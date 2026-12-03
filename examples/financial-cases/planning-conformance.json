@@ -16509,6 +16509,377 @@
       ]
     },
     {
+      "id": "prioritized-envelope-targets",
+      "kind": "household_policy",
+      "edition": "April 2026, user-ordered funded envelope policy.",
+      "scope": "USD household assigning existing funds across two dated savings goals.",
+      "authority": [
+        "Synthetic instruction to allocate by the caller’s explicit order, draw each cent once, and protect dated commitments and existing category reserves.",
+        "Actual Budget 26.12.0 template priorities 1 and 2 clamp assignments to available funds. https://actualbudget.org/docs/experimental/goal-templates/#template-priorities",
+        "YNAB Underfunded allocates available money by target and transaction priorities. https://support.ynab.com/en_us/underfunded-a-guide-BJwPhQO09"
+      ],
+      "assumptions": "Exclusive due dates. $1,000 cash, $625 already assigned to rent, $200 to roof, no other income, charges or interest.",
+      "units": "USD cents. Divide remaining target by monthly funding dates before deadline, distributing the remainder one cent at a time to earliest dates.",
+      "derivation": "The $800 remaining roof balance requires $266.67 now; $120 insurance is fully due this month. The two assignments share $175, with a $211.67 aggregate installment shortfall. Moving insurance first uses $120, leaving $55 for the roof.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-04-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "roof-seed",
+            "date": "2026-04-01",
+            "to": "roof",
+            "amount": {
+              "currency": "USD",
+              "amount": "200.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "rent-seed",
+            "date": "2026-04-01",
+            "to": "rent",
+            "amount": {
+              "currency": "USD",
+              "amount": "625.00"
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "quote-envelope-priorities"
+      ],
+      "input": {
+        "date": "2026-04-01",
+        "targets": [
+          {
+            "category": "insurance",
+            "target": {
+              "currency": "USD",
+              "amount": "120.00"
+            },
+            "dueDate": "2026-05-01"
+          },
+          {
+            "category": "roof",
+            "dueDate": "2026-07-01",
+            "target": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "insurance-first",
+          "changes": {},
+          "expected": {
+            "/items/0/proposed": {
+              "currency": "USD",
+              "amount": "120.00"
+            },
+            "/items/1/proposed": {
+              "currency": "USD",
+              "amount": "55.00"
+            },
+            "/totalProposed": {
+              "currency": "USD",
+              "amount": "175.00"
+            },
+            "/totalShortfall": {
+              "currency": "USD",
+              "amount": "211.67"
+            }
+          }
+        },
+        {
+          "id": "roof-first",
+          "changes": {
+            "/targets": [
+              {
+                "category": "roof",
+                "dueDate": "2026-07-01",
+                "target": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              },
+              {
+                "category": "insurance",
+                "target": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                },
+                "dueDate": "2026-05-01"
+              }
+            ]
+          },
+          "expected": {
+            "/items/0/proposed": {
+              "currency": "USD",
+              "amount": "175.00"
+            },
+            "/items/1/proposed": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/totalProposed": {
+              "currency": "USD",
+              "amount": "175.00"
+            },
+            "/totalShortfall": {
+              "currency": "USD",
+              "amount": "211.67"
+            }
+          }
+        },
+        {
+          "id": "funded-first",
+          "changes": {
+            "/targets/0/target": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          },
+          "expected": {
+            "/items/0/proposed": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/items/1/proposed": {
+              "currency": "USD",
+              "amount": "175.00"
+            },
+            "/totalProposed": {
+              "currency": "USD",
+              "amount": "175.00"
+            },
+            "/totalShortfall": {
+              "currency": "USD",
+              "amount": "91.67"
+            },
+            "/items/0/status": "funded"
+          }
+        },
+        {
+          "id": "deadline-already-reached",
+          "changes": {
+            "/targets/0/dueDate": "2026-04-01"
+          },
+          "expected": {
+            "/items/0/proposed": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/items/1/proposed": {
+              "currency": "USD",
+              "amount": "175.00"
+            },
+            "/totalProposed": {
+              "currency": "USD",
+              "amount": "175.00"
+            },
+            "/totalShortfall": {
+              "currency": "USD",
+              "amount": "91.67"
+            },
+            "/items/0/status": "deadline_reached"
+          }
+        },
+        {
+          "id": "last-cent-to-lower-priority",
+          "changes": {
+            "/targets/0/target": {
+              "currency": "USD",
+              "amount": "174.99"
+            }
+          },
+          "expected": {
+            "/items/0/proposed": {
+              "currency": "USD",
+              "amount": "174.99"
+            },
+            "/items/1/proposed": {
+              "currency": "USD",
+              "amount": "0.01"
+            },
+            "/totalProposed": {
+              "currency": "USD",
+              "amount": "175.00"
+            },
+            "/totalShortfall": {
+              "currency": "USD",
+              "amount": "266.66"
+            },
+            "/items/1/shortfall": {
+              "currency": "USD",
+              "amount": "266.66"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "priority-envelope-existing-commitment",
+      "kind": "household_policy",
+      "edition": "April 2026, user-ordered funded envelope policy.",
+      "scope": "USD household assigning existing funds across two dated savings goals.",
+      "authority": [
+        "Synthetic instruction to allocate by the caller’s explicit order, draw each cent once, and protect dated commitments and existing category reserves.",
+        "Actual Budget 26.12.0 template priorities 1 and 2 clamp assignments to available funds. https://actualbudget.org/docs/experimental/goal-templates/#template-priorities",
+        "YNAB Underfunded allocates available money by target and transaction priorities. https://support.ynab.com/en_us/underfunded-a-guide-BJwPhQO09"
+      ],
+      "assumptions": "Exclusive due dates. $1,000 cash, $625 already assigned to rent, $200 to roof, no other income, charges or interest. A $100 May 1 roof assignment has already been saved.",
+      "units": "USD cents. Divide remaining target by monthly funding dates before deadline, distributing the remainder one cent at a time to earliest dates.",
+      "derivation": "The future move leaves $75 assignable today. The $700 remaining roof need over three dates requires $233.34 now. Insurance first receives $75, short $45; no funds remain for roof. The total installment gap is $278.34.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-04-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "roof-seed",
+            "date": "2026-04-01",
+            "to": "roof",
+            "amount": {
+              "currency": "USD",
+              "amount": "200.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "rent-seed",
+            "date": "2026-04-01",
+            "to": "rent",
+            "amount": {
+              "currency": "USD",
+              "amount": "625.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "roof-next",
+            "date": "2026-05-01",
+            "to": "roof",
+            "amount": {
+              "currency": "USD",
+              "amount": "100.00"
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "quote-envelope-priorities"
+      ],
+      "input": {
+        "date": "2026-04-01",
+        "targets": [
+          {
+            "category": "insurance",
+            "target": {
+              "currency": "USD",
+              "amount": "120.00"
+            },
+            "dueDate": "2026-05-01"
+          },
+          {
+            "category": "roof",
+            "dueDate": "2026-07-01",
+            "target": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "future-roof-commitment",
+          "changes": {},
+          "expected": {
+            "/items/0/proposed": {
+              "currency": "USD",
+              "amount": "75.00"
+            },
+            "/items/1/proposed": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/totalProposed": {
+              "currency": "USD",
+              "amount": "75.00"
+            },
+            "/totalShortfall": {
+              "currency": "USD",
+              "amount": "278.34"
+            },
+            "/items/1/committedNet": {
+              "currency": "USD",
+              "amount": "100.00"
+            },
+            "/items/1/requiredNow": {
+              "currency": "USD",
+              "amount": "233.34"
+            }
+          }
+        },
+        {
+          "id": "covered-by-future-assignment",
+          "changes": {
+            "/targets/1/target": {
+              "currency": "USD",
+              "amount": "300.00"
+            }
+          },
+          "expected": {
+            "/items/0/proposed": {
+              "currency": "USD",
+              "amount": "75.00"
+            },
+            "/items/1/proposed": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/totalProposed": {
+              "currency": "USD",
+              "amount": "75.00"
+            },
+            "/totalShortfall": {
+              "currency": "USD",
+              "amount": "45.00"
+            },
+            "/items/1/status": "covered_by_commitments"
+          }
+        }
+      ]
+    },
+    {
       "id": "native-statement-reporting-history",
       "kind": "model_assumption",
       "edition": "ISO List One 2026-09-17 and synthetic 2026 observations",

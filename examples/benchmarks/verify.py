@@ -670,3 +670,14 @@ print("PASS Actual 26.12.0 funded rent and roof balances, $1,200 unassigned and 
 with tempfile.TemporaryDirectory() as directory:
     runpy.run_path(str(examples / "run-inherited-stock.py"))["exercise"](binary, directory)
 print("PASS inherited vs purchased taxable stock, $15/$22 rebalance, $100 realized gain and retained acquisition dates")
+
+with tempfile.TemporaryDirectory() as directory:
+    peer = json.loads((here / "actual/envelope-priorities-observed.json").read_text())
+    results = runpy.run_path(str(examples / "run-prioritized-envelope-targets.py"))["compare"](
+        binary, Path(directory) / "priorities.sqlite")
+    for case, observation in zip(("insuranceFirst", "roofFirst"), peer["cases"], strict=True):
+        quote = results[case]
+        cents = {item["category"]: as_decimal(item["proposed"]) * 100 for item in quote["items"]}
+        assert cents == {"roof": observation["roofCents"], "insurance": observation["insuranceCents"]}
+        assert peer["availableCents"] - 100 * as_decimal(quote["totalProposed"]) == observation["remainingCents"]
+    print("PASS Actual Budget 26.12.0: native priority templates allocate $175 across two dated goals in either order")

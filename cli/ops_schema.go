@@ -35,7 +35,7 @@ func operation[I, O any](name, description, access string) operationDefinition {
 	return operationDefinition{operationInfo{name, description, access}, reflect.TypeFor[I](), reflect.TypeFor[O]()}
 }
 
-// The catalog contains the JSON document operations. Catalog, schema, example
+// The catalog contains the JSON document operations. Catalog (also list), schema, example
 // and examples take command-line arguments and never consume an input document.
 var operationDefinitions = []operationDefinition{
 	operation[scenarioRevisionRequest, planning.ScenarioInfo]("archive-scenario", "Archive a saved scenario at its observed revision.", "write"),
@@ -64,6 +64,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.ReimbursementClaimsRequest, planning.ReimbursementClaimsReport]("reimbursement-claims", "Review outstanding claims, actual repayments and household cost at a dated close.", "read"),
 	operation[planning.LoanRegisterRequest, planning.LoanRegisterReport]("loan-register", "Inspect dated payments, outstanding principal and cash less this loan.", "read"),
 	operation[planning.AttributeBankPostingRequest, planning.AttributedBankPosting]("attribute-bank-posting", "Replace category allocations for an observed purchase or refund at its current revision.", "write"),
+	operation[planning.EnvelopePrioritiesRequest, planning.EnvelopePrioritiesResult]("quote-envelope-priorities", "Split available household cash across dated envelope targets in the supplied priority order.", "read"),
 	operation[planning.EnvelopeTargetRequest, planning.EnvelopeTargetQuote]("quote-envelope-target", "Quote monthly assignments from available cash to a category before a dated target.", "read"),
 	operation[planning.SaveCategorySpendingTargetRequest, planning.CategorySpendingPlanReport]("save-category-spending-target", "Set or clear a monthly category spending target without assigning cash.", "write"),
 	operation[planning.CategorySpendingPlanRequest, planning.CategorySpendingPlanReport]("category-spending-plan", "Compare a monthly target with posted net spending and its month-end funded balance.", "read"),

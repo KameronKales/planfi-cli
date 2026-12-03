@@ -188,4 +188,8 @@ Run `python examples/benchmarks/owl/spending-choices.py --output /tmp/planfi-owl
 
 A separate PlanFi conformance case pays $1,000 from a qualified designated Roth account in month 24. Spending $6,000 per year closes at $4,000 but leaves only $3,500 in month 23. Spending $5,700 per year keeps at least $4,075 available through the same horizon. These monthly results come from the dated payment ledger. [Policy and timing fixtures](../financial-cases/planning-conformance.json)
 
+### Competing dated envelope targets
+
+Run `node examples/benchmarks/actual/envelope-priorities.cjs` with `ACTUAL_API` pointing to the pinned 26.12.0 package. Actual's native template handler uses priorities 1 and 2 to allocate $175 between insurance and roof, with the rent envelope already funded. It assigns $120 and $55 with insurance first. Reversing the priorities gives the roof $175 and insurance $0. The PlanFi verifier compares both item amounts and each remaining balance to these [observed cents](actual/envelope-priorities-observed.json). [Actual template priorities](https://actualbudget.org/docs/experimental/goal-templates/#template-priorities)
+
 Run `/usr/bin/python3 examples/benchmarks/gnucash/native-currency.py` with GnuCash 5.10's bindings to regenerate `gnucash/native-currency-observed.json`. Actual GnuCash accounts hold €100 and $10. Its price database contains both dated USD-per-EUR quotes before historical lookup. USD household value is $120 in January, $130 in February. A separate €0.01 position at 1.50 USD/EUR rounds to $0.02. PlanFi's missing-quote and native-zero cases are household evidence controls. [GnuCash multiple currencies](https://www.gnucash.org/docs/v5/C/gnucash-guide/chapter_currency.html)

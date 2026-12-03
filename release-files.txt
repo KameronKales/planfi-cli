@@ -90,6 +90,7 @@ docs/spending-funding.md
 docs/staggered-retirement.md
 docs/storage.md
 docs/walkthrough.md
+examples/discover-operations.py
 examples/marketplace-household.json
 examples/joint-life-rmd.json
 examples/advanced-plan.json
@@ -595,6 +596,12 @@ examples/run-retirement-spending-choices.py
 planning/spending_choices.go
 cmd/planfi/spending_choices_test.go
 planning/spending_choices_test.go
+cmd/planfi/envelope_priorities_test.go
+examples/benchmarks/actual/envelope-priorities-observed.json
+examples/benchmarks/actual/envelope-priorities.cjs
+examples/prioritized-envelope-targets.json
+examples/run-prioritized-envelope-targets.py
+planning/envelope_priorities.go
 cmd/planfi/native_valuation_test.go
 examples/native-currency-statement.json
 examples/native-currency-valuation.py
