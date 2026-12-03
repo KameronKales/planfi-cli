@@ -129,3 +129,5 @@ __pycache__/
 
 !/examples/bank-csv-checked.json
 !/examples/bank-csv-mismatch.json
+!/examples/bank-journal-statement.json
+!/examples/bank-journal-export.json

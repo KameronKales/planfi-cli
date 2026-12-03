@@ -51,6 +51,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.Plan, planning.ForecastSummary]("forecast-summary", "Summarize funding and liquidity for a supplied plan.", "none"),
 	operation[forkScenarioRequest, planning.ScenarioInfo]("fork-scenario", "Create an independent alternative from a saved revision.", "write"),
 	operation[scenarioIDRequest, planning.ScenarioRecord]("get-scenario", "Read a saved plan, revision and selected cash source.", "read"),
+	operation[planning.BankJournalRequest, planning.BankJournal]("export-bank-journal", "Write a checked single-account deposit journal; use --text for hledger output.", "read"),
 	operation[planning.BankReconciliationRequest, planning.BankReconciliation]("preview-bank-reconciliation", "Compare one owned account with its dated statement.", "read"),
 	operation[planning.BankReconciliationRequest, planning.BankReconciliation]("finish-bank-reconciliation", "Confirm a zero-difference account statement and preserve the selected postings.", "write"),
 	operation[planning.BankCorrectionHistoryRequest, []planning.BankCorrectionEvidence]("bank-correction-history", "Read the confirmed correction chain for a bank posting.", "read"),

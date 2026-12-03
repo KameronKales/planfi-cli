@@ -192,7 +192,8 @@ func TestOperationContracts(t *testing.T) {
 	run("loan-register", object{"loanId": "term-loan", "date": "2024-01-31"})
 	run("bank-transfers", object{})
 	reconcile := object{"destination": "checking", "date": "2024-01-31", "opening": object{"date": "2024-01-01", "amount": object{"currency": "USD", "amount": "1000.00"}}}
-	run("preview-bank-reconciliation", reconcile)
+	balance := run("preview-bank-reconciliation", reconcile).(object)["calculated"].(object)["value"]
+	run("export-bank-journal", object{"destination": "checking", "opening": reconcile["opening"], "through": "2024-01-31", "bankClose": balance})
 	run("finish-bank-reconciliation", reconcile)
 	run("bank-reconciliations", object{"destination": "checking"})
 	run("bank-correction-history", object{"destination": "checking", "fitId": "JUN-02"})
