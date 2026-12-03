@@ -141,6 +141,8 @@ examples/benchmarks/retiregolden/grace-year-observed.json
 examples/benchmarks/retiregolden/roth-basis-observed.json
 examples/benchmarks/retiregolden/roth-recapture.mjs
 examples/benchmarks/retiregolden/roth-recapture-observed.json
+examples/bank-csv-checked.json
+examples/bank-csv-mismatch.json
 examples/bank-reconciliation.json
 examples/bank-reconciliation-statement.json
 examples/bank-reconciliation-deposit.json

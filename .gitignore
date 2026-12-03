@@ -126,3 +126,6 @@ __pycache__/
 !examples/benchmarks/numpyfinancial/529-growth-observed.json
 !examples/retirement-sampling-months.json
 !examples/retirement-sampling-blocks.json
+
+!/examples/bank-csv-checked.json
+!/examples/bank-csv-mismatch.json

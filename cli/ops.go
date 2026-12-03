@@ -94,6 +94,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
                           Choose csvMapping.accountType=credit-card for an issuer CSV. Omit for deposits.
                           For CSV, map dates, payees and signed or debit/credit amounts. Supply a referenceColumn or use
                           referencePolicy review_missing and return reviewed csvReferences from preview.
+                          For deposit CSVs with a balance after each posting, map runningBalance.column and its opening USD.
   import-bank-statement   Apply reviewed postings and explicitly confirmed corrections.
   budget-calendar   Read the daily cash calendar for a saved household.
   review            Preview a dated household review.

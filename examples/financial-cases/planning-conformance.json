@@ -18398,6 +18398,89 @@
           }
         }
       ]
+    },
+    {
+      "id": "csv-bank-running-balance",
+      "kind": "household_policy",
+      "edition": "January 2026 illustrated household statement",
+      "scope": "USD posted checking account with a running bank balance after each row",
+      "authority": [
+        {
+          "title": "Household requires exact posting-line evidence",
+          "url": "https://hledger.org/hledger.html#balance-assertions",
+          "locator": "balance assertion immediately after posting"
+        }
+      ],
+      "assumptions": "Opening $100.00, verified bank debits of $5.05 and $3.00 and a $1 refund.",
+      "units": "USD rounded to statement cents; bank closing less calculated account balance",
+      "derivation": "100.00 - 5.05 - 3.00 + 1.00 = 92.95. An independently observed close of 92.94 differs by minus one cent.",
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "110",
+            "accountId": "0001",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount",
+              "runningBalance": {
+                "column": "Balance",
+                "opening": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              }
+            },
+            "statement": "Date,Merchant,Amount,Reference,Balance\n2026-01-05,Coffee,-5.05,C-1,94.95\n2026-01-06,Toll,-3.00,T-1,91.95\n2026-01-07,Refund,1.00,R-1,92.95\n"
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "preview-bank-reconciliation"
+      ],
+      "input": {
+        "destination": "checking",
+        "date": "2026-01-31",
+        "opening": {
+          "date": "2026-01-01",
+          "amount": {
+            "currency": "USD",
+            "amount": "100.00"
+          }
+        },
+        "bankClose": {
+          "currency": "USD",
+          "amount": "92.95"
+        }
+      },
+      "cases": [
+        {
+          "id": "verified-lines",
+          "changes": {},
+          "expected": {
+            "/calculated/value/amount": "92.95",
+            "/difference/value/amount": "0.00",
+            "/status": "balanced"
+          }
+        },
+        {
+          "id": "independent-close-one-cent-lower",
+          "changes": {
+            "/bankClose/amount": "92.94"
+          },
+          "expected": {
+            "/calculated/value/amount": "92.95",
+            "/difference/value/amount": "-0.01",
+            "/status": "difference"
+          }
+        }
+      ]
     }
   ]
 }

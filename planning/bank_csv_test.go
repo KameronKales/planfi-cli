@@ -61,3 +61,41 @@ func TestBankCSVRejectsAmbiguity(t *testing.T) {
 		})
 	}
 }
+
+func TestRunningBankCSVBalances(t *testing.T) {
+	open := USDFromCents(0)
+	q := csvRequest()
+	q.CSVMapping.RunningBalance = &BankCSVRunningBalance{Column: "Balance", Opening: &open, Order: "newest_first"}
+	q.Statement = "Date,Payee,Debit,Credit,Ref,Balance\n06/07/2026,Refund,,1.25,R2,-2.25\n06/07/2026,\"Two\nlines\",3.50,,R1,-3.50\n"
+	if _, err := q.parse(); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name, match string
+		change      func(*BankStatementRequest)
+	}{
+		{"invalid order", "order", func(v *BankStatementRequest) { v.CSVMapping.RunningBalance.Order = "random" }},
+		{"reverse dates", "posting order", func(v *BankStatementRequest) {
+			v.Statement = strings.Replace(v.Statement, "06/07/2026,Refund", "06/05/2026,Refund", 1)
+		}},
+		{"duplicate header", "mapped more than once", func(v *BankStatementRequest) { v.CSVMapping.RunningBalance.Column = "Ref" }},
+		{"missing opening", "opening", func(v *BankStatementRequest) { v.CSVMapping.RunningBalance.Opening = nil }},
+		{"card debt", "deposit account", func(v *BankStatementRequest) { v.CSVMapping.AccountType = "credit-card" }},
+		{"line mismatch", "line 3: running balance mismatch: calculated -3.50 USD, statement -3.51 USD", func(v *BankStatementRequest) { v.Statement = strings.Replace(v.Statement, "R1,-3.50", "R1,-3.51", 1) }},
+		{"blank balance", "line 2: invalid running USD", func(v *BankStatementRequest) { v.Statement = strings.Replace(v.Statement, "R2,-2.25", "R2,", 1) }},
+		{"invalid sign", "invalid running USD", func(v *BankStatementRequest) { v.Statement = strings.Replace(v.Statement, "R2,-2.25", "R2,+-2.25", 1) }},
+		{"wrong fraction", "invalid running USD", func(v *BankStatementRequest) { v.Statement = strings.Replace(v.Statement, "R2,-2.25", "R2,-2.251", 1) }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			v := q
+			m := *q.CSVMapping
+			b := *m.RunningBalance
+			m.RunningBalance = &b
+			v.CSVMapping = &m
+			test.change(&v)
+			if _, err := v.parse(); err == nil || !strings.Contains(err.Error(), test.match) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
