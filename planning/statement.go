@@ -12,6 +12,8 @@ import (
 )
 
 type BankStatementRequest struct {
+	// RuleSetRevision pins the rule snapshot returned by preview; omit to use the latest rules.
+	RuleSetRevision string `json:"ruleSetRevision,omitempty"`
 	// ConfirmCorrections maps each correction FITID to its exact preview token.
 	ConfirmCorrections map[string]string `json:"confirmCorrections,omitempty"`
 	BankID             string            `json:"bankId"`
@@ -26,6 +28,8 @@ type BankStatementRequest struct {
 	Transfers map[string]BankTransferSelection `json:"transfers,omitempty"`
 }
 type BankStatementRow struct {
+	MerchantRule       *MerchantRuleMatch      `json:"merchantRule,omitempty"`
+	ConflictingRules   []string                `json:"conflictingRules,omitempty"`
 	Allocations        []PostingAllocation     `json:"allocations,omitempty"`
 	TransferCandidates []string                `json:"transferCandidates,omitempty"`
 	Reclassified       bool                    `json:"reclassified,omitempty"`
@@ -41,10 +45,11 @@ type BankStatementRow struct {
 	Correction         *BankCorrectionEvidence `json:"correction,omitempty"`
 }
 type BankStatementResult struct {
-	StatementClose *DatedCash         `json:"statementClose,omitempty"`
-	Destination    string             `json:"destination"`
-	Rows           []BankStatementRow `json:"rows"`
-	Ready          bool               `json:"ready"`
+	RuleSetRevision string             `json:"ruleSetRevision"`
+	StatementClose  *DatedCash         `json:"statementClose,omitempty"`
+	Destination     string             `json:"destination"`
+	Rows            []BankStatementRow `json:"rows"`
+	Ready           bool               `json:"ready"`
 }
 
 func (h *Household) PreviewBankStatement(ctx context.Context, q BankStatementRequest) (BankStatementResult, error) {
@@ -95,6 +100,10 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 	plan, err := budget.Records(ctx, tx)
 	if err != nil {
 		return report, nil, err
+	}
+	report.RuleSetRevision = merchantRuleSetRevision(plan.MerchantRules)
+	if q.RuleSetRevision != "" && q.RuleSetRevision != report.RuleSetRevision {
+		return report, nil, fmt.Errorf("merchant rules changed; preview the statement again: %w", ErrRevisionConflict)
 	}
 	known := map[string]budget.BankPosting{}
 	claimed := map[[2]string]bool{}
@@ -200,7 +209,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			same := old.Date == p.Date && old.Cents == p.Cents && old.Name == p.Name && (old.BankKind == p.BankKind || old.BankKind == "" && r.kind != "XFER")
 			// A confirmed correction can promote one previously unmatched ordinary
 			// posting. The same bank record and its audit history are retained.
-			if same && selectedTransfer && old.TransferID == "" && old.Schedule == "" && len(old.Allocations) == 0 && !selectedSchedule {
+			if same && selectedTransfer && old.TransferID == "" && old.Schedule == "" && (len(old.Allocations) == 0 || old.MerchantRuleID != "") && !selectedSchedule {
 				p.Revision = old.Revision
 				row.Reclassified = true
 			} else {
@@ -210,6 +219,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 					row.Transfer = &BankTransferSelection{ID: old.TransferID, Counterparty: old.Counterparty, CardPayment: old.CardPayment}
 				}
 				changedSelection := selectedTransfer && (old.TransferID == "" || selection.ID != old.TransferID || selection.Counterparty != old.Counterparty || selection.CardPayment != old.CardPayment)
+				row.MerchantRule = postingMerchantRule(old)
 				row.Allocations = presentAllocations(old.Allocations)
 				if attributed && !slices.Equal(old.Allocations, p.Allocations) || attributed && old.TransferID != "" {
 					row.Status = "conflict"
@@ -261,6 +271,9 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 				return report, nil, err
 			}
 			p.Schedule = row.Schedule
+		}
+		if row.Status == "new" && !attributed && p.Cents < 0 {
+			applyMerchantRules(plan.MerchantRules, &p, &row)
 		}
 		if row.Status == "conflict" {
 			row.Reclassified = false

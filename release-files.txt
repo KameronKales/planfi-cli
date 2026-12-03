@@ -345,6 +345,14 @@ planning/ofx.go
 planning/ofx_test.go
 planning/envelopes.go
 planning/posting_allocations.go
+planning/merchant_rules.go
+internal/budget/merchant_rules.go
+cmd/planfi/merchant_rules_test.go
+docs/merchant-rules.md
+examples/merchant-rule.json
+examples/merchant-first.json
+examples/merchant-next.json
+examples/benchmarks/actual/merchant-rules.cjs
 planning/statement.go
 planning/bank_reconciliation.go
 planning/bank_correction.go

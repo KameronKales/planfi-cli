@@ -129,6 +129,21 @@ with tempfile.TemporaryDirectory() as directory:
         assert cents() == observed[key]
     print("PASS Actual 26.12.0: original, replaced and deleted bank cash in USD cents")
 
+    def merchant(op, request):
+        return run(op, request, "merchant.sqlite")
+    merchant("set-opening-cash", {"date": "2024-01-01", "amount": usd("500.00")})
+    merchant("save-merchant-rule", json.loads((examples / "merchant-rule.json").read_text()))
+    for file in ["merchant-first", "merchant-next", "merchant-next"]:
+        result = merchant("import-bank-statement", json.loads((examples / (file + ".json")).read_text()))
+    assert result["rows"][0]["status"] == "duplicate"
+    month_request = {"month": "2024-01"}
+    categorized = merchant("category-spending", month_request)
+    assert len(categorized["postings"]) == 2 and len(categorized["categories"]) == 1
+    assert categorized["categories"][0]["category"] == "groceries"
+    assert categorized["categories"][0]["net"] == usd("80.00")
+    assert merchant("budget-month", month_request)["closing"]["value"] == usd("420.00")
+    print("PASS Actual Budget 26.12.0: merchant rule produced USD 80 groceries and USD 420 remaining cash after replay")
+
     card_peers = json.loads((here / "gnucash/card-observed.json").read_text())
     for name, expected in card_peers.items():
         db = name + ".sqlite"
