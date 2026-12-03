@@ -132,6 +132,12 @@ func TestDividendAcrossStores(t *testing.T) {
 			if gain.Cents() != 10000 || combined.Household.NetExternalFlow.Cents() != 0 || len(combined.Flows) != 0 || combined.Household.RecordedDividendIncome.Cents() != 10000 {
 				t.Fatal(combined)
 			}
+			benchmark := &planning.PortfolioBenchmark{Name: "Policy", Currency: "USD", Basis: "total_return", Source: "Synthetic reinvested index", Observations: []planning.BenchmarkObservation{{Date: from, Level: 100}, {Date: through, Level: 105}}}
+			matched, err := h.PortfolioPerformance(ctx, planning.PortfolioPerformanceRequest{AccountIDs: []string{"cash", "reinvest"}, From: from, Through: through, Benchmark: benchmark})
+			check(err)
+			if matched.Benchmark.ActiveReturnPoints == nil || *matched.Benchmark.ActiveReturnPoints != 0 || !reflect.DeepEqual(combined.Household, matched.Household) {
+				t.Fatalf("The household and its reinvested income benchmark both earned 5%%: %+v", matched)
+			}
 			for _, account := range combined.Accounts {
 				if account.Performance.RecordedDividendIncome.Cents() != 5000 {
 					t.Fatal(account)

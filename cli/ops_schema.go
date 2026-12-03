@@ -85,7 +85,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.BrokerageLotTransferRequest, planning.BrokerageLotTransferResult]("transfer-brokerage-lot", "Move a specific tracked equity lot in kind between the same owners’ taxable brokerages, preserving acquisition date and basis.", "write"),
 	operation[planning.PostBrokerageTradeRequest, planning.InvestmentAccountDetail]("post-brokerage-trade", "Post a settled US equity purchase or specific-lot sale. A new sale receipt includes the acquisition date and holding term.", "write"),
 	operation[planning.InvestmentFlow, planning.InvestmentFlow]("save-investment-flow", "Record one actual deposit, withdrawal or owned-account transfer by stable ID.", "write"),
-	operation[planning.PortfolioPerformanceRequest, planning.PortfolioPerformanceResult]("portfolio-performance", "Measure gain, cumulative time-weighted and annualized personal returns from statements and flows.", "read"),
+	operation[planning.PortfolioPerformanceRequest, planning.PortfolioPerformanceResult]("portfolio-performance", "Measure household returns and compare cumulative performance with an optional dated USD benchmark.", "read"),
 	operation[planning.InventoryForecastRequest, planning.InventoryForecastResult]("forecast-with-accounts", "Preview selected statements. Set brokerageAllocation.cashAnnualReturn to model settled cash separately. Copy sourceVersion to expectedSourceVersion to accept the reviewed sources.", "read"),
 	operation[investmentAccountLookup, planning.InvestmentAccountDetail]("get-investment-account", "Open one household account by stable ID or exact display name.", "read"),
 	operation[planning.InvestmentAccountFilter, planning.InvestmentInventory]("list-investment-accounts", "List matching account balances by institution, optionally as of a historical close.", "read"),
@@ -277,6 +277,14 @@ func brokerageShareSchema() schema {
 
 func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schema {
 	switch {
+	case owner == reflect.TypeFor[planning.PortfolioBenchmark]() && key == "basis":
+		return schema{"type": "string", "enum": []string{"total_return", "price"}, "description": "Use total_return for a series incorporating reinvested income, or price for price-only context."}
+	case owner == reflect.TypeFor[planning.PortfolioBenchmark]() && key == "currency":
+		return schema{"type": "string", "const": "USD"}
+	case owner == reflect.TypeFor[planning.BenchmarkObservation]() && key == "date":
+		return schema{"type": "string", "format": "date"}
+	case owner == reflect.TypeFor[planning.BenchmarkObservation]() && key == "level":
+		return schema{"type": "number", "exclusiveMinimum": 0}
 	case (owner == reflect.TypeFor[scenarioRequest]() && key == "plan") || (owner == reflect.TypeFor[planning.ForecastReceipt]() && key == "effectivePlan"):
 		w.hasPlan = true
 		return planRef

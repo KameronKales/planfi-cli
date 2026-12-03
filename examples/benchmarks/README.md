@@ -201,3 +201,17 @@ The published DIME example includes $25,000 of debt in addition to a $250,000 mo
 ### Borrower-paid mortgage insurance
 
 [mortgage-js 0.1.2 at 9411f29](https://github.com/tommymcglynn/mortgage-js/blob/9411f29f106b89815fd15b3500d70cfb58e9042f/index.js) produced the [pinned native observations](mortgagejs/pmi-observed.json). Reproduce with `node examples/benchmarks/mortgagejs/pmi-observe.cjs /absolute/path/to/mortgage-js/index.js`. Calculator.net's public mortgage form independently returned $899.27 P&I and $81 insurance for a $100,000 house, 19% down, ten years at 6%, $972 annual PMI and zero other costs. Setting PMI to zero returned $899.27. mortgage-js rounds P&I upward, so the $80,000 loan control differs by one cent ($888.17 versus $888.16). NerdWallet's separate $300,000 example at annual rates 0.46% and 1.50% yields $115 and $375 a month. Use the actual quote. The peer first-payment checks do not establish US cancellation law. The conformance suite tests the contractual 78% schedule and confirmed cancellation independently. [Calculator.net](https://www.calculator.net/mortgage-calculator.html) · [NerdWallet](https://www.nerdwallet.com/mortgages/calculators/pmi) · [CFPB](https://www.consumerfinance.gov/ask-cfpb/when-can-i-remove-private-mortgage-insurance-pmi-from-my-loan-en-202/)
+
+### Portfolio Performance benchmark closes
+
+The checked-in observations came from the Portfolio Performance 0.90.0 Java engine. The harness creates real accounts, a portfolio, securities, price history, buys, fees, deposits and cash dividend entries. It calls the peer’s `PerformanceIndex.forClient` and `PerformanceIndex.forSecurity`, then records the difference of the two native cumulative returns in percentage points. [Official release](https://github.com/portfolio-performance/portfolio/releases/tag/0.90.0) · [Peer calculation](https://github.com/portfolio-performance/portfolio/blob/0.90.0/name.abuchen.portfolio/src/name/abuchen/portfolio/snapshot/PerformanceIndex.java)
+
+Ten shares bought at 15 close at 15.05, with the previous close at 15.21. A 3 fee changes the difference to the price series from +1.385 to −0.582 points. A household retaining a 2 dividend on a share worth 98 finishes with 100 from an initial 100. That produces +2 points against the price series and zero against a flat total-return index. With a 100→110→99 share-price path and no distributions, a July deposit of 0 or 990 invested at 110 leaves both cumulative returns at −1%. All dates, levels and nominal USD amounts match the corresponding PlanFi examples. [Published fee example](https://help.portfolio-performance.info/en/how-to/benchmarking/)
+
+To regenerate the six observed rows, unpack the official Linux x86_64 distribution and set `PP_HOME` to its directory containing `plugins`. The 0.90.0 distribution used here has SHA-256 `129e22a16124e25c1f92318692ec8cbc9d310d00f59327378801ccb018baf6da`. The installed Java runtime must support source-file launch (Java 21 was used).
+
+```sh
+java --class-path "$PP_HOME/plugins/*" examples/benchmarks/portfolio-performance/PortfolioBenchmarkPeer.java > /tmp/planfi-portfolio-performance.jsonl
+diff -u examples/benchmarks/portfolio-performance/observed.jsonl /tmp/planfi-portfolio-performance.jsonl
+python3 examples/benchmarks/verify.py ./planfi
+```

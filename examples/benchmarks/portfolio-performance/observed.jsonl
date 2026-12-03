@@ -1,0 +1,6 @@
+{"case":"fee-300","householdReturn":-0.0163398692810,"benchmarkReturn":-0.0105193951348,"differencePoints":-0.5820474146266}
+{"case":"fee-0","householdReturn":0.0033333333333,"benchmarkReturn":-0.0105193951348,"differencePoints":1.3852728468113}
+{"case":"dividend-price-index","householdReturn":0.0000000000000,"benchmarkReturn":-0.0200000000000,"differencePoints":2.0000000000000}
+{"case":"dividend-reinvested-index","householdReturn":0.0000000000000,"benchmarkReturn":0.0000000000000,"differencePoints":0.0000000000000}
+{"case":"midyear-0","householdReturn":-0.0100000000000,"benchmarkReturn":-0.0100000000000,"differencePoints":0.0000000000000}
+{"case":"midyear-990","householdReturn":-0.0100000000000,"benchmarkReturn":-0.0100000000000,"differencePoints":0.0000000000000}

@@ -614,3 +614,22 @@ Read each item's `requiredNow`, `proposed` and `shortfall` as this review's inst
 The quote leaves the Budget ledger untouched. To accept it, post each positive proposal in the returned order using `move-category-funds` with an individual retry-safe move ID. Recheck the ledger if another transaction or assignment intervenes. A new quote uses the balances and commitments recorded at that time.
 
 For `ops forecast`, [the mortgage insurance example](../examples/mortgage-insurance.json) models a lender-quoted monthly premium within the property mortgage. Inspect each month's `privateMortgageInsurance` entries for effective billing, separate principal amounts and past-due premiums. The [Invest guide](invest.md#include-private-mortgage-insurance-in-a-home-payment) lists supported loans and cancellation criteria.
+
+### Portfolio benchmark
+
+Pass an optional `benchmark` to `ops portfolio-performance` or `Household.PortfolioPerformance`. For a saved account named `brokerage`, with closing statements on both dates, send this document on stdin or as a JSON filename.
+
+```json
+{
+  "accountIds":["brokerage"], "from":"2025-12-31", "through":"2026-12-31",
+  "benchmark":{
+    "name":"Household policy index", "source":"Synthetic reinvested-income index",
+    "currency":"USD", "basis":"total_return",
+    "observations":[{"date":"2025-12-31","level":100},{"date":"2026-12-31","level":99}]
+  }
+}
+```
+
+Each calendar date must be unique and each level positive and finite. Only observations on the two named closes enter the cumulative index return. Pass an empty observation array to report missing dates. A missing endpoint appears in `benchmark.missingDates`; an independently known household return remains available. Missing household capital or statements can leave the benchmark return available with a `householdUnavailable` explanation. In either case a difference requires both returns.
+
+The response echoes source, currency, basis and the two observations used. `benchmark.return` and `household.timeWeightedReturn` are decimal fractions. For `total_return` the difference in **percentage points** is `activeReturnPoints = 100 × (household return − benchmark return)`. Select `price` for levels that exclude distributions; this returns the separately labeled `differenceToPriceIndexPoints`. Benchmark comparisons use household time-weighted return regardless of deposit timing. Annualized personal return remains a separate field. [Runnable example](../examples/portfolio-benchmark.py)
