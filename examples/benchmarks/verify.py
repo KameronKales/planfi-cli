@@ -294,3 +294,21 @@ with tempfile.TemporaryDirectory() as directory:
         closing = run("budget-month", {"month": "2026-01"}, "csv.sqlite")["closing"]["value"]
         assert Decimal(closing["amount"]) * 100 == peer["closingCents"]
     print("PASS Actual Budget 26.12.0: mapped CSV, quoted merchant, overlapping export and stable replay")
+
+    card_book = json.loads((examples / "card-register-csv.json").read_text())
+    db = "csv-card.sqlite"
+    run("set-opening-cash", card_book["reconciliation"]["checking"]["opening"], db)
+    header, *rows = card_book["card"]["statement"].splitlines()
+    for row, peer in zip(rows, json.loads((here / "actual/card-csv-observed.json").read_text()), strict=True):
+        single = dict(card_book["card"], statement=header + "\n" + row + "\n")
+        reference = row.rsplit(",", 1)[1]
+        for field in ("allocations", "transfers"):
+            single[field] = {key: value for key, value in single[field].items() if key == reference}
+        run("import-bank-statement", single, db)
+        if peer["stage"] == "payment":
+            run("import-bank-statement", card_book["checking"], db)
+        cash = run("budget-month", {"month": "2024-01"}, db)["closing"]["value"]
+        card = run("preview-bank-reconciliation", card_book["reconciliation"]["card"], db)["calculated"]["value"]
+        assert Decimal(cash["amount"]) * 100 == peer["checking"]
+        assert Decimal(card["amount"]) * 100 == peer["card"]
+    print("PASS Actual Budget 26.12.0: signed issuer CSV and checking balances after purchase, refund and payment")

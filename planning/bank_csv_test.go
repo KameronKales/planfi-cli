@@ -26,6 +26,7 @@ func TestBankCSVRejectsAmbiguity(t *testing.T) {
 		name, from, to, match string
 		apply                 func(*BankStatementRequest)
 	}{
+		{"unsupported account", "", "", "accountType", func(q *BankStatementRequest) { q.CSVMapping.AccountType = "credit" }},
 		{"invalid calendar date", "06/07/2026,Refund", "02/29/2025,Refund", "line 3", nil},
 		{"bad precision", "1.25,R2", "1.255,R2", "line 3", nil},
 		{"both directions", "0,1.25", "1,1.25", "exactly one", nil},

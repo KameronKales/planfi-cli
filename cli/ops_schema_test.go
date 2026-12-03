@@ -147,6 +147,11 @@ func TestOperationContracts(t *testing.T) {
 	}
 	csv := decode(csvFile).(object)
 	csv["destination"] = "csv-checking"
+	cardFile, err := os.ReadFile("../examples/card-register-csv.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("preview-bank-statement", decode(cardFile).(object)["card"])
 	run("preview-bank-statement", csv)
 	run("import-bank-statement", csv)
 	bank := decode(bankFile)

@@ -1,0 +1,17 @@
+[
+  {
+    "stage": "purchase",
+    "checking": 100000,
+    "card": -12000
+  },
+  {
+    "stage": "refund",
+    "checking": 100000,
+    "card": -10000
+  },
+  {
+    "stage": "payment",
+    "checking": 92000,
+    "card": -2000
+  }
+]

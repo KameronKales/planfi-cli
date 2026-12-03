@@ -1,8 +1,19 @@
 # Reconcile a credit card and its payment account
 
-Use a development build with credit-card statement imports. Budget accepts one USD OFX or QFX credit-card statement per request. Choose a stable issuer ID for `bankId`, copy the issuer’s `CCACCTFROM/ACCTID` to `accountId` and name the card in `destination`. The issuer ID distinguishes institutions that use the same account identifier. The card statement carries signed ledger balances, so a $20 amount owed is a −$20 statement close.
+Use a development build with credit-card statement imports. Budget accepts one USD credit-card statement per request in OFX, QFX or mapped CSV. For OFX and QFX, use the issuer identifiers described below. Choose a stable issuer ID for `bankId`, copy the issuer’s `CCACCTFROM/ACCTID` to `accountId` and name the card in `destination`. The issuer ID distinguishes institutions that use the same account identifier. The card statement carries signed ledger balances, so a $20 amount owed is a −$20 statement close.
 
 The [worked example](../examples/card-register.json) starts with $1,000 in checking and a zero opening card balance. Its $120 grocery purchase and $20 merchant refund create $100 of spending. An $80 payment reduces checking to $920 and leaves $20 owed, giving $900 in net assets. The [smaller payment](../examples/card-register-60.json) leaves $940 cash and $40 owed.
+
+For an issuer CSV, choose `csvMapping.accountType: "credit-card"`. Omitted or `"deposit"` selects checking or savings. Name the issuer and account consistently across exports. The [issuer CSV example](../examples/card-register-csv.json) uses negative charges, positive credits, signed USD cents and stable references matching the issuer’s OFX identifiers. If charges appear positive on the file, normalize them to negative signed amounts or map separate nonnegative debit and credit columns. Confirm a positive row as either a merchant refund with an allocation or a payment from checking. Enter the issuer’s signed statement balance as `bankClose` on reconciliation.
+
+If an earlier import treated card rows as deposits, PlanFi reports an account-type conflict and preserves the household. To recover, use a fresh working copy of the backup taken immediately before that import:
+
+```sh
+planfi data verify before-import.sqlite
+planfi --db before-import.sqlite data copy recovered.sqlite
+```
+
+On `recovered.sqlite`, apply the issuer CSV with the credit-card mapping, replay subsequent household changes, and reconcile both balances before selecting the recovered database. Keep the original household for comparison. Without a pre-import copy, reconstruct a separate household from the original records and reconcile it. Renaming the card and importing it into the old household would double count the original postings.
 
 1. Record opening cash in Budget. Use `ops preview-bank-statement` and `ops import-bank-statement` on the example’s `card` and `checking` requests, in either order.
 2. Use `allocations` by FITID for purchases and merchant refunds. Identify the payment on **both** statements in `transfers` with the same stable ID, the opposing destination and `cardPayment: true`. The checking debit reduces deposit cash on its own posting date. The issuer credit reduces debt. A purchase or merchant refund changes card spending without changing checking cash. Read `ops category-spending` for purchases and refunds and `ops bank-transfers` for the original payment identifiers and pending or paired status.
