@@ -119,7 +119,10 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			transfers[p.TransferID] = append(transfers[p.TransferID], p)
 		}
 		same := p.Bank == q.BankID && p.Account == q.AccountID
-		if same && p.CreditCard != statement.creditCard || same != (q.Destination == p.Destination) {
+		if same && p.CreditCard != statement.creditCard {
+			return report, nil, errors.New("account type conflicts with a saved mapping: restore a pre-import backup or rebuild in a fresh household if the earlier type was incorrect; see docs/card-register.md")
+		}
+		if same != (q.Destination == p.Destination) {
 			return report, nil, errors.New("bank account and destination conflict with a saved mapping")
 		}
 		if same {
@@ -210,7 +213,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 				report.Rows = append(report.Rows, row)
 				continue
 			}
-			same := old.Date == p.Date && old.Cents == p.Cents && old.Name == p.Name && (r.matchesKind(old.BankKind, old.FromCSV) || old.BankKind == "" && r.kind != "XFER")
+			same := old.Date == p.Date && old.Cents == p.Cents && old.Name == p.Name && r.matchesPostingKind(old)
 			// A confirmed correction can promote one previously unmatched ordinary
 			// posting. The same bank record and its audit history are retained.
 			if same && selectedTransfer && old.LoanPayment == nil && old.TransferID == "" && old.Schedule == "" && (len(old.Allocations) == 0 || old.MerchantRuleID != "") && !selectedSchedule {

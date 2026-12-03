@@ -73,7 +73,8 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   move-category-funds Assign or move cash between categories without posting a bank transaction.
   category-spending   Inspect gross bank purchases, refunds and net spending by category.
   bank-transfers     List paired and pending transfers between owned deposit accounts.
-  preview-bank-statement  Review OFX/QFX or mapped CSV postings, schedule matches and bank corrections.
+  preview-bank-statement  Review bank and credit-card postings in OFX/QFX or mapped CSV, schedule matches and bank corrections.
+                          Choose csvMapping.accountType=credit-card for an issuer CSV. Omit for deposits.
                           For CSV, supply csvMapping with dateFormat, referenceColumn and signed or debit/credit column names.
   import-bank-statement   Apply reviewed postings and explicitly confirmed corrections.
   budget-calendar   Read the daily cash calendar for a saved household.
