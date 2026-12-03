@@ -131,3 +131,7 @@ Run `/usr/bin/python3 examples/benchmarks/gnucash/sweep-interest.py` with GnuCas
 ### Partial early Roth IRA exceptions
 
 The pinned RetireGolden engine (2e0955c0, `rothBasis.ts`) prices $6,000 of all-earnings early withdrawals at $600 additional tax; its API has no qualified-expense input. Reproduce its unchanged control with `RETIREGOLDEN_ROTH=/path/to/bundled-rothBasis.mjs node examples/benchmarks/retiregolden/roth-exceptions.mjs`. Public forecasts match that control with no election. With $4,000 of documented education or first-home relief they charge $200 additional tax. A seasoned home also reduces taxable earnings to $2,000. The federal reference job prices those earnings independently in Tax-Calculator. Exception eligibility and character come from Forms 5329 and 8606, recorded in the decision bench.
+
+### Annual Roth distribution ordering
+
+The annual Roth fixture compares $100, $40 and $0 of December conversion principal against an earlier $100 withdrawal. Publication 590-B chapter 2 and Form 8606 Part III give the ordering. The 10% additional tax totals $10 on each unexcepted distribution, including recapture under Form 5329. The executable checks monthly cash, account credit and prefix agreement; PSL Tax-Calculator 6.8.5 separately checks federal tax and AGI using the resulting annual taxable income and additional tax. PSL does not allocate the owner's basis. [IRS ordering rules](https://www.irs.gov/publications/p590b#en_US_2025_publink100089892)

@@ -9201,11 +9201,6 @@
             "/1/retirementSpending/funded/amount": "877.00",
             "/1/retirementSpending/unmet/amount": "23.00"
           }
-        },
-        {
-          "id": "later-funded-conversion-reclassifies-earlier-earnings",
-          "unsupported": "A funded conversion later in the same tax year would change this same owner’s previously modeled nonqualified earnings withdrawal. The current month-by-month spending ledger reports both dates in an invalid_input response.",
-          "expected_behavior": "Aggregate the owner’s distributions and conversions over the tax year and reallocate the earlier distribution to converted principal. At age 50, a January $100 gross distribution and a fully taxable $100 December conversion with no other basis yield zero annual taxable Roth earnings, $100 of conversion income and $10 of additional tax."
         }
       ]
     },
@@ -11161,6 +11156,235 @@
             "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/qualifiedDistribution/amount": "0.00",
             "/1/rmd/orderedDraws/0/rothTaxation/exceptions/0/penaltyExempt/amount": "4000.00",
             "/1/retirementSpending/funded/amount": "5080.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "annual-roth-conversion-order",
+      "kind": "statute",
+      "edition": "US federal, 2026 projection. Publication 590-B (2025), ch. 2; Forms 8606 Part III and 5329 Part I (2025).",
+      "authority": [
+        "https://www.irs.gov/publications/p590b#en_US_2025_publink100089892",
+        "https://www.irs.gov/instructions/i8606",
+        "https://www.irs.gov/instructions/i5329",
+        "PSL Tax-Calculator 6.8.5 verifies annual AGI and tax given independently ordered income and additional tax."
+      ],
+      "scope": "One owner, fully pretax traditional IRA, two owner-held Roth IRAs, no exception.",
+      "assumptions": "Age 50, no income or basis, $100 in first Roth, no cash, January spending $90. December conversion is credited into the second Roth.",
+      "units": "USD cents, calendar tax years, month of actual funding.",
+      "derivation": "Form 8606 aggregates annual Roth distributions, regular contributions and converted principal by owner. Without older layers, the first $F of the $100 distribution uses actually converted principal and $100−F is earnings. Form 5329 subjects both unexcepted recent taxable principal and earnings to 10%. Annual ordinary income is the sum of F and 100−F.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 50,
+          "retirementAge": 50,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "1080.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "accounts": [
+              {
+                "birthYear": 1976,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                },
+                "annualReturn": 0
+              },
+              {
+                "id": "second",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "withdrawalOrder": [
+              {
+                "accountId": "roth",
+                "ownerId": "Juniper",
+                "ownerBirthDate": "1976-01-01",
+                "firstRothContributionYear": 2015
+              }
+            ],
+            "rothContributionBasis": [
+              {
+                "ownerId": "Juniper",
+                "remainingRegularContributions": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "basisHistory": "regular_contributions_conversions_and_earnings",
+                "penaltyException": "none",
+                "conversionLayers": []
+              }
+            ],
+            "conversions": [
+              {
+                "sourceId": "traditional",
+                "destinationId": "second",
+                "year": 2026,
+                "month": 12,
+                "amount": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                },
+                "taxPaymentSource": "cash"
+              }
+            ]
+          }
+        },
+        "months": 12
+      },
+      "cases": [
+        {
+          "id": "funded-in-december",
+          "changes": {
+            "/plan/householdRmd/accounts/0/priorDecemberBalance/amount": "100.00",
+            "/months": 12
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "10.00",
+            "/1/rmd/orderedDraws/0/net/amount": "90.00",
+            "/1/rmd/rothAccounts/1/balance/amount": "0.00",
+            "/1/cash/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/conversionLayers/0/recapturePrincipal/amount": "100.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/conversionLayers/0/remainingTaxable/amount": "0.00",
+            "/12/rmd/rothAccounts/1/credited/amount": "100.00",
+            "/12/rmd/rothAccounts/1/balance/amount": "100.00",
+            "/12/rmd/accountBalance/amount": "0.00",
+            "/12/rmd/orderedDraws/0/gross/amount": "0.00"
+          }
+        },
+        {
+          "id": "january-prefix",
+          "changes": {
+            "/plan/householdRmd/accounts/0/priorDecemberBalance/amount": "100.00",
+            "/months": 1
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "10.00",
+            "/1/rmd/orderedDraws/0/net/amount": "90.00",
+            "/1/rmd/rothAccounts/1/balance/amount": "0.00",
+            "/1/cash/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/conversionLayers/0/recapturePrincipal/amount": "100.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/conversionLayers/0/remainingTaxable/amount": "0.00"
+          }
+        },
+        {
+          "id": "partially-funded",
+          "changes": {
+            "/plan/householdRmd/accounts/0/priorDecemberBalance/amount": "40.00",
+            "/months": 12
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "60.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "10.00",
+            "/1/rmd/orderedDraws/0/net/amount": "90.00",
+            "/1/rmd/rothAccounts/1/balance/amount": "0.00",
+            "/1/cash/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/conversionLayers/0/recapturePrincipal/amount": "40.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/conversionLayers/0/remainingTaxable/amount": "0.00",
+            "/12/rmd/rothAccounts/1/credited/amount": "40.00",
+            "/12/rmd/rothAccounts/1/balance/amount": "40.00",
+            "/12/rmd/accountBalance/amount": "0.00",
+            "/12/rmd/orderedDraws/0/gross/amount": "0.00"
+          }
+        },
+        {
+          "id": "one-cent-funded",
+          "changes": {
+            "/plan/householdRmd/accounts/0/priorDecemberBalance/amount": "0.01",
+            "/months": 12
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "99.99",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "10.00",
+            "/1/rmd/orderedDraws/0/net/amount": "90.00",
+            "/1/rmd/rothAccounts/1/balance/amount": "0.00",
+            "/1/cash/amount": "0.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/conversionLayers/0/recapturePrincipal/amount": "0.01",
+            "/1/rmd/orderedDraws/0/rothTaxation/conversionLayers/0/remainingTaxable/amount": "0.00",
+            "/12/rmd/rothAccounts/1/credited/amount": "0.01",
+            "/12/rmd/rothAccounts/1/balance/amount": "0.01",
+            "/12/rmd/accountBalance/amount": "0.00",
+            "/12/rmd/orderedDraws/0/gross/amount": "0.00"
+          }
+        },
+        {
+          "id": "nothing-funded",
+          "changes": {
+            "/plan/householdRmd/accounts/0/priorDecemberBalance/amount": "0.00",
+            "/months": 12
+          },
+          "expected": {
+            "/1/rmd/orderedDraws/0/rothTaxation/taxableEarnings/amount": "100.00",
+            "/1/rmd/orderedDraws/0/rothTaxation/additionalTax/amount": "10.00",
+            "/1/rmd/orderedDraws/0/net/amount": "90.00",
+            "/1/rmd/rothAccounts/1/balance/amount": "0.00",
+            "/1/cash/amount": "0.00",
+            "/12/rmd/rothAccounts/1/credited/amount": "0.00",
+            "/12/rmd/rothAccounts/1/balance/amount": "0.00",
+            "/12/rmd/accountBalance/amount": "0.00",
+            "/12/rmd/orderedDraws/0/gross/amount": "0.00"
           }
         }
       ]

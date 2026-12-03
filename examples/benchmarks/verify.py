@@ -436,3 +436,6 @@ with tempfile.TemporaryDirectory() as directory:
         assert tax["additionalTax"] == usd("200.00")
         assert reference["net"] == usd("5560.00" if qualified else "5080.00")
     print("PASS RetireGolden early earnings control and IRS-qualified amounts for three Roth IRA distributions")
+
+runpy.run_path(str(examples / "run-roth-annual-order.py"))["exercise"](binary, examples / "roth-annual-order.json")
+print("PASS IRS Pub 590-B annual Roth aggregation, dated account and partial-year checks at $100/$40/$0")

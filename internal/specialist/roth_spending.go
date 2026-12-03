@@ -12,19 +12,20 @@ import (
 // For all Roth IRAs of one owner, IRS Publication 590-B orders regular
 // contributions first, conversion years oldest first, and earnings last.
 type rothPool struct {
-	exceptions                           []rothException
-	eventUsed                            map[string]float64
-	homeUsed, yearQualifiedHome          float64
-	trackHome                            bool
-	homeYear                             int
-	layers                               []rothLayer
-	layered                              bool
-	lastEarningsYear, firstEarningsMonth int
-	remaining                            float64
-	penaltyYear                          int
-	penaltyBaseCents                     int64
-	qualifiedAge                         time.Time
-	firstYear                            int
+	exceptions                  []rothException
+	eventUsed                   map[string]float64
+	homeUsed, yearQualifiedHome float64
+	trackHome                   bool
+	homeYear                    int
+	layers                      []rothLayer
+	layered                     bool
+	unposted                    float64 // Annual taxable principal still scheduled for a later month.
+	hasPosted                   bool
+	remaining                   float64
+	penaltyYear                 int
+	penaltyBaseCents            int64
+	qualifiedAge                time.Time
+	firstYear                   int
 }
 
 type rothLayer struct {

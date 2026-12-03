@@ -3,8 +3,10 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/projection"
@@ -657,6 +659,14 @@ func DecodeMonthlyRows[T any](ctx context.Context, report any, months int) ([]T,
 		count = len(rows)
 		rowAt = func(i int) any { return rows[i] }
 	case map[string]any:
+		if success, ok := r["success"].(bool); ok && !success {
+			if message, ok := r["error"].(string); ok && message != "" {
+				if detail, found := strings.CutPrefix(message, "householdRmd.conversions: "); found {
+					return nil, &validation.Error{Path: "householdRmd.conversions", Message: detail}
+				}
+				return nil, errors.New(message)
+			}
+		}
 		data, _ := r["data"].(map[string]any)
 		rows, _ := data["summary"].([]any)
 		count = len(rows)

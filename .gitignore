@@ -104,3 +104,5 @@ __pycache__/
 !examples/benchmarks/actual/reviewed-csv-observed.json
 !examples/roth-exception-*.json
 !examples/benchmarks/retiregolden/roth-exceptions-observed.json
+
+!/examples/roth-annual-order.json

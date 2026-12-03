@@ -429,6 +429,8 @@ examples/social-security-grace-year.json
 examples/withdrawal-order.json
 examples/early-roth-spending.json
 examples/roth-conversion-recapture.json
+examples/roth-annual-order.json
+examples/run-roth-annual-order.py
 internal/specialist/social_security_tax.go
 internal/specialist/withdrawal_order.go
 internal/specialist/roth_spending.go

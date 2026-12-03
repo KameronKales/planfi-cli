@@ -5,7 +5,6 @@ package specialist
 import (
 	"github.com/KameronKales/planfi-cli/internal/projection"
 	"github.com/KameronKales/planfi-cli/internal/retirement"
-	"github.com/KameronKales/planfi-cli/internal/validation"
 	"math"
 )
 
@@ -8544,8 +8543,8 @@ func (ctx *evaluation) shared_model_NetWorthCalculator_calculateAllStockValues(a
 	_ = v_debtExtraPayments
 	requiredSpending := make([]float64, int(number(v_periods))+1)
 	benefitMonths := ctx.householdBenefits(v_input, len(requiredSpending)-1)
-	orderedNeeds, _ := argument(arguments, 8).([]float64)
-	iraMonths := ctx.householdIRAs(v_input, len(requiredSpending)-1, benefitMonths, orderedNeeds)
+	ordered, _ := argument(arguments, 8).(*orderedProjection)
+	iraMonths := ctx.householdIRAs(v_input, len(requiredSpending)-1, benefitMonths, ordered)
 	policyGaps := make([]float64, len(requiredSpending))
 	care := make([]projection.CareFunding, len(requiredSpending))
 	retiredShares := make([]float64, len(requiredSpending))
@@ -11847,7 +11846,7 @@ func (ctx *evaluation) tax_advantaged_calculations_projectContributionsByTreatme
 }
 
 // src/lib/shared-model.ts — NetWorthCalculator_calculateNetWorth
-func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing bool, arguments ...value) value {
+func (ctx *evaluation) projectNetWorth(ordered *orderedProjection, observed []float64, sizing bool, arguments ...value) value {
 	var v_input value = argument(arguments, 0)
 	_ = v_input
 	var v_monthly value = argument(arguments, 1)
@@ -11943,7 +11942,7 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 			purchaseItems, _ := plain(get(get(v_input, "familyGoals"), "lifestyleGoals")).([]any)
 			homeGrowth := number(coalesce(get(get(get(v_input, "realEstate"), float64(0)), "annualAppreciationRate"), func() value { return .03 }))
 			purchases := projection.NewPurchases(purchaseItems, number(call(ctx.household_calculations_getEffectiveAge, v_input)), homeGrowth)
-			var _unpack117 value = ctx.shared_model_NetWorthCalculator_calculateAllStockValues(v_input, v_periods, v_monthly, v_lumpSumsByYear, v_goalEventsByYear, readProperty(v_transfers, "toBrokerage"), purchases, readProperty(v_transfers, "fromRentalCash"), orderedNeeds)
+			var _unpack117 value = ctx.shared_model_NetWorthCalculator_calculateAllStockValues(v_input, v_periods, v_monthly, v_lumpSumsByYear, v_goalEventsByYear, readProperty(v_transfers, "toBrokerage"), purchases, readProperty(v_transfers, "fromRentalCash"), ordered)
 			_ = _unpack117
 			var v_stockValues value = get(_unpack117, "stockValues")
 			_ = v_stockValues
@@ -12691,9 +12690,6 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 					var ira iraMonth
 					if iraMonths != nil {
 						ira = iraMonths[int(number(v_i))]
-						if !sizing && ira.conversionConflict != "" {
-							panic(&validation.Error{Path: "householdRmd.conversions", Message: ira.conversionConflict})
-						}
 						accumulatedIRACash = accumulatedIRACash*number(v_cashGrowthPerPeriod) + ira.deposit + (ira.income.net + ira.ss.net() - ira.income.usedForSpending)
 						v_baseCashValue = add(v_baseCashValue, accumulatedIRACash)
 					}
@@ -12711,12 +12707,21 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 						v_baseCashValue = add(v_baseCashValue, benefit.cashChange)
 					}
 					if ira.conversionTax > 0 {
-						if number(v_availableCash)+1e-8 < ira.conversionTax {
-							panic(failure{text(concat("householdRmd.conversions: insufficient cash for federal conversion tax in projection month ", v_i))})
+						payment := ira.conversionTax
+						if v_availableCash+1e-8 < payment {
+							if !sizing {
+								panic(failure{text(concat("householdRmd.conversions: insufficient cash for federal conversion tax in projection month ", v_i))})
+							}
+							// Provisional withdrawal needs can overstate later conversion
+							// principal and tax. Check the shortfall after both stabilize.
+							if ordered.insufficientTaxMonth == 0 {
+								ordered.insufficientTaxMonth = int(number(v_i))
+							}
+							payment = max(0, v_availableCash)
 						}
-						accumulatedIRACash -= ira.conversionTax
-						v_baseCashValue = sub(v_baseCashValue, ira.conversionTax)
-						v_availableCash -= ira.conversionTax
+						accumulatedIRACash -= payment
+						v_baseCashValue = sub(v_baseCashValue, payment)
+						v_availableCash -= payment
 					}
 					var v_taxPayment value = method(builtin("Math"), "min", v_unpaidMoveTax, v_availableCash)
 					_ = v_taxPayment
@@ -12729,7 +12734,7 @@ func (ctx *evaluation) projectNetWorth(orderedNeeds, observed []float64, sizing 
 					_ = v_retirementCashDraw
 					v_accumulatedRetirementCashDraws = add(v_accumulatedRetirementCashDraws, v_retirementCashDraw)
 					var v_unfundedRetirementSpending value = policyGaps[int(number(v_i))] + number(sub(readProperty(v_retirementCashNeeds, v_i), v_retirementCashDraw))
-					if orderedNeeds != nil {
+					if ordered != nil {
 						index := int(number(v_i))
 						residual := quotedCents(max(0, number(v_unfundedRetirementSpending)))
 						if observed != nil {
