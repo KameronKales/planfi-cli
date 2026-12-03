@@ -18,23 +18,39 @@ func TestBankRegisterCache(t *testing.T) {
 	for _, backend := range []string{"memory", "sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
 			ctx := t.Context()
-			var h *planning.Household
+			var h, client *planning.Household
 			var err error
-			switch backend {
-			case "memory":
-				h, err = planning.WithStore(memory.New())
-			case "sqlite":
-				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "house.sqlite"))
-			case "postgres":
-				h, err = planning.Open(ctx, disposablePostgres(t))
+			if backend == "memory" {
+				store := memory.New()
+				h, err = planning.WithStore(store)
+				if err == nil {
+					client, err = planning.WithStore(store)
+				}
+			} else {
+				target := filepath.Join(t.TempDir(), "house.sqlite")
+				if backend == "postgres" {
+					target = disposablePostgres(t)
+				}
+				h, err = planning.Open(ctx, target)
+				if err == nil {
+					client, err = planning.Open(ctx, target)
+				}
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer h.Close()
+			if backend != "memory" {
+				defer client.Close()
+			}
+			for _, id := range []string{"", " checking", "checking "} {
+				if _, err = client.BankRegisterChanges(ctx, planning.BankRegisterChangesRequest{Destination: id}); err == nil {
+					t.Fatal("accepted invalid destination", id)
+				}
+			}
 			read := func(c *planning.BankRegisterCursor) planning.BankRegisterChangesResult {
 				t.Helper()
-				v, err := h.BankRegisterChanges(ctx, planning.BankRegisterChangesRequest{Destination: "checking", Cursor: c})
+				v, err := client.BankRegisterChanges(ctx, planning.BankRegisterChangesRequest{Destination: "checking", Cursor: c})
 				if err != nil {
 					t.Fatal(err)
 				}
