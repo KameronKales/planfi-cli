@@ -178,6 +178,14 @@ func TestOperationContracts(t *testing.T) {
 	tradeAccount := object{"id": "trade-broker", "name": "Broker", "kind": "brokerage", "owners": []string{"Finch"}, "institution": "Broker", "asOf": "2026-01-31", "balance": object{"status": "known", "value": usd}, "holdings": []object{{"name": "Cash", "assetClass": "cash", "value": usd}}}
 	run("save-investment-account", object{"account": tradeAccount})
 	run("post-brokerage-trade", object{"account": "trade-broker", "revision": 1, "trade": object{"id": "first-buy", "date": "2026-02-02", "side": "buy", "symbol": "DEMO", "shares": 1, "price": usd, "commission": object{"currency": "USD", "amount": "0.00"}}})
+	payment := object{"id": "cash-payout", "date": "2026-02-03", "symbol": "DEMO", "amount": usd}
+	dividend := object{"account": "trade-broker", "revision": 2, "dividend": payment}
+	run("post-brokerage-dividend", dividend)
+	payment["taxCharacter"] = "return_of_capital"
+	if err := contracts["post-brokerage-dividend"].request.Validate(dividend); err == nil {
+		t.Fatal("dividend schema accepted return of capital")
+	}
+
 	run("investment-valuations", object{"account": "synthetic-joint"})
 	run("save-investment-flow", object{"id": "actual-in", "date": "2026-02-01", "toAccount": "synthetic-joint", "amount": usd})
 	run("portfolio-performance", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28"})

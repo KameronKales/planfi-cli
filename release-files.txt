@@ -436,3 +436,9 @@ docs/lender-loans.md
 examples/loan-register.py
 examples/benchmarks/gnucash/lender-loan.py
 examples/benchmarks/gnucash/lender-observed.json
+planning/brokerage_dividend.go
+cmd/planfi/brokerage_dividend_test.go
+examples/brokerage-dividends.json
+examples/run-brokerage-dividends.py
+examples/benchmarks/gnucash/dividends.py
+examples/benchmarks/gnucash/dividend-observed.json

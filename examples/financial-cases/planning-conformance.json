@@ -8147,6 +8147,136 @@
           }
         }
       ]
+    },
+    {
+      "id": "brokerage-dividend-reinvestment",
+      "kind": "model_assumption",
+      "edition": "GnuCash 5.10; December 2026",
+      "scope": "USD cash dividends paid in a taxable US equity account with optional same-day whole-share reinvestment.",
+      "authority": [
+        "GnuCash 5.10, Investment Guide, Dividends, https://www.gnucash.org/docs/v5/C/gnucash-guide/invest-dividends1.html",
+        "Independent GnuCash ledger observations in examples/benchmarks/gnucash/dividend-observed.json."
+      ],
+      "assumptions": "A $1,000 opening cash balance, ten shares bought at $50, a $50 dividend and a flat quote. No commission or withholding.",
+      "units": "USD to cents, whole shares and lot-level acquisition cost.",
+      "derivation": "A $500 purchase leaves $500 cash. Income raises cash to $550 without changing the original $500 basis. Spending $50 of that cash buys one new share with $50 basis. Both choices close at $1,050 and have zero external flow.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "juniper",
+              "name": "Juniper brokerage",
+              "institution": "Example Broker",
+              "owners": [
+                "Avery"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-01-02",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "juniper",
+            "revision": 1,
+            "trade": {
+              "id": "buy-1",
+              "date": "2026-01-05",
+              "side": "buy",
+              "symbol": "DEMO",
+              "shares": 10,
+              "price": {
+                "currency": "USD",
+                "amount": "50.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "post-brokerage-dividend"
+      ],
+      "input": {
+        "account": "juniper",
+        "revision": 2,
+        "dividend": {
+          "id": "distribution-1",
+          "date": "2026-01-20",
+          "symbol": "DEMO",
+          "amount": {
+            "currency": "USD",
+            "amount": "50.00"
+          },
+          "reinvestment": {
+            "shares": 1,
+            "price": {
+              "currency": "USD",
+              "amount": "50.00"
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "cash",
+          "changes": {},
+          "omit": [
+            "/dividend/reinvestment"
+          ],
+          "expected": {
+            "/account/holdings/0/value/amount": "550.00",
+            "/account/holdings/1/lot/shares": 10,
+            "/account/holdings/1/costBasis/amount": "500.00",
+            "/account/balance/value/amount": "1050.00",
+            "/dividend/cashChange/amount": "50.00",
+            "/dividend/reinvestedBasis/amount": "0.00",
+            "/dividend/dividend/taxCharacter": "unknown",
+            "/revision": 3
+          }
+        },
+        {
+          "id": "reinvest",
+          "changes": {},
+          "omit": [],
+          "expected": {
+            "/account/holdings/0/value/amount": "500.00",
+            "/account/holdings/1/lot/shares": 10,
+            "/account/holdings/1/costBasis/amount": "500.00",
+            "/account/balance/value/amount": "1050.00",
+            "/dividend/cashChange/amount": "0.00",
+            "/dividend/reinvestedBasis/amount": "50.00",
+            "/dividend/dividend/taxCharacter": "unknown",
+            "/revision": 3,
+            "/account/holdings/2/lot/id": "distribution-1",
+            "/account/holdings/2/lot/shares": 1,
+            "/account/holdings/2/costBasis/amount": "50.00"
+          }
+        }
+      ]
     }
   ]
 }

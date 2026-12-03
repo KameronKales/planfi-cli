@@ -86,3 +86,5 @@ __pycache__/
 !/examples/card-register-60.json
 !/examples/benchmarks/gnucash/card-observed.json
 !/examples/qualified-charitable-distribution.json
+!/examples/brokerage-dividends.json
+!/examples/benchmarks/gnucash/dividend-observed.json
