@@ -100,7 +100,7 @@ func (h *Household) PostBrokerageDividend(ctx context.Context, q PostBrokerageDi
 	if err := q.Dividend.validate(); err != nil {
 		return InvestmentAccountDetail{}, contractjson.At("dividend", err)
 	}
-	return h.postBrokerageActivity(ctx, q.Account, q.Revision, nil, &q.Dividend)
+	return h.postBrokerageActivity(ctx, q.Account, q.Revision, brokeragePosting{dividend: &q.Dividend})
 }
 
 func applyBrokerageDividend(current InvestmentAccountDetail, d BrokerageDividend) (InvestmentAccountDetail, error) {

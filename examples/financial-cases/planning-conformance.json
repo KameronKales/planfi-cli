@@ -8995,6 +8995,150 @@
           }
         }
       ]
+    },
+    {
+      "id": "brokerage-stock-split",
+      "kind": "model_assumption",
+      "edition": "GnuCash 5.10; December 2026",
+      "scope": "Same-security forward and reverse splits of exactly representable US equity lots without cash in lieu.",
+      "authority": [
+        "GnuCash stock splits, https://www.gnucash.org/docs/v5/C/gnucash-guide/invest-splitsnmergers1.html#invest-simplesplit",
+        "IRS Publication 550, Basis of Investment Property, Stock splits, https://www.irs.gov/publications/p550"
+      ],
+      "assumptions": "A $1,000 opening balance and two lots of 3 and 1.5 shares bought at $40 without fees. No external flows or price movement.",
+      "units": "USD to cents; share quantities to one millionth. Each lot must divide exactly.",
+      "derivation": "The lots retain their $120 and $60 basis and $820 settled cash. The 2-for-1 ratio doubles each quantity and halves the implied quote. The 1-for-2 ratio halves the quantities and doubles the quote. Both produce a $1,000 account.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "juniper",
+              "name": "Juniper brokerage",
+              "institution": "Example Broker",
+              "owners": [
+                "Avery"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-01-02",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "juniper",
+            "revision": 1,
+            "trade": {
+              "id": "buy-1",
+              "date": "2026-01-05",
+              "side": "buy",
+              "symbol": "DEMO",
+              "shares": 3,
+              "price": {
+                "currency": "USD",
+                "amount": "40.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "juniper",
+            "revision": 2,
+            "trade": {
+              "id": "buy-2",
+              "date": "2026-01-06",
+              "side": "buy",
+              "symbol": "DEMO",
+              "shares": 1.5,
+              "price": {
+                "currency": "USD",
+                "amount": "40.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "post-brokerage-split"
+      ],
+      "input": {
+        "account": "juniper",
+        "revision": 3,
+        "split": {
+          "id": "split",
+          "date": "2026-01-15",
+          "symbol": "DEMO",
+          "newShares": 2,
+          "oldShares": 1
+        }
+      },
+      "cases": [
+        {
+          "id": "forward",
+          "changes": {
+            "/split/newShares": 2,
+            "/split/oldShares": 1
+          },
+          "expected": {
+            "/revision": 4,
+            "/account/balance/value/amount": "1000.00",
+            "/account/holdings/0/value/amount": "820.00",
+            "/account/holdings/1/costBasis/amount": "120.00",
+            "/account/holdings/2/costBasis/amount": "60.00",
+            "/account/holdings/1/lot/shares": 6,
+            "/account/holdings/2/lot/shares": 3,
+            "/split/lots/1/before": 1.5,
+            "/split/lots/1/after": 3
+          }
+        },
+        {
+          "id": "reverse",
+          "changes": {
+            "/split/newShares": 1,
+            "/split/oldShares": 2
+          },
+          "expected": {
+            "/revision": 4,
+            "/account/balance/value/amount": "1000.00",
+            "/account/holdings/0/value/amount": "820.00",
+            "/account/holdings/1/costBasis/amount": "120.00",
+            "/account/holdings/2/costBasis/amount": "60.00",
+            "/account/holdings/1/lot/shares": 1.5,
+            "/account/holdings/2/lot/shares": 0.75,
+            "/split/lots/1/before": 1.5,
+            "/split/lots/1/after": 0.75
+          }
+        }
+      ]
     }
   ]
 }

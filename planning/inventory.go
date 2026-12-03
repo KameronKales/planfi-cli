@@ -70,6 +70,7 @@ type SaveInvestmentAccountRequest struct {
 type InvestmentAccountDetail struct {
 	Execution         *BrokerageExecution       `json:"execution,omitempty"`
 	Dividend          *BrokerageDividendReceipt `json:"dividend,omitempty"`
+	Split             *BrokerageSplitReceipt    `json:"split,omitempty"`
 	Account           InvestmentAccount         `json:"account"`
 	Revision          int64                     `json:"revision"`
 	ItemizedValue     USD                       `json:"itemizedValue"`
@@ -206,7 +207,13 @@ func (r inventoryRecord) detail(id string) (InvestmentAccountDetail, error) {
 	}
 	var a InvestmentAccount
 	if payload.Account != nil {
-		if (payload.Execution == nil) == (payload.Dividend == nil) {
+		receipts := 0
+		for _, present := range []bool{payload.Execution != nil, payload.Dividend != nil, payload.Split != nil} {
+			if present {
+				receipts++
+			}
+		}
+		if receipts != 1 {
 			return InvestmentAccountDetail{}, errors.New("invalid stored brokerage activity snapshot")
 		}
 		a = *payload.Account
@@ -219,6 +226,7 @@ func (r inventoryRecord) detail(id string) (InvestmentAccountDetail, error) {
 	d, err := investmentDetail(a, r.Revision)
 	d.Execution = payload.Execution
 	d.Dividend = payload.Dividend
+	d.Split = payload.Split
 	return d, err
 }
 func readInvestmentAccount(r household.Reader, id string) (InvestmentAccountDetail, error) {
@@ -266,7 +274,7 @@ func writeInvestmentSnapshot(tx household.Writer, detail InvestmentAccountDetail
 	a := detail.Account
 	var document any = a
 	if detail.isBrokerageActivity() {
-		document = storedBrokerageSnapshot{Account: &a, Execution: detail.Execution, Dividend: detail.Dividend}
+		document = storedBrokerageSnapshot{Account: &a, Execution: detail.Execution, Dividend: detail.Dividend, Split: detail.Split}
 	}
 	raw, err := json.Marshal(document)
 	if err != nil {

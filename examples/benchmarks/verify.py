@@ -294,3 +294,7 @@ with tempfile.TemporaryDirectory() as directory:
         closing = run("budget-month", {"month": "2026-01"}, "csv.sqlite")["closing"]["value"]
         assert Decimal(closing["amount"]) * 100 == peer["closingCents"]
     print("PASS Actual Budget 26.12.0: mapped CSV, quoted merchant, overlapping export and stable replay")
+
+    splits = runpy.run_path(str(examples / "run-brokerage-splits.py"))["exercise"](binary, directory)
+    assert splits == json.loads((here / "gnucash/splits-observed.json").read_text())
+    print("PASS GnuCash 5.10: forward and reverse stock splits, both lot quantities, preserved basis and account value")

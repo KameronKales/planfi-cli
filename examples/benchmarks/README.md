@@ -95,3 +95,7 @@ Regenerate `gnucash/escrow-observed.json` with the native GnuCash 5.10 bindings 
 ### CSV exports with a bank reference
 
 Actual Budget 26.12.0 parsed the two invented CSV exports with its native file importer. The adapter explicitly mapped the ISO date, quoted merchant, signed amount and bank-issued reference. Its import API added 2 rows, then 1, then 0 on replay. PlanFi matches the observed checking balances of $1,124.50, $1,134.50 and $1,134.50. The comparison covers stable bank IDs. If references are absent, PlanFi requires the household to review and supply them. With the pinned API installed, run `node examples/benchmarks/actual/bank-csv.cjs` to reproduce the [observed rows and balances](actual/csv-observed.json). [Actual file imports](https://actualbudget.org/docs/transactions/importing/)
+
+### Same-security stock splits
+
+With the GnuCash 5.10 Python bindings, run `/usr/bin/python3 examples/benchmarks/gnucash/stock-splits.py` to regenerate `gnucash/splits-observed.json`. The native ledger assigns two purchases of the same stock to individual GnuCash lots and marks zero-value split entries for each lot. Read each lot's quantity and cumulative purchase basis after a 2-for-1 or 1-for-2 adjustment. Both retain $820 cash and $1,000 total value at the mechanically adjusted price. The verifier compares the observed PlanFi statements and exercises a subsequent specific-lot sale. [GnuCash guide](https://www.gnucash.org/docs/v5/C/gnucash-guide/invest-splitsnmergers1.html#invest-simplesplit)

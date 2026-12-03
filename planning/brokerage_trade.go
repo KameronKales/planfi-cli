@@ -57,6 +57,7 @@ type storedBrokerageSnapshot struct {
 	Account   *InvestmentAccount        `json:"account"`
 	Execution *BrokerageExecution       `json:"execution,omitempty"`
 	Dividend  *BrokerageDividendReceipt `json:"dividend,omitempty"`
+	Split     *BrokerageSplitReceipt    `json:"split,omitempty"`
 }
 
 func validateBrokerageLot(a InvestmentAccount, h InvestmentHolding) error {
@@ -268,7 +269,7 @@ func updateLotTerms(holdings []InvestmentHolding, date string) {
 }
 
 func (d InvestmentAccountDetail) isBrokerageActivity() bool {
-	return d.Execution != nil || d.Dividend != nil
+	return d.Execution != nil || d.Dividend != nil || d.Split != nil
 }
 
 // PostBrokerageTrade records an executed fill atomically. Identical IDs and
@@ -277,23 +278,33 @@ func (h *Household) PostBrokerageTrade(ctx context.Context, q PostBrokerageTrade
 	if err := q.Trade.validate(); err != nil {
 		return InvestmentAccountDetail{}, contractjson.At("trade", err)
 	}
-	return h.postBrokerageActivity(ctx, q.Account, q.Revision, &q.Trade, nil)
+	return h.postBrokerageActivity(ctx, q.Account, q.Revision, brokeragePosting{trade: &q.Trade})
 }
 
-func (h *Household) postBrokerageActivity(ctx context.Context, account string, revision int64, trade *BrokerageTrade, dividend *BrokerageDividend) (InvestmentAccountDetail, error) {
+type brokeragePosting struct {
+	trade    *BrokerageTrade
+	dividend *BrokerageDividend
+	split    *BrokerageSplit
+}
+
+func (p brokeragePosting) terms() (field, id, date string, opensLot bool) {
+	switch {
+	case p.trade != nil:
+		return "trade", p.trade.ID, p.trade.Date, p.trade.Side == "buy"
+	case p.dividend != nil:
+		return "dividend", p.dividend.ID, p.dividend.Date, p.dividend.Reinvestment != nil
+	default:
+		return "split", p.split.ID, p.split.Date, false
+	}
+}
+func (h *Household) postBrokerageActivity(ctx context.Context, account string, revision int64, p brokeragePosting) (InvestmentAccountDetail, error) {
 	if !inventoryLabel(account) {
 		return InvestmentAccountDetail{}, contractjson.At("account", errors.New("supply an account ID"))
 	}
 	if revision < 1 || revision == math.MaxInt64 {
 		return InvestmentAccountDetail{}, contractjson.At("revision", errors.New("supply the observed revision"))
 	}
-	var field, id, date string
-	var opensLot bool
-	if trade != nil {
-		field, id, date, opensLot = "trade", trade.ID, trade.Date, trade.Side == "buy"
-	} else {
-		field, id, date, opensLot = "dividend", dividend.ID, dividend.Date, dividend.Reinvestment != nil
-	}
+	field, id, date, opensLot := p.terms()
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (InvestmentAccountDetail, error) {
 		history, err := readValuations(tx, account)
 		if err != nil {
@@ -302,11 +313,15 @@ func (h *Household) postBrokerageActivity(ctx context.Context, account string, r
 		for _, d := range history {
 			switch {
 			case d.Execution != nil && d.Execution.Trade.ID == id:
-				if trade != nil && d.Execution.Trade == *trade {
+				if p.trade != nil && d.Execution.Trade == *p.trade {
 					return d, nil
 				}
 			case d.Dividend != nil && d.Dividend.Dividend.ID == id:
-				if dividend != nil && reflect.DeepEqual(d.Dividend.Dividend, *dividend) {
+				if p.dividend != nil && reflect.DeepEqual(d.Dividend.Dividend, *p.dividend) {
+					return d, nil
+				}
+			case d.Split != nil && d.Split.Split.ID == id:
+				if p.split != nil && d.Split.Split == *p.split {
 					return d, nil
 				}
 			default:
@@ -339,13 +354,19 @@ func (h *Household) postBrokerageActivity(ctx context.Context, account string, r
 			}
 		}
 		var d InvestmentAccountDetail
-		if trade != nil {
-			d, err = applyBrokerageTrade(current, *trade)
+		switch {
+		case p.trade != nil:
+			d, err = applyBrokerageTrade(current, *p.trade)
 			if err != nil {
 				return d, contractjson.At("trade", err)
 			}
-		} else {
-			d, err = applyBrokerageDividend(current, *dividend)
+		case p.dividend != nil:
+			d, err = applyBrokerageDividend(current, *p.dividend)
+		default:
+			d, err = applyBrokerageSplit(current, *p.split)
+			if err != nil {
+				return d, contractjson.At("split", err)
+			}
 		}
 		if err != nil {
 			return d, err
