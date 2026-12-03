@@ -955,3 +955,4 @@ householdBenefits.accounts[].events[].rothCashPayout.directLevyPayment	usd
 householdBenefits.accounts[].events[].rothCashPayout.penaltyException.eligibleGross	usd
 householdBenefits.accounts[].events[].rothCashPayout.penaltyException.vestedBalance	usd
 householdBenefits.accounts[].events[].rothCashPayout.penaltyException.indexedDollarLimit	usd
+householdBenefits.accounts[].events[].rothCashPayout.penaltyException.eligibleRecaptureAmount	usd

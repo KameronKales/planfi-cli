@@ -186,3 +186,48 @@ func TestWorkplaceRothPayoutCommandsRejectIncompleteHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkplaceRothPayoutPartialExceptionBothCommands(t *testing.T) {
+	c := isolatedCLI(t)
+	for _, code := range []string{"23", "10", "05"} {
+		t.Run(code, func(t *testing.T) {
+			plan := workplaceCashPlan(t)
+			account := &plan.HouseholdBenefits.Accounts[0]
+			account.Events = account.Events[:1]
+			distribution := account.Events[0].RothCashPayout
+			ex := &planning.WorkplaceRothException{Code: planning.WorkplaceRothExceptionCode(code), Amount: planning.USDFromCents(20000)}
+			distribution.PenaltyException = ex
+			wantPenalty, wantCash := int64(1000), int64(96600)
+			switch code {
+			case "23":
+				ex.EligibleGross = new(planning.USDFromCents(50000))
+				ex.VestedBalance = new(planning.USDFromCents(1000000))
+				ex.EligibilityConfirmed = new(true)
+				ex.EvidenceDate = new("2026-01-01")
+			case "10":
+				distribution.DirectLevyPayment = new(planning.USDFromCents(50000))
+				wantCash -= 50000
+			case "05":
+				wantPenalty, wantCash = 0, 97600
+			}
+			body, err := json.Marshal(map[string]any{"plan": plan, "months": 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var months []planning.MonthBalance
+			if err := json.Unmarshal(operationResult(t, c, string(body), "ops", "forecast"), &months); err != nil || len(months) != 2 {
+				t.Fatalf("ops forecast: %v", err)
+			}
+			jan := months[1].Benefits.Accounts[0]
+			if jan.Tax.Cents() != 2400 || jan.Penalty.Cents() != wantPenalty || jan.CashChange.Cents() != wantCash ||
+				months[1].Cash.Cents()-months[0].Cash.Cents() != wantCash {
+				t.Fatalf("ops %s: %+v", code, jan)
+			}
+			report := workplaceInvestSummary(t, operationResult(t, c, string(body), "invest", "forecast", "-"))
+			out := report[1].Accounts[0]
+			if out.Tax != 24 || out.Penalty != float64(wantPenalty)/100 || out.CashChange != float64(wantCash)/100 {
+				t.Fatalf("invest %s: %+v", code, out)
+			}
+		})
+	}
+}

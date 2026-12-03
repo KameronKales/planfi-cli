@@ -255,7 +255,7 @@ func (p *benefitPosition) settle(ctx *evaluation, year, month int, rate float64,
 		} else if r.rothWithdrawal > 0 {
 			payment := time.Date(year, time.Month(month)+1, 0, 0, 0, 0, 0, time.UTC)
 			if !retirement.QualifiedWorkplaceRothByAge(p.birth, payment, p.firstRothYear) {
-				benefitError(p.id, year, month, "this designated Roth payout requires age 59½ and five taxable years from this plan's documented first contribution; nonqualified, disability, death and rollover payouts need separate treatment")
+				benefitError(p.id, year, month, "rothWithdrawal requires age 59½ and five taxable years from this plan's documented first contribution; enter rothCashPayout for a nonqualified, disability or beneficiary cash payment")
 			}
 			if p.employedAtMonthEnd(year, month) && !truth(get(p.input, "allowInService")) {
 				benefitError(p.id, year, month, "a qualified designated Roth payment while employed also needs current-plan in-service permission")

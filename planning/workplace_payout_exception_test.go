@@ -233,3 +233,60 @@ func TestWorkplacePayoutPlanVestedAggregateCaps(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkplacePayoutPartiallyEligibleGross(t *testing.T) {
+	for _, code := range []string{"23", "10", "05"} {
+		t.Run(code, func(t *testing.T) {
+			p := workplaceExceptionPlan(t, code)
+			ex := p.HouseholdBenefits.Accounts[0].Events[0].RothCashPayout.PenaltyException
+			ex.Amount = planning.USDFromCents(20000)
+			// $500 qualifying gross (or sent directly to the IRS) carries $100
+			// of earnings. Medical relief uses the documented dollar amount.
+			wantExempt, wantTax := int64(10000), int64(1000)
+			if code == "05" {
+				wantExempt, wantTax = 20000, 0
+			}
+			rows, err := planning.Forecast(t.Context(), p, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			payment := rows[1].Benefits.Accounts[0].DesignatedRoth.Payout
+			if payment.TaxableEarnings.Cents() != 20000 || payment.PenaltyExempt.Cents() != wantExempt || payment.AdditionalTax.Cents() != wantTax {
+				t.Fatalf("qualified portion for code %s: %+v", code, payment)
+			}
+		})
+	}
+}
+
+func TestWorkplacePartialRolloverException(t *testing.T) {
+	m := planning.USDFromCents
+	for _, tc := range []struct {
+		confirmed *planning.USD
+		credit    int64
+		invalid   bool
+	}{{nil, 30000, false}, {new(m(25000)), 35000, false}, {new(m(40001)), 0, true}} {
+		p := workplaceExceptionPlan(t, "23")
+		a := &p.HouseholdBenefits.Accounts[0]
+		a.DesignatedRoth.InPlanRollovers = []planning.WorkplaceRothRolloverBasis{{Year: 2023, TaxableBasis: m(60000), NontaxableBasis: m(20000)}}
+		ev := a.Events[0].RothCashPayout
+		ev.RolloverSource = new(planning.WorkplaceRothPayoutSource("separate_rollover_account"))
+		ev.PenaltyException.Amount = m(50000)
+		ev.PenaltyException.EligibleRecaptureAmount = tc.confirmed
+		rows, err := planning.Forecast(t.Context(), p, 1)
+		if tc.invalid {
+			if !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("invalid attribution: %v", err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := rows[1].Benefits.Accounts[0].DesignatedRoth.Payout
+		// $800 recovered basis contains $600 recapturable; at most $400 of it
+		// fits outside the eligible slice. Its $100 of earnings are also exposed.
+		if got.RecaptureAmount.Cents() != 60000 || got.PenaltyExempt.Cents() != tc.credit || got.AdditionalTax.Cents() != (80000-tc.credit)/10 {
+			t.Fatal(tc, got)
+		}
+	}
+}

@@ -113,7 +113,8 @@ func (p *benefitPosition) settleRothPayout(year, month int, payout value, gross,
 	start, end := get(roth, "disabilityDate"), get(roth, "disabilityEndDate")
 	disabled := !nullish(start) && retirement.WorkplaceDisability(date, text(start), optionalText(end))
 	death := p.beneficiary != nil
-	earnings := workplaceRothEarnings(gross, p.rothBasis, available)
+	openingBasis := p.rothBasis
+	earnings := workplaceRothEarnings(gross, openingBasis, available)
 	result.basisReturned = quotedCents(gross - earnings)
 	result.recaptureAmount = p.recoverRolloverBasis(result.basisReturned, text(get(payout, "rolloverSource")) == "separate_rollover_account", year)
 	p.rothBasis = quotedCents(p.rothBasis - result.basisReturned)
@@ -126,10 +127,48 @@ func (p *benefitPosition) settleRothPayout(year, month int, payout value, gross,
 	if mature || disabled || death || p.separatedException(year, month) {
 		result.penaltyExempt = base
 	} else {
-		result.penaltyExempt = min(base, benefitAmount(get(payout, "penaltyException"), "amount"))
+		result.penaltyExempt = p.exceptionCredit(payout, result, openingBasis, available, year, month)
 	}
 	result.additionalTax = quotedCents(.10 * quotedCents(base-result.penaltyExempt))
 	return result
+}
+
+// Only the portion of a distribution actually covered by a gross-based exception
+// can escape the additional tax. Medical expenses instead relieve documented
+// dollars of the additional-tax base (§72(t)(2)(B)).
+func (p *benefitPosition) exceptionCredit(payout value, r workplaceRothPayout, basis, available float64, year, month int) float64 {
+	ex := get(payout, "penaltyException")
+	if nullish(ex) {
+		return 0
+	}
+	claimed := benefitAmount(ex, "amount")
+	if text(get(ex, "code")) == "05" {
+		return min(claimed, quotedCents(r.taxableEarnings+r.recaptureAmount))
+	}
+	eligible := benefitAmount(ex, "eligibleGross")
+	if text(get(ex, "code")) == "10" {
+		eligible = r.paidToIRS
+	}
+	earnings := min(r.taxableEarnings, workplaceRothEarnings(eligible, basis, available))
+	sliceBasis := quotedCents(eligible - earnings)
+	otherBasis := quotedCents(r.basisReturned - sliceBasis)
+	// Basis attributed to recent taxable rollover vintages need not be spread
+	// proportionally. Without an administrator's allocation, only the part
+	// that cannot fit in the other slice is known to be covered.
+	lower := quotedCents(max(0, r.recaptureAmount-otherBasis))
+	upper := min(r.recaptureAmount, sliceBasis)
+	attributed := lower
+	if n := get(ex, "eligibleRecaptureAmount"); !nullish(n) {
+		attributed = number(n)
+		if attributed < lower || attributed > upper {
+			for i, event := range elements(get(p.input, "events")) {
+				if int(benefitAmount(event, "year")) == year && int(benefitAmount(event, "month")) == month {
+					panic(&validation.Error{Path: fmt.Sprintf("householdBenefits.accounts[%d].events[%d].rothCashPayout.penaltyException.eligibleRecaptureAmount", p.accountIndex, i), Message: fmt.Sprintf("the plan’s allocated recent taxable rollover basis must be between $%.2f and $%.2f for this qualifying portion", lower, upper)})
+				}
+			}
+		}
+	}
+	return min(claimed, quotedCents(earnings+attributed))
 }
 
 func optionalText(v value) string {

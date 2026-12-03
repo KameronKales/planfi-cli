@@ -2731,6 +2731,7 @@ type WorkplaceRothException struct {
 	EventID                                      *string                    `json:"eventId,omitempty"`
 	IndexedDollarLimit                           *USD                       `json:"indexedDollarLimit,omitempty"`
 	InterveningRepaymentOrContributionsConfirmed *bool                      `json:"interveningRepaymentOrContributionsConfirmed,omitempty"`
+	EligibleRecaptureAmount                      *USD                       `json:"eligibleRecaptureAmount,omitempty"`
 }
 
 type WorkplaceRothExceptionCode string

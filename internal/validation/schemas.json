@@ -1081,7 +1081,7 @@
 {"kind":"enum","values":["pooled","separate_rollover_account"]},
 {"kind":"enum","values":["separation","age_59_half","hardship","disability","beneficiary","administrator_confirmed_distributable_event"]},
 {"kind":"enum","values":["02","05","10","11","19","20","22","23","qualified_disaster_full_current_year","qualified_long_term_care"]},
-{"kind":"object","fields":[["code",1081],["amount",0],["evidenceDate",943],["eligibleGross",31],["eligibilityConfirmed",205],["vestedBalance",31],["eventId",943],["indexedDollarLimit",31],["interveningRepaymentOrContributionsConfirmed",205]]},
+{"kind":"object","fields":[["code",1081],["amount",0],["evidenceDate",943],["eligibleGross",31],["eligibilityConfirmed",205],["vestedBalance",31],["eventId",943],["indexedDollarLimit",31],["interveningRepaymentOrContributionsConfirmed",205],["eligibleRecaptureAmount",31]]},
 {"kind":"optional","inner":1079},
 {"kind":"optional","inner":1082},
 {"kind":"object","fields":[["amount",0],["planAccess",1080],["rolloverSource",1083],["penaltyException",1084],["directLevyPayment",31]]},

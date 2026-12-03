@@ -52,7 +52,8 @@ func validateWorkplacePayoutException(a, payout map[string]any, path string, pay
 	// Medical expenses and a direct levy have a dollar amount supplied from
 	// the tax return or levy. Do not claim another election's evidence here.
 	if code == "05" || code == "10" {
-		if len(ex) != 2 {
+		_, recapture := ex["eligibleRecaptureAmount"]
+		if len(ex) != 2 && !(code == "10" && len(ex) == 3 && recapture) {
 			return invalid(path, "supply only the code and documented eligible amount for medical expenses or a direct levy")
 		}
 		return nil
