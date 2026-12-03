@@ -158,3 +158,22 @@ func TestMarketplaceMAGIIncludesFullBenefitsAndExemptInterest(t *testing.T) {
 		t.Fatal(a)
 	}
 }
+
+func TestMarketplaceSurvivorOnlyBenefitMAGI(t *testing.T) {
+	p := marketplacePlan(t)
+	p.Earners = []planning.Earner{{Age: 70}, {Age: 70}}
+	p.LifeEvents = []planning.LifeEvent{{Type: "earner_death", EarnerIndex: 0, Year: 0, Parameters: &planning.LifeEventParameters{
+		SSSurvivorElection: &planning.SurvivorElection{EarnerIndex: 1, MonthlyEntitlement: planning.USDFromCents(240000), StartAge: 70},
+	}}}
+	if _, err := planning.Forecast(t.Context(), p, 12); err == nil {
+		t.Fatal("a survivor entitlement alone also requires the Social Security tax election")
+	}
+	p.HouseholdRMD.IncomeTaxFunding.SocialSecurityTax = &planning.SocialSecurityTaxElection{}
+	rows, err := planning.Forecast(t.Context(), p, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := rows[12].MarketplacePremiums.Annual; a.MAGI.Cents() != 9140100 {
+		t.Fatalf("expected $62,600 ordinary + $1 conversion + 12 × $2,400 survivor benefit, got %+v", a)
+	}
+}
