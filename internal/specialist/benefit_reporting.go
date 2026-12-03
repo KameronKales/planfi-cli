@@ -1,6 +1,7 @@
 package specialist
 
 type benefitMonth struct {
+	hsaRooms            []spouseHSARoom
 	stateElected        bool
 	payments            []statePayment
 	accounts            []benefitRow
@@ -40,6 +41,13 @@ func (r benefitMonth) writeForecast(row *object, period []benefitMonth) {
 			entry{"tax", quotedCents(total.tax)}, entry{"penalty", quotedCents(total.penalty)}, entry{"cashChange", quotedCents(total.cashChange)}))
 	}
 	set(row, "benefitAccounts", out)
+	if len(r.hsaRooms) > 0 {
+		rooms := arrayOf()
+		for _, owner := range r.hsaRooms {
+			rooms.items = append(rooms.items, objectOf(entry{"ownerId", owner.owner}, entry{"year", float64(owner.year)}, entry{"limit", float64(owner.limit) / 100}, entry{"contributed", float64(owner.contributed) / 100}, entry{"remaining", float64(owner.limit-owner.contributed) / 100}))
+		}
+		set(row, "hsaContributionRoom", rooms)
+	}
 	// If the household elected to fund its baseline income tax, its total
 	// liability also includes progressive tax on these benefits. The tax
 	// already left cash at payment time.

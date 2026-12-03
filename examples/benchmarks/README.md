@@ -140,6 +140,20 @@ The annual Roth fixture compares $100, $40 and $0 of December conversion princip
 
 GnuCash 5.10 marked synthetic brokerage books at $100, $110 and $121 per share, with no trading after the initial purchase. Each book also held $1,700 in a separate checking account. The native price database revalued 0, 60 and 100 shares. At the first close the three brokerage totals were $10,000, $10,600 and $11,000. The mixed portfolio reached $11,260 at the second close. The calculation uses GnuCash historical quote valuations to check the equivalent PlanFi growth assumptions. With GnuCash’s Python bindings installed, run `python3 gnucash/brokerage-allocation.py` from this directory to reproduce `gnucash/allocation-observed.json`.
 
+### Historical spending in a retirement estimate
+
+Actual Budget 26.12.0 reports $600 and $450 net grocery spending in January and February and $950 closing cash after a $1,000 roof repair. Run `node actual/retirement-spending.cjs` from this directory with the pinned package installed or via `ACTUAL_API`. The source-backed PlanFi household instruction annualizes the selected complete calendar months. The package checks Actual's observed ledger amounts and tests the $6,300 annual assumption separately. [Actual Crossover Point](https://actualbudget.org/docs/reports/#crossover-point)
+
+### Two spouse-owned HSAs
+
+A synthetic couple compares equal and agreed family HSA allocations using the IRS Form 8889 lines 3/6/7 monthly method and Rev. Proc. 2025-19. Their $100,000 cash closes at $91,250 for $8,750 in employee deposits. Two personal catch-ups take cash to $89,250. An employer-funded $1,000 in place of an employee deposit raises ending cash by $1,000. The peer script runs the distributed HSA comparison. PSL Tax-Calculator 6.8.5 separately prices $80,000 of taxable wages and $8,750 of excluded employer contributions against $88,750 of taxable wages at $5,240 and $6,290 of 2026 joint regular tax. HSA eligibility and monthly ceilings are derived independently from IRS rules.
+
+For a dated category target, run `node examples/benchmarks/actual/dated-target.cjs` with the same Actual API. Actual 26.12.0's inclusive June template and PlanFi's exclusive July 1 deadline each require $266.67 in April from a $200 opening roof balance. Both leave $175 available after rent. After assigning $175, both require $312.50 in May. The independent PlanFi conformance cases additionally cover exact cents, shorter deadlines and an already funded envelope.
+
+### In-kind brokerage deliveries
+
+The GnuCash 5.10 ledger moves shares between two securities accounts by posting paired balances at the original allocated basis. GnuCash independently verifies balanced transactions and values each remaining position at the common market quote. `gnucash/lot-transfer.py` reproduces `gnucash/lot-transfer-observed.json` with the native Python bindings. In the fractional case, 1.111111 of 3.333333 shares carry $33.67 of the original $101.01 basis, leaving $67.34. Both accounts retain their cash and the household recognizes zero gain on the move. This is an accounting comparison with specified U.S. basis allocation, rather than an independent tax engine deciding the basis.
+
 ### Inherited taxable stock
 
 The public comparison uses identical dates, proceeds and documented basis. Ten shares acquired February 1 and sold March 1 for $1,100 with $1,000 basis have $100 gain. IRC 1223(9) makes eligible inherited property long-term. Ordinary purchased shares use the observed trade dates. PSL Tax-Calculator 6.8.5 prices the resulting $100 long- and short-term gain at $15 and $22 with $100,000 single ordinary taxable income. Tax-Calculator prices the characters determined using IRS guidance. [IRS Publication 550](https://www.irs.gov/publications/p550) · [IRS Publication 551](https://www.irs.gov/publications/p551)

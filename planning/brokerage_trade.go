@@ -72,6 +72,7 @@ type BrokerageExecution struct {
 // Brokerage activity snapshots share the existing account/valuation transaction and backup
 // format. Ordinary observations retain their original account JSON document.
 type storedBrokerageSnapshot struct {
+	Transfer  *BrokerageLotMovement     `json:"transfer,omitempty"`
 	Account   *InvestmentAccount        `json:"account"`
 	Execution *BrokerageExecution       `json:"execution,omitempty"`
 	Dividend  *BrokerageDividendReceipt `json:"dividend,omitempty"`
@@ -138,6 +139,10 @@ type trackedPositions struct {
 }
 
 func brokeragePositions(a InvestmentAccount, allowStatementLines bool) (trackedPositions, error) {
+	return inspectBrokeragePositions(a, allowStatementLines, true)
+}
+
+func inspectBrokeragePositions(a InvestmentAccount, allowStatementLines, requireCash bool) (trackedPositions, error) {
 	pos := trackedPositions{cash: -1, lots: map[string]int{}}
 	for i, h := range a.Holdings {
 		switch {
@@ -157,7 +162,7 @@ func brokeragePositions(a InvestmentAccount, allowStatementLines bool) (trackedP
 			return pos, errors.New("itemize settled cash and each US equity purchase lot; statement-only holdings cannot be traded")
 		}
 	}
-	if pos.cash < 0 {
+	if pos.cash < 0 && requireCash {
 		if allowStatementLines {
 			return pos, errors.New("identify a settled USD cash line without a symbol; omit its basis or use its observed cash value")
 		}
@@ -170,15 +175,21 @@ func matchTradePositions(current InvestmentAccount, prior InvestmentAccountDetai
 	if current.Kind != "brokerage" {
 		return errors.New("select a taxable brokerage")
 	}
-	a, err := brokeragePositions(current, prior.Interest != nil)
+	a, err := inspectBrokeragePositions(current, prior.Interest != nil || prior.Transfer != nil, prior.Transfer == nil)
 	if err != nil {
 		return err
 	}
-	b, err := brokeragePositions(prior.Account, prior.Interest != nil)
+	b, err := inspectBrokeragePositions(prior.Account, prior.Interest != nil || prior.Transfer != nil, prior.Transfer == nil)
 	if err != nil {
 		return err
 	}
-	if matchCash && current.Holdings[a.cash].Value != prior.Account.Holdings[b.cash].Value {
+	cashValue := func(account InvestmentAccount, index int) USD {
+		if index < 0 {
+			return USD{}
+		}
+		return account.Holdings[index].Value
+	}
+	if matchCash && cashValue(current, a.cash) != cashValue(prior.Account, b.cash) {
 		return errors.New("statement cash differs from the executed balance")
 	}
 	if len(a.lots) != len(b.lots) {
@@ -309,7 +320,7 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 }
 
 func (d InvestmentAccountDetail) isBrokerageActivity() bool {
-	return d.Execution != nil || d.Dividend != nil || d.Split != nil || d.Interest != nil
+	return d.Execution != nil || d.Dividend != nil || d.Split != nil || d.Interest != nil || d.Transfer != nil
 }
 
 // PostBrokerageTrade records an executed fill atomically. Identical IDs and
@@ -367,6 +378,8 @@ func (h *Household) postBrokerageActivity(ctx context.Context, account string, r
 				if p.interest != nil && d.Interest.Interest == *p.interest {
 					return d, nil
 				}
+			case d.Transfer != nil && d.Transfer.Transfer.ID == id:
+				return d, contractjson.At(field, contractjson.At("id", errors.New("this brokerage ID identifies an in-kind lot transfer")))
 			case d.Split != nil && d.Split.Split.ID == id:
 				if p.split != nil && d.Split.Split == *p.split {
 					return d, nil

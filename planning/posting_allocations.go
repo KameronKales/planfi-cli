@@ -145,6 +145,24 @@ func (h *Household) AttributeBankPosting(ctx context.Context, q AttributeBankPos
 	})
 }
 
+// spendingParts returns expense attribution shared by category reports and historical estimates.
+func spendingParts(post AttributedBankPosting) []PostingAllocation {
+	switch post.Kind {
+	case "loan-payment":
+		if interest := post.LoanPayment.Interest; interest.Cents() > 0 {
+			return []PostingAllocation{{Category: "interest", Amount: interest}}
+		}
+	case "purchase":
+		if len(post.Allocations) == 0 {
+			return []PostingAllocation{{Amount: USDFromCents(-post.Amount.Cents())}}
+		}
+		return post.Allocations
+	case "refund":
+		return post.Allocations
+	}
+	return nil
+}
+
 // CategorySpending reports posted bank activity only. A category's net is
 // purchases less refunds. An empty category identifies uncategorized debits.
 func (h *Household) CategorySpending(ctx context.Context, q CategorySpendingRequest) (CategorySpendingReport, error) {
@@ -164,17 +182,7 @@ func (h *Household) CategorySpending(ctx context.Context, q CategorySpendingRequ
 			}
 			post := attributedPosting(p, b)
 			out.Postings = append(out.Postings, post)
-			parts := post.Allocations
-			if post.LoanPayment != nil {
-				parts = nil
-				if interest := post.LoanPayment.Interest; interest.Cents() > 0 {
-					parts = []PostingAllocation{{Category: "interest", Amount: interest}}
-				}
-			}
-			if post.Kind == "purchase" && len(parts) == 0 {
-				parts = []PostingAllocation{{Amount: USDFromCents(-b.Cents)}}
-			}
-			for _, line := range parts {
+			for _, line := range spendingParts(post) {
 				t := totals[line.Category]
 				t.Category = line.Category
 				if post.Kind == "purchase" || post.Kind == "loan-payment" {

@@ -1,0 +1,47 @@
+{
+  "whole": {
+    "from": {
+      "quantity": "6",
+      "basis": "180.00",
+      "marketValue": "300.00"
+    },
+    "to": {
+      "quantity": "4",
+      "basis": "120.00",
+      "marketValue": "200.00"
+    },
+    "cash": "0.00",
+    "totalMarketValue": "500.00",
+    "realizedGains": "0.00"
+  },
+  "fractional": {
+    "from": {
+      "quantity": "2.222222",
+      "basis": "67.34",
+      "marketValue": "133.33"
+    },
+    "to": {
+      "quantity": "1.111111",
+      "basis": "33.67",
+      "marketValue": "66.67"
+    },
+    "cash": "0.00",
+    "totalMarketValue": "200.00",
+    "realizedGains": "0.00"
+  },
+  "residual": {
+    "from": {
+      "quantity": "2",
+      "basis": "66.67",
+      "marketValue": "100.00"
+    },
+    "to": {
+      "quantity": "1",
+      "basis": "33.33",
+      "marketValue": "50.00"
+    },
+    "cash": "0.00",
+    "totalMarketValue": "150.00",
+    "realizedGains": "0.00"
+  }
+}

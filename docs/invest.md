@@ -509,6 +509,15 @@ In Go, `planning.Forecast` accepts `Plan.HouseholdBenefits`. Each `MonthBalance.
 
 Enter each account’s stable ID, owner ID, birth date, opening balance and assumed annual return. For a 401(k), also supply the sponsor and current or former employment. On a current plan, enter an optional `retirementDate` to end the still-working exception in the retirement year and update contribution and distribution eligibility at separation. Without a date, the projection keeps its current-employment assumption throughout. For an HSA, certify the character of each withdrawal. Use either named HSA accounts or the earlier aggregate `hsaRetirement` election for the scenario. The earlier election projects an HSA amount to retirement and transfers it into portfolio wealth at that transition. Named accounts track the statement balance from month zero. Provide coverage and eligible months for contributions. Amounts settle at month end, following growth. Qualified reimbursements return cash for already-paid eligible expenses. Employee contributions transfer available household cash, and employer deposits increase assets. Enter ordinary income and payroll cash after any applicable contribution exclusions or deductions. An unfunded elected contribution or a withdrawal above the account balance returns an error. The [tax source notes](data-sources.md) describe the supported elections, 2026 statutory limits and exclusions.
 
+#### Share a family HSA allowance with a spouse
+
+For a married couple with separate HSAs in 2026, add `householdBenefits.spousalHsaAllocation`. Identify the spouses in the order you intend for allocation. For each, enter every month's actual first-day eligibility as contiguous periods of `self`, `family`, `medicare` or `ineligible`. If both are eligible and either has family HDHP coverage, they share the $8,750 annual family limit prorated for those months. The default assigns half to each. To agree on another split, enter the first spouse's dollar share of that joint portion in `firstSpouseFamilyShare`. Other individually eligible months add the person's applicable self ($4,400 annual) or family limit. Each person who reaches age 55 by the end of 2026 adds up to $1,000 to their own HSA allowance, prorated over their eligible months. Medicare months earn zero allowance. For an established HSA, a later deposit in the same year may still fill room earned before Medicare enrollment. The forecast carries fractional cents through the month and allocation calculations before rounding each final owner ceiling down to cents.
+
+From $100,000 of cash, $4,375 per spouse or an agreed $6,000/$2,750 leaves $91,250 after deposits. Two age-55 owners can each deposit $5,375, leaving $89,250. A $1,000 employer deposit toward either person's allowance raises ending cash by $1,000 if it replaces a $1,000 employee contribution. Include employee and employer deposits through dated HSA events across all of each spouse's HSAs. Enter income and pay after any payroll tax exclusion, before these modeled cash transfers. A second payroll election for the same owner's HSA would duplicate that funding.
+
+Run `planfi --json ops forecast examples/spousal-hsa.json` or compare the cases with `python3 examples/run-spousal-hsa.py ./planfi examples/spousal-hsa.json`. Read `benefits.hsaContributionRoom` for each spouse's annual limit, contributions through the row and remaining room. This regular monthly method uses the submitted 2026 coverage and contributions, including changes later than a short forecast. The last-month rule, its testing period, Archer MSA contributions and qualified IRA-to-HSA funding distributions require their separate tax treatment. [IRS Publication 969](https://www.irs.gov/publications/p969) · [Form 8889 lines 3, 6 and 7](https://www.irs.gov/instructions/i8889) · [2026 HSA limits, Rev. Proc. 2025-19](https://www.irs.gov/pub/irs-drop/rp-25-19.pdf)
+
+
 With a saved scenario, select individual accounts using `ops forecast-with-accounts` or `invest accounts forecast`. Match the ID, owner and kind. For a workplace plan, match its employer as well. Select a known December 31 balance immediately preceding the first calendar year. Include an optional `expectedRevisions` map to require the reviewed statements. A stale revision identifies which account to review. The projection returns the actual revisions and paths without changing saved assumptions.
 
 ```json
@@ -774,3 +783,27 @@ This setting gives settled USD cash its own effective annual return, net of fees
 Under `rows`, `brokerageCash` is already included in net worth and available inside the taxable portfolio. `cash` still shows the scenario’s own or linked Budget cash. The forecast invests net additions and uses settled cash for net portfolio outflows before selling invested assets. Holdings drift between dates. Set the cash return explicitly and use the account’s same-close statement when linking checking. To capture the calculation, pass the same policy and the preview’s `sourceVersion` as `expectedSourceVersion` to `ops saved-forecast-receipt`.
 
 At 0% brokerage cash and 10% equity growth, $4,000 cash plus $6,000 equity reaches $10,600 in one year and $11,260 in two. A separate $1,700 checking balance brings the first year's household total to $12,300. Run `python3 examples/brokerage-cash-allocation.py ./planfi` to compare an all-cash, mixed, all-stock and balance-only account. For a standalone plan the equivalent `stocks.settledCash` object sets `openingBalance` and `annualReturn`. That opening amount is part of `stocks.initialValue`.
+
+## Move shares between your taxable brokerages
+
+Use `planfi invest accounts transfer REQUEST.json` or `planfi --json ops transfer-brokerage-lot REQUEST.json` when a broker delivers actual shares to another custodian for the same beneficial owners. Enter the two latest account revisions, a stable movement ID and the specific lot leaving the first broker.
+
+```json
+{
+  "id": "move-four",
+  "date": "2026-03-02",
+  "fromAccount": "cedar",
+  "toAccount": "alder",
+  "fromRevision": 1,
+  "toRevision": 1,
+  "lotId": "original",
+  "shares": 4,
+  "price": {"currency": "USD", "amount": "50.00"}
+}
+```
+
+Ten shares originally bought for $300 and worth $500 now become six shares at Cedar with $180 basis and four at Alder with $120 original basis. Both accounts retain the original acquisition date. The receipt’s `movement.destinationLotId` identifies the new lot at Alder, even if Alder already uses the source lot’s identifier. The accounts move together and an identical retry returns both original revisions. The household receives no cash or realized gain. Selling all four for $220 later recognizes a $100 gain, subject to the original holding period.
+
+Provide a known, fully itemized source and destination or an observed empty destination. The transfer-date price marks the source lot, while unrelated securities keep their carrying values. Up to six decimal places of shares are supported. Allocate basis to the nearest cent, leaving residual basis and market value at the source. An unchanged unit price on a later transfer preserves previously apportioned cents. The example assumes the actual delivery of shares, without cash in lieu, fees, gifts, retirement rollovers or ownership changes.
+
+After reconciling both custodians’ closing statements, `ops portfolio-performance` shows one `in-kind` flow for the transfer value. For the $200 move, the accounts record −$200 and +$200, and the household records $0 external flow. `ops investment-valuations` preserves each account’s earlier observations. Run `python3 examples/brokerage-lot-transfer.py ./planfi` for the complete transfer, observed closes and subsequent sale. [Portfolio Performance securities transfer](https://help.portfolio-performance.info/en/reference/transaction/transfer/) · [Broker transfer statements](https://www.law.cornell.edu/cfr/text/26/1.6045A-1)

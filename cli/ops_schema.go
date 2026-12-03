@@ -62,8 +62,10 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.RecordLoanPaymentRequest, planning.AttributedBankPosting]("record-loan-payment", "Apply reviewed principal and interest to an existing bank debit.", "write"),
 	operation[planning.LoanRegisterRequest, planning.LoanRegisterReport]("loan-register", "Inspect dated payments, outstanding principal and cash less this loan.", "read"),
 	operation[planning.AttributeBankPostingRequest, planning.AttributedBankPosting]("attribute-bank-posting", "Replace category allocations for an observed purchase or refund at its current revision.", "write"),
+	operation[planning.EnvelopeTargetRequest, planning.EnvelopeTargetQuote]("quote-envelope-target", "Quote monthly assignments from available cash to a category before a dated target.", "read"),
 	operation[planning.EnvelopeRequest, planning.EnvelopeReport]("category-envelopes", "Read household cash, unassigned cash and category balances as of a date.", "read"),
 	operation[planning.CategoryMove, planning.EnvelopeReport]("move-category-funds", "Assign available cash, release it or move it between categories without a bank posting.", "write"),
+	operation[planning.RetirementSpendingBaselineRequest, planning.RetirementSpendingBaselineResult]("retirement-spending-baseline", "Estimate annual retirement spending from named categories and reconciled bank accounts across complete months.", "read"),
 	operation[planning.CategorySpendingRequest, planning.CategorySpendingReport]("category-spending", "Reconcile posted purchases, refunds and net spending by category for one month.", "read"),
 	operation[struct{}, []planning.BankTransfer]("bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
 	operation[planning.BankStatementRequest, planning.BankStatementResult]("import-bank-statement", "Apply a reviewed USD bank or credit-card statement in OFX/QFX or mapped CSV and explicitly confirmed corrections atomically.", "write"),
@@ -73,6 +75,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.PostBrokerageInterestRequest, planning.InvestmentAccountDetail]("post-brokerage-interest", "Credit an actual positive USD bank-sweep interest payment to a taxable brokerage.", "write"),
 	operation[planning.PostBrokerageSplitRequest, planning.InvestmentAccountDetail]("post-brokerage-split", "Apply a same-security split to all open lots in a taxable brokerage.", "write"),
 	operation[planning.PostBrokerageDividendRequest, planning.InvestmentAccountDetail]("post-brokerage-dividend", "Post a USD dividend and optional linked same-day reinvestment.", "write"),
+	operation[planning.BrokerageLotTransferRequest, planning.BrokerageLotTransferResult]("transfer-brokerage-lot", "Move a specific tracked equity lot in kind between the same owners’ taxable brokerages, preserving acquisition date and basis.", "write"),
 	operation[planning.PostBrokerageTradeRequest, planning.InvestmentAccountDetail]("post-brokerage-trade", "Post a settled US equity purchase or specific-lot sale. A new sale receipt includes the acquisition date and holding term.", "write"),
 	operation[planning.InvestmentFlow, planning.InvestmentFlow]("save-investment-flow", "Record one actual deposit, withdrawal or owned-account transfer by stable ID.", "write"),
 	operation[planning.PortfolioPerformanceRequest, planning.PortfolioPerformanceResult]("portfolio-performance", "Measure gain, cumulative time-weighted and annualized personal returns from statements and flows.", "read"),
@@ -305,7 +308,7 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return brokerageShareSchema()
 	case (owner == reflect.TypeFor[planning.DatedCash]() || owner == reflect.TypeFor[planning.CashTransfer]() || owner == reflect.TypeFor[planning.BrokerageDividend]() || owner == reflect.TypeFor[planning.BrokerageInterest]()) && key == "date":
 		return schema{"type": "string", "format": "date"}
-	case key == "months":
+	case key == "months" && t.Kind() == reflect.Int:
 		return monthsSchema
 	case key == "revision" && owner == reflect.TypeFor[planning.BudgetCashRequest]():
 		return schema{"type": "integer", "minimum": 0}
