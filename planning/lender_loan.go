@@ -1,0 +1,291 @@
+package planning
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/internal/budget"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+)
+
+// LenderLoan opens a lender principal balance before postings on Date.
+type LenderLoan struct {
+	ID        string `json:"id"`
+	Date      string `json:"date"`
+	Principal USD    `json:"principal"`
+	Revision  string `json:"revision,omitempty"`
+}
+type LoanPaymentSplit struct {
+	LoanID    string `json:"loanId"`
+	Principal USD    `json:"principal"`
+	Interest  USD    `json:"interest"`
+}
+type RecordLoanPaymentRequest struct {
+	LoanID      string `json:"loanId"`
+	Principal   USD    `json:"principal"`
+	Interest    USD    `json:"interest"`
+	Destination string `json:"destination"`
+	FITID       string `json:"fitId"`
+	Revision    string `json:"revision"`
+}
+type LoanRegisterRequest struct {
+	LoanID string `json:"loanId"`
+	Date   string `json:"date"`
+}
+type LoanRegisterReport struct {
+	Loan               LenderLoan              `json:"loan"`
+	Date               string                  `json:"date"`
+	Payments           []AttributedBankPosting `json:"payments"`
+	CashOutlay         USD                     `json:"cashOutlay"`
+	PrincipalReduction USD                     `json:"principalReduction"`
+	InterestExpense    USD                     `json:"interestExpense"`
+	RemainingDebt      USD                     `json:"remainingDebt"`
+	HouseholdCash      Balance                 `json:"householdCash"`
+	// NetAssets covers household Budget cash less this loan only.
+	NetAssets Balance `json:"netAssets"`
+}
+
+func (s LoanPaymentSplit) payment(cents int64) (*budget.LoanPayment, error) {
+	principal, interest := s.Principal.Cents(), s.Interest.Cents()
+	if cents >= 0 || principal < 0 || interest < 0 || principal > -cents || interest != -cents-principal {
+		return nil, contractjson.Invalid(errors.New("principal and interest must be nonnegative and add up to the full bank debit"))
+	}
+	return &budget.LoanPayment{LoanID: s.LoanID, Principal: principal, Interest: interest}, nil
+}
+func presentLoanPayment(p *budget.LoanPayment) *LoanPaymentSplit {
+	if p == nil {
+		return nil
+	}
+	return &LoanPaymentSplit{LoanID: p.LoanID, Principal: USDFromCents(p.Principal), Interest: USDFromCents(p.Interest)}
+}
+func findLenderLoan(p budget.Plan, id string) (budget.LenderLoan, error) {
+	for _, l := range p.LenderLoans {
+		if l.ID == id {
+			return l, nil
+		}
+	}
+	return budget.LenderLoan{}, fmt.Errorf("lender loan %q: %w", id, household.ErrNotFound)
+}
+func validateLoanRegister(p budget.Plan, l budget.LenderLoan) error {
+	remaining := l.Principal
+	for _, b := range p.BankPostings {
+		if b.Deleted || b.LoanPayment == nil || b.LoanPayment.LoanID != l.ID {
+			continue
+		}
+		if b.Date < l.Date || b.LoanPayment.Principal > remaining {
+			return contractjson.Invalid(fmt.Errorf("loan %q payments must be on or after opening and cannot exceed opening principal", l.ID))
+		}
+		remaining -= b.LoanPayment.Principal
+	}
+	return nil
+}
+
+func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoan, error) {
+	if !budget.ValidEnvelopeID(q.ID) || !validBankDate(q.Date) || q.Principal.Cents() <= 0 {
+		return LenderLoan{}, contractjson.Invalid(errors.New("supply a lowercase loan ID, opening date and positive principal"))
+	}
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (LenderLoan, error) {
+		p, err := budget.Records(ctx, tx)
+		if err != nil {
+			return LenderLoan{}, err
+		}
+		l := budget.LenderLoan{ID: q.ID, Date: q.Date, Principal: q.Principal.Cents(), Revision: q.Revision}
+		old, err := findLenderLoan(p, l.ID)
+		if err == nil && old.Date == l.Date && old.Principal == l.Principal {
+			q.Revision = old.Revision
+			return q, nil
+		}
+		if err := validateLoanRegister(p, l); err != nil {
+			return LenderLoan{}, err
+		}
+		q.Revision, err = budget.SaveLenderLoan(ctx, tx, l)
+		return q, err
+	})
+}
+
+// RecordLoanPayment attaches the reviewed split to the existing bank row. On
+// retry the identical attribution is returned even if the first response was lost.
+func (h *Household) RecordLoanPayment(ctx context.Context, q RecordLoanPaymentRequest) (AttributedBankPosting, error) {
+	var empty AttributedBankPosting
+	if q.Revision == "" {
+		return empty, contractjson.At("revision", errors.New("supply the reviewed bank posting revision"))
+	}
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (AttributedBankPosting, error) {
+		p, err := budget.Records(ctx, tx)
+		if err != nil {
+			return empty, err
+		}
+		l, err := findLenderLoan(p, q.LoanID)
+		if err != nil {
+			return empty, err
+		}
+		for i, b := range p.BankPostings {
+			id := b.FITID
+			if b.LastCorrectionID != "" {
+				id = b.LastCorrectionID
+			}
+			if b.Deleted || b.Destination != q.Destination || id != q.FITID {
+				continue
+			}
+			if b.TransferID != "" || b.CreditCard {
+				return empty, contractjson.Invalid(errors.New("choose a deposit-account loan debit"))
+			}
+			split, err := (LoanPaymentSplit{LoanID: q.LoanID, Principal: q.Principal, Interest: q.Interest}).payment(b.Cents)
+			if err != nil {
+				return empty, err
+			}
+			if b.LoanPayment != nil && *b.LoanPayment == *split {
+				return attributedPosting(p, b), nil
+			}
+			if b.Revision != q.Revision {
+				return empty, ErrRevisionConflict
+			}
+			b.LoanPayment = split
+			p.BankPostings[i] = b
+			if err := validateLoanRegister(p, l); err != nil {
+				return empty, err
+			}
+			b.Revision, err = budget.SavePostingAllocations(ctx, tx, b, q.Revision)
+			if err != nil {
+				return empty, err
+			}
+			return attributedPosting(p, b), nil
+		}
+		return empty, fmt.Errorf("active bank posting %q in %q: %w", q.FITID, q.Destination, household.ErrNotFound)
+	})
+}
+func (h *Household) LoanRegister(ctx context.Context, q LoanRegisterRequest) (LoanRegisterReport, error) {
+	return transaction(ctx, h.db.View, func(tx household.Reader) (LoanRegisterReport, error) {
+		p, err := budget.Records(ctx, tx)
+		if err != nil {
+			return LoanRegisterReport{}, err
+		}
+		return lenderReport(ctx, p, q)
+	})
+}
+func lenderReport(ctx context.Context, p budget.Plan, q LoanRegisterRequest) (LoanRegisterReport, error) {
+	r := LoanRegisterReport{Date: q.Date, Payments: []AttributedBankPosting{}}
+	l, err := findLenderLoan(p, q.LoanID)
+	if err != nil {
+		return r, err
+	}
+	if !validBankDate(q.Date) || q.Date < l.Date {
+		return r, contractjson.At("date", errors.New("supply a date on or after the opening principal"))
+	}
+	r.Loan = LenderLoan{ID: l.ID, Date: l.Date, Principal: USDFromCents(l.Principal), Revision: l.Revision}
+	for _, b := range p.BankPostings {
+		if b.Deleted || b.Date > q.Date || b.LoanPayment == nil || b.LoanPayment.LoanID != l.ID {
+			continue
+		}
+		post := attributedPosting(p, b)
+		r.Payments = append(r.Payments, post)
+		r.PrincipalReduction, err = addMoney(r.PrincipalReduction, post.LoanPayment.Principal)
+		if err != nil {
+			return r, err
+		}
+		r.InterestExpense, err = addMoney(r.InterestExpense, post.LoanPayment.Interest)
+		if err != nil {
+			return r, err
+		}
+	}
+	sort.Slice(r.Payments, func(i, j int) bool {
+		a, b := r.Payments[i], r.Payments[j]
+		if a.Date != b.Date {
+			return a.Date < b.Date
+		}
+		if a.Destination != b.Destination {
+			return a.Destination < b.Destination
+		}
+		return a.FITID < b.FITID
+	})
+	r.RemainingDebt, err = moneyDifference(r.Loan.Principal, r.PrincipalReduction)
+	if err != nil {
+		return r, err
+	}
+	r.CashOutlay, err = addMoney(r.PrincipalReduction, r.InterestExpense)
+	if err != nil {
+		return r, err
+	}
+	month := q.Date[:7]
+	calendar, err := calendarFor(ctx, p, month, month, USD{})
+	if err != nil {
+		return r, err
+	}
+	for _, d := range calendar.Days {
+		if d.Date == q.Date {
+			r.HouseholdCash = d.Closing
+			break
+		}
+	}
+	if cash, ok := r.HouseholdCash.Value(); ok {
+		net, err := moneyDifference(cash, r.RemainingDebt)
+		if err != nil {
+			return r, err
+		}
+		r.NetAssets = KnownBalance(net)
+	}
+	return r, nil
+}
+
+func applyLoanLiabilities(ctx context.Context, tx household.Reader, plan *Plan, selections []LoanRegisterRequest, sources []InventoryForecastSource) ([]InventoryForecastSource, error) {
+	p, err := budget.Records(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	for i, q := range selections {
+		r, err := lenderReport(ctx, p, q)
+		if err != nil {
+			return nil, atItem("loanLiabilities", i, err)
+		}
+		if plan.BudgetExpenseSchedule != nil {
+			for _, b := range p.BankPostings {
+				if b.Deleted || b.Date > q.Date || b.LoanPayment == nil || b.LoanPayment.LoanID != q.LoanID || b.Schedule == "" {
+					continue
+				}
+				for _, bill := range plan.BudgetExpenseSchedule.Bills {
+					if bill.EntryID == b.Schedule {
+						return nil, atItem("loanLiabilities", i, fmt.Errorf("loan installment %q is already included in the modeled debt; remove its separate Budget expense election", b.Schedule))
+					}
+				}
+			}
+		}
+		target := ""
+		for j, d := range plan.Debts {
+			if d.Name == q.LoanID {
+				if target != "" {
+					return nil, atItem("loanLiabilities", i, errors.New("multiple modeled debts share the loan ID"))
+				}
+				target = fmt.Sprintf("/debts/%d/balance", j)
+				plan.Debts[j].Balance = r.RemainingDebt
+			}
+		}
+		if target == "" {
+			return nil, atItem("loanLiabilities", i, errors.New("create one modeled debt named with the loan ID and supply its rate and payment"))
+		}
+		for _, s := range sources {
+			if s.Target == target || s.AsOf != q.Date {
+				return nil, atItem("loanLiabilities", i, errors.New("select each modeled debt once and all source balances at the same close"))
+			}
+		}
+		raw, err := json.Marshal(r)
+		if err != nil {
+			return nil, err
+		}
+		sources = append(sources, InventoryForecastSource{Kind: "lender-loan", ReconciliationRevision: fmt.Sprintf("sha256:%x", sha256.Sum256(raw)), AccountID: q.LoanID, AsOf: q.Date, Amount: r.RemainingDebt, Target: target})
+	}
+	return sources, nil
+}
+
+func (s *LoanPaymentSplit) UnmarshalJSON(raw []byte) error {
+	type wire LoanPaymentSplit
+	return contractjson.Object(raw, (*wire)(s))
+}
+func (q *LoanRegisterRequest) UnmarshalJSON(raw []byte) error {
+	type wire LoanRegisterRequest
+	return contractjson.Object(raw, (*wire)(q))
+}

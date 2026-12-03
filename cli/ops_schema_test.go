@@ -148,6 +148,10 @@ func TestOperationContracts(t *testing.T) {
 	bankRows := spending["postings"].([]any)
 	posted := bankRows[1].(object)
 	run("attribute-bank-posting", object{"destination": posted["destination"], "fitId": posted["fitId"], "revision": posted["revision"], "allocations": []object{{"category": "groceries", "amount": object{"currency": "USD", "amount": "75.50"}}}})
+	run("save-lender-loan", object{"id": "term-loan", "date": "2024-01-01", "principal": usd})
+	updated := run("category-spending", object{"month": "2024-01"}).(object)["postings"].([]any)[1].(object)
+	run("record-loan-payment", object{"fitId": updated["fitId"], "destination": updated["destination"], "revision": updated["revision"], "loanId": "term-loan", "principal": object{"currency": "USD", "amount": "70.00"}, "interest": object{"currency": "USD", "amount": "5.50"}})
+	run("loan-register", object{"loanId": "term-loan", "date": "2024-01-31"})
 	run("bank-transfers", object{})
 	reconcile := object{"destination": "checking", "date": "2024-01-31", "opening": object{"date": "2024-01-01", "amount": object{"currency": "USD", "amount": "1000.00"}}}
 	run("preview-bank-reconciliation", reconcile)

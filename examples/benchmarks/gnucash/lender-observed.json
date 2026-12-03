@@ -1,0 +1,16 @@
+[
+  {
+    "principal": 100,
+    "householdCash": "1890.00",
+    "remainingDebt": "900.00",
+    "interestExpense": "10.00",
+    "netAssets": "990.00"
+  },
+  {
+    "principal": 150,
+    "householdCash": "1840.00",
+    "remainingDebt": "850.00",
+    "interestExpense": "10.00",
+    "netAssets": "990.00"
+  }
+]

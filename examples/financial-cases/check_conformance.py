@@ -64,8 +64,12 @@ def check(binary, work, group, case):
         if isinstance(parent, dict) and key not in parent:
             raise ValueError(f"Unknown fixture input {pointer}")
         parent[key] = new
+    previous = None
     for step in group.get("setup", []):
-        run_request(binary, work, ["ops", step["operation"]], step["input"])
+        step_request = copy.deepcopy(step["input"])
+        for field, pointer in step.get("fromPrevious", {}).items():
+            step_request[field] = lookup(previous, keys(pointer))
+        previous = run_request(binary, work, ["ops", step["operation"]], step_request)
     result = run_request(binary, work, group["command"], request)
     if not case["expected"]:
         raise ValueError("A supported case requires at least one expected result")

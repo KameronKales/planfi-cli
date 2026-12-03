@@ -12,6 +12,7 @@ import (
 )
 
 type BankStatementRequest struct {
+	LoanCorrections map[string]LoanPaymentSplit `json:"loanCorrections,omitempty"`
 	// RuleSetRevision pins the rule snapshot returned by preview; omit to use the latest rules.
 	RuleSetRevision string `json:"ruleSetRevision,omitempty"`
 	// ConfirmCorrections maps each correction FITID to its exact preview token.
@@ -172,7 +173,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			if err != nil {
 				return report, nil, fmt.Errorf("FITID %q: %w", r.id, err)
 			}
-			if selectedTransfer || r.kind == "XFER" || r.kind == "PAYMENT" || (p.Cents > 0 && selectedSchedule && q.Matches[r.id] != "separate") {
+			if selectedTransfer || r.kind == "XFER" || statement.creditCard && r.kind == "PAYMENT" || (p.Cents > 0 && selectedSchedule && q.Matches[r.id] != "separate") {
 				return report, nil, fmt.Errorf("FITID %q: select a spending allocation or transfer/income match", r.id)
 			}
 			row.Allocations = allocations
@@ -209,7 +210,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			same := old.Date == p.Date && old.Cents == p.Cents && old.Name == p.Name && (old.BankKind == p.BankKind || old.BankKind == "" && r.kind != "XFER")
 			// A confirmed correction can promote one previously unmatched ordinary
 			// posting. The same bank record and its audit history are retained.
-			if same && selectedTransfer && old.TransferID == "" && old.Schedule == "" && (len(old.Allocations) == 0 || old.MerchantRuleID != "") && !selectedSchedule {
+			if same && selectedTransfer && old.LoanPayment == nil && old.TransferID == "" && old.Schedule == "" && (len(old.Allocations) == 0 || old.MerchantRuleID != "") && !selectedSchedule {
 				p.Revision = old.Revision
 				row.Reclassified = true
 			} else {
@@ -238,7 +239,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		if !selectedTransfer {
 			row.TransferCandidates = pendingBankTransfers(transfers, p)
 		}
-		if selectedTransfer || r.kind == "XFER" || r.kind == "PAYMENT" {
+		if selectedTransfer || r.kind == "XFER" || statement.creditCard && r.kind == "PAYMENT" {
 			row.Reason = reviewTransferLeg(selection, selectedSchedule, p, transfers[selection.ID])
 			if card, known := accountKinds[selection.Counterparty]; known && row.Reason == "" && ((p.CreditCard || card) != selection.CardPayment || p.CreditCard && card) {
 				row.Reason = "a card payment must link one deposit account and one credit card"
@@ -287,6 +288,23 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		if !seen[id] {
 			return report, nil, fmt.Errorf("allocations reference unknown FITID %q", id)
 
+		}
+	}
+	for id := range q.LoanCorrections {
+		if !correctionRows[id] {
+			return report, nil, errors.New("loanCorrections references an unknown correction FITID")
+		}
+	}
+	if report.Ready && len(changed) > 0 {
+		for i, p := range plan.BankPostings {
+			if active, ok := known[p.FITID]; ok && active.Key == p.Key {
+				plan.BankPostings[i] = active
+			}
+		}
+		for _, loan := range plan.LenderLoans {
+			if err := validateLoanRegister(plan, loan); err != nil {
+				return report, nil, err
+			}
 		}
 	}
 	for id := range q.ConfirmCorrections {

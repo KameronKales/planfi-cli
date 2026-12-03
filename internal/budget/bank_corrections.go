@@ -8,6 +8,7 @@ import (
 // BankCorrection captures the bank evidence and the prior ordinary posting.
 // The original FITID anchors reconciliation receipts across successive changes.
 type BankCorrection struct {
+	BeforeLoanPayment, LoanPayment     *LoanPayment `json:",omitempty"`
 	Bank, Account, Destination         string
 	ID, Target, Original, Action       string
 	Date, Name, Kind                   string
