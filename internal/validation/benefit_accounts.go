@@ -11,6 +11,10 @@ func validateBenefitAccounts(cfg, plan map[string]any, path string) error {
 	if err := validateWorkplaceStateTax(cfg, plan, path); err != nil {
 		return err
 	}
+	spousalCoverage, err := validateSpousalHSA(cfg, path)
+	if err != nil {
+		return err
+	}
 	year := cfg["firstCalendarYear"].(float64)
 	iras, _ := plan["householdRmd"].(map[string]any)
 	if iras == nil && cfg["ordinaryMarginalRate"] == nil {
@@ -59,6 +63,11 @@ func validateBenefitAccounts(cfg, plan map[string]any, path string) error {
 		births[owner] = a["birthDate"].(string)
 		exclude := []string{"hsaCoverage", "eligibleMonths"}
 		if kind == "hsa" {
+			if months, ok := spousalCoverage[owner]; ok {
+				if err := checkHSACoverageSummary(a, months, field); err != nil {
+					return err
+				}
+			}
 			if plan["hsaRetirement"] != nil {
 				return invalid(field+".kind", "choose either named householdBenefits HSA balances or the aggregate hsaRetirement balance for this scenario")
 			}
@@ -113,7 +122,11 @@ func validateBenefitAccounts(cfg, plan map[string]any, path string) error {
 				if kind == "401k" && (a["employment"] != "current" || a["compensation"] == nil) {
 					return invalid(p, "a payroll contribution needs a current employer and annual eligible compensation")
 				}
-				if kind == "hsa" && (a["hsaCoverage"] == nil || a["eligibleMonths"] == nil) {
+				if kind == "hsa" && spousalCoverage != nil && key[0] == year {
+					if _, ok := spousalCoverage[owner]; !ok {
+						return invalid(p, "a deposit in the spousal HSA allocation year must belong to one of the two identified spouses")
+					}
+				} else if kind == "hsa" && (a["hsaCoverage"] == nil || a["eligibleMonths"] == nil) {
 					return invalid(p, "an HSA deposit needs explicit coverage and eligible months")
 				}
 				if err := checkBenefitFundingRoute(plan, owner, kind, p); err != nil {

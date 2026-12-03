@@ -1,0 +1,110 @@
+{
+  "plan": {
+    "age": 40,
+    "retirementAge": 65,
+    "years": 2,
+    "lifeExpectancy": 95,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "100000.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualAppreciationRate": 0
+    },
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualAppreciationRate": 0
+    },
+    "householdBenefits": {
+      "firstCalendarYear": 2026,
+      "ordinaryMarginalRate": 0,
+      "accounts": [
+        {
+          "id": "avery-hsa",
+          "ownerId": "Avery",
+          "kind": "hsa",
+          "birthDate": "1986-07-01",
+          "openingBalance": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "annualReturn": 0,
+          "events": [
+            {
+              "year": 2026,
+              "month": 1,
+              "employee": {
+                "currency": "USD",
+                "amount": "4375.00"
+              }
+            }
+          ]
+        },
+        {
+          "id": "taylor-hsa",
+          "ownerId": "Taylor",
+          "kind": "hsa",
+          "birthDate": "1986-07-01",
+          "openingBalance": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "annualReturn": 0,
+          "events": [
+            {
+              "year": 2026,
+              "month": 1,
+              "employee": {
+                "currency": "USD",
+                "amount": "4375.00"
+              }
+            }
+          ]
+        }
+      ],
+      "spousalHsaAllocation": {
+        "year": 2026,
+        "spouses": [
+          {
+            "ownerId": "Avery",
+            "coverage": [
+              {
+                "startMonth": 1,
+                "endMonth": 12,
+                "coverage": "family"
+              }
+            ]
+          },
+          {
+            "ownerId": "Taylor",
+            "coverage": [
+              {
+                "startMonth": 1,
+                "endMonth": 12,
+                "coverage": "family"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "months": 1
+}

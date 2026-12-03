@@ -60,9 +60,10 @@ func readValuations(tx household.Reader, id string) ([]InvestmentAccountDetail, 
 	return out, nil
 }
 
-// InvestmentFlow is an actual USD movement. Set both endpoints for a transfer,
+// InvestmentFlow is a USD-valued movement. Kind is "in-kind" for a paired securities transfer. Set both endpoints for a transfer,
 // just ToAccount for a deposit, or just FromAccount for an external withdrawal.
 type InvestmentFlow struct {
+	Kind        string `json:"kind,omitempty"`
 	ID          string `json:"id"`
 	Date        string `json:"date"`
 	FromAccount string `json:"fromAccount,omitempty"`
@@ -84,6 +85,9 @@ func performanceDate(s string) (time.Time, error) {
 
 // SaveInvestmentFlow records a cash movement once. An identical retry is idempotent.
 func (h *Household) SaveInvestmentFlow(ctx context.Context, f InvestmentFlow) (InvestmentFlow, error) {
+	if f.Kind != "" {
+		return f, contractjson.At("kind", errors.New("use transfer-brokerage-lot to move shares in kind"))
+	}
 	if !inventoryLabel(f.ID) {
 		return f, contractjson.At("id", errors.New("supply a stable flow ID"))
 	}
@@ -119,12 +123,16 @@ func (h *Household) SaveInvestmentFlow(ctx context.Context, f InvestmentFlow) (I
 		if !errors.Is(err, household.ErrNotFound) {
 			return f, err
 		}
-		b, err := json.Marshal(f)
-		if err != nil {
-			return f, err
-		}
-		return f, storage.Put(tx, key, investmentFlowRecord{string(b)})
+		return f, writeInvestmentFlow(tx, f)
 	})
+}
+
+func writeInvestmentFlow(tx household.Writer, f InvestmentFlow) error {
+	b, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	return storage.Put(tx, storage.K("investflow", f.ID), investmentFlowRecord{string(b)})
 }
 
 // PortfolioPerformanceRequest selects account IDs and the opening and ending closing dates.
