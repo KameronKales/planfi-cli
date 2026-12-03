@@ -1,0 +1,102 @@
+{
+  "plan": {
+    "age": 50,
+    "retirementAge": 50,
+    "years": 3,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "84000.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "single",
+      "otherOrdinaryIncome": {
+        "currency": "USD",
+        "amount": "56000.00"
+      },
+      "accounts": [
+        {
+          "birthYear": 1976,
+          "annualReturn": 0,
+          "priorDecemberBalance": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "ownerId": "Juniper",
+          "id": "traditional",
+          "openingNondeductibleBasis": {
+            "currency": "USD",
+            "amount": "0"
+          }
+        }
+      ],
+      "rothAccounts": [
+        {
+          "id": "roth",
+          "ownerId": "Juniper",
+          "openingBalance": {
+            "currency": "USD",
+            "amount": "6000.00"
+          },
+          "annualReturn": 0
+        }
+      ],
+      "withdrawalOrder": [
+        {
+          "accountId": "roth",
+          "ownerId": "Juniper",
+          "ownerBirthDate": "1976-01-01",
+          "firstRothContributionYear": 2015
+        }
+      ],
+      "rothContributionBasis": [
+        {
+          "ownerId": "Juniper",
+          "remainingRegularContributions": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "basisHistory": "regular_contributions_and_earnings_only",
+          "penaltyException": "documented",
+          "exceptions": [
+            {
+              "code": "08",
+              "year": 2026,
+              "month": 1,
+              "qualifiedAmount": {
+                "currency": "USD",
+                "amount": "4000.00"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "months": 1
+}

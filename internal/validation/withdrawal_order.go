@@ -100,6 +100,9 @@ func earlyRothOwners(rmd map[string]any, path string, roth map[string]string) (m
 			return nil, invalid(fmt.Sprintf("%s.rothContributionBasis[%d].ownerId", path, i), "enter complete regular contribution basis once per distinct owner")
 		}
 		owners[owner] = true
+		if err := validateRothExceptions(pool, fmt.Sprintf("%s.rothContributionBasis[%d]", path, i), int(rmd["firstCalendarYear"].(float64)), roth, order); err != nil {
+			return nil, err
+		}
 		field := fmt.Sprintf("%s.rothContributionBasis[%d].conversionLayers", path, i)
 		layers, supplied := pool["conversionLayers"].([]any)
 		layered[owner] = pool["basisHistory"] == "regular_contributions_conversions_and_earnings"

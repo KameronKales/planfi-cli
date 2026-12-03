@@ -35,7 +35,7 @@ func ForecastNotes(plan Plan) []ForecastNote {
 		notes = append(notes, ForecastNote{"account_distributions", field, "The monthly spending target measures household consumption. Calculate required distributions for each eligible owner and account using the applicable prior year-end balance.", "rmd-projection"})
 	}
 	if plan.HouseholdRMD != nil && len(plan.HouseholdRMD.RothContributionBasis) > 0 {
-		notes = append(notes, ForecastNote{Code: "roth_contribution_basis", Field: "householdRmd.rothContributionBasis", Message: "Regular contributions fund named Roth draws first across each owner's Roth IRAs. The opening basis covers all prior regular contributions and distributions. This election assumes no conversion layers, additional contributions, or penalty exceptions. The gross draw funds any ordinary and additional federal tax."})
+		notes = append(notes, ForecastNote{Code: "roth_contribution_basis", Field: "householdRmd.rothContributionBasis", Message: "The owner’s documented qualified distributions, regular contribution basis and elected conversion history determine taxable earnings. Eligible Form 5329 relief applies to the owner’s otherwise penalized dollars. The gross withdrawal funds ordinary and additional federal tax."})
 	}
 	if plan.HouseholdRMD != nil && plan.HouseholdRMD.RetirementEarningsTest != nil {
 		scope := earningsTestScope

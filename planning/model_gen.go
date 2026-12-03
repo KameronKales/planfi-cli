@@ -1429,10 +1429,28 @@ const (
 	HouseholdRMDRothContributionBasisBasisHistoryKindRegularContributionsConversionsAndEarnings HouseholdRMDRothContributionBasisBasisHistoryKind = "regular_contributions_conversions_and_earnings"
 )
 
+type HouseholdRMDRothContributionBasisExceptionsCodeKind string
+
+const (
+	HouseholdRMDRothContributionBasisExceptionsCodeKind02 HouseholdRMDRothContributionBasisExceptionsCodeKind = "02"
+	HouseholdRMDRothContributionBasisExceptionsCodeKind03 HouseholdRMDRothContributionBasisExceptionsCodeKind = "03"
+	HouseholdRMDRothContributionBasisExceptionsCodeKind05 HouseholdRMDRothContributionBasisExceptionsCodeKind = "05"
+	HouseholdRMDRothContributionBasisExceptionsCodeKind07 HouseholdRMDRothContributionBasisExceptionsCodeKind = "07"
+	HouseholdRMDRothContributionBasisExceptionsCodeKind08 HouseholdRMDRothContributionBasisExceptionsCodeKind = "08"
+	HouseholdRMDRothContributionBasisExceptionsCodeKind09 HouseholdRMDRothContributionBasisExceptionsCodeKind = "09"
+	HouseholdRMDRothContributionBasisExceptionsCodeKind10 HouseholdRMDRothContributionBasisExceptionsCodeKind = "10"
+	HouseholdRMDRothContributionBasisExceptionsCodeKind11 HouseholdRMDRothContributionBasisExceptionsCodeKind = "11"
+	HouseholdRMDRothContributionBasisExceptionsCodeKind19 HouseholdRMDRothContributionBasisExceptionsCodeKind = "19"
+	HouseholdRMDRothContributionBasisExceptionsCodeKind20 HouseholdRMDRothContributionBasisExceptionsCodeKind = "20"
+	HouseholdRMDRothContributionBasisExceptionsCodeKind22 HouseholdRMDRothContributionBasisExceptionsCodeKind = "22"
+	HouseholdRMDRothContributionBasisExceptionsCodeKind23 HouseholdRMDRothContributionBasisExceptionsCodeKind = "23"
+)
+
 type HouseholdRMDRothContributionBasisPenaltyExceptionKind string
 
 const (
-	HouseholdRMDRothContributionBasisPenaltyExceptionKindNone HouseholdRMDRothContributionBasisPenaltyExceptionKind = "none"
+	HouseholdRMDRothContributionBasisPenaltyExceptionKindNone       HouseholdRMDRothContributionBasisPenaltyExceptionKind = "none"
+	HouseholdRMDRothContributionBasisPenaltyExceptionKindDocumented HouseholdRMDRothContributionBasisPenaltyExceptionKind = "documented"
 )
 
 type HouseholdRothConversion struct {
@@ -2139,6 +2157,19 @@ type RothContributionBasisElection struct {
 	BasisHistory                  HouseholdRMDRothContributionBasisBasisHistoryKind     `json:"basisHistory"`
 	PenaltyException              HouseholdRMDRothContributionBasisPenaltyExceptionKind `json:"penaltyException"`
 	ConversionLayers              []OpeningRothConversion                               `json:"conversionLayers,omitzero"`
+	Exceptions                    []RothDistributionException                           `json:"exceptions,omitzero"`
+	PriorFirstHomeDistributions   *USD                                                  `json:"priorFirstHomeDistributions,omitempty"`
+}
+
+type RothDistributionException struct {
+	Code                    HouseholdRMDRothContributionBasisExceptionsCodeKind `json:"code"`
+	Year                    Integer                                             `json:"year"`
+	Month                   Integer                                             `json:"month"`
+	QualifiedAmount         USD                                                 `json:"qualifiedAmount"`
+	AccountID               *string                                             `json:"accountId,omitempty"`
+	EventDate               *string                                             `json:"eventDate,omitempty"`
+	EventID                 *string                                             `json:"eventId,omitempty"`
+	PriorEventDistributions *USD                                                `json:"priorEventDistributions,omitempty"`
 }
 
 type STRTaxLoophole struct {
