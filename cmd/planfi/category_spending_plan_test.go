@@ -203,6 +203,7 @@ func TestMonthlySpendingPlanCountsPostedCardActivityOnce(t *testing.T) {
 	if err = json.Unmarshal(b, &feb); err != nil {
 		t.Fatal(err)
 	}
+	feb.BankID, feb.AccountID = fixture.Checking.BankID, fixture.Checking.AccountID
 	feb.Statement = "Date,Merchant,Amount,Reference\n2024-02-29,Returned goods,15.03,LEAP\n"
 	feb.Allocations = map[string][]planning.PostingAllocation{"LEAP": {{Category: "groceries", Amount: planning.USDFromCents(1503)}}}
 	if _, err = h.ImportBankStatement(ctx, feb); err != nil {
@@ -216,6 +217,14 @@ func TestMonthlySpendingPlanCountsPostedCardActivityOnce(t *testing.T) {
 		var req planning.BankStatementRequest
 		if err = json.Unmarshal(b, &req); err != nil {
 			t.Fatal(err)
+		}
+		if req.Destination == "checking" {
+			req.Destination = "transfer-checking"
+		} else {
+			for key, selection := range req.Transfers {
+				selection.Counterparty = "transfer-checking"
+				req.Transfers[key] = selection
+			}
 		}
 		if _, err = h.ImportBankStatement(ctx, req); err != nil {
 			t.Fatal(err)
