@@ -1,4 +1,5 @@
 """Compare PlanFi to independently observed peers using invented households."""
+from copy import deepcopy
 import argparse
 import runpy
 import json
@@ -241,6 +242,16 @@ with tempfile.TemporaryDirectory() as directory:
     print("PASS earnings test: saved forecast, receipt and replay agree in all 13 rows")
 
     distributions = json.loads((examples / "brokerage-dividends.json").read_text())
+    for name, amount, shares, close in [("quarter","12.50",0.25,"1012.50"), ("half","25.00",0.5,"1025.00")]:
+        case = deepcopy(distributions["reinvest"])
+        case["payment"]["dividend"]["amount"] = usd(amount)
+        case["payment"]["dividend"]["reinvestment"]["shares"] = shares
+        account = case["statement"]["account"]
+        account["balance"]["value"] = usd(close)
+        lot = account["holdings"][2]
+        lot["value"] = lot["costBasis"] = usd(amount)
+        lot["lot"]["shares"] = shares
+        distributions[name] = case
     observed = json.loads((here / "gnucash/dividend-observed.json").read_text())
     for name, peer in observed.items():
         db = "dividend-" + name + ".sqlite"
@@ -257,4 +268,4 @@ with tempfile.TemporaryDirectory() as directory:
         assert performance["closing"]["value"] == usd(peer["value"])
         assert performance["netExternalFlow"] == usd("0.00")
         assert performance["investmentGain"]["value"] == performance["recordedDividendIncome"] == usd(peer["dividend"])
-    print("PASS GnuCash 5.10: cash and reinvested dividends, lot basis and observed performance")
+    print("PASS GnuCash 5.10: cash and whole, half and quarter-share reinvested dividends, lot basis and observed performance")

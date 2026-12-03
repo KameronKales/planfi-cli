@@ -580,11 +580,11 @@ For a USD taxable brokerage, start execution tracking from a fully itemized, dat
 python3 examples/run-brokerage-trades.py ./planfi examples/brokerage-trades.json
 ```
 
-Use `invest accounts trade REQUEST.json` or the typed `post-brokerage-trade` operation. Each request pins the latest account revision. An identical trade ID and terms return the original receipt even after later activity. An ID with changed terms or an oversell fails atomically. Enter settled fills in trade-date order. The engine posts cash and whole shares together on the trade date. Buying ten shares at $50 plus $5 commission uses $505 cash and creates $505 basis. Selling four at $60 less $2 commission returns $238 cash, recognizes $36 gain, and leaves six shares with $303 basis. Sale basis is proportional to that specific lot, rounded to the nearest cent with half cents rounded up. The last disposition consumes the remaining cents.
+Use `invest accounts trade REQUEST.json` or the typed `post-brokerage-trade` operation. Each request pins the latest account revision. An identical trade ID and terms return the original receipt even after later activity. An ID with changed terms or an oversell fails atomically. Enter settled fills in trade-date order. The engine posts cash and shares together on the trade date. Buying ten shares at $50 plus $5 commission uses $505 cash and creates $505 basis. Selling four at $60 less $2 commission returns $238 cash, recognizes $36 gain, and leaves six shares with $303 basis. Sale basis is proportional to that specific lot, rounded to the nearest cent with half cents rounded up. The last disposition consumes the remaining cents.
 
 The execution snapshot marks the traded symbol at its fill price and carries other symbols at their last saved values. Account-backed forecasts label this source `trade-estimate`. Supply a dated observed statement to measure actual performance. Set `reconcileTrades: true` on `save-investment-account` to check cash, lot IDs, symbols, acquisition dates, quantities and basis against the latest execution before recording the observed closing values. In the example the observed account closes at $1,093, with $733 cash and $360 stock. Its $93 investment gain since opening includes market movement and fees. Internal trades generate no deposit or withdrawal. Read `invest accounts history ID` to distinguish execution receipts from statements.
 
-Execution tracking currently supports whole-share US equities, USD fills, explicitly identified lots, and nonnegative commissions capped at sale proceeds. Fractional or short positions, corporate actions, dividend reinvestment, unsettled cash, foreign currency and tax adjustments including wash sales are outside this model. Existing statement-only accounts and what-if rebalancing continue to accept their original inputs.
+Execution tracking supports whole and fractional US equity shares, USD fills, explicitly identified lots, and nonnegative commissions capped at sale proceeds. Record reinvested dividends with the dividend operation. Short positions, corporate actions, unsettled cash, foreign currency and tax adjustments including wash sales are outside this model. Existing statement-only accounts and what-if rebalancing continue to accept their original inputs.
 
 
 ### Which table determines my traditional IRA distribution?
@@ -617,11 +617,32 @@ python3 examples/run-brokerage-dividends.py ./planfi examples/brokerage-dividend
 
 Use `invest accounts dividend REQUEST.json`, the typed `post-brokerage-dividend` operation, or Go's `Household.PostBrokerageDividend` to record a positive USD payout for a named security in an itemized taxable brokerage. Enter the payment date, broker activity ID, uppercase equity symbol and amount actually received. The paying security may already have been sold by payment day. An unchanged retry returns its first receipt, even after a later statement. Purchases, sales and dividends share an ID namespace within each account.
 
-Leave `reinvestment` absent to keep the cash. To reinvest, supply whole shares, execution price and optional commission. The same-day purchase uses up to the payment amount, credits any remainder to cash, and creates a lot with the payment ID and acquisition date. Commission increases that lot's basis. A reinvestment reprices holdings of the same symbol at the fill price. Cash-only payments carry prior security values. Account-backed forecasts identify the resulting value as a `dividend-estimate`. Reconcile the next independently observed statement with `reconcileTrades: true`.
+Leave `reinvestment` absent to keep the cash. To reinvest, supply shares, execution price and optional commission. The same-day purchase uses up to the payment amount, credits any remainder to cash, and creates a lot with the payment ID and acquisition date. Commission increases that lot's basis. A reinvestment reprices holdings of the same symbol at the fill price. Cash-only payments carry prior security values. Account-backed forecasts identify the resulting value as a `dividend-estimate`. Reconcile the next independently observed statement with `reconcileTrades: true`.
 
 For ten $50 shares and $500 settled cash, a $50 dividend raises cash to $550. Reinvesting it at $50 leaves $500 cash and adds one share with $50 basis. Each account closes at $1,050. Performance between the $1,000 opening and that observed close reports $50 investment gain, $50 recorded dividend income and zero external flow. The income field sums actual receipts in the selected period after the opening date and through the closing date. It can explain part of the gain even if market prices changed.
 
-Classification defaults to `unknown`. Use `ordinary` for a payment confirmed entirely nonqualified and `qualified` for a payment confirmed entirely qualified. Mixed payments can use separate broker line IDs for each confirmed portion. The engine preserves the supplied classification without calculating income tax. Return of capital requires a separate basis adjustment and is rejected. Gross-up for withholding, fractional shares and reinvestment in another security are outside this operation.
+Classification defaults to `unknown`. Use `ordinary` for a payment confirmed entirely nonqualified and `qualified` for a payment confirmed entirely qualified. Mixed payments can use separate broker line IDs for each confirmed portion. The engine preserves the supplied classification without calculating income tax. Return of capital requires a separate basis adjustment and is rejected. Gross-up for withholding and reinvestment in another security are outside this operation.
+
+### Fractional brokerage lots
+
+A broker can put a $12.50 dividend into a quarter share at $50. Starting with ten shares and $500 cash, the reconciled account has 10.25 shares, $512.50 total basis and $1,012.50 total value. A $25 payout at the same price buys half a share and produces $1,025 total value. Cash remains $500 in both cases. Each payment is earned investment income.
+
+```sh
+python3 examples/run-fractional-brokerage.py ./planfi examples/brokerage-dividends.json
+```
+
+Use a positive JSON number for `shares` on an opening lot, buy, specific-lot sale or reinvestment. The minimum increment is 0.000001 share. Whole quantities and equivalent decimal spellings replay the same receipt. Gross cash and marked value are the share quantity times the USD price, rounded for each fill or held lot to the nearest cent, with half cents rounded up. Commissions then increase buy basis or reduce sale proceeds. Sold basis is proportional to shares disposed from that specific lot. Selling 0.0625 out of a 0.25-share lot with $12.50 basis assigns $3.13 to the first sale. The remaining 0.1875 shares take the remaining $9.37 upon sale.
+
+The Go types `BrokerageLot`, `BrokerageTrade` and `BrokerageReinvestment` preserve their `Shares int64` field for whole-share callers. Use keyed literals, such as `planning.BrokerageLot{ID: "buy-1", Acquired: "2026-01-05", Shares: 10}`. Existing positional literals for any of these three structs must switch to field names. On a fractional fill, `Shares` is the whole component. Use `Quantity()` for the full amount, and `SetQuantity(planning.WholeShares(n))` to replace a fractional amount with a whole one.
+
+```go
+quantity, err := planning.ParseShareQuantity("0.0625")
+if err != nil {
+    return err
+}
+trade.SetQuantity(quantity)
+fmt.Println(trade.Quantity().String()) // 0.0625
+```
 
 ### Spend regular Roth IRA contributions before age 59½
 

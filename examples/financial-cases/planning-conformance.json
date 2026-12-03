@@ -8152,14 +8152,14 @@
       "id": "brokerage-dividend-reinvestment",
       "kind": "model_assumption",
       "edition": "GnuCash 5.10; December 2026",
-      "scope": "USD cash dividends paid in a taxable US equity account with optional same-day whole-share reinvestment.",
+      "scope": "USD cash dividends paid in a taxable US equity account with optional same-day whole or fractional share reinvestment.",
       "authority": [
         "GnuCash 5.10, Investment Guide, Dividends, https://www.gnucash.org/docs/v5/C/gnucash-guide/invest-dividends1.html",
         "Independent GnuCash ledger observations in examples/benchmarks/gnucash/dividend-observed.json."
       ],
-      "assumptions": "A $1,000 opening cash balance, ten shares bought at $50, a $50 dividend and a flat quote. No commission or withholding.",
-      "units": "USD to cents, whole shares and lot-level acquisition cost.",
-      "derivation": "A $500 purchase leaves $500 cash. Income raises cash to $550 without changing the original $500 basis. Spending $50 of that cash buys one new share with $50 basis. Both choices close at $1,050 and have zero external flow.",
+      "assumptions": "A $1,000 opening cash balance, ten shares bought at $50, $12.50, $25 or $50 of dividends, and a flat quote. No commission or withholding.",
+      "units": "USD to cents, shares to one millionth and lot-level acquisition cost.",
+      "derivation": "A $500 purchase leaves $500 cash. Income raises cash to $550 without changing the original $500 basis. Spending $50 of that cash buys one new share with $50 basis. Both choices close at $1,050 and have zero external flow. At $50 per share a $12.50 payment buys 0.25 share and closes at $1,012.50. A $25 payment buys half a share and closes at $1,025. Original basis stays $500.",
       "setup": [
         {
           "operation": "save-investment-account",
@@ -8274,6 +8274,48 @@
             "/account/holdings/2/lot/id": "distribution-1",
             "/account/holdings/2/lot/shares": 1,
             "/account/holdings/2/costBasis/amount": "50.00"
+          }
+        },
+        {
+          "id": "quarter-share",
+          "changes": {
+            "/dividend/amount/amount": "12.50",
+            "/dividend/reinvestment/shares": 0.25
+          },
+          "omit": [],
+          "expected": {
+            "/account/holdings/0/value/amount": "500.00",
+            "/account/holdings/1/lot/shares": 10,
+            "/account/holdings/1/costBasis/amount": "500.00",
+            "/account/balance/value/amount": "1012.50",
+            "/dividend/cashChange/amount": "0.00",
+            "/dividend/reinvestedBasis/amount": "12.50",
+            "/dividend/dividend/taxCharacter": "unknown",
+            "/revision": 3,
+            "/account/holdings/2/lot/id": "distribution-1",
+            "/account/holdings/2/lot/shares": 0.25,
+            "/account/holdings/2/costBasis/amount": "12.50"
+          }
+        },
+        {
+          "id": "half-share",
+          "changes": {
+            "/dividend/amount/amount": "25.00",
+            "/dividend/reinvestment/shares": 0.5
+          },
+          "omit": [],
+          "expected": {
+            "/account/holdings/0/value/amount": "500.00",
+            "/account/holdings/1/lot/shares": 10,
+            "/account/holdings/1/costBasis/amount": "500.00",
+            "/account/balance/value/amount": "1025.00",
+            "/dividend/cashChange/amount": "0.00",
+            "/dividend/reinvestedBasis/amount": "25.00",
+            "/dividend/dividend/taxCharacter": "unknown",
+            "/revision": 3,
+            "/account/holdings/2/lot/id": "distribution-1",
+            "/account/holdings/2/lot/shares": 0.5,
+            "/account/holdings/2/costBasis/amount": "25.00"
           }
         }
       ]

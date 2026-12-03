@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"math/big"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,34 +13,26 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 )
 
-// BrokerageLot identifies the remaining whole shares of a specific purchase.
+// BrokerageLot identifies the remaining shares of a specific purchase.
 type BrokerageLot struct {
-	ID       string `json:"id"`
-	Acquired string `json:"acquired"`
-	Shares   int64  `json:"shares"`
+	ID          string `json:"id"`
+	Acquired    string `json:"acquired"`
+	Shares      int64  `json:"shares"` // Whole-share component; Quantity includes fractions.
+	shareMicros int32
 }
 
 // BrokerageTrade describes a settled USD US-equity fill. Dates are trade dates;
 // settled cash and shares are recorded together on that date. Buy IDs become lot IDs.
 type BrokerageTrade struct {
-	ID         string `json:"id"`
-	Date       string `json:"date"`
-	Side       string `json:"side"`
-	Symbol     string `json:"symbol"`
-	LotID      string `json:"lotId,omitempty"`
-	Shares     int64  `json:"shares"`
-	Price      USD    `json:"price"`
-	Commission USD    `json:"commission"`
-}
-
-func (t *BrokerageTrade) UnmarshalJSON(raw []byte) error {
-	type wire BrokerageTrade
-	return contractjson.Object(raw, (*wire)(t))
-}
-
-func (l *BrokerageLot) UnmarshalJSON(raw []byte) error {
-	type wire BrokerageLot
-	return contractjson.Object(raw, (*wire)(l))
+	ID          string `json:"id"`
+	Date        string `json:"date"`
+	Side        string `json:"side"`
+	Symbol      string `json:"symbol"`
+	LotID       string `json:"lotId,omitempty"`
+	Shares      int64  `json:"shares"` // Whole-share component; Quantity includes fractions.
+	shareMicros int32
+	Price       USD `json:"price"`
+	Commission  USD `json:"commission"`
 }
 
 // PostBrokerageTradeRequest pins the account revision read before posting.
@@ -75,8 +66,8 @@ func validateBrokerageLot(a InvestmentAccount, h InvestmentHolding) error {
 	if a.Kind != "brokerage" || h.AssetClass != "us_equity" || !inventoryLabel(h.Symbol) || h.Symbol != strings.ToUpper(h.Symbol) || h.CostBasis == nil {
 		return errors.New("a tracked lot requires a brokerage US equity, symbol and cost basis")
 	}
-	if !inventoryLabel(h.Lot.ID) || h.Lot.Shares <= 0 {
-		return errors.New("a tracked lot requires a stable ID and positive whole shares")
+	if !inventoryLabel(h.Lot.ID) || h.Lot.Quantity().cmp(ShareQuantity{}) <= 0 {
+		return errors.New("a tracked lot requires a stable ID and positive shares")
 	}
 	if _, err := performanceDate(h.Lot.Acquired); err != nil || h.Lot.Acquired > a.AsOf {
 		return errors.New("supply a lot acquisition date on or before the snapshot date")
@@ -169,8 +160,8 @@ func (t BrokerageTrade) validate() error {
 	if t.Side == "buy" && t.LotID != "" || t.Side == "sell" && !inventoryLabel(t.LotID) {
 		return contractjson.At("lotId", errors.New("a buy creates its own lot; a sale requires the source buy ID"))
 	}
-	if t.Shares <= 0 {
-		return contractjson.At("shares", errors.New("supply positive whole shares"))
+	if t.Quantity().cmp(ShareQuantity{}) <= 0 {
+		return contractjson.At("shares", errors.New("supply positive shares"))
 	}
 	if t.Price.cents <= 0 {
 		return contractjson.At("price", errors.New("supply a positive USD execution price"))
@@ -179,21 +170,6 @@ func (t BrokerageTrade) validate() error {
 		return contractjson.At("commission", errors.New("supply a nonnegative commission"))
 	}
 	return nil
-}
-
-func shareValue(shares int64, price USD) (USD, error) {
-	if shares > math.MaxInt64/price.cents {
-		return USD{}, errors.New("share value exceeds supported USD range")
-	}
-	return USDFromCents(shares * price.cents), nil
-}
-
-// Allocate remaining basis by shares sold. Round half a cent upward and leave
-// the residual in the lot, so all dispositions sum to the original basis.
-func soldBasis(basis USD, sold, held int64) USD {
-	n := new(big.Int).Mul(big.NewInt(basis.cents), big.NewInt(sold))
-	n.Add(n, big.NewInt(held/2))
-	return USDFromCents(n.Quo(n, big.NewInt(held)).Int64())
 }
 
 func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (InvestmentAccountDetail, error) {
@@ -208,7 +184,7 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 	if t.Date < a.AsOf {
 		return current, errors.New("trade date precedes the latest account snapshot; submit trades in date order")
 	}
-	gross, err := shareValue(t.Shares, t.Price)
+	gross, err := shareValue(t.Quantity(), t.Price)
 	if err != nil {
 		return current, err
 	}
@@ -219,24 +195,31 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 			return current, err
 		}
 		e.CashChange = USDFromCents(-cost.cents)
-		a.Holdings = append(a.Holdings, InvestmentHolding{Name: t.Symbol, Symbol: t.Symbol, AssetClass: "us_equity", CostBasis: &cost, Lot: &BrokerageLot{t.ID, t.Date, t.Shares}, RecentPurchaseDates: []string{t.Date}})
+		lot := &BrokerageLot{ID: t.ID, Acquired: t.Date}
+		lot.SetQuantity(t.Quantity())
+		a.Holdings = append(a.Holdings, InvestmentHolding{Name: t.Symbol, Symbol: t.Symbol, AssetClass: "us_equity", CostBasis: &cost, Lot: lot, RecentPurchaseDates: []string{t.Date}})
 	} else {
 		i, ok := pos.lots[t.LotID]
 		if !ok {
 			return current, contractjson.At("lotId", errors.New("no open lot with that purchase ID"))
 		}
 		h := &a.Holdings[i]
-		if h.Symbol != t.Symbol || h.Lot.Shares < t.Shares {
-			return current, errors.New("sale must match the lot symbol and cannot exceed its remaining shares")
+		if h.Symbol != t.Symbol {
+			return current, contractjson.At("symbol", errors.New("sale must match the lot symbol"))
+		}
+		if h.Lot.Quantity().cmp(t.Quantity()) < 0 {
+			return current, contractjson.At("shares", errors.New("sale exceeds the remaining shares in the selected lot"))
 		}
 		e.CashChange = USDFromCents(gross.cents - t.Commission.cents)
 		if e.CashChange.cents < 0 {
 			return current, errors.New("commission exceeds gross sale proceeds")
 		}
-		e.AllocatedBasis = soldBasis(*h.CostBasis, t.Shares, h.Lot.Shares)
+		e.AllocatedBasis = soldBasis(*h.CostBasis, t.Quantity(), h.Lot.Quantity())
 		e.RealizedGain = USDFromCents(e.CashChange.cents - e.AllocatedBasis.cents)
 		h.CostBasis = &USD{h.CostBasis.cents - e.AllocatedBasis.cents}
-		h.Lot = &BrokerageLot{h.Lot.ID, h.Lot.Acquired, h.Lot.Shares - t.Shares}
+		remaining := h.Lot.Quantity().remaining(t.Quantity())
+		h.Lot = &BrokerageLot{ID: h.Lot.ID, Acquired: h.Lot.Acquired}
+		h.Lot.SetQuantity(remaining)
 	}
 	cash, err := addMoney(a.Holdings[pos.cash].Value, e.CashChange)
 	if err != nil {
@@ -246,13 +229,13 @@ func applyBrokerageTrade(current InvestmentAccountDetail, t BrokerageTrade) (Inv
 		return current, errors.New("insufficient settled cash for purchase and commission")
 	}
 	a.Holdings[pos.cash].Value = cash
-	a.Holdings = slices.DeleteFunc(a.Holdings, func(h InvestmentHolding) bool { return h.Lot != nil && h.Lot.Shares == 0 })
+	a.Holdings = slices.DeleteFunc(a.Holdings, func(h InvestmentHolding) bool { return h.Lot != nil && h.Lot.Quantity() == (ShareQuantity{}) })
 	var total USD
 	updateLotTerms(a.Holdings, t.Date)
 	for i := range a.Holdings {
 		h := &a.Holdings[i]
 		if h.Lot != nil && h.Symbol == t.Symbol {
-			h.Value, err = shareValue(h.Lot.Shares, t.Price)
+			h.Value, err = shareValue(h.Lot.Quantity(), t.Price)
 			if err != nil {
 				return current, err
 			}
@@ -358,6 +341,9 @@ func (h *Household) postBrokerageActivity(ctx context.Context, account string, r
 		var d InvestmentAccountDetail
 		if trade != nil {
 			d, err = applyBrokerageTrade(current, *trade)
+			if err != nil {
+				return d, contractjson.At("trade", err)
+			}
 		} else {
 			d, err = applyBrokerageDividend(current, *dividend)
 		}

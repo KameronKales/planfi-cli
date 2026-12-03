@@ -174,3 +174,41 @@ func TestDividendConvenienceCommand(t *testing.T) {
 		t.Fatal("unknown dividend field accepted")
 	}
 }
+
+func TestFractionalShareErrorPointersAndRetry(t *testing.T) {
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "fraction.sqlite")
+	raw, err := os.ReadFile("../examples/brokerage-dividends.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Opening, Buy json.RawMessage
+		Reinvest     struct{ Payment json.RawMessage }
+	}
+	if err = json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	mustCommand(t, cfg, db, string(fixture.Opening), "ops", "save-investment-account")
+	mustCommand(t, cfg, db, string(fixture.Buy), "ops", "post-brokerage-trade")
+	body := strings.Replace(string(fixture.Reinvest.Payment), `"shares": 1`, `"shares": 0.2500001`, 1)
+	reply, err := command(t, cfg, db, body, "ops", "post-brokerage-dividend")
+	if err == nil || reply.Error.Pointer != "/dividend/reinvestment/shares" {
+		t.Fatal(reply.Error, err)
+	}
+	body = strings.Replace(body, "0.2500001", "25e-2", 1)
+	receipt := mustCommand(t, cfg, db, body, "ops", "post-brokerage-dividend")
+	again := mustCommand(t, cfg, db, strings.Replace(body, "25e-2", "0.250000", 1), "ops", "post-brokerage-dividend")
+	if string(receipt) != string(again) {
+		t.Fatal("equivalent decimal inputs changed the receipt")
+	}
+	var out bytes.Buffer
+	if err = cfg.Run(t.Context(), []string{"invest", "-db", db, "accounts", "show", "juniper"}, nil, &out); err != nil || !strings.Contains(out.String(), "0.25 shares") {
+		t.Fatal(out.String(), err)
+	}
+	bad := `{"account":"juniper","revision":3,"trade":{"id":"sale","date":"2026-02-01","side":"sell","symbol":"DEMO","lotId":"distribution-1","shares":0.250001,"price":{"currency":"USD","amount":"40"},"commission":{"currency":"USD","amount":"0"}}}`
+	reply, err = command(t, cfg, db, bad, "ops", "post-brokerage-trade")
+	if err == nil || reply.Error.Pointer != "/trade/shares" {
+		t.Fatal(reply.Error, err)
+	}
+}

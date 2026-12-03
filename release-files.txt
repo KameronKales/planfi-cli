@@ -448,3 +448,7 @@ examples/brokerage-dividends.json
 examples/run-brokerage-dividends.py
 examples/benchmarks/gnucash/dividends.py
 examples/benchmarks/gnucash/dividend-observed.json
+planning/brokerage_shares.go
+planning/brokerage_shares_test.go
+cmd/planfi/brokerage_fraction_test.go
+examples/run-fractional-brokerage.py
