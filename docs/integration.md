@@ -47,7 +47,7 @@ Read the opening record with `ops budget-records` and pass its revision with the
 
 ## Discover, validate and run from another language
 
-The binary can describe its own application interface offline. Read the `result` of `planfi --json ops catalog` to choose an operation and determine whether it uses a household. Read `planfi --json ops schema forecast` for standalone JSON Schema request and result documents. A Python, JavaScript or Rust app can use these schemas with its preferred Draft 2020-12 validator.
+The binary can describe its own application interface offline. Read the `result` of `planfi --json ops list` or its equivalent `planfi --json ops catalog` to choose an operation and determine whether it uses a household. Read `planfi --json ops schema forecast` for standalone JSON Schema request and result documents. A Python, JavaScript or Rust app can use these schemas with its preferred Draft 2020-12 validator.
 
 ```sh
 planfi ops example monthly-saving > request.json

@@ -4,12 +4,12 @@ A Go app can call the `planning` package in process. Any app that can launch a b
 
 ## Discover the application operations
 
-Run `planfi --json ops catalog` to list the operations that read JSON from stdin. Each entry includes a name, description and `householdAccess` value. `none` runs without storage, `read` reads a selected household, and `write` can commit a change. `use-budget-cash` reports `action-dependent` because inspection reads and link, copy or unlink can write.
+Run `planfi --json ops list` (also available as `planfi --json ops catalog` on older builds) to list the operations that read JSON from stdin. Each entry includes a name, description and `householdAccess` value. `none` runs without storage, `read` reads a selected household, and `write` can commit a change. `use-budget-cash` reports `action-dependent` because inspection reads and link, copy or unlink can write.
 
 Run `planfi --json ops schema NAME` for a self-contained JSON Schema Draft 2020-12 request and result contract. Pass `result.requestSchema` to your input validator and `result.resultSchema` to your successful response validator. Validate the value inside the success envelope’s `result`. The schemas include the canonical plan wherever an operation accepts one. Runtime checks additionally enforce household revisions, cross-field financial rules and numeric precision.
 
 ```sh
-planfi --json ops catalog
+planfi --json ops list
 planfi --json ops schema forecast | jq '.result.requestSchema' > forecast.schema.json
 planfi ops example monthly-saving > request.json
 planfi --json ops validate-forecast < request.json
@@ -17,6 +17,8 @@ planfi --json ops forecast < request.json
 ```
 
 `validate-forecast` accepts a bare plan for a twelve-month horizon or `{"plan": ..., "months": 24}`. It checks the input using the engine’s plan rules before any projection or household read. Its result includes `valid`, `months` and a `notes` array of method limits for the selected inputs. Each note provides a stable `code`, a plan-relative `field`, a `message` and an optional `calculator`. The monthly-saving example has an empty notes array. A successful validation still leaves funding, account balances, missing observations and other projection outcomes to the forecast itself.
+
+Try the complete discovery, schema and forecast path with `python3 examples/discover-operations.py ./planfi`. It checks the missing-operation error and reports the bundled forecast’s month 0 and month 12 balances.
 
 ## Investment target
 
