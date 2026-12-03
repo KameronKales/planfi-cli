@@ -9,8 +9,8 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/retirement"
 )
 
-// IRS Publication 590-B orders regular contributions before earnings across all
-// Roth IRAs of one owner, then conversion years oldest first, then earnings.
+// For all Roth IRAs of one owner, IRS Publication 590-B orders regular
+// contributions first, conversion years oldest first, and earnings last.
 type rothPool struct {
 	layers                               []rothLayer
 	layered                              bool

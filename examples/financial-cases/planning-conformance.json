@@ -8738,6 +8738,11 @@
             "/1/retirementSpending/funded/amount": "877.00",
             "/1/retirementSpending/unmet/amount": "23.00"
           }
+        },
+        {
+          "id": "later-funded-conversion-reclassifies-earlier-earnings",
+          "unsupported": "A funded conversion later in the same tax year would change this same owner’s previously modeled nonqualified earnings withdrawal. The current month-by-month spending ledger reports both dates in an invalid_input response.",
+          "expected_behavior": "Aggregate the owner’s distributions and conversions over the tax year and reallocate the earlier distribution to converted principal. At age 50, a January $100 gross distribution and a fully taxable $100 December conversion with no other basis yield zero annual taxable Roth earnings, $100 of conversion income and $10 of additional tax."
         }
       ]
     },
