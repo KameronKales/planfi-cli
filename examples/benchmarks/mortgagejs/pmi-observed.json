@@ -1,0 +1,67 @@
+{
+  "standard": {
+    "openingInstallment": "980.27",
+    "mortgageInsurance": "81.00",
+    "principalAndInterestWithExtra": "899.27",
+    "firstSixPrincipal": [
+      "80505.73",
+      "80008.99",
+      "79509.76",
+      "79008.04",
+      "78503.81",
+      "77997.06"
+    ]
+  },
+  "prepaid": {
+    "openingInstallment": "1480.27",
+    "mortgageInsurance": "81.00",
+    "principalAndInterestWithExtra": "1399.27",
+    "firstSixPrincipal": [
+      "80005.73",
+      "79006.49",
+      "78002.25",
+      "76992.99",
+      "75978.68",
+      "74959.30"
+    ]
+  },
+  "20_percent_down": {
+    "openingInstallment": "888.17",
+    "mortgageInsurance": "0.00",
+    "principalAndInterestWithExtra": "888.17",
+    "firstSixPrincipal": [
+      "79511.83",
+      "79021.22",
+      "78528.16",
+      "78032.63",
+      "77534.62",
+      "77034.12"
+    ]
+  },
+  "NerdWallet_lower_rate": {
+    "openingInstallment": "3445.62",
+    "mortgageInsurance": "115.00",
+    "principalAndInterestWithExtra": "3330.62",
+    "firstSixPrincipal": [
+      "298169.38",
+      "296329.61",
+      "294480.64",
+      "292622.42",
+      "290754.91",
+      "288878.06"
+    ]
+  },
+  "NerdWallet_upper_rate": {
+    "openingInstallment": "3705.62",
+    "mortgageInsurance": "375.00",
+    "principalAndInterestWithExtra": "3330.62",
+    "firstSixPrincipal": [
+      "298169.38",
+      "296329.61",
+      "294480.64",
+      "292622.42",
+      "290754.91",
+      "288878.06"
+    ]
+  }
+}

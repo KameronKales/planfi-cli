@@ -119,3 +119,5 @@ __pycache__/
 !/examples/native-currency-statement.json
 !/examples/benchmarks/gnucash/native-currency-observed.json
 !/examples/survivor-payoffs.json
+!/examples/mortgage-insurance.json
+!/examples/benchmarks/mortgagejs/pmi-observed.json

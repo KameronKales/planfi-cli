@@ -630,3 +630,13 @@ internal/specialist/survivor_payoffs.go
 survivor_payoffs_test.go
 examples/run-survivor-payoffs.py
 examples/survivor-payoffs.json
+internal/projection/mortgage_insurance.go
+internal/projection/mortgage_insurance_test.go
+internal/validation/mortgage_insurance.go
+planning/mortgage_insurance.go
+planning/mortgage_insurance_test.go
+cli/mortgage_insurance_test.go
+examples/mortgage-insurance.json
+examples/run-mortgage-insurance.py
+examples/benchmarks/mortgagejs/pmi-observed.json
+examples/benchmarks/mortgagejs/pmi-observe.cjs

@@ -27,7 +27,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   examples          List bundled synthetic forecast requests by name.
   example [NAME]    Print a forecast request. Defaults to monthly-saving.
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
-  forecast          Project a supplied plan, without a household database.
+  forecast          Project a supplied plan, including any quoted private mortgage insurance.
                     For early Roth IRA spending, supply householdRmd.rothContributionBasis and withdrawalOrder.
                     Use documented exceptions for an eligible owner, calendar month, Form 5329 code and qualified amount.
                     For a younger sole spouse, supply beneficiary on each householdRmd.accounts entry.

@@ -691,3 +691,13 @@ with tempfile.TemporaryDirectory() as directory:
     assert Decimal(choices["joint loan selected"]) == 25000 + 80000*10 + 250000 + 50000 - 100000 - 20000
     assert Decimal(choices["all savings protected"]) - Decimal(choices["joint loan excluded"]) == 20000
 print("PASS published DIME coverage worksheet and separate survivor reserve elections")
+
+mortgage_peer = json.loads((here / "mortgagejs/pmi-observed.json").read_text())
+mortgage_choices = runpy.run_path(str(examples / "run-mortgage-insurance.py"))["compare"](
+    binary, json.loads((examples / "mortgage-insurance.json").read_text()))
+for case, peer_case in [("standard", "standard"), ("extra", "prepaid")]:
+    first = mortgage_choices[case]
+    observed = mortgage_peer[peer_case]
+    assert Decimal("10000") - Decimal(first["firstMonthCash"]) == Decimal(observed["openingInstallment"])
+    assert first["premium"][0] == observed["mortgageInsurance"]
+print("PASS mortgage-js 0.1.2 and Calculator.net first-payment controls, HPA original-schedule termination")

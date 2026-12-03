@@ -31,8 +31,7 @@ def compare(cli, fixture):
             elif approval:
                 loan["privateMortgageInsurance"]["firstUnbilledAfterApproval"] = approval
             call("create-scenario", {"scenario": name, "plan": query["plan"]})
-            saved = call("get-scenario", {"scenario": name})
-            rows = call("forecast", {"plan": saved["plan"], "months": 6})
+            rows = call("saved-forecast", {"scenario": name, "months": 6})
             direct = call("forecast", query)
             assert rows == direct
             first = rows[1]
