@@ -11388,6 +11388,130 @@
           }
         }
       ]
+    },
+    {
+      "id": "brokerage-cash-portfolio-allocation",
+      "edition": "Synthetic household policy, 2026",
+      "kind": "household_policy",
+      "authority": [
+        "User specifies portfolio and net cash return separately.",
+        "GnuCash 5.10 marked synthetic positions at quotes of $100, $110 and $121. See examples/benchmarks/gnucash/allocation-observed.json.",
+        "https://www.gnucash.org/docs/v5/C/gnucash-guide/chapter_invest.html"
+      ],
+      "scope": "USD brokerage and checking balances, complete opening observations, two years without flows or rebalancing.",
+      "assumptions": "Checking holds $1,700 earning 0%. Equity appreciates 10% annually; variant interest is net of fees.",
+      "units": "USD cents and effective annual rates.",
+      "derivation": "Household = checking + opening cash times (1 + cash return)^years + opening equities times 1.10^years.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 40,
+          "retirementAge": 65,
+          "years": 2,
+          "lifeExpectancy": 95,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "1700.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0.1,
+            "settledCash": {
+              "openingBalance": {
+                "currency": "USD",
+                "amount": "4000.00"
+              },
+              "annualReturn": 0
+            }
+          }
+        },
+        "months": 24
+      },
+      "cases": [
+        {
+          "id": "all-cash",
+          "changes": {
+            "/plan/stocks/settledCash/openingBalance/amount": "10000.00",
+            "/plan/stocks/settledCash/annualReturn": 0
+          },
+          "expected": {
+            "/0/netWorth/amount": "11700.00",
+            "/12/netWorth/amount": "11700.00",
+            "/24/netWorth/amount": "11700.00",
+            "/12/brokerageCash/amount": "10000.00",
+            "/24/brokerageCash/amount": "10000.00",
+            "/24/cash/amount": "1700.00"
+          }
+        },
+        {
+          "id": "mixed-no-rebalance",
+          "changes": {
+            "/plan/stocks/settledCash/openingBalance/amount": "4000.00",
+            "/plan/stocks/settledCash/annualReturn": 0
+          },
+          "expected": {
+            "/0/netWorth/amount": "11700.00",
+            "/12/netWorth/amount": "12300.00",
+            "/24/netWorth/amount": "12960.00",
+            "/12/brokerageCash/amount": "4000.00",
+            "/24/brokerageCash/amount": "4000.00",
+            "/24/cash/amount": "1700.00"
+          }
+        },
+        {
+          "id": "all-equity",
+          "changes": {
+            "/plan/stocks/settledCash/openingBalance/amount": "0.00",
+            "/plan/stocks/settledCash/annualReturn": 0
+          },
+          "expected": {
+            "/0/netWorth/amount": "11700.00",
+            "/12/netWorth/amount": "12700.00",
+            "/24/netWorth/amount": "13800.00",
+            "/12/brokerageCash/amount": "0.00",
+            "/24/brokerageCash/amount": "0.00",
+            "/24/cash/amount": "1700.00"
+          }
+        },
+        {
+          "id": "cash-earns-interest",
+          "changes": {
+            "/plan/stocks/settledCash/openingBalance/amount": "4000.00",
+            "/plan/stocks/settledCash/annualReturn": 0.05
+          },
+          "expected": {
+            "/0/netWorth/amount": "11700.00",
+            "/12/netWorth/amount": "12500.00",
+            "/24/netWorth/amount": "13370.00",
+            "/12/brokerageCash/amount": "4200.00",
+            "/24/brokerageCash/amount": "4410.00",
+            "/24/cash/amount": "1700.00"
+          }
+        }
+      ]
     }
   ]
 }

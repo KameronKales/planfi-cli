@@ -439,3 +439,14 @@ with tempfile.TemporaryDirectory() as directory:
 
 runpy.run_path(str(examples / "run-roth-annual-order.py"))["exercise"](binary, examples / "roth-annual-order.json")
 print("PASS IRS Pub 590-B annual Roth aggregation, dated account and partial-year checks at $100/$40/$0")
+
+with tempfile.TemporaryDirectory() as directory:
+    scenario = runpy.run_path(str(examples / "brokerage-cash-allocation.py"))
+    allocated = scenario["compare"](binary, Path(directory) / "accounts.sqlite")
+    recorded = json.loads((here / "gnucash/allocation-observed.json").read_text())
+    for case, shares in [("all-cash", 0), ("mixed", 60), ("all-stock", 100)]:
+        for year_index, ledger in enumerate(recorded[str(shares)]):
+            report = allocated[case][str(12 * year_index)]
+            for field in ("checking", "brokerage", "brokerageCash", "household"):
+                assert Decimal(report[field]) == ledger[field], (case, year_index, field)
+    print("PASS GnuCash 5.10: separate brokerage cash and stock position values at three dated prices")

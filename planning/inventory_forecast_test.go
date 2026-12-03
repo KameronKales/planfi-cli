@@ -237,3 +237,131 @@ func TestDatedInventoryCashAndReceipt(t *testing.T) {
 		t.Fatal("accepted altered inventory evidence")
 	}
 }
+
+func TestBrokerageCashAllocationForecast(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	raw, err := os.ReadFile("../examples/plan.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan planning.Plan
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	usd := planning.USDFromCents
+	plan.Stocks.InitialValue = usd(0)
+	plan.Stocks.MonthlyContribution = usd(0)
+	plan.Stocks.AnnualAppreciationRate = 0.1
+	plan.Cash.MonthlyContribution = usd(0)
+	plan.Cash.AnnualAppreciationRate = 0
+	if err := h.CreateScenario(ctx, "growth", plan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2026-01-01", usd(170037), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "growth", Revision: 1, Action: planning.LinkBudgetCash, Month: "2026-01"}); err != nil {
+		t.Fatal(err)
+	}
+	a := planning.InvestmentAccount{ID: "taxable", Name: "Taxable", Kind: "brokerage", Owners: []string{"Avery"}, Institution: "Pine", AsOf: "2026-01-31", Balance: planning.KnownBalance(usd(1000000)), Holdings: []planning.InvestmentHolding{
+		{Name: "Sweep", AssetClass: planning.RebalancingHoldingsAssetClassKindCash, Value: usd(400000)},
+		{Name: "Direct equities", AssetClass: planning.RebalancingHoldingsAssetClassKindUsEquity, Value: usd(405000)},
+		{Name: "Money market security", Symbol: "MFXX", AssetClass: planning.RebalancingHoldingsAssetClassKindCash, Value: usd(95000)},
+		{Name: "Unclassified fund", Value: usd(50000)},
+	}}
+	d, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := planning.InventoryForecastRequest{Scenario: "growth", AccountIDs: []string{a.ID}, Months: 24, BrokerageAllocation: &planning.BrokerageAllocationPolicy{}}
+	got, err := h.ForecastWithAccounts(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := got.Sources[0].BrokerageAllocation
+	if source == nil || source.SettledCash != usd(400000) || source.Invested != usd(600000) || source.Unclassified != usd(100000) {
+		t.Fatalf("opening %+v", source)
+	}
+	for month, want := range map[int]int64{0: 1170037, 12: 1230037, 24: 1296037} {
+		row := got.Rows[month]
+		if row.BrokerageCash == nil || *row.BrokerageCash != usd(400000) || row.Cash != usd(170037) || row.NetWorth != usd(want) {
+			t.Fatalf("month %d: %+v", month, row)
+		}
+	}
+	q.ExpectedSourceVersion = &got.SourceVersion
+	receipt, err := h.ForecastWithAccountsReceipt(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := planning.ReplayForecast(ctx, receipt); err != nil || !rows[24].Equal(got.Rows[24]) {
+		t.Fatal("receipt replay", err)
+	}
+	q.BrokerageAllocation.CashAnnualReturn = .05
+	if _, err := h.ForecastWithAccounts(ctx, q); !errors.Is(err, planning.ErrRevisionConflict) {
+		t.Fatalf("changed rate accepted: %v", err)
+	}
+	q.BrokerageAllocation.CashAnnualReturn = 0
+	a.Holdings[0].Value = usd(300000)
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Revision: d.Revision, Account: a}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ForecastWithAccounts(ctx, q); !errors.Is(err, planning.ErrRevisionConflict) {
+		t.Fatalf("changed allocation accepted: %v", err)
+	}
+	q.ExpectedSourceVersion = nil
+	a.Balance = planning.KnownBalance(usd(1))
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Revision: d.Revision + 1, Account: a}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ForecastWithAccounts(ctx, q); err == nil || !strings.Contains(err.Error(), "exceed the statement balance") {
+		t.Fatal("unreconciled holdings", err)
+	}
+	q.BrokerageAllocation.CashAnnualReturn = 1.2
+	if _, err := h.ForecastWithAccounts(ctx, q); err == nil || !strings.Contains(err.Error(), "decimal cash annual return") {
+		t.Fatal("invalid cash rate", err)
+	}
+}
+
+func TestBrokerageCashFundsSpendingInBothProjections(t *testing.T) {
+	raw, err := os.ReadFile("../examples/plan.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan planning.Plan
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	usd := planning.USDFromCents
+	plan.Age = new(65.0)
+	plan.RetirementAge = new(65.0)
+	plan.DesiredAnnualSpend = new(usd(120000))
+	plan.Stocks.InitialValue = usd(50000)
+	plan.Stocks.MonthlyContribution = usd(0)
+	plan.Stocks.AnnualAppreciationRate = 0
+	plan.Stocks.SettledCash = &planning.StocksSettledCash{OpeningBalance: usd(5099)}
+	plan.Cash.InitialValue = usd(27513)
+	plan.Cash.MonthlyContribution = usd(0)
+	plan.Cash.AnnualAppreciationRate = 0
+	for _, specialist := range []bool{false, true} {
+		if specialist {
+			plan.PortfolioStrategy = &planning.PortfolioStrategy{UseTargetAllocation: new(false)}
+		}
+		rows, err := planning.Forecast(t.Context(), plan, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := rows[1]
+		if last.NetWorth != usd(67513) || last.BrokerageCash == nil || *last.BrokerageCash != usd(0) || last.Cash != usd(27513) || last.RetirementSpending.Funded != usd(10000) {
+			t.Fatalf("specialist %t: %+v", specialist, last)
+		}
+	}
+	plan.Stocks.SettledCash.OpeningBalance = usd(50001)
+	if _, err := planning.Forecast(t.Context(), plan, 1); err == nil || !strings.Contains(err.Error(), "cannot exceed") {
+		t.Fatal("accepted excess cash", err)
+	}
+}

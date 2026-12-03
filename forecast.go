@@ -15,6 +15,7 @@ import (
 
 type forecastInvestmentPeriod struct {
 	care                                                                                            projection.CareFunding
+	brokerageCash                                                                                   float64
 	balance, growth, deposits, rollover, extra, cashNeed, requiredSpending, policyGap, retiredShare float64
 }
 
@@ -61,8 +62,13 @@ func forecastInvestment(ctx context.Context, f *forecastFamily, goals *forecastG
 		row.balance += multiply(l.amount, l.pct) / 100
 	}
 	row.balance = stocks.f("initialValue") + holdings + row.balance
+	opening := row.balance
+	settled := stocks.obj("settledCash")
+	cash := projection.BrokerageCash{Balance: settled.f("openingBalance"), AnnualReturn: settled.f("annualReturn")}
 	paid := min(extraTax, row.balance)
 	row.balance = goals.purchases.Close(0, row.balance-paid)
+	cash.Settle(opening, row.balance)
+	row.brokerageCash = cash.Balance
 	rates := forecastStockReturns(stocks)
 	swr := f.input.f("safeWithdrawalRate")
 	for i := 1; i < len(rows); i++ {
@@ -81,7 +87,14 @@ func forecastInvestment(ctx context.Context, f *forecastFamily, goals *forecastG
 			}
 		}
 		before := value
-		value = multiply(value, rates.Growth(float64((i-1)*step)/12, float64(step)/12))
+		factor := rates.Growth(float64((i-1)*step)/12, float64(step)/12)
+		if settled != nil {
+			cash.Settle(rows[i-1].balance, value)
+			value = cash.Grow(value, factor, float64(step)/12)
+		} else {
+			value = multiply(value, factor)
+		}
+		afterGrowth := value
 		r.growth = value - before
 		start := (i - 1) * step
 		intervalYear := start / 12
@@ -161,6 +174,8 @@ func forecastInvestment(ctx context.Context, f *forecastFamily, goals *forecastG
 		value += props[i].BrokerageDeposit
 		r.cashNeed = min(withdraw, max(0, -value))
 		r.balance = max(0, value)
+		cash.Settle(afterGrowth, r.balance)
+		r.brokerageCash = cash.Balance
 	}
 	return rows, extraTax - paid, nil
 }
@@ -224,6 +239,9 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		return nil, fmt.Errorf("invalid plan: %w", err)
 	}
 	in := forecastObject(normalized.(map[string]any))
+	if settled := in.obj("stocks").obj("settledCash"); settled != nil && settled.f("openingBalance") > in.obj("stocks").f("initialValue") {
+		return nil, &validation.Error{Path: "stocks.settledCash.openingBalance", Message: "settled cash is part of the opening brokerage balance and cannot exceed it"}
+	}
 	if in.obj("budgetExpenseLinks") != nil {
 		return nil, &validation.Error{Path: "budgetExpenseLinks", Message: "use a saved household forecast to resolve linked bills or extract its frozen plan first"}
 	}
@@ -502,7 +520,13 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		if spending > 0 {
 			coverage = 100 * capacity / spending
 		}
-		future := multiply(st.balance, rates.Growth(t, max(0, f.retirement-math.Floor(age))))
+		remainingYears := max(0, f.retirement-math.Floor(age))
+		futureFactor := rates.Growth(t, remainingYears)
+		future := multiply(st.balance, futureFactor)
+		if cfg := in.obj("stocks").obj("settledCash"); cfg != nil {
+			futureCash := projection.BrokerageCash{Balance: st.brokerageCash, AnnualReturn: cfg.f("annualReturn")}
+			future = futureCash.Grow(st.balance, futureFactor, remainingYears)
+		}
 		coastTarget := need * (1 / swr)
 		coast := 0.0
 		if coastTarget > 0 {
@@ -565,6 +589,9 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 			"portfolioIncomeCoveragePct":  coverage,
 			"totalMonthlyContributions":   totalContrib,
 		}
+		if in.obj("stocks").obj("settledCash") != nil {
+			num["brokerageCash"] = st.brokerageCash
+		}
 		if hasRestrictedEscrow {
 			num["restrictedEscrow"] = restrictedEscrow
 		}
@@ -622,7 +649,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 		if includeBacktesting && achieved && (monthly || m == 0) {
 			fraction := 0.0
 			if st.balance+cashValue > 0 {
-				fraction = cashValue / (st.balance + cashValue)
+				fraction = (cashValue + st.brokerageCash) / (st.balance + cashValue)
 			}
 			row["backtestingResults"] = forecastHistoryRow(ctx, history, &f, max(0, liquid), need, fraction, age, t)
 		}
