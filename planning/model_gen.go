@@ -1359,12 +1359,28 @@ type HouseholdRMD struct {
 	IncomeTaxFunding                 *IncomeTaxFunding                 `json:"incomeTaxFunding,omitempty"`
 	WithdrawalOrder                  []RetirementWithdrawalSource      `json:"withdrawalOrder,omitzero"`
 	MedicareSurcharges               *MedicareSurchargePolicy          `json:"medicareSurcharges,omitempty"`
+	MarketplaceCoverage              *MarketplaceCoverage              `json:"marketplaceCoverage,omitempty"`
 }
 
 type HouseholdRMDConversionsTaxPaymentSourceKind string
 
 const (
 	HouseholdRMDConversionsTaxPaymentSourceKindCash HouseholdRMDConversionsTaxPaymentSourceKind = "cash"
+)
+
+type HouseholdRMDMarketplaceCoverageEligibilityKind string
+
+const (
+	HouseholdRMDMarketplaceCoverageEligibilityKindEligibleFederalCoverage HouseholdRMDMarketplaceCoverageEligibilityKind = "eligible_federal_coverage"
+	HouseholdRMDMarketplaceCoverageEligibilityKindNoFederalCredit         HouseholdRMDMarketplaceCoverageEligibilityKind = "no_federal_credit"
+)
+
+type HouseholdRMDMarketplaceCoveragePremiumTreatmentKind string
+
+const (
+	HouseholdRMDMarketplaceCoveragePremiumTreatmentKindChargeGross     HouseholdRMDMarketplaceCoveragePremiumTreatmentKind = "charge_gross"
+	HouseholdRMDMarketplaceCoveragePremiumTreatmentKindGrossInSpending HouseholdRMDMarketplaceCoveragePremiumTreatmentKind = "gross_in_spending"
+	HouseholdRMDMarketplaceCoveragePremiumTreatmentKindNetInSpending   HouseholdRMDMarketplaceCoveragePremiumTreatmentKind = "net_in_spending"
 )
 
 type HouseholdRMDMedicareSurchargesFutureTableKind string
@@ -1613,6 +1629,19 @@ const (
 	LumpSumIncomesTypeKindEquity LumpSumIncomesTypeKind = "equity"
 	LumpSumIncomesTypeKindOther  LumpSumIncomesTypeKind = "other"
 )
+
+type MarketplaceCoverage struct {
+	StartMonth               string                                              `json:"startMonth"`
+	EndMonth                 string                                              `json:"endMonth"`
+	MedicareStartMonth       *string                                             `json:"medicareStartMonth,omitempty"`
+	HouseholdSize            float64                                             `json:"householdSize"`
+	State                    string                                              `json:"state"`
+	MonthlyBenchmarkPremium  USD                                                 `json:"monthlyBenchmarkPremium"`
+	MonthlyEnrollmentPremium USD                                                 `json:"monthlyEnrollmentPremium"`
+	AdditionalAnnualMAGI     USD                                                 `json:"additionalAnnualMagi"`
+	Eligibility              HouseholdRMDMarketplaceCoverageEligibilityKind      `json:"eligibility"`
+	PremiumTreatment         HouseholdRMDMarketplaceCoveragePremiumTreatmentKind `json:"premiumTreatment"`
+}
 
 type MedicareAdditionalIncome struct {
 	IncomeYear     Integer `json:"incomeYear"`

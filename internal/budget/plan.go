@@ -41,6 +41,7 @@ type SavedBalance struct {
 	Revision string `json:"revision"`
 }
 type Plan struct {
+	MerchantRules      []MerchantRule      `json:"-"`
 	EnvelopeMoves      []EnvelopeMove      `json:"-"`
 	BankCorrections    []BankCorrection    `json:"-"`
 	BankLedgerBalances []BankLedgerBalance `json:"-"`

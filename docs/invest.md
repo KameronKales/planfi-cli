@@ -381,6 +381,25 @@ Current runway months are null when the corresponding monthly spending is zero. 
 
 The 2026 edition uses the 2025 regional poverty guideline and the enacted federal contribution table. The example assumes full-year eligibility and enrollment in the modeled benchmark silver plan. State subsidies, Medicaid and special eligibility exceptions are excluded. Later projection rows hold this rule edition fixed. Set assumeSubsidyExtension to true only for the hypothetical enhanced schedule. For a single Californian aged 60, $62,600 equals four times $15,650. The annual benchmark premium is $14,655.60 and the contribution is $62,600 × 9.96% = $6,234.96. The federal credit is $8,420.64; another dollar of income eliminates it. Run `planfi invest fields healthcare-calculator` for the input contract.
 
+### Carry Marketplace premiums into household cash
+
+The development CLI and Go library accept `householdRmd.marketplaceCoverage` with `incomeTaxFunding`. The example starts a single Californian age 60 with $100,000 cash, $62,600 gross ordinary income, and $62,600 of other spending. The enrolled premium and local benchmark premium are both $1,221.30 per eligible month.
+
+```sh
+planfi --json ops forecast < examples/marketplace-household.json
+```
+
+Read the last month's `marketplacePremiums.annual`. A $1 taxable Roth conversion gives $62,601 of federal ACA MAGI, $14,655.60 gross premium, zero credit, $5,332.12 federal income tax and $80,012.28 ending cash. Remove the conversion and MAGI falls to $62,600. The credit becomes $8,420.64, the net premium $6,234.96, income tax $5,332.00 and ending cash $88,433.04. The same fields are available through `planning.Forecast` and `MonthBalance.MarketplacePremiums`.
+
+Set inclusive `startMonth` and `endMonth` for a single constant-premium coverage period within 2026. If Medicare begins during the window, set `medicareStartMonth` to its first month and Marketplace billing stops before it. Use the tax family's size and state. Supply the monthly enrolled and second-lowest-cost silver benchmark premiums for the eligible covered people. A family whose premiums or eligible members change midyear requires separate monthly premium data beyond this single-window model. Use `eligible_federal_coverage` for months independently determined eligible, or `no_federal_credit` for gross coverage costs. State subsidies, qualification for Medicaid or employer coverage, exceptions to the federal income range, special marriage elections and other credit eligibility determinations are outside the model.
+
+The income ledger uses gross other ordinary income, taxable IRA distributions and conversions after excluded basis or qualified charity, taxable workplace benefits, full elected Social Security benefits and its tax-exempt interest election. Include any remaining ACA MAGI in `additionalAnnualMagi`, such as taxable gains, untallied wages, foreign income add-backs or required dependent income. Count each amount once. This input affects ACA MAGI only. The federal income-tax figure covers the inputs modeled in the existing ordinary-income tax ledger.
+
+With `charge_gross`, premiums are additional monthly bills. The model assumes enrollment continues, records a missed bill in debt, and applies available cash to it later. It assumes no advance premium credit and posts the calculated year's credit to cash in December, a planning convention. Actual advance credits lower bills during the year and IRS reconciliation occurs on filing. If gross premiums already appear in spending, select `gross_in_spending` to apply only the credit. If spending already includes the net premiums, select `net_in_spending` to show the annual calculation with no extra cash posting; update that spending amount when assumptions change. Omit the coverage election for a forecast without premium modeling.
+
+[IRS applicable percentages](https://www.irs.gov/irb/2025-32_IRB) · [HHS poverty guidelines](https://www.govinfo.gov/content/pkg/FR-2025-01-17/pdf/2025-01218.pdf) · [IRS Form 8962](https://www.irs.gov/forms-pubs/about-form-8962)
+
+
 ## Size a conversion at a Medicare income threshold
 
 The 2026 Medicare estimate uses 2024 MAGI and assumes twelve months of both Part B and Part D for one single filer or two joint filers. Reported surcharges exclude standard and plan-specific premiums. Headroom is the additional income possible before the surcharge rises. At $109,000 a single filer has zero headroom. At $109,001 the extra monthly cost is $81.20 for Part B and $14.50 for Part D, or $1,148.40 per year. Run `planfi invest fields irmaa-tiers` for the input contract.

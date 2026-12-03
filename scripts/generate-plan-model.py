@@ -31,6 +31,7 @@ path_names = {
     "budgetExpenseSchedule.bills[]": "BudgetExpenseSource",
     "budgetExpenseSchedule.bills[].occurrences[]": "BudgetExpenseOccurrence",
     "householdRmd.qualifiedCharitableDistributions[]": "QualifiedCharitableDistribution",
+    "householdRmd.marketplaceCoverage": "MarketplaceCoverage",
     "householdRmd.medicareSurcharges": "MedicareSurchargePolicy",
     "householdRmd.medicareSurcharges.people[]": "MedicareBeneficiary",
     "householdRmd.medicareSurcharges.people[].partB": "MedicareCoverageMonths",

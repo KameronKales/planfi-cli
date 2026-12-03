@@ -41,6 +41,7 @@ type ordinaryIncomeMonth struct {
 }
 
 type iraMonth struct {
+	marketplace                                                                              marketplaceMonth
 	gifts                                                                                    []charitablePayment
 	giftYearMAGI                                                                             *float64
 	ordered                                                                                  []orderedDraw
@@ -239,6 +240,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 		added := distributions + ssTaxable
 		return number(call(ctx.federal_tax_federalTax, math.Max(0, ordinary+added-policy.deduction(added)), status))
 	}
+	marketplace := newMarketplacePolicy(get(cfg, "marketplaceCoverage"))
 	medicare := newMedicareLookback(get(cfg, "medicareSurcharges"))
 	var distributedYTD, taxYTD, rmdCredit float64
 	for m := 1; m <= months; m++ {
@@ -301,6 +303,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 				row.income.settlement = quotedCents(baseTax - annualWithheld - ssYear.withheld)
 			}
 		}
+		row.marketplace = marketplace.bill(year, month)
 		row.medicare = medicare.price(year, month)
 		row.taxTreatment = policy.treatment
 		row.accounts = make([]iraAccountMonth, len(accounts))
@@ -476,6 +479,9 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 				flow.ss.provisional, flow.ss.taxable = ssYear.taxable(grossOrdinary+distributedYTD, status)
 			}
 		}
+		if marketplace != nil && year == 2026 && month == 12 {
+			marketplace.settle(&row.marketplace, grossOrdinary+distributedYTD+ssYear.gross+ssYear.exemptInterest, tax(distributedYTD))
+		}
 		if month == 12 && (medicare != nil || gifts.years[year]) {
 			_, taxableSocial := ssYear.taxable(grossOrdinary+distributedYTD, status)
 			magi := medicare.record(year, status, grossOrdinary+ssYear.exemptInterest+taxableSocial, distributedYTD)
@@ -597,6 +603,7 @@ func (r iraMonth) writeForecast(row *object, period []iraMonth) {
 	r.writeCharitablePayments(row, period)
 	r.writeOrderedForecast(row, period)
 	r.medicare.writeForecast(row, period)
+	r.marketplace.writeForecast(row, period)
 	set(row, "rmdTaxTreatment", r.taxTreatment)
 	numeric := get(row, "_num").(*object)
 	if r.income.basis != "" || r.income.paid != 0 || r.income.unpaid != 0 {
