@@ -106,3 +106,7 @@ Actual Budget 26.12.0 imports the [issuer CSV](../card-register-csv.json) into a
 ### Same-security stock splits
 
 With the GnuCash 5.10 Python bindings, run `/usr/bin/python3 examples/benchmarks/gnucash/stock-splits.py` to regenerate `gnucash/splits-observed.json`. The native ledger assigns two purchases of the same stock to individual GnuCash lots and marks zero-value split entries for each lot. Read each lot's quantity and cumulative purchase basis after a 2-for-1 or 1-for-2 adjustment. Both retain $820 cash and $1,000 total value at the mechanically adjusted price. The verifier compares the observed PlanFi statements and exercises a subsequent specific-lot sale. [GnuCash guide](https://www.gnucash.org/docs/v5/C/gnucash-guide/invest-splitsnmergers1.html#invest-simplesplit)
+
+### Identical purchases and original bank CSVs
+
+With `@actual-app/api` 26.12.0, run `node examples/benchmarks/actual/reviewed-csv.cjs` on the supplied pair of original CSVs. Two $10 purchases reduce checking from $1,000 to $980. The second import repeats one purchase and adds a $4 refund. The pinned register closes at $984 with three entries. Actual reconciles its own import. PlanFi’s benchmark supplies the household's independent receipt decisions. This comparison checks cash and posting counts. [Actual Budget imports](https://actualbudget.org/docs/transactions/importing/)

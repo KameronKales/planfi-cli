@@ -76,7 +76,8 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   bank-transfers     List paired and pending transfers between owned deposit accounts.
   preview-bank-statement  Review bank and credit-card postings in OFX/QFX or mapped CSV, schedule matches and bank corrections.
                           Choose csvMapping.accountType=credit-card for an issuer CSV. Omit for deposits.
-                          For CSV, supply csvMapping with dateFormat, referenceColumn and signed or debit/credit column names.
+                          For CSV, map dates, payees and signed or debit/credit amounts. Supply a referenceColumn or use
+                          referencePolicy review_missing and return reviewed csvReferences from preview.
   import-bank-statement   Apply reviewed postings and explicitly confirmed corrections.
   budget-calendar   Read the daily cash calendar for a saved household.
   review            Preview a dated household review.

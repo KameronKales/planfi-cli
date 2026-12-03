@@ -67,7 +67,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.CategorySpendingRequest, planning.CategorySpendingReport]("category-spending", "Reconcile posted purchases, refunds and net spending by category for one month.", "read"),
 	operation[struct{}, []planning.BankTransfer]("bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
 	operation[planning.BankStatementRequest, planning.BankStatementResult]("import-bank-statement", "Apply a reviewed USD bank or credit-card statement in OFX/QFX or mapped CSV and explicitly confirmed corrections atomically.", "write"),
-	operation[planning.BankStatementRequest, planning.BankStatementResult]("preview-bank-statement", "Preview bank and credit-card postings in OFX/QFX or mapped CSV, schedule matches, conflicts and bank correction evidence.", "read"),
+	operation[planning.BankStatementRequest, planning.BankStatementResult]("preview-bank-statement", "Preview bank and credit-card postings in OFX/QFX or mapped CSV, schedule matches, unresolved row identities, conflicts and bank correction evidence.", "read"),
 	operation[planning.InventoryRebalanceRequest, planning.InventoryRebalanceResult]("rebalance-with-accounts", "Preview an allocation and account-specific trades using selected statement revisions.", "read"),
 	operation[investmentAccountLookup, []planning.InvestmentAccountDetail]("investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"),
 	operation[planning.PostBrokerageSplitRequest, planning.InvestmentAccountDetail]("post-brokerage-split", "Apply a same-security split to all open lots in a taxable brokerage.", "write"),

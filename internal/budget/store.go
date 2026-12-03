@@ -73,7 +73,16 @@ func decodePlan(rows []planRow) (Plan, error) {
 	p := Plan{Closes: []MonthClose{}, Allowances: []CardAllowance{}, Entries: []SavedEntry{}, Cards: []SavedCard{}}
 	for _, row := range rows {
 		id, rev, payload := row.id, row.Revision, row.Payload
-		if strings.HasPrefix(id, "@bank-correction/") {
+		if token, ok := strings.CutPrefix(id, "@bank-csv-reference/"); ok {
+			var fitID string
+			if err := json.Unmarshal([]byte(payload), &fitID); err != nil {
+				return p, err
+			}
+			if p.CSVReferences == nil {
+				p.CSVReferences = map[string]string{}
+			}
+			p.CSVReferences[token] = fitID
+		} else if strings.HasPrefix(id, "@bank-correction/") {
 			var b BankCorrection
 			if err := json.Unmarshal([]byte(payload), &b); err != nil {
 				return p, err

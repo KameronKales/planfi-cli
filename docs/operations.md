@@ -318,7 +318,7 @@ The invented statement reports January 31 bank cash of $1,124.50. Set January 1 
 
 Go callers supply `BankStatementRequest.CSVMapping` (a `*planning.BankCSVMapping`) and the UTF-8 CSV text in `Statement`. CLI callers supply `csvMapping` and `statement` in the same JSON request. Use `ops schema preview-bank-statement` for the field names. Omit the mapping for OFX/QFX. Map one USD deposit account or credit card per file. Use the same `bankId`, `accountId` and `destination` across all exports for that account.
 
-Supply `currency: USD`, an explicit `dateFormat` (`YYYY-MM-DD`, `MM/DD/YYYY` or `DD/MM/YYYY`), and the exact `dateColumn`, `payeeColumn` and `referenceColumn` header names. Supply `amountColumn` for signed dollars, or both `debitColumn` and `creditColumn` with a positive amount on exactly one side and blank or zero on the other. Use comma-delimited headers and records with standard CSV quoting. Dollar values support up to two decimal places. Header names must be unique, and each mapping must refer to a different header. Errors identify the source line for malformed records; the whole file must pass before any postings are committed.
+Supply `currency: USD`, an explicit `dateFormat` (`YYYY-MM-DD`, `MM/DD/YYYY` or `DD/MM/YYYY`), and the exact `dateColumn` and `payeeColumn` names. Map the bank’s transaction ID with `referenceColumn` when available. Supply `amountColumn` for signed dollars, or both `debitColumn` and `creditColumn` with a positive amount on exactly one side and blank or zero on the other. Use comma-delimited headers and records with standard CSV quoting. Dollar values support up to two decimal places. Header names must be unique, and each mapping must refer to a different header. Errors identify the source line for malformed records; the whole file must pass before any postings are committed.
 
 To load a real export from disk without retyping its contents, copy the example request to `my-mapping.json` and edit the account and column names. With `jq` installed, build one request for both preview and apply. The CSV stays on your machine.
 
@@ -329,7 +329,24 @@ planfi --db family.sqlite --json ops preview-bank-statement mapped-statement.jso
 
 On an issuer export set `csvMapping.accountType` to `"credit-card"`. Omitted or `"deposit"` selects a deposit account. Charges are negative and card refunds or payments are positive. Read the [credit-card CSV example and reconciliation steps](card-register.md) before importing a card into a new destination.
 
-Each source transaction needs a stable reference. A CSV reference equal to a bank FITID for the same account and matching transaction details identifies the same posting in either format. Two purchases with identical dates, names and amounts can be different transactions. If the bank supplies no IDs, review the records and attach durable references to your working copy before importing; reuse those same IDs for the same transactions in later files. Changed details with a saved ID appear as a conflict, and duplicate references within one CSV need review. CSV files carry posted transactions only. For a bank correction use the correction workflow. Supply the bank’s observed end balance in `bankClose` when reconciling.
+Each source transaction needs a stable reference. A CSV reference equal to a bank FITID for the same account and matching transaction details identifies the same posting in either format. Two purchases with identical dates, names and amounts can be different transactions. If the bank supplies no IDs, preview the original export using the explicit review workflow below. Changed details with a saved ID appear as a conflict, and duplicate references within one CSV need review. CSV files carry posted transactions only. For a bank correction use the correction workflow. Supply the bank’s observed end balance in `bankClose` when reconciling.
+
+#### Import an original CSV without transaction IDs
+
+Set `csvMapping.referencePolicy` to `"review_missing"`. Omit `referenceColumn` when the entire export lacks IDs, or map it when only some rows lack them. Preview the exact file through `ops preview-bank-statement` or Go’s `Household.PreviewBankStatement`. An unresolved row returns `status: "needs-reference"`. Its `referenceReview.candidateFitIds` lists active same-account postings with the exact local date, payee and signed amount. Two identical purchases can be real. Check receipts or the statement to decide what each row represents. An unresolved row keeps the entire import in preview.
+
+Send the original request to `ops import-bank-statement` / `Household.ImportBankStatement` with one entry in `csvReferences` per unresolved row. Use its returned `rowToken` as the map key. Supply `{"action":"match","fitId":"SELECTED-ID","candidateVersion":"FROM-PREVIEW"}` to link an exact candidate, or `{"action":"new","fitId":"MY-RECEIPT-ID","candidateVersion":"FROM-PREVIEW"}` for a separate purchase. Attach any required transfer or allocation selections using that row's FITID. Keep uncertain rows unresolved. PlanFi applies all decisions in one transaction. A stale candidate list, changed mapping, or edited/reordered file requires a new preview. Repeating a previously approved file reuses its saved references. If two distinct deliveries have byte-identical contents, set a different `csvSourceId` for each and keep that value across retries.
+
+If a later OFX/QFX or CSV supplies a previously unseen issuer ID matching a user-named transaction, preview lists the eligible local IDs. Use `match` and the recognized local ID, or `new` with the **issuer ID** to confirm a separate posting. Once linked or corroborated by the same native ID, the local posting has one issuer identity. A linked bank correction retains the ordinary confirmation and audit workflow; inspect the canonical local FITID in its evidence. A transfer tagged XFER can replay a debit/credit CSV transfer only with its confirmed transfer ID, counterparty and card-payment role.
+
+Run this offline two-household example using original downloads and a development binary:
+
+```sh
+python3 examples/run-reviewed-csv.py ./planfi examples/bank-noid-first.csv examples/bank-noid-overlap.csv examples/bank-issuer-reference.csv
+```
+
+Both households record the first two $10 purchases and one $4 refund on $1,000 cash. A linked later issuer ID leaves three entries and $984. A confirmed third purchase leaves four entries and $974.
+
 
 Start with a fresh database and set January 1, 2026 opening cash to $1,000. Preview and apply the [first export](../examples/bank-csv-first.json), then apply the [overlapping export](../examples/bank-csv-next.json) twice. The first export contains a $200 deposit and a quoted $75.50 purchase at “Market, Inc.”. The second repeats that purchase and adds a $10 refund. January closes at $1,124.50, then $1,134.50, then $1,134.50. The preview of a valid CSV includes the first physical line of each transaction in `rows[].csvLine`.
 

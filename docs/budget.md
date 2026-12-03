@@ -45,7 +45,7 @@ The sample closes January with 60,000 cents. Specify `-db` before the command ea
 
 Use `planfi budget help COMMAND` to see input fields. Updates use the current record revision returned by `list-plan`. A one-month bill override leaves the base schedule intact. Booking a card statement replaces that payment month's estimate. What-if changes are temporary. Month-end reconciliation preserves the original projection and carries actual closing cash into the following month.
 
-For a comma-delimited bank export, [map the date, payee, USD and transaction reference columns](operations.md#map-a-bank-csv-to-posted-transactions) and preview the rows before applying them.
+For a comma-delimited bank export, [map the date, payee, USD and transaction reference columns](operations.md#map-a-bank-csv-to-posted-transactions) and preview the rows before applying them. When the bank omits its transaction IDs, [review the original rows and possible overlaps](operations.md#import-an-original-csv-without-transaction-ids) before assigning a durable reference.
 
 Use [bank statement reconciliation](bank-reconciliation.md) to check one deposit account against the bank and preserve its cleared transactions.
 

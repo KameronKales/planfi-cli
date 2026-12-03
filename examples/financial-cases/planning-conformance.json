@@ -9484,6 +9484,84 @@
           }
         }
       ]
+    },
+    {
+      "id": "original-csv-overlap",
+      "kind": "household_policy",
+      "edition": "Receipts for two separate January 2026 market purchases",
+      "scope": "Household checking. The bank export has no IDs. Only exact same-account active posted date, payee and signed USD amount are eligible.",
+      "authority": [
+        "Household instruction: preserve each real purchase and never choose between possible matches without receipt evidence.",
+        "Actual Budget 26.12.0 native parser/import and bank register, examples/benchmarks/actual/reviewed-csv-observed.json.",
+        "https://actualbudget.org/docs/transactions/importing/"
+      ],
+      "assumptions": "Both saved receipts are legitimate $10.00 purchases on Jan 5. An overlapping file omits IDs.",
+      "units": "USD cents and bank-local posting dates.",
+      "derivation": "Two debits reduce $1,000 to $980. An incoming $10.00 charge can refer to either receipt or a new purchase; $10.01 agrees with neither. Preview leaves both decisions unresolved.",
+      "command": [
+        "ops",
+        "preview-bank-statement"
+      ],
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "bank",
+            "accountId": "1",
+            "destination": "checking",
+            "csvMapping": {
+              "dateColumn": "Date",
+              "payeeColumn": "Payee",
+              "amountColumn": "Amount",
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "referenceColumn": "ID"
+            },
+            "statement": "Date,Payee,Amount,ID\n2026-01-05,Market,-10.00,A\n2026-01-05,Market,-10.00,B\n"
+          }
+        }
+      ],
+      "input": {
+        "bankId": "bank",
+        "accountId": "1",
+        "destination": "checking",
+        "csvMapping": {
+          "dateColumn": "Date",
+          "payeeColumn": "Payee",
+          "amountColumn": "Amount",
+          "currency": "USD",
+          "dateFormat": "YYYY-MM-DD",
+          "referencePolicy": "review_missing"
+        },
+        "statement": "Date,Payee,Amount\n2026-01-05,Market,-10.00\n"
+      },
+      "cases": [
+        {
+          "id": "two-receipts",
+          "changes": {
+            "/statement": "Date,Payee,Amount\n2026-01-05,Market,-10.00\n"
+          },
+          "expected": {
+            "/ready": false,
+            "/rows/0/status": "needs-reference",
+            "/rows/0/referenceReview/candidateFitIds": [
+              "A",
+              "B"
+            ]
+          }
+        },
+        {
+          "id": "different-cent",
+          "changes": {
+            "/statement": "Date,Payee,Amount\n2026-01-05,Market,-10.01\n"
+          },
+          "expected": {
+            "/ready": false,
+            "/rows/0/status": "needs-reference",
+            "/rows/0/referenceReview/candidateFitIds": []
+          }
+        }
+      ]
     }
   ]
 }
