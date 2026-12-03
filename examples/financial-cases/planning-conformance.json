@@ -11390,6 +11390,289 @@
       ]
     },
     {
+      "id": "brokerage-cash-portfolio-allocation",
+      "edition": "Synthetic household policy, 2026",
+      "kind": "household_policy",
+      "authority": [
+        "User specifies portfolio and net cash return separately.",
+        "GnuCash 5.10 marked synthetic positions at quotes of $100, $110 and $121. See examples/benchmarks/gnucash/allocation-observed.json.",
+        "https://www.gnucash.org/docs/v5/C/gnucash-guide/chapter_invest.html"
+      ],
+      "scope": "USD brokerage and checking balances, complete opening observations, two years without flows or rebalancing.",
+      "assumptions": "Checking holds $1,700 earning 0%. Equity appreciates 10% annually; variant interest is net of fees.",
+      "units": "USD cents and effective annual rates.",
+      "derivation": "Household = checking + opening cash times (1 + cash return)^years + opening equities times 1.10^years.",
+      "command": [
+        "ops",
+        "forecast"
+      ],
+      "input": {
+        "plan": {
+          "age": 40,
+          "retirementAge": 65,
+          "years": 2,
+          "lifeExpectancy": 95,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "1700.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "10000.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0.1,
+            "settledCash": {
+              "openingBalance": {
+                "currency": "USD",
+                "amount": "4000.00"
+              },
+              "annualReturn": 0
+            }
+          }
+        },
+        "months": 24
+      },
+      "cases": [
+        {
+          "id": "all-cash",
+          "changes": {
+            "/plan/stocks/settledCash/openingBalance/amount": "10000.00",
+            "/plan/stocks/settledCash/annualReturn": 0
+          },
+          "expected": {
+            "/0/netWorth/amount": "11700.00",
+            "/12/netWorth/amount": "11700.00",
+            "/24/netWorth/amount": "11700.00",
+            "/12/brokerageCash/amount": "10000.00",
+            "/24/brokerageCash/amount": "10000.00",
+            "/24/cash/amount": "1700.00"
+          }
+        },
+        {
+          "id": "mixed-no-rebalance",
+          "changes": {
+            "/plan/stocks/settledCash/openingBalance/amount": "4000.00",
+            "/plan/stocks/settledCash/annualReturn": 0
+          },
+          "expected": {
+            "/0/netWorth/amount": "11700.00",
+            "/12/netWorth/amount": "12300.00",
+            "/24/netWorth/amount": "12960.00",
+            "/12/brokerageCash/amount": "4000.00",
+            "/24/brokerageCash/amount": "4000.00",
+            "/24/cash/amount": "1700.00"
+          }
+        },
+        {
+          "id": "all-equity",
+          "changes": {
+            "/plan/stocks/settledCash/openingBalance/amount": "0.00",
+            "/plan/stocks/settledCash/annualReturn": 0
+          },
+          "expected": {
+            "/0/netWorth/amount": "11700.00",
+            "/12/netWorth/amount": "12700.00",
+            "/24/netWorth/amount": "13800.00",
+            "/12/brokerageCash/amount": "0.00",
+            "/24/brokerageCash/amount": "0.00",
+            "/24/cash/amount": "1700.00"
+          }
+        },
+        {
+          "id": "cash-earns-interest",
+          "changes": {
+            "/plan/stocks/settledCash/openingBalance/amount": "4000.00",
+            "/plan/stocks/settledCash/annualReturn": 0.05
+          },
+          "expected": {
+            "/0/netWorth/amount": "11700.00",
+            "/12/netWorth/amount": "12500.00",
+            "/24/netWorth/amount": "13370.00",
+            "/12/brokerageCash/amount": "4200.00",
+            "/24/brokerageCash/amount": "4410.00",
+            "/24/cash/amount": "1700.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "observed-retirement-spending",
+      "kind": "household_policy",
+      "edition": "2026-01 through 2026-03, nominal household instruction",
+      "scope": "Selected bank accounts and selected categories across whole months. January and February statements completed; March has no closing evidence.",
+      "authority": [
+        "Synthetic household instruction to average all selected complete months, count category refunds and exclude one-off roof repairs.",
+        "Actual Budget 26.12.0 supports category-selected spending for the crossover point. https://actualbudget.org/docs/reports/#crossover-point"
+      ],
+      "assumptions": "No inflation adjustment. Interest rates and tax law do not enter the estimate. The selected sources are checking and groceries.",
+      "units": "USD cents; divide net spending times 12 by the number of selected months; round only the final annual amount half up.",
+      "derivation": "January $600 and February $500 less $50 give $1,050 across two months, or $6,300 annualized. Including the $1,000 roof increases that to $12,300. An unreconciled March supplies no denominator.",
+      "command": [
+        "ops",
+        "retirement-spending-baseline"
+      ],
+      "input": {
+        "firstMonth": "2026-01",
+        "lastMonth": "2026-02",
+        "destinations": [
+          "checking"
+        ],
+        "categories": [
+          "groceries"
+        ]
+      },
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "110",
+            "accountId": "0001",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount"
+            },
+            "statement": "Date,Merchant,Amount,Reference\n2026-01-15,Grocer,-600.00,A\n2026-02-02,Grocer,-500.00,B\n2026-02-24,Grocer refund,50.00,C\n2026-02-26,Roof repair,-1000.00,D\n",
+            "allocations": {
+              "A": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "600.00"
+                  }
+                }
+              ],
+              "B": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "500.00"
+                  }
+                }
+              ],
+              "C": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                }
+              ],
+              "D": [
+                {
+                  "category": "one-time",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "checking",
+            "date": "2026-01-31",
+            "bankClose": {
+              "currency": "USD",
+              "amount": "2400.00"
+            },
+            "opening": {
+              "date": "2026-01-01",
+              "amount": {
+                "currency": "USD",
+                "amount": "3000.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "checking",
+            "date": "2026-02-28",
+            "bankClose": {
+              "currency": "USD",
+              "amount": "950.00"
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "two-reconciled-months",
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/observedNet/amount": "1050.00",
+            "/desiredAnnualSpend/amount": "6300.00",
+            "/months/0/net/amount": "600.00",
+            "/months/1/net/amount": "450.00"
+          }
+        },
+        {
+          "id": "include-one-off",
+          "changes": {
+            "/categories": [
+              "groceries",
+              "one-time"
+            ]
+          },
+          "expected": {
+            "/desiredAnnualSpend/amount": "12300.00"
+          }
+        },
+        {
+          "id": "only-february",
+          "changes": {
+            "/firstMonth": "2026-02"
+          },
+          "expected": {
+            "/desiredAnnualSpend/amount": "5400.00"
+          }
+        },
+        {
+          "id": "missing-march-statement",
+          "changes": {
+            "/lastMonth": "2026-03"
+          },
+          "missing_input": "No March statement certifies zero activity.",
+          "expected": {
+            "/status": "incomplete",
+            "/months/2/coverage/0/status": "uncovered-period",
+            "/observedNet/amount": "1050.00"
+          }
+        }
+      ]
+    },
+    {
       "id": "spousal-hsa-limits",
       "kind": "statute",
       "edition": "US federal tax year 2026. Rev. Proc. 2025-19, Publication 969 and Form 8889 lines 3, 6 and 7.",

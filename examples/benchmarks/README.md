@@ -136,6 +136,14 @@ The pinned RetireGolden engine (2e0955c0, `rothBasis.ts`) prices $6,000 of all-e
 
 The annual Roth fixture compares $100, $40 and $0 of December conversion principal against an earlier $100 withdrawal. Publication 590-B chapter 2 and Form 8606 Part III give the ordering. The 10% additional tax totals $10 on each unexcepted distribution, including recapture under Form 5329. The executable checks monthly cash, account credit and prefix agreement; PSL Tax-Calculator 6.8.5 separately checks federal tax and AGI using the resulting annual taxable income and additional tax. PSL does not allocate the owner's basis. [IRS ordering rules](https://www.irs.gov/publications/p590b#en_US_2025_publink100089892)
 
+### Brokerage cash allocation
+
+GnuCash 5.10 marked synthetic brokerage books at $100, $110 and $121 per share, with no trading after the initial purchase. Each book also held $1,700 in a separate checking account. The native price database revalued 0, 60 and 100 shares. At the first close the three brokerage totals were $10,000, $10,600 and $11,000. The mixed portfolio reached $11,260 at the second close. The calculation uses GnuCash historical quote valuations to check the equivalent PlanFi growth assumptions. With GnuCash’s Python bindings installed, run `python3 gnucash/brokerage-allocation.py` from this directory to reproduce `gnucash/allocation-observed.json`.
+
+### Historical spending in a retirement estimate
+
+Actual Budget 26.12.0 reports $600 and $450 net grocery spending in January and February and $950 closing cash after a $1,000 roof repair. Run `node actual/retirement-spending.cjs` from this directory with the pinned package installed or via `ACTUAL_API`. The source-backed PlanFi household instruction annualizes the selected complete calendar months. The package checks Actual's observed ledger amounts and tests the $6,300 annual assumption separately. [Actual Crossover Point](https://actualbudget.org/docs/reports/#crossover-point)
+
 ### Two spouse-owned HSAs
 
 A synthetic couple compares equal and agreed family HSA allocations using the IRS Form 8889 lines 3/6/7 monthly method and Rev. Proc. 2025-19. Their $100,000 cash closes at $91,250 for $8,750 in employee deposits. Two personal catch-ups take cash to $89,250. An employer-funded $1,000 in place of an employee deposit raises ending cash by $1,000. The peer script runs the distributed HSA comparison. PSL Tax-Calculator 6.8.5 separately prices $80,000 of taxable wages and $8,750 of excluded employer contributions against $88,750 of taxable wages at $5,240 and $6,290 of 2026 joint regular tax. HSA eligibility and monthly ceilings are derived independently from IRS rules.
