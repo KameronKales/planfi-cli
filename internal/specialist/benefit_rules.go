@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 	"time"
+
+	"github.com/KameronKales/planfi-cli/internal/retirement"
 )
 
 // The inputs are projected statement balances and month-end elections. Employee
@@ -18,6 +20,9 @@ type benefitPosition struct {
 	balance, growth           float64
 	events                    map[int]value
 	required, satisfied       float64
+	rothBalance               float64
+	hasRoth                   bool
+	firstRothYear             int
 }
 
 func benefitAmount(obj value, name string) float64 {
@@ -35,6 +40,12 @@ func newBenefitPosition(input value) benefitPosition {
 	p := benefitPosition{input: input, id: text(get(input, "id")), owner: text(get(input, "ownerId")), kind: text(get(input, "kind")),
 		employer: text(get(input, "employer")), balance: number(get(input, "openingBalance")),
 		growth: math.Pow(1+benefitAmount(input, "annualReturn"), 1.0/12), events: map[int]value{}}
+	if roth := get(input, "designatedRoth"); !nullish(roth) {
+		p.hasRoth = true
+		p.rothBalance = benefitAmount(roth, "openingBalance")
+		p.balance = quotedCents(p.balance - p.rothBalance)
+		p.firstRothYear = int(benefitAmount(roth, "firstContributionYear"))
+	}
 	var err error
 	p.birth, err = time.Parse(time.DateOnly, text(get(input, "birthDate")))
 	if err != nil {
@@ -207,13 +218,31 @@ func (ctx *evaluation) setWorkplaceRequirement(p *benefitPosition, year int) {
 }
 
 func (p *benefitPosition) settle(year, month int, rate float64, annual *benefitYear, limits benefitLimits) benefitRow {
-	r := benefitRow{id: p.id, kind: p.kind}
+	r := benefitRow{id: p.id, kind: p.kind, hasRoth: p.hasRoth}
 	if event, exists := p.events[year*12+month]; exists {
 		r.employee, r.employer = benefitAmount(event, "employee"), benefitAmount(event, "employer")
 		r.qualified, r.other = benefitAmount(event, "qualifiedWithdrawal"), benefitAmount(event, "otherWithdrawal")
+		r.rothEmployee, r.rothWithdrawal = benefitAmount(event, "rothEmployee"), benefitAmount(event, "rothWithdrawal")
+		r.employee = quotedCents(r.employee + r.rothEmployee)
 	}
 	annual.checkDeposits(*p, r, limits, year, month)
-	available := quotedCents(quotedCents(p.balance*p.growth) + r.employee + r.employer)
+	available := quotedCents(quotedCents(p.balance*p.growth) + r.employee - r.rothEmployee + r.employer)
+	if p.hasRoth {
+		rothAvailable := quotedCents(quotedCents(p.rothBalance*p.growth) + r.rothEmployee)
+		if r.rothWithdrawal > 0 {
+			payment := time.Date(year, time.Month(month)+1, 0, 0, 0, 0, 0, time.UTC)
+			if !retirement.QualifiedWorkplaceRothByAge(p.birth, payment, p.firstRothYear) {
+				benefitError(p.id, year, month, "this designated Roth payout requires age 59½ and five taxable years from this plan's documented first contribution; nonqualified, disability, death and rollover payouts need separate treatment")
+			}
+			if p.employedAtMonthEnd(year, month) && !truth(get(p.input, "allowInService")) {
+				benefitError(p.id, year, month, "a qualified designated Roth payment while employed also needs current-plan in-service permission")
+			}
+			if r.rothWithdrawal > rothAvailable {
+				benefitError(p.id, year, month, "requested designated Roth distribution exceeds the Roth portion")
+			}
+		}
+		p.rothBalance = quotedCents(rothAvailable - r.rothWithdrawal)
+	}
 	voluntary := quotedCents(r.qualified + r.other)
 	if voluntary > available {
 		benefitError(p.id, year, month, "requested distributions exceed this account's available balance")
@@ -256,9 +285,10 @@ func (p *benefitPosition) settle(year, month int, rate float64, annual *benefitY
 		}
 	}
 	r.tax = quotedCents(r.taxable * rate)
-	r.cashChange = quotedCents(voluntary + r.required - r.employee - r.tax - r.penalty)
+	r.cashChange = quotedCents(voluntary + r.rothWithdrawal + r.required - r.employee - r.tax - r.penalty)
 	p.balance = quotedCents(available - voluntary - r.required)
-	r.balance = p.balance
+	r.preTaxBalance, r.rothBalance = p.balance, p.rothBalance
+	r.balance = quotedCents(p.balance + p.rothBalance)
 	return r
 }
 
@@ -307,7 +337,7 @@ func (ctx *evaluation) householdBenefits(plan value, months int) []benefitMonth 
 		row.stateElected = statePolicy != nil
 		for n := range positions {
 			p := &positions[n]
-			r := benefitRow{id: p.id, kind: p.kind, balance: p.balance}
+			r := benefitRow{id: p.id, kind: p.kind, balance: quotedCents(p.balance + p.rothBalance), hasRoth: p.hasRoth, preTaxBalance: p.balance, rothBalance: p.rothBalance}
 			if i > 0 {
 				if month == 1 {
 					ctx.setWorkplaceRequirement(p, year)

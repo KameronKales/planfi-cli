@@ -55,3 +55,9 @@ func ReducedRetirementDollars(piaCents int64, months int) int64 {
 	dimes := piaCents / 10
 	return (dimes/denominator*numerator + dimes%denominator*numerator/denominator) / 10
 }
+
+// QualifiedWorkplaceRothByAge applies the age and five-taxable-year tests for
+// a living participant’s age-based qualified designated Roth distribution.
+func QualifiedWorkplaceRothByAge(birth, payment time.Time, firstContributionYear int) bool {
+	return firstContributionYear > 0 && payment.Year()-firstContributionYear >= 5 && !payment.Before(Age59AndHalf(birth))
+}

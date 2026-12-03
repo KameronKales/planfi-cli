@@ -38,15 +38,17 @@ func (h *InvestmentHolding) UnmarshalJSON(raw []byte) error {
 // InvestmentAccount records a household's own statement observation. Holdings are
 // an optional breakdown. Only the reported Balance contributes to household totals.
 type InvestmentAccount struct {
-	ID          string              `json:"id"`
-	Name        string              `json:"name"`
-	Owners      []string            `json:"owners"`
-	Institution string              `json:"institution"`
-	Employer    string              `json:"employer,omitempty"`
-	Kind        string              `json:"kind"`
-	AsOf        string              `json:"asOf,omitempty"`
-	Balance     Balance             `json:"balance"`
-	Holdings    []InvestmentHolding `json:"holdings,omitempty"`
+	// DesignatedRothBalance is the included portion of a named 401(k) statement.
+	DesignatedRothBalance *USD                `json:"designatedRothBalance,omitempty"`
+	ID                    string              `json:"id"`
+	Name                  string              `json:"name"`
+	Owners                []string            `json:"owners"`
+	Institution           string              `json:"institution"`
+	Employer              string              `json:"employer,omitempty"`
+	Kind                  string              `json:"kind"`
+	AsOf                  string              `json:"asOf,omitempty"`
+	Balance               Balance             `json:"balance"`
+	Holdings              []InvestmentHolding `json:"holdings,omitempty"`
 }
 
 func (a *InvestmentAccount) UnmarshalJSON(raw []byte) error {
@@ -145,6 +147,9 @@ func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDet
 		}
 	}
 	balance, known := a.Balance.Value()
+	if roth := a.DesignatedRothBalance; roth != nil && (a.Kind != "401k" || !known || roth.cents < 0 || roth.cents > balance.cents) {
+		return result, contractjson.At("designatedRothBalance", errors.New("supply the nonnegative Roth portion of a known 401(k) balance, no greater than the plan total"))
+	}
 	if balance.cents < 0 {
 		return result, contractjson.At("balance", errors.New("supply a nonnegative asset balance"))
 	}

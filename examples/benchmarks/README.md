@@ -147,3 +147,7 @@ Actual Budget 26.12.0 reports $600 and $450 net grocery spending in January and 
 ### Two spouse-owned HSAs
 
 A synthetic couple compares equal and agreed family HSA allocations using the IRS Form 8889 lines 3/6/7 monthly method and Rev. Proc. 2025-19. Their $100,000 cash closes at $91,250 for $8,750 in employee deposits. Two personal catch-ups take cash to $89,250. An employer-funded $1,000 in place of an employee deposit raises ending cash by $1,000. The peer script runs the distributed HSA comparison. PSL Tax-Calculator 6.8.5 separately prices $80,000 of taxable wages and $8,750 of excluded employer contributions against $88,750 of taxable wages at $5,240 and $6,290 of 2026 joint regular tax. HSA eligibility and monthly ceilings are derived independently from IRS rules.
+
+### Qualified designated Roth income
+
+Tax-Calculator 6.8.5 prices the 2026 federal liability for a single age-75 taxpayer with $60,000 taxable interest. To reproduce the external comparison run `python3 taxcalc/workplace-roth.py` with that version installed. Baseline tax is $4,054. A $500 qualified Roth payout leaves that unchanged. A $500 or $1,000 taxable workplace distribution raises it by $60 or $120. PlanFi independently derives the required amount from the prior December pre-tax balance. Tax-Calculator takes the taxable classification as an input.

@@ -360,6 +360,7 @@ planning/medicare.go
 planning/forecast_notes.go
 planning/forecast_notes_test.go
 planning/benefit_funding.go
+planning/workplace_roth_test.go
 planning/workplace_state.go
 planning/funding.go
 planning/funding_test.go
@@ -524,3 +525,7 @@ internal/validation/spousal_hsa.go
 cmd/planfi/spousal_hsa_test.go
 examples/run-spousal-hsa.py
 examples/spousal-hsa.json
+examples/workplace-roth.py
+examples/workplace-roth-tax.json
+examples/benchmarks/taxcalc/workplace-roth.py
+examples/benchmarks/taxcalc/workplace-roth-observed.json
