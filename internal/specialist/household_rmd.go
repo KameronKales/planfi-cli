@@ -17,6 +17,7 @@ type rmdObligation struct {
 }
 
 type iraAccountMonth struct {
+	determination                                                        rmdDetermination
 	obligations                                                          []rmdObligation
 	id                                                                   string
 	birthYear                                                            int
@@ -313,12 +314,13 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 			owner.id, owner.birthYear = a.id, a.birth
 			age := year - a.birth
 			if month == 1 && age >= a.rmdAge {
-				divisor := number(call(ctx.rmd_distributionPeriod, float64(age)))
+				owner.determination = ctx.determineRMD(age, year, get(inputs[i], "beneficiary"))
 				balance := a.balance
 				if reconcileAccounts || a.deferFirst {
 					balance = quotedCents(balance)
 				}
-				required := min(balance, quotedCents(balance/divisor))
+				required := min(balance, quotedCents(balance/owner.determination.divisor))
+				owner.determination.required = required
 				if a.deferFirst || gifts.accounts[a.id] {
 					a.openObligation(year, age, required)
 				} else {
@@ -700,6 +702,12 @@ func (r iraMonth) writeForecast(row *object, period []iraMonth) {
 		detail := objectOf(entry{"accountIndex", float64(i)}, entry{"birthYear", float64(a.birthYear)}, entry{"age", float64(r.calendarYear - a.birthYear)},
 			entry{"accountBalance", a.balance}, entry{"employeeContribution", employee},
 			entry{"employerContribution", employer}, entry{"gross", gross}, entry{"grossToday", grossToday}, entry{"voluntaryWithdrawal", voluntary})
+		for _, month := range period {
+			if d := month.accounts[i].determination; d.table != "" {
+				set(detail, "determination", objectOf(entry{"table", d.table}, entry{"divisor", d.divisor}, entry{"beneficiaryAssumption", d.assumption}, entry{"requiredGross", d.required}))
+				break
+			}
+		}
 		if a.id != "" {
 			set(detail, "id", a.id)
 		}

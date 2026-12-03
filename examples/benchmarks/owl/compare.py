@@ -4,6 +4,7 @@ from importlib.metadata import version
 
 import time_machine
 from owlplanner import Plan
+from owlplanner.tax_federal import rho_in
 
 @time_machine.travel("2026-12-02T12:00:00+00:00", tick=True)
 def run(conversion, *, birth="1961-01-02", horizon_age=66, balance=100_000, gift=0, income=55_000, cash=10_000, aca_premium=None):
@@ -51,6 +52,16 @@ def run(conversion, *, birth="1961-01-02", horizon_age=66, balance=100_000, gift
     assert result["conversion"] == conversion
     return result
 
+@time_machine.travel("2026-12-03T12:00:00+00:00", tick=True)
+def joint_life():
+    # Owl assumes spouses are reciprocal sole beneficiaries.
+    outcomes = []
+    for age in (60, 64, 65):
+        fraction = float(rho_in([1951, 2026-age], [90, 90], 1)[0, 0])
+        outcomes.append({"age": age, "divisor": round(1 / fraction, 1), "rmd": round(283_000 * fraction, 2)})
+    return outcomes
+
+
 if __name__ == "__main__":
     result = {"owl": version("owlplanner"), "highspy": version("highspy"),
               "baseline": run(0), "converted": run(10_000)}
@@ -60,4 +71,5 @@ if __name__ == "__main__":
         result[name] = run(0, birth="1953-01-02", horizon_age=74, balance=265_000, gift=gift)
     result["marketplace"] = [run(amount, birth="1966-01-02", horizon_age=61, cash=100_000,
                                  income=62_600, aca_premium=14_655.60) for amount in [0, 1]]
+    result["jointLife"] = joint_life()
     print(json.dumps(result, indent=2))

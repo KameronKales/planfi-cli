@@ -80,6 +80,8 @@ Year-selectable calculators report `meta.tax_year` and `meta.rules_version`. A y
 
 State income-tax calculations have separate filing-status brackets and surcharge rules from the original PlanFi `state-tax.ts` module, whose source comments cite state tax departments and the Tax Foundation. The public tax lookup above exposes the statutory registry. Use `planfi invest fields state-tax` and the state calculator for state planning estimates.
 
+For living-owner IRA distributions, the Joint and Last Survivor Table comes from 26 CFR §1.401(a)(9)-9(d), effective for distribution calendar years beginning in 2022. The bundled rows cover all supported owner distribution ages and spouse ages 0 through 120 and over. Publication 590-B specifies the January 1 and sole-beneficiary tests. One published discrepancy matters: for owner 90 and spouse 76, the federal regulation lists 14.7 while Publication 590-B’s HTML lists 14.8. PlanFi uses the regulation’s 14.7. The pinned Owl 2026.11.19 benchmark assumes a married couple has reciprocal sole-beneficiary designations. PlanFi requires an explicit account election. [Federal table](https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol6/xhtml/CFR-2025-title26-vol6-sec1-401a9-9.html) · [IRS Publication 590-B](https://www.irs.gov/publications/p590b)
+
 ## Maintain a tax rules release
 
 1. Start from the applicable primary publication. Locate the effective year, filing status, table or section, units and any sunset provision. Record a source locator and statutory status for each changed figure.

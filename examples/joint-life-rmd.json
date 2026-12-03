@@ -1,0 +1,62 @@
+{
+  "plan": {
+    "age": 75,
+    "retirementAge": 75,
+    "years": 3,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0"
+      },
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "married_joint",
+      "otherOrdinaryIncome": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "accounts": [
+        {
+          "birthYear": 1951,
+          "annualReturn": 0,
+          "priorDecemberBalance": {
+            "currency": "USD",
+            "amount": "283000.00"
+          },
+          "id": "owner-ira",
+          "ownerId": "Owner",
+          "beneficiary": {
+            "designation": "sole_spouse",
+            "spouseId": "Spouse",
+            "spouseBirthDate": "1966-05-12"
+          }
+        }
+      ]
+    }
+  },
+  "months": 13
+}

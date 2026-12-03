@@ -127,18 +127,27 @@ type RMDObligation struct {
 	Remaining        USD    `json:"remaining"` // Unpaid at period end, including overdue amounts.
 }
 
+// RMDDetermination records the annual living-owner calculation separately from when it is paid.
+type RMDDetermination struct {
+	Table                 string  `json:"table"` // IRS Publication 590-B, Appendix B, II or III.
+	Divisor               float64 `json:"divisor"`
+	BeneficiaryAssumption string  `json:"beneficiaryAssumption"`
+	RequiredGross         USD     `json:"requiredGross"`
+}
+
 // RetirementAccountMonth reports end-of-month traditional balances and gross flows.
 type RetirementAccountMonth struct {
-	AccountIndex         int    `json:"accountIndex"`
-	ID                   string `json:"id,omitempty"`
-	BirthYear            int    `json:"birthYear"`
-	Age                  int    `json:"age"`
-	AccountBalance       USD    `json:"accountBalance"`
-	EmployeeContribution USD    `json:"employeeContribution"`
-	EmployerContribution USD    `json:"employerContribution"`
-	Gross                USD    `json:"gross"`
-	GrossToday           USD    `json:"grossToday"`
-	VoluntaryWithdrawal  USD    `json:"voluntaryWithdrawal"`
+	Determination        *RMDDetermination `json:"determination,omitempty"`
+	AccountIndex         int               `json:"accountIndex"`
+	ID                   string            `json:"id,omitempty"`
+	BirthYear            int               `json:"birthYear"`
+	Age                  int               `json:"age"`
+	AccountBalance       USD               `json:"accountBalance"`
+	EmployeeContribution USD               `json:"employeeContribution"`
+	EmployerContribution USD               `json:"employerContribution"`
+	Gross                USD               `json:"gross"`
+	GrossToday           USD               `json:"grossToday"`
+	VoluntaryWithdrawal  USD               `json:"voluntaryWithdrawal"`
 }
 
 func equalIncomeTax(a, b *OrdinaryIncomeTax) bool {
@@ -149,6 +158,12 @@ func equalIncomeTax(a, b *OrdinaryIncomeTax) bool {
 	xs, ys := x.SocialSecurity, y.SocialSecurity
 	x.SocialSecurity, y.SocialSecurity = nil, nil
 	return x == y && (xs == ys || xs != nil && ys != nil && *xs == *ys)
+}
+
+func sameRetirementAccount(a, b RetirementAccountMonth) bool {
+	x, y := a.Determination, b.Determination
+	a.Determination, b.Determination = nil, nil
+	return a == b && (x == y || x != nil && y != nil && *x == *y)
 }
 
 func sameDistribution(a, b *DistributionFunding) bool {
@@ -162,7 +177,7 @@ func sameDistribution(a, b *DistributionFunding) bool {
 		a.Gross == b.Gross && a.GrossToday == b.GrossToday && a.VoluntaryWithdrawal == b.VoluntaryWithdrawal &&
 		a.UnmetWithdrawalTarget == b.UnmetWithdrawalTarget && a.EmployeeContribution == b.EmployeeContribution &&
 		a.EmployerContribution == b.EmployerContribution && a.FederalTax == b.FederalTax &&
-		a.Spending == b.Spending && a.CashDeposit == b.CashDeposit && slices.Equal(a.Accounts, b.Accounts) && slices.Equal(a.Obligations, b.Obligations)
+		a.Spending == b.Spending && a.CashDeposit == b.CashDeposit && slices.EqualFunc(a.Accounts, b.Accounts, sameRetirementAccount) && slices.Equal(a.Obligations, b.Obligations)
 }
 
 // DebtService reports end-of-period balances and cash flows for modeled consumer debts.
@@ -218,6 +233,10 @@ type forecastReportRow struct {
 		Amount, Applied, Remaining     float64
 	} `json:"rmdObligations"`
 	RMDAccounts []struct {
+		Determination *struct {
+			Table, BeneficiaryAssumption string
+			Divisor, RequiredGross       float64
+		}
 		AccountIndex, BirthYear, Age                                                                       int
 		ID                                                                                                 string
 		AccountBalance, EmployeeContribution, EmployerContribution, Gross, GrossToday, VoluntaryWithdrawal float64
@@ -345,6 +364,13 @@ func (row forecastReportRow) monthBalance(index int) (MonthBalance, error) {
 		flow.Accounts = make([]RetirementAccountMonth, len(row.RMDAccounts))
 		for i, raw := range row.RMDAccounts {
 			owner := &flow.Accounts[i]
+			if d := raw.Determination; d != nil {
+				gross, err := projectedUSD(d.RequiredGross)
+				if err != nil {
+					return MonthBalance{}, err
+				}
+				owner.Determination = &RMDDetermination{Table: d.Table, Divisor: d.Divisor, BeneficiaryAssumption: d.BeneficiaryAssumption, RequiredGross: gross}
+			}
 			owner.AccountIndex, owner.ID, owner.BirthYear, owner.Age = raw.AccountIndex, raw.ID, raw.BirthYear, raw.Age
 			for _, field := range []struct {
 				dst    *USD

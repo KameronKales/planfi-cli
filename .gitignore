@@ -23,6 +23,7 @@
 !/examples/plan.json
 !/examples/baseline-income-tax.json
 !/examples/household-historical.json
+!/examples/joint-life-rmd.json
 !/examples/marketplace-household.json
 !/internal/validation/schemas.json
 !/testdata/forecast-history.jsonl
