@@ -3,7 +3,9 @@ package cli_test
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -87,5 +89,57 @@ func TestInvestmentInventoryHouseholdCommands(t *testing.T) {
 	}
 	if text := human("help"); !strings.Contains(text, "--balance USD") || !strings.Contains(text, "forecast") {
 		t.Fatal(text)
+	}
+}
+
+func TestPostTradeFromObservedOpeningLot(t *testing.T) {
+	cfg := cli.Config{}
+	db := filepath.Join(t.TempDir(), "brokerage.sqlite")
+	raw, err := os.ReadFile("../examples/brokerage-trades.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture map[string]map[string]any
+	if err = json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	// Enter the broker's existing six-share lot with $303 basis, then sell two at $60 with $2 fee.
+	opening := fixture["statement"]
+	delete(opening, "reconcileTrades")
+	delete(opening, "revision")
+	run := func(op string, q any) map[string]any {
+		t.Helper()
+		body, err := json.Marshal(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result map[string]any
+		if err = json.Unmarshal(mustCommand(t, cfg, db, string(body), "ops", op), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	run("save-investment-account", opening)
+	overlap := fixture["buy"]
+	overlap["trade"].(map[string]any)["date"] = "2026-02-02"
+	overlap["trade"].(map[string]any)["shares"] = 1
+	collision, _ := json.Marshal(overlap)
+	if _, err := command(t, cfg, db, string(collision), "ops", "post-brokerage-trade"); err == nil {
+		t.Fatal("buy reused an opening lot ID")
+	}
+	sale := fixture["sale"]
+	sale["revision"] = 1
+	sale["trade"].(map[string]any)["shares"] = 2
+	out := run("post-brokerage-trade", sale)
+	receipt := out["execution"].(map[string]any)
+	if receipt["realizedGain"].(map[string]any)["amount"] != "17.00" || receipt["allocatedBasis"].(map[string]any)["amount"] != "101.00" {
+		t.Fatal(receipt)
+	}
+	// A copied household retains the original receipt and accepts a retry without reposting.
+	copyPath := filepath.Join(t.TempDir(), "copy.sqlite")
+	mustCommand(t, cfg, db, "", "data", "copy", copyPath)
+	db = copyPath
+	if got := run("post-brokerage-trade", sale); !reflect.DeepEqual(got, out) {
+		t.Fatal(got)
 	}
 }

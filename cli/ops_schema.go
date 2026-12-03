@@ -66,6 +66,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.BankStatementRequest, planning.BankStatementResult]("preview-bank-statement", "Preview postings, schedule matches, conflicts and bank correction evidence.", "read"),
 	operation[planning.InventoryRebalanceRequest, planning.InventoryRebalanceResult]("rebalance-with-accounts", "Preview an allocation and account-specific trades using selected statement revisions.", "read"),
 	operation[investmentAccountLookup, []planning.InvestmentAccountDetail]("investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"),
+	operation[planning.PostBrokerageTradeRequest, planning.InvestmentAccountDetail]("post-brokerage-trade", "Post a settled US equity purchase or specific-lot sale and return its revisioned receipt.", "write"),
 	operation[planning.InvestmentFlow, planning.InvestmentFlow]("save-investment-flow", "Record one actual deposit, withdrawal or owned-account transfer by stable ID.", "write"),
 	operation[planning.PortfolioPerformanceRequest, planning.PortfolioPerformanceResult]("portfolio-performance", "Measure gain, cumulative time-weighted and annualized personal returns from statements and flows.", "read"),
 	operation[planning.InventoryForecastRequest, planning.InventoryForecastResult]("forecast-with-accounts", "Preview a saved scenario with selected statements. Copy sourceVersion to expectedSourceVersion to accept the reviewed sources.", "read"),

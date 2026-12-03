@@ -13,6 +13,8 @@
 !/internal/invest/examples.json
 !/internal/invest/market.json
 !/examples/care-and-debt.json
+!/examples/brokerage-trades.json
+!/examples/benchmarks/gnucash/brokerage-observed.json
 !/examples/account-cash.json
 !/examples/investment-account.json
 !/examples/cash-calendar.json

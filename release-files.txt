@@ -410,3 +410,10 @@ internal/projection/budget_expenses.go
 internal/validation/budget_expenses.go
 planning/budget_expenses_test.go
 cli/linked_budget_expenses_test.go
+planning/brokerage_trade.go
+planning/brokerage_trade_test.go
+cmd/planfi/brokerage_trade_test.go
+examples/run-brokerage-trades.py
+examples/brokerage-trades.json
+examples/benchmarks/gnucash/brokerage-trades.py
+examples/benchmarks/gnucash/brokerage-observed.json

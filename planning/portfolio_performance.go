@@ -205,7 +205,7 @@ func (h *Household) PortfolioPerformance(ctx context.Context, q PortfolioPerform
 			}
 			vals[id] = map[string]Balance{}
 			for _, d := range hist {
-				if d.Account.AsOf != "" {
+				if d.Execution == nil && d.Account.AsOf != "" {
 					vals[id][d.Account.AsOf] = d.Account.Balance
 				}
 			}
