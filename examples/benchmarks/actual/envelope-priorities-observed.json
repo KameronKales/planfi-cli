@@ -1,0 +1,18 @@
+{
+  "peer": "Actual Budget 26.12.0",
+  "availableCents": 17500,
+  "cases": [
+    {
+      "name": "insurance-first",
+      "insuranceCents": 12000,
+      "roofCents": 5500,
+      "remainingCents": 0
+    },
+    {
+      "name": "roof-first",
+      "insuranceCents": 0,
+      "roofCents": 17500,
+      "remainingCents": 0
+    }
+  ]
+}

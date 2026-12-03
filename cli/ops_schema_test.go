@@ -197,6 +197,7 @@ func TestOperationContracts(t *testing.T) {
 	run("budget-calendar", object{"month": "2024-02", "reserveFloor": usd})
 	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})
 	run("move-category-funds", object{"id": "reserve-car", "date": "2024-02-01", "to": "repairs", "amount": object{"currency": "USD", "amount": "1.00"}})
+	run("quote-envelope-priorities", object{"date": "2024-02-01", "targets": []object{{"category": "repairs", "target": usd, "dueDate": "2024-05-01"}}})
 	run("quote-envelope-target", object{"date": "2024-02-01", "category": "repairs", "target": usd, "dueDate": "2024-05-01"})
 	run("save-category-spending-target", object{"month": "2024-02", "category": "repairs", "target": usd})
 	run("category-spending-plan", object{"month": "2024-02", "category": "repairs"})
