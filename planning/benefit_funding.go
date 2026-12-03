@@ -71,9 +71,15 @@ type WorkplaceRothPayoutMonth struct {
 
 // WorkplaceRothBeneficiaryMonth records the inherited plan's separate distribution obligation.
 type WorkplaceRothBeneficiaryMonth struct {
-	AnnualRequired USD `json:"annualRequired"`
-	Satisfied      USD `json:"satisfied"`
-	DeadlineYear   int `json:"deadlineYear,omitempty"`
+	TaxRecipient       string `json:"taxRecipient,omitempty"`
+	RecipientID        string `json:"recipientId,omitempty"`
+	ReceivedValue      *USD   `json:"receivedValue,omitempty"`
+	ReceivedBasis      *USD   `json:"receivedBasis,omitempty"`
+	DeathYearRequired  *USD   `json:"deathYearRequired,omitempty"`
+	DeathYearSatisfied *USD   `json:"deathYearSatisfied,omitempty"`
+	AnnualRequired     USD    `json:"annualRequired"`
+	Satisfied          USD    `json:"satisfied"`
+	DeadlineYear       int    `json:"deadlineYear,omitempty"`
 }
 
 type rawBenefitRoth struct {
@@ -81,8 +87,10 @@ type rawBenefitRoth struct {
 	RemainingBasis                               *float64
 	Payout                                       *struct{ Gross, BasisReturned, TaxableEarnings, QualifiedAmount, RecaptureAmount, PenaltyExempt, AdditionalTax, PaidToIRS, PaidToRecipient float64 }
 	Beneficiary                                  *struct {
-		AnnualRequired, Satisfied float64
-		DeadlineYear              int
+		TaxRecipient, RecipientID                                           string
+		ReceivedValue, ReceivedBasis, DeathYearRequired, DeathYearSatisfied *float64
+		AnnualRequired, Satisfied                                           float64
+		DeadlineYear                                                        int
 	}
 }
 type rawBenefitAccount struct {
@@ -138,7 +146,19 @@ func decodeBenefitFunding(raw []rawBenefitAccount, rooms []rawHSAContributionRoo
 				if err != nil {
 					return nil, err
 				}
-				out.Beneficiary = &WorkplaceRothBeneficiaryMonth{AnnualRequired: required, Satisfied: satisfied, DeadlineYear: b.DeadlineYear}
+				out.Beneficiary = &WorkplaceRothBeneficiaryMonth{AnnualRequired: required, Satisfied: satisfied, DeadlineYear: b.DeadlineYear, TaxRecipient: b.TaxRecipient, RecipientID: b.RecipientID}
+				for _, f := range []struct {
+					dst    **USD
+					amount *float64
+				}{{&out.Beneficiary.ReceivedValue, b.ReceivedValue}, {&out.Beneficiary.ReceivedBasis, b.ReceivedBasis}, {&out.Beneficiary.DeathYearRequired, b.DeathYearRequired}, {&out.Beneficiary.DeathYearSatisfied, b.DeathYearSatisfied}} {
+					if f.amount != nil {
+						u, err := projectedUSD(*f.amount)
+						if err != nil {
+							return nil, err
+						}
+						*f.dst = &u
+					}
+				}
 			}
 			r.DesignatedRoth = &out
 		}

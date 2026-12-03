@@ -955,4 +955,8 @@ householdBenefits.accounts[].events[].rothCashPayout.directLevyPayment	usd
 householdBenefits.accounts[].events[].rothCashPayout.penaltyException.eligibleGross	usd
 householdBenefits.accounts[].events[].rothCashPayout.penaltyException.vestedBalance	usd
 householdBenefits.accounts[].events[].rothCashPayout.penaltyException.indexedDollarLimit	usd
+householdBenefits.accounts[].designatedRoth.beneficiary.receipt.value	usd
+householdBenefits.accounts[].designatedRoth.beneficiary.receipt.basis	usd
+householdBenefits.accounts[].designatedRoth.beneficiary.receipt.deathYearUnpaidMinimum	usd
+householdBenefits.accounts[].designatedRoth.beneficiary.administratorSchedule.deadlineYear	number
 householdBenefits.accounts[].events[].rothCashPayout.penaltyException.eligibleRecaptureAmount	usd

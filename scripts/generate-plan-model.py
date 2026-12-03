@@ -27,6 +27,8 @@ object_names = {
 }
 # These anonymous schema objects have useful domain names.
 path_names = {
+    "householdBenefits.accounts[].designatedRoth.beneficiary.receipt": "InheritedWorkplaceRothReceipt",
+    "householdBenefits.accounts[].designatedRoth.beneficiary.administratorSchedule": "WorkplaceRothAdministratorSchedule",
     "householdBenefits.accounts[].events[].rothCashPayout": "WorkplaceRothCashPayout",
     "householdBenefits.accounts[].events[].rothCashPayout.penaltyException": "WorkplaceRothException",
     "householdBenefits.accounts[].designatedRoth.inPlanRollovers[]": "WorkplaceRothRolloverBasis",
@@ -145,6 +147,8 @@ def data_type(index, path):
             fallback = enum_field_names.get(path.rsplit(".", 1)[-1], pathname(path) + "Kind")
             field_types = {"householdRmd.rothContributionBasis[].exceptions[].code": "RothExceptionCode",
                            "householdBenefits.spousalHsaAllocation.spouses[].coverage[].coverage": "HSAEligibility",
+                           "householdBenefits.accounts[].designatedRoth.beneficiary.administratorSchedule.rule": "WorkplaceRothScheduleRule",
+                           "householdBenefits.accounts[].designatedRoth.beneficiary.administratorSchedule.taxRecipient": "WorkplaceRothTaxRecipient",
                            "householdBenefits.accounts[].events[].rothCashPayout.planAccess": "WorkplaceRothAccess",
                            "householdBenefits.accounts[].events[].rothCashPayout.rolloverSource": "WorkplaceRothPayoutSource",
                            "householdBenefits.accounts[].events[].rothCashPayout.penaltyException.code": "WorkplaceRothExceptionCode",

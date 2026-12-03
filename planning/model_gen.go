@@ -1556,6 +1556,13 @@ const (
 	InheritedIRAAccountTypeKindRoth        InheritedIRAAccountTypeKind = "roth"
 )
 
+type InheritedWorkplaceRothReceipt struct {
+	Date                   string `json:"date"`
+	Value                  USD    `json:"value"`
+	Basis                  USD    `json:"basis"`
+	DeathYearUnpaidMinimum *USD   `json:"deathYearUnpaidMinimum,omitempty"`
+}
+
 type InsightsConfig struct {
 	HighSaverThresholdPct       *float64 `json:"highSaverThresholdPct,omitempty"`
 	EnableAlreadyWonNudge       *bool    `json:"enableAlreadyWonNudge,omitempty"`
@@ -2687,30 +2694,42 @@ const (
 	WorkplaceRothAccessAdministratorConfirmedDistributableEvent WorkplaceRothAccess = "administrator_confirmed_distributable_event"
 )
 
+type WorkplaceRothAdministratorSchedule struct {
+	Rule                      WorkplaceRothScheduleRule `json:"rule"`
+	TaxRecipient              WorkplaceRothTaxRecipient `json:"taxRecipient"`
+	DeadlineYear              *Integer                  `json:"deadlineYear,omitempty"`
+	TriggerDate               *string                   `json:"triggerDate,omitempty"`
+	PriorBeneficiaryID        *string                   `json:"priorBeneficiaryId,omitempty"`
+	PriorBeneficiaryDeathDate *string                   `json:"priorBeneficiaryDeathDate,omitempty"`
+}
+
 type WorkplaceRothAllocatedMinimum struct {
 	Year   Integer `json:"year"`
 	Amount USD     `json:"amount"`
 }
 
 type WorkplaceRothBeneficiary struct {
-	ParticipantID         string                           `json:"participantId"`
-	ParticipantBirthDate  string                           `json:"participantBirthDate"`
-	DeathDate             string                           `json:"deathDate"`
-	RequiredBeginningDate *string                          `json:"requiredBeginningDate,omitempty"`
-	RecipientClass        WorkplaceRothRecipientClass      `json:"recipientClass"`
-	PlanAtDeath           WorkplaceRothPlanAtDeath         `json:"planAtDeath"`
-	Election              WorkplaceRothBeneficiaryElection `json:"election"`
-	PlanAllocatedMinimums []WorkplaceRothAllocatedMinimum  `json:"planAllocatedMinimums,omitzero"`
+	ParticipantID         string                              `json:"participantId"`
+	ParticipantBirthDate  string                              `json:"participantBirthDate"`
+	DeathDate             string                              `json:"deathDate"`
+	RequiredBeginningDate *string                             `json:"requiredBeginningDate,omitempty"`
+	RecipientClass        WorkplaceRothRecipientClass         `json:"recipientClass"`
+	PlanAtDeath           WorkplaceRothPlanAtDeath            `json:"planAtDeath"`
+	Election              WorkplaceRothBeneficiaryElection    `json:"election"`
+	PlanAllocatedMinimums []WorkplaceRothAllocatedMinimum     `json:"planAllocatedMinimums,omitzero"`
+	Receipt               *InheritedWorkplaceRothReceipt      `json:"receipt,omitempty"`
+	AdministratorSchedule *WorkplaceRothAdministratorSchedule `json:"administratorSchedule,omitempty"`
 }
 
 type WorkplaceRothBeneficiaryElection string
 
 const (
-	WorkplaceRothBeneficiaryElectionTenYear          WorkplaceRothBeneficiaryElection = "ten_year"
-	WorkplaceRothBeneficiaryElectionFiveYear         WorkplaceRothBeneficiaryElection = "five_year"
-	WorkplaceRothBeneficiaryElectionLifeExpectancy   WorkplaceRothBeneficiaryElection = "life_expectancy"
-	WorkplaceRothBeneficiaryElectionSpouseDelay      WorkplaceRothBeneficiaryElection = "spouse_delay"
-	WorkplaceRothBeneficiaryElectionSpouseAsEmployee WorkplaceRothBeneficiaryElection = "spouse_as_employee"
+	WorkplaceRothBeneficiaryElectionTenYear               WorkplaceRothBeneficiaryElection = "ten_year"
+	WorkplaceRothBeneficiaryElectionFiveYear              WorkplaceRothBeneficiaryElection = "five_year"
+	WorkplaceRothBeneficiaryElectionLifeExpectancy        WorkplaceRothBeneficiaryElection = "life_expectancy"
+	WorkplaceRothBeneficiaryElectionSpouseDelay           WorkplaceRothBeneficiaryElection = "spouse_delay"
+	WorkplaceRothBeneficiaryElectionSpouseAsEmployee      WorkplaceRothBeneficiaryElection = "spouse_as_employee"
+	WorkplaceRothBeneficiaryElectionAdministratorSchedule WorkplaceRothBeneficiaryElection = "administrator_schedule"
 )
 
 type WorkplaceRothCashPayout struct {
@@ -2774,6 +2793,8 @@ const (
 	WorkplaceRothRecipientClassChronicallyIll WorkplaceRothRecipientClass = "chronically_ill"
 	WorkplaceRothRecipientClassWithinTenYears WorkplaceRothRecipientClass = "within_ten_years"
 	WorkplaceRothRecipientClassEstate         WorkplaceRothRecipientClass = "estate"
+	WorkplaceRothRecipientClassTrust          WorkplaceRothRecipientClass = "trust"
+	WorkplaceRothRecipientClassSuccessor      WorkplaceRothRecipientClass = "successor"
 )
 
 type WorkplaceRothRolloverBasis struct {
@@ -2781,6 +2802,25 @@ type WorkplaceRothRolloverBasis struct {
 	TaxableBasis    USD     `json:"taxableBasis"`
 	NontaxableBasis USD     `json:"nontaxableBasis"`
 }
+
+type WorkplaceRothScheduleRule string
+
+const (
+	WorkplaceRothScheduleRuleOriginalFiveYear                 WorkplaceRothScheduleRule = "original_five_year"
+	WorkplaceRothScheduleRuleOriginalTenYear                  WorkplaceRothScheduleRule = "original_ten_year"
+	WorkplaceRothScheduleRuleEligibleDeathTenYear             WorkplaceRothScheduleRule = "eligible_death_ten_year"
+	WorkplaceRothScheduleRuleChildMajorityTenYear             WorkplaceRothScheduleRule = "child_majority_ten_year"
+	WorkplaceRothScheduleRuleLifeExpectancy                   WorkplaceRothScheduleRule = "life_expectancy"
+	WorkplaceRothScheduleRuleSpouseSubstitutionFiveYear       WorkplaceRothScheduleRule = "spouse_substitution_five_year"
+	WorkplaceRothScheduleRuleSpouseSubstitutionLifeExpectancy WorkplaceRothScheduleRule = "spouse_substitution_life_expectancy"
+)
+
+type WorkplaceRothTaxRecipient string
+
+const (
+	WorkplaceRothTaxRecipientIndividual WorkplaceRothTaxRecipient = "individual"
+	WorkplaceRothTaxRecipientFiduciary  WorkplaceRothTaxRecipient = "fiduciary"
+)
 
 type WorkplaceStateTaxElection struct {
 	OpeningState         WorkplaceResidenceState                  `json:"openingState"`

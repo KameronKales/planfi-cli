@@ -1,0 +1,100 @@
+{
+  "plan": {
+    "age": 36,
+    "retirementAge": 80,
+    "years": 10,
+    "lifeExpectancy": 95,
+    "desiredAnnualSpend": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "cash": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualAppreciationRate": 0
+    },
+    "stocks": {
+      "initialValue": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "monthlyContribution": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "annualAppreciationRate": 0
+    },
+    "householdBenefits": {
+      "firstCalendarYear": 2026,
+      "ordinaryMarginalRate": 0.12,
+      "accounts": [
+        {
+          "id": "inherited-plan",
+          "ownerId": "Cedar",
+          "birthDate": "1990-01-01",
+          "employment": "former",
+          "employer": "Example Sponsor",
+          "kind": "401k",
+          "openingBalance": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "annualReturn": 0,
+          "designatedRoth": {
+            "openingBalance": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "openingBasis": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "firstContributionYear": 2024,
+            "inPlanRollovers": [],
+            "beneficiary": {
+              "participantId": "Pat",
+              "participantBirthDate": "1950-02-01",
+              "deathDate": "2026-05-08",
+              "recipientClass": "individual",
+              "planAtDeath": "all_roth",
+              "election": "ten_year",
+              "receipt": {
+                "date": "2026-06-15",
+                "value": {
+                  "currency": "USD",
+                  "amount": "10000.00"
+                },
+                "basis": {
+                  "currency": "USD",
+                  "amount": "8000.00"
+                }
+              }
+            }
+          },
+          "events": [
+            {
+              "year": 2026,
+              "month": 7,
+              "rothCashPayout": {
+                "amount": {
+                  "currency": "USD",
+                  "amount": "1000.00"
+                },
+                "planAccess": "beneficiary"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "months": 7
+}

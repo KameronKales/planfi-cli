@@ -848,6 +848,16 @@ An all-Roth participant who dies in December 2025 can leave a separate inherited
 
 Confirm whether the **entire original plan** was designated Roth. Receiving only its Roth portion does not establish this. A mixed plan, a surviving spouse and an estate can each have different deadlines or annual minimums. The [inherited workplace Roth guide](inherited-workplace-roth.md) lists the administrator’s records needed for each case, the eligible elections, and how voluntary payments reduce a beneficiary’s annual minimum.
 
+**An inheritance that arrives during the forecast.** Begin with zero in the recipient’s inherited account. A $10,000 Roth interest with $8,000 of documented basis transferred on June 15 is an asset of the recipient in June. Their January–May net worth excludes it. June cash and taxable income stay at $0. A $1,000 July distribution on the example’s unseasoned plan clock returns $800 of basis and recognizes $200 of earnings. At 12% ordinary tax, the recipient has $976 of cash and $9,000 remains in the plan.
+
+Use the [inherited Roth receipt example](../examples/inherited-roth-receipt.py) to run that timeline, a successor with a documented 2031 final deadline, and a trust with a $250 administrator-required payment. The trust’s $50 of earnings incurs $6 of assumed federal tax, leaving $244 in the trust’s cash. The original beneficiary’s death does not reset the successor’s deadline. Get the transferred balance, basis, original participation year, tax recipient and remaining administrator-confirmed requirements from the plan. See the [inherited workplace Roth guide](inherited-workplace-roth.md) for the account and schedule fields.
+
+```sh
+python3 examples/inherited-roth-receipt.py ./planfi
+./planfi --db receipt-example.sqlite --json ops forecast examples/inherited-roth-receipt.json
+./planfi --db receipt-example.sqlite --json invest forecast examples/inherited-roth-receipt.json
+```
+
 The Python runner compares the participant with a beneficiary and verifies subsequent payments. Its $500 February participant payout produces $478 after federal taxes. The JSON request instead repeats January’s $1,000 payout and requests 12 months. The typed operation returns dollar strings, and the Invest report exposes the same cash flows as numeric monthly values. Pass the bare plan to Invest for calendar-year summaries.
 
 ```sh

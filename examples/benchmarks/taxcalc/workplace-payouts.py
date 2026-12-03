@@ -21,6 +21,11 @@ def payout_reference():
         "early_owner": (payout, taxable, early),
         "preclock_beneficiary": (payout, taxable, 0),
         "qualified_beneficiary": (payout, 0, 0),
+        # Changing title to a retained plan interest pays no gross pension.
+        # When the administrator distributes the $250 remainder, the same
+        # statutory 20% earnings fraction applies to that cash payment.
+        "asset_receipt_only": (0, 0, 0),
+        "unpaid_death_year_cash": (payout / 4, taxable / 4, 0),
     }
     units = [
         {"RECID": i, "MARS": 1, "XTOT": 1, "age_head": 50, "e00300": 60000,

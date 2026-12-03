@@ -18,7 +18,7 @@ func validateWorkplaceBeneficiary(a, roth map[string]any, field string, firstYea
 	if a["openingBalance"] != roth["openingBalance"] {
 		return invalid(rpath+".openingBalance", "use a separate inherited designated Roth asset; report other plan sources independently")
 	}
-	if roth["openingBasis"] == nil || roth["firstContributionYear"] == nil {
+	if (b["receipt"] == nil && roth["openingBasis"] == nil) || roth["firstContributionYear"] == nil {
 		return invalid(rpath, "a beneficiary account needs documented remaining Roth basis and the participant's first workplace Roth contribution year, including an actual zero basis")
 	}
 	if a["employment"] != "former" {
@@ -36,16 +36,21 @@ func validateWorkplaceBeneficiary(a, roth map[string]any, field string, firstYea
 	parse := func(key string) time.Time { date, _ := time.Parse(time.DateOnly, fmt.Sprint(b[key])); return date }
 	c := retirement.WorkplaceBeneficiaryCalendar{ParticipantBirth: parse("participantBirthDate"), Death: parse("deathDate"), RequiredBeginningDate: parse("requiredBeginningDate"), PlanAtDeath: b["planAtDeath"].(string), RecipientClass: b["recipientClass"].(string), Election: b["election"].(string)}
 	c.RecipientBirth, _ = time.Parse(time.DateOnly, a["birthDate"].(string))
+	if err := validateAdministratorSchedule(a, b, &c, path, firstYear); err != nil {
+		return err
+	}
 	if c.ParticipantBirth.IsZero() || !c.ParticipantBirth.Before(c.Death) && !c.Death.IsZero() {
 		return invalid(path+".participantBirthDate", "enter a valid participant birth date before death")
 	}
-	if c.Death.IsZero() || c.Death.Year() < 2020 || c.Death.Year() >= firstYear {
-		return invalid(path+".deathDate", "use a post-2019 SECURE Act death before the opening year; start with a statement already transferred to the recipient")
+	if c.Death.IsZero() || c.Death.Year() < 2020 && c.Election != "administrator_schedule" || (b["receipt"] == nil && c.Death.Year() >= firstYear) {
+		return invalid(path+".deathDate", "use the actual death date and dated receipt for an interest transferred within the forecast; an opening direct interest requires a post-2019 death before the opening year")
 	}
-	if c.RecipientClass == "estate" && !c.RecipientBirth.Equal(c.ParticipantBirth) {
-		return invalid(field+".birthDate", "for an estate, repeat the participant birth date as the account reference date; an estate has no age")
+	schedule, _ := b["administratorSchedule"].(map[string]any)
+	fiduciary := c.RecipientClass == "estate" || c.RecipientClass == "trust" || schedule["taxRecipient"] == "fiduciary"
+	if fiduciary && !c.RecipientBirth.Equal(c.ParticipantBirth) {
+		return invalid(field+".birthDate", "for a fiduciary tax recipient, use the participant birth date as a reference; an entity has no age")
 	}
-	if c.RecipientClass != "estate" && c.RecipientBirth.After(c.Death) {
+	if !fiduciary && c.Election != "administrator_schedule" && c.RecipientBirth.After(c.Death) {
 		return invalid(field+".birthDate", "this direct beneficiary must be alive when the participant died")
 	}
 	first, _ := roth["firstContributionYear"].(float64)
@@ -73,6 +78,10 @@ func validateWorkplaceBeneficiary(a, roth map[string]any, field string, firstYea
 	if err := validateBeneficiaryElection(c, path); err != nil {
 		return err
 	}
+	receiptDate, err := validateInheritedWorkplaceReceipt(a, roth, b, c, field, firstYear)
+	if err != nil {
+		return err
+	}
 	deadline := c.DeadlineYear()
 	if deadline != 0 && firstYear > deadline && a["openingBalance"].(float64) > 0 {
 		return invalid(path+".deathDate", "the inherited payout deadline was December 31, %d; supply a timely opening statement or resolve the overdue balance with the plan", deadline)
@@ -81,7 +90,7 @@ func validateWorkplaceBeneficiary(a, roth map[string]any, field string, firstYea
 	seen := map[int]bool{}
 	for i, raw := range minimums {
 		y := int(raw.(map[string]any)["year"].(float64))
-		if y < firstYear || !c.HasAnnualMinimum(y) || !c.UsesPlanMinimum() || seen[y] {
+		if y < firstYear || (!receiptDate.IsZero() && y < receiptDate.Year()) || !c.HasAnnualMinimum(y) || (!c.UsesPlanMinimum() && y != receiptDate.Year()) || seen[y] {
 			return invalid(fmt.Sprintf("%s.planAllocatedMinimums[%d].year", path, i), "supply one administrator-confirmed allocation per applicable projected annual-minimum year")
 		}
 		seen[y] = true
@@ -104,6 +113,8 @@ func validateWorkplaceBeneficiary(a, roth map[string]any, field string, firstYea
 func validateBeneficiaryElection(c retirement.WorkplaceBeneficiaryCalendar, path string) error {
 	near := !c.RecipientBirth.After(c.ParticipantBirth.AddDate(10, 0, 0))
 	switch c.RecipientClass {
+	case "trust", "successor":
+		return nil // The administrator election and its dates were validated separately.
 	case "individual":
 		if near {
 			return invalid(path+".recipientClass", "this recipient is not more than ten years younger; identify the appropriate eligible designated beneficiary class")
@@ -153,14 +164,34 @@ func validateBeneficiaryPlanIdentities(cfg, plan map[string]any, path string) er
 			continue
 		}
 		field := fmt.Sprintf("%s.accounts[%d].designatedRoth.beneficiary", path, i)
-		if b["recipientClass"] == "estate" && plan["householdRmd"] != nil {
-			return invalid(field+".recipientClass", "use an estate-specific marginal ordinary rate; an estate is not part of an individual's householdRmd filing unit")
+		schedule, _ := b["administratorSchedule"].(map[string]any)
+		fiduciaryField := ""
+		switch {
+		case b["recipientClass"] == "estate":
+			fiduciaryField = field + ".recipientClass"
+		case schedule["taxRecipient"] == "fiduciary":
+			fiduciaryField = field + ".administratorSchedule.taxRecipient"
+		}
+		if fiduciaryField != "" && plan["householdRmd"] != nil {
+			return invalid(fiduciaryField, "use a fiduciary-specific marginal ordinary rate for an estate or trust; its retained income is outside an individual's householdRmd filing unit")
 		}
 		for j, rawOther := range accounts {
 			if i == j {
 				continue
 			}
 			other := rawOther.(map[string]any)
+			if fiduciaryField != "" {
+				otherRoth, _ := other["designatedRoth"].(map[string]any)
+				otherBeneficiary, _ := otherRoth["beneficiary"].(map[string]any)
+				otherSchedule, _ := otherBeneficiary["administratorSchedule"].(map[string]any)
+				otherFiduciary := otherBeneficiary["recipientClass"] == "estate" || otherSchedule["taxRecipient"] == "fiduciary"
+				if other["ownerId"] != a["ownerId"] || !otherFiduciary {
+					return invalid(fiduciaryField, "keep this fiduciary's retained cash and tax in a separate projection from personal accounts or another tax recipient")
+				}
+			}
+			if schedule["priorBeneficiaryId"] != nil && other["ownerId"] == schedule["priorBeneficiaryId"] {
+				return invalid(field+".administratorSchedule.priorBeneficiaryId", "the deceased prior beneficiary cannot also hold a current benefit asset in this projection")
+			}
 			if other["ownerId"] == b["participantId"] {
 				return invalid(field+".participantId", "a deceased participant cannot also be a current household benefit asset owner")
 			}
@@ -170,6 +201,9 @@ func validateBeneficiaryPlanIdentities(cfg, plan map[string]any, path string) er
 				iras, _ := rmd[key].([]any)
 				for _, rawIRA := range iras {
 					ira := rawIRA.(map[string]any)
+					if schedule["priorBeneficiaryId"] != nil && ira["ownerId"] == schedule["priorBeneficiaryId"] {
+						return invalid(field+".administratorSchedule.priorBeneficiaryId", "a deceased prior beneficiary cannot be a living owner in the personal filing unit")
+					}
 					if ira["ownerId"] == b["participantId"] {
 						return invalid(field+".participantId", "a deceased participant cannot also be a living owner in householdRmd")
 					}

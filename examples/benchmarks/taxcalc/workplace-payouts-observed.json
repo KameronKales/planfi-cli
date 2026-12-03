@@ -36,6 +36,22 @@
       "adjustedGrossIncome": 60000.0,
       "regularTax": 5020.0,
       "totalFederalTax": 5020.0
+    },
+    "asset_receipt_only": {
+      "grossPension": 0,
+      "taxablePension": 0,
+      "additionalTaxInput": 0,
+      "adjustedGrossIncome": 60000.0,
+      "regularTax": 5020.0,
+      "totalFederalTax": 5020.0
+    },
+    "unpaid_death_year_cash": {
+      "grossPension": 250,
+      "taxablePension": 50,
+      "additionalTaxInput": 0,
+      "adjustedGrossIncome": 60050.0,
+      "regularTax": 5026.0,
+      "totalFederalTax": 5026.0
     }
   }
 }
