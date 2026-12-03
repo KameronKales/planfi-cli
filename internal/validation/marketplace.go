@@ -46,7 +46,9 @@ func validateMarketplace(rmd, plan map[string]any, path string) error {
 		e := raw.(map[string]any)
 		params, _ := e["parameters"].(map[string]any)
 		amount, _ := params["ssSurvivorAnnualBenefit"].(float64)
-		hasBenefits = hasBenefits || (e["type"] == "earner_death" && amount > 0)
+		election, _ := params["ssSurvivorElection"].(map[string]any)
+		entitlement, _ := election["monthlyEntitlement"].(float64)
+		hasBenefits = hasBenefits || (e["type"] == "earner_death" && (amount > 0 || entitlement > 0))
 	}
 	if hasBenefits && funding.(map[string]any)["socialSecurityTax"] == nil {
 		return invalid(path, "elect incomeTaxFunding.socialSecurityTax to include the full modeled Social Security benefit in ACA MAGI")
