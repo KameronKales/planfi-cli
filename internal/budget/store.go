@@ -61,18 +61,25 @@ func (s store) latest() (int64, int64, error) {
 	err = json.Unmarshal(rows[0].Value, &event)
 	return seq, event.At, err
 }
-func (s store) load(ctx context.Context) (Plan, error) {
+func (s store) rows() ([]planRow, error) {
 	rows, err := storage.Scan(s.tx, "budget")
 	if err != nil {
-		return Plan{}, err
+		return nil, err
 	}
 	input := make([]planRow, 0, len(rows))
 	for _, r := range rows {
 		var entry record
 		if err := json.Unmarshal(r.Value, &entry); err != nil {
-			return Plan{}, err
+			return nil, err
 		}
 		input = append(input, planRow{r.Parts[0], entry})
+	}
+	return input, nil
+}
+func (s store) load(ctx context.Context) (Plan, error) {
+	input, err := s.rows()
+	if err != nil {
+		return Plan{}, err
 	}
 	p, err := decodePlan(input)
 	if err != nil {

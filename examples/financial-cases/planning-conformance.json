@@ -18594,6 +18594,94 @@
           }
         }
       ]
+    },
+    {
+      "id": "bank-register-cache",
+      "kind": "household_policy",
+      "edition": "2024-01 synthetic checking register",
+      "scope": "Destination-scoped editable bank postings and cached signed USD amounts",
+      "authority": [
+        "Synthetic checking register and signed bank statement in examples/bank-statement.json.",
+        "YNAB public delta contract at https://api.ynab.com/#delta-requests (documented comparison)."
+      ],
+      "assumptions": "No postings belong to savings. The checking statement includes a $200 deposit and a $75.50 debit. A confirmed statement selects both.",
+      "units": "USD decimal strings, stable original bank posting IDs and completed statement dates.",
+      "derivation": "Checking contains +200.00 and -75.50 for net +124.50. Changing only the selected destination to savings leaves the register empty.",
+      "command": [
+        "ops",
+        "bank-register-changes"
+      ],
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240110120000<TRNAMT>200.00<FITID>JUN-01<NAME>Fixture deposit</STMTTRN>\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240116120000<TRNAMT>-75.50<FITID>JUN-02<NAME>Fixture debit</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>1124.50<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n"
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "checking",
+            "date": "2024-01-31",
+            "opening": {
+              "date": "2024-01-01",
+              "amount": {
+                "currency": "USD",
+                "amount": "1000.00"
+              }
+            }
+          }
+        }
+      ],
+      "input": {
+        "destination": "checking"
+      },
+      "cases": [
+        {
+          "id": "checking",
+          "changes": {},
+          "expected": {
+            "/upserts": [
+              {
+                "posting": {
+                  "fitId": "JUN-01",
+                  "amount": {
+                    "amount": "200.00"
+                  }
+                },
+                "statementDates": [
+                  "2024-01-31"
+                ]
+              },
+              {
+                "posting": {
+                  "fitId": "JUN-02",
+                  "amount": {
+                    "amount": "-75.50"
+                  }
+                },
+                "statementDates": [
+                  "2024-01-31"
+                ]
+              }
+            ],
+            "/removed": []
+          }
+        },
+        {
+          "id": "other-account",
+          "changes": {
+            "/destination": "savings"
+          },
+          "expected": {
+            "/upserts": [],
+            "/removed": []
+          }
+        }
+      ]
     }
   ]
 }

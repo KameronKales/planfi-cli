@@ -76,6 +76,7 @@ cmd/planfi/posting_allocations_test.go
 cmd/planfi/store_test.go
 cmd/planfi/bank_reconciliation_test.go
 cmd/planfi/bank_correction_test.go
+cmd/planfi/register_changes_test.go
 cmd/planfi/bank_csv_test.go
 cmd/planfi/csv_reference_test.go
 cmd/planfi/bank_transfer_test.go
@@ -103,6 +104,7 @@ docs/market-data.md
 docs/operations.md
 docs/retirement-sampling.md
 docs/operation-typescript.md
+docs/bank-register-changes.md
 docs/releases.md
 docs/review.md
 docs/scenario-guide.md
@@ -236,6 +238,7 @@ internal/budget/comparison_test.go
 internal/budget/demo.go
 internal/budget/explanation.go
 internal/budget/history.go
+internal/budget/register_history.go
 internal/budget/main.go
 internal/budget/main_test.go
 internal/budget/operations.go
@@ -425,6 +428,7 @@ planning/envelope_target.go
 planning/envelope_target_test.go
 planning/category_spending_plan.go
 planning/posting_allocations.go
+planning/register_changes.go
 planning/merchant_rules.go
 internal/budget/merchant_rules.go
 internal/budget/spending_target.go
