@@ -16,6 +16,9 @@ binary = args.binary.resolve()
 here = Path(__file__).resolve().parent
 examples = here.parent
 
+def read_json(path):
+    return json.loads(path.read_bytes())
+
 def usd(amount):
     return {"currency": "USD", "amount": amount}
 
@@ -26,11 +29,11 @@ with tempfile.TemporaryDirectory() as directory:
     def run(op, request, database="trial.sqlite"):
         result = subprocess.run(
             [str(binary), "--db", directory + "/" + database, "--json", "ops", op],
-            input=json.dumps(request), capture_output=True, text=True, check=True)
+            input=json.dumps(request).encode("utf-8"), capture_output=True, check=True)
         return json.loads(result.stdout)["result"]
 
-    peer_spending = json.loads((here / "owl/spending-choices-observed.json").read_text())
-    cash_plan = json.loads((examples / "retirement-spending-baseline.json").read_text())["plan"]
+    peer_spending = read_json(here / "owl/spending-choices-observed.json")
+    cash_plan = read_json(examples / "retirement-spending-baseline.json")["plan"]
     cash_plan["years"] = 2
     cash_plan["cash"]["initialValue"] = usd("16000.00")
     run("create-scenario", {"scenario": "all-cash", "plan": cash_plan}, "spending.sqlite")
@@ -51,15 +54,15 @@ with tempfile.TemporaryDirectory() as directory:
     print("PASS Owl 2026.11.19 / HiGHS 1.16.0: three two-year spending maxima, six annual cash closes")
 
     native_runner = runpy.run_path(str(examples.parent / "scripts/verification/native-currency-valuation.py"))
-    native_fixture = json.loads((examples / "native-currency-statement.json").read_text())
+    native_fixture = read_json(examples / "native-currency-statement.json")
     native_rows = {row["date"]: row for row in native_runner["run_example"](binary, native_fixture)}
-    for snapshot in json.loads((here / "gnucash/native-currency-observed.json").read_text()):
+    for snapshot in read_json(here / "gnucash/native-currency-observed.json"):
         mark = native_rows[snapshot["date"]]
         assert Decimal(mark["foreignUSD"]) * 100 == snapshot["foreignCentsUSD"]
         assert Decimal(mark["knownHouseholdUSD"]) * 100 == snapshot["totalCentsUSD"]
     print("PASS GnuCash 5.10: two historical EUR/USD marks, native cent rounding and domestic USD inclusion")
 
-    peer = json.loads((here / "gnucash/reimbursements-observed.json").read_text())
+    peer = read_json(here / "gnucash/reimbursements-observed.json")
     claims = runpy.run_path(str(examples.parent / "scripts/verification/reimbursement-claims.py"))
     denied = claims["example"](binary, Path(directory) / "reimbursement.sqlite", "written-off")
     for keys, fields in [("partialReimbursementCents", ("februaryChecking", "februaryHouseholdCost", "februaryOwed")),
@@ -68,8 +71,8 @@ with tempfile.TemporaryDirectory() as directory:
             assert Decimal(denied[field]) * 100 == peer[keys][account]
     print("PASS GnuCash 5.10: checking, household cost and claim receivable after reimbursement and denial")
 
-    owl = json.loads((here / "owl/observed.json").read_text())
-    joint = json.loads((examples / "joint-life-rmd.json").read_text())
+    owl = read_json(here / "owl/observed.json")
+    joint = read_json(examples / "joint-life-rmd.json")
     ira = joint["plan"]["householdRmd"]["accounts"][0]
     for peer in owl["jointLife"]:
         ira["beneficiary"]["spouseBirthDate"] = f"{2026-peer['age']}-05-12"
@@ -78,7 +81,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert determination["divisor"] == peer["divisor"]
         assert determination["requiredGross"] == january["cash"] == usd(f"{peer['rmd']:.2f}")
     print("PASS Owl 2026.11.19: three sole-spouse IRA age pairs, divisors, gross payments and cash")
-    marketplace = json.loads((examples / "marketplace-household.json").read_text())
+    marketplace = read_json(examples / "marketplace-household.json")
     conversion = marketplace["plan"]["householdRmd"]["conversions"].pop()
     for peer in owl["marketplace"]:
         if peer["conversion"]:
@@ -89,7 +92,7 @@ with tempfile.TemporaryDirectory() as directory:
                   last["rmd"]["accountBalance"], last["rmd"]["rothAccounts"][0]["balance"]]
         assert actual == [usd(f"{peer[k]:.2f}") for k in ("income", "cost", "tax", "cash", "ira", "roth")]
     print("PASS Owl 2026.11.19: Marketplace premium, federal tax, and three accounts around $62,600 MAGI")
-    fixture = json.loads((examples / "baseline-income-tax.json").read_text())
+    fixture = read_json(examples / "baseline-income-tax.json")
     plan = fixture["plan"]
     rmd = plan["householdRmd"]
     assert plan["cash"]["initialValue"] == usd("10000")
@@ -108,7 +111,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert converted[1]["rmd"]["conversionTaxFromCash"] == usd(f'{owl["incrementalFederalTax"]:.2f}')
     print("PASS Owl 2026.11.19: federal tax USD 3454.00/4654.00 and all six ending balances from USD 10000.00 opening cash")
 
-    charity = json.loads((examples / "qualified-charitable-distribution.json").read_text())
+    charity = read_json(examples / "qualified-charitable-distribution.json")
     for key in ["rmdWithGift", "rmdNoGift"]:
         if key == "rmdNoGift":
             del charity["plan"]["householdRmd"]["qualifiedCharitableDistributions"]
@@ -122,8 +125,8 @@ with tempfile.TemporaryDirectory() as directory:
         if key == "rmdWithGift":
             assert rows[-1]["rmd"]["qualifiedCharitableYearMagi"] == usd(f'{peer["magi"]:.2f}')
     print("PASS Owl 2026.11.19: direct charity gift, IRA/cash and USD 4,174 versus 4,654 federal tax")
-    statement = json.loads((examples / "bank-statement.json").read_text())
-    assert statement["statement"] == (here / "gnucash/statement.ofx").read_text()
+    statement = read_json(examples / "bank-statement.json")
+    assert statement["statement"] == (here / "gnucash/statement.ofx").read_text(encoding="utf-8")
     run("set-opening-cash", {"date": "2024-01-01", "amount": usd("1000.00")})
     first = run("import-bank-statement", statement)
     again = run("import-bank-statement", statement)
@@ -139,7 +142,7 @@ with tempfile.TemporaryDirectory() as directory:
     print("PASS GnuCash 5.10: deposit and debit reconcile to USD 1124.50; second pass adds zero")
 
     # Connect the same observed bank cash to Invest and verify a portable receipt.
-    stock_plan = json.loads((examples / "plan.json").read_text())
+    stock_plan = read_json(examples / "plan.json")
     stock_plan.update(age=38, retirementAge=67, years=1, inflationRate=0)
     for key, initial in [("stocks", "25000.00"), ("cash", "5000.00")]:
         stock_plan[key] = {"initialValue": usd(initial), "annualAppreciationRate": 0, "monthlyContribution": usd("0.00")}
@@ -177,17 +180,17 @@ with tempfile.TemporaryDirectory() as directory:
 
     # Actual edits the effective transaction. PlanFi also keeps the OFX correction
     # chain and the original closed receipt. Compare only the posted account cash.
-    observed = json.loads((here / "actual/bank-correction-balances.json").read_text())
+    observed = read_json(here / "actual/bank-correction-balances.json")
     def correction(op, request):
         return run(op, request, "corrections.sqlite")
     correction("set-opening-cash", {"date": "2024-01-01", "amount": usd("1000.00")})
-    correction("import-bank-statement", json.loads((examples / "bank-statement.json").read_text()))
+    correction("import-bank-statement", read_json(examples / "bank-statement.json"))
     def cents():
         cash = correction("budget-month", {"month":"2024-01"})["closing"]["value"]["amount"]
         return Decimal(cash) * 100
     assert cents() == observed["originalCents"]
     for stem, key in [("replace", "replacementCents"), ("delete", "deletionCents")]:
-        request = json.loads((examples / ("bank-correction-" + stem + ".json")).read_text())
+        request = read_json(examples / ("bank-correction-" + stem + ".json"))
         row = correction("preview-bank-statement", request)["rows"][0]
         request["confirmCorrections"] = {row["fitId"]: row["correction"]["confirmationToken"]}
         correction("import-bank-statement", request)
@@ -197,9 +200,9 @@ with tempfile.TemporaryDirectory() as directory:
     def merchant(op, request):
         return run(op, request, "merchant.sqlite")
     merchant("set-opening-cash", {"date": "2024-01-01", "amount": usd("500.00")})
-    merchant("save-merchant-rule", json.loads((examples / "merchant-rule.json").read_text()))
+    merchant("save-merchant-rule", read_json(examples / "merchant-rule.json"))
     for file in ["merchant-first", "merchant-next", "merchant-next"]:
-        result = merchant("import-bank-statement", json.loads((examples / (file + ".json")).read_text()))
+        result = merchant("import-bank-statement", read_json(examples / (file + ".json")))
     assert result["rows"][0]["status"] == "duplicate"
     month_request = {"month": "2024-01"}
     categorized = merchant("category-spending", month_request)
@@ -210,7 +213,7 @@ with tempfile.TemporaryDirectory() as directory:
     print("PASS Actual Budget 26.12.0: merchant rule produced USD 80 groceries and USD 420 remaining cash after replay")
 
     escrow_example = runpy.run_path(str(examples.parent / "scripts/verification/mortgage-escrow.py"))["example"]
-    for peer in json.loads((here / "gnucash/escrow-observed.json").read_text()):
+    for peer in read_json(here / "gnucash/escrow-observed.json"):
         balances = escrow_example(binary, Path(directory), peer["contribution"])
         for key, actual in zip(("jan", "feb"), balances):
             observed = peer[key]
@@ -222,7 +225,7 @@ with tempfile.TemporaryDirectory() as directory:
             assert actual["netAssets"]["value"] == usd(observed["netAssets"])
     print("PASS GnuCash 5.10: mortgage principal, interest and two escrow deposits before/after a tax payment")
 
-    transfer_peer = json.loads((here / "gnucash/lot-transfer-observed.json").read_text())
+    transfer_peer = read_json(here / "gnucash/lot-transfer-observed.json")
     for key, shares, basis, part, price in [
         ("whole", 10, "300.00", 4, "50.00"),
         ("fractional", 3.333333, "101.01", 1.111111, "60.00"),
@@ -252,10 +255,10 @@ with tempfile.TemporaryDirectory() as directory:
         assert peer["realizedGains"] == "0.00" and "execution" not in moved["fromAccount"]
     print("PASS GnuCash 5.10: in-kind whole and fractional quantities, basis, unchanged cash and market value")
 
-    workplace_peer = json.loads((here / "taxcalc/workplace-roth-observed.json").read_text())["scenarios"]
+    workplace_peer = read_json(here / "taxcalc/workplace-roth-observed.json")["scenarios"]
     for amount, front, label in [(0, 0, "pretax_1000"), (12300, 0, "pretax_500"),
                                  (24600, 0, "base"), (24600, 500, "qualified_roth_500")]:
-        fixture = json.loads((examples / "workplace-roth-tax.json").read_text())
+        fixture = read_json(examples / "workplace-roth-tax.json")
         plan_account = fixture["plan"]["householdBenefits"]["accounts"][0]
         plan_account["designatedRoth"]["openingBalance"] = usd(f"{amount:.2f}")
         plan_account["events"] = [] if not front else [{"year": 2026, "month": 1, "rothWithdrawal": usd(f"{front:.2f}")}]
@@ -265,13 +268,13 @@ with tempfile.TemporaryDirectory() as directory:
         assert federal["totalLiability"] == usd(f"{workplace_peer[label]['tax']:.2f}")
         assert last["benefits"]["accounts"][0]["tax"] == usd(f"{workplace_peer[label]['increase']:.2f}")
     print("PASS PSLmodels Tax-Calculator 6.8.5: qualified designated Roth payouts and pre-tax workplace RMD federal tax")
-    payout_peer = json.loads((here / "taxcalc/workplace-payouts-observed.json").read_text())["returns"]
-    groups = json.loads((examples / "financial-cases/planning-conformance.json").read_text())["groups"]
+    payout_peer = read_json(here / "taxcalc/workplace-payouts-observed.json")["returns"]
+    groups = read_json(examples / "financial-cases/planning-conformance.json")["groups"]
     payout_group = next(g for g in groups if g["id"] == "workplace-roth-cash-payouts")
     heirs = {c["id"]: c for c in payout_group["cases"] if c["id"].startswith("beneficiary-")}
     def use_individual_federal_return(plan, account):
         plan["householdBenefits"].pop("ordinaryMarginalRate")
-        unit = json.loads((examples / "workplace-roth-tax.json").read_text())["plan"]["householdRmd"]
+        unit = read_json(examples / "workplace-roth-tax.json")["plan"]["householdRmd"]
         unit["accounts"][0].update(ownerId=account["ownerId"], birthYear=1976)
         unit["seniorDeductions"]["taxpayerBirthDates"] = [account["birthDate"]]
         plan["householdRmd"] = unit
@@ -337,7 +340,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert as_decimal(last["cash"]) == 70000 + gross - Decimal(str(actual["totalFederalTax"])), name
     print("PASS PSLmodels Tax-Calculator 6.8.5: dated receipt is an asset; only later death-year cash affects taxable pension")
     loan_example = runpy.run_path(str(examples.parent / "scripts/verification/loan-register.py"))["example"]
-    for peer in json.loads((here / "gnucash/lender-observed.json").read_text()):
+    for peer in read_json(here / "gnucash/lender-observed.json"):
         register = loan_example(binary, Path(directory), peer["principal"])
         for field in ("householdCash", "netAssets"):
             assert register[field]["value"] == usd(peer[field])
@@ -345,10 +348,10 @@ with tempfile.TemporaryDirectory() as directory:
             assert register[field] == usd(peer[field])
     print("PASS GnuCash 5.10: regular and accelerated principal, interest, cash and net assets")
 
-    card_peers = json.loads((here / "gnucash/card-observed.json").read_text())
+    card_peers = read_json(here / "gnucash/card-observed.json")
     for name, expected in card_peers.items():
         db = name + ".sqlite"
-        fixture = json.loads((examples / (name + ".json")).read_text())
+        fixture = read_json(examples / (name + ".json"))
         run("set-opening-cash", {"date": "2024-01-01", "amount": usd("1000.00")}, db)
         run("import-bank-statement", fixture["card"], db)
         run("import-bank-statement", fixture["checking"], db)
@@ -366,8 +369,8 @@ with tempfile.TemporaryDirectory() as directory:
         assert Decimal(expected["cash"]) + Decimal(expected["card"]) == Decimal(expected["netAssets"])
     print("PASS GnuCash 5.10: card purchase, refund, issuer interest and fees, two payment sizes and their checking/card balances")
 
-    trades = json.loads((examples / "brokerage-trades.json").read_text())
-    observed = json.loads((here / "gnucash/brokerage-observed.json").read_text())
+    trades = read_json(examples / "brokerage-trades.json")
+    observed = read_json(here / "gnucash/brokerage-observed.json")
     for peer in observed:
         db = "broker-" + peer["saleFee"] + ".sqlite"
         run("save-investment-account", trades["opening"], db)
@@ -380,9 +383,9 @@ with tempfile.TemporaryDirectory() as directory:
         assert receipt["execution"]["realizedGain"] == usd(peer["realizedGain"])
     print("PASS GnuCash 5.10: executed specific-lot sale with and without commission")
 
-    earnings = json.loads((examples / "social-security-earnings.json").read_text())
-    for observation in json.loads((here / "retiregolden/roth-basis-observed.json").read_text()):
-        request = json.loads((examples / "early-roth-spending.json").read_text())
+    earnings = read_json(examples / "social-security-earnings.json")
+    for observation in read_json(here / "retiregolden/roth-basis-observed.json"):
+        request = read_json(examples / "early-roth-spending.json")
         plan = request["plan"]
         age = observation["age"]
         plan.update(age=age, retirementAge=age)
@@ -398,10 +401,10 @@ with tempfile.TemporaryDirectory() as directory:
             assert draw["rothTaxation"][key] == usd(f"{observation[peer]:.2f}")
     print("PASS RetireGolden 2e0955c: six regular Roth contribution and earnings distributions")
 
-    recapture = json.loads((here / "retiregolden/roth-recapture-observed.json").read_text())
+    recapture = read_json(here / "retiregolden/roth-recapture-observed.json")
     assert recapture["revision"] == "2e0955c0ec77d6df743cd5262bd1e23251f36308"
     for observation in recapture["observations"]:
-        request = json.loads((examples / "roth-conversion-recapture.json").read_text())
+        request = read_json(examples / "roth-conversion-recapture.json")
         year = observation["year"]
         request["plan"]["householdRmd"]["firstCalendarYear"] = year
         row = run("forecast", request)[1]
@@ -420,7 +423,7 @@ with tempfile.TemporaryDirectory() as directory:
     print("PASS IRS/RetireGolden 2e0955c: 2026 mixed Roth conversion additional tax USD 40/32; 2027 USD 0/0")
 
 
-    for observation in json.loads((here / "retiregolden/earnings-observed.json").read_text()):
+    for observation in read_json(here / "retiregolden/earnings-observed.json"):
         wages = usd(f'{observation["wages"]:.2f}')
         earnings["plan"]["earners"][0]["annualSalary"] = wages
         earnings["plan"]["householdRmd"]["otherOrdinaryIncome"] = wages
@@ -430,8 +433,8 @@ with tempfile.TemporaryDirectory() as directory:
         assert sum(Decimal(payment["amount"]) for payment in payments) == observation["paid"]
     print("PASS RetireGolden 2e0955c: all 24 monthly payments across the retirement earnings limit")
 
-    for peer in json.loads((here / "retiregolden/fra-adjustment-observed.json").read_text()):
-        request = json.loads((examples / "social-security-fra-adjustment.json").read_text())
+    for peer in read_json(here / "retiregolden/fra-adjustment-observed.json"):
+        request = read_json(examples / "social-security-fra-adjustment.json")
         adjustment_plan = request["plan"]
         wages = peer["annualWages"]
         adjustment_plan["householdRmd"]["retirementEarningsTest"]["monthlyCountableEarnings"] = [usd(f"{wages/12:.2f}")] * 12
@@ -447,8 +450,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert arf_receipt["rows"] == run("replay-forecast", arf_receipt)
     print("PASS SSA/RetireGolden FRA adjustment: $1,470/$1,480 ongoing awards, including the $1 partial deduction")
 
-    for observed in json.loads((here / "retiregolden/grace-year-observed.json").read_text()):
-        request = json.loads((examples / "social-security-grace-year.json").read_text())
+    for observed in read_json(here / "retiregolden/grace-year-observed.json"):
+        request = read_json(examples / "social-security-grace-year.json")
         if observed["wages"] == 24480:
             record = request["plan"]["householdRmd"]["retirementEarningsTest"]["monthlyWork"]
             for month in record[:6]:
@@ -468,7 +471,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert receipt["rows"] == run("saved-forecast", request) == run("replay-forecast", receipt)
     print("PASS earnings test: saved forecast, receipt and replay agree in all 13 rows")
 
-    distributions = json.loads((examples / "brokerage-dividends.json").read_text())
+    distributions = read_json(examples / "brokerage-dividends.json")
     for name, amount, shares, close in [("quarter","12.50",0.25,"1012.50"), ("half","25.00",0.5,"1025.00")]:
         case = deepcopy(distributions["reinvest"])
         case["payment"]["dividend"]["amount"] = usd(amount)
@@ -479,7 +482,7 @@ with tempfile.TemporaryDirectory() as directory:
         lot["value"] = lot["costBasis"] = usd(amount)
         lot["lot"]["shares"] = shares
         distributions[name] = case
-    observed = json.loads((here / "gnucash/dividend-observed.json").read_text())
+    observed = read_json(here / "gnucash/dividend-observed.json")
     for name, peer in observed.items():
         db = "dividend-" + name + ".sqlite"
         run("save-investment-account", distributions["opening"], db)
@@ -497,8 +500,8 @@ with tempfile.TemporaryDirectory() as directory:
         assert performance["investmentGain"]["value"] == performance["recordedDividendIncome"] == usd(peer["dividend"])
     print("PASS GnuCash 5.10: cash and whole, half and quarter-share reinvested dividends, lot basis and observed performance")
 
-    for peer in json.loads((here / "actual/csv-observed.json").read_text()):
-        request = json.loads((examples / ("bank-csv-" + peer["sample"] + ".json")).read_text())
+    for peer in read_json(here / "actual/csv-observed.json"):
+        request = read_json(examples / ("bank-csv-" + peer["sample"] + ".json"))
         if peer["sample"] == "first":
             run("set-opening-cash", {"date": "2026-01-01", "amount": usd("1000.00")}, "csv.sqlite")
         preview = run("preview-bank-statement", request, "csv.sqlite")
@@ -509,11 +512,11 @@ with tempfile.TemporaryDirectory() as directory:
         assert Decimal(closing["amount"]) * 100 == peer["closingCents"]
     print("PASS Actual Budget 26.12.0: mapped CSV, quoted merchant, overlapping export and stable replay")
 
-    card_book = json.loads((examples / "card-register-csv.json").read_text())
+    card_book = read_json(examples / "card-register-csv.json")
     db = "csv-card.sqlite"
     run("set-opening-cash", card_book["reconciliation"]["checking"]["opening"], db)
     header, *rows = card_book["card"]["statement"].splitlines()
-    for row, peer in zip(rows, json.loads((here / "actual/card-csv-observed.json").read_text()), strict=True):
+    for row, peer in zip(rows, read_json(here / "actual/card-csv-observed.json"), strict=True):
         single = dict(card_book["card"], statement=header + "\n" + row + "\n")
         reference = row.rsplit(",", 1)[1]
         for field in ("allocations", "transfers"):
@@ -528,7 +531,7 @@ with tempfile.TemporaryDirectory() as directory:
     print("PASS Actual Budget 26.12.0: signed issuer CSV and checking balances after purchase, refund and payment")
 
     splits = runpy.run_path(str(examples.parent / "scripts/verification/run-brokerage-splits.py"))["exercise"](binary, directory)
-    assert splits == json.loads((here / "gnucash/splits-observed.json").read_text())
+    assert splits == read_json(here / "gnucash/splits-observed.json")
     print("PASS GnuCash 5.10: forward and reverse stock splits, both lot quantities, preserved basis and account value")
 
     db = "no-ids.sqlite"
@@ -539,7 +542,7 @@ with tempfile.TemporaryDirectory() as directory:
     for sample, receipts in [("first", [("new", "A"), ("new", "B")]),
                              ("overlap", [("match", "B"), ("new", "REFUND")])]:
         q = dict(bankId="demo", accountId="123", destination="checking", csvMapping=mapping,
-                 statement=(examples / f"bank-noid-{sample}.csv").read_text())
+                 statement=(examples / f"bank-noid-{sample}.csv").read_text(encoding="utf-8"))
         rows = run("preview-bank-statement", q, db)["rows"]
         q["csvReferences"] = {}
         for row, (action, ref) in zip(rows, receipts, strict=True):
@@ -549,7 +552,7 @@ with tempfile.TemporaryDirectory() as directory:
         cash = run("budget-month", {"month": "2026-01"}, db)["closing"]["value"]["amount"]
         observations.append(dict(rows=len(posted), added=sum(r["status"] == "new" for r in posted),
                                  cents=int(Decimal(cash) * 100)))
-    assert observations == json.loads((here / "actual/reviewed-csv-observed.json").read_text())
+    assert observations == read_json(here / "actual/reviewed-csv-observed.json")
     print("PASS Actual Budget 26.12.0: original no-ID CSVs, two distinct purchases, refund on an overlapping export")
 
     dated_sales = runpy.run_path(str(examples.parent / "scripts/verification/run-brokerage-holding-period.py"))["exercise"](binary, directory)
@@ -557,8 +560,8 @@ with tempfile.TemporaryDirectory() as directory:
     assert observed == [("short", "200.00", "44.00"), ("long", "200.00", "30.00")]
     print("PASS dated brokerage sales: $44 short-term and $30 long-term tax, matched to PSL Tax-Calculator 6.8.5")
 
-    calendar = json.loads((examples / "next-weekday.json").read_text())
-    observed = json.loads((here / "actual/next-weekday-observed.json").read_text())
+    calendar = read_json(examples / "next-weekday.json")
+    observed = read_json(here / "actual/next-weekday-observed.json")
     for mode, dates in observed.items():
         entry = calendar["entries"][0]
         entry["nextWeekday"] = mode == "after"
@@ -570,7 +573,7 @@ with tempfile.TemporaryDirectory() as directory:
     print("PASS Actual Budget 26.12.0: last-day settlement dates under exact, previous and following weekday instructions")
 
     funding_case = next(g for g in groups if g["id"] == "source-account-investment-window")
-    observed = json.loads((here / "actual/funding-window-observed.json").read_text())
+    observed = read_json(here / "actual/funding-window-observed.json")
     assert observed["peer"] == "Actual Budget 26.12.0"
     for variant in ("early", "late"):
         reference = observed[variant]
@@ -611,13 +614,13 @@ with tempfile.TemporaryDirectory() as directory:
     print("PASS Actual Budget 26.12.0: 62 account calendar days and ten dated investment alternatives")
 
     sweep = runpy.run_path(str(examples.parent / "scripts/verification/run-brokerage-interest.py"))["exercise"](binary, directory)
-    assert sweep == json.loads((here / "gnucash/interest-observed.json").read_text())
+    assert sweep == read_json(here / "gnucash/interest-observed.json")
     print("PASS GnuCash 5.10: actual brokerage sweep interest versus an equal contribution, and combined sources")
 
-    controls = json.loads((here / "retiregolden/roth-exceptions-observed.json").read_text())
+    controls = read_json(here / "retiregolden/roth-exceptions-observed.json")
     for control in controls["observed"]:
         sample = control["sample"]
-        q = json.loads((examples / f"roth-exception-{sample}.json").read_text())
+        q = read_json(examples / f"roth-exception-{sample}.json")
         basis = q["plan"]["householdRmd"]["rothContributionBasis"][0]
         reference = run("forecast", q)[1]["rmd"]["orderedDraws"][0]
         # RetireGolden has no named exception input. Compare like-for-like first.
@@ -641,7 +644,7 @@ print("PASS IRS Pub 590-B annual Roth aggregation, dated account and partial-yea
 with tempfile.TemporaryDirectory() as directory:
     scenario = runpy.run_path(str(examples.parent / "scripts/verification/brokerage-cash-allocation.py"))
     allocated = scenario["compare"](binary, Path(directory) / "accounts.sqlite")
-    recorded = json.loads((here / "gnucash/allocation-observed.json").read_text())
+    recorded = read_json(here / "gnucash/allocation-observed.json")
     for case, shares in [("all-cash", 0), ("mixed", 60), ("all-stock", 100)]:
         for year_index, ledger in enumerate(recorded[str(shares)]):
             report = allocated[case][str(12 * year_index)]
@@ -651,7 +654,7 @@ with tempfile.TemporaryDirectory() as directory:
 
 spending = runpy.run_path(str(examples.parent / "scripts/verification/run-retirement-spending-baseline.py"))["exercise"](
     binary, examples / "retirement-spending-baseline.json")
-actual = json.loads((here / "actual/retirement-spending-observed.json").read_text())
+actual = read_json(here / "actual/retirement-spending-observed.json")
 assert [int(100 * Decimal(x)) for x in spending["monthlyNet"]] == [actual["janGroceryCents"], actual["febGroceryCents"]]
 assert 100 * Decimal(spending["februaryClosing"]) == actual["febClosingCents"]
 assert 100 * (Decimal(spending["includingRoof"]) - Decimal(spending["annual"])) == 6 * actual["febRoofCents"]
@@ -662,7 +665,7 @@ print("PASS IRS Form 8889 regular monthly method: separate family HSA accounts, 
 
 quote = runpy.run_path(str(examples.parent / "scripts/verification/run-investable-surplus.py"))["exercise"](
     binary, examples / "investable-surplus.json")
-peer = json.loads((here / "actual/investable-surplus-observed.json").read_text())
+peer = read_json(here / "actual/investable-surplus-observed.json")
 assert peer["closingCashCents"] - peer["roofCents"] - peer["rentCents"] == peer["toBudgetCents"]
 assert 100 * Decimal(quote["sameRentFunded"]["unreserved"]) == peer["toBudgetCents"]
 assert 100 * Decimal(quote["sameRentFunded"]["proposal"]) == (peer["toBudgetCents"] - 100000) // 2
@@ -673,7 +676,7 @@ with tempfile.TemporaryDirectory() as directory:
 print("PASS inherited vs purchased taxable stock, $15/$22 rebalance, $100 realized gain and retained acquisition dates")
 
 with tempfile.TemporaryDirectory() as directory:
-    peer = json.loads((here / "actual/envelope-priorities-observed.json").read_text())
+    peer = read_json(here / "actual/envelope-priorities-observed.json")
     results = runpy.run_path(str(examples.parent / "scripts/verification/run-prioritized-envelope-targets.py"))["compare"](
         binary, Path(directory) / "priorities.sqlite")
     for case, observation in zip(("insuranceFirst", "roofFirst"), peer["cases"], strict=True):
@@ -693,9 +696,9 @@ with tempfile.TemporaryDirectory() as directory:
     assert Decimal(choices["all savings protected"]) - Decimal(choices["joint loan excluded"]) == 20000
 print("PASS published DIME coverage worksheet and separate survivor reserve elections")
 
-mortgage_peer = json.loads((here / "mortgagejs/pmi-observed.json").read_text())
+mortgage_peer = read_json(here / "mortgagejs/pmi-observed.json")
 mortgage_choices = runpy.run_path(str(examples.parent / "scripts/verification/run-mortgage-insurance.py"))["compare"](
-    binary, json.loads((examples / "mortgage-insurance.json").read_text()))
+    binary, read_json(examples / "mortgage-insurance.json"))
 for case, peer_case in [("standard", "standard"), ("extra", "prepaid")]:
     first = mortgage_choices[case]
     observed = mortgage_peer[peer_case]
@@ -703,7 +706,7 @@ for case, peer_case in [("standard", "standard"), ("extra", "prepaid")]:
     assert first["premium"][0] == observed["mortgageInsurance"]
 print("PASS mortgage-js 0.1.2 and Calculator.net first-payment controls, HPA original-schedule termination")
 
-native_rows = (here / "portfolio-performance/observed.jsonl").read_text().splitlines()
+native_rows = (here / "portfolio-performance/observed.jsonl").read_text(encoding="utf-8").splitlines()
 observed = {trial["case"]: trial for trial in map(json.loads, native_rows)}
 sample = runpy.run_path(str(examples.parent / "scripts/verification/portfolio-benchmark.py"))["exercise"](binary)
 for row in sample["feeComparison"]:
@@ -718,7 +721,7 @@ for row in sample["contributionComparison"]:
     assert isclose(row["activeReturnPoints"], peer["differencePoints"], abs_tol=1e-10)
 
 cases_dir = examples / "financial-cases"
-groups = json.loads((cases_dir / "planning-conformance.json").read_text())["groups"]
+groups = read_json(cases_dir / "planning-conformance.json")["groups"]
 income_group = next(g for g in groups if g["id"] == "portfolio-benchmark-reinvested-income")
 check_case = runpy.run_path(str(cases_dir / "check_conformance.py"))["check"]
 for name, peer_name, difference in [
@@ -740,6 +743,6 @@ print("PASS Portfolio Performance 0.90.0: six actual fee, dividend-basis and cas
 runpy.run_path(str(here / "explicit-path-losses.py"))["verify"](binary, here / "owl/explicit-paths-observed.json")
 
 rollovers = runpy.run_path(str(examples.parent / "scripts/verification/529-rollover-window.py"))["run"](binary)
-growth = json.loads((here / "numpyfinancial/529-growth-observed.json").read_text())
+growth = read_json(here / "numpyfinancial/529-growth-observed.json")
 assert {name: report["valueInTwoYears"] for name, report in rollovers.items()} == growth
 print("PASS numpy-financial 1.0.0 cash-flow growth for four dated 529-to-Roth schedules")

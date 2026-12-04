@@ -15,6 +15,8 @@ Look up the operation by its exact `name` inside `result`. Its `householdAccess`
 
 For a listed operation, `planfi --json ops schema household-currency-report` returns `result.requestSchema` and `result.resultSchema`. Validate the payload inside the successful response’s `result`. For Go, call the public [planning package](operations.md) at the chosen module revision. On builds with [TypeScript declaration generation](operation-typescript.md), run `planfi ops typescript household-currency-report` to derive request and response types from that same binary.
 
+Send and read CLI JSON as UTF-8 on every platform. A forecast receipt includes an integrity digest. Decoding its text with a local code page can change the receipt and cause replay to fail.
+
 ## Handle incomplete household results
 
 A successful request can still have missing financial evidence. In this POSIX-shell example the household reports in GBP. Use a fresh database for the trial. In an application, select the authorized household store before executing a read or write.

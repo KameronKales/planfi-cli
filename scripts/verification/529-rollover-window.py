@@ -22,7 +22,7 @@ def run(binary):
         for name, changed, now, schedule, future in scenarios:
             p = subprocess.run([str(Path(binary).resolve()), "--db", str(Path(d) / "example.sqlite"), "--json",
                                 "invest", "calculate", "account-529-optimization", "-"],
-                               input=json.dumps({**baseline, **changed}), text=True, capture_output=True)
+                               input=json.dumps({**baseline, **changed}), encoding="utf-8", capture_output=True)
             if p.returncode:
                 raise RuntimeError(p.stdout or p.stderr)
             result = json.loads(p.stdout)["result"]["rollover"]
