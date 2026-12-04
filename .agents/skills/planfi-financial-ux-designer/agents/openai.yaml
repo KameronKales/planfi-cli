@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Financial UX Designer"
+  short_description: "Turn product PRDs into buildable financial UX designs"
+  default_prompt: "Use $planfi-financial-ux-designer to turn this PlanFi PRD into an annotated design with financial states and checks for the implementation agent."

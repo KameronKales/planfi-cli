@@ -3,6 +3,9 @@
 .agents/skills/planfi-financial-specialist/SKILL.md
 .agents/skills/planfi-financial-specialist/agents/openai.yaml
 .agents/skills/planfi-financial-specialist/scripts/check_funding.py
+.agents/skills/planfi-financial-ux-designer/SKILL.md
+.agents/skills/planfi-financial-ux-designer/agents/openai.yaml
+.agents/skills/planfi-financial-ux-designer/examples/scenario-design.md
 .agents/skills/planfi-market-research/SKILL.md
 .agents/skills/planfi-market-research/agents/openai.yaml
 .agents/skills/planfi-market-research/examples/scenario-brief.md
