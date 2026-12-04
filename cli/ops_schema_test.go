@@ -347,6 +347,7 @@ func TestOperationContracts(t *testing.T) {
 	run("extract-scenario", id)
 	run("list-scenarios", empty)
 	link := run("use-budget-cash", object{"scenario": "base", "action": "link", "month": "2024-02", "revision": initial["revision"]}).(object)
+	run("household-state", object{})
 	run("review", object{"scenario": "base", "asOf": "2024-02-29"})
 	months := object{"scenario": "base", "months": 2}
 	run("saved-forecast", months)

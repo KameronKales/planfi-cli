@@ -101,6 +101,13 @@ func dispatchScenarioOp(ctx context.Context, path, op string, raw []byte) (any, 
 			return rows, err
 		})
 		return res, err, true
+	case "household-state":
+		var q struct{}
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.StateSummary(ctx) })
+		return res, err, true
 	case "review":
 		var q reviewRequest
 		if err := contractjson.Object(raw, &q); err != nil {
