@@ -63,6 +63,8 @@ jobs:
           python3 .agents/skills/planfi-financial-specialist/scripts/check_funding.py "$RUNNER_TEMP/planfi"
       - name: Reproduce peer decision benchmarks
         run: python3 examples/benchmarks/verify.py "$RUNNER_TEMP/planfi"
+      - name: Replay the embedded agent integration guide
+        run: python3 scripts/check-agent-integration.py "$RUNNER_TEMP/planfi"
       - name: Check named IRA withdrawal order with an independent optimizer
         run: |
           python3 -m venv "$RUNNER_TEMP/withdrawal-reference"

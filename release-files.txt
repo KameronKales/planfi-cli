@@ -476,6 +476,7 @@ scripts/generate-plan-model.py
 scripts/homebrew-formula.py
 scripts/package-release.py
 scripts/smoke-release.py
+scripts/check-agent-integration.py
 scripts/test-conformance-gate.py
 scripts/check-taxcalc-reference.py
 testdata/forecast-history.jsonl

@@ -11,6 +11,8 @@ For discovery, use [market research](../planfi-market-research/SKILL.md) to answ
 
 Find the existing GitHub issue or open one before implementation. Describe the decision or problem from the caller's perspective. Write observable acceptance criteria. Include a runnable example, expected outcome and relevant failure cases. For a financial change specify amounts, units, timing and rounding. Identify affected interfaces, offline docs and pages on planfi.app. Give each ticket its own branch, acceptance evidence and PR. Honor requests to take tickets in order. Within a ticket, run independent investigations and checks concurrently. When the maintainer asks for a parallel batch, independent tickets can use separate worktrees. Identify actual dependencies before deciding merge order.
 
+When a change expands public capabilities, check the README coverage summary, downstream integration route in AGENTS.md and website entry point against the installed operation catalog.
+
 ## 2. Implement the criteria
 
 For changes to a household decision or formula, have the [financial specialist](../planfi-financial-specialist/SKILL.md) identify controlling assumptions, expected amounts and a boundary before implementation. Carry that review into the model audit and attach any first divergent date or amount to the PR evidence.

@@ -4,6 +4,8 @@ Build financial planning into your app. PlanFi projects household cash, investme
 
 [Try a forecast in your browser](https://planfi.app/articles/getting-started/quick-start/#first-result) · [Install PlanFi](docs/install.md) · [Integrate the engine](docs/integration.md) · [Browse the guides](docs/README.md)
 
+**Building an integration with a coding agent?** Start with the [installed CLI contract and a disposable household](docs/integration.md#check-the-installed-cli). The walkthrough shows how to discover Budget and Invest operations, check read/write access and handle incomplete results.
+
 ## Your first forecast
 
 A fictional household starts with $25,000 invested and $5,000 in cash. Each month it invests $300 and saves $100 in cash. With 5% annual stock growth and 1% cash growth, how much does it have in a year?
@@ -56,7 +58,7 @@ For long-term savings, `planfi demo` compares two monthly contributions over ten
 
 ## Data, assumptions and storage
 
-- **Coverage.** PlanFi models U.S. households in USD. Historical returns and versioned tax rules ship with the binary. Historical backtests count complete overlapping market windows. [Calculation scope and data sources](docs/data-sources.md) · [Historical spending tests](docs/invest.md#calculators-and-retirement-backtests)
+- **Coverage.** Long-term projections use USD and U.S. tax and retirement rules. On builds with the relevant operations, [household reporting](docs/household-currency.md) values native accounts and spending in a chosen currency, and [security performance](docs/security-report-currency.md) translates USD statement marks and settlements on their effective dates. Historical returns and versioned tax rules ship with the binary. Historical backtests count complete overlapping market windows. [Calculation scope and data sources](docs/data-sources.md) · [Historical spending tests](docs/invest.md#calculators-and-retirement-backtests)
 - **Prices and rentals.** Supply individual security prices manually, from a file or through a quote provider such as Alpaca. The bundled rental example is fictional. [Providers and updates](docs/market-data.md)
 - **Persistence.** Standalone forecasts take a plan as input. Saved households use SQLite by default, PostgreSQL via `PLANFI_DB`, or a store supplied by your Go app. Invest uses Budget cash only when you explicitly copy or link a month. [Storage](docs/storage.md) · [Investment account inventory](docs/invest.md#where-are-our-investment-accounts-held) · [Accounts and transfers](docs/accounts.md) · [Saved reviews](docs/review.md)
 
