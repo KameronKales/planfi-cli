@@ -86,6 +86,16 @@ func dispatchBudgetOp(ctx context.Context, path, op string, raw []byte) (any, er
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.MonthlyBudget(ctx, q.Month) })
 		return res, err, true
+	case "set-bill-override":
+		var q planning.BillOverrideRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) {
+			r, err := h.SetBillOverride(ctx, q)
+			return revisionReceipt{r}, err
+		})
+		return res, err, true
 	case "set-opening-cash":
 		var q cashRequest
 		if err := contractjson.Object(raw, &q); err != nil {

@@ -35,6 +35,16 @@ func ReconcileMonth(ctx context.Context, tx storage.Writer, month string, actual
 	return err
 }
 
+func SetBillOverride(ctx context.Context, tx storage.Writer, id, month string, amount *int64, clear bool, revision string) (string, error) {
+	r, err := (budgetService{store{tx}}).setBillOverride(ctx, billOverrideInput{ID: id, Month: month, Amount: amount, Clear: clear, Revision: revision})
+	return r.Revision, err
+}
+
+func SaveBankPostingRevision(ctx context.Context, tx storage.Writer, p BankPosting, previous string) (string, error) {
+	p.Revision = ""
+	return (store{tx}).save(ctx, "@bank/"+p.Key, previous, p)
+}
+
 func Overview(ctx context.Context, tx storage.Reader, month string) (MonthlyOverview, error) {
 	return (budgetService{store{tx}}).monthlyOverview(ctx, overviewInput{Month: month})
 }
