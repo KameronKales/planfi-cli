@@ -106,7 +106,7 @@ func TestWorkplaceStateDomicileCashAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	if err = h.CreateScenario(ctx, "move", p); err != nil {
+	if _, err = h.CreateScenario(ctx, "move", p); err != nil {
 		t.Fatal(err)
 	}
 	receipt, err := h.ForecastWithReceipt(ctx, "move", 12)

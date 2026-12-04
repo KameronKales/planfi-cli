@@ -1,5 +1,9 @@
 # Upgrade a PlanFi integration
 
+## Migrate Go scenario creation after rc.26
+
+Both `Household.CreateScenario` and `Household.CreateScenarioDocument` now return `(planning.ScenarioInfo, error)`. Change an error-only assignment to `created, err := h.CreateScenario(ctx, id, plan)`. After checking the error, pass `created.Revision` to the next scenario write. Use `_, err = h.CreateScenarioDocument(ctx, id, raw)` if you only need the error. The CLI continues to return the scenario ID and revision. [Go example](../examples/go-household/main.go)
+
 ## Upgrade an existing forecast input
 
 For an application using the RC13 `ops` request, keep `plan` and `months` at the top level. Inside the plan, change the following field names. Keep the dollar objects, ages and rate values.

@@ -49,7 +49,8 @@ func example(ctx context.Context) error {
 	if closing, known := budget.Closing.Value(); known {
 		fmt.Printf("January closing cash: $%s\n", closing)
 	}
-	if err := household.CreateScenario(ctx, "baseline", plan); err != nil {
+	created, err := household.CreateScenario(ctx, "baseline", plan)
+	if err != nil {
 		return err
 	}
 	review, err := household.Review(ctx, "baseline", "2024-01-31")
@@ -57,8 +58,8 @@ func example(ctx context.Context) error {
 		return err
 	}
 	fmt.Printf("Review on %s: $%s cash (%s)\n", review.AsOf, review.Cash, review.CashSource)
-	if _, err := household.UseBudgetCash(ctx, planning.BudgetCashRequest{Revision: 1,
-		Scenario: "baseline", Action: planning.LinkBudgetCash, Month: "2024-01",
+	if _, err := household.UseBudgetCash(ctx, planning.BudgetCashRequest{Revision: created.Revision,
+		Scenario: created.Scenario, Action: planning.LinkBudgetCash, Month: "2024-01",
 	}); err != nil {
 		return err
 	}

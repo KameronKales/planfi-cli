@@ -60,7 +60,7 @@ jobs:
         if: matrix.route == 'Go'
         run: |
           cd "$TRIAL"
-          cp "$GITHUB_WORKSPACE/examples/benchmarks/acquisition/go_trial.go" main.go
+          cp "$GITHUB_WORKSPACE/examples/benchmarks/acquisition/testdata/go_trial.go" main.go
           go mod init example.org/trial
           echo "GOMODCACHE=$TRIAL/modules" >> "$GITHUB_ENV"
           echo "GOCACHE=$TRIAL/build" >> "$GITHUB_ENV"

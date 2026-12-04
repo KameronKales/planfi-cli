@@ -77,7 +77,8 @@ func TestBrokerageInterestAcrossStores(t *testing.T) {
 			}
 			plan, err := os.ReadFile("../../examples/plan.json")
 			check(err)
-			check(h.CreateScenarioDocument(ctx, "sweep", plan))
+			_, err = h.CreateScenarioDocument(ctx, "sweep", plan)
+			check(err)
 			projection, err := h.ForecastWithAccounts(ctx, planning.InventoryForecastRequest{Scenario: "sweep", Months: 1, AccountIDs: []string{"oak"}})
 			check(err)
 			if projection.Sources[0].Kind != "interest-estimate" {

@@ -112,7 +112,7 @@ func TestSelectedBenefitAccountBalancesAndRevisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	if err = h.CreateScenario(ctx, "base", p); err != nil {
+	if _, err = h.CreateScenario(ctx, "base", p); err != nil {
 		t.Fatal(err)
 	}
 	q := planning.InventoryForecastRequest{Scenario: "base", Months: 12, ExpectedRevisions: map[string]int64{}}

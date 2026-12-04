@@ -778,11 +778,11 @@ func typedOperation(ctx context.Context, path, op, source string, raw []byte) (r
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
-			err := h.CreateScenarioDocument(ctx, q.Scenario, q.Plan)
+			created, err := h.CreateScenarioDocument(ctx, q.Scenario, q.Plan)
 			if _, ok := planning.InputPointer(err); ok {
 				err = contractjson.At("plan", err)
 			}
-			return scenarioRevisionRequest{q.Scenario, 1}, err
+			return scenarioRevisionRequest{Scenario: created.Scenario, Revision: created.Revision}, err
 		})
 	default:
 		return nil, unknownOperation(op, "planfi ops")

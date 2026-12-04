@@ -212,7 +212,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `compare-plans` | `baseline`, `alternative` (optional `options`) | `planning.ComparePlansWithOptions(ctx, baseline, alternative, options)` | `DecisionComparison` with `baseline`, `alternative`, `alternativeMinusBaseline` |
 | `compare-retirement-spending` | `scenario`, `months`, `cashFloor`, `annualSpending` (optional `observedBaseline`) | `h.CompareRetirementSpending(ctx, planning.SpendingChoicesRequest{…})` | `SpendingChoicesResult` including `retirementSpendingMonths`, `scenario`, `revision` |
 | `compare-scenarios` | `baseline`, `alternative`, `months` | `h.CompareScenarios(ctx, baseline, alternative, months)` | `ForecastComparison` with `baseline`, `alternative`, `alternativeMinusBaseline` |
-| `create-scenario` | `scenario`, `plan` | `h.CreateScenario(ctx, id, plan)` | `{"scenario":"…","revision":1}` on creation |
+| `create-scenario` | `scenario`, `plan` | `info, err := h.CreateScenario(ctx, id, plan)` | `{"scenario":"…","revision":1}` on creation |
 | `currency-security-report` | `accountIds`, `from`, `through`, `completeRecords` (optional `currency`, `view`) | `h.CurrencySecurityReport(ctx, planning.CurrencySecurityReportRequest{…})` | `CurrencySecurityReportResult` including `from`, `through`, `currency` |
 | `delete-entry` | `id`, `revision` | `h.DeleteEntry(ctx, id, revision)` | Deleted entry’s `id` |
 | `edit-scenario` | `scenario`, `revision`, `path`, `value` | `h.EditScenario(ctx, id, revision, path, value)` | `ScenarioInfo` with `scenario`, `name`, `revision`, `archived` |
@@ -320,28 +320,31 @@ The optional `RMD.IncomeTax.SocialSecurity` / `rmd.incomeTax.socialSecurity` led
 
 ## Keep a forecast receipt
 
-For a Budget cash link, copy or unlink, supply the revision returned by `get-scenario` or a previous `use-budget-cash`. A competing write returns `revision_conflict`. Inspect the latest selection before retrying. The `status` action takes only the scenario and action.
+For a Budget cash link, copy or unlink, supply the revision returned by `create-scenario`, `get-scenario` or a previous `use-budget-cash`. A competing write returns `revision_conflict`. Inspect the latest selection before retrying. The `status` action takes only the scenario and action.
 
 Use `saved-forecast-receipt` when the app needs to reproduce the precise rows it stored. Receipt format 4 stores the effective plan under `effectivePlan` in the same format as the input to either forecast command, with linked Budget cash resolved for this projection. The receipt also contains the scenario revision, frozen UTC calculation time, engine and tax rules versions, normalized return history, held-share prices and sources, and imported rental observations. It contains private household data. Saving is the caller's choice.
 
 For a saved scenario that should refresh from January Budget cash, select the month before capturing the receipt. Use the same household for both commands. In this example the scenario is named `default` and Budget already has an opening balance.
 
 ```sh
-echo '{"scenario":"default","revision":1,"action":"link","month":"2024-01"}' |
+echo '{"scenario":"default"}' | planfi --json --db household.sqlite ops get-scenario |
+  jq -e '.result | {scenario, revision, action:"link", month:"2024-01"}' |
   planfi --json --db household.sqlite ops use-budget-cash
 ```
 
-Go callers can make the same selection on their existing household, including one created with `planning.WithStore`.
+In Go, both scenario constructors return the saved `ScenarioInfo`. When creating a new scenario, pass its revision directly to the first edit or Budget selection.
 
 ```go
+created, err := h.CreateScenario(ctx, "january", plan)
+if err != nil { return err }
 selection, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{
-    Scenario: "default", Revision: 1, Action: planning.LinkBudgetCash, Month: "2024-01",
+    Scenario: created.Scenario, Revision: created.Revision, Action: planning.LinkBudgetCash, Month: "2024-01",
 })
 if err != nil { return err }
 if observation, known := selection.Observation.Value(); known {
     fmt.Println(observation.Kind, observation.AsOf, observation.Amount)
 }
-receipt, err := h.ForecastWithReceipt(ctx, "default", 12)
+receipt, err := h.ForecastWithReceipt(ctx, created.Scenario, 12)
 ```
 
 Choose `copy` for a one-time snapshot. A `link` refreshes on each forecast and preserves the stored independent assumption. Use `unlink` to resume the stored assumption or `status` to inspect the selection. Omit `month` for those two actions. For link or copy, a month can also be `opening`, `current` or `latest` (latest reconciled month, the default). A known observation supplies the selector, kind, as-of date and USD amount. An independent scenario without Budget evidence returns `{"status":"unknown"}`. Inspecting or unlinking an independent scenario works without setting up Budget.

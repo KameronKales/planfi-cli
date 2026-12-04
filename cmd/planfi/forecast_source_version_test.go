@@ -37,7 +37,8 @@ func TestForecastSourceVersionAcrossStores(t *testing.T) {
 			}
 			data, err := os.ReadFile("../../examples/plan.json")
 			ok(err)
-			ok(h.CreateScenarioDocument(ctx, "river", data))
+			_, err = h.CreateScenarioDocument(ctx, "river", data)
+			ok(err)
 			_, err = h.SetOpeningCash(ctx, "2026-11-01", planning.USDFromCents(147500), "")
 			ok(err)
 			e := planning.Entry{ID: "transit", Name: "Transit", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-11-04", Amount: planning.USDFromCents(12550)}

@@ -118,7 +118,7 @@ func TestObservedWorkplaceRothBreakdown(t *testing.T) {
 	defer h.Close()
 	p := workplaceRothPlan(t)
 	a := &p.HouseholdBenefits.Accounts[0]
-	if err := h.CreateScenario(ctx, "mixed", p); err != nil {
+	if _, err := h.CreateScenario(ctx, "mixed", p); err != nil {
 		t.Fatal(err)
 	}
 	statement := planning.InvestmentAccount{ID: a.ID, Name: "Plan", Institution: "Custodian", Owners: []string{a.OwnerID}, Employer: *a.Employer, AsOf: "2025-12-31", Kind: "401k", Balance: planning.KnownBalance(usd(2460017)), DesignatedRothBalance: new(usd(1230001))}

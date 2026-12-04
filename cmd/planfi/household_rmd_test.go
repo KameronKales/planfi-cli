@@ -392,7 +392,7 @@ func TestSeniorIRATaxForecastAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	if err = h.CreateScenario(t.Context(), "senior", p); err != nil {
+	if _, err = h.CreateScenario(t.Context(), "senior", p); err != nil {
 		t.Fatal(err)
 	}
 	receipt, err := h.ForecastWithReceipt(t.Context(), "senior", 13)
@@ -581,7 +581,8 @@ func TestIncomeTaxBudgetObservationDateAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	if err := h.CreateScenario(ctx, "dated", request.Plan); err != nil {
+	created, err := h.CreateScenario(ctx, "dated", request.Plan)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(1000000), ""); err != nil {
@@ -591,12 +592,12 @@ func TestIncomeTaxBudgetObservationDateAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, action := range []planning.BudgetCashAction{planning.CopyBudgetCash, planning.LinkBudgetCash} {
-		_, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "dated", Revision: 1, Month: "2026-12", Action: action})
+		_, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "dated", Revision: created.Revision, Month: "2026-12", Action: action})
 		if !errors.Is(err, planning.ErrInvalidInput) {
 			t.Fatalf("%s accepted overlapping close or unexpected error: %v", action, err)
 		}
 	}
-	if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "dated", Revision: 1, Month: "opening", Action: planning.LinkBudgetCash}); err != nil {
+	if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "dated", Revision: created.Revision, Month: "opening", Action: planning.LinkBudgetCash}); err != nil {
 		t.Fatal(err)
 	}
 	receipt, err := h.ForecastWithReceipt(ctx, "dated", 12)
@@ -633,7 +634,7 @@ func TestHouseholdSocialSecurityCashAndReceipt(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer h.Close()
-	if e = h.CreateScenario(ctx, "ss", q.Plan); e != nil {
+	if _, e = h.CreateScenario(ctx, "ss", q.Plan); e != nil {
 		t.Fatal(e)
 	}
 	receipt, e := h.ForecastWithReceipt(ctx, "ss", 12)

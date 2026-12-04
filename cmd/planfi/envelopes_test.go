@@ -155,10 +155,11 @@ func TestEnvelopeOwnershipAndRollover(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = h.CreateScenarioDocument(ctx, "linked", data); err != nil {
+			created, err := h.CreateScenarioDocument(ctx, "linked", data)
+			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "linked", Revision: 1, Action: planning.LinkBudgetCash, Month: "2024-01"})
+			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "linked", Revision: created.Revision, Action: planning.LinkBudgetCash, Month: "2024-01"})
 			if err != nil {
 				t.Fatal(err)
 			}

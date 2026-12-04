@@ -48,10 +48,11 @@ func TestCardRegisterAcrossStores(t *testing.T) {
 				plan := testPlan()
 				plan.Stocks.InitialValue = planning.USD{}
 				plan.Debts = []planning.Debt{{Name: "visa", Balance: planning.USDFromCents(7), MinPayment: planning.USDFromCents(100)}}
-				if err = h.CreateScenario(ctx, "home", plan); err != nil {
+				created, err := h.CreateScenario(ctx, "home", plan)
+				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "home", Action: planning.LinkBudgetCash, Revision: 1, Month: "2024-01"}); err != nil {
+				if _, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "home", Action: planning.LinkBudgetCash, Revision: created.Revision, Month: "2024-01"}); err != nil {
 					t.Fatal(err)
 				}
 				selectCard := planning.InventoryForecastRequest{Scenario: "home", Months: 1, CardLiabilities: []planning.CardLiabilitySelection{{Destination: "visa", Date: "2024-01-31"}}}
@@ -297,10 +298,11 @@ func TestIssuerFinanceChargesAndSettlement(t *testing.T) {
 		// The debt selection requires a named liability in the scenario. Its own opening amounts and other assets are immaterial here.
 		pl := testPlan()
 		pl.Debts = []planning.Debt{{Name: "visa", MinPayment: planning.USDFromCents(100)}}
-		if err = h.CreateScenario(ctx, "linked", pl); err != nil {
+		created, err := h.CreateScenario(ctx, "linked", pl)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "linked", Month: "2024-01", Action: planning.LinkBudgetCash, Revision: 1}); err != nil {
+		if _, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "linked", Month: "2024-01", Action: planning.LinkBudgetCash, Revision: created.Revision}); err != nil {
 			t.Fatal(err)
 		}
 		f, err := h.ForecastWithAccounts(ctx, planning.InventoryForecastRequest{Scenario: "linked", Months: 1, CardLiabilities: []planning.CardLiabilitySelection{{Destination: "visa", Date: "2024-01-31"}}})

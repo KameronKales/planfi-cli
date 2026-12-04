@@ -100,7 +100,7 @@ func TestMedicareLookbackThroughPublicContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	if err = h.CreateScenario(ctx, "medicare", p); err != nil {
+	if _, err = h.CreateScenario(ctx, "medicare", p); err != nil {
 		t.Fatal(err)
 	}
 	receipt, err := h.ForecastWithReceipt(ctx, "medicare", 36)

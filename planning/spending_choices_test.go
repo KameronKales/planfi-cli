@@ -38,7 +38,7 @@ func TestCompareRetirementSpendingPublicGo(t *testing.T) {
 	plan := retirementFixture(0, 1600000, 630000, false)
 	plan.Years = 2
 	plan.LifeExpectancy = new(90.0)
-	if err := h.CreateScenario(ctx, "cash", plan); err != nil {
+	if _, err := h.CreateScenario(ctx, "cash", plan); err != nil {
 		t.Fatal(err)
 	}
 	before, err := h.GetScenario(ctx, "cash")
@@ -129,7 +129,7 @@ func TestSpendingChoicesUseFixedAlternativesAndRetirementMonths(t *testing.T) {
 		if specialist {
 			id = "full"
 		}
-		if err := h.CreateScenario(ctx, id, p); err != nil {
+		if _, err := h.CreateScenario(ctx, id, p); err != nil {
 			t.Fatal(err)
 		}
 		q := SpendingChoicesRequest{Scenario: id, Months: 12, CashFloor: m(0), AnnualSpending: []USD{m(0), m(600000)}}
@@ -144,7 +144,7 @@ func TestSpendingChoicesUseFixedAlternativesAndRetirementMonths(t *testing.T) {
 	}
 	p := retirementFixture(0, 1600000, 630000, true)
 	p.SpendingStrategy = &SpendingStrategy{Strategy: new(SpendingStrategyStrategyKindConstantPct), PortfolioValue: m(20000000), InitialWithdrawalRate: new(.05)}
-	if err := h.CreateScenario(ctx, "dynamic", p); err != nil {
+	if _, err := h.CreateScenario(ctx, "dynamic", p); err != nil {
 		t.Fatal(err)
 	}
 	original, err := h.Forecast(ctx, "dynamic", 1)

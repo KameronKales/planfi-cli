@@ -30,7 +30,7 @@ func TestMortgageInsurancePublicForecast(t *testing.T) {
 	}
 	defer h.Close()
 	ctx := t.Context()
-	if err := h.CreateScenario(ctx, "home", plan); err != nil {
+	if _, err := h.CreateScenario(ctx, "home", plan); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := h.Forecast(ctx, "home", 6)
@@ -84,7 +84,7 @@ func TestMortgageInsuranceSpendingBoundary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = h.CreateScenario(ctx, "retired", plan); err != nil {
+		if _, err = h.CreateScenario(ctx, "retired", plan); err != nil {
 			t.Fatal(err)
 		}
 		rows, err := h.Forecast(ctx, "retired", 1)

@@ -36,7 +36,7 @@ func TestOrderedRetirementSpendingAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	if err = h.CreateScenario(ctx, "ordered", q.Plan); err != nil {
+	if _, err = h.CreateScenario(ctx, "ordered", q.Plan); err != nil {
 		t.Fatal(err)
 	}
 	receipt, err := h.ForecastWithReceipt(ctx, "ordered", 3)

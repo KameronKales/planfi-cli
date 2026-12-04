@@ -21,7 +21,7 @@ func TestObservedWorkplaceRothBasisAndReceipt(t *testing.T) {
 	a := &p.HouseholdBenefits.Accounts[0]
 	a.Events = nil
 	a.DesignatedRoth.OpeningBasis = new(usd(800000))
-	if err := h.CreateScenario(ctx, "basis", p); err != nil {
+	if _, err := h.CreateScenario(ctx, "basis", p); err != nil {
 		t.Fatal(err)
 	}
 	statement := planning.InvestmentAccount{

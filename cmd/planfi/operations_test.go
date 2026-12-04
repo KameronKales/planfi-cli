@@ -141,10 +141,10 @@ func TestBudgetAndReviewOperationsV1(t *testing.T) {
 			t.Fatalf("%s: CLI %d, Go %d, want %d", check.key, got, check.goValue, check.want)
 		}
 	}
-	if err := h.CreateScenario(ctx, "base", testPlan()); err != nil {
+	if _, err := h.CreateScenario(ctx, "base", testPlan()); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.CreateScenario(ctx, "base", testPlan()); err == nil {
+	if _, err := h.CreateScenario(ctx, "base", testPlan()); err == nil {
 		t.Fatal("duplicate scenario overwrote a plan")
 	}
 	if _, err := h.Review(ctx, "absent", "2024-02-29"); !errors.Is(err, planning.ErrScenarioNotFound) {
@@ -258,7 +258,7 @@ func TestAdvancedForecastDocumentAndZeroCash(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	if err := h.CreateScenarioDocument(ctx, "loan", raw); err != nil {
+	if _, err := h.CreateScenarioDocument(ctx, "loan", raw); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := h.Forecast(ctx, "loan", 1)
@@ -777,5 +777,40 @@ func TestInvestmentTargetPurchasingPower(t *testing.T) {
 		if ce == nil || json.Unmarshal([]byte(out), &e) != nil || e.Error == nil || ptr != "/"+tc.field || e.Error.Pointer != ptr {
 			t.Fatal(ptr, out)
 		}
+	}
+}
+
+func TestScenarioCreationReturnsCommittedInfo(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "household.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	raw := mustPlanJSON(t)
+	for _, tc := range []struct {
+		id     string
+		create func(string) (planning.ScenarioInfo, error)
+	}{
+		{"typed", func(id string) (planning.ScenarioInfo, error) { return h.CreateScenario(ctx, id, testPlan()) }},
+		{"document", func(id string) (planning.ScenarioInfo, error) { return h.CreateScenarioDocument(ctx, id, raw) }},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			info, err := tc.create(tc.id)
+			if err != nil || info != (planning.ScenarioInfo{Scenario: tc.id, Name: tc.id, Revision: 1}) {
+				t.Fatalf("unexpected creation result %+v, %v", info, err)
+			}
+			saved, err := h.GetScenario(ctx, tc.id)
+			if err != nil || saved.ScenarioInfo != info {
+				t.Fatalf("saved %+v differs from creation %+v: %v", saved.ScenarioInfo, info, err)
+			}
+			if duplicate, err := tc.create(tc.id); !errors.Is(err, planning.ErrScenarioExists) || duplicate != (planning.ScenarioInfo{}) {
+				t.Fatalf("duplicate returned %+v, %v", duplicate, err)
+			}
+			edited, err := h.EditScenario(ctx, info.Scenario, info.Revision, "years", 2)
+			if err != nil || edited.Revision != info.Revision+1 {
+				t.Fatalf("first edit returned %+v, %v", edited, err)
+			}
+		})
 	}
 }
