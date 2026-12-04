@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Factory Orchestrator"
+  short_description: "Triage queue, enforce WIP limits, route skills and manage 24/7 factory gates"
+  default_prompt: "Use $planfi-factory-orchestrator to triage open PlanFi issues, enforce WIP and work-mix budgets, and route the next ready batch through the factory pipeline."
