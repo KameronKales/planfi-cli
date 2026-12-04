@@ -9,6 +9,13 @@ import (
 
 func dispatchLoanOp(ctx context.Context, path, op string, raw []byte) (any, error, bool) {
 	switch op {
+	case "archive-lender-loan":
+		var q deleteEntryRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ArchiveLenderLoan(ctx, q.ID, q.Revision) })
+		return res, err, true
 	case "save-lender-loan":
 		var q planning.LenderLoan
 		if err := contractjson.Object(raw, &q); err != nil {

@@ -2,6 +2,10 @@ package budget
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
@@ -10,6 +14,7 @@ type LenderLoan struct {
 	EscrowOpened  bool  `json:",omitempty"`
 	OpeningEscrow int64 `json:",omitempty"`
 	Principal     int64
+	Archived      bool   `json:",omitempty"`
 	Revision      string `json:"-"`
 }
 type LoanPayment struct {
@@ -20,6 +25,35 @@ type LoanPayment struct {
 
 func SaveLenderLoan(ctx context.Context, tx storage.Writer, loan LenderLoan) (string, error) {
 	return (store{tx}).save(ctx, "@lender-loan/"+loan.ID, loan.Revision, loan)
+}
+
+func ArchiveLenderLoan(ctx context.Context, tx storage.Writer, id, revision string) (LenderLoan, error) {
+	if !ValidEnvelopeID(id) {
+		return LenderLoan{}, contractjson.At("id", errors.New("provide a lowercase loan ID"))
+	}
+	if revision == "" {
+		return LenderLoan{}, contractjson.At("revision", errors.New("supply the current loan revision"))
+	}
+	key := "@lender-loan/" + id
+	rec, err := storage.Get[record](tx, storage.K("budget", key))
+	if err != nil {
+		return LenderLoan{}, err
+	}
+	if rec.Revision != revision {
+		return LenderLoan{}, ErrRevisionConflict
+	}
+	var loan LenderLoan
+	if err := json.Unmarshal([]byte(rec.Payload), &loan); err != nil {
+		return LenderLoan{}, err
+	}
+	loan.Archived = true
+	loan.Revision = revision
+	nextRev, err := (store{tx}).save(ctx, key, revision, loan)
+	if err != nil {
+		return LenderLoan{}, err
+	}
+	loan.Revision = nextRev
+	return loan, nil
 }
 
 // EscrowDisbursement is a servicer observation. It never posts against checking.

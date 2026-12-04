@@ -366,6 +366,14 @@ func TestOperationContracts(t *testing.T) {
 	run("reconcile-month", object{"month": "2024-02", "actual": usd})
 	run("save-quotes", examples["save-quotes"])
 	run("list-quotes", examples["list-quotes"])
+	tempRule := run("save-merchant-rule", object{"id": "temp-rule", "payeeContains": "Temp", "category": "misc"}).(object)
+	run("delete-merchant-rule", object{"id": "temp-rule", "revision": tempRule["revision"]})
+	tempTarget := run("save-category-spending-target", object{"month": "2026-08", "category": "misc", "target": usd}).(object)
+	run("delete-category-spending-target", object{"month": "2026-08", "category": "misc", "revision": tempTarget["revision"]})
+	tempAcct := run("save-investment-account", object{"account": object{"id": "temp-acct", "kind": "brokerage", "name": "Temp", "institution": "Example", "owners": []string{"Finch"}, "asOf": "2026-02-06", "balance": object{"status": "known", "value": usd}}}).(object)
+	run("archive-investment-account", object{"id": "temp-acct", "revision": tempAcct["revision"]})
+	tempLoan := run("save-lender-loan", object{"id": "temp-loan", "date": "2026-01-01", "principal": usd}).(object)
+	run("archive-lender-loan", object{"id": "temp-loan", "revision": tempLoan["revision"]})
 
 	for op := range contracts {
 		if !visited[op] {

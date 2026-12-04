@@ -688,6 +688,23 @@
     "firstMonth": "2024-01",
     "lastMonth": "2024-01"
   },
+  "delete-merchant-rule": {
+    "id": "coffee",
+    "revision": "rev-1"
+  },
+  "delete-category-spending-target": {
+    "month": "2026-01",
+    "category": "groceries",
+    "revision": "rev-1"
+  },
+  "archive-investment-account": {
+    "id": "brokerage",
+    "revision": 1
+  },
+  "archive-lender-loan": {
+    "id": "auto",
+    "revision": "rev-1"
+  },
   "household-state": {},
   "review": {
     "asOf": "2024-02-29",

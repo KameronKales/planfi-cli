@@ -50,6 +50,7 @@ type InvestmentAccount struct {
 	Kind                string              `json:"kind"`
 	AsOf                string              `json:"asOf,omitempty"`
 	Balance             Balance             `json:"balance"`
+	Archived            bool                `json:"archived,omitempty"`
 	Holdings            []InvestmentHolding `json:"holdings,omitempty"`
 }
 
@@ -88,11 +89,12 @@ type InvestmentAccountDetail struct {
 }
 
 type InvestmentAccountFilter struct {
-	AsOf        string `json:"asOf,omitempty"`
-	Owner       string `json:"owner,omitempty"`
-	Institution string `json:"institution,omitempty"`
-	Kind        string `json:"kind,omitempty"`
-	Search      string `json:"search,omitempty"`
+	AsOf            string `json:"asOf,omitempty"`
+	Owner           string `json:"owner,omitempty"`
+	Institution     string `json:"institution,omitempty"`
+	Kind            string `json:"kind,omitempty"`
+	Search          string `json:"search,omitempty"`
+	IncludeArchived bool   `json:"includeArchived,omitempty"`
 }
 
 type InstitutionBalance struct {
@@ -457,6 +459,9 @@ func (h *Household) InvestmentAccounts(ctx context.Context, q InvestmentAccountF
 				}
 			}
 			a := d.Account
+			if a.Archived && !q.IncludeArchived {
+				return nil
+			}
 			if !q.matches(a) {
 				return nil
 			}

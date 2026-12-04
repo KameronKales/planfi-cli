@@ -313,6 +313,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `merchant-rules` | `{}` | `h.MerchantRules(ctx)` | Array of `MerchantRule` values with `id`, `payeeContains`, `category` |
 | `preview-bank-reconciliation` | `destination`, `date` (optional `bankClose`, `clearedFitIds`, `opening`) | `h.PreviewBankReconciliation(ctx, planning.BankReconciliationRequest{…})` | `BankReconciliation` including `destination`, `date`, `bankClose` |
 | `preview-bank-statement` | `bankId`, `accountId`, `destination`, `statement` (optional `allocations`, `confirmCorrections`, `csvMapping`, `csvReferences`, `csvSourceId`, `loanCorrections`, `matches`, `ruleSetRevision`, `transfers`) | `h.PreviewBankStatement(ctx, planning.BankStatementRequest{…})` | `BankStatementResult` with `ruleSetRevision`, `destination`, `rows`, `ready` |
+| `delete-merchant-rule` | `id`, `revision` | `h.DeleteMerchantRule(ctx, id, revision)` | `DeletedRecord` with the removed rule `id` |
 | `save-merchant-rule` | `id`, `payeeContains`, `category` (optional `destination`, `disabled`, `revision`) | `h.SaveMerchantRule(ctx, planning.MerchantRule{…})` | `MerchantRule` with `id`, `payeeContains`, `category` |
 
 ### Category Envelopes
@@ -325,6 +326,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `move-category-funds` | `id`, `date`, `amount` (optional `from`, `to`) | `h.MoveCategoryFunds(ctx, planning.CategoryMove{…})` | `EnvelopeReport` including `cardPaymentReserve`, `date`, `cash` |
 | `quote-envelope-priorities` | `date`, `targets` | `h.QuoteEnvelopePriorities(ctx, planning.EnvelopePrioritiesRequest{…})` | `EnvelopePrioritiesResult` including `date`, `items`, `totalRequired` |
 | `quote-envelope-target` | `date`, `category`, `target`, `dueDate` | `h.QuoteEnvelopeTarget(ctx, planning.EnvelopeTargetRequest{…})` | `EnvelopeTargetQuote` including `date`, `category`, `target` |
+| `delete-category-spending-target` | `month`, `category`, `revision` | `h.DeleteCategorySpendingTarget(ctx, planning.DeleteCategorySpendingTargetRequest{…})` | `CategorySpendingPlanReport` with the cleared target |
 | `save-category-spending-target` | `month`, `category` (optional `clear`, `revision`, `target`) | `h.SaveCategorySpendingTarget(ctx, planning.SaveCategorySpendingTargetRequest{…})` | `CategorySpendingPlanReport` including `month`, `category`, `target` |
 
 ### Brokerage and Portfolio
@@ -342,6 +344,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `post-brokerage-split` | `account`, `revision`, `split` | `h.PostBrokerageSplit(ctx, planning.PostBrokerageSplitRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
 | `post-brokerage-trade` | `account`, `revision`, `trade` | `h.PostBrokerageTrade(ctx, planning.PostBrokerageTradeRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
 | `rebalance-with-accounts` | `accountIds`, `targets`, `filingStatus`, `ordinaryTaxableIncome` (optional `expectedRevisions`, `magi`, `rebalanceBandPct`, `taxYear`) | `h.RebalanceWithAccounts(ctx, planning.InventoryRebalanceRequest{…})` | `InventoryRebalanceResult` with `sources` |
+| `archive-investment-account` | `id`, `revision` | `h.ArchiveInvestmentAccount(ctx, id, revision)` | `InvestmentAccountDetail` with `archived: true` and updated `revision` |
 | `save-investment-account` | `account` (optional `nativeStatement`, `reconcileTrades`, `revision`) | `h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
 | `save-investment-flow` | `id`, `date`, `amount` (optional `fromAccount`, `kind`, `toAccount`) | `h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{…})` | `InvestmentFlow` with `id`, `date`, `amount` |
 | `security-report` | `accountIds`, `from`, `through`, `completeRecords` (optional `view`) | `h.SecurityReport(ctx, planning.SecurityReportRequest{…})` | `SecurityReportResult` including `from`, `through`, `view` |
@@ -362,6 +365,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `record-escrow-disbursement` | `loanId`, `id`, `date`, `category`, `amount` (optional `revision`) | `h.RecordEscrowDisbursement(ctx, planning.EscrowDisbursement{…})` | `EscrowDisbursement` including `loanId`, `id`, `date` |
 | `record-loan-payment` | `loanId`, `principal`, `interest`, `destination`, `fitId`, `revision` (optional `escrow`) | `h.RecordLoanPayment(ctx, planning.RecordLoanPaymentRequest{…})` | `AttributedBankPosting` including `destination`, `fitId`, `revision` |
 | `reimbursement-claims` | `date` (optional `claimIds`, `payer`) | `h.ReimbursementClaims(ctx, planning.ReimbursementClaimsRequest{…})` | `ReimbursementClaimsReport` with `date`, `claims`, `reviewedOutstanding` |
+| `archive-lender-loan` | `id`, `revision` | `h.ArchiveLenderLoan(ctx, id, revision)` | `LenderLoan` with `archived: true` and updated `revision` |
 | `save-lender-loan` | `id`, `date`, `principal` (optional `openingEscrow`, `revision`) | `h.SaveLenderLoan(ctx, planning.LenderLoan{…})` | `LenderLoan` with `id`, `date`, `principal` |
 | `save-reimbursement-claim` | `claim`, `revision` (optional `void`) | `h.SaveReimbursementClaim(ctx, planning.SaveReimbursementClaimRequest{…})` | `SavedReimbursementClaim` with `claim`, `revision` |
 
