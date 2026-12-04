@@ -8,6 +8,9 @@ Use `planfi --json ops simulate-spending-paths examples/retirement-sampling-mont
 
 ## Discover the application operations
 
+Filter by domain with `planfi --json ops catalog -domain quotes` or search names, descriptions and domains with `planfi ops catalog -search reconcile`. Combine both filters to narrow the result. The catalog is sorted by `domain`, then `name`. Domains are `bank`, `brokerage`, `budget`, `currency`, `envelopes`, `forecast`, `loans`, `quotes`, `scenarios`.
+
+
 Run `planfi --json ops list` (also available as `planfi --json ops catalog` on older builds) to list the operations that read JSON from stdin. Each entry includes a name, description and `householdAccess` value. `none` runs without storage, `read` reads a selected household, and `write` can commit a change. `use-budget-cash` reports `action-dependent` because inspection reads and link, copy or unlink can write.
 
 Run `planfi --json ops schema NAME` for a self-contained JSON Schema Draft 2020-12 request and result contract. Pass `result.requestSchema` to your input validator and `result.resultSchema` to your successful response validator. Validate the value inside the success envelope’s `result`. The schemas include the canonical plan wherever an operation accepts one. Runtime checks additionally enforce household revisions, cross-field financial rules and numeric precision.

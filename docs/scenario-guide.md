@@ -1,5 +1,8 @@
 # Choose the calculation for your app
 
+Filter by domain with `planfi --json ops catalog -domain quotes` or search names, descriptions and domains with `planfi ops catalog -search reconcile`. Combine both filters to narrow the result. The catalog is sorted by `domain`, then `name`. Domains are `bank`, `brokerage`, `budget`, `currency`, `envelopes`, `forecast`, `loans`, `quotes`, `scenarios`.
+
+
 A monthly household forecast gives you assets, debt, liquidity and spending over time. Budget places actual and scheduled cash on calendar dates. A specialist answers a narrower question such as the after-tax proceeds from a lot sale. Start with the result your app needs.
 
 | Your app needs to answer | Run first | What to use |

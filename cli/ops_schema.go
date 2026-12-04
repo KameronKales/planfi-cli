@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 	"time"
 
@@ -22,6 +23,7 @@ type forecastValidation struct {
 
 type operationInfo struct {
 	Name            string `json:"name"`
+	Domain          string `json:"domain"`
 	Description     string `json:"description"`
 	HouseholdAccess string `json:"householdAccess"`
 }
@@ -31,99 +33,110 @@ type operationDefinition struct {
 	input, output reflect.Type
 }
 
-func operation[I, O any](name, description, access string) operationDefinition {
-	return operationDefinition{operationInfo{name, description, access}, reflect.TypeFor[I](), reflect.TypeFor[O]()}
+func operation[I, O any](domain, name, description, access string) operationDefinition {
+	return operationDefinition{operationInfo{Name: name, Domain: domain, Description: description, HouseholdAccess: access}, reflect.TypeFor[I](), reflect.TypeFor[O]()}
 }
 
 // The catalog contains the JSON document operations. Catalog (also list), schema, example
 // and examples take command-line arguments and never consume an input document.
 var operationDefinitions = []operationDefinition{
-	operation[planning.ReportingCurrency, planning.ReportingCurrency]("set-reporting-currency", "Set the currency in which the household sees its budget and net worth.", "write"),
-	operation[planning.SaveExchangeRatesRequest, planning.SaveExchangeRatesResult]("save-exchange-rates", "Store dated exchange-rate observations in either direction.", "write"),
-	operation[planning.SaveCurrencyBudgetRecordsRequest, planning.SaveCurrencyBudgetRecordsResult]("save-currency-budget-records", "Record native account openings, spending, transfers and monthly targets.", "write"),
-	operation[planning.HouseholdCurrencyReportRequest, planning.HouseholdCurrencyReport]("household-currency-report", "Show household net worth at closing rates and spending at posting-date rates.", "read"),
-	operation[planning.BankRegisterChangesRequest, planning.BankRegisterChangesResult]("bank-register-changes", "Read a bank register snapshot or changed postings and removed IDs since an account cursor.", "read"),
-	operation[scenarioRevisionRequest, planning.ScenarioInfo]("archive-scenario", "Archive a saved scenario at its observed revision.", "write"),
-	operation[planning.CashCalendarPeriod, planning.CashCalendar]("budget-calendar", "Read daily cash, dated postings and reserve breaches from one saved household.", "read"),
-	operation[monthRequest, planning.BudgetMonth]("budget-month", "Read scheduled calendar flows, covered balances and reconciliation.", "read"),
-	operation[struct{}, planning.BudgetRecords]("budget-records", "Read opening cash, scheduled entries and their revisions.", "read"),
-	operation[comparePlansRequest, planning.DecisionComparison]("compare-plans", "Compare two supplied plans and their historical retirement outcomes.", "none"),
-	operation[compareScenariosRequest, planning.ForecastComparison]("compare-scenarios", "Compare two saved scenarios over the same horizon.", "read"),
-	operation[scenarioRequest, scenarioRevisionRequest]("create-scenario", "Create an investment scenario with a canonical plan.", "write"),
-	operation[editScenarioRequest, planning.ScenarioInfo]("edit-scenario", "Edit one plan field at the observed scenario revision.", "write"),
-	operation[scenarioIDRequest, planning.Plan]("extract-scenario", "Export a plan with its current effective cash.", "read"),
-	operation[planning.Plan, []planning.MonthBalance]("forecast", "Project a supplied plan with bundled data.", "none"),
-	operation[planning.Plan, planning.ForecastSummary]("forecast-summary", "Summarize funding and liquidity for a supplied plan.", "none"),
-	operation[forkScenarioRequest, planning.ScenarioInfo]("fork-scenario", "Create an independent alternative from a saved revision.", "write"),
-	operation[scenarioIDRequest, planning.ScenarioRecord]("get-scenario", "Read a saved plan, revision and selected cash source.", "read"),
-	operation[planning.BankJournalRequest, planning.BankJournal]("export-bank-journal", "Write a checked single-account deposit journal; use --text for hledger output.", "read"),
-	operation[planning.BankReconciliationRequest, planning.BankReconciliation]("preview-bank-reconciliation", "Compare one owned account with its dated statement.", "read"),
-	operation[planning.BankReconciliationRequest, planning.BankReconciliation]("finish-bank-reconciliation", "Confirm a zero-difference account statement and preserve the selected postings.", "write"),
-	operation[planning.BankCorrectionHistoryRequest, []planning.BankCorrectionEvidence]("bank-correction-history", "Read the confirmed correction chain for a bank posting.", "read"),
-	operation[bankDestinationRequest, []planning.BankReconciliation]("bank-reconciliations", "List completed statement receipts for an owned account.", "read"),
-	operation[planning.MerchantRule, planning.MerchantRule]("save-merchant-rule", "Create, edit or disable a merchant category rule at its current revision.", "write"),
-	operation[struct{}, []planning.MerchantRule]("merchant-rules", "List merchant category rules and their current revisions.", "read"),
-	operation[planning.LenderLoan, planning.LenderLoan]("save-lender-loan", "Save a dated opening principal for a lender loan.", "write"),
-	operation[planning.EscrowDisbursement, planning.EscrowDisbursement]("record-escrow-disbursement", "Record a servicer payment from restricted mortgage escrow.", "write"),
-	operation[planning.RecordLoanPaymentRequest, planning.AttributedBankPosting]("record-loan-payment", "Apply reviewed principal and interest to an existing bank debit.", "write"),
-	operation[planning.SaveReimbursementClaimRequest, planning.SavedReimbursementClaim]("save-reimbursement-claim", "Save a third-party claim against a checking purchase and its reviewed repayments and write-offs.", "write"),
-	operation[planning.ReimbursementClaimsRequest, planning.ReimbursementClaimsReport]("reimbursement-claims", "Review outstanding claims, actual repayments and household cost at a dated close.", "read"),
-	operation[planning.LoanRegisterRequest, planning.LoanRegisterReport]("loan-register", "Inspect dated payments, outstanding principal and cash less this loan.", "read"),
-	operation[planning.AttributeBankPostingRequest, planning.AttributedBankPosting]("attribute-bank-posting", "Replace category allocations for an observed purchase or refund at its current revision.", "write"),
-	operation[planning.EnvelopePrioritiesRequest, planning.EnvelopePrioritiesResult]("quote-envelope-priorities", "Split available household cash across dated envelope targets in the supplied priority order.", "read"),
-	operation[planning.EnvelopeTargetRequest, planning.EnvelopeTargetQuote]("quote-envelope-target", "Quote monthly assignments from available cash to a category before a dated target.", "read"),
-	operation[planning.SaveCategorySpendingTargetRequest, planning.CategorySpendingPlanReport]("save-category-spending-target", "Set or clear a monthly category spending target without assigning cash.", "write"),
-	operation[planning.CategorySpendingPlanRequest, planning.CategorySpendingPlanReport]("category-spending-plan", "Compare a monthly target with posted net spending and its month-end funded balance.", "read"),
-	operation[planning.EnvelopeRequest, planning.EnvelopeReport]("category-envelopes", "Read household cash, unassigned cash and category balances as of a date.", "read"),
-	operation[planning.CategoryMove, planning.EnvelopeReport]("move-category-funds", "Assign available cash, release it or move it between categories without a bank posting.", "write"),
-	operation[planning.InvestableSurplusRequest, planning.InvestableSurplusResult]("investable-surplus", "Quote a one-time transfer to a named brokerage through a chosen date, optionally capped by a funding account with the first feasible date for a target.", "read"),
-	operation[planning.SpendingChoicesRequest, planning.SpendingChoicesResult]("compare-retirement-spending", "Compare annual spending options against every monthly cash reserve and spending requirement of one saved household scenario.", "read"),
-	operation[planning.RetirementSpendingBaselineRequest, planning.RetirementSpendingBaselineResult]("retirement-spending-baseline", "Estimate annual retirement spending from named categories and reconciled bank accounts across complete months.", "read"),
-	operation[planning.CategorySpendingRequest, planning.CategorySpendingReport]("category-spending", "Reconcile posted purchases, refunds and net spending by category for one month.", "read"),
-	operation[struct{}, []planning.BankTransfer]("bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
-	operation[planning.BankStatementRequest, planning.BankStatementResult]("import-bank-statement", "Apply a reviewed USD bank or credit-card statement in OFX/QFX or mapped CSV and explicitly confirmed corrections atomically.", "write"),
-	operation[planning.BankStatementRequest, planning.BankStatementResult]("preview-bank-statement", "Preview bank and credit-card postings in OFX/QFX or mapped CSV, schedule matches, unresolved row identities, conflicts and bank correction evidence.", "read"),
-	operation[planning.InventoryRebalanceRequest, planning.InventoryRebalanceResult]("rebalance-with-accounts", "Preview an allocation and account-specific trades using selected statement revisions.", "read"),
-	operation[investmentAccountLookup, []planning.InvestmentAccountDetail]("investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"),
-	operation[planning.PostBrokerageInterestRequest, planning.InvestmentAccountDetail]("post-brokerage-interest", "Credit an actual positive USD bank-sweep interest payment to a taxable brokerage.", "write"),
-	operation[planning.PostBrokerageSplitRequest, planning.InvestmentAccountDetail]("post-brokerage-split", "Apply a same-security split to all open lots in a taxable brokerage.", "write"),
-	operation[planning.PostBrokerageDividendRequest, planning.InvestmentAccountDetail]("post-brokerage-dividend", "Post a USD dividend and optional linked same-day reinvestment.", "write"),
-	operation[planning.BrokerageLotTransferRequest, planning.BrokerageLotTransferResult]("transfer-brokerage-lot", "Move a specific tracked equity lot in kind between the same owners’ taxable brokerages, preserving acquisition date and basis.", "write"),
-	operation[planning.PostBrokerageTradeRequest, planning.InvestmentAccountDetail]("post-brokerage-trade", "Post a settled US equity purchase or specific-lot sale. A new sale receipt includes the acquisition date and holding term.", "write"),
-	operation[planning.InvestmentFlow, planning.InvestmentFlow]("save-investment-flow", "Record one actual deposit, withdrawal or owned-account transfer by stable ID.", "write"),
-	operation[planning.CurrencySecurityReportRequest, planning.CurrencySecurityReportResult]("currency-security-report", "Measure each security's performance using dated FX in the household reporting currency. Use --html for a private interactive file.", "read"),
-	operation[planning.SecurityReportRequest, planning.SecurityReportResult]("security-report", "Filter and sort observed security performance. Use --html to write a private offline report.", "read"),
-	operation[planning.PortfolioPerformanceRequest, planning.PortfolioPerformanceResult]("portfolio-performance", "Measure household returns with optional dated benchmark and per-security contribution reports.", "read"),
-	operation[planning.InventoryForecastRequest, planning.InventoryForecastResult]("forecast-with-accounts", "Preview selected statements. Set brokerageAllocation.cashAnnualReturn to model settled cash separately. Copy sourceVersion to expectedSourceVersion to accept the reviewed sources.", "read"),
-	operation[investmentAccountLookup, planning.InvestmentAccountDetail]("get-investment-account", "Open one household account by stable ID or exact display name.", "read"),
-	operation[planning.InvestmentAccountFilter, planning.InvestmentInventory]("list-investment-accounts", "List matching account balances by institution, optionally as of a historical close.", "read"),
-	operation[planning.SaveInvestmentAccountRequest, planning.InvestmentAccountDetail]("save-investment-account", "Save a dated account, optional USD holdings and a sourced native-currency valuation.", "write"),
-	operation[planning.SeededSpendingRequest, planning.SeededSpendingResult]("simulate-spending-paths", "Sample repeatable paired monthly real returns and measure unpaid retirement spending.", "none"),
-	operation[planning.PathSeverityRequest, planning.PathSeverityResult]("assess-spending-paths", "Compare funding and unpaid spending across equally weighted real return paths.", "none"),
-	operation[planning.InvestmentTargetRequest, planning.InvestmentTargetResult]("investment-target", "Find the minimum monthly deposit for an investment goal.", "none"),
-	operation[listScenariosRequest, []planning.ScenarioInfo]("list-scenarios", "List active scenarios or include archived scenarios.", "read"),
-	operation[planning.AccountCashRequest, planning.AccountCashForecast]("project-account-cash", "Project daily balances, transfers and reserve breaches by operating account.", "none"),
-	operation[planning.CashCalendarRequest, planning.CashCalendar]("project-cash-calendar", "Project daily cash and reserve breaches from a supplied schedule.", "none"),
-	operation[planning.ForecastReceipt, []planning.MonthBalance]("replay-forecast", "Verify captured inputs and reproduce their monthly balances.", "none"),
-	operation[reviewRequest, planning.Review]("review", "Preview a dated household review.", "read"),
-	operation[deleteEntryRequest, deletedEntry]("delete-entry", "Delete a scheduled Budget entry at its current revision.", "write"),
-	operation[reconcileMonthRequest, planning.BudgetMonth]("reconcile-month", "Confirm or correct actual closing cash for a completed Budget month.", "write"),
-	operation[saveQuotesRequest, struct{}]("save-quotes", "Save dated USD unit prices in one transaction.", "write"),
-	operation[listQuotesRequest, []planning.QuoteObservation]("list-quotes", "Read saved dated security quotes, optionally filtered by symbol.", "read"),
-	operation[entryRequest, revisionReceipt]("save-entry", "Create or revise a scheduled Budget entry.", "write"),
-	operation[savedForecastRequest, []planning.MonthBalance]("saved-forecast", "Project a saved scenario with its household inputs.", "read"),
-	operation[savedReceiptRequest, planning.ForecastReceipt]("saved-forecast-receipt", "Capture portable forecast inputs. With selected accounts, expectedSourceVersion checks the sources you reviewed.", "read"),
-	operation[savedForecastRequest, planning.ForecastSummary]("saved-forecast-summary", "Summarize funding and liquidity for a saved scenario.", "read"),
-	operation[cashRequest, revisionReceipt]("set-opening-cash", "Create or revise dated opening cash.", "write"),
-	operation[planning.BudgetCashRequest, planning.BudgetCashSelection]("use-budget-cash", "Inspect, link, copy or unlink Budget cash for a scenario.", "action-dependent"),
-	operation[planning.Plan, forecastValidation]("validate-forecast", "Check a supplied plan and projection horizon without calculating balances.", "none"),
+	operation[planning.ReportingCurrency, planning.ReportingCurrency]("currency", "set-reporting-currency", "Set the currency in which the household sees its budget and net worth.", "write"),
+	operation[planning.SaveExchangeRatesRequest, planning.SaveExchangeRatesResult]("currency", "save-exchange-rates", "Store dated exchange-rate observations in either direction.", "write"),
+	operation[planning.SaveCurrencyBudgetRecordsRequest, planning.SaveCurrencyBudgetRecordsResult]("currency", "save-currency-budget-records", "Record native account openings, spending, transfers and monthly targets.", "write"),
+	operation[planning.HouseholdCurrencyReportRequest, planning.HouseholdCurrencyReport]("currency", "household-currency-report", "Show household net worth at closing rates and spending at posting-date rates.", "read"),
+	operation[planning.BankRegisterChangesRequest, planning.BankRegisterChangesResult]("bank", "bank-register-changes", "Read a bank register snapshot or changed postings and removed IDs since an account cursor.", "read"),
+	operation[scenarioRevisionRequest, planning.ScenarioInfo]("scenarios", "archive-scenario", "Archive a saved scenario at its observed revision.", "write"),
+	operation[planning.CashCalendarPeriod, planning.CashCalendar]("budget", "budget-calendar", "Read daily cash, dated postings and reserve breaches from one saved household.", "read"),
+	operation[monthRequest, planning.BudgetMonth]("budget", "budget-month", "Read scheduled calendar flows, covered balances and reconciliation.", "read"),
+	operation[struct{}, planning.BudgetRecords]("budget", "budget-records", "Read opening cash, scheduled entries and their revisions.", "read"),
+	operation[comparePlansRequest, planning.DecisionComparison]("forecast", "compare-plans", "Compare two supplied plans and their historical retirement outcomes.", "none"),
+	operation[compareScenariosRequest, planning.ForecastComparison]("scenarios", "compare-scenarios", "Compare two saved scenarios over the same horizon.", "read"),
+	operation[scenarioRequest, scenarioRevisionRequest]("scenarios", "create-scenario", "Create an investment scenario with a canonical plan.", "write"),
+	operation[editScenarioRequest, planning.ScenarioInfo]("scenarios", "edit-scenario", "Edit one plan field at the observed scenario revision.", "write"),
+	operation[scenarioIDRequest, planning.Plan]("scenarios", "extract-scenario", "Export a plan with its current effective cash.", "read"),
+	operation[planning.Plan, []planning.MonthBalance]("forecast", "forecast", "Project a supplied plan with bundled data.", "none"),
+	operation[planning.Plan, planning.ForecastSummary]("forecast", "forecast-summary", "Summarize funding and liquidity for a supplied plan.", "none"),
+	operation[forkScenarioRequest, planning.ScenarioInfo]("scenarios", "fork-scenario", "Create an independent alternative from a saved revision.", "write"),
+	operation[scenarioIDRequest, planning.ScenarioRecord]("scenarios", "get-scenario", "Read a saved plan, revision and selected cash source.", "read"),
+	operation[planning.BankJournalRequest, planning.BankJournal]("bank", "export-bank-journal", "Write a checked single-account deposit journal; use --text for hledger output.", "read"),
+	operation[planning.BankReconciliationRequest, planning.BankReconciliation]("bank", "preview-bank-reconciliation", "Compare one owned account with its dated statement.", "read"),
+	operation[planning.BankReconciliationRequest, planning.BankReconciliation]("bank", "finish-bank-reconciliation", "Confirm a zero-difference account statement and preserve the selected postings.", "write"),
+	operation[planning.BankCorrectionHistoryRequest, []planning.BankCorrectionEvidence]("bank", "bank-correction-history", "Read the confirmed correction chain for a bank posting.", "read"),
+	operation[bankDestinationRequest, []planning.BankReconciliation]("bank", "bank-reconciliations", "List completed statement receipts for an owned account.", "read"),
+	operation[planning.MerchantRule, planning.MerchantRule]("bank", "save-merchant-rule", "Create, edit or disable a merchant category rule at its current revision.", "write"),
+	operation[struct{}, []planning.MerchantRule]("bank", "merchant-rules", "List merchant category rules and their current revisions.", "read"),
+	operation[planning.LenderLoan, planning.LenderLoan]("loans", "save-lender-loan", "Save a dated opening principal for a lender loan.", "write"),
+	operation[planning.EscrowDisbursement, planning.EscrowDisbursement]("loans", "record-escrow-disbursement", "Record a servicer payment from restricted mortgage escrow.", "write"),
+	operation[planning.RecordLoanPaymentRequest, planning.AttributedBankPosting]("loans", "record-loan-payment", "Apply reviewed principal and interest to an existing bank debit.", "write"),
+	operation[planning.SaveReimbursementClaimRequest, planning.SavedReimbursementClaim]("loans", "save-reimbursement-claim", "Save a third-party claim against a checking purchase and its reviewed repayments and write-offs.", "write"),
+	operation[planning.ReimbursementClaimsRequest, planning.ReimbursementClaimsReport]("loans", "reimbursement-claims", "Review outstanding claims, actual repayments and household cost at a dated close.", "read"),
+	operation[planning.LoanRegisterRequest, planning.LoanRegisterReport]("loans", "loan-register", "Inspect dated payments, outstanding principal and cash less this loan.", "read"),
+	operation[planning.AttributeBankPostingRequest, planning.AttributedBankPosting]("bank", "attribute-bank-posting", "Replace category allocations for an observed purchase or refund at its current revision.", "write"),
+	operation[planning.EnvelopePrioritiesRequest, planning.EnvelopePrioritiesResult]("envelopes", "quote-envelope-priorities", "Split available household cash across dated envelope targets in the supplied priority order.", "read"),
+	operation[planning.EnvelopeTargetRequest, planning.EnvelopeTargetQuote]("envelopes", "quote-envelope-target", "Quote monthly assignments from available cash to a category before a dated target.", "read"),
+	operation[planning.SaveCategorySpendingTargetRequest, planning.CategorySpendingPlanReport]("envelopes", "save-category-spending-target", "Set or clear a monthly category spending target without assigning cash.", "write"),
+	operation[planning.CategorySpendingPlanRequest, planning.CategorySpendingPlanReport]("envelopes", "category-spending-plan", "Compare a monthly target with posted net spending and its month-end funded balance.", "read"),
+	operation[planning.EnvelopeRequest, planning.EnvelopeReport]("envelopes", "category-envelopes", "Read household cash, unassigned cash and category balances as of a date.", "read"),
+	operation[planning.CategoryMove, planning.EnvelopeReport]("envelopes", "move-category-funds", "Assign available cash, release it or move it between categories without a bank posting.", "write"),
+	operation[planning.InvestableSurplusRequest, planning.InvestableSurplusResult]("budget", "investable-surplus", "Quote a one-time transfer to a named brokerage through a chosen date, optionally capped by a funding account with the first feasible date for a target.", "read"),
+	operation[planning.SpendingChoicesRequest, planning.SpendingChoicesResult]("budget", "compare-retirement-spending", "Compare annual spending options against every monthly cash reserve and spending requirement of one saved household scenario.", "read"),
+	operation[planning.RetirementSpendingBaselineRequest, planning.RetirementSpendingBaselineResult]("budget", "retirement-spending-baseline", "Estimate annual retirement spending from named categories and reconciled bank accounts across complete months.", "read"),
+	operation[planning.CategorySpendingRequest, planning.CategorySpendingReport]("envelopes", "category-spending", "Reconcile posted purchases, refunds and net spending by category for one month.", "read"),
+	operation[struct{}, []planning.BankTransfer]("bank", "bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
+	operation[planning.BankStatementRequest, planning.BankStatementResult]("bank", "import-bank-statement", "Apply a reviewed USD bank or credit-card statement in OFX/QFX or mapped CSV and explicitly confirmed corrections atomically.", "write"),
+	operation[planning.BankStatementRequest, planning.BankStatementResult]("bank", "preview-bank-statement", "Preview bank and credit-card postings in OFX/QFX or mapped CSV, schedule matches, unresolved row identities, conflicts and bank correction evidence.", "read"),
+	operation[planning.InventoryRebalanceRequest, planning.InventoryRebalanceResult]("brokerage", "rebalance-with-accounts", "Preview an allocation and account-specific trades using selected statement revisions.", "read"),
+	operation[investmentAccountLookup, []planning.InvestmentAccountDetail]("brokerage", "investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"),
+	operation[planning.PostBrokerageInterestRequest, planning.InvestmentAccountDetail]("brokerage", "post-brokerage-interest", "Credit an actual positive USD bank-sweep interest payment to a taxable brokerage.", "write"),
+	operation[planning.PostBrokerageSplitRequest, planning.InvestmentAccountDetail]("brokerage", "post-brokerage-split", "Apply a same-security split to all open lots in a taxable brokerage.", "write"),
+	operation[planning.PostBrokerageDividendRequest, planning.InvestmentAccountDetail]("brokerage", "post-brokerage-dividend", "Post a USD dividend and optional linked same-day reinvestment.", "write"),
+	operation[planning.BrokerageLotTransferRequest, planning.BrokerageLotTransferResult]("brokerage", "transfer-brokerage-lot", "Move a specific tracked equity lot in kind between the same owners’ taxable brokerages, preserving acquisition date and basis.", "write"),
+	operation[planning.PostBrokerageTradeRequest, planning.InvestmentAccountDetail]("brokerage", "post-brokerage-trade", "Post a settled US equity purchase or specific-lot sale. A new sale receipt includes the acquisition date and holding term.", "write"),
+	operation[planning.InvestmentFlow, planning.InvestmentFlow]("brokerage", "save-investment-flow", "Record one actual deposit, withdrawal or owned-account transfer by stable ID.", "write"),
+	operation[planning.CurrencySecurityReportRequest, planning.CurrencySecurityReportResult]("brokerage", "currency-security-report", "Measure each security's performance using dated FX in the household reporting currency. Use --html for a private interactive file.", "read"),
+	operation[planning.SecurityReportRequest, planning.SecurityReportResult]("brokerage", "security-report", "Filter and sort observed security performance. Use --html to write a private offline report.", "read"),
+	operation[planning.PortfolioPerformanceRequest, planning.PortfolioPerformanceResult]("brokerage", "portfolio-performance", "Measure household returns with optional dated benchmark and per-security contribution reports.", "read"),
+	operation[planning.InventoryForecastRequest, planning.InventoryForecastResult]("brokerage", "forecast-with-accounts", "Preview selected statements. Set brokerageAllocation.cashAnnualReturn to model settled cash separately. Copy sourceVersion to expectedSourceVersion to accept the reviewed sources.", "read"),
+	operation[investmentAccountLookup, planning.InvestmentAccountDetail]("brokerage", "get-investment-account", "Open one household account by stable ID or exact display name.", "read"),
+	operation[planning.InvestmentAccountFilter, planning.InvestmentInventory]("brokerage", "list-investment-accounts", "List matching account balances by institution, optionally as of a historical close.", "read"),
+	operation[planning.SaveInvestmentAccountRequest, planning.InvestmentAccountDetail]("brokerage", "save-investment-account", "Save a dated account, optional USD holdings and a sourced native-currency valuation.", "write"),
+	operation[planning.SeededSpendingRequest, planning.SeededSpendingResult]("forecast", "simulate-spending-paths", "Sample repeatable paired monthly real returns and measure unpaid retirement spending.", "none"),
+	operation[planning.PathSeverityRequest, planning.PathSeverityResult]("forecast", "assess-spending-paths", "Compare funding and unpaid spending across equally weighted real return paths.", "none"),
+	operation[planning.InvestmentTargetRequest, planning.InvestmentTargetResult]("forecast", "investment-target", "Find the minimum monthly deposit for an investment goal.", "none"),
+	operation[listScenariosRequest, []planning.ScenarioInfo]("scenarios", "list-scenarios", "List active scenarios or include archived scenarios.", "read"),
+	operation[planning.AccountCashRequest, planning.AccountCashForecast]("budget", "project-account-cash", "Project daily balances, transfers and reserve breaches by operating account.", "none"),
+	operation[planning.CashCalendarRequest, planning.CashCalendar]("budget", "project-cash-calendar", "Project daily cash and reserve breaches from a supplied schedule.", "none"),
+	operation[planning.ForecastReceipt, []planning.MonthBalance]("forecast", "replay-forecast", "Verify captured inputs and reproduce their monthly balances.", "none"),
+	operation[reviewRequest, planning.Review]("scenarios", "review", "Preview a dated household review.", "read"),
+	operation[deleteEntryRequest, deletedEntry]("budget", "delete-entry", "Delete a scheduled Budget entry at its current revision.", "write"),
+	operation[reconcileMonthRequest, planning.BudgetMonth]("budget", "reconcile-month", "Confirm or correct actual closing cash for a completed Budget month.", "write"),
+	operation[saveQuotesRequest, struct{}]("quotes", "save-quotes", "Save dated USD unit prices in one transaction.", "write"),
+	operation[listQuotesRequest, []planning.QuoteObservation]("quotes", "list-quotes", "Read saved dated security quotes, optionally filtered by symbol.", "read"),
+	operation[entryRequest, revisionReceipt]("budget", "save-entry", "Create or revise a scheduled Budget entry.", "write"),
+	operation[savedForecastRequest, []planning.MonthBalance]("scenarios", "saved-forecast", "Project a saved scenario with its household inputs.", "read"),
+	operation[savedReceiptRequest, planning.ForecastReceipt]("scenarios", "saved-forecast-receipt", "Capture portable forecast inputs. With selected accounts, expectedSourceVersion checks the sources you reviewed.", "read"),
+	operation[savedForecastRequest, planning.ForecastSummary]("scenarios", "saved-forecast-summary", "Summarize funding and liquidity for a saved scenario.", "read"),
+	operation[cashRequest, revisionReceipt]("budget", "set-opening-cash", "Create or revise dated opening cash.", "write"),
+	operation[planning.BudgetCashRequest, planning.BudgetCashSelection]("scenarios", "use-budget-cash", "Inspect, link, copy or unlink Budget cash for a scenario.", "action-dependent"),
+	operation[planning.Plan, forecastValidation]("forecast", "validate-forecast", "Check a supplied plan and projection horizon without calculating balances.", "none"),
 }
 
-func listOperations() []operationInfo {
-	items := make([]operationInfo, len(operationDefinitions))
-	for i, op := range operationDefinitions {
-		items[i] = op.operationInfo
+var operationDomains = []string{"bank", "brokerage", "budget", "currency", "envelopes", "forecast", "loans", "quotes", "scenarios"}
+
+func listOperations(domain, search string) []operationInfo {
+	items := make([]operationInfo, 0, len(operationDefinitions))
+	search = strings.ToLower(search)
+	for _, op := range operationDefinitions {
+		if (domain == "" || op.Domain == domain) && (strings.Contains(op.Name, search) || strings.Contains(op.Domain, search) || strings.Contains(strings.ToLower(op.Description), search)) {
+			items = append(items, op.operationInfo)
+		}
 	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].Domain != items[j].Domain {
+			return items[i].Domain < items[j].Domain
+		}
+		return items[i].Name < items[j].Name
+	})
 	return items
 }
 
