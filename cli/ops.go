@@ -72,6 +72,7 @@ scenarios
                     Example: {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}
 
 budget
+  bill-variance     Compare scheduled Budget bills against matched actual bank postings for a month.
   budget-calendar   Read the daily cash calendar for a saved household.
   budget-month      Read a monthly Budget overview.
   budget-records    Read editable opening cash, entries and write revisions.

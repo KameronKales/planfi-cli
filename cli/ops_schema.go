@@ -53,6 +53,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.BankRegisterChangesRequest, planning.BankRegisterChangesResult]("bank", "bank-register-changes", "Read a bank register snapshot or changed postings and removed IDs since an account cursor.", "read"),
 	operation[scenarioRevisionRequest, planning.ScenarioInfo]("scenarios", "archive-scenario", "Archive a saved scenario at its observed revision.", "write"),
 	operation[planning.CashCalendarPeriod, planning.CashCalendar]("budget", "budget-calendar", "Read daily cash, dated postings and reserve breaches from one saved household.", "read"),
+	operation[planning.BillVarianceRequest, planning.BillVarianceReport]("budget", "bill-variance", "Compare scheduled Budget bills against matched actual bank postings for a month.", "read"),
 	operation[monthRequest, planning.BudgetMonth]("budget", "budget-month", "Read scheduled calendar flows, covered balances and reconciliation.", "read"),
 	operation[struct{}, planning.BudgetRecords]("budget", "budget-records", "Read opening cash, scheduled entries and their revisions.", "read"),
 	operation[comparePlansRequest, planning.DecisionComparison]("forecast", "compare-plans", "Compare two supplied plans and their historical retirement outcomes.", "none"),

@@ -72,6 +72,13 @@ func dispatchBudgetOp(ctx context.Context, path, op string, raw []byte) (any, er
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.BudgetRecords(ctx) })
 		return res, err, true
+	case "bill-variance":
+		var q planning.BillVarianceRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.BillVariance(ctx, q) })
+		return res, err, true
 	case "budget-month":
 		var q monthRequest
 		if err := contractjson.Object(raw, &q); err != nil {
