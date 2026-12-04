@@ -13,6 +13,8 @@
 .agents/skills/planfi-product-manager/agents/openai.yaml
 .agents/skills/planfi-product-manager/examples/scenario-spec.md
 .agents/skills/planfi-ship-work/SKILL.md
+.agents/skills/planfi-tax-year-rollover/SKILL.md
+.agents/skills/planfi-tax-year-rollover/agents/openai.yaml
 .agents/skills/planfi-typed-operation/SKILL.md
 .agents/skills/planfi-typed-operation/agents/openai.yaml
 .gitignore
