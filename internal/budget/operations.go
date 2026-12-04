@@ -2,6 +2,7 @@ package budget
 
 import (
 	"context"
+	"errors"
 
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
@@ -19,6 +20,13 @@ func WriteEntry(ctx context.Context, tx storage.Writer, entry Entry, revision st
 
 func DeleteEntry(ctx context.Context, tx storage.Writer, id, revision string) error {
 	_, err := (budgetService{store{tx}}).removeEntry(ctx, deleteInput{ID: id, Revision: revision})
+	// Other Budget writes report a conflict for a missing prior revision. A typed
+	// entry deletion distinguishes an already removed schedule from a stale edit.
+	if errors.Is(err, ErrRevisionConflict) {
+		if _, readErr := tx.Get(storage.K("budget", id)); readErr != nil {
+			return readErr
+		}
+	}
 	return err
 }
 

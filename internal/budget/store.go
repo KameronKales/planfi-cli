@@ -238,10 +238,7 @@ func (s store) change(id, previous string, next *record) error {
 	var before, after *string
 	switch {
 	case errors.Is(err, storage.ErrNotFound):
-		if next == nil {
-			return storage.ErrNotFound
-		}
-		if previous != "" {
+		if previous != "" || next == nil {
 			return ErrRevisionConflict
 		}
 	case err != nil:
