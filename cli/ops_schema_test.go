@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/cli"
@@ -440,5 +441,48 @@ func TestCompactOperationSchema(t *testing.T) {
 		if err == nil || r.Error == nil || r.Error.Code != "invalid_input" {
 			t.Fatal(args, r, err)
 		}
+	}
+}
+
+// Every catalog operation gets exactly one row in the embedded operations reference.
+func TestOperationReferenceCoverage(t *testing.T) {
+	cfg := cli.Config{}
+	var catalog []struct{ Name string }
+	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog"), &catalog); err != nil {
+		t.Fatal(err)
+	}
+	guide, err := os.ReadFile("../docs/operations.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, found := strings.Cut(string(guide), "## Operation reference\n")
+	if !found {
+		t.Fatal("missing operation reference")
+	}
+	_, table, found := strings.Cut(section, "| Operation | Request fields | Go call | Result |\n")
+	if !found {
+		t.Fatal("missing operation table")
+	}
+	table, _, _ = strings.Cut(table, "\n\n")
+	counts := map[string]int{}
+	for line := range strings.SplitSeq(table, "\n") {
+		cell, ok := strings.CutPrefix(line, "| `")
+		if !ok {
+			continue
+		}
+		name, _, ok := strings.Cut(cell, "` |")
+		if !ok {
+			t.Fatalf("malformed operation row %q", line)
+		}
+		counts[name]++
+	}
+	for _, op := range catalog {
+		if counts[op.Name] != 1 {
+			t.Errorf("operation %q has %d reference rows", op.Name, counts[op.Name])
+		}
+		delete(counts, op.Name)
+	}
+	for name := range counts {
+		t.Errorf("unregistered operation %q in reference table", name)
 	}
 }
