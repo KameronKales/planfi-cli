@@ -49,6 +49,25 @@ def check_security_report_examples(run, work):
         if row["annualizedMoneyWeightedReturn"] != expected:
             raise ValueError(f"Unexpected {name} personal return in the packaged inputs")
 
+    fx = examples / "security-currency"
+    for closing, security_gain, cash_gain in (("closing", "-3.00", "-5.00"),
+                                              ("after-purchase", "-5.50", "-2.50")):
+        db = str(work / f"sterling-{closing}.sqlite")
+        operation(db, "set-reporting-currency", fx / "pounds.json")
+        operation(db, "save-investment-account", fx / "opening.json")
+        if closing == "after-purchase":
+            operation(db, "post-brokerage-trade", fx / "buy.json")
+        operation(db, "save-investment-account", fx / (closing + ".json"))
+        incomplete = operation(db, "currency-security-report", fx / "report.json")
+        if incomplete["filteredGain"]["status"] != "unknown":
+            raise ValueError("Packaged sterling example claimed a known gain before loading rates")
+        operation(db, "save-exchange-rates", fx / "rates.json")
+        report = operation(db, "currency-security-report", fx / "report.json")
+        row, = report["rows"]
+        if (report["currency"], row["gain"]["amount"], report["remainingGain"]["value"]["amount"],
+                report["householdGain"]["value"]["amount"]) != ("GBP", security_gain, cash_gain, "-8.00"):
+            raise ValueError(f"Packaged sterling guide failed to reconcile the {closing} statement")
+
 
 def check_forecast_examples(run, home):
     catalog = json.loads(run("ops", "examples"))
