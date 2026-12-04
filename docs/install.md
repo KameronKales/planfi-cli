@@ -48,7 +48,7 @@ Homebrew selects the binary for Apple Silicon, Intel Mac, Linux ARM64 or Linux x
 
 ## Direct Go installation
 
-With the Go toolchain specified in [go.mod](../go.mod) or later, install from any directory.
+Building PlanFi or importing the Go library requires Go 1.26.5 or later. Check your toolchain with `go version`, then install from any directory. [Module requirements](../go.mod)
 
 ```sh
 go install github.com/KameronKales/planfi-cli/cmd/planfi@latest

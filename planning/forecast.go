@@ -1,5 +1,3 @@
-// Package planning provides in-process USD investment forecasts, monthly budget
-// overviews and dated household reviews using the same engines and household store contract as PlanFi CLI.
 package planning
 
 import (

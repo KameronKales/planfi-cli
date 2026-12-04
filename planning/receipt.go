@@ -1,4 +1,3 @@
-// A forecast receipt carries the inputs needed to verify a saved-scenario forecast offline.
 package planning
 
 import (
