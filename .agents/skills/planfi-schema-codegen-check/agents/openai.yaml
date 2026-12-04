@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Schema & Codegen Check"
+  short_description: "Verify Draft 2020-12 schemas and cross-language client codegen"
+  default_prompt: "Use $planfi-schema-codegen-check to validate ops schema output, check -compact $ref resolution and test TypeScript/Python client compatibility."
