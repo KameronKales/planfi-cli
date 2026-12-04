@@ -611,6 +611,8 @@ examples/benchmarks/gnucash/brokerage-trades.py
 examples/benchmarks/gnucash/brokerage-observed.json
 internal/budget/lender_loan.go
 planning/lender_loan.go
+planning/manual_postings.go
+planning/manual_postings_test.go
 cmd/planfi/lender_loan_test.go
 docs/lender-loans.md
 planning/reimbursement.go

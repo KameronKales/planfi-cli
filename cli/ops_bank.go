@@ -60,6 +60,20 @@ func dispatchBankOp(ctx context.Context, path, op string, raw []byte) (any, erro
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.DeleteMerchantRule(ctx, q.ID, q.Revision) })
 		return res, err, true
+	case "save-manual-posting":
+		var q planning.ManualPostingRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveManualPosting(ctx, q) })
+		return res, err, true
+	case "void-manual-posting":
+		var q planning.VoidManualPostingRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.VoidManualPosting(ctx, q) })
+		return res, err, true
 	case "save-merchant-rule":
 		var q planning.MerchantRule
 		if err := contractjson.Object(raw, &q); err != nil {

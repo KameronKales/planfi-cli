@@ -297,6 +297,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `reconcile-month` | `month`, `actual` (optional `revision`) | `h.ReconcileMonth(ctx, month, actual, revision)` | `BudgetMonth` with the confirmed balance and reconciliation revision |
 | `retirement-spending-baseline` | `firstMonth`, `lastMonth`, `destinations`, `categories` | `h.RetirementSpendingBaseline(ctx, planning.RetirementSpendingBaselineRequest{…})` | `RetirementSpendingBaselineResult` with `status`, `categories`, `months`, `observedNet` |
 | `save-entry` | `entry` (optional `revision`) | `h.SaveEntry(ctx, entry, revision)` | Write revision |
+| `set-bill-override` | `id`, `month`, `revision`, and either `amount` or `clear: true` | `h.SetBillOverride(ctx, planning.BillOverrideRequest{…})` | Write revision |
 | `set-opening-cash` | `date`, `amount` (optional `revision`) | `h.SetOpeningCash(ctx, date, amount, revision)` | Write revision |
 
 ### Bank Statements and Reconciliation
@@ -315,6 +316,8 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `preview-bank-reconciliation` | `destination`, `date` (optional `bankClose`, `clearedFitIds`, `opening`) | `h.PreviewBankReconciliation(ctx, planning.BankReconciliationRequest{…})` | `BankReconciliation` including `destination`, `date`, `bankClose` |
 | `preview-bank-statement` | `bankId`, `accountId`, `destination`, `statement` (optional `allocations`, `confirmCorrections`, `csvMapping`, `csvReferences`, `csvSourceId`, `loanCorrections`, `matches`, `ruleSetRevision`, `transfers`) | `h.PreviewBankStatement(ctx, planning.BankStatementRequest{…})` | `BankStatementResult` with `ruleSetRevision`, `destination`, `rows`, `ready` |
 | `delete-merchant-rule` | `id`, `revision` | `h.DeleteMerchantRule(ctx, id, revision)` | `DeletedRecord` with the removed rule `id` |
+| `save-manual-posting` | `id`, `destination`, `date`, `payee`, `amount` (optional `category`, `allocations`, `revision`) | `h.SaveManualPosting(ctx, planning.ManualPostingRequest{…})` | `AttributedBankPosting` with `revision` and `allocations` |
+| `void-manual-posting` | `id`, `destination`, `revision` | `h.VoidManualPosting(ctx, planning.VoidManualPostingRequest{…})` | `DeletedRecord` with the voided posting `id` |
 | `save-merchant-rule` | `id`, `payeeContains`, `category` (optional `destination`, `disabled`, `revision`) | `h.SaveMerchantRule(ctx, planning.MerchantRule{…})` | `MerchantRule` with `id`, `payeeContains`, `category` |
 
 ### Category Envelopes

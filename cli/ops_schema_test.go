@@ -375,6 +375,10 @@ func TestOperationContracts(t *testing.T) {
 	run("archive-investment-account", object{"id": "temp-acct", "revision": tempAcct["revision"]})
 	tempLoan := run("save-lender-loan", object{"id": "temp-loan", "date": "2026-01-01", "principal": usd}).(object)
 	run("archive-lender-loan", object{"id": "temp-loan", "revision": tempLoan["revision"]})
+	tempBill := run("save-entry", object{"entry": object{"id": "temp-bill", "name": "Temp Bill", "kind": "expense", "frequency": "monthly", "startDate": "2026-01-15", "amount": usd}}).(object)
+	run("set-bill-override", object{"id": "temp-bill", "month": "2026-01", "amount": object{"currency": "USD", "amount": "120.00"}, "revision": tempBill["revision"]})
+	manual := run("save-manual-posting", object{"id": "manual-1", "destination": "checking", "date": "2026-01-08", "payee": "Corner Market", "amount": object{"currency": "USD", "amount": "-42.15"}, "category": "groceries"}).(object)
+	run("void-manual-posting", object{"id": "manual-1", "destination": "checking", "revision": manual["revision"]})
 
 	for op := range contracts {
 		if !visited[op] {

@@ -85,6 +85,7 @@ budget
   reconcile-month   Confirm or correct actual closing cash for a completed Budget month.
   retirement-spending-baseline  Estimate annual retirement spending from reconciled bank categories.
   save-entry        Create or revise scheduled income or an expense.
+  set-bill-override Replace or clear one month's amount for a recurring direct-cash bill.
   set-opening-cash  Create or revise an opening cash balance.
 
 bank
@@ -104,6 +105,8 @@ bank
                           referencePolicy review_missing and return reviewed csvReferences from preview.
                           For deposit CSVs with a balance after each posting, map runningBalance.column and its opening USD.
   delete-merchant-rule    Delete a merchant category rule at its observed revision.
+  save-manual-posting     Create or revise a manual cash or card transaction on the ledger.
+  void-manual-posting     Void a manual transaction at its observed revision.
   save-merchant-rule      Create, edit or disable a rule for future purchases.
 
 envelopes

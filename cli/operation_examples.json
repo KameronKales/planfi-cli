@@ -708,6 +708,31 @@
     "id": "auto",
     "revision": "rev-1"
   },
+  "set-bill-override": {
+    "id": "electric",
+    "month": "2026-01",
+    "amount": {
+      "currency": "USD",
+      "amount": "185.00"
+    },
+    "revision": "rev-1"
+  },
+  "save-manual-posting": {
+    "id": "cash-groc-1",
+    "destination": "checking",
+    "date": "2026-01-08",
+    "payee": "Farmers Market",
+    "amount": {
+      "currency": "USD",
+      "amount": "-42.15"
+    },
+    "category": "groceries"
+  },
+  "void-manual-posting": {
+    "id": "cash-groc-1",
+    "destination": "checking",
+    "revision": "rev-1"
+  },
   "household-state": {},
   "review": {
     "asOf": "2024-02-29",
