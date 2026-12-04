@@ -104,6 +104,7 @@ docs/integration.md
 docs/invest.md
 docs/market-data.md
 docs/operations.md
+docs/upgrading.md
 docs/retirement-sampling.md
 docs/operation-typescript.md
 docs/bank-register-changes.md

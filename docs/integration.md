@@ -129,23 +129,6 @@ The edited plan ends month 13 with $5,800.00 in net worth. The typed forecast ex
 
 For scheduled bills and payday timing, run `planfi demo budget`. For a historical retirement spending test, `planfi --json invest backtest -` reads its own withdrawal assumptions and uses the bundled return history in a fresh household. [Backtest inputs and methodology](invest.md#calculators-and-retirement-backtests)
 
-## Upgrade an existing forecast input
-
-For an application using the RC13 `ops` request, keep `plan` and `months` at the top level. Inside the plan, change the following field names. Keep the dollar objects, ages and rate values.
-
-| RC13 application input | Shared Invest input |
-| --- | --- |
-| `annualSpending`, `withdrawalRate` | `desiredAnnualSpend`, `safeWithdrawalRate` |
-| `stocks.initial`, `cash.initial` | `stocks.initialValue`, `cash.initialValue` |
-| `stocks.annualGrowthRate`, `cash.annualGrowthRate` | `stocks.annualAppreciationRate`, `cash.annualAppreciationRate` |
-| `pension` | `guaranteedIncome` with `mode: "pension"`, `pensionMonthly`, `pensionStartAge` and `pensionCola` |
-| `debts[].apr`, `debts[].minimumPayment` | `debts[].rate`, `debts[].minPayment` |
-| `properties[]` | `realEstate[]` with `initialValue`, `annualAppreciationRate`, `rentalIncome` and `mortgage` |
-
-The advanced sample shows the complete set of keys for a debt, pension and mortgaged home. For a paid-off home previously entered without a mortgage, use a zero-principal mortgage with zero interest and a one-year term. [Complete advanced request](../examples/advanced-plan.json)
-
-For an older Invest or browser export with raw numeric dollars, import it into a fresh SQLite file. Extracting the named scenario writes a current plan that either forecast command can read. Browser imports keep the IDs in the original backup. The original bytes, including unknown extension values, are available through `data original`. An unrepresentable subcent account amount stops the entire import. [Import and export commands](storage.md#bring-over-existing-data)
-
 ## Capture and replay a receipt
 
 After setting up a sample scenario, capture the reviewed forecast and replay its rows from the saved receipt. Use the same database and scenario name you used during setup. The standalone replay reads the receipt from stdin. [Complete setup and revision checks](walkthroughs/accept-forecast.md)
@@ -205,3 +188,5 @@ For a continuous vendor update, use `--non-interactive data quotes ... -watch 15
 ### Discover a specialist from Go
 
 Import `engine "github.com/KameronKales/planfi-cli"` and call `matches, err := engine.FindCalculators("otherDepositsAtBank")`. The `cash-ladder` result includes the optional deposit balance and its example command. An empty query returns every calculator with its sorted public field paths. Applications using subprocesses can read the same entries from `result` in `planfi --json invest calculators -catalog`.
+
+For older application inputs and response formats, see the [upgrade guide](upgrading.md).
