@@ -17,7 +17,7 @@ def exercise(cli, directory):
 
         def run(operation, payload):
             reply = subprocess.run([cli, "--db", db, "--json", "ops", operation],
-                                   input=json.dumps(payload), text=True, capture_output=True, check=True)
+                                   input=json.dumps(payload).encode("utf-8"), capture_output=True, check=True)
             return json.loads(reply.stdout)["result"]
 
         stock = {"name": "Ten shares", "assetClass": "us_equity", "symbol": "EX",

@@ -17,7 +17,7 @@ def exercise(binary, directory):
 
         def run(operation, request):
             proc = subprocess.run([binary, "--db", db, "--json", "ops", operation],
-                                  input=json.dumps(request), text=True, capture_output=True, check=True)
+                                  input=json.dumps(request).encode("utf-8"), capture_output=True, check=True)
             return json.loads(proc.stdout)["result"]
 
         account = {"id": "alder", "name": "Alder account", "owners": ["Robin"], "institution": "Example",

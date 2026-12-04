@@ -64,6 +64,12 @@ jobs:
           python3 scripts/test-conformance-gate.py "$RUNNER_TEMP/planfi"
           python3 .agents/skills/planfi-financial-specialist/scripts/check_funding.py "$RUNNER_TEMP/planfi"
       - name: Reproduce peer decision benchmarks
+        # Exercise UTF-8 JSON transport independently of the OS locale.
+        env:
+          LC_ALL: C
+          PYTHONUTF8: "0"
+          PYTHONCOERCECLOCALE: "0"
+          PYTHONIOENCODING: utf-8
         run: python3 examples/benchmarks/verify.py "$RUNNER_TEMP/planfi"
       - name: Replay the embedded agent integration guide
         run: python3 scripts/check-agent-integration.py "$RUNNER_TEMP/planfi"
