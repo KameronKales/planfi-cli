@@ -20,6 +20,7 @@ type LenderLoan struct {
 	ID            string `json:"id"`
 	Date          string `json:"date"`
 	Principal     USD    `json:"principal"`
+	Archived      bool   `json:"archived,omitempty"`
 	Revision      string `json:"revision,omitempty"`
 }
 type LoanPaymentSplit struct {

@@ -7,8 +7,20 @@ import (
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
+type archiveAccountRequest struct {
+	ID       string `json:"id"`
+	Revision int64  `json:"revision"`
+}
+
 func dispatchBrokerageOp(ctx context.Context, path, op string, raw []byte) (any, error, bool) {
 	switch op {
+	case "archive-investment-account":
+		var q archiveAccountRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ArchiveInvestmentAccount(ctx, q.ID, q.Revision) })
+		return res, err, true
 	case "list-investment-accounts":
 		var q planning.InvestmentAccountFilter
 		if err := contractjson.Object(raw, &q); err != nil {

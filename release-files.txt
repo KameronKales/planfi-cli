@@ -432,6 +432,8 @@ planning/budget_cash.go
 planning/cash_accounts.go
 planning/cash_accounts_test.go
 planning/cash_calendar.go
+planning/crud_symmetry.go
+planning/crud_symmetry_test.go
 planning/cash_calendar_test.go
 planning/decision.go
 planning_decisions_test.go

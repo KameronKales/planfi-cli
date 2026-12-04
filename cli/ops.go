@@ -102,6 +102,7 @@ bank
                           For CSV, map dates, payees and signed or debit/credit amounts. Supply a referenceColumn or use
                           referencePolicy review_missing and return reviewed csvReferences from preview.
                           For deposit CSVs with a balance after each posting, map runningBalance.column and its opening USD.
+  delete-merchant-rule    Delete a merchant category rule at its observed revision.
   save-merchant-rule      Create, edit or disable a rule for future purchases.
 
 envelopes
@@ -111,6 +112,7 @@ envelopes
   move-category-funds Assign or move cash between categories without posting a bank transaction.
   quote-envelope-priorities Split assignable cash across dated targets in household priority order.
   quote-envelope-target   Plan monthly assignments to reach a category balance before its due date.
+  delete-category-spending-target  Delete a monthly category spending target at its observed revision.
   save-category-spending-target  Set or clear a monthly category spending target.
 
 brokerage
@@ -125,6 +127,7 @@ brokerage
   post-brokerage-split        Apply a forward or reverse split to all lots of one brokerage security.
   post-brokerage-trade        Record one executed taxable brokerage purchase or specific-lot sale.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
+  archive-investment-account  Archive an investment account at its observed revision.
   save-investment-account     Save a dated statement, optional native-currency valuation and USD holdings.
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
   security-report             Filter and sort stored security gains; use --html for an offline interactive file.
@@ -139,6 +142,7 @@ loans
   record-escrow-disbursement  Record a tax or insurance payment from restricted escrow.
   record-loan-payment  Apply reviewed principal and interest to an existing bank debit.
   reimbursement-claims  Review outstanding claims by date and payer.
+  archive-lender-loan  Archive a lender loan at its observed revision.
   save-lender-loan  Save a dated opening principal for a lender loan.
   save-reimbursement-claim  Record a purchase claim, repayment or write-off.
 

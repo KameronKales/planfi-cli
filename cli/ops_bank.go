@@ -53,6 +53,13 @@ func dispatchBankOp(ctx context.Context, path, op string, raw []byte) (any, erro
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.BankReconciliations(ctx, q.Destination) })
 		return res, err, true
+	case "delete-merchant-rule":
+		var q deleteEntryRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.DeleteMerchantRule(ctx, q.ID, q.Revision) })
+		return res, err, true
 	case "save-merchant-rule":
 		var q planning.MerchantRule
 		if err := contractjson.Object(raw, &q); err != nil {

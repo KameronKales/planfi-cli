@@ -23,6 +23,13 @@ func dispatchEnvelopeOp(ctx context.Context, path, op string, raw []byte) (any, 
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.QuoteEnvelopeTarget(ctx, q) })
 		return res, err, true
+	case "delete-category-spending-target":
+		var q planning.DeleteCategorySpendingTargetRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.DeleteCategorySpendingTarget(ctx, q) })
+		return res, err, true
 	case "save-category-spending-target":
 		var q planning.SaveCategorySpendingTargetRequest
 		if err := contractjson.Object(raw, &q); err != nil {
