@@ -52,12 +52,17 @@ def main() -> None:
         state1 = client.household_state()
         assert state1["digest"] != state0["digest"] and state1["scenarioRevisions"]["sample"] == 2
 
-        # 3. Structured error + RFC 6901 pointer recovery.
+        # 3. Structured error + RFC 6901 pointer recovery + leading-dash guard.
         try:
             client.call("set-opening-cash", {"date": "2026-01-01", "amount": usd("10.007")})
             raise AssertionError("expected PlanFiError")
         except PlanFiError as err:
             assert err.code == "invalid_input" and err.pointer == "/amount/amount", (err.code, err.pointer)
+        try:
+            client.call("--help")
+            raise AssertionError("expected PlanFiError for leading dash")
+        except PlanFiError as err:
+            assert err.code == "invalid_input", err.code
 
         print("PASS Python SDK end-to-end integration")
 

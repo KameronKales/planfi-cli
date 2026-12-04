@@ -50,13 +50,32 @@ func TestManualPostingAndBillOverrideFlows(t *testing.T) {
 		t.Fatalf("expected cash restored to $1,000.00 after void, got %+v %v", envRestored.Cash, err)
 	}
 
-	// 2. Recurring $140/mo bill overridden to $185 for 2026-01 only; 2026-02 stays $140.
+	// 2. Invalid category returns /category pointer; revising a voided posting returns ErrNotFound.
+	if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID: "bad-cat", Destination: "checking", Date: "2026-01-08", Payee: "Shop",
+		Amount: planning.USDFromCents(-1000), Category: "Bad Category!",
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for invalid category, got %v", err)
+	} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/category" {
+		t.Fatalf("expected /category pointer, got %q (%v)", ptr, ok)
+	}
+	if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID: "cash-groc-1", Destination: "checking", Date: "2026-01-08", Payee: "Resurrect",
+		Amount: planning.USDFromCents(-1000), Revision: saved.Revision,
+	}); err == nil {
+		t.Fatalf("expected error attempting to resurrect voided posting")
+	}
+
+	// 3. Recurring $140/mo bill overridden to $185 for 2026-01 only; stale revision on no-op rejected.
 	billRev, err := h.SaveEntry(ctx, planning.Entry{
 		ID: "electric", Name: "Electric", Kind: planning.Expense, Frequency: planning.Monthly,
 		StartDate: "2026-01-15", Category: "utilities", Amount: planning.USDFromCents(14000),
 	}, "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := h.SetBillOverride(ctx, planning.BillOverrideRequest{ID: "electric", Month: "2026-01", Clear: true, Revision: "stale"}); !errors.Is(err, planning.ErrRevisionConflict) {
+		t.Fatalf("expected ErrRevisionConflict on stale no-op clear, got %v", err)
 	}
 	overrideAmt := planning.USDFromCents(18500)
 	if _, err := h.SetBillOverride(ctx, planning.BillOverrideRequest{ID: "electric", Month: "2026-01", Amount: &overrideAmt, Revision: billRev}); err != nil {

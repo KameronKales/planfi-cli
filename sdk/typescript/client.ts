@@ -104,6 +104,7 @@ export class PlanFiClient {
         maxBuffer: 64 * 1024 * 1024,
       });
       if (child.child.stdin) {
+        child.child.stdin.on("error", () => {});
         if (body !== undefined) {
           child.child.stdin.write(JSON.stringify(body));
         }
@@ -123,7 +124,15 @@ export class PlanFiClient {
       }
     }
 
-    const envelope = JSON.parse(stdout) as PlanFiEnvelope<TRes>;
+    let envelope: PlanFiEnvelope<TRes>;
+    try {
+      envelope = JSON.parse(stdout) as PlanFiEnvelope<TRes>;
+    } catch {
+      throw new PlanFiError(
+        { code: "invalid_response", message: `PlanFi returned non-JSON output: ${stdout.slice(0, 200)}` },
+        exitCode || 1,
+      );
+    }
     if (envelope.apiVersion !== 1) {
       throw new PlanFiError(
         { code: "incompatible_version", message: `Unsupported PlanFi apiVersion: ${envelope.apiVersion}` },
@@ -139,7 +148,14 @@ export class PlanFiClient {
     return envelope.result as TRes;
   }
 
+  private assertOpName(name: string): void {
+    if (!name || name.startsWith("-")) {
+      throw new PlanFiError({ code: "invalid_input", message: `Invalid operation name: ${name}` });
+    }
+  }
+
   call<TReq = unknown, TRes = unknown>(op: string, body?: TReq): Promise<TRes> {
+    this.assertOpName(op);
     return this.runRaw<TRes>(["ops", op], body ?? {});
   }
 
@@ -151,6 +167,7 @@ export class PlanFiClient {
   }
 
   schema(name: string, opts?: { compact?: boolean; example?: boolean }): Promise<Record<string, unknown>> {
+    this.assertOpName(name);
     const args = ["ops", "schema"];
     if (opts?.compact) args.push("-compact");
     if (opts?.example) args.push("-example");
@@ -159,6 +176,7 @@ export class PlanFiClient {
   }
 
   sample<TReq = unknown>(name: string): Promise<TReq> {
+    this.assertOpName(name);
     return this.runRaw<TReq>(["ops", "sample", name]);
   }
 }

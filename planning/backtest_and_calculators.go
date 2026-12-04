@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	engine "github.com/KameronKales/planfi-cli"
@@ -75,15 +76,27 @@ func Backtest(ctx context.Context, q BacktestRequest) (BacktestSummary, error) {
 	if q.AnnualSpending.Cents() < 0 {
 		return empty, contractjson.At("annualSpending", errors.New("annual spending must be non-negative"))
 	}
-	if q.CurrentAge < 0 || q.CurrentAge > 120 {
+	if math.IsNaN(q.CurrentAge) || math.IsInf(q.CurrentAge, 0) || q.CurrentAge < 0 || q.CurrentAge > 120 {
 		return empty, contractjson.At("currentAge", errors.New("supply an age between 0 and 120"))
 	}
-	if q.LifeExpectancy != nil && (*q.LifeExpectancy <= q.CurrentAge || *q.LifeExpectancy > 130) {
+	if q.LifeExpectancy != nil && (math.IsNaN(*q.LifeExpectancy) || math.IsInf(*q.LifeExpectancy, 0) || *q.LifeExpectancy <= q.CurrentAge || *q.LifeExpectancy > 130) {
 		return empty, contractjson.At("lifeExpectancy", errors.New("lifeExpectancy must exceed currentAge and be at most 130"))
+	}
+	if q.EquityAllocation != nil && (math.IsNaN(*q.EquityAllocation) || math.IsInf(*q.EquityAllocation, 0) || *q.EquityAllocation < 0 || *q.EquityAllocation > 1) {
+		return empty, contractjson.At("equityAllocation", errors.New("equityAllocation must be between 0 and 1"))
+	}
+	if math.IsNaN(q.CashFraction) || math.IsInf(q.CashFraction, 0) || q.CashFraction < 0 || q.CashFraction > 1 {
+		return empty, contractjson.At("cashFraction", errors.New("cashFraction must be between 0 and 1"))
+	}
+	if math.IsNaN(q.CashAnnualRealReturn) || math.IsInf(q.CashAnnualRealReturn, 0) || q.CashAnnualRealReturn < -1 || q.CashAnnualRealReturn > 1 {
+		return empty, contractjson.At("cashAnnualRealReturn", errors.New("cashAnnualRealReturn must be between -1 and 1"))
+	}
+	if math.IsNaN(q.AnnualFee) || math.IsInf(q.AnnualFee, 0) || q.AnnualFee < 0 || q.AnnualFee > 1 {
+		return empty, contractjson.At("annualFee", errors.New("annualFee must be between 0 and 1"))
 	}
 	var history engine.History
 	if q.History != nil {
-		needsBonds := q.EquityAllocation != nil && *q.EquityAllocation < 1
+		needsBonds := q.EquityAllocation != nil && *q.EquityAllocation < 1 && q.CashFraction < 1
 		h, _, err := samplingHistory(q.History, needsBonds)
 		if err != nil {
 			return empty, contractjson.At("history", err)
