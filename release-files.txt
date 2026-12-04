@@ -52,6 +52,15 @@ cli/inventory.go
 cli/inventory_test.go
 cli/operation_examples.json
 cli/ops.go
+cli/ops_bank.go
+cli/ops_brokerage.go
+cli/ops_budget.go
+cli/ops_currency.go
+cli/ops_envelopes.go
+cli/ops_forecast.go
+cli/ops_loans.go
+cli/ops_quotes.go
+cli/ops_scenarios.go
 cli/ops_schema.go
 cli/ops_schema_test.go
 cli/ops_typescript.go
