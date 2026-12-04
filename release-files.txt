@@ -27,6 +27,8 @@
 .agents/skills/planfi-product-manager/SKILL.md
 .agents/skills/planfi-product-manager/agents/openai.yaml
 .agents/skills/planfi-product-manager/examples/scenario-spec.md
+.agents/skills/planfi-release-captain/SKILL.md
+.agents/skills/planfi-release-captain/agents/openai.yaml
 .agents/skills/planfi-schema-codegen-check/SKILL.md
 .agents/skills/planfi-schema-codegen-check/agents/openai.yaml
 .agents/skills/planfi-security-fuzz/SKILL.md

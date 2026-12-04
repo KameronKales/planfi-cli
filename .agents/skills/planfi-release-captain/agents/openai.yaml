@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Release Captain"
+  short_description: "Gate, promote and post-verify PlanFi RC and stable releases"
+  default_prompt: "Use $planfi-release-captain to verify a pending PlanFi release PR, check human-approval gates, and run post-release verification."
