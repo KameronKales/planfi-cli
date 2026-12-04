@@ -476,7 +476,7 @@ func TestCompactOperationSchema(t *testing.T) {
 // Every catalog operation gets exactly one row in the embedded operations reference.
 func TestOperationReferenceCoverage(t *testing.T) {
 	cfg := cli.Config{}
-	var catalog []struct{ Name string }
+	var catalog []struct{ Name, Domain string }
 	if err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "catalog"), &catalog); err != nil {
 		t.Fatal(err)
 	}
@@ -488,13 +488,18 @@ func TestOperationReferenceCoverage(t *testing.T) {
 	if !found {
 		t.Fatal("missing operation reference")
 	}
-	_, table, found := strings.Cut(section, "| Operation | Request fields | Go call | Result |\n")
-	if !found {
-		t.Fatal("missing operation table")
-	}
-	table, _, _ = strings.Cut(table, "\n\n")
+	table, _, _ := strings.Cut(section, "\n### Reload a Budget edit")
+	headings := map[string]string{"Forecasts": "forecast", "Scenarios and Reviews": "scenarios", "Budget and Cash Calendar": "budget", "Bank Statements and Reconciliation": "bank", "Category Envelopes": "envelopes", "Brokerage and Portfolio": "brokerage", "Quotes": "quotes", "Loans and Reimbursements": "loans", "Multi-Currency": "currency"}
 	counts := map[string]int{}
+	domains := map[string]string{}
+	domain := ""
 	for line := range strings.SplitSeq(table, "\n") {
+		if title, ok := strings.CutPrefix(line, "### "); ok {
+			domain = headings[title]
+			if domain == "" {
+				t.Fatal("unrecognized reference heading", title)
+			}
+		}
 		cell, ok := strings.CutPrefix(line, "| `")
 		if !ok {
 			continue
@@ -503,9 +508,13 @@ func TestOperationReferenceCoverage(t *testing.T) {
 		if !ok {
 			t.Fatalf("malformed operation row %q", line)
 		}
+		domains[name] = domain
 		counts[name]++
 	}
 	for _, op := range catalog {
+		if domains[op.Name] != op.Domain {
+			t.Errorf("%s documented in %q, catalog has %q", op.Name, domains[op.Name], op.Domain)
+		}
 		if counts[op.Name] != 1 {
 			t.Errorf("operation %q has %d reference rows", op.Name, counts[op.Name])
 		}

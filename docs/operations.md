@@ -2,9 +2,9 @@
 
 A Go app can call the `planning` package in process. Any app that can launch a binary can send the same inputs and receive the same result types with `planfi --json ops`. Both run on the local machine. A standalone forecast needs only a plan. A saved forecast, monthly budget or dated review uses your selected household store. Choose SQLite or PostgreSQL with `planning.Open`, or inject a custom implementation with `planning.WithStore`. [Store selection and adapter contract](storage.md)
 
-## Simulate retirement spending
+Find an operation by domain in the [operation reference](#operation-reference).
 
-Use `planfi --json ops simulate-spending-paths examples/retirement-sampling-months.json` to sample joint stock/bond observations and see the unpaid spending for each path. The [sampling guide](retirement-sampling.md) covers monthly draws, moving blocks, data provenance and the Go entry point.
+[Forecasts](#forecasts) · [Scenarios and Reviews](#scenarios-and-reviews) · [Budget and Cash Calendar](#budget-and-cash-calendar) · [Bank Statements and Reconciliation](#bank-statements-and-reconciliation) · [Category Envelopes](#category-envelopes) · [Brokerage and Portfolio](#brokerage-and-portfolio) · [Quotes](#quotes) · [Loans and Reimbursements](#loans-and-reimbursements) · [Multi-Currency](#multi-currency)
 
 ## Discover the application operations
 
@@ -44,29 +44,6 @@ planfi --json ops schema -compact -example save-quotes
 book="$(mktemp -d)/household.sqlite"
 planfi ops sample save-quotes | planfi --db "$book" --json ops save-quotes
 ```
-
-## Generate TypeScript operation declarations
-
-Run `planfi ops typescript NAME` to export the request, result and JSON response types from the development CLI. See the [operation declarations guide](operation-typescript.md) for a direct CLI walkthrough.
-
-## Investment target
-
-Use `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{...})` or `planfi --json ops investment-target` to solve for a constant monthly investment. Both return `monthlyContribution` and `projectedBalance` in USD. The operation runs offline and requires no household. Inspect its contract with `planfi --json ops schema investment-target`.
-
-| Input | Meaning |
-| --- | --- |
-| `initialBalance`, `targetBalance` | Nonnegative USD amounts in the same dollar basis. |
-| `months` | Number of month-end deposits, from 1 through 1,440. |
-| `annualReturn` | Constant effective gross return from −1 to 1. Enter 0.05 for 5%. |
-| `annualFee` | Optional effective annual fraction of assets charged, from 0 to 1. Defaults to zero. |
-
-Each month the account compounds by the monthly equivalents of the gross return and fee retention, then receives the contribution. The solver finds the smallest whole-cent deposit that reaches the target when the final balance rounds to cents. An opening balance that reaches the target on its own requires $0.00 per month. The calculation assumes steady returns and excludes taxes, withdrawals and contribution limits. [Runnable three-month example](invest.md#how-much-should-i-invest-each-month)
-
-## Household reporting currency
-
-Value cash, recorded liabilities and investments at closing rates, and compare native category budgets with spending converted on the posting date. [Household currency guide](household-currency.md)
-
-For translated security gains, inspect `planfi ops schema currency-security-report`. The [dated security report](security-report-currency.md) works through the Go library, JSON CLI and private offline HTML.
 
 ## Call a calculator from Go
 
@@ -138,32 +115,6 @@ Captured January Budget cash: $1250.00
 After editing Budget: $1550.00 live, $1250.00 in the 13 replayed rows
 ```
 
-## Model a losing stock year
-
-```sh
-planfi ops example one-year-stock-loss | planfi --json ops forecast
-```
-
-The shared plan accepts an effective annual stock return from −100% to +100% inclusive. Set `stocks.annualAppreciationRate` to `-0.20` in JSON or `plan.Stocks.AnnualAppreciationRate = -0.20` in Go. With no deposits, $25,000 in stocks ends twelve months at $20,000. The sample has another $5,000 in cash, so closing net worth is $25,000. The rate applies to every projected year. Both forecast commands return `invalid_input` with the field path and accepted range when a return is out of bounds.
-
-## Read outstanding debt
-
-`result[month].debtBalance` (Go `MonthBalance.DebtBalance`) is total modeled debt, including outstanding property mortgages and unpaid move tax. The detailed report’s `_num.debtBalance` excludes the mortgages already reflected in property equity. Adding the typed total to the property mortgage balances would count mortgages twice.
-
-Use `purchaseLoans` (Go `MonthBalance.PurchaseLoans`) to follow a financed purchase by its plan goal ID. A car appears when the purchase closes. It remains with a zero balance after payoff. Before closing, or if there are no financed purchases, the list is empty. Each entry contains `goalId`, `name`, and a typed USD `balance`.
-
-```go
-for _, loan := range rows[13].PurchaseLoans {
-    if loan.GoalID == "car" {
-        fmt.Println(loan.Balance.String()) // 7866.67 in retire-and-buy
-    }
-}
-```
-
-## Refresh a bank register
-
-Use `bank-register-changes` on the development CLI to read a snapshot or refresh a cached destination from its previous cursor. The [register changes guide](bank-register-changes.md) explains how to apply upserts and removals.
-
 ## Money and missing balances
 
 Dollar balances, contributions and spending use `{"currency":"USD","amount":"1100.07"}`. The amount is a dollar decimal **string** with an optional minus sign and up to two fractional digits. Reported balances always have two fractional digits. Unit prices use the same currency and decimal-string fields and can carry subcent precision, for example `{"currency":"USD","amount":"42.125"}` per share. Use `planning.ParseUnitPrice("42.125")` to construct that value in Go. Share quantities, ages and rates are JSON numbers. Run `planfi invest fields -search stocks` to inspect a field and its units. Go can use `planning.ParseUSD("1100.07")` or explicitly construct the same amount with `planning.USDFromCents(110007)`. Use `m.String()` for decimal dollars and `m.Cents()` for exact integer arithmetic. Other languages can parse the amount with their decimal type or retain the string for display.
@@ -182,145 +133,42 @@ A new Budget household has known zero scheduled income and expenses. Its opening
 
 In Go, read `amount, known := month.Closing.Value()` and check `known` before displaying cash. A required forecast or review balance missing from the engine produces an error.
 
-## Translate a native-currency statement
-
-Use `ops save-investment-account` with the top-level `nativeStatement` described in the [investment guide](invest.md#show-a-foreign-statement-in-usd). Its original amount, currency and quote are returned alongside `account.balance` by the save, account lookup and valuation history operations. `ops list-investment-accounts` accepts an optional inclusive `asOf` date. Go callers can use `NativeStatementBalance.ValueUSD(asOf)` directly, or supply the same evidence to `Household.SaveInvestmentAccount` and read as-of totals with `Household.InvestmentAccounts`. For an unquoted nonzero amount, check the boolean returned by `Balance.Value()` before using its USD value. [Runnable JSON input](../examples/native-currency-statement.json)
-
-## Read and write a household
-
-Select a household using `--db` or `PLANFI_DB`. A path opens a SQLite file. A PostgreSQL URL connects to the selected database and household. Each CLI operation takes a single JSON object on stdin. The standalone sample and forecast work without a database.
-
-```sh
-echo '{"date":"2024-02-01","amount":{"currency":"USD","amount":"1000.05"}}' |
-  planfi --json --db household.sqlite ops set-opening-cash
-
-echo '{"entry":{"id":"pay","name":"Pay","kind":"income","frequency":"once","startDate":"2024-02-29","amount":{"currency":"USD","amount":"100.02"}}}' |
-  planfi --json --db household.sqlite ops save-entry
-
-echo '{"month":"2024-02"}' | planfi --json --db household.sqlite ops budget-month
-```
-
-The February closing balance is known at $1,100.07. Each write returns a revision. Supply it as the optional top-level `revision` field to edit that record. Duplicate creation and stale revisions fail. Use positive amounts for both income and expenses. The entry kind determines the direction.
-
-## Operation reference
-
-Each row gives the top-level JSON fields and the corresponding Go call. Result type names refer to the `planning` package. Use `ops schema NAME` for nested fields and constraints. The table lists the operations in this build. Check `ops catalog` on the binary your app runs.
-
-| Operation | Request fields | Go call | Result |
-| --- | --- | --- | --- |
-| `archive-scenario` | `scenario`, `revision` | `h.ArchiveScenario(ctx, id, revision)` | `ScenarioInfo` with `scenario`, `name`, `revision`, `archived` |
-| `assess-spending-paths` | `startingBalance`, `withdrawals`, `paths` (optional `annualFee`, `cashAnnualRealReturn`, `cashFraction`, `equityAllocation`) | `planning.AssessSpendingPaths(ctx, planning.PathSeverityRequest{…})` | `PathSeverityResult` including `months`, `pathCount`, `distinctReturnSequences` |
-| `attribute-bank-posting` | `destination`, `fitId`, `revision`, `allocations` | `h.AttributeBankPosting(ctx, planning.AttributeBankPostingRequest{…})` | `AttributedBankPosting` including `destination`, `fitId`, `revision` |
-| `bank-correction-history` | `destination`, `fitId` | `h.BankCorrectionHistory(ctx, planning.BankCorrectionHistoryRequest{…})` | Array of `BankCorrectionEvidence` values including `id`, `originalFitId`, `targetFitId` |
-| `bank-reconciliations` | `destination` | `h.BankReconciliations(ctx, destination)` | Array of `BankReconciliation` values including `destination`, `date`, `bankClose` |
-| `bank-register-changes` | `destination` (optional `cursor`) | `h.BankRegisterChanges(ctx, planning.BankRegisterChangesRequest{…})` | `BankRegisterChangesResult` with `cursor`, `upserts`, `removed` |
-| `bank-transfers` | `{}` | `h.BankTransfers(ctx)` | Array of `BankTransfer` values with `id`, `status`, `from`, `to` |
-| `budget-calendar` | `month`, `reserveFloor` (optional `throughMonth`) | `h.CashCalendar(ctx, planning.CashCalendarPeriod{…})` | Daily cash calendar including saved cards, transfers, overrides and reconciliations |
-| `budget-month` | `month` | `h.MonthlyBudget(ctx, month)` | Calendar flows, opening, closing, closing source, covered interval and optional reconciliation |
-| `budget-records` | `{}` | `h.BudgetRecords(ctx)` | Opening cash and schedules with their current write revisions |
-| `category-envelopes` | `date` | `h.CategoryEnvelopes(ctx, planning.EnvelopeRequest{…})` | `EnvelopeReport` including `cardPaymentReserve`, `date`, `cash` |
-| `category-spending` | `month` | `h.CategorySpending(ctx, planning.CategorySpendingRequest{…})` | `CategorySpendingReport` including `month`, `categories`, `postings` |
-| `category-spending-plan` | `month`, `category` | `h.CategorySpendingPlan(ctx, planning.CategorySpendingPlanRequest{…})` | `CategorySpendingPlanReport` including `month`, `category`, `target` |
-| `compare-plans` | `baseline`, `alternative` (optional `options`) | `planning.ComparePlansWithOptions(ctx, baseline, alternative, options)` | `DecisionComparison` with `baseline`, `alternative`, `alternativeMinusBaseline` |
-| `compare-retirement-spending` | `scenario`, `months`, `cashFloor`, `annualSpending` (optional `observedBaseline`) | `h.CompareRetirementSpending(ctx, planning.SpendingChoicesRequest{…})` | `SpendingChoicesResult` including `retirementSpendingMonths`, `scenario`, `revision` |
-| `compare-scenarios` | `baseline`, `alternative`, `months` | `h.CompareScenarios(ctx, baseline, alternative, months)` | `ForecastComparison` with `baseline`, `alternative`, `alternativeMinusBaseline` |
-| `create-scenario` | `scenario`, `plan` | `info, err := h.CreateScenario(ctx, id, plan)` | `{"scenario":"…","revision":1}` on creation |
-| `currency-security-report` | `accountIds`, `from`, `through`, `completeRecords` (optional `currency`, `view`) | `h.CurrencySecurityReport(ctx, planning.CurrencySecurityReportRequest{…})` | `CurrencySecurityReportResult` including `from`, `through`, `currency` |
-| `delete-entry` | `id`, `revision` | `h.DeleteEntry(ctx, id, revision)` | Deleted entry’s `id` |
-| `edit-scenario` | `scenario`, `revision`, `path`, `value` | `h.EditScenario(ctx, id, revision, path, value)` | `ScenarioInfo` with `scenario`, `name`, `revision`, `archived` |
-| `export-bank-journal` | `destination`, `opening`, `through`, `bankClose` | `h.ExportBankJournal(ctx, planning.BankJournalRequest{…})` | `BankJournal` with `journal`, `closing`, `postingCount` |
-| `extract-scenario` | `scenario` | `h.ExtractScenario(ctx, id)` | `Plan` |
-| `finish-bank-reconciliation` | `destination`, `date` (optional `bankClose`, `clearedFitIds`, `opening`) | `h.FinishBankReconciliation(ctx, planning.BankReconciliationRequest{…})` | `BankReconciliation` including `destination`, `date`, `bankClose` |
-| `forecast` | Bare Plan (12 months), or `plan` and `months` | `planning.Forecast(ctx, plan, months)` | Monthly rows with `month`, `netWorth`, `liquidNetWorth`, `cash` |
-| `forecast-summary` | Bare Plan (12 months), or `plan` and `months` | `planning.Forecast(ctx, plan, months)` then `planning.SummarizeForecast(rows)` | `ForecastSummary` with funding, liquidity and cash shortfalls |
-| `forecast-with-accounts` | `scenario`, `months` (optional `accountIds`, `brokerageAllocation`, `cardLiabilities`, `expectedRevisions`, `expectedSourceVersion`, `loanLiabilities`, `reimbursementClaims`) | `h.ForecastWithAccounts(ctx, planning.InventoryForecastRequest{…})` | `InventoryForecastResult` including `sourceVersion`, `scenario`, `scenarioRevision` |
-| `fork-scenario` | `source`, `target`, `revision` | `h.ForkScenario(ctx, source, target, revision)` | `ScenarioInfo` with `scenario`, `name`, `revision`, `archived` |
-| `get-investment-account` | `account` | `h.InvestmentAccount(ctx, account)` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
-| `get-scenario` | `scenario` | `h.GetScenario(ctx, id)` | `ScenarioRecord` with the saved plan, revision and selected cash source |
-| `household-currency-report` | `asOf` | `h.HouseholdCurrencyReport(ctx, planning.HouseholdCurrencyReportRequest{…})` | `HouseholdCurrencyReport` including `asOf`, `currency`, `accounts` |
-| `import-bank-statement` | `bankId`, `accountId`, `destination`, `statement` (optional `allocations`, `confirmCorrections`, `csvMapping`, `csvReferences`, `csvSourceId`, `loanCorrections`, `matches`, `ruleSetRevision`, `transfers`) | `h.ImportBankStatement(ctx, planning.BankStatementRequest{…})` | `BankStatementResult` with `ruleSetRevision`, `destination`, `rows`, `ready` |
-| `investable-surplus` | `date`, `throughDate`, `accountId`, `reserveFloor`, `shareBps` (optional `fundingSource`) | `h.InvestableSurplus(ctx, planning.InvestableSurplusRequest{…})` | `InvestableSurplusResult` including `status`, `date`, `throughDate` |
-| `investment-target` | `initialBalance`, `targetBalance`, `months`, `annualReturn` (optional `annualFee`, `annualInflation`, `scheduledDeposits`) | `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{…})` | `InvestmentTargetResult` with `targetAtHorizon`, `monthlyContribution`, `projectedBalance` |
-| `investment-valuations` | `account` | `h.InvestmentValuations(ctx, account)` | Array of `InvestmentAccountDetail` values including `account`, `revision`, `itemizedValue` |
-| `list-investment-accounts` | Optional `asOf`, `institution`, `kind`, `owner`, `search` | `h.InvestmentAccounts(ctx, planning.InvestmentAccountFilter{…})` | `InvestmentInventory` with `accounts`, `byInstitution`, `knownBalanceTotal`, `unknownBalanceCount` |
-| `list-quotes` | Optional `symbols` | `h.Quotes(ctx, symbols)` | Array of dated `QuoteObservation` values |
-| `list-scenarios` | Optional `includeArchived` | `h.ListScenarios(ctx, includeArchived)` | Array of `ScenarioInfo` values with `scenario`, `name`, `revision`, `archived` |
-| `loan-register` | `loanId`, `date` | `h.LoanRegister(ctx, planning.LoanRegisterRequest{…})` | `LoanRegisterReport` including `loan`, `date`, `payments` |
-| `merchant-rules` | `{}` | `h.MerchantRules(ctx)` | Array of `MerchantRule` values with `id`, `payeeContains`, `category` |
-| `move-category-funds` | `id`, `date`, `amount` (optional `from`, `to`) | `h.MoveCategoryFunds(ctx, planning.CategoryMove{…})` | `EnvelopeReport` including `cardPaymentReserve`, `date`, `cash` |
-| `portfolio-performance` | `accountIds`, `from`, `through` (optional `benchmark`, `securityAttribution`) | `h.PortfolioPerformance(ctx, planning.PortfolioPerformanceRequest{…})` | `PortfolioPerformanceResult` including `from`, `through`, `timing` |
-| `post-brokerage-dividend` | `account`, `revision`, `dividend` | `h.PostBrokerageDividend(ctx, planning.PostBrokerageDividendRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
-| `post-brokerage-interest` | `account`, `revision`, `interest` | `h.PostBrokerageInterest(ctx, planning.PostBrokerageInterestRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
-| `post-brokerage-split` | `account`, `revision`, `split` | `h.PostBrokerageSplit(ctx, planning.PostBrokerageSplitRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
-| `post-brokerage-trade` | `account`, `revision`, `trade` | `h.PostBrokerageTrade(ctx, planning.PostBrokerageTradeRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
-| `preview-bank-reconciliation` | `destination`, `date` (optional `bankClose`, `clearedFitIds`, `opening`) | `h.PreviewBankReconciliation(ctx, planning.BankReconciliationRequest{…})` | `BankReconciliation` including `destination`, `date`, `bankClose` |
-| `preview-bank-statement` | `bankId`, `accountId`, `destination`, `statement` (optional `allocations`, `confirmCorrections`, `csvMapping`, `csvReferences`, `csvSourceId`, `loanCorrections`, `matches`, `ruleSetRevision`, `transfers`) | `h.PreviewBankStatement(ctx, planning.BankStatementRequest{…})` | `BankStatementResult` with `ruleSetRevision`, `destination`, `rows`, `ready` |
-| `project-account-cash` | `month`, `accounts` (optional `throughMonth`, `transfers`) | `planning.ProjectAccountCash(ctx, planning.AccountCashRequest{…})` | Daily balances and reserve breaches by account plus combined cash. [Worked example](cash-calendar.md#will-the-account-paying-rent-have-enough-cash) |
-| `project-cash-calendar` | `month`, `reserveFloor`, `entries` (optional `openingCash`, `throughMonth`) | `planning.ProjectCashCalendar(ctx, planning.CashCalendarRequest{…})` | Daily cash postings, balance evidence and reserve breaches without storage |
-| `quote-envelope-priorities` | `date`, `targets` | `h.QuoteEnvelopePriorities(ctx, planning.EnvelopePrioritiesRequest{…})` | `EnvelopePrioritiesResult` including `date`, `items`, `totalRequired` |
-| `quote-envelope-target` | `date`, `category`, `target`, `dueDate` | `h.QuoteEnvelopeTarget(ctx, planning.EnvelopeTargetRequest{…})` | `EnvelopeTargetQuote` including `date`, `category`, `target` |
-| `rebalance-with-accounts` | `accountIds`, `targets`, `filingStatus`, `ordinaryTaxableIncome` (optional `expectedRevisions`, `magi`, `rebalanceBandPct`, `taxYear`) | `h.RebalanceWithAccounts(ctx, planning.InventoryRebalanceRequest{…})` | `InventoryRebalanceResult` with `sources` |
-| `reconcile-month` | `month`, `actual` (optional `revision`) | `h.ReconcileMonth(ctx, month, actual, revision)` | `BudgetMonth` with the confirmed balance and reconciliation revision |
-| `record-escrow-disbursement` | `loanId`, `id`, `date`, `category`, `amount` (optional `revision`) | `h.RecordEscrowDisbursement(ctx, planning.EscrowDisbursement{…})` | `EscrowDisbursement` including `loanId`, `id`, `date` |
-| `record-loan-payment` | `loanId`, `principal`, `interest`, `destination`, `fitId`, `revision` (optional `escrow`) | `h.RecordLoanPayment(ctx, planning.RecordLoanPaymentRequest{…})` | `AttributedBankPosting` including `destination`, `fitId`, `revision` |
-| `reimbursement-claims` | `date` (optional `claimIds`, `payer`) | `h.ReimbursementClaims(ctx, planning.ReimbursementClaimsRequest{…})` | `ReimbursementClaimsReport` with `date`, `claims`, `reviewedOutstanding` |
-| `replay-forecast` | The complete `ForecastReceipt` object | `planning.ReplayForecast(ctx, receipt)` | Verified monthly rows, recalculated offline |
-| `retirement-spending-baseline` | `firstMonth`, `lastMonth`, `destinations`, `categories` | `h.RetirementSpendingBaseline(ctx, planning.RetirementSpendingBaselineRequest{…})` | `RetirementSpendingBaselineResult` with `status`, `categories`, `months`, `observedNet` |
-| `review` | `scenario`, `asOf` | `h.Review(ctx, scenario, asOf)` | `scenario`, `asOf`, `engineVersion`, `cashSource`, `netWorth`, `liquidNetWorth`, `cash`, `stocks`, `warnings` |
-| `save-category-spending-target` | `month`, `category` (optional `clear`, `revision`, `target`) | `h.SaveCategorySpendingTarget(ctx, planning.SaveCategorySpendingTargetRequest{…})` | `CategorySpendingPlanReport` including `month`, `category`, `target` |
-| `save-currency-budget-records` | Optional `accounts`, `postings`, `targets`, `unlinkBankTransfers` | `h.SaveCurrencyBudgetRecords(ctx, planning.SaveCurrencyBudgetRecordsRequest{…})` | `SaveCurrencyBudgetRecordsResult` with `saved`, `unchanged` |
-| `save-entry` | `entry` (optional `revision`) | `h.SaveEntry(ctx, entry, revision)` | Write revision |
-| `save-exchange-rates` | `rates` | `h.SaveExchangeRates(ctx, planning.SaveExchangeRatesRequest{…})` | `SaveExchangeRatesResult` with `saved`, `unchanged` |
-| `save-investment-account` | `account` (optional `nativeStatement`, `reconcileTrades`, `revision`) | `h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
-| `save-investment-flow` | `id`, `date`, `amount` (optional `fromAccount`, `kind`, `toAccount`) | `h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{…})` | `InvestmentFlow` with `id`, `date`, `amount` |
-| `save-lender-loan` | `id`, `date`, `principal` (optional `openingEscrow`, `revision`) | `h.SaveLenderLoan(ctx, planning.LenderLoan{…})` | `LenderLoan` with `id`, `date`, `principal` |
-| `save-merchant-rule` | `id`, `payeeContains`, `category` (optional `destination`, `disabled`, `revision`) | `h.SaveMerchantRule(ctx, planning.MerchantRule{…})` | `MerchantRule` with `id`, `payeeContains`, `category` |
-| `save-quotes` | `items` | `h.SaveQuotes(ctx, items)` | Empty JSON object after the batch commits |
-| `save-reimbursement-claim` | `claim`, `revision` (optional `void`) | `h.SaveReimbursementClaim(ctx, planning.SaveReimbursementClaimRequest{…})` | `SavedReimbursementClaim` with `claim`, `revision` |
-| `saved-forecast` | `scenario`, `months` | `h.Forecast(ctx, id, months)` | Monthly `MonthBalance` rows using saved quotes, history and any linked Budget cash |
-| `saved-forecast-receipt` | `scenario`, `months` (optional `accountIds`, `brokerageAllocation`, `cardLiabilities`, `expectedRevisions`, `expectedSourceVersion`, `loanLiabilities`, `reimbursementClaims`) | `h.ForecastWithReceipt(ctx, id, months)` or `h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{…})` | `ForecastReceipt` with monthly rows, resolved inputs and source versions |
-| `saved-forecast-summary` | `scenario`, `months` | `h.Forecast(ctx, id, months)` then `planning.SummarizeForecast(rows)` | `ForecastSummary` with funding, liquidity and cash shortfalls |
-| `security-report` | `accountIds`, `from`, `through`, `completeRecords` (optional `view`) | `h.SecurityReport(ctx, planning.SecurityReportRequest{…})` | `SecurityReportResult` including `from`, `through`, `view` |
-| `set-opening-cash` | `date`, `amount` (optional `revision`) | `h.SetOpeningCash(ctx, date, amount, revision)` | Write revision |
-| `set-reporting-currency` | `currency` | `h.SetReportingCurrency(ctx, planning.ReportingCurrency{…})` | `ReportingCurrency` with `currency` |
-| `simulate-spending-paths` | `startingBalance`, `withdrawals`, `seed`, `pathCount` (optional `annualFee`, `blockMonths`, `cashAnnualRealReturn`, `cashFraction`, `equityAllocation`, `history`) | `planning.SimulateSpendingPaths(ctx, planning.SeededSpendingRequest{…})` | `SeededSpendingResult` including `algorithm`, `seed`, `blockMonths` |
-| `transfer-brokerage-lot` | `id`, `date`, `fromAccount`, `toAccount`, `fromRevision`, `toRevision`, `lotId`, `shares`, `price` | `h.TransferBrokerageLot(ctx, planning.BrokerageLotTransferRequest{…})` | `BrokerageLotTransferResult` with `fromAccount`, `toAccount`, `movement` |
-| `use-budget-cash` | `scenario`, `action`, current `revision` for changes, optional `month` for cash selection | `h.UseBudgetCash(ctx, planning.BudgetCashRequest{…})` | Committed scenario revision, link state and dated Budget cash evidence in typed USD |
-| `validate-forecast` | Bare Plan (12 months), or `plan` and `months` | `json.Unmarshal(rawPlan, &plan)` then `planning.ForecastNotes(plan)` | `valid`, `months`, and an array of modeling `notes` |
-
-Use `planning.Open(ctx, path)` to obtain `h` and call `h.Close()` when finished. Forecast horizons are 1–1440 months. Dates use YYYY-MM-DD, budget months use YYYY-MM, and review dates run through today. A review previews the scenario and identifies the source of its opening cash. Frozen reviews have separate save, show and replay commands. Invest uses its own cash assumption until the user chooses to copy or link Budget cash. [Review and replay](review.md)
-
-### Reload a Budget edit
-
-```sh
-echo '{}' | planfi --json --db household.sqlite ops budget-records
-```
-
-The list covers scheduled income and expenses. Booked card statements use the separate Budget statement commands. Each item in `result.entries` contains `entry` and `revision` and can be edited and sent directly to `save-entry`. An empty household returns `"openingCash":{"status":"unknown"}`. Once recorded, the shape is `{"status":"known","value":{"date":"2024-02-01","amount":{"currency":"USD","amount":"0.00"},"revision":"…"}}`. In Go, `record, known := records.OpeningCash.Value()` distinguishes a missing observation from a recorded zero.
-
-In a Go editor, use the revision from the user's original read. On conflict, reload the record, show the current values and let the user resolve their edits before saving again.
-
-```go
-func saveEdit(ctx context.Context, h *planning.Household, edited planning.EntryRecord) (string, *planning.BudgetRecords, error) {
-    revision, err := h.SaveEntry(ctx, edited.Entry, edited.Revision)
-    if !errors.Is(err, planning.ErrRevisionConflict) {
-        return revision, nil, err
-    }
-    current, reloadErr := h.BudgetRecords(ctx)
-    if reloadErr != nil {
-        return "", nil, reloadErr
-    }
-    return "", &current, err
-}
-```
-
-On success, retain the new revision for the next edit. On conflict, the caller receives both the error and the current records. Other storage failures reach the caller directly.
-
 ## Validation, errors and compatibility
 
 On success the CLI exits 0 and writes one `{"apiVersion":1,"ok":true,"result":...}` object to stdout. Failures exit 1 and carry `error.code` and `error.message`. The operation envelope defines its required fields. The plan schema defines required and optional fields for Invest. Omit an optional value when it is unavailable. Unknown plan fields produce an error. Use `planfi invest fields -schema` to inspect it. Go returns errors and supports `errors.Is` for revision conflicts, missing scenarios and canceled contexts. Forecasts check the context while projecting monthly results and comparing historical windows. Cancellation discards partial results. For `ops` responses, `invalid_input` identifies a rejected request, `revision_conflict` an outdated Budget or scenario write, `already_exists` a duplicate scenario, `not_found` a missing scenario, `incompatible_version` an unsupported forecast receipt and `canceled` a canceled operation. Other failures use `command_failed`.
 
 The CLI and Go planning API share the Invest plan fields for rental property, holdings, contribution schedules and family goals. Inspect the full field list with `planfi ops schema plan`. Unmarshal a plan document into `planning.Plan` for `planning.Forecast` and `h.CreateScenario`, or pass the document bytes to `planning.ForecastDocument` and `h.CreateScenarioDocument`. Monthly balances from `ops forecast` use typed USD. Detailed reports such as `invest forecast`, `budget monthly-overview` and `review` provide additional fields in their documented units. [Integration guide](integration.md)
+
+## Locate an invalid field
+
+For a field-specific failure, read the optional `error.pointer` as an RFC 6901 JSON Pointer into the submitted request. For example, submitting `{"date":"2026-01-01","amount":{"currency":"USD","amount":"10.007"}}` to `set-opening-cash` returns `invalid_input` with `pointer: "/amount/amount"`. An invalid second entry can point to `/entries/1/amount/amount`. Bare and wrapped forecast inputs use their respective roots. Preserve the error message for display and handle errors without a pointer at the form level. Existing schema errors may also carry the original display-oriented `path`.
+
+### Locate a typo in a forecast request
+
+Use the CLI to save a valid sample, validate it and inspect the forecast.
+
+```sh
+planfi ops example > forecast.json
+planfi --json ops validate-forecast forecast.json
+planfi --json ops forecast forecast.json
+```
+
+If an edit leaves malformed JSON, the error identifies the original file and position. For example, changing the opening stock amount from `"25000.00"` to `x25000.00` in the generated sample reports `source: "forecast.json"`, `line: 15`, and `column: 17` inside `error`. Restore `"25000.00"` and rerun the forecast. Net worth opens at $30,000.00 and closes at $36,187.26 after 12 months. Changing only `months` to `1` gives $30,506.00.
+
+The same coordinates appear for `forecast-summary` and `validate-forecast`. With `planfi --json ops forecast - < forecast.json`, the source is `stdin`. Lines and columns start at one. Each Unicode code point and each tab counts as one column. The declaration from `planfi ops typescript forecast` exposes the source, line and column as optional fields on an error response. An unfinished document points to the position where input ended. Once the JSON parses, field errors use the existing `error.pointer` contract.
+
+
+In Go use `pointer, ok := planning.InputPointer(err)`. The accessor supports wrapped errors. Use `errors.Is(err, planning.ErrInvalidInput)` to classify rejected inputs.
+
+The optional `MonthBalance.RMD` (JSON `rmd`) carries exact USD fields when a household elects traditional account distributions. Read `rmd.gross` for the month’s required distribution before tax, `rmd.grossToday` for its first-projection-year purchasing power, and `rmd.accounts` for individual balances and draws in an account lifecycle forecast. [Distribution and tax ledger](invest.md#fund-retirement-spending-with-required-distributions) · [Contributions and voluntary withdrawals](invest.md#project-contributions-withdrawals-and-each-owners-first-rmd)
+
+For a savings goal with a known bonus, add `"scheduledDeposits":[{"month":2,"amount":{"currency":"USD","amount":"300.00"}}]` to the investment-target example. At zero return, a $1,000 opening balance and $2,000 three-month target then require $233.34 per month. Months start at 1. Deposits occur after that month's growth, and amounts scheduled together are added. The monthly contribution in the result is additional to these one-time deposits.
+
+For a purchasing-power goal, enter the cost in today's dollars in `targetBalance`, a nominal investment return in `annualReturn`, and the expected annual price change in `annualInflation`. The result's `targetAtHorizon` is the needed nominal balance, rounded to cents. For example, a $1,000 bill in two years at 10% annual inflation requires $1,210. The regular and scheduled deposits remain nominal. If using real returns and real contributions throughout, leave inflation at zero to keep the calculation in today's dollars.
+
+Use `planfi ops NAME --help` or `planfi help ops NAME` to see what an operation does, its household access, and its schema command. Try `planfi help ops investment-target` for a runnable savings example.
+
+All typed operations accept one request filename or `-` after the operation name. Omitting it reads piped stdin. For example, `planfi --json ops forecast plan.json` runs the forecast directly from a downloaded plan. `ops schema`, `ops example`, `ops examples` and `ops catalog` retain their own command-line arguments.
 
 ## Recording the version of a result
 
@@ -380,6 +228,234 @@ Replay uses the captured inputs even after a quote, Budget balance or scenario c
 
 For a trusted audit trail, record the digest separately at capture time in an access-controlled audit store. On replay, compare the receipt’s `integrityDigest` against that retained value, then call replay. In Go, compare `receipt.IntegrityDigest` with the saved string. From the CLI, read it with `jq -er .integrityDigest forecast-receipt.json`. A party able to replace the receipt can also recompute its digest. Applications that require proof of authorship must authenticate their retained digest or sign receipts with their own keys. Format 2 receipts require their original engine.
 
+## Read and write a household
+
+Select a household using `--db` or `PLANFI_DB`. A path opens a SQLite file. A PostgreSQL URL connects to the selected database and household. Each CLI operation takes a single JSON object on stdin. The standalone sample and forecast work without a database.
+
+```sh
+echo '{"date":"2024-02-01","amount":{"currency":"USD","amount":"1000.05"}}' |
+  planfi --json --db household.sqlite ops set-opening-cash
+
+echo '{"entry":{"id":"pay","name":"Pay","kind":"income","frequency":"once","startDate":"2024-02-29","amount":{"currency":"USD","amount":"100.02"}}}' |
+  planfi --json --db household.sqlite ops save-entry
+
+echo '{"month":"2024-02"}' | planfi --json --db household.sqlite ops budget-month
+```
+
+The February closing balance is known at $1,100.07. Each write returns a revision. Supply it as the optional top-level `revision` field to edit that record. Duplicate creation and stale revisions fail. Use positive amounts for both income and expenses. The entry kind determines the direction.
+
+## Operation reference
+
+Each row gives the top-level JSON fields and the corresponding Go call. Result type names refer to the `planning` package. Use `ops schema NAME` for nested fields and constraints. The table lists the operations in this build. Check `ops catalog` on the binary your app runs.
+
+### Forecasts
+
+| Operation | Request fields | Go call | Result |
+| --- | --- | --- | --- |
+| `assess-spending-paths` | `startingBalance`, `withdrawals`, `paths` (optional `annualFee`, `cashAnnualRealReturn`, `cashFraction`, `equityAllocation`) | `planning.AssessSpendingPaths(ctx, planning.PathSeverityRequest{…})` | `PathSeverityResult` including `months`, `pathCount`, `distinctReturnSequences` |
+| `compare-plans` | `baseline`, `alternative` (optional `options`) | `planning.ComparePlansWithOptions(ctx, baseline, alternative, options)` | `DecisionComparison` with `baseline`, `alternative`, `alternativeMinusBaseline` |
+| `forecast` | Bare Plan (12 months), or `plan` and `months` | `planning.Forecast(ctx, plan, months)` | Monthly rows with `month`, `netWorth`, `liquidNetWorth`, `cash` |
+| `forecast-summary` | Bare Plan (12 months), or `plan` and `months` | `planning.Forecast(ctx, plan, months)` then `planning.SummarizeForecast(rows)` | `ForecastSummary` with funding, liquidity and cash shortfalls |
+| `investment-target` | `initialBalance`, `targetBalance`, `months`, `annualReturn` (optional `annualFee`, `annualInflation`, `scheduledDeposits`) | `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{…})` | `InvestmentTargetResult` with `targetAtHorizon`, `monthlyContribution`, `projectedBalance` |
+| `replay-forecast` | The complete `ForecastReceipt` object | `planning.ReplayForecast(ctx, receipt)` | Verified monthly rows, recalculated offline |
+| `simulate-spending-paths` | `startingBalance`, `withdrawals`, `seed`, `pathCount` (optional `annualFee`, `blockMonths`, `cashAnnualRealReturn`, `cashFraction`, `equityAllocation`, `history`) | `planning.SimulateSpendingPaths(ctx, planning.SeededSpendingRequest{…})` | `SeededSpendingResult` including `algorithm`, `seed`, `blockMonths` |
+| `validate-forecast` | Bare Plan (12 months), or `plan` and `months` | `json.Unmarshal(rawPlan, &plan)` then `planning.ForecastNotes(plan)` | `valid`, `months`, and an array of modeling `notes` |
+
+### Scenarios and Reviews
+
+| Operation | Request fields | Go call | Result |
+| --- | --- | --- | --- |
+| `archive-scenario` | `scenario`, `revision` | `h.ArchiveScenario(ctx, id, revision)` | `ScenarioInfo` with `scenario`, `name`, `revision`, `archived` |
+| `compare-scenarios` | `baseline`, `alternative`, `months` | `h.CompareScenarios(ctx, baseline, alternative, months)` | `ForecastComparison` with `baseline`, `alternative`, `alternativeMinusBaseline` |
+| `create-scenario` | `scenario`, `plan` | `info, err := h.CreateScenario(ctx, id, plan)` | `{"scenario":"…","revision":1}` on creation |
+| `edit-scenario` | `scenario`, `revision`, `path`, `value` | `h.EditScenario(ctx, id, revision, path, value)` | `ScenarioInfo` with `scenario`, `name`, `revision`, `archived` |
+| `extract-scenario` | `scenario` | `h.ExtractScenario(ctx, id)` | `Plan` |
+| `fork-scenario` | `source`, `target`, `revision` | `h.ForkScenario(ctx, source, target, revision)` | `ScenarioInfo` with `scenario`, `name`, `revision`, `archived` |
+| `get-scenario` | `scenario` | `h.GetScenario(ctx, id)` | `ScenarioRecord` with the saved plan, revision and selected cash source |
+| `list-scenarios` | Optional `includeArchived` | `h.ListScenarios(ctx, includeArchived)` | Array of `ScenarioInfo` values with `scenario`, `name`, `revision`, `archived` |
+| `review` | `scenario`, `asOf` | `h.Review(ctx, scenario, asOf)` | `scenario`, `asOf`, `engineVersion`, `cashSource`, `netWorth`, `liquidNetWorth`, `cash`, `stocks`, `warnings` |
+| `saved-forecast` | `scenario`, `months` | `h.Forecast(ctx, id, months)` | Monthly `MonthBalance` rows using saved quotes, history and any linked Budget cash |
+| `saved-forecast-receipt` | `scenario`, `months` (optional `accountIds`, `brokerageAllocation`, `cardLiabilities`, `expectedRevisions`, `expectedSourceVersion`, `loanLiabilities`, `reimbursementClaims`) | `h.ForecastWithReceipt(ctx, id, months)` or `h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{…})` | `ForecastReceipt` with monthly rows, resolved inputs and source versions |
+| `saved-forecast-summary` | `scenario`, `months` | `h.Forecast(ctx, id, months)` then `planning.SummarizeForecast(rows)` | `ForecastSummary` with funding, liquidity and cash shortfalls |
+| `use-budget-cash` | `scenario`, `action`, current `revision` for changes, optional `month` for cash selection | `h.UseBudgetCash(ctx, planning.BudgetCashRequest{…})` | Committed scenario revision, link state and dated Budget cash evidence in typed USD |
+
+### Budget and Cash Calendar
+
+| Operation | Request fields | Go call | Result |
+| --- | --- | --- | --- |
+| `budget-calendar` | `month`, `reserveFloor` (optional `throughMonth`) | `h.CashCalendar(ctx, planning.CashCalendarPeriod{…})` | Daily cash calendar including saved cards, transfers, overrides and reconciliations |
+| `budget-month` | `month` | `h.MonthlyBudget(ctx, month)` | Calendar flows, opening, closing, closing source, covered interval and optional reconciliation |
+| `budget-records` | `{}` | `h.BudgetRecords(ctx)` | Opening cash and schedules with their current write revisions |
+| `compare-retirement-spending` | `scenario`, `months`, `cashFloor`, `annualSpending` (optional `observedBaseline`) | `h.CompareRetirementSpending(ctx, planning.SpendingChoicesRequest{…})` | `SpendingChoicesResult` including `retirementSpendingMonths`, `scenario`, `revision` |
+| `delete-entry` | `id`, `revision` | `h.DeleteEntry(ctx, id, revision)` | Deleted entry’s `id` |
+| `investable-surplus` | `date`, `throughDate`, `accountId`, `reserveFloor`, `shareBps` (optional `fundingSource`) | `h.InvestableSurplus(ctx, planning.InvestableSurplusRequest{…})` | `InvestableSurplusResult` including `status`, `date`, `throughDate` |
+| `project-account-cash` | `month`, `accounts` (optional `throughMonth`, `transfers`) | `planning.ProjectAccountCash(ctx, planning.AccountCashRequest{…})` | Daily balances and reserve breaches by account plus combined cash. [Worked example](cash-calendar.md#will-the-account-paying-rent-have-enough-cash) |
+| `project-cash-calendar` | `month`, `reserveFloor`, `entries` (optional `openingCash`, `throughMonth`) | `planning.ProjectCashCalendar(ctx, planning.CashCalendarRequest{…})` | Daily cash postings, balance evidence and reserve breaches without storage |
+| `reconcile-month` | `month`, `actual` (optional `revision`) | `h.ReconcileMonth(ctx, month, actual, revision)` | `BudgetMonth` with the confirmed balance and reconciliation revision |
+| `retirement-spending-baseline` | `firstMonth`, `lastMonth`, `destinations`, `categories` | `h.RetirementSpendingBaseline(ctx, planning.RetirementSpendingBaselineRequest{…})` | `RetirementSpendingBaselineResult` with `status`, `categories`, `months`, `observedNet` |
+| `save-entry` | `entry` (optional `revision`) | `h.SaveEntry(ctx, entry, revision)` | Write revision |
+| `set-opening-cash` | `date`, `amount` (optional `revision`) | `h.SetOpeningCash(ctx, date, amount, revision)` | Write revision |
+
+### Bank Statements and Reconciliation
+
+| Operation | Request fields | Go call | Result |
+| --- | --- | --- | --- |
+| `attribute-bank-posting` | `destination`, `fitId`, `revision`, `allocations` | `h.AttributeBankPosting(ctx, planning.AttributeBankPostingRequest{…})` | `AttributedBankPosting` including `destination`, `fitId`, `revision` |
+| `bank-correction-history` | `destination`, `fitId` | `h.BankCorrectionHistory(ctx, planning.BankCorrectionHistoryRequest{…})` | Array of `BankCorrectionEvidence` values including `id`, `originalFitId`, `targetFitId` |
+| `bank-reconciliations` | `destination` | `h.BankReconciliations(ctx, destination)` | Array of `BankReconciliation` values including `destination`, `date`, `bankClose` |
+| `bank-register-changes` | `destination` (optional `cursor`) | `h.BankRegisterChanges(ctx, planning.BankRegisterChangesRequest{…})` | `BankRegisterChangesResult` with `cursor`, `upserts`, `removed` |
+| `bank-transfers` | `{}` | `h.BankTransfers(ctx)` | Array of `BankTransfer` values with `id`, `status`, `from`, `to` |
+| `export-bank-journal` | `destination`, `opening`, `through`, `bankClose` | `h.ExportBankJournal(ctx, planning.BankJournalRequest{…})` | `BankJournal` with `journal`, `closing`, `postingCount` |
+| `finish-bank-reconciliation` | `destination`, `date` (optional `bankClose`, `clearedFitIds`, `opening`) | `h.FinishBankReconciliation(ctx, planning.BankReconciliationRequest{…})` | `BankReconciliation` including `destination`, `date`, `bankClose` |
+| `import-bank-statement` | `bankId`, `accountId`, `destination`, `statement` (optional `allocations`, `confirmCorrections`, `csvMapping`, `csvReferences`, `csvSourceId`, `loanCorrections`, `matches`, `ruleSetRevision`, `transfers`) | `h.ImportBankStatement(ctx, planning.BankStatementRequest{…})` | `BankStatementResult` with `ruleSetRevision`, `destination`, `rows`, `ready` |
+| `merchant-rules` | `{}` | `h.MerchantRules(ctx)` | Array of `MerchantRule` values with `id`, `payeeContains`, `category` |
+| `preview-bank-reconciliation` | `destination`, `date` (optional `bankClose`, `clearedFitIds`, `opening`) | `h.PreviewBankReconciliation(ctx, planning.BankReconciliationRequest{…})` | `BankReconciliation` including `destination`, `date`, `bankClose` |
+| `preview-bank-statement` | `bankId`, `accountId`, `destination`, `statement` (optional `allocations`, `confirmCorrections`, `csvMapping`, `csvReferences`, `csvSourceId`, `loanCorrections`, `matches`, `ruleSetRevision`, `transfers`) | `h.PreviewBankStatement(ctx, planning.BankStatementRequest{…})` | `BankStatementResult` with `ruleSetRevision`, `destination`, `rows`, `ready` |
+| `save-merchant-rule` | `id`, `payeeContains`, `category` (optional `destination`, `disabled`, `revision`) | `h.SaveMerchantRule(ctx, planning.MerchantRule{…})` | `MerchantRule` with `id`, `payeeContains`, `category` |
+
+### Category Envelopes
+
+| Operation | Request fields | Go call | Result |
+| --- | --- | --- | --- |
+| `category-envelopes` | `date` | `h.CategoryEnvelopes(ctx, planning.EnvelopeRequest{…})` | `EnvelopeReport` including `cardPaymentReserve`, `date`, `cash` |
+| `category-spending` | `month` | `h.CategorySpending(ctx, planning.CategorySpendingRequest{…})` | `CategorySpendingReport` including `month`, `categories`, `postings` |
+| `category-spending-plan` | `month`, `category` | `h.CategorySpendingPlan(ctx, planning.CategorySpendingPlanRequest{…})` | `CategorySpendingPlanReport` including `month`, `category`, `target` |
+| `move-category-funds` | `id`, `date`, `amount` (optional `from`, `to`) | `h.MoveCategoryFunds(ctx, planning.CategoryMove{…})` | `EnvelopeReport` including `cardPaymentReserve`, `date`, `cash` |
+| `quote-envelope-priorities` | `date`, `targets` | `h.QuoteEnvelopePriorities(ctx, planning.EnvelopePrioritiesRequest{…})` | `EnvelopePrioritiesResult` including `date`, `items`, `totalRequired` |
+| `quote-envelope-target` | `date`, `category`, `target`, `dueDate` | `h.QuoteEnvelopeTarget(ctx, planning.EnvelopeTargetRequest{…})` | `EnvelopeTargetQuote` including `date`, `category`, `target` |
+| `save-category-spending-target` | `month`, `category` (optional `clear`, `revision`, `target`) | `h.SaveCategorySpendingTarget(ctx, planning.SaveCategorySpendingTargetRequest{…})` | `CategorySpendingPlanReport` including `month`, `category`, `target` |
+
+### Brokerage and Portfolio
+
+| Operation | Request fields | Go call | Result |
+| --- | --- | --- | --- |
+| `currency-security-report` | `accountIds`, `from`, `through`, `completeRecords` (optional `currency`, `view`) | `h.CurrencySecurityReport(ctx, planning.CurrencySecurityReportRequest{…})` | `CurrencySecurityReportResult` including `from`, `through`, `currency` |
+| `forecast-with-accounts` | `scenario`, `months` (optional `accountIds`, `brokerageAllocation`, `cardLiabilities`, `expectedRevisions`, `expectedSourceVersion`, `loanLiabilities`, `reimbursementClaims`) | `h.ForecastWithAccounts(ctx, planning.InventoryForecastRequest{…})` | `InventoryForecastResult` including `sourceVersion`, `scenario`, `scenarioRevision` |
+| `get-investment-account` | `account` | `h.InvestmentAccount(ctx, account)` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
+| `investment-valuations` | `account` | `h.InvestmentValuations(ctx, account)` | Array of `InvestmentAccountDetail` values including `account`, `revision`, `itemizedValue` |
+| `list-investment-accounts` | Optional `asOf`, `institution`, `kind`, `owner`, `search` | `h.InvestmentAccounts(ctx, planning.InvestmentAccountFilter{…})` | `InvestmentInventory` with `accounts`, `byInstitution`, `knownBalanceTotal`, `unknownBalanceCount` |
+| `portfolio-performance` | `accountIds`, `from`, `through` (optional `benchmark`, `securityAttribution`) | `h.PortfolioPerformance(ctx, planning.PortfolioPerformanceRequest{…})` | `PortfolioPerformanceResult` including `from`, `through`, `timing` |
+| `post-brokerage-dividend` | `account`, `revision`, `dividend` | `h.PostBrokerageDividend(ctx, planning.PostBrokerageDividendRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
+| `post-brokerage-interest` | `account`, `revision`, `interest` | `h.PostBrokerageInterest(ctx, planning.PostBrokerageInterestRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
+| `post-brokerage-split` | `account`, `revision`, `split` | `h.PostBrokerageSplit(ctx, planning.PostBrokerageSplitRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
+| `post-brokerage-trade` | `account`, `revision`, `trade` | `h.PostBrokerageTrade(ctx, planning.PostBrokerageTradeRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
+| `rebalance-with-accounts` | `accountIds`, `targets`, `filingStatus`, `ordinaryTaxableIncome` (optional `expectedRevisions`, `magi`, `rebalanceBandPct`, `taxYear`) | `h.RebalanceWithAccounts(ctx, planning.InventoryRebalanceRequest{…})` | `InventoryRebalanceResult` with `sources` |
+| `save-investment-account` | `account` (optional `nativeStatement`, `reconcileTrades`, `revision`) | `h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
+| `save-investment-flow` | `id`, `date`, `amount` (optional `fromAccount`, `kind`, `toAccount`) | `h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{…})` | `InvestmentFlow` with `id`, `date`, `amount` |
+| `security-report` | `accountIds`, `from`, `through`, `completeRecords` (optional `view`) | `h.SecurityReport(ctx, planning.SecurityReportRequest{…})` | `SecurityReportResult` including `from`, `through`, `view` |
+| `transfer-brokerage-lot` | `id`, `date`, `fromAccount`, `toAccount`, `fromRevision`, `toRevision`, `lotId`, `shares`, `price` | `h.TransferBrokerageLot(ctx, planning.BrokerageLotTransferRequest{…})` | `BrokerageLotTransferResult` with `fromAccount`, `toAccount`, `movement` |
+
+### Quotes
+
+| Operation | Request fields | Go call | Result |
+| --- | --- | --- | --- |
+| `list-quotes` | Optional `symbols` | `h.Quotes(ctx, symbols)` | Array of dated `QuoteObservation` values |
+| `save-quotes` | `items` | `h.SaveQuotes(ctx, items)` | Empty JSON object after the batch commits |
+
+### Loans and Reimbursements
+
+| Operation | Request fields | Go call | Result |
+| --- | --- | --- | --- |
+| `loan-register` | `loanId`, `date` | `h.LoanRegister(ctx, planning.LoanRegisterRequest{…})` | `LoanRegisterReport` including `loan`, `date`, `payments` |
+| `record-escrow-disbursement` | `loanId`, `id`, `date`, `category`, `amount` (optional `revision`) | `h.RecordEscrowDisbursement(ctx, planning.EscrowDisbursement{…})` | `EscrowDisbursement` including `loanId`, `id`, `date` |
+| `record-loan-payment` | `loanId`, `principal`, `interest`, `destination`, `fitId`, `revision` (optional `escrow`) | `h.RecordLoanPayment(ctx, planning.RecordLoanPaymentRequest{…})` | `AttributedBankPosting` including `destination`, `fitId`, `revision` |
+| `reimbursement-claims` | `date` (optional `claimIds`, `payer`) | `h.ReimbursementClaims(ctx, planning.ReimbursementClaimsRequest{…})` | `ReimbursementClaimsReport` with `date`, `claims`, `reviewedOutstanding` |
+| `save-lender-loan` | `id`, `date`, `principal` (optional `openingEscrow`, `revision`) | `h.SaveLenderLoan(ctx, planning.LenderLoan{…})` | `LenderLoan` with `id`, `date`, `principal` |
+| `save-reimbursement-claim` | `claim`, `revision` (optional `void`) | `h.SaveReimbursementClaim(ctx, planning.SaveReimbursementClaimRequest{…})` | `SavedReimbursementClaim` with `claim`, `revision` |
+
+### Multi-Currency
+
+| Operation | Request fields | Go call | Result |
+| --- | --- | --- | --- |
+| `household-currency-report` | `asOf` | `h.HouseholdCurrencyReport(ctx, planning.HouseholdCurrencyReportRequest{…})` | `HouseholdCurrencyReport` including `asOf`, `currency`, `accounts` |
+| `save-currency-budget-records` | Optional `accounts`, `postings`, `targets`, `unlinkBankTransfers` | `h.SaveCurrencyBudgetRecords(ctx, planning.SaveCurrencyBudgetRecordsRequest{…})` | `SaveCurrencyBudgetRecordsResult` with `saved`, `unchanged` |
+| `save-exchange-rates` | `rates` | `h.SaveExchangeRates(ctx, planning.SaveExchangeRatesRequest{…})` | `SaveExchangeRatesResult` with `saved`, `unchanged` |
+| `set-reporting-currency` | `currency` | `h.SetReportingCurrency(ctx, planning.ReportingCurrency{…})` | `ReportingCurrency` with `currency` |
+
+Use `planning.Open(ctx, path)` to obtain `h` and call `h.Close()` when finished. Forecast horizons are 1–1440 months. Dates use YYYY-MM-DD, budget months use YYYY-MM, and review dates run through today. A review previews the scenario and identifies the source of its opening cash. Frozen reviews have separate save, show and replay commands. Invest uses its own cash assumption until the user chooses to copy or link Budget cash. [Review and replay](review.md)
+
+### Reload a Budget edit
+
+```sh
+echo '{}' | planfi --json --db household.sqlite ops budget-records
+```
+
+The list covers scheduled income and expenses. Booked card statements use the separate Budget statement commands. Each item in `result.entries` contains `entry` and `revision` and can be edited and sent directly to `save-entry`. An empty household returns `"openingCash":{"status":"unknown"}`. Once recorded, the shape is `{"status":"known","value":{"date":"2024-02-01","amount":{"currency":"USD","amount":"0.00"},"revision":"…"}}`. In Go, `record, known := records.OpeningCash.Value()` distinguishes a missing observation from a recorded zero.
+
+In a Go editor, use the revision from the user's original read. On conflict, reload the record, show the current values and let the user resolve their edits before saving again.
+
+```go
+func saveEdit(ctx context.Context, h *planning.Household, edited planning.EntryRecord) (string, *planning.BudgetRecords, error) {
+    revision, err := h.SaveEntry(ctx, edited.Entry, edited.Revision)
+    if !errors.Is(err, planning.ErrRevisionConflict) {
+        return revision, nil, err
+    }
+    current, reloadErr := h.BudgetRecords(ctx)
+    if reloadErr != nil {
+        return "", nil, reloadErr
+    }
+    return "", &current, err
+}
+```
+
+On success, retain the new revision for the next edit. On conflict, the caller receives both the error and the current records. Other storage failures reach the caller directly.
+
+## Simulate retirement spending
+
+Use `planfi --json ops simulate-spending-paths examples/retirement-sampling-months.json` to sample joint stock/bond observations and see the unpaid spending for each path. The [sampling guide](retirement-sampling.md) covers monthly draws, moving blocks, data provenance and the Go entry point.
+
+## Generate TypeScript operation declarations
+
+Run `planfi ops typescript NAME` to export the request, result and JSON response types from the development CLI. See the [operation declarations guide](operation-typescript.md) for a direct CLI walkthrough.
+
+## Investment target
+
+Use `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{...})` or `planfi --json ops investment-target` to solve for a constant monthly investment. Both return `monthlyContribution` and `projectedBalance` in USD. The operation runs offline and requires no household. Inspect its contract with `planfi --json ops schema investment-target`.
+
+| Input | Meaning |
+| --- | --- |
+| `initialBalance`, `targetBalance` | Nonnegative USD amounts in the same dollar basis. |
+| `months` | Number of month-end deposits, from 1 through 1,440. |
+| `annualReturn` | Constant effective gross return from −1 to 1. Enter 0.05 for 5%. |
+| `annualFee` | Optional effective annual fraction of assets charged, from 0 to 1. Defaults to zero. |
+
+Each month the account compounds by the monthly equivalents of the gross return and fee retention, then receives the contribution. The solver finds the smallest whole-cent deposit that reaches the target when the final balance rounds to cents. An opening balance that reaches the target on its own requires $0.00 per month. The calculation assumes steady returns and excludes taxes, withdrawals and contribution limits. [Runnable three-month example](invest.md#how-much-should-i-invest-each-month)
+
+## Household reporting currency
+
+Value cash, recorded liabilities and investments at closing rates, and compare native category budgets with spending converted on the posting date. [Household currency guide](household-currency.md)
+
+For translated security gains, inspect `planfi ops schema currency-security-report`. The [dated security report](security-report-currency.md) works through the Go library, JSON CLI and private offline HTML.
+
+## Model a losing stock year
+
+```sh
+planfi ops example one-year-stock-loss | planfi --json ops forecast
+```
+
+The shared plan accepts an effective annual stock return from −100% to +100% inclusive. Set `stocks.annualAppreciationRate` to `-0.20` in JSON or `plan.Stocks.AnnualAppreciationRate = -0.20` in Go. With no deposits, $25,000 in stocks ends twelve months at $20,000. The sample has another $5,000 in cash, so closing net worth is $25,000. The rate applies to every projected year. Both forecast commands return `invalid_input` with the field path and accepted range when a return is out of bounds.
+
+## Read outstanding debt
+
+`result[month].debtBalance` (Go `MonthBalance.DebtBalance`) is total modeled debt, including outstanding property mortgages and unpaid move tax. The detailed report’s `_num.debtBalance` excludes the mortgages already reflected in property equity. Adding the typed total to the property mortgage balances would count mortgages twice.
+
+Use `purchaseLoans` (Go `MonthBalance.PurchaseLoans`) to follow a financed purchase by its plan goal ID. A car appears when the purchase closes. It remains with a zero balance after payoff. Before closing, or if there are no financed purchases, the list is empty. Each entry contains `goalId`, `name`, and a typed USD `balance`.
+
+```go
+for _, loan := range rows[13].PurchaseLoans {
+    if loan.GoalID == "car" {
+        fmt.Println(loan.Balance.String()) // 7866.67 in retire-and-buy
+    }
+}
+```
+
+## Refresh a bank register
+
+Use `bank-register-changes` on the development CLI to read a snapshot or refresh a cached destination from its previous cursor. The [register changes guide](bank-register-changes.md) explains how to apply upserts and removals.
+
+## Translate a native-currency statement
+
+Use `ops save-investment-account` with the top-level `nativeStatement` described in the [investment guide](invest.md#show-a-foreign-statement-in-usd). Its original amount, currency and quote are returned alongside `account.balance` by the save, account lookup and valuation history operations. `ops list-investment-accounts` accepts an optional inclusive `asOf` date. Go callers can use `NativeStatementBalance.ValueUSD(asOf)` directly, or supply the same evidence to `Household.SaveInvestmentAccount` and read as-of totals with `Household.InvestmentAccounts`. For an unquoted nonzero amount, check the boolean returned by `Balance.Value()` before using its USD value. [Runnable JSON input](../examples/native-currency-statement.json)
 
 ## Add a pension, debt or home to a typed forecast
 
@@ -412,37 +488,6 @@ Use `ops list-scenarios` to discover scenario IDs and revisions. Fetch a plan, f
 The `loanArrears` object in `forecast-summary` and each `compare-plans` scenario reports the first past-due month, peak past-due USD balance and closing past-due USD balance. A later cure preserves the first month and peak. See [how loan arrears relate to spending coverage](spending-funding.md#read-loan-arrears-alongside-spending-coverage).
 
 Read `retirementSpending` and `workingCareSpending` on each forecast row or request `ops forecast-summary` for totals and the first missed month in each category. Use `ops compare-plans` for a full decision report on two supplied plans. Use `ops compare-scenarios` to compare saved assumptions and current household data over the same horizon. [Monthly spending and decision contracts](spending-funding.md) · [Saved scenario lifecycle](scenario-workflow.md) · [Staggered retirement after a 20% loss](staggered-retirement.md)
-
-## Locate an invalid field
-
-For a field-specific failure, read the optional `error.pointer` as an RFC 6901 JSON Pointer into the submitted request. For example, submitting `{"date":"2026-01-01","amount":{"currency":"USD","amount":"10.007"}}` to `set-opening-cash` returns `invalid_input` with `pointer: "/amount/amount"`. An invalid second entry can point to `/entries/1/amount/amount`. Bare and wrapped forecast inputs use their respective roots. Preserve the error message for display and handle errors without a pointer at the form level. Existing schema errors may also carry the original display-oriented `path`.
-
-### Locate a typo in a forecast request
-
-Use the CLI to save a valid sample, validate it and inspect the forecast.
-
-```sh
-planfi ops example > forecast.json
-planfi --json ops validate-forecast forecast.json
-planfi --json ops forecast forecast.json
-```
-
-If an edit leaves malformed JSON, the error identifies the original file and position. For example, changing the opening stock amount from `"25000.00"` to `x25000.00` in the generated sample reports `source: "forecast.json"`, `line: 15`, and `column: 17` inside `error`. Restore `"25000.00"` and rerun the forecast. Net worth opens at $30,000.00 and closes at $36,187.26 after 12 months. Changing only `months` to `1` gives $30,506.00.
-
-The same coordinates appear for `forecast-summary` and `validate-forecast`. With `planfi --json ops forecast - < forecast.json`, the source is `stdin`. Lines and columns start at one. Each Unicode code point and each tab counts as one column. The declaration from `planfi ops typescript forecast` exposes the source, line and column as optional fields on an error response. An unfinished document points to the position where input ended. Once the JSON parses, field errors use the existing `error.pointer` contract.
-
-
-In Go use `pointer, ok := planning.InputPointer(err)`. The accessor supports wrapped errors. Use `errors.Is(err, planning.ErrInvalidInput)` to classify rejected inputs.
-
-The optional `MonthBalance.RMD` (JSON `rmd`) carries exact USD fields when a household elects traditional account distributions. Read `rmd.gross` for the month’s required distribution before tax, `rmd.grossToday` for its first-projection-year purchasing power, and `rmd.accounts` for individual balances and draws in an account lifecycle forecast. [Distribution and tax ledger](invest.md#fund-retirement-spending-with-required-distributions) · [Contributions and voluntary withdrawals](invest.md#project-contributions-withdrawals-and-each-owners-first-rmd)
-
-For a savings goal with a known bonus, add `"scheduledDeposits":[{"month":2,"amount":{"currency":"USD","amount":"300.00"}}]` to the investment-target example. At zero return, a $1,000 opening balance and $2,000 three-month target then require $233.34 per month. Months start at 1. Deposits occur after that month's growth, and amounts scheduled together are added. The monthly contribution in the result is additional to these one-time deposits.
-
-For a purchasing-power goal, enter the cost in today's dollars in `targetBalance`, a nominal investment return in `annualReturn`, and the expected annual price change in `annualInflation`. The result's `targetAtHorizon` is the needed nominal balance, rounded to cents. For example, a $1,000 bill in two years at 10% annual inflation requires $1,210. The regular and scheduled deposits remain nominal. If using real returns and real contributions throughout, leave inflation at zero to keep the calculation in today's dollars.
-
-Use `planfi ops NAME --help` or `planfi help ops NAME` to see what an operation does, its household access, and its schema command. Try `planfi help ops investment-target` for a runnable savings example.
-
-All typed operations accept one request filename or `-` after the operation name. Omitting it reads piped stdin. For example, `planfi --json ops forecast plan.json` runs the forecast directly from a downloaded plan. `ops schema`, `ops example`, `ops examples` and `ops catalog` retain their own command-line arguments.
 
 ## Import a local bank statement
 
