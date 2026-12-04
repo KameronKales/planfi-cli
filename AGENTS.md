@@ -2,7 +2,7 @@
 
 Use the [PlanFi shipping skill](.agents/skills/planfi-ship-work/SKILL.md) for each change.
 
-For a household decision or formula review, start with the [financial specialist](.agents/skills/planfi-financial-specialist/SKILL.md). For a competitive question, run [market research](.agents/skills/planfi-market-research/SKILL.md) on its own. To turn a selected opportunity or direct request into a buildable ticket, use the [product manager](.agents/skills/planfi-product-manager/SKILL.md). Pass its numbered acceptance criteria and financial cases to the shipping workflow.
+For a household decision or formula review, start with the [financial specialist](.agents/skills/planfi-financial-specialist/SKILL.md). For a competitive question, run [market research](.agents/skills/planfi-market-research/SKILL.md) on its own. To turn a selected opportunity or direct request into a buildable ticket, use the [product manager](.agents/skills/planfi-product-manager/SKILL.md). For an interaction design, pass that PRD to the [financial UX designer](.agents/skills/planfi-financial-ux-designer/SKILL.md). Give the builder the PRD, its financial cases and the resulting design.
 
 ## Integrating PlanFi into another application
 

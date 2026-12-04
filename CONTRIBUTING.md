@@ -17,8 +17,9 @@ In a Codex chat opened on the checkout, invoke a repository skill by name. For e
 - `$planfi-financial-specialist Check the one-month spending boundary in the worked funding example against the local binary.`
 - `$planfi-market-research Compare how Owl, Actual Budget, Boldin and PlanFi explain a change in retirement spending. Return the brief only.`
 - `$planfi-product-manager Use opportunity SC-1 in the research brief to write a spec an implementation agent can pick up.`
+- `$planfi-financial-ux-designer Design the interaction in .agents/skills/planfi-product-manager/examples/scenario-spec.md and hand it off with checks for AC1–AC4.`
 
-Pass the brief itself (a path or its text) and the selected opportunity when starting a fresh chat. A direct feature request can also serve as the PM's input.
+Pass the brief itself (a path or its text) and the selected opportunity when starting a fresh chat. A direct feature request can also serve as the PM's input. For a design handoff, give the designer the PRD path, issue or text. Give the implementation agent the PRD and the returned design together.
 
 ## Write a runnable example
 
