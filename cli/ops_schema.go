@@ -158,16 +158,16 @@ func unknownOperation(name, prefix string) error {
 	}
 	return contractjson.Invalid(inputcli.UnknownName("operation", name, prefix, names, "planfi ops catalog"))
 }
-func describeOperation(name string) (operationContract, error) {
+func describeOperation(name string, compact bool) (operationContract, error) {
 	op, ok := findOperation(name)
 	if !ok {
 		return operationContract{}, unknownOperation(name, "planfi ops schema")
 	}
-	request, err := operationSchema(op.input, name, true)
+	request, err := operationSchema(op.input, name, true, compact)
 	if err != nil {
 		return operationContract{}, err
 	}
-	result, err := operationSchema(op.output, name, false)
+	result, err := operationSchema(op.output, name, false, compact)
 	return operationContract{op.operationInfo, request, result}, err
 }
 
@@ -186,7 +186,7 @@ var planRef = schema{"$ref": "#/$defs/Plan"}
 
 type wireSchema struct{ hasPlan bool }
 
-func operationSchema(t reflect.Type, name string, request bool) (schema, error) {
+func operationSchema(t reflect.Type, name string, request, compact bool) (schema, error) {
 	w := wireSchema{}
 	root := w.describe(t)
 	if request {
@@ -212,7 +212,12 @@ func operationSchema(t reflect.Type, name string, request bool) (schema, error) 
 		doc[k] = v
 	}
 	doc["$schema"] = schemaDraft
-	if w.hasPlan {
+	if compact && !request {
+		compactResultFields(doc, name)
+	}
+	if w.hasPlan && compact {
+		doc["$defs"] = schema{"Plan": schema{"$ref": planSchemaURI}}
+	} else if w.hasPlan {
 		plan, err := planwire.DescribeFor("NetWorthInputSchema")
 		if err != nil {
 			return nil, err
@@ -220,6 +225,35 @@ func operationSchema(t reflect.Type, name string, request bool) (schema, error) 
 		doc["$defs"] = schema{"Plan": plan}
 	}
 	return doc, nil
+}
+
+const planSchemaURI = "urn:planfi:schema:plan"
+
+// Keep the result's fields, presence and units visible. Descriptions of nested
+// records can be resolved against the full result schema from the same binary.
+func compactResultFields(doc schema, name string) {
+	root := doc
+	path := ""
+	if items, ok := doc["items"].(schema); ok {
+		root = items
+		path = "/items"
+	}
+	props, _ := root["properties"].(schema)
+	for key, v := range props {
+		field, ok := v.(schema)
+		if !ok {
+			continue
+		}
+		nested := field
+		if items, ok := field["items"].(schema); ok {
+			nested = items
+		}
+		children, _ := nested["properties"].(schema)
+		// Keep currency and decimal precision visible for monetary fields.
+		if len(children) > 0 && !(len(children) == 2 && children["currency"] != nil && children["amount"] != nil) {
+			props[key] = schema{"$ref": "urn:planfi:schema:" + name + ":result#" + path + "/properties/" + contractjson.Escape(key)}
+		}
+	}
 }
 
 func (w *wireSchema) describe(t reflect.Type) schema {

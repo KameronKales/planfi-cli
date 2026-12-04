@@ -32,6 +32,8 @@ planfi --json ops validate-forecast < household.json
 planfi --json ops forecast < household.json
 ```
 
+On development builds, use `planfi --json ops schema -compact forecast` to inspect the operation and `planfi --json ops schema plan` to fetch the canonical Plan once. Search individual fields with `planfi invest fields -search stocks`. [Resolve compact schema references offline](operations.md#discover-the-application-operations)
+
 Validation checks the document and returns the horizon and any field-specific modeling notes. A valid document may still need a stock valuation or more cash for a future closing. Handle the forecast command’s exit status and JSON error. Read `result` only after success. The Go equivalent for the notes is `planning.ForecastNotes(plan)` on a validated plan.
 
 For specialist tools, `planfi invest calculators` lists the installed names. Run `planfi invest fields NAME` to see input fields, units where supplied, bounds and defaults. Each calculator has a working `invest example NAME`. Specialist results have calculator-specific fields and units. Monthly application operations return typed USD objects and identify unknown balances explicitly.

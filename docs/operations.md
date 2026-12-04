@@ -12,6 +12,15 @@ Run `planfi --json ops list` (also available as `planfi --json ops catalog` on o
 
 Run `planfi --json ops schema NAME` for a self-contained JSON Schema Draft 2020-12 request and result contract. Pass `result.requestSchema` to your input validator and `result.resultSchema` to your successful response validator. Validate the value inside the success envelope’s `result`. The schemas include the canonical plan wherever an operation accepts one. Runtime checks additionally enforce household revisions, cross-field financial rules and numeric precision.
 
+For an overview on development builds, run `planfi --json ops schema -compact forecast`. The request and result keep the same JSON Schema rules through references. Inspect a particular plan field with `planfi invest fields -search stocks`.
+
+```sh
+planfi --json ops schema -compact forecast
+planfi --json ops schema plan | jq '.result' > plan.schema.json
+```
+
+For offline validation, register the standalone schema as `urn:planfi:schema:plan` in your validator. Compact results can reference nested records in `urn:planfi:schema:NAME:result`. Register `result.resultSchema` from the full `ops schema NAME` under that URI. Cache these schemas with the exact binary build. The default command supplies a self-contained contract.
+
 ```sh
 planfi --json ops list
 planfi --json ops schema forecast | jq '.result.requestSchema' > forecast.schema.json

@@ -2,8 +2,11 @@ package cli_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/cli"
@@ -359,6 +362,83 @@ func TestOperationContracts(t *testing.T) {
 		r, err := command(t, cfg, db, string(raw), "ops", "validate-forecast")
 		if err == nil || r.Error == nil || r.Error.Code != "invalid_input" || r.Error.Path != tc.path {
 			t.Fatalf("unexpected diagnostic %+v: %v", r.Error, err)
+		}
+	}
+}
+
+func TestCompactOperationSchema(t *testing.T) {
+	cfg := cli.Config{}
+	rawPlan := mustCommand(t, cfg, "", "", "ops", "schema", "plan")
+	var plan jsonschema.Schema
+	if err := json.Unmarshal(rawPlan, &plan); err != nil || plan.Schema != "https://json-schema.org/draft/2020-12/schema" {
+		t.Fatal(err)
+	}
+	type contract struct{ RequestSchema, ResultSchema jsonschema.Schema }
+	for _, name := range []string{"forecast", "create-scenario", "get-scenario", "extract-scenario", "saved-forecast-receipt", "replay-forecast", "compare-plans", "validate-forecast", "forecast-summary"} {
+		t.Run(name, func(t *testing.T) {
+			var full, compact contract
+			fullRaw := mustCommand(t, cfg, "", "", "ops", "schema", name)
+			raw := mustCommand(t, cfg, "", "", "ops", "schema", "-compact", name)
+			if (name == "forecast" || name == "create-scenario") && len(raw)+50 >= 10000 {
+				t.Fatalf("compact schema is %d bytes", len(raw))
+			}
+			if err := json.Unmarshal(fullRaw, &full); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(raw, &compact); err != nil {
+				t.Fatal(err)
+			}
+			opts := &jsonschema.ResolveOptions{Loader: func(u *url.URL) (*jsonschema.Schema, error) {
+				switch u.String() {
+				case "urn:planfi:schema:plan":
+					return &plan, nil
+				case "urn:planfi:schema:" + name + ":result":
+					return &full.ResultSchema, nil
+				default:
+					return nil, fmt.Errorf("unexpected reference %s", u)
+				}
+			}}
+			request, err := compact.RequestSchema.Resolve(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := compact.ResultSchema.Resolve(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "forecast" {
+				sample := mustCommand(t, cfg, "", "", "ops", "example")
+				var valid any
+				if err := json.Unmarshal(sample, &valid); err != nil {
+					t.Fatal(err)
+				}
+				if err := request.Validate(valid); err != nil {
+					t.Fatal(err)
+				}
+				if err := request.Validate(map[string]any{"plan": map[string]any{}, "months": 12}); err == nil {
+					t.Fatal("compact schema accepted an empty plan")
+				}
+				rows := mustCommand(t, cfg, "", string(sample), "ops", "forecast")
+				if err := json.Unmarshal(rows, &valid); err != nil {
+					t.Fatal(err)
+				}
+				if err := result.Validate(valid); err != nil {
+					t.Fatal(err)
+				}
+				valid.([]any)[0].(map[string]any)["debtService"] = "invalid"
+				if err := result.Validate(valid); err == nil {
+					t.Fatal("nested result reference lost its constraints")
+				}
+				if !reflect.DeepEqual(full.RequestSchema.Defs["Plan"], &plan) {
+					t.Fatal("standalone Plan differs from full contract")
+				}
+			}
+		})
+	}
+	for _, args := range [][]string{{"-compact"}, {"-bogus", "forecast"}, {"-compact", "missing"}, {"forecast", "extra"}} {
+		r, err := command(t, cfg, "", "", append([]string{"ops", "schema"}, args...)...)
+		if err == nil || r.Error == nil || r.Error.Code != "invalid_input" {
+			t.Fatal(args, r, err)
 		}
 	}
 }

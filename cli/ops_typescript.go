@@ -33,7 +33,7 @@ type tsSchema struct {
 }
 
 func operationTypeScript(name string, out io.Writer) error {
-	contract, err := describeOperation(name)
+	contract, err := describeOperation(name, false)
 	if err != nil {
 		return err
 	}
