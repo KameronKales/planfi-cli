@@ -55,6 +55,9 @@
       "currency": "USD"
     }
   },
+  "bill-variance": {
+    "month": "2024-02"
+  },
   "budget-month": {
     "month": "2024-02"
   },

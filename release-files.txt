@@ -428,6 +428,8 @@ market.go
 mortgage.go
 planning/marketplace.go
 planning/retirement_earnings.go
+planning/bill_variance.go
+planning/bill_variance_test.go
 planning/budget_cash.go
 planning/cash_accounts.go
 planning/cash_accounts_test.go
