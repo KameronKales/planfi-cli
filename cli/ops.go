@@ -37,6 +37,8 @@ Discovery
 
 forecast
   assess-spending-paths   Compare unpaid retirement spending across named real-return paths.
+  backtest          Test retirement spending against historical monthly real returns.
+  calculate         Run a named specialist calculator offline.
   compare-plans     Compare two supplied plans, including historical decision analysis.
   forecast          Project a supplied plan, including any quoted private mortgage insurance.
                     For early Roth IRA spending, supply householdRmd.rothContributionBasis and withdrawalOrder.
