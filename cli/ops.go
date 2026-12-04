@@ -67,6 +67,7 @@ scenarios
   saved-forecast-receipt  Forecast a scenario and capture its portable replay inputs.
                     With --json, save the result object as the receipt.
   saved-forecast-summary  Summarize a saved scenario's funding and liquidity.
+  saved-spending-paths    Run seeded sequence-of-returns stress tests on a saved scenario.
   use-budget-cash   Link, copy, unlink or inspect Budget cash for a saved scenario.
                     Example: {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}
 

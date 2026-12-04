@@ -123,6 +123,7 @@ var operationDefinitions = []operationDefinition{
 	operation[savedForecastRequest, []planning.MonthBalance]("scenarios", "saved-forecast", "Project a saved scenario with its household inputs.", "read"),
 	operation[savedReceiptRequest, planning.ForecastReceipt]("scenarios", "saved-forecast-receipt", "Capture portable forecast inputs. With selected accounts, expectedSourceVersion checks the sources you reviewed.", "read"),
 	operation[savedForecastRequest, planning.ForecastSummary]("scenarios", "saved-forecast-summary", "Summarize funding and liquidity for a saved scenario.", "read"),
+	operation[planning.SavedSpendingPathsRequest, planning.SavedSpendingPathsResult]("scenarios", "saved-spending-paths", "Run seeded sequence-of-returns stress tests against a saved scenario and its effective household inputs.", "read"),
 	operation[cashRequest, revisionReceipt]("budget", "set-opening-cash", "Create or revise dated opening cash.", "write"),
 	operation[planning.BudgetCashRequest, planning.BudgetCashSelection]("scenarios", "use-budget-cash", "Inspect, link, copy or unlink Budget cash for a scenario.", "action-dependent"),
 	operation[planning.Plan, forecastValidation]("forecast", "validate-forecast", "Check a supplied plan and projection horizon without calculating balances.", "none"),

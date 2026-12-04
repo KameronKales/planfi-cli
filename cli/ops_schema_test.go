@@ -352,6 +352,7 @@ func TestOperationContracts(t *testing.T) {
 	months := object{"scenario": "base", "months": 2}
 	run("saved-forecast", months)
 	run("saved-forecast-summary", months)
+	run("saved-spending-paths", object{"scenario": "base", "months": 12, "seed": 42, "pathCount": 4})
 	receipt := run("saved-forecast-receipt", months)
 	run("replay-forecast", receipt)
 	fork := run("fork-scenario", object{"source": "base", "target": "alt", "revision": link["revision"]}).(object)

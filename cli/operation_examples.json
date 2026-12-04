@@ -842,6 +842,12 @@
     "months": 2,
     "scenario": "base"
   },
+  "saved-spending-paths": {
+    "scenario": "sample",
+    "months": 12,
+    "seed": 42,
+    "pathCount": 4
+  },
   "saved-forecast": {
     "months": 2,
     "scenario": "base"
