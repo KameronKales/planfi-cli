@@ -1,5 +1,22 @@
 # PlanFi CLI
 
+## 0.1.0-rc.28
+
+### Minor Changes
+
+- 0969677: Discover operations by domain or keyword in a sorted catalog and grouped CLI help.
+- d474aa5: Discover a schema-validated synthetic request for each operation and pipe it from the CLI.
+- 5e3ad8f: Resolve compact result references offline with a standalone result schema.
+- 365384e: **Breaking:** `ops save-quotes` and `Household.SaveQuotes` now return the normalized committed `QuoteObservation` items instead of an empty `{}` / error-only result.
+
+  Calculation impact: Saving quotes returns normalized observation metadata (`symbol`, subcent `price`, UTC `asOf`, `source`). Quote validation, storage, and holding valuations are unchanged: a saved `$42.125` price still values two shares at `$84.25`.
+
+### Patch Changes
+
+- e1b939d: Navigate the CLI operation reference and Go package documentation by financial domain.
+
+  Calculation impact: The package documentation and reference tables leave forecast values unchanged. All 13 monthly-saving rows match rc.27, including the $36,187.26 month-12 net worth.
+
 ## 0.1.0-rc.27
 
 ### Minor Changes
