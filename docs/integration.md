@@ -4,6 +4,9 @@ Go applications can call the engine directly with the public `planning` package.
 
 ## Check the installed CLI
 
+Filter by domain with `planfi --json ops catalog -domain quotes` or search names, descriptions and domains with `planfi ops catalog -search reconcile`. Combine both filters to narrow the result. The catalog is sorted by `domain`, then `name`. Domains are `bank`, `brokerage`, `budget`, `currency`, `envelopes`, `forecast`, `loans`, `quotes`, `scenarios`.
+
+
 Start with the executable your application will invoke. Use `./planfi` (or `.\planfi.exe` in PowerShell) if it is in the current directory. Run `planfi guide integration` for the guide bundled with that build. Older binaries include an earlier edition of the guide.
 
 ```sh

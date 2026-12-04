@@ -486,3 +486,53 @@ func TestOperationReferenceCoverage(t *testing.T) {
 		t.Errorf("unregistered operation %q in reference table", name)
 	}
 }
+
+func TestCatalogDiscovery(t *testing.T) {
+	cfg := cli.Config{}
+	type entry struct{ Name, Description, HouseholdAccess, Domain string }
+	catalog := func(args ...string) []entry {
+		t.Helper()
+		var entries []entry
+		raw := mustCommand(t, cfg, "", "", append([]string{"ops", "catalog"}, args...)...)
+		if err := json.Unmarshal(raw, &entries); err != nil || entries == nil {
+			t.Fatal(err, string(raw))
+		}
+		return entries
+	}
+	all := catalog()
+	domains := map[string]bool{}
+	for i, e := range all {
+		domains[e.Domain] = true
+		if i > 0 && (all[i-1].Domain > e.Domain || all[i-1].Domain == e.Domain && all[i-1].Name >= e.Name) {
+			t.Fatal("unordered catalog", e)
+		}
+	}
+	for _, d := range strings.Fields("bank brokerage budget currency envelopes forecast loans quotes scenarios") {
+		if !domains[d] {
+			t.Fatal(d)
+		}
+	}
+	if len(domains) != 9 {
+		t.Fatal(domains)
+	}
+	quotes := catalog("-domain", "quotes")
+	if len(quotes) != 2 || quotes[0].Name != "list-quotes" || quotes[1].Name != "save-quotes" {
+		t.Fatal(quotes)
+	}
+	match := catalog("-search", "UNIT PRICES", "-domain", "quotes")
+	if len(match) != 1 || match[0].Name != "save-quotes" {
+		t.Fatal(match)
+	}
+	if got := catalog("-search", "QUOTES"); len(got) < 2 {
+		t.Fatal(got)
+	}
+	if got := catalog("-domain", "bank", "-search", "no-such-match"); len(got) != 0 {
+		t.Fatal(got)
+	}
+	for _, args := range [][]string{{"-domain", "missing"}, {"-unknown"}, {"extra"}, {"-search"}} {
+		r, err := command(t, cfg, "", "", append([]string{"ops", "catalog"}, args...)...)
+		if err == nil || r.Error == nil || r.Error.Code != "invalid_input" {
+			t.Fatal(args, r, err)
+		}
+	}
+}
