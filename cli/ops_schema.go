@@ -209,8 +209,27 @@ func describeOperation(name string, compact bool) (operationContract, error) {
 		return operationContract{}, err
 	}
 	result, err := operationSchema(op.output, name, false, compact)
+	if err == nil && compact {
+		compactResultFields(result, name)
+	}
 	return operationContract{operationInfo: op.operationInfo, Request: request, Result: result}, err
 }
+
+// resultDocument expands nested fields while keeping the shared Plan independently loadable.
+func resultDocument(name string) (schema, error) {
+	op, ok := findOperation(name)
+	if !ok {
+		return nil, unknownOperation(name, "planfi ops schema")
+	}
+	result, err := operationSchema(op.output, name, false, true)
+	if err != nil {
+		return nil, err
+	}
+	result["$id"] = resultSchemaURI(name)
+	return result, nil
+}
+
+func resultSchemaURI(name string) string { return "urn:planfi:schema:" + name + ":result" }
 
 func objectSchema(props schema, required ...string) schema {
 	out := schema{"type": "object", "additionalProperties": false, "properties": props}
@@ -253,9 +272,7 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 		doc[k] = v
 	}
 	doc["$schema"] = schemaDraft
-	if compact && !request {
-		compactResultFields(doc, name)
-	}
+
 	if w.hasPlan && compact {
 		doc["$defs"] = schema{"Plan": schema{"$ref": planSchemaURI}}
 	} else if w.hasPlan {
@@ -292,7 +309,7 @@ func compactResultFields(doc schema, name string) {
 		children, _ := nested["properties"].(schema)
 		// Keep currency and decimal precision visible for monetary fields.
 		if len(children) > 0 && !(len(children) == 2 && children["currency"] != nil && children["amount"] != nil) {
-			props[key] = schema{"$ref": "urn:planfi:schema:" + name + ":result#" + path + "/properties/" + contractjson.Escape(key)}
+			props[key] = schema{"$ref": resultSchemaURI(name) + "#" + path + "/properties/" + contractjson.Escape(key)}
 		}
 	}
 }

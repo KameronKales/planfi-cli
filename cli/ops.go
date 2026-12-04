@@ -28,6 +28,7 @@ Discovery
   catalog, list [-domain DOMAIN] [-search TEXT]  Discover operations by domain or keyword.
   schema [-compact] [-example] NAME  Print request and result schemas. Use -compact for an overview with references.
   sample NAME       Print the synthetic request JSON for one operation.
+  schema -result NAME  Print a standalone result schema with its canonical URI.
   schema plan       Print the standalone canonical Invest Plan JSON Schema.
   examples          List bundled synthetic forecast requests by name.
   example [NAME]    Print a forecast request. Defaults to monthly-saving.
@@ -820,7 +821,7 @@ func operationHelp(name string, out io.Writer) error {
 		_, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s [-domain DOMAIN] [-search TEXT]\nList operation names, descriptions and household access. Both planfi ops list and planfi ops catalog show the same registry.\nInspect an operation with planfi ops schema NAME and find bundled forecast requests with planfi ops examples.\n", name)
 		return err
 	}
-	utilities := map[string]string{"sample": "sample NAME", "example": "example [NAME]", "examples": "examples", "schema": "schema [-compact] [-example] NAME | schema plan", "typescript": "typescript NAME"}
+	utilities := map[string]string{"sample": "sample NAME", "example": "example [NAME]", "examples": "examples", "schema": "schema [-compact] [-example] NAME | schema -result NAME | schema plan", "typescript": "typescript NAME"}
 	if syntax, ok := utilities[name]; ok {
 		_, err := fmt.Fprintf(out, "Usage: planfi ops %s\n", syntax)
 		return err
@@ -908,6 +909,7 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 		}
 		flags := flag.NewFlagSet("ops schema", flag.ContinueOnError)
 		flags.SetOutput(io.Discard)
+		resultOnly := flags.Bool("result", false, "print the standalone result schema")
 		compact := flags.Bool("compact", false, "use compact references")
 		example := flags.Bool("example", false, "include a synthetic example request")
 		if err := flags.Parse(args[1:]); err != nil {
@@ -917,6 +919,16 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 			return contractjson.Invalid(errors.New("usage: planfi ops schema [-compact] [-example] NAME or planfi ops schema plan"))
 		}
 		name := flags.Arg(0)
+		if *resultOnly {
+			if *compact || *example {
+				return contractjson.Invalid(errors.New("use -result on its own"))
+			}
+			result, err := resultDocument(name)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(out).Encode(result)
+		}
 		contract, err := describeOperation(name, *compact)
 		if err != nil {
 			return err
