@@ -283,6 +283,9 @@ func (h *Household) SaveInvestmentAccount(ctx context.Context, q SaveInvestmentA
 	}
 	detail.NativeStatement = q.NativeStatement
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (InvestmentAccountDetail, error) {
+		if err := checkNativeDestination(tx, q.Account.ID); err != nil {
+			return detail, err
+		}
 		if q.ReconcileTrades {
 			if detail.HoldingsStatus != "reconciled" {
 				return detail, contractjson.At("account", errors.New("fully itemize the observed statement balance before reconciliation"))

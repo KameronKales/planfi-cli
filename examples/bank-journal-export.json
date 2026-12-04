@@ -1,0 +1,15 @@
+{
+  "destination": "checking",
+  "opening": {
+    "date": "2026-11-01",
+    "amount": {
+      "currency": "USD",
+      "amount": "1000.00"
+    }
+  },
+  "through": "2026-11-30",
+  "bankClose": {
+    "currency": "USD",
+    "amount": "923.86"
+  }
+}

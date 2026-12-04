@@ -1,0 +1,14 @@
+{
+  "bankId": "demo",
+  "accountId": "100",
+  "destination": "checking",
+  "csvMapping": {
+    "currency": "USD",
+    "dateFormat": "YYYY-MM-DD",
+    "dateColumn": "Date",
+    "payeeColumn": "Payee",
+    "amountColumn": "Amount",
+    "referenceColumn": "Ref"
+  },
+  "statement": "Date,Payee,Amount,Ref\n2026-01-10,Household transfer,-120.00,FX1\n"
+}

@@ -12,6 +12,44 @@ import tempfile
 from zipfile import ZipFile
 
 
+def check_security_report_examples(run, work):
+    examples = work / "examples"
+    holdings = examples / "security-contributions"
+    reports = examples / "security-report"
+    db = str(work / "security-report.sqlite")
+
+    def operation(database, name, request):
+        return json.loads(run("--db", database, "--json", "ops", name, str(request)))["result"]
+
+    operation(db, "save-investment-account", holdings / "opening.json")
+    operation(db, "save-investment-account", holdings / "closing.json")
+    performance = operation(db, "portfolio-performance", holdings / "request.json")
+    if [r["gain"]["amount"] for r in performance["securityAttribution"]["securities"]] != ["15.00", "-5.00"]:
+        raise ValueError("Packaged security contribution inputs differ from the expected marks")
+    html = run("--db", db, "ops", "security-report", "--html", str(reports / "report.json"))
+    if 'data-symbol="A"' not in html or 'data-symbol="B"' not in html or '<script>' not in html:
+        raise ValueError("Packaged report guide did not produce the interactive two-security file")
+    initial = operation(db, "security-report", reports / "losses.json")
+    operation(db, "save-investment-account", holdings / "correction.json")
+    corrected = operation(db, "security-report", reports / "losses.json")
+    for report, subtotal, symbols in [(initial, "-5.00", ["B"]), (corrected, "0.00", [])]:
+        if (report["filteredGain"]["value"]["amount"] != subtotal or
+                report["householdGain"]["value"]["amount"] != "10.00" or
+                [r["symbol"] for r in report["rows"]] != symbols):
+            raise ValueError("Packaged security report did not reproduce both filtered gain decisions")
+
+    timing = examples / "security-personal-return"
+    for name, expected in (("early", 0.10014382), ("midyear", 0.13487807), ("late", 0.19950150)):
+        personal_db = str(work / f"security-return-{name}.sqlite")
+        operation(personal_db, "save-investment-account", timing / "opening.json")
+        operation(personal_db, "post-brokerage-trade", timing / f"purchase-{name}.json")
+        operation(personal_db, "save-investment-account", timing / f"closing-{name}.json")
+        observed = operation(personal_db, "portfolio-performance", timing / "request.json")
+        row, = observed["securityAttribution"]["securities"]
+        if row["annualizedMoneyWeightedReturn"] != expected:
+            raise ValueError(f"Unexpected {name} personal return in the packaged inputs")
+
+
 def check_forecast_examples(run, home):
     catalog = json.loads(run("ops", "examples"))
     if json.loads(run("--json", "ops", "examples"))["result"] != catalog:
@@ -136,6 +174,7 @@ def main():
                 raise RuntimeError(f"{cmd} exited {result.returncode}: {result.stdout.strip()} {result.stderr.strip()}")
             return result.stdout
 
+        check_security_report_examples(run, work)
         account = (work / "examples/investment-account.json").read_text()
         if json.loads(run("invest", "accounts", "example")) != json.loads(account):
             raise ValueError("Account sample differs from the packaged file")

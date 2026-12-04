@@ -12,6 +12,10 @@ planfi invest
 
 Enter your age, retirement horizon, balances and contributions. Enter an annual investment return after inflation. For example, type `5` for a 5% real return or `-20` for a 20% loss. Plan files express those percentages as `0.05` and `-0.20`. The starter projection reports balances and spending in today’s dollars. PlanFi prints projected net worth today, at retirement and at five-year intervals. Invest saves the scenario in the selected household store. Run the binary again to reopen it, or use `planfi invest start -plan second` to create another scenario. You can use Invest without entering any Budget data.
 
+## Household reporting currency
+
+Value cash, recorded liabilities and investments at closing rates, and compare native category budgets with spending converted on the posting date. [Household currency guide](household-currency.md)
+
 ## Find a calculator by input
 
 Run `planfi invest calculators -search pension` to find calculators with “pension” in the name or an input path. Each match includes the input paths and an `exampleCommand` you can paste into a shell. For example, the `guaranteed-income` result includes `pensionMonthly`. Run `planfi invest fields guaranteed-income` to inspect its inputs. Run `planfi invest calculators` for the alphabetical list of names.
@@ -539,12 +543,29 @@ planfi --db household.sqlite invest accounts list --as-of 2026-01-31
 planfi --db household.sqlite invest accounts history euro-reserve
 ```
 
-Use the account's `asOf` for its statement date. Beside `account`, enter `nativeStatement.currency`, the original decimal-string `amount`, and an optional `quote`. Specify the native currency as `baseCurrency`, USD as `quoteCurrency`, a positive decimal `rate` in USD per native unit, its `date` on or before the statement close, and its `source`. An older quote keeps its original date visible. The caller selects any maximum quote age. Start with `account.balance: {"status":"unknown"}` so PlanFi computes the USD amount. If you also supply a known USD balance it must equal the translation. Optional holdings use USD and are already included in the account total.
+Use the account's `asOf` for its statement date. Beside `account`, enter `nativeStatement.currency`, the original decimal-string `amount`, and an optional `quote`. Enter the two currencies in the order printed by the custodian. The positive decimal `rate` is the number of `quoteCurrency` units per one `baseCurrency` unit. The pair must contain both USD and the native currency. Include its `date` on or before the statement close and its `source`. An older quote keeps its original date visible. The caller selects any maximum quote age. Start with `account.balance: {"status":"unknown"}` so PlanFi computes the USD amount. If you also supply a known USD balance it must equal the translation. Optional holdings use USD and are already included in the account total.
 
 A nonzero native quantity without a quote has an unknown USD balance. The inventory returns the sum of known accounts in `knownBalanceTotal` and counts unpriced and other unknown accounts in `unknownBalanceCount`. A native zero has a known USD value of zero even without a quote. PlanFi retains the original quantity string, the rate string, and the supplied source and dates. It converts with exact decimal arithmetic and rounds once to the nearest USD cent, rounding a half cent up.
 
 Use `invest accounts export ID` to edit a statement. For a later observation, update the account date, quote date, rate and source, then save the exported request with its revision. An as-of inventory selects the newest retained dated observation through that day for each account. It shows the date actually used and applies any filters to the historical owner, account kind and institution. Undated accounts and accounts first observed later have no dated evidence in that view. A correction entered later for the same statement date wins for that date; history retains each original revision. The USD difference between statements can appear as a valuation gain or loss in performance. This workflow records market values. Use explicit transactions and applicable tax records for exchanges and dispositions.
 
+
+### When the custodian quotes euros per U.S. dollar
+
+A January quote of 0.80 EUR per USD values EUR 100.00 at $125.00. Enter USD as the base and EUR as the quote currency. PlanFi divides the euro amount by 0.80 and retains the source rate. At 0.90 the same statement units are worth $111.11. With $10 in the domestic account, the $130 reserve target is met in January ($135.00) and missed in February ($121.11).
+
+For an existing household with these observations, run `planfi --json invest accounts list --as-of 2026-01-31`. To reproduce the example from the source checkout, use a fresh database.
+
+```sh
+scratch=$(mktemp -d)
+planfi --db "$scratch/plan.sqlite" invest accounts save examples/fx-reserve-usd.json
+planfi --db "$scratch/plan.sqlite" invest accounts save examples/fx-reserve-jan.json
+planfi --db "$scratch/plan.sqlite" invest accounts save examples/fx-reserve-feb.json
+planfi --db "$scratch/plan.sqlite" --json invest accounts list --as-of 2026-01-31
+planfi --db "$scratch/plan.sqlite" --json invest accounts list --as-of 2026-02-28
+```
+
+Inspect `result.knownBalanceTotal` and each account’s saved quote. Both closes report USD and round once to the nearest cent, rounding half a cent up.
 
 ## How much of my balance growth came from investing?
 
@@ -571,6 +592,8 @@ The reporting interval begins after the opening statement close and includes the
 | $0 | $1,200 | +$200 | +20% | +20% |
 
 Personal return solves for the annual rate that grows each dated deposit and the opening capital to the closing value plus withdrawals, using actual calendar days divided by 365. The $9,000 was invested for 183 days. Each report describes the selected accounts, with their internal transfers canceling. This measure needs both endpoint valuations and the external cash movements. It can still be available when an intermediate statement required for time-weighted reporting is missing. Use `examples/personal-return-deposit.json` and `examples/personal-return-control.json` with the same saved-account commands above.
+
+See [security contributions](security-contributions.md) to identify the holdings that produced a portfolio's gain.
 
 In Go, read `InvestmentPerformance.AnnualizedMoneyWeightedReturn` as an optional decimal rate. The matching JSON field is `annualizedMoneyWeightedReturn`. `moneyWeightedUnavailable` explains absent capital, no solution, multiple solutions, or a series whose unique rate cannot be certified numerically. A complete unrecovered loss returns −100%. Results round to eight decimal places where representable, retaining the distinction from a complete loss. The solver declines near-tangent solutions and series requiring more than 64 levels of sign-change isolation. [Portfolio Performance money-weighted return methodology](https://help.portfolio-performance.info/en/concepts/performance/money-weighted/)
 

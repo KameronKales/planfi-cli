@@ -178,7 +178,13 @@ func (c Config) Run(ctx context.Context, args []string, in io.Reader, out io.Wri
 		case errors.Is(err, cli.ErrInput):
 			code = "input_required"
 		}
-		detail := map[string]string{"code": code, "message": err.Error()}
+		detail := map[string]any{"code": code, "message": err.Error()}
+		var syntax *requestSyntaxError
+		if errors.As(err, &syntax) {
+			detail["source"] = syntax.source
+			detail["line"] = syntax.line
+			detail["column"] = syntax.column
+		}
 		var inputError *validation.Error
 		if errors.As(err, &inputError) && inputError.Path != "" {
 			detail["path"] = inputError.Path
@@ -253,7 +259,7 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 		}
 		return invest.Review(ctx, rest, out, strings.TrimSpace(releaseVersion))
 	case "data":
-		return invest.DataMode(ctx, rest, in, out, o.config.resolveQuotes, o.mode)
+		return invest.DataWithExchangeRates(ctx, rest, in, out, o.config.resolveQuotes, o.mode, exchangeRates)
 	case "invest":
 		return invest.RunWithAccountInventory(ctx, rest, in, out, o.mode, investmentAccounts)
 	case "budget":
@@ -278,6 +284,10 @@ func helpTopic(ctx context.Context, o options, args []string, in io.Reader, out 
 	case "guide":
 		return docs.Show(args[1:], out)
 	case "data":
+		if len(args) == 2 && args[1] == "exchange-rates" {
+			_, err := io.WriteString(out, exchangeRateHelp)
+			return err
+		}
 		if len(args) == 1 {
 			return dispatch(ctx, o, []string{"data", "help"}, in, out)
 		}

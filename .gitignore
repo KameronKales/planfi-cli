@@ -18,6 +18,7 @@
 !/examples/care-and-debt.json
 !/examples/brokerage-trades.json
 !/examples/benchmarks/gnucash/brokerage-observed.json
+!/examples/household-fx-*.json
 !/examples/benchmarks/retiregolden/earnings-observed.json
 !/examples/benchmarks/retiregolden/fra-adjustment-observed.json
 !/examples/benchmarks/retiregolden/grace-year-observed.json
@@ -118,6 +119,7 @@ __pycache__/
 !/examples/prioritized-envelope-targets.json
 !/examples/benchmarks/actual/envelope-priorities-observed.json
 !/examples/native-currency-statement.json
+!/examples/fx-reserve-*.json
 !/examples/benchmarks/gnucash/native-currency-observed.json
 !/examples/survivor-payoffs.json
 !/examples/mortgage-insurance.json
@@ -125,3 +127,15 @@ __pycache__/
 !/examples/spending-return-paths.json
 !/examples/benchmarks/owl/explicit-paths-observed.json
 !examples/benchmarks/numpyfinancial/529-growth-observed.json
+!examples/retirement-sampling-months.json
+!examples/retirement-sampling-blocks.json
+
+!/examples/bank-csv-checked.json
+!/examples/bank-csv-mismatch.json
+!/examples/bank-journal-statement.json
+!/examples/bank-journal-export.json
+!examples/security-contributions/*.json
+!examples/security-report/*.json
+!examples/security-personal-return/*.json
+
+!examples/security-currency/*.json

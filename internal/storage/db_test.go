@@ -55,7 +55,7 @@ func TestUpgradeLegacyThenVersionOne(t *testing.T) {
 		t.Fatal(revision, seq, who, since, rows, err)
 	}
 	// Simulate a database created by the first migration, then reopen it.
-	if _, err = db.Exec("DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
+	if _, err = db.Exec("DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -104,7 +104,7 @@ func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('default','Saved',4,'opening');
  INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('default','years','10');
- DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
+ DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,5 +221,36 @@ func TestPortfolioValuationUpgradeRetainsLatestV7Revision(t *testing.T) {
 	var raw string
 	if e = db.QueryRow(`SELECT revision,account_json FROM investment_valuation WHERE account_id='birch' AND revision_key='00000000000000000003'`).Scan(&revision, &raw); e != nil || revision != 3 || raw != `{"id":"birch"}` {
 		t.Fatal(revision, raw, e)
+	}
+}
+
+func TestCurrencyUpgradeKeepsV8InvestmentAndBudget(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "old.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations[:8] {
+		if _, err = db.Exec(migration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = db.Exec(fmt.Sprintf("PRAGMA application_id=%d; PRAGMA user_version=8;", applicationID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO investment_account VALUES('kept',1,'{"source":"old"}'); INSERT INTO investment_valuation VALUES('kept','00000000000000000001',1,'{"source":"old"}'); INSERT INTO plan VALUES('@balance','kept-revision','{"as_of":"2026-01-01","cash_cents":12500}');`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	db, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var source, revision string
+	var count int
+	if err = db.QueryRow(`SELECT account_json,(SELECT revision FROM plan WHERE id='@balance'),(SELECT count(*) FROM household_currency_record) FROM investment_valuation WHERE account_id='kept'`).Scan(&source, &revision, &count); err != nil || source != `{"source":"old"}` || revision != "kept-revision" || count != 0 {
+		t.Fatal(source, revision, count, err)
 	}
 }

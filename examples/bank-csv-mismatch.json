@@ -1,0 +1,21 @@
+{
+  "bankId": "110",
+  "accountId": "0001",
+  "destination": "checking",
+  "csvMapping": {
+    "currency": "USD",
+    "dateFormat": "YYYY-MM-DD",
+    "dateColumn": "Date",
+    "payeeColumn": "Merchant",
+    "referenceColumn": "Reference",
+    "amountColumn": "Amount",
+    "runningBalance": {
+      "column": "Balance",
+      "opening": {
+        "currency": "USD",
+        "amount": "100.00"
+      }
+    }
+  },
+  "statement": "Date,Merchant,Amount,Reference,Balance\n2026-01-05,Coffee,-5.05,C-1,94.95\n2026-01-06,Toll,-3.01,T-1,91.95\n2026-01-07,Refund,1.01,R-1,92.95\n"
+}

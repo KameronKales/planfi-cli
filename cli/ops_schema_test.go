@@ -70,6 +70,16 @@ func TestOperationContracts(t *testing.T) {
 	}
 	type object = map[string]any
 	example := decode(mustCommand(t, cfg, db, "", "ops", "example")).(object)
+	run("set-reporting-currency", object{"currency": "GBP"})
+	run("save-exchange-rates", object{"rates": []any{object{"baseCurrency": "EUR", "quoteCurrency": "GBP", "rate": "0.80", "date": "2026-01-10", "source": "contract"}}})
+	run("save-currency-budget-records", object{"accounts": []any{object{"id": "euro-cash", "date": "2026-01-01", "opening": object{"currency": "EUR", "amount": "100.00"}}}})
+	fxReport := run("household-currency-report", object{"asOf": "2026-01-31"}).(object)
+	for _, invalid := range []object{{"status": "known"}, {"status": "unknown"}, {"status": "estimate"}, {"status": "unknown", "reason": "missing-rate", "value": object{"currency": "GBP", "amount": "1.00"}}} {
+		fxReport["netWorth"] = invalid
+		if err := contracts["household-currency-report"].result.Validate(fxReport); err == nil {
+			t.Fatalf("accepted impossible currency result: %+v", invalid)
+		}
+	}
 	plan := example["plan"]
 	run("forecast", plan)
 	run("forecast", example)
@@ -103,6 +113,7 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	run("compare-plans", decode(historyFixture))
+	run("bank-register-changes", object{"destination": "checking"})
 	empty := object{}
 	run("budget-records", empty)
 	emptyMonth := run("budget-month", object{"month": "2024-02"}).(object)
@@ -122,6 +133,7 @@ func TestOperationContracts(t *testing.T) {
 	for _, frequency := range []string{"weekly", "quarterly", "annual"} {
 		run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{object{"id": "bill", "name": "Bill", "amount": usd, "kind": "expense", "frequency": frequency, "startDate": "2024-02-29", "nextWeekday": true}}})
 	}
+	run("simulate-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "180.00"}, "withdrawals": []any{object{"currency": "USD", "amount": "90.00"}}, "pathCount": 1, "seed": 0})
 	run("assess-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "9.99"}, "withdrawals": []any{object{"currency": "USD", "amount": "10.00"}}, "paths": []any{object{"id": "flat", "equityReturns": []any{0}}}})
 	goal := decode(mustCommand(t, cfg, db, "", "invest", "example", "investment-target")).(object)
 	run("investment-target", goal)
@@ -191,7 +203,8 @@ func TestOperationContracts(t *testing.T) {
 	run("loan-register", object{"loanId": "term-loan", "date": "2024-01-31"})
 	run("bank-transfers", object{})
 	reconcile := object{"destination": "checking", "date": "2024-01-31", "opening": object{"date": "2024-01-01", "amount": object{"currency": "USD", "amount": "1000.00"}}}
-	run("preview-bank-reconciliation", reconcile)
+	balance := run("preview-bank-reconciliation", reconcile).(object)["calculated"].(object)["value"]
+	run("export-bank-journal", object{"destination": "checking", "opening": reconcile["opening"], "through": "2024-01-31", "bankClose": balance})
 	run("finish-bank-reconciliation", reconcile)
 	run("bank-reconciliations", object{"destination": "checking"})
 	run("bank-correction-history", object{"destination": "checking", "fitId": "JUN-02"})
@@ -278,6 +291,14 @@ func TestOperationContracts(t *testing.T) {
 	run("investment-valuations", object{"account": "synthetic-joint"})
 	run("save-investment-flow", object{"id": "actual-in", "date": "2026-02-01", "toAccount": "synthetic-joint", "amount": usd})
 	run("portfolio-performance", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28"})
+	run("currency-security-report", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28", "completeRecords": true, "currency": "GBP"})
+	run("security-report", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28", "completeRecords": true})
+	attribution := object{"accountIds": []any{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28", "securityAttribution": "complete-records"}
+	run("portfolio-performance", attribution)
+	attribution["securityAttribution"] = "estimate"
+	if err := contracts["portfolio-performance"].request.Validate(attribution); err == nil {
+		t.Fatal("schema accepted an unsupported security attribution mode")
+	}
 	run("portfolio-performance", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28",
 		"benchmark": object{"name": "Index", "source": "Household data", "currency": "USD", "basis": "total_return", "observations": []any{object{"date": "2026-01-31", "level": 100.0}, object{"date": "2026-02-28", "level": 103.32}}}})
 

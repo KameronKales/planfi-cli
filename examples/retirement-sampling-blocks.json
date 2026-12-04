@@ -1,0 +1,31 @@
+{
+  "startingBalance": {
+    "currency": "USD",
+    "amount": "200.00"
+  },
+  "withdrawals": [
+    {
+      "currency": "USD",
+      "amount": "90.00"
+    },
+    {
+      "currency": "USD",
+      "amount": "90.00"
+    }
+  ],
+  "seed": 47,
+  "pathCount": 4,
+  "history": {
+    "source": "Synthetic paired months",
+    "firstMonth": "2000-01",
+    "equityReturns": [
+      -0.2,
+      0.25
+    ],
+    "bondReturns": [
+      0.2,
+      -0.25
+    ]
+  },
+  "blockMonths": 2
+}

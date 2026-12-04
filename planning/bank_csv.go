@@ -16,6 +16,7 @@ import (
 // BankCSVMapping identifies columns of a comma-delimited USD bank or credit-card
 // export. References must be stable across overlapping CSV and OFX statements.
 type BankCSVMapping struct {
+	RunningBalance *BankCSVRunningBalance `json:"runningBalance,omitempty"`
 	// AccountType is "credit-card" for an issuer export. "deposit" and an omitted value select checking or savings.
 	AccountType     string `json:"accountType,omitempty"`
 	Currency        string `json:"currency"`
@@ -27,6 +28,19 @@ type BankCSVMapping struct {
 	AmountColumn    string `json:"amountColumn,omitempty"`
 	DebitColumn     string `json:"debitColumn,omitempty"`
 	CreditColumn    string `json:"creditColumn,omitempty"`
+}
+
+// BankCSVRunningBalance checks each observed deposit-account balance after posting.
+type BankCSVRunningBalance struct {
+	Column  string `json:"column"`
+	Opening *USD   `json:"opening"`
+	// Order defaults to oldest_first. Use newest_first when the bank reverses its posting order.
+	Order string `json:"order,omitempty"`
+}
+
+func (b *BankCSVRunningBalance) UnmarshalJSON(raw []byte) error {
+	type wire BankCSVRunningBalance
+	return contractjson.Object(raw, (*wire)(b))
 }
 
 func (m *BankCSVMapping) UnmarshalJSON(data []byte) error {
@@ -77,8 +91,8 @@ func (q BankStatementRequest) parse() (depositStatement, error) {
 }
 
 type csvColumns struct {
-	date, payee, reference, signed, debit, credit int
-	dateLayout                                    string
+	date, payee, reference, signed, debit, credit, balance int
+	dateLayout                                             string
 }
 
 // Resolve every mapped header once. Duplicate header names and reusing a single
@@ -122,6 +136,15 @@ func (m BankCSVMapping) resolve(header []string) (csvColumns, error) {
 		fields = append(fields, field{m.DebitColumn, &c.debit}, field{m.CreditColumn, &c.credit})
 	default:
 		return c, errors.New("csvMapping needs one signed amountColumn or both debitColumn and creditColumn")
+	}
+	if b := m.RunningBalance; b != nil {
+		if m.AccountType == "credit-card" || b.Column == "" || b.Opening == nil {
+			return c, errors.New("csvMapping.runningBalance requires a deposit account, a balance column and the opening USD balance before the earliest row")
+		}
+		if b.Order != "" && b.Order != "oldest_first" && b.Order != "newest_first" {
+			return c, errors.New("csvMapping.runningBalance.order must be oldest_first or newest_first")
+		}
+		fields = append(fields, field{b.Column, &c.balance})
 	}
 	for _, f := range fields {
 		i, ok := byName[f.name]
@@ -204,6 +227,7 @@ func parseBankCSV(q BankStatementRequest) (depositStatement, error) {
 	if err != nil {
 		return out, err
 	}
+	var observed []USD
 	seen := map[string]int{}
 	for {
 		record, err := reader.Read()
@@ -237,6 +261,13 @@ func parseBankCSV(q BankStatementRequest) (depositStatement, error) {
 		if err != nil {
 			return out, fmt.Errorf("CSV line %d: %w", line, err)
 		}
+		if q.CSVMapping.RunningBalance != nil {
+			balance, err := ParseUSD(strings.TrimPrefix(strings.TrimSpace(record[columns.balance]), "+"))
+			if err != nil || strings.HasPrefix(strings.TrimSpace(record[columns.balance]), "+-") {
+				return out, fmt.Errorf("CSV line %d: invalid running USD balance %q", line, record[columns.balance])
+			}
+			observed = append(observed, balance)
+		}
 		kind := "CREDIT"
 		if amount.cents < 0 {
 			kind = "DEBIT"
@@ -246,5 +277,33 @@ func parseBankCSV(q BankStatementRequest) (depositStatement, error) {
 	if len(out.rows) == 0 {
 		return out, errors.New("CSV requires at least one posted transaction")
 	}
+	if b := q.CSVMapping.RunningBalance; b != nil {
+		return out, b.check(out.rows, observed)
+	}
 	return out, nil
+}
+
+func (b BankCSVRunningBalance) check(rows []bankTransaction, observed []USD) error {
+	total := *b.Opening
+	previous := ""
+	for n := range rows {
+		i := n
+		if b.Order == "newest_first" {
+			i = len(rows) - 1 - n
+		}
+		row := rows[i]
+		if row.date < previous {
+			return fmt.Errorf("CSV line %d: date %s conflicts with the mapped posting order", row.line, row.date)
+		}
+		previous = row.date
+		var err error
+		total, err = addMoney(total, row.amount)
+		if err != nil {
+			return fmt.Errorf("CSV line %d: running balance: %w", row.line, err)
+		}
+		if total != observed[i] {
+			return fmt.Errorf("CSV line %d: running balance mismatch: calculated %s USD, statement %s USD", row.line, total, observed[i])
+		}
+	}
+	return nil
 }

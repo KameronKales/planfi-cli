@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,10 +18,13 @@ type unreadableInput struct{ t *testing.T }
 func (r unreadableInput) Read([]byte) (int, error) { r.t.Fatal("unexpected stdin read"); return 0, nil }
 
 type envelope struct {
-	APIVersion int                                            `json:"apiVersion"`
-	OK         bool                                           `json:"ok"`
-	Result     json.RawMessage                                `json:"result"`
-	Error      *struct{ Code, Message, Path, Pointer string } `json:"error"`
+	APIVersion int             `json:"apiVersion"`
+	OK         bool            `json:"ok"`
+	Result     json.RawMessage `json:"result"`
+	Error      *struct {
+		Code, Message, Path, Pointer, Source string
+		Line, Column                         int
+	} `json:"error"`
 }
 
 func TestPromptFreeCommandsDoNotReadOrCreateHousehold(t *testing.T) {
@@ -240,5 +244,73 @@ func TestPublicTypoRecovery(t *testing.T) {
 	result := operationResult(t, c, sample, "invest", "calculate", "tax-lots", "-")
 	if field[float64](t, result, "afterTaxProceeds") != 7000 {
 		t.Fatal(string(result))
+	}
+}
+
+func TestForecastSyntaxLocation(t *testing.T) {
+	c := isolatedCLI(t)
+	for _, tc := range []struct {
+		name, op, body, token string
+		line, column          int
+		fromFile              bool
+	}{
+		{"bare-file", "forecast", "{\n  \"stocks\": x}", "invalid character", 2, 13, true},
+		{"wrapped-stdin", "validate-forecast", "{\r\n  \"plan\": {\r\n    \"age\": x}}", "invalid character", 3, 12, false},
+		{"trailing-second-value", "forecast-summary", "{}\n  {}", "after top-level value", 2, 3, true},
+		{"end-after-newline", "forecast", "{\"plan\":\n", "unexpected end", 2, 1, false},
+		{"end-after-digit", "validate-forecast", "{\"months\":12", "unexpected end", 1, 13, true},
+		{"unicode", "forecast-summary", "{\"é🚀\": x}", "invalid character", 1, 8, false},
+		{"bad-final-byte", "forecast", "{\"a\":x", "invalid character", 1, 6, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			arg, source, body := "-", "stdin", tc.body
+			if tc.fromFile {
+				arg = c.write("mistake.json", tc.body)
+				source, body = arg, ""
+			}
+			out, err := c.call(body, "--json", "ops", tc.op, arg)
+			var e envelope
+			if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.APIVersion != 1 || e.Error == nil ||
+				e.Error.Code != "invalid_input" || e.Error.Source != source || e.Error.Line != tc.line ||
+				e.Error.Column != tc.column || e.Error.Pointer != "" || !strings.Contains(e.Error.Message, tc.token) {
+				t.Fatal(out)
+			}
+			_, human := c.call(body, "ops", tc.op, arg)
+			if human == nil || !strings.Contains(human.Error(), fmt.Sprintf("%s:%d:%d:", source, tc.line, tc.column)) {
+				t.Fatalf("human error = %v", human)
+			}
+		})
+	}
+
+	original := c.must("", "ops", "example")
+	for _, bad := range []struct{ body, pointer string }{
+		{body: "[]"}, {body: "null"}, {body: "true"},
+		{strings.Replace(original, `"25000.00"`, `"25.000"`, 1), "/plan/stocks/initialValue/amount"},
+	} {
+		out, err := c.call(bad.body, "--json", "ops", "forecast", "-")
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.Error == nil ||
+			e.Error.Source != "" || e.Error.Line != 0 || e.Error.Column != 0 || e.Error.Pointer != bad.pointer ||
+			e.Error.Code != "invalid_input" {
+			t.Fatal(out)
+		}
+	}
+	for _, ctl := range []struct {
+		body, ending string
+		rows         int
+	}{
+		{original, "36187.26", 13},
+		{strings.Replace(original, `"months":12`, `"months":1`, 1), "30506.00", 2},
+	} {
+		var e envelope
+		out := c.must(ctl.body, "--json", "ops", "forecast")
+		var rows []struct{ NetWorth struct{ Amount string } }
+		if json.Unmarshal([]byte(out), &e) != nil || !e.OK || json.Unmarshal(e.Result, &rows) != nil ||
+			len(rows) != ctl.rows || rows[0].NetWorth.Amount != "30000.00" || rows[len(rows)-1].NetWorth.Amount != ctl.ending {
+			t.Fatal(out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(c.dir, "household.sqlite")); !os.IsNotExist(err) {
+		t.Fatal("forecast diagnostic wrote a household", err)
 	}
 }

@@ -1,0 +1,41 @@
+{
+  "bankId": "110",
+  "accountId": "0001",
+  "destination": "checking",
+  "csvMapping": {
+    "currency": "USD",
+    "dateFormat": "YYYY-MM-DD",
+    "dateColumn": "Date",
+    "payeeColumn": "Merchant",
+    "referenceColumn": "Reference",
+    "amountColumn": "Amount"
+  },
+  "statement": "Date,Merchant,Amount,Reference\n2026-11-04,Town Market,-81.27,MKT-1\n2026-11-12,Town Market refund,5.13,MKT-2\n",
+  "allocations": {
+    "MKT-1": [
+      {
+        "category": "groceries",
+        "amount": {
+          "currency": "USD",
+          "amount": "55.44"
+        }
+      },
+      {
+        "category": "household",
+        "amount": {
+          "currency": "USD",
+          "amount": "25.83"
+        }
+      }
+    ],
+    "MKT-2": [
+      {
+        "category": "groceries",
+        "amount": {
+          "currency": "USD",
+          "amount": "5.13"
+        }
+      }
+    ]
+  }
+}

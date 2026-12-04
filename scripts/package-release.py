@@ -90,6 +90,9 @@ def binary(task):
         "-o", str(target / executable), ENTRY], source, env)
     members = [(executable, (target / executable).read_bytes(), 0o755),
                ("RUNTIME-NOTICES.txt", license_notices(source, ENTRY, env), 0o644)]
+    for directory in ("security-contributions", "security-personal-return", "security-report"):
+        for path in sorted((source / "examples" / directory).glob("*.json")):
+            members.append((path.relative_to(source).as_posix(), path.read_bytes(), 0o644))
     # The staging tree only contains files approved by release-files.txt.
     documents = sorted((source / "docs").rglob("*.md")) + sorted((source / "docs/assets").iterdir())
     example_root = source / "examples"
@@ -101,6 +104,7 @@ def binary(task):
     verification = sorted((source / "scripts/verification").glob("*.py"))
     references = ["LICENSE", "README.md", "CONTRIBUTING.md", "THIRD-PARTY-NOTICES", "go.mod",
                   "internal/specialist/tax-rules-2026.json", "testdata/tax-conformance.json",
+                  "examples/ecb-household-rates.xml",
                   "scripts/check-withdrawal-order-reference.py"]
     for path in [*(source / name for name in references), *documents, *examples, *verification]:
         members.append((path.relative_to(source).as_posix(), path.read_bytes(), 0o644))

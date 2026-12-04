@@ -38,6 +38,11 @@ func operation[I, O any](name, description, access string) operationDefinition {
 // The catalog contains the JSON document operations. Catalog (also list), schema, example
 // and examples take command-line arguments and never consume an input document.
 var operationDefinitions = []operationDefinition{
+	operation[planning.ReportingCurrency, planning.ReportingCurrency]("set-reporting-currency", "Set the currency in which the household sees its budget and net worth.", "write"),
+	operation[planning.SaveExchangeRatesRequest, planning.SaveExchangeRatesResult]("save-exchange-rates", "Store dated exchange-rate observations in either direction.", "write"),
+	operation[planning.SaveCurrencyBudgetRecordsRequest, planning.SaveCurrencyBudgetRecordsResult]("save-currency-budget-records", "Record native account openings, spending, transfers and monthly targets.", "write"),
+	operation[planning.HouseholdCurrencyReportRequest, planning.HouseholdCurrencyReport]("household-currency-report", "Show household net worth at closing rates and spending at posting-date rates.", "read"),
+	operation[planning.BankRegisterChangesRequest, planning.BankRegisterChangesResult]("bank-register-changes", "Read a bank register snapshot or changed postings and removed IDs since an account cursor.", "read"),
 	operation[scenarioRevisionRequest, planning.ScenarioInfo]("archive-scenario", "Archive a saved scenario at its observed revision.", "write"),
 	operation[planning.CashCalendarPeriod, planning.CashCalendar]("budget-calendar", "Read daily cash, dated postings and reserve breaches from one saved household.", "read"),
 	operation[monthRequest, planning.BudgetMonth]("budget-month", "Read scheduled calendar flows, covered balances and reconciliation.", "read"),
@@ -51,6 +56,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.Plan, planning.ForecastSummary]("forecast-summary", "Summarize funding and liquidity for a supplied plan.", "none"),
 	operation[forkScenarioRequest, planning.ScenarioInfo]("fork-scenario", "Create an independent alternative from a saved revision.", "write"),
 	operation[scenarioIDRequest, planning.ScenarioRecord]("get-scenario", "Read a saved plan, revision and selected cash source.", "read"),
+	operation[planning.BankJournalRequest, planning.BankJournal]("export-bank-journal", "Write a checked single-account deposit journal; use --text for hledger output.", "read"),
 	operation[planning.BankReconciliationRequest, planning.BankReconciliation]("preview-bank-reconciliation", "Compare one owned account with its dated statement.", "read"),
 	operation[planning.BankReconciliationRequest, planning.BankReconciliation]("finish-bank-reconciliation", "Confirm a zero-difference account statement and preserve the selected postings.", "write"),
 	operation[planning.BankCorrectionHistoryRequest, []planning.BankCorrectionEvidence]("bank-correction-history", "Read the confirmed correction chain for a bank posting.", "read"),
@@ -85,11 +91,14 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.BrokerageLotTransferRequest, planning.BrokerageLotTransferResult]("transfer-brokerage-lot", "Move a specific tracked equity lot in kind between the same owners’ taxable brokerages, preserving acquisition date and basis.", "write"),
 	operation[planning.PostBrokerageTradeRequest, planning.InvestmentAccountDetail]("post-brokerage-trade", "Post a settled US equity purchase or specific-lot sale. A new sale receipt includes the acquisition date and holding term.", "write"),
 	operation[planning.InvestmentFlow, planning.InvestmentFlow]("save-investment-flow", "Record one actual deposit, withdrawal or owned-account transfer by stable ID.", "write"),
-	operation[planning.PortfolioPerformanceRequest, planning.PortfolioPerformanceResult]("portfolio-performance", "Measure household returns and compare cumulative performance with an optional dated USD benchmark.", "read"),
+	operation[planning.CurrencySecurityReportRequest, planning.CurrencySecurityReportResult]("currency-security-report", "Measure each security's performance using dated FX in the household reporting currency. Use --html for a private interactive file.", "read"),
+	operation[planning.SecurityReportRequest, planning.SecurityReportResult]("security-report", "Filter and sort observed security performance. Use --html to write a private offline report.", "read"),
+	operation[planning.PortfolioPerformanceRequest, planning.PortfolioPerformanceResult]("portfolio-performance", "Measure household returns with optional dated benchmark and per-security contribution reports.", "read"),
 	operation[planning.InventoryForecastRequest, planning.InventoryForecastResult]("forecast-with-accounts", "Preview selected statements. Set brokerageAllocation.cashAnnualReturn to model settled cash separately. Copy sourceVersion to expectedSourceVersion to accept the reviewed sources.", "read"),
 	operation[investmentAccountLookup, planning.InvestmentAccountDetail]("get-investment-account", "Open one household account by stable ID or exact display name.", "read"),
 	operation[planning.InvestmentAccountFilter, planning.InvestmentInventory]("list-investment-accounts", "List matching account balances by institution, optionally as of a historical close.", "read"),
 	operation[planning.SaveInvestmentAccountRequest, planning.InvestmentAccountDetail]("save-investment-account", "Save a dated account, optional USD holdings and a sourced native-currency valuation.", "write"),
+	operation[planning.SeededSpendingRequest, planning.SeededSpendingResult]("simulate-spending-paths", "Sample repeatable paired monthly real returns and measure unpaid retirement spending.", "none"),
 	operation[planning.PathSeverityRequest, planning.PathSeverityResult]("assess-spending-paths", "Compare funding and unpaid spending across equally weighted real return paths.", "none"),
 	operation[planning.InvestmentTargetRequest, planning.InvestmentTargetResult]("investment-target", "Find the minimum monthly deposit for an investment goal.", "none"),
 	operation[listScenariosRequest, []planning.ScenarioInfo]("list-scenarios", "List active scenarios or include archived scenarios.", "read"),
@@ -219,6 +228,11 @@ func (w *wireSchema) describe(t reflect.Type) schema {
 		return planRef
 	case reflect.TypeFor[planning.ShareQuantity]():
 		return brokerageShareSchema()
+	case reflect.TypeFor[planning.CurrencyValue]():
+		return schema{"oneOf": []schema{
+			objectSchema(schema{"status": schema{"const": "known"}, "value": w.describe(reflect.TypeFor[planning.CurrencyAmount]()), "rates": w.describe(reflect.TypeFor[[]planning.StatementQuote]())}, "status", "value"),
+			objectSchema(schema{"status": schema{"const": "unknown"}, "reason": schema{"type": "string"}}, "status", "reason"),
+		}}
 	case reflect.TypeFor[planning.USD]():
 		return planwire.USDSchema()
 	case reflect.TypeFor[time.Time]():
@@ -261,6 +275,8 @@ func (w *wireSchema) describe(t reflect.Type) schema {
 		return schema{"type": "array", "items": w.describe(t.Elem())}
 	case reflect.String:
 		return schema{"type": "string"}
+	case reflect.Uint32:
+		return schema{"type": "integer", "minimum": 0, "maximum": 4294967295}
 	case reflect.Int, reflect.Int64:
 		return schema{"type": "integer"}
 	case reflect.Float64:
@@ -277,7 +293,25 @@ func brokerageShareSchema() schema {
 }
 
 func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schema {
+	if owner == reflect.TypeFor[planning.SecurityReportView]() {
+		options := map[string][]string{
+			"sortBy":    {"", "symbol", "opening", "closing", "gain", "personalReturn"},
+			"direction": {"", "ascending", "descending"}, "outcome": {"", "all", "gain", "loss", "flat"},
+			"closingValue": {"", "all", "positive", "zero"},
+		}
+		if values, ok := options[key]; ok {
+			return schema{"type": "string", "enum": values}
+		}
+	}
+	if owner == reflect.TypeFor[planning.CurrencySecurityReportRequest]() && key == "currency" {
+		return schema{"type": "string", "description": "Optional reporting currency. Omit to use the stored household setting, initially USD."}
+	}
+	if (owner == reflect.TypeFor[planning.SecurityReportRequest]() || owner == reflect.TypeFor[planning.CurrencySecurityReportRequest]()) && key == "completeRecords" {
+		return schema{"type": "boolean", "const": true, "description": "Confirm fully identified endpoint securities and complete intervening activity."}
+	}
 	switch {
+	case owner == reflect.TypeFor[planning.PortfolioPerformanceRequest]() && key == "securityAttribution":
+		return schema{"type": "string", "enum": []string{"", "complete-records"}, "description": "Use complete-records when both statements identify every security and all intervening activity is recorded. Omit or pass an empty string for the aggregate report."}
 	case owner == reflect.TypeFor[planning.PortfolioBenchmark]() && key == "basis":
 		return schema{"type": "string", "enum": []string{"total_return", "price"}, "description": "Use total_return for a series incorporating reinvested income, or price for price-only context."}
 	case owner == reflect.TypeFor[planning.PortfolioBenchmark]() && key == "currency":
@@ -326,6 +360,12 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return brokerageShareSchema()
 	case (owner == reflect.TypeFor[planning.DatedCash]() || owner == reflect.TypeFor[planning.CashTransfer]() || owner == reflect.TypeFor[planning.BrokerageDividend]() || owner == reflect.TypeFor[planning.BrokerageInterest]()) && key == "date":
 		return schema{"type": "string", "format": "date"}
+	case owner == reflect.TypeFor[planning.SampledHistory]() && key == "months":
+		return schema{"type": "integer", "minimum": 1, "maximum": 12000}
+	case owner == reflect.TypeFor[planning.SeededSpendingRequest]() && key == "pathCount":
+		return schema{"type": "integer", "minimum": 1, "maximum": 10000}
+	case owner == reflect.TypeFor[planning.SeededSpendingRequest]() && key == "blockMonths":
+		return schema{"type": "integer", "minimum": 1, "maximum": 12000}
 	case key == "months" && t.Kind() == reflect.Int:
 		return monthsSchema
 	case key == "revision" && (owner == reflect.TypeFor[planning.BudgetCashRequest]() || owner == reflect.TypeFor[planning.SaveReimbursementClaimRequest]()):

@@ -40,6 +40,26 @@ func TestNativeStatementPrecision(t *testing.T) {
 	}
 }
 
+func TestInverseStatementPrecision(t *testing.T) {
+	for _, tc := range []struct{ amount, rate, want string }{
+		{"100.00", "0.80", "125.00"},
+		{"100.00", "0.90", "111.11"},
+		{"1.01", "2.000000000001", "0.50"},
+		{"1.01", "2", "0.51"},
+		{"1.01", "1.999999999999", "0.51"},
+		{"0.00", "0.000000000001", "0.00"},
+	} {
+		stmt := planning.NativeStatementBalance{Currency: "EUR", Amount: tc.amount, Quote: &planning.StatementQuote{
+			BaseCurrency: "USD", QuoteCurrency: "EUR", Rate: tc.rate, Date: "2026-01-30", Source: "Statement",
+		}}
+		value, err := stmt.ValueUSD("2026-01-31")
+		got, known := value.Value()
+		if err != nil || !known || got.String() != tc.want || stmt.Quote.Rate != tc.rate {
+			t.Fatalf("%s EUR at %s EUR/USD: got %v, known %t, err %v; want %s", tc.amount, tc.rate, got, known, err, tc.want)
+		}
+	}
+}
+
 func TestNativeStatementRequiresExplicitEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name, path string
@@ -52,9 +72,18 @@ func TestNativeStatementRequiresExplicitEvidence(t *testing.T) {
 		{"yen-minor-units", "/amount", func(n *planning.NativeStatementBalance) { n.Currency = "JPY"; n.Amount = "1.0" }},
 		{"negative", "/amount", func(n *planning.NativeStatementBalance) { n.Amount = "-1" }},
 		{"overflow", "/amount", func(n *planning.NativeStatementBalance) { n.Amount = "92233720368547758.08"; n.Quote.Rate = "1" }},
+		{"inverse-overflow", "/amount", func(n *planning.NativeStatementBalance) {
+			n.Amount = "1000000000.00"
+			n.Quote.BaseCurrency, n.Quote.QuoteCurrency, n.Quote.Rate = "USD", "EUR", "0.000000000001"
+		}},
+		{"inverse-zero", "/quote/rate", func(n *planning.NativeStatementBalance) {
+			n.Quote.BaseCurrency, n.Quote.QuoteCurrency, n.Quote.Rate = "USD", "EUR", "0"
+		}},
 		{"future", "/quote/date", func(n *planning.NativeStatementBalance) { n.Quote.Date = "2026-02-01" }},
 		{"invalid-date", "/quote/date", func(n *planning.NativeStatementBalance) { n.Quote.Date = "2026-01-32" }},
-		{"direction", "/quote/baseCurrency", func(n *planning.NativeStatementBalance) { n.Quote.BaseCurrency, n.Quote.QuoteCurrency = "USD", "EUR" }},
+		{"other-base", "/quote/baseCurrency", func(n *planning.NativeStatementBalance) { n.Quote.BaseCurrency = "GBP" }},
+		{"same-currency", "/quote/quoteCurrency", func(n *planning.NativeStatementBalance) { n.Quote.BaseCurrency = "USD" }},
+		{"unrelated-inverse", "/quote/quoteCurrency", func(n *planning.NativeStatementBalance) { n.Quote.BaseCurrency, n.Quote.QuoteCurrency = "USD", "GBP" }},
 		{"other-target", "/quote/quoteCurrency", func(n *planning.NativeStatementBalance) { n.Quote.QuoteCurrency = "GBP" }},
 		{"missing-source", "/quote/source", func(n *planning.NativeStatementBalance) { n.Quote.Source = "" }},
 		{"zero-rate", "/quote/rate", func(n *planning.NativeStatementBalance) { n.Amount = "0"; n.Quote.Rate = "0" }},

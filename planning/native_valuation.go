@@ -24,7 +24,7 @@ func (n *NativeStatementBalance) UnmarshalJSON(raw []byte) error {
 }
 
 // StatementQuote states how many quote-currency units buy one base-currency
-// unit on Date. Only direct native-to-USD rates are accepted.
+// unit on Date. The pair consists of the native statement currency and USD.
 type StatementQuote struct {
 	BaseCurrency  string `json:"baseCurrency"`
 	QuoteCurrency string `json:"quoteCurrency"`
@@ -81,11 +81,14 @@ func (n NativeStatementBalance) ValueUSD(asOf string) (Balance, error) {
 }
 
 func (q StatementQuote) usdPerUnit(currency, asOf string) (*big.Rat, error) {
-	if q.BaseCurrency != currency {
-		return nil, contractjson.At("baseCurrency", errors.New("base currency must be the original statement currency"))
+	counterCurrency := "USD"
+	if q.BaseCurrency == "USD" {
+		counterCurrency = currency
+	} else if q.BaseCurrency != currency {
+		return nil, contractjson.At("baseCurrency", errors.New("base currency must be USD or the original statement currency"))
 	}
-	if q.QuoteCurrency != "USD" {
-		return nil, contractjson.At("quoteCurrency", errors.New("supply a direct quote in USD per unit of the native currency"))
+	if q.QuoteCurrency != counterCurrency {
+		return nil, contractjson.At("quoteCurrency", fmt.Errorf("expected %s per unit of %s", counterCurrency, q.BaseCurrency))
 	}
 	if _, err := performanceDate(q.Date); err != nil || q.Date > asOf {
 		return nil, contractjson.At("date", errors.New("supply the observed rate date on or before the statement close"))
@@ -99,6 +102,9 @@ func (q StatementQuote) usdPerUnit(currency, asOf string) (*big.Rat, error) {
 	rate, _ := new(big.Rat).SetString(q.Rate)
 	if rate.Sign() == 0 {
 		return nil, contractjson.At("rate", errors.New("exchange rate must be positive"))
+	}
+	if q.BaseCurrency == "USD" {
+		rate.Inv(rate)
 	}
 	return rate, nil
 }

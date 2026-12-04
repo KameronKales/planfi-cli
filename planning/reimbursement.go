@@ -132,7 +132,7 @@ func (idx claimIndex) resolve(key ClaimPosting, credit bool) (budget.BankPosting
 		return budget.BankPosting{}, claimInvalid(fmt.Sprintf("identify one checking posting by its destination and original fitId (%s, %s)", key.Destination, key.FITID))
 	}
 	b := rows[0]
-	if b.Deleted || b.CreditCard || b.CardPayment || b.TransferID != "" || b.LoanPayment != nil || b.Cents == 0 || b.Cents == math.MinInt64 || (b.Cents > 0) != credit {
+	if b.Deleted || b.CreditCard || b.CardPayment || b.TransferID != "" || b.NativeTransferID != "" || b.LoanPayment != nil || b.Cents == 0 || b.Cents == math.MinInt64 || (b.Cents > 0) != credit {
 		return b, claimInvalid(fmt.Sprintf("review %s/%s: use an active ordinary checking purchase for the expense and positive bank credits for repayments", key.Destination, key.FITID))
 	}
 	return b, nil

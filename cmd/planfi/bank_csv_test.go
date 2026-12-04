@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -356,5 +357,99 @@ func TestTwoPaydaysSettleTogether(t *testing.T) {
 				imported([]string{"extra"}, []string{"new"}, 130000)
 			})
 		}
+	}
+}
+
+func TestBankCSVRunningBalanceWorkflow(t *testing.T) {
+	c := isolatedCLI(t)
+	bad := bankFixture[planning.BankStatementRequest](t, "bank-csv-mismatch")
+	raw, err := json.Marshal(bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"preview-bank-statement", "import-bank-statement"} {
+		out, err := c.call(string(raw), "--json", "ops", op)
+		if err == nil || !strings.Contains(out, "CSV line 3: running balance mismatch: calculated 91.94 USD, statement 91.95 USD") {
+			t.Fatal(out, err)
+		}
+	}
+	good := bankFixture[planning.BankStatementRequest](t, "bank-csv-checked")
+	raw, err = json.Marshal(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"new", "duplicate"} {
+		out := operationResult(t, c, string(raw), "ops", "import-bank-statement")
+		var result planning.BankStatementResult
+		if err := json.Unmarshal(out, &result); err != nil || len(result.Rows) != 3 {
+			t.Fatal(string(out), err)
+		}
+		for _, r := range result.Rows {
+			if r.Status != status {
+				t.Fatalf("want %s, got %+v", status, r)
+			}
+		}
+	}
+}
+
+func TestPortableBankJournal(t *testing.T) {
+	c := isolatedCLI(t)
+	in := bankFixture[planning.BankStatementRequest](t, "bank-journal-statement")
+	q := bankFixture[planning.BankJournalRequest](t, "bank-journal-export")
+	doc := func(v any) string {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	operationResult(t, c, doc(in), "ops", "import-bank-statement")
+	read := func() string {
+		raw, err := c.call(doc(q), "ops", "export-bank-journal", "--text")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r planning.BankJournal
+		if err := json.Unmarshal(operationResult(t, c, doc(q), "ops", "export-bank-journal"), &r); err != nil || r.Closing.String() != "923.86" || r.PostingCount != 2 || r.Journal != raw {
+			t.Fatal(raw, r, err)
+		}
+		return raw
+	}
+	checkNative := func(journal, groceries, supplies string) {
+		t.Helper()
+		peer, err := exec.LookPath("hledger")
+		if err != nil {
+			return
+		}
+		cmd := exec.CommandContext(t.Context(), peer, "-f", "-", "balance", "--flat", "-O", "csv")
+		cmd.Stdin = strings.NewReader(journal)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("hledger: %v: %s", err, out)
+		}
+		for _, balance := range []string{`"Assets:Bank:checking","923.86 USD"`, `"Expenses:Categories:groceries","` + groceries + ` USD"`, `"Expenses:Categories:household","` + supplies + ` USD"`, `"Total:","0"`} {
+			if !strings.Contains(string(out), balance) {
+				t.Errorf("missing %s in hledger output %s", balance, out)
+			}
+		}
+	}
+	first := read()
+	checkNative(first, "50.31", "25.83")
+	if raw := first; !strings.Contains(raw, "Expenses:Categories:groceries  55.44 USD") || !strings.Contains(raw, "Expenses:Categories:groceries  -5.13 USD") {
+		t.Fatal(raw)
+	}
+	rows := field[[]planning.AttributedBankPosting](t, operationResult(t, c, `{"month":"2026-11"}`, "ops", "category-spending"), "postings")
+	patch := planning.AttributeBankPostingRequest{Destination: q.Destination, FITID: "MKT-1", Revision: rows[0].Revision, Allocations: []planning.PostingAllocation{{Category: "groceries", Amount: planning.USDFromCents(5545)}, {Category: "household", Amount: planning.USDFromCents(2582)}}}
+	operationResult(t, c, doc(patch), "ops", "attribute-bank-posting")
+	corrected := read()
+	checkNative(corrected, "50.32", "25.82")
+	if raw := corrected; !strings.Contains(raw, "Expenses:Categories:household  25.82 USD") || !strings.Contains(raw, "Expenses:Categories:groceries  55.45 USD") {
+		t.Fatal(raw)
+	}
+	wrong := planning.USDFromCents(92385)
+	q.BankClose = &wrong
+	out, err := c.call(doc(q), "ops", "export-bank-journal", "--text")
+	if err == nil || out != "" {
+		t.Fatal(out, err)
 	}
 }

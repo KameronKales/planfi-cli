@@ -207,6 +207,110 @@
       ]
     },
     {
+      "id": "ecb-reference-report",
+      "kind": "household_policy",
+      "edition": "EUR-reference-2026-01",
+      "scope": "Household reporting currency, foreign investment balances on dated closes",
+      "authority": [
+        "European Central Bank, euro foreign exchange reference rates in currency units per euro. https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
+        "Household instruction: use the two supplied fictional January 2026 publications for GBP reporting."
+      ],
+      "assumptions": "One USD 120 account with no flows, GBP reporting, synthetic original-format ECB publications. No fees.",
+      "units": "Native major units per EUR, final GBP to two decimals.",
+      "derivation": "120 / 1.20 = 100 EUR. At 0.80 GBP/EUR this is GBP 80.00. At 0.75 it is GBP 75.00. Saturday retains Friday’s published rate.",
+      "command": [
+        "ops",
+        "household-currency-report"
+      ],
+      "input": {
+        "asOf": "2026-01-08"
+      },
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "GBP"
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "dollar-brokerage",
+              "name": "Dollar brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "command": [
+            "data",
+            "exchange-rates",
+            "-file",
+            "-",
+            "-currencies",
+            "USD,GBP",
+            "-from",
+            "2026-01-08",
+            "-through",
+            "2026-01-09"
+          ],
+          "stdin": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Fictional observations for the PlanFi household example. -->\n<gesmes:Envelope xmlns:gesmes=\"http://www.gesmes.org/xml/2002-08-01\" xmlns=\"http://www.ecb.int/vocabulary/2002-08-01/eurofxref\">\n  <gesmes:subject>Reference rates</gesmes:subject>\n  <gesmes:Sender><gesmes:name>European Central Bank</gesmes:name></gesmes:Sender>\n  <Cube>\n    <Cube time=\"2026-01-09\"><Cube currency=\"USD\" rate=\"1.20\"/><Cube currency=\"GBP\" rate=\"0.75\"/></Cube>\n    <Cube time=\"2026-01-08\"><Cube currency=\"USD\" rate=\"1.20\"/><Cube currency=\"GBP\" rate=\"0.80\"/></Cube>\n  </Cube>\n</gesmes:Envelope>\n"
+        }
+      ],
+      "cases": [
+        {
+          "id": "first-close",
+          "changes": {},
+          "expected": {
+            "/netWorth/status": "known",
+            "/netWorth/value": {
+              "currency": "GBP",
+              "amount": "80.00"
+            }
+          }
+        },
+        {
+          "id": "second-close",
+          "changes": {
+            "/asOf": "2026-01-09"
+          },
+          "expected": {
+            "/netWorth/status": "known",
+            "/netWorth/value": {
+              "currency": "GBP",
+              "amount": "75.00"
+            }
+          }
+        },
+        {
+          "id": "weekend",
+          "changes": {
+            "/asOf": "2026-01-10"
+          },
+          "expected": {
+            "/netWorth/status": "known",
+            "/netWorth/value": {
+              "currency": "GBP",
+              "amount": "75.00"
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "reimbursable-checking-expense",
       "kind": "household_policy",
       "edition": "2026-01 through 2026-03 synthetic checking transactions",
@@ -17090,6 +17194,206 @@
       ]
     },
     {
+      "id": "inverse-custodian-quote",
+      "kind": "model_assumption",
+      "edition": "Synthetic 2026 custodian observations; ISO 4217",
+      "scope": "USD reporting for one EUR reserve and one USD reserve.",
+      "authority": [
+        "Household instruction: use the original dated custodian quote and round USD once at cents, half up.",
+        "GnuCash 5.10 native PriceDB matches the 0.80 and 0.90 EUR/USD balances: https://www.gnucash.org/docs/v5/C/gnucash-guide/chapter_currency.html"
+      ],
+      "assumptions": "No trades or cash flows. The $10 statement remains effective while the foreign account receives another close.",
+      "units": "EUR and USD amounts; quote is EUR per USD.",
+      "derivation": "100 / 0.80 + 10 = 135.00; 100 / 0.90 + 10 rounds to 121.11. Two reports bracket a $130 target.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "domestic-reserve",
+              "name": "Dollar reserve",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example US Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "10.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "euro-reserve",
+              "name": "Euro reserve",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example European Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "unknown"
+              }
+            },
+            "nativeStatement": {
+              "currency": "EUR",
+              "amount": "100.00",
+              "quote": {
+                "baseCurrency": "USD",
+                "quoteCurrency": "EUR",
+                "rate": "0.80",
+                "date": "2026-01-30",
+                "source": "Synthetic EUR per USD custodian close"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "euro-reserve",
+              "name": "Euro reserve",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example European Custodian",
+              "kind": "brokerage",
+              "asOf": "2026-02-28",
+              "balance": {
+                "status": "unknown"
+              }
+            },
+            "nativeStatement": {
+              "currency": "EUR",
+              "amount": "100.00",
+              "quote": {
+                "baseCurrency": "USD",
+                "quoteCurrency": "EUR",
+                "rate": "0.90",
+                "date": "2026-02-27",
+                "source": "Synthetic EUR per USD custodian close"
+              }
+            },
+            "revision": 1
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "list-investment-accounts"
+      ],
+      "input": {
+        "asOf": "2026-01-31"
+      },
+      "cases": [
+        {
+          "id": "meets-target",
+          "changes": {
+            "/asOf": "2026-01-31"
+          },
+          "expected": {
+            "/knownBalanceTotal/amount": "135.00",
+            "/unknownBalanceCount": 0,
+            "/accounts/1/nativeStatement/amount": "100.00",
+            "/accounts/1/nativeStatement/quote/baseCurrency": "USD",
+            "/accounts/1/nativeStatement/quote/quoteCurrency": "EUR",
+            "/accounts/1/nativeStatement/quote/rate": "0.80",
+            "/accounts/1/nativeStatement/quote/date": "2026-01-30"
+          }
+        },
+        {
+          "id": "later-close",
+          "changes": {
+            "/asOf": "2026-02-28"
+          },
+          "expected": {
+            "/knownBalanceTotal/amount": "121.11",
+            "/unknownBalanceCount": 0,
+            "/accounts/1/nativeStatement/amount": "100.00",
+            "/accounts/1/nativeStatement/quote/baseCurrency": "USD",
+            "/accounts/1/nativeStatement/quote/quoteCurrency": "EUR",
+            "/accounts/1/nativeStatement/quote/rate": "0.90",
+            "/accounts/1/nativeStatement/quote/date": "2026-02-27"
+          }
+        }
+      ]
+    },
+    {
+      "id": "inverse-custodian-rounding",
+      "kind": "model_assumption",
+      "edition": "Synthetic 2026 custodian observations; ISO 4217",
+      "scope": "Exact half-cent at statement translation.",
+      "authority": [
+        "Household instruction: use the original dated custodian quote and round USD once at cents, half up.",
+        "GnuCash 5.10 native PriceDB matches the 0.80 and 0.90 EUR/USD balances: https://www.gnucash.org/docs/v5/C/gnucash-guide/chapter_currency.html"
+      ],
+      "assumptions": "No other assets. The same EUR quantity is translated using the supplied reciprocal quote.",
+      "units": "EUR and USD amounts; quote is EUR per USD.",
+      "derivation": "EUR 1.01 divided by 2 is USD 0.505. An infinitesimally higher denominator makes the USD value just below half a cent. Round once after exact division.",
+      "command": [
+        "ops",
+        "save-investment-account"
+      ],
+      "input": {
+        "account": {
+          "id": "euro-reserve",
+          "name": "Euro reserve",
+          "owners": [
+            "Robin"
+          ],
+          "institution": "Example European Custodian",
+          "kind": "brokerage",
+          "asOf": "2026-01-31",
+          "balance": {
+            "status": "unknown"
+          }
+        },
+        "nativeStatement": {
+          "currency": "EUR",
+          "amount": "1.01",
+          "quote": {
+            "baseCurrency": "USD",
+            "quoteCurrency": "EUR",
+            "rate": "0.80",
+            "date": "2026-01-30",
+            "source": "Synthetic EUR per USD custodian close"
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "half-cent",
+          "changes": {
+            "/nativeStatement/quote/rate": "2"
+          },
+          "expected": {
+            "/account/balance/value/amount": "0.51",
+            "/nativeStatement/quote/rate": "2"
+          }
+        },
+        {
+          "id": "below-tie",
+          "changes": {
+            "/nativeStatement/quote/rate": "2.000000000001"
+          },
+          "expected": {
+            "/account/balance/value/amount": "0.50",
+            "/nativeStatement/quote/rate": "2.000000000001"
+          }
+        }
+      ]
+    },
+    {
       "id": "native-valuation-cent-rounding",
       "kind": "model_assumption",
       "edition": "ISO List One 2026-09-17 and synthetic 2026 observations",
@@ -18256,6 +18560,3042 @@
             "/rollover/yearsToExhaust": 4,
             "/rollover/availableNow": 7500,
             "/rollover/projectedRothValueAtRetirement": 30000
+          }
+        }
+      ]
+    },
+    {
+      "id": "seeded-retirement-spending",
+      "kind": "model_assumption",
+      "edition": "December 2026, PCG-DXSM moving blocks v1",
+      "authority": [
+        "Household-selected stress history and month-end cash needs.",
+        "https://github.com/mdlacasse/Owl/blob/main/src/owlplanner/rate_models/historical_bootstrap.md"
+      ],
+      "scope": "Monthly real synthetic stock/bond pairs; standalone withdrawal schedules.",
+      "units": "Real USD and monthly real decimal total returns.",
+      "assumptions": "Returns are paired, equally weighted, sampled with replacement. Withdrawals follow growth; a zero closing balance after paying a bill counts as funded.",
+      "derivation": "Four seed-47 IID draws are LL/LH/HL/HH. With $200 opening and $90 due twice, their shortfalls are $34/$2.50/$0/$0. A two-month block can only draw LH. A 50:50 allocation has zero return each month, leaving $20 for every path.",
+      "command": [
+        "ops",
+        "simulate-spending-paths"
+      ],
+      "input": {
+        "startingBalance": {
+          "currency": "USD",
+          "amount": "200.00"
+        },
+        "withdrawals": [
+          {
+            "currency": "USD",
+            "amount": "90.00"
+          },
+          {
+            "currency": "USD",
+            "amount": "90.00"
+          }
+        ],
+        "seed": 47,
+        "pathCount": 4,
+        "history": {
+          "source": "Synthetic paired months",
+          "firstMonth": "2000-01",
+          "equityReturns": [
+            -0.2,
+            0.25
+          ],
+          "bondReturns": [
+            0.2,
+            -0.25
+          ]
+        },
+        "blockMonths": 1,
+        "equityAllocation": 1
+      },
+      "cases": [
+        {
+          "id": "iid",
+          "changes": {},
+          "expected": {
+            "/draws/0/blockStartMonths": [
+              "2000-01",
+              "2000-01"
+            ],
+            "/assessment/distinctReturnSequences": 4,
+            "/assessment/fundedCount": 2,
+            "/assessment/meanUnpaidAll/amount": "9.13",
+            "/assessment/worstUnpaid/amount": "34.00"
+          }
+        },
+        {
+          "id": "another-seed",
+          "changes": {
+            "/seed": 0
+          },
+          "expected": {
+            "/assessment/fundedCount": 3,
+            "/assessment/worstUnpaid/amount": "2.50"
+          }
+        },
+        {
+          "id": "moving-block",
+          "changes": {
+            "/blockMonths": 2
+          },
+          "expected": {
+            "/assessment/fundedCount": 0,
+            "/assessment/distinctReturnSequences": 1,
+            "/assessment/meanUnpaidAll/amount": "2.50",
+            "/assessment/worstUnpaid/amount": "2.50"
+          }
+        },
+        {
+          "id": "paired-hedge",
+          "changes": {
+            "/equityAllocation": 0.5
+          },
+          "expected": {
+            "/assessment/fundedCount": 4,
+            "/assessment/outcomes/0/endingBalance/amount": "20.00",
+            "/assessment/worstUnpaid/amount": "0.00"
+          }
+        },
+        {
+          "id": "last-cent",
+          "changes": {
+            "/startingBalance": {
+              "currency": "USD",
+              "amount": "179.99"
+            },
+            "/equityAllocation": 0.5
+          },
+          "expected": {
+            "/assessment/fundedCount": 0,
+            "/assessment/meanUnpaidAll/amount": "0.01"
+          }
+        },
+        {
+          "id": "truncated-final-block",
+          "changes": {
+            "/blockMonths": 2,
+            "/withdrawals": [
+              {
+                "currency": "USD",
+                "amount": "90.00"
+              },
+              {
+                "currency": "USD",
+                "amount": "90.00"
+              },
+              {
+                "currency": "USD",
+                "amount": "1.00"
+              }
+            ]
+          },
+          "expected": {
+            "/draws/0/blockStartMonths": [
+              "2000-01",
+              "2000-01"
+            ],
+            "/assessment/outcomes/0/totalUnpaid/amount": "3.50"
+          }
+        }
+      ]
+    },
+    {
+      "id": "csv-bank-running-balance",
+      "kind": "household_policy",
+      "edition": "January 2026 illustrated household statement",
+      "scope": "USD posted checking account with a running bank balance after each row",
+      "authority": [
+        {
+          "title": "Household requires exact posting-line evidence",
+          "url": "https://hledger.org/hledger.html#balance-assertions",
+          "locator": "balance assertion immediately after posting"
+        }
+      ],
+      "assumptions": "Opening $100.00, verified bank debits of $5.05 and $3.00 and a $1 refund.",
+      "units": "USD rounded to statement cents; bank closing less calculated account balance",
+      "derivation": "100.00 - 5.05 - 3.00 + 1.00 = 92.95. An independently observed close of 92.94 differs by minus one cent.",
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "110",
+            "accountId": "0001",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount",
+              "runningBalance": {
+                "column": "Balance",
+                "opening": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              }
+            },
+            "statement": "Date,Merchant,Amount,Reference,Balance\n2026-01-05,Coffee,-5.05,C-1,94.95\n2026-01-06,Toll,-3.00,T-1,91.95\n2026-01-07,Refund,1.00,R-1,92.95\n"
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "preview-bank-reconciliation"
+      ],
+      "input": {
+        "destination": "checking",
+        "date": "2026-01-31",
+        "opening": {
+          "date": "2026-01-01",
+          "amount": {
+            "currency": "USD",
+            "amount": "100.00"
+          }
+        },
+        "bankClose": {
+          "currency": "USD",
+          "amount": "92.95"
+        }
+      },
+      "cases": [
+        {
+          "id": "verified-lines",
+          "changes": {},
+          "expected": {
+            "/calculated/value/amount": "92.95",
+            "/difference/value/amount": "0.00",
+            "/status": "balanced"
+          }
+        },
+        {
+          "id": "independent-close-one-cent-lower",
+          "changes": {
+            "/bankClose/amount": "92.94"
+          },
+          "expected": {
+            "/calculated/value/amount": "92.95",
+            "/difference/value/amount": "-0.01",
+            "/status": "difference"
+          }
+        }
+      ]
+    },
+    {
+      "id": "portable-bank-journal",
+      "kind": "household_policy",
+      "edition": "November 2026 synthetic household statement",
+      "scope": "single posted USD deposit register with the declared opening and independent closing assertion",
+      "authority": [
+        {
+          "title": "hledger journal conventions",
+          "url": "https://hledger.org/hledger.html#balance-assertions",
+          "locator": "balances immediately after a posting"
+        }
+      ],
+      "assumptions": "A market purchase of $81.27 is split $55.44 and $25.83. A $5.13 refund belongs to groceries.",
+      "units": "USD rounded to statement cents; bank closing less calculated account balance",
+      "derivation": "1000 - 81.27 + 5.13 = 923.86. Ending after only the market debit yields 918.73. Grocery expenses after the refund are 50.31.",
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "110",
+            "accountId": "0001",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Merchant",
+              "referenceColumn": "Reference",
+              "amountColumn": "Amount"
+            },
+            "statement": "Date,Merchant,Amount,Reference\n2026-11-04,Town Market,-81.27,MKT-1\n2026-11-12,Town Market refund,5.13,MKT-2\n",
+            "allocations": {
+              "MKT-1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "55.44"
+                  }
+                },
+                {
+                  "category": "household",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "25.83"
+                  }
+                }
+              ],
+              "MKT-2": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "5.13"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "export-bank-journal"
+      ],
+      "input": {
+        "destination": "checking",
+        "opening": {
+          "date": "2026-11-01",
+          "amount": {
+            "currency": "USD",
+            "amount": "1000.00"
+          }
+        },
+        "through": "2026-11-30",
+        "bankClose": {
+          "currency": "USD",
+          "amount": "923.86"
+        }
+      },
+      "cases": [
+        {
+          "id": "whole-statement",
+          "changes": {},
+          "expected": {
+            "/closing/amount": "923.86",
+            "/postingCount": 2
+          }
+        },
+        {
+          "id": "before-refund",
+          "changes": {
+            "/through": "2026-11-10",
+            "/bankClose/amount": "918.73"
+          },
+          "expected": {
+            "/closing/amount": "918.73",
+            "/postingCount": 1
+          }
+        },
+        {
+          "id": "no-postings",
+          "changes": {
+            "/through": "2026-11-03",
+            "/bankClose/amount": "1000.00"
+          },
+          "expected": {
+            "/closing/amount": "1000.00",
+            "/postingCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "bank-register-cache",
+      "kind": "household_policy",
+      "edition": "2024-01 synthetic checking register",
+      "scope": "Destination-scoped editable bank postings and cached signed USD amounts",
+      "authority": [
+        "Synthetic checking register and signed bank statement in examples/bank-statement.json.",
+        "YNAB public delta contract at https://api.ynab.com/#delta-requests (documented comparison)."
+      ],
+      "assumptions": "No postings belong to savings. The checking statement includes a $200 deposit and a $75.50 debit. A confirmed statement selects both.",
+      "units": "USD decimal strings, stable original bank posting IDs and completed statement dates.",
+      "derivation": "Checking contains +200.00 and -75.50 for net +124.50. Changing only the selected destination to savings leaves the register empty.",
+      "command": [
+        "ops",
+        "bank-register-changes"
+      ],
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "111111111",
+            "accountId": "FICT-1001",
+            "destination": "checking",
+            "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20240131120000<LANGUAGE>ENG</SONRS></SIGNONMSGSRSV1>\n<BANKMSGSRSV1><STMTTRNRS><TRNUID>fixture-january<STATUS><CODE>0<SEVERITY>INFO</STATUS>\n<STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111111111<ACCTID>FICT-1001<ACCTTYPE>CHECKING</BANKACCTFROM>\n<BANKTRANLIST><DTSTART>20240101000000<DTEND>20240131120000\n<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20240110120000<TRNAMT>200.00<FITID>JUN-01<NAME>Fixture deposit</STMTTRN>\n<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20240116120000<TRNAMT>-75.50<FITID>JUN-02<NAME>Fixture debit</STMTTRN>\n</BANKTRANLIST><LEDGERBAL><BALAMT>1124.50<DTASOF>20240131120000</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n"
+          }
+        },
+        {
+          "operation": "finish-bank-reconciliation",
+          "input": {
+            "destination": "checking",
+            "date": "2024-01-31",
+            "opening": {
+              "date": "2024-01-01",
+              "amount": {
+                "currency": "USD",
+                "amount": "1000.00"
+              }
+            }
+          }
+        }
+      ],
+      "input": {
+        "destination": "checking"
+      },
+      "cases": [
+        {
+          "id": "checking",
+          "changes": {},
+          "expected": {
+            "/upserts": [
+              {
+                "posting": {
+                  "fitId": "JUN-01",
+                  "amount": {
+                    "amount": "200.00"
+                  }
+                },
+                "statementDates": [
+                  "2024-01-31"
+                ]
+              },
+              {
+                "posting": {
+                  "fitId": "JUN-02",
+                  "amount": {
+                    "amount": "-75.50"
+                  }
+                },
+                "statementDates": [
+                  "2024-01-31"
+                ]
+              }
+            ],
+            "/removed": []
+          }
+        },
+        {
+          "id": "other-account",
+          "changes": {
+            "/destination": "savings"
+          },
+          "expected": {
+            "/upserts": [],
+            "/removed": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "security-contribution-marks",
+      "kind": "model_assumption",
+      "edition": "USD exact statement-close attribution, December 2026",
+      "scope": "Attribution by stable symbol across a selected household with complete security records.",
+      "authority": [
+        "Portfolio Performance 0.90.0 security performance report: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "Endpoint statements identify all securities. Settled transactions, distributions and transfers are recorded. Unitemized dollars are cash or other residual.",
+      "units": "USD cents and percentage points of opening portfolio capital in periods without flows across the selection.",
+      "derivation": "For each security subtract opening from closing value and add net trade/dividend cash, less net inbound transfer value. The sum plus any remaining gain equals total household gain. For $50 each ending at $65/$45, gains are $15/-$5. Correcting the final marks to $55 each leaves two $5 gains.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2024-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "A",
+                  "symbol": "A",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "B",
+                  "symbol": "B",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "revision": 1,
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "110.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "A",
+                  "symbol": "A",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "65.00"
+                  }
+                },
+                {
+                  "name": "B",
+                  "symbol": "B",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "45.00"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "from": "2024-12-31",
+        "through": "2025-12-31",
+        "securityAttribution": "complete-records"
+      },
+      "cases": [
+        {
+          "id": "losing-security",
+          "changes": {},
+          "expected": {
+            "/securityAttribution/securities/0/symbol": "A",
+            "/securityAttribution/securities/0/gain": {
+              "currency": "USD",
+              "amount": "15.00"
+            },
+            "/securityAttribution/securities/1/symbol": "B",
+            "/securityAttribution/securities/1/gain": {
+              "currency": "USD",
+              "amount": "-5.00"
+            },
+            "/securityAttribution/securities/0/openingPortfolioPoints": 15,
+            "/securityAttribution/securities/1/openingPortfolioPoints": -5,
+            "/securityAttribution/remainingGain/value": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/household/investmentGain/value": {
+              "currency": "USD",
+              "amount": "10.00"
+            }
+          }
+        },
+        {
+          "id": "missing-endpoint",
+          "changes": {
+            "/from": "2024-12-30"
+          },
+          "expected": {
+            "/securityAttribution/securities": [],
+            "/securityAttribution/remainingGain/status": "unknown",
+            "/securityAttribution/unavailable": "supply known balances and security marks on both requested statement dates"
+          }
+        }
+      ]
+    },
+    {
+      "id": "security-contribution-correction",
+      "kind": "model_assumption",
+      "edition": "USD exact statement-close attribution, December 2026",
+      "scope": "Attribution by stable symbol across a selected household with complete security records.",
+      "authority": [
+        "Portfolio Performance 0.90.0 security performance report: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "Endpoint statements identify all securities. Settled transactions, distributions and transfers are recorded. Unitemized dollars are cash or other residual.",
+      "units": "USD cents and percentage points of opening portfolio capital in periods without flows across the selection.",
+      "derivation": "For each security subtract opening from closing value and add net trade/dividend cash, less net inbound transfer value. The sum plus any remaining gain equals total household gain. For $50 each ending at $65/$45, gains are $15/-$5. Correcting the final marks to $55 each leaves two $5 gains.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2024-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "A",
+                  "symbol": "A",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "B",
+                  "symbol": "B",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "revision": 1,
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "110.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "A",
+                  "symbol": "A",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "65.00"
+                  }
+                },
+                {
+                  "name": "B",
+                  "symbol": "B",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "45.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "revision": 2,
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "110.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "A",
+                  "symbol": "A",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  }
+                },
+                {
+                  "name": "B",
+                  "symbol": "B",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "from": "2024-12-31",
+        "through": "2025-12-31",
+        "securityAttribution": "complete-records"
+      },
+      "cases": [
+        {
+          "id": "equal-gains",
+          "changes": {},
+          "expected": {
+            "/securityAttribution/securities/0/symbol": "A",
+            "/securityAttribution/securities/0/gain": {
+              "currency": "USD",
+              "amount": "5.00"
+            },
+            "/securityAttribution/securities/1/symbol": "B",
+            "/securityAttribution/securities/1/gain": {
+              "currency": "USD",
+              "amount": "5.00"
+            },
+            "/securityAttribution/securities/0/openingPortfolioPoints": 5,
+            "/securityAttribution/securities/1/openingPortfolioPoints": 5,
+            "/securityAttribution/remainingGain/value": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/household/investmentGain/value": {
+              "currency": "USD",
+              "amount": "10.00"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "security-contribution-dividend",
+      "kind": "model_assumption",
+      "edition": "USD exact statement-close attribution, December 2026",
+      "scope": "Attribution by stable symbol across a selected household with complete security records.",
+      "authority": [
+        "Portfolio Performance 0.90.0 security performance report: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "Endpoint statements identify all securities. Settled transactions, distributions and transfers are recorded. Unitemized dollars are cash or other residual.",
+      "units": "USD cents and percentage points of opening portfolio capital in periods without flows across the selection.",
+      "derivation": "A security bought for $100 pays a $2 cash dividend and closes at $98: $98 − $100 + $2 = $0. The residual cash earns zero.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "juniper",
+              "name": "Juniper brokerage",
+              "institution": "Example Broker",
+              "owners": [
+                "Avery"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-01-02",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "juniper",
+            "revision": 1,
+            "trade": {
+              "id": "buy-1",
+              "date": "2026-01-05",
+              "side": "buy",
+              "symbol": "DEMO",
+              "shares": 1,
+              "price": {
+                "currency": "USD",
+                "amount": "100.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-dividend",
+          "input": {
+            "account": "juniper",
+            "revision": 2,
+            "dividend": {
+              "id": "distribution-1",
+              "date": "2026-01-20",
+              "symbol": "DEMO",
+              "amount": {
+                "currency": "USD",
+                "amount": "2.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "juniper",
+              "name": "Juniper brokerage",
+              "institution": "Example Broker",
+              "owners": [
+                "Avery"
+              ],
+              "kind": "brokerage",
+              "asOf": "2026-01-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "2.00"
+                  }
+                },
+                {
+                  "name": "DEMO",
+                  "symbol": "DEMO",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "98.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "lot": {
+                    "id": "buy-1",
+                    "acquired": "2026-01-05",
+                    "shares": 1
+                  }
+                }
+              ]
+            },
+            "revision": 3,
+            "reconcileTrades": true
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "input": {
+        "accountIds": [
+          "juniper"
+        ],
+        "from": "2026-01-02",
+        "through": "2026-01-31",
+        "securityAttribution": "complete-records"
+      },
+      "cases": [
+        {
+          "id": "income-offsets-price-loss",
+          "changes": {},
+          "expected": {
+            "/securityAttribution/securities/0/tradingAndDividendCash": {
+              "currency": "USD",
+              "amount": "-98.00"
+            },
+            "/securityAttribution/securities/0/gain": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/securityAttribution/remainingGain/value": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "security-contribution-commission",
+      "kind": "model_assumption",
+      "edition": "USD exact statement-close attribution, December 2026",
+      "scope": "Contribution of a new position after a one-cent buy commission.",
+      "authority": [
+        "Portfolio Performance 0.90.0 security performance report: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "Start with $100 cash, purchase one $50 share for $50.01 total and end with that share worth $50 and $49.99 cash.",
+      "units": "USD cents and percentage points of opening portfolio capital in periods without flows across the selection.",
+      "derivation": "$50 closing shares and −$50.01 settled purchase cash gives −$0.01 of security gain. Remaining cash and other gain is zero. A position-only $50 change would wrongly count purchase principal as performance.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2025-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "house",
+            "revision": 1,
+            "trade": {
+              "id": "second",
+              "date": "2025-02-01",
+              "side": "buy",
+              "symbol": "ABC",
+              "price": {
+                "currency": "USD",
+                "amount": "50.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.01"
+              },
+              "shares": 1
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "revision": 2,
+            "reconcileTrades": true,
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "99.99"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "49.99"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.01"
+                  },
+                  "lot": {
+                    "id": "second",
+                    "acquired": "2025-02-01",
+                    "shares": 1
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "from": "2025-01-01",
+        "through": "2025-12-31",
+        "securityAttribution": "complete-records"
+      },
+      "cases": [
+        {
+          "id": "one-cent-loss",
+          "changes": {},
+          "expected": {
+            "/securityAttribution/securities/0/gain": {
+              "currency": "USD",
+              "amount": "-0.01"
+            },
+            "/securityAttribution/securities/0/tradingAndDividendCash": {
+              "currency": "USD",
+              "amount": "-50.01"
+            },
+            "/securityAttribution/remainingGain/value": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/household/investmentGain/value": {
+              "currency": "USD",
+              "amount": "-0.01"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "security-personal-return-early",
+      "kind": "model_assumption",
+      "edition": "Actual days/365, 2023–2024 USD statement interval",
+      "scope": "Money-weighted return on capital invested in one security, net of settled costs.",
+      "authority": [
+        "Portfolio Performance 0.90.0 getIrr, security report: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "The household has one $50 share and $50 cash on December 31, 2023. It spends its $50 cash on a second share on 2024-01-01. Both shares are worth $55 on December 30, 2024.",
+      "units": "Annual compound decimal rate, USD cents, actual days/365.",
+      "derivation": "Solve 50*(1+r) + 50*(1+r)^((end−purchase)/365) = 110. Total household annualized return stays 10%; both assets end at $110 and the share gain is $10. Native Portfolio Performance independently reproduced the security rates.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2023-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2023-12-31",
+                    "shares": 1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "house",
+            "revision": 1,
+            "trade": {
+              "id": "second",
+              "date": "2024-01-01",
+              "side": "buy",
+              "symbol": "ABC",
+              "price": {
+                "currency": "USD",
+                "amount": "50.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "shares": 1
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2024-12-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "110.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2023-12-31",
+                    "shares": 1
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "second",
+                    "acquired": "2024-01-01",
+                    "shares": 1
+                  }
+                }
+              ]
+            },
+            "revision": 2,
+            "reconcileTrades": true
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "from": "2023-12-31",
+        "through": "2024-12-30",
+        "securityAttribution": "complete-records"
+      },
+      "cases": [
+        {
+          "id": "purchase-date",
+          "changes": {},
+          "expected": {
+            "/securityAttribution/securities/0/annualizedMoneyWeightedReturn": 0.10014382,
+            "/securityAttribution/securities/0/gain": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/household/annualizedMoneyWeightedReturn": 0.1
+          }
+        }
+      ]
+    },
+    {
+      "id": "security-personal-return-midyear",
+      "kind": "model_assumption",
+      "edition": "Actual days/365, 2023–2024 USD statement interval",
+      "scope": "Money-weighted return on capital invested in one security, net of settled costs.",
+      "authority": [
+        "Portfolio Performance 0.90.0 getIrr, security report: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "The household has one $50 share and $50 cash on December 31, 2023. It spends its $50 cash on a second share on 2024-07-01. Both shares are worth $55 on December 30, 2024.",
+      "units": "Annual compound decimal rate, USD cents, actual days/365.",
+      "derivation": "Solve 50*(1+r) + 50*(1+r)^((end−purchase)/365) = 110. Total household annualized return stays 10%; both assets end at $110 and the share gain is $10. Native Portfolio Performance independently reproduced the security rates.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2023-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2023-12-31",
+                    "shares": 1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "house",
+            "revision": 1,
+            "trade": {
+              "id": "second",
+              "date": "2024-07-01",
+              "side": "buy",
+              "symbol": "ABC",
+              "price": {
+                "currency": "USD",
+                "amount": "50.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "shares": 1
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2024-12-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "110.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2023-12-31",
+                    "shares": 1
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "second",
+                    "acquired": "2024-07-01",
+                    "shares": 1
+                  }
+                }
+              ]
+            },
+            "revision": 2,
+            "reconcileTrades": true
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "from": "2023-12-31",
+        "through": "2024-12-30",
+        "securityAttribution": "complete-records"
+      },
+      "cases": [
+        {
+          "id": "purchase-date",
+          "changes": {},
+          "expected": {
+            "/securityAttribution/securities/0/annualizedMoneyWeightedReturn": 0.13487807,
+            "/securityAttribution/securities/0/gain": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/household/annualizedMoneyWeightedReturn": 0.1
+          }
+        }
+      ]
+    },
+    {
+      "id": "security-personal-return-late",
+      "kind": "model_assumption",
+      "edition": "Actual days/365, 2023–2024 USD statement interval",
+      "scope": "Money-weighted return on capital invested in one security, net of settled costs.",
+      "authority": [
+        "Portfolio Performance 0.90.0 getIrr, security report: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "The household has one $50 share and $50 cash on December 31, 2023. It spends its $50 cash on a second share on 2024-12-29. Both shares are worth $55 on December 30, 2024.",
+      "units": "Annual compound decimal rate, USD cents, actual days/365.",
+      "derivation": "Solve 50*(1+r) + 50*(1+r)^((end−purchase)/365) = 110. Total household annualized return stays 10%; both assets end at $110 and the share gain is $10. Native Portfolio Performance independently reproduced the security rates.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2023-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2023-12-31",
+                    "shares": 1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "house",
+            "revision": 1,
+            "trade": {
+              "id": "second",
+              "date": "2024-12-29",
+              "side": "buy",
+              "symbol": "ABC",
+              "price": {
+                "currency": "USD",
+                "amount": "50.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "shares": 1
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2024-12-30",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "110.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2023-12-31",
+                    "shares": 1
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "55.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "second",
+                    "acquired": "2024-12-29",
+                    "shares": 1
+                  }
+                }
+              ]
+            },
+            "revision": 2,
+            "reconcileTrades": true
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "portfolio-performance"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "from": "2023-12-31",
+        "through": "2024-12-30",
+        "securityAttribution": "complete-records"
+      },
+      "cases": [
+        {
+          "id": "purchase-date",
+          "changes": {},
+          "expected": {
+            "/securityAttribution/securities/0/annualizedMoneyWeightedReturn": 0.1995015,
+            "/securityAttribution/securities/0/gain": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/household/annualizedMoneyWeightedReturn": 0.1
+          }
+        }
+      ]
+    },
+    {
+      "id": "private-security-report",
+      "kind": "model_assumption",
+      "edition": "USD exact statement-close attribution, December 2026",
+      "scope": "Select loss-making securities and distinguish their subtotal from household performance.",
+      "authority": [
+        "Household reporting instruction: filter the USD gain for named positions without changing the household denominator. Portfolio Performance securities table: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "Endpoint statements identify all securities. Settled transactions, distributions and transfers are recorded. Unitemized dollars are cash or other residual.",
+      "units": "USD cents and percentage points of opening portfolio capital in periods without flows across the selection.",
+      "derivation": "A closes at $65, B at $45 from equal $50 openings. A gained $15 and B lost $5. The household gained $10. The loser selection sums to -$5, the winners to $15, and searching for a third symbol matches nothing for a known zero.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2024-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "A",
+                  "symbol": "A",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "B",
+                  "symbol": "B",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "revision": 1,
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "110.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "A",
+                  "symbol": "A",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "65.00"
+                  }
+                },
+                {
+                  "name": "B",
+                  "symbol": "B",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "45.00"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "security-report"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "from": "2024-12-31",
+        "through": "2025-12-31",
+        "completeRecords": true,
+        "view": {
+          "outcome": "loss"
+        }
+      },
+      "cases": [
+        {
+          "id": "losses",
+          "changes": {},
+          "expected": {
+            "/rows/0/symbol": "B",
+            "/filteredGain/value": {
+              "currency": "USD",
+              "amount": "-5.00"
+            },
+            "/householdGain/value": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/securityCount": 2
+          }
+        },
+        {
+          "id": "winners",
+          "changes": {
+            "/view/outcome": "gain"
+          },
+          "expected": {
+            "/rows/0/symbol": "A",
+            "/filteredGain/value": {
+              "currency": "USD",
+              "amount": "15.00"
+            },
+            "/householdGain/value": {
+              "currency": "USD",
+              "amount": "10.00"
+            }
+          }
+        },
+        {
+          "id": "breakeven",
+          "changes": {
+            "/view/outcome": "flat"
+          },
+          "expected": {
+            "/rows": [],
+            "/filteredGain/value": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/householdGain/value": {
+              "currency": "USD",
+              "amount": "10.00"
+            }
+          }
+        },
+        {
+          "id": "missing-closing-valuation",
+          "changes": {
+            "/through": "2026-01-01"
+          },
+          "expected": {
+            "/filteredGain": {
+              "status": "unknown"
+            },
+            "/householdGain": {
+              "status": "unknown"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-fx-balances",
+      "kind": "model_assumption",
+      "edition": "Synthetic January 2026 household observations",
+      "scope": "Native cash and spending, existing USD brokerage and a GBP reporting household.",
+      "authority": [
+        "Household policy: use eligible quoted market rates at the account close and at the date of each expense.",
+        "PocketSmith documents base-currency account, spending and budget totals: https://learn.pocketsmith.com/multi-currency/6a6X8SseDBfyRznV6vJTS3/multi-currency-an-overview/6a6X8SseDAA5o85oTGHWtJ"
+      ],
+      "assumptions": "Only the supplied observations are available. Each conversion rounds once to destination minor units, half away from zero.",
+      "units": "Signed ISO currency amounts in major units; rate is quote units per one base unit.",
+      "derivation": "EUR 100 less EUR 20 leaves EUR 80. At close GBP 0.90 per EUR the cash is GBP 72 and USD 120 / 1.20 * 0.90 is GBP 90. The EUR 20 expense occurred at 0.80 and cost GBP 16. At 0.75 the close becomes GBP 60 + GBP 75 without changing the debit. A EUR 25 budget leaves EUR 5.",
+      "command": [
+        "ops",
+        "household-currency-report"
+      ],
+      "input": {
+        "asOf": "2026-01-31"
+      },
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "GBP"
+          }
+        },
+        {
+          "operation": "save-currency-budget-records",
+          "input": {
+            "accounts": [
+              {
+                "id": "euro-cash",
+                "date": "2026-01-01",
+                "opening": {
+                  "currency": "EUR",
+                  "amount": "100.00"
+                }
+              }
+            ],
+            "postings": [
+              {
+                "id": "groceries-10",
+                "account": "euro-cash",
+                "date": "2026-01-10",
+                "kind": "expense",
+                "category": "groceries",
+                "amount": {
+                  "currency": "EUR",
+                  "amount": "20.00"
+                }
+              }
+            ],
+            "targets": [
+              {
+                "month": "2026-01",
+                "category": "groceries",
+                "target": {
+                  "currency": "GBP",
+                  "amount": "30.00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brokerage",
+              "name": "Dollar brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example broker",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-exchange-rates",
+          "input": {
+            "rates": [
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "GBP",
+                "rate": "0.80",
+                "date": "2026-01-10",
+                "source": "Synthetic household rates"
+              },
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "GBP",
+                "rate": "0.90",
+                "date": "2026-01-31",
+                "source": "Synthetic household rates"
+              },
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "USD",
+                "rate": "1.20",
+                "date": "2026-01-31",
+                "source": "Synthetic household rates"
+              }
+            ]
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "close",
+          "expected": {
+            "/netWorth/value/amount": "162.00",
+            "/categories/0/spending/value/amount": "16.00",
+            "/categories/0/remaining/value/amount": "14.00"
+          },
+          "changes": {}
+        },
+        {
+          "id": "before-cross",
+          "expected": {
+            "/netWorth/status": "unknown",
+            "/missingAccountCount": 1,
+            "/knownNetWorth/amount": "64.00",
+            "/categories/0/spending/value/amount": "16.00"
+          },
+          "changes": {
+            "/asOf": "2026-01-10"
+          }
+        },
+        {
+          "id": "before-any-opening",
+          "changes": {
+            "/asOf": "2025-12-31"
+          },
+          "expected": {
+            "/netWorth/status": "unknown",
+            "/netWorth/reason": "no-observed-accounts",
+            "/knownNetWorth/amount": "0.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-fx-changed-close",
+      "kind": "model_assumption",
+      "edition": "Synthetic January 2026 household observations",
+      "scope": "Native cash and spending, existing USD brokerage and a GBP reporting household.",
+      "authority": [
+        "Household policy: use eligible quoted market rates at the account close and at the date of each expense.",
+        "PocketSmith documents base-currency account, spending and budget totals: https://learn.pocketsmith.com/multi-currency/6a6X8SseDBfyRznV6vJTS3/multi-currency-an-overview/6a6X8SseDAA5o85oTGHWtJ"
+      ],
+      "assumptions": "Only the supplied observations are available. Each conversion rounds once to destination minor units, half away from zero.",
+      "units": "Signed ISO currency amounts in major units; rate is quote units per one base unit.",
+      "derivation": "EUR 100 less EUR 20 leaves EUR 80. At close GBP 0.90 per EUR the cash is GBP 72 and USD 120 / 1.20 * 0.90 is GBP 90. The EUR 20 expense occurred at 0.80 and cost GBP 16. At 0.75 the close becomes GBP 60 + GBP 75 without changing the debit. A EUR 25 budget leaves EUR 5.",
+      "command": [
+        "ops",
+        "household-currency-report"
+      ],
+      "input": {
+        "asOf": "2026-01-31"
+      },
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "GBP"
+          }
+        },
+        {
+          "operation": "save-currency-budget-records",
+          "input": {
+            "accounts": [
+              {
+                "id": "euro-cash",
+                "date": "2026-01-01",
+                "opening": {
+                  "currency": "EUR",
+                  "amount": "100.00"
+                }
+              }
+            ],
+            "postings": [
+              {
+                "id": "groceries-10",
+                "account": "euro-cash",
+                "date": "2026-01-10",
+                "kind": "expense",
+                "category": "groceries",
+                "amount": {
+                  "currency": "EUR",
+                  "amount": "20.00"
+                }
+              }
+            ],
+            "targets": [
+              {
+                "month": "2026-01",
+                "category": "groceries",
+                "target": {
+                  "currency": "GBP",
+                  "amount": "30.00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brokerage",
+              "name": "Dollar brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example broker",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-exchange-rates",
+          "input": {
+            "rates": [
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "GBP",
+                "rate": "0.80",
+                "date": "2026-01-10",
+                "source": "Synthetic household rates"
+              },
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "GBP",
+                "rate": "0.75",
+                "date": "2026-01-31",
+                "source": "Synthetic household rates"
+              },
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "USD",
+                "rate": "1.20",
+                "date": "2026-01-31",
+                "source": "Synthetic household rates"
+              }
+            ]
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "changed-rate",
+          "expected": {
+            "/netWorth/value/amount": "135.00",
+            "/categories/0/spending/value/amount": "16.00",
+            "/categories/0/remaining/value/amount": "14.00"
+          },
+          "changes": {}
+        }
+      ]
+    },
+    {
+      "id": "household-fx-missing-rate",
+      "kind": "model_assumption",
+      "edition": "Synthetic January 2026 household observations",
+      "scope": "Native cash and spending, existing USD brokerage and a GBP reporting household.",
+      "authority": [
+        "Household policy: use eligible quoted market rates at the account close and at the date of each expense.",
+        "PocketSmith documents base-currency account, spending and budget totals: https://learn.pocketsmith.com/multi-currency/6a6X8SseDBfyRznV6vJTS3/multi-currency-an-overview/6a6X8SseDAA5o85oTGHWtJ"
+      ],
+      "assumptions": "Only the supplied observations are available. Each conversion rounds once to destination minor units, half away from zero.",
+      "units": "Signed ISO currency amounts in major units; rate is quote units per one base unit.",
+      "derivation": "EUR 100 less EUR 20 leaves EUR 80. At close GBP 0.90 per EUR the cash is GBP 72 and USD 120 / 1.20 * 0.90 is GBP 90. The EUR 20 expense occurred at 0.80 and cost GBP 16. At 0.75 the close becomes GBP 60 + GBP 75 without changing the debit. A EUR 25 budget leaves EUR 5.",
+      "command": [
+        "ops",
+        "household-currency-report"
+      ],
+      "input": {
+        "asOf": "2026-01-31"
+      },
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "GBP"
+          }
+        },
+        {
+          "operation": "save-currency-budget-records",
+          "input": {
+            "accounts": [
+              {
+                "id": "euro-cash",
+                "date": "2026-01-01",
+                "opening": {
+                  "currency": "EUR",
+                  "amount": "100.00"
+                }
+              }
+            ],
+            "postings": [
+              {
+                "id": "groceries-10",
+                "account": "euro-cash",
+                "date": "2026-01-10",
+                "kind": "expense",
+                "category": "groceries",
+                "amount": {
+                  "currency": "EUR",
+                  "amount": "20.00"
+                }
+              }
+            ],
+            "targets": [
+              {
+                "month": "2026-01",
+                "category": "groceries",
+                "target": {
+                  "currency": "GBP",
+                  "amount": "30.00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brokerage",
+              "name": "Dollar brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example broker",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "no-rates",
+          "expected": {
+            "/netWorth/status": "unknown",
+            "/missingAccountCount": 2,
+            "/categories/0/spending/status": "unknown",
+            "/categories/0/remaining/status": "unknown"
+          },
+          "missing_input": "No exchange rates for the native cash, USD brokerage or grocery posting.",
+          "changes": {}
+        }
+      ]
+    },
+    {
+      "id": "household-fx-native-limit",
+      "kind": "model_assumption",
+      "edition": "Synthetic January 2026 household observations",
+      "scope": "Native cash and spending, existing USD brokerage and a GBP reporting household.",
+      "authority": [
+        "Household policy: use eligible quoted market rates at the account close and at the date of each expense.",
+        "PocketSmith documents base-currency account, spending and budget totals: https://learn.pocketsmith.com/multi-currency/6a6X8SseDBfyRznV6vJTS3/multi-currency-an-overview/6a6X8SseDAA5o85oTGHWtJ"
+      ],
+      "assumptions": "Only the supplied observations are available. Each conversion rounds once to destination minor units, half away from zero.",
+      "units": "Signed ISO currency amounts in major units; rate is quote units per one base unit.",
+      "derivation": "EUR 100 less EUR 20 leaves EUR 80. At close GBP 0.90 per EUR the cash is GBP 72 and USD 120 / 1.20 * 0.90 is GBP 90. The EUR 20 expense occurred at 0.80 and cost GBP 16. At 0.75 the close becomes GBP 60 + GBP 75 without changing the debit. A EUR 25 budget leaves EUR 5.",
+      "command": [
+        "ops",
+        "household-currency-report"
+      ],
+      "input": {
+        "asOf": "2026-01-31"
+      },
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "GBP"
+          }
+        },
+        {
+          "operation": "save-currency-budget-records",
+          "input": {
+            "accounts": [
+              {
+                "id": "euro-cash",
+                "date": "2026-01-01",
+                "opening": {
+                  "currency": "EUR",
+                  "amount": "100.00"
+                }
+              }
+            ],
+            "postings": [
+              {
+                "id": "groceries-10",
+                "account": "euro-cash",
+                "date": "2026-01-10",
+                "kind": "expense",
+                "category": "groceries",
+                "amount": {
+                  "currency": "EUR",
+                  "amount": "20.00"
+                }
+              }
+            ],
+            "targets": [
+              {
+                "month": "2026-01",
+                "category": "groceries",
+                "target": {
+                  "currency": "EUR",
+                  "amount": "25.00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "brokerage",
+              "name": "Dollar brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example broker",
+              "kind": "brokerage",
+              "asOf": "2026-01-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-exchange-rates",
+          "input": {
+            "rates": [
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "GBP",
+                "rate": "0.80",
+                "date": "2026-01-10",
+                "source": "Synthetic household rates"
+              },
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "GBP",
+                "rate": "0.90",
+                "date": "2026-01-31",
+                "source": "Synthetic household rates"
+              },
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "USD",
+                "rate": "1.20",
+                "date": "2026-01-31",
+                "source": "Synthetic household rates"
+              }
+            ]
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "euro-limit",
+          "expected": {
+            "/netWorth/value/amount": "162.00",
+            "/categories/0/spending/value/amount": "16.00",
+            "/categories/0/remaining/value/amount": "4.50",
+            "/categories/0/remainingNative/value/amount": "5.00",
+            "/categories/0/spendingNative/value/currency": "EUR"
+          },
+          "changes": {}
+        }
+      ]
+    },
+    {
+      "id": "household-fx-owned-transfer",
+      "kind": "model_assumption",
+      "edition": "Synthetic January 2026 household observations",
+      "scope": "Native cash and spending, existing USD brokerage and a GBP reporting household.",
+      "authority": [
+        "Household policy: use eligible quoted market rates at the account close and at the date of each expense.",
+        "PocketSmith documents base-currency account, spending and budget totals: https://learn.pocketsmith.com/multi-currency/6a6X8SseDBfyRznV6vJTS3/multi-currency-an-overview/6a6X8SseDAA5o85oTGHWtJ"
+      ],
+      "assumptions": "Only the supplied observations are available. Each conversion rounds once to destination minor units, half away from zero.",
+      "units": "Signed ISO currency amounts in major units; rate is quote units per one base unit.",
+      "derivation": "The USD 120 posted bank debit and EUR 100 native credit are two legs of one transfer. USD 120 remains in transit on January 11; after January 12 it is held as EUR 100. The bank opening is unknown. No category spending is recorded.",
+      "command": [
+        "ops",
+        "household-currency-report"
+      ],
+      "input": {
+        "asOf": "2026-01-31"
+      },
+      "setup": [
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "demo",
+            "accountId": "100",
+            "destination": "checking",
+            "csvMapping": {
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Payee",
+              "amountColumn": "Amount",
+              "referenceColumn": "Ref"
+            },
+            "statement": "Date,Payee,Amount,Ref\n2026-01-10,Household transfer,-120.00,FX1\n"
+          }
+        },
+        {
+          "operation": "save-currency-budget-records",
+          "input": {
+            "accounts": [
+              {
+                "id": "euro-savings",
+                "date": "2026-01-01",
+                "opening": {
+                  "currency": "EUR",
+                  "amount": "0.00"
+                }
+              }
+            ],
+            "postings": [
+              {
+                "id": "fx-move",
+                "date": "2026-01-12",
+                "account": "checking",
+                "to": "euro-savings",
+                "kind": "transfer",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                },
+                "received": {
+                  "currency": "EUR",
+                  "amount": "100.00"
+                },
+                "bankLeg": {
+                  "fitId": "FX1",
+                  "date": "2026-01-10"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-exchange-rates",
+          "input": {
+            "rates": [
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "USD",
+                "rate": "1.20",
+                "date": "2026-01-01",
+                "source": "Synthetic transfer"
+              }
+            ]
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "settled-once",
+          "expected": {
+            "/knownNetWorth/amount": "120.00",
+            "/missingAccountCount": 1,
+            "/accounts/1/native/amount": "100.00",
+            "/postings": []
+          },
+          "changes": {}
+        },
+        {
+          "id": "between-legs",
+          "changes": {
+            "/asOf": "2026-01-11"
+          },
+          "expected": {
+            "/knownNetWorth/amount": "120.00",
+            "/accounts/2/source": "transfer-in-transit",
+            "/accounts/2/native/amount": "120.00",
+            "/postings": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "security-report-currency-marks",
+      "kind": "model_assumption",
+      "edition": "Dated USD statement translation and ACT/365 personal return, 2024–2025",
+      "scope": "A GBP household compares an observed security gain, external flows and residual cash in the chosen reporting currency.",
+      "authority": [
+        "Household synthetic statement marks and GBP per USD on each effective date",
+        "Portfolio Performance security report, investment performance and IRR: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "One $100 US security, $50 cash and a 365-day year. USD/GBP marks use 0.80 at opening, 0.75 on July 2, and 0.70 at closing. Settlements are valued at their dated rate in GBP per USD.",
+      "units": "ISO minor units; round individual translated lines once, ties away from zero. Annualized return is a decimal fraction.",
+      "derivation": "Opening security £80. With no trade $110 closes at £77, down £3 (−3.75%). With a July 2 $50 purchase, $160 closes at £112 and settled cash was −£37.50; £112−£80−£37.50=−£5.50. Independently bisect 80(1+r)+37.50(1+r)^(182/365)=112. In both households opening account was £120 and closing £112.",
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "GBP"
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2024-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "150.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2024-12-31",
+                    "shares": 1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "160.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "110.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2024-12-31",
+                    "shares": 1
+                  }
+                }
+              ]
+            },
+            "revision": 1
+          }
+        },
+        {
+          "operation": "save-exchange-rates",
+          "input": {
+            "rates": [
+              {
+                "baseCurrency": "USD",
+                "quoteCurrency": "GBP",
+                "rate": "0.80",
+                "date": "2024-12-31",
+                "source": "Synthetic household statement"
+              },
+              {
+                "baseCurrency": "USD",
+                "quoteCurrency": "GBP",
+                "rate": "0.75",
+                "date": "2025-07-02",
+                "source": "Synthetic household statement"
+              },
+              {
+                "baseCurrency": "USD",
+                "quoteCurrency": "GBP",
+                "rate": "0.70",
+                "date": "2025-12-31",
+                "source": "Synthetic household statement"
+              }
+            ]
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "currency-security-report"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "through": "2025-12-31",
+        "completeRecords": true,
+        "from": "2024-12-31",
+        "currency": ""
+      },
+      "cases": [
+        {
+          "id": "sterling-loss",
+          "changes": {},
+          "expected": {
+            "/currency": "GBP",
+            "/rows/0/gain": {
+              "currency": "GBP",
+              "amount": "-3.00"
+            },
+            "/rows/0/tradingAndDividendCash": {
+              "currency": "GBP",
+              "amount": "0.00"
+            },
+            "/rows/0/annualizedMoneyWeightedReturn": -0.0375,
+            "/filteredGain/value": {
+              "currency": "GBP",
+              "amount": "-3.00"
+            },
+            "/householdGain/value": {
+              "currency": "GBP",
+              "amount": "-8.00"
+            },
+            "/remainingGain/value": {
+              "currency": "GBP",
+              "amount": "-5.00"
+            }
+          }
+        },
+        {
+          "id": "dollar-gain",
+          "changes": {
+            "/currency": "USD"
+          },
+          "expected": {
+            "/currency": "USD",
+            "/rows/0/gain": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/rows/0/tradingAndDividendCash": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/rows/0/annualizedMoneyWeightedReturn": 0.1,
+            "/filteredGain/value": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/householdGain/value": {
+              "currency": "USD",
+              "amount": "10.00"
+            },
+            "/remainingGain/value": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "security-report-currency-trade",
+      "kind": "model_assumption",
+      "edition": "Dated USD statement translation and ACT/365 personal return, 2024–2025",
+      "scope": "A GBP household compares an observed security gain, external flows and residual cash in the chosen reporting currency.",
+      "authority": [
+        "Household synthetic statement marks and GBP per USD on each effective date",
+        "Portfolio Performance security report, investment performance and IRR: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "One $100 US security, $50 cash and a 365-day year. USD/GBP marks use 0.80 at opening, 0.75 on July 2, and 0.70 at closing. Settlements are valued at their dated rate in GBP per USD.",
+      "units": "ISO minor units; round individual translated lines once, ties away from zero. Annualized return is a decimal fraction.",
+      "derivation": "Opening security £80. With no trade $110 closes at £77, down £3 (−3.75%). With a July 2 $50 purchase, $160 closes at £112 and settled cash was −£37.50; £112−£80−£37.50=−£5.50. Independently bisect 80(1+r)+37.50(1+r)^(182/365)=112. In both households opening account was £120 and closing £112.",
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "GBP"
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2024-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "150.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2024-12-31",
+                    "shares": 1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "post-brokerage-trade",
+          "input": {
+            "account": "house",
+            "revision": 1,
+            "trade": {
+              "id": "second",
+              "date": "2025-07-02",
+              "side": "buy",
+              "symbol": "ABC",
+              "price": {
+                "currency": "USD",
+                "amount": "50.00"
+              },
+              "commission": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "shares": 1
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "160.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "110.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2024-12-31",
+                    "shares": 1
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  },
+                  "lot": {
+                    "id": "second",
+                    "acquired": "2025-07-02",
+                    "shares": 1
+                  }
+                }
+              ]
+            },
+            "revision": 2,
+            "reconcileTrades": true
+          }
+        },
+        {
+          "operation": "save-exchange-rates",
+          "input": {
+            "rates": [
+              {
+                "baseCurrency": "USD",
+                "quoteCurrency": "GBP",
+                "rate": "0.80",
+                "date": "2024-12-31",
+                "source": "Synthetic household statement"
+              },
+              {
+                "baseCurrency": "USD",
+                "quoteCurrency": "GBP",
+                "rate": "0.75",
+                "date": "2025-07-02",
+                "source": "Synthetic household statement"
+              },
+              {
+                "baseCurrency": "USD",
+                "quoteCurrency": "GBP",
+                "rate": "0.70",
+                "date": "2025-12-31",
+                "source": "Synthetic household statement"
+              }
+            ]
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "currency-security-report"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "through": "2025-12-31",
+        "completeRecords": true,
+        "from": "2024-12-31",
+        "currency": ""
+      },
+      "cases": [
+        {
+          "id": "settlement-on-quote-date",
+          "changes": {},
+          "expected": {
+            "/currency": "GBP",
+            "/rows/0/gain": {
+              "currency": "GBP",
+              "amount": "-5.50"
+            },
+            "/rows/0/tradingAndDividendCash": {
+              "currency": "GBP",
+              "amount": "-37.50"
+            },
+            "/rows/0/annualizedMoneyWeightedReturn": -0.05557428,
+            "/filteredGain/value": {
+              "currency": "GBP",
+              "amount": "-5.50"
+            },
+            "/householdGain/value": {
+              "currency": "GBP",
+              "amount": "-8.00"
+            },
+            "/remainingGain/value": {
+              "currency": "GBP",
+              "amount": "-2.50"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "security-report-currency-missing",
+      "kind": "model_assumption",
+      "edition": "Dated USD statement translation and ACT/365 personal return, 2024–2025",
+      "scope": "A GBP household compares an observed security gain, external flows and residual cash in the chosen reporting currency.",
+      "authority": [
+        "Household synthetic statement marks and GBP per USD on each effective date",
+        "Portfolio Performance security report, investment performance and IRR: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
+      ],
+      "assumptions": "One $100 US security, $50 cash and a 365-day year. USD/GBP marks use 0.80 at opening, 0.75 on July 2, and 0.70 at closing. Settlements are valued at their dated rate in GBP per USD.",
+      "units": "ISO minor units; round individual translated lines once, ties away from zero. Annualized return is a decimal fraction.",
+      "derivation": "Opening security £80. With no trade $110 closes at £77, down £3 (−3.75%). With a July 2 $50 purchase, $160 closes at £112 and settled cash was −£37.50; £112−£80−£37.50=−£5.50. Independently bisect 80(1+r)+37.50(1+r)^(182/365)=112. In both households opening account was £120 and closing £112.",
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "GBP"
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2024-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "150.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2024-12-31",
+                    "shares": 1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "house",
+              "name": "Family brokerage",
+              "owners": [
+                "Robin"
+              ],
+              "institution": "Example custody",
+              "kind": "brokerage",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "160.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Settled cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "50.00"
+                  }
+                },
+                {
+                  "name": "ABC",
+                  "symbol": "ABC",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "110.00"
+                  },
+                  "assetClass": "us_equity",
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  },
+                  "lot": {
+                    "id": "first",
+                    "acquired": "2024-12-31",
+                    "shares": 1
+                  }
+                }
+              ]
+            },
+            "revision": 1
+          }
+        },
+        {
+          "operation": "save-exchange-rates",
+          "input": {
+            "rates": [
+              {
+                "baseCurrency": "USD",
+                "quoteCurrency": "GBP",
+                "rate": "0.75",
+                "date": "2025-07-02",
+                "source": "Synthetic household statement"
+              },
+              {
+                "baseCurrency": "USD",
+                "quoteCurrency": "GBP",
+                "rate": "0.70",
+                "date": "2025-12-31",
+                "source": "Synthetic household statement"
+              }
+            ]
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "currency-security-report"
+      ],
+      "input": {
+        "accountIds": [
+          "house"
+        ],
+        "through": "2025-12-31",
+        "completeRecords": true,
+        "from": "2024-12-31",
+        "currency": ""
+      },
+      "cases": [
+        {
+          "id": "future-rate-ineligible",
+          "changes": {},
+          "expected": {
+            "/householdGain/status": "unknown",
+            "/filteredGain/status": "unknown",
+            "/rows": [],
+            "/unavailable": "missing USD to GBP exchange rate on or before 2024-12-31"
           }
         }
       ]

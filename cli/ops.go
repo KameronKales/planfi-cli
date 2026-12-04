@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	inputcli "github.com/KameronKales/planfi-cli/internal/cli"
 
@@ -46,9 +47,13 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   transfer-brokerage-lot       Move shares and original basis between same-owner taxable brokerages.
   post-brokerage-trade        Record one executed taxable brokerage purchase or specific-lot sale.
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
-  portfolio-performance       Measure actual returns and compare with an optional dated USD benchmark.
+  currency-security-report    Compare dated gains in household currency; use --html for a private offline file.
+  security-report             Filter and sort stored security gains; use --html for an offline interactive file.
+  portfolio-performance       Measure actual returns, benchmark comparisons and optional per-security gains.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
+  typescript NAME             Generate matching TypeScript Request, Result and Response declarations.
   forecast-with-accounts      Preview selected balances or linked recurring expenses and pin a later forecast with sourceVersion.
+  simulate-spending-paths Generate repeatable stock/bond paths and compare unpaid retirement spending.
   assess-spending-paths   Compare unpaid retirement spending across named real-return paths.
   investment-target   Find the monthly deposit needed to reach a target balance.
   forecast-summary  Summarize monthly retirement funding and liquidity.
@@ -67,6 +72,11 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   preview-bank-reconciliation  Compare posted register cash with one dated bank statement.
   finish-bank-reconciliation   Record a zero-difference bank statement receipt.
   bank-reconciliations         Read completed receipts for one destination.
+  set-reporting-currency      Set the currency in which the household sees its budget and net worth.
+  save-exchange-rates         Store dated exchange-rate observations in either direction.
+  save-currency-budget-records Record native account openings, spending, transfers and monthly targets.
+  household-currency-report   Show household net worth at closing rates and spending at posting-date rates.
+  bank-register-changes       Refresh one account register from an optional change cursor.
   bank-correction-history      Read confirmed changes to a bank posting.
   merchant-rules          List saved merchant category rules and their revisions.
   save-merchant-rule      Create, edit or disable a rule for future purchases.
@@ -93,6 +103,7 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
                           Choose csvMapping.accountType=credit-card for an issuer CSV. Omit for deposits.
                           For CSV, map dates, payees and signed or debit/credit amounts. Supply a referenceColumn or use
                           referencePolicy review_missing and return reviewed csvReferences from preview.
+                          For deposit CSVs with a balance after each posting, map runningBalance.column and its opening USD.
   import-bank-statement   Apply reviewed postings and explicitly confirmed corrections.
   budget-calendar   Read the daily cash calendar for a saved household.
   review            Preview a dated household review.
@@ -205,12 +216,47 @@ func withHousehold(ctx context.Context, path string, fn func(*planning.Household
 	return fn(h)
 }
 
-func typedOperation(ctx context.Context, path, op string, raw []byte) (result any, failure error) {
+// requestSyntaxError locates a parser failure in the user's original input.
+type requestSyntaxError struct {
+	source       string
+	line, column int
+	cause        error
+}
+
+func (e *requestSyntaxError) Error() string {
+	return fmt.Sprintf("%s:%d:%d: %v", e.source, e.line, e.column, e.cause)
+}
+
+func (e *requestSyntaxError) Unwrap() error { return e.cause }
+
+func locateForecastSyntax(raw []byte, source string, err error) error {
+	var syntax *json.SyntaxError
+	if !errors.As(err, &syntax) {
+		return err
+	}
+	start := max(0, int(syntax.Offset)-1)
+	// Unmarshal points at the last byte for a truncated document. Its missing
+	// character belongs one position later, including after a final newline.
+	if syntax.Offset == int64(len(raw)) {
+		var value json.RawMessage
+		if errors.Is(json.NewDecoder(bytes.NewReader(raw)).Decode(&value), io.ErrUnexpectedEOF) {
+			start = len(raw)
+		}
+	}
+	before := raw[:start]
+	lineStart := bytes.LastIndexByte(before, '\n') + 1
+	return &requestSyntaxError{
+		source: source, line: bytes.Count(before, []byte{'\n'}) + 1,
+		column: utf8.RuneCount(before[lineStart:]) + 1, cause: err,
+	}
+}
+
+func typedOperation(ctx context.Context, path, op, source string, raw []byte) (result any, failure error) {
 	switch op {
 	case "forecast", "forecast-summary", "validate-forecast":
 		document, requestedMonths, err := planwire.Unwrap(raw)
 		if err != nil {
-			return nil, err
+			return nil, locateForecastSyntax(raw, source, err)
 		}
 		months := 12
 		if requestedMonths != nil {
@@ -299,6 +345,18 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveInvestmentFlow(ctx, q) })
+	case "currency-security-report":
+		var q planning.CurrencySecurityReportRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CurrencySecurityReport(ctx, q) })
+	case "security-report":
+		var q planning.SecurityReportRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SecurityReport(ctx, q) })
 	case "portfolio-performance":
 		var q planning.PortfolioPerformanceRequest
 		if err := contractjson.Object(raw, &q); err != nil {
@@ -317,6 +375,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ForecastWithAccounts(ctx, q) })
+	case "simulate-spending-paths":
+		var q planning.SeededSpendingRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return planning.SimulateSpendingPaths(ctx, q)
 	case "assess-spending-paths":
 		var q planning.PathSeverityRequest
 		if err := contractjson.Object(raw, &q); err != nil {
@@ -335,6 +399,12 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			return nil, err
 		}
 		return planning.ProjectCashCalendar(ctx, q)
+	case "export-bank-journal":
+		var q planning.BankJournalRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ExportBankJournal(ctx, q) })
 	case "preview-bank-reconciliation", "finish-bank-reconciliation":
 		var q planning.BankReconciliationRequest
 		if err := contractjson.Object(raw, &q); err != nil {
@@ -346,6 +416,36 @@ func typedOperation(ctx context.Context, path, op string, raw []byte) (result an
 			}
 			return h.PreviewBankReconciliation(ctx, q)
 		})
+	case "set-reporting-currency":
+		var q planning.ReportingCurrency
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SetReportingCurrency(ctx, q) })
+	case "save-exchange-rates":
+		var q planning.SaveExchangeRatesRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveExchangeRates(ctx, q) })
+	case "save-currency-budget-records":
+		var q planning.SaveCurrencyBudgetRecordsRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveCurrencyBudgetRecords(ctx, q) })
+	case "household-currency-report":
+		var q planning.HouseholdCurrencyReportRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.HouseholdCurrencyReport(ctx, q) })
+	case "bank-register-changes":
+		var q planning.BankRegisterChangesRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.BankRegisterChanges(ctx, q) })
 	case "bank-correction-history":
 		var q planning.BankCorrectionHistoryRequest
 		if err := contractjson.Object(raw, &q); err != nil {
@@ -649,7 +749,7 @@ func operationHelp(name string, out io.Writer) error {
 		_, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s\nList operation names, descriptions and household access. Both planfi ops list and planfi ops catalog show the same registry.\nInspect an operation with planfi ops schema NAME and find bundled forecast requests with planfi ops examples.\n", name)
 		return err
 	}
-	utilities := map[string]string{"example": "example [NAME]", "examples": "examples", "schema": "schema NAME"}
+	utilities := map[string]string{"example": "example [NAME]", "examples": "examples", "schema": "schema NAME", "typescript": "typescript NAME"}
 	if syntax, ok := utilities[name]; ok {
 		_, err := fmt.Fprintf(out, "Usage: planfi ops %s\n", syntax)
 		return err
@@ -690,6 +790,11 @@ The result contains revision, linked and observation, with a dated USD amount wh
 }
 
 func operations(ctx context.Context, path string, args []string, in io.Reader, out io.Writer) error {
+	journalText := len(args) >= 2 && args[0] == "export-bank-journal" && args[1] == "--text"
+	reportHTML := len(args) >= 2 && (args[0] == "security-report" || args[0] == "currency-security-report") && args[1] == "--html"
+	if journalText || reportHTML {
+		args = append([]string{args[0]}, args[2:]...)
+	}
 	if len(args) == 0 || len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
 		_, err := io.WriteString(out, opsUsage)
 		return err
@@ -705,6 +810,12 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 			return contractjson.Invalid(fmt.Errorf("usage: planfi ops %s", args[0]))
 		}
 		return json.NewEncoder(out).Encode(listOperations())
+	}
+	if args[0] == "typescript" {
+		if len(args) != 2 {
+			return contractjson.Invalid(errors.New("usage: planfi ops typescript NAME"))
+		}
+		return operationTypeScript(args[1], out)
 	}
 	if args[0] == "schema" {
 		if len(args) != 2 {
@@ -747,6 +858,7 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 	if len(args) > 2 {
 		return contractjson.Invalid(fmt.Errorf("usage: planfi ops %s [REQUEST.json|-]; supply one input", args[0]))
 	}
+	source := "stdin"
 	if len(args) == 2 && args[1] != "-" {
 		if strings.HasPrefix(args[1], "--") {
 			return contractjson.Invalid(fmt.Errorf("unexpected option %q after the operation; put global flags before ops, for example planfi --json ops %s request.json", args[1], args[0]))
@@ -757,6 +869,7 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 		}
 		defer file.Close()
 		in = file
+		source = args[1]
 	} else if len(args) == 1 && inputcli.Terminal(in) {
 		return fmt.Errorf("%w; run planfi ops %s request.json", inputcli.ErrInput, args[0])
 	}
@@ -774,7 +887,7 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 	if len(bytes.TrimSpace(b)) == 0 {
 		return fmt.Errorf("%w; expected one JSON document for %s; see planfi help ops %s", inputcli.ErrInput, args[0], args[0])
 	}
-	v, err := typedOperation(ctx, path, args[0], b)
+	v, err := typedOperation(ctx, path, args[0], source, b)
 	if err != nil {
 		return err
 	}
@@ -788,6 +901,16 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 			return fmt.Errorf("forecast receipt exceeds %d MiB; use the Go API for this household", maxReceiptBytes>>20)
 		}
 		_, err = out.Write(append(raw, '\n'))
+		return err
+	}
+	if reportHTML {
+		if report, ok := v.(planning.CurrencySecurityReportResult); ok {
+			return writeCurrencySecurityReport(out, report)
+		}
+		return writeSecurityReport(out, v.(planning.SecurityReportResult))
+	}
+	if journalText {
+		_, err := io.WriteString(out, v.(planning.BankJournal).Journal)
 		return err
 	}
 	return json.NewEncoder(out).Encode(v)

@@ -76,10 +76,12 @@ func testNativeStatementHistory(t *testing.T, h *planning.Household, target stri
 	save(q)
 	check(h, "2026-04-30", 1000, 0, 2)
 	q.Account.AsOf = "2026-03-31" // Later-recorded correction to March only.
-	q.NativeStatement = &planning.NativeStatementBalance{Currency: "EUR", Amount: "100.00", Quote: &quote}
+	correction := quote
+	correction.BaseCurrency, correction.QuoteCurrency, correction.Rate = "USD", "EUR", "0.90"
+	q.NativeStatement = &planning.NativeStatementBalance{Currency: "EUR", Amount: "100.00", Quote: &correction}
 	q.Revision = 4
 	save(q)
-	check(h, "2026-03-31", 13000, 0, 2)
+	check(h, "2026-03-31", 12111, 0, 2)
 	check(h, "2026-04-30", 1000, 0, 2)
 	if _, err = h.SaveInvestmentAccount(ctx, q); !errors.Is(err, planning.ErrRevisionConflict) {
 		t.Fatal(err)
@@ -90,7 +92,7 @@ func testNativeStatementHistory(t *testing.T, h *planning.Household, target stri
 		t.Fatal("conflicting USD value accepted")
 	}
 	history, err := h.InvestmentValuations(ctx, q.Account.ID)
-	if err != nil || len(history) != 5 || !reflect.DeepEqual(history[0], first) || !reflect.DeepEqual(history[1], second) {
+	if err != nil || len(history) != 5 || !reflect.DeepEqual(history[0], first) || !reflect.DeepEqual(history[1], second) || !reflect.DeepEqual(history[4].NativeStatement.Quote, &correction) {
 		t.Fatal(history, err)
 	}
 	if _, err = h.InvestmentAccounts(ctx, planning.InvestmentAccountFilter{AsOf: "2026-02-31"}); err == nil {

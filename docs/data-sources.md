@@ -128,4 +128,21 @@ The 2026.7 edition adds published 2027 CMS Part B and D premium tables. Medicare
 
 The built-in currency codes and decimal places use ISO 4217 List One from the maintenance agency SIX, edition published September 17, 2026. PlanFi uses entries with a numeric minor unit (0, 2, 3 or 4). Examples include whole JPY, two EUR decimals and three KWD decimals. Precious-metal codes and other entries without numeric minor units are outside this edition’s valuation contract. Use the ordinary USD account balance for US dollars. When updating this reference, compare the currency and minor-unit fields in the official edition and keep historical valuation receipts available. [SIX List One](https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml)
 
-The application supplies each exchange rate and its source directly. PlanFi stores the original strings and quote date; it makes no external rate request. The rate accepts up to 20 integer digits and 12 fractional digits. The resulting reported USD amount must fit signed 64-bit cents. [Foreign statement valuation](invest.md#show-a-foreign-statement-in-usd)
+The application supplies each exchange rate and its source directly. The reported rate always means quote-currency units per one base-currency unit. A USD-base rate is divided into the native quantity using exact rational arithmetic before rounding the resulting USD amount. PlanFi stores the original strings and quote date; it makes no external rate request. The rate accepts up to 20 integer digits and 12 fractional digits. The resulting reported USD amount must fit signed 64-bit cents. [Foreign statement valuation](invest.md#show-a-foreign-statement-in-usd)
+
+## Get exchange rates for a household
+
+With a CLI built from this revision, choose the currencies your household uses. The European Central Bank publishes currency units per euro on working days. Refresh the latest published observations once:
+
+```sh
+planfi --db household.sqlite data exchange-rates -currencies USD,GBP
+```
+
+For spending dated earlier in the month, use an inclusive range. A weekend has no new publication. To use a previously downloaded ECB XML document offline, supply its filename or use `-file -` for stdin. The first command below contacts the ECB. The second uses the [fictional two-day feed](../examples/ecb-household-rates.xml) and its own example household.
+
+```sh
+planfi --db household.sqlite data exchange-rates -currencies USD,GBP -from 2026-01-02 -through 2026-01-30
+planfi --db example.sqlite data exchange-rates -file ecb-household-rates.xml -currencies USD,GBP -from 2026-01-08 -through 2026-01-09
+```
+
+The example imports four observations. On January 8, USD 120 ÷ 1.20 USD/EUR × 0.80 GBP/EUR gives GBP 80.00. On January 9 the GBP rate is 0.75 and the same balance is GBP 75.00. Repeating the same import leaves the stored rates intact. The ECB rates are indicative reference rates. For a purchase or settlement at a bank’s actual rate, record that separately with its source. The command fetches public reference data and uses the household database locally. [ECB reference rates and XML downloads](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html) · [ECB copyright and reuse](https://www.ecb.europa.eu/services/disclaimer/html/index.en.html)

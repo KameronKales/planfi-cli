@@ -2,6 +2,10 @@
 
 A Go app can call the `planning` package in process. Any app that can launch a binary can send the same inputs and receive the same result types with `planfi --json ops`. Both run on the local machine. A standalone forecast needs only a plan. A saved forecast, monthly budget or dated review uses your selected household store. Choose SQLite or PostgreSQL with `planning.Open`, or inject a custom implementation with `planning.WithStore`. [Store selection and adapter contract](storage.md)
 
+## Simulate retirement spending
+
+Use `planfi --json ops simulate-spending-paths examples/retirement-sampling-months.json` to sample joint stock/bond observations and see the unpaid spending for each path. The [sampling guide](retirement-sampling.md) covers monthly draws, moving blocks, data provenance and the Go entry point.
+
 ## Discover the application operations
 
 Run `planfi --json ops list` (also available as `planfi --json ops catalog` on older builds) to list the operations that read JSON from stdin. Each entry includes a name, description and `householdAccess` value. `none` runs without storage, `read` reads a selected household, and `write` can commit a change. `use-budget-cash` reports `action-dependent` because inspection reads and link, copy or unlink can write.
@@ -20,6 +24,10 @@ planfi --json ops forecast < request.json
 
 Try the complete discovery, schema and forecast path with `./planfi guide example discover-operations`. It checks the missing-operation error and reports the bundled forecast’s month 0 and month 12 balances.
 
+## Generate TypeScript operation declarations
+
+Run `planfi ops typescript NAME` to export the request, result and JSON response types from the development CLI. See the [operation declarations guide](operation-typescript.md) for a direct CLI walkthrough.
+
 ## Investment target
 
 Use `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{...})` or `planfi --json ops investment-target` to solve for a constant monthly investment. Both return `monthlyContribution` and `projectedBalance` in USD. The operation runs offline and requires no household. Inspect its contract with `planfi --json ops schema investment-target`.
@@ -32,6 +40,12 @@ Use `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{...})` or `
 | `annualFee` | Optional effective annual fraction of assets charged, from 0 to 1. Defaults to zero. |
 
 Each month the account compounds by the monthly equivalents of the gross return and fee retention, then receives the contribution. The solver finds the smallest whole-cent deposit that reaches the target when the final balance rounds to cents. An opening balance that reaches the target on its own requires $0.00 per month. The calculation assumes steady returns and excludes taxes, withdrawals and contribution limits. [Runnable three-month example](invest.md#how-much-should-i-invest-each-month)
+
+## Household reporting currency
+
+Value cash, recorded liabilities and investments at closing rates, and compare native category budgets with spending converted on the posting date. [Household currency guide](household-currency.md)
+
+For translated security gains, inspect `planfi ops schema currency-security-report`. The [dated security report](security-report-currency.md) works through the Go library, JSON CLI and private offline HTML.
 
 ## Call a calculator from Go
 
@@ -122,6 +136,10 @@ for _, loan := range rows[13].PurchaseLoans {
     }
 }
 ```
+
+## Refresh a bank register
+
+Use `bank-register-changes` on the development CLI to read a snapshot or refresh a cached destination from its previous cursor. The [register changes guide](bank-register-changes.md) explains how to apply upserts and removals.
 
 ## Money and missing balances
 
@@ -303,6 +321,21 @@ Read `retirementSpending` and `workingCareSpending` on each forecast row or requ
 ## Locate an invalid field
 
 For a field-specific failure, read the optional `error.pointer` as an RFC 6901 JSON Pointer into the submitted request. For example, submitting `{"date":"2026-01-01","amount":{"currency":"USD","amount":"10.007"}}` to `set-opening-cash` returns `invalid_input` with `pointer: "/amount/amount"`. An invalid second entry can point to `/entries/1/amount/amount`. Bare and wrapped forecast inputs use their respective roots. Preserve the error message for display and handle errors without a pointer at the form level. Existing schema errors may also carry the original display-oriented `path`.
+
+### Locate a typo in a forecast request
+
+Use the CLI to save a valid sample, validate it and inspect the forecast.
+
+```sh
+planfi ops example > forecast.json
+planfi --json ops validate-forecast forecast.json
+planfi --json ops forecast forecast.json
+```
+
+If an edit leaves malformed JSON, the error identifies the original file and position. For example, changing the opening stock amount from `"25000.00"` to `x25000.00` in the generated sample reports `source: "forecast.json"`, `line: 15`, and `column: 17` inside `error`. Restore `"25000.00"` and rerun the forecast. Net worth opens at $30,000.00 and closes at $36,187.26 after 12 months. Changing only `months` to `1` gives $30,506.00.
+
+The same coordinates appear for `forecast-summary` and `validate-forecast`. With `planfi --json ops forecast - < forecast.json`, the source is `stdin`. Lines and columns start at one. Each Unicode code point and each tab counts as one column. The declaration from `planfi ops typescript forecast` exposes the source, line and column as optional fields on an error response. An unfinished document points to the position where input ended. Once the JSON parses, field errors use the existing `error.pointer` contract.
+
 
 In Go use `pointer, ok := planning.InputPointer(err)`. The accessor supports wrapped errors. Use `errors.Is(err, planning.ErrInvalidInput)` to classify rejected inputs.
 

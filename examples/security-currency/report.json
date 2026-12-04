@@ -1,0 +1,8 @@
+{
+  "accountIds": [
+    "house"
+  ],
+  "through": "2025-12-31",
+  "completeRecords": true,
+  "from": "2024-12-31"
+}

@@ -105,6 +105,9 @@ func (h *Household) ImportBankStatement(ctx context.Context, q BankStatementRequ
 }
 func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRequest) (BankStatementResult, []budget.BankPosting, error) {
 	report := BankStatementResult{Destination: q.Destination, Ready: true}
+	if err := checkNativeDestination(tx, q.Destination); err != nil {
+		return report, nil, err
+	}
 	statement, err := q.parse()
 	if err != nil {
 		return report, nil, err
@@ -242,7 +245,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			same := old.Date == p.Date && old.Cents == p.Cents && old.Name == p.Name && (r.matchesPostingKind(old) || r.matchesConfirmedTransfer(old, selection))
 			// A confirmed correction can promote one previously unmatched ordinary
 			// posting. The same bank record and its audit history are retained.
-			if same && selectedTransfer && old.LoanPayment == nil && old.TransferID == "" && old.Schedule == "" && (len(old.Allocations) == 0 || old.MerchantRuleID != "") && !selectedSchedule {
+			if same && selectedTransfer && old.LoanPayment == nil && old.TransferID == "" && old.NativeTransferID == "" && old.Schedule == "" && (len(old.Allocations) == 0 || old.MerchantRuleID != "") && !selectedSchedule {
 				p.Revision = old.Revision
 				p.LocallyNamed = old.LocallyNamed
 				row.Reclassified = true
@@ -255,12 +258,12 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 				changedSelection := selectedTransfer && (old.TransferID == "" || selection.ID != old.TransferID || selection.Counterparty != old.Counterparty || selection.CardPayment != old.CardPayment)
 				row.MerchantRule = postingMerchantRule(old)
 				row.Allocations = presentAllocations(old.Allocations)
-				if attributed && !slices.Equal(old.Allocations, p.Allocations) || attributed && old.TransferID != "" {
+				if attributed && !slices.Equal(old.Allocations, p.Allocations) || attributed && (old.TransferID != "" || old.NativeTransferID != "") {
 					row.Status = "conflict"
 					row.Reason = "use attribute-bank-posting with the saved revision to change allocations"
 					report.Ready = false
 				}
-				if !same || changedSelection || selectedSchedule && old.TransferID != "" {
+				if !same || changedSelection || selectedSchedule && (old.TransferID != "" || old.NativeTransferID != "") {
 					row.Status = "conflict"
 					row.Reason = "the stored transaction has different details or transfer instructions"
 					report.Ready = false

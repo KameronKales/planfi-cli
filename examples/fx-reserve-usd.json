@@ -1,0 +1,19 @@
+{
+  "account": {
+    "id": "domestic-reserve",
+    "name": "Dollar reserve",
+    "owners": [
+      "Robin"
+    ],
+    "institution": "Example US Custodian",
+    "kind": "brokerage",
+    "asOf": "2026-01-31",
+    "balance": {
+      "status": "known",
+      "value": {
+        "currency": "USD",
+        "amount": "10.00"
+      }
+    }
+  }
+}
