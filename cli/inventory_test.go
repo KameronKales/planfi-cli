@@ -14,6 +14,7 @@ import (
 )
 
 func TestInvestmentInventoryHouseholdCommands(t *testing.T) {
+	requireSQLite(t)
 	cfg := cli.Config{}
 	db := filepath.Join(t.TempDir(), "household.sqlite")
 	accounts := func(args ...string) []string { return append([]string{"invest", "accounts"}, args...) }
@@ -93,6 +94,7 @@ func TestInvestmentInventoryHouseholdCommands(t *testing.T) {
 }
 
 func TestPostTradeFromObservedOpeningLot(t *testing.T) {
+	requireSQLite(t)
 	cfg := cli.Config{}
 	db := filepath.Join(t.TempDir(), "brokerage.sqlite")
 	raw, err := os.ReadFile("../examples/brokerage-trades.json")
@@ -152,6 +154,7 @@ func TestPostTradeFromObservedOpeningLot(t *testing.T) {
 }
 
 func TestDividendConvenienceCommand(t *testing.T) {
+	requireSQLite(t)
 	cfg := cli.Config{}
 	db := filepath.Join(t.TempDir(), "dividend.sqlite")
 	raw, err := os.ReadFile("../examples/brokerage-dividends.json")
@@ -183,6 +186,7 @@ func TestDividendConvenienceCommand(t *testing.T) {
 }
 
 func TestFractionalShareErrorPointersAndRetry(t *testing.T) {
+	requireSQLite(t)
 	cfg := cli.Config{}
 	db := filepath.Join(t.TempDir(), "fraction.sqlite")
 	raw, err := os.ReadFile("../examples/brokerage-dividends.json")
@@ -221,6 +225,7 @@ func TestFractionalShareErrorPointersAndRetry(t *testing.T) {
 }
 
 func TestSplitConvenienceCommandAndErrorPointer(t *testing.T) {
+	requireSQLite(t)
 	cfg := cli.Config{}
 	db := filepath.Join(t.TempDir(), "split.sqlite")
 	raw, err := os.ReadFile("../examples/brokerage-dividends.json")
@@ -255,6 +260,7 @@ func TestSplitConvenienceCommandAndErrorPointer(t *testing.T) {
 }
 
 func TestActualInterestCLI(t *testing.T) {
+	requireSQLite(t)
 	cfg := cli.Config{}
 	db := filepath.Join(t.TempDir(), "cash.sqlite")
 	raw, err := os.ReadFile("../examples/brokerage-dividends.json")
@@ -280,6 +286,7 @@ func TestActualInterestCLI(t *testing.T) {
 }
 
 func TestNativeStatementDirectionsAndExport(t *testing.T) {
+	requireSQLite(t)
 	db := filepath.Join(t.TempDir(), "acct.sqlite")
 	raw, err := os.ReadFile("../examples/native-currency-statement.json")
 	if err != nil {

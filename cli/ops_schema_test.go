@@ -17,6 +17,7 @@ import (
 // Exercise the public subprocess wire format without importing a planning type.
 // The independent Draft 2020-12 validator is a test dependency only.
 func TestOperationContracts(t *testing.T) {
+	requireSQLite(t)
 	db := filepath.Join(t.TempDir(), "synthetic.sqlite")
 	cfg := cli.Config{}
 	var catalog []struct{ Name, Description, HouseholdAccess string }

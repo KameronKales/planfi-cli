@@ -13,6 +13,7 @@ import (
 )
 
 func TestScenarioOperationsRoundTrip(t *testing.T) {
+	requireSQLite(t)
 	db := filepath.Join(t.TempDir(), "household.sqlite")
 	cfg := cli.Config{}
 	ok := func(op, body string) json.RawMessage { t.Helper(); return mustCommand(t, cfg, db, body, "ops", op) }

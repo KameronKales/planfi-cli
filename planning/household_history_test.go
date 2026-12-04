@@ -89,6 +89,7 @@ func TestHouseholdHistory(t *testing.T) {
 }
 
 func TestHistoricalReplayOfSavedBudgetDues(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	var q struct {
 		Baseline planning.Plan

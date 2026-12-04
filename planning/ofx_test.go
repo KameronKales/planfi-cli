@@ -8,6 +8,7 @@ import (
 )
 
 func TestStatementFormatsAndOverlap(t *testing.T) {
+	requireSQLite(t)
 	data, err := os.ReadFile("../examples/bank-statement.json")
 	if err != nil {
 		t.Fatal(err)

@@ -6,6 +6,7 @@ import (
 )
 
 func TestReimbursementPostingsCannotBeSpentTwice(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	h, err := Open(ctx, t.TempDir()+"/claims.sqlite")
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 )
 
 func TestAdvancedPlanAcrossGoCLIAndSavedHousehold(t *testing.T) {
+	requireSQLite(t)
 	payload, err := os.ReadFile("../examples/advanced-plan.json")
 	if err != nil {
 		t.Fatal(err)

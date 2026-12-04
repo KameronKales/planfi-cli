@@ -21,6 +21,7 @@ func TestRebalanceSavedStatements(t *testing.T) {
 			if storage == "memory" {
 				h, err = planning.WithStore(memory.New())
 			} else {
+				requireSQLite(t)
 				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "portfolio.sqlite"))
 			}
 			if err != nil {

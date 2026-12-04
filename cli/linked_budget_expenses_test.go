@@ -12,6 +12,7 @@ import (
 )
 
 func TestZeroBillOverrideAndDeletedSource(t *testing.T) {
+	requireSQLite(t)
 	db := filepath.Join(t.TempDir(), "dues.sqlite")
 	run := func(body string, args ...string) json.RawMessage {
 		return mustCommand(t, cli.Config{}, db, body, args...)
@@ -51,6 +52,7 @@ func TestZeroBillOverrideAndDeletedSource(t *testing.T) {
 }
 
 func TestNextWeekdayBillOverrideAndLinkedForecast(t *testing.T) {
+	requireSQLite(t)
 	db := filepath.Join(t.TempDir(), "settlement.sqlite")
 	run := func(input string, args ...string) json.RawMessage {
 		return mustCommand(t, cli.Config{}, db, input, args...)

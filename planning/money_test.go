@@ -102,6 +102,7 @@ func TestReceiptDigestBindsExactPlanNumbers(t *testing.T) {
 }
 
 func TestRecomputedReceiptRequiresIndependentDigestForTrust(t *testing.T) {
+	requireSQLite(t)
 	h, err := Open(t.Context(), t.TempDir()+"/synthetic.sqlite")
 	if err != nil {
 		t.Fatal(err)
