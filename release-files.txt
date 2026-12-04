@@ -1,3 +1,5 @@
+.agents/skills/planfi-api-gardener/SKILL.md
+.agents/skills/planfi-api-gardener/agents/openai.yaml
 .agents/skills/planfi-data-sources/SKILL.md
 .agents/skills/planfi-data-sources/agents/openai.yaml
 .agents/skills/planfi-dx-review-loop/SKILL.md
@@ -14,10 +16,18 @@
 .agents/skills/planfi-model-audit/SKILL.md
 .agents/skills/planfi-model-audit/agents/openai.yaml
 .agents/skills/planfi-model-audit/scripts/check_models.py
+.agents/skills/planfi-pr-reviewer/SKILL.md
+.agents/skills/planfi-pr-reviewer/agents/openai.yaml
 .agents/skills/planfi-product-manager/SKILL.md
 .agents/skills/planfi-product-manager/agents/openai.yaml
 .agents/skills/planfi-product-manager/examples/scenario-spec.md
+.agents/skills/planfi-schema-codegen-check/SKILL.md
+.agents/skills/planfi-schema-codegen-check/agents/openai.yaml
+.agents/skills/planfi-security-fuzz/SKILL.md
+.agents/skills/planfi-security-fuzz/agents/openai.yaml
 .agents/skills/planfi-ship-work/SKILL.md
+.agents/skills/planfi-tax-year-rollover/SKILL.md
+.agents/skills/planfi-tax-year-rollover/agents/openai.yaml
 .agents/skills/planfi-typed-operation/SKILL.md
 .agents/skills/planfi-typed-operation/agents/openai.yaml
 .gitignore

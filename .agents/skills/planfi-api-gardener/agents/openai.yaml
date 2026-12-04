@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi API Gardener"
+  short_description: "Periodic architecture, API cohesion and anti-sprawl audit"
+  default_prompt: "Use $planfi-api-gardener to measure surface-area growth across ops, planning and docs, and propose scoped refactoring tickets."

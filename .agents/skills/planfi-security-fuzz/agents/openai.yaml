@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Security & Fuzz Audit"
+  short_description: "Adversarial input, parser fuzzing, tenant isolation and secret-leak audit"
+  default_prompt: "Use $planfi-security-fuzz to audit PlanFi parsers, HTTP feeds, file outputs, storage isolation and credential hygiene."

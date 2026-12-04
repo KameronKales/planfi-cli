@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Tax-Year Rollover"
+  short_description: "Annual statutory tax-year, RMD and contribution-limit updates"
+  default_prompt: "Use $planfi-tax-year-rollover to add or verify a new U.S. tax year and statutory limits against primary sources and conformance suites."

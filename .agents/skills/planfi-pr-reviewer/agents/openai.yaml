@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi PR Reviewer"
+  short_description: "Adversarial pre-merge review gatekeeper for PlanFi pull requests"
+  default_prompt: "Use $planfi-pr-reviewer to independently review this PlanFi pull request for contract drift, cross-platform traps, missing tests and release readiness."

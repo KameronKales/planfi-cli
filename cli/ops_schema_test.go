@@ -51,6 +51,12 @@ func TestOperationContracts(t *testing.T) {
 			t.Fatal(entry.Name, "published example", err)
 		}
 		examples[entry.Name] = value
+		if entry.Name == "replay-forecast" {
+			var rows []any
+			if err := json.Unmarshal(mustCommand(t, cfg, "", string(sample), "ops", "replay-forecast"), &rows); err != nil || len(rows) != 2 {
+				t.Fatalf("bundled receipt did not replay: %v, rows %d", err, len(rows))
+			}
+		}
 		for _, flags := range [][]string{nil, {"-compact"}} {
 			args := append([]string{"ops", "schema"}, flags...)
 			var both, plain map[string]any
