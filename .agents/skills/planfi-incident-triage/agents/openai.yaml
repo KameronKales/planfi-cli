@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Incident Triage"
+  short_description: "Stop-the-line root-cause triage for red CI, flakes and regressions"
+  default_prompt: "Use $planfi-incident-triage to investigate a failing PlanFi CI job or conformance regression, write a minimal reproducer, and ship a surgical fix or revert."
