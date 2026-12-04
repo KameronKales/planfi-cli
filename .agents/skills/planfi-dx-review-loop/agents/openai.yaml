@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi DX Review Loop"
+  short_description: "Rehearse CLI/Go onboarding, verify releases and file factory-ready DX issues"
+  default_prompt: "Use $planfi-dx-review-loop to pull the latest PlanFi release, verify prior fixes, rehearse developer and agent onboarding, and file factory-ready GitHub issues."
