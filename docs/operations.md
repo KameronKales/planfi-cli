@@ -682,3 +682,26 @@ The optional portfolio inputs are `cashFraction` (default zero), `equityAllocati
 Each supplied path counts once, including identical returns under distinct names. `distinctReturnSequences` counts distinct equity/bond inputs. `fundedShare` divides `fundedCount` by `pathCount` and uses 0–1. `meanUnpaidAll` uses every path and `meanUnpaidFailed` uses only `failedCount`; the latter is omitted if all paths fund spending. Monetary means use underlying losses before rounding to cents. `worstPathIds` includes failing paths tied at the largest reported unpaid amount; it is empty if none fail. A fully paid last withdrawal can leave zero. `firstUnfundedMonth` uses one-based month numbers. These shares describe the chosen stresses. Assigning a real-world probability requires additional assumptions about how returns occur.
 
 Run `./planfi guide example spending-paths` to check two sets with the same 50% funding share. Worst unpaid spending is $2.50 for the two-path set and $34.00 for the four-path set, with failed-only averages of $2.50 and $18.25. [Synthetic paths](../examples/spending-return-paths.json)
+
+## Delete an entry, reconcile a month and maintain dated quotes
+
+Use `delete-entry` with the entry ID and revision from `budget-records`. Call `reconcile-month` with a completed month and an actual USD balance. The returned Budget month includes the revision for corrections. Both writes reject stale revisions. A missing entry returns `not_found`.
+
+Use `save-quotes` with a batch of positive USD unit prices and their market timestamps. An invalid or older observation rejects the whole batch. `list-quotes` returns dated observations in symbol order. A requested symbol without a dated quote returns `not_found`. [Run all four CLI operations](walkthroughs/budget-edits-and-quotes.md)
+
+With an open Go household, a scheduled entry and its current revision, the corresponding calls are:
+
+```go
+if err := h.DeleteEntry(ctx, entry.ID, revision); err != nil { return err }
+month, err := h.ReconcileMonth(ctx, "2024-02", planning.USDFromCents(1007), "")
+if err != nil { return err }
+fmt.Println(month.Reconciliation.Revision)
+price, err := planning.ParseUnitPrice("42.125")
+if err != nil { return err }
+stamp := time.Date(2024, 2, 29, 20, 0, 0, 0, time.UTC)
+err = h.SaveQuotes(ctx, []planning.QuoteObservation{{Symbol: "DEMO", Price: price, AsOf: stamp, Source: "synthetic"}})
+if err != nil { return err }
+observations, err := h.Quotes(ctx, []string{"DEMO"})
+if err != nil { return err }
+fmt.Println(observations[0].Price)
+```

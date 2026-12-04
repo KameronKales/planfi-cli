@@ -106,6 +106,10 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.CashCalendarRequest, planning.CashCalendar]("project-cash-calendar", "Project daily cash and reserve breaches from a supplied schedule.", "none"),
 	operation[planning.ForecastReceipt, []planning.MonthBalance]("replay-forecast", "Verify captured inputs and reproduce their monthly balances.", "none"),
 	operation[reviewRequest, planning.Review]("review", "Preview a dated household review.", "read"),
+	operation[deleteEntryRequest, deletedEntry]("delete-entry", "Delete a scheduled Budget entry at its current revision.", "write"),
+	operation[reconcileMonthRequest, planning.BudgetMonth]("reconcile-month", "Confirm or correct actual closing cash for a completed Budget month.", "write"),
+	operation[saveQuotesRequest, struct{}]("save-quotes", "Save dated USD unit prices in one transaction.", "write"),
+	operation[listQuotesRequest, []planning.QuoteObservation]("list-quotes", "Read saved dated security quotes, optionally filtered by symbol.", "read"),
 	operation[entryRequest, revisionReceipt]("save-entry", "Create or revise a scheduled Budget entry.", "write"),
 	operation[savedForecastRequest, []planning.MonthBalance]("saved-forecast", "Project a saved scenario with its household inputs.", "read"),
 	operation[savedReceiptRequest, planning.ForecastReceipt]("saved-forecast-receipt", "Capture portable forecast inputs. With selected accounts, expectedSourceVersion checks the sources you reviewed.", "read"),
@@ -233,6 +237,8 @@ func (w *wireSchema) describe(t reflect.Type) schema {
 			objectSchema(schema{"status": schema{"const": "known"}, "value": w.describe(reflect.TypeFor[planning.CurrencyAmount]()), "rates": w.describe(reflect.TypeFor[[]planning.StatementQuote]())}, "status", "value"),
 			objectSchema(schema{"status": schema{"const": "unknown"}, "reason": schema{"type": "string"}}, "status", "reason"),
 		}}
+	case reflect.TypeFor[planning.UnitPrice]():
+		return planwire.UnitPriceSchema()
 	case reflect.TypeFor[planning.USD]():
 		return planwire.USDSchema()
 	case reflect.TypeFor[time.Time]():
@@ -372,7 +378,7 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "integer", "minimum": 0}
 	case key == "revision" && t.Kind() == reflect.Int64:
 		return schema{"type": "integer", "minimum": 1}
-	case (key == "month" || key == "throughMonth") && (owner == reflect.TypeFor[monthRequest]() || owner == reflect.TypeFor[planning.CashCalendarRequest]() || owner == reflect.TypeFor[planning.CashCalendarPeriod]() || owner == reflect.TypeFor[planning.AccountCashRequest]()):
+	case (key == "month" || key == "throughMonth") && (owner == reflect.TypeFor[monthRequest]() || owner == reflect.TypeFor[reconcileMonthRequest]() || owner == reflect.TypeFor[planning.CashCalendarRequest]() || owner == reflect.TypeFor[planning.CashCalendarPeriod]() || owner == reflect.TypeFor[planning.AccountCashRequest]()):
 		return schema{"type": "string", "pattern": "^(19[0-9]{2}|20[0-9]{2}|21[0-9]{2})-(0[1-9]|1[0-2])$"}
 	case (owner == reflect.TypeFor[reviewRequest]() && key == "asOf") || (owner == reflect.TypeFor[cashRequest]() && key == "date"):
 		return schema{"type": "string", "format": "date"}

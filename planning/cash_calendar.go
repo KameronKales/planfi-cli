@@ -192,7 +192,7 @@ func calendarThrough(ctx context.Context, p budget.Plan, month, throughMonth str
 			if c, ok := window.Closes[d.Date]; ok {
 				cash = USDFromCents(c.Actual)
 				d.ClosingSource = "reconciled"
-				d.Reconciliation = &BudgetReconciliation{USDFromCents(c.Projected), cash, USDFromCents(c.Variance)}
+				d.Reconciliation = budgetReconciliation(c)
 			}
 			d.Closing = observed(&cash.cents)
 			if err := out.Reserve.observe(d.Date, cash, floor); err != nil {

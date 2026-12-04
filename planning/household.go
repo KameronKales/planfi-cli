@@ -165,6 +165,22 @@ func (h *Household) SaveEntry(ctx context.Context, e Entry, revision string) (st
 	})
 }
 
+// DeleteEntry removes a scheduled entry at its current revision.
+func (h *Household) DeleteEntry(ctx context.Context, id, revision string) error {
+	return h.db.Update(ctx, func(tx household.Writer) error { return budget.DeleteEntry(ctx, tx, id, revision) })
+}
+
+// ReconcileMonth confirms closing cash on or after the last day of the month.
+// For a correction, pass the revision from the current reconciliation.
+func (h *Household) ReconcileMonth(ctx context.Context, month string, actual USD, revision string) (BudgetMonth, error) {
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (BudgetMonth, error) {
+		if err := budget.ReconcileMonth(ctx, tx, month, actual.Cents(), revision); err != nil {
+			return BudgetMonth{}, err
+		}
+		return monthlyBudget(ctx, tx, month)
+	})
+}
+
 // BudgetMonth separates known cash flow from balances that require opening cash evidence.
 type BudgetMonth struct {
 	// Coverage identifies the interval for which balances are projected.
@@ -195,43 +211,50 @@ type BudgetCoverage struct {
 
 // BudgetReconciliation records the original projected close and the confirmed amount.
 type BudgetReconciliation struct {
-	OriginalProjection USD `json:"originalProjection"`
-	Actual             USD `json:"actual"`
-	Variance           USD `json:"variance"`
+	Revision           string `json:"revision,omitempty"`
+	OriginalProjection USD    `json:"originalProjection"`
+	Actual             USD    `json:"actual"`
+	Variance           USD    `json:"variance"`
+}
+
+func budgetReconciliation(c budget.MonthClose) *BudgetReconciliation {
+	return &BudgetReconciliation{Revision: c.Revision, OriginalProjection: USDFromCents(c.Projected), Actual: USDFromCents(c.Actual), Variance: USDFromCents(c.Variance)}
 }
 
 // MonthlyBudget returns full calendar-month scheduled flows. Opening and Closing
 // are unknown when the first or last calendar day falls outside the forecast.
 func (h *Household) MonthlyBudget(ctx context.Context, month string) (BudgetMonth, error) {
+	return transaction(ctx, h.db.View, func(tx household.Reader) (BudgetMonth, error) { return monthlyBudget(ctx, tx, month) })
+}
+
+func monthlyBudget(ctx context.Context, tx household.Reader, month string) (BudgetMonth, error) {
 	start, err := time.Parse("2006-01", month)
 	if err != nil || start.Year() < 1900 || start.Year() > 2199 {
-		return BudgetMonth{}, contractjson.Invalid(errors.New("month must be YYYY-MM from 1900 through 2199"))
+		return BudgetMonth{}, contractjson.At("month", errors.New("month must be YYYY-MM from 1900 through 2199"))
 	}
-	return transaction(ctx, h.db.View, func(tx household.Reader) (BudgetMonth, error) {
-		m, err := budget.Overview(ctx, tx, month)
-		if err != nil {
-			return BudgetMonth{}, err
+	m, err := budget.Overview(ctx, tx, month)
+	if err != nil {
+		return BudgetMonth{}, err
+	}
+	flows := m.CalendarFlow
+	result := BudgetMonth{Month: month, ClosingSource: "unknown", Income: USDFromCents(flows.Income), Expenses: USDFromCents(flows.Expenses), Transfers: USDFromCents(flows.Transfers), NetChange: USDFromCents(flows.Net)}
+	if m.Opening != nil && m.Closing != nil {
+		result.Coverage = &BudgetCoverage{From: m.From, Through: m.Through, Opening: USDFromCents(*m.Opening), Closing: USDFromCents(*m.Closing),
+			Income: USDFromCents(m.Income), Expenses: USDFromCents(m.Expenses), Transfers: USDFromCents(m.Transfers), NetChange: USDFromCents(m.Net)}
+		if m.From == start.Format(time.DateOnly) {
+			result.Opening = observed(m.Opening)
 		}
-		flows := m.CalendarFlow
-		result := BudgetMonth{Month: month, ClosingSource: "unknown", Income: USDFromCents(flows.Income), Expenses: USDFromCents(flows.Expenses), Transfers: USDFromCents(flows.Transfers), NetChange: USDFromCents(flows.Net)}
-		if m.Opening != nil && m.Closing != nil {
-			result.Coverage = &BudgetCoverage{From: m.From, Through: m.Through, Opening: USDFromCents(*m.Opening), Closing: USDFromCents(*m.Closing),
-				Income: USDFromCents(m.Income), Expenses: USDFromCents(m.Expenses), Transfers: USDFromCents(m.Transfers), NetChange: USDFromCents(m.Net)}
-			if m.From == start.Format(time.DateOnly) {
-				result.Opening = observed(m.Opening)
-			}
-			if m.Through == start.AddDate(0, 1, -1).Format(time.DateOnly) {
-				result.Closing = observed(m.Closing)
-				result.ClosingSource = "projected"
-			}
+		if m.Through == start.AddDate(0, 1, -1).Format(time.DateOnly) {
+			result.Closing = observed(m.Closing)
+			result.ClosingSource = "projected"
 		}
-		if check := m.Check; check != nil {
-			result.Closing = observed(&check.Actual)
-			result.ClosingSource = "reconciled"
-			result.Reconciliation = &BudgetReconciliation{OriginalProjection: USDFromCents(check.Projected), Actual: USDFromCents(check.Actual), Variance: USDFromCents(check.Variance)}
-		}
-		return result, nil
-	})
+	}
+	if check := m.Check; check != nil {
+		result.Closing = observed(&check.Actual)
+		result.ClosingSource = "reconciled"
+		result.Reconciliation = budgetReconciliation(*check)
+	}
+	return result, nil
 }
 
 // Review is a dated preview. CashSource describes the observation or assumption used.

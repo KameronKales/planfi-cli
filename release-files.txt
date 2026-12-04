@@ -456,6 +456,7 @@ planning/bank_correction.go
 planning/bank_transfer.go
 planning/money.go
 planning/money_test.go
+planning/quotes.go
 planning/receipt.go
 planning/scenarios.go
 planning/staggered_retirement_test.go
@@ -635,6 +636,7 @@ docs/walkthroughs/card-register-csv.md
 docs/walkthroughs/card-register.md
 docs/walkthroughs/category-envelopes.md
 docs/walkthroughs/dated-household.md
+docs/walkthroughs/budget-edits-and-quotes.md
 docs/walkthroughs/discover-operations.md
 docs/walkthroughs/forecast.md
 docs/walkthroughs/fractional-brokerage.md

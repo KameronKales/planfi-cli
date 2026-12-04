@@ -216,7 +216,7 @@ func TestOperationContracts(t *testing.T) {
 	run("save-category-spending-target", object{"month": "2024-02", "category": "repairs", "target": usd})
 	run("category-spending-plan", object{"month": "2024-02", "category": "repairs"})
 	run("category-envelopes", object{"date": "2024-02-01"})
-	run("save-entry", object{"entry": object{"id": "pay", "name": "Synthetic pay", "kind": "income", "frequency": "monthly", "startDate": "2024-02-01", "amount": usd}})
+	pay := run("save-entry", object{"entry": object{"id": "pay", "name": "Synthetic pay", "kind": "income", "frequency": "monthly", "startDate": "2024-02-01", "amount": usd}})
 	run("budget-records", empty)
 	run("budget-month", object{"month": "2024-02"})
 	id := object{"scenario": "base"}
@@ -322,6 +322,11 @@ func TestOperationContracts(t *testing.T) {
 	receiver := object{"id": "receiving", "kind": "brokerage", "name": "New custodian", "institution": "Example", "owners": []string{"Finch"}, "asOf": "2026-02-06", "balance": object{"status": "known", "value": object{"currency": "USD", "amount": "0.00"}}}
 	run("save-investment-account", object{"account": receiver})
 	run("transfer-brokerage-lot", object{"id": "deliver", "date": "2026-02-06", "fromAccount": "trade-broker", "toAccount": "receiving", "fromRevision": 5, "toRevision": 1, "lotId": "first-buy", "shares": 0.25, "price": usd})
+	run("delete-entry", object{"id": "pay", "revision": pay.(object)["revision"]})
+	run("reconcile-month", object{"month": "2024-02", "actual": usd})
+	run("save-quotes", object{"items": []object{{"symbol": "DEMO", "price": object{"amount": "42.125", "currency": "USD"}, "asOf": "2024-02-29T20:00:00Z", "source": "synthetic"}}})
+	run("list-quotes", object{"symbols": []string{"DEMO"}})
+
 	for op := range contracts {
 		if !visited[op] {
 			t.Errorf("no fixture for published operation %s", op)
