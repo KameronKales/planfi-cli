@@ -1,0 +1,4 @@
+interface:
+  display_name: "PlanFi Dependency Hygiene"
+  short_description: "Upgrade Go/npm dependencies, verify build tags, notices and replay"
+  default_prompt: "Use $planfi-dependency-hygiene to audit go.mod, THIRD-PARTY-NOTICES, planfi_nosqlite builds and cross-release replay continuity."
