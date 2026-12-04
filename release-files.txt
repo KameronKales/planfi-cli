@@ -500,6 +500,8 @@ planning/money_test.go
 planning/quotes.go
 planning/receipt.go
 planning/scenarios.go
+planning/saved_spending_paths.go
+planning/saved_spending_paths_test.go
 planning/sqlite_disabled_test.go
 planning/sqlite_ext_disabled_test.go
 planning/sqlite_ext_test.go

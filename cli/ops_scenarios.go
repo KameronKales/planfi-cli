@@ -88,6 +88,13 @@ func dispatchScenarioOp(ctx context.Context, path, op string, raw []byte) (any, 
 			return h.ForecastWithReceipt(ctx, q.Scenario, q.Months)
 		})
 		return res, err, true
+	case "saved-spending-paths":
+		var q planning.SavedSpendingPathsRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SimulateSpendingPaths(ctx, q) })
+		return res, err, true
 	case "saved-forecast", "saved-forecast-summary":
 		var q savedForecastRequest
 		if err := contractjson.Object(raw, &q); err != nil {

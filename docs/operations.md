@@ -278,6 +278,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `saved-forecast` | `scenario`, `months` | `h.Forecast(ctx, id, months)` | Monthly `MonthBalance` rows using saved quotes, history and any linked Budget cash |
 | `saved-forecast-receipt` | `scenario`, `months` (optional `accountIds`, `brokerageAllocation`, `cardLiabilities`, `expectedRevisions`, `expectedSourceVersion`, `loanLiabilities`, `reimbursementClaims`) | `h.ForecastWithReceipt(ctx, id, months)` or `h.ForecastWithAccountsReceipt(ctx, planning.InventoryForecastRequest{…})` | `ForecastReceipt` with monthly rows, resolved inputs and source versions |
 | `saved-forecast-summary` | `scenario`, `months` | `h.Forecast(ctx, id, months)` then `planning.SummarizeForecast(rows)` | `ForecastSummary` with funding, liquidity and cash shortfalls |
+| `saved-spending-paths` | `scenario`, `months`, `seed`, `pathCount`, optional `monthlyWithdrawal`, `blockMonths`, `equityAllocation`, `cashFraction`, `cashAnnualRealReturn`, `annualFee` | `h.SimulateSpendingPaths(ctx, req)` | `SavedSpendingPathsResult` with resolved opening liquid net worth, cash source and seeded `SeededSpendingResult` |
 | `use-budget-cash` | `scenario`, `action`, current `revision` for changes, optional `month` for cash selection | `h.UseBudgetCash(ctx, planning.BudgetCashRequest{…})` | Committed scenario revision, link state and dated Budget cash evidence in typed USD |
 
 ### Budget and Cash Calendar
