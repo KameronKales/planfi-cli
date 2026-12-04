@@ -1,11 +1,13 @@
 package cli
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	inputcli "github.com/KameronKales/planfi-cli/internal/cli"
@@ -141,10 +143,36 @@ func listOperations(domain, search string) []operationInfo {
 }
 
 type schema = map[string]any
+
+//go:embed operation_examples.json
+var operationExamples []byte
+
+var readOperationExamples = sync.OnceValues(func() (map[string]json.RawMessage, error) {
+	var examples map[string]json.RawMessage
+	err := json.Unmarshal(operationExamples, &examples)
+	return examples, err
+})
+
+func exampleRequest(name string) (json.RawMessage, error) {
+	if _, found := findOperation(name); !found {
+		return nil, unknownOperation(name, "planfi ops sample")
+	}
+	examples, err := readOperationExamples()
+	if err != nil {
+		return nil, err
+	}
+	request, ok := examples[name]
+	if !ok {
+		return nil, fmt.Errorf("missing embedded example for %s", name)
+	}
+	return request, nil
+}
+
 type operationContract struct {
 	operationInfo
-	Request schema `json:"requestSchema"`
-	Result  schema `json:"resultSchema"`
+	Request        schema          `json:"requestSchema"`
+	Result         schema          `json:"resultSchema"`
+	ExampleRequest json.RawMessage `json:"exampleRequest,omitempty"`
 }
 
 func findOperation(name string) (operationDefinition, bool) {
@@ -181,7 +209,7 @@ func describeOperation(name string, compact bool) (operationContract, error) {
 		return operationContract{}, err
 	}
 	result, err := operationSchema(op.output, name, false, compact)
-	return operationContract{op.operationInfo, request, result}, err
+	return operationContract{operationInfo: op.operationInfo, Request: request, Result: result}, err
 }
 
 func objectSchema(props schema, required ...string) schema {

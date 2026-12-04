@@ -36,6 +36,15 @@ planfi --json ops forecast < request.json
 
 Try the complete discovery, schema and forecast path with `./planfi guide example discover-operations`. It checks the missing-operation error and reports the bundled forecast’s month 0 and month 12 balances.
 
+Discover a request in the installed CLI and try it against a temporary household. Every operation includes a synthetic sample. For commands that use existing records, substitute IDs and current revisions from your own scratch household.
+
+```sh
+planfi --json ops catalog -domain quotes
+planfi --json ops schema -compact -example save-quotes
+book="$(mktemp -d)/household.sqlite"
+planfi ops sample save-quotes | planfi --db "$book" --json ops save-quotes
+```
+
 ## Generate TypeScript operation declarations
 
 Run `planfi ops typescript NAME` to export the request, result and JSON response types from the development CLI. See the [operation declarations guide](operation-typescript.md) for a direct CLI walkthrough.

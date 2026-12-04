@@ -25,6 +25,7 @@ func TestOperationContracts(t *testing.T) {
 	}
 	type schemas struct{ request, result *jsonschema.Resolved }
 	contracts := map[string]schemas{}
+	examples := map[string]any{}
 	for _, entry := range catalog {
 		var spec struct{ RequestSchema, ResultSchema jsonschema.Schema }
 		if err := json.Unmarshal(mustCommand(t, cfg, db, "", "ops", "schema", entry.Name), &spec); err != nil {
@@ -40,6 +41,32 @@ func TestOperationContracts(t *testing.T) {
 		}
 		if _, found := contracts[entry.Name]; found || entry.Description == "" || entry.HouseholdAccess == "" {
 			t.Fatalf("invalid catalog entry %+v", entry)
+		}
+		sample := mustCommand(t, cfg, db, "", "ops", "sample", entry.Name)
+		var value any
+		if err := json.Unmarshal(sample, &value); err != nil {
+			t.Fatal(entry.Name, err)
+		}
+		if err := req.Validate(value); err != nil {
+			t.Fatal(entry.Name, "published example", err)
+		}
+		examples[entry.Name] = value
+		for _, flags := range [][]string{nil, {"-compact"}} {
+			args := append([]string{"ops", "schema"}, flags...)
+			var both, plain map[string]any
+			if err := json.Unmarshal(mustCommand(t, cfg, db, "", append(args, entry.Name)...), &plain); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(mustCommand(t, cfg, db, "", append(args, "-example", entry.Name)...), &both); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(both["exampleRequest"], value) {
+				t.Fatal(entry.Name, "sample differs from schema example")
+			}
+			delete(both, "exampleRequest")
+			if !reflect.DeepEqual(plain, both) {
+				t.Fatal(entry.Name, "opt-in example changed the schema")
+			}
 		}
 		contracts[entry.Name] = schemas{req, result}
 	}
@@ -74,10 +101,10 @@ func TestOperationContracts(t *testing.T) {
 	}
 	type object = map[string]any
 	example := decode(mustCommand(t, cfg, db, "", "ops", "example")).(object)
-	run("set-reporting-currency", object{"currency": "GBP"})
-	run("save-exchange-rates", object{"rates": []any{object{"baseCurrency": "EUR", "quoteCurrency": "GBP", "rate": "0.80", "date": "2026-01-10", "source": "contract"}}})
-	run("save-currency-budget-records", object{"accounts": []any{object{"id": "euro-cash", "date": "2026-01-01", "opening": object{"currency": "EUR", "amount": "100.00"}}}})
-	fxReport := run("household-currency-report", object{"asOf": "2026-01-31"}).(object)
+	run("set-reporting-currency", examples["set-reporting-currency"])
+	run("save-exchange-rates", examples["save-exchange-rates"])
+	run("save-currency-budget-records", examples["save-currency-budget-records"])
+	fxReport := run("household-currency-report", examples["household-currency-report"]).(object)
 	for _, invalid := range []object{{"status": "known"}, {"status": "unknown"}, {"status": "estimate"}, {"status": "unknown", "reason": "missing-rate", "value": object{"currency": "GBP", "amount": "1.00"}}} {
 		fxReport["netWorth"] = invalid
 		if err := contracts["household-currency-report"].result.Validate(fxReport); err == nil {
@@ -117,7 +144,7 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	run("compare-plans", decode(historyFixture))
-	run("bank-register-changes", object{"destination": "checking"})
+	run("bank-register-changes", examples["bank-register-changes"])
 	empty := object{}
 	run("budget-records", empty)
 	emptyMonth := run("budget-month", object{"month": "2024-02"}).(object)
@@ -161,7 +188,7 @@ func TestOperationContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run("save-merchant-rule", object{"id": "fixture-merchant", "payeeContains": "Unused merchant", "category": "groceries"})
+	run("save-merchant-rule", examples["save-merchant-rule"])
 	run("merchant-rules", object{})
 	csvFile, err := os.ReadFile("../examples/bank-csv-first.json")
 	if err != nil {
@@ -199,35 +226,35 @@ func TestOperationContracts(t *testing.T) {
 	run("create-scenario", object{"scenario": "choices", "plan": decode(choicesFixture).(object)["plan"]})
 	run("compare-retirement-spending", object{"scenario": "choices", "months": 1, "cashFloor": usd, "annualSpending": []object{usd}, "observedBaseline": observedSpending})
 	run("save-reimbursement-claim", object{"revision": 0, "claim": object{"id": "meals", "payer": "Example Employer", "expense": object{"fitId": posted["fitId"], "destination": posted["destination"]}, "claimedAmount": object{"currency": "USD", "amount": "50.00"}}})
-	run("reimbursement-claims", object{"date": "2024-01-31"})
-	run("save-lender-loan", object{"id": "term-loan", "date": "2024-01-01", "principal": usd, "openingEscrow": usd})
+	run("reimbursement-claims", examples["reimbursement-claims"])
+	run("save-lender-loan", examples["save-lender-loan"])
 	updated := run("category-spending", object{"month": "2024-01"}).(object)["postings"].([]any)[1].(object)
 	run("record-loan-payment", object{"fitId": updated["fitId"], "destination": updated["destination"], "revision": updated["revision"], "loanId": "term-loan", "principal": object{"currency": "USD", "amount": "70.00"}, "interest": object{"currency": "USD", "amount": "5.50"}})
-	run("record-escrow-disbursement", object{"loanId": "term-loan", "id": "tax", "date": "2024-01-31", "category": "property-tax", "amount": usd})
-	run("loan-register", object{"loanId": "term-loan", "date": "2024-01-31"})
+	run("record-escrow-disbursement", examples["record-escrow-disbursement"])
+	run("loan-register", examples["loan-register"])
 	run("bank-transfers", object{})
 	reconcile := object{"destination": "checking", "date": "2024-01-31", "opening": object{"date": "2024-01-01", "amount": object{"currency": "USD", "amount": "1000.00"}}}
 	balance := run("preview-bank-reconciliation", reconcile).(object)["calculated"].(object)["value"]
 	run("export-bank-journal", object{"destination": "checking", "opening": reconcile["opening"], "through": "2024-01-31", "bankClose": balance})
 	run("finish-bank-reconciliation", reconcile)
-	run("bank-reconciliations", object{"destination": "checking"})
-	run("bank-correction-history", object{"destination": "checking", "fitId": "JUN-02"})
+	run("bank-reconciliations", examples["bank-reconciliations"])
+	run("bank-correction-history", examples["bank-correction-history"])
 	run("budget-calendar", object{"month": "2024-02", "reserveFloor": usd})
 	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})
 	run("move-category-funds", object{"id": "reserve-car", "date": "2024-02-01", "to": "repairs", "amount": object{"currency": "USD", "amount": "1.00"}})
 	run("quote-envelope-priorities", object{"date": "2024-02-01", "targets": []object{{"category": "repairs", "target": usd, "dueDate": "2024-05-01"}}})
-	run("quote-envelope-target", object{"date": "2024-02-01", "category": "repairs", "target": usd, "dueDate": "2024-05-01"})
-	run("save-category-spending-target", object{"month": "2024-02", "category": "repairs", "target": usd})
+	run("quote-envelope-target", examples["quote-envelope-target"])
+	run("save-category-spending-target", examples["save-category-spending-target"])
 	run("category-spending-plan", object{"month": "2024-02", "category": "repairs"})
 	run("category-envelopes", object{"date": "2024-02-01"})
-	pay := run("save-entry", object{"entry": object{"id": "pay", "name": "Synthetic pay", "kind": "income", "frequency": "monthly", "startDate": "2024-02-01", "amount": usd}})
+	pay := run("save-entry", examples["save-entry"])
 	run("budget-records", empty)
 	run("budget-month", object{"month": "2024-02"})
 	id := object{"scenario": "base"}
 	initial := run("create-scenario", object{"scenario": "base", "plan": plan}).(object)
 	inventoryExample := decode(mustCommand(t, cfg, db, "", "invest", "accounts", "example")).(object)
 	run("save-investment-account", inventoryExample)
-	run("list-investment-accounts", object{"owner": "Finch"})
+	run("list-investment-accounts", examples["list-investment-accounts"])
 	nativeInput, err := os.ReadFile("../examples/native-currency-statement.json")
 	if err != nil {
 		t.Fatal(err)
@@ -270,7 +297,7 @@ func TestOperationContracts(t *testing.T) {
 	dividend := object{"account": "trade-broker", "revision": 2, "dividend": payment}
 	run("post-brokerage-dividend", dividend)
 	run("post-brokerage-split", object{"account": "trade-broker", "revision": 3, "split": object{"id": "split", "date": "2026-02-05", "symbol": "DEMO", "newShares": 1, "oldShares": 2}})
-	run("post-brokerage-interest", object{"account": "trade-broker", "revision": 4, "interest": object{"id": "sweep", "date": "2026-02-06", "amount": usd}})
+	run("post-brokerage-interest", examples["post-brokerage-interest"])
 	for _, invalidAmount := range []string{"0.00", "-1.00"} {
 		q := object{"account": "trade-broker", "revision": 5, "interest": object{"id": "invalid", "date": "2026-02-06", "amount": object{"currency": "USD", "amount": invalidAmount}}}
 		if err := contracts["post-brokerage-interest"].request.Validate(q); err == nil {
@@ -328,8 +355,8 @@ func TestOperationContracts(t *testing.T) {
 	run("transfer-brokerage-lot", object{"id": "deliver", "date": "2026-02-06", "fromAccount": "trade-broker", "toAccount": "receiving", "fromRevision": 5, "toRevision": 1, "lotId": "first-buy", "shares": 0.25, "price": usd})
 	run("delete-entry", object{"id": "pay", "revision": pay.(object)["revision"]})
 	run("reconcile-month", object{"month": "2024-02", "actual": usd})
-	run("save-quotes", object{"items": []object{{"symbol": "DEMO", "price": object{"amount": "42.125", "currency": "USD"}, "asOf": "2024-02-29T20:00:00Z", "source": "synthetic"}}})
-	run("list-quotes", object{"symbols": []string{"DEMO"}})
+	run("save-quotes", examples["save-quotes"])
+	run("list-quotes", examples["list-quotes"])
 
 	for op := range contracts {
 		if !visited[op] {
