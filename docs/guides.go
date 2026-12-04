@@ -6,22 +6,35 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path"
 	"strings"
 )
 
-//go:embed *.md
+//go:embed *.md walkthroughs/*.md
 var guides embed.FS
 
 // Show prints the topic directory or the Markdown text of one guide.
 func Show(args []string, out io.Writer) error {
+	directory := "."
+	if len(args) > 0 && args[0] == "example" {
+		directory = "walkthroughs"
+		args = args[1:]
+	}
 	if len(args) == 0 || len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Fprint(out, "Usage: planfi guide TOPIC\n\nNew here? Run planfi guide start.\n\n")
-		entries, err := guides.ReadDir(".")
+		if directory == "walkthroughs" {
+			fmt.Fprint(out, "Usage: planfi guide example NAME\n\n")
+		} else {
+			fmt.Fprint(out, "Usage: planfi guide TOPIC\n\nNew here? Run planfi guide start. For worked CLI examples, run planfi guide example.\n\n")
+		}
+		entries, err := guides.ReadDir(directory)
 		if err != nil {
 			return err
 		}
 		for _, entry := range entries {
-			page, err := guides.ReadFile(entry.Name())
+			if entry.IsDir() {
+				continue
+			}
+			page, err := guides.ReadFile(path.Join(directory, entry.Name()))
 			if err != nil {
 				return err
 			}
@@ -38,10 +51,10 @@ func Show(args []string, out io.Writer) error {
 		return fmt.Errorf("choose one topic from planfi guide")
 	}
 	filename := args[0] + ".md"
-	if args[0] == "start" {
+	if directory == "." && args[0] == "start" {
 		filename = "README.md"
 	}
-	page, err := guides.ReadFile(filename)
+	page, err := guides.ReadFile(path.Join(directory, filename))
 	if err != nil {
 		return fmt.Errorf("unknown guide %q; run planfi guide to list topics", args[0])
 	}

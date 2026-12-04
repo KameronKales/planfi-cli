@@ -1,26 +1,8 @@
 # Check six financial calculations
 
-Each case includes the synthetic input, posting order, expected result and command. From a checkout or extracted binary archive, use the path to your own executable. With Python 3 installed you can check every result in one run. Python is optional for running each PlanFi command individually.
+Each case includes the synthetic input, posting order, expected result and command. From a checkout or extracted binary archive, use the path to your own executable. Put PlanFi on PATH for the commands below. The retirement-and-car case also runs directly from the binary in any directory. For commands with fixture filenames, change into `examples/financial-cases`. All figures are USD. Each plan file works with both forecast commands. For example, `planfi --json ops forecast < car.json` returns the same opening and month-12 net worth as the detailed Invest report below. The debt calculator, standalone backtest and market history files use their respective command formats. The examples use flat returns and zero inflation except where specified. Expected values were derived separately from the implementation. They cover these inputs and timing assumptions.
 
-```sh
-python3 examples/financial-cases/verify.py ./planfi
-```
-
-On Windows, run `py -3 examples/financial-cases/verify.py .\planfi.exe`. Put PlanFi on PATH for the commands below. The retirement-and-car case also runs directly from the binary in any directory. For commands with fixture filenames, change into `examples/financial-cases`. All figures are USD. Each plan file works with both forecast commands. For example, `planfi --json ops forecast < car.json` returns the same opening and month-12 net worth as the detailed Invest report below. The debt calculator, standalone backtest and market history files use their respective command formats. The examples use flat returns and zero inflation except where specified. Expected values were derived separately from the implementation. They cover these inputs and timing assumptions.
-
-## Verify a financial decision against its rules
-
-From the checkout or a release ZIP containing the suite, run:
-
-```sh
-python3 examples/financial-cases/check_conformance.py ./planfi --report evidence.json
-```
-
-Each case uses a fresh temporary household. The report identifies the executable by version and SHA-256, names the rule edition, and identifies mismatches by result field. A supported mismatch exits nonzero. The suite reports unsupported elections separately. It also verifies that a calendar with missing opening cash reports unknown balances. An insufficient-input result is counted separately from a fully determined answer.
-
-The fixtures cover wash-sale timing and IRA basis, a household's inclusive allocation bands, the federal tax on a long-term gain, the Uniform Lifetime Table, and end-of-day cash settlement. The tax cases compare with independent Tax-Calculator outputs for the same synthetic filing units. The first-RMD cases compare January payment with deferral to April 1. They check the intervening December balance, both annual obligations, payment dates and incremental federal tax across a bracket boundary. [Run the RMD example](invest.md#defer-the-first-distribution-until-april-1)
-
-Contributor CI runs the suite, intentionally corrupts a temporary expectation to prove the gate fails, and verifies the gain cases and the first-RMD bracket crossing with PSL Tax-Calculator 6.8.5. To reproduce the independent comparison in a checkout, install `taxcalc==6.8.5` in a disposable Python environment and run `python scripts/check-taxcalc-reference.py`. For the RMD comparison, both engines hold 2026 rules fixed and use the base standard deduction only. The reference excludes the additional aged standard deduction and senior deduction to isolate the modeled bracket calculation. The CLI bench and packaged smoke tests need only Python's standard library. All case inputs and authorities are in [the versioned fixtures](../examples/financial-cases/planning-conformance.json).
+The [contributor conformance checks](../CONTRIBUTING.md#verify-a-financial-decision-against-its-rules) describe the independent controls and recorded evidence for these cases.
 
 ## 1. A down payment buys equity
 

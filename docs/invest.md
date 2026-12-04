@@ -494,7 +494,7 @@ Create a saved scenario and explicitly select the accounts for this projection. 
 
 ```sh
 planfi invest example plan > inventory-plan.json
-python3 -c 'import json; print(json.dumps({"scenario":"baseline","plan":json.load(open("inventory-plan.json"))}))' | planfi --json ops create-scenario
+{ printf '%s' '{"scenario":"baseline","plan":'; cat inventory-plan.json; printf '}\n'; } | planfi --json ops create-scenario
 planfi invest accounts add joint-main --name "Joint brokerage" --owner Finch --owner River --custodian "Cinder Custody" --kind brokerage --balance 550.03 --as-of 2026-01-31
 planfi invest accounts add second --name "Second brokerage" --owner Finch --custodian "Pine Custody" --kind brokerage --balance 149.98 --as-of 2026-01-31
 printf '%s\n' '{"scenario":"baseline","accountIds":["joint-main","second"],"months":1}' | planfi --json invest accounts forecast -
@@ -521,7 +521,7 @@ For a married couple with separate HSAs in 2026, add `householdBenefits.spousalH
 
 From $100,000 of cash, $4,375 per spouse or an agreed $6,000/$2,750 leaves $91,250 after deposits. Two age-55 owners can each deposit $5,375, leaving $89,250. A $1,000 employer deposit toward either person's allowance raises ending cash by $1,000 if it replaces a $1,000 employee contribution. Include employee and employer deposits through dated HSA events across all of each spouse's HSAs. Enter income and pay after any payroll tax exclusion, before these modeled cash transfers. A second payroll election for the same owner's HSA would duplicate that funding.
 
-Run `planfi --json ops forecast examples/spousal-hsa.json` or compare the cases with `python3 examples/run-spousal-hsa.py ./planfi examples/spousal-hsa.json`. Read `benefits.hsaContributionRoom` for each spouse's annual limit, contributions through the row and remaining room. This regular monthly method uses the submitted 2026 coverage and contributions, including changes later than a short forecast. The last-month rule, its testing period, Archer MSA contributions and qualified IRA-to-HSA funding distributions require their separate tax treatment. [IRS Publication 969](https://www.irs.gov/publications/p969) · [Form 8889 lines 3, 6 and 7](https://www.irs.gov/instructions/i8889) · [2026 HSA limits, Rev. Proc. 2025-19](https://www.irs.gov/pub/irs-drop/rp-25-19.pdf)
+Run `planfi --json ops forecast examples/spousal-hsa.json` or compare the cases with `./planfi guide example spousal-hsa`. Read `benefits.hsaContributionRoom` for each spouse's annual limit, contributions through the row and remaining room. This regular monthly method uses the submitted 2026 coverage and contributions, including changes later than a short forecast. The last-month rule, its testing period, Archer MSA contributions and qualified IRA-to-HSA funding distributions require their separate tax treatment. [IRS Publication 969](https://www.irs.gov/publications/p969) · [Form 8889 lines 3, 6 and 7](https://www.irs.gov/instructions/i8889) · [2026 HSA limits, Rev. Proc. 2025-19](https://www.irs.gov/pub/irs-drop/rp-25-19.pdf)
 
 
 With a saved scenario, select individual accounts using `ops forecast-with-accounts` or `invest accounts forecast`. Match the ID, owner and kind. For a workplace plan, match its employer as well. Select a known December 31 balance immediately preceding the first calendar year. Include an optional `expectedRevisions` map to require the reviewed statements. A stale revision identifies which account to review. The projection returns the actual revisions and paths without changing saved assumptions.
@@ -534,7 +534,7 @@ Standalone benefit projections require an explicit incremental ordinary tax rate
 
 ### Show a foreign statement in USD
 
-A US household with EUR 100.00 at a custodian and USD 10.00 in a domestic account has USD 120.00 at a rate of 1.10 USD per EUR. A later statement of the same EUR 100.00 at 1.20 brings the total to USD 130.00. Recording the valuation leaves cash flows, dividend income and taxable transaction ledgers unchanged. [Statement input](../examples/native-currency-statement.json) · [Runnable comparison](../examples/native-currency-valuation.py)
+A US household with EUR 100.00 at a custodian and USD 10.00 in a domestic account has USD 120.00 at a rate of 1.10 USD per EUR. A later statement of the same EUR 100.00 at 1.20 brings the total to USD 130.00. Recording the valuation leaves cash flows, dividend income and taxable transaction ledgers unchanged. [Statement input](../examples/native-currency-statement.json) · [Runnable comparison](walkthroughs/native-currency-valuation.md)
 
 ```sh
 planfi --db household.sqlite invest accounts save examples/native-currency-statement.json
@@ -612,7 +612,7 @@ Reverse the array to compare choices. The monthly `rmd.orderedDraws` array shows
 
 The election supports named owner-held traditional IRAs with zero nondeductible basis and qualified Roth IRAs. Each selected owner must be at least 59½ on January 1 of the opening year. Roth owners must have completed the five-tax-year holding period by then. The command validates account ownership and these qualifications. Traditional basis recovery and early-distribution exceptions remain available only through their separately documented modeling paths. [IRS Publication 590-B](https://www.irs.gov/publications/p590b)
 
-To reproduce both example orders with independent monthly optimization, install `scipy==1.17.0` and run `python3 scripts/check-withdrawal-order-reference.py /path/to/planfi`. This comparison covers spending and account balances under the sample's zero-tax assumptions.
+The contributor reference compares both orders under the sample’s zero-tax assumptions. [Independent reference checks](../CONTRIBUTING.md)
 ### Compare Medicare premiums with and without a Roth conversion
 
 On the development build, run `planfi --json ops forecast examples/medicare-premium-lookback.json`. The example starts in 2026 with $10,000 cash. Juniper has Parts B and D, and Oak has neither. Juniper's single 2024 return reports $109,001 MAGI. The published 2026 adjustments are $81.20 a month for Part B and $14.50 for Part D, or $1,148.40 for the year. At exactly $109,000 both adjustments are zero. The 2025 return is below the published 2027 threshold of $112,000, so the 2027 estimate is zero.
@@ -645,7 +645,7 @@ Read `paidToCharity`, `appliedToRmd`, `beyondRmd` and `unfunded` to reconcile ea
 For a USD taxable brokerage, start execution tracking from a fully itemized, dated statement. Include one settled cash line (`assetClass: "cash"`, even when zero) and each existing equity lot with its stable ID, original acquisition date, remaining shares and cost basis. A cash-only opening works too. Give each settled fill an ID unique within its account. A buy creates a lot with the buy ID; a sell names that lot. Run the complete two-trade example in a temporary household:
 
 ```sh
-python3 examples/run-brokerage-trades.py ./planfi examples/brokerage-trades.json
+./planfi guide example brokerage-trades
 ```
 
 Use `invest accounts trade REQUEST.json` or the typed `post-brokerage-trade` operation. Each request pins the latest account revision. An identical trade ID and terms return the original receipt even after later activity. An ID with changed terms or an oversell fails atomically. Enter settled fills in trade-date order. The engine posts cash and shares together on the trade date. Buying ten shares at $50 plus $5 commission uses $505 cash and creates $505 basis. Selling four at $60 less $2 commission returns $238 cash, recognizes $36 gain, and leaves six shares with $303 basis. Sale basis is proportional to that specific lot, rounded to the nearest cent with half cents rounded up. The last disposition consumes the remaining cents.
@@ -680,7 +680,7 @@ January’s `rmd.accounts[].determination` records the table, divisor, beneficia
 Run the paired examples in a temporary household:
 
 ```sh
-python3 examples/run-brokerage-dividends.py ./planfi examples/brokerage-dividends.json
+./planfi guide example brokerage-dividends
 ```
 
 Use `invest accounts dividend REQUEST.json`, the typed `post-brokerage-dividend` operation, or Go's `Household.PostBrokerageDividend` to record a positive USD payout for a named security in an itemized taxable brokerage. Enter the payment date, broker activity ID, uppercase equity symbol and amount actually received. The paying security may already have been sold by payment day. An unchanged retry returns its first receipt, even after a later statement. Purchases, sales and dividends share an ID namespace within each account.
@@ -696,7 +696,7 @@ Classification defaults to `unknown`. Use `ordinary` for a payment confirmed ent
 A broker can put a $12.50 dividend into a quarter share at $50. Starting with ten shares and $500 cash, the reconciled account has 10.25 shares, $512.50 total basis and $1,012.50 total value. A $25 payout at the same price buys half a share and produces $1,025 total value. Cash remains $500 in both cases. Each payment is earned investment income.
 
 ```sh
-python3 examples/run-fractional-brokerage.py ./planfi examples/brokerage-dividends.json
+./planfi guide example fractional-brokerage
 ```
 
 Use a positive JSON number for `shares` on an opening lot, buy, specific-lot sale or reinvestment. The minimum increment is 0.000001 share. Whole quantities and equivalent decimal spellings replay the same receipt. Gross cash and marked value are the share quantity times the USD price, rounded for each fill or held lot to the nearest cent, with half cents rounded up. Commissions then increase buy basis or reduce sale proceeds. Sold basis is proportional to shares disposed from that specific lot. Selling 0.0625 out of a 0.25-share lot with $12.50 basis assigns $3.13 to the first sale. The remaining 0.1875 shares take the remaining $9.37 upon sale.
@@ -746,7 +746,7 @@ A funded pretax conversion enters the owner's annual Roth ordering pool, even fo
 Run the two statement examples in a temporary household:
 
 ```sh
-python3 examples/run-brokerage-splits.py ./planfi
+./planfi guide example brokerage-splits
 ```
 
 Use `invest accounts split REQUEST.json`, `ops post-brokerage-split`, or `Household.PostBrokerageSplit` for a noncash split of the same US equity in a fully itemized taxable account. Enter the issuer's effective date, uppercase symbol, stable activity ID, and positive integer `newShares` and `oldShares`. For a 2-for-1 split enter 2 and 1. For a 1-for-2 reverse split enter 1 and 2. The operation uses the current account revision, and equivalent ratios replay the original receipt. For same-day fills, post in the broker's effective order.
@@ -761,7 +761,7 @@ Each post-split lot must fit the supported precision of one millionth of a share
 
 A stock purchase starts its US federal holding period the day after the purchase trade date. The sale trade date counts. A sale on the first anniversary is short-term. The following day qualifies for long-term treatment. Use the trade dates on the broker's confirmation. A split carries forward the original lot date. A dividend reinvestment creates a new purchase. These rules cover ordinary purchased stock. Gifted and wash-adjusted lots can have other holding periods. Eligible inherited stock uses the long-term rule below. [IRS Publication 550, Holding Period](https://www.irs.gov/publications/p550#en_US_2025_publink100010543)
 
-Run `python3 examples/run-brokerage-holding-period.py ./planfi`. It creates two temporary brokerage accounts with $20 settled USD and ten shares bought on March 3, 2025 for $800 total. Selling for $1,000 on March 3, 2026 realizes $200 of short-term gain. On March 4, the same $200 is long-term. With $100,000 in other taxable income for a single filer, the 2026 federal rebalance estimate is $44 on the anniversary or $30 the following day. The illustration excludes state tax, wash sales and offsetting gains or losses. The specific-lot sale records the realized gain separately from the preview's tax estimate.
+Run `./planfi guide example brokerage-holding-period`. It creates two temporary brokerage accounts with $20 settled USD and ten shares bought on March 3, 2025 for $800 total. Selling for $1,000 on March 3, 2026 realizes $200 of short-term gain. On March 4, the same $200 is long-term. With $100,000 in other taxable income for a single filer, the 2026 federal rebalance estimate is $44 on the anniversary or $30 the following day. The illustration excludes state tax, wash sales and offsetting gains or losses. The specific-lot sale records the realized gain separately from the preview's tax estimate.
 
 For tracked lots enter the purchase date once. Saved accounts derive the term as of each statement, even when an older snapshot says short or omits the term. For a statement-only security, enter its broker-reported basis and term. An ordinary USD cash balance needs no holding term. New sale receipts retain the acquisition date and holding term after the last share has been sold. Older receipts continue to replay with the fields they originally recorded.
 
@@ -769,13 +769,13 @@ For tracked lots enter the purchase date once. Saved accounts derive the term as
 
 Use `acquisitionType: "inherited"` on a US-equity lot whose documented basis is determined under IRC section 1014. Enter the actual acquisition date and the total adjusted USD basis of the remaining shares. Estate or broker records often supply the date-of-death fair market value. That can increase or decrease basis. Obtain the applicable figure when an alternate valuation, estate-gift exception or other special basis rule applies. This election records known tax treatment and does not calculate a valuation or change an IRA beneficiary designation.
 
-Ten shares with $1,000 documented basis received February 1 and sold March 1 for $1,100 realize $100 long-term gain. The otherwise identical ordinary purchase realizes $100 short-term gain. At $100,000 of ordinary taxable income for a single filer in 2026, the rebalance estimates are $15 and $22. The actual sale retains acquisition date, basis allocated, realized gain and holding period even after the last share is sold. A same-owner in-kind transfer carries the inherited treatment to both remaining and delivered shares; a split preserves it too. Keep the provenance when reconciling the next statement. Ordinary lots can omit `acquisitionType` or use `"purchase"`. Run `python3 examples/run-inherited-stock.py ./planfi` to see both outcomes. [IRS Publication 550](https://www.irs.gov/publications/p550) · [IRS Publication 551](https://www.irs.gov/publications/p551#en_US_202512_publink1000257012)
+Ten shares with $1,000 documented basis received February 1 and sold March 1 for $1,100 realize $100 long-term gain. The otherwise identical ordinary purchase realizes $100 short-term gain. At $100,000 of ordinary taxable income for a single filer in 2026, the rebalance estimates are $15 and $22. The actual sale retains acquisition date, basis allocated, realized gain and holding period even after the last share is sold. A same-owner in-kind transfer carries the inherited treatment to both remaining and delivered shares; a split preserves it too. Keep the provenance when reconciling the next statement. Ordinary lots can omit `acquisitionType` or use `"purchase"`. Run `./planfi guide example inherited-stock` to see both outcomes. [IRS Publication 550](https://www.irs.gov/publications/p550) · [IRS Publication 551](https://www.irs.gov/publications/p551#en_US_202512_publink1000257012)
 
 ### Actual interest on brokerage cash
 
 Use `invest accounts interest REQUEST.json` or `ops post-brokerage-interest` for ordinary interest the broker has already credited to settled USD cash. Enter the broker's activity ID, credit date, positive amount and the account revision. The account needs a known balance and itemized holdings that add up to it. Identify settled USD with a single cash holding without a security symbol. Other securities can be held at their statement values without entering lot IDs. Record an owner contribution using `save-investment-flow` and its observed statement. For a distribution from a money-market **fund**, check the broker's classification and use the dividend workflow where appropriate. [IRS Publication 550](https://www.irs.gov/publications/p550#en_US_2025_publink10009864)
 
-Run `python3 examples/run-brokerage-interest.py ./planfi`. Starting with $1,000, $4.17 in credited interest and a $4.17 owner deposit both produce $1,004.17. The interest case shows $4.17 gain and zero external flow. The deposit records $4.17 external flow and zero gain. If the household deposits $20 and also earns $4.17, the statement closes at $1,024.17. These entries use the actual cash credited. APY projections, tax-exempt interest, withholding and margin charges require other inputs or workflows.
+Run `./planfi guide example brokerage-interest`. Starting with $1,000, $4.17 in credited interest and a $4.17 owner deposit both produce $1,004.17. The interest case shows $4.17 gain and zero external flow. The deposit records $4.17 external flow and zero gain. If the household deposits $20 and also earns $4.17, the statement closes at $1,024.17. These entries use the actual cash credited. APY projections, tax-exempt interest, withholding and margin charges require other inputs or workflows.
 
 Read the original receipt from the account history. Forecast sources label an interest-derived balance `interest-estimate`. Save a separate observed close before measuring return, using `reconcileTrades: true` to compare settled cash and tracked lots to the latest brokerage activity. This leaves the prices of statement-only securities to the statement. Portfolio performance separately reports credited interest and dividends for each account and the selected household between the opening and ending closes.
 
@@ -825,7 +825,7 @@ This setting gives settled USD cash its own effective annual return, net of fees
 
 Under `rows`, `brokerageCash` is already included in net worth and available inside the taxable portfolio. `cash` still shows the scenario’s own or linked Budget cash. The forecast invests net additions and uses settled cash for net portfolio outflows before selling invested assets. Holdings drift between dates. Set the cash return explicitly and use the account’s same-close statement when linking checking. To capture the calculation, pass the same policy and the preview’s `sourceVersion` as `expectedSourceVersion` to `ops saved-forecast-receipt`.
 
-At 0% brokerage cash and 10% equity growth, $4,000 cash plus $6,000 equity reaches $10,600 in one year and $11,260 in two. A separate $1,700 checking balance brings the first year's household total to $12,300. Run `python3 examples/brokerage-cash-allocation.py ./planfi` to compare an all-cash, mixed, all-stock and balance-only account. For a standalone plan the equivalent `stocks.settledCash` object sets `openingBalance` and `annualReturn`. That opening amount is part of `stocks.initialValue`.
+At 0% brokerage cash and 10% equity growth, $4,000 cash plus $6,000 equity reaches $10,600 in one year and $11,260 in two. A separate $1,700 checking balance brings the first year's household total to $12,300. Run `./planfi guide example brokerage-cash-allocation` to compare an all-cash, mixed, all-stock and balance-only account. For a standalone plan the equivalent `stocks.settledCash` object sets `openingBalance` and `annualReturn`. That opening amount is part of `stocks.initialValue`.
 
 ## Move shares between your taxable brokerages
 
@@ -849,13 +849,13 @@ Ten shares originally bought for $300 and worth $500 now become six shares at Ce
 
 Provide a known, fully itemized source and destination or an observed empty destination. The transfer-date price marks the source lot, while unrelated securities keep their carrying values. Up to six decimal places of shares are supported. Allocate basis to the nearest cent, leaving residual basis and market value at the source. An unchanged unit price on a later transfer preserves previously apportioned cents. The example assumes the actual delivery of shares, without cash in lieu, fees, gifts, retirement rollovers or ownership changes.
 
-After reconciling both custodians’ closing statements, `ops portfolio-performance` shows one `in-kind` flow for the transfer value. For the $200 move, the accounts record −$200 and +$200, and the household records $0 external flow. `ops investment-valuations` preserves each account’s earlier observations. Run `python3 examples/brokerage-lot-transfer.py ./planfi` for the complete transfer, observed closes and subsequent sale. [Portfolio Performance securities transfer](https://help.portfolio-performance.info/en/reference/transaction/transfer/) · [Broker transfer statements](https://www.law.cornell.edu/cfr/text/26/1.6045A-1)
+After reconciling both custodians’ closing statements, `ops portfolio-performance` shows one `in-kind` flow for the transfer value. For the $200 move, the accounts record −$200 and +$200, and the household records $0 external flow. `ops investment-valuations` preserves each account’s earlier observations. Run `./planfi guide example brokerage-lot-transfer` for the complete transfer, observed closes and subsequent sale. [Portfolio Performance securities transfer](https://help.portfolio-performance.info/en/reference/transaction/transfer/) · [Broker transfer statements](https://www.law.cornell.edu/cfr/text/26/1.6045A-1)
 
 ### Include outstanding reimbursement claims
 
 For a saved scenario, pass `"reimbursementClaims":{"date":"2026-02-28","claimIds":["trip"]}` to `ops forecast-with-accounts` or `ops saved-forecast-receipt`. Select the same close as linked Budget cash and any other accounts. The selected balances replace the plan's opening `reimbursementReceivable`. A standalone plan can supply that positive or zero USD amount directly. The projection holds it at face value until the user selects a new close. It contributes to total net worth. Cash, liquid net worth and retirement spending use the actual available assets. Thus $850 checking and $90 outstanding start at $940 total and $850 liquid, with zero growth assumed on the receivable. Use the claim register to inspect repayments/write-offs. New selections reflect actual changes. The source version binds the accepted claim and reviewed bank evidence, and saved receipts replay their original amounts.
 
-[Run the two settlement cases](../examples/reimbursement-claims.py)
+[Run the two settlement cases](walkthroughs/reimbursement-claims.md)
 
 ## Split a workplace 401(k) statement into pre-tax and designated Roth money
 
@@ -867,7 +867,7 @@ For payroll events, `employee` means the pre-tax election, and `rothEmployee` me
 
 For a qualified age-based payout put `rothWithdrawal` on the dated event and provide `designatedRoth.firstContributionYear` for this workplace account. The participant must be at least 59½ on the month-end payment and satisfy five taxable years from that first contribution. For example, a 2021 start qualifies in 2026, while a 2022 start qualifies in 2027. A still-employed participant also needs the plan’s in-service permission. A qualified Roth payout goes to cash without ordinary tax or additional tax, and does not satisfy a pre-tax RMD. For a payout before qualification or after the participant’s death, use the documented [cash payout election](#forecast-a-designated-roth-cash-payout). Existing state elections for fully pre-tax private accounts require a separate eligible account.
 
-The monthly account’s `balance` and `employee` include both components. Its `designatedRoth` breakdown gives Roth balance, pre-tax balance, Roth employee contribution and qualified Roth withdrawal. Run `python3 examples/workplace-roth.py ./planfi` to compare the three statement mixes and replay a checked receipt. For a progressive federal tax example run `planfi --json ops forecast examples/workplace-roth-tax.json`. [IRS RMD FAQs](https://www.irs.gov/retirement-plans/retirement-plan-and-ira-required-minimum-distributions-faqs) · [IRS designated Roth accounts](https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-designated-roth-account)
+The monthly account’s `balance` and `employee` include both components. Its `designatedRoth` breakdown gives Roth balance, pre-tax balance, Roth employee contribution and qualified Roth withdrawal. Run `./planfi guide example workplace-roth` to compare the three statement mixes and replay a checked receipt. For a progressive federal tax example run `planfi --json ops forecast examples/workplace-roth-tax.json`. [IRS RMD FAQs](https://www.irs.gov/retirement-plans/retirement-plan-and-ira-required-minimum-distributions-faqs) · [IRS designated Roth accounts](https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-designated-roth-account)
 
 ### Forecast a designated Roth cash payout
 
@@ -893,18 +893,18 @@ Confirm whether the **entire original plan** was designated Roth. Receiving only
 
 **An inheritance that arrives during the forecast.** Begin with zero in the recipient’s inherited account. A $10,000 Roth interest with $8,000 of documented basis transferred on June 15 is an asset of the recipient in June. Their January–May net worth excludes it. June cash and taxable income stay at $0. A $1,000 July distribution on the example’s unseasoned plan clock returns $800 of basis and recognizes $200 of earnings. At 12% ordinary tax, the recipient has $976 of cash and $9,000 remains in the plan.
 
-Use the [inherited Roth receipt example](../examples/inherited-roth-receipt.py) to run that timeline, a successor with a documented 2031 final deadline, and a trust with a $250 administrator-required payment. The trust’s $50 of earnings incurs $6 of assumed federal tax, leaving $244 in the trust’s cash. The original beneficiary’s death does not reset the successor’s deadline. Get the transferred balance, basis, original participation year, tax recipient and remaining administrator-confirmed requirements from the plan. See the [inherited workplace Roth guide](inherited-workplace-roth.md) for the account and schedule fields.
+Use the [inherited Roth receipt example](walkthroughs/inherited-roth-receipt.md) to run that timeline, a successor with a documented 2031 final deadline, and a trust with a $250 administrator-required payment. The trust’s $50 of earnings incurs $6 of assumed federal tax, leaving $244 in the trust’s cash. The original beneficiary’s death does not reset the successor’s deadline. Get the transferred balance, basis, original participation year, tax recipient and remaining administrator-confirmed requirements from the plan. See the [inherited workplace Roth guide](inherited-workplace-roth.md) for the account and schedule fields.
 
 ```sh
-python3 examples/inherited-roth-receipt.py ./planfi
+./planfi guide example inherited-roth-receipt
 ./planfi --db receipt-example.sqlite --json ops forecast examples/inherited-roth-receipt.json
 ./planfi --db receipt-example.sqlite --json invest forecast examples/inherited-roth-receipt.json
 ```
 
-The Python runner compares the participant with a beneficiary and verifies subsequent payments. Its $500 February participant payout produces $478 after federal taxes. The JSON request instead repeats January’s $1,000 payout and requests 12 months. The typed operation returns dollar strings, and the Invest report exposes the same cash flows as numeric monthly values. Pass the bare plan to Invest for calendar-year summaries.
+The CLI walkthrough compares the participant with a beneficiary and verifies subsequent payments. Its $500 February participant payout produces $478 after federal taxes. The JSON request instead repeats January’s $1,000 payout and requests 12 months. The typed operation returns dollar strings, and the Invest report exposes the same cash flows as numeric monthly values. Pass the bare plan to Invest for calendar-year summaries.
 
 ```sh
-python3 examples/workplace-roth-payouts.py ./planfi
+./planfi guide example workplace-roth-payouts
 ./planfi --db workplace-example.sqlite --json ops forecast examples/workplace-roth-payouts.json
 ./planfi --db workplace-example.sqlite --json invest forecast examples/workplace-roth-payouts.json
 jq '.plan' examples/workplace-roth-payouts.json | ./planfi --db workplace-example.sqlite --json invest forecast -
@@ -920,7 +920,7 @@ Run `planfi --json invest calculate insurance-needs examples/survivor-payoffs.js
 
 Omitting `insuranceNeeds.liquidAssets` uses opening cash plus stocks. Set it to an explicit USD amount of `"0.00"` to protect all savings. The calculator shares the selected household resources between earners in proportion to their salaries, or equally when total salary is zero. Each earner's estimate uses the profile at the same position in the plan.
 
-For $800,000 of income replacement, $250,000 of mortgage payoff, $50,000 of education and a selected $25,000 joint car payoff, subtract $100,000 of existing coverage and $20,000 of savings to get $1,005,000 in additional life insurance. Excluding the car gives $980,000. Protecting the savings as well gives $1,000,000. Run `python3 examples/run-survivor-payoffs.py ./planfi` to check the five elections. [Worked household](../examples/survivor-payoffs.json)
+For $800,000 of income replacement, $250,000 of mortgage payoff, $50,000 of education and a selected $25,000 joint car payoff, subtract $100,000 of existing coverage and $20,000 of savings to get $1,005,000 in additional life insurance. Excluding the car gives $980,000. Protecting the savings as well gives $1,000,000. Run `./planfi guide example survivor-payoffs` to check the five elections. [Worked household](../examples/survivor-payoffs.json)
 
 ### Include private mortgage insurance in a home payment
 
@@ -930,13 +930,13 @@ The forecast reports each property's payment number, funded principal and intere
 
 The first 80% payment marks when actual or originally scheduled principal reaches 80% of original value. For borrower-requested cancellation under this rule, the borrower must request it in writing, have a good payment history and be current. The servicer can also require evidence that the property value has held up and certification that there are no subordinate liens. The forecast reports the balance threshold and uses the servicer’s confirmation for the other requirements. Enter `firstUnbilledAfterApproval` only for the servicer-confirmed first payment without a premium. An extra principal payment qualifying at the end of a month can affect the next bill. Without confirmation, the forecast bills until the originally scheduled 78% installment, or the first payment after the contractual midpoint, whichever comes first while current. After crossing 80%, a past-due loan or premium is labeled `threshold_met_payments_past_due`. At automatic termination, billing continues until the loan and prior premiums become current. Later appreciation does not change these dates. [CFPB guidance](https://www.consumerfinance.gov/ask-cfpb/when-can-i-remove-private-mortgage-insurance-pmi-from-my-loan-en-202/) · [12 USC 4902](https://www.law.cornell.edu/uscode/text/12/4902)
 
-Run `python3 examples/run-mortgage-insurance.py ./planfi`. For an $81,000 loan, ten-year term, 6% rate and $81 quote on a $100,000 home, $10,000 cash falls to $9,019.73 after $899.27 principal and interest and the premium. Without the quote it would close at $9,100.73. Request eligibility occurs at payment three, or payment two with $500 extra principal. With no approved cancellation, premium five is the last bill in either scenario. A confirmed first unbilled payment three after paying extra leaves two $81 premiums.
+Run `./planfi guide example mortgage-insurance`. For an $81,000 loan, ten-year term, 6% rate and $81 quote on a $100,000 home, $10,000 cash falls to $9,019.73 after $899.27 principal and interest and the premium. Without the quote it would close at $9,100.73. Request eligibility occurs at payment three, or payment two with $500 extra principal. With no approved cancellation, premium five is the last bill in either scenario. A confirmed first unbilled payment three after paying extra leaves two $81 premiums.
 
 ### Did the household beat its benchmark?
 
 Add a named USD benchmark to `ops portfolio-performance` or `Household.PortfolioPerformance`. Supply the source, return basis and index levels at the exact opening and ending statement closes. This compares the household’s **cumulative time-weighted return** with the index over the same dates. Select a benchmark aligned with the assets, currency and investment policy under review. The caller supplies the observations and their treatment of reinvested income.
 
-With ten shares bought at 15, a fee of 3 and a closing price of 15.05, the household’s return is −1.634%. The reference price moved from 15.21 to 15.05 (−1.052%). The portfolio lagged the price series by 0.582 percentage points. A zero fee changes the difference to +1.385 points. A price series omits dividends and interest, so use the labeled price comparison as context. A reinvested total-return series can support active return. Run `python3 examples/portfolio-benchmark.py ./planfi` to reproduce the two fee elections and an independently derived deposit-timing control. [Request fields](operations.md#portfolio-benchmark) · [Portfolio Performance worked prices](https://help.portfolio-performance.info/en/how-to/benchmarking/)
+With ten shares bought at 15, a fee of 3 and a closing price of 15.05, the household’s return is −1.634%. The reference price moved from 15.21 to 15.05 (−1.052%). The portfolio lagged the price series by 0.582 percentage points. A zero fee changes the difference to +1.385 points. A price series omits dividends and interest, so use the labeled price comparison as context. A reinvested total-return series can support active return. Run `./planfi guide example portfolio-benchmark` to reproduce the two fee elections and an independently derived deposit-timing control. [Request fields](operations.md#portfolio-benchmark) · [Portfolio Performance worked prices](https://help.portfolio-performance.info/en/how-to/benchmarking/)
 
 ### How much spending would go unpaid if losses clustered?
 
@@ -950,4 +950,4 @@ Read `availableNow` for the amount transferable in the first slot. `lastTransfer
 
 Enter `priorLifetimeRollovers` across all of this beneficiary’s 529 accounts. `priorRolloversThisYear` is the portion of that amount transferred earlier this year. Supply other current-year traditional and Roth IRA contributions in `beneficiaryTraditionalContributionsThisYear` and `beneficiaryRothContributionsThisYear`, excluding the 529 transfers already reported. Use `beneficiaryAge` for the age reached by year end (default 25). Compensation and the applicable IRA limit constrain transfers. The projection holds the tax edition and compensation fixed, applies the age-50 catch-up when applicable, and assumes zero competing contributions in later years.
 
-`recentContributions5yr` and `recentContributionEarnings5yr` remove the contributions and their attributable gain or loss in the five-year exclusion window. The schedule draws only from the balance currently seasoned; it does not infer when newer money will age in. Use provider records to confirm eligibility and the direct transfer into the same beneficiary’s Roth IRA. Use the tax year containing the proposed transfer. A prior-year designation before the IRA contribution deadline, state recapture, beneficiary changes and actual distributions require separate review. Run `python3 examples/529-rollover-window.py ./planfi` with a build accepting the date fields. [26 USC §529(c)(3)(E)](https://uscode.house.gov/us/usc/119-124/t26/s529/) · [Vanguard’s 2026 conditions](https://investor.vanguard.com/investor-resources-education/education-college-savings/529-roth-rollover)
+`recentContributions5yr` and `recentContributionEarnings5yr` remove the contributions and their attributable gain or loss in the five-year exclusion window. The schedule draws only from the balance currently seasoned; it does not infer when newer money will age in. Use provider records to confirm eligibility and the direct transfer into the same beneficiary’s Roth IRA. Use the tax year containing the proposed transfer. A prior-year designation before the IRA contribution deadline, state recapture, beneficiary changes and actual distributions require separate review. Run `./planfi guide example 529-rollover-window` with a build accepting the date fields. [26 USC §529(c)(3)(E)](https://uscode.house.gov/us/usc/119-124/t26/s529/) · [Vanguard’s 2026 conditions](https://investor.vanguard.com/investor-resources-education/education-college-savings/529-roth-rollover)

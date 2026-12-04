@@ -1,0 +1,15 @@
+{
+  "destination": "checking",
+  "date": "2026-01-31",
+  "bankClose": {
+    "currency": "USD",
+    "amount": "2400.00"
+  },
+  "opening": {
+    "date": "2026-01-01",
+    "amount": {
+      "currency": "USD",
+      "amount": "3000.00"
+    }
+  }
+}

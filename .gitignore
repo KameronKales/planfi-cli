@@ -12,6 +12,7 @@
 !/internal/invest/arguments.json
 !/internal/invest/examples.json
 !/internal/invest/market.json
+!/examples/retirement-spending/*.json
 !/examples/dated-envelope-target.json
 !/examples/monthly-category-plan.json
 !/examples/care-and-debt.json

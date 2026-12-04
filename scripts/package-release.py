@@ -90,21 +90,20 @@ def binary(task):
         "-o", str(target / executable), ENTRY], source, env)
     members = [(executable, (target / executable).read_bytes(), 0o755),
                ("RUNTIME-NOTICES.txt", license_notices(source, ENTRY, env), 0o644)]
-    for directory in ("security-contributions", "security-personal-return", "security-report"):
-        for path in sorted((source / "examples" / directory).glob("*.json")):
-            members.append((path.relative_to(source).as_posix(), path.read_bytes(), 0o644))
     # The staging tree only contains files approved by release-files.txt.
     documents = sorted((source / "docs").rglob("*.md")) + sorted((source / "docs/assets").iterdir())
     example_root = source / "examples"
-    examples = sorted(path for path in example_root.iterdir() if path.suffix in {".json", ".py", ".csv"})
+    # Include request files wherever a reader-facing guide groups them. The two
+    # contributor suites also need their scripts and pinned non-JSON evidence.
+    examples = sorted(path for path in example_root.rglob("*") if path.is_file() and (
+        path.suffix in {".json", ".csv", ".xml"}
+        or path.relative_to(example_root).parts[0] in {"benchmarks", "financial-cases"}))
     examples.append(example_root / "go-household/main.go")
-    examples += sorted((source / "examples/financial-cases").iterdir())
-    examples += sorted(path for path in (source / "examples/benchmarks").rglob("*") if path.is_file())
+    verification = sorted((source / "scripts/verification").glob("*.py"))
     references = ["LICENSE", "README.md", "CONTRIBUTING.md", "THIRD-PARTY-NOTICES", "go.mod",
                   "internal/specialist/tax-rules-2026.json", "testdata/tax-conformance.json",
-                  "examples/ecb-household-rates.xml",
                   "scripts/check-withdrawal-order-reference.py"]
-    for path in [*(source / name for name in references), *documents, *examples]:
+    for path in [*(source / name for name in references), *documents, *examples, *verification]:
         members.append((path.relative_to(source).as_posix(), path.read_bytes(), 0o644))
     archive(work / "dist" / f"{name}-{version}-{system}-{arch}.zip", members)
     print(f"Built {name} for {system}/{arch}", flush=True)

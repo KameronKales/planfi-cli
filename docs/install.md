@@ -33,7 +33,7 @@ unzip planfi-0.1.0-rc.25-linux-amd64.zip -d release
 ./release/planfi version
 ```
 
-Expect the archive name followed by `OK` and the executable version `planfi 0.1.0-rc.25`. The Python first forecast is `python3 release/examples/forecast.py ./release/planfi`. The [integration guide](integration.md#capture-and-replay-a-receipt-in-python) covers a linked household and receipt replay.
+Expect the archive name followed by `OK` and the executable version `planfi 0.1.0-rc.25`. Run the first forecast with `./release/planfi ops example | ./release/planfi --json ops forecast`. The [integration guide](integration.md#capture-and-replay-a-receipt) covers a linked household and receipt replay.
 
 ## Homebrew on macOS or Linux
 

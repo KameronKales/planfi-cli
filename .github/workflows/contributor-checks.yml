@@ -50,12 +50,14 @@ jobs:
       - name: Run the two-household developer example
         run: |
           go build -o "$RUNNER_TEMP/planfi" ./cmd/planfi
-          python3 examples/saved_household.py "$RUNNER_TEMP/planfi"
-          python3 examples/run-fractional-brokerage.py "$RUNNER_TEMP/planfi" examples/brokerage-dividends.json
-          python3 examples/run-brokerage-dividends.py "$RUNNER_TEMP/planfi" examples/brokerage-dividends.json
-          python3 examples/run-brokerage-trades.py "$RUNNER_TEMP/planfi" examples/brokerage-trades.json
-          python3 examples/dated_household.py "$RUNNER_TEMP/planfi"
-          python3 examples/accept_forecast.py "$RUNNER_TEMP/planfi"
+          python3 scripts/verification/saved_household.py "$RUNNER_TEMP/planfi"
+          python3 scripts/verification/run-fractional-brokerage.py "$RUNNER_TEMP/planfi" examples/brokerage-dividends.json
+          python3 scripts/verification/run-brokerage-dividends.py "$RUNNER_TEMP/planfi" examples/brokerage-dividends.json
+          python3 scripts/verification/run-brokerage-trades.py "$RUNNER_TEMP/planfi" examples/brokerage-trades.json
+          python3 scripts/verification/dated_household.py "$RUNNER_TEMP/planfi"
+          python3 scripts/verification/accept_forecast.py "$RUNNER_TEMP/planfi"
+      - name: Run the documented CLI walkthroughs
+        run: python3 scripts/check-cli-examples.py "$RUNNER_TEMP/planfi"
       - name: Verify statutory rules, household policies and model assumptions
         run: |
           python3 examples/financial-cases/check_conformance.py "$RUNNER_TEMP/planfi" --report "$RUNNER_TEMP/planning-conformance.json"

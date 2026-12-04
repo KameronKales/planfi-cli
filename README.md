@@ -35,7 +35,7 @@ The JSON response has 13 rows. Row 0 is the opening balance. At month 12, `resul
 | You’re building | Start here | What you get |
 | --- | --- | --- |
 | A Go application | `planning.Forecast(ctx, plan, 12)` | Typed monthly rows in your process. Read `rows[12].NetWorth` after checking the error. [Go contracts](docs/operations.md) |
-| An app in Python, Node or another language | `planfi --json ops forecast` | Send the same plan on stdin. Check the exit status, then read the response on stdout. [Runnable Python example](examples/forecast.py) · [Integration guide](docs/integration.md) |
+| An app in Python, Node or another language | `planfi --json ops forecast` | Send the same plan on stdin. Check the exit status, then read the response on stdout. [CLI walkthrough](docs/walkthroughs/forecast.md) · [Integration guide](docs/integration.md) |
 | A local household plan | `planfi invest` or `planfi budget` | Guided setup and saved scenarios. Run `planfi` for the welcome menu or `planfi guide start` for the offline guide. [First session](docs/README.md) |
 | A monthly savings target | `planfi invest example investment-target \| planfi --json ops investment-target` | Find the monthly deposit required for a dollar goal. [Savings goal example](docs/invest.md#how-much-should-i-invest-each-month) |
 | A single financial calculator | `planfi invest example mortgage-prepay` | Inspect inputs before calling a specialist. [Browse the calculators and their examples](https://planfi.app/tools/) |

@@ -49,6 +49,25 @@ def check_security_report_examples(run, work):
         if row["annualizedMoneyWeightedReturn"] != expected:
             raise ValueError(f"Unexpected {name} personal return in the packaged inputs")
 
+    fx = examples / "security-currency"
+    for closing, security_gain, cash_gain in (("closing", "-3.00", "-5.00"),
+                                              ("after-purchase", "-5.50", "-2.50")):
+        db = str(work / f"sterling-{closing}.sqlite")
+        operation(db, "set-reporting-currency", fx / "pounds.json")
+        operation(db, "save-investment-account", fx / "opening.json")
+        if closing == "after-purchase":
+            operation(db, "post-brokerage-trade", fx / "buy.json")
+        operation(db, "save-investment-account", fx / (closing + ".json"))
+        incomplete = operation(db, "currency-security-report", fx / "report.json")
+        if incomplete["filteredGain"]["status"] != "unknown":
+            raise ValueError("Packaged sterling example claimed a known gain before loading rates")
+        operation(db, "save-exchange-rates", fx / "rates.json")
+        report = operation(db, "currency-security-report", fx / "report.json")
+        row, = report["rows"]
+        if (report["currency"], row["gain"]["amount"], report["remainingGain"]["value"]["amount"],
+                report["householdGain"]["value"]["amount"]) != ("GBP", security_gain, cash_gain, "-8.00"):
+            raise ValueError(f"Packaged sterling guide failed to reconcile the {closing} statement")
+
 
 def check_forecast_examples(run, home):
     catalog = json.loads(run("ops", "examples"))
@@ -140,15 +159,15 @@ def main():
                 if required not in notices:
                     raise ValueError("Packaged math attribution is incomplete")
             exe.write_bytes(bundle.read(exe.name))
-            forecast_example = Path(bundle.extract("examples/forecast.py", work))
-            accept_example = Path(bundle.extract("examples/accept_forecast.py", work))
-            cash_app_example = Path(bundle.extract("examples/saved_household.py", work))
+            forecast_example = Path(bundle.extract("scripts/verification/forecast.py", work))
+            accept_example = Path(bundle.extract("scripts/verification/accept_forecast.py", work))
+            cash_app_example = Path(bundle.extract("scripts/verification/saved_household.py", work))
             sample_plan = json.loads(bundle.read("examples/plan.json"))
             archived_calendar = json.loads(bundle.read("examples/cash-calendar.json"))
             for member in bundle.namelist():
-                if member.startswith("examples/"):
+                if member.startswith(("examples/", "scripts/verification/")):
                     bundle.extract(member, work)
-            guide_pages = {Path(name).stem: bundle.read(name).decode("utf-8")
+            guide_pages = {Path(name): bundle.read(name).decode("utf-8")
                            for name in bundle.namelist() if name.startswith("docs/") and name.endswith(".md")}
         exe.chmod(0o700)
         env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home),
@@ -183,13 +202,13 @@ def main():
         listed = json.loads(run("--db", account_db, "--json", "invest", "accounts", "list"))["result"]
         if listed["knownBalanceTotal"]["amount"] != "5400.07":
             raise ValueError("Packaged account inventory total differs from the statement")
-        subprocess.run([sys.executable, str(work / "examples/run-brokerage-trades.py"), str(exe),
+        subprocess.run([sys.executable, str(work / "scripts/verification/run-brokerage-trades.py"), str(exe),
                         str(work / "examples/brokerage-trades.json")], env=env, cwd=home, check=True, timeout=60)
-        subprocess.run([sys.executable, str(work / "examples/run-brokerage-dividends.py"), str(exe),
+        subprocess.run([sys.executable, str(work / "scripts/verification/run-brokerage-dividends.py"), str(exe),
                         str(work / "examples/brokerage-dividends.json")], env=env, cwd=home, check=True, timeout=60)
-        subprocess.run([sys.executable, str(work / "examples/run-fractional-brokerage.py"), str(exe),
+        subprocess.run([sys.executable, str(work / "scripts/verification/run-fractional-brokerage.py"), str(exe),
                         str(work / "examples/brokerage-dividends.json")], env=env, cwd=home, check=True, timeout=60)
-        subprocess.run([sys.executable, str(work / "examples/run-reviewed-csv.py"), str(exe),
+        subprocess.run([sys.executable, str(work / "scripts/verification/run-reviewed-csv.py"), str(exe),
                         *(str(work / "examples" / name) for name in ("bank-noid-first.csv", "bank-noid-overlap.csv",
                                                                      "bank-issuer-reference.csv"))],
                        env=env, cwd=home, check=True, timeout=60)
@@ -209,7 +228,7 @@ def main():
                        env=env, cwd=home, check=True, timeout=180)
         check_forecast_examples(run, home)
         decisions = json.loads(subprocess.check_output(
-            [sys.executable, str(work / "examples/financial-cases/staggered_retirement.py"), str(exe)],
+            [sys.executable, str(work / "scripts/verification/staggered_retirement.py"), str(exe)],
             env=env, cwd=home, timeout=120))
         base = decisions["retire-62-65"]
         later = decisions["retire-62-66"]
@@ -236,9 +255,13 @@ def main():
             raise ValueError("The sample projection must run independently of a household")
         if "$30,873" not in run("demo"):
             raise ValueError("The demo no longer matches the published ten-year example")
-        for topic, contents in guide_pages.items():
-            if run("--db", str(demo_db), "guide", "start" if topic == "README" else topic) != contents:
-                raise ValueError(f"Offline guide differs from archived guide: {topic}")
+        for page, contents in guide_pages.items():
+            if page.parent == Path("docs/walkthroughs"):
+                topic = ["example", page.stem]
+            else:
+                topic = ["start" if page.stem == "README" else page.stem]
+            if run("--db", str(demo_db), "guide", *topic) != contents:
+                raise ValueError(f"Offline guide differs from archived guide: {page}")
         for day, expected in [(15, -20000), (3, 130000), (5, 130000)]:
             result = json.loads(run("--json", "--db", str(demo_db), "demo", "budget", "-payday", str(day)))["result"]
             if result["rent_day_closing_cents"] != expected or result["month_end_closing_cents"] != 130000:

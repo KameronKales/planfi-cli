@@ -8,10 +8,10 @@ Run the 62/65 case directly from the binary, offline, without setting up Budget 
 planfi ops example staggered-retirement | planfi --json ops forecast-summary
 ```
 
-Use `ops forecast` in place of `ops forecast-summary` to see all 397 rows, including opening balances. The extracted release includes a Python example that runs the ten scenarios below. It creates a temporary SQLite household, forks the baseline, edits the relevant assumptions with revision checks and asks the engine to compare spending outcomes.
+Use `ops forecast` in place of `ops forecast-summary` to see all 397 rows, including opening balances. The CLI walkthrough compares the ten scenarios below. It creates a temporary SQLite household, forks the baseline, edits the relevant assumptions with revision checks and asks the engine to compare spending outcomes.
 
 ```sh
-python3 examples/financial-cases/staggered_retirement.py ./planfi
+./planfi guide example staggered-retirement
 ```
 
 ## What the household entered

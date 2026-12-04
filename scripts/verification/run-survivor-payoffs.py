@@ -47,7 +47,7 @@ def compare(binary, fixture, directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("fixture", nargs="?", type=Path, default=Path(__file__).with_name("survivor-payoffs.json"))
+    parser.add_argument("fixture", nargs="?", type=Path, default=(Path(__file__).resolve().parents[2] / "examples").joinpath("survivor-payoffs.json"))
     args = parser.parse_args()
     with TemporaryDirectory() as temp:
         print(json.dumps(compare(args.binary.resolve(), args.fixture, Path(temp)), indent=2))

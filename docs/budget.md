@@ -65,7 +65,7 @@ Use `ops save-reimbursement-claim` with a stable claim ID, payer, purchase refer
 
 The operation accepts imported ordinary checking transactions, including reviewed CSV and OFX. One expense can back one active claim. Explicitly allocate each reimbursement credit up to its posted amount across claims. Apply merchant refunds to the household's or the payer's share according to the actual agreement: review the purchase and revised claim, and include only credits that settle the payer's obligation. Automated matching, tax treatment and future receipt dates are outside this register. A changed bank posting marks its claims for review. Inspect the current bank evidence and resave using the claim revision, or void an erroneous claim by passing `void: true` and the saved claim with its current revision. A voided claim leaves the actual cash postings in place. A register's `reviewedOutstanding` excludes unresolved claims.
 
-Run `python3 examples/reimbursement-claims.py ./planfi` for both settlements, the dated Invest selection and the original receipt replay.
+Run `./planfi guide example reimbursement-claims` for both settlements, the dated Invest selection and the original receipt replay.
 
 To compare a grocery cap with purchases and refunds while tracking cash separately, [review a monthly category spending target](operations.md#compare-monthly-spending-with-a-category-target).
 
@@ -85,7 +85,7 @@ Transfer dates in the last column are alternatives for **one** proposed brokerag
 Run the example with a source build that exposes `fundingSource` in `ops schema investable-surplus`. It creates a temporary household, compares the four schedules and checks the saved records afterward. The quote uses end-of-day balances. Check your bank's posting order and holds if an intraday overdraft is possible.
 
 ```sh
-python3 examples/brokerage-funding-window.py ./planfi
+./planfi guide example brokerage-funding-window
 ```
 
 [Funding source fields and quote results](operations.md#investable-surplus-funding-source)
