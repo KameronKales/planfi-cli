@@ -9,6 +9,8 @@
 .agents/skills/planfi-model-audit/SKILL.md
 .agents/skills/planfi-model-audit/agents/openai.yaml
 .agents/skills/planfi-model-audit/scripts/check_models.py
+.agents/skills/planfi-pr-reviewer/SKILL.md
+.agents/skills/planfi-pr-reviewer/agents/openai.yaml
 .agents/skills/planfi-product-manager/SKILL.md
 .agents/skills/planfi-product-manager/agents/openai.yaml
 .agents/skills/planfi-product-manager/examples/scenario-spec.md

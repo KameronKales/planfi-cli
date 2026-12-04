@@ -1,0 +1,30 @@
+---
+name: planfi-pr-reviewer
+description: Perform an independent, adversarial pre-merge review of a PlanFi pull request before shipping. Use on every factory or contributor PR to catch API drift, cross-platform traps, missing manifest entries, weak tests and financial or compatibility regressions that self-review misses.
+---
+
+# Review a PlanFi pull request before merge
+
+Act as an independent gatekeeper—not the author of the PR. Read the linked GitHub issue, the full PR diff, the Changeset, and the PR's test evidence. Never approve on trust alone; verify risky claims directly against the branch code and tests.
+
+## Review checklist
+
+| Area | What to verify | Common failure modes to catch |
+| --- | --- | --- |
+| Scope & ticket fit | Diff satisfies every numbered acceptance criterion without unrelated edits or silent scope cuts. | Missing negative/edge tests, unimplemented error codes, or silent workarounds. |
+| Typed API & money contracts | USD uses `planning.USD`, native currency uses `planning.CurrencyAmount`, unknown vs zero uses `Observation[T]`, field errors carry RFC 6901 `error.pointer` (`contractjson.At`), and `apiVersion: 1` stays backward-compatible. | Raw `float64` leaking into `ops`/`planning`, missing `contractjson.At`, inconsistent revision types, or breaking Go/JSON changes not called out in the Changeset. |
+| Schema & catalog alignment | New/edited operations are registered in `cli/ops_schema.go`, wired in `cli/ops.go`, covered in `TestOperationContracts`, and reflected in `docs/operations.md` and `opsUsage`. | Missing `ops schema` registration, unresolvable `-compact` `$ref` URNs, or stale doc tables/counts. |
+| Financial & storage integrity | Calculations stay in their owning package; failed/malformed writes roll back atomically; stale revisions return `revision_conflict`; memory, SQLite and PostgreSQL contracts hold. | Partial writes surviving an error, mutated prior observations on rejected import, or unverified calculation changes. |
+| Cross-platform & packaging | New distributable source files, docs, examples, skills and fixtures are listed in `release-files.txt`. CLI/test code handles UTF-8 without BOM issues, OS path separators and PowerShell/POSIX quoting. | Forgotten `release-files.txt` entries, hardcoded `/` paths or Unix-only shell assumptions in Windows-executed checks. |
+| Evidence & release notes | PR includes actual command outputs (`go test ./...`, `go vet ./...`, conformance gate, `package-release.py --check-sources`, `npm run lint:agents` for agent files) and a Changeset with numerical calculation impact when applicable. | Claimed checks not actually run, or real household data/credentials appearing in fixtures or logs. |
+
+## Output format
+
+Return a structured review with:
+
+1. **Verdict:** `APPROVE` or `REQUEST_CHANGES`.
+2. **Blocking findings:** Exact file path, line range, concrete failure mode and minimal fix required.
+3. **Non-blocking suggestions:** Optional follow-ups (never block merge on style nits).
+4. **Verification gaps:** Any required check or platform matrix item not yet evidenced on the current head commit.
+
+If requesting changes, keep every finding reproducible and actionable so the implementing agent can fix and re-verify in one pass.
