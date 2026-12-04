@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"github.com/KameronKales/planfi-cli/household/memory"
 	"reflect"
 	"sort"
 	"strings"
@@ -153,9 +155,35 @@ var readOperationExamples = sync.OnceValues(func() (map[string]json.RawMessage, 
 	return examples, err
 })
 
+// A receipt carries the exact engine version, tax rules and integrity digest.
+// Build this specimen with the installed engine and no access to user storage.
+var replayExample = sync.OnceValues(func() (json.RawMessage, error) {
+	examples, err := readOperationExamples()
+	if err != nil {
+		return nil, err
+	}
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		return nil, err
+	}
+	defer h.Close()
+	ctx := context.Background()
+	if _, err = h.CreateScenarioDocument(ctx, "sample", examples["forecast"]); err != nil {
+		return nil, err
+	}
+	receipt, err := h.ForecastWithReceipt(ctx, "sample", 1)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(receipt)
+})
+
 func exampleRequest(name string) (json.RawMessage, error) {
 	if _, found := findOperation(name); !found {
 		return nil, unknownOperation(name, "planfi ops sample")
+	}
+	if name == "replay-forecast" {
+		return replayExample()
 	}
 	examples, err := readOperationExamples()
 	if err != nil {
