@@ -3,6 +3,7 @@ package planning_test
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/planning"
@@ -47,5 +48,25 @@ func TestTypedBacktestAndSpecialistCalculate(t *testing.T) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/calculator" {
 		t.Fatalf("expected /calculator pointer, got %q (%v)", ptr, ok)
+	}
+
+	// 4. Out-of-range options and NaN return ErrInvalidInput with exact pointers.
+	badEq := 1.5
+	if _, err := planning.Backtest(ctx, planning.BacktestRequest{
+		RetirementBalance: planning.USDFromCents(10000000),
+		AnnualSpending:    planning.USDFromCents(400000),
+		CurrentAge:        65,
+		EquityAllocation:  &badEq,
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for equityAllocation 1.5, got %v", err)
+	} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/equityAllocation" {
+		t.Fatalf("expected /equityAllocation pointer, got %q (%v)", ptr, ok)
+	}
+	if _, err := planning.Backtest(ctx, planning.BacktestRequest{
+		RetirementBalance: planning.USDFromCents(10000000),
+		AnnualSpending:    planning.USDFromCents(400000),
+		CurrentAge:        math.NaN(),
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for NaN currentAge, got %v", err)
 	}
 }

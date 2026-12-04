@@ -75,17 +75,23 @@ class PlanFiClient:
         if self.db is not None:
             cmd.extend(["--db", self.db])
         cmd.extend(args)
-        proc = subprocess.run(
-            cmd,
-            input="" if body is None else json.dumps(body),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=self.timeout,
-        )
+        try:
+            proc = subprocess.run(
+                cmd,
+                input="" if body is None else json.dumps(body),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=self.timeout,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            raise PlanFiError("command_failed", str(exc), exit_code=1) from exc
         if not proc.stdout:
             raise PlanFiError("command_failed", proc.stderr.strip() or "planfi produced no output", exit_code=proc.returncode)
-        reply = json.loads(proc.stdout)
+        try:
+            reply = json.loads(proc.stdout)
+        except json.JSONDecodeError as exc:
+            raise PlanFiError("invalid_response", f"PlanFi returned non-JSON output: {proc.stdout[:200]}", exit_code=proc.returncode or 1) from exc
         if reply.get("apiVersion") != 1:
             raise PlanFiError("incompatible_version", f"Unsupported PlanFi apiVersion: {reply.get('apiVersion')}", exit_code=proc.returncode)
         if proc.returncode != 0 or not reply.get("ok"):
@@ -97,9 +103,15 @@ class PlanFiClient:
                 path=err.get("path"),
                 exit_code=proc.returncode,
             )
-        return reply["result"]
+        return reply.get("result")
+
+    @staticmethod
+    def _assert_op_name(name: str) -> None:
+        if not name or name.startswith("-"):
+            raise PlanFiError("invalid_input", f"Invalid operation name: {name!r}")
 
     def call(self, op: str, body: Any | None = None) -> Any:
+        self._assert_op_name(op)
         return self.run_raw(["ops", op], {} if body is None else body)
 
     def catalog(self, domain: str | None = None, search: str | None = None) -> list[dict[str, Any]]:
@@ -111,6 +123,7 @@ class PlanFiClient:
         return self.run_raw(args)
 
     def schema(self, name: str, compact: bool = False, example: bool = False) -> dict[str, Any]:
+        self._assert_op_name(name)
         args = ["ops", "schema"]
         if compact:
             args.append("-compact")
@@ -120,6 +133,7 @@ class PlanFiClient:
         return self.run_raw(args)
 
     def sample(self, name: str) -> Any:
+        self._assert_op_name(name)
         return self.run_raw(["ops", "sample", name])
 
     def forecast(self, plan_or_request: dict[str, Any]) -> list[dict[str, Any]]:

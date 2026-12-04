@@ -2,7 +2,6 @@ package planning
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"github.com/KameronKales/planfi-cli/household"
@@ -76,16 +75,13 @@ func (h *Household) ArchiveInvestmentAccount(ctx context.Context, id string, rev
 			return InvestmentAccountDetail{}, err
 		}
 		detail.Account.Archived = true
-		body, err := json.Marshal(detail.Account)
-		if err != nil {
-			return InvestmentAccountDetail{}, err
-		}
-		next := inventoryRecord{Revision: old.Revision + 1, Document: string(body)}
-		if err := storage.Put(tx, key, next); err != nil {
-			return InvestmentAccountDetail{}, err
-		}
-		detail.Revision = next.Revision
-		return detail, nil
+		detail.Execution = nil
+		detail.Dividend = nil
+		detail.Split = nil
+		detail.Interest = nil
+		detail.Transfer = nil
+		detail.Revision = old.Revision + 1
+		return writeInvestmentSnapshot(tx, detail, revision)
 	})
 }
 

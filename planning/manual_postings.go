@@ -113,6 +113,9 @@ func (h *Household) SaveManualPosting(ctx context.Context, q ManualPostingReques
 	}
 	parts := q.Allocations
 	if q.Category != "" {
+		if !budget.ValidEnvelopeID(q.Category) {
+			return empty, contractjson.At("category", errors.New("provide a lowercase category ID"))
+		}
 		abs := q.Amount.Cents()
 		if abs < 0 {
 			abs = -abs
@@ -128,12 +131,39 @@ func (h *Household) SaveManualPosting(ctx context.Context, q ManualPostingReques
 		}
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (AttributedBankPosting, error) {
+		key := manualPostingKey(q.Destination, q.ID)
+		if q.Revision != "" {
+			existing, err := budget.Records(ctx, tx)
+			if err != nil {
+				return empty, err
+			}
+			found := false
+			for _, old := range existing.BankPostings {
+				if old.Key != key {
+					continue
+				}
+				found = true
+				if old.Deleted {
+					return empty, household.ErrNotFound
+				}
+				if old.Revision != q.Revision {
+					return empty, ErrRevisionConflict
+				}
+				if old.LoanPayment != nil || old.TransferID != "" || old.NativeTransferID != "" {
+					return empty, contractjson.Invalid(errors.New("cannot overwrite a posting linked to a loan payment or transfer"))
+				}
+				break
+			}
+			if !found {
+				return empty, household.ErrNotFound
+			}
+		}
 		posting := budget.BankPosting{
 			Bank:        "manual",
 			Account:     q.Destination,
 			Destination: q.Destination,
 			FITID:       q.ID,
-			Key:         manualPostingKey(q.Destination, q.ID),
+			Key:         key,
 			Date:        q.Date,
 			Name:        payee,
 			Cents:       q.Amount.Cents(),

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 )
 
 type billOverrideInput struct {
@@ -25,11 +28,17 @@ func (e SavedEntry) allowsOverride(month string) bool {
 	return len(dueDates(schedule, m, m.AddDate(0, 1, -1))) == 1
 }
 func (s budgetService) setBillOverride(ctx context.Context, i billOverrideInput) (receipt, error) {
-	if !slug.MatchString(i.ID) || i.Revision == "" || (i.Amount == nil) != i.Clear {
-		return receipt{}, errors.New("provide a bill ID, current revision and either amount_cents or clear")
+	if !slug.MatchString(i.ID) {
+		return receipt{}, contractjson.At("id", errors.New("provide a valid lowercase bill ID"))
+	}
+	if i.Revision == "" {
+		return receipt{}, contractjson.At("revision", errors.New("provide the current bill revision"))
+	}
+	if (i.Amount == nil) != i.Clear {
+		return receipt{}, contractjson.Invalid(errors.New("provide either amount or clear: true"))
 	}
 	if i.Amount != nil && (*i.Amount < 0 || *i.Amount > maxAmount) {
-		return receipt{}, errors.New("bill override amount outside supported range")
+		return receipt{}, contractjson.At("amount", errors.New("bill override amount outside supported range"))
 	}
 	p, err := s.load(ctx)
 	if err != nil {
@@ -40,14 +49,14 @@ func (s budgetService) setBillOverride(ctx context.Context, i billOverrideInput)
 			continue
 		}
 		if !e.allowsOverride(i.Month) {
-			return receipt{}, errors.New("choose a month with a scheduled direct cash bill")
+			return receipt{}, contractjson.At("month", errors.New("choose a month with a scheduled direct cash bill"))
+		}
+		if i.Revision != e.Revision {
+			return receipt{}, ErrRevisionConflict
 		}
 		amount, exists := e.Overrides[i.Month]
 		if (i.Clear && !exists) || (exists && i.Amount != nil && *i.Amount == amount) {
 			return receipt{e.ID, e.Revision}, nil
-		}
-		if i.Revision != e.Revision {
-			return receipt{}, ErrRevisionConflict
 		}
 		if i.Clear {
 			delete(e.Overrides, i.Month)
@@ -61,7 +70,7 @@ func (s budgetService) setBillOverride(ctx context.Context, i billOverrideInput)
 		rev, err := s.save(ctx, e.ID, i.Revision, e)
 		return receipt{e.ID, rev}, err
 	}
-	return receipt{}, errors.New("unknown bill ID")
+	return receipt{}, household.ErrNotFound
 }
 
 type BillAdjustment struct {

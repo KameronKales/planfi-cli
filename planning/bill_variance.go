@@ -79,7 +79,7 @@ func (h *Household) BillVariance(ctx context.Context, q BillVarianceRequest) (Bi
 		}
 		var actuals []budget.BankPosting
 		for _, bp := range p.BankPostings {
-			if bp.Deleted || bp.Cents >= 0 || !strings.HasPrefix(bp.Date, q.Month+"-") {
+			if bp.Deleted || bp.Cents >= 0 || bp.TransferID != "" || bp.NativeTransferID != "" || !strings.HasPrefix(bp.Date, q.Month+"-") || bp.Date > asOf {
 				continue
 			}
 			actuals = append(actuals, bp)
