@@ -427,7 +427,9 @@ func TestCompactOperationSchema(t *testing.T) {
 				case "urn:planfi:schema:plan":
 					return &plan, nil
 				case "urn:planfi:schema:" + name + ":result":
-					return &full.ResultSchema, nil
+					var result jsonschema.Schema
+					err := json.Unmarshal(mustCommand(t, cfg, "", "", "ops", "schema", "-result", name), &result)
+					return &result, err
 				default:
 					return nil, fmt.Errorf("unexpected reference %s", u)
 				}
@@ -469,7 +471,7 @@ func TestCompactOperationSchema(t *testing.T) {
 			}
 		})
 	}
-	for _, args := range [][]string{{"-compact"}, {"-bogus", "forecast"}, {"-compact", "missing"}, {"forecast", "extra"}} {
+	for _, args := range [][]string{{"-compact"}, {"-bogus", "forecast"}, {"-compact", "missing"}, {"forecast", "extra"}, {"-result", "-compact", "forecast"}, {"-result", "-example", "forecast"}, {"-result", "missing"}} {
 		r, err := command(t, cfg, "", "", append([]string{"ops", "schema"}, args...)...)
 		if err == nil || r.Error == nil || r.Error.Code != "invalid_input" {
 			t.Fatal(args, r, err)
@@ -566,6 +568,86 @@ func TestCatalogDiscovery(t *testing.T) {
 		r, err := command(t, cfg, "", "", append([]string{"ops", "catalog"}, args...)...)
 		if err == nil || r.Error == nil || r.Error.Code != "invalid_input" {
 			t.Fatal(args, r, err)
+		}
+	}
+}
+
+// Resolve every external reference and JSON Pointer using only public CLI output.
+func TestCompactSchemaReferenceTargets(t *testing.T) {
+	cfg := cli.Config{}
+	read := func(target any, args ...string) {
+		t.Helper()
+		if err := json.Unmarshal(mustCommand(t, cfg, "", "", append([]string{"ops"}, args...)...), target); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var catalog []struct{ Name string }
+	read(&catalog, "catalog")
+	docs := map[string]map[string]any{}
+	var plan map[string]any
+	read(&plan, "schema", "plan")
+	docs["urn:planfi:schema:plan"] = plan
+	for _, op := range catalog {
+		var result map[string]any
+		read(&result, "schema", "-result", op.Name)
+		uri := "urn:planfi:schema:" + op.Name + ":result"
+		if result["$id"] != uri {
+			t.Fatal(op.Name, result["$id"])
+		}
+		if defs, ok := result["$defs"].(map[string]any); ok && !reflect.DeepEqual(defs["Plan"], map[string]any{"$ref": "urn:planfi:schema:plan"}) {
+			t.Fatal(op.Name, "unexpected embedded Plan")
+		}
+		docs[uri] = result
+	}
+	refs := map[string]bool{}
+	var walk func(any)
+	walk = func(value any) {
+		switch v := value.(type) {
+		case map[string]any:
+			if ref, ok := v["$ref"].(string); ok && strings.HasPrefix(ref, "urn:planfi:schema:") {
+				refs[ref] = true
+			}
+			for _, child := range v {
+				walk(child)
+			}
+		case []any:
+			for _, child := range v {
+				walk(child)
+			}
+		}
+	}
+	for _, op := range catalog {
+		var doc any
+		read(&doc, "schema", "-compact", op.Name)
+		walk(doc)
+	}
+	if !refs["urn:planfi:schema:plan"] || len(refs) < 2 {
+		t.Fatal("missing external references", refs)
+	}
+	for ref := range refs {
+		uri, fragment, _ := strings.Cut(ref, "#")
+		doc, ok := docs[uri]
+		if !ok {
+			t.Fatal("missing target", ref)
+		}
+		var node any = doc
+		pointer, err := url.PathUnescape(fragment)
+		if err != nil {
+			t.Fatal(ref, err)
+		}
+		if pointer == "" {
+			continue
+		}
+		for _, token := range strings.Split(strings.TrimPrefix(pointer, "/"), "/") {
+			key := strings.NewReplacer("~1", "/", "~0", "~").Replace(token)
+			fields, ok := node.(map[string]any)
+			if !ok {
+				t.Fatal("expected object in schema path", ref, key)
+			}
+			node, ok = fields[key]
+			if !ok {
+				t.Fatal("missing schema path", ref, key)
+			}
 		}
 	}
 }
