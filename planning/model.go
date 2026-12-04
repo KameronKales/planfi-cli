@@ -87,13 +87,14 @@ func (p *UnitPrice) UnmarshalJSON(raw []byte) error {
 		return err
 	}
 	if wire.Currency != "USD" {
-		return contractjson.Invalid(errors.New("unit price requires currency USD"))
+		return contractjson.At("currency", errors.New("unit price requires currency USD"))
 	}
 	parsed, err := ParseUnitPrice(wire.Amount)
-	if err == nil {
-		*p = parsed
+	if err != nil {
+		return contractjson.At("amount", err)
 	}
-	return err
+	*p = parsed
+	return nil
 }
 
 // BrokerageStatement identifies a dated brokerage reconciliation. Statement

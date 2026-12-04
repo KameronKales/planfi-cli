@@ -21,6 +21,9 @@ func moneySchema(unit string) map[string]any {
 // USDSchema describes a whole-cent money value in the public wire format.
 func USDSchema() map[string]any { return moneySchema("usd") }
 
+// UnitPriceSchema describes a USD price with subcent precision.
+func UnitPriceSchema() map[string]any { return moneySchema("price") }
+
 func DescribeFor(name string) (any, error) {
 	return validation.JSONSchema(name, func(path string, out map[string]any) map[string]any {
 		if unit := units[path]; unit == "usd" || unit == "price" {

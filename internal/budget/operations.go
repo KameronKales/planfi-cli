@@ -17,6 +17,16 @@ func WriteEntry(ctx context.Context, tx storage.Writer, entry Entry, revision st
 	return r.Revision, err
 }
 
+func DeleteEntry(ctx context.Context, tx storage.Writer, id, revision string) error {
+	_, err := (budgetService{store{tx}}).removeEntry(ctx, deleteInput{ID: id, Revision: revision})
+	return err
+}
+
+func ReconcileMonth(ctx context.Context, tx storage.Writer, month string, actual int64, revision string) error {
+	_, err := (budgetService{store{tx}}).confirmMonthEnd(ctx, closeInput{Month: month, Actual: actual, Revision: revision})
+	return err
+}
+
 func Overview(ctx context.Context, tx storage.Reader, month string) (MonthlyOverview, error) {
 	return (budgetService{store{tx}}).monthlyOverview(ctx, overviewInput{Month: month})
 }

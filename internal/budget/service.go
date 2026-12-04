@@ -109,8 +109,11 @@ func (s budgetService) setStartingCash(ctx context.Context, i balanceInput) (rec
 }
 
 func (s budgetService) removeEntry(ctx context.Context, i deleteInput) (receipt, error) {
-	if (!slug.MatchString(i.ID) && !statementID.MatchString(i.ID)) || i.Revision == "" {
-		return receipt{}, errors.New("valid entry ID and revision are required")
+	if !slug.MatchString(i.ID) && !statementID.MatchString(i.ID) {
+		return receipt{}, contractjson.At("id", errors.New("invalid entry ID"))
+	}
+	if i.Revision == "" {
+		return receipt{}, contractjson.At("revision", errors.New("entry revision is required"))
 	}
 	err := s.change(i.ID, i.Revision, nil)
 	return receipt{ID: i.ID}, err

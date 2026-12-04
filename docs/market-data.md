@@ -35,6 +35,8 @@ planfi data quotes -provider json -url https://market.example/quotes.json -symbo
 
 Each successful refresh writes the complete requested batch to SQLite. An older observation cannot replace a newer one. Repeating an identical observation leaves it unchanged. An invalid response or missing requested symbol leaves the previous batch intact. Invest uses saved prices until you update them. Check the observation times with `data quotes` before relying on a valuation.
 
+Applications can use `ops save-quotes` and `ops list-quotes` to write and read dated USD observations through the typed contract. [Subcent quote example](walkthroughs/budget-edits-and-quotes.md)
+
 ## Restore or replace backtest history
 
 ```sh

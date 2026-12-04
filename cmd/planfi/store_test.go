@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/household/memory"
@@ -179,6 +181,9 @@ func TestHouseholdBackends(t *testing.T) {
 				t.Setenv("PLANFI_DB", fresh)
 				check(c)
 			}
+			t.Setenv("PLANFI_DB", target)
+			checkTypedHouseholdEdits(t, c, h, rev)
+
 		})
 	}
 }
@@ -533,5 +538,101 @@ func TestStatementMatchesAndFundsInvestAcrossStores(t *testing.T) {
 				t.Fatal(rows, err)
 			}
 		})
+	}
+}
+
+func checkTypedHouseholdEdits(t *testing.T, c cliTest, h *planning.Household, revision string) {
+	t.Helper()
+	ctx := t.Context()
+	failure := func(op, body, code, pointer string) {
+		t.Helper()
+		out, err := c.call(body, "--json", "ops", op)
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.APIVersion != 1 || e.Error == nil || e.Error.Code != code || e.Error.Pointer != pointer {
+			t.Fatalf("%s: %s (%v)", op, out, err)
+		}
+	}
+	failure("delete-entry", `{"id":"pay","revision":"stale"}`, "revision_conflict", "")
+	records, err := h.BudgetRecords(ctx)
+	if err != nil || len(records.Entries) != 1 || records.Entries[0].Revision != revision {
+		t.Fatal(records, err)
+	}
+	if err := h.DeleteEntry(ctx, "pay", revision); err != nil {
+		t.Fatal(err)
+	}
+	failure("delete-entry", `{"id":"pay","revision":"old"}`, "not_found", "")
+	failure("reconcile-month", `{"month":"2024-13","actual":{"currency":"USD","amount":"0.00"}}`, "invalid_input", "/month")
+	failure("reconcile-month", `{"month":"2024-02","actual":{"currency":"USD","amount":"0.005"}}`, "invalid_input", "/actual/amount")
+	month, err := h.ReconcileMonth(ctx, "2024-02", planning.USDFromCents(1007), "")
+	if err != nil || month.Reconciliation == nil || month.Reconciliation.Actual.Cents() != 1007 || month.Reconciliation.Revision == "" {
+		t.Fatal(month, err)
+	}
+	original := month.Reconciliation
+	failure("reconcile-month", `{"month":"2024-02","actual":{"currency":"USD","amount":"9.99"},"revision":"stale"}`, "revision_conflict", "")
+	read := operationResult(t, c, `{"month":"2024-02"}`, "ops", "budget-month")
+	saved := field[planning.BudgetReconciliation](t, read, "reconciliation")
+	if saved != *original {
+		t.Fatalf("stale write changed reconciliation: %+v", saved)
+	}
+	req := fmt.Sprintf(`{"month":"2024-02","actual":{"currency":"USD","amount":"0.00"},"revision":%q}`, original.Revision)
+	correction := operationResult(t, c, req, "ops", "reconcile-month")
+	confirmed := field[planning.BudgetReconciliation](t, correction, "reconciliation")
+	if confirmed.Actual.Cents() != 0 || confirmed.OriginalProjection != original.OriginalProjection || confirmed.Variance.Cents() != -original.OriginalProjection.Cents() || confirmed.Revision == original.Revision {
+		t.Fatal(confirmed)
+	}
+	rows, err := h.Forecast(ctx, "base", 1)
+	if err != nil || rows[0].Cash.Cents() != 0 {
+		t.Fatal(rows, err)
+	}
+	// Two editors correct the same confirmed close. Exactly one can commit.
+	done := make(chan error, 2)
+	for _, cents := range []int64{1007, 1234} {
+		go func() {
+			_, err := h.ReconcileMonth(ctx, "2024-02", planning.USDFromCents(cents), confirmed.Revision)
+			done <- err
+		}()
+	}
+	first, second := <-done, <-done
+	if !((first == nil && errors.Is(second, planning.ErrRevisionConflict)) || (second == nil && errors.Is(first, planning.ErrRevisionConflict))) {
+		t.Fatal("concurrent corrections", first, second)
+	}
+
+	prev := http.DefaultTransport
+	http.DefaultTransport = offlineTransport{t}
+	defer func() { http.DefaultTransport = prev }()
+	plan := testPlan()
+	plan.Stocks.IndividualHoldings = []planning.Holding{{Ticker: "DEMO", Shares: 2}}
+	if err := h.CreateScenario(ctx, "quoted", plan); err != nil {
+		t.Fatal(err)
+	}
+	const quote = `{"symbol":"demo","price":{"currency":"USD","amount":"42.125"},"asOf":"2024-02-29T15:00:00-05:00","source":"synthetic"}`
+	batch := func(items ...string) string { return `{"items":[` + strings.Join(items, ",") + `]}` }
+	operationResult(t, c, batch(quote), "ops", "save-quotes")
+	prices, err := h.Quotes(ctx, []string{"demo"})
+	if err != nil || len(prices) != 1 || prices[0].Symbol != "DEMO" || prices[0].Price.String() != "42.125" || prices[0].AsOf.Format(time.RFC3339) != "2024-02-29T20:00:00Z" || prices[0].Source != "synthetic" {
+		t.Fatal(prices, err)
+	}
+	if err := h.SaveQuotes(ctx, prices); err != nil {
+		t.Fatal(err)
+	}
+	before := operationResult(t, c, "{}", "ops", "list-quotes")
+	newSymbol := strings.Replace(quote, "demo", "OTHER", 1)
+	for _, tc := range []struct{ replace, with, path string }{
+		{"42.125", "1e3", "/items/1/price/amount"}, {"42.125", "0", "/items/1/price/amount"}, {"2024-02-29", "2024-02-28", "/items/1/asOf"},
+	} {
+		failure("save-quotes", batch(newSymbol, strings.Replace(quote, tc.replace, tc.with, 1)), "invalid_input", tc.path)
+		if after := operationResult(t, c, "{}", "ops", "list-quotes"); string(after) != string(before) {
+			t.Fatal("failed batch changed stored quotes", string(after))
+		}
+	}
+	rows, err = h.Forecast(ctx, "quoted", 1)
+	// Opening cash $900 + unitemized stocks $1,200 + 2 shares at $42.125.
+	if err != nil || rows[0].NetWorth.Cents() != 218425 {
+		t.Fatal(rows, err)
+	}
+	out := operationResult(t, c, `{"scenario":"quoted","months":1}`, "ops", "saved-forecast")
+	var wire []planning.MonthBalance
+	if json.Unmarshal(out, &wire) != nil || len(wire) != 2 || wire[0].NetWorth != rows[0].NetWorth {
+		t.Fatal(string(out))
 	}
 }

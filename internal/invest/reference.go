@@ -16,6 +16,7 @@ import (
 
 	engine "github.com/KameronKales/planfi-cli"
 	"github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/marketdata"
 	"github.com/KameronKales/planfi-cli/internal/rental"
 	"github.com/KameronKales/planfi-cli/internal/storage"
@@ -357,12 +358,35 @@ func (a app) referenceStatus(ctx context.Context, o referenceOptions, out io.Wri
 }
 
 func putQuote(tx storage.Writer, symbol string, q storage.Quote, statement bool) (bool, error) {
+	changed, err := writeDatedQuote(tx, symbol, q, statement)
+	if errors.Is(err, errOlderQuote) {
+		return false, nil
+	}
+	return changed, err
+}
+
+var errOlderQuote = errors.New("a newer quote is already saved")
+
+// SaveDatedQuote rejects an older observation so the caller can roll back its entire batch.
+func SaveDatedQuote(tx storage.Writer, q quotes.Quote) error {
+	stamp := q.AsOf.UTC().Format("2006-01-02T15:04:05.000000000Z")
+	_, err := writeDatedQuote(tx, q.Symbol, storage.Quote{Price: q.Price, AsOf: &stamp, Source: q.Source}, false)
+	if errors.Is(err, errOlderQuote) {
+		return contractjson.At("asOf", err)
+	}
+	return err
+}
+
+func writeDatedQuote(tx storage.Writer, symbol string, q storage.Quote, statement bool) (bool, error) {
 	key := storage.K("quote", symbol)
 	old, err := storage.Get[storage.Quote](tx, key)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return false, err
 	}
-	if err == nil && old.AsOf != nil && (*old.AsOf > *q.AsOf || *old.AsOf == *q.AsOf && ((statement && old.Source != "brokerage-statement") || (old.Source == q.Source && old.Price == q.Price))) {
+	if err == nil && old.AsOf != nil && *old.AsOf > *q.AsOf {
+		return false, errOlderQuote
+	}
+	if err == nil && old.AsOf != nil && *old.AsOf == *q.AsOf && ((statement && old.Source != "brokerage-statement") || (old.Source == q.Source && old.Price == q.Price)) {
 		return false, nil
 	}
 	err = storage.Put(tx, key, q)

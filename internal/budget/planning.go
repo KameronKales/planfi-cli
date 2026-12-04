@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 )
 
 // An allowance is keyed by its first payment month. A month-specific override
@@ -190,12 +192,15 @@ func (p Plan) closeFor(month string) *MonthClose {
 
 func reconcile(p Plan, i closeInput, now time.Time) (MonthClose, error) {
 	first, err := date(i.Month + "-01")
-	if err != nil || i.Actual < -maxAmount || i.Actual > maxAmount {
-		return MonthClose{}, errors.New("provide a valid month and confirmed cash in the supported range")
+	if err != nil {
+		return MonthClose{}, contractjson.At("month", err)
+	}
+	if i.Actual < -maxAmount || i.Actual > maxAmount {
+		return MonthClose{}, contractjson.At("actual", errors.New("confirmed cash outside supported range"))
 	}
 	end := first.AddDate(0, 1, -1)
 	if end.Format(time.DateOnly) > now.In(budgetZone).Format(time.DateOnly) {
-		return MonthClose{}, errors.New("confirm a month only on or after its last day in local time")
+		return MonthClose{}, contractjson.At("month", errors.New("confirm a month only on or after its last day in local time"))
 	}
 	prev := p.closeFor(i.Month)
 	var projected int64

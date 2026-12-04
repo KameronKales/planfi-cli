@@ -108,6 +108,10 @@ const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   budget-calendar   Read the daily cash calendar for a saved household.
   review            Preview a dated household review.
   set-opening-cash  Create or revise an opening cash balance.
+  delete-entry      Delete a scheduled Budget entry at its current revision.
+  reconcile-month   Confirm or correct actual closing cash for a completed Budget month.
+  save-quotes       Save dated USD unit prices in one transaction.
+  list-quotes       Read saved dated security quotes, optionally filtered by symbol.
   save-entry        Create or revise scheduled income or an expense.
   create-scenario   Save a new investment scenario.
   list-scenarios    List IDs and revisions. Pass {"includeArchived":true} for archived scenarios.
@@ -149,6 +153,24 @@ type cashRequest struct {
 	Date     string       `json:"date"`
 	Amount   planning.USD `json:"amount"`
 	Revision string       `json:"revision,omitempty"`
+}
+type deletedEntry struct {
+	ID string `json:"id"`
+}
+type deleteEntryRequest struct {
+	ID       string `json:"id"`
+	Revision string `json:"revision"`
+}
+type reconcileMonthRequest struct {
+	Month    string       `json:"month"`
+	Actual   planning.USD `json:"actual"`
+	Revision string       `json:"revision,omitempty"`
+}
+type saveQuotesRequest struct {
+	Items []planning.QuoteObservation `json:"items"`
+}
+type listQuotesRequest struct {
+	Symbols []string `json:"symbols,omitempty"`
 }
 type entryRequest struct {
 	Entry    planning.Entry `json:"entry"`
@@ -666,6 +688,32 @@ func typedOperation(ctx context.Context, path, op, source string, raw []byte) (r
 			r, err := h.SetOpeningCash(ctx, q.Date, q.Amount, q.Revision)
 			return revisionReceipt{r}, err
 		})
+	case "delete-entry":
+		var q deleteEntryRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) {
+			return deletedEntry{q.ID}, h.DeleteEntry(ctx, q.ID, q.Revision)
+		})
+	case "reconcile-month":
+		var q reconcileMonthRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ReconcileMonth(ctx, q.Month, q.Actual, q.Revision) })
+	case "save-quotes":
+		var q saveQuotesRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return struct{}{}, h.SaveQuotes(ctx, q.Items) })
+	case "list-quotes":
+		var q listQuotesRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err
+		}
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.Quotes(ctx, q.Symbols) })
 	case "save-entry":
 		var q entryRequest
 		if err := contractjson.Object(raw, &q); err != nil {
