@@ -1,5 +1,26 @@
 # PlanFi CLI
 
+## 0.1.0-rc.27
+
+### Minor Changes
+
+- 7244d11: Inspect operation envelopes with `ops schema -compact NAME` and cache the canonical Invest Plan with `ops schema plan`. The existing default schema stays self-contained.
+- feb918d: Delete scheduled entries, reconcile Budget months, and save or list dated security quotes through Go or JSON operations.
+
+  Calculation impact: The typed operations use the existing Budget and Invest calculations. A confirmed $0.00 replaces a projected $10.07 close, and a saved price of $42.125 values two shares at $84.25. Existing households require no migration.
+
+- 55bdec3: **Breaking for Go callers.** Both Household scenario constructors return `(planning.ScenarioInfo, error)`. Capture the committed revision for the next edit, or discard the first result if you only need the error. The CLI continues to return the scenario ID and revision.
+
+  Calculation impact: Scenario creation and price validation report metadata. Forecast inputs, arithmetic and results are unchanged.
+
+### Patch Changes
+
+- 991f06d: Start with the planning package overview and runnable forecasts and household examples. The installation and integration guides specify the minimum Go toolchain, 1.26.5.
+
+  Calculation impact: The executable examples exercise existing behavior. A $100 stock balance plus a $10.07 contribution closes at $110.07 at zero growth, and a recorded zero cash balance returns a known $0.00.
+
+- db12cf7: Look up request fields, Go calls and results for every operation in the offline reference. Use the new upgrading guide for RC10 opening balances and RC13 forecast inputs.
+
 ## 0.1.0-rc.26
 
 ### Minor Changes
