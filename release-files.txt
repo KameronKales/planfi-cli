@@ -449,6 +449,8 @@ planning/funding_test.go
 planning/fuzz_test.go
 planning/household.go
 planning/household_benefits_test.go
+planning/household_state.go
+planning/household_state_test.go
 planning/inventory.go
 planning/inventory_rebalance.go
 planning/inventory_rebalance_test.go

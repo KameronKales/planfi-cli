@@ -61,6 +61,7 @@ scenarios
   fork-scenario     Freeze a source scenario into an independent alternative.
   get-scenario      Read stored assumptions, the selected cash source and the scenario revision.
   list-scenarios    List IDs and revisions. Pass {"includeArchived":true} for archived scenarios.
+  household-state   Read deterministic revision markers across all household domains in one snapshot.
   review            Preview a dated household review.
   saved-forecast    Project a saved household scenario.
   saved-forecast-receipt  Forecast a scenario and capture its portable replay inputs.
