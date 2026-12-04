@@ -610,13 +610,18 @@ func checkTypedHouseholdEdits(t *testing.T, c cliTest, h *planning.Household, re
 	}
 	const quote = `{"symbol":"demo","price":{"currency":"USD","amount":"42.125"},"asOf":"2024-02-29T15:00:00-05:00","source":"synthetic"}`
 	batch := func(items ...string) string { return `{"items":[` + strings.Join(items, ",") + `]}` }
-	operationResult(t, c, batch(quote), "ops", "save-quotes")
+	savedJSON := operationResult(t, c, batch(quote), "ops", "save-quotes")
 	prices, err := h.Quotes(ctx, []string{"demo"})
 	if err != nil || len(prices) != 1 || prices[0].Symbol != "DEMO" || prices[0].Price.String() != "42.125" || prices[0].AsOf.Format(time.RFC3339) != "2024-02-29T20:00:00Z" || prices[0].Source != "synthetic" {
 		t.Fatal(prices, err)
 	}
-	if err := h.SaveQuotes(ctx, prices); err != nil {
-		t.Fatal(err)
+	savedGo, err := h.SaveQuotes(ctx, prices)
+	if err != nil || len(savedGo) != 1 || savedGo[0].Symbol != "DEMO" || savedGo[0].Price.String() != "42.125" {
+		t.Fatal(savedGo, err)
+	}
+	demoListed := operationResult(t, c, `{"symbols":["demo"]}`, "ops", "list-quotes")
+	if string(savedJSON) != string(demoListed) {
+		t.Fatalf("save-quotes returned %s, list-quotes returned %s", savedJSON, demoListed)
 	}
 	before := operationResult(t, c, "{}", "ops", "list-quotes")
 	newSymbol := strings.Replace(quote, "demo", "OTHER", 1)

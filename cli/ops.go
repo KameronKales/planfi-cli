@@ -731,7 +731,7 @@ func typedOperation(ctx context.Context, path, op, source string, raw []byte) (r
 		if err := contractjson.Object(raw, &q); err != nil {
 			return nil, err
 		}
-		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return struct{}{}, h.SaveQuotes(ctx, q.Items) })
+		return withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveQuotes(ctx, q.Items) })
 	case "list-quotes":
 		var q listQuotesRequest
 		if err := contractjson.Object(raw, &q); err != nil {
