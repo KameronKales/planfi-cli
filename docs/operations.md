@@ -253,6 +253,8 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | Operation | Request fields | Go call | Result |
 | --- | --- | --- | --- |
 | `assess-spending-paths` | `startingBalance`, `withdrawals`, `paths` (optional `annualFee`, `cashAnnualRealReturn`, `cashFraction`, `equityAllocation`) | `planning.AssessSpendingPaths(ctx, planning.PathSeverityRequest{…})` | `PathSeverityResult` including `months`, `pathCount`, `distinctReturnSequences` |
+| `backtest` | `retirementBalance`, `annualSpending`, `currentAge` (optional `lifeExpectancy`, `equityAllocation`, `cashFraction`, `cashAnnualRealReturn`, `annualFee`, `history`) | `planning.Backtest(ctx, req)` | `BacktestSummary` with funded windows, failure rate and `hardestWindow` in typed USD |
+| `calculate` | `calculator`, `input` | `planning.Calculate(ctx, req)` | `CalculateResult` with validated specialist `calculator` name and JSON `output` |
 | `compare-plans` | `baseline`, `alternative` (optional `options`) | `planning.ComparePlansWithOptions(ctx, baseline, alternative, options)` | `DecisionComparison` with `baseline`, `alternative`, `alternativeMinusBaseline` |
 | `forecast` | Bare Plan (12 months), or `plan` and `months` | `planning.Forecast(ctx, plan, months)` | Monthly rows with `month`, `netWorth`, `liquidNetWorth`, `cash` |
 | `forecast-summary` | Bare Plan (12 months), or `plan` and `months` | `planning.Forecast(ctx, plan, months)` then `planning.SummarizeForecast(rows)` | `ForecastSummary` with funding, liquidity and cash shortfalls |

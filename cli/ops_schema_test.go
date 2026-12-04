@@ -258,6 +258,8 @@ func TestOperationContracts(t *testing.T) {
 	run("budget-records", empty)
 	run("budget-month", object{"month": "2024-02"})
 	run("bill-variance", object{"month": "2024-02"})
+	run("backtest", examples["backtest"])
+	run("calculate", examples["calculate"])
 	id := object{"scenario": "base"}
 	initial := run("create-scenario", object{"scenario": "base", "plan": plan}).(object)
 	inventoryExample := decode(mustCommand(t, cfg, db, "", "invest", "accounts", "example")).(object)

@@ -115,6 +115,8 @@ var operationDefinitions = []operationDefinition{
 	operation[archiveAccountRequest, planning.InvestmentAccountDetail]("brokerage", "archive-investment-account", "Archive an investment account at its observed revision while retaining historical valuations.", "write"),
 	operation[planning.SeededSpendingRequest, planning.SeededSpendingResult]("forecast", "simulate-spending-paths", "Sample repeatable paired monthly real returns and measure unpaid retirement spending.", "none"),
 	operation[planning.PathSeverityRequest, planning.PathSeverityResult]("forecast", "assess-spending-paths", "Compare funding and unpaid spending across equally weighted real return paths.", "none"),
+	operation[planning.BacktestRequest, planning.BacktestSummary]("forecast", "backtest", "Test retirement spending against historical monthly real returns using typed USD inputs.", "none"),
+	operation[planning.CalculateRequest, planning.CalculateResult]("forecast", "calculate", "Validate and run a named PlanFi specialist calculator offline.", "none"),
 	operation[planning.InvestmentTargetRequest, planning.InvestmentTargetResult]("forecast", "investment-target", "Find the minimum monthly deposit for an investment goal.", "none"),
 	operation[listScenariosRequest, []planning.ScenarioInfo]("scenarios", "list-scenarios", "List active scenarios or include archived scenarios.", "read"),
 	operation[planning.AccountCashRequest, planning.AccountCashForecast]("budget", "project-account-cash", "Project daily balances, transfers and reserve breaches by operating account.", "none"),

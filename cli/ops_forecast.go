@@ -76,6 +76,20 @@ func dispatchForecastOp(ctx context.Context, op, source string, raw []byte) (res
 		}
 		res, err := planning.AssessSpendingPaths(ctx, q)
 		return res, err, true
+	case "backtest":
+		var q planning.BacktestRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := planning.Backtest(ctx, q)
+		return res, err, true
+	case "calculate":
+		var q planning.CalculateRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := planning.Calculate(ctx, q)
+		return res, err, true
 	case "investment-target":
 		var q planning.InvestmentTargetRequest
 		if err := json.Unmarshal(raw, &q); err != nil {
