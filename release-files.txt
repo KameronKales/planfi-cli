@@ -2,6 +2,8 @@
 .agents/skills/planfi-api-gardener/agents/openai.yaml
 .agents/skills/planfi-data-sources/SKILL.md
 .agents/skills/planfi-data-sources/agents/openai.yaml
+.agents/skills/planfi-dependency-hygiene/SKILL.md
+.agents/skills/planfi-dependency-hygiene/agents/openai.yaml
 .agents/skills/planfi-dx-review-loop/SKILL.md
 .agents/skills/planfi-dx-review-loop/agents/openai.yaml
 .agents/skills/planfi-financial-specialist/SKILL.md
