@@ -481,6 +481,7 @@ planning/envelope_target.go
 planning/envelope_target_test.go
 planning/category_spending_plan.go
 planning/posting_allocations.go
+planning/posting_allocations_test.go
 planning/register_changes.go
 planning/merchant_rules.go
 internal/budget/merchant_rules.go
