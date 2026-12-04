@@ -23,7 +23,8 @@ const maxReceiptBytes = 64 << 20
 
 const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
   catalog, list     List all JSON application operations, descriptions and household access.
-  schema NAME       Print the request and result JSON Schemas for a listed operation.
+  schema [-compact] NAME  Print request and result schemas. Use -compact for an overview with references.
+  schema plan       Print the standalone canonical Invest Plan JSON Schema.
   validate-forecast Check a supplied plan and horizon before running a projection.
   examples          List bundled synthetic forecast requests by name.
   example [NAME]    Print a forecast request. Defaults to monthly-saving.
@@ -797,7 +798,7 @@ func operationHelp(name string, out io.Writer) error {
 		_, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s\nList operation names, descriptions and household access. Both planfi ops list and planfi ops catalog show the same registry.\nInspect an operation with planfi ops schema NAME and find bundled forecast requests with planfi ops examples.\n", name)
 		return err
 	}
-	utilities := map[string]string{"example": "example [NAME]", "examples": "examples", "schema": "schema NAME", "typescript": "typescript NAME"}
+	utilities := map[string]string{"example": "example [NAME]", "examples": "examples", "schema": "schema [-compact] NAME | schema plan", "typescript": "typescript NAME"}
 	if syntax, ok := utilities[name]; ok {
 		_, err := fmt.Fprintf(out, "Usage: planfi ops %s\n", syntax)
 		return err
@@ -866,10 +867,18 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 		return operationTypeScript(args[1], out)
 	}
 	if args[0] == "schema" {
-		if len(args) != 2 {
-			return contractjson.Invalid(errors.New("usage: planfi ops schema NAME; run planfi ops catalog for operation names"))
+		if len(args) == 2 && args[1] == "plan" {
+			plan, err := planwire.DescribeFor("NetWorthInputSchema")
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(out).Encode(plan)
 		}
-		contract, err := describeOperation(args[1])
+		compact := len(args) == 3 && args[1] == "-compact"
+		if !compact && len(args) != 2 {
+			return contractjson.Invalid(errors.New("usage: planfi ops schema [-compact] NAME or planfi ops schema plan"))
+		}
+		contract, err := describeOperation(args[len(args)-1], compact)
 		if err != nil {
 			return err
 		}
