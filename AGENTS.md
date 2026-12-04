@@ -1,8 +1,10 @@
 # Working on PlanFi
 
-Use the [PlanFi shipping skill](.agents/skills/planfi-ship-work/SKILL.md) for each change.
+Use the [factory orchestrator](.agents/skills/planfi-factory-orchestrator/SKILL.md) to triage work, enforce WIP/work-mix limits and route tickets, and the [PlanFi shipping skill](.agents/skills/planfi-ship-work/SKILL.md) for each change.
 
 For a household decision or formula review, start with the [financial specialist](.agents/skills/planfi-financial-specialist/SKILL.md). For a competitive question, run [market research](.agents/skills/planfi-market-research/SKILL.md) on its own. To turn a selected opportunity or direct request into a buildable ticket, use the [product manager](.agents/skills/planfi-product-manager/SKILL.md). For an interaction design, pass that PRD to the [financial UX designer](.agents/skills/planfi-financial-ux-designer/SKILL.md). Give the builder the PRD, its financial cases and the resulting design.
+
+Every PR must pass an independent [PR review](.agents/skills/planfi-pr-reviewer/SKILL.md) before merge. Stop feature intake and run [incident triage](.agents/skills/planfi-incident-triage/SKILL.md) if `main` CI or conformance turns red. Use the [release captain](.agents/skills/planfi-release-captain/SKILL.md) to gate and promote releases, and run [DX review loop](.agents/skills/planfi-dx-review-loop/SKILL.md), [API gardener](.agents/skills/planfi-api-gardener/SKILL.md), [security fuzz](.agents/skills/planfi-security-fuzz/SKILL.md), [schema codegen check](.agents/skills/planfi-schema-codegen-check/SKILL.md), [tax-year rollover](.agents/skills/planfi-tax-year-rollover/SKILL.md) and [dependency hygiene](.agents/skills/planfi-dependency-hygiene/SKILL.md) on their documented triggers.
 
 ## Integrating PlanFi into another application
 
