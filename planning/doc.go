@@ -16,6 +16,18 @@
 // [Household.MonthlyBudget] for dated Budget balances and [Household.Forecast]
 // for saved scenarios with local quotes and linked Budget cash.
 //
+// # Find methods by domain
+//
+//   - Forecasts: [Forecast], [ComparePlansWithOptions], [ReplayForecast].
+//   - Scenarios and reviews: [Household.CreateScenario], [Household.ForecastWithReceipt].
+//   - Budget and cash calendar: [Household.MonthlyBudget], [Household.CashCalendar].
+//   - Bank statements and reconciliation: [Household.ImportBankStatement], [Household.BankReconciliations].
+//   - Category envelopes: [Household.CategoryEnvelopes], [Household.CategorySpendingPlan].
+//   - Brokerage and portfolio: [Household.PostBrokerageTrade], [Household.PortfolioPerformance].
+//   - Quotes: [Household.SaveQuotes].
+//   - Loans and reimbursements: [Household.LoanRegister], [Household.ReimbursementClaims].
+//   - Multi-currency: [Household.SetReportingCurrency], [Household.HouseholdCurrencyReport].
+//
 // # Read money and observations
 //
 // Construct exact whole-cent [USD] amounts with [USDFromCents] or [ParseUSD].
