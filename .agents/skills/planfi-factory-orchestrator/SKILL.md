@@ -1,0 +1,30 @@
+---
+name: planfi-factory-orchestrator
+description: Coordinate a 24/7 PlanFi software factory by triaging issues, enforcing work-mix and domain WIP limits, routing tickets through research, PM, financial review, implementation and adversarial PR review, and tripping circuit breakers on CI or conformance regressions. Use when selecting the next batch of work or managing autonomous factory runs.
+---
+
+# Orchestrate the PlanFi autonomous software factory
+
+Keep the factory shipping high-value improvements continuously without drifting into API sprawl, merge-conflict storms or unreviewed regressions.
+
+## Pipeline & required handoffs
+
+Route every ticket through the smallest required set of skills before implementation begins:
+
+| Ticket type | Required route |
+| --- | --- |
+| New financial capability or domain | `planfi-market-research` (if competitive/discovery) → `planfi-product-manager` → `planfi-financial-specialist` → `planfi-financial-ux-designer` (if CLI/UI flow) → `planfi-ship-work` → `planfi-pr-reviewer` |
+| Typed `ops` / Go API polish or DX fix | `planfi-typed-operation` → `planfi-ship-work` → `planfi-pr-reviewer` |
+| Refactoring, security, schema or dependency hygiene | `planfi-api-gardener` / `planfi-security-fuzz` / `planfi-schema-codegen-check` / `planfi-dependency-hygiene` → `planfi-ship-work` → `planfi-pr-reviewer` |
+| Red `main` CI or conformance regression | Stop feature intake → `planfi-incident-triage` → `planfi-pr-reviewer` |
+
+## Work-mix, WIP limits & conflict prevention
+
+1. **Maintain a healthy work mix** across each release cycle: roughly 60% roadmap/user capabilities, 20% DX/bug fixes, and 20% gardening, fuzzing and dependency hygiene. Schedule `planfi-api-gardener`, `planfi-security-fuzz` and `planfi-dependency-hygiene` every 5 RCs or weekly.
+2. **Enforce domain WIP limits:** Run at most one active builder PR per domain (`cli/ops_<domain>.go`) and avoid concurrent PRs editing the same contiguous lines of `release-files.txt` or `cli/ops_schema.go` unless sequentially rebased.
+3. **Never let the builder approve its own PR:** Every PR produced by `planfi-ship-work` must pass an independent `planfi-pr-reviewer` check and green CI before merge.
+
+## Circuit breakers & human-approval gates
+
+- **Auto-pause feature intake** immediately if `main` CI turns red, 2 consecutive PRs fail CI for the same root cause, or any case in `examples/financial-cases/check_conformance.py` regresses. Hand off to `planfi-incident-triage`.
+- **Always hold for explicit human approval** on irreversible actions: cutting `v1.0.0`, breaking `apiVersion: 1` or public Go signatures after v1, changing repository visibility, publishing new statutory tax-year coverage claims, or altering signing/Homebrew credentials.

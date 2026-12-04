@@ -6,6 +6,8 @@
 .agents/skills/planfi-dependency-hygiene/agents/openai.yaml
 .agents/skills/planfi-dx-review-loop/SKILL.md
 .agents/skills/planfi-dx-review-loop/agents/openai.yaml
+.agents/skills/planfi-factory-orchestrator/SKILL.md
+.agents/skills/planfi-factory-orchestrator/agents/openai.yaml
 .agents/skills/planfi-financial-specialist/SKILL.md
 .agents/skills/planfi-financial-specialist/agents/openai.yaml
 .agents/skills/planfi-financial-specialist/scripts/check_funding.py
