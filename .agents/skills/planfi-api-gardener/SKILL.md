@@ -1,6 +1,6 @@
 ---
 name: planfi-api-gardener
-description: Audit PlanFi's Go packages, CLI ops catalog, documentation and test scripts for surface-area sprawl, naming drift and structural debt. Use periodically (every few RCs or before v1.0.0) to propose targeted refactoring and consolidation tickets.
+description: Audit PlanFi's Go packages, CLI ops catalog, documentation and test scripts for surface-area sprawl, naming drift and structural debt. Use when auditing structural health every few RCs or before cutting v1.0.0 to propose targeted refactoring and consolidation tickets.
 ---
 
 # Keep PlanFi's API and architecture cohesive
