@@ -856,3 +856,7 @@ examples/security-currency/rates.json
 examples/security-currency/report.json
 planning/currency_security_report.go
 planning/currency_security_report_test.go
+sdk/python/planfi_client.py
+sdk/python/test_planfi_client.py
+sdk/typescript/README.md
+sdk/typescript/client.ts
