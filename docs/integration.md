@@ -2,6 +2,47 @@
 
 Go applications can call the engine directly with the public `planning` package. [Go example and operation contracts](operations.md)
 
+## Check the installed CLI
+
+Start with the executable your application will invoke. Use `./planfi` (or `.\planfi.exe` in PowerShell) if it is in the current directory. Run `planfi guide integration` for the guide bundled with that build. Older binaries include an earlier edition of the guide.
+
+```sh
+planfi version
+planfi --json ops catalog
+```
+
+Look up the operation by its exact `name` inside `result`. Its `householdAccess` tells your host whether it needs a store and can write. For example, `forecast` uses no store, `household-currency-report` reads one, and `set-reporting-currency` writes one. The rc.25 archive and a later source build can print the same version while offering different operations. If a required name is absent, return an unsupported-feature result from your app or select a build whose catalog includes it. Pin the executable or source revision used by your integration.
+
+For a listed operation, `planfi --json ops schema household-currency-report` returns `result.requestSchema` and `result.resultSchema`. Validate the payload inside the successful response’s `result`. For Go, call the public [planning package](operations.md) at the chosen module revision. On builds with [TypeScript declaration generation](operation-typescript.md), run `planfi ops typescript household-currency-report` to derive request and response types from that same binary.
+
+## Handle incomplete household results
+
+A successful request can still have missing financial evidence. In this POSIX-shell example the household reports in GBP. Use a fresh database for the trial. In an application, select the authorized household store before executing a read or write.
+
+```sh
+db="$(mktemp -d)/household.sqlite"
+asOf='{"asOf":"2026-01-31"}'
+printf '%s\n' '{"currency":"GBP"}' | planfi --db "$db" --json ops set-reporting-currency
+printf '%s\n' "$asOf" | planfi --db "$db" --json ops household-currency-report
+printf '%s\n' '{"accounts":[{"id":"cash","date":"2026-01-01","opening":{"currency":"GBP","amount":"0.00"}}]}' | planfi --db "$db" --json ops save-currency-budget-records
+printf '%s\n' "$asOf" | planfi --db "$db" --json ops household-currency-report
+printf '%s\n' '{"accounts":[{"id":"wallet","date":"2026-01-01","opening":{"currency":"GBP","amount":"12.50"}},{"id":"savings","date":"2026-01-01","opening":{"currency":"EUR","amount":"20.00"}}]}' | planfi --db "$db" --json ops save-currency-budget-records
+printf '%s\n' "$asOf" | planfi --db "$db" --json ops household-currency-report
+printf '%s\n' '{"rates":[{"baseCurrency":"EUR","quoteCurrency":"GBP","date":"2026-01-31","rate":"0.80","source":"Synthetic statement"}]}' | planfi --db "$db" --json ops save-exchange-rates
+printf '%s\n' "$asOf" | planfi --db "$db" --json ops household-currency-report
+```
+
+| Evidence at January 31 | `result.netWorth` | `result.knownNetWorth.amount` | `result.missingAccountCount` |
+| --- | --- | --- | --- |
+| Empty household | unknown | `"0.00"` | 0 |
+| Observed GBP zero | known £0.00 | `"0.00"` | 0 |
+| GBP 12.50 and EUR 20 added, rate missing | unknown | `"12.50"` | 1 |
+| Rate of GBP 0.80 per EUR recorded | known £28.50 | `"28.50"` | 0 |
+
+Check the process exit code and JSON envelope. On success, read `netWorth.value` only when `netWorth.status` is `known`. For `unknown`, surface its `reason` and label `knownNetWorth` as a subtotal. Keep each decimal amount with its currency. On a failed call, handle the structured `error` before reading any result. For example, passing an impossible date such as `2026-02-30` to this report produces a nonzero exit and `invalid_input`.
+
+USD forecasts and U.S. tax rules have their own scope. Use [household currency reporting](household-currency.md) for posting-date spending and closing-date net worth. Use [dated security performance](security-report-currency.md) for reporting-currency gains and personal returns from USD marks and settlements.
+
 ## Open a downloaded request directly
 
 In the development CLI, `planfi --json ops forecast plan.json` runs a downloaded plan in POSIX shells and PowerShell. Quote a name containing spaces, such as `planfi --json ops forecast "my plan.json"`. For a savings request, use `planfi --json ops investment-target bonus-goal.json`. Run `planfi help ops investment-target` to check that your build shows `[REQUEST.json|-]`. Existing stdin pipelines work with or without an explicit `-`.
