@@ -24,7 +24,7 @@ func TestLinkedBudgetExpensesThroughSavedForecast(t *testing.T) {
 	}
 	link := planning.BudgetExpenseElection{EntryID: "dues", FromDate: "2026-03-01", ThroughDate: "2026-04-30"}
 	plan.BudgetExpenseLinks = &planning.BudgetExpenseLinks{FirstMonth: "2026-02", Entries: []planning.BudgetExpenseElection{link}}
-	if err := h.CreateScenario(ctx, "retire", plan); err != nil {
+	if _, err := h.CreateScenario(ctx, "retire", plan); err != nil {
 		t.Fatal(err)
 	}
 	q := planning.InventoryForecastRequest{Scenario: "retire", Months: 4}
@@ -80,7 +80,7 @@ func TestLinkedBudgetExpensesThroughSavedForecast(t *testing.T) {
 		t.Fatal(live, err)
 	}
 	plan.BudgetExpenseLinks.Entries = append(plan.BudgetExpenseLinks.Entries, link)
-	if err := h.CreateScenario(ctx, "overlap", plan); err == nil {
+	if _, err := h.CreateScenario(ctx, "overlap", plan); err == nil {
 		t.Fatal("accepted overlapping elections")
 	}
 }

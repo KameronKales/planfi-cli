@@ -137,7 +137,8 @@ func TestBrokerageSplitAcrossStores(t *testing.T) {
 			}
 			plan, err := os.ReadFile("../../examples/plan.json")
 			check(err)
-			check(h.CreateScenarioDocument(ctx, "test", plan))
+			_, err = h.CreateScenarioDocument(ctx, "test", plan)
+			check(err)
 			f, err := h.ForecastWithAccounts(ctx, planning.InventoryForecastRequest{Scenario: "test", Months: 1, AccountIDs: []string{"juniper"}})
 			check(err)
 			if f.Sources[0].Kind != "split-estimate" {

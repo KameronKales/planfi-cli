@@ -24,14 +24,15 @@ func TestForecastWithAccountStatementSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.CreateScenarioDocument(ctx, "base", planRaw); err != nil {
+	created, err := h.CreateScenarioDocument(ctx, "base", planRaw)
+	if err != nil {
 		t.Fatal(err)
 	}
 	// Budget cash is an independent source and is read in the same snapshot.
 	if _, err := h.SetOpeningCash(ctx, "2025-12-01", planning.USDFromCents(10001), ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "base", Revision: 1, Action: planning.LinkBudgetCash, Month: "2025-12"}); err != nil {
+	if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "base", Revision: created.Revision, Action: planning.LinkBudgetCash, Month: "2025-12"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -93,7 +94,7 @@ func TestForecastWithAccountStatementSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture.Plan.HouseholdRMD.Conversions = nil
-	if err = h.CreateScenario(ctx, "iras", fixture.Plan); err != nil {
+	if _, err = h.CreateScenario(ctx, "iras", fixture.Plan); err != nil {
 		t.Fatal(err)
 	}
 	iras, err := selectAccounts("iras", "traditional", "roth")
@@ -107,21 +108,21 @@ func TestForecastWithAccountStatementSelection(t *testing.T) {
 	trad := fixture.Plan.HouseholdRMD.Accounts[0]
 	trad.OwnerID = new("Aster")
 	fixture.Plan.HouseholdRMD.Accounts[0] = trad
-	if err = h.CreateScenario(ctx, "other-owner", fixture.Plan); err != nil {
+	if _, err = h.CreateScenario(ctx, "other-owner", fixture.Plan); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = selectAccounts("other-owner", "traditional"); err == nil {
 		t.Fatal("accepted wrong IRA owner")
 	}
 	fixture.Plan.HouseholdRMD.FirstCalendarYear = 2027
-	if err = h.CreateScenario(ctx, "next-year", fixture.Plan); err != nil {
+	if _, err = h.CreateScenario(ctx, "next-year", fixture.Plan); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = selectAccounts("next-year", "roth"); err == nil {
 		t.Fatal("accepted stale December statement")
 	}
 	fixture.Plan.Stocks.BudgetTransferAsOf = new("2025-12-31")
-	if err = h.CreateScenario(ctx, "posted-transfer", fixture.Plan); err != nil {
+	if _, err = h.CreateScenario(ctx, "posted-transfer", fixture.Plan); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = selectAccounts("posted-transfer", "maple"); err == nil {
@@ -140,7 +141,7 @@ func TestDatedInventoryCashAndReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.CreateScenarioDocument(ctx, "finch", data); err != nil {
+	if _, err := h.CreateScenarioDocument(ctx, "finch", data); err != nil {
 		t.Fatal(err)
 	}
 	opening, err := h.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(100000), "")
@@ -178,7 +179,7 @@ func TestDatedInventoryCashAndReceipt(t *testing.T) {
 	imported.Cash.BudgetObservation = &planning.PlanBudgetObservation{
 		Selector: "2024-01", Kind: "projected", AsOf: "2024-01-31", AmountCents: 50000,
 	}
-	if err := h.CreateScenario(ctx, "imported", imported); err != nil {
+	if _, err := h.CreateScenario(ctx, "imported", imported); err != nil {
 		t.Fatal(err)
 	}
 	independent := q
@@ -259,13 +260,14 @@ func TestBrokerageCashAllocationForecast(t *testing.T) {
 	plan.Stocks.AnnualAppreciationRate = 0.1
 	plan.Cash.MonthlyContribution = usd(0)
 	plan.Cash.AnnualAppreciationRate = 0
-	if err := h.CreateScenario(ctx, "growth", plan); err != nil {
+	created, err := h.CreateScenario(ctx, "growth", plan)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.SetOpeningCash(ctx, "2026-01-01", usd(170037), ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "growth", Revision: 1, Action: planning.LinkBudgetCash, Month: "2026-01"}); err != nil {
+	if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "growth", Revision: created.Revision, Action: planning.LinkBudgetCash, Month: "2026-01"}); err != nil {
 		t.Fatal(err)
 	}
 	a := planning.InvestmentAccount{ID: "taxable", Name: "Taxable", Kind: "brokerage", Owners: []string{"Avery"}, Institution: "Pine", AsOf: "2026-01-31", Balance: planning.KnownBalance(usd(1000000)), Holdings: []planning.InvestmentHolding{

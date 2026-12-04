@@ -57,10 +57,11 @@ func TestBankReconciliationReceiptAcrossStores(t *testing.T) {
 			if _, err = h.SetOpeningCash(ctx, "2024-01-01", planning.USDFromCents(100000), ""); err != nil {
 				t.Fatal(err)
 			}
-			if err = h.CreateScenario(ctx, "linked", testPlan()); err != nil {
+			created, err := h.CreateScenario(ctx, "linked", testPlan())
+			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "linked", Month: "2024-01", Action: planning.LinkBudgetCash, Revision: 1}); err != nil {
+			if _, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "linked", Month: "2024-01", Action: planning.LinkBudgetCash, Revision: created.Revision}); err != nil {
 				t.Fatal(err)
 			}
 			cash := func(want int64) {

@@ -299,7 +299,7 @@ func TestForecastReceiptUsesOneHouseholdSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.CreateScenarioDocument(t.Context(), "base", input); err != nil {
+	if _, err := h.CreateScenarioDocument(t.Context(), "base", input); err != nil {
 		t.Fatal(err)
 	}
 	receipt, err := h.ForecastWithReceipt(t.Context(), "base", 4)

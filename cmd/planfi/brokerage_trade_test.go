@@ -121,7 +121,8 @@ func TestBrokerageTradeAcrossStores(t *testing.T) {
 			}
 			plan, err := os.ReadFile("../../examples/plan.json")
 			check(err)
-			check(h.CreateScenarioDocument(ctx, "trade-demo", plan))
+			_, err = h.CreateScenarioDocument(ctx, "trade-demo", plan)
+			check(err)
 			selection := planning.InventoryForecastRequest{Scenario: "trade-demo", Months: 1, AccountIDs: []string{"juniper"}}
 			projection, err := h.ForecastWithAccounts(ctx, selection)
 			check(err)

@@ -95,3 +95,23 @@ func TestPlanIntegerRequiresExactWholeNumber(t *testing.T) {
 		}
 	}
 }
+
+func TestUnitPriceInputPointers(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		target  any
+		raw     string
+		pointer string
+	}{
+		{"currency", new(UnitPrice), `{"currency":"EUR","amount":"1.50"}`, "/currency"},
+		{"amount", new(UnitPrice), `{"currency":"USD","amount":"bad"}`, "/amount"},
+		{"nested amount", new(QuoteObservation), `{"symbol":"SYN","price":{"currency":"USD","amount":"bad"},"asOf":"2026-01-01T00:00:00Z","source":"statement"}`, "/price/amount"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := json.Unmarshal([]byte(tc.raw), tc.target)
+			if pointer, ok := InputPointer(err); !errors.Is(err, ErrInvalidInput) || !ok || pointer != tc.pointer {
+				t.Fatalf("got %v (pointer %q), want invalid input at %q", err, pointer, tc.pointer)
+			}
+		})
+	}
+}

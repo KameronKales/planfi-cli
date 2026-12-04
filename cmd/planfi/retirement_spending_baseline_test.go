@@ -172,7 +172,7 @@ func TestBaselinePartialMonthNetRefundAndRounding(t *testing.T) {
 				t.Fatal(got)
 			}
 			if tc.status == "net-refunds" {
-				if err := h.CreateScenario(ctx, "refund", f.Plan); err != nil {
+				if _, err := h.CreateScenario(ctx, "refund", f.Plan); err != nil {
 					t.Fatal(err)
 				}
 				r, err := h.CompareRetirementSpending(ctx, planning.SpendingChoicesRequest{Scenario: "refund", Months: 1, AnnualSpending: []planning.USD{{}}, ObservedBaseline: &q})

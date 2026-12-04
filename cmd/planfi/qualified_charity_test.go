@@ -58,7 +58,8 @@ func TestQCDHouseholdThroughCLIAndReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = h.CreateScenario(ctx, "gift", p); err != nil {
+	created, err := h.CreateScenario(ctx, "gift", p)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err = h.Close(); err != nil {
@@ -73,7 +74,7 @@ func TestQCDHouseholdThroughCLIAndReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = h.EditScenario(ctx, "gift", 1, "householdRmd.qualifiedCharitableDistributions", []planning.QualifiedCharitableDistribution{}); err != nil {
+	if _, err = h.EditScenario(ctx, "gift", created.Revision, "householdRmd.qualifiedCharitableDistributions", []planning.QualifiedCharitableDistribution{}); err != nil {
 		t.Fatal(err)
 	}
 	edited, err := h.ExtractScenario(ctx, "gift")

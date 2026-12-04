@@ -110,10 +110,11 @@ func TestHouseholdBackends(t *testing.T) {
 			if _, err := h.SaveEntry(ctx, entry, "stale"); !errors.Is(err, planning.ErrRevisionConflict) {
 				t.Fatal("stale write", err)
 			}
-			if err := h.CreateScenario(ctx, "base", testPlan()); err != nil {
+			created, err := h.CreateScenario(ctx, "base", testPlan())
+			if err != nil {
 				t.Fatal(err)
 			}
-			selection, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Revision: 1, Scenario: "base", Action: planning.LinkBudgetCash, Month: "2024-02"})
+			selection, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Revision: created.Revision, Scenario: "base", Action: planning.LinkBudgetCash, Month: "2024-02"})
 			evidence, known := selection.Observation.Value()
 			if err != nil || !known || !selection.Linked || evidence.Kind != "projected" || evidence.AsOf != "2024-02-29" || evidence.Amount.Cents() != 110007 {
 				t.Fatal(selection, err)
@@ -209,7 +210,7 @@ func TestPostgresHouseholdIsolation(t *testing.T) {
 	if _, err := a.SetOpeningCash(t.Context(), "2024-01-01", planning.USDFromCents(12345), ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.CreateScenario(t.Context(), "base", testPlan()); err != nil {
+	if _, err := a.CreateScenario(t.Context(), "base", testPlan()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := b.Forecast(t.Context(), "base", 1); !errors.Is(err, planning.ErrScenarioNotFound) {
@@ -246,7 +247,7 @@ func TestWithoutSQLite(t *testing.T) {
 			if _, err := h.SetOpeningCash(ctx, "2024-02-01", planning.USDFromCents(10007), ""); err != nil {
 				t.Fatal(err)
 			}
-			if err := h.CreateScenario(ctx, "independent", testPlan()); err != nil {
+			if _, err := h.CreateScenario(ctx, "independent", testPlan()); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := h.Forecast(ctx, "independent", 1); err != nil {
@@ -343,14 +344,15 @@ func TestScenarioLifecycleBackends(t *testing.T) {
 			if err != nil || empty == nil || len(empty) != 0 {
 				t.Fatal(empty, err)
 			}
-			if err = h.CreateScenario(ctx, "baseline", testPlan()); err != nil {
+			created, err := h.CreateScenario(ctx, "baseline", testPlan())
+			if err != nil {
 				t.Fatal(err)
 			}
 			cashRev, err := h.SetOpeningCash(ctx, "2024-02-01", planning.USDFromCents(98765), "")
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Revision: 1, Scenario: "baseline", Action: planning.LinkBudgetCash, Month: "opening"})
+			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Revision: created.Revision, Scenario: "baseline", Action: planning.LinkBudgetCash, Month: "opening"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -526,10 +528,11 @@ func TestStatementMatchesAndFundsInvestAcrossStores(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = h.CreateScenarioDocument(ctx, "linked", data); err != nil {
+			created, err := h.CreateScenarioDocument(ctx, "linked", data)
+			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "linked", Action: planning.LinkBudgetCash, Month: "2024-01", Revision: 1})
+			_, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "linked", Action: planning.LinkBudgetCash, Month: "2024-01", Revision: created.Revision})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -602,7 +605,7 @@ func checkTypedHouseholdEdits(t *testing.T, c cliTest, h *planning.Household, re
 	defer func() { http.DefaultTransport = prev }()
 	plan := testPlan()
 	plan.Stocks.IndividualHoldings = []planning.Holding{{Ticker: "DEMO", Shares: 2}}
-	if err := h.CreateScenario(ctx, "quoted", plan); err != nil {
+	if _, err := h.CreateScenario(ctx, "quoted", plan); err != nil {
 		t.Fatal(err)
 	}
 	const quote = `{"symbol":"demo","price":{"currency":"USD","amount":"42.125"},"asOf":"2024-02-29T15:00:00-05:00","source":"synthetic"}`

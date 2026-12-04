@@ -27,8 +27,8 @@ func TestScenarioOperationsRoundTrip(t *testing.T) {
 		t.Fatal("expected empty list")
 	}
 	r := ok("create-scenario", `{"scenario":"baseline","plan":{"years":1,"stocks":{"initialValue":{"currency":"USD","amount":"100.01"},"monthlyContribution":{"currency":"USD","amount":"0.00"},"annualAppreciationRate":0}}}`)
-	var created planning.ScenarioInfo
-	if json.Unmarshal(r, &created) != nil || created.Revision != 1 {
+	var created map[string]json.RawMessage
+	if json.Unmarshal(r, &created) != nil || len(created) != 2 || string(created["scenario"]) != `"baseline"` || string(created["revision"]) != "1" {
 		t.Fatal(string(r))
 	}
 	ok("fork-scenario", `{"source":"baseline","target":"saver","revision":1}`)

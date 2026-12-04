@@ -107,7 +107,7 @@ func TestRecomputedReceiptRequiresIndependentDigestForTrust(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	if err := h.CreateScenario(t.Context(), "verified", retirementFixture(50000, 100000, 5000, false)); err != nil {
+	if _, err := h.CreateScenario(t.Context(), "verified", retirementFixture(50000, 100000, 5000, false)); err != nil {
 		t.Fatal(err)
 	}
 	receipt, err := h.ForecastWithReceipt(t.Context(), "verified", 1)

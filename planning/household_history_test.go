@@ -113,7 +113,7 @@ func TestHistoricalReplayOfSavedBudgetDues(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan.BudgetExpenseLinks = &planning.BudgetExpenseLinks{FirstMonth: "2026-01", Entries: []planning.BudgetExpenseElection{{EntryID: "dues", FromDate: "2026-01-01", ThroughDate: "2028-12-31"}}}
-	if err := h.CreateScenario(ctx, "dues", plan); err != nil {
+	if _, err := h.CreateScenario(ctx, "dues", plan); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := planning.ComparePlansWithOptions(ctx, plan, plan, q.Options); err == nil {

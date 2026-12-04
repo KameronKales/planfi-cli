@@ -108,10 +108,11 @@ func TestLenderLoanLifecycle(t *testing.T) {
 			check("2024-01-31", 189000, 90000, 1000)
 			plan := readMerchantExample[planning.Plan](t, "plan")
 			plan.Debts = []planning.Debt{{Name: "auto", Balance: money(100000), MinPayment: money(1000)}}
-			if err := h.CreateScenario(ctx, "lender", plan); err != nil {
+			created, err := h.CreateScenario(ctx, "lender", plan)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "lender", Revision: 1, Action: planning.LinkBudgetCash, Month: "2024-01"}); err != nil {
+			if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{Scenario: "lender", Revision: created.Revision, Action: planning.LinkBudgetCash, Month: "2024-01"}); err != nil {
 				t.Fatal(err)
 			}
 			query := planning.InventoryForecastRequest{Scenario: "lender", Months: 1, LoanLiabilities: []planning.LoanRegisterRequest{{LoanID: "auto", Date: "2024-01-31"}}}

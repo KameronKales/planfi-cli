@@ -72,32 +72,39 @@ func transaction[T any, Tx any](ctx context.Context, run func(context.Context, f
 	return result, nil
 }
 
-// CreateScenario saves a new baseline. Reusing an existing ID returns an error.
-func (h *Household) CreateScenario(ctx context.Context, id string, plan Plan) error {
+// CreateScenario saves a new baseline and returns its committed revision and metadata.
+// Reusing an existing ID returns ErrScenarioExists.
+func (h *Household) CreateScenario(ctx context.Context, id string, plan Plan) (ScenarioInfo, error) {
 	raw, err := plan.engineDocument()
 	if err != nil {
-		return err
+		return ScenarioInfo{}, err
 	}
 	return h.createEngineScenario(ctx, id, raw)
 }
 
-// CreateScenarioDocument saves a scenario from the same canonical JSON used by Invest.
-func (h *Household) CreateScenarioDocument(ctx context.Context, id string, plan json.RawMessage) error {
+// CreateScenarioDocument saves a canonical Invest plan and returns its committed revision and metadata.
+func (h *Household) CreateScenarioDocument(ctx context.Context, id string, plan json.RawMessage) (ScenarioInfo, error) {
 	raw, err := planwire.ToEngine(plan)
 	if err != nil {
-		return err
+		return ScenarioInfo{}, err
 	}
 	return h.createEngineScenario(ctx, id, raw)
 }
 
-func (h *Household) createEngineScenario(ctx context.Context, id string, plan json.RawMessage) error {
+func (h *Household) createEngineScenario(ctx context.Context, id string, plan json.RawMessage) (ScenarioInfo, error) {
 	if err := validScenarioID(id); err != nil {
-		return err
+		return ScenarioInfo{}, err
 	}
-	_, err := transaction(ctx, h.db.Update, func(tx household.Writer) (struct{}, error) {
-		return struct{}{}, storage.Write(tx, storage.Scenario{ID: id, Input: plan}, id)
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (ScenarioInfo, error) {
+		if err := storage.Write(tx, storage.Scenario{ID: id, Input: plan}, id); err != nil {
+			return ScenarioInfo{}, err
+		}
+		header, err := storage.Get[storage.ScenarioHeader](tx, storage.K("scenario", id))
+		if err != nil {
+			return ScenarioInfo{}, err
+		}
+		return scenarioInfo(id, header), nil
 	})
-	return err
 }
 
 // SetOpeningCash sets cash before the date's scheduled postings. Pass an empty

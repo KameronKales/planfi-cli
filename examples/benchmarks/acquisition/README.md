@@ -35,7 +35,7 @@ For Go, start in an empty directory with authenticated Git, Go 1.26.5 and access
 ```sh
 export GOWORK=off GOPRIVATE=github.com/KameronKales/planfi-cli
 export GOMODCACHE="$PWD/modules" GOCACHE="$PWD/build-cache"
-cp /path/to/acquisition/go_trial.go main.go
+cp /path/to/acquisition/testdata/go_trial.go main.go
 go mod init example.org/trial
 go get github.com/KameronKales/planfi-cli/planning@v0.1.0-rc.25
 go mod verify
