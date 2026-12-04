@@ -1,0 +1,120 @@
+package cli
+
+import (
+	"context"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+func dispatchBrokerageOp(ctx context.Context, path, op string, raw []byte) (any, error, bool) {
+	switch op {
+	case "list-investment-accounts":
+		var q planning.InvestmentAccountFilter
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.InvestmentAccounts(ctx, q) })
+		return res, err, true
+	case "get-investment-account":
+		var q investmentAccountLookup
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.InvestmentAccount(ctx, q.Account) })
+		return res, err, true
+	case "save-investment-account":
+		var q planning.SaveInvestmentAccountRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveInvestmentAccount(ctx, q) })
+		return res, err, true
+	case "investment-valuations":
+		var q investmentAccountLookup
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.InvestmentValuations(ctx, q.Account) })
+		return res, err, true
+	case "transfer-brokerage-lot":
+		var q planning.BrokerageLotTransferRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.TransferBrokerageLot(ctx, q) })
+		return res, err, true
+	case "post-brokerage-trade":
+		var q planning.PostBrokerageTradeRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.PostBrokerageTrade(ctx, q) })
+		return res, err, true
+	case "post-brokerage-interest":
+		var q planning.PostBrokerageInterestRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.PostBrokerageInterest(ctx, q) })
+		return res, err, true
+	case "post-brokerage-dividend":
+		var q planning.PostBrokerageDividendRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.PostBrokerageDividend(ctx, q) })
+		return res, err, true
+	case "post-brokerage-split":
+		var q planning.PostBrokerageSplitRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.PostBrokerageSplit(ctx, q) })
+		return res, err, true
+	case "save-investment-flow":
+		var q planning.InvestmentFlow
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveInvestmentFlow(ctx, q) })
+		return res, err, true
+	case "currency-security-report":
+		var q planning.CurrencySecurityReportRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CurrencySecurityReport(ctx, q) })
+		return res, err, true
+	case "security-report":
+		var q planning.SecurityReportRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SecurityReport(ctx, q) })
+		return res, err, true
+	case "portfolio-performance":
+		var q planning.PortfolioPerformanceRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.PortfolioPerformance(ctx, q) })
+		return res, err, true
+	case "rebalance-with-accounts":
+		var q planning.InventoryRebalanceRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.RebalanceWithAccounts(ctx, q) })
+		return res, err, true
+	case "forecast-with-accounts":
+		var q planning.InventoryForecastRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ForecastWithAccounts(ctx, q) })
+		return res, err, true
+	default:
+		return nil, nil, false
+	}
+}

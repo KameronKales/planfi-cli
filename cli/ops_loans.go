@@ -1,0 +1,57 @@
+package cli
+
+import (
+	"context"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+func dispatchLoanOp(ctx context.Context, path, op string, raw []byte) (any, error, bool) {
+	switch op {
+	case "save-lender-loan":
+		var q planning.LenderLoan
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveLenderLoan(ctx, q) })
+		return res, err, true
+	case "record-escrow-disbursement":
+		var q planning.EscrowDisbursement
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.RecordEscrowDisbursement(ctx, q) })
+		return res, err, true
+	case "record-loan-payment":
+		var q planning.RecordLoanPaymentRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.RecordLoanPayment(ctx, q) })
+		return res, err, true
+	case "save-reimbursement-claim":
+		var q planning.SaveReimbursementClaimRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveReimbursementClaim(ctx, q) })
+		return res, err, true
+	case "reimbursement-claims":
+		var q planning.ReimbursementClaimsRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ReimbursementClaims(ctx, q) })
+		return res, err, true
+	case "loan-register":
+		var q planning.LoanRegisterRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.LoanRegister(ctx, q) })
+		return res, err, true
+	default:
+		return nil, nil, false
+	}
+}

@@ -1,0 +1,89 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+type comparePlansRequest struct {
+	Options     planning.DecisionOptions `json:"options,omitempty"`
+	Baseline    planning.Plan            `json:"baseline"`
+	Alternative planning.Plan            `json:"alternative"`
+}
+
+func dispatchForecastOp(ctx context.Context, op, source string, raw []byte) (result any, failure error, handled bool) {
+	switch op {
+	case "forecast", "forecast-summary", "validate-forecast":
+		document, requestedMonths, err := planwire.Unwrap(raw)
+		if err != nil {
+			return nil, locateForecastSyntax(raw, source, err), true
+		}
+		months := 12
+		if requestedMonths != nil {
+			defer func() {
+				if _, ok := planning.InputPointer(failure); ok {
+					failure = contractjson.At("plan", failure)
+				}
+			}()
+			months = *requestedMonths
+		}
+		if op == "validate-forecast" {
+			var plan planning.Plan
+			if err := json.Unmarshal(document, &plan); err != nil {
+				return nil, err, true
+			}
+			return forecastValidation{Valid: true, Months: months, Notes: planning.ForecastNotes(plan)}, nil, true
+		}
+		rows, err := planning.ForecastDocument(ctx, document, months)
+		if err == nil && op == "forecast-summary" {
+			summary, sumErr := planning.SummarizeForecast(rows)
+			return summary, sumErr, true
+		}
+		return rows, err, true
+	case "compare-plans":
+		var q comparePlansRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := planning.ComparePlansWithOptions(ctx, q.Baseline, q.Alternative, q.Options)
+		return res, err, true
+	case "replay-forecast":
+		var receipt planning.ForecastReceipt
+		if err := json.Unmarshal(raw, &receipt); err != nil {
+			if errors.Is(err, planning.ErrIncompatibleReceipt) {
+				return nil, err, true
+			}
+			return nil, contractjson.Invalid(err), true
+		}
+		res, err := planning.ReplayForecast(ctx, receipt)
+		return res, err, true
+	case "simulate-spending-paths":
+		var q planning.SeededSpendingRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := planning.SimulateSpendingPaths(ctx, q)
+		return res, err, true
+	case "assess-spending-paths":
+		var q planning.PathSeverityRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := planning.AssessSpendingPaths(ctx, q)
+		return res, err, true
+	case "investment-target":
+		var q planning.InvestmentTargetRequest
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := planning.InvestmentTarget(ctx, q)
+		return res, err, true
+	default:
+		return nil, nil, false
+	}
+}
