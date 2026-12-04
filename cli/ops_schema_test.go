@@ -417,6 +417,14 @@ func TestCompactOperationSchema(t *testing.T) {
 			if (name == "forecast" || name == "create-scenario") && len(raw)+50 >= 10000 {
 				t.Fatalf("compact schema is %d bytes", len(raw))
 			}
+			withExample := mustCommand(t, cfg, "", "", "ops", "schema", "-compact", "-example", name)
+			var sampleWrap struct{ ExampleRequest json.RawMessage `json:"exampleRequest"` }
+			if err := json.Unmarshal(withExample, &sampleWrap); err != nil {
+				t.Fatal(err)
+			}
+			if len(sampleWrap.ExampleRequest) == 0 || len(sampleWrap.ExampleRequest) >= 10000 {
+				t.Fatalf("exampleRequest for %s is %d bytes (want 1..9999)", name, len(sampleWrap.ExampleRequest))
+			}
 			if err := json.Unmarshal(fullRaw, &full); err != nil {
 				t.Fatal(err)
 			}

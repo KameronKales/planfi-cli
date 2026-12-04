@@ -5,16 +5,18 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"github.com/KameronKales/planfi-cli/household/memory"
 	"reflect"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
 	inputcli "github.com/KameronKales/planfi-cli/internal/cli"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/planwire"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 	"github.com/KameronKales/planfi-cli/planning"
 )
@@ -162,12 +164,22 @@ var replayExample = sync.OnceValues(func() (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	h, err := planning.WithStore(memory.New())
+	store := memory.New()
+	ctx := context.Background()
+	if err := store.Update(ctx, func(tx household.Writer) error {
+		return storage.Put(tx, storage.K("reference", "history"), storage.Reference{
+			Provider: "synthetic",
+			Loaded:   "2024-01-01T00:00:00Z",
+			Payload:  json.RawMessage(`{"yearlyDates":["2024-01"],"monthlyReturns":[0.005,0.005,0.005,0.005,0.005,0.005,0.005,0.005,0.005,0.005,0.005,0.005],"bondMonthlyReturns":[0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001,0.001]}`),
+		})
+	}); err != nil {
+		return nil, err
+	}
+	h, err := planning.WithStore(store)
 	if err != nil {
 		return nil, err
 	}
 	defer h.Close()
-	ctx := context.Background()
 	if _, err = h.CreateScenarioDocument(ctx, "sample", examples["forecast"]); err != nil {
 		return nil, err
 	}
