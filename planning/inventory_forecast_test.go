@@ -14,6 +14,7 @@ import (
 )
 
 func TestForecastWithAccountStatementSelection(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "account.sqlite"))
 	if err != nil {

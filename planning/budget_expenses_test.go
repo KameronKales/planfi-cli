@@ -11,6 +11,7 @@ import (
 )
 
 func TestLinkedBudgetExpensesThroughSavedForecast(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "house.sqlite")
 	h, err := planning.Open(ctx, path)

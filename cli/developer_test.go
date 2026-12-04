@@ -46,6 +46,7 @@ func mustCommand(t *testing.T, cfg cli.Config, db, body string, args ...string) 
 	return r.Result
 }
 func TestPublicBudgetReadAndEdit(t *testing.T) {
+	requireSQLite(t)
 	db := filepath.Join(t.TempDir(), "household.sqlite")
 	ctx := t.Context()
 	h, err := planning.Open(ctx, db)
@@ -122,6 +123,7 @@ func (f *syntheticFeed) Quotes(ctx context.Context, symbols []string) ([]quotes.
 }
 
 func TestExternalQuoteResolverAndPortableForecastReceipt(t *testing.T) {
+	requireSQLite(t)
 	dir := t.TempDir()
 	db := filepath.Join(dir, "household.sqlite")
 	ctx := t.Context()
@@ -313,6 +315,7 @@ func TestForecastReceiptUsesOneHouseholdSnapshot(t *testing.T) {
 }
 
 func TestBudgetCashActions(t *testing.T) {
+	requireSQLite(t)
 	cfg := cli.Config{}
 	db := filepath.Join(t.TempDir(), "trial.sqlite")
 	example := mustCommand(t, cfg, db, "", "ops", "example")
@@ -418,6 +421,7 @@ func TestBudgetCashActions(t *testing.T) {
 }
 
 func TestPartialCalendarMonthsAndReconciliation(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	cfg := cli.Config{}
 	db := filepath.Join(t.TempDir(), "partial.sqlite")

@@ -17,6 +17,7 @@ func TestActualPortfolioPerformance(t *testing.T) {
 			if backend == "memory" {
 				h, err = planning.WithStore(memory.New())
 			} else {
+				requireSQLite(t)
 				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "house.sqlite"))
 			}
 			if err != nil {
@@ -121,6 +122,7 @@ func TestActualPortfolioPerformance(t *testing.T) {
 
 // Closing corrections and annualization survive re-opening the local household.
 func TestPersonalReturnReopened(t *testing.T) {
+	requireSQLite(t)
 	ctx := t.Context()
 	file := filepath.Join(t.TempDir(), "statements.sqlite")
 	h, err := planning.Open(ctx, file)
