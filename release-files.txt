@@ -14,6 +14,8 @@
 .agents/skills/planfi-financial-ux-designer/SKILL.md
 .agents/skills/planfi-financial-ux-designer/agents/openai.yaml
 .agents/skills/planfi-financial-ux-designer/examples/scenario-design.md
+.agents/skills/planfi-incident-triage/SKILL.md
+.agents/skills/planfi-incident-triage/agents/openai.yaml
 .agents/skills/planfi-market-research/SKILL.md
 .agents/skills/planfi-market-research/agents/openai.yaml
 .agents/skills/planfi-market-research/examples/scenario-brief.md
