@@ -45,12 +45,14 @@ func (q QuoteObservation) observation() (quotes.Quote, error) {
 	return row, contractjson.At("source", err)
 }
 
-// SaveQuotes atomically saves a batch of dated prices. A stale observation rejects the batch.
-func (h *Household) SaveQuotes(ctx context.Context, items []QuoteObservation) error {
+// SaveQuotes atomically saves a batch of dated prices and returns the normalized
+// committed observations. A stale observation rejects the batch.
+func (h *Household) SaveQuotes(ctx context.Context, items []QuoteObservation) ([]QuoteObservation, error) {
 	if len(items) == 0 {
-		return contractjson.At("items", errors.New("supply at least one observation"))
+		return nil, contractjson.At("items", errors.New("supply at least one observation"))
 	}
 	rows := make([]quotes.Quote, len(items))
+	saved := make([]QuoteObservation, len(items))
 	seen := map[string]bool{}
 	for i, item := range items {
 		row, err := item.observation()
@@ -58,12 +60,17 @@ func (h *Household) SaveQuotes(ctx context.Context, items []QuoteObservation) er
 			err = contractjson.At("symbol", fmt.Errorf("duplicate quote for %s", row.Symbol))
 		}
 		if err != nil {
-			return contractjson.At("items", contractjson.At(strconv.Itoa(i), err))
+			return nil, contractjson.At("items", contractjson.At(strconv.Itoa(i), err))
+		}
+		price, err := ParseUnitPrice(strconv.FormatFloat(row.Price, 'f', -1, 64))
+		if err != nil {
+			return nil, contractjson.At("items", contractjson.At(strconv.Itoa(i), contractjson.At("price", contractjson.At("amount", err))))
 		}
 		seen[row.Symbol] = true
 		rows[i] = row
+		saved[i] = QuoteObservation{Symbol: row.Symbol, Price: price, AsOf: row.AsOf.UTC(), Source: row.Source}
 	}
-	return h.db.Update(ctx, func(tx household.Writer) error {
+	err := h.db.Update(ctx, func(tx household.Writer) error {
 		for i, row := range rows {
 			if err := invest.SaveDatedQuote(tx, row); err != nil {
 				if _, ok := InputPointer(err); ok {
@@ -74,6 +81,10 @@ func (h *Household) SaveQuotes(ctx context.Context, items []QuoteObservation) er
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
 }
 
 // Quotes reads saved dated observations in symbol order. An empty filter selects

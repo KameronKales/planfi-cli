@@ -350,7 +350,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | Operation | Request fields | Go call | Result |
 | --- | --- | --- | --- |
 | `list-quotes` | Optional `symbols` | `h.Quotes(ctx, symbols)` | Array of dated `QuoteObservation` values |
-| `save-quotes` | `items` | `h.SaveQuotes(ctx, items)` | Empty JSON object after the batch commits |
+| `save-quotes` | `items` | `h.SaveQuotes(ctx, items)` | Normalized committed `QuoteObservation` items |
 
 ### Loans and Reimbursements
 
@@ -839,7 +839,7 @@ fmt.Println(month.Reconciliation.Revision)
 price, err := planning.ParseUnitPrice("42.125")
 if err != nil { return err }
 stamp := time.Date(2024, 2, 29, 20, 0, 0, 0, time.UTC)
-err = h.SaveQuotes(ctx, []planning.QuoteObservation{{Symbol: "DEMO", Price: price, AsOf: stamp, Source: "synthetic"}})
+_, err = h.SaveQuotes(ctx, []planning.QuoteObservation{{Symbol: "DEMO", Price: price, AsOf: stamp, Source: "synthetic"}})
 if err != nil { return err }
 observations, err := h.Quotes(ctx, []string{"DEMO"})
 if err != nil { return err }

@@ -114,7 +114,7 @@ var operationDefinitions = []operationDefinition{
 	operation[reviewRequest, planning.Review]("scenarios", "review", "Preview a dated household review.", "read"),
 	operation[deleteEntryRequest, deletedEntry]("budget", "delete-entry", "Delete a scheduled Budget entry at its current revision.", "write"),
 	operation[reconcileMonthRequest, planning.BudgetMonth]("budget", "reconcile-month", "Confirm or correct actual closing cash for a completed Budget month.", "write"),
-	operation[saveQuotesRequest, struct{}]("quotes", "save-quotes", "Save dated USD unit prices in one transaction.", "write"),
+	operation[saveQuotesRequest, []planning.QuoteObservation]("quotes", "save-quotes", "Save dated USD unit prices in one transaction.", "write"),
 	operation[listQuotesRequest, []planning.QuoteObservation]("quotes", "list-quotes", "Read saved dated security quotes, optionally filtered by symbol.", "read"),
 	operation[entryRequest, revisionReceipt]("budget", "save-entry", "Create or revise a scheduled Budget entry.", "write"),
 	operation[savedForecastRequest, []planning.MonthBalance]("scenarios", "saved-forecast", "Project a saved scenario with its household inputs.", "read"),
