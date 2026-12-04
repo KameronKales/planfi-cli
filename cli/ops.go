@@ -26,7 +26,8 @@ const maxReceiptBytes = 64 << 20
 const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
 Discovery
   catalog, list [-domain DOMAIN] [-search TEXT]  Discover operations by domain or keyword.
-  schema [-compact] NAME  Print request and result schemas. Use -compact for an overview with references.
+  schema [-compact] [-example] NAME  Print request and result schemas. Use -compact for an overview with references.
+  sample NAME       Print the synthetic request JSON for one operation.
   schema plan       Print the standalone canonical Invest Plan JSON Schema.
   examples          List bundled synthetic forecast requests by name.
   example [NAME]    Print a forecast request. Defaults to monthly-saving.
@@ -819,7 +820,7 @@ func operationHelp(name string, out io.Writer) error {
 		_, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s [-domain DOMAIN] [-search TEXT]\nList operation names, descriptions and household access. Both planfi ops list and planfi ops catalog show the same registry.\nInspect an operation with planfi ops schema NAME and find bundled forecast requests with planfi ops examples.\n", name)
 		return err
 	}
-	utilities := map[string]string{"example": "example [NAME]", "examples": "examples", "schema": "schema [-compact] NAME | schema plan", "typescript": "typescript NAME"}
+	utilities := map[string]string{"sample": "sample NAME", "example": "example [NAME]", "examples": "examples", "schema": "schema [-compact] [-example] NAME | schema plan", "typescript": "typescript NAME"}
 	if syntax, ok := utilities[name]; ok {
 		_, err := fmt.Fprintf(out, "Usage: planfi ops %s\n", syntax)
 		return err
@@ -905,15 +906,38 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 			}
 			return json.NewEncoder(out).Encode(plan)
 		}
-		compact := len(args) == 3 && args[1] == "-compact"
-		if !compact && len(args) != 2 {
-			return contractjson.Invalid(errors.New("usage: planfi ops schema [-compact] NAME or planfi ops schema plan"))
+		flags := flag.NewFlagSet("ops schema", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		compact := flags.Bool("compact", false, "use compact references")
+		example := flags.Bool("example", false, "include a synthetic example request")
+		if err := flags.Parse(args[1:]); err != nil {
+			return contractjson.Invalid(err)
 		}
-		contract, err := describeOperation(args[len(args)-1], compact)
+		if flags.NArg() != 1 {
+			return contractjson.Invalid(errors.New("usage: planfi ops schema [-compact] [-example] NAME or planfi ops schema plan"))
+		}
+		name := flags.Arg(0)
+		contract, err := describeOperation(name, *compact)
 		if err != nil {
 			return err
 		}
+		if *example {
+			contract.ExampleRequest, err = exampleRequest(name)
+			if err != nil {
+				return err
+			}
+		}
 		return json.NewEncoder(out).Encode(contract)
+	}
+	if args[0] == "sample" {
+		if len(args) != 2 {
+			return contractjson.Invalid(errors.New("usage: planfi ops sample NAME"))
+		}
+		request, err := exampleRequest(args[1])
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(request)
 	}
 	if args[0] == "example" {
 		switch len(args) {

@@ -2,6 +2,15 @@
 
 Go applications can call the engine directly with the public `planning` package. [Go example and operation contracts](operations.md)
 
+Discover a request in the installed CLI and try it against a temporary household. Every operation includes a synthetic sample. For commands that use existing records, substitute IDs and current revisions from your own scratch household.
+
+```sh
+planfi --json ops catalog -domain quotes
+planfi --json ops schema -compact -example save-quotes
+book="$(mktemp -d)/household.sqlite"
+planfi ops sample save-quotes | planfi --db "$book" --json ops save-quotes
+```
+
 ## Check the installed CLI
 
 Filter by domain with `planfi --json ops catalog -domain quotes` or search names, descriptions and domains with `planfi ops catalog -search reconcile`. Combine both filters to narrow the result. The catalog is sorted by `domain`, then `name`. Domains are `bank`, `brokerage`, `budget`, `currency`, `envelopes`, `forecast`, `loans`, `quotes`, `scenarios`.

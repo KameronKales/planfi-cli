@@ -38,6 +38,7 @@ cli/housing_test.go
 cli/exchange_rates.go
 cli/inventory.go
 cli/inventory_test.go
+cli/operation_examples.json
 cli/ops.go
 cli/ops_schema.go
 cli/ops_schema_test.go

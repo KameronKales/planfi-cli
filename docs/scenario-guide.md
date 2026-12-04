@@ -15,6 +15,15 @@ A monthly household forecast gives you assets, debt, liquidity and spending over
 | How does long-term care insurance affect this case? | `planfi invest example long-term-care \| planfi --json invest calculate long-term-care -` | Compare policy costs and coverage. A household forecast with a care episode posts that episode’s cash flows in full. |
 | Can I reproduce a saved result after my user edits the plan? | `planfi guide scenario-workflow` | Save the forecast receipt and retain its digest separately. Replay with the same engine and tax rules. |
 
+Discover a request in the installed CLI and try it against a temporary household. Every operation includes a synthetic sample. For commands that use existing records, substitute IDs and current revisions from your own scratch household.
+
+```sh
+planfi --json ops catalog -domain quotes
+planfi --json ops schema -compact -example save-quotes
+book="$(mktemp -d)/household.sqlite"
+planfi ops sample save-quotes | planfi --db "$book" --json ops save-quotes
+```
+
 ## Follow a month when cash runs out
 
 ```sh
