@@ -21,7 +21,7 @@ permissions:
 
 concurrency:
   group: factory-control-plane
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   evaluate:
@@ -76,7 +76,7 @@ jobs:
             exit 0
           fi
           reasons=$(jq -r '.circuit_breaker_reasons | map("- " + .) | join("\n")' "$RUNNER_TEMP/factory-decision.json")
-          existing=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=incident&per_page=10" --jq '.[0].number // empty')
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=incident&per_page=10" --jq 'map(select(.pull_request == null)) | .[0].number // empty')
           body=$(printf "## Automated factory circuit breaker\n\nFeature intake is paused because \`main\` CI is red.\n\n%s\n\nRun: %s/%s/actions/runs/%s\n" \
             "$reasons" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
           if [[ -n "$existing" ]]; then

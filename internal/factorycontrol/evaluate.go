@@ -71,7 +71,7 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 	if cbOpen {
 		dec.Action = "incident_triage"
 		for _, iss := range snap.Issues {
-			if !isOpen(iss.State) {
+			if !isOpen(iss.State) || hasLabel(iss.Labels, "incident") {
 				continue
 			}
 			if hasLabel(iss.Labels, "stage:ready") || hasLabel(iss.Labels, "stage:spec") {
@@ -342,11 +342,19 @@ func validateSnapshot(snap Snapshot) error {
 }
 
 func evaluateMainRuns(runs []WorkflowRun) (bool, []string) {
-	// Track latest completed run per workflow name/path.
+	// Track latest completed, non-cancelled run per workflow name/path,
+	// excluding the factory control plane's own workflow to avoid feedback loops.
 	latest := make(map[string]WorkflowRun)
 	for _, run := range runs {
+		if isControlPlaneWorkflow(run.Name, run.Path) {
+			continue
+		}
 		status := strings.ToLower(strings.TrimSpace(run.Status))
 		if status != "" && status != "completed" {
+			continue
+		}
+		conc := strings.ToLower(strings.TrimSpace(run.Conclusion))
+		if conc == "cancelled" {
 			continue
 		}
 		key := run.Name
@@ -376,6 +384,13 @@ func evaluateMainRuns(runs []WorkflowRun) (bool, []string) {
 		}
 	}
 	return len(reasons) == 0, reasons
+}
+
+func isControlPlaneWorkflow(name, path string) bool {
+	if strings.EqualFold(strings.TrimSpace(name), "Factory control plane") {
+		return true
+	}
+	return strings.TrimSpace(path) == ".github/workflows/factory-control.yml"
 }
 
 func openIncidentIssues(issues []Issue) []Issue {
@@ -606,14 +621,14 @@ func mapOpenPRsByIssue(prs []PullRequest) map[int]*PullRequest {
 func latestHumanDecision(iss Issue) string {
 	var pausedAt time.Time
 	for _, ev := range iss.Events {
-		if ev.Label == "needs-human" && (ev.Event == "labeled" || ev.Event == "unlabeled") {
+		if ev.Label == "needs-human" && ev.Event == "labeled" {
 			if ev.CreatedAt.After(pausedAt) {
 				pausedAt = ev.CreatedAt
 			}
 		}
 	}
 	// Prefer the latest comment containing "## Human decision", or the latest
-	// comment posted at/after the needs-human transition.
+	// comment posted at/after the needs-human label was applied.
 	comments := append([]Comment(nil), iss.Comments...)
 	sort.Slice(comments, func(i, j int) bool {
 		if !comments[i].CreatedAt.Equal(comments[j].CreatedAt) {
@@ -632,6 +647,7 @@ func latestHumanDecision(iss Issue) string {
 				return strings.TrimSpace(c.Body)
 			}
 		}
+		return ""
 	}
 	if len(comments) > 0 {
 		return strings.TrimSpace(comments[0].Body)

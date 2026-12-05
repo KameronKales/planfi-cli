@@ -303,7 +303,7 @@ func TestMalformedPayloadsAndGitHubClientErrors(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if strings.Contains(r.URL.Path, "/actions/runs") {
+		if strings.Contains(r.URL.Path, "/actions/workflows") {
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = w.Write([]byte("internal error"))
 			return
@@ -322,18 +322,67 @@ func TestMalformedPayloadsAndGitHubClientErrors(t *testing.T) {
 	}
 }
 
+func TestControlPlaneSelfRunsAndCancelledMainRunsIgnored(t *testing.T) {
+	base := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	snap := Snapshot{
+		Repository: "synthetic/planfi-cli",
+		MainRuns: []WorkflowRun{
+			{ID: 1, Name: "Contributor checks", Path: ".github/workflows/contributor-checks.yml", Status: "completed", Conclusion: "success", CreatedAt: base},
+			{ID: 2, Name: "Contributor checks", Path: ".github/workflows/contributor-checks.yml", Status: "completed", Conclusion: "cancelled", CreatedAt: base.Add(time.Minute)},
+			{ID: 3, Name: "Factory control plane", Path: ".github/workflows/factory-control.yml", Status: "completed", Conclusion: "failure", CreatedAt: base.Add(2 * time.Minute)},
+			{ID: 4, Name: "Factory control plane", Path: ".github/workflows/factory-control.yml", Status: "completed", Conclusion: "cancelled", CreatedAt: base.Add(3 * time.Minute)},
+		},
+		Issues: []Issue{
+			{Number: 60, Title: "Ready ticket", State: "open", Labels: []string{"stage:ready", "mix:feature"}},
+		},
+	}
+
+	dec, err := Evaluate(snap, DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec.CircuitBreaker != "closed" || !dec.MainGreen || dec.Action != "dispatch_issue" {
+		t.Fatalf("control-plane self runs or cancelled runs should not trip breaker: %+v", dec)
+	}
+
+	// Incident issue also carrying stage:ready should be selected, not duplicated in blocked.
+	incSnap := Snapshot{
+		Repository: "synthetic/planfi-cli",
+		MainRuns:   []WorkflowRun{{ID: 1, Name: "Contributor checks", Status: "completed", Conclusion: "failure", CreatedAt: base}},
+		Issues: []Issue{
+			{Number: 61, Title: "Red main incident", State: "open", Labels: []string{"incident", "stage:ready", "mix:hygiene"}},
+			{Number: 62, Title: "Feature held", State: "open", Labels: []string{"stage:ready", "mix:feature"}},
+		},
+	}
+	incDec, err := Evaluate(incSnap, DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if incDec.SelectedIssue == nil || incDec.SelectedIssue.Number != 61 {
+		t.Fatalf("expected incident #61 selected, got %+v", incDec.SelectedIssue)
+	}
+	if len(incDec.Blocked) != 1 || incDec.Blocked[0].Number != 62 {
+		t.Fatalf("expected only non-incident #62 blocked, got %+v", incDec.Blocked)
+	}
+}
+
 func TestGitHubClientFetchSnapshotHappyPath(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case strings.HasSuffix(r.URL.Path, "/actions/runs"):
-			_, _ = w.Write([]byte(`{"workflow_runs":[{"id":77,"name":"Contributor checks","status":"completed","conclusion":"success","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-05T10:00:00Z"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/actions/workflows"):
+			_, _ = w.Write([]byte(`{"workflows":[{"id":10,"name":"Contributor checks","path":".github/workflows/contributor-checks.yml","state":"active"},{"id":20,"name":"Factory control plane","path":".github/workflows/factory-control.yml","state":"active"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/actions/workflows/10/runs"):
+			_, _ = w.Write([]byte(`{"workflow_runs":[{"id":77,"name":"Contributor checks","path":".github/workflows/contributor-checks.yml","status":"completed","conclusion":"success","head_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created_at":"2026-12-05T10:00:00Z"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/actions/workflows/20/runs"):
+			t.Error("FetchSnapshot must skip Factory control plane workflow")
+			w.WriteHeader(http.StatusInternalServerError)
 		case strings.HasSuffix(r.URL.Path, "/issues"):
 			_, _ = w.Write([]byte(`[{"number":405,"title":"Control plane","state":"open","labels":[{"name":"stage:ready"},{"name":"mix:hygiene"}],"created_at":"2026-12-05T09:00:00Z"},{"number":404,"title":"PR item","state":"open","pull_request":{}}]`))
 		case strings.HasSuffix(r.URL.Path, "/issues/405/comments"):
 			_, _ = w.Write([]byte(`[{"id":1,"body":"## Human decision\n\nShip it.","created_at":"2026-12-05T09:30:00Z","user":{"login":"maintainer"}}]`))
 		case strings.HasSuffix(r.URL.Path, "/issues/405/events"):
-			_, _ = w.Write([]byte(`[{"event":"unlabeled","label":{"name":"needs-human"},"created_at":"2026-12-05T09:35:00Z"}]`))
+			_, _ = w.Write([]byte(`[{"event":"labeled","label":{"name":"needs-human"},"created_at":"2026-12-05T09:20:00Z"},{"event":"unlabeled","label":{"name":"needs-human"},"created_at":"2026-12-05T09:35:00Z"}]`))
 		case strings.HasSuffix(r.URL.Path, "/pulls"):
 			_, _ = w.Write([]byte(`[{"number":412,"title":"Implement control plane","body":"Closes #405","state":"open","head":{"ref":"feat/405-control","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"base":{"ref":"main"},"created_at":"2026-12-05T09:10:00Z"}]`))
 		case strings.HasSuffix(r.URL.Path, "/pulls/412/files"):

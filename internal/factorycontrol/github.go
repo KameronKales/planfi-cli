@@ -23,7 +23,8 @@ type GitHubClient struct {
 // FetchSnapshot gathers main workflow runs, factory issues, and recent pull
 // requests for repo ("owner/name").
 func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot, error) {
-	if !strings.Contains(repo, "/") {
+	parts := strings.Split(strings.TrimSpace(repo), "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return Snapshot{}, fmt.Errorf("invalid repository %q: expected OWNER/REPO", repo)
 	}
 	base := strings.TrimRight(c.BaseURL, "/")
@@ -40,33 +41,63 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 		GeneratedAt: time.Now().UTC(),
 	}
 
-	// 1. Latest main branch workflow runs.
-	var runsResp struct {
-		WorkflowRuns []struct {
-			ID         int64     `json:"id"`
-			Name       string    `json:"name"`
-			Path       string    `json:"path"`
-			Status     string    `json:"status"`
-			Conclusion string    `json:"conclusion"`
-			HeadSHA    string    `json:"head_sha"`
-			HTMLURL    string    `json:"html_url"`
-			CreatedAt  time.Time `json:"created_at"`
-		} `json:"workflow_runs"`
+	// 1. Latest main branch workflow runs per active workflow (excluding the
+	// control plane's own workflow so frequent scheduled runs cannot crowd out
+	// real main CI workflows).
+	var wfResp struct {
+		Workflows []struct {
+			ID    int64  `json:"id"`
+			Name  string `json:"name"`
+			Path  string `json:"path"`
+			State string `json:"state"`
+		} `json:"workflows"`
 	}
-	if err := c.getJSON(ctx, httpClient, fmt.Sprintf("%s/repos/%s/actions/runs?branch=main&per_page=30", base, repo), &runsResp); err != nil {
-		return Snapshot{}, fmt.Errorf("fetch main workflow runs: %w", err)
+	if err := c.getJSON(ctx, httpClient, fmt.Sprintf("%s/repos/%s/actions/workflows?per_page=100", base, repo), &wfResp); err != nil {
+		return Snapshot{}, fmt.Errorf("fetch workflows: %w", err)
 	}
-	for _, r := range runsResp.WorkflowRuns {
-		snap.MainRuns = append(snap.MainRuns, WorkflowRun{
-			ID:         r.ID,
-			Name:       r.Name,
-			Path:       r.Path,
-			Status:     r.Status,
-			Conclusion: r.Conclusion,
-			HeadSHA:    r.HeadSHA,
-			HTMLURL:    r.HTMLURL,
-			CreatedAt:  r.CreatedAt,
-		})
+	for _, wf := range wfResp.Workflows {
+		if wf.State != "" && !strings.EqualFold(wf.State, "active") {
+			continue
+		}
+		if isControlPlaneWorkflow(wf.Name, wf.Path) {
+			continue
+		}
+		var runsResp struct {
+			WorkflowRuns []struct {
+				ID         int64     `json:"id"`
+				Name       string    `json:"name"`
+				Path       string    `json:"path"`
+				Status     string    `json:"status"`
+				Conclusion string    `json:"conclusion"`
+				HeadSHA    string    `json:"head_sha"`
+				HTMLURL    string    `json:"html_url"`
+				CreatedAt  time.Time `json:"created_at"`
+			} `json:"workflow_runs"`
+		}
+		runURL := fmt.Sprintf("%s/repos/%s/actions/workflows/%d/runs?branch=main&status=completed&per_page=5", base, repo, wf.ID)
+		if err := c.getJSON(ctx, httpClient, runURL, &runsResp); err != nil {
+			return Snapshot{}, fmt.Errorf("fetch main workflow runs for %s: %w", wf.Name, err)
+		}
+		for _, r := range runsResp.WorkflowRuns {
+			name := r.Name
+			if name == "" {
+				name = wf.Name
+			}
+			path := r.Path
+			if path == "" {
+				path = wf.Path
+			}
+			snap.MainRuns = append(snap.MainRuns, WorkflowRun{
+				ID:         r.ID,
+				Name:       name,
+				Path:       path,
+				Status:     r.Status,
+				Conclusion: r.Conclusion,
+				HeadSHA:    r.HeadSHA,
+				HTMLURL:    r.HTMLURL,
+				CreatedAt:  r.CreatedAt,
+			})
+		}
 	}
 
 	// 2. Open and recently closed issues (skipping PR items returned by /issues).
@@ -179,7 +210,7 @@ func (c *GitHubClient) fetchIssueComments(ctx context.Context, hc *http.Client, 
 			Login string `json:"login"`
 		} `json:"user"`
 	}
-	if err := c.getJSON(ctx, hc, fmt.Sprintf("%s/repos/%s/issues/%d/comments?per_page=30", base, repo, number), &raw); err != nil {
+	if err := c.getJSON(ctx, hc, fmt.Sprintf("%s/repos/%s/issues/%d/comments?per_page=100", base, repo, number), &raw); err != nil {
 		return nil, err
 	}
 	out := make([]Comment, 0, len(raw))
