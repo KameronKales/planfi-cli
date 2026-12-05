@@ -64,9 +64,21 @@ func TestCLIDrillAndFixtureOutputs(t *testing.T) {
 	out.Reset()
 	errOut.Reset()
 	if code := run([]string{"brief", "--fixture", resumeFixture, "--issue", "401", "--format", "markdown"}, &out, &errOut); code != 0 {
-		t.Fatalf("brief exited %d: %s", code, errOut.String())
+		t.Fatalf("brief markdown exited %d: %s", code, errOut.String())
 	}
 	if !strings.Contains(out.String(), "## Prior Attempts & Blocking Findings") || !strings.Contains(out.String(), "PR #404") {
 		t.Fatalf("unexpected brief markdown:\n%s", out.String())
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"brief", "--fixture", resumeFixture, "--issue", "401", "--format", "json"}, &out, &errOut); code != 0 {
+		t.Fatalf("brief json exited %d: %s", code, errOut.String())
+	}
+	var briefJSON factorycontrol.FailureBrief
+	if err := json.Unmarshal(out.Bytes(), &briefJSON); err != nil {
+		t.Fatal(err)
+	}
+	if briefJSON.IssueNumber != 401 || briefJSON.AttemptCount != 1 {
+		t.Fatalf("unexpected brief JSON: %+v", briefJSON)
 	}
 }

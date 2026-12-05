@@ -259,7 +259,7 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 	return dec, nil
 }
 
-// FormatPrometheus renders the 6 factory health metrics in valid Prometheus
+// FormatPrometheus renders the factory health metrics in valid Prometheus
 // text exposition format without exposing secrets or household data.
 func FormatPrometheus(m Metrics) string {
 	var b strings.Builder

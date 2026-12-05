@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -18,11 +19,11 @@ const (
 var (
 	ansiRe = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]`)
 	secretPatterns = []*regexp.Regexp{
-		regexp.MustCompile(`\b(?:ghp_[A-Za-z0-9_]{8,}|gho_[A-Za-z0-9_]{8,}|ghs_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16})\b`),
+		regexp.MustCompile(`\b(?:ghp_[A-Za-z0-9_]{8,}|gho_[A-Za-z0-9_]{8,}|ghu_[A-Za-z0-9_]{8,}|ghs_[A-Za-z0-9_]{8,}|ghr_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16})\b`),
 		regexp.MustCompile(`(?i)\b(Bearer\s+)[A-Za-z0-9._\-+/=]{12,}`),
-		regexp.MustCompile(`(?i)\b((?:api[_-]?key|token|secret|password)\s*[:=]\s*)["']?[A-Za-z0-9._\-+/=]{8,}["']?`),
+		regexp.MustCompile(`(?i)\b([A-Za-z0-9_]*?(?:api[_-]?key|token|secret|password)[A-Za-z0-9_]*\s*[:=]\s*)["']?[A-Za-z0-9._\-+/=]{8,}["']?`),
 	}
-	findingLineRe = regexp.MustCompile(`(?i)(?:^|\s)([A-Za-z0-9_./-]+\.[A-Za-z0-9]+):([0-9]+)\b`)
+	findingLineRe = regexp.MustCompile("(?i)(?:^|[\\s`])([A-Za-z0-9_./-]+\\.[A-Za-z0-9]+):([0-9]+)\\b")
 	boilerplateRe = regexp.MustCompile(`^(?:\s*$|\s*=== RUN\b|\s*--- PASS\b|\s*\?   \t|\s*ok  \t|\s*downloading\b|\s*go: downloading\b|\s*##\[(?:group|endgroup)\])`)
 )
 
@@ -152,11 +153,14 @@ func summarizeAttempt(attempt int, pr PullRequest) AttemptSummary {
 	seenLine := map[string]bool{}
 	addLine := func(line string) {
 		clean := sanitizeLogLine(line)
-		if clean == "" || boilerplateRe.MatchString(clean) || seenLine[clean] {
+		if clean == "" || boilerplateRe.MatchString(clean) {
 			return
 		}
 		if len(clean) > 200 {
-			clean = clean[:197] + "..."
+			clean = truncateUTF8(clean, 197) + "..."
+		}
+		if seenLine[clean] {
+			return
 		}
 		seenLine[clean] = true
 		if len(summary.ErrorLines) < 8 {
@@ -229,12 +233,14 @@ func summarizeAttempt(attempt int, pr PullRequest) AttemptSummary {
 }
 
 func normalizeVerdict(verdict, body string) string {
-	v := strings.ToUpper(strings.TrimSpace(verdict))
-	if v == "REQUEST_CHANGES" || v == "APPROVE" {
-		return v
+	switch strings.ToUpper(strings.TrimSpace(verdict)) {
+	case "REQUEST_CHANGES", "CHANGES_REQUESTED":
+		return "REQUEST_CHANGES"
+	case "APPROVE", "APPROVED":
+		return "APPROVE"
 	}
 	upper := strings.ToUpper(body)
-	if strings.Contains(upper, "REQUEST_CHANGES") {
+	if strings.Contains(upper, "REQUEST_CHANGES") || strings.Contains(upper, "CHANGES_REQUESTED") {
 		return "REQUEST_CHANGES"
 	}
 	if strings.Contains(upper, "APPROVE") {
@@ -250,7 +256,7 @@ func parseFindingsFromBody(body string) []BlockingFinding {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if !strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "*") && !(len(line) > 2 && line[0] >= '1' && line[0] <= '9' && line[1] == '.') {
+		if !strings.HasPrefix(line, "- ") && !strings.HasPrefix(line, "* ") && !(len(line) > 2 && line[0] >= '1' && line[0] <= '9' && line[1] == '.') {
 			continue
 		}
 		clean := RedactSecrets(strings.TrimSpace(strings.TrimLeft(line, "-*0123456789. ")))
@@ -412,9 +418,23 @@ func truncateBytes(s string, maxBytes int) string {
 	}
 	suffix := "\n...[truncated]\n"
 	if maxBytes <= len(suffix) {
-		return s[:maxBytes]
+		return truncateUTF8(s, maxBytes)
 	}
-	return s[:maxBytes-len(suffix)] + suffix
+	return truncateUTF8(s, maxBytes-len(suffix)) + suffix
+}
+
+func truncateUTF8(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 func shortSHA(sha string) string {

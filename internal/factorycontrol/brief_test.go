@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestFailureBriefFirstAttemptEmpty(t *testing.T) {
@@ -154,5 +155,103 @@ func TestFailureBriefStrictlyBoundedOnHugeLogs(t *testing.T) {
 	}
 	if !strings.Contains(brief.Markdown, "PR #605") {
 		t.Fatalf("expected most recent PR #605 in bounded markdown:\n%s", brief.Markdown)
+	}
+}
+
+func TestFailureBriefGitHubStatesUTF8RedactionAndLongLineDedup(t *testing.T) {
+	base := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	longErr := "ERROR: " + strings.Repeat("x", 220) + " — multi-byte tail"
+	snap := Snapshot{
+		Repository: "synthetic/planfi-cli",
+		PullRequests: []PullRequest{
+			{
+				Number:    701,
+				State:     "open",
+				HeadRef:   "feat/408-edge",
+				HeadSHA:   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				Body:      "Closes #408",
+				CreatedAt: base,
+				CheckRuns: []CheckRun{
+					{
+						Name:       "Contributor checks/check",
+						Conclusion: "failure",
+						RawLog: strings.Join([]string{
+							longErr,
+							longErr,
+							"GITHUB_TOKEN=opaque_secret_value_12345",
+							"AWS_SECRET_ACCESS_KEY=another_secret_value_999",
+							"DB_PASSWORD=supersecretpassword123",
+							"ghu_userTokenValue12345678",
+						}, "\n"),
+					},
+				},
+				Reviews: []ReviewComment{
+					{
+						ID:        20,
+						Verdict:   "CHANGES_REQUESTED",
+						Body:      "- `cli/ops_schema.go:99` missing schema registration",
+						CreatedAt: base.Add(time.Minute),
+					},
+				},
+			},
+			{
+				Number:    702,
+				State:     "open",
+				HeadRef:   "feat/408-approved",
+				HeadSHA:   "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+				Body:      "Closes #408",
+				CreatedAt: base.Add(2 * time.Minute),
+				Reviews: []ReviewComment{
+					{
+						ID:        21,
+						Verdict:   "APPROVED",
+						Body:      "Resolved the prior REQUEST_CHANGES finding cleanly.",
+						CreatedAt: base.Add(3 * time.Minute),
+					},
+				},
+			},
+		},
+	}
+
+	brief := BuildFailureBrief(snap, 408, BriefOptions{})
+	if len(brief.PriorAttempts) != 2 {
+		t.Fatalf("expected 2 attempts, got %d", len(brief.PriorAttempts))
+	}
+	if brief.PriorAttempts[0].ReviewerVerdict != "REQUEST_CHANGES" {
+		t.Fatalf("expected CHANGES_REQUESTED normalized to REQUEST_CHANGES, got %q", brief.PriorAttempts[0].ReviewerVerdict)
+	}
+	if len(brief.PriorAttempts[0].BlockingFindings) != 1 || brief.PriorAttempts[0].BlockingFindings[0].File != "cli/ops_schema.go" {
+		t.Fatalf("expected backtick file parsed from CHANGES_REQUESTED body, got %+v", brief.PriorAttempts[0].BlockingFindings)
+	}
+	if brief.PriorAttempts[1].ReviewerVerdict != "APPROVE" {
+		t.Fatalf("expected APPROVED normalized to APPROVE (not overridden by body), got %q", brief.PriorAttempts[1].ReviewerVerdict)
+	}
+	// Long duplicate line must appear only once in ErrorLines.
+	longCount := 0
+	for _, line := range brief.PriorAttempts[0].ErrorLines {
+		if strings.HasPrefix(line, "ERROR: xxxx") {
+			longCount++
+		}
+		if !utf8.ValidString(line) {
+			t.Fatalf("invalid UTF-8 in truncated error line: %q", line)
+		}
+	}
+	if longCount != 1 {
+		t.Fatalf("expected long duplicate line deduplicated to 1 entry, got %d", longCount)
+	}
+	for _, leaked := range []string{"opaque_secret_value_12345", "another_secret_value_999", "supersecretpassword123", "ghu_userTokenValue12345678"} {
+		if strings.Contains(brief.Markdown, leaked) {
+			t.Fatalf("secret leaked in markdown: %q\n%s", leaked, brief.Markdown)
+		}
+	}
+	// UTF-8 boundary check across tight maxBytes values (hits multi-byte em dashes).
+	for _, limit := range []int{60, 80, 95, 110, 140} {
+		bounded := BuildFailureBrief(snap, 408, BriefOptions{MaxBytes: limit})
+		if !utf8.ValidString(bounded.Markdown) {
+			t.Fatalf("invalid UTF-8 at maxBytes=%d: %q", limit, bounded.Markdown)
+		}
+		if bounded.BriefBytes > limit {
+			t.Fatalf("exceeded maxBytes=%d: got %d", limit, bounded.BriefBytes)
+		}
 	}
 }
