@@ -169,6 +169,15 @@ class EvidenceTests(unittest.TestCase):
             compare(old, dict(old, **change), "op/requestSchema", True, changes)
             self.assertTrue(any(row["review_required"] for row in changes), change)
 
+    def test_optional_const_and_boolean_enum(self):
+        compare = runpy.run_path(str(VERIFY.with_name("check-rc-schemas.py")))["compare"]
+        for old, new in (({"type": "string"}, {"type": "string", "const": None}),
+                         ({"enum": [True]}, {"enum": [1]})):
+            changes = []
+            compare({"properties": {"optional": old}}, {"properties": {"optional": new}},
+                    "op/requestSchema", True, changes)
+            self.assertTrue(any(row["review_required"] for row in changes))
+
     def test_compact_only_change_and_broken_reference(self):
         module = runpy.run_path(str(VERIFY.with_name("check-rc-schemas.py")))
         doc = {"$schema": module["DRAFT"], "type": "string"}

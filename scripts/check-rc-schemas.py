@@ -11,9 +11,14 @@ from tempfile import TemporaryDirectory
 DRAFT = "https://json-schema.org/draft/2020-12/schema"
 
 
+def same_json(left, right):
+    # Python booleans compare equal to integers, including inside containers.
+    return left == right and json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+
+
 def compare(old, new, path, request, changes):
     """Record additions and conservatively hold changed constraints for review."""
-    if old == new:
+    if same_json(old, new):
         return
 
     def record(detail, breaking=True):
@@ -24,7 +29,7 @@ def compare(old, new, path, request, changes):
         return
     for key in sorted(old.keys() | new.keys()):
         before, after = old.get(key), new.get(key)
-        if (key in old and key in new and before == after) or key in ("description", "title", "examples", "$comment"):
+        if (key in old and key in new and same_json(before, after)) or key in ("description", "title", "examples", "$comment"):
             continue
         location = f"{path}/{key}"
         if key in ("properties", "$defs"):
@@ -41,7 +46,7 @@ def compare(old, new, path, request, changes):
             removed = sorted(set(before or []) - set(after or []))
             record(f"required added {added}, removed {removed}", bool(added if request else removed))
         elif key == "enum":
-            narrowed = after is not None and (before is None or any(v not in after for v in before))
+            narrowed = after is not None and (before is None or any(not any(same_json(v, w) for w in after) for v in before))
             record(f"enum {before} -> {after}", narrowed)
         elif key in ("oneOf", "anyOf", "allOf", "prefixItems") and before and after and len(before) == len(after):
             for i, (left, right) in enumerate(zip(before, after)):
@@ -49,7 +54,9 @@ def compare(old, new, path, request, changes):
         elif isinstance(before, dict) and isinstance(after, dict):
             compare(before, after, location, request, changes)
         else:
-            record(f"{key}: {before} -> {after}")
+            left = json.dumps(before) if key in old else "(absent)"
+            right = json.dumps(after) if key in new else "(absent)"
+            record(f"{key}: {left} -> {right}")
 
 
 def read(binary, db, *args):
