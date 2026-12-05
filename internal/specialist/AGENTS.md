@@ -12,5 +12,5 @@
 ## Focused Verification
 ```sh
 go test ./internal/specialist -count=1
-go test ./cmd/planfi -run '^(TestTax|TestRMD|TestRoth|TestMedicare)' -count=1
+go test ./cmd/planfi -run '^(TestTax|Test.*RMD|TestRoth|TestMedicare)' -count=1
 ```

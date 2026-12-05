@@ -2,7 +2,7 @@
 
 ## Schedules, Cash & Completeness
 - Keep missing opening cash explicitly distinct from known `$0.00` across daily calendars, monthly overviews, and linked Budget-to-Invest forecasts.
-- Preserve exact month, billing-cycle, and weekday settlement boundary rules (`exact`, `previous`, `following`) when scheduling recurring bills, income, and card statements.
+- Preserve exact month, billing-cycle, and weekday settlement boundary rules (`previous_weekday`, `next_weekday`, or unadjusted) when scheduling recurring bills, income, and card statements.
 - Enforce optimistic concurrency (`revision_conflict`) on updates; never silently overwrite stale revisions.
 
 ## Reconciliation, Envelopes & Transfers
