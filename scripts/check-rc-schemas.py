@@ -13,7 +13,29 @@ DRAFT = "https://json-schema.org/draft/2020-12/schema"
 
 def same_json(left, right):
     # Python booleans compare equal to integers, including inside containers.
-    return left == right and json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+    if isinstance(left, bool) or isinstance(right, bool):
+        return left is right
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(same_json(left[k], right[k]) for k in left)
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(same_json(a, b) for a, b in zip(left, right))
+    return left == right
+
+
+def added_property_needs_review(published, field, request):
+    fallback = published.get("additionalProperties", True)
+    if request:
+        if field in (True, {}):
+            return False
+        # A pattern may have admitted the key without applying the fallback.
+        if published.get("patternProperties"):
+            return True
+        return fallback is not False and not same_json(fallback, field)
+    # A published consumer applies its unmatched-key constraints to the
+    # candidate's new field. Hold unless it clearly accepts those values.
+    if "additionalProperties" not in published and "unevaluatedProperties" in published:
+        return True
+    return fallback not in (True, {}) and not same_json(fallback, field)
 
 
 def compare(old, new, path, request, changes):
@@ -32,13 +54,14 @@ def compare(old, new, path, request, changes):
         if (key in old and key in new and same_json(before, after)) or key in ("description", "title", "examples", "$comment"):
             continue
         location = f"{path}/{key}"
-        if key in ("properties", "$defs"):
+        if key == "properties":
             left, right = before or {}, after or {}
             for name in sorted(left.keys() | right.keys()):
                 if name not in left or name not in right:
                     removed = name not in right
+                    hold = removed or added_property_needs_review(old, right[name], request)
                     changes.append({"path": f"{location}/{name}", "change": "removed" if removed else "added",
-                                    "review_required": removed})
+                                    "review_required": hold})
                 else:
                     compare(left[name], right[name], f"{location}/{name}", request, changes)
         elif key == "required":
@@ -46,14 +69,16 @@ def compare(old, new, path, request, changes):
             removed = sorted(set(before or []) - set(after or []))
             record(f"required added {added}, removed {removed}", bool(added if request else removed))
         elif key == "enum":
-            narrowed = after is not None and (before is None or any(not any(same_json(v, w) for w in after) for v in before))
-            record(f"enum {before} -> {after}", narrowed)
-        elif key in ("oneOf", "anyOf", "allOf", "prefixItems") and before and after and len(before) == len(after):
-            for i, (left, right) in enumerate(zip(before, after)):
-                compare(left, right, f"{location}/{i}", request, changes)
-        elif isinstance(before, dict) and isinstance(after, dict):
+            narrowed = after is not None and (before is None or any(
+                not any(same_json(value, other) for other in after) for value in before))
+            widened = before is not None and (after is None or any(
+                not any(same_json(value, other) for other in before) for value in after))
+            record(f"enum {before} -> {after}", narrowed or (not request and widened))
+        elif key in ("items", "additionalProperties") and isinstance(before, dict) and isinstance(after, dict):
             compare(before, after, location, request, changes)
         else:
+            # const is literal JSON. Changes to a definition or a branch of
+            # not, oneOf or a conditional require review in its use context.
             left = json.dumps(before) if key in old else "(absent)"
             right = json.dumps(after) if key in new else "(absent)"
             record(f"{key}: {left} -> {right}")
@@ -85,9 +110,25 @@ def check(previous, candidate, db, samples, report):
         Draft202012Validator.check_schema(doc)
         root = DRAFT202012.create_resource(doc)
 
-        def resolve(resource, resolver):
-            if isinstance(resource.contents, dict) and "$ref" in resource.contents:
-                resolver.lookup(resource.contents["$ref"])
+        visited = set()
+
+        def resolve(resource, resolver, *, reference_target=False):
+            # A parsed JSON node has one location in its source document.
+            # References (including cycles) revisit that same node.
+            node = id(resource.contents)
+            if node in visited:
+                return
+            visited.add(node)
+            if reference_target:
+                # A pointer can also land in annotation data outside the
+                # subschemas already checked by the document's metaschema.
+                Draft202012Validator.check_schema(resource.contents)
+            if isinstance(resource.contents, dict):
+                for key in ("$ref", "$dynamicRef"):
+                    if key in resource.contents:
+                        target = resolver.lookup(resource.contents[key])
+                        resolve(DRAFT202012.create_resource(target.contents), target.resolver,
+                                reference_target=True)
             for child in resource.subresources():
                 resolve(child, resolver.in_subresource(child))
 
@@ -114,6 +155,11 @@ def check(previous, candidate, db, samples, report):
         resources = registry.with_resource(uri, DRAFT202012.create_resource(result))
         try:
             validate_document(result, resources)
+            standalone = Draft202012Validator(result, registry=resources)
+            if not samples[name]:
+                raise ValueError("missing live sample")
+            for sample in samples[name]:
+                standalone.validate(sample["result"])
             if name in old:
                 compare(read(previous, db, "schema", "-result", name), result,
                         f"{name}/standaloneResult", False, changes)

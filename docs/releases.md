@@ -31,6 +31,8 @@ python3 scripts/verify-rc-evidence.py --repo "$repo" --pr "$pr"
 
 The verifier exits zero and prints the full SHA and attempt URL when all required jobs, steps and reports are present for the latest dispatch at the current head. Open the Actions summary and download that attempt’s `planning-conformance-N` and `schema-compatibility-N` artifacts. The case report identifies the binary, case IDs, failures, unsupported elections and insufficient inputs. The schema report identifies the candidate and previous published release commits, validator versions, catalog size and differences requiring review. The baseline includes published prereleases. A missing baseline holds the gate.
 
+Read request differences from the perspective of an existing caller and result differences from the perspective of an existing consumer. For example, adding an optional request field to a closed object allows a new input. Adding `archived` to a result object that was closed in the published schema can cause an existing client to reject the response. The latter requires compatibility review even when the candidate validates its own live result. Check the schema path and the published contract before changing the candidate.
+
 Inspect the commit’s check runs and the PR’s configured required checks as well. A permission error reading branch rules leaves their configuration unverified.
 
 ```sh

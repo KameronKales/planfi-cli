@@ -205,5 +205,103 @@ class EvidenceTests(unittest.TestCase):
             run({"$ref": "urn:planfi:schema:missing"})
 
 
+class SchemaGateTests(unittest.TestCase):
+    def check(self, old_request, new_request, old_result=None, new_result=None,
+              *, sample_result=None, standalone=None, added=False):
+        module = runpy.run_path(str(VERIFY.with_name("check-rc-schemas.py")))
+        draft = {"$schema": module["DRAFT"]}
+        operation = "fixture"
+
+        def read(binary, db, *args):
+            if args == ("catalog",):
+                names = ["existing"] if added else []
+                if not added or binary == "candidate":
+                    names.append(operation)
+                return [{"name": name} for name in names]
+            if args == ("schema", "plan"):
+                return draft
+            if args[-1] == "existing":
+                if "-result" in args:
+                    return {**draft, "$id": "urn:planfi:schema:existing:result"}
+                return {"requestSchema": draft, "resultSchema": draft, "exampleRequest": {}}
+            candidate = binary == "candidate"
+            result = (new_result if candidate else old_result) or {}
+            if "-result" in args:
+                return {**draft, "$id": f"urn:planfi:schema:{operation}:result",
+                        **(standalone if candidate and standalone is not None else result)}
+            return {"requestSchema": {**draft, **(new_request if candidate else old_request)},
+                    "resultSchema": {**draft, **result}, "exampleRequest": {}}
+
+        report = {"changes": []}
+        samples = {operation: [{"request": {}, "result": sample_result}]}
+        if added:
+            samples["existing"] = [{"request": {}, "result": None}]
+        with patch.dict(module["check"].__globals__, read=read):
+            module["check"]("baseline", "candidate", None, samples, report)
+        return {row["path"] for row in report["changes"] if row["review_required"]}
+
+    def test_new_optional_request_property(self):
+        closed = {"type": "object", "additionalProperties": False}
+        typed = {"type": "object", "additionalProperties": {"type": "integer"}}
+        prop = {"limit": {"type": "string"}}
+        self.assertFalse(self.check(closed, dict(closed, properties=prop)))
+        self.assertTrue(self.check(typed, dict(typed, properties=prop)))
+
+    def test_archived_account_results(self):
+        account = {"type": "object", "additionalProperties": False,
+                   "properties": {"id": {"type": "string"}}}
+        archived = copy.deepcopy(account)
+        archived["properties"]["archived"] = {"type": "boolean"}
+        saved = {"account": {"id": "finch-former", "archived": True}}
+        for listing in (False, True):
+            def schema(item):
+                record = {"properties": {"account": item}}
+                if listing:
+                    return {"properties": {"accounts": {"type": "array", "items": record}}}
+                return record
+            with self.subTest(listing=listing):
+                holds = self.check({}, {}, schema(account), schema(archived),
+                                   sample_result={"accounts": [saved]} if listing else saved)
+                self.assertEqual(len(holds), 3)
+                self.assertTrue(all(path.endswith("/properties/archived") for path in holds))
+
+    def test_enum_direction(self):
+        def optional(*values):
+            return {"properties": {"kind": {"enum": list(values)}}}
+        old, new = optional("income", "expense"), optional("income", "expense", "transfer")
+        self.assertFalse(self.check(old, new))
+        self.assertTrue(self.check(new, old))
+        self.assertTrue(self.check({}, {}, old, new, sample_result={"kind": "transfer"}))
+
+    def test_constraints_omitted_from_sample(self):
+        for old, new in (
+            ({"const": {"title": "before"}}, {"const": {"title": "after"}}),
+            ({"not": {"enum": ["expense"]}}, {"not": {"enum": ["expense", "income"]}}),
+            ({"oneOf": [{"enum": ["checking"]}, {"enum": ["savings"]}]},
+             {"oneOf": [{"enum": ["checking"]}, {"enum": ["savings", "checking"]}]}),
+        ):
+            with self.subTest(old=old):
+                self.assertTrue(self.check({"properties": {"optional": old}},
+                                           {"properties": {"optional": new}}))
+
+    def test_reference_targets_omitted_from_sample(self):
+        for ref, extra in (
+            ({"$dynamicRef": "#missing"}, {}),
+            ({"$ref": "#/title"}, {"title": "Example"}),
+            ({"$ref": "#/extension"}, {"extension": {"$ref": "#missing"}}),
+        ):
+            with self.subTest(ref=ref), self.assertRaises(ValueError):
+                self.check({}, {**extra, "properties": {"optional": ref}})
+
+    def test_recursive_schema(self):
+        recursive = {"properties": {"next": {"$ref": "#"}}}
+        self.assertFalse(self.check(recursive, recursive))
+
+    def test_live_result_against_new_standalone_document(self):
+        with self.assertRaisesRegex(ValueError, "integer"):
+            self.check({}, {}, new_result={"type": "string"}, standalone={"type": "integer"},
+                       sample_result="live", added=True)
+
+
 if __name__ == "__main__":
     unittest.main()
