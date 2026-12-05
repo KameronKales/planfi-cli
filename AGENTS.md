@@ -10,6 +10,15 @@ Every PR must pass an independent [PR review](.agents/skills/planfi-pr-reviewer/
 
 Start with the [application integration walkthrough](docs/integration.md#check-the-installed-cli). Query the installed binary with `planfi --json ops catalog`, then inspect the selected operation’s request and result schemas. Use the public `planning` package for Go. For a household read, check the result’s documented completeness field before showing a total.
 
+## System Boundaries
+
+| Public surface | Role & integration boundary |
+| --- | --- |
+| `KameronKales/planfi-cli` (this repo) | Go planning engine, CLI binary, typed `ops` JSON Schemas, generated SDKs, and offline docs. |
+| `holdequity/planfi-app` | Companion website, interactive calculators, and reader-facing walkthroughs (open a linked PR when public CLI behavior changes). |
+| `KameronKales/homebrew-tap` | Automated Homebrew formula updated by `release.yml` from published `SHA256SUMS`. |
+| Downstream consumers | Apps, MCP servers, and self-hosted deployments integrate via `planfi --json ops catalog`, `ops schema`, or the public `planning` Go package; never assume private deployment topology or real household files exist in this repo. |
+
 ## Project overview
 
 PlanFi is a local-first Go financial planning engine. One binary runs Invest, Budget and dated household reviews. Use synthetic households in tests, docs and examples. Use a database inside `t.TempDir()` or an explicit temporary `--db FILE` for manual runs. The default path can contain a real household.

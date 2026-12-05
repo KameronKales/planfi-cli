@@ -49,6 +49,7 @@ backtest.go
 backtest_test.go
 calculator.go
 calculator_decision_test.go
+cli/AGENTS.md
 cli/advanced_test.go
 cli/debt_service_test.go
 cli/developer_test.go
@@ -306,6 +307,7 @@ internal/cli/suggest.go
 internal/cli/suggest_test.go
 internal/contractjson/field.go
 internal/contractjson/object.go
+internal/invest/AGENTS.md
 internal/invest/accounts.go
 internal/invest/arguments.json
 internal/invest/budget_cash.go
@@ -391,6 +393,7 @@ internal/specialist/tax_lot_sale.go
 internal/specialist/tax_rules.go
 internal/specialist/tax_rules_test.go
 internal/specialist/value.go
+internal/storage/AGENTS.md
 internal/storage/001.sql
 internal/storage/002.sql
 internal/storage/003.sql
@@ -426,6 +429,7 @@ internal/validation/withdrawal_order.go
 internal/validation/medicare.go
 market.go
 mortgage.go
+planning/AGENTS.md
 planning/marketplace.go
 planning/retirement_earnings.go
 planning/backtest_and_calculators.go
