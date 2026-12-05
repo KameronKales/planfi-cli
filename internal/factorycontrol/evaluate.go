@@ -259,7 +259,7 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 	return dec, nil
 }
 
-// FormatPrometheus renders the 6 factory health metrics in valid Prometheus
+// FormatPrometheus renders the factory health metrics in valid Prometheus
 // text exposition format without exposing secrets or household data.
 func FormatPrometheus(m Metrics) string {
 	var b strings.Builder
@@ -278,6 +278,10 @@ func FormatPrometheus(m Metrics) string {
 	b.WriteString("# HELP planfi_factory_retries_to_merge_avg Average CI/review retry cycles before merge over recent PRs.\n")
 	b.WriteString("# TYPE planfi_factory_retries_to_merge_avg gauge\n")
 	fmt.Fprintf(&b, "planfi_factory_retries_to_merge_avg %.4f\n", m.RetriesToMergeAvg)
+
+	b.WriteString("# HELP planfi_factory_retry_repeat_failure_total Total consecutive-attempt repeat failure classes detected across factory tickets.\n")
+	b.WriteString("# TYPE planfi_factory_retry_repeat_failure_total counter\n")
+	fmt.Fprintf(&b, "planfi_factory_retry_repeat_failure_total %d\n", m.RetryRepeatFailureTotal)
 
 	b.WriteString("# HELP planfi_factory_work_mix_ratio Rolling work-mix ratio by bucket.\n")
 	b.WriteString("# TYPE planfi_factory_work_mix_ratio gauge\n")
@@ -747,12 +751,13 @@ func computeMetrics(snap Snapshot, cfg Config, cbOpen bool, mainGreen bool, work
 	}
 
 	return Metrics{
-		CircuitBreakerOpen: cbVal,
-		MainGreen:          mgVal,
-		FirstPassCIRatio:   firstPassRatio,
-		RetriesToMergeAvg:  retriesAvg,
-		WorkMixRatio:       mixRatio,
-		OpenIssues:         openCounts,
+		CircuitBreakerOpen:      cbVal,
+		MainGreen:               mgVal,
+		FirstPassCIRatio:        firstPassRatio,
+		RetriesToMergeAvg:       retriesAvg,
+		RetryRepeatFailureTotal: CountRetryRepeatFailures(snap),
+		WorkMixRatio:            mixRatio,
+		OpenIssues:              openCounts,
 	}
 }
 

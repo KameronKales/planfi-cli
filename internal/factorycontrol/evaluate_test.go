@@ -387,6 +387,10 @@ func TestGitHubClientFetchSnapshotHappyPath(t *testing.T) {
 			_, _ = w.Write([]byte(`[{"number":412,"title":"Implement control plane","body":"Closes #405","state":"open","head":{"ref":"feat/405-control","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"base":{"ref":"main"},"created_at":"2026-12-05T09:10:00Z"}]`))
 		case strings.HasSuffix(r.URL.Path, "/pulls/412/files"):
 			_, _ = w.Write([]byte(`[{"filename":"cmd/factory-control/main.go"}]`))
+		case strings.HasSuffix(r.URL.Path, "/check-runs"):
+			_, _ = w.Write([]byte(`{"check_runs":[{"name":"Contributor checks/check","conclusion":"failure","head_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","output":{"title":"Test failed","summary":"FAIL: TestFoo"}}]}`))
+		case strings.HasSuffix(r.URL.Path, "/pulls/412/reviews"):
+			_, _ = w.Write([]byte(`[{"id":1,"state":"CHANGES_REQUESTED","commit_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","body":"- fix it","submitted_at":"2026-12-05T09:15:00Z","user":{"login":"reviewer"}}]`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}

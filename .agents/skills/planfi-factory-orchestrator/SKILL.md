@@ -25,8 +25,11 @@ Use the deterministic Go control plane (`cmd/factory-control`, backed by `intern
 ```sh
 go run ./cmd/factory-control plan --repo KameronKales/planfi-cli
 go run ./cmd/factory-control status --repo KameronKales/planfi-cli --prometheus
+go run ./cmd/factory-control brief --repo KameronKales/planfi-cli --issue <N> --format markdown
 go run ./cmd/factory-control drill
 ```
+
+For retry dispatches after CI failure or `REQUEST_CHANGES`, attach the control plane's bounded `brief` Markdown block (`## Prior Attempts & Blocking Findings`) instead of dumping raw CI logs or full comment threads into the builder prompt.
 
 The scheduled and event-driven workflow `.github/workflows/factory-control.yml` evaluates the control plane in dry-run mode, uploads the JSON decision and Prometheus metrics artifacts, and opens or updates an `incident` issue if `main` turns red. It never auto-merges PRs or bypasses `needs-human` boundaries.
 

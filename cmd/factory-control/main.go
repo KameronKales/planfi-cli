@@ -25,7 +25,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	subcmd := args[0]
 	switch subcmd {
-	case "status", "plan", "drill":
+	case "status", "plan", "drill", "brief":
 	default:
 		fmt.Fprintf(stderr, "factory-control: unknown command %q\n", subcmd)
 		printUsage(stderr)
@@ -41,6 +41,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	maxAttempts := fs.Int("max-attempts", 3, "Maximum autonomous attempts per ticket before escalating")
 	outputPath := fs.String("output", "", "Optional file path to write the rendered output")
 	failOnOpen := fs.Bool("fail-on-open", false, "Exit with status 2 when the circuit breaker is open")
+	issueNum := fs.Int("issue", 0, "Target issue number for the brief subcommand")
+	format := fs.String("format", "json", "Output format for brief: json or markdown")
+	maxBytes := fs.Int("max-bytes", factorycontrol.DefaultMaxBriefBytes, "Maximum byte budget for failure-attempt brief")
 
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
@@ -57,6 +60,43 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "factory-control: %v\n", err)
 			return 1
 		}
+	}
+
+	if subcmd == "brief" {
+		if *issueNum <= 0 {
+			fmt.Fprintln(stderr, "factory-control: --issue N is required for brief")
+			return 2
+		}
+		brief := factorycontrol.BuildFailureBrief(snap, *issueNum, factorycontrol.BriefOptions{
+			MaxAttempts: *maxAttempts,
+			MaxBytes:    *maxBytes,
+		})
+		var rendered string
+		switch strings.ToLower(strings.TrimSpace(*format)) {
+		case "markdown", "md":
+			rendered = brief.Markdown
+		case "json", "":
+			raw, err := json.MarshalIndent(brief, "", "  ")
+			if err != nil {
+				fmt.Fprintf(stderr, "factory-control: marshal brief: %v\n", err)
+				return 1
+			}
+			rendered = string(raw) + "\n"
+		default:
+			fmt.Fprintf(stderr, "factory-control: unsupported --format %q (use json or markdown)\n", *format)
+			return 2
+		}
+		if *outputPath != "" {
+			if err := os.WriteFile(*outputPath, []byte(rendered), 0o600); err != nil {
+				fmt.Fprintf(stderr, "factory-control: write output: %v\n", err)
+				return 1
+			}
+		}
+		if _, err := io.WriteString(stdout, rendered); err != nil {
+			fmt.Fprintf(stderr, "factory-control: write stdout: %v\n", err)
+			return 1
+		}
+		return 0
 	}
 
 	cfg := factorycontrol.DefaultConfig()
@@ -161,7 +201,7 @@ func builtInCircuitBreakerDrill() factorycontrol.Snapshot {
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill> [flags]
+	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief> [flags]
 
 Deterministic control plane for the PlanFi autonomous software factory.
 
@@ -169,6 +209,7 @@ Commands:
   status   Evaluate current circuit-breaker, work-mix, WIP and telemetry state
   plan     Select the next eligible factory action (incident_triage, resume_pr, dispatch_issue)
   drill    Run the offline circuit-breaker drill proving red main blocks feature dispatch
+  brief    Generate a bounded failure-attempt handoff summary for a retry dispatch
 
 Flags:
   --fixture FILE     Evaluate an offline JSON snapshot fixture (no network)
@@ -177,5 +218,8 @@ Flags:
   --prometheus       Output Prometheus text exposition format instead of JSON
   --max-attempts N   Maximum autonomous attempts before escalating (default 3)
   --output FILE      Write rendered output to FILE in addition to stdout
-  --fail-on-open     Exit 2 when the circuit breaker is open`)
+  --fail-on-open     Exit 2 when the circuit breaker is open
+  --issue N          Target issue number for brief
+  --format FMT       Output format for brief: json or markdown (default json)
+  --max-bytes N      Maximum byte budget for brief Markdown (default 4096)`)
 }
