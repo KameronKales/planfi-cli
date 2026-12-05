@@ -84,6 +84,22 @@ def compare(old, new, path, request, changes):
             record(f"{key}: {left} -> {right}")
 
 
+def changed_reference_targets(old, new, path, targets):
+    """Find changed schemas reused elsewhere, including pointers into annotation data."""
+    if same_json(old, new):
+        return
+    if id(new) in targets:
+        yield path
+    if isinstance(new, dict):
+        for key, value in new.items():
+            previous = old.get(key) if isinstance(old, dict) else None
+            yield from changed_reference_targets(previous, value, f"{path}/{key}", targets)
+    elif isinstance(new, list):
+        for index, value in enumerate(new):
+            previous = old[index] if isinstance(old, list) and index < len(old) else None
+            yield from changed_reference_targets(previous, value, f"{path}/{index}", targets)
+
+
 def read(binary, db, *args):
     raw = subprocess.check_output([binary, "--db", db, "--json", "ops", *args])
     reply = json.loads(raw)
@@ -103,6 +119,15 @@ def check(previous, candidate, db, samples, report):
     from jsonschema import Draft202012Validator
     from referencing import Registry
     from referencing.jsonschema import DRAFT202012
+
+    # Shared resources (the plan and standalone results) can be referenced by
+    # other documents. Keep resolved nodes alive and compare after all lookups.
+    reference_targets = {}
+    comparisons = []
+
+    def queue_comparison(old, new, path, request):
+        if not same_json(old, new):
+            comparisons.append((old, new, path, request))
 
     def validate_document(doc, registry):
         if doc.get("$schema") != DRAFT:
@@ -127,6 +152,7 @@ def check(previous, candidate, db, samples, report):
                 for key in ("$ref", "$dynamicRef"):
                     if key in resource.contents:
                         target = resolver.lookup(resource.contents[key])
+                        reference_targets[id(target.contents)] = target.contents
                         resolve(DRAFT202012.create_resource(target.contents), target.resolver,
                                 reference_target=True)
             for child in resource.subresources():
@@ -143,7 +169,7 @@ def check(previous, candidate, db, samples, report):
     plan_uri = "urn:planfi:schema:plan"
     registry = Registry().with_resource(plan_uri, DRAFT202012.create_resource(plan))
     validate_document(plan, registry)
-    compare(read(previous, db, "schema", "plan"), plan, "plan", True, changes)
+    queue_comparison(read(previous, db, "schema", "plan"), plan, "plan", True)
     if new != samples.keys():
         raise ValueError(f"live sample catalog mismatch: {sorted(new ^ samples.keys())}")
     for name in sorted(new):
@@ -161,8 +187,8 @@ def check(previous, candidate, db, samples, report):
             for sample in samples[name]:
                 standalone.validate(sample["result"])
             if name in old:
-                compare(read(previous, db, "schema", "-result", name), result,
-                        f"{name}/standaloneResult", False, changes)
+                queue_comparison(read(previous, db, "schema", "-result", name), result,
+                                 f"{name}/standaloneResult", False)
             for mode in ([], ["-compact"]):
                 spec = read(candidate, db, "schema", *mode, "-example", name)
                 for key in ("requestSchema", "resultSchema"):
@@ -177,9 +203,24 @@ def check(previous, candidate, db, samples, report):
                     mode_name = "compact" if mode else "full"
                     baseline = read(previous, db, "schema", *mode, name)
                     for key in ("requestSchema", "resultSchema"):
-                        compare(baseline[key], spec[key], f"{name}/{mode_name}/{key}", key == "requestSchema", changes)
+                        queue_comparison(baseline[key], spec[key], f"{name}/{mode_name}/{key}", key == "requestSchema")
         except Exception as exc:
             raise ValueError(f"{name}: {exc}") from exc
+
+    for old_doc, new_doc, path, request in comparisons:
+        differences = []
+        compare(old_doc, new_doc, path, request, differences)
+        for target in changed_reference_targets(old_doc, new_doc, path, reference_targets):
+            # A positive change at its definition may narrow a request under
+            # not or oneOf. A pointer may even target otherwise ignored data.
+            related = [item for item in differences
+                       if item["path"] == target or item["path"].startswith(target + "/")]
+            if related:
+                for item in related:
+                    item["review_required"] = True
+            else:
+                differences.append({"path": target, "change": "referenced schema changed", "review_required": True})
+        changes.extend(differences)
 
 
 def main():

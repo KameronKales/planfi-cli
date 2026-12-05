@@ -207,7 +207,7 @@ class EvidenceTests(unittest.TestCase):
 
 class SchemaGateTests(unittest.TestCase):
     def check(self, old_request, new_request, old_result=None, new_result=None,
-              *, sample_result=None, standalone=None, added=False):
+              *, sample_result=None, standalone=None, added=False, old_plan=None, new_plan=None):
         module = runpy.run_path(str(VERIFY.with_name("check-rc-schemas.py")))
         draft = {"$schema": module["DRAFT"]}
         operation = "fixture"
@@ -219,7 +219,7 @@ class SchemaGateTests(unittest.TestCase):
                     names.append(operation)
                 return [{"name": name} for name in names]
             if args == ("schema", "plan"):
-                return draft
+                return {**draft, **((new_plan if binary == "candidate" else old_plan) or {})}
             if args[-1] == "existing":
                 if "-result" in args:
                     return {**draft, "$id": "urn:planfi:schema:existing:result"}
@@ -272,6 +272,42 @@ class SchemaGateTests(unittest.TestCase):
         self.assertFalse(self.check(old, new))
         self.assertTrue(self.check(new, old))
         self.assertTrue(self.check({}, {}, old, new, sample_result={"kind": "transfer"}))
+
+    def test_request_enum_referenced_under_not(self):
+        from jsonschema import Draft202012Validator
+
+        for ref in ({"$ref": "#/properties/kind"}, {"$dynamicRef": "#kind"}):
+            with self.subTest(ref=ref):
+                old = {"type": "object", "properties": {
+                    "kind": {"$dynamicAnchor": "kind", "enum": ["income"]},
+                    "excludedKind": {"not": ref},
+                }}
+                new = copy.deepcopy(old)
+                new["properties"]["kind"]["enum"].append("expense")
+                instance = {"excludedKind": "expense"}
+                self.assertTrue(Draft202012Validator(old).is_valid(instance))
+                self.assertFalse(Draft202012Validator(new).is_valid(instance))
+                self.assertEqual(self.check(old, new), {
+                    f"fixture/{mode}/requestSchema/properties/kind" for mode in ("full", "compact")
+                })
+
+    def test_shared_plan_referenced_under_not(self):
+        request = {"properties": {"excludedKind": {"not": {
+            "$ref": "urn:planfi:schema:plan#/properties/kind"
+        }}}}
+        old = {"properties": {"kind": {"enum": ["income"]}}}
+        new = {"properties": {"kind": {"enum": ["income", "expense"]}}}
+        self.assertEqual(self.check(request, request, old_plan=old, new_plan=new),
+                         {"plan/properties/kind"})
+
+    def test_schema_referenced_inside_annotation(self):
+        old = {"examples": [{"enum": ["income", "expense"]}],
+               "properties": {"kind": {"$ref": "#/examples/0"}}}
+        new = dict(old, examples=[{"enum": ["income"]}])
+        self.assertEqual(self.check(old, new), {
+            f"fixture/{mode}/requestSchema/examples/0" for mode in ("full", "compact")
+        })
+        self.assertFalse(self.check({"examples": old["examples"]}, {"examples": new["examples"]}))
 
     def test_constraints_omitted_from_sample(self):
         for old, new in (
