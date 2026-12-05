@@ -14,7 +14,7 @@ Feature-shipping factories grow surface area monotonically. Run this audit perio
 | `ops` catalog cohesion | `planfi --json ops catalog`, `cli/ops_schema.go`, `cli/ops.go` | Unsorted or ungrouped operations, inconsistent verb/noun naming, mismatched payload keys across sibling operations (e.g., `items` vs `quotes`), or inconsistent revision types (`string` vs `int64`) without justification. |
 | Go `planning` package surface | `go doc ./planning`, `go doc ./planning.Household`, `planning/doc.go` | Flat god-structs accumulating dozens of unrelated methods, generated schema types burying core entry points, or duplicate money/observation types. |
 | Package boundaries & file size | `wc -l planning/*.go cli/*.go docs/*.md`, `go list ./...` | Oversized files mixing unrelated domains, calculation logic leaking into `cli/`, or unshared helpers duplicated across `internal/*`. |
-| Documentation & verification sprawl | `docs/operations.md`, `docs/README.md`, `scripts/verification/` | Monolithic 700+ line reference guides, duplicated verification boilerplate across dozens of scripts, or stale counts/links. |
+| Documentation & verification sprawl | `docs/operations.md`, `docs/README.md`, `docs/factory-learnings.md`, `scripts/verification/` | Monolithic 700+ line reference guides, duplicated verification boilerplate across dozens of scripts, stale counts/links, or promoted/stale entries lingering in `docs/factory-learnings.md` instead of being pruned. |
 | Pre-v1 stability readiness | `CHANGELOG.md`, `docs/upgrading.md`, `docs/releases.md` | Remaining RC-era rough edges that would become expensive breaking changes after `v1.0.0`. |
 
 ## Audit rules

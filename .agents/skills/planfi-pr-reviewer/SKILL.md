@@ -27,4 +27,4 @@ Return a structured review with:
 3. **Non-blocking suggestions:** Optional follow-ups (never block merge on style nits).
 4. **Verification gaps:** Any required check or platform matrix item not yet evidenced on the current head commit.
 
-If requesting changes, keep every finding reproducible and actionable so the implementing agent can fix and re-verify in one pass.
+If requesting changes, keep every finding reproducible and actionable so the implementing agent can fix and re-verify in one pass. When a blocking finding recurs across PRs, propose a 1-line entry for `docs/factory-learnings.md` or promote it into the automated PR reviewer gate so future sessions catch it deterministically.
