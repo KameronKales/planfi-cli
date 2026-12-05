@@ -1,0 +1,87 @@
+name: PR reviewer gate
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Run PR policy gate negative-control suite
+        run: python3 scripts/test-pr-review-gate.py
+      - name: Collect PR metadata and reviews
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.txt"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews?per_page=100" \
+            --jq '[.[][] | {author: .user.login, state: .state, commit_id: .commit_id, body: (.body // "")}]' \
+            > "$RUNNER_TEMP/pr-reviews.json"
+      - name: Run deterministic PR policy verifier
+        id: gate
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          COMMITS_COUNT: ${{ github.event.pull_request.commits }}
+        run: |
+          first_flag=""
+          if [[ "$COMMITS_COUNT" == "1" ]]; then
+            first_flag="--is-first-commit"
+          fi
+          python3 scripts/check-pr-review-gate.py \
+            --base-sha "$BASE_SHA" \
+            --head-sha "$HEAD_SHA" \
+            --pr "$PR_NUMBER" \
+            --pr-author "$PR_AUTHOR" \
+            --head-ref "$HEAD_REF" \
+            --pr-body-file "$RUNNER_TEMP/pr-body.txt" \
+            --reviews-json "$RUNNER_TEMP/pr-reviews.json" \
+            --result-out "$RUNNER_TEMP/pr-review-gate-result.json" \
+            --comment-out "$RUNNER_TEMP/pr-review-gate-comment.md" \
+            $first_flag
+      - name: Upload PR review gate instrumentation artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pr-review-gate-result
+          path: ${{ runner.temp }}/pr-review-gate-result.json
+          if-no-files-found: error
+      - name: Post or update sticky PR gate comment
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [[ ! -f "$RUNNER_TEMP/pr-review-gate-comment.md" ]]; then
+            exit 0
+          fi
+          marker="<!-- planfi-pr-review-gate -->"
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
+            --jq ".[] | select(.body | contains(\"$marker\")) | .id" | head -n 1 || true)
+          if [[ -n "$existing" ]]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" \
+              -F body=@"$RUNNER_TEMP/pr-review-gate-comment.md" >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+              -F body=@"$RUNNER_TEMP/pr-review-gate-comment.md" >/dev/null
+          fi

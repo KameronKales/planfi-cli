@@ -1,0 +1,391 @@
+"""Deterministic PR policy verifier and independent reviewer verdict gate."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+
+ISSUE_LINK_RE = re.compile(r"(?i)(?:\b(?:closes|fixes|resolves)\s+#[1-9][0-9]*\b|#[1-9][0-9]*\b)")
+EVIDENCE_RE = re.compile(r"(?i)(?:verification|conformance|go test|test evidence)")
+FLOAT64_FIELD_RE = re.compile(r"^\s*[A-Z][A-Za-z0-9_]*\s+(?:\[\]|\*)?float64\b")
+OP_CASE_RE = re.compile(r'^\s*case\s+"([a-z0-9-]+)"\s*:')
+SECRET_PATTERNS = [
+    re.compile(r"\b(?:ghp_[A-Za-z0-9_]{8,}|gho_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16})\b"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"(?:/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|C:\\Users\\[A-Za-z0-9._-]+\\)"),
+]
+VERDICT_RE = re.compile(r"(?i)\bVerdict\s*[:—-]\s*`?(APPROVE|REQUEST_CHANGES)`?")
+SHA_RE = re.compile(r"\b([0-9a-f]{7,40})\b")
+
+
+def parse_unified_diff(diff_text):
+    """Return {file_path: [(line_no, added_line_text), ...]} and set of new files."""
+    added_by_file = {}
+    new_files = set()
+    current_file = None
+    line_no = 0
+    for raw in diff_text.splitlines():
+        if raw.startswith("+++ b/"):
+            current_file = raw[6:].strip()
+            added_by_file.setdefault(current_file, [])
+            continue
+        if raw.startswith("new file mode "):
+            if current_file:
+                new_files.add(current_file)
+            continue
+        if raw.startswith("--- /dev/null"):
+            # Marks the next +++ b/<path> as a new file.
+            new_files.add("__NEXT__")
+            continue
+        if raw.startswith("@@ "):
+            m = re.search(r"\+(\d+)", raw)
+            line_no = int(m.group(1)) if m else 1
+            continue
+        if current_file is None:
+            continue
+        if "__NEXT__" in new_files:
+            new_files.discard("__NEXT__")
+            new_files.add(current_file)
+        if raw.startswith("+") and not raw.startswith("+++"):
+            added_by_file[current_file].append((line_no, raw[1:]))
+            line_no += 1
+        elif not raw.startswith("-"):
+            line_no += 1
+    new_files.discard("__NEXT__")
+    return added_by_file, new_files
+
+
+def check_verdicts(reviews, pr_author, head_sha, require_verdict=False):
+    """Validate structured planfi-pr-reviewer verdicts against author and head SHA."""
+    findings = []
+    if not reviews:
+        if require_verdict:
+            findings.append({
+                "file": ".github/workflows/pr-reviewer-gate.yml",
+                "line": 1,
+                "category": "missing_verdict",
+                "failure_mode": "No independent planfi-pr-reviewer verdict found for current head commit",
+                "minimal_fix": f"Run planfi-pr-reviewer on {head_sha[:12]} and post a non-author 'Verdict: APPROVE' comment bound to the SHA.",
+            })
+        return findings
+
+    valid_approval = False
+    latest_blocking = []
+
+    for rev in reviews:
+        author = (rev.get("author") or "").strip().lower()
+        body = rev.get("body") or ""
+        state = (rev.get("state") or "").upper()
+        commit_id = (rev.get("commit_id") or "").strip().lower()
+
+        verdict = None
+        if state in ("APPROVED", "APPROVE"):
+            verdict = "APPROVE"
+        elif state in ("CHANGES_REQUESTED", "REQUEST_CHANGES"):
+            verdict = "REQUEST_CHANGES"
+        else:
+            m = VERDICT_RE.search(body)
+            if m:
+                verdict = m.group(1).upper()
+        if not verdict:
+            continue
+
+        sha_matches = False
+        target = (head_sha or "").strip().lower()
+        if target:
+            if commit_id and (target.startswith(commit_id) or commit_id.startswith(target)):
+                sha_matches = True
+            else:
+                for token in SHA_RE.findall(body.lower()):
+                    if target.startswith(token) or token.startswith(target):
+                        sha_matches = True
+                        break
+        else:
+            sha_matches = True
+
+        if verdict == "REQUEST_CHANGES":
+            if sha_matches:
+                valid_approval = False
+                latest_blocking.append({
+                    "file": "PR",
+                    "line": 1,
+                    "category": "request_changes_verdict",
+                    "failure_mode": f"Reviewer {author or 'unknown'} returned REQUEST_CHANGES on current head {head_sha[:12]}",
+                    "minimal_fix": "Address all blocking review findings, push a new commit, and obtain a fresh APPROVE verdict.",
+                })
+            continue
+
+        # Verdict is APPROVE: check non-author and head SHA binding.
+        if pr_author and author == pr_author.strip().lower():
+            latest_blocking.append({
+                "file": "PR",
+                "line": 1,
+                "category": "self_approval",
+                "failure_mode": f"PR author {pr_author} cannot self-approve their own PR",
+                "minimal_fix": "Obtain an independent APPROVE verdict from a non-author reviewer.",
+            })
+            continue
+
+        if not sha_matches:
+            latest_blocking.append({
+                "file": "PR",
+                "line": 1,
+                "category": "stale_verdict",
+                "failure_mode": f"Reviewer APPROVE verdict does not match current head SHA {head_sha[:12]}",
+                "minimal_fix": f"Re-run planfi-pr-reviewer on head commit {head_sha[:12]} and record a fresh APPROVE verdict.",
+            })
+            continue
+
+        valid_approval = True
+        latest_blocking = []
+
+    if valid_approval:
+        return []
+    if latest_blocking:
+        return latest_blocking
+    if require_verdict:
+        return [{
+            "file": "PR",
+            "line": 1,
+            "category": "missing_verdict",
+            "failure_mode": "No valid independent APPROVE verdict bound to current head SHA",
+            "minimal_fix": f"Record a non-author 'Verdict: APPROVE' referencing {head_sha[:12]}.",
+        }]
+    return []
+
+
+def evaluate_pr(
+    *,
+    pr_number,
+    head_sha,
+    pr_author="",
+    pr_body="",
+    head_ref="",
+    diff_text="",
+    release_files=None,
+    ops_schema_text=None,
+    ops_schema_test_text=None,
+    reviews=None,
+    require_independent_verdict=False,
+    is_first_commit=True,
+    check_sources_error=None,
+    calc_note_error=None,
+):
+    findings = []
+    added_by_file, new_files = parse_unified_diff(diff_text)
+    is_release_pr = head_ref == "changeset-release/main"
+
+    # 1. Scope & ticket link.
+    if not is_release_pr:
+        if not ISSUE_LINK_RE.search(pr_body or ""):
+            findings.append({
+                "file": "PR_BODY",
+                "line": 1,
+                "category": "missing_ticket_link",
+                "failure_mode": "PR description does not reference a linked or closing GitHub issue (#N)",
+                "minimal_fix": "Add 'Closes #<issue>' (or reference the tracked issue) in the PR body.",
+            })
+        if not EVIDENCE_RE.search(pr_body or ""):
+            findings.append({
+                "file": "PR_BODY",
+                "line": 1,
+                "category": "missing_evidence",
+                "failure_mode": "PR description is missing test/conformance verification evidence",
+                "minimal_fix": "Include a Verification section summarizing go test, go vet, and conformance results.",
+            })
+
+    # 2. Typed API & money contract lint (float64 in public planning/ or cli/ops_*.go).
+    for path, lines in added_by_file.items():
+        if path.endswith("_test.go") or path.endswith("model_gen.go"):
+            continue
+        is_public_wire = (
+            (path.startswith("planning/") and path.endswith(".go"))
+            or (path.startswith("cli/ops_") and path.endswith(".go") and path != "cli/ops_schema.go")
+        )
+        if not is_public_wire:
+            continue
+        for ln, text in lines:
+            if "allow-float64:" in text:
+                continue
+            if FLOAT64_FIELD_RE.match(text):
+                findings.append({
+                    "file": path,
+                    "line": ln,
+                    "category": "float64_contract",
+                    "failure_mode": f"Raw float64 field added to public wire contract: {text.strip()}",
+                    "minimal_fix": "Use planning.USD, planning.Balance, or planning.CurrencyAmount (or add '// allow-float64: <reason>' if genuinely non-monetary).",
+                })
+
+    # 3. Unregistered cli/ops.go operation check.
+    if "cli/ops.go" in added_by_file:
+        schema_txt = ops_schema_text if ops_schema_text is not None else (ROOT / "cli/ops_schema.go").read_text()
+        test_txt = ops_schema_test_text if ops_schema_test_text is not None else (ROOT / "cli/ops_schema_test.go").read_text()
+        for ln, text in added_by_file["cli/ops.go"]:
+            m = OP_CASE_RE.match(text)
+            if not m:
+                continue
+            op_name = m.group(1)
+            if f'"{op_name}"' not in schema_txt:
+                findings.append({
+                    "file": "cli/ops.go",
+                    "line": ln,
+                    "category": "unregistered_op",
+                    "failure_mode": f"Operation {op_name!r} added in cli/ops.go is not registered in cli/ops_schema.go",
+                    "minimal_fix": f"Register {op_name!r} in cli/ops_schema.go and add a contract fixture in cli/ops_schema_test.go.",
+                })
+            elif f'"{op_name}"' not in test_txt:
+                findings.append({
+                    "file": "cli/ops_schema_test.go",
+                    "line": 1,
+                    "category": "unregistered_op",
+                    "failure_mode": f"Operation {op_name!r} is missing contract coverage in cli/ops_schema_test.go",
+                    "minimal_fix": f"Add a public request/result fixture for {op_name!r} in TestOperationContracts.",
+                })
+
+    # 4. Packaging: release-files.txt coverage.
+    if check_sources_error:
+        findings.append({
+            "file": "release-files.txt",
+            "line": 1,
+            "category": "missing_release_files",
+            "failure_mode": f"Release source coverage failed: {check_sources_error}",
+            "minimal_fix": "Add all new distributable source files, docs, skills, and fixtures to release-files.txt.",
+        })
+    elif release_files is not None:
+        manifest = set(release_files)
+        for nf in sorted(new_files):
+            if nf.startswith(("docs/", "examples/", ".agents/skills/", "planning/", "cli/")) and nf not in manifest:
+                findings.append({
+                    "file": "release-files.txt",
+                    "line": 1,
+                    "category": "missing_release_files",
+                    "failure_mode": f"New distributable file {nf!r} is missing from release-files.txt",
+                    "minimal_fix": f"Add {nf} to release-files.txt.",
+                })
+
+    # 5. Calculation impact / Changeset check.
+    if calc_note_error:
+        findings.append({
+            "file": ".changeset",
+            "line": 1,
+            "category": "missing_changeset",
+            "failure_mode": f"Calculation release note check failed: {calc_note_error}",
+            "minimal_fix": "Add a Changeset under .changeset/ documenting the 'Calculation impact:' for changed formulas.",
+        })
+
+    # 6. Secret & personal household path scan on added lines.
+    for path, lines in added_by_file.items():
+        if path.endswith("_test.go") or path.startswith("scripts/test-"):
+            continue
+        for ln, text in lines:
+            for pat in SECRET_PATTERNS:
+                if pat.search(text):
+                    findings.append({
+                        "file": path,
+                        "line": ln,
+                        "category": "secret_or_household_leak",
+                        "failure_mode": "Added line matches a credential or personal home-directory path pattern",
+                        "minimal_fix": "Remove credentials and replace personal paths with synthetic fixtures or temporary directories.",
+                    })
+                    break
+
+    # 7. Independent reviewer verdict verification.
+    findings.extend(check_verdicts(reviews or [], pr_author, head_sha, require_verdict=require_independent_verdict))
+
+    categories = sorted({f["category"] for f in findings})
+    verdict = "REQUEST_CHANGES" if findings else "APPROVE"
+    return {
+        "pr_number": pr_number,
+        "head_sha": head_sha,
+        "verdict": verdict,
+        "blocking_categories": categories,
+        "findings": findings,
+        "is_first_commit": bool(is_first_commit),
+    }
+
+
+def format_sticky_comment(result):
+    lines = [
+        "<!-- planfi-pr-review-gate -->",
+        f"## PR Reviewer Gate — `{result['verdict']}`",
+        "",
+        f"- **Checked commit:** `{result['head_sha']}`",
+        f"- **Blocking categories:** {', '.join(f'`{c}`' for c in result['blocking_categories']) if result['blocking_categories'] else 'none'}",
+        "",
+    ]
+    if result["findings"]:
+        lines.append("### Blocking findings")
+        for f in result["findings"]:
+            lines.append(f"- `{f['file']}:{f['line']}` (`{f['category']}`): {f['failure_mode']} — **Fix:** {f['minimal_fix']}")
+    else:
+        lines.append("All deterministic PR policy checks passed on this commit.")
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-sha", required=True)
+    parser.add_argument("--head-sha", required=True)
+    parser.add_argument("--pr", type=int, default=0)
+    parser.add_argument("--pr-author", default="")
+    parser.add_argument("--head-ref", default="")
+    parser.add_argument("--pr-body-file", type=Path)
+    parser.add_argument("--reviews-json", type=Path)
+    parser.add_argument("--result-out", type=Path, required=True)
+    parser.add_argument("--comment-out", type=Path)
+    parser.add_argument("--require-independent-verdict", action="store_true")
+    parser.add_argument("--is-first-commit", action="store_true")
+    args = parser.parse_args()
+
+    diff_text = subprocess.check_output(
+        ["git", "diff", "--unified=0", f"{args.base_sha}...{args.head_sha}"],
+        cwd=ROOT,
+        text=True,
+    )
+    pr_body = args.pr_body_file.read_text() if args.pr_body_file and args.pr_body_file.exists() else ""
+    reviews = json.loads(args.reviews_json.read_text()) if args.reviews_json and args.reviews_json.exists() else []
+
+    check_sources_error = None
+    src_proc = subprocess.run([sys.executable, str(ROOT / "scripts/package-release.py"), "--check-sources"],
+                              cwd=ROOT, capture_output=True, text=True)
+    if src_proc.returncode != 0:
+        check_sources_error = (src_proc.stderr or src_proc.stdout).strip()
+
+    calc_note_error = None
+    calc_proc = subprocess.run([sys.executable, str(ROOT / "scripts/check-calculation-note.py"), args.base_sha],
+                               cwd=ROOT, capture_output=True, text=True)
+    if calc_proc.returncode != 0:
+        calc_note_error = (calc_proc.stderr or calc_proc.stdout).strip()
+
+    result = evaluate_pr(
+        pr_number=args.pr,
+        head_sha=args.head_sha,
+        pr_author=args.pr_author,
+        pr_body=pr_body,
+        head_ref=args.head_ref,
+        diff_text=diff_text,
+        release_files=[line.strip() for line in (ROOT / "release-files.txt").read_text().splitlines() if line.strip()],
+        reviews=reviews,
+        require_independent_verdict=args.require_independent_verdict,
+        is_first_commit=args.is_first_commit,
+        check_sources_error=check_sources_error,
+        calc_note_error=calc_note_error,
+    )
+
+    args.result_out.write_text(json.dumps(result, indent=2) + "\n")
+    comment = format_sticky_comment(result)
+    if args.comment_out:
+        args.comment_out.write_text(comment)
+    print(comment)
+    if "GITHUB_STEP_SUMMARY" in os.environ:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
+            stream.write(comment)
+    return 0 if result["verdict"] == "APPROVE" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
