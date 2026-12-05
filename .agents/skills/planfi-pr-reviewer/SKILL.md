@@ -22,9 +22,11 @@ Act as an independent gatekeeper—not the author of the PR. Read the linked Git
 
 Return a structured review with:
 
-1. **Verdict:** `APPROVE` or `REQUEST_CHANGES`.
+1. **Verdict:** `Verdict: APPROVE` or `Verdict: REQUEST_CHANGES` bound to the exact reviewed head commit SHA (machine-checked by `scripts/check-pr-review-gate.py` and `.github/workflows/pr-reviewer-gate.yml`; approvals from the PR author or stale SHAs are rejected).
 2. **Blocking findings:** Exact file path, line range, concrete failure mode and minimal fix required.
 3. **Non-blocking suggestions:** Optional follow-ups (never block merge on style nits).
 4. **Verification gaps:** Any required check or platform matrix item not yet evidenced on the current head commit.
+
+To enforce this gate in GitHub branch protection rules on `main`, require the `PR reviewer gate / policy` status check (`.github/workflows/pr-reviewer-gate.yml`), which runs the deterministic policy verifier and uploads `pr-review-gate-result.json` on every pull request without requiring external API keys.
 
 If requesting changes, keep every finding reproducible and actionable so the implementing agent can fix and re-verify in one pass. When a blocking finding recurs across PRs, propose a 1-line entry for `docs/factory-learnings.md` or promote it into the automated PR reviewer gate so future sessions catch it deterministically.
