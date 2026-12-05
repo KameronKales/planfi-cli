@@ -11,7 +11,7 @@ Curated, size-capped ledger of recurring PlanFi engineering traps discovered by 
 
 | Date | Area | Trigger / Symptom | Rule / Fix | Promotion Status |
 | --- | --- | --- | --- | --- |
-| 2026-12-05 | packaging | New distributable source, doc, skill, or fixture breaks release tarball verification | Register every new distributable file in `release-files.txt` and run `python3 scripts/package-release.py --check-sources` | promoted:scripts/package-release.py |
+| 2026-12-05 | packaging | New distributable source, doc, skill, or fixture breaks release tarball verification | Register every new distributable file in `release-files.txt` and run the `--check-sources` gate from `docs/releases.md` | promoted:scripts/package-release.py |
 | 2026-12-05 | storage | SQLite-free build pulls in `modernc.org/sqlite` transitively | Guard SQLite-only code with `!planfi_nosqlite` and verify with `go test -tags planfi_nosqlite` | promoted:cli/sqlite_disabled_test.go |
 | 2026-12-05 | cli | `-compact` JSON Schema emits dangling `$ref` URNs after adding or editing an operation | Run `TestOperationContracts`, `TestCompactOperationSchema`, and `TestCompactSchemaReferenceTargets` together | promoted:cli/ops_schema_test.go |
 | 2026-12-05 | ci | Windows CI fails on hardcoded `/` path separators or UTF-8 BOM/CRLF mismatches | Use `filepath.Join` in Go, UTF-8 without BOM, and avoid POSIX-only shell assumptions in cross-platform checks | active |

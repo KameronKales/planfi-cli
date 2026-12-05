@@ -52,7 +52,7 @@ func AuditLearningsLedger(path string, now time.Time) (LedgerHealth, error) {
 }
 
 func auditLearningsContent(content string, now time.Time) (LedgerHealth, error) {
-	trimmed := strings.TrimRight(content, "\n")
+	trimmed := strings.TrimSuffix(content, "\n")
 	lines := strings.Split(trimmed, "\n")
 	if len(lines) > MaxLearningsLines {
 		return LedgerHealth{}, fmt.Errorf("learnings ledger exceeds %d-line cap (%d lines)", MaxLearningsLines, len(lines))

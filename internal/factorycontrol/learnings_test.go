@@ -21,8 +21,18 @@ func TestLearningsLedgerValidAndHealthStats(t *testing.T) {
 	if health.LineCount == 0 || health.LineCount > MaxLearningsLines {
 		t.Fatalf("unexpected line_count: %+v", health)
 	}
-	if health.OldestActiveEntryDays != 10 {
-		t.Fatalf("expected oldest_active_entry_days=10, got %d", health.OldestActiveEntryDays)
+	if health.OldestActiveEntryDays < 0 {
+		t.Fatalf("expected non-negative oldest_active_entry_days, got %d", health.OldestActiveEntryDays)
+	}
+
+	// Verify exact day calculation against a synthetic fixture.
+	synth := "| Date | Area | Trigger / Symptom | Rule / Fix | Promotion Status |\n| --- | --- | --- | --- | --- |\n| 2026-12-05 | ci | s | f | active |\n"
+	synthHealth, err := auditLearningsContent(synth, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if synthHealth.OldestActiveEntryDays != 10 {
+		t.Fatalf("expected synthetic oldest_active_entry_days=10, got %d", synthHealth.OldestActiveEntryDays)
 	}
 }
 
