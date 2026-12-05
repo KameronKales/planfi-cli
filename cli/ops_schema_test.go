@@ -51,7 +51,7 @@ func TestOperationContracts(t *testing.T) {
 		if err := req.Validate(value); err != nil {
 			t.Fatal(entry.Name, "published example", err)
 		}
-		examples[entry.Name] = value
+		examples[entry.Name] = json.RawMessage(sample)
 		if entry.Name == "replay-forecast" {
 			var rows []any
 			if err := json.Unmarshal(mustCommand(t, cfg, "", string(sample), "ops", "replay-forecast"), &rows); err != nil || len(rows) != 2 {
@@ -114,12 +114,17 @@ func TestOperationContracts(t *testing.T) {
 		if err := c.request.Validate(decode(raw)); err != nil {
 			t.Fatal(name, "request", err)
 		}
-		result := decode(mustCommand(t, cfg, db, string(raw), "ops", name))
+		resultRaw := mustCommand(t, cfg, db, string(raw), "ops", name)
+		result := decode(resultRaw)
 		if err := c.result.Validate(result); err != nil {
 			t.Fatal(name, "result", err)
 		}
 		if samples != nil {
-			if err := samples.Encode(map[string]any{"operation": name, "request": body, "result": result}); err != nil {
+			if err := samples.Encode(map[string]any{
+				"operation": name,
+				"request":   json.RawMessage(raw),
+				"result":    json.RawMessage(resultRaw),
+			}); err != nil {
 				t.Fatal(err)
 			}
 		}

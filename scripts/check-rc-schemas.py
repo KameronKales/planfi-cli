@@ -1,5 +1,7 @@
 """Compare the public v1 operations of two binaries and validate the candidate schemas."""
 import argparse
+from decimal import Decimal
+from fractions import Fraction
 from importlib.metadata import version
 import json
 import os
@@ -9,6 +11,23 @@ import sys
 from tempfile import TemporaryDirectory
 
 DRAFT = "https://json-schema.org/draft/2020-12/schema"
+
+
+def load_json(raw):
+    # Preserve decimal precision for JSON numbers so schema limits and samples
+    # are not rounded through binary IEEE 754 floats.
+    return json.loads(raw, parse_float=Decimal)
+
+
+def format_json(value):
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, dict):
+        items = ", ".join(f"{json.dumps(k)}: {format_json(v)}" for k, v in value.items())
+        return "{" + items + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join(format_json(v) for v in value) + "]"
+    return json.dumps(value)
 
 
 def same_json(left, right):
@@ -47,7 +66,7 @@ def compare(old, new, path, request, changes):
         changes.append({"path": path, "change": detail, "review_required": breaking})
 
     if not isinstance(old, dict) or not isinstance(new, dict):
-        record(f"{old} -> {new}")
+        record(f"{format_json(old)} -> {format_json(new)}")
         return
     for key in sorted(old.keys() | new.keys()):
         before, after = old.get(key), new.get(key)
@@ -73,14 +92,14 @@ def compare(old, new, path, request, changes):
                 not any(same_json(value, other) for other in after) for value in before))
             widened = before is not None and (after is None or any(
                 not any(same_json(value, other) for other in before) for value in after))
-            record(f"enum {before} -> {after}", narrowed or (not request and widened))
+            record(f"enum {format_json(before)} -> {format_json(after)}", narrowed or (not request and widened))
         elif key in ("items", "additionalProperties") and isinstance(before, dict) and isinstance(after, dict):
             compare(before, after, location, request, changes)
         else:
             # const is literal JSON. Changes to a definition or a branch of
             # not, oneOf or a conditional require review in its use context.
-            left = json.dumps(before) if key in old else "(absent)"
-            right = json.dumps(after) if key in new else "(absent)"
+            left = format_json(before) if key in old else "(absent)"
+            right = format_json(after) if key in new else "(absent)"
             record(f"{key}: {left} -> {right}")
 
 
@@ -102,10 +121,51 @@ def changed_reference_targets(old, new, path, targets):
 
 def read(binary, db, *args):
     raw = subprocess.check_output([binary, "--db", db, "--json", "ops", *args])
-    reply = json.loads(raw)
+    reply = load_json(raw)
     if reply["apiVersion"] != 1 or reply["ok"] is not True:
         raise ValueError(f"{binary} ops {args} did not return v1 success")
     return reply["result"]
+
+
+def load_samples(path):
+    samples = {}
+    with Path(path).open() as stream:
+        for line in stream:
+            row = load_json(line)
+            samples.setdefault(row["operation"], []).append(row)
+    return samples
+
+
+def exact_validator_class():
+    from jsonschema import Draft202012Validator, ValidationError
+    from jsonschema.validators import extend
+
+    def is_exact_integer(checker, instance):
+        if isinstance(instance, bool):
+            return False
+        if isinstance(instance, int):
+            return True
+        if isinstance(instance, Decimal):
+            if not instance.is_finite():
+                return False
+            _, digits, exp = instance.as_tuple()
+            if exp >= 0:
+                return True
+            frac = digits[exp:] if -exp < len(digits) else digits
+            return all(d == 0 for d in frac)
+        return isinstance(instance, float) and instance.is_integer()
+
+    def exact_multiple_of(validator, divisor, instance, schema):
+        if not validator.is_type(instance, "number"):
+            return
+        if (Fraction(instance) / Fraction(divisor)).denominator != 1:
+            yield ValidationError(f"{instance!r} is not a multiple of {divisor}")
+
+    return extend(
+        Draft202012Validator,
+        validators={"multipleOf": exact_multiple_of},
+        type_checker=Draft202012Validator.TYPE_CHECKER.redefine("integer", is_exact_integer),
+    )
 
 
 def catalog(binary, db):
@@ -116,9 +176,10 @@ def catalog(binary, db):
 
 
 def check(previous, candidate, db, samples, report):
-    from jsonschema import Draft202012Validator
     from referencing import Registry
     from referencing.jsonschema import DRAFT202012
+
+    Validator = exact_validator_class()
 
     # Shared resources (the plan and standalone results) can be referenced by
     # other documents. Keep resolved nodes alive and compare after all lookups.
@@ -132,7 +193,7 @@ def check(previous, candidate, db, samples, report):
     def validate_document(doc, registry):
         if doc.get("$schema") != DRAFT:
             raise ValueError("missing Draft 2020-12 declaration")
-        Draft202012Validator.check_schema(doc)
+        Validator.check_schema(doc)
         root = DRAFT202012.create_resource(doc)
 
         visited = set()
@@ -147,7 +208,7 @@ def check(previous, candidate, db, samples, report):
             if reference_target:
                 # A pointer can also land in annotation data outside the
                 # subschemas already checked by the document's metaschema.
-                Draft202012Validator.check_schema(resource.contents)
+                Validator.check_schema(resource.contents)
             if isinstance(resource.contents, dict):
                 for key in ("$ref", "$dynamicRef"):
                     if key in resource.contents:
@@ -181,7 +242,7 @@ def check(previous, candidate, db, samples, report):
         resources = registry.with_resource(uri, DRAFT202012.create_resource(result))
         try:
             validate_document(result, resources)
-            standalone = Draft202012Validator(result, registry=resources)
+            standalone = Validator(result, registry=resources)
             if not samples[name]:
                 raise ValueError("missing live sample")
             for sample in samples[name]:
@@ -193,8 +254,8 @@ def check(previous, candidate, db, samples, report):
                 spec = read(candidate, db, "schema", *mode, "-example", name)
                 for key in ("requestSchema", "resultSchema"):
                     validate_document(spec[key], resources)
-                request = Draft202012Validator(spec["requestSchema"], registry=resources)
-                response = Draft202012Validator(spec["resultSchema"], registry=resources)
+                request = Validator(spec["requestSchema"], registry=resources)
+                response = Validator(spec["resultSchema"], registry=resources)
                 request.validate(spec["exampleRequest"])
                 for sample in samples[name]:
                     request.validate(sample["request"])
@@ -237,11 +298,7 @@ def main():
                   binary_version=subprocess.check_output([args.candidate.resolve(), "version"], text=True).strip(),
                   validators={name: version(name) for name in ("jsonschema", "referencing")}, changes=[])
     try:
-        samples = {}
-        with args.samples.open() as stream:
-            for line in stream:
-                row = json.loads(line)
-                samples.setdefault(row["operation"], []).append(row)
+        samples = load_samples(args.samples)
         with TemporaryDirectory() as work:
             check(args.previous.resolve(), args.candidate.resolve(), Path(work) / "synthetic.sqlite", samples, report)
     except Exception as exc:

@@ -338,6 +338,78 @@ class SchemaGateTests(unittest.TestCase):
             self.check({}, {}, new_result={"type": "string"}, standalone={"type": "integer"},
                        sample_result="live", added=True)
 
+    def test_exact_decimal_share_precision(self):
+        module = runpy.run_path(str(VERIFY.with_name("check-rc-schemas.py")))
+        load_json = module["load_json"]
+        request_schema = load_json(json.dumps({
+            "$schema": module["DRAFT"],
+            "type": "object",
+            "properties": {
+                "trade": {
+                    "type": "object",
+                    "properties": {
+                        "shares": {"type": "number", "exclusiveMinimum": 0, "multipleOf": 0.000001},
+                    },
+                    "required": ["shares"],
+                },
+                "count": {"type": "integer"},
+            },
+        }))
+        result_schema = load_json(json.dumps({
+            "$schema": module["DRAFT"],
+            "$id": "urn:planfi:schema:post-brokerage-trade:result",
+            "type": "object",
+            "properties": {
+                "shares": {"type": "number", "exclusiveMinimum": 0, "multipleOf": 0.000001},
+            },
+        }))
+        plan_schema = load_json(json.dumps({"$schema": module["DRAFT"]}))
+
+        def run_with_sample(sample_line):
+            def read(binary, db, *args):
+                if args == ("catalog",):
+                    return [{"name": "post-brokerage-trade"}]
+                if args == ("schema", "plan"):
+                    return plan_schema
+                if "-result" in args:
+                    return result_schema
+                return {
+                    "requestSchema": request_schema,
+                    "resultSchema": result_schema,
+                    "exampleRequest": load_json('{"trade": {"shares": 0.1}, "count": 1.0}'),
+                }
+
+            with tempfile.TemporaryDirectory() as directory:
+                samples_file = Path(directory) / "samples.jsonl"
+                samples_file.write_text(sample_line + "\n")
+                samples = module["load_samples"](samples_file)
+            report = {"changes": []}
+            with patch.dict(module["check"].__globals__, read=read):
+                module["check"]("baseline", "candidate", None, samples, report)
+            return report
+
+        valid_line = '{"operation": "post-brokerage-trade", "request": {"trade": {"shares": 0.1}, "count": 1e6}, "result": {"shares": 0.1}}'
+        report = run_with_sample(valid_line)
+        self.assertEqual(report["changes"], [])
+
+        overprecise_line = '{"operation": "post-brokerage-trade", "request": {"trade": {"shares": 0.25000000000000001}}, "result": {"shares": 0.25}}'
+        with self.assertRaisesRegex(ValueError, "multiple of 0.000001"):
+            run_with_sample(overprecise_line)
+
+        # Decimal schema limit changes must serialize cleanly in diff reports.
+        changes = []
+        module["compare"](
+            load_json('{"multipleOf": 0.000001}'),
+            load_json('{"multipleOf": 0.0001}'),
+            "post-brokerage-trade/full/requestSchema/properties/shares",
+            True,
+            changes,
+        )
+        self.assertEqual(len(changes), 1)
+        self.assertTrue(changes[0]["review_required"])
+        self.assertIn("0.000001 -> 0.0001", changes[0]["change"])
+        json.dumps(changes)
+
 
 if __name__ == "__main__":
     unittest.main()
