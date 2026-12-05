@@ -151,6 +151,76 @@ class PRReviewGateTests(unittest.TestCase):
         self.assertIn("secret_or_household_leak", res["blocking_categories"])
         self.assertIn("missing_changeset", res["blocking_categories"])
 
+    def test_blocks_unregistered_domain_op_and_multi_file_diff(self):
+        diff = (
+            "diff --git a/docs/existing.md b/docs/existing.md\n"
+            "--- a/docs/existing.md\n"
+            "+++ b/docs/existing.md\n"
+            "@@ -1,1 +1,2 @@\n"
+            "+Updated line.\n"
+            "\\ No newline at end of file\n"
+            "diff --git a/cli/ops_quotes.go b/cli/ops_quotes.go\n"
+            "--- a/cli/ops_quotes.go\n"
+            "+++ b/cli/ops_quotes.go\n"
+            "@@ -10,0 +11,2 @@\n"
+            '+case "unregistered-quote-op":\n'
+            "+    return runQuote()\n"
+            "diff --git a/docs/brand-new.md b/docs/brand-new.md\n"
+            "new file mode 100644\n"
+            "--- /dev/null\n"
+            "+++ b/docs/brand-new.md\n"
+            "@@ -0,0 +1 @@\n"
+            "+# Brand new\n"
+        )
+        added, new_files = GATE["parse_unified_diff"](diff)
+        self.assertEqual(new_files, {"docs/brand-new.md"})
+        self.assertIn("cli/ops_quotes.go", added)
+
+        res = EVALUATE(
+            pr_number=415,
+            head_sha=HEAD_SHA,
+            pr_author="alice",
+            pr_body=CLEAN_BODY,
+            diff_text=diff,
+            release_files=["docs/existing.md"],
+            ops_schema_text="// no unregistered-quote-op",
+            ops_schema_test_text="// no unregistered-quote-op",
+        )
+        self.assertEqual(res["verdict"], "REQUEST_CHANGES")
+        self.assertIn("unregistered_op", res["blocking_categories"])
+        self.assertIn("missing_release_files", res["blocking_categories"])
+
+    def test_blocks_missing_ticket_link_evidence_request_changes_and_dismissed(self):
+        res = EVALUATE(
+            pr_number=415,
+            head_sha=HEAD_SHA,
+            pr_author="alice",
+            pr_body="Short description without issue or checks.",
+            diff_text="",
+            reviews=[
+                {"author": "bob", "state": "DISMISSED", "commit_id": HEAD_SHA, "body": f"Verdict: APPROVE on {HEAD_SHA}"},
+                {"author": "carol", "state": "CHANGES_REQUESTED", "commit_id": HEAD_SHA, "body": "Fix bug."},
+            ],
+            require_independent_verdict=True,
+        )
+        self.assertEqual(res["verdict"], "REQUEST_CHANGES")
+        self.assertIn("missing_ticket_link", res["blocking_categories"])
+        self.assertIn("missing_evidence", res["blocking_categories"])
+        self.assertIn("request_changes_verdict", res["blocking_categories"])
+
+        # Dismissed APPROVE alone cannot satisfy require_independent_verdict.
+        dismissed_only = EVALUATE(
+            pr_number=415,
+            head_sha=HEAD_SHA,
+            pr_author="alice",
+            pr_body=CLEAN_BODY,
+            diff_text="",
+            reviews=[{"author": "bob", "state": "DISMISSED", "commit_id": HEAD_SHA, "body": f"Verdict: APPROVE on {HEAD_SHA}"}],
+            require_independent_verdict=True,
+        )
+        self.assertEqual(dismissed_only["verdict"], "REQUEST_CHANGES")
+        self.assertIn("missing_verdict", dismissed_only["blocking_categories"])
+
 
 if __name__ == "__main__":
     unittest.main()

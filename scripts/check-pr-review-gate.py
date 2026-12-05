@@ -26,36 +26,40 @@ def parse_unified_diff(diff_text):
     """Return {file_path: [(line_no, added_line_text), ...]} and set of new files."""
     added_by_file = {}
     new_files = set()
+    pending_file = None
     current_file = None
     line_no = 0
     for raw in diff_text.splitlines():
+        if raw.startswith("diff --git "):
+            current_file = None
+            pending_file = None
+            m = re.match(r"^diff --git a/.+ b/(.+)$", raw)
+            if m:
+                pending_file = m.group(1).strip()
+            continue
+        if raw.startswith("new file mode ") or raw.startswith("--- /dev/null"):
+            if pending_file:
+                new_files.add(pending_file)
+            continue
+        if raw.startswith("+++ /dev/null"):
+            current_file = None
+            continue
         if raw.startswith("+++ b/"):
             current_file = raw[6:].strip()
+            pending_file = current_file
             added_by_file.setdefault(current_file, [])
-            continue
-        if raw.startswith("new file mode "):
-            if current_file:
-                new_files.add(current_file)
-            continue
-        if raw.startswith("--- /dev/null"):
-            # Marks the next +++ b/<path> as a new file.
-            new_files.add("__NEXT__")
             continue
         if raw.startswith("@@ "):
             m = re.search(r"\+(\d+)", raw)
             line_no = int(m.group(1)) if m else 1
             continue
-        if current_file is None:
+        if current_file is None or raw.startswith("\\ No newline at end of file"):
             continue
-        if "__NEXT__" in new_files:
-            new_files.discard("__NEXT__")
-            new_files.add(current_file)
         if raw.startswith("+") and not raw.startswith("+++"):
             added_by_file[current_file].append((line_no, raw[1:]))
             line_no += 1
         elif not raw.startswith("-"):
             line_no += 1
-    new_files.discard("__NEXT__")
     return added_by_file, new_files
 
 
@@ -69,7 +73,7 @@ def check_verdicts(reviews, pr_author, head_sha, require_verdict=False):
                 "line": 1,
                 "category": "missing_verdict",
                 "failure_mode": "No independent planfi-pr-reviewer verdict found for current head commit",
-                "minimal_fix": f"Run planfi-pr-reviewer on {head_sha[:12]} and post a non-author 'Verdict: APPROVE' comment bound to the SHA.",
+                "minimal_fix": f"Run planfi-pr-reviewer on {head_sha[:12]} and submit a non-author 'Verdict: APPROVE' PR review bound to the SHA.",
             })
         return findings
 
@@ -81,6 +85,9 @@ def check_verdicts(reviews, pr_author, head_sha, require_verdict=False):
         body = rev.get("body") or ""
         state = (rev.get("state") or "").upper()
         commit_id = (rev.get("commit_id") or "").strip().lower()
+
+        if state in ("DISMISSED", "PENDING"):
+            continue
 
         verdict = None
         if state in ("APPROVED", "APPROVE"):
@@ -220,31 +227,38 @@ def evaluate_pr(
                     "minimal_fix": "Use planning.USD, planning.Balance, or planning.CurrencyAmount (or add '// allow-float64: <reason>' if genuinely non-monetary).",
                 })
 
-    # 3. Unregistered cli/ops.go operation check.
-    if "cli/ops.go" in added_by_file:
+    # 3. Unregistered CLI operation check across cli/ops.go and cli/ops_*.go domain dispatchers.
+    op_dispatch_files = [
+        path for path in sorted(added_by_file)
+        if (path == "cli/ops.go" or (path.startswith("cli/ops_") and path.endswith(".go")))
+        and path not in ("cli/ops_schema.go", "cli/ops_typescript.go")
+        and not path.endswith("_test.go")
+    ]
+    if op_dispatch_files:
         schema_txt = ops_schema_text if ops_schema_text is not None else (ROOT / "cli/ops_schema.go").read_text()
         test_txt = ops_schema_test_text if ops_schema_test_text is not None else (ROOT / "cli/ops_schema_test.go").read_text()
-        for ln, text in added_by_file["cli/ops.go"]:
-            m = OP_CASE_RE.match(text)
-            if not m:
-                continue
-            op_name = m.group(1)
-            if f'"{op_name}"' not in schema_txt:
-                findings.append({
-                    "file": "cli/ops.go",
-                    "line": ln,
-                    "category": "unregistered_op",
-                    "failure_mode": f"Operation {op_name!r} added in cli/ops.go is not registered in cli/ops_schema.go",
-                    "minimal_fix": f"Register {op_name!r} in cli/ops_schema.go and add a contract fixture in cli/ops_schema_test.go.",
-                })
-            elif f'"{op_name}"' not in test_txt:
-                findings.append({
-                    "file": "cli/ops_schema_test.go",
-                    "line": 1,
-                    "category": "unregistered_op",
-                    "failure_mode": f"Operation {op_name!r} is missing contract coverage in cli/ops_schema_test.go",
-                    "minimal_fix": f"Add a public request/result fixture for {op_name!r} in TestOperationContracts.",
-                })
+        for path in op_dispatch_files:
+            for ln, text in added_by_file[path]:
+                m = OP_CASE_RE.match(text)
+                if not m:
+                    continue
+                op_name = m.group(1)
+                if f'"{op_name}"' not in schema_txt:
+                    findings.append({
+                        "file": path,
+                        "line": ln,
+                        "category": "unregistered_op",
+                        "failure_mode": f"Operation {op_name!r} added in {path} is not registered in cli/ops_schema.go",
+                        "minimal_fix": f"Register {op_name!r} in cli/ops_schema.go and add a contract fixture in cli/ops_schema_test.go.",
+                    })
+                elif f'"{op_name}"' not in test_txt:
+                    findings.append({
+                        "file": "cli/ops_schema_test.go",
+                        "line": 1,
+                        "category": "unregistered_op",
+                        "failure_mode": f"Operation {op_name!r} is missing contract coverage in cli/ops_schema_test.go",
+                        "minimal_fix": f"Add a public request/result fixture for {op_name!r} in TestOperationContracts.",
+                    })
 
     # 4. Packaging: release-files.txt coverage.
     if check_sources_error:
