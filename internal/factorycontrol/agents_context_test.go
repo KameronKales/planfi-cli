@@ -61,8 +61,12 @@ func TestNestedAgentsContextBudgetAndPrivacy(t *testing.T) {
 	nested := []string{
 		"planning/AGENTS.md",
 		"cli/AGENTS.md",
-		"internal/storage/AGENTS.md",
+		"cmd/planfi/AGENTS.md",
+		"internal/budget/AGENTS.md",
 		"internal/invest/AGENTS.md",
+		"internal/specialist/AGENTS.md",
+		"internal/storage/AGENTS.md",
+		"internal/validation/AGENTS.md",
 	}
 	for _, rel := range nested {
 		if err := validateAgentsFile(filepath.Join(root, rel), maxNestedAgentsLines); err != nil {
