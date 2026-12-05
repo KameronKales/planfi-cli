@@ -195,6 +195,14 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 			}
 			pr.ChangedFiles = files
 		}
+		if gp.Head.SHA != "" {
+			if runs, err := c.fetchCheckRuns(ctx, httpClient, base, repo, gp.Head.SHA); err == nil {
+				pr.CheckRuns = runs
+			}
+		}
+		if reviews, err := c.fetchPRReviews(ctx, httpClient, base, repo, gp.Number); err == nil {
+			pr.Reviews = reviews
+		}
 		snap.PullRequests = append(snap.PullRequests, pr)
 	}
 
@@ -261,6 +269,66 @@ func (c *GitHubClient) fetchPRFiles(ctx context.Context, hc *http.Client, base, 
 	out := make([]string, 0, len(raw))
 	for _, item := range raw {
 		out = append(out, item.Filename)
+	}
+	return out, nil
+}
+
+func (c *GitHubClient) fetchCheckRuns(ctx context.Context, hc *http.Client, base, repo, sha string) ([]CheckRun, error) {
+	var raw struct {
+		CheckRuns []struct {
+			Name       string `json:"name"`
+			Conclusion string `json:"conclusion"`
+			HeadSHA    string `json:"head_sha"`
+			Output     struct {
+				Title   string `json:"title"`
+				Summary string `json:"summary"`
+			} `json:"output"`
+		} `json:"check_runs"`
+	}
+	if err := c.getJSON(ctx, hc, fmt.Sprintf("%s/repos/%s/commits/%s/check-runs?per_page=50", base, repo, sha), &raw); err != nil {
+		return nil, err
+	}
+	out := make([]CheckRun, 0, len(raw.CheckRuns))
+	for _, cr := range raw.CheckRuns {
+		var errLines []string
+		if cr.Output.Title != "" {
+			errLines = append(errLines, cr.Output.Title)
+		}
+		out = append(out, CheckRun{
+			Name:       cr.Name,
+			Conclusion: cr.Conclusion,
+			HeadSHA:    cr.HeadSHA,
+			ErrorLines: errLines,
+			RawLog:     cr.Output.Summary,
+		})
+	}
+	return out, nil
+}
+
+func (c *GitHubClient) fetchPRReviews(ctx context.Context, hc *http.Client, base, repo string, number int) ([]ReviewComment, error) {
+	var raw []struct {
+		ID          int64     `json:"id"`
+		State       string    `json:"state"`
+		CommitID    string    `json:"commit_id"`
+		Body        string    `json:"body"`
+		SubmittedAt time.Time `json:"submitted_at"`
+		User        struct {
+			Login string `json:"login"`
+		} `json:"user"`
+	}
+	if err := c.getJSON(ctx, hc, fmt.Sprintf("%s/repos/%s/pulls/%d/reviews?per_page=30", base, repo, number), &raw); err != nil {
+		return nil, err
+	}
+	out := make([]ReviewComment, 0, len(raw))
+	for _, r := range raw {
+		out = append(out, ReviewComment{
+			ID:        r.ID,
+			Author:    r.User.Login,
+			Verdict:   r.State,
+			HeadSHA:   r.CommitID,
+			Body:      r.Body,
+			CreatedAt: r.SubmittedAt,
+		})
 	}
 	return out, nil
 }

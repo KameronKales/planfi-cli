@@ -68,12 +68,65 @@ type PullRequest struct {
 	HTMLURL      string     `json:"html_url,omitempty"`
 	LinkedIssues []int      `json:"linked_issues,omitempty"`
 	ChangedFiles []string   `json:"changed_files,omitempty"`
-	FirstPassCI  *bool      `json:"first_pass_ci,omitempty"`
-	Retries      int        `json:"retries,omitempty"`
-	FailureCause string     `json:"failure_cause,omitempty"`
-	CreatedAt    time.Time  `json:"created_at,omitempty"`
+	FirstPassCI  *bool           `json:"first_pass_ci,omitempty"`
+	Retries      int             `json:"retries,omitempty"`
+	FailureCause string          `json:"failure_cause,omitempty"`
+	CheckRuns    []CheckRun      `json:"check_runs,omitempty"`
+	Reviews      []ReviewComment `json:"reviews,omitempty"`
+	CreatedAt    time.Time       `json:"created_at,omitempty"`
 	MergedAt     *time.Time `json:"merged_at,omitempty"`
 	ClosedAt     *time.Time `json:"closed_at,omitempty"`
+}
+
+// CheckRun describes a GitHub Actions check run or job result on a PR commit.
+type CheckRun struct {
+	Name       string   `json:"name"`
+	Step       string   `json:"step,omitempty"`
+	Conclusion string   `json:"conclusion"`
+	HeadSHA    string   `json:"head_sha,omitempty"`
+	ErrorLines []string `json:"error_lines,omitempty"`
+	RawLog     string   `json:"raw_log,omitempty"`
+}
+
+// ReviewComment describes a PR review or structured planfi-pr-reviewer comment.
+type ReviewComment struct {
+	ID        int64             `json:"id,omitempty"`
+	Author    string            `json:"author,omitempty"`
+	Verdict   string            `json:"verdict,omitempty"`
+	HeadSHA   string            `json:"head_sha,omitempty"`
+	Body      string            `json:"body,omitempty"`
+	Findings  []BlockingFinding `json:"findings,omitempty"`
+	CreatedAt time.Time         `json:"created_at,omitempty"`
+}
+
+// BlockingFinding is a structured reviewer rejection item.
+type BlockingFinding struct {
+	File        string `json:"file,omitempty"`
+	Line        int    `json:"line,omitempty"`
+	FailureMode string `json:"failure_mode"`
+	MinimalFix  string `json:"minimal_fix,omitempty"`
+}
+
+// AttemptSummary captures a compact, bounded record of one prior attempt.
+type AttemptSummary struct {
+	Attempt          int               `json:"attempt"`
+	PRNumber         int               `json:"pr_number"`
+	HeadSHA          string            `json:"head_sha,omitempty"`
+	Branch           string            `json:"branch,omitempty"`
+	FailedJobs       []string          `json:"failed_jobs,omitempty"`
+	ErrorLines       []string          `json:"error_lines,omitempty"`
+	ReviewerVerdict  string            `json:"reviewer_verdict,omitempty"`
+	BlockingFindings []BlockingFinding `json:"blocking_findings,omitempty"`
+}
+
+// FailureBrief is the bounded handoff summary for retry dispatches.
+type FailureBrief struct {
+	IssueNumber            int              `json:"issue_number"`
+	AttemptCount           int              `json:"attempt_count"`
+	BriefBytes             int              `json:"brief_bytes"`
+	RepeatedFailureClasses []string         `json:"repeated_failure_classes,omitempty"`
+	PriorAttempts          []AttemptSummary `json:"prior_attempts"`
+	Markdown               string           `json:"markdown,omitempty"`
 }
 
 // Config tunes control-plane limits and target ratios.
@@ -164,12 +217,13 @@ type Escalation struct {
 	Attempts int    `json:"attempts,omitempty"`
 }
 
-// Metrics holds the six factory health telemetry gauges/ratios.
+// Metrics holds the factory health telemetry gauges/counters.
 type Metrics struct {
-	CircuitBreakerOpen int                `json:"planfi_factory_circuit_breaker_open"`
-	MainGreen          int                `json:"planfi_factory_main_green"`
-	FirstPassCIRatio   float64            `json:"planfi_factory_first_pass_ci_ratio"`
-	RetriesToMergeAvg  float64            `json:"planfi_factory_retries_to_merge_avg"`
-	WorkMixRatio       map[string]float64 `json:"planfi_factory_work_mix_ratio"`
-	OpenIssues         map[string]int     `json:"planfi_factory_open_issues"`
+	CircuitBreakerOpen      int                `json:"planfi_factory_circuit_breaker_open"`
+	MainGreen               int                `json:"planfi_factory_main_green"`
+	FirstPassCIRatio        float64            `json:"planfi_factory_first_pass_ci_ratio"`
+	RetriesToMergeAvg       float64            `json:"planfi_factory_retries_to_merge_avg"`
+	RetryRepeatFailureTotal int                `json:"planfi_factory_retry_repeat_failure_total"`
+	WorkMixRatio            map[string]float64 `json:"planfi_factory_work_mix_ratio"`
+	OpenIssues              map[string]int     `json:"planfi_factory_open_issues"`
 }

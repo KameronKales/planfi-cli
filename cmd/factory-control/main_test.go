@@ -59,4 +59,14 @@ func TestCLIDrillAndFixtureOutputs(t *testing.T) {
 	if resumeDec.Action != "resume_pr" || resumeDec.SelectedIssue == nil || resumeDec.SelectedIssue.ExistingPR != 404 {
 		t.Fatalf("unexpected resume plan: %+v", resumeDec)
 	}
+
+	// 4. Failure-attempt brief in both JSON and Markdown formats.
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"brief", "--fixture", resumeFixture, "--issue", "401", "--format", "markdown"}, &out, &errOut); code != 0 {
+		t.Fatalf("brief exited %d: %s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "## Prior Attempts & Blocking Findings") || !strings.Contains(out.String(), "PR #404") {
+		t.Fatalf("unexpected brief markdown:\n%s", out.String())
+	}
 }
