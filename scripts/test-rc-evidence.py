@@ -240,6 +240,71 @@ class SchemaGateTests(unittest.TestCase):
             module["check"]("baseline", "candidate", None, samples, report)
         return {row["path"] for row in report["changes"] if row["review_required"]}
 
+    def test_replay_row_representation(self):
+        module = runpy.run_path(str(VERIFY.with_name("check-rc-schemas.py")))
+        draft = {"$schema": module["DRAFT"]}
+        name = "replay-forecast"
+        uri = f"urn:planfi:schema:{name}:result"
+        ref = {"$ref": uri + "#/items"}
+        row = {"type": "object", "properties": {"cash": {"properties": {
+            "currency": {"const": "USD"}, "amount": {"pattern": "^[0-9]+[.][0-9]{2}$"}}}}}
+        sample = {"rows": [{"cash": {"currency": "USD", "amount": "0.00"}}], "scenario": "s"}
+
+        def run(*, before=None, after=None, previous_row=row, candidate_row=row,
+                previous_id=uri, extra_required=False):
+            def read(binary, db, *args):
+                candidate = binary == "candidate"
+                if args == ("catalog",):
+                    return [{"name": name}]
+                if args == ("schema", "plan"):
+                    return draft
+                item = candidate_row if candidate else previous_row
+                result = {**draft, "type": "array", "items": item}
+                if "-result" in args:
+                    return {**result, "$id": uri if candidate else previous_id}
+                if "-compact" in args:
+                    item = (after or ref) if candidate else (before or item)
+                request = {**draft, "type": "object", "properties": {
+                    "rows": {"type": "array", "items": item}}, "required": ["rows"]}
+                if candidate and extra_required:
+                    request["required"].append("scenario")
+                return {"requestSchema": request, "resultSchema": result, "exampleRequest": sample}
+
+            report = {"changes": []}
+            with patch.dict(module["check"].__globals__, read=read):
+                module["check"]("baseline", "candidate", None,
+                                {name: [{"request": sample, "result": sample["rows"]}]}, report)
+            return report["changes"]
+
+        changes = run()
+        self.assertEqual(len(changes), 1)
+        self.assertFalse(changes[0]["review_required"])
+        self.assertEqual(changes[0]["path"], name + "/compact/requestSchema/properties/rows/items")
+        for target in ("urn:missing", uri + "#/missing"):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                run(after={"$ref": target})
+        controls = [
+            {"after": {"$ref": uri + "#/items/properties/cash"}},
+            {"after": {**ref, "minProperties": 1}},
+            {"extra_required": True},
+            {"previous_id": "urn:wrong"},
+        ]
+        for field, constraint in (("currency", {"enum": ["USD", "EUR"]}),
+                                  ("amount", {"pattern": "^[0-9]+[.][0-9]+$"})):
+            changed = copy.deepcopy(row)
+            changed["properties"]["cash"]["properties"][field] = constraint
+            controls.extend([{"candidate_row": changed}, {"before": ref, "candidate_row": changed}])
+        for scoped in ({"$ref": "#/$defs/cash", "$defs": {"cash": {}}},
+                       {"$anchor": "cash"}, {"$id": "urn:scope"}):
+            controls.append({"candidate_row": scoped, "previous_row": scoped})
+        for kwargs in controls:
+            with self.subTest(kwargs=kwargs):
+                try:
+                    changes = run(**kwargs)
+                except ValueError:
+                    continue
+                self.assertTrue(any(item["review_required"] for item in changes))
+
     def test_new_optional_request_property(self):
         closed = {"type": "object", "additionalProperties": False}
         typed = {"type": "object", "additionalProperties": {"type": "integer"}}

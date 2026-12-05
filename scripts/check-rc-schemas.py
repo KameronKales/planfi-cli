@@ -1,5 +1,6 @@
 """Compare the public v1 operations of two binaries and validate the candidate schemas."""
 import argparse
+from copy import deepcopy
 from decimal import Decimal
 from fractions import Fraction
 from importlib.metadata import version
@@ -103,6 +104,40 @@ def compare(old, new, path, request, changes):
             record(f"{key}: {left} -> {right}")
 
 
+def expanded_replay_request(old, new, old_full, new_full, old_result, new_result):
+    """Return a comparison copy only for the proven inline-to-/items move."""
+    uri = "urn:planfi:schema:replay-forecast:result"
+    reference = {"$ref": uri + "#/items"}
+
+    def has_scope(node):
+        if isinstance(node, dict):
+            return any(key.startswith("$") or has_scope(value) for key, value in node.items())
+        if isinstance(node, list):
+            return any(has_scope(value) for value in node)
+        return False
+
+    items = []
+    for doc in (old, old_full, new_full, new):
+        if doc.get("$schema") != DRAFT or any(
+                key.startswith("$") and key not in ("$schema", "$defs") for key in doc):
+            return None
+        rows = doc.get("properties", {}).get("rows")
+        if not isinstance(rows, dict) or "items" not in rows or any(key.startswith("$") for key in rows):
+            return None
+        items.append(rows["items"])
+    for doc in (old_result, new_result):
+        if (doc.get("$schema") != DRAFT or doc.get("$id") != uri or "items" not in doc
+                or any(key.startswith("$") and key not in ("$schema", "$id") for key in doc)):
+            return None
+    target = new_result["items"]
+    if (not same_json(items[-1], reference) or not isinstance(target, dict) or has_scope(target)
+            or not all(same_json(item, target) for item in [*items[:-1], old_result["items"]])):
+        return None
+    expanded = deepcopy(new)
+    expanded["properties"]["rows"]["items"] = target
+    return expanded
+
+
 def changed_reference_targets(old, new, path, targets):
     """Find changed schemas reused elsewhere, including pointers into annotation data."""
     if same_json(old, new):
@@ -185,6 +220,7 @@ def check(previous, candidate, db, samples, report):
     # other documents. Keep resolved nodes alive and compare after all lookups.
     reference_targets = {}
     comparisons = []
+    comparison_copies = {}
 
     def queue_comparison(old, new, path, request):
         if not same_json(old, new):
@@ -248,7 +284,8 @@ def check(previous, candidate, db, samples, report):
             for sample in samples[name]:
                 standalone.validate(sample["result"])
             if name in old:
-                queue_comparison(read(previous, db, "schema", "-result", name), result,
+                previous_result = read(previous, db, "schema", "-result", name)
+                queue_comparison(previous_result, result,
                                  f"{name}/standaloneResult", False)
             for mode in ([], ["-compact"]):
                 spec = read(candidate, db, "schema", *mode, "-example", name)
@@ -263,6 +300,18 @@ def check(previous, candidate, db, samples, report):
                 if name in old:
                     mode_name = "compact" if mode else "full"
                     baseline = read(previous, db, "schema", *mode, name)
+                    if name == "replay-forecast":
+                        if not mode:
+                            old_full, new_full = baseline["requestSchema"], spec["requestSchema"]
+                        else:
+                            path = "replay-forecast/compact/requestSchema"
+                            expanded = expanded_replay_request(baseline["requestSchema"], spec["requestSchema"],
+                                                               old_full, new_full, previous_result, result)
+                            if expanded is not None:
+                                comparison_copies[path] = expanded
+                                changes.append({"path": path + "/properties/rows/items",
+                                                "change": "inline row replaced by equivalent standalone /items",
+                                                "review_required": False})
                     for key in ("requestSchema", "resultSchema"):
                         queue_comparison(baseline[key], spec[key], f"{name}/{mode_name}/{key}", key == "requestSchema")
         except Exception as exc:
@@ -270,7 +319,7 @@ def check(previous, candidate, db, samples, report):
 
     for old_doc, new_doc, path, request in comparisons:
         differences = []
-        compare(old_doc, new_doc, path, request, differences)
+        compare(old_doc, comparison_copies.get(path, new_doc), path, request, differences)
         for target in changed_reference_targets(old_doc, new_doc, path, reference_targets):
             # A positive change at its definition may narrow a request under
             # not or oneOf. A pointer may even target otherwise ignored data.
