@@ -19,6 +19,9 @@ def main():
     cash = next(group for group in suite["groups"] if group["id"] == "daily-cash")
     same_day = next(row for row in cash["cases"] if row["id"] == "same-day")
     same_day["expected"]["/days/4/closing/value/amount"] = "50.01"
+    # The positive gate runs every case. Bind the negative control's timeout
+    # to just the two intentionally incorrect cases as the full suite grows.
+    suite["groups"] = [dict(group, cases=[case]), dict(cash, cases=[same_day])]
     with TemporaryDirectory() as directory:
         fixture, report = (Path(directory) / name for name in ("bad.json", "result.json"))
         fixture.write_text(json.dumps(suite))

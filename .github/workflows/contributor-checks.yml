@@ -67,7 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || '' }}
           persist-credentials: false
           fetch-depth: 0
       - name: Verify candidate checkout
@@ -174,7 +174,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || '' }}
           persist-credentials: false
       - name: Verify candidate checkout
         if: github.event_name == 'workflow_dispatch'
