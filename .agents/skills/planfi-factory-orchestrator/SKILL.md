@@ -18,6 +18,18 @@ Route every ticket through the smallest required set of skills before implementa
 | Refactoring, security, schema or dependency hygiene | `planfi-api-gardener` / `planfi-security-fuzz` / `planfi-schema-codegen-check` / `planfi-dependency-hygiene` → `planfi-ship-work` → `planfi-pr-reviewer` |
 | Red `main` CI or conformance regression | Stop feature intake → `planfi-incident-triage` → `planfi-pr-reviewer` |
 
+## Executable control plane
+
+Use the deterministic Go control plane (`cmd/factory-control`, backed by `internal/factorycontrol`) as the source of truth for queue selection, 60/20/20 work-mix ratios, domain WIP and contention locks, resume-in-place prioritization, retry caps, Prometheus telemetry, and circuit-breaker state:
+
+```sh
+go run ./cmd/factory-control plan --repo KameronKales/planfi-cli
+go run ./cmd/factory-control status --repo KameronKales/planfi-cli --prometheus
+go run ./cmd/factory-control drill
+```
+
+The scheduled and event-driven workflow `.github/workflows/factory-control.yml` evaluates the control plane in dry-run mode, uploads the JSON decision and Prometheus metrics artifacts, and opens or updates an `incident` issue if `main` turns red. It never auto-merges PRs or bypasses `needs-human` boundaries.
+
 ## Work-mix, WIP limits & conflict prevention
 
 1. **Track and enforce the 60 / 20 / 20 work mix using `mix:*` labels:** Tag every filed issue with exactly one of `mix:feature` (roadmap & financial capabilities, target 60%), `mix:dx` (developer/agent experience, docs & bug fixes, target 20%), or `mix:hygiene` (API gardening, security fuzzing, schema, CI & dependency hygiene, target 20%). Before filing new work, inspect the last 10 closed/open factory issues via `gh issue list --state all --limit 20 --json number,labels,closedAt` and pick the `mix:*` bucket furthest below its target ratio. Within `mix:hygiene`, rotate `planfi-api-gardener`, `planfi-security-fuzz`, `planfi-schema-codegen-check` and `planfi-dependency-hygiene` based on whichever ran least recently (every 5 RCs or weekly).
