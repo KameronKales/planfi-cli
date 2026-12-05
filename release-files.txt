@@ -133,6 +133,7 @@ docs/cash-calendar.md
 docs/data-sources.md
 docs/household-currency.md
 docs/developer-trial.md
+docs/factory-learnings.md
 docs/financial-cases.md
 docs/guides.go
 docs/install.md
