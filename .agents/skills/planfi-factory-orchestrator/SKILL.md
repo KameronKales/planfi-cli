@@ -20,7 +20,7 @@ Route every ticket through the smallest required set of skills before implementa
 
 ## Work-mix, WIP limits & conflict prevention
 
-1. **Maintain a healthy work mix** across each release cycle: roughly 60% roadmap/user capabilities, 20% DX/bug fixes, and 20% gardening, fuzzing and dependency hygiene. Schedule `planfi-api-gardener`, `planfi-security-fuzz` and `planfi-dependency-hygiene` every 5 RCs or weekly.
+1. **Track and enforce the 60 / 20 / 20 work mix using `mix:*` labels:** Tag every filed issue with exactly one of `mix:feature` (roadmap & financial capabilities, target 60%), `mix:dx` (developer/agent experience, docs & bug fixes, target 20%), or `mix:hygiene` (API gardening, security fuzzing, schema, CI & dependency hygiene, target 20%). Before filing new work, inspect the last 10 closed/open factory issues via `gh issue list --state all --limit 20 --json number,labels,closedAt` and pick the `mix:*` bucket furthest below its target ratio. Within `mix:hygiene`, rotate `planfi-api-gardener`, `planfi-security-fuzz`, `planfi-schema-codegen-check` and `planfi-dependency-hygiene` based on whichever ran least recently (every 5 RCs or weekly).
 2. **Enforce domain WIP limits:** Run at most one active builder PR per domain (`cli/ops_<domain>.go`) and avoid concurrent PRs editing the same contiguous lines of `release-files.txt` or `cli/ops_schema.go` unless sequentially rebased.
 3. **Never let the builder approve its own PR:** Every PR produced by `planfi-ship-work` must pass an independent `planfi-pr-reviewer` check and green CI before merge.
 
