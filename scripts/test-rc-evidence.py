@@ -1,0 +1,200 @@
+"""Rehearse the captain's read-only verification against recorded API shapes."""
+import copy
+import json
+import os
+import runpy
+import subprocess
+import tempfile
+import yaml
+from unittest.mock import patch
+import unittest
+from pathlib import Path
+
+H1, H2 = "1" * 40, "2" * 40
+REPO = "owner/planfi"
+BRANCH = "changeset-release/main"
+WORKFLOW = ".github/workflows/contributor-checks.yml"
+ROOT = Path(__file__).resolve().parents[1]
+JOBS = yaml.safe_load((ROOT / WORKFLOW).read_text())["jobs"]
+VERIFY = Path(__file__).with_name("verify-rc-evidence.py")
+
+
+class EvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.script = runpy.run_path(str(VERIFY))
+        self.pr = {"number": 17, "state": "open",
+                   "head": {"ref": BRANCH, "sha": H1, "repo": {"full_name": REPO}},
+                   "base": {"ref": "main", "sha": "a" * 40, "repo": {"full_name": REPO}}}
+        self.run = {"id": 42, "run_attempt": 1, "workflow_id": 99, "path": WORKFLOW,
+                    "display_title": f"RC evidence for PR #17 at {H1}", "head_sha": H1,
+                    "event": "workflow_dispatch", "head_branch": BRANCH,
+                    "repository": {"full_name": REPO}, "head_repository": {"full_name": REPO},
+                    "html_url": f"https://github.com/{REPO}/actions/runs/42",
+                    "status": "completed", "conclusion": "success"}
+        self.jobs = []
+        for name, job in JOBS.items():
+            steps = [step["name"] for step in job["steps"] if "name" in step]
+            self.jobs.append({"name": name, "run_attempt": 1, "head_sha": H1, "status": "completed",
+                              "conclusion": "success", "steps": [
+                                  {"name": s, "status": "completed", "conclusion": "success"} for s in steps]})
+        self.artifacts = [{"name": f"{name}-1", "expired": False, "size_in_bytes": 200}
+                          for name in ("planning-conformance", "schema-compatibility")]
+
+        self.runs = [self.run]
+        self.attempts = {1: self.jobs}
+        self.final_pr = self.pr
+        self.reads = 0
+
+    def verify(self):
+        def api(path):
+            if path == "pulls/17":
+                self.reads += 1
+                return self.pr if self.reads == 1 else self.final_pr
+            if path == "actions/workflows/contributor-checks.yml":
+                return {"id": 99, "path": WORKFLOW}
+            if path.startswith("actions/workflows/99/runs?"):
+                return {"workflow_runs": self.runs}
+            if path.startswith("actions/runs/42/attempts/"):
+                attempt = int(path.split("/")[4])
+                return {"jobs": self.attempts[attempt]}
+            if path.startswith("actions/runs/42/artifacts?"):
+                return {"artifacts": self.artifacts}
+            self.fail(path)
+        return self.script["verify"](REPO, 17, api)
+
+    def test_new_head_requires_new_evidence(self):
+        self.verify()
+        self.pr["head"]["sha"] = H2
+        with self.assertRaisesRegex(ValueError, "SHA|head|dispatch"):
+            self.verify()
+
+    def test_approval_required_zero_jobs(self):
+        self.jobs.clear()
+        self.run["conclusion"] = "action_required"
+        with self.assertRaisesRegex(ValueError, "action_required|missing"):
+            self.verify()
+
+    def test_hold_pending_cancelled_skipped_or_missing_gate(self):
+        check = next(job for job in self.jobs if job["name"] == "check")
+        archive = next(s for s in check["steps"] if "archives" in s["name"])
+        for status, conclusion in (("queued", None), ("completed", "cancelled"),
+                                   ("completed", "skipped"), ("completed", "failure")):
+            with self.subTest(status=status, conclusion=conclusion):
+                archive.update(status=status, conclusion=conclusion)
+                with self.assertRaisesRegex(ValueError, "archives"):
+                    self.verify()
+        check["steps"].remove(archive)
+        with self.assertRaisesRegex(ValueError, "archives"):
+            self.verify()
+
+    def test_latest_attempt_must_stand_alone(self):
+        self.run.update(run_attempt=2, conclusion="failure")
+        self.attempts[2] = []
+        with self.assertRaisesRegex(ValueError, "attempts/2.*missing"):
+            self.verify()
+        self.run["conclusion"] = "success"
+        self.attempts[2] = self.jobs
+        with self.assertRaisesRegex(ValueError, "another attempt"):
+            self.verify()
+
+    def test_missing_and_expired_reports(self):
+        self.artifacts[0]["expired"] = True
+        with self.assertRaisesRegex(ValueError, "planning-conformance"):
+            self.verify()
+        self.artifacts[0]["expired"] = False
+        self.artifacts.pop()
+        with self.assertRaisesRegex(ValueError, "schema-compatibility"):
+            self.verify()
+
+    def test_wrong_run_identity(self):
+        for key, value in (("path", "other.yml"), ("workflow_id", 9), ("event", "pull_request"),
+                           ("head_branch", "main"), ("display_title", "RC evidence for PR #18"),
+                           ("head_repository", {"full_name": "fork/planfi"})):
+            with self.subTest(key=key):
+                self.runs = [dict(self.run, **{key: value})]
+                with self.assertRaises(ValueError):
+                    self.verify()
+
+    def test_replacement_and_recovery(self):
+        self.final_pr = copy.deepcopy(self.pr)
+        self.final_pr["head"]["sha"] = H2
+        with self.assertRaisesRegex(ValueError, "head moved"):
+            self.verify()
+        self.pr = self.final_pr
+        self.runs = []
+        with self.assertRaisesRegex(ValueError, "missing candidate dispatch"):
+            self.verify()
+        self.run.update(head_sha=H2, display_title=f"RC evidence for PR #17 at {H2}")
+        for job in self.jobs:
+            job["head_sha"] = H2
+        self.runs = [self.run]
+        self.assertIn(H2, self.verify())
+
+    def test_dispatch_preflight(self):
+        step = JOBS["candidate"]["steps"][0]["run"]
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            gh = work / "gh"
+            gh.write_text('#!/bin/sh\ncat "$METADATA"\n')
+            gh.chmod(0o755)
+            metadata = work / "pr.json"
+            metadata.write_text(json.dumps(self.pr))
+            env = dict(os.environ, METADATA=str(metadata), PATH=directory + os.pathsep + os.environ["PATH"],
+                       PR="17", EXPECTED_SHA=H1, GITHUB_SHA=H1, GITHUB_REPOSITORY=REPO,
+                       GITHUB_REF="refs/heads/" + BRANCH, GITHUB_OUTPUT=str(work / "outputs"),
+                       GITHUB_STEP_SUMMARY=str(work / "summary"))
+            def preflight(**overrides):
+                return subprocess.run(["bash", "-eo", "pipefail", "-c", step],
+                                      env=dict(env, **overrides), capture_output=True).returncode
+            self.assertEqual(preflight(), 0)
+            self.assertIn("base=" + self.pr["base"]["sha"], (work / "outputs").read_text())
+            for bad in (dict(PR="18"), dict(PR="0"), dict(EXPECTED_SHA="short"),
+                        dict(GITHUB_REF="refs/heads/main"), dict(GITHUB_SHA=H2),
+                        dict(EXPECTED_SHA=H2, GITHUB_SHA=H2)):
+                with self.subTest(bad=bad):
+                    self.assertNotEqual(preflight(**bad), 0)
+            self.pr["head"]["repo"]["full_name"] = "fork/planfi"
+            metadata.write_text(json.dumps(self.pr))
+            self.assertNotEqual(preflight(), 0)
+            metadata.unlink()
+            self.assertNotEqual(preflight(), 0)
+
+    def test_schema_compatibility_breaks(self):
+        compare = runpy.run_path(str(VERIFY.with_name("check-rc-schemas.py")))["compare"]
+        old = {"properties": {"amount": {"type": "string"}, "kind": {"enum": ["a", "b"]}}}
+        for change in ({"required": ["amount"]}, {"properties": {}},
+                       {"properties": {"amount": {"type": "number"}, "kind": {"enum": ["a", "b"]}}},
+                       {"properties": {"amount": {"type": "string"}, "kind": {"enum": ["a"]}}}):
+            changes = []
+            compare(old, dict(old, **change), "op/requestSchema", True, changes)
+            self.assertTrue(any(row["review_required"] for row in changes), change)
+
+    def test_compact_only_change_and_broken_reference(self):
+        module = runpy.run_path(str(VERIFY.with_name("check-rc-schemas.py")))
+        doc = {"$schema": module["DRAFT"], "type": "string"}
+        def run(extra):
+            def read(binary, db, *args):
+                if args == ("catalog",):
+                    return [{"name": "fixture"}]
+                if args == ("schema", "plan"):
+                    return doc
+                if "-result" in args:
+                    return dict(doc, **{"$id": "urn:planfi:schema:fixture:result"})
+                request = dict(doc)
+                if binary == "candidate" and "-compact" in args:
+                    request.update(extra)
+                return {"requestSchema": request, "resultSchema": doc, "exampleRequest": "a"}
+            report = {"changes": []}
+            samples = {"fixture": [{"request": "a", "result": "b"}]}
+            with patch.dict(module["check"].__globals__, read=read):
+                module["check"]("baseline", "candidate", None, samples, report)
+            return report["changes"]
+        changes = run({"maxLength": 2})
+        self.assertEqual([row["path"] for row in changes if row["review_required"]],
+                         ["fixture/compact/requestSchema"])
+        with self.assertRaisesRegex(ValueError, "missing"):
+            run({"$ref": "urn:planfi:schema:missing"})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,11 +4,44 @@ The source ZIP includes the complete CLI, its dependency checksums, tests, relea
 
 ## Release on GitHub
 
-Merge a change with its changeset into `main`. The Changesets workflow opens or updates a release pull request with the next version, changelog, package lock and embedded CLI version. Merge that pull request to start the Release CLI workflow. It builds the archives once and runs the packaged first-launch test on native Linux, Windows and macOS GitHub runners. After all three pass it publishes the same six binary ZIPs, the manifest-selected source ZIP and `SHA256SUMS` on the repository’s Releases page. Releases of a private repository follow repository access. Node.js is used for release maintenance. The CLI runs as a standalone Go executable.
+Merge a change with its changeset into `main`. The Changesets workflow opens or updates a release pull request with the next version, changelog, package lock and embedded CLI version. Verify the current release PR head with the procedure below and complete the independent review. Merging the approved release PR starts the Release CLI workflow. It builds the archives once and runs the packaged first-launch test on native Linux, Windows and macOS GitHub runners. After all three pass it publishes the same six binary ZIPs, the manifest-selected source ZIP and `SHA256SUMS` on the repository’s Releases page. Releases of a private repository follow repository access. Node.js is used for release maintenance. The CLI runs as a standalone Go executable.
 
 After publication, the Homebrew job reads SHA256SUMS from that GitHub Release and updates the four macOS and Linux downloads in `KameronKales/homebrew-tap`. Its write deploy key is scoped to that tap. The repository secret is `HOMEBREW_TAP_DEPLOY_KEY`. A retry of the Homebrew job reads the published checksums again. Direct Go installs use the same Git tag and repository module path.
 
 The initial release channel is `rc`. Changesets increments the release candidate and GitHub marks it as a prerelease. To move to stable, run `npm exec -- changeset pre exit` and merge the changed prerelease state. Review the stable version pull request it generates. Retry a failed release from its original Actions run to use the same commit.
+
+## Verify a Changesets release candidate
+
+Run these commands from a reviewed checkout with GitHub CLI read access. Dispatch requires a maintainer with Actions write access. First ship the dispatch definition on `main` and let Changesets refresh its open `changeset-release/main` PR to include that definition. Keep the candidate on hold until the procedure has passed a hosted rehearsal in an authorized test repository. Record the rehearsal PR, run attempt and artifact links in the implementation review.
+
+Changesets uses the repository’s `GITHUB_TOKEN`. When it opens or updates a PR, GitHub can create a contributor run that requires approval and has zero jobs. Approve the ordinary PR workflow from the PR banner when required. Its checkout uses GitHub’s PR merge revision. A branch dispatch records the branch commit and checks it against the PR head captured by the maintainer. [GitHub trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow) · [Event refs and SHAs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch) · [RC 29 approval-required run](https://github.com/KameronKales/planfi-cli/actions/runs/47447330016)
+
+Set the repository and open release PR number. During development use only the authorized rehearsal repository.
+
+```sh
+repo=OWNER/REPO
+pr=NUMBER
+sha=$(gh pr view "$pr" -R "$repo" --json headRefOid --jq .headRefOid)
+gh workflow run contributor-checks.yml -R "$repo" --ref changeset-release/main \
+  -f pr="$pr" -f expected_sha="$sha"
+gh run list -R "$repo" -w contributor-checks.yml --branch changeset-release/main \
+  --event workflow_dispatch --commit "$sha" --json databaseId,headSha,status,conclusion,url
+python3 scripts/verify-rc-evidence.py --repo "$repo" --pr "$pr"
+```
+
+The verifier exits zero and prints the full SHA and attempt URL when all required jobs, steps and reports are present for the latest dispatch at the current head. Open the Actions summary and download that attempt’s `planning-conformance-N` and `schema-compatibility-N` artifacts. The case report identifies the binary, case IDs, failures, unsupported elections and insufficient inputs. The schema report identifies the candidate and previous published release commits, validator versions, catalog size and differences requiring review. The baseline includes published prereleases. A missing baseline holds the gate.
+
+Inspect the commit’s check runs and the PR’s configured required checks as well. A permission error reading branch rules leaves their configuration unverified.
+
+```sh
+gh api --paginate "repos/$repo/commits/$sha/check-runs" \
+  --jq '.check_runs[] | [.name,.head_sha,.conclusion,.details_url]'
+gh pr checks "$pr" -R "$repo" --required
+```
+
+If the verifier reports a missing run, check the default branch and refresh the candidate. For a moved head, read the new SHA and dispatch again. For a failed, skipped, cancelled or incomplete attempt, open the failing step, correct the cause and dispatch the full workflow for the live head. A partial rerun can leave jobs and artifacts on different attempts. Expired evidence requires a fresh dispatch. Investigate any reported compatibility change or financial mismatch before promotion.
+
+Record the verifier’s SHA and attempt URL in the independent review. Recheck immediately before promotion, along with green main CI, incident status, configured required checks, the generated changelog and calculation-impact notes. Apply the existing release captain approval requirements for stable promotion, breaking changes, signing, repository visibility and Homebrew.
 
 ## Calculation compatibility
 

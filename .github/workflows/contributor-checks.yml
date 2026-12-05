@@ -1,11 +1,57 @@
 name: Contributor checks
-on: pull_request
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && format('RC evidence for PR #{0} at {1}', inputs.pr, inputs.expected_sha) || github.event.pull_request.title }}
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Open Changesets PR number
+        required: true
+        type: string
+      expected_sha:
+        description: Full SHA read from the candidate PR
+        required: true
+        type: string
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  candidate:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      base: ${{ steps.validate.outputs.base }}
+    steps:
+      - name: Validate candidate PR and dispatch
+        id: validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          [[ "$PR" =~ ^[1-9][0-9]*$ ]] || { echo "Expected a positive PR number"; exit 1; }
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Expected a full commit SHA"; exit 1; }
+          [[ "$GITHUB_REF" == refs/heads/changeset-release/main && "$GITHUB_SHA" == "$EXPECTED_SHA" ]] || {
+            echo "Dispatch ref or SHA differs from candidate"; exit 1;
+          }
+          metadata=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+          base=$(jq -er --arg repo "$GITHUB_REPOSITORY" --arg sha "$EXPECTED_SHA" --arg pr "$PR" '
+            select(.state == "open" and (.number | tostring) == $pr and
+              .head.repo.full_name == $repo and .base.repo.full_name == $repo and
+              .head.ref == "changeset-release/main" and .base.ref == "main" and .head.sha == $sha)
+            | .base.sha | select(test("^[0-9a-f]{40}$"))' <<< "$metadata") || {
+            echo "PR is closed, has the wrong repository or branches, or has moved"; exit 1;
+          }
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "PR #$PR · head $GITHUB_SHA · base $base" >> "$GITHUB_STEP_SUMMARY"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
+
   check:
+    needs: candidate
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.candidate.result == 'success') }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -21,11 +67,15 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
+      - name: Verify candidate checkout
+        if: github.event_name == 'workflow_dispatch'
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Check calculation release notes
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ needs.candidate.outputs.base || github.event.pull_request.base.sha }}
         run: python3 scripts/check-calculation-note.py "$BASE_SHA"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -36,6 +86,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Check release source coverage for all CLI targets
+        id: sources
         run: python3 scripts/package-release.py --check-sources
       - name: Verify the generated public plan matches the schema
         run: |
@@ -45,6 +96,11 @@ jobs:
         env:
           PLANFI_REQUIRE_TYPESCRIPT: "1"
         run: npx --yes --package=typescript@5.9.3 -- go test ./cli -count=1 -run '^TestTypeScriptCompiler$'
+      - name: Rehearse release evidence verification
+        run: |
+          python3 -m venv "$RUNNER_TEMP/rc-rehearsal"
+          "$RUNNER_TEMP/rc-rehearsal/bin/pip" install PyYAML==6.0.3 jsonschema==4.25.1
+          "$RUNNER_TEMP/rc-rehearsal/bin/python" scripts/test-rc-evidence.py
       - name: Test the CLI and library
         run: go test ./...
       - name: Run the two-household developer example
@@ -59,11 +115,16 @@ jobs:
       - name: Run the documented CLI walkthroughs
         run: python3 scripts/check-cli-examples.py "$RUNNER_TEMP/planfi"
       - name: Verify statutory rules, household policies and model assumptions
-        run: |
-          python3 examples/financial-cases/check_conformance.py "$RUNNER_TEMP/planfi" --report "$RUNNER_TEMP/planning-conformance.json"
-          python3 scripts/test-conformance-gate.py "$RUNNER_TEMP/planfi"
-          python3 .agents/skills/planfi-financial-specialist/scripts/check_funding.py "$RUNNER_TEMP/planfi"
+        id: conformance
+        run: python3 examples/financial-cases/check_conformance.py "$RUNNER_TEMP/planfi" --report "$RUNNER_TEMP/planning-conformance.json"
+      - name: Exercise conformance negative control
+        id: negative
+        run: python3 scripts/test-conformance-gate.py "$RUNNER_TEMP/planfi"
+      - name: Check monthly funding boundaries
+        id: funding
+        run: python3 .agents/skills/planfi-financial-specialist/scripts/check_funding.py "$RUNNER_TEMP/planfi"
       - name: Reproduce peer decision benchmarks
+        id: benchmarks
         # Exercise UTF-8 JSON transport independently of the OS locale.
         env:
           LC_ALL: C
@@ -82,9 +143,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: planning-conformance
+          name: ${{ github.event_name == 'workflow_dispatch' && format('planning-conformance-{0}', github.run_attempt) || 'planning-conformance' }}
           path: ${{ runner.temp }}/planning-conformance.json
-          if-no-files-found: warn
+          if-no-files-found: ${{ github.event_name == 'workflow_dispatch' && 'error' || 'warn' }}
       - name: Verify the SQLite-free build
         run: |
           go test -tags planfi_nosqlite ./household/... ./cmd/planfi -run '^(TestPostgresStoreContract|TestStore|TestWithoutSQLite)$'
@@ -93,17 +154,94 @@ jobs:
       - name: Check Go source
         run: go vet ./...
       - name: Build and smoke-test the proposed release archives
-        if: github.head_ref == 'changeset-release/main'
+        id: archive
+        if: github.event_name == 'workflow_dispatch' || github.head_ref == 'changeset-release/main'
         run: python3 scripts/package-release.py --output "$RUNNER_TEMP/proposed-release"
 
+      - name: Summarize contributor gates
+        if: always() && github.event_name == 'workflow_dispatch'
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          jq -r 'to_entries[] | "- " + .key + " — " + .value.outcome' <<< "$STEPS" >> "$GITHUB_STEP_SUMMARY"
+          jq -er '.binary_version, (.counts | to_entries[] | "- " + .key + " " + (.value|tostring))' \
+            "$RUNNER_TEMP/planning-conformance.json" >> "$GITHUB_STEP_SUMMARY"
+
   federal-tax-reference:
+    needs: candidate
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.candidate.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Verify candidate checkout
+        if: github.event_name == 'workflow_dispatch'
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Cross-check federal tax fixtures with PSL Tax-Calculator
         run: |
           python3 -m venv "$RUNNER_TEMP/tax-reference"
           "$RUNNER_TEMP/tax-reference/bin/pip" install taxcalc==6.8.5
           "$RUNNER_TEMP/tax-reference/bin/python" scripts/check-taxcalc-reference.py
+
+  schema-compatibility:
+    needs: candidate
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Verify candidate checkout
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+      - name: Identify previous published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -er '
+            [ .[][] | select(.draft == false and .published_at != null) ] | max_by(.published_at).tag_name | strings')
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          commit=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+          git merge-base --is-ancestor "$commit" "$GITHUB_SHA"
+          echo "Previous published release $tag at $commit" >> "$GITHUB_STEP_SUMMARY"
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$commit"
+          (cd "$RUNNER_TEMP/baseline" && go build -o "$RUNNER_TEMP/previous" ./cmd/planfi)
+          go build -o "$RUNNER_TEMP/planfi" ./cmd/planfi
+          echo "BASELINE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "BASELINE_COMMIT=$commit" >> "$GITHUB_ENV"
+      - name: Validate live operation contracts
+        env:
+          PLANFI_CONTRACT_SAMPLES: ${{ runner.temp }}/contract-samples.jsonl
+        run: go test ./cli -count=1 -run '^(TestOperationContracts|TestCompactOperationSchema|TestCompactSchemaReferenceTargets)$'
+      - name: Compare published operation schemas
+        run: |
+          python3 -m venv "$RUNNER_TEMP/schema-validator"
+          "$RUNNER_TEMP/schema-validator/bin/pip" install jsonschema==4.25.1
+          "$RUNNER_TEMP/schema-validator/bin/python" scripts/check-rc-schemas.py \
+            "$RUNNER_TEMP/previous" "$RUNNER_TEMP/planfi" --baseline-tag "$BASELINE_TAG" \
+            --baseline-sha "$BASELINE_COMMIT" --candidate-sha "$GITHUB_SHA" --samples "$RUNNER_TEMP/contract-samples.jsonl" --report "$RUNNER_TEMP/schema-compatibility.json"
+      - name: Preserve schema comparison
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: schema-compatibility-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/schema-compatibility.json
+          if-no-files-found: error
+
+  candidate-results:
+    if: always() && github.event_name == 'workflow_dispatch'
+    needs: [candidate, check, federal-tax-reference, schema-compatibility]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record candidate gate results
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "- " + .key + " — " + .value.result' <<< "$JOBS" >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'all(.[]; .result == "success")' <<< "$JOBS"

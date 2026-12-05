@@ -77,6 +77,21 @@ func TestOperationContracts(t *testing.T) {
 		}
 		contracts[entry.Name] = schemas{req, result}
 	}
+	// The release gate replays these same synthetic wire values against both
+	// schema representations using an independent Draft 2020-12 validator.
+	var samples *json.Encoder
+	if path := os.Getenv("PLANFI_CONTRACT_SAMPLES"); path != "" {
+		file, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := file.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		samples = json.NewEncoder(file)
+	}
 	visited := map[string]bool{}
 	decode := func(raw []byte) any {
 		t.Helper()
@@ -102,6 +117,11 @@ func TestOperationContracts(t *testing.T) {
 		result := decode(mustCommand(t, cfg, db, string(raw), "ops", name))
 		if err := c.result.Validate(result); err != nil {
 			t.Fatal(name, "result", err)
+		}
+		if samples != nil {
+			if err := samples.Encode(map[string]any{"operation": name, "request": body, "result": result}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		visited[name] = true
 		return result
@@ -435,7 +455,9 @@ func TestCompactOperationSchema(t *testing.T) {
 				t.Fatalf("compact schema is %d bytes", len(raw))
 			}
 			withExample := mustCommand(t, cfg, "", "", "ops", "schema", "-compact", "-example", name)
-			var sampleWrap struct{ ExampleRequest json.RawMessage `json:"exampleRequest"` }
+			var sampleWrap struct {
+				ExampleRequest json.RawMessage `json:"exampleRequest"`
+			}
 			if err := json.Unmarshal(withExample, &sampleWrap); err != nil {
 				t.Fatal(err)
 			}
