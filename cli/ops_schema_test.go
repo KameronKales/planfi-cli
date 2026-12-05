@@ -51,7 +51,7 @@ func TestOperationContracts(t *testing.T) {
 		if err := req.Validate(value); err != nil {
 			t.Fatal(entry.Name, "published example", err)
 		}
-		examples[entry.Name] = value
+		examples[entry.Name] = json.RawMessage(sample)
 		if entry.Name == "replay-forecast" {
 			var rows []any
 			if err := json.Unmarshal(mustCommand(t, cfg, "", string(sample), "ops", "replay-forecast"), &rows); err != nil || len(rows) != 2 {
@@ -77,6 +77,21 @@ func TestOperationContracts(t *testing.T) {
 		}
 		contracts[entry.Name] = schemas{req, result}
 	}
+	// The release gate replays these same synthetic wire values against both
+	// schema representations using an independent Draft 2020-12 validator.
+	var samples *json.Encoder
+	if path := os.Getenv("PLANFI_CONTRACT_SAMPLES"); path != "" {
+		file, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := file.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		samples = json.NewEncoder(file)
+	}
 	visited := map[string]bool{}
 	decode := func(raw []byte) any {
 		t.Helper()
@@ -99,9 +114,19 @@ func TestOperationContracts(t *testing.T) {
 		if err := c.request.Validate(decode(raw)); err != nil {
 			t.Fatal(name, "request", err)
 		}
-		result := decode(mustCommand(t, cfg, db, string(raw), "ops", name))
+		resultRaw := mustCommand(t, cfg, db, string(raw), "ops", name)
+		result := decode(resultRaw)
 		if err := c.result.Validate(result); err != nil {
 			t.Fatal(name, "result", err)
+		}
+		if samples != nil {
+			if err := samples.Encode(map[string]any{
+				"operation": name,
+				"request":   json.RawMessage(raw),
+				"result":    json.RawMessage(resultRaw),
+			}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		visited[name] = true
 		return result
@@ -263,7 +288,7 @@ func TestOperationContracts(t *testing.T) {
 	id := object{"scenario": "base"}
 	initial := run("create-scenario", object{"scenario": "base", "plan": plan}).(object)
 	inventoryExample := decode(mustCommand(t, cfg, db, "", "invest", "accounts", "example")).(object)
-	run("save-investment-account", inventoryExample)
+	former := run("save-investment-account", inventoryExample).(object)
 	run("list-investment-accounts", examples["list-investment-accounts"])
 	nativeInput, err := os.ReadFile("../examples/native-currency-statement.json")
 	if err != nil {
@@ -373,8 +398,23 @@ func TestOperationContracts(t *testing.T) {
 	run("delete-merchant-rule", object{"id": "temp-rule", "revision": tempRule["revision"]})
 	tempTarget := run("save-category-spending-target", object{"month": "2026-08", "category": "misc", "target": usd}).(object)
 	run("delete-category-spending-target", object{"month": "2026-08", "category": "misc", "revision": tempTarget["revision"]})
-	tempAcct := run("save-investment-account", object{"account": object{"id": "temp-acct", "kind": "brokerage", "name": "Temp", "institution": "Example", "owners": []string{"Finch"}, "asOf": "2026-02-06", "balance": object{"status": "known", "value": usd}}}).(object)
-	run("archive-investment-account", object{"id": "temp-acct", "revision": tempAcct["revision"]})
+	run("archive-investment-account", object{"id": "finch-former", "revision": former["revision"]})
+	archived := run("get-investment-account", object{"account": "finch-former"}).(object)
+	if archived["account"].(object)["archived"] != true {
+		t.Fatal("archived account missing its marker", archived)
+	}
+	inventory := run("list-investment-accounts", object{"includeArchived": true}).(object)
+	foundArchived := false
+	for _, entry := range inventory["accounts"].([]any) {
+		account := entry.(object)["account"].(object)
+		if account["id"] == "finch-former" && account["archived"] == true {
+			foundArchived = true
+			break
+		}
+	}
+	if !foundArchived {
+		t.Fatal("archived account missing from inventory", inventory)
+	}
 	tempLoan := run("save-lender-loan", object{"id": "temp-loan", "date": "2026-01-01", "principal": usd}).(object)
 	run("archive-lender-loan", object{"id": "temp-loan", "revision": tempLoan["revision"]})
 	tempBill := run("save-entry", object{"entry": object{"id": "temp-bill", "name": "Temp Bill", "kind": "expense", "frequency": "monthly", "startDate": "2026-01-15", "amount": usd}}).(object)
@@ -435,7 +475,9 @@ func TestCompactOperationSchema(t *testing.T) {
 				t.Fatalf("compact schema is %d bytes", len(raw))
 			}
 			withExample := mustCommand(t, cfg, "", "", "ops", "schema", "-compact", "-example", name)
-			var sampleWrap struct{ ExampleRequest json.RawMessage `json:"exampleRequest"` }
+			var sampleWrap struct {
+				ExampleRequest json.RawMessage `json:"exampleRequest"`
+			}
 			if err := json.Unmarshal(withExample, &sampleWrap); err != nil {
 				t.Fatal(err)
 			}

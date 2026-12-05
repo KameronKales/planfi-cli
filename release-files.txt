@@ -526,6 +526,8 @@ scripts/package-release.py
 scripts/smoke-release.py
 scripts/check-agent-integration.py
 scripts/test-conformance-gate.py
+scripts/check-rc-schemas.py
+scripts/verify-rc-evidence.py
 scripts/check-taxcalc-reference.py
 testdata/forecast-history.jsonl
 testdata/tax-conformance.json
