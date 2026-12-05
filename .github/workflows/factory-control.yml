@@ -1,0 +1,92 @@
+name: Factory control plane
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+  workflow_run:
+    workflows:
+      - Contributor checks
+      - Release CLI
+    types:
+      - completed
+    branches:
+      - main
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+  issues: write
+
+concurrency:
+  group: factory-control-plane
+  cancel-in-progress: true
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Run offline circuit-breaker drill
+        run: go run ./cmd/factory-control drill
+      - name: Evaluate factory control plane (dry-run plan)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          go run ./cmd/factory-control plan \
+            --repo "$GITHUB_REPOSITORY" \
+            --output "$RUNNER_TEMP/factory-decision.json"
+          go run ./cmd/factory-control status \
+            --repo "$GITHUB_REPOSITORY" \
+            --prometheus \
+            --output "$RUNNER_TEMP/factory-metrics.prom"
+      - name: Summarize factory decision
+        run: |
+          {
+            echo "## Factory control plane decision"
+            echo ""
+            echo "- Circuit breaker: \`$(jq -r '.circuit_breaker' "$RUNNER_TEMP/factory-decision.json")\`"
+            echo "- Main green: \`$(jq -r '.main_green' "$RUNNER_TEMP/factory-decision.json")\`"
+            echo "- Action: \`$(jq -r '.action' "$RUNNER_TEMP/factory-decision.json")\`"
+            echo "- Preferred work-mix bucket: \`$(jq -r '.work_mix.preferred_bucket' "$RUNNER_TEMP/factory-decision.json")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload control-plane artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: factory-control-decision
+          path: |
+            ${{ runner.temp }}/factory-decision.json
+            ${{ runner.temp }}/factory-metrics.prom
+          if-no-files-found: error
+      - name: Open or update incident issue when main is red
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          breaker=$(jq -r '.circuit_breaker' "$RUNNER_TEMP/factory-decision.json")
+          main_green=$(jq -r '.main_green' "$RUNNER_TEMP/factory-decision.json")
+          if [[ "$breaker" != "open" || "$main_green" == "true" ]]; then
+            echo "No red-main incident action required."
+            exit 0
+          fi
+          reasons=$(jq -r '.circuit_breaker_reasons | map("- " + .) | join("\n")' "$RUNNER_TEMP/factory-decision.json")
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&labels=incident&per_page=10" --jq '.[0].number // empty')
+          body=$(printf "## Automated factory circuit breaker\n\nFeature intake is paused because \`main\` CI is red.\n\n%s\n\nRun: %s/%s/actions/runs/%s\n" \
+            "$reasons" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+          if [[ -n "$existing" ]]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$existing/comments" -f body="$body" >/dev/null
+            echo "Updated open incident issue #$existing."
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues" \
+              -f title="Incident: main CI red — factory circuit breaker open" \
+              -f body="$body" \
+              -f "labels[]=incident" \
+              -f "labels[]=mix:hygiene" >/dev/null
+            echo "Opened new incident issue."
+          fi

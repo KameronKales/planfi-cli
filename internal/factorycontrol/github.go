@@ -1,0 +1,264 @@
+package factorycontrol
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// DefaultGitHubAPIBase is the GitHub REST API root URL.
+const DefaultGitHubAPIBase = "https://api.github.com"
+
+// GitHubClient fetches a live Snapshot using Go's stdlib net/http.
+type GitHubClient struct {
+	BaseURL    string
+	Token      string
+	HTTPClient *http.Client
+}
+
+// FetchSnapshot gathers main workflow runs, factory issues, and recent pull
+// requests for repo ("owner/name").
+func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot, error) {
+	if !strings.Contains(repo, "/") {
+		return Snapshot{}, fmt.Errorf("invalid repository %q: expected OWNER/REPO", repo)
+	}
+	base := strings.TrimRight(c.BaseURL, "/")
+	if base == "" {
+		base = DefaultGitHubAPIBase
+	}
+	httpClient := c.HTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 30 * time.Second}
+	}
+
+	snap := Snapshot{
+		Repository:  repo,
+		GeneratedAt: time.Now().UTC(),
+	}
+
+	// 1. Latest main branch workflow runs.
+	var runsResp struct {
+		WorkflowRuns []struct {
+			ID         int64     `json:"id"`
+			Name       string    `json:"name"`
+			Path       string    `json:"path"`
+			Status     string    `json:"status"`
+			Conclusion string    `json:"conclusion"`
+			HeadSHA    string    `json:"head_sha"`
+			HTMLURL    string    `json:"html_url"`
+			CreatedAt  time.Time `json:"created_at"`
+		} `json:"workflow_runs"`
+	}
+	if err := c.getJSON(ctx, httpClient, fmt.Sprintf("%s/repos/%s/actions/runs?branch=main&per_page=30", base, repo), &runsResp); err != nil {
+		return Snapshot{}, fmt.Errorf("fetch main workflow runs: %w", err)
+	}
+	for _, r := range runsResp.WorkflowRuns {
+		snap.MainRuns = append(snap.MainRuns, WorkflowRun{
+			ID:         r.ID,
+			Name:       r.Name,
+			Path:       r.Path,
+			Status:     r.Status,
+			Conclusion: r.Conclusion,
+			HeadSHA:    r.HeadSHA,
+			HTMLURL:    r.HTMLURL,
+			CreatedAt:  r.CreatedAt,
+		})
+	}
+
+	// 2. Open and recently closed issues (skipping PR items returned by /issues).
+	var ghIssues []struct {
+		Number      int        `json:"number"`
+		Title       string     `json:"title"`
+		Body        string     `json:"body"`
+		State       string     `json:"state"`
+		PullRequest *struct{}  `json:"pull_request"`
+		CreatedAt   time.Time  `json:"created_at"`
+		UpdatedAt   time.Time  `json:"updated_at"`
+		ClosedAt    *time.Time `json:"closed_at"`
+		Labels      []struct {
+			Name string `json:"name"`
+		} `json:"labels"`
+	}
+	if err := c.getJSON(ctx, httpClient, fmt.Sprintf("%s/repos/%s/issues?state=all&per_page=50&sort=updated&direction=desc", base, repo), &ghIssues); err != nil {
+		return Snapshot{}, fmt.Errorf("fetch issues: %w", err)
+	}
+	for _, gi := range ghIssues {
+		if gi.PullRequest != nil {
+			continue
+		}
+		labels := make([]string, 0, len(gi.Labels))
+		for _, l := range gi.Labels {
+			labels = append(labels, l.Name)
+		}
+		iss := Issue{
+			Number:    gi.Number,
+			Title:     gi.Title,
+			Body:      gi.Body,
+			State:     gi.State,
+			Labels:    labels,
+			CreatedAt: gi.CreatedAt,
+			UpdatedAt: gi.UpdatedAt,
+			ClosedAt:  gi.ClosedAt,
+		}
+		// Fetch comments & label events for open stage:ready issues so resume-in-place
+		// can surface the latest post-pause human decision.
+		if isOpen(gi.State) && hasLabel(labels, "stage:ready") {
+			comments, err := c.fetchIssueComments(ctx, httpClient, base, repo, gi.Number)
+			if err != nil {
+				return Snapshot{}, fmt.Errorf("fetch comments for issue #%d: %w", gi.Number, err)
+			}
+			events, err := c.fetchIssueEvents(ctx, httpClient, base, repo, gi.Number)
+			if err != nil {
+				return Snapshot{}, fmt.Errorf("fetch events for issue #%d: %w", gi.Number, err)
+			}
+			iss.Comments = comments
+			iss.Events = events
+		}
+		snap.Issues = append(snap.Issues, iss)
+	}
+
+	// 3. Open and recently closed pull requests.
+	var ghPRs []struct {
+		Number    int        `json:"number"`
+		Title     string     `json:"title"`
+		Body      string     `json:"body"`
+		State     string     `json:"state"`
+		HTMLURL   string     `json:"html_url"`
+		CreatedAt time.Time  `json:"created_at"`
+		MergedAt  *time.Time `json:"merged_at"`
+		ClosedAt  *time.Time `json:"closed_at"`
+		Head      struct {
+			Ref string `json:"ref"`
+			SHA string `json:"sha"`
+		} `json:"head"`
+		Base struct {
+			Ref string `json:"ref"`
+		} `json:"base"`
+	}
+	if err := c.getJSON(ctx, httpClient, fmt.Sprintf("%s/repos/%s/pulls?state=all&per_page=25&sort=updated&direction=desc", base, repo), &ghPRs); err != nil {
+		return Snapshot{}, fmt.Errorf("fetch pull requests: %w", err)
+	}
+	for _, gp := range ghPRs {
+		pr := PullRequest{
+			Number:    gp.Number,
+			Title:     gp.Title,
+			Body:      gp.Body,
+			State:     gp.State,
+			Merged:    gp.MergedAt != nil,
+			HeadRef:   gp.Head.Ref,
+			HeadSHA:   gp.Head.SHA,
+			BaseRef:   gp.Base.Ref,
+			HTMLURL:   gp.HTMLURL,
+			CreatedAt: gp.CreatedAt,
+			MergedAt:  gp.MergedAt,
+			ClosedAt:  gp.ClosedAt,
+		}
+		if isOpen(gp.State) {
+			files, err := c.fetchPRFiles(ctx, httpClient, base, repo, gp.Number)
+			if err != nil {
+				return Snapshot{}, fmt.Errorf("fetch changed files for PR #%d: %w", gp.Number, err)
+			}
+			pr.ChangedFiles = files
+		}
+		snap.PullRequests = append(snap.PullRequests, pr)
+	}
+
+	return snap, nil
+}
+
+func (c *GitHubClient) fetchIssueComments(ctx context.Context, hc *http.Client, base, repo string, number int) ([]Comment, error) {
+	var raw []struct {
+		ID        int64     `json:"id"`
+		Body      string    `json:"body"`
+		CreatedAt time.Time `json:"created_at"`
+		User      struct {
+			Login string `json:"login"`
+		} `json:"user"`
+	}
+	if err := c.getJSON(ctx, hc, fmt.Sprintf("%s/repos/%s/issues/%d/comments?per_page=30", base, repo, number), &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Comment, 0, len(raw))
+	for _, item := range raw {
+		out = append(out, Comment{
+			ID:        item.ID,
+			Author:    item.User.Login,
+			Body:      item.Body,
+			CreatedAt: item.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+func (c *GitHubClient) fetchIssueEvents(ctx context.Context, hc *http.Client, base, repo string, number int) ([]IssueEvent, error) {
+	var raw []struct {
+		Event     string    `json:"event"`
+		CreatedAt time.Time `json:"created_at"`
+		Label     *struct {
+			Name string `json:"name"`
+		} `json:"label"`
+	}
+	if err := c.getJSON(ctx, hc, fmt.Sprintf("%s/repos/%s/issues/%d/events?per_page=50", base, repo, number), &raw); err != nil {
+		return nil, err
+	}
+	out := make([]IssueEvent, 0, len(raw))
+	for _, item := range raw {
+		label := ""
+		if item.Label != nil {
+			label = item.Label.Name
+		}
+		out = append(out, IssueEvent{
+			Event:     item.Event,
+			Label:     label,
+			CreatedAt: item.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+func (c *GitHubClient) fetchPRFiles(ctx context.Context, hc *http.Client, base, repo string, number int) ([]string, error) {
+	var raw []struct {
+		Filename string `json:"filename"`
+	}
+	if err := c.getJSON(ctx, hc, fmt.Sprintf("%s/repos/%s/pulls/%d/files?per_page=100", base, repo, number), &raw); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		out = append(out, item.Filename)
+	}
+	return out, nil
+}
+
+func (c *GitHubClient) getJSON(ctx context.Context, hc *http.Client, url string, dst any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "planfi-factory-control")
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// Never echo request headers or tokens.
+		return fmt.Errorf("GitHub API %s returned HTTP %d", url, resp.StatusCode)
+	}
+	if err := json.Unmarshal(body, dst); err != nil {
+		return fmt.Errorf("decode GitHub API %s: %w", url, err)
+	}
+	return nil
+}
