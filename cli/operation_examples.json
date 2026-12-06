@@ -948,6 +948,9 @@
     "months": 2,
     "scenario": "base"
   },
+  "screen-tax-loss-harvesting": {
+    "asOf": "2026-12-01"
+  },
   "security-report": {
     "accountIds": [
       "synthetic-joint"

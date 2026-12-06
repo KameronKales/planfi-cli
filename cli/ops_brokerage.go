@@ -119,6 +119,13 @@ func dispatchBrokerageOp(ctx context.Context, path, op string, raw []byte) (any,
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.RebalanceWithAccounts(ctx, q) })
 		return res, err, true
+	case "screen-tax-loss-harvesting":
+		var q planning.ScreenTaxLossHarvestingRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ScreenTaxLossHarvesting(ctx, q) })
+		return res, err, true
 	case "forecast-with-accounts":
 		var q planning.InventoryForecastRequest
 		if err := contractjson.Object(raw, &q); err != nil {

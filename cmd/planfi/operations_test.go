@@ -7,10 +7,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -807,10 +810,183 @@ func TestScenarioCreationReturnsCommittedInfo(t *testing.T) {
 			if duplicate, err := tc.create(tc.id); !errors.Is(err, planning.ErrScenarioExists) || duplicate != (planning.ScenarioInfo{}) {
 				t.Fatalf("duplicate returned %+v, %v", duplicate, err)
 			}
-			edited, err := h.EditScenario(ctx, info.Scenario, info.Revision, "years", 2)
-			if err != nil || edited.Revision != info.Revision+1 {
+			if edited, err := h.EditScenario(ctx, info.Scenario, info.Revision, "years", 2); err != nil || edited.Revision != info.Revision+1 {
 				t.Fatalf("first edit returned %+v, %v", edited, err)
 			}
 		})
+	}
+}
+
+func TestScreenTaxLossHarvestingCLIAndParityA7(t *testing.T) {
+	ctx := t.Context()
+	usd := planning.USDFromCents
+	price80, err := planning.ParseUnitPrice("80.00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoteTime := time.Date(2026, 12, 1, 21, 0, 0, 0, time.UTC)
+
+	seed := func(t *testing.T, h *planning.Household) {
+		t.Helper()
+		taxable, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "taxable-main", Name: "Taxable Main", Owners: []string{"Alex"}, Institution: "Example Brokerage", Kind: "brokerage", AsOf: "2025-06-01",
+				Balance:  planning.KnownBalance(usd(100000)),
+				Holdings: []planning.InvestmentHolding{{Name: "Settled USD cash", AssetClass: "cash", Value: usd(100000)}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		taxable, err = h.PostBrokerageTrade(ctx, planning.PostBrokerageTradeRequest{
+			Account: "taxable-main", Revision: taxable.Revision,
+			Trade: planning.BrokerageTrade{ID: "buy-1", Date: "2025-06-01", Side: "buy", Symbol: "DEMO", Shares: 10, Price: usd(10000)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		taxable, err = h.PostBrokerageDividend(ctx, planning.PostBrokerageDividendRequest{
+			Account: "taxable-main", Revision: taxable.Revision,
+			Dividend: planning.BrokerageDividend{
+				ID: "div-1", Date: "2026-11-20", Symbol: "DEMO", Amount: usd(8500),
+				Reinvestment: &planning.BrokerageReinvestment{Shares: 1, Price: usd(8500)},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		decTaxable := taxable.Account
+		decTaxable.AsOf = "2026-12-01"
+		decTaxable.Balance = planning.KnownBalance(usd(88000))
+		for i := range decTaxable.Holdings {
+			if decTaxable.Holdings[i].Lot != nil {
+				if decTaxable.Holdings[i].Lot.ID == "buy-1" {
+					decTaxable.Holdings[i].Value = usd(80000)
+				} else {
+					decTaxable.Holdings[i].Value = usd(8000)
+				}
+			}
+		}
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: decTaxable, Revision: taxable.Revision, ReconcileTrades: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "roth-main", Name: "Roth Main", Owners: []string{"Alex"}, Institution: "Example IRA", Kind: "roth-ira", AsOf: "2026-12-01",
+				Balance: planning.KnownBalance(usd(8000)),
+				Holdings: []planning.InvestmentHolding{
+					{Name: "DEMO", Symbol: "DEMO", AssetClass: "us_equity", Value: usd(8000), RecentPurchaseDates: []string{"2026-11-18"}},
+				},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{
+			{Symbol: "DEMO", Price: price80, AsOf: quoteTime, Source: "example-feed"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Go memory household
+	memH, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer memH.Close()
+	seed(t, memH)
+	goRes, err := memH.ScreenTaxLossHarvesting(ctx, planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	goJSON, err := json.Marshal(goRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. CLI against temporary SQLite household
+	c := isolatedCLI(t)
+	dbPath := filepath.Join(c.dir, "household.sqlite")
+	sqlH, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, sqlH)
+	beforeTaxable, err := sqlH.InvestmentValuations(ctx, "taxable-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeRoth, err := sqlH.InvestmentValuations(ctx, "roth-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeQuotes, err := sqlH.Quotes(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlH.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Inspect catalog and schema.
+	catalogRaw := operationResult(t, c, "", "ops", "catalog", "-domain", "brokerage")
+	if !strings.Contains(string(catalogRaw), `"screen-tax-loss-harvesting"`) {
+		t.Fatalf("brokerage catalog missing screen-tax-loss-harvesting: %s", catalogRaw)
+	}
+	schemaRaw := operationResult(t, c, "", "ops", "schema", "screen-tax-loss-harvesting")
+	if !strings.Contains(string(schemaRaw), `"saved_same_symbol_only"`) {
+		t.Fatalf("schema missing purchaseCoverage enum/const: %s", schemaRaw)
+	}
+
+	// Run twice and verify exact Go/CLI parity and stable ordering.
+	reqBody := `{"asOf":"2026-12-01"}`
+	cliRes1 := operationResult(t, c, reqBody, "ops", "screen-tax-loss-harvesting")
+	cliRes2 := operationResult(t, c, reqBody, "ops", "screen-tax-loss-harvesting")
+	if string(cliRes1) != string(cliRes2) {
+		t.Fatalf("non-deterministic CLI result:\n1: %s\n2: %s", cliRes1, cliRes2)
+	}
+	var gotGo, gotCLI any
+	if err := json.Unmarshal(goJSON, &gotGo); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(cliRes1, &gotCLI); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotGo, gotCLI) {
+		t.Fatalf("Go memory vs CLI SQLite mismatch:\nGo:  %s\nCLI: %s", goJSON, cliRes1)
+	}
+
+	// Malformed date returns exit 1, invalid_input, pointer /asOf.
+	for _, bad := range []string{`{"asOf":"2026-02-30"}`, `{"asOf":"2026-12-01","extra":true}`, `{}`} {
+		out, callErr := c.call(bad, "--json", "ops", "screen-tax-loss-harvesting")
+		var e envelope
+		if callErr == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "invalid_input" {
+			t.Fatalf("bad input %s: expected invalid_input error, got err=%v out=%s", bad, callErr, out)
+		}
+		if bad == `{"asOf":"2026-02-30"}` && e.Error.Pointer != "/asOf" {
+			t.Fatalf("expected pointer /asOf for invalid date, got %+v", e.Error)
+		}
+	}
+
+	// Verify household revisions, valuation history, and quotes are completely intact after successful and failed reads.
+	sqlH2, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlH2.Close()
+	afterTaxable, err := sqlH2.InvestmentValuations(ctx, "taxable-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterRoth, err := sqlH2.InvestmentValuations(ctx, "roth-main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterQuotes, err := sqlH2.Quotes(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(beforeTaxable, afterTaxable) || !reflect.DeepEqual(beforeRoth, afterRoth) || !reflect.DeepEqual(beforeQuotes, afterQuotes) {
+		t.Fatal("read-only screen mutated household storage")
 	}
 }

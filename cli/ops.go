@@ -134,6 +134,7 @@ brokerage
   post-brokerage-split        Apply a forward or reverse split to all lots of one brokerage security.
   post-brokerage-trade        Record one executed taxable brokerage purchase or specific-lot sale.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
+  screen-tax-loss-harvesting  Screen active taxable brokerage lots for gross unrealized losses and 30-day lookback purchases.
   archive-investment-account  Archive an investment account at its observed revision.
   save-investment-account     Save a dated statement, optional native-currency valuation and USD holdings.
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
