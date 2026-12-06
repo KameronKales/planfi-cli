@@ -19,6 +19,7 @@ Before merging a `changeset-release/main` PR, verify all of the following on the
 2. **Conformance & benchmarks pass:** `examples/financial-cases/check_conformance.py`, `scripts/test-conformance-gate.py`, `scripts/check-cli-examples.py`, `scripts/check-agent-integration.py` and `examples/benchmarks/verify.py`.
 3. **Schema compatibility:** Run `planfi-schema-codegen-check` to confirm all Draft 2020-12 full and `-compact` schemas, `$ref` URNs and `exampleRequest` payloads are valid and backward-compatible under `apiVersion: 1`.
 4. **Release notes accuracy:** Inspect the generated `CHANGELOG.md` entry in the release PR. Confirm every calculation change includes a concrete `Calculation impact:` paragraph and every breaking change is clearly labeled per `docs/releases.md#calculation-compatibility`.
+5. **Follow-up completeness:** Check open `Follows #PR` follow-up issues (in-repo benchmarks/extensions and `holdequity/planfi-app` companion website tickets) for features included in the release candidate; verify each is either closed or explicitly accounted for in the release PR before promoting.
 
 ## Autonomous vs human-gated promotion
 
