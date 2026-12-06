@@ -62,6 +62,7 @@ cli/ops.go
 cli/ops_bank.go
 cli/ops_brokerage.go
 cli/ops_budget.go
+cli/ops_claiming_schema.go
 cli/ops_currency.go
 cli/ops_envelopes.go
 cli/ops_forecast.go
@@ -81,6 +82,7 @@ cli/welcome.go
 cmd/planfi/AGENTS.md
 cmd/planfi/marketplace_test.go
 cmd/planfi/retirement_earnings_test.go
+cmd/planfi/social_security_claiming_test.go
 cmd/planfi/early_roth_test.go
 cmd/planfi/roth_conversion_recapture_test.go
 cmd/planfi/VERSION
@@ -189,6 +191,9 @@ examples/benchmarks/gnucash/statement.ofx
 examples/benchmarks/owl/compare.py
 examples/benchmarks/owl/observed.json
 examples/benchmarks/owl/requirements.txt
+examples/benchmarks/owl/social-security-claiming-inputs.json
+examples/benchmarks/owl/social-security-claiming-observed.json
+examples/benchmarks/owl/social-security-claiming.py
 examples/benchmarks/verify.py
 examples/benchmarks/retiregolden/earnings.mjs
 examples/benchmarks/retiregolden/fra-adjustment.mjs
@@ -869,6 +874,14 @@ examples/security-currency/rates.json
 examples/security-currency/report.json
 planning/currency_security_report.go
 planning/currency_security_report_test.go
+planning/social_security_awards.go
+planning/social_security_claiming.go
+planning/social_security_claiming_cases_test.go
+planning/social_security_claiming_test.go
+planning/social_security_export.go
+planning/social_security_export_test.go
+examples/social-security-claiming/base-plan.json
+examples/social-security-claiming/replay.py
 sdk/python/planfi_client.py
 sdk/python/test_planfi_client.py
 sdk/typescript/README.md

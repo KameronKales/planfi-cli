@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as directory:
                 assert all(isclose(paid, observed, abs_tol=1e-8)
                            for paid, observed in zip(payable, peer, strict=True)), (case["id"], year)
         if case["id"] == "70-and-62":
-            assert observation["householdLifetimeUSD"] == 1143720
+            assert isclose(observation["householdLifetimeUSD"], 1143720, abs_tol=1e-6)
             assert as_decimal(row["lifetimeBenefits"]) - 1143720 == 700 + 3720 + 500
     print("PASS Owl 2026.11.19: five married claiming strategies, full-year rates and $4,920 timing difference")
 

@@ -256,6 +256,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `backtest` | `retirementBalance`, `annualSpending`, `currentAge` (optional `lifeExpectancy`, `equityAllocation`, `cashFraction`, `cashAnnualRealReturn`, `annualFee`, `history`) | `planning.Backtest(ctx, req)` | `BacktestSummary` with funded windows, failure rate and `hardestWindow` in typed USD |
 | `calculate` | `calculator`, `input` | `planning.Calculate(ctx, req)` | `CalculateResult` with validated specialist `calculator` name and JSON `output` |
 | `compare-plans` | `baseline`, `alternative` (optional `options`) | `planning.ComparePlansWithOptions(ctx, baseline, alternative, options)` | `DecisionComparison` with `baseline`, `alternative`, `alternativeMinusBaseline` |
+| `compare-social-security-claiming` | `spouses` (2 insured workers), optional `claimPairs`, `annualRealDiscountRate`, `specialCircumstances` | `planning.CompareSocialSecurityClaiming(ctx, req)` | `SocialSecurityClaimingResult` with `valuationMonth`, `pairs`, `bestPair`, and `forecastInputs` |
 | `forecast` | Bare Plan (12 months), or `plan` and `months` | `planning.Forecast(ctx, plan, months)` | Monthly rows with `month`, `netWorth`, `liquidNetWorth`, `cash` |
 | `forecast-summary` | Bare Plan (12 months), or `plan` and `months` | `planning.Forecast(ctx, plan, months)` then `planning.SummarizeForecast(rows)` | `ForecastSummary` with funding, liquidity and cash shortfalls |
 | `investment-target` | `initialBalance`, `targetBalance`, `months`, `annualReturn` (optional `annualFee`, `annualInflation`, `scheduledDeposits`) | `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{…})` | `InvestmentTargetResult` with `targetAtHorizon`, `monthlyContribution`, `projectedBalance` |
@@ -834,6 +835,22 @@ The optional portfolio inputs are `cashFraction` (default zero), `equityAllocati
 Each supplied path counts once, including identical returns under distinct names. `distinctReturnSequences` counts distinct equity/bond inputs. `fundedShare` divides `fundedCount` by `pathCount` and uses 0–1. `meanUnpaidAll` uses every path and `meanUnpaidFailed` uses only `failedCount`; the latter is omitted if all paths fund spending. Monetary means use underlying losses before rounding to cents. `worstPathIds` includes failing paths tied at the largest reported unpaid amount; it is empty if none fail. A fully paid last withdrawal can leave zero. `firstUnfundedMonth` uses one-based month numbers. These shares describe the chosen stresses. Assigning a real-world probability requires additional assumptions about how returns occur.
 
 Run `./planfi guide example spending-paths` to check two sets with the same 50% funding share. Worst unpaid spending is $2.50 for the two-path set and $34.00 for the four-path set, with failed-only averages of $2.50 and $18.25. [Synthetic paths](../examples/spending-return-paths.json)
+
+### Compare married Social Security claiming dates
+
+Run `planfi ops sample compare-social-security-claiming | planfi --json ops compare-social-security-claiming` or call `planning.CompareSocialSecurityClaiming(ctx, req)`. The operation runs offline without opening a household store. Supply exactly two insured spouses in caller order A/B (`birthDate` in `YYYY-MM-DD`, constant-dollar `monthlyPia` in nonnegative whole dimes as USD, and `deathMonth` in `YYYY-MM` after birth and by age 120). Omit `claimPairs` to evaluate the 81 whole-year combinations from age 62 through 70, or pass 1–81 unique pairs in integer months `744`–`840`. Pass optional `annualRealDiscountRate` in `[0, 1]` (default `0`) to rank by present value from `valuationMonth` (the earlier of the two first legally eligible retirement months).
+
+Each complete pair returns `aClaimMonth`, `bClaimMonth`, `lifetimeBenefits`, `presentValue` and chronological constant-payment `periods[]` (inclusive `startMonth`, exclusive `endMonth`, split at each payment change and death). Each period lists `own`, `spousalExcess`, `survivorExcess` and `total` monthly payable USD for both recipients. When every requested pair is supported, the response reports `bestPair` (highest `presentValue` in cents, breaking ties by ascending A then B age) and `forecastInputs` (`status: "available"` with `originMonth`, `earners`, `socialSecurity` and `lifeEvents` including `ssSurvivorElection`, or `status: "unavailable", reason: "schedule_not_representable"` when the schedule exceeds Plan bounds such as a living-spouse step past age 75).
+
+Unsupported elections — including `pre_deemed_filing_cohort` (birth before January 2, 1954), `no_own_record` (explicit `$0.00` PIA), `death_before_both_claims`, `survivor_below_fra`, or any declared `specialCircumstances` (`restricted_application`, `divorced_or_remarried`, `disability`, `child_in_care_or_family_maximum`, `earnings_test`, `historical_wep_gpo`, `survivor_switching`) — exit `0` with `ok: true`, `status: "unsupported"` and named `reasons[]`, withholding `bestPair` and `forecastInputs` while preserving valid sibling rows. Malformed requests (missing or null PIA, non-dime precision, duplicate pairs, fractional ages, unknown keys) exit `1` with `invalid_input` and an input pointer.
+
+On the bundled sample (both born January 2, 1964, PIAs $3,000 and $1,000, deaths January 2044 and January 2055), claiming 70/62 pays $1,148,640.00 lifetime ($700/mo, then $4,920/mo joint, then $3,720/mo survivor). Omitting `claimPairs` selects 70/66 at $1,154,052.00 ($3,719/mo survivor after per-component dollar rounding). Merge `forecastInputs` into a base plan and replay every month through `ops validate-forecast` and `ops forecast`:
+
+```sh
+planfi ops sample compare-social-security-claiming | python3 examples/social-security-claiming/replay.py planfi
+```
+
+[Base plan](../examples/social-security-claiming/base-plan.json) · [Replay script](../examples/social-security-claiming/replay.py) · [Statutory rules and legacy routine scope](invest.md#compare-married-social-security-claiming-dates)
 
 ## Delete an entry, reconcile a month and maintain dated quotes
 
