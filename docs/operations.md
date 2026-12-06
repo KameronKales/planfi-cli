@@ -844,13 +844,16 @@ Each complete pair returns `aClaimMonth`, `bClaimMonth`, `lifetimeBenefits`, `pr
 
 Unsupported elections — including `pre_deemed_filing_cohort` (birth before January 2, 1954), `no_own_record` (explicit `$0.00` PIA), `death_before_both_claims`, `survivor_below_fra`, or any declared `specialCircumstances` (`restricted_application`, `divorced_or_remarried`, `disability`, `child_in_care_or_family_maximum`, `earnings_test`, `historical_wep_gpo`, `survivor_switching`) — exit `0` with `ok: true`, `status: "unsupported"` and named `reasons[]`, withholding `bestPair` and `forecastInputs` while preserving valid sibling rows. Malformed requests (missing or null PIA, non-dime precision, duplicate pairs, fractional ages, unknown keys) exit `1` with `invalid_input` and an input pointer.
 
-On the bundled sample (both born January 2, 1964, PIAs $3,000 and $1,000, deaths January 2044 and January 2055), claiming 70/62 pays $1,148,640.00 lifetime ($700/mo, then $4,920/mo joint, then $3,720/mo survivor). Omitting `claimPairs` selects 70/66 at $1,154,052.00 ($3,719/mo survivor after per-component dollar rounding). Merge `forecastInputs` into a base plan and replay every month through `ops validate-forecast` and `ops forecast`:
+On the bundled sample (both born January 2, 1964, PIAs $3,000 and $1,000, deaths January 2044 and January 2055), claiming 70/62 pays $1,148,640.00 lifetime ($700/mo, then $4,920/mo joint, then $3,720/mo survivor). Omitting `claimPairs` selects 70/66 at $1,154,052.00 ($3,719/mo survivor after per-component dollar rounding). Merge `forecastInputs` into the synthetic base plan and replay every month directly through `ops validate-forecast` and `ops forecast`:
 
 ```sh
-planfi ops sample compare-social-security-claiming | python3 examples/social-security-claiming/replay.py planfi
+planfi ops sample compare-social-security-claiming | planfi --json ops compare-social-security-claiming > comparison.json
+jq --slurpfile c comparison.json '{plan: (. + ($c[0].result.forecastInputs | {earners, socialSecurity, lifeEvents})), months: 349}' examples/social-security-claiming/base-plan.json > replay.json
+planfi --json ops validate-forecast replay.json
+planfi --json ops forecast replay.json | jq '[.result[0,1,96,97,216,217,348,349].retirementSpending.funded.amount]'
 ```
 
-[Base plan](../examples/social-security-claiming/base-plan.json) · [Replay script](../examples/social-security-claiming/replay.py) · [Statutory rules and legacy routine scope](invest.md#compare-married-social-security-claiming-dates)
+[Base plan](../examples/social-security-claiming/base-plan.json) · [Statutory rules and legacy routine scope](invest.md#compare-married-social-security-claiming-dates)
 
 ## Delete an entry, reconcile a month and maintain dated quotes
 
