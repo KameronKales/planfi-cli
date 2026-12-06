@@ -22,7 +22,7 @@ Act as an independent gatekeeper—not the author of the PR. Read the linked Git
 
 Return a structured review with:
 
-1. **Verdict:** `Verdict: APPROVE` or `Verdict: REQUEST_CHANGES` bound to the exact reviewed head commit SHA (machine-checked by `scripts/check-pr-review-gate.py` and `.github/workflows/pr-reviewer-gate.yml`; approvals from the PR author or stale SHAs are rejected).
+1. **Verdict:** `Verdict: APPROVE` or `Verdict: REQUEST_CHANGES` bound to the exact reviewed head commit SHA (machine-checked by `scripts/check-pr-review-gate.py` and `.github/workflows/pr-reviewer-gate.yml`; plain author self-approvals and stale SHAs are rejected). In a single-operator autonomous factory where builder and reviewer share one GitHub login, submit a `COMMENTED` PR review containing both `Independent-Reviewer: <agent/model>` (for example, `Independent-Reviewer: agy/claude-sonnet-5-5-high`) and `Verdict: APPROVE` bound to the head SHA.
 2. **Blocking findings:** Exact file path, line range, concrete failure mode and minimal fix required.
 3. **Non-blocking suggestions:** Optional follow-ups (never block merge on style nits).
 4. **Verification gaps:** Any required check or platform matrix item not yet evidenced on the current head commit.
