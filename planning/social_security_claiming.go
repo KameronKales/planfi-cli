@@ -17,7 +17,7 @@ import (
 type SocialSecurityClaimingRequest struct {
 	Spouses                []SocialSecurityClaimingSpouse `json:"spouses"`
 	ClaimPairs             []SocialSecurityClaimPair      `json:"claimPairs,omitempty"`
-	AnnualRealDiscountRate float64                        `json:"annualRealDiscountRate,omitempty"`
+	AnnualRealDiscountRate float64                        `json:"annualRealDiscountRate,omitempty"` // allow-float64: effective annual real discount rate as a fraction in [0,1]
 	SpecialCircumstances   []string                       `json:"specialCircumstances,omitempty"`
 }
 type SocialSecurityClaimingSpouse struct {
