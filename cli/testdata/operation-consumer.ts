@@ -73,3 +73,35 @@ if (securityReport.filteredGain.status === 'known') {
   // @ts-expect-error an unknown translated gain has no monetary value
   securityReport.filteredGain.value.amount;
 }
+
+import type { Request as ClaimingRequest, Response as ClaimingResponse } from './compare-social-security-claiming';
+const claimingRequest: ClaimingRequest = {
+  spouses: [
+    { birthDate: '1964-01-02', monthlyPia: { currency: 'USD', amount: '3000.00' }, deathMonth: '2044-01' },
+    { birthDate: '1964-01-02', monthlyPia: { currency: 'USD', amount: '1000.00' }, deathMonth: '2055-01' },
+  ],
+  claimPairs: [{ aAgeMonths: 840, bAgeMonths: 744 }],
+  annualRealDiscountRate: 0,
+};
+void claimingRequest;
+declare const claimingResponse: ClaimingResponse;
+if (claimingResponse.ok) {
+  if (claimingResponse.result.status === 'complete') {
+    const aAge: number = claimingResponse.result.bestPair.aAgeMonths;
+    if (claimingResponse.result.forecastInputs.status === 'available') {
+      const origin: string = claimingResponse.result.forecastInputs.originMonth;
+      void origin;
+    } else {
+      const reason: 'schedule_not_representable' = claimingResponse.result.forecastInputs.reason;
+      // @ts-expect-error unavailable exports omit Plan arrays
+      const badEarners: number = claimingResponse.result.forecastInputs.earners.length;
+      void reason;
+      void badEarners;
+    }
+    void aAge;
+  } else {
+    // @ts-expect-error unsupported comparisons withhold bestPair
+    const missingBest: number = claimingResponse.result.bestPair.aAgeMonths;
+    void missingBest;
+  }
+}

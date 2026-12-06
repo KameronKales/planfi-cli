@@ -1,0 +1,188 @@
+package planning
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"math/big"
+	"strconv"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+)
+
+// scaledDimes rounds a nonnegative rate down to whole dimes. Splitting the
+// quotient from the remainder avoids overflowing the numerator product.
+func scaledDimes(dimes int64, numerator, denominator int) int64 {
+	n, d := int64(numerator), int64(denominator)
+	return (dimes/d)*n + (dimes%d)*n/d
+}
+
+// The early own and spouse formulas in RS 00615.101 and .201 compute the
+// reduced rate directly. This dime-down equals subtracting the separately
+// dime-up money amount of reduction for these dime-denominated inputs.
+func earlyClaimDimes(base int64, months, firstDenominator int) int64 {
+	if months <= 0 {
+		return base
+	}
+	if months <= 36 {
+		return scaledDimes(base, firstDenominator-months, firstDenominator)
+	}
+	return scaledDimes(base, 240-36*240/firstDenominator-(months-36), 240)
+}
+func (w claimWorker) ownRate(claim, month int) (own, credits int64) {
+	if claim < w.retirementFRA {
+		return earlyClaimDimes(w.pia, w.retirementFRA-claim, 180), 0
+	}
+	// Credits earned in the filing year normally take effect the following
+	// January. All earned credits take effect in the month of attaining 70.
+	creditEnd := claim
+	if month < w.ageOrigin+840 {
+		creditEnd = min(claim, month-month%12)
+	}
+	credits = scaledDimes(w.pia, max(0, creditEnd-w.retirementFRA), 150)
+	return w.pia + credits, credits
+}
+func (w claimWorker) survivorRate(claim int) int64 {
+	if claim < w.retirementFRA {
+		own, _ := w.ownRate(claim, w.death)
+		return max(own, scaledDimes(w.pia, 33, 40))
+	}
+	// The survivor immediately receives all the deceased's earned credits.
+	return w.pia + scaledDimes(w.pia, claim-w.retirementFRA, 150)
+}
+func payableDimes(rate int64) int64 {
+	if rate < 10 {
+		return rate
+	}
+	return rate - rate%10
+}
+func monthlyClaimPayment(i, month int, w [2]claimWorker, claims [2]int) (SocialSecurityClaimingPayment, error) {
+	var pay SocialSecurityClaimingPayment
+	self, other := w[i], w[1-i]
+	if month < claims[i] || month >= self.death {
+		return pay, nil
+	}
+	own, credits := self.ownRate(claims[i], month)
+	var spouse, survivor int64
+	if month >= other.death {
+		survivor = max(0, other.survivorRate(claims[1-i])-own)
+	} else if month >= claims[1-i] {
+		start := max(claims[0], claims[1])
+		base := max(0, other.pia/2-self.pia)
+		spouse = max(0, earlyClaimDimes(base, self.retirementFRA-start, 144)-credits)
+	}
+	own, spouse, survivor = payableDimes(own), payableDimes(spouse), payableDimes(survivor)
+	total := own + spouse + survivor
+	if total > math.MaxInt64/10 {
+		return pay, contractjson.At("spouses", errors.New("monthly benefit exceeds signed 64-bit cents"))
+	}
+	return SocialSecurityClaimingPayment{USDFromCents(own * 10), USDFromCents(spouse * 10), USDFromCents(survivor * 10), USDFromCents(total * 10)}, nil
+}
+
+func claimingRow(ctx context.Context, p SocialSecurityClaimPair, w [2]claimWorker, origin int, global []SocialSecurityClaimingReason, weights claimingDiscounts) (SocialSecurityClaimingRow, error) {
+	claims := [2]int{max(w[0].firstLegal, w[0].ageOrigin+p.AAgeMonths), max(w[1].firstLegal, w[1].ageOrigin+p.BAgeMonths)}
+	row := SocialSecurityClaimingRow{AAgeMonths: p.AAgeMonths, BAgeMonths: p.BAgeMonths, AClaimMonth: claimMonthName(claims[0]), BClaimMonth: claimMonthName(claims[1]), Status: "complete"}
+	row.Reasons = append(row.Reasons, global...)
+	firstDeath, lastDeath := min(w[0].death, w[1].death), max(w[0].death, w[1].death)
+	for i, person := range w {
+		if person.death == firstDeath && firstDeath <= max(claims[0], claims[1]) {
+			row.Reasons = append(row.Reasons, SocialSecurityClaimingReason{"death_before_both_claims", fmt.Sprintf("/spouses/%d/deathMonth", i), "Both spouses must have filed before the first death month."})
+		}
+		if person.death > firstDeath && firstDeath < person.survivorFRA {
+			row.Reasons = append(row.Reasons, SocialSecurityClaimingReason{"survivor_below_fra", fmt.Sprintf("/spouses/%d/deathMonth", 1-i), "The surviving spouse is below survivor full retirement age at the first death."})
+		}
+	}
+	if len(row.Reasons) > 0 {
+		row.Status = "unsupported"
+		return row, nil
+	}
+	var prior [2]SocialSecurityClaimingPayment
+	var lifetime int64
+	var pv, discounted big.Float
+	pv.SetPrec(claimingPVPrecision)
+	discounted.SetPrec(claimingPVPrecision)
+	for month := origin; month < lastDeath; month++ {
+		if err := ctx.Err(); err != nil {
+			return row, err
+		}
+		var payments [2]SocialSecurityClaimingPayment
+		var monthly int64
+		for i := range w {
+			pay, err := monthlyClaimPayment(i, month, w, claims)
+			if err != nil {
+				return row, err
+			}
+			payments[i] = pay
+			if pay.Total.cents > math.MaxInt64-lifetime {
+				return row, contractjson.At("spouses", errors.New("lifetime benefits exceed signed 64-bit cents"))
+			}
+			lifetime += pay.Total.cents
+			monthly += pay.Total.cents
+		}
+		if weights != nil {
+			discounted.SetInt64(monthly)
+			discounted.Mul(&discounted, &weights[month-origin])
+			pv.Add(&pv, &discounted)
+		}
+		if month == origin || month == firstDeath || payments != prior {
+			date := claimMonthName(month)
+			if len(row.Periods) > 0 {
+				row.Periods[len(row.Periods)-1].EndMonth = date
+			}
+			row.Periods = append(row.Periods, SocialSecurityClaimingPeriod{StartMonth: date, Recipients: []SocialSecurityClaimingPayment{payments[0], payments[1]}})
+			prior = payments
+		}
+	}
+	row.Periods[len(row.Periods)-1].EndMonth = claimMonthName(lastDeath)
+	gross := USDFromCents(lifetime)
+	present := gross
+	if weights != nil {
+		pv.Add(&pv, big.NewFloat(0.5))
+		cents, _ := pv.Int(nil)
+		if !cents.IsInt64() {
+			return row, contractjson.At("spouses", errors.New("present value exceeds signed 64-bit cents"))
+		}
+		present = USDFromCents(cents.Int64())
+	}
+	row.LifetimeBenefits = &gross
+	row.PresentValue = &present
+	return row, nil
+}
+
+// Keep exact integer cents on input and enough precision to rank large
+// discounted ledgers without float64's loss of whole cents above 2^53.
+const claimingPVPrecision = 192
+
+type claimingDiscounts []big.Float
+
+func newClaimingDiscounts(rate float64, months int) claimingDiscounts {
+	f := func() *big.Float { return new(big.Float).SetPrec(claimingPVPrecision) }
+	annual, _ := new(big.Rat).SetString(strconv.FormatFloat(rate, 'g', -1, 64))
+	annual.Add(annual, big.NewRat(1, 1))
+	annualFactor := f().SetRat(annual)
+	root := f().SetFloat64(math.Pow(1+rate, 1.0/12))
+	// Newton's method for the twelfth root, seeded with binary64. Three
+	// quadratic iterations exceed the 192-bit working precision.
+	eleventh, next := f(), f()
+	for range 3 {
+		eleventh.SetInt64(1)
+		for range 11 {
+			eleventh.Mul(eleventh, root)
+		}
+		next.Quo(annualFactor, eleventh)
+		eleventh.Mul(root, big.NewFloat(11))
+		root.Add(next, eleventh).Quo(root, big.NewFloat(12))
+	}
+	weights := make(claimingDiscounts, months)
+	weights[0].SetPrec(claimingPVPrecision).SetInt64(1)
+	for i := 1; i < months; i++ {
+		weights[i].SetPrec(claimingPVPrecision)
+		if i%12 == 0 {
+			weights[i].Quo(&weights[i-12], annualFactor)
+		} else {
+			weights[i].Quo(&weights[i-1], root)
+		}
+	}
+	return weights
+}

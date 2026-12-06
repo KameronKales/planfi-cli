@@ -1,0 +1,34 @@
+{
+  "age": 62,
+  "retirementAge": 62,
+  "years": 30,
+  "lifeExpectancy": 95,
+  "desiredAnnualSpend": {
+    "currency": "USD",
+    "amount": "120000.00"
+  },
+  "safeWithdrawalRate": 0.04,
+  "inflationRate": 0,
+  "stocks": {
+    "initialValue": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "monthlyContribution": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "annualAppreciationRate": 0
+  },
+  "cash": {
+    "initialValue": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "monthlyContribution": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "annualAppreciationRate": 0
+  }
+}

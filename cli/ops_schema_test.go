@@ -198,6 +198,30 @@ func TestOperationContracts(t *testing.T) {
 		run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{object{"id": "bill", "name": "Bill", "amount": usd, "kind": "expense", "frequency": frequency, "startDate": "2024-02-29", "nextWeekday": true}}})
 	}
 	run("simulate-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "180.00"}, "withdrawals": []any{object{"currency": "USD", "amount": "90.00"}}, "pathCount": 1, "seed": 0})
+	run("compare-social-security-claiming", examples["compare-social-security-claiming"])
+	claimingUnsupported := run("compare-social-security-claiming", object{
+		"spouses": []any{
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "3000.00"}, "deathMonth": "2044-01"},
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "1000.00"}, "deathMonth": "2055-01"},
+		},
+		"claimPairs":           []any{object{"aAgeMonths": 840, "bAgeMonths": 744}},
+		"specialCircumstances": []any{"earnings_test"},
+	}).(object)
+	claimingUnavailable := run("compare-social-security-claiming", object{
+		"spouses": []any{
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "3000.00"}, "deathMonth": "2044-01"},
+			object{"birthDate": "1954-02-02", "monthlyPia": object{"currency": "USD", "amount": "1000.00"}, "deathMonth": "2055-01"},
+		},
+		"claimPairs": []any{object{"aAgeMonths": 840, "bAgeMonths": 744}},
+	}).(object)
+	claimingUnsupported["bestPair"] = object{"aAgeMonths": 840, "bAgeMonths": 744}
+	if err := contracts["compare-social-security-claiming"].result.Validate(claimingUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported claiming result with bestPair")
+	}
+	claimingUnavailable["forecastInputs"].(object)["earners"] = []any{}
+	if err := contracts["compare-social-security-claiming"].result.Validate(claimingUnavailable); err == nil {
+		t.Fatal("schema accepted unavailable forecastInputs with earners")
+	}
 	run("assess-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "9.99"}, "withdrawals": []any{object{"currency": "USD", "amount": "10.00"}}, "paths": []any{object{"id": "flat", "equityReturns": []any{0}}}})
 	goal := decode(mustCommand(t, cfg, db, "", "invest", "example", "investment-target")).(object)
 	run("investment-target", goal)

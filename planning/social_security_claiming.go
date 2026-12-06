@@ -1,0 +1,248 @@
+package planning
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+)
+
+// SocialSecurityClaimingRequest compares two insured spouses in caller order.
+// Omit ClaimPairs to compare all 81 whole-year combinations from 62 to 70.
+type SocialSecurityClaimingRequest struct {
+	Spouses                []SocialSecurityClaimingSpouse `json:"spouses"`
+	ClaimPairs             []SocialSecurityClaimPair      `json:"claimPairs,omitempty"`
+	AnnualRealDiscountRate float64                        `json:"annualRealDiscountRate,omitempty"` // allow-float64: effective annual real discount rate as a fraction in [0,1]
+	SpecialCircumstances   []string                       `json:"specialCircumstances,omitempty"`
+}
+type SocialSecurityClaimingSpouse struct {
+	BirthDate  string `json:"birthDate"`
+	MonthlyPIA *USD   `json:"monthlyPia"`
+	DeathMonth string `json:"deathMonth"`
+}
+type SocialSecurityClaimPair struct {
+	AAgeMonths int `json:"aAgeMonths"`
+	BAgeMonths int `json:"bAgeMonths"`
+}
+
+func (q *SocialSecurityClaimingRequest) UnmarshalJSON(raw []byte) error {
+	type wire SocialSecurityClaimingRequest
+	var w wire
+	if err := contractjson.Object(raw, &w); err != nil {
+		return err
+	}
+	*q = SocialSecurityClaimingRequest(w)
+	return nil
+}
+func (s *SocialSecurityClaimingSpouse) UnmarshalJSON(raw []byte) error {
+	type wire SocialSecurityClaimingSpouse
+	return contractjson.Object(raw, (*wire)(s))
+}
+func (p *SocialSecurityClaimPair) UnmarshalJSON(raw []byte) error {
+	type wire SocialSecurityClaimPair
+	return contractjson.Object(raw, (*wire)(p))
+}
+
+type SocialSecurityClaimingResult struct {
+	Status         string                        `json:"status"`
+	ValuationMonth string                        `json:"valuationMonth"`
+	Pairs          []SocialSecurityClaimingRow   `json:"pairs"`
+	BestPair       *SocialSecurityClaimPair      `json:"bestPair,omitempty"`
+	ForecastInputs *SocialSecurityForecastInputs `json:"forecastInputs,omitempty"`
+}
+type SocialSecurityClaimingRow struct {
+	AAgeMonths       int                            `json:"aAgeMonths"`
+	BAgeMonths       int                            `json:"bAgeMonths"`
+	AClaimMonth      string                         `json:"aClaimMonth"`
+	BClaimMonth      string                         `json:"bClaimMonth"`
+	Status           string                         `json:"status"`
+	LifetimeBenefits *USD                           `json:"lifetimeBenefits,omitempty"`
+	PresentValue     *USD                           `json:"presentValue,omitempty"`
+	Periods          []SocialSecurityClaimingPeriod `json:"periods,omitempty"`
+	Reasons          []SocialSecurityClaimingReason `json:"reasons,omitempty"`
+}
+type SocialSecurityClaimingReason struct {
+	Code    string `json:"code"`
+	Pointer string `json:"pointer"`
+	Message string `json:"message"`
+}
+type SocialSecurityClaimingPeriod struct {
+	StartMonth string                          `json:"startMonth"`
+	EndMonth   string                          `json:"endMonth"`
+	Recipients []SocialSecurityClaimingPayment `json:"recipients"`
+}
+type SocialSecurityClaimingPayment struct {
+	Own            USD `json:"own"`
+	SpousalExcess  USD `json:"spousalExcess"`
+	SurvivorExcess USD `json:"survivorExcess"`
+	Total          USD `json:"total"`
+}
+
+// claimWorker uses calendar months indexed from January of year zero and PIA in dimes.
+type claimWorker struct {
+	ageOrigin, firstLegal, retirementFRA, survivorFRA, death int
+	pia                                                      int64
+}
+
+func claimMonthName(m int) string     { return fmt.Sprintf("%04d-%02d", m/12, m%12+1) }
+func claimMonthIndex(t time.Time) int { return t.Year()*12 + int(t.Month()) - 1 }
+func claimField(group string, i int, field, message string) error {
+	err := errors.New(message)
+	if field != "" {
+		err = contractjson.At(field, err)
+	}
+	return contractjson.At(group, contractjson.At(strconv.Itoa(i), err))
+}
+func claimWorkerDetails(s SocialSecurityClaimingSpouse, i int) (claimWorker, error) {
+	var w claimWorker
+	birth, err := time.Parse("2006-01-02", s.BirthDate)
+	if err != nil || birth.Year() < 1 {
+		return w, claimField("spouses", i, "birthDate", "expected Gregorian date YYYY-MM-DD")
+	}
+	death, err := time.Parse("2006-01", s.DeathMonth)
+	birthMonth := claimMonthIndex(birth)
+	w.death = claimMonthIndex(death)
+	if err != nil || w.death <= birthMonth || w.death > birthMonth+120*12 {
+		return w, claimField("spouses", i, "deathMonth", "expected YYYY-MM after birth and by age 120")
+	}
+	if s.MonthlyPIA == nil || s.MonthlyPIA.cents < 0 || s.MonthlyPIA.cents%10 != 0 {
+		return w, claimField("spouses", i, "monthlyPia", "supply a nonnegative monthly statement PIA in whole dimes")
+	}
+	w.pia = s.MonthlyPIA.cents / 10
+	// SSA treats an age as attained on the day before the birthday. The
+	// entire-month test only applies to the first month eligible at 62.
+	attained := birth.AddDate(0, 0, -1)
+	w.ageOrigin = claimMonthIndex(attained)
+	w.firstLegal = birthMonth + 62*12
+	if birth.Day() > 2 {
+		w.firstLegal++
+	}
+	// Both supported birth cohorts begin after 1953. The survivor FRA
+	// transition starts two birth years later than the retirement transition.
+	w.retirementFRA = w.ageOrigin + 66*12 + 2*min(6, max(0, attained.Year()-1954))
+	w.survivorFRA = w.ageOrigin + 66*12 + 2*min(6, max(0, attained.Year()-1956))
+	return w, nil
+}
+
+func claimingPairs(in []SocialSecurityClaimPair) ([]SocialSecurityClaimPair, error) {
+	if in == nil {
+		grid := make([]SocialSecurityClaimPair, 0, 81)
+		for a := 744; a <= 840; a += 12 {
+			for b := 744; b <= 840; b += 12 {
+				grid = append(grid, SocialSecurityClaimPair{a, b})
+			}
+		}
+		return grid, nil
+	}
+	if len(in) == 0 || len(in) > 81 {
+		return nil, contractjson.At("claimPairs", errors.New("supply 1 to 81 unique claiming-age pairs"))
+	}
+	seen := map[SocialSecurityClaimPair]bool{}
+	for i, p := range in {
+		if p.AAgeMonths < 744 || p.AAgeMonths > 840 {
+			return nil, claimField("claimPairs", i, "aAgeMonths", "expected an age in months from 744 to 840")
+		}
+		if p.BAgeMonths < 744 || p.BAgeMonths > 840 {
+			return nil, claimField("claimPairs", i, "bAgeMonths", "expected an age in months from 744 to 840")
+		}
+		if seen[p] {
+			return nil, claimField("claimPairs", i, "", "duplicate claiming-age pair")
+		}
+		seen[p] = true
+	}
+	sorted := slices.Clone(in)
+	slices.SortFunc(sorted, func(a, b SocialSecurityClaimPair) int {
+		if a.AAgeMonths != b.AAgeMonths {
+			return a.AAgeMonths - b.AAgeMonths
+		}
+		return a.BAgeMonths - b.BAgeMonths
+	})
+	return sorted, nil
+}
+
+var claimingSpecialMessages = map[string]string{
+	"restricted_application":          "A restricted application requires a separate filing election.",
+	"divorced_or_remarried":           "A divorced or remarried spouse needs a separate entitlement assessment.",
+	"disability":                      "Disability benefits require a separate entitlement assessment.",
+	"child_in_care_or_family_maximum": "Child-in-care and family maximum rules require additional household information.",
+	"earnings_test":                   "The retirement earnings test requires a separate withholding calculation.",
+	"historical_wep_gpo":              "Historically affected months require separate WEP or GPO calculations.",
+	"survivor_switching":              "Switching between survivor and own benefits requires a separate election.",
+}
+
+// CompareSocialSecurityClaiming ranks gross benefits over the supplied lifetimes.
+// An unsupported pair retains its dates and reasons and prevents selection of a winner.
+func CompareSocialSecurityClaiming(ctx context.Context, req SocialSecurityClaimingRequest) (SocialSecurityClaimingResult, error) {
+	var empty SocialSecurityClaimingResult
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+	if len(req.Spouses) != 2 {
+		return empty, contractjson.At("spouses", errors.New("supply exactly two spouses in A/B order"))
+	}
+	var workers [2]claimWorker
+	var reasons []SocialSecurityClaimingReason
+	for i, s := range req.Spouses {
+		w, err := claimWorkerDetails(s, i)
+		if err != nil {
+			return empty, err
+		}
+		workers[i] = w
+		if s.BirthDate < "1954-01-02" {
+			reasons = append(reasons, SocialSecurityClaimingReason{"pre_deemed_filing_cohort", fmt.Sprintf("/spouses/%d/birthDate", i), "This birth cohort has additional claiming elections."})
+		}
+		if w.pia == 0 {
+			reasons = append(reasons, SocialSecurityClaimingReason{"no_own_record", fmt.Sprintf("/spouses/%d/monthlyPia", i), "This comparison requires two insured workers with positive own-record benefits."})
+		}
+	}
+	for i, s := range req.SpecialCircumstances {
+		msg, ok := claimingSpecialMessages[s]
+		if !ok {
+			return empty, claimField("specialCircumstances", i, "", "unknown special circumstance")
+		}
+		reasons = append(reasons, SocialSecurityClaimingReason{s, fmt.Sprintf("/specialCircumstances/%d", i), msg})
+	}
+	if math.IsNaN(req.AnnualRealDiscountRate) || req.AnnualRealDiscountRate < 0 || req.AnnualRealDiscountRate > 1 {
+		return empty, contractjson.At("annualRealDiscountRate", errors.New("expected an effective annual decimal rate from 0 to 1"))
+	}
+	pairs, err := claimingPairs(req.ClaimPairs)
+	if err != nil {
+		return empty, err
+	}
+	origin := min(workers[0].firstLegal, workers[1].firstLegal)
+	out := SocialSecurityClaimingResult{Status: "complete", ValuationMonth: claimMonthName(origin)}
+	// All candidates share the same monthly discount factors.
+	var weights claimingDiscounts
+	if req.AnnualRealDiscountRate > 0 && len(reasons) == 0 && min(workers[0].death, workers[1].death) > max(workers[0].firstLegal, workers[1].firstLegal) {
+		weights = newClaimingDiscounts(req.AnnualRealDiscountRate, max(workers[0].death, workers[1].death)-origin)
+	}
+	best := 0
+	for i, p := range pairs {
+		if err := ctx.Err(); err != nil {
+			return empty, err
+		}
+		row, err := claimingRow(ctx, p, workers, origin, reasons, weights)
+		if err != nil {
+			return empty, err
+		}
+		out.Pairs = append(out.Pairs, row)
+		if row.Status == "unsupported" {
+			out.Status = "unsupported"
+		} else if out.Status == "complete" && row.PresentValue.cents > out.Pairs[best].PresentValue.cents {
+			best = i
+		}
+	}
+	if out.Status == "complete" {
+		out.BestPair = &pairs[best]
+		out.ForecastInputs = exportSocialSecurityForecast(workers, origin, out.Pairs[best].Periods)
+	}
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+	return out, nil
+}

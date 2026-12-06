@@ -139,3 +139,7 @@ __pycache__/
 !examples/security-personal-return/*.json
 
 !examples/security-currency/*.json
+
+!/examples/social-security-claiming/*.json
+!/examples/benchmarks/owl/social-security-claiming-inputs.json
+!/examples/benchmarks/owl/social-security-claiming-observed.json

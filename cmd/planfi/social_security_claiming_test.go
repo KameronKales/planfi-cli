@@ -1,0 +1,110 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSocialSecurityClaimingWire(t *testing.T) {
+	c := isolatedCLI(t)
+	const name = "compare-social-security-claiming"
+	db := filepath.Join(c.dir, "unused.sqlite")
+	sample := c.must("", "ops", "sample", name)
+	var request map[string]any
+	if err := json.Unmarshal([]byte(sample), &request); err != nil {
+		t.Fatal(err)
+	}
+	delete(request, "claimPairs")
+	grid, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		OK     bool
+		Result struct {
+			Status string
+			Pairs  []struct {
+				A        int                     `json:"aAgeMonths"`
+				B        int                     `json:"bAgeMonths"`
+				Lifetime struct{ Amount string } `json:"lifetimeBenefits"`
+			}
+			BestPair struct {
+				A int `json:"aAgeMonths"`
+				B int `json:"bAgeMonths"`
+			}
+		}
+	}
+	out := c.must(string(grid), "--db", db, "--json", "ops", name)
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatal(err)
+	}
+	if !result.OK || result.Result.Status != "complete" || len(result.Result.Pairs) != 81 || result.Result.BestPair.A != 840 || result.Result.BestPair.B != 792 {
+		t.Fatalf("status %s, pairs %d, best %+v", result.Result.Status, len(result.Result.Pairs), result.Result.BestPair)
+	}
+	want := map[[2]int]string{
+		{744, 744}: "1001700.00", {804, 804}: "1098000.00", {840, 744}: "1148640.00",
+		{840, 792}: "1154052.00", {840, 804}: "1153440.00", {840, 840}: "1117440.00",
+	}
+	for i, row := range result.Result.Pairs {
+		if row.A != 744+12*(i/9) || row.B != 744+12*(i%9) {
+			t.Fatalf("pair %d: %d/%d", i, row.A, row.B)
+		}
+		if total, ok := want[[2]int{row.A, row.B}]; ok && total != row.Lifetime.Amount {
+			t.Errorf("%d/%d: lifetime %s, want %s", row.A, row.B, row.Lifetime.Amount, total)
+		}
+	}
+	base := string(grid[:len(grid)-1])
+	for _, bad := range []struct{ body, pointer string }{
+		{base + `,"claimPairs":[]}`, "/claimPairs"},
+		{base + `,"claimPairs":null}`, "/claimPairs"},
+		{base + `,"claimPairs":[{"aAgeMonths":841,"bAgeMonths":744}]}`, "/claimPairs/0/aAgeMonths"},
+		{base + `,"unknown":0}`, "/unknown"},
+		{strings.Replace(string(grid), `"3000.00"`, `"3000.001"`, 1), "/spouses/0/monthlyPia/amount"},
+		{strings.Replace(string(grid), `"3000.00"`, `"3000.05"`, 1), "/spouses/0/monthlyPia"},
+		{strings.Replace(string(grid), `"USD"`, `"EUR"`, 1), "/spouses/0/monthlyPia/currency"},
+		{strings.Replace(string(grid), `{"amount":"1000.00","currency":"USD"}`, `null`, 1), "/spouses/1/monthlyPia"},
+		{base + `,"claimPairs":[{"aAgeMonths":744.5,"bAgeMonths":744}]}`, "/claimPairs/0/aAgeMonths"},
+		{base + `,"annualRealDiscountRate":1.1}`, "/annualRealDiscountRate"},
+	} {
+		out, err := c.call(bad.body, "--db", db, "--json", "ops", name)
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "invalid_input" || e.Error.Pointer != bad.pointer {
+			t.Errorf("want invalid_input at %s, got %s (%v)", bad.pointer, out, err)
+		}
+	}
+	// Unsupported elections exit 0 with ok:true and omit winner/export.
+	reqFile := filepath.Join(c.dir, "unsupported.json")
+	if err := os.WriteFile(reqFile, []byte(base+`,"claimPairs":[{"aAgeMonths":840,"bAgeMonths":744}],"specialCircumstances":["earnings_test"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unsupOut := c.must("", "--db", db, "--json", "ops", name, reqFile)
+	var unsup struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Status         string          `json:"status"`
+			BestPair       json.RawMessage `json:"bestPair"`
+			ForecastInputs json.RawMessage `json:"forecastInputs"`
+			Pairs          []struct {
+				Status  string `json:"status"`
+				Reasons []struct {
+					Code    string `json:"code"`
+					Pointer string `json:"pointer"`
+				} `json:"reasons"`
+			} `json:"pairs"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(unsupOut), &unsup); err != nil {
+		t.Fatal(err)
+	}
+	if !unsup.OK || unsup.Result.Status != "unsupported" || len(unsup.Result.BestPair) != 0 || len(unsup.Result.ForecastInputs) != 0 ||
+		len(unsup.Result.Pairs) != 1 || unsup.Result.Pairs[0].Status != "unsupported" ||
+		len(unsup.Result.Pairs[0].Reasons) != 1 || unsup.Result.Pairs[0].Reasons[0].Code != "earnings_test" {
+		t.Fatalf("unexpected unsupported CLI output: %s", unsupOut)
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatalf("standalone calculation touched household: %v", err)
+	}
+}

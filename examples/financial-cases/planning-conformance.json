@@ -21599,6 +21599,425 @@
           }
         }
       ]
+    },
+    {
+      "id": "married-social-security-claiming",
+      "kind": "statute",
+      "edition": "U.S. Title II rules reviewed December 6, 2026 and held constant through both deaths.",
+      "scope": "Two insured spouses, deemed filing, immediate survivor election at or after survivor full retirement age.",
+      "authority": [
+        "SSA POMS RS 00615.015 age attainment, https://secure.ssa.gov/poms.nsf/lnx/0300615015",
+        "SSA POMS RS 00615.101 retirement reductions, https://secure.ssa.gov/poms.nsf/lnx/0300615101",
+        "SSA POMS RS 00615.201 reduced spousal excess, https://secure.ssa.gov/poms.nsf/lnx/0300615201",
+        "SSA POMS RS 00615.694 dual entitlement with delayed credits, https://secure.ssa.gov/poms.nsf/lnx/0300615694",
+        "20 CFR 404.313 delayed credit accrual and timing, https://www.ssa.gov/OP_Home/cfr20/404/404-0313.htm",
+        "SSA POMS RS 00615.320 widow(er) limit, https://secure.ssa.gov/poms.nsf/lnx/0300615320",
+        "SSA POMS RS 00601.020 A.2 and D rounding, https://secure.ssa.gov/poms.nsf/lnx/0300601020"
+      ],
+      "assumptions": "Synthetic household. Both ordinarily born January 2, 1964. Statement PIAs in constant dollars. No COLAs or deductions. Death month ends own entitlement and starts survivor entitlement. Ages and death months vary independently as specified.",
+      "units": "Gross USD per entitlement month, exclusive period ends. Dime-down entitlement, separate final dollar-down payments with sub-dollar exception. Effective annual real discount.",
+      "derivation": "A at 70 receives 3000 × (1 + 36/150) = 3720. B at 62 receives 1000 × (1 − 36/180 − 24/240) = 700. Spousal excess at FRA is 3000/2 − 1000 = 500. At age 62 the same excess is 500 × (1 − 36/144 − 24/240) = 325. At 70/62 the ledger is 96 × 700 + 120 × 4920 + 132 × 3720. At 70/66 it is 48 × 933 + 120 × 5153 + 132 × (933 + 2786). At 62/62 the survivor floor is 82.5% × 3000 = 2475. For 3% PV sum each monthly gross divided by 1.03^(elapsedMonths/12), then round once to cents.",
+      "command": [
+        "ops",
+        "compare-social-security-claiming"
+      ],
+      "input": {
+        "spouses": [
+          {
+            "birthDate": "1964-01-02",
+            "monthlyPia": {
+              "currency": "USD",
+              "amount": "3000.00"
+            },
+            "deathMonth": "2044-01"
+          },
+          {
+            "birthDate": "1964-01-02",
+            "monthlyPia": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "deathMonth": "2055-01"
+          }
+        ],
+        "claimPairs": [
+          {
+            "aAgeMonths": 840,
+            "bAgeMonths": 744
+          }
+        ],
+        "annualRealDiscountRate": 0,
+        "specialCircumstances": []
+      },
+      "cases": [
+        {
+          "id": "70-and-62",
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/valuationMonth": "2026-01",
+            "/pairs/0/lifetimeBenefits": {
+              "currency": "USD",
+              "amount": "1148640.00"
+            },
+            "/pairs/0/presentValue": {
+              "currency": "USD",
+              "amount": "1148640.00"
+            },
+            "/pairs/0/periods/0/startMonth": "2026-01",
+            "/pairs/0/periods/0/endMonth": "2034-01",
+            "/pairs/0/periods/0/recipients/1/own/amount": "700.00",
+            "/pairs/0/periods/0/recipients/1/total/amount": "700.00",
+            "/pairs/0/periods/1/startMonth": "2034-01",
+            "/pairs/0/periods/1/endMonth": "2044-01",
+            "/pairs/0/periods/1/recipients/0/own/amount": "3720.00",
+            "/pairs/0/periods/1/recipients/1/own/amount": "700.00",
+            "/pairs/0/periods/1/recipients/1/spousalExcess/amount": "500.00",
+            "/pairs/0/periods/1/recipients/1/total/amount": "1200.00",
+            "/pairs/0/periods/2/startMonth": "2044-01",
+            "/pairs/0/periods/2/endMonth": "2055-01",
+            "/pairs/0/periods/2/recipients/0/total/amount": "0.00",
+            "/pairs/0/periods/2/recipients/1/own/amount": "700.00",
+            "/pairs/0/periods/2/recipients/1/spousalExcess/amount": "0.00",
+            "/pairs/0/periods/2/recipients/1/survivorExcess/amount": "3020.00",
+            "/pairs/0/periods/2/recipients/1/total/amount": "3720.00"
+          }
+        },
+        {
+          "id": "62-and-62",
+          "changes": {
+            "/claimPairs": [
+              {
+                "aAgeMonths": 744,
+                "bAgeMonths": 744
+              }
+            ]
+          },
+          "expected": {
+            "/pairs/0/lifetimeBenefits": {
+              "currency": "USD",
+              "amount": "1001700.00"
+            },
+            "/pairs/0/presentValue": {
+              "currency": "USD",
+              "amount": "1001700.00"
+            },
+            "/pairs/0/periods/0/recipients/1/own/amount": "700.00",
+            "/pairs/0/periods/0/recipients/1/spousalExcess/amount": "325.00",
+            "/pairs/0/periods/1/recipients/1/survivorExcess/amount": "1775.00",
+            "/pairs/0/periods/1/recipients/1/total/amount": "2475.00"
+          }
+        },
+        {
+          "id": "67-and-67",
+          "changes": {
+            "/claimPairs": [
+              {
+                "aAgeMonths": 804,
+                "bAgeMonths": 804
+              }
+            ]
+          },
+          "expected": {
+            "/pairs/0/lifetimeBenefits": {
+              "currency": "USD",
+              "amount": "1098000.00"
+            },
+            "/pairs/0/presentValue": {
+              "currency": "USD",
+              "amount": "1098000.00"
+            },
+            "/pairs/0/periods/1/recipients/1/own/amount": "1000.00",
+            "/pairs/0/periods/1/recipients/1/spousalExcess/amount": "500.00",
+            "/pairs/0/periods/2/recipients/1/survivorExcess/amount": "2000.00",
+            "/pairs/0/periods/2/recipients/1/total/amount": "3000.00"
+          }
+        },
+        {
+          "id": "70-and-66",
+          "changes": {
+            "/claimPairs": [
+              {
+                "aAgeMonths": 840,
+                "bAgeMonths": 792
+              }
+            ]
+          },
+          "expected": {
+            "/pairs/0/lifetimeBenefits": {
+              "currency": "USD",
+              "amount": "1154052.00"
+            },
+            "/pairs/0/presentValue": {
+              "currency": "USD",
+              "amount": "1154052.00"
+            },
+            "/pairs/0/periods/2/recipients/1/own/amount": "933.00",
+            "/pairs/0/periods/2/recipients/1/spousalExcess/amount": "500.00",
+            "/pairs/0/periods/3/recipients/1/survivorExcess/amount": "2786.00",
+            "/pairs/0/periods/3/recipients/1/total/amount": "3719.00"
+          }
+        },
+        {
+          "id": "70-and-67",
+          "changes": {
+            "/claimPairs": [
+              {
+                "aAgeMonths": 840,
+                "bAgeMonths": 804
+              }
+            ]
+          },
+          "expected": {
+            "/pairs/0/lifetimeBenefits": {
+              "currency": "USD",
+              "amount": "1153440.00"
+            },
+            "/pairs/0/presentValue": {
+              "currency": "USD",
+              "amount": "1153440.00"
+            },
+            "/pairs/0/periods/2/recipients/1/own/amount": "1000.00",
+            "/pairs/0/periods/2/recipients/1/spousalExcess/amount": "500.00",
+            "/pairs/0/periods/3/recipients/1/survivorExcess/amount": "2720.00",
+            "/pairs/0/periods/3/recipients/1/total/amount": "3720.00"
+          }
+        },
+        {
+          "id": "70-and-70",
+          "changes": {
+            "/claimPairs": [
+              {
+                "aAgeMonths": 840,
+                "bAgeMonths": 840
+              }
+            ]
+          },
+          "expected": {
+            "/pairs/0/lifetimeBenefits": {
+              "currency": "USD",
+              "amount": "1117440.00"
+            },
+            "/pairs/0/presentValue": {
+              "currency": "USD",
+              "amount": "1117440.00"
+            },
+            "/pairs/0/periods/1/recipients/1/own/amount": "1240.00",
+            "/pairs/0/periods/1/recipients/1/spousalExcess/amount": "260.00",
+            "/pairs/0/periods/2/recipients/1/survivorExcess/amount": "2480.00",
+            "/pairs/0/periods/2/recipients/1/total/amount": "3720.00"
+          }
+        },
+        {
+          "id": "longer-survivor",
+          "changes": {
+            "/spouses/1/deathMonth": "2055-02"
+          },
+          "expected": {
+            "/pairs/0/lifetimeBenefits": {
+              "currency": "USD",
+              "amount": "1152360.00"
+            },
+            "/pairs/0/presentValue": {
+              "currency": "USD",
+              "amount": "1152360.00"
+            }
+          }
+        },
+        {
+          "id": "default-grid",
+          "changes": {},
+          "expected": {
+            "/bestPair": {
+              "aAgeMonths": 840,
+              "bAgeMonths": 792
+            },
+            "/pairs/80/aAgeMonths": 840,
+            "/pairs/80/bAgeMonths": 840
+          },
+          "omit": [
+            "/claimPairs"
+          ]
+        },
+        {
+          "id": "three-percent-real-discount",
+          "changes": {
+            "/annualRealDiscountRate": 0.03
+          },
+          "expected": {
+            "/pairs/0/lifetimeBenefits": {
+              "currency": "USD",
+              "amount": "1148640.00"
+            },
+            "/pairs/0/presentValue": {
+              "currency": "USD",
+              "amount": "710455.81"
+            }
+          }
+        },
+        {
+          "id": "filing-month-after-birthday",
+          "changes": {
+            "/spouses/0/birthDate": "1964-01-15",
+            "/spouses/1/birthDate": "1964-01-15",
+            "/claimPairs": [
+              {
+                "aAgeMonths": 744,
+                "bAgeMonths": 744
+              }
+            ]
+          },
+          "expected": {
+            "/valuationMonth": "2026-02",
+            "/pairs/0/aClaimMonth": "2026-02",
+            "/pairs/0/bClaimMonth": "2026-02",
+            "/pairs/0/periods/0/recipients/0/own/amount": "2112.00",
+            "/pairs/0/periods/0/recipients/1/own/amount": "704.00",
+            "/pairs/0/periods/0/recipients/1/spousalExcess/amount": "327.00"
+          }
+        },
+        {
+          "id": "four-year-age-gap",
+          "changes": {
+            "/spouses/1/birthDate": "1968-01-02",
+            "/claimPairs": [
+              {
+                "aAgeMonths": 804,
+                "bAgeMonths": 744
+              }
+            ]
+          },
+          "expected": {
+            "/pairs/0/periods/1/startMonth": "2030-01",
+            "/pairs/0/periods/1/endMonth": "2031-01",
+            "/pairs/0/periods/1/recipients/1/own/amount": "700.00",
+            "/pairs/0/periods/2/recipients/1/own/amount": "700.00",
+            "/pairs/0/periods/2/recipients/1/spousalExcess/amount": "350.00",
+            "/pairs/0/periods/2/recipients/1/total/amount": "1050.00"
+          }
+        },
+        {
+          "id": "july-delayed-credit-adjustment",
+          "changes": {
+            "/claimPairs": [
+              {
+                "aAgeMonths": 822,
+                "bAgeMonths": 744
+              }
+            ]
+          },
+          "expected": {
+            "/pairs/0/periods/1/startMonth": "2032-07",
+            "/pairs/0/periods/1/endMonth": "2033-01",
+            "/pairs/0/periods/1/recipients/0/own/amount": "3240.00",
+            "/pairs/0/periods/2/recipients/0/own/amount": "3360.00"
+          }
+        },
+        {
+          "id": "sub-dollar-excess",
+          "changes": {
+            "/spouses/1/monthlyPia": {
+              "currency": "USD",
+              "amount": "1499.90"
+            },
+            "/claimPairs": [
+              {
+                "aAgeMonths": 804,
+                "bAgeMonths": 804
+              }
+            ]
+          },
+          "expected": {
+            "/pairs/0/periods/1/recipients/1/own/amount": "1499.00",
+            "/pairs/0/periods/1/recipients/1/spousalExcess/amount": "0.10",
+            "/pairs/0/periods/1/recipients/1/total/amount": "1499.10"
+          }
+        },
+        {
+          "id": "survivor-floored-by-reduced-worker-award",
+          "changes": {
+            "/claimPairs": [
+              {
+                "aAgeMonths": 792,
+                "bAgeMonths": 744
+              }
+            ]
+          },
+          "expected": {
+            "/pairs/0/periods/2/recipients/1/total/amount": "2800.00"
+          }
+        },
+        {
+          "id": "death-2030-12",
+          "changes": {
+            "/spouses/0/deathMonth": "2030-12",
+            "/claimPairs": [
+              {
+                "aAgeMonths": 744,
+                "bAgeMonths": 744
+              }
+            ]
+          },
+          "expected": {
+            "/status": "unsupported",
+            "/pairs/0/reasons/0/code": "survivor_below_fra"
+          }
+        },
+        {
+          "id": "death-2031-01",
+          "changes": {
+            "/spouses/0/deathMonth": "2031-01",
+            "/claimPairs": [
+              {
+                "aAgeMonths": 744,
+                "bAgeMonths": 744
+              }
+            ]
+          },
+          "expected": {
+            "/status": "complete",
+            "/pairs/0/periods/1/recipients/1/total/amount": "2475.00"
+          }
+        },
+        {
+          "id": "no_own_record",
+          "changes": {
+            "/spouses/1/monthlyPia": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          },
+          "expected": {
+            "/status": "unsupported",
+            "/pairs/0/status": "unsupported",
+            "/pairs/0/reasons/0/code": "no_own_record"
+          }
+        },
+        {
+          "id": "death_before_both_claims",
+          "changes": {
+            "/spouses/0/deathMonth": "2034-01"
+          },
+          "expected": {
+            "/status": "unsupported",
+            "/pairs/0/status": "unsupported",
+            "/pairs/0/reasons/0/code": "death_before_both_claims"
+          }
+        },
+        {
+          "id": "restricted_application",
+          "changes": {
+            "/specialCircumstances": [
+              "restricted_application"
+            ]
+          },
+          "expected": {
+            "/status": "unsupported",
+            "/pairs/0/status": "unsupported",
+            "/pairs/0/reasons/0/code": "restricted_application"
+          }
+        }
+      ]
     }
   ]
 }
