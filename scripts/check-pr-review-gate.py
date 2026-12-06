@@ -21,6 +21,7 @@ SECRET_PATTERNS = [
 VERDICT_RE = re.compile(r"(?i)\bVerdict\s*[:—-]\s*`?(APPROVE|REQUEST_CHANGES)`?")
 INDEPENDENT_REVIEWER_RE = re.compile(r"(?im)^\s*(?:[-*]\s*)?\*{0,2}Independent-Reviewer\*{0,2}\s*:\s*`?([A-Za-z0-9._/@:-]+)`?")
 SHA_RE = re.compile(r"\b([0-9a-f]{7,40})\b")
+DOC_RUNNER_RE = re.compile(r"(?:python[23]?|py -3|node|ruby|bash|sh)\s+(?:\S*/)?(?:examples/)?[\w-]+\.(?:py|[cm]?js|rb|sh)\b|\]\([^)]*examples/[^)]*\.py\)")
 
 
 def parse_unified_diff(diff_text):
@@ -184,6 +185,8 @@ def evaluate_pr(
     is_first_commit=True,
     check_sources_error=None,
     calc_note_error=None,
+    unformatted_go_files=None,
+    stale_generate_files=None,
 ):
     findings = []
     added_by_file, new_files = parse_unified_diff(diff_text)
@@ -310,6 +313,42 @@ def evaluate_pr(
                     })
                     break
 
+    # 6b. User-facing docs must show direct CLI commands (mirrors scripts/check-cli-examples.py).
+    for path, lines in added_by_file.items():
+        if path != "README.md" and not (path.startswith("docs/") and path.endswith(".md")):
+            continue
+        if path == "docs/releases.md":
+            continue
+        for ln, text in lines:
+            if DOC_RUNNER_RE.search(text):
+                findings.append({
+                    "file": path,
+                    "line": ln,
+                    "category": "doc_cli_example_runner",
+                    "failure_mode": f"User-facing doc references a helper script instead of a direct CLI command: {text.strip()}",
+                    "minimal_fix": "Show the direct `planfi` CLI command (with jq if needed) instead of invoking an external or examples/*.py script.",
+                })
+
+    # 6c. Go formatting check on changed .go files.
+    for gf in sorted(unformatted_go_files or []):
+        findings.append({
+            "file": gf,
+            "line": 1,
+            "category": "gofmt_unformatted",
+            "failure_mode": f"Go source file {gf!r} is not formatted with gofmt",
+            "minimal_fix": f"Run `gofmt -w {gf}` and commit the formatted file.",
+        })
+
+    # 6d. Generated planning model cleanliness when plan schema inputs change.
+    for sf in sorted(stale_generate_files or []):
+        findings.append({
+            "file": sf,
+            "line": 1,
+            "category": "stale_go_generate",
+            "failure_mode": f"Generated file {sf!r} is out of sync with `go generate ./planning`",
+            "minimal_fix": "Run `go generate ./planning` and commit the regenerated output.",
+        })
+
     # 7. Independent reviewer verdict verification.
     findings.extend(check_verdicts(reviews or [], pr_author, head_sha, require_verdict=require_independent_verdict))
 
@@ -378,6 +417,30 @@ def main():
     if calc_proc.returncode != 0:
         calc_note_error = (calc_proc.stderr or calc_proc.stdout).strip()
 
+    changed_paths, _ = parse_unified_diff(diff_text)
+    go_targets = [
+        p for p in sorted(changed_paths)
+        if p.endswith(".go") and not p.endswith("_gen.go") and (ROOT / p).is_file()
+    ]
+    unformatted_go_files = []
+    if go_targets:
+        fmt_proc = subprocess.run(["gofmt", "-l", *go_targets], cwd=ROOT, capture_output=True, text=True)
+        if fmt_proc.returncode == 0:
+            unformatted_go_files = [line.strip() for line in fmt_proc.stdout.splitlines() if line.strip()]
+
+    stale_generate_files = []
+    schema_triggers = any(
+        p.startswith("internal/planwire/") or p in ("planning/generate.go", "planning/plan_schema.json")
+        for p in changed_paths
+    )
+    if schema_triggers:
+        gen_proc = subprocess.run(["go", "generate", "./planning"], cwd=ROOT, capture_output=True, text=True)
+        if gen_proc.returncode == 0:
+            diff_gen = subprocess.run(["git", "diff", "--name-only", "--", "planning/"], cwd=ROOT, capture_output=True, text=True)
+            stale_generate_files = [line.strip() for line in diff_gen.stdout.splitlines() if line.strip()]
+            if stale_generate_files:
+                subprocess.run(["git", "checkout", "--", "planning/"], cwd=ROOT, capture_output=True, text=True)
+
     result = evaluate_pr(
         pr_number=args.pr,
         head_sha=args.head_sha,
@@ -391,6 +454,8 @@ def main():
         is_first_commit=args.is_first_commit,
         check_sources_error=check_sources_error,
         calc_note_error=calc_note_error,
+        unformatted_go_files=unformatted_go_files,
+        stale_generate_files=stale_generate_files,
     )
 
     args.result_out.write_text(json.dumps(result, indent=2) + "\n")
