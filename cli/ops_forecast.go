@@ -45,6 +45,13 @@ func dispatchForecastOp(ctx context.Context, op, source string, raw []byte) (res
 			return summary, sumErr, true
 		}
 		return rows, err, true
+	case "compare-social-security-claiming":
+		var q planning.SocialSecurityClaimingRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := planning.CompareSocialSecurityClaiming(ctx, q)
+		return res, err, true
 	case "compare-plans":
 		var q comparePlansRequest
 		if err := contractjson.Object(raw, &q); err != nil {

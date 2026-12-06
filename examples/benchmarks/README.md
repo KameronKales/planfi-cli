@@ -235,3 +235,13 @@ a fixed IRA limit and no investment growth during the transfers. The
 conformance suite reproduces the four-year $30,000 result at the same assumed
 limit. Its later $480,680 illustration uses a second growth phase, which this
 comparison excludes. [Published Fidelity example](https://www.fidelity.com/learning-center/personal-finance/529-rollover-to-roth)
+
+### Married Social Security claiming
+
+In the pinned Owl environment above, run the command below with the downloaded Owl 2026.11.19 wheel. The script checks its SHA-256 and prints observations from Owl's annual benefits function. The offline verifier reads these observations and compares monthly payments during full calendar years with unchanged entitlements.
+
+```sh
+python examples/benchmarks/owl/social-security-claiming.py /path/to/owlplanner-2026.11.19-py3-none-any.whl
+```
+
+For the 70/62 pair, Owl reports $1,143,720 in lifetime cash. Owl starts checks in arrears and treats 2044 as a full survivor payment year. PlanFi's entitlement-month ledger includes one additional $700 own payment, one $3,720 own payment and one $500 spousal excess, totaling $1,148,640. For 70/66, Owl retains fractional-dollar rates. PlanFi pays the rounded components of B's own and excess awards separately. [Pinned Owl wheel](https://pypi.org/project/owlplanner/2026.11.19/) · [SSA benefit rounding](https://secure.ssa.gov/poms.nsf/lnx/0300601020)

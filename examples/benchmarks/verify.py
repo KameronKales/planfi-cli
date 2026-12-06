@@ -32,6 +32,39 @@ with tempfile.TemporaryDirectory() as directory:
             input=json.dumps(request).encode("utf-8"), capture_output=True, check=True)
         return json.loads(result.stdout)["result"]
 
+    ss_inputs = read_json(here / "owl/social-security-claiming-inputs.json")
+    ss_observed = read_json(here / "owl/social-security-claiming-observed.json")
+    base = ss_inputs["arguments"]
+    for case in ss_inputs["cases"]:
+        birth_years = case.get("yobs", base["yobs"])
+        spouses = [
+            {"birthDate": f"{year}-{month:02}-{day:02}", "monthlyPia": usd(f"{pia:.2f}"),
+             "deathMonth": f"{base['thisyear'] + years}-01"}
+            for year, month, day, pia, years in zip(birth_years, base["mobs"], base["tobs"],
+                                                    base["pias"], base["horizons"], strict=True)
+        ]
+        a, b = case["ages"]
+        query = {"spouses": spouses, "claimPairs": [{"aAgeMonths": a * 12, "bAgeMonths": b * 12}]}
+        row = run("compare-social-security-claiming", query)["pairs"][0]
+        observation = ss_observed[case["id"]]
+        for year, peer in observation["fullYearMonthlyUSD"].items():
+            period = next(p for p in row["periods"] if p["startMonth"] <= f"{year}-01"
+                          and p["endMonth"] > f"{year}-12")
+            payable = [as_decimal(person["total"]) for person in period["recipients"]]
+            if case["id"] == "70-and-66":
+                # Owl retains fractional rates. SSA truncates the two components separately.
+                unrounded_b = {"2031": 2800 / 3, "2035": 4300 / 3, "2045": 3720}
+                assert isclose(peer[1], unrounded_b[year], rel_tol=1e-12)
+                assert payable[1] == {"2031": 933, "2035": 1433, "2045": 3719}[year]
+                assert isclose(payable[0], peer[0], abs_tol=1e-8)
+            else:
+                assert all(isclose(paid, observed, abs_tol=1e-8)
+                           for paid, observed in zip(payable, peer, strict=True)), (case["id"], year)
+        if case["id"] == "70-and-62":
+            assert observation["householdLifetimeUSD"] == 1143720
+            assert as_decimal(row["lifetimeBenefits"]) - 1143720 == 700 + 3720 + 500
+    print("PASS Owl 2026.11.19: five married claiming strategies, full-year rates and $4,920 timing difference")
+
     peer_spending = read_json(here / "owl/spending-choices-observed.json")
     cash_plan = read_json(examples / "retirement-spending-baseline.json")["plan"]
     cash_plan["years"] = 2
