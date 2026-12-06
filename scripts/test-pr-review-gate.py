@@ -256,6 +256,28 @@ class PRReviewGateTests(unittest.TestCase):
         self.assertEqual(dismissed_only["verdict"], "REQUEST_CHANGES")
         self.assertIn("missing_verdict", dismissed_only["blocking_categories"])
 
+    def test_blocks_doc_runner_gofmt_and_stale_generate(self):
+        diff = (
+            "diff --git a/docs/operations.md b/docs/operations.md\n"
+            "--- a/docs/operations.md\n"
+            "+++ b/docs/operations.md\n"
+            "@@ -10,0 +11,1 @@\n"
+            "+python3 examples/social-security-claiming/replay.py ./planfi\n"
+        )
+        res = EVALUATE(
+            pr_number=426,
+            head_sha=HEAD_SHA,
+            pr_author="alice",
+            pr_body=CLEAN_BODY,
+            diff_text=diff,
+            unformatted_go_files=["planning/new_op.go"],
+            stale_generate_files=["planning/model_gen.go"],
+        )
+        self.assertEqual(res["verdict"], "REQUEST_CHANGES")
+        self.assertIn("doc_cli_example_runner", res["blocking_categories"])
+        self.assertIn("gofmt_unformatted", res["blocking_categories"])
+        self.assertIn("stale_go_generate", res["blocking_categories"])
+
 
 if __name__ == "__main__":
     unittest.main()
