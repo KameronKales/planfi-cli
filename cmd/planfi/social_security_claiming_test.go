@@ -63,12 +63,46 @@ func TestSocialSecurityClaimingWire(t *testing.T) {
 		{base + `,"claimPairs":[{"aAgeMonths":841,"bAgeMonths":744}]}`, "/claimPairs/0/aAgeMonths"},
 		{base + `,"unknown":0}`, "/unknown"},
 		{strings.Replace(string(grid), `"3000.00"`, `"3000.001"`, 1), "/spouses/0/monthlyPia/amount"},
+		{strings.Replace(string(grid), `"3000.00"`, `"3000.05"`, 1), "/spouses/0/monthlyPia"},
+		{strings.Replace(string(grid), `"USD"`, `"EUR"`, 1), "/spouses/0/monthlyPia/currency"},
+		{strings.Replace(string(grid), `{"amount":"1000.00","currency":"USD"}`, `null`, 1), "/spouses/1/monthlyPia"},
+		{base + `,"claimPairs":[{"aAgeMonths":744.5,"bAgeMonths":744}]}`, "/claimPairs/0/aAgeMonths"},
+		{base + `,"annualRealDiscountRate":1.1}`, "/annualRealDiscountRate"},
 	} {
 		out, err := c.call(bad.body, "--db", db, "--json", "ops", name)
 		var e envelope
 		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "invalid_input" || e.Error.Pointer != bad.pointer {
 			t.Errorf("want invalid_input at %s, got %s (%v)", bad.pointer, out, err)
 		}
+	}
+	// Unsupported elections exit 0 with ok:true and omit winner/export.
+	reqFile := filepath.Join(c.dir, "unsupported.json")
+	if err := os.WriteFile(reqFile, []byte(base+`,"claimPairs":[{"aAgeMonths":840,"bAgeMonths":744}],"specialCircumstances":["earnings_test"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unsupOut := c.must("", "--db", db, "--json", "ops", name, reqFile)
+	var unsup struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Status         string          `json:"status"`
+			BestPair       json.RawMessage `json:"bestPair"`
+			ForecastInputs json.RawMessage `json:"forecastInputs"`
+			Pairs          []struct {
+				Status  string `json:"status"`
+				Reasons []struct {
+					Code    string `json:"code"`
+					Pointer string `json:"pointer"`
+				} `json:"reasons"`
+			} `json:"pairs"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(unsupOut), &unsup); err != nil {
+		t.Fatal(err)
+	}
+	if !unsup.OK || unsup.Result.Status != "unsupported" || len(unsup.Result.BestPair) != 0 || len(unsup.Result.ForecastInputs) != 0 ||
+		len(unsup.Result.Pairs) != 1 || unsup.Result.Pairs[0].Status != "unsupported" ||
+		len(unsup.Result.Pairs[0].Reasons) != 1 || unsup.Result.Pairs[0].Reasons[0].Code != "earnings_test" {
+		t.Fatalf("unexpected unsupported CLI output: %s", unsupOut)
 	}
 	if _, err := os.Stat(db); !os.IsNotExist(err) {
 		t.Fatalf("standalone calculation touched household: %v", err)

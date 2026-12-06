@@ -84,4 +84,60 @@ func TestSocialSecurityClaimingForecastReplay(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("fractional months and simultaneous deaths replay cent for cent", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, body string
+		}{
+			{"july DRC step and midyear claim", `{"spouses":[{"birthDate":"1964-01-15","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-07"},{"birthDate":"1964-01-15","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-03"}],"claimPairs":[{"aAgeMonths":822,"bAgeMonths":749}]}`},
+			{"same-month deaths", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2044-01"}],"claimPairs":[{"aAgeMonths":744,"bAgeMonths":744}]}`},
+			{"sub-dollar excess", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1499.90"},"deathMonth":"2055-01"}],"claimPairs":[{"aAgeMonths":804,"bAgeMonths":804}]}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var req SocialSecurityClaimingRequest
+				if err := json.Unmarshal([]byte(tc.body), &req); err != nil {
+					t.Fatal(err)
+				}
+				comparison, err := CompareSocialSecurityClaiming(t.Context(), req)
+				if err != nil || comparison.Status != "complete" || comparison.ForecastInputs == nil || comparison.ForecastInputs.Status != "available" {
+					t.Fatalf("comparison %+v err %v", comparison, err)
+				}
+				f := comparison.ForecastInputs
+				var p Plan
+				if err := json.Unmarshal(base, &p); err != nil {
+					t.Fatal(err)
+				}
+				p.Earners, p.SocialSecurity, p.LifeEvents = f.Earners, f.SocialSecurity, f.LifeEvents
+				want := []int64{0}
+				for _, period := range comparison.Pairs[0].Periods {
+					s, _ := parseClaimMonthForTest(period.StartMonth)
+					e, _ := parseClaimMonthForTest(period.EndMonth)
+					total := period.Recipients[0].Total.Cents() + period.Recipients[1].Total.Cents()
+					for range e - s {
+						want = append(want, total)
+					}
+				}
+				want = append(want, 0)
+				rows, err := Forecast(t.Context(), p, len(want)-1)
+				if err != nil || len(rows) != len(want) {
+					t.Fatalf("rows %d want %d, error %v", len(rows), len(want), err)
+				}
+				for m, cents := range want {
+					if got := rows[m].RetirementSpending.Funded.Cents(); got != cents {
+						t.Fatalf("row %d funded %d cents, want %d", m, got, cents)
+					}
+				}
+			})
+		}
+	})
+}
+
+func parseClaimMonthForTest(ym string) (int, error) {
+	var y, m int
+	if _, err := json.Marshal(ym); err != nil {
+		return 0, err
+	}
+	y = int(ym[0]-'0')*1000 + int(ym[1]-'0')*100 + int(ym[2]-'0')*10 + int(ym[3]-'0')
+	m = int(ym[5]-'0')*10 + int(ym[6]-'0')
+	return y*12 + m - 1, nil
 }

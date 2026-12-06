@@ -170,6 +170,20 @@ func TestSocialSecurityClaimingCalendarNeighbors(t *testing.T) {
 			t.Fatalf("%+v", b)
 		}
 	})
+	t.Run("transitional survivor FRA differs from retirement FRA", func(t *testing.T) {
+		// 1960 cohort: retirement FRA is 67y0m (2027-01), survivor FRA is 66y8m (2026-09).
+		req := p.SocialSecurityClaimingRequest{Spouses: []p.SocialSecurityClaimingSpouse{
+			claimingSpouse("1960-01-02", 300000, "2026-09"),
+			claimingSpouse("1960-01-02", 100000, "2040-01"),
+		}}
+		if row := onePair(req, 744, 744); row.Status != "complete" || periodAt(t, row, "2026-09")[1].Total.Cents() != 247500 {
+			t.Fatalf("at survivor FRA: %+v", row)
+		}
+		req.Spouses[0].DeathMonth = "2026-08"
+		if row := onePair(req, 744, 744); row.Status != "unsupported" || len(row.Reasons) != 1 || row.Reasons[0].Code != "survivor_below_fra" {
+			t.Fatalf("one month before survivor FRA: %+v", row)
+		}
+	})
 }
 
 // AC3: ranking, incompleteness and errors.
@@ -259,7 +273,13 @@ func TestSocialSecurityClaimingRankingAndIncomplete(t *testing.T) {
 		}{
 			{"explicit zero PIA", "no_own_record", "/spouses/1/monthlyPia", func(r *p.SocialSecurityClaimingRequest) { r.Spouses[1].MonthlyPIA = claimingPIA(0) }},
 			{"pre-deemed cohort", "pre_deemed_filing_cohort", "/spouses/0/birthDate", func(r *p.SocialSecurityClaimingRequest) { r.Spouses[0].BirthDate = "1954-01-01" }},
+			{"restricted application", "restricted_application", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"restricted_application"} }},
+			{"divorced or remarried", "divorced_or_remarried", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"divorced_or_remarried"} }},
+			{"disability", "disability", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"disability"} }},
+			{"child in care", "child_in_care_or_family_maximum", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"child_in_care_or_family_maximum"} }},
 			{"earnings test", "earnings_test", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"earnings_test"} }},
+			{"historical WEP/GPO", "historical_wep_gpo", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"historical_wep_gpo"} }},
+			{"survivor switching", "survivor_switching", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"survivor_switching"} }},
 		} {
 			req := claimingHousehold()
 			tc.edit(&req)
@@ -272,11 +292,17 @@ func TestSocialSecurityClaimingRankingAndIncomplete(t *testing.T) {
 	t.Run("invalid input and cancellation", func(t *testing.T) {
 		for _, tc := range []struct{ name, body, pointer string }{
 			{"missing PIA", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","deathMonth":"2055-01"}]}`, "/spouses/1/monthlyPia"},
+			{"null PIA", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":null,"deathMonth":"2055-01"}]}`, "/spouses/1/monthlyPia"},
+			{"non-dime PIA", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.05"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}]}`, "/spouses/0/monthlyPia"},
+			{"wrong currency", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"EUR","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}]}`, "/spouses/0/monthlyPia/currency"},
 			{"negative PIA", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"-1.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}]}`, "/spouses/0/monthlyPia"},
+			{"fractional age", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}],"claimPairs":[{"aAgeMonths":744.5,"bAgeMonths":744}]}`, "/claimPairs/0/aAgeMonths"},
 			{"age 841", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}],"claimPairs":[{"aAgeMonths":744,"bAgeMonths":841}]}`, "/claimPairs/0/bAgeMonths"},
 			{"empty list", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}],"claimPairs":[]}`, "/claimPairs"},
 			{"duplicate pair", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}],"claimPairs":[{"aAgeMonths":744,"bAgeMonths":744},{"aAgeMonths":744,"bAgeMonths":744}]}`, "/claimPairs/1"},
 			{"death before birth", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"1963-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}]}`, "/spouses/0/deathMonth"},
+			{"death after 120", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2084-02"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}]}`, "/spouses/0/deathMonth"},
+			{"discount above 1", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}],"annualRealDiscountRate":1.01}`, "/annualRealDiscountRate"},
 		} {
 			var req p.SocialSecurityClaimingRequest
 			err := json.Unmarshal([]byte(tc.body), &req)

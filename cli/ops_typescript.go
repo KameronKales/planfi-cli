@@ -13,6 +13,7 @@ import (
 // tsSchema is the structural subset of the published operation schemas. Dates,
 // money precision, field patterns and numeric bounds remain runtime checks.
 type tsSchema struct {
+	Bool                 *bool                `json:"-"`
 	Type                 string               `json:"type"`
 	Pattern              string               `json:"pattern"`
 	Ref                  string               `json:"$ref"`
@@ -30,6 +31,16 @@ type tsSchema struct {
 	AnyOf                []*tsSchema          `json:"anyOf"`
 	AllOf                []*tsSchema          `json:"allOf"`
 	Not                  *tsSchema            `json:"not"`
+}
+
+func (s *tsSchema) UnmarshalJSON(raw []byte) error {
+	var b bool
+	if err := json.Unmarshal(raw, &b); err == nil {
+		s.Bool = &b
+		return nil
+	}
+	type alias tsSchema
+	return json.Unmarshal(raw, (*alias)(s))
 }
 
 func operationTypeScript(name string, out io.Writer) error {
@@ -104,6 +115,12 @@ func (s *tsSchema) typeString(prefix string) (string, error) {
 }
 
 func (s *tsSchema) baseType(prefix string) (string, error) {
+	if s.Bool != nil {
+		if *s.Bool {
+			return "Json", nil
+		}
+		return "never", nil
+	}
 	if s.Ref != "" {
 		if key, ok := strings.CutPrefix(s.Ref, "#/$defs/"); ok {
 			return prefix + key, nil
@@ -183,7 +200,7 @@ func (s *tsSchema) objectType(prefix string) (string, error) {
 	}
 	for _, key := range s.Required {
 		if _, exists := s.Properties[key]; !exists {
-			fields = append(fields, strconv.Quote(key)+": Json")
+			fields = append(fields, strconv.Quote(key)+": ({} | null)")
 		}
 	}
 	switch string(s.AdditionalProperties) {
