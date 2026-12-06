@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -461,6 +462,14 @@ func TestOperationContracts(t *testing.T) {
 
 func TestCompactOperationSchema(t *testing.T) {
 	cfg := cli.Config{}
+	var stdout bytes.Buffer
+	if err := cfg.Run(t.Context(), []string{"--json", "ops", "schema", "-compact", "-example", "replay-forecast"}, strings.NewReader(""), &stdout); err != nil {
+		t.Fatal(err)
+	}
+	if stdout.Len() >= 15000 {
+		t.Fatalf("compact replay response including envelope and example is %d bytes", stdout.Len())
+	}
+
 	rawPlan := mustCommand(t, cfg, "", "", "ops", "schema", "plan")
 	var plan jsonschema.Schema
 	if err := json.Unmarshal(rawPlan, &plan); err != nil || plan.Schema != "https://json-schema.org/draft/2020-12/schema" {
@@ -510,6 +519,13 @@ func TestCompactOperationSchema(t *testing.T) {
 			result, err := compact.ResultSchema.Resolve(opts)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if name == "replay-forecast" {
+				fullRequest, err := full.RequestSchema.Resolve(nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkReplayReceipt(t, cfg, sampleWrap.ExampleRequest, fullRequest, request)
 			}
 			if name == "forecast" {
 				sample := mustCommand(t, cfg, "", "", "ops", "example")
@@ -650,6 +666,69 @@ func TestCatalogDiscovery(t *testing.T) {
 	}
 }
 
+func checkReplayReceipt(t *testing.T, cfg cli.Config, example json.RawMessage, full, compact *jsonschema.Resolved) {
+	t.Helper()
+	type object = map[string]any
+	cases := []struct {
+		name   string
+		valid  bool
+		mutate func(receipt, row, cash object)
+	}{
+		{"example", true, nil},
+		{"zero", true, func(_, _, cash object) { cash["amount"] = "0.00" }},
+		{"missing rows", false, func(receipt, _, _ object) { delete(receipt, "rows") }},
+		{"null rows", false, func(receipt, _, _ object) { receipt["rows"] = nil }},
+		{"missing cash", false, func(_, row, _ object) { delete(row, "cash") }},
+		{"extra property", false, func(_, row, _ object) { row["unexpected"] = true }},
+		{"currency", false, func(_, _, cash object) { cash["currency"] = "EUR" }},
+		{"precision", false, func(_, _, cash object) { cash["amount"] = "0.001" }},
+		{"changed scenario", true, func(receipt, _, _ object) { receipt["scenario"] = "changed" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var receipt object
+			if err := json.Unmarshal(example, &receipt); err != nil {
+				t.Fatal(err)
+			}
+			rows := receipt["rows"].([]any)
+			row := rows[0].(object)
+			if tc.mutate != nil {
+				tc.mutate(receipt, row, row["cash"].(object))
+			}
+			for mode, schema := range map[string]*jsonschema.Resolved{"full": full, "compact": compact} {
+				if err := schema.Validate(receipt); (err == nil) != tc.valid {
+					t.Fatalf("%s validation: %v", mode, err)
+				}
+			}
+			switch tc.name {
+			case "example":
+				var replay []any
+				if err := json.Unmarshal(mustCommand(t, cfg, "", string(example), "ops", "replay-forecast"), &replay); err != nil {
+					t.Fatal(err)
+				}
+				if len(rows) != 2 || !reflect.DeepEqual(replay, rows) {
+					t.Fatal("replay differs from captured rows")
+				}
+				for i, amount := range []string{"5000.00", "5104.15"} {
+					r := replay[i].(object)
+					if r["month"] != float64(i) || !reflect.DeepEqual(r["cash"], object{"currency": "USD", "amount": amount}) {
+						t.Fatal(i, r["cash"])
+					}
+				}
+			case "changed scenario":
+				body, err := json.Marshal(receipt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				response, err := command(t, cfg, "", string(body), "ops", "replay-forecast")
+				if err == nil || response.Error == nil || response.Error.Code != "invalid_input" || !strings.Contains(response.Error.Message, "digest does not match") {
+					t.Fatal(response, err)
+				}
+			}
+		})
+	}
+}
+
 // Resolve every external reference and JSON Pointer using only public CLI output.
 func TestCompactSchemaReferenceTargets(t *testing.T) {
 	cfg := cli.Config{}
@@ -697,9 +776,23 @@ func TestCompactSchemaReferenceTargets(t *testing.T) {
 	for _, op := range catalog {
 		var doc any
 		read(&doc, "schema", "-compact", op.Name)
+		if op.Name == "replay-forecast" {
+			rowItem := func(contract any) any {
+				req := contract.(map[string]any)["requestSchema"].(map[string]any)
+				rows := req["properties"].(map[string]any)["rows"].(map[string]any)
+				return rows["items"]
+			}
+			uri := "urn:planfi:schema:replay-forecast:result"
+			var full any
+			read(&full, "schema", op.Name)
+			if !reflect.DeepEqual(rowItem(doc), map[string]any{"$ref": uri + "#/items"}) ||
+				!reflect.DeepEqual(rowItem(full), docs[uri]["items"]) {
+				t.Fatal("compact replay rows must reference the full inline row definition")
+			}
+		}
 		walk(doc)
 	}
-	if !refs["urn:planfi:schema:plan"] || len(refs) < 2 {
+	if !refs["urn:planfi:schema:plan"] || !refs["urn:planfi:schema:replay-forecast:result#/items"] {
 		t.Fatal("missing external references", refs)
 	}
 	for ref := range refs {

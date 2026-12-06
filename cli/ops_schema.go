@@ -307,6 +307,11 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 	}
 	if request {
 		switch name {
+		case "replay-forecast":
+			if compact {
+				rows := root["properties"].(schema)["rows"].(schema)
+				rows["items"] = schema{"$ref": resultSchemaURI(name) + "#/items"}
+			}
 		case "forecast", "forecast-summary", "validate-forecast":
 			root = schema{"oneOf": []schema{planRef, objectSchema(schema{"plan": planRef, "months": monthsSchema}, "plan", "months")}}
 		case "use-budget-cash":

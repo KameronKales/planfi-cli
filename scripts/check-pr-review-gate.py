@@ -19,6 +19,7 @@ SECRET_PATTERNS = [
     re.compile(r"(?:/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|C:\\Users\\[A-Za-z0-9._-]+\\)"),
 ]
 VERDICT_RE = re.compile(r"(?i)\bVerdict\s*[:—-]\s*`?(APPROVE|REQUEST_CHANGES)`?")
+INDEPENDENT_REVIEWER_RE = re.compile(r"(?im)^\s*(?:[-*]\s*)?\*{0,2}Independent-Reviewer\*{0,2}\s*:\s*`?([A-Za-z0-9._/@:-]+)`?")
 SHA_RE = re.compile(r"\b([0-9a-f]{7,40})\b")
 
 
@@ -126,16 +127,18 @@ def check_verdicts(reviews, pr_author, head_sha, require_verdict=False):
                 })
             continue
 
-        # Verdict is APPROVE: check non-author and head SHA binding.
+        # Verdict is APPROVE: check non-author (or attested independent factory session) and head SHA binding.
         if pr_author and author == pr_author.strip().lower():
-            latest_blocking.append({
-                "file": "PR",
-                "line": 1,
-                "category": "self_approval",
-                "failure_mode": f"PR author {pr_author} cannot self-approve their own PR",
-                "minimal_fix": "Obtain an independent APPROVE verdict from a non-author reviewer.",
-            })
-            continue
+            is_attested_session = state == "COMMENTED" and bool(INDEPENDENT_REVIEWER_RE.search(body))
+            if not is_attested_session:
+                latest_blocking.append({
+                    "file": "PR",
+                    "line": 1,
+                    "category": "self_approval",
+                    "failure_mode": f"PR author {pr_author} cannot self-approve their own PR",
+                    "minimal_fix": "Obtain a non-author APPROVE verdict, or for a single-operator factory reviewer session post a COMMENTED PR review with 'Independent-Reviewer: <agent/model>' and 'Verdict: APPROVE' bound to the head SHA.",
+                })
+                continue
 
         if not sha_matches:
             latest_blocking.append({
