@@ -130,6 +130,41 @@ class PRReviewGateTests(unittest.TestCase):
         self.assertEqual(res["verdict"], "REQUEST_CHANGES")
         self.assertIn("self_approval", res["blocking_categories"])
 
+    def test_allows_single_operator_independent_reviewer_attestation(self):
+        res = EVALUATE(
+            pr_number=418,
+            head_sha=HEAD_SHA,
+            pr_author="alice",
+            pr_body=CLEAN_BODY,
+            diff_text="",
+            reviews=[{
+                "author": "alice",
+                "state": "COMMENTED",
+                "commit_id": HEAD_SHA,
+                "body": f"Independent-Reviewer: agy/claude-sonnet-5-5-high\nVerdict: APPROVE on {HEAD_SHA[:12]}",
+            }],
+            require_independent_verdict=True,
+        )
+        self.assertEqual(res["verdict"], "APPROVE")
+        self.assertEqual(res["blocking_categories"], [])
+
+        stale = EVALUATE(
+            pr_number=418,
+            head_sha=HEAD_SHA,
+            pr_author="alice",
+            pr_body=CLEAN_BODY,
+            diff_text="",
+            reviews=[{
+                "author": "alice",
+                "state": "COMMENTED",
+                "commit_id": OLD_SHA,
+                "body": f"Independent-Reviewer: agy/claude-sonnet-5-5-high\nVerdict: APPROVE on {OLD_SHA[:12]}",
+            }],
+            require_independent_verdict=True,
+        )
+        self.assertEqual(stale["verdict"], "REQUEST_CHANGES")
+        self.assertIn("stale_verdict", stale["blocking_categories"])
+
     def test_blocks_secret_and_missing_changeset(self):
         diff = (
             "diff --git a/docs/leak.md b/docs/leak.md\n"

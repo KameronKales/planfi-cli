@@ -102,7 +102,21 @@ jobs:
           "$RUNNER_TEMP/rc-rehearsal/bin/pip" install PyYAML==6.0.3 jsonschema==4.25.1
           "$RUNNER_TEMP/rc-rehearsal/bin/python" scripts/test-rc-evidence.py
       - name: Test the CLI and library
-        run: go test ./...
+        run: go test -coverpkg=./... -coverprofile="$RUNNER_TEMP/go-coverage.out" ./...
+      - name: Summarize Go test coverage
+        run: |
+          python3 scripts/test-summarize-coverage.py
+          python3 scripts/summarize-coverage.py "$RUNNER_TEMP/go-coverage.out" \
+            --min-total 70.0 \
+            --json-out "$RUNNER_TEMP/go-coverage-summary.json"
+      - name: Preserve Go test coverage summary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ github.event_name == 'workflow_dispatch' && format('go-coverage-summary-{0}', github.run_attempt) || 'go-coverage-summary' }}
+          path: ${{ runner.temp }}/go-coverage-summary.json
+          overwrite: true
+          if-no-files-found: warn
       - name: Run the two-household developer example
         run: |
           go build -o "$RUNNER_TEMP/planfi" ./cmd/planfi
