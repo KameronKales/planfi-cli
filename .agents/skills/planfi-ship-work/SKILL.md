@@ -41,6 +41,16 @@ Run `python3 examples/benchmarks/verify.py ./planfi` against the development bin
 
 Run heavy Go, conformance, and verification checks sequentially in memory-constrained factory workers so builds do not compete for RAM. Give writable tests separate databases, report files, and build outputs. After deployment, independent download checks can share a read-only binary and run against separate temporary households.
 
+Before opening or updating the PR, run the deterministic PR policy verifier locally on your committed `HEAD` against `origin/main` (passing a draft PR body file with the closing issue link and verification evidence) and fix any blocking finding (`float64_contract`, `unregistered_op`, `missing_release_files`, `missing_changeset`, `secret_or_household_leak`) before pushing:
+
+```sh
+python3 scripts/check-pr-review-gate.py \
+  --base-sha "$(git merge-base origin/main HEAD)" \
+  --head-sha HEAD \
+  --pr-body-file /tmp/pr-body.md \
+  --result-out /tmp/pr-gate-result.json
+```
+
 ## 4. Open and follow the PR
 
 After local checks pass, open a focused PR that closes the ticket. Include the user-visible outcome, acceptance evidence, test commands and results, documentation changes, and the companion website PR or the reason existing pages remain accurate. Identify any unavailable check or dependency and keep its status visible. Request an independent [PR review](../planfi-pr-reviewer/SKILL.md) before merge (never rely on self-review alone) bound to the exact head commit SHA (`Verdict: APPROVE`), and verify the `PR reviewer gate / policy` check (`.github/workflows/pr-reviewer-gate.yml`) is green. Follow CI and review feedback, fix failures, and verify the current commit before marking the work ready. Merge when authorized, verify the merge, and report the actual status of the code, docs and website. If `main` CI or conformance fails after merge, immediately hand off to [incident triage](../planfi-incident-triage/SKILL.md).
