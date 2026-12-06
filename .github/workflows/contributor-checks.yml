@@ -113,8 +113,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: go-coverage-summary
+          name: ${{ github.event_name == 'workflow_dispatch' && format('go-coverage-summary-{0}', github.run_attempt) || 'go-coverage-summary' }}
           path: ${{ runner.temp }}/go-coverage-summary.json
+          overwrite: true
           if-no-files-found: warn
       - name: Run the two-household developer example
         run: |

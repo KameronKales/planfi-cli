@@ -1,4 +1,5 @@
 """Unit tests for scripts/summarize-coverage.py."""
+import os
 from pathlib import Path
 import runpy
 import subprocess
@@ -48,9 +49,42 @@ class CoverageSummaryTests(unittest.TestCase):
             self.assertIn("below required floor", fail.stderr)
 
     def test_rejects_invalid_profiles(self):
-        for bad in ("", "no-header\n", "mode: set\n", "mode: set\nbad-line\n"):
+        for bad in (
+            "",
+            "no-header\n",
+            "mode: set\n",
+            "mode: set\nbad-line\n",
+            "mode: set\ngithub.com/KameronKales/planfi-cli/cli/a.go:1.1,2.2 -1 0\n",
+        ):
             with self.assertRaises(ValueError):
                 PARSE(bad)
+
+    def test_c_locale_github_step_summary_and_windows_paths(self):
+        profile = (
+            "mode: set\n"
+            "C:\\repo\\pkg\\a.go:1.1,2.2 4 1\n"
+            "C:\\repo\\pkg\\b.go:1.1,2.2 0 0\n"
+        )
+        summary = PARSE(profile)
+        self.assertEqual(summary["packages"][0]["package"], "C:/repo/pkg")
+        self.assertEqual(summary["total_coverage_pct"], 100.0)
+
+        with tempfile.TemporaryDirectory() as td:
+            prof = Path(td) / "cov.out"
+            step_summary = Path(td) / "summary.md"
+            prof.write_text(profile, encoding="utf-8")
+            env = dict(os.environ, LC_ALL="C", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0",
+                       GITHUB_STEP_SUMMARY=str(step_summary))
+            proc = subprocess.run([sys.executable, str(SCRIPT), str(prof)],
+                                  env=env, capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("100.00%", step_summary.read_text(encoding="utf-8"))
+
+            # Empty GITHUB_STEP_SUMMARY must not raise FileNotFoundError.
+            env["GITHUB_STEP_SUMMARY"] = ""
+            proc2 = subprocess.run([sys.executable, str(SCRIPT), str(prof)],
+                                   env=env, capture_output=True, text=True)
+            self.assertEqual(proc2.returncode, 0, proc2.stderr)
 
 
 if __name__ == "__main__":

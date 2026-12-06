@@ -33,7 +33,7 @@ def parse_coverprofile(text):
     pkg_total = defaultdict(int)
     pkg_hit = defaultdict(int)
     for loc, (stmts, hit) in blocks.items():
-        file_path = loc.split(":", 1)[0]
+        file_path = loc.rsplit(":", 1)[0].replace("\\", "/")
         pkg = file_path.rsplit("/", 1)[0] if "/" in file_path else "."
         if pkg == MODULE_PREFIX:
             pkg = "."
@@ -72,7 +72,7 @@ def format_markdown(summary, min_total=None):
     if min_total is not None and summary["total_coverage_pct"] < min_total:
         status = f"FAIL (< {min_total:.1f}% floor)"
     lines = [
-        f"### Go Test Coverage — {summary['total_coverage_pct']:.2f}% ({summary['total_hit_statements']}/{summary['total_statements']} statements) [{status}]",
+        f"### Go Test Coverage - {summary['total_coverage_pct']:.2f}% ({summary['total_hit_statements']}/{summary['total_statements']} statements) [{status}]",
         "",
         "| Package | Coverage | Statements |",
         "| --- | ---: | ---: |",
@@ -89,14 +89,15 @@ def main():
     parser.add_argument("--min-total", type=float, default=None, help="Fail if total statement coverage percent is below this floor")
     args = parser.parse_args()
 
-    summary = parse_coverprofile(args.profile.read_text())
+    summary = parse_coverprofile(args.profile.read_text(encoding="utf-8"))
     if args.json_out:
-        args.json_out.write_text(json.dumps(summary, indent=2) + "\n")
+        args.json_out.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
     md = format_markdown(summary, min_total=args.min_total)
     print(md)
-    if "GITHUB_STEP_SUMMARY" in os.environ:
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as stream:
             stream.write(md)
 
     if args.min_total is not None and summary["total_coverage_pct"] < args.min_total:
