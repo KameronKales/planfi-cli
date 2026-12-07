@@ -243,7 +243,6 @@ func roundApplyBps(residual int64, bps int) (int64, bool) {
 type rmdParsedAccount struct {
 	id              string
 	acctType        string
-	openingCents    int64
 	annualReturnBps int
 	hasSoleSpouse   bool
 	spouseBirthYear int
@@ -254,7 +253,6 @@ type rmdParsedAccount struct {
 type rmdParsedGift struct {
 	origIdx     int
 	accountIdx  int
-	year        int
 	date        string
 	amountCents int64
 }
@@ -315,7 +313,6 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 		parsed := rmdParsedAccount{
 			id:              a.ID,
 			acctType:        a.Type,
-			openingCents:    a.PriorDecemberBalance.cents,
 			annualReturnBps: a.AnnualReturnBps,
 			baselineBalance: a.PriorDecemberBalance.cents,
 			withQCDBalance:  a.PriorDecemberBalance.cents,
@@ -353,11 +350,7 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 	age70Half := retirement.Age70AndHalf(ownerBirth)
 	const maxQCD2026Cents = int64(retirement.QCDLimit2026) * 100
 	var qcdTotal2026 int64
-	type yearAccountKey struct {
-		year       int
-		accountIdx int
-	}
-	giftsByYearAccount := map[yearAccountKey][]rmdParsedGift{}
+	var openingYearGifts []rmdParsedGift
 	for i, g := range req.QCDElections {
 		acctIdx, exists := accountIndex[g.AccountID]
 		if !exists {
@@ -394,14 +387,25 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 				Message: fmt.Sprintf("Bundled QCD statutory limits cover tax year 2026 only; tax year %d requires a future tax-year rule edition.", transferDate.Year()),
 			})
 		}
-		key := yearAccountKey{year: transferDate.Year(), accountIdx: acctIdx}
-		giftsByYearAccount[key] = append(giftsByYearAccount[key], rmdParsedGift{
-			origIdx:     i,
-			accountIdx:  acctIdx,
-			year:        transferDate.Year(),
-			date:        g.Date,
-			amountCents: g.Amount.cents,
-		})
+		if transferDate.Year() == req.FirstCalendarYear {
+			openingYearGifts = append(openingYearGifts, rmdParsedGift{
+				origIdx: i, accountIdx: acctIdx, date: g.Date, amountCents: g.Amount.cents,
+			})
+		}
+	}
+
+	// The opening balances are known even when an election is unsupported.
+	// Gifts precede both RMD settlement and growth, so their funding is exact.
+	slices.SortStableFunc(openingYearGifts, func(a, b rmdParsedGift) int {
+		return strings.Compare(a.date, b.date)
+	})
+	openingYearPaid := make([]int64, len(accounts))
+	for _, gift := range openingYearGifts {
+		i := gift.accountIdx
+		if gift.amountCents > accounts[i].withQCDBalance-openingYearPaid[i] {
+			return empty, rmdField("qcdElections", gift.origIdx, "amount", "QCD amount exceeds available account funds")
+		}
+		openingYearPaid[i] += gift.amountCents
 	}
 
 	if len(unsupported) > 0 {
@@ -473,25 +477,15 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 			}
 			a.baselineBalance = baseEnd
 
-			// With-QCD path: process gifts in date order (input order for ties),
-			// rejecting the first gift exceeding available source funds.
 			qcdPrior := a.withQCDBalance
 			var qcdGross int64
 			if divisorTenths > 0 {
 				qcdGross = roundDivTenths(qcdPrior, divisorTenths)
 			}
-			gifts := giftsByYearAccount[yearAccountKey{year: year, accountIdx: i}]
-			slices.SortStableFunc(gifts, func(x, y rmdParsedGift) int {
-				return strings.Compare(x.date, y.date)
-			})
-			remaining := qcdPrior
+			// Only 2026 gifts are covered, and projections start in 2026 or later.
 			var paidToCharity int64
-			for _, g := range gifts {
-				if g.amountCents > remaining {
-					return empty, rmdField("qcdElections", g.origIdx, "amount", "QCD amount exceeds available account funds")
-				}
-				remaining -= g.amountCents
-				paidToCharity += g.amountCents
+			if y == 0 {
+				paidToCharity = openingYearPaid[i]
 			}
 			appliedQCD := min(paidToCharity, qcdGross)
 			excessQCD := paidToCharity - appliedQCD
