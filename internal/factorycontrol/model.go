@@ -150,6 +150,7 @@ func DefaultConfig() Config {
 			"hygiene": 0.20,
 		},
 		ContentionFiles: []string{
+			"cli/ops.go",
 			"cli/ops_schema.go",
 			"release-files.txt",
 		},

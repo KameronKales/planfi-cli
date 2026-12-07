@@ -11,11 +11,13 @@ import (
 )
 
 var (
-	mixBuckets  = []string{"feature", "dx", "hygiene"}
-	openStages  = []string{"research", "spec", "ready", "review", "incident", "needs_human"}
-	opsDomainRe = regexp.MustCompile(`cli/ops_([a-z0-9_]+)\.go`)
-	issueRefRe  = regexp.MustCompile(`(?i)\b(?:closes|fixes|resolves)\s+#([1-9][0-9]*)\b`)
-	branchNumRe = regexp.MustCompile(`(?:^|[/-])([1-9][0-9]*)(?:[/-]|$)`)
+	mixBuckets            = []string{"feature", "dx", "hygiene"}
+	openStages            = []string{"research", "spec", "ready", "review", "incident", "needs_human"}
+	opsDomainRe           = regexp.MustCompile(`cli/ops_([a-z0-9_]+)\.go`)
+	issueRefRe            = regexp.MustCompile(`(?i)\b(?:closes|fixes|resolves)\s+#([1-9][0-9]*)\b`)
+	branchNumRe           = regexp.MustCompile(`(?:^|[/-])([1-9][0-9]*)(?:[/-]|$)`)
+	reviewVerdictRe       = regexp.MustCompile(`(?i)\bVerdict\s*[:—-]\s*` + "`?" + `(APPROVE|REQUEST_CHANGES)` + "`?")
+	reviewSHARe           = regexp.MustCompile(`\b([0-9a-f]{7,40})\b`)
 )
 
 // Evaluate runs the deterministic factory control-plane state machine against a
@@ -109,7 +111,19 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 		humanDecision string
 	}
 
+	type drainCandidate struct {
+		issue   Issue
+		bucket  string
+		domains []string
+		pr      PullRequest
+		action  string
+		brief   string
+	}
+
 	var resumeCandidates []candidate
+	var mergeCandidates []drainCandidate
+	var reviewCandidates []drainCandidate
+	var fixCandidates []drainCandidate
 	var readyCandidates []candidate
 	var specCandidates []candidate
 
@@ -133,6 +147,59 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 		}
 
 		stage := issueStage(iss.Labels)
+		if stage == "review" {
+			linkedPR := openPRByIssue[iss.Number]
+			if linkedPR == nil || linkedPR.HeadRef == "changeset-release/main" {
+				continue
+			}
+			ciState := classifyPRChecks(*linkedPR)
+			verdict := classifyPRReview(*linkedPR)
+			domains := issueDomains(iss, cfg.ContentionFiles)
+			bucket := mixBucket(iss.Labels)
+			switch {
+			case ciState == "failed" || verdict == "changes_requested":
+				if iss.Attempts > cfg.MaxAttempts {
+					reason := fmt.Sprintf("PR #%d exceeded max attempts (%d > %d); escalate to needs-human", linkedPR.Number, iss.Attempts, cfg.MaxAttempts)
+					dec.Blocked = append(dec.Blocked, BlockedIssue{Number: iss.Number, Title: iss.Title, Reason: reason})
+					dec.Escalations = append(dec.Escalations, Escalation{Number: iss.Number, Title: iss.Title, Reason: reason, Attempts: iss.Attempts})
+					continue
+				}
+				cause := "failing CI checks"
+				if verdict == "changes_requested" {
+					cause = "REQUEST_CHANGES review feedback"
+				}
+				fixCandidates = append(fixCandidates, drainCandidate{
+					issue:   iss,
+					bucket:  bucket,
+					domains: domains,
+					pr:      *linkedPR,
+					action:  "fix_pr",
+					brief:   fmt.Sprintf("Fix %s on open PR #%d (branch %s) for issue #%d (%s) before starting new work.", cause, linkedPR.Number, linkedPR.HeadRef, iss.Number, iss.Title),
+				})
+			case ciState == "pending":
+				// CI still running; do not prematurely review or merge.
+				continue
+			case verdict == "approved":
+				mergeCandidates = append(mergeCandidates, drainCandidate{
+					issue:   iss,
+					bucket:  bucket,
+					domains: domains,
+					pr:      *linkedPR,
+					action:  "merge_pr",
+					brief:   fmt.Sprintf("Merge approved green PR #%d (branch %s) for issue #%d (%s) to drain review queue and release contention locks.", linkedPR.Number, linkedPR.HeadRef, iss.Number, iss.Title),
+				})
+			default:
+				reviewCandidates = append(reviewCandidates, drainCandidate{
+					issue:   iss,
+					bucket:  bucket,
+					domains: domains,
+					pr:      *linkedPR,
+					action:  "review_pr",
+					brief:   fmt.Sprintf("Run independent planfi-pr-reviewer pass on green PR #%d (branch %s, head %s) for issue #%d (%s) before starting new work.", linkedPR.Number, linkedPR.HeadRef, shortSHA(linkedPR.HeadSHA), iss.Number, iss.Title),
+				})
+			}
+			continue
+		}
 		if stage != "ready" && stage != "spec" {
 			continue
 		}
@@ -218,7 +285,31 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 		return dec, nil
 	}
 
-	// Priority 2: Dispatch eligible stage:ready issue from mix bucket furthest below target.
+	// Priority 2: Drain open stage:review PRs ahead of starting new tickets
+	// (merge_pr -> review_pr -> fix_pr, FIFO by lowest PR number).
+	for _, tier := range [][]drainCandidate{mergeCandidates, reviewCandidates, fixCandidates} {
+		if len(tier) == 0 {
+			continue
+		}
+		sort.Slice(tier, func(i, j int) bool {
+			return tier[i].pr.Number < tier[j].pr.Number
+		})
+		chosen := tier[0]
+		dec.Action = chosen.action
+		dec.SelectedIssue = &SelectedIssue{
+			Number:        chosen.issue.Number,
+			Title:         chosen.issue.Title,
+			Stage:         "review",
+			MixBucket:     chosen.bucket,
+			Domains:       chosen.domains,
+			ExistingPR:    chosen.pr.Number,
+			ResumeBranch:  chosen.pr.HeadRef,
+			DispatchBrief: chosen.brief,
+		}
+		return dec, nil
+	}
+
+	// Priority 3: Dispatch eligible stage:ready issue from mix bucket furthest below target.
 	pool := readyCandidates
 	if len(pool) == 0 {
 		pool = specCandidates
@@ -559,7 +650,15 @@ func issueDomains(iss Issue, contentionFiles []string) []string {
 			add(strings.TrimPrefix(label, "domain:"))
 		}
 	}
-	text := iss.Title + "\n" + iss.Body
+	var textBuilder strings.Builder
+	textBuilder.WriteString(iss.Title)
+	textBuilder.WriteByte('\n')
+	textBuilder.WriteString(iss.Body)
+	for _, c := range iss.Comments {
+		textBuilder.WriteByte('\n')
+		textBuilder.WriteString(c.Body)
+	}
+	text := textBuilder.String()
 	for _, m := range opsDomainRe.FindAllStringSubmatch(text, -1) {
 		if len(m) == 2 && m[1] != "schema" && m[1] != "schema_test" {
 			add(m[1])
@@ -854,4 +953,86 @@ func sortBlockedAndEscalations(dec *Decision) {
 
 func round4(v float64) float64 {
 	return math.Round(v*10000) / 10000
+}
+
+func classifyPRChecks(pr PullRequest) string {
+	hasPending := false
+	for _, cr := range pr.CheckRuns {
+		if pr.HeadSHA != "" && cr.HeadSHA != "" && !shaMatches(pr.HeadSHA, cr.HeadSHA) {
+			continue
+		}
+		conc := strings.ToLower(strings.TrimSpace(cr.Conclusion))
+		switch conc {
+		case "":
+			hasPending = true
+		case "failure", "timed_out", "action_required", "startup_failure":
+			return "failed"
+		}
+	}
+	if hasPending {
+		return "pending"
+	}
+	return "green"
+}
+
+func classifyPRReview(pr PullRequest) string {
+	reviews := append([]ReviewComment(nil), pr.Reviews...)
+	sort.Slice(reviews, func(i, j int) bool {
+		if !reviews[i].CreatedAt.Equal(reviews[j].CreatedAt) {
+			return reviews[i].CreatedAt.Before(reviews[j].CreatedAt)
+		}
+		return reviews[i].ID < reviews[j].ID
+	})
+	state := "none"
+	for _, r := range reviews {
+		verdict := strings.ToUpper(strings.TrimSpace(r.Verdict))
+		if verdict == "DISMISSED" || verdict == "PENDING" {
+			continue
+		}
+		resolved := ""
+		switch verdict {
+		case "APPROVED", "APPROVE":
+			resolved = "approved"
+		case "CHANGES_REQUESTED", "REQUEST_CHANGES":
+			resolved = "changes_requested"
+		default:
+			if m := reviewVerdictRe.FindStringSubmatch(r.Body); len(m) == 2 {
+				if strings.EqualFold(m[1], "APPROVE") {
+					resolved = "approved"
+				} else if strings.EqualFold(m[1], "REQUEST_CHANGES") {
+					resolved = "changes_requested"
+				}
+			}
+		}
+		if resolved == "" {
+			continue
+		}
+		if pr.HeadSHA != "" {
+			matched := false
+			if r.HeadSHA != "" && shaMatches(pr.HeadSHA, r.HeadSHA) {
+				matched = true
+			} else {
+				for _, tok := range reviewSHARe.FindAllString(strings.ToLower(r.Body), -1) {
+					if shaMatches(pr.HeadSHA, tok) {
+						matched = true
+						break
+					}
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
+		state = resolved
+	}
+	return state
+}
+
+func shaMatches(target, candidate string) bool {
+	t := strings.ToLower(strings.TrimSpace(target))
+	c := strings.ToLower(strings.TrimSpace(candidate))
+	if t == "" || c == "" {
+		return false
+	}
+	return strings.HasPrefix(t, c) || strings.HasPrefix(c, t)
 }
