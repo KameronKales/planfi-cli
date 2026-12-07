@@ -1,0 +1,302 @@
+{
+  "id": "tax-loss-harvesting-wash-sale-screen",
+  "kind": "statute",
+  "edition": "2026 U.S. federal rules (IRC §1091, Rev. Rul. 2008-5, IRC §1222, §1223(9))",
+  "scope": "U.S. individual holding saved taxable brokerage lots and a same-owner Roth IRA across custodians; exact normalized symbol matching.",
+  "authority": [
+    "26 USC §1091 (Loss from wash sales of stock or securities), https://uscode.house.gov/us/usc/119-118/t26/s1091/",
+    "IRS Rev. Rul. 2008-5 (IRA replacement purchase permanently disallows loss without IRA basis increase), https://www.irs.gov/pub/irs-drop/rr-08-05.pdf",
+    "IRS Publication 550 (2025), chapter 4 (Wash Sales and Holding Period), https://www.irs.gov/publications/p550"
+  ],
+  "assumptions": "Single owner Alex holds 10 DEMO shares bought 2025-06-01 for $1,000.00, 1 DEMO DRIP share bought 2026-11-20 for $85.00, and a Roth IRA statement reporting a DEMO purchase on 2026-11-18. Reconciled 2026-12-01 statements and a 2026-12-01 UTC quote of $80.00.",
+  "units": "USD to cents, exact 6-decimal share quantities, calendar dates YYYY-MM-DD.",
+  "derivation": "Old lot: 10 * $80.00 - $1,000.00 = -$200.00 long-term; conflicts are 2026-11-18 Roth (ira_permanent_disallowance) and 2026-11-20 DRIP (taxable_deferral); lookbackClearsOn = 2026-11-20 + 31 days = 2026-12-21. DRIP lot: 1 * $80.00 - $85.00 = -$5.00 short-term; self-excluded against its own DRIP, flagging only 2026-11-18 Roth (clears 2026-12-19). Total grossLoss = $200.00 + $5.00 = $205.00. On 2026-12-02 the 2026-12-01 quote is stale, making valuationStatus incomplete and grossLoss unknown.",
+  "command": [
+    "ops",
+    "screen-tax-loss-harvesting"
+  ],
+  "setup": [
+    {
+      "operation": "save-investment-account",
+      "input": {
+        "account": {
+          "id": "taxable-main",
+          "name": "Taxable Main",
+          "owners": [
+            "Alex"
+          ],
+          "institution": "Example Brokerage",
+          "kind": "brokerage",
+          "asOf": "2025-06-01",
+          "balance": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          },
+          "holdings": [
+            {
+              "name": "Settled USD cash",
+              "assetClass": "cash",
+              "value": {
+                "currency": "USD",
+                "amount": "1000.00"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "operation": "post-brokerage-trade",
+      "input": {
+        "account": "taxable-main",
+        "revision": 1,
+        "trade": {
+          "id": "buy-1",
+          "date": "2025-06-01",
+          "side": "buy",
+          "symbol": "DEMO",
+          "shares": 10,
+          "price": {
+            "currency": "USD",
+            "amount": "100.00"
+          },
+          "commission": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        }
+      }
+    },
+    {
+      "operation": "post-brokerage-dividend",
+      "input": {
+        "account": "taxable-main",
+        "revision": 2,
+        "dividend": {
+          "id": "div-1",
+          "date": "2026-11-20",
+          "symbol": "DEMO",
+          "amount": {
+            "currency": "USD",
+            "amount": "85.00"
+          },
+          "reinvestment": {
+            "shares": 1,
+            "price": {
+              "currency": "USD",
+              "amount": "85.00"
+            }
+          }
+        }
+      }
+    },
+    {
+      "operation": "save-investment-account",
+      "input": {
+        "revision": 3,
+        "reconcileTrades": true,
+        "account": {
+          "id": "taxable-main",
+          "name": "Taxable Main",
+          "owners": [
+            "Alex"
+          ],
+          "institution": "Example Brokerage",
+          "kind": "brokerage",
+          "asOf": "2026-12-01",
+          "balance": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "880.00"
+            }
+          },
+          "holdings": [
+            {
+              "name": "Settled USD cash",
+              "assetClass": "cash",
+              "value": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            },
+            {
+              "name": "DEMO",
+              "symbol": "DEMO",
+              "assetClass": "us_equity",
+              "value": {
+                "currency": "USD",
+                "amount": "800.00"
+              },
+              "costBasis": {
+                "currency": "USD",
+                "amount": "1000.00"
+              },
+              "recentPurchaseDates": [
+                "2025-06-01"
+              ],
+              "lot": {
+                "id": "buy-1",
+                "acquired": "2025-06-01",
+                "shares": 10
+              }
+            },
+            {
+              "name": "DEMO",
+              "symbol": "DEMO",
+              "assetClass": "us_equity",
+              "value": {
+                "currency": "USD",
+                "amount": "80.00"
+              },
+              "costBasis": {
+                "currency": "USD",
+                "amount": "85.00"
+              },
+              "recentPurchaseDates": [
+                "2026-11-20"
+              ],
+              "lot": {
+                "id": "div-1",
+                "acquired": "2026-11-20",
+                "shares": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "operation": "save-investment-account",
+      "input": {
+        "account": {
+          "id": "roth-main",
+          "name": "Roth Main",
+          "owners": [
+            "Alex"
+          ],
+          "institution": "Example IRA",
+          "kind": "roth-ira",
+          "asOf": "2026-12-01",
+          "balance": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "80.00"
+            }
+          },
+          "holdings": [
+            {
+              "name": "DEMO",
+              "symbol": "DEMO",
+              "assetClass": "us_equity",
+              "value": {
+                "currency": "USD",
+                "amount": "80.00"
+              },
+              "recentPurchaseDates": [
+                "2026-11-18"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "operation": "save-quotes",
+      "input": {
+        "items": [
+          {
+            "symbol": "DEMO",
+            "price": {
+              "currency": "USD",
+              "amount": "80.00"
+            },
+            "asOf": "2026-12-01T21:00:00Z",
+            "source": "synthetic-feed"
+          }
+        ]
+      }
+    }
+  ],
+  "input": {
+    "asOf": "2026-12-01"
+  },
+  "cases": [
+    {
+      "id": "dec-01-reconciled-baseline",
+      "changes": {},
+      "expected": {
+        "/lookbackFrom": "2026-11-01",
+        "/forwardWindowThrough": "2026-12-31",
+        "/valuationStatus": "complete",
+        "/purchaseCoverage": "saved_same_symbol_only",
+        "/grossLoss": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "205.00"
+          }
+        },
+        "/issues": [],
+        "/candidates/0/lotId": "buy-1",
+        "/candidates/0/term": "long",
+        "/candidates/0/marketValue/amount": "800.00",
+        "/candidates/0/unrealizedGainLoss/amount": "-200.00",
+        "/candidates/0/lookbackClearsOn": "2026-12-21",
+        "/candidates/0/conflicts": [
+          {
+            "accountId": "roth-main",
+            "accountKind": "roth-ira",
+            "date": "2026-11-18",
+            "source": "reported_date",
+            "potentialTreatment": "ira_permanent_disallowance"
+          },
+          {
+            "accountId": "taxable-main",
+            "accountKind": "brokerage",
+            "date": "2026-11-20",
+            "source": "drip",
+            "potentialTreatment": "taxable_deferral",
+            "eventId": "div-1"
+          }
+        ],
+        "/candidates/1/lotId": "div-1",
+        "/candidates/1/term": "short",
+        "/candidates/1/unrealizedGainLoss/amount": "-5.00",
+        "/candidates/1/lookbackClearsOn": "2026-12-19",
+        "/candidates/1/conflicts": [
+          {
+            "accountId": "roth-main",
+            "accountKind": "roth-ira",
+            "date": "2026-11-18",
+            "source": "reported_date",
+            "potentialTreatment": "ira_permanent_disallowance"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dec-02-stale-quote-incomplete",
+      "missing_input": true,
+      "changes": {
+        "/asOf": "2026-12-02"
+      },
+      "expected": {
+        "/valuationStatus": "incomplete",
+        "/grossLoss": {
+          "status": "unknown"
+        },
+        "/candidates": []
+      }
+    },
+    {
+      "id": "substantially-identical-cross-ticker",
+      "unsupported": "Cross-ticker substantially identical securities (such as VTI vs. VTSAX) are outside v1 exact-symbol screening; reported via purchaseCoverage: saved_same_symbol_only.",
+      "expected_behavior": "Under IRC §1091(a), acquiring a substantially identical security under a different ticker within 30 days triggers a wash sale; callers must review cross-ticker equivalence separately."
+    }
+  ]
+}

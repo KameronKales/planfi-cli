@@ -1,0 +1,201 @@
+{
+  "id": "tax-loss-harvesting-anniversary-and-30-day-boundary",
+  "kind": "statute",
+  "edition": "2026 U.S. federal rules (IRC §1091(a), IRC §1222, IRC §1223(9))",
+  "scope": "Holding-period anniversary boundary, inherited section 1014 lot long-term character, and exact 30-day vs. 31-day wash-sale lookback boundary.",
+  "authority": [
+    "26 USC §1091(a) (30-day lookback window), https://uscode.house.gov/us/usc/119-118/t26/s1091/",
+    "26 USC §1222 & §1223(9) (More than 1 year holding period and inherited property), https://uscode.house.gov/us/usc/119-118/t26/s1223/"
+  ],
+  "assumptions": "Single owner Alex holds an ordinary lot acquired 2025-12-01 ($100 basis) and an inherited lot acquired 2026-11-11 ($100 basis) in taxable-a, plus a sibling brokerage taxable-b with buys on 2026-10-31 (31 days before Dec 1) and 2026-11-01 (30 days before Dec 1) at $80.00. Quote is $80.00 on 2026-12-01.",
+  "units": "USD to cents, whole shares, calendar dates YYYY-MM-DD.",
+  "derivation": "On 2026-12-01 (exact 1-year anniversary of 2025-12-01), ord-lot is short-term (-$20.00); inh-lot held 20 days is long-term (-$20.00) and does not create a wash purchase. Only the 2026-11-01 purchase is inside [2026-11-01, 2026-12-01], clearing on 2026-12-02; the 2026-10-31 purchase is outside. Total grossLoss = $40.00.",
+  "command": [
+    "ops",
+    "screen-tax-loss-harvesting"
+  ],
+  "setup": [
+    {
+      "operation": "save-investment-account",
+      "input": {
+        "account": {
+          "id": "taxable-a",
+          "name": "Taxable A",
+          "owners": [
+            "Alex"
+          ],
+          "institution": "Example A",
+          "kind": "brokerage",
+          "asOf": "2026-12-01",
+          "balance": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "160.00"
+            }
+          },
+          "holdings": [
+            {
+              "name": "DEMO",
+              "symbol": "DEMO",
+              "assetClass": "us_equity",
+              "value": {
+                "currency": "USD",
+                "amount": "80.00"
+              },
+              "costBasis": {
+                "currency": "USD",
+                "amount": "100.00"
+              },
+              "lot": {
+                "id": "ord-lot",
+                "acquired": "2025-12-01",
+                "shares": 1
+              }
+            },
+            {
+              "name": "DEMO",
+              "symbol": "DEMO",
+              "assetClass": "us_equity",
+              "value": {
+                "currency": "USD",
+                "amount": "80.00"
+              },
+              "costBasis": {
+                "currency": "USD",
+                "amount": "100.00"
+              },
+              "lot": {
+                "id": "inh-lot",
+                "acquired": "2026-11-11",
+                "acquisitionType": "inherited",
+                "shares": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "operation": "save-investment-account",
+      "input": {
+        "account": {
+          "id": "taxable-b",
+          "name": "Taxable B",
+          "owners": [
+            "Alex"
+          ],
+          "institution": "Example B",
+          "kind": "brokerage",
+          "asOf": "2026-12-01",
+          "balance": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "160.00"
+            }
+          },
+          "holdings": [
+            {
+              "name": "DEMO",
+              "symbol": "DEMO",
+              "assetClass": "us_equity",
+              "value": {
+                "currency": "USD",
+                "amount": "80.00"
+              },
+              "costBasis": {
+                "currency": "USD",
+                "amount": "80.00"
+              },
+              "lot": {
+                "id": "buy-oct31",
+                "acquired": "2026-10-31",
+                "shares": 1
+              }
+            },
+            {
+              "name": "DEMO",
+              "symbol": "DEMO",
+              "assetClass": "us_equity",
+              "value": {
+                "currency": "USD",
+                "amount": "80.00"
+              },
+              "costBasis": {
+                "currency": "USD",
+                "amount": "80.00"
+              },
+              "lot": {
+                "id": "buy-nov01",
+                "acquired": "2026-11-01",
+                "shares": 1
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "operation": "save-quotes",
+      "input": {
+        "items": [
+          {
+            "symbol": "DEMO",
+            "price": {
+              "currency": "USD",
+              "amount": "80.00"
+            },
+            "asOf": "2026-12-01T21:00:00Z",
+            "source": "synthetic-feed"
+          }
+        ]
+      }
+    }
+  ],
+  "input": {
+    "asOf": "2026-12-01"
+  },
+  "cases": [
+    {
+      "id": "anniversary-short-inherited-long-day30-only",
+      "changes": {},
+      "expected": {
+        "/valuationStatus": "complete",
+        "/grossLoss": {
+          "status": "known",
+          "value": {
+            "currency": "USD",
+            "amount": "40.00"
+          }
+        },
+        "/candidates/0/lotId": "inh-lot",
+        "/candidates/0/term": "long",
+        "/candidates/0/lookbackClearsOn": "2026-12-02",
+        "/candidates/0/conflicts": [
+          {
+            "accountId": "taxable-b",
+            "accountKind": "brokerage",
+            "date": "2026-11-01",
+            "source": "lot",
+            "potentialTreatment": "taxable_deferral",
+            "eventId": "buy-nov01"
+          }
+        ],
+        "/candidates/1/lotId": "ord-lot",
+        "/candidates/1/term": "short",
+        "/candidates/1/lookbackClearsOn": "2026-12-02",
+        "/candidates/1/conflicts": [
+          {
+            "accountId": "taxable-b",
+            "accountKind": "brokerage",
+            "date": "2026-11-01",
+            "source": "lot",
+            "potentialTreatment": "taxable_deferral",
+            "eventId": "buy-nov01"
+          }
+        ]
+      }
+    }
+  ]
+}

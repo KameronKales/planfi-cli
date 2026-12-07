@@ -128,6 +128,26 @@ def run(binary, suite, work):
                 counts=counts, results=results)
 
 
+def load_suite(suite_path):
+    suite = json.loads(suite_path.read_text())
+    groups = list(suite.get("groups", []))
+    seen_group_ids = {g.get("id") for g in groups if g.get("id")}
+    groups_dir = suite_path.with_name("groups")
+    if groups_dir.is_dir():
+        for path in sorted(groups_dir.glob("*.json")):
+            payload = json.loads(path.read_text())
+            entries = payload["groups"] if isinstance(payload, dict) and "groups" in payload else [payload]
+            for g in entries:
+                gid = g.get("id")
+                if gid in seen_group_ids:
+                    raise ValueError(f"Duplicate conformance group {gid!r} in {path.name}")
+                if gid:
+                    seen_group_ids.add(gid)
+                groups.append(g)
+    suite["groups"] = groups
+    return suite
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -135,7 +155,7 @@ def main():
     parser.add_argument("--report", type=Path, help="Write case-level evidence as JSON")
     args = parser.parse_args()
     with TemporaryDirectory() as work:
-        report = run(args.binary.resolve(), json.loads(args.suite.read_text()), Path(work))
+        report = run(args.binary.resolve(), load_suite(args.suite), Path(work))
     if args.report:
         args.report.write_text(json.dumps(report, indent=2) + "\n")
     return int(report["counts"]["FAIL"] > 0 or report["counts"]["PASS"] == 0)
