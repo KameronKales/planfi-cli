@@ -67,6 +67,8 @@ cli/ops_currency.go
 cli/ops_envelopes.go
 cli/ops_forecast.go
 cli/ops_loans.go
+cli/ops_python.go
+cli/ops_python_test.go
 cli/ops_quotes.go
 cli/ops_roth_schema.go
 cli/ops_scenarios.go

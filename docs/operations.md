@@ -425,6 +425,16 @@ Use `planfi --json ops simulate-spending-paths examples/retirement-sampling-mont
 
 Run `planfi ops typescript NAME` to export the request, result and JSON response types from the development CLI. See the [operation declarations guide](operation-typescript.md) for a direct CLI walkthrough.
 
+## Generate Python operation declarations
+
+Run `planfi ops python NAME` to emit dependency-free Python 3.11+ `TypedDict` declarations for `Request`, `Result`, and `Response` directly from the installed CLI without opening a household database:
+
+```sh
+planfi ops python set-opening-cash > set_opening_cash.py
+```
+
+The emitted `USD` and `CurrencyAmount` types match the bundled thin client in [sdk/python/planfi_client.py](../sdk/python/planfi_client.py). Use `planfi --json ops python NAME` to wrap the generated source text in the standard `apiVersion: 1` envelope.
+
 ## Investment target
 
 Use `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{...})` or `planfi --json ops investment-target` to solve for a constant monthly investment. Both return `monthlyContribution` and `projectedBalance` in USD. The operation runs offline and requires no household. Inspect its contract with `planfi --json ops schema investment-target`.

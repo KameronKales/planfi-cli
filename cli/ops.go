@@ -34,6 +34,7 @@ Discovery
   example [NAME]    Print a forecast request. Defaults to monthly-saving.
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   typescript NAME             Generate matching TypeScript Request, Result and Response declarations.
+  python NAME                 Generate matching Python TypedDict Request, Result and Response declarations.
 
 forecast
   assess-spending-paths   Compare unpaid retirement spending across named real-return paths.
@@ -243,7 +244,7 @@ func operationHelp(name string, out io.Writer) error {
 		_, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s [-domain DOMAIN] [-search TEXT]\nList operation names, descriptions and household access. Both planfi ops list and planfi ops catalog show the same registry.\nInspect an operation with planfi ops schema NAME and find bundled forecast requests with planfi ops examples.\n", name)
 		return err
 	}
-	utilities := map[string]string{"sample": "sample NAME", "example": "example [NAME]", "examples": "examples", "schema": "schema [-compact] [-example] NAME | schema -result NAME | schema plan", "typescript": "typescript NAME"}
+	utilities := map[string]string{"sample": "sample NAME", "example": "example [NAME]", "examples": "examples", "schema": "schema [-compact] [-example] NAME | schema -result NAME | schema plan", "typescript": "typescript NAME", "python": "python NAME"}
 	if syntax, ok := utilities[name]; ok {
 		_, err := fmt.Fprintf(out, "Usage: planfi ops %s\n", syntax)
 		return err
@@ -320,6 +321,12 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 			return contractjson.Invalid(errors.New("usage: planfi ops typescript NAME"))
 		}
 		return operationTypeScript(args[1], out)
+	}
+	if args[0] == "python" {
+		if len(args) != 2 {
+			return contractjson.Invalid(errors.New("usage: planfi ops python NAME"))
+		}
+		return operationPython(args[1], out)
 	}
 	if args[0] == "schema" {
 		if len(args) == 2 && args[1] == "plan" {
