@@ -894,3 +894,7 @@ sdk/typescript/client.ts
 planning/tax_loss_harvesting.go
 planning/tax_loss_harvesting_test.go
 docs/walkthroughs/tax-loss-harvesting-screen.md
+cli/ops_debt_payoff_schema.go
+cmd/planfi/debt_payoff_test.go
+planning/debt_payoff.go
+planning/debt_payoff_test.go

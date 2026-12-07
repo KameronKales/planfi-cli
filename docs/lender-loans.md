@@ -29,3 +29,32 @@ A repeated statement line returns the saved record. Supply its current revision 
 In a linked Invest forecast, the selected loan replaces both modeled principal and restricted escrow at the common closing date. Restricted escrow increases net worth, stays outside cash and liquid net worth, and remains fixed over the projection. Refresh the household close after recording new servicer activity. Future escrow deposits and bills are not inferred. Preserve a forecast receipt to replay an earlier close. Applications can also supply `debts[].restrictedEscrow` for a standalone scenario.
 
 Run `./planfi guide example mortgage-escrow` to check a $140 debit with $100 principal, $10 interest and $30 escrow, and repeat with $45 of escrow. In the first case checking ends at $1,860 and debt at $900. Raising escrow to $45 leaves $1,845 in checking. After the servicer pays the $25 bill, restricted escrow is $5 or $20 and net assets total $965 in both households. [CFPB explanation of escrow](https://www.consumerfinance.gov/ask-cfpb/what-is-escrow-en-140/)
+
+## Compare payoff strategies across loans
+
+Use `ops compare-debt-payoff` (or `h.CompareDebtPayoff` and standalone `planning.CompareDebtPayoff` in Go) to compare **baseline** (contractual minimums only, releasing each retired minimum to the household), **avalanche** (highest APR first), and **snowball** (lowest post-minimum remaining balance first) from the same dated principal balances.
+
+Each saved selection in `savedLoans` resolves its active `remainingDebt` at the inclusive close of `asOf` in one read transaction, ignoring escrow and requiring no household cash observation. Archived, missing, pre-opening, or already settled saved loans fail the whole comparison cleanly. You may supply `savedLoans`, `inlineLoans`, or both; inline-only calls run without opening a household database. Supply `apr` as a nominal annual fraction from `0` through `1` in `0.000001` increments (for example `0.06125` for 6.125%).
+
+Monthly interest accrues on each active loan’s opening balance using exact integer millionths rounded half-up to the nearest cent, paying interest before principal. Both accelerated strategies fix the monthly principal-and-interest pool at the opening sum of minimums plus `extraMonthlyPayment`, rolling retired minimums forward and breaking ties deterministically (avalanche: descending APR, ascending post-minimum balance, ascending ID; snowball: ascending post-minimum balance, descending APR, ascending ID). When a strategy cannot prove payoff within 1,200 months or is provably unable to retire all loans, it returns `horizon_exceeded` or `insufficient_payment` with `null` lifetime totals and savings instead of issuing a misleading debt-free date.
+
+```sh
+book="$(mktemp -d)/household.sqlite"
+planfi --db "$book" --json ops save-lender-loan <<'EOF'
+{"id":"card-high","date":"2026-01-01","principal":{"currency":"USD","amount":"5000.00"}}
+EOF
+planfi --db "$book" --json ops compare-debt-payoff <<'EOF'
+{
+  "asOf": "2026-01-31",
+  "extraMonthlyPayment": {"currency": "USD", "amount": "200.00"},
+  "savedLoans": [
+    {"loanId": "card-high", "apr": 0.24, "minPayment": {"currency": "USD", "amount": "150.00"}}
+  ],
+  "inlineLoans": [
+    {"id": "auto-small", "balance": {"currency": "USD", "amount": "2000.00"}, "apr": 0.06, "minPayment": {"currency": "USD", "amount": "100.00"}}
+  ]
+}
+EOF
+```
+
+On this synthetic pair, baseline pays off in `2030-09` (56 months, `$3,434.68` interest), avalanche pays off in `2027-07` (18 months, `$1,056.26` interest, saving `$2,378.42` and 38 months), and snowball pays off in `2027-08` (19 months, `$1,307.37` interest, saving `$2,127.31` and 37 months). Fees, escrow, variable rates and daily proration are outside this schedule.

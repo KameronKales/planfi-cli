@@ -312,6 +312,35 @@ func TestOperationContracts(t *testing.T) {
 	run("record-loan-payment", object{"fitId": updated["fitId"], "destination": updated["destination"], "revision": updated["revision"], "loanId": "term-loan", "principal": object{"currency": "USD", "amount": "70.00"}, "interest": object{"currency": "USD", "amount": "5.50"}})
 	run("record-escrow-disbursement", examples["record-escrow-disbursement"])
 	run("loan-register", examples["loan-register"])
+	run("compare-debt-payoff", object{
+		"asOf":                "2024-01-31",
+		"extraMonthlyPayment": object{"currency": "USD", "amount": "50.00"},
+		"savedLoans":          []object{{"loanId": "term-loan", "apr": 0.12, "minPayment": object{"currency": "USD", "amount": "100.00"}}},
+		"inlineLoans":         []object{{"id": "auto-small", "balance": object{"currency": "USD", "amount": "200.00"}, "apr": 0, "minPayment": object{"currency": "USD", "amount": "50.00"}}},
+	})
+	debtIncomplete := run("compare-debt-payoff", object{
+		"asOf":                "2026-01-31",
+		"extraMonthlyPayment": object{"currency": "USD", "amount": "1.00"},
+		"inlineLoans":         []object{{"id": "solo", "balance": object{"currency": "USD", "amount": "100.00"}, "apr": 0.12, "minPayment": object{"currency": "USD", "amount": "1.00"}}},
+	}).(object)
+	run("compare-debt-payoff", object{
+		"asOf":                "2026-01-31",
+		"extraMonthlyPayment": object{"currency": "USD", "amount": "0.00"},
+		"inlineLoans":         []object{{"id": "over", "balance": object{"currency": "USD", "amount": "1200.01"}, "apr": 0, "minPayment": object{"currency": "USD", "amount": "1.00"}}},
+	})
+	// Schema rejects impossible combinations on both incomplete and paid_off payloads.
+	badIncomplete := decode(mustCommand(t, cfg, "", `{"asOf":"2026-01-31","extraMonthlyPayment":{"currency":"USD","amount":"1.00"},"inlineLoans":[{"id":"solo","balance":{"currency":"USD","amount":"100.00"},"apr":0.12,"minPayment":{"currency":"USD","amount":"1.00"}}]}`, "ops", "compare-debt-payoff")).(object)
+	badIncomplete["baseline"].(object)["totalInterestPaid"] = object{"currency": "USD", "amount": "0.00"}
+	if err := contracts["compare-debt-payoff"].result.Validate(badIncomplete); err == nil {
+		t.Fatal("schema accepted insufficient_payment with non-null totalInterestPaid")
+	}
+	debtIncomplete["avalanche"].(object)["totalInterestPaid"] = nil
+	if err := contracts["compare-debt-payoff"].result.Validate(debtIncomplete); err == nil {
+		t.Fatal("schema accepted paid_off with null totalInterestPaid")
+	}
+	if err := contracts["compare-debt-payoff"].request.Validate(object{"asOf": "2026-01-31", "extraMonthlyPayment": object{"currency": "USD", "amount": "0.00"}}); err == nil {
+		t.Fatal("schema accepted compare-debt-payoff request without savedLoans or inlineLoans")
+	}
 	run("bank-transfers", object{})
 	reconcile := object{"destination": "checking", "date": "2024-01-31", "opening": object{"date": "2024-01-01", "amount": object{"currency": "USD", "amount": "1000.00"}}}
 	balance := run("preview-bank-reconciliation", reconcile).(object)["calculated"].(object)["value"]
@@ -526,7 +555,7 @@ func TestCompactOperationSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	type contract struct{ RequestSchema, ResultSchema jsonschema.Schema }
-	for _, name := range []string{"forecast", "create-scenario", "get-scenario", "extract-scenario", "saved-forecast-receipt", "replay-forecast", "compare-plans", "validate-forecast", "forecast-summary"} {
+	for _, name := range []string{"forecast", "create-scenario", "get-scenario", "extract-scenario", "saved-forecast-receipt", "replay-forecast", "compare-plans", "validate-forecast", "forecast-summary", "compare-debt-payoff"} {
 		t.Run(name, func(t *testing.T) {
 			var full, compact contract
 			fullRaw := mustCommand(t, cfg, "", "", "ops", "schema", name)

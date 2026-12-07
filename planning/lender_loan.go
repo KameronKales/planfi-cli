@@ -187,6 +187,25 @@ func (h *Household) LoanRegister(ctx context.Context, q LoanRegisterRequest) (Lo
 		return lenderReport(ctx, p, q)
 	})
 }
+func lenderPrincipalAsOf(p budget.Plan, l budget.LenderLoan, date string) (USD, USD, error) {
+	var principalReduction USD
+	var err error
+	for _, b := range p.BankPostings {
+		if b.Deleted || b.Date > date || b.LoanPayment == nil || b.LoanPayment.LoanID != l.ID {
+			continue
+		}
+		principalReduction, err = addMoney(principalReduction, USDFromCents(b.LoanPayment.Principal))
+		if err != nil {
+			return USD{}, USD{}, err
+		}
+	}
+	remainingDebt, err := moneyDifference(USDFromCents(l.Principal), principalReduction)
+	if err != nil {
+		return USD{}, USD{}, err
+	}
+	return principalReduction, remainingDebt, nil
+}
+
 func lenderReport(ctx context.Context, p budget.Plan, q LoanRegisterRequest) (LoanRegisterReport, error) {
 	r := LoanRegisterReport{Date: q.Date, Payments: []AttributedBankPosting{}}
 	l, err := findLenderLoan(p, q.LoanID)
@@ -207,14 +226,14 @@ func lenderReport(ctx context.Context, p budget.Plan, q LoanRegisterRequest) (Lo
 		}
 		post := attributedPosting(p, b)
 		r.Payments = append(r.Payments, post)
-		r.PrincipalReduction, err = addMoney(r.PrincipalReduction, post.LoanPayment.Principal)
-		if err != nil {
-			return r, err
-		}
 		r.InterestExpense, err = addMoney(r.InterestExpense, post.LoanPayment.Interest)
 		if err != nil {
 			return r, err
 		}
+	}
+	r.PrincipalReduction, r.RemainingDebt, err = lenderPrincipalAsOf(p, l, q.Date)
+	if err != nil {
+		return r, err
 	}
 	sort.Slice(r.Payments, func(i, j int) bool {
 		a, b := r.Payments[i], r.Payments[j]
@@ -226,10 +245,6 @@ func lenderReport(ctx context.Context, p budget.Plan, q LoanRegisterRequest) (Lo
 		}
 		return a.FITID < b.FITID
 	})
-	r.RemainingDebt, err = moneyDifference(r.Loan.Principal, r.PrincipalReduction)
-	if err != nil {
-		return r, err
-	}
 	r.CashOutlay, err = addMoney(r.PrincipalReduction, r.InterestExpense)
 	if err != nil {
 		return r, err

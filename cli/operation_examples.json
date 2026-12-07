@@ -96,6 +96,37 @@
   "category-spending": {
     "month": "2024-01"
   },
+  "compare-debt-payoff": {
+    "asOf": "2026-01-31",
+    "extraMonthlyPayment": {
+      "amount": "200.00",
+      "currency": "USD"
+    },
+    "inlineLoans": [
+      {
+        "apr": 0.06,
+        "balance": {
+          "amount": "2000.00",
+          "currency": "USD"
+        },
+        "id": "auto-small",
+        "minPayment": {
+          "amount": "100.00",
+          "currency": "USD"
+        }
+      }
+    ],
+    "savedLoans": [
+      {
+        "apr": 0.24,
+        "loanId": "card-high",
+        "minPayment": {
+          "amount": "150.00",
+          "currency": "USD"
+        }
+      }
+    ]
+  },
   "compare-plans": {
     "alternative": {
       "age": 40,
