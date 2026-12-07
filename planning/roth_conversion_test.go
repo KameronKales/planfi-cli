@@ -848,7 +848,8 @@ func TestHouseholdCompareRothConversions(t *testing.T) {
 		t.Fatalf("planning.Open: %v", err)
 	}
 	defer h.Close()
-	if _, err := h.CreateScenario(ctx, "baseline", plan); err != nil {
+	info, err := h.CreateScenario(ctx, "baseline", plan)
+	if err != nil {
 		t.Fatalf("CreateScenario: %v", err)
 	}
 
@@ -886,5 +887,57 @@ func TestHouseholdCompareRothConversions(t *testing.T) {
 		Scenario: "baseline", SourceID: "traditional", DestinationID: "roth", Month: 1,
 	}); err == nil {
 		t.Fatal("expected error when calling standalone CompareRothConversions with scenario")
+	}
+
+	// Whitespace-only scenario must be rejected at /scenario (not silently ignored).
+	if _, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario: "   ", Plan: plan, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	}); err == nil {
+		t.Fatal("expected error for whitespace-only scenario with plan")
+	}
+	if _, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario: "   ", SourceID: "traditional", DestinationID: "roth", Month: 1,
+	}); err == nil {
+		t.Fatal("expected error for whitespace-only scenario on standalone CompareRothConversions")
+	}
+
+	// JSON Marshal -> Unmarshal round-trip for a Scenario-only request must omit zero Plan.
+	scenReq := planning.RothConversionComparisonRequest{
+		Scenario:      "baseline",
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+	}
+	wireBytes, err := json.Marshal(scenReq)
+	if err != nil {
+		t.Fatalf("Marshal Scenario-only request: %v", err)
+	}
+	var roundTripped planning.RothConversionComparisonRequest
+	if err := json.Unmarshal(wireBytes, &roundTripped); err != nil {
+		t.Fatalf("Unmarshal Scenario-only request (%s): %v", wireBytes, err)
+	}
+	if roundTripped.Scenario != "baseline" {
+		t.Fatalf("expected round-tripped scenario baseline, got %+v", roundTripped)
+	}
+
+	// Linked Budget cash (non-round $1,234.56) overrides stored plan cash and tightens cash-limited headroom.
+	if _, err := h.SetOpeningCash(ctx, "2026-01-01", usd(t, "1234.56"), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{
+		Scenario: "baseline", Revision: info.Revision, Action: planning.LinkBudgetCash, Month: "opening",
+	}); err != nil {
+		t.Fatalf("UseBudgetCash link: %v", err)
+	}
+	linkedRes, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario: "baseline", SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil || linkedRes.Status != "complete" {
+		t.Fatalf("linked Budget cash CompareRothConversions failed: %+v (%v)", linkedRes, err)
+	}
+	linkedOrd := findThreshold(t, linkedRes, "ordinary_bracket")
+	inlineOrd := findThreshold(t, inlineRes, "ordinary_bracket")
+	if linkedOrd.Status != "cash_limited" || linkedOrd.MaxConversion == nil || linkedOrd.MaxConversion.Cents() >= inlineOrd.MaxConversion.Cents() {
+		t.Fatalf("expected linked $1,234.56 Budget cash to tighten conversion headroom (cash_limited), got linked=%+v inline=%+v", linkedOrd, inlineOrd)
 	}
 }

@@ -25,7 +25,7 @@ import (
 // household state.
 type RothConversionComparisonRequest struct {
 	Scenario              string   `json:"scenario,omitempty"`
-	Plan                  Plan     `json:"plan,omitempty"`
+	Plan                  Plan     `json:"plan,omitzero"`
 	SourceID              string   `json:"sourceId"`
 	DestinationID         string   `json:"destinationId"`
 	Month                 int      `json:"month"`
@@ -192,9 +192,6 @@ func rothHasModeledSocialSecurity(plan Plan) bool {
 	return false
 }
 
-// CompareRothConversions computes exact single-year Roth conversion headroom
-// to the next federal ordinary bracket, ACA Marketplace 400% FPL cliff, and
-// Medicare IRMAA tier, then replays each candidate through the forecast engine.
 // CompareRothConversions resolves an optional saved household scenario (including
 // effective linked Budget cash) and evaluates single-year Roth conversion candidates
 // without mutating stored household state.
@@ -203,7 +200,7 @@ func (h *Household) CompareRothConversions(ctx context.Context, req RothConversi
 	if err := ctx.Err(); err != nil {
 		return empty, err
 	}
-	if strings.TrimSpace(req.Scenario) != "" {
+	if req.Scenario != "" {
 		if req.hasPlan || !reflect.ValueOf(req.Plan).IsZero() {
 			return empty, contractjson.At("scenario", errors.New("supply either scenario or plan, not both"))
 		}
@@ -221,12 +218,15 @@ func (h *Household) CompareRothConversions(ctx context.Context, req RothConversi
 	return CompareRothConversions(ctx, req)
 }
 
+// CompareRothConversions computes exact single-year Roth conversion headroom
+// to the next federal ordinary bracket, ACA Marketplace 400% FPL cliff, and
+// Medicare IRMAA tier, then replays each candidate through the forecast engine.
 func CompareRothConversions(ctx context.Context, req RothConversionComparisonRequest) (RothConversionComparisonResult, error) {
 	var empty RothConversionComparisonResult
 	if err := ctx.Err(); err != nil {
 		return empty, err
 	}
-	if strings.TrimSpace(req.Scenario) != "" {
+	if req.Scenario != "" {
 		return empty, contractjson.At("scenario", errors.New("saved scenario requires a Household; use Household.CompareRothConversions"))
 	}
 	if strings.TrimSpace(req.SourceID) == "" {

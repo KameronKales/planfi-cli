@@ -224,4 +224,16 @@ func TestCompareRothConversionsWire(t *testing.T) {
 	if err == nil || json.Unmarshal([]byte(bothOut), &bothEnv) != nil || bothEnv.OK || bothEnv.Error == nil || bothEnv.Error.Code != "invalid_input" || bothEnv.Error.Pointer != "/scenario" {
 		t.Fatalf("expected invalid_input at /scenario when both scenario and plan supplied, got %s (%v)", bothOut, err)
 	}
+
+	// Link non-round Budget cash ($1,234.56) and verify CLI saved-scenario output reflects cash_limited headroom.
+	c.must(`{"date":"2026-01-01","amount":{"currency":"USD","amount":"1234.56"}}`, "--db", db, "--json", "ops", "set-opening-cash")
+	c.must(`{"scenario":"baseline","revision":1,"action":"link","month":"opening"}`, "--db", db, "--json", "ops", "use-budget-cash")
+	linkedOut := c.must(string(savedReq), "--db", db, "--json", "ops", name)
+	var linkedEnv struct {
+		OK     bool                                    `json:"ok"`
+		Result planning.RothConversionComparisonResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(linkedOut), &linkedEnv); err != nil || !linkedEnv.OK || linkedEnv.Result.Status != "complete" || len(linkedEnv.Result.Thresholds) == 0 || linkedEnv.Result.Thresholds[0].Status != "cash_limited" {
+		t.Fatalf("expected linked $1,234.56 Budget cash to yield cash_limited threshold via CLI, got %s (%v)", linkedOut, err)
+	}
 }
