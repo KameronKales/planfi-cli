@@ -105,3 +105,33 @@ if (claimingResponse.ok) {
     void missingBest;
   }
 }
+
+import type { Request as DebtPayoffRequest, Response as DebtPayoffResponse } from './compare-debt-payoff';
+const debtPayoffRequest: DebtPayoffRequest = {
+  asOf: '2026-01-31',
+  extraMonthlyPayment: { currency: 'USD', amount: '200.00' },
+  inlineLoans: [
+    { id: 'auto-small', balance: { currency: 'USD', amount: '2000.00' }, apr: 0.06, minPayment: { currency: 'USD', amount: '100.00' } },
+  ],
+};
+void debtPayoffRequest;
+declare const debtPayoffResponse: DebtPayoffResponse;
+if (debtPayoffResponse.ok) {
+  const av = debtPayoffResponse.result.avalanche;
+  if (av.status === 'paid_off') {
+    const months: number = av.monthsToDebtFree;
+    const interest: string = av.totalInterestPaid.amount;
+    const saved: string | null = av.interestSavedVsBaseline ? av.interestSavedVsBaseline.amount : null;
+    void months;
+    void interest;
+    void saved;
+  } else {
+    const nullMonths: null = av.monthsToDebtFree;
+    const nullSaved: null = av.interestSavedVsBaseline;
+    // @ts-expect-error incomplete strategies have null totalInterestPaid
+    const badInterest: string = av.totalInterestPaid.amount;
+    void nullMonths;
+    void nullSaved;
+    void badInterest;
+  }
+}

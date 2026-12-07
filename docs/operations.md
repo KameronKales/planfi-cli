@@ -370,11 +370,12 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 
 | Operation | Request fields | Go call | Result |
 | --- | --- | --- | --- |
+| `archive-lender-loan` | `id`, `revision` | `h.ArchiveLenderLoan(ctx, id, revision)` | `LenderLoan` with `archived: true` and updated `revision` |
+| `compare-debt-payoff` | `asOf`, `extraMonthlyPayment`, `savedLoans` and/or `inlineLoans` | `h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{…})` / `planning.CompareDebtPayoff(ctx, q)` | `CompareDebtPayoffReport` comparing `baseline`, `avalanche` and `snowball` |
 | `loan-register` | `loanId`, `date` | `h.LoanRegister(ctx, planning.LoanRegisterRequest{…})` | `LoanRegisterReport` including `loan`, `date`, `payments` |
 | `record-escrow-disbursement` | `loanId`, `id`, `date`, `category`, `amount` (optional `revision`) | `h.RecordEscrowDisbursement(ctx, planning.EscrowDisbursement{…})` | `EscrowDisbursement` including `loanId`, `id`, `date` |
 | `record-loan-payment` | `loanId`, `principal`, `interest`, `destination`, `fitId`, `revision` (optional `escrow`) | `h.RecordLoanPayment(ctx, planning.RecordLoanPaymentRequest{…})` | `AttributedBankPosting` including `destination`, `fitId`, `revision` |
 | `reimbursement-claims` | `date` (optional `claimIds`, `payer`) | `h.ReimbursementClaims(ctx, planning.ReimbursementClaimsRequest{…})` | `ReimbursementClaimsReport` with `date`, `claims`, `reviewedOutstanding` |
-| `archive-lender-loan` | `id`, `revision` | `h.ArchiveLenderLoan(ctx, id, revision)` | `LenderLoan` with `archived: true` and updated `revision` |
 | `save-lender-loan` | `id`, `date`, `principal` (optional `openingEscrow`, `revision`) | `h.SaveLenderLoan(ctx, planning.LenderLoan{…})` | `LenderLoan` with `id`, `date`, `principal` |
 | `save-reimbursement-claim` | `claim`, `revision` (optional `void`) | `h.SaveReimbursementClaim(ctx, planning.SaveReimbursementClaimRequest{…})` | `SavedReimbursementClaim` with `claim`, `revision` |
 
@@ -666,6 +667,8 @@ Run `ops forecast-with-accounts` with `{"scenario":"with-dues","months":3}` to s
 Use `save-lender-loan`, `record-loan-payment` and `loan-register` to track principal and interest against an imported bank payment. Select `loanLiabilities` when forecasting a modeled debt from a dated Budget close. [Loan register and worked example](lender-loans.md)
 
 Mortgage payments can include restricted escrow. Use `record-escrow-disbursement` when the servicer pays a bill from that balance. [Dated escrow and linked net worth](lender-loans.md#when-the-servicer-collects-escrow)
+
+Use `compare-debt-payoff` to compare minimums-only baseline, avalanche, and snowball payoff schedules across saved lender loans at `asOf` and/or inline loans, with deterministic tie-breakers, per-loan payoff milestones, and explicit `insufficient_payment` / `horizon_exceeded` states. Inline-only calls work without `--db`. [Debt payoff strategy comparison](lender-loans.md#compare-payoff-strategies-across-loans)
 
 ### Brokerage dividends
 

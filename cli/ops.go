@@ -147,11 +147,12 @@ quotes
   save-quotes       Save dated USD unit prices in one transaction.
 
 loans
+  archive-lender-loan  Archive a lender loan at its observed revision.
+  compare-debt-payoff  Compare minimums-only, avalanche and snowball payoff schedules on selected loans.
   loan-register  Inspect dated payments, outstanding principal and cash less this loan.
   record-escrow-disbursement  Record a tax or insurance payment from restricted escrow.
   record-loan-payment  Apply reviewed principal and interest to an existing bank debit.
   reimbursement-claims  Review outstanding claims by date and payer.
-  archive-lender-loan  Archive a lender loan at its observed revision.
   save-lender-loan  Save a dated opening principal for a lender loan.
   save-reimbursement-claim  Record a purchase claim, repayment or write-off.
 

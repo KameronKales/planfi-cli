@@ -217,7 +217,7 @@
       ],
       "assumptions": "One USD 120 account with no flows, GBP reporting, synthetic original-format ECB publications. No fees.",
       "units": "Native major units per EUR, final GBP to two decimals.",
-      "derivation": "120 / 1.20 = 100 EUR. At 0.80 GBP/EUR this is GBP 80.00. At 0.75 it is GBP 75.00. Saturday retains Friday\u2019s published rate.",
+      "derivation": "120 / 1.20 = 100 EUR. At 0.80 GBP/EUR this is GBP 80.00. At 0.75 it is GBP 75.00. Saturday retains Friday’s published rate.",
       "command": [
         "ops",
         "household-currency-report"
@@ -515,7 +515,7 @@
       ],
       "assumptions": "$100,000 cash, $62,600 ordinary income and non-premium spending, no withholding, single age 60, 12 months at $1,221.30 enrollment and benchmark premiums, no advance credit, zero returns.",
       "units": "USD to cents. Premium billed monthly, hypothetical settlement posts in December.",
-      "derivation": "Four times $15,650 is $62,600. At the boundary the federal contribution is 9.96% \u00d7 $62,600 = $6,234.96. Credit equals $14,655.60 minus that amount. $1 more eliminates the credit and incurs $0.12 more federal income tax. Ending cash and tax match the independently executed Owl 2026.11.19 single-person, zero-return planning scenario.",
+      "derivation": "Four times $15,650 is $62,600. At the boundary the federal contribution is 9.96% × $62,600 = $6,234.96. Credit equals $14,655.60 minus that amount. $1 more eliminates the credit and incurs $0.12 more federal income tax. Ending cash and tax match the independently executed Owl 2026.11.19 single-person, zero-return planning scenario.",
       "command": [
         "ops",
         "forecast"
@@ -975,7 +975,7 @@
       "edition": "Synthetic investment policy 1",
       "scope": "Maple household, effective January 1, 2026",
       "authority": [
-        "Maple IPS \u00a71: target 50% each in equity and bonds. Hold while both allocations are in the closed interval [45%, 55%]. Outside it, rebalance to target."
+        "Maple IPS §1: target 50% each in equity and bonds. Hold while both allocations are in the closed interval [45%, 55%]. Outside it, rebalance to target."
       ],
       "assumptions": "One taxable account, no fees, market value equals basis, no deposits.",
       "units": "Weights in percentage points; trades in whole USD",
@@ -1185,7 +1185,7 @@
       "edition": "US federal tax 2026 / PSL Tax-Calculator 6.8.5",
       "scope": "US federal, tax year 2026",
       "authority": [
-        "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf (\u00a73 adjusted capital gains amounts and standard deduction)",
+        "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf (§3 adjusted capital gains amounts and standard deduction)",
         "https://taxcalc.pslmodels.org/ (iitax after minus before; c04800 before sale)"
       ],
       "assumptions": "Single filer age 40, wages only, standard deduction, no dependents, credits, losses or NIIT. Long-term equity sale with $2,000 proceeds and $1,000 basis.",
@@ -1442,7 +1442,7 @@
       ],
       "assumptions": "Owner-held fully taxable traditional IRA with zero return and no voluntary distributions. January default. Electing deferral schedules both first and second obligations for April 1 of year two. Federal estimate uses only the base standard deduction.",
       "units": "Nominal USD rounded to cents, one-based forecast months, opening row 0",
-      "derivation": "Owner turning 73: $265,000 / 26.5 = $10,000. After distribution, $255,000 / 25.5 = $10,000 the following year. An owner turning 72 in 2026 starts the following year. With deferral, December closes at $265,000. The second obligation is $265,000 / 25.5 = $10,392.16. Taxable income before distributions is $55,000 - $16,100 = $38,900. The two payments generate $11,500 \u00d7 12% + $8,892.16 \u00d7 22% = $3,336.28.",
+      "derivation": "Owner turning 73: $265,000 / 26.5 = $10,000. After distribution, $255,000 / 25.5 = $10,000 the following year. An owner turning 72 in 2026 starts the following year. With deferral, December closes at $265,000. The second obligation is $265,000 / 25.5 = $10,392.16. Taxable income before distributions is $55,000 - $16,100 = $38,900. The two payments generate $11,500 × 12% + $8,892.16 × 22% = $3,336.28.",
       "command": [
         "ops",
         "forecast"
@@ -2580,7 +2580,7 @@
       "edition": "2026 planning edition",
       "scope": "Synthetic US household",
       "authority": [
-        "26 CFR 1.1411-8(b)(4)(ii) \u2014 https://www.law.cornell.edu/cfr/text/26/1.1411-8"
+        "26 CFR 1.1411-8(b)(4)(ii) — https://www.law.cornell.edu/cfr/text/26/1.1411-8"
       ],
       "assumptions": "On a qualifying employer-stock sale, only appreciation after distribution enters net investment income. Enter otherSaleYearMagi before the modeled distribution and sale income; the default uses the entered ordinary income as a proxy. A zero holding period assumes both occur in the same tax year.",
       "units": "USD, years or months as labeled; reported precision",
@@ -2655,9 +2655,9 @@
       "edition": "2026 planning edition",
       "scope": "Synthetic US household",
       "authority": [
-        "IRC \u00a772(t)(2)(A)(v), IRS exceptions to additional tax \u2014 https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-exceptions-to-tax-on-early-distributions"
+        "IRC §72(t)(2)(A)(v), IRS exceptions to additional tax — https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-exceptions-to-tax-on-early-distributions"
       ],
-      "assumptions": "For a distribution from the former employer\u2019s qualified plan, enter the age reached during the separation calendar year. Before age 59\u00bd, an unknown separation year retains the conservative penalty estimate. Special public-safety exceptions and IRA distributions are outside this election.",
+      "assumptions": "For a distribution from the former employer’s qualified plan, enter the age reached during the separation calendar year. Before age 59½, an unknown separation year retains the conservative penalty estimate. Special public-safety exceptions and IRA distributions are outside this election.",
       "units": "USD, years or months as labeled; reported precision",
       "derivation": "On $10,000 of taxable basis at age 57, separation in the age-55 year gives $0 additional tax. Separation in the age-54 year gives $1,000.",
       "command": [
@@ -2736,7 +2736,7 @@
       "edition": "2026 planning edition",
       "scope": "Synthetic US household",
       "authority": [
-        "IRS Publication 575, Distributions of employer securities \u2014 https://www.irs.gov/publications/p575"
+        "IRS Publication 575, Distributions of employer securities — https://www.irs.gov/publications/p575"
       ],
       "assumptions": "The plan basis adds ordinary income in the distribution year. Plan appreciation realized on sale receives long-term treatment; additional gains use the post-distribution holding period. A zero holding period means the same tax year. For a fractional year, set saleInDistributionYear explicitly if the sale occurs that year. Enter saleYearOrdinaryTaxableIncome before the modeled basis and gains to override the income assumption.",
       "units": "USD, years or months as labeled; reported precision",
@@ -2874,7 +2874,7 @@
       "edition": "2026 planning edition",
       "scope": "Synthetic US household",
       "authority": [
-        "IRS, Substantially equal periodic payments, fixed annuitization worked example \u2014 https://www.irs.gov/retirement-plans/substantially-equal-periodic-payments"
+        "IRS, Substantially equal periodic payments, fixed annuitization worked example — https://www.irs.gov/retirement-plans/substantially-equal-periodic-payments"
       ],
       "assumptions": "The default single-life annuity uses Table 4 mortality for the attained whole age and discounts end-of-year payments at the chosen rate. A supplied annuity factor overrides that table. The factor is displayed to four decimals and the payment uses the unrounded factor.",
       "units": "USD, years or months as labeled; reported precision",
@@ -2919,7 +2919,7 @@
       "edition": "2026 planning edition",
       "scope": "Synthetic US household",
       "authority": [
-        "IRS Notice 2022-6 \u00a73.02(c) \u2014 https://www.irs.gov/pub/irs-drop/n-22-06.pdf"
+        "IRS Notice 2022-6 §3.02(c) — https://www.irs.gov/pub/irs-drop/n-22-06.pdf"
       ],
       "assumptions": "Enter the published 120% federal mid-term rates for each of the two months before the first distribution. The fixed-method ceiling is the greatest of 5% and those rates. A known rate can establish eligibility even if the other is missing. An exact ceiling requires both months. RMD has no rate election.",
       "units": "USD, years or months as labeled; reported precision",
@@ -3010,7 +3010,7 @@
       "edition": "2026 planning edition",
       "scope": "Synthetic US household",
       "authority": [
-        "31 CFR \u00a7\u00a7351.16 and 351.35, TreasuryDirect Series EE bonds \u2014 https://www.treasurydirect.gov/savings-bonds/ee-bonds/"
+        "31 CFR §§351.16 and 351.35, TreasuryDirect Series EE bonds — https://www.treasurydirect.gov/savings-bonds/ee-bonds/"
       ],
       "assumptions": "For an electronic fixed-rate Series EE bond issued since May 2005, enter its issue rate. Interest compounds semiannually. Redemption before five years forfeits the last three months. Treasury guarantees doubling at 20 years and interest stops at 30. An optional extension rate can model a change after original maturity.",
       "units": "USD, years or months as labeled; reported precision",
@@ -3247,7 +3247,7 @@
       ],
       "assumptions": "The 2026 edition uses the 2025 regional poverty guideline and the enacted federal contribution table. The example assumes full-year eligibility and enrollment in the modeled benchmark silver plan. State subsidies, Medicaid and special eligibility exceptions are excluded. Later projection rows hold this rule edition fixed. Set assumeSubsidyExtension to true only for the hypothetical enhanced schedule.",
       "units": "USD, years or months as labeled; reported precision",
-      "derivation": "For a single Californian aged 60, $62,600 equals four times $15,650. The annual benchmark premium is $14,655.60 and the contribution is $62,600 \u00d7 9.96% = $6,234.96. The federal credit is $8,420.64; another dollar of income eliminates it.",
+      "derivation": "For a single Californian aged 60, $62,600 equals four times $15,650. The annual benchmark premium is $14,655.60 and the contribution is $62,600 × 9.96% = $6,234.96. The federal credit is $8,420.64; another dollar of income eliminates it.",
       "command": [
         "invest",
         "calculate",
@@ -3333,7 +3333,7 @@
       "edition": "2026 planning edition",
       "scope": "Synthetic US household",
       "authority": [
-        "SSA POMS HI 01101.020 \u2014 https://secure.ssa.gov/poms.nsf/lnx/0601101020"
+        "SSA POMS HI 01101.020 — https://secure.ssa.gov/poms.nsf/lnx/0601101020"
       ],
       "assumptions": "The 2026 Medicare estimate uses 2024 MAGI and assumes twelve months of both Part B and Part D for one single filer or two joint filers. Reported surcharges exclude standard and plan-specific premiums. Headroom is the additional income possible before the surcharge rises.",
       "units": "USD, years or months as labeled; reported precision",
@@ -3415,9 +3415,9 @@
       "edition": "2026 planning edition",
       "scope": "Synthetic US household",
       "authority": [
-        "IRS Form 8606, lines 2 and 6\u201314 \u2014 https://www.irs.gov/pub/irs-pdf/f8606.pdf"
+        "IRS Form 8606, lines 2 and 6–14 — https://www.irs.gov/pub/irs-pdf/f8606.pdf"
       ],
-      "assumptions": "In the development household forecast, identify every owner and enter each owner\u2019s complete prior-year nondeductible basis once across all their traditional, SEP and SIMPLE IRA balances. Enter zero explicitly for a fully pretax owner. The fraction uses modeled December balances and distributions, even for a shorter report. Results are projections. Current-year nondeductible contributions, unlisted IRAs, outstanding rollovers, charitable and HSA transfers require separate treatment.",
+      "assumptions": "In the development household forecast, identify every owner and enter each owner’s complete prior-year nondeductible basis once across all their traditional, SEP and SIMPLE IRA balances. Enter zero explicitly for a fully pretax owner. The fraction uses modeled December balances and distributions, even for a shorter report. Results are projections. Current-year nondeductible contributions, unlisted IRAs, outstanding rollovers, charitable and HSA transfers require separate treatment.",
       "units": "USD rounded to cents, months after opening",
       "derivation": "A $10,000 withdrawal and $255,000 December balance recover $2,000 of $53,000 opening basis. Federal tax falls from $1,200 to $960 and $51,000 of basis carries forward.",
       "command": [
@@ -3591,7 +3591,7 @@
       "edition": "2026 planning edition",
       "scope": "Synthetic US household",
       "authority": [
-        "IRS Publication 590-A, Roth conversions \u2014 https://www.irs.gov/publications/p590a"
+        "IRS Publication 590-A, Roth conversions — https://www.irs.gov/publications/p590a"
       ],
       "assumptions": "The development forecast transfers a specified amount at month end between named IRAs belonging to the same owner. Enter year, month and cash as the tax source. The converted amount stays invested. Required payments must be satisfied first. Unavailable principal is reported as unconverted. Insufficient cash for the incremental tax produces an error. Estimates include federal ordinary tax only.",
       "units": "USD rounded to cents, months after opening",
@@ -5716,7 +5716,7 @@
       ],
       "assumptions": "All external cash flows recorded on their calendar dates. Net transfers inside each selected portfolio cancel. Contributions increase invested capital.",
       "units": "USD and annualized decimal rate on actual calendar days divided by 365. Published personal rates rounded to eight decimal places.",
-      "derivation": "Solve 1000*(1+r)+9000*(1+r)^(183/365)=8400 by independent bisection, giving -0.2725922703739337. With no deposit, 1200/1000-1=0.2. In each scenario 1.5*0.8-1=0.2 time-weighted. In the two-year withdrawal/redeposit control, the equation in z = 1+r is 100*z\u00b2\u2212230*z+132=0. Both 10% and 20% satisfy it.",
+      "derivation": "Solve 1000*(1+r)+9000*(1+r)^(183/365)=8400 by independent bisection, giving -0.2725922703739337. With no deposit, 1200/1000-1=0.2. In each scenario 1.5*0.8-1=0.2 time-weighted. In the two-year withdrawal/redeposit control, the equation in z = 1+r is 100*z²−230*z+132=0. Both 10% and 20% satisfy it.",
       "command": [
         "invest",
         "accounts",
@@ -6136,7 +6136,7 @@
       "scope": "USD deposit account, bank posting dates in January 2024",
       "authority": [
         {
-          "title": "GnuCash 5 manual \u00a75.7 reconciliation",
+          "title": "GnuCash 5 manual §5.7 reconciliation",
           "url": "https://gnucash.org/docs/v5/C/gnucash-manual/acct-reconcile.html",
           "locator": "reconciled balance, difference and finish"
         }
@@ -7238,12 +7238,12 @@
     {
       "id": "ofx-bank-corrections",
       "kind": "household_policy",
-      "edition": "OFX 2.2, \u00a711.4, 2017 specification",
+      "edition": "OFX 2.2, §11.4, 2017 specification",
       "scope": "Ordinary posted USD replacement and deletion previews",
       "authority": [
         {
           "title": "Financial Data Exchange, OFX Banking Specification 2.2",
-          "locator": "\u00a711.4, correcting posted transactions with CORRECTFITID and CORRECTACTION",
+          "locator": "§11.4, correcting posted transactions with CORRECTFITID and CORRECTACTION",
           "url": "https://financialdataexchange.org/common/Uploaded%20files/OFX%20files/OFX%202.2.pdf#page=225"
         }
       ],
@@ -8079,7 +8079,7 @@
       ],
       "assumptions": "One buy of ten shares at $50 plus a $5 commission followed by four shares sold at $60, no other transactions.",
       "units": "USD cents; proportional remaining basis rounded half up per sale.",
-      "derivation": "Buy basis = 10 \u00d7 50 + 5 = 505. Four shares take 202 basis. Net proceeds 240 \u2212 2 = 238 give gain 36, ending cash 495 + 238 = 733 and equity 6 \u00d7 60 = 360. Removing sale commission increases cash and gain by 2.",
+      "derivation": "Buy basis = 10 × 50 + 5 = 505. Four shares take 202 basis. Net proceeds 240 − 2 = 238 give gain 36, ending cash 495 + 238 = 733 and equity 6 × 60 = 360. Removing sale commission increases cash and gain by 2.",
       "setup": [
         {
           "operation": "save-investment-account",
@@ -8209,7 +8209,7 @@
       ],
       "assumptions": "Single, age 63, $1,200 monthly gross, no federal withholding, no cash growth or additional funding, no COLA; $10,000 opening cash. FRA cases use a September 2, 1959 birth, claim at 64, July 2026 FRA, current $1,800 PIA and no other crediting months.",
       "units": "USD, annual excess charge rounded down to whole dollars; monthly cash rounded to cents.",
-      "derivation": "At $24,480 in wages there is zero excess, so all $14,400 is paid. Provisional income $31,680 gives $3,340 taxable. At $38,880 the charge is ($38,880 minus $24,480)/2 = $7,200. Only $7,200 of benefits is paid; the 85% cap gives $6,120 taxable. PlanFi posts the wages plus benefits paid to cash; single standard deduction $16,100 and 2026 regular tax yield $47,708 or $52,860 closing cash. The 34-month original award is $1,800 \u00d7 146/180 = $1,460. The FRA-year charge on $69,543 before July is ($69,543 \u2212 $65,160)/3 = $1,461. January and a $1 partial February each earn one month. At FRA the rate rises to $1,800 \u00d7 148/180 = $1,480. Six months at each rate minus the assessment gives $16,179 paid, 85% taxable. Reducing pre-July wages by $3 yields one credit and $1,470 ongoing. PSL Tax-Calculator independently checks the corresponding federal estimates.",
+      "derivation": "At $24,480 in wages there is zero excess, so all $14,400 is paid. Provisional income $31,680 gives $3,340 taxable. At $38,880 the charge is ($38,880 minus $24,480)/2 = $7,200. Only $7,200 of benefits is paid; the 85% cap gives $6,120 taxable. PlanFi posts the wages plus benefits paid to cash; single standard deduction $16,100 and 2026 regular tax yield $47,708 or $52,860 closing cash. The 34-month original award is $1,800 × 146/180 = $1,460. The FRA-year charge on $69,543 before July is ($69,543 − $65,160)/3 = $1,461. January and a $1 partial February each earn one month. At FRA the rate rises to $1,800 × 148/180 = $1,480. Six months at each rate minus the assessment gives $16,179 paid, 85% taxable. Reducing pre-July wages by $3 yields one credit and $1,470 ongoing. PSL Tax-Calculator independently checks the corresponding federal estimates.",
       "command": [
         "ops",
         "forecast"
@@ -8482,7 +8482,7 @@
         "https://www.ssa.gov/help/iClaim_startBenefits.html",
         "https://www.irs.gov/publications/p915"
       ],
-      "assumptions": "SSA June retirement example. Synthetic $1,200 monthly gross award beginning July 2026. $37,000 in wages before retirement. $3,000 net from substantial self-employment in October\u2013December. Zero other wages or services.",
+      "assumptions": "SSA June retirement example. Synthetic $1,200 monthly gross award beginning July 2026. $37,000 in wages before retirement. $3,000 net from substantial self-employment in October–December. Zero other wages or services.",
       "units": "USD. Whole-dollar annual assessment and monthly wages measured to the cent.",
       "derivation": "($40,000 minus $24,480)/2 = $7,760 of annual excess. Three whole nonservice months protect $3,600 of the six $1,200 entitled checks. Only $3,600 can be withheld. Federal taxable benefits reach 85% of $3,600, or $3,060. The annual excess remains the upper bound on deductions in service months.",
       "command": [
@@ -10227,9 +10227,9 @@
         "Household selected credit-card issuer CSV in examples/card-register-csv.json",
         "Actual Budget 26.12.0 examples/benchmarks/actual/card-csv-observed.json"
       ],
-      "assumptions": "Zero prior debt. Signed charge \u2212120, merchant refund +20, payment +80. Only the payment moves checking cash.",
+      "assumptions": "Zero prior debt. Signed charge −120, merchant refund +20, payment +80. Only the payment moves checking cash.",
       "units": "Signed USD to the nearest cent at the January 31 close.",
-      "derivation": "0 \u2212 120 + 20 + 80 = \u221220. A reported \u221219.99 close leaves one cent unresolved.",
+      "derivation": "0 − 120 + 20 + 80 = −20. A reported −19.99 close leaves one cent unresolved.",
       "setup": [
         {
           "operation": "set-opening-cash",
@@ -10580,7 +10580,7 @@
       ],
       "assumptions": "Checking opens at $1,000 and the card opens at zero. Purchases, refunds and issuing costs post on their bank dates. Only the $80 payment moves checking.",
       "units": "USD whole cents on closing date.",
-      "derivation": "Jan 14 owes 120 \u2212 20 = 100. Jan 15 adds 12.34 + 4.50 + 1.25 = 18.09. On Jan 20, an $80 payment leaves $38.09 owed and $920 checking.",
+      "derivation": "Jan 14 owes 120 − 20 = 100. Jan 15 adds 12.34 + 4.50 + 1.25 = 18.09. On Jan 20, an $80 payment leaves $38.09 owed and $920 checking.",
       "setup": [
         {
           "operation": "set-opening-cash",
@@ -10920,7 +10920,7 @@
     {
       "id": "following-weekday-bill",
       "kind": "household_policy",
-      "edition": "January\u2013March 2026 household settlement instruction",
+      "edition": "January–March 2026 household settlement instruction",
       "authority": [
         "Household instruction and USD amounts in examples/next-weekday.json",
         "Actual Budget 26.12.0 getScheduleDates; examples/benchmarks/actual/next-weekday-observed.json",
@@ -10929,7 +10929,7 @@
       "scope": "Monthly USD checking debit moved to the following weekday when month end is Saturday or Sunday. No holidays.",
       "units": "USD rounded to cents at each civil date close.",
       "assumptions": "$1,000 checking, $800 reserve and $250.75 last-day utility bill. The monthly anchor stays on day 31 and is clamped to the last calendar day.",
-      "derivation": "January 31 and February 28 are Saturdays. Following Monday posts charges February 2, March 2 and March 31. $1,000 \u2212 3 \u00d7 $250.75 = $247.75. Without an adjustment the first debit posts January 31.",
+      "derivation": "January 31 and February 28 are Saturdays. Following Monday posts charges February 2, March 2 and March 31. $1,000 − 3 × $250.75 = $247.75. Without an adjustment the first debit posts January 31.",
       "command": [
         "ops",
         "project-cash-calendar"
@@ -11284,12 +11284,12 @@
     {
       "id": "roth-ira-exception-amounts",
       "kind": "statute",
-      "edition": "US federal 2026, 2025 final Forms 5329 and 8606, IRC \u00a7\u00a772(t) and 408A(d).",
+      "edition": "US federal 2026, 2025 final Forms 5329 and 8606, IRC §§72(t) and 408A(d).",
       "scope": "Living owner of a personal Roth IRA, age 50, cash exhausted, January distributions for supported spending purposes.",
       "authority": [
         "IRS Publication 590-B chapter 2, Qualified Distributions and Additional Tax on Early Distributions. https://www.irs.gov/publications/p590b",
-        "IRS Form 5329 Part I lines 1\u20133 and codes 03, 08 and 09. https://www.irs.gov/instructions/i5329",
-        "IRS Form 8606 Part III lines 19\u201325 and subsequent-year lines 22/24 basis worksheets. https://www.irs.gov/instructions/i8606",
+        "IRS Form 5329 Part I lines 1–3 and codes 03, 08 and 09. https://www.irs.gov/instructions/i5329",
+        "IRS Form 8606 Part III lines 19–25 and subsequent-year lines 22/24 basis worksheets. https://www.irs.gov/instructions/i8606",
         "Notice 2025-67, 2026 domestic-abuse limit of $10,500. https://www.irs.gov/pub/irs-drop/n-25-67.pdf"
       ],
       "assumptions": "$56,000 other ordinary income, 12% marginal bracket, $6,000 balance entirely earnings, zero return, $7,000 spending need, $4,000 documented eligible. Home lifetime usage of $6,000 unless varied.",
@@ -11721,7 +11721,7 @@
       "scope": "One owner, fully pretax traditional IRA, two owner-held Roth IRAs, no exception.",
       "assumptions": "Age 50, no income or basis, $100 in first Roth, no cash, January spending $90. December conversion is credited into the second Roth.",
       "units": "USD cents, calendar tax years, month of actual funding.",
-      "derivation": "Form 8606 aggregates annual Roth distributions, regular contributions and converted principal by owner. Without older layers, the first $F of the $100 distribution uses actually converted principal and $100\u2212F is earnings. Form 5329 subjects both unexcepted recent taxable principal and earnings to 10%. Annual ordinary income is the sum of F and 100\u2212F.",
+      "derivation": "Form 8606 aggregates annual Roth distributions, regular contributions and converted principal by owner. Without older layers, the first $F of the $100 distribution uses actually converted principal and $100−F is earnings. Form 5329 subjects both unexcepted recent taxable principal and earnings to 10%. Annual ordinary income is the sum of F and 100−F.",
       "command": [
         "ops",
         "forecast"
@@ -12232,7 +12232,7 @@
       "scope": "Married eligible people, separate HSA accounts. Regular monthly eligibility method; no MSA, qualified HSA funding distribution or last-month-rule election.",
       "assumptions": "$100,000 opening household cash, explicitly declared first-day statuses throughout 2026, zero growth/other income.",
       "units": "USD cents; statutory year 2026, 12 first-day eligibility decisions.",
-      "derivation": "Family HDHP $8,750, self-only $4,400. If both qualify and either has family coverage, share those months once. Half of $8,750 is $4,375. Own age 55 at year end adds $1,000 times eligible months / 12. Employer dollars count in the beneficiary\u2019s limit and do not spend household cash. Round each final individual ceiling down to cents.",
+      "derivation": "Family HDHP $8,750, self-only $4,400. If both qualify and either has family coverage, share those months once. Half of $8,750 is $4,375. Own age 55 at year end adds $1,000 times eligible months / 12. Employer dollars count in the beneficiary’s limit and do not spend household cash. Round each final individual ceiling down to cents.",
       "command": [
         "ops",
         "forecast"
@@ -13698,18 +13698,18 @@
       "kind": "statute",
       "edition": "U.S. federal 2026, nonannuity cash distributions; post-2019 death and 2025 final RMD regulations.",
       "authority": [
-        "26 CFR \u00a71.402A-1 Q&As 2\u20134 and 9. Qualification, participation clock, earnings fraction and apportioned basis. https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol6/xhtml/CFR-2025-title26-vol6-sec1-402A-1.html",
+        "26 CFR §1.402A-1 Q&As 2–4 and 9. Qualification, participation clock, earnings fraction and apportioned basis. https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol6/xhtml/CFR-2025-title26-vol6-sec1-402A-1.html",
         "IRS 2025 Instructions for Form 5329, Part I line 2, exceptions 01, 03, 04 and 05. https://www.irs.gov/instructions/i5329",
         "IRS Notice 2026-13, second Appendix, designated Roth participant and beneficiary payments. https://www.irs.gov/irb/2026-06_IRB",
-        "IRS Notice 2010-84 Q&As 12\u201313. Five-year in-plan rollover recapture including pooled versus separate rollover accounts. https://www.irs.gov/irb/2010-51_IRB",
-        "Treasury Decision 10001, 26 CFR \u00a7\u00a71.401(a)(9)-3(a)(2), (c) and 1.401(a)(9)-5(e). https://www.federalregister.gov/d/2024-14542",
+        "IRS Notice 2010-84 Q&As 12–13. Five-year in-plan rollover recapture including pooled versus separate rollover accounts. https://www.irs.gov/irb/2010-51_IRB",
+        "Treasury Decision 10001, 26 CFR §§1.401(a)(9)-3(a)(2), (c) and 1.401(a)(9)-5(e). https://www.federalregister.gov/d/2024-14542",
         "PSLmodels Tax-Calculator 6.8.5 under unmodified 2026 federal policy. End-to-end matched return evidence in examples/benchmarks/taxcalc/workplace-payouts-observed.json.",
         "IRS Publication 590-B (2025), Appendix B Table I, age 101 divisor 2.6. https://www.irs.gov/pub/irs-pdf/p590b.pdf"
       ],
       "scope": "Cash from a single U.S. 401(k) to a former participant or a named recipient of a separate beneficiary account. Selected plan access, benefit elections and remaining basis are documented. No rollovers to other plans, annuities or withholding estimates.",
       "assumptions": "January 2026 opens with $10,000 Roth assets, generally $8,000 remaining basis, $10,000 household cash, no growth, deposits or spending and 12% marginal ordinary income tax. The plan permits each illustrated payout. Participant had only designated Roth money at death. Deadline cases assume unchanged federal rules.",
       "units": "USD cents; cashChange is net of modeled ordinary and additional tax. Calendar years count from January 1.",
-      "derivation": "Before qualification, $1,000 \u00d7 ($10,000 \u2212 $8,000) / $10,000 yields $200 taxable. The early owner pays $24 ordinary and $20 additional tax; death removes the $20. The same 80% principal ratio applies to the second payment. The five-tax-year clock for a 2021 first contribution has finished in 2026; for 2022 it has not. Allocated recent taxable rollover basis also enters the 10% base when no exception applies. Inherited deadline years equal death year plus the applicable number of years. An eligible disabled beneficiary age 101 has a $1,000 first annual distribution on $2,600 divided by the Single Life Table period of 2.6.",
+      "derivation": "Before qualification, $1,000 × ($10,000 − $8,000) / $10,000 yields $200 taxable. The early owner pays $24 ordinary and $20 additional tax; death removes the $20. The same 80% principal ratio applies to the second payment. The five-tax-year clock for a 2021 first contribution has finished in 2026; for 2022 it has not. Allocated recent taxable rollover basis also enters the 10% base when no exception applies. Inherited deadline years equal death year plus the applicable number of years. An eligible disabled beneficiary age 101 has a $1,000 first annual distribution on $2,600 divided by the Single Life Table period of 2.6.",
       "command": [
         "ops",
         "forecast"
@@ -14537,10 +14537,10 @@
       "kind": "statute",
       "edition": "U.S. 2026. Retained defined-contribution plan, nonannuity Roth distributions and confirmed post-death schedules.",
       "authority": [
-        "26 CFR \u00a71.401(a)(9)-5(b)(3), (c)(1), (d) and (e)(2)\u2013(3); year-of-death remainder, Roth share, first-beneficiary and successor distribution periods. https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol6/xhtml/CFR-2025-title26-vol6-sec1-401a9-5.html",
-        "26 CFR \u00a71.401(a)(9)-4(f), identifying beneficiaries of qualifying see-through trusts. The plan supplies its determination. https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol6/xhtml/CFR-2025-title26-vol6-sec1-401a9-4.html",
-        "IRS Notice 2026-13, explanation of designated Roth cash payments to beneficiaries, and 26 CFR \u00a71.402A-1 Q&As 2\u20134, 9. https://www.irs.gov/irb/2026-06_IRB",
-        "IRS Announcement 2026-7 on future regulations, including proposed REG-103529-23. The 2026 test uses the plan\u2019s documented treatment of an unpaid mixed-plan obligation rather than inferring a Roth-source allocation. https://www.irs.gov/pub/irs-drop/a-26-07.pdf",
+        "26 CFR §1.401(a)(9)-5(b)(3), (c)(1), (d) and (e)(2)–(3); year-of-death remainder, Roth share, first-beneficiary and successor distribution periods. https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol6/xhtml/CFR-2025-title26-vol6-sec1-401a9-5.html",
+        "26 CFR §1.401(a)(9)-4(f), identifying beneficiaries of qualifying see-through trusts. The plan supplies its determination. https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol6/xhtml/CFR-2025-title26-vol6-sec1-401a9-4.html",
+        "IRS Notice 2026-13, explanation of designated Roth cash payments to beneficiaries, and 26 CFR §1.402A-1 Q&As 2–4, 9. https://www.irs.gov/irb/2026-06_IRB",
+        "IRS Announcement 2026-7 on future regulations, including proposed REG-103529-23. The 2026 test uses the plan’s documented treatment of an unpaid mixed-plan obligation rather than inferring a Roth-source allocation. https://www.irs.gov/pub/irs-drop/a-26-07.pdf",
         "IRS Instructions for Form 1041, Schedule B and Schedule K-1. The fiduciary and the individual filing units are distinct. https://www.irs.gov/instructions/i1041"
       ],
       "scope": "Beneficiary owns a retained workplace Roth interest only from its recorded receipt date. Only the documented plan source and payer are represented. Trust tax cases use an explicit fiduciary rate.",
@@ -15334,7 +15334,7 @@
       "id": "source-account-investment-window",
       "kind": "household_policy",
       "edition": "January 2026 USD household instruction and native Actual Budget 26.12.0 ledger.",
-      "scope": "One optional transfer from checking to an existing U.S. taxable brokerage after the selected day\u2019s postings, protecting each remaining daily close through the inclusive end date.",
+      "scope": "One optional transfer from checking to an existing U.S. taxable brokerage after the selected day’s postings, protecting each remaining daily close through the inclusive end date.",
       "authority": [
         "Household instructions: retain $1,000 of unallocated combined operating cash and $100 in checking. Invest at most half the free household cash. The illustrative brokerage transfer is never posted.",
         "Actual Budget 26.12.0, native date schedules and account balances. Input ledger and observed closes in examples/benchmarks/actual/funding-window.cjs and funding-window-observed.json. https://actualbudget.org/docs/experimental/balance-forecast-report/"
@@ -15692,14 +15692,14 @@
       "id": "source-account-and-envelope-release",
       "kind": "household_policy",
       "edition": "January 2026 USD household instruction and native Actual Budget 26.12.0 ledger.",
-      "scope": "One optional transfer from checking to an existing U.S. taxable brokerage after the selected day\u2019s postings, protecting each remaining daily close through the inclusive end date.",
+      "scope": "One optional transfer from checking to an existing U.S. taxable brokerage after the selected day’s postings, protecting each remaining daily close through the inclusive end date.",
       "authority": [
         "Household instructions: retain $1,000 of unallocated combined operating cash and $100 in checking. Invest at most half the free household cash. The illustrative brokerage transfer is never posted.",
         "Actual Budget 26.12.0, native date schedules and account balances. Input ledger and observed closes in examples/benchmarks/actual/funding-window.cjs and funding-window-observed.json. https://actualbudget.org/docs/experimental/balance-forecast-report/"
       ],
       "assumptions": "As above with $250 already earmarked for the roof on January 1; the household releases the assignment on January 9. Internal bank transfer occurs January 7.",
       "units": "USD cents. Compute the elected household share in basis points and round toward zero once.",
-      "derivation": "Until January 7 checking cannot fund even $0.01 safely. The roof restricts the household share to ($1,400 \u2212 $250 \u2212 $1,000)/2 = $75 until January 9. The $75 target first clears both limits January 7; $200 first clears January 9. Releasing an assignment moves no bank cash.",
+      "derivation": "Until January 7 checking cannot fund even $0.01 safely. The roof restricts the household share to ($1,400 − $250 − $1,000)/2 = $75 until January 9. The $75 target first clears both limits January 7; $200 first clears January 9. Releasing an assignment moves no bank cash.",
       "command": [
         "ops",
         "investable-surplus"
@@ -15905,12 +15905,12 @@
     },
     {
       "kind": "household_policy",
-      "edition": "January 2026\u2013December 2027, nominal USD household spending policy",
+      "edition": "January 2026–December 2027, nominal USD household spending policy",
       "authority": [
         "Synthetic household instruction to meet all forecast spending while keeping cash at or above the specified floor from opening through the final month.",
         "Owl 2026.11.19, maxSpending with a terminal bequest. https://pypi.org/project/owlplanner/2026.11.19/"
       ],
-      "units": "USD cents; month 0 is opening cash and months 1\u201324 are forecast closes. The floor is inclusive.",
+      "units": "USD cents; month 0 is opening cash and months 1–24 are forecast closes. The floor is inclusive.",
       "command": [
         "ops",
         "compare-retirement-spending"
@@ -16182,13 +16182,13 @@
     },
     {
       "kind": "household_policy",
-      "edition": "January 2026\u2013December 2027, nominal USD household spending policy",
+      "edition": "January 2026–December 2027, nominal USD household spending policy",
       "authority": [
         "Synthetic household instruction to meet all forecast spending while keeping cash at or above the specified floor from opening through the final month.",
         "Owl 2026.11.19, maxSpending with a terminal bequest. https://pypi.org/project/owlplanner/2026.11.19/",
-        "IRS, Designated Roth accounts: five taxable years and age 59\u00bd for this qualified distribution. https://www.irs.gov/retirement-plans/retirement-plans-faqs-on-designated-roth-accounts"
+        "IRS, Designated Roth accounts: five taxable years and age 59½ for this qualified distribution. https://www.irs.gov/retirement-plans/retirement-plans-faqs-on-designated-roth-accounts"
       ],
-      "units": "USD cents; month 0 is opening cash and months 1\u201324 are forecast closes. The floor is inclusive.",
+      "units": "USD cents; month 0 is opening cash and months 1–24 are forecast closes. The floor is inclusive.",
       "command": [
         "ops",
         "compare-retirement-spending"
@@ -16339,7 +16339,7 @@
       ],
       "assumptions": "All 20 wage workdays were in Pennsylvania. The forecast receives no additional wages. No withholding, forgiveness, credits, investment assets or other cash flows. The forecast assesses the modeled incremental amount at opening.",
       "units": "Nominal USD cents. This compares a modeled gross liability before tax-return rounding.",
-      "derivation": "$1,000 \u00d7 20/20 \u00d7 3.07% = $30.70 of Pennsylvania tax. Florida tax is zero. With a $0 opening, $30.70 is still due. At $30.69 only a cent remains due; $30.70 pays exactly. All three plans close with $0 cash and no unmet retirement spending.",
+      "derivation": "$1,000 × 20/20 × 3.07% = $30.70 of Pennsylvania tax. Florida tax is zero. With a $0 opening, $30.70 is still due. At $30.69 only a cent remains due; $30.70 pays exactly. All three plans close with $0 cash and no unmet retirement spending.",
       "setup": [
         {
           "operation": "create-scenario",
@@ -16618,7 +16618,7 @@
       "edition": "April 2026, user-ordered funded envelope policy.",
       "scope": "USD household assigning existing funds across two dated savings goals.",
       "authority": [
-        "Synthetic instruction to allocate by the caller\u2019s explicit order, draw each cent once, and protect dated commitments and existing category reserves.",
+        "Synthetic instruction to allocate by the caller’s explicit order, draw each cent once, and protect dated commitments and existing category reserves.",
         "Actual Budget 26.12.0 template priorities 1 and 2 clamp assignments to available funds. https://actualbudget.org/docs/experimental/goal-templates/#template-priorities",
         "YNAB Underfunded allocates available money by target and transaction priorities. https://support.ynab.com/en_us/underfunded-a-guide-BJwPhQO09"
       ],
@@ -16842,7 +16842,7 @@
       "edition": "April 2026, user-ordered funded envelope policy.",
       "scope": "USD household assigning existing funds across two dated savings goals.",
       "authority": [
-        "Synthetic instruction to allocate by the caller\u2019s explicit order, draw each cent once, and protect dated commitments and existing category reserves.",
+        "Synthetic instruction to allocate by the caller’s explicit order, draw each cent once, and protect dated commitments and existing category reserves.",
         "Actual Budget 26.12.0 template priorities 1 and 2 clamp assignments to available funds. https://actualbudget.org/docs/experimental/goal-templates/#template-priorities",
         "YNAB Underfunded allocates available money by target and transaction priorities. https://support.ynab.com/en_us/underfunded-a-guide-BJwPhQO09"
       ],
@@ -16995,7 +16995,7 @@
       ],
       "assumptions": "USD 10.00 observed in January is carried forward. EUR 100.00 uses rates 1.10 then 1.20; no exchange transactions, fees, tax, purchases or distributions.",
       "units": "Native currency units and USD per native unit as exact decimals; USD totals rounded once to cents, with half-cent ties up.",
-      "derivation": "10 + 100 \u00d7 1.10 = 120; 10 + 100 \u00d7 1.20 = 130. With no EUR quote, only USD 10 is known. An explicitly observed zero adds zero at every positive rate.",
+      "derivation": "10 + 100 × 1.10 = 120; 10 + 100 × 1.20 = 130. With no EUR quote, only USD 10 is known. An explicitly observed zero adds zero at every positive rate.",
       "setup": [
         {
           "operation": "save-investment-account",
@@ -17405,7 +17405,7 @@
       ],
       "assumptions": "A EUR 0.01 statement, with no other assets or flows. EUR uses two minor digits.",
       "units": "Native currency units and USD per native unit as exact decimals; USD totals rounded once to cents, with half-cent ties up.",
-      "derivation": "0.01 \u00d7 1.499999999999 = 0.01499999999999 rounds to 0.01; at or above 1.50 the result rounds to 0.02.",
+      "derivation": "0.01 × 1.499999999999 = 0.01499999999999 rounds to 0.01; at or above 1.50 the result rounds to 0.02.",
       "command": [
         "ops",
         "save-investment-account"
@@ -18050,7 +18050,7 @@
       ],
       "assumptions": "Household buys one share at $100 and retains a $2 dividend. The share closes at $98. No external flows, fees or changes in foreign exchange rates.",
       "units": "Index points; decimal cumulative rates; benchmark differences in percentage points.",
-      "derivation": "Ending assets are $98 of stock and $2 cash. $100/$100\u22121=0%. The price-only index declines by 2%, which provides +2 points of price comparison. A reinvested benchmark ending at 100 has 0% return; the household keeps pace.",
+      "derivation": "Ending assets are $98 of stock and $2 cash. $100/$100−1=0%. The price-only index declines by 2%, which provides +2 points of price comparison. A reinvested benchmark ending at 100 has 0% return; the household keeps pace.",
       "setup": [
         {
           "operation": "save-investment-account",
@@ -18465,9 +18465,9 @@
       "edition": "2026",
       "scope": "US designated beneficiary, direct trustee transfers",
       "authority": [
-        "26 USC \u00a7529(c)(3)(E) \u2014 https://uscode.house.gov/us/usc/119-124/t26/s529/",
-        "Fidelity, Carol four-transfer example under a constant $7,500 ceiling \u2014 https://www.fidelity.com/learning-center/personal-finance/529-rollover-to-roth",
-        "IRS Notice 2025-67 \u2014 https://www.irs.gov/pub/irs-drop/n-25-67.pdf"
+        "26 USC §529(c)(3)(E) — https://uscode.house.gov/us/usc/119-124/t26/s529/",
+        "Fidelity, Carol four-transfer example under a constant $7,500 ceiling — https://www.fidelity.com/learning-center/personal-finance/529-rollover-to-roth",
+        "IRS Notice 2025-67 — https://www.irs.gov/pub/irs-drop/n-25-67.pdf"
       ],
       "assumptions": "July 1, 2011 opening. Consider transfers annually starting with the selected date. Currently seasoned assets and constant compensation only. Hold tax limits fixed after 2026.",
       "units": "USD; annual slots from the requested date",
@@ -19319,7 +19319,7 @@
       ],
       "assumptions": "Endpoint statements identify all securities. Settled transactions, distributions and transfers are recorded. Unitemized dollars are cash or other residual.",
       "units": "USD cents and percentage points of opening portfolio capital in periods without flows across the selection.",
-      "derivation": "A security bought for $100 pays a $2 cash dividend and closes at $98: $98 \u2212 $100 + $2 = $0. The residual cash earns zero.",
+      "derivation": "A security bought for $100 pays a $2 cash dividend and closes at $98: $98 − $100 + $2 = $0. The residual cash earns zero.",
       "setup": [
         {
           "operation": "save-investment-account",
@@ -19487,7 +19487,7 @@
       ],
       "assumptions": "Start with $100 cash, purchase one $50 share for $50.01 total and end with that share worth $50 and $49.99 cash.",
       "units": "USD cents and percentage points of opening portfolio capital in periods without flows across the selection.",
-      "derivation": "$50 closing shares and \u2212$50.01 settled purchase cash gives \u2212$0.01 of security gain. Remaining cash and other gain is zero. A position-only $50 change would wrongly count purchase principal as performance.",
+      "derivation": "$50 closing shares and −$50.01 settled purchase cash gives −$0.01 of security gain. Remaining cash and other gain is zero. A position-only $50 change would wrongly count purchase principal as performance.",
       "setup": [
         {
           "operation": "save-investment-account",
@@ -19636,14 +19636,14 @@
     {
       "id": "security-personal-return-early",
       "kind": "model_assumption",
-      "edition": "Actual days/365, 2023\u20132024 USD statement interval",
+      "edition": "Actual days/365, 2023–2024 USD statement interval",
       "scope": "Money-weighted return on capital invested in one security, net of settled costs.",
       "authority": [
         "Portfolio Performance 0.90.0 getIrr, security report: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
       ],
       "assumptions": "The household has one $50 share and $50 cash on December 31, 2023. It spends its $50 cash on a second share on 2024-01-01. Both shares are worth $55 on December 30, 2024.",
       "units": "Annual compound decimal rate, USD cents, actual days/365.",
-      "derivation": "Solve 50*(1+r) + 50*(1+r)^((end\u2212purchase)/365) = 110. Total household annualized return stays 10%; both assets end at $110 and the share gain is $10. Native Portfolio Performance independently reproduced the security rates.",
+      "derivation": "Solve 50*(1+r) + 50*(1+r)^((end−purchase)/365) = 110. Total household annualized return stays 10%; both assets end at $110 and the share gain is $10. Native Portfolio Performance independently reproduced the security rates.",
       "setup": [
         {
           "operation": "save-investment-account",
@@ -19818,14 +19818,14 @@
     {
       "id": "security-personal-return-midyear",
       "kind": "model_assumption",
-      "edition": "Actual days/365, 2023\u20132024 USD statement interval",
+      "edition": "Actual days/365, 2023–2024 USD statement interval",
       "scope": "Money-weighted return on capital invested in one security, net of settled costs.",
       "authority": [
         "Portfolio Performance 0.90.0 getIrr, security report: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
       ],
       "assumptions": "The household has one $50 share and $50 cash on December 31, 2023. It spends its $50 cash on a second share on 2024-07-01. Both shares are worth $55 on December 30, 2024.",
       "units": "Annual compound decimal rate, USD cents, actual days/365.",
-      "derivation": "Solve 50*(1+r) + 50*(1+r)^((end\u2212purchase)/365) = 110. Total household annualized return stays 10%; both assets end at $110 and the share gain is $10. Native Portfolio Performance independently reproduced the security rates.",
+      "derivation": "Solve 50*(1+r) + 50*(1+r)^((end−purchase)/365) = 110. Total household annualized return stays 10%; both assets end at $110 and the share gain is $10. Native Portfolio Performance independently reproduced the security rates.",
       "setup": [
         {
           "operation": "save-investment-account",
@@ -20000,14 +20000,14 @@
     {
       "id": "security-personal-return-late",
       "kind": "model_assumption",
-      "edition": "Actual days/365, 2023\u20132024 USD statement interval",
+      "edition": "Actual days/365, 2023–2024 USD statement interval",
       "scope": "Money-weighted return on capital invested in one security, net of settled costs.",
       "authority": [
         "Portfolio Performance 0.90.0 getIrr, security report: https://help.portfolio-performance.info/en/reference/view/reports/performance/securities/"
       ],
       "assumptions": "The household has one $50 share and $50 cash on December 31, 2023. It spends its $50 cash on a second share on 2024-12-29. Both shares are worth $55 on December 30, 2024.",
       "units": "Annual compound decimal rate, USD cents, actual days/365.",
-      "derivation": "Solve 50*(1+r) + 50*(1+r)^((end\u2212purchase)/365) = 110. Total household annualized return stays 10%; both assets end at $110 and the share gain is $10. Native Portfolio Performance independently reproduced the security rates.",
+      "derivation": "Solve 50*(1+r) + 50*(1+r)^((end−purchase)/365) = 110. Total household annualized return stays 10%; both assets end at $110 and the share gain is $10. Native Portfolio Performance independently reproduced the security rates.",
       "setup": [
         {
           "operation": "save-investment-account",
@@ -20978,7 +20978,7 @@
     {
       "id": "security-report-currency-marks",
       "kind": "model_assumption",
-      "edition": "Dated USD statement translation and ACT/365 personal return, 2024\u20132025",
+      "edition": "Dated USD statement translation and ACT/365 personal return, 2024–2025",
       "scope": "A GBP household compares an observed security gain, external flows and residual cash in the chosen reporting currency.",
       "authority": [
         "Household synthetic statement marks and GBP per USD on each effective date",
@@ -20986,7 +20986,7 @@
       ],
       "assumptions": "One $100 US security, $50 cash and a 365-day year. USD/GBP marks use 0.80 at opening, 0.75 on July 2, and 0.70 at closing. Settlements are valued at their dated rate in GBP per USD.",
       "units": "ISO minor units; round individual translated lines once, ties away from zero. Annualized return is a decimal fraction.",
-      "derivation": "Opening security \u00a380. With no trade $110 closes at \u00a377, down \u00a33 (\u22123.75%). With a July 2 $50 purchase, $160 closes at \u00a3112 and settled cash was \u2212\u00a337.50; \u00a3112\u2212\u00a380\u2212\u00a337.50=\u2212\u00a35.50. Independently bisect 80(1+r)+37.50(1+r)^(182/365)=112. In both households opening account was \u00a3120 and closing \u00a3112.",
+      "derivation": "Opening security £80. With no trade $110 closes at £77, down £3 (−3.75%). With a July 2 $50 purchase, $160 closes at £112 and settled cash was −£37.50; £112−£80−£37.50=−£5.50. Independently bisect 80(1+r)+37.50(1+r)^(182/365)=112. In both households opening account was £120 and closing £112.",
       "setup": [
         {
           "operation": "set-reporting-currency",
@@ -21201,7 +21201,7 @@
     {
       "id": "security-report-currency-trade",
       "kind": "model_assumption",
-      "edition": "Dated USD statement translation and ACT/365 personal return, 2024\u20132025",
+      "edition": "Dated USD statement translation and ACT/365 personal return, 2024–2025",
       "scope": "A GBP household compares an observed security gain, external flows and residual cash in the chosen reporting currency.",
       "authority": [
         "Household synthetic statement marks and GBP per USD on each effective date",
@@ -21209,7 +21209,7 @@
       ],
       "assumptions": "One $100 US security, $50 cash and a 365-day year. USD/GBP marks use 0.80 at opening, 0.75 on July 2, and 0.70 at closing. Settlements are valued at their dated rate in GBP per USD.",
       "units": "ISO minor units; round individual translated lines once, ties away from zero. Annualized return is a decimal fraction.",
-      "derivation": "Opening security \u00a380. With no trade $110 closes at \u00a377, down \u00a33 (\u22123.75%). With a July 2 $50 purchase, $160 closes at \u00a3112 and settled cash was \u2212\u00a337.50; \u00a3112\u2212\u00a380\u2212\u00a337.50=\u2212\u00a35.50. Independently bisect 80(1+r)+37.50(1+r)^(182/365)=112. In both households opening account was \u00a3120 and closing \u00a3112.",
+      "derivation": "Opening security £80. With no trade $110 closes at £77, down £3 (−3.75%). With a July 2 $50 purchase, $160 closes at £112 and settled cash was −£37.50; £112−£80−£37.50=−£5.50. Independently bisect 80(1+r)+37.50(1+r)^(182/365)=112. In both households opening account was £120 and closing £112.",
       "setup": [
         {
           "operation": "set-reporting-currency",
@@ -21435,7 +21435,7 @@
     {
       "id": "security-report-currency-missing",
       "kind": "model_assumption",
-      "edition": "Dated USD statement translation and ACT/365 personal return, 2024\u20132025",
+      "edition": "Dated USD statement translation and ACT/365 personal return, 2024–2025",
       "scope": "A GBP household compares an observed security gain, external flows and residual cash in the chosen reporting currency.",
       "authority": [
         "Household synthetic statement marks and GBP per USD on each effective date",
@@ -21443,7 +21443,7 @@
       ],
       "assumptions": "One $100 US security, $50 cash and a 365-day year. USD/GBP marks use 0.80 at opening, 0.75 on July 2, and 0.70 at closing. Settlements are valued at their dated rate in GBP per USD.",
       "units": "ISO minor units; round individual translated lines once, ties away from zero. Annualized return is a decimal fraction.",
-      "derivation": "Opening security \u00a380. With no trade $110 closes at \u00a377, down \u00a33 (\u22123.75%). With a July 2 $50 purchase, $160 closes at \u00a3112 and settled cash was \u2212\u00a337.50; \u00a3112\u2212\u00a380\u2212\u00a337.50=\u2212\u00a35.50. Independently bisect 80(1+r)+37.50(1+r)^(182/365)=112. In both households opening account was \u00a3120 and closing \u00a3112.",
+      "derivation": "Opening security £80. With no trade $110 closes at £77, down £3 (−3.75%). With a July 2 $50 purchase, $160 closes at £112 and settled cash was −£37.50; £112−£80−£37.50=−£5.50. Independently bisect 80(1+r)+37.50(1+r)^(182/365)=112. In both households opening account was £120 and closing £112.",
       "setup": [
         {
           "operation": "set-reporting-currency",
@@ -21616,7 +21616,7 @@
       ],
       "assumptions": "Synthetic household. Both ordinarily born January 2, 1964. Statement PIAs in constant dollars. No COLAs or deductions. Death month ends own entitlement and starts survivor entitlement. Ages and death months vary independently as specified.",
       "units": "Gross USD per entitlement month, exclusive period ends. Dime-down entitlement, separate final dollar-down payments with sub-dollar exception. Effective annual real discount.",
-      "derivation": "A at 70 receives 3000 \u00d7 (1 + 36/150) = 3720. B at 62 receives 1000 \u00d7 (1 \u2212 36/180 \u2212 24/240) = 700. Spousal excess at FRA is 3000/2 \u2212 1000 = 500. At age 62 the same excess is 500 \u00d7 (1 \u2212 36/144 \u2212 24/240) = 325. At 70/62 the ledger is 96 \u00d7 700 + 120 \u00d7 4920 + 132 \u00d7 3720. At 70/66 it is 48 \u00d7 933 + 120 \u00d7 5153 + 132 \u00d7 (933 + 2786). At 62/62 the survivor floor is 82.5% \u00d7 3000 = 2475. For 3% PV sum each monthly gross divided by 1.03^(elapsedMonths/12), then round once to cents.",
+      "derivation": "A at 70 receives 3000 × (1 + 36/150) = 3720. B at 62 receives 1000 × (1 − 36/180 − 24/240) = 700. Spousal excess at FRA is 3000/2 − 1000 = 500. At age 62 the same excess is 500 × (1 − 36/144 − 24/240) = 325. At 70/62 the ledger is 96 × 700 + 120 × 4920 + 132 × 3720. At 70/66 it is 48 × 933 + 120 × 5153 + 132 × (933 + 2786). At 62/62 the survivor floor is 82.5% × 3000 = 2475. For 3% PV sum each monthly gross divided by 1.03^(elapsedMonths/12), then round once to cents.",
       "command": [
         "ops",
         "compare-social-security-claiming"
@@ -22022,10 +22022,10 @@
     {
       "id": "tax-loss-harvesting-wash-sale-screen",
       "kind": "statute",
-      "edition": "2026 U.S. federal rules (IRC \u00a71091, Rev. Rul. 2008-5, IRC \u00a71222, \u00a71223(9))",
+      "edition": "2026 U.S. federal rules (IRC §1091, Rev. Rul. 2008-5, IRC §1222, §1223(9))",
       "scope": "U.S. individual holding saved taxable brokerage lots and a same-owner Roth IRA across custodians; exact normalized symbol matching.",
       "authority": [
-        "26 USC \u00a71091 (Loss from wash sales of stock or securities), https://uscode.house.gov/us/usc/119-118/t26/s1091/",
+        "26 USC §1091 (Loss from wash sales of stock or securities), https://uscode.house.gov/us/usc/119-118/t26/s1091/",
         "IRS Rev. Rul. 2008-5 (IRA replacement purchase permanently disallows loss without IRA basis increase), https://www.irs.gov/pub/irs-drop/rr-08-05.pdf",
         "IRS Publication 550 (2025), chapter 4 (Wash Sales and Holding Period), https://www.irs.gov/publications/p550"
       ],
@@ -22317,18 +22317,18 @@
         {
           "id": "substantially-identical-cross-ticker",
           "unsupported": "Cross-ticker substantially identical securities (such as VTI vs. VTSAX) are outside v1 exact-symbol screening; reported via purchaseCoverage: saved_same_symbol_only.",
-          "expected_behavior": "Under IRC \u00a71091(a), acquiring a substantially identical security under a different ticker within 30 days triggers a wash sale; callers must review cross-ticker equivalence separately."
+          "expected_behavior": "Under IRC §1091(a), acquiring a substantially identical security under a different ticker within 30 days triggers a wash sale; callers must review cross-ticker equivalence separately."
         }
       ]
     },
     {
       "id": "tax-loss-harvesting-anniversary-and-30-day-boundary",
       "kind": "statute",
-      "edition": "2026 U.S. federal rules (IRC \u00a71091(a), IRC \u00a71222, IRC \u00a71223(9))",
+      "edition": "2026 U.S. federal rules (IRC §1091(a), IRC §1222, IRC §1223(9))",
       "scope": "Holding-period anniversary boundary, inherited section 1014 lot long-term character, and exact 30-day vs. 31-day wash-sale lookback boundary.",
       "authority": [
-        "26 USC \u00a71091(a) (30-day lookback window), https://uscode.house.gov/us/usc/119-118/t26/s1091/",
-        "26 USC \u00a71222 & \u00a71223(9) (More than 1 year holding period and inherited property), https://uscode.house.gov/us/usc/119-118/t26/s1223/"
+        "26 USC §1091(a) (30-day lookback window), https://uscode.house.gov/us/usc/119-118/t26/s1091/",
+        "26 USC §1222 & §1223(9) (More than 1 year holding period and inherited property), https://uscode.house.gov/us/usc/119-118/t26/s1223/"
       ],
       "assumptions": "Single owner Alex holds an ordinary lot acquired 2025-12-01 ($100 basis) and an inherited lot acquired 2026-11-11 ($100 basis) in taxable-a, plus a sibling brokerage taxable-b with buys on 2026-10-31 (31 days before Dec 1) and 2026-11-01 (30 days before Dec 1) at $80.00. Quote is $80.00 on 2026-12-01.",
       "units": "USD to cents, whole shares, calendar dates YYYY-MM-DD.",
@@ -22708,6 +22708,246 @@
             "/candidates/0/amount/amount": "0.00",
             "/candidates/0/marketplaceCredit/amount": "0.00",
             "/candidates/0/marketplaceNetPremium/amount": "14655.60"
+          }
+        }
+      ]
+    },
+    {
+      "id": "compare-debt-payoff-strategies",
+      "kind": "household_policy",
+      "edition": "development",
+      "scope": "Multi-loan debt payoff comparison (baseline minimums-only vs. avalanche vs. snowball) across saved lender loans and inline loans using exact monthly half-up cent rounding, deterministic tie-breakers, and infeasibility proofs.",
+      "authority": "PlanFi issue #428 locked specification and independent decimal monthly amortization ledger",
+      "assumptions": "Month 0 is the inclusive close of asOf; month 1 is the next calendar month; monthly interest accrues on opening principal at rateMillionths/12,000,000 rounded half-up to whole cents; baseline releases retired minimums while avalanche and snowball roll the fixed opening budget forward; 1,200-month maximum horizon.",
+      "units": "USD cents serialized as two-decimal USD objects; nominal annual APR fraction in [0,1] at 0.000001 increments; calendar months in YYYY-MM.",
+      "derivation": "Independent Python decimal monthly amortization ledger: AC1 ($5,000 @ 24% $150 min + $2,000 @ 6% $100 min + $200 extra) retires in 56mo ($3,434.68) baseline, 18mo ($1,056.26, saving $2,378.42 / 38mo) avalanche, and 19mo ($1,307.37, saving $2,127.31 / 37mo) snowball; rescued negative amortization ($100 @ 12% $1 min + $1 extra) leaves baseline infeasible and retires pooled strategies in 70mo ($39.36) with null savings; aggregate-deficit counterexample ($1 @ 60% $1.03 min + $100 @ 12% $0.01 min, $0 extra) retires first loan in mo 2 and portfolio in mo 359 ($272.10); 0% $1 min retires $1,200.00 in mo 1,200 and leaves $0.01 at horizon_exceeded on $1,200.01.",
+      "command": [
+        "ops",
+        "compare-debt-payoff"
+      ],
+      "setup": [
+        {
+          "operation": "save-lender-loan",
+          "input": {
+            "id": "card-high",
+            "date": "2026-01-01",
+            "principal": {
+              "currency": "USD",
+              "amount": "5000.00"
+            }
+          }
+        }
+      ],
+      "input": {
+        "asOf": "2026-01-31",
+        "extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "200.00"
+        },
+        "savedLoans": [
+          {
+            "loanId": "card-high",
+            "apr": 0.24,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "150.00"
+            }
+          }
+        ],
+        "inlineLoans": [
+          {
+            "id": "auto-small",
+            "balance": {
+              "currency": "USD",
+              "amount": "2000.00"
+            },
+            "apr": 0.06,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "100.00"
+            }
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "ac1-saved-and-inline",
+          "changes": {},
+          "expected": {
+            "/asOf": "2026-01-31",
+            "/baseline/status": "paid_off",
+            "/baseline/monthsToDebtFree": 56,
+            "/baseline/debtFreeMonth": "2030-09",
+            "/baseline/totalInterestPaid/amount": "3434.68",
+            "/baseline/interestSavedVsBaseline/amount": "0.00",
+            "/baseline/monthsSavedVsBaseline": 0,
+            "/baseline/milestones/0/loanId": "auto-small",
+            "/baseline/milestones/0/month": 22,
+            "/baseline/milestones/0/interestPaid/amount": "112.51",
+            "/baseline/milestones/1/loanId": "card-high",
+            "/baseline/milestones/1/month": 56,
+            "/baseline/milestones/1/interestPaid/amount": "3322.17",
+            "/avalanche/status": "paid_off",
+            "/avalanche/monthsToDebtFree": 18,
+            "/avalanche/debtFreeMonth": "2027-07",
+            "/avalanche/totalInterestPaid/amount": "1056.26",
+            "/avalanche/interestSavedVsBaseline/amount": "2378.42",
+            "/avalanche/monthsSavedVsBaseline": 38,
+            "/avalanche/milestones/0/loanId": "card-high",
+            "/avalanche/milestones/0/month": 17,
+            "/avalanche/milestones/0/interestPaid/amount": "946.99",
+            "/avalanche/milestones/1/loanId": "auto-small",
+            "/avalanche/milestones/1/month": 18,
+            "/avalanche/milestones/1/interestPaid/amount": "109.27",
+            "/snowball/status": "paid_off",
+            "/snowball/monthsToDebtFree": 19,
+            "/snowball/debtFreeMonth": "2027-08",
+            "/snowball/totalInterestPaid/amount": "1307.37",
+            "/snowball/interestSavedVsBaseline/amount": "2127.31",
+            "/snowball/monthsSavedVsBaseline": 37,
+            "/snowball/milestones/0/loanId": "auto-small",
+            "/snowball/milestones/0/month": 7,
+            "/snowball/milestones/0/interestPaid/amount": "39.30",
+            "/snowball/milestones/1/loanId": "card-high",
+            "/snowball/milestones/1/month": 19,
+            "/snowball/milestones/1/interestPaid/amount": "1268.07"
+          }
+        },
+        {
+          "id": "rescued-negative-amortization",
+          "omit": [
+            "/savedLoans"
+          ],
+          "changes": {
+            "/extraMonthlyPayment": {
+              "currency": "USD",
+              "amount": "1.00"
+            },
+            "/inlineLoans": [
+              {
+                "id": "solo",
+                "balance": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                },
+                "apr": 0.12,
+                "minPayment": {
+                  "currency": "USD",
+                  "amount": "1.00"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/baseline/status": "insufficient_payment",
+            "/baseline/monthsSimulated": 0,
+            "/baseline/totalInterestPaid": null,
+            "/baseline/remainingLoanIds": [
+              "solo"
+            ],
+            "/avalanche/status": "paid_off",
+            "/avalanche/monthsToDebtFree": 70,
+            "/avalanche/totalInterestPaid/amount": "39.36",
+            "/avalanche/interestSavedVsBaseline": null,
+            "/avalanche/monthsSavedVsBaseline": null,
+            "/snowball/status": "paid_off",
+            "/snowball/monthsToDebtFree": 70,
+            "/snowball/totalInterestPaid/amount": "39.36",
+            "/snowball/interestSavedVsBaseline": null,
+            "/snowball/monthsSavedVsBaseline": null
+          }
+        },
+        {
+          "id": "aggregate-deficit-counterexample",
+          "omit": [
+            "/savedLoans"
+          ],
+          "changes": {
+            "/extraMonthlyPayment": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/inlineLoans": [
+              {
+                "id": "small",
+                "balance": {
+                  "currency": "USD",
+                  "amount": "1.00"
+                },
+                "apr": 0.6,
+                "minPayment": {
+                  "currency": "USD",
+                  "amount": "1.03"
+                }
+              },
+              {
+                "id": "large",
+                "balance": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                },
+                "apr": 0.12,
+                "minPayment": {
+                  "currency": "USD",
+                  "amount": "0.01"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/baseline/status": "insufficient_payment",
+            "/baseline/monthsSimulated": 0,
+            "/avalanche/status": "paid_off",
+            "/avalanche/monthsToDebtFree": 359,
+            "/avalanche/totalInterestPaid/amount": "272.10",
+            "/avalanche/milestones/0/loanId": "small",
+            "/avalanche/milestones/0/month": 2,
+            "/avalanche/interestSavedVsBaseline": null,
+            "/snowball/status": "paid_off",
+            "/snowball/monthsToDebtFree": 359,
+            "/snowball/totalInterestPaid/amount": "272.10",
+            "/snowball/milestones/0/loanId": "small",
+            "/snowball/milestones/0/month": 2,
+            "/snowball/interestSavedVsBaseline": null
+          }
+        },
+        {
+          "id": "horizon-exceeded-boundary",
+          "omit": [
+            "/savedLoans"
+          ],
+          "changes": {
+            "/extraMonthlyPayment": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/inlineLoans": [
+              {
+                "id": "over",
+                "balance": {
+                  "currency": "USD",
+                  "amount": "1200.01"
+                },
+                "apr": 0,
+                "minPayment": {
+                  "currency": "USD",
+                  "amount": "1.00"
+                }
+              }
+            ]
+          },
+          "expected": {
+            "/baseline/status": "horizon_exceeded",
+            "/baseline/monthsSimulated": 1200,
+            "/baseline/monthsToDebtFree": null,
+            "/baseline/totalInterestPaid": null,
+            "/baseline/remainingLoanIds": [
+              "over"
+            ],
+            "/avalanche/status": "horizon_exceeded",
+            "/avalanche/monthsSimulated": 1200,
+            "/snowball/status": "horizon_exceeded",
+            "/snowball/monthsSimulated": 1200
           }
         }
       ]
