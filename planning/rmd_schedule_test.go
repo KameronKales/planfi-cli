@@ -355,6 +355,38 @@ func TestCompareRMDScheduleAC4EligibilityCapAndAccountIsolation(t *testing.T) {
 	}
 }
 
+func TestCompareRMDScheduleFundingBeforeUnsupported(t *testing.T) {
+	for _, reason := range []string{"qcd_year_unsupported", "first_year_april_deferral"} {
+		t.Run(reason, func(t *testing.T) {
+			req := sampleRMDScheduleRequest()
+			req.Accounts[0].PriorDecemberBalance = usdPtr(10000)
+			gift := req.QCDElections[0]
+			gift.Date, gift.Amount = "2026-06-01", usdPtr(6001)
+			earlier := gift
+			earlier.Date, earlier.Amount = "2026-03-15", usdPtr(4000)
+			req.QCDElections = []RMDScheduleQCDElection{gift, earlier}
+			if reason == "qcd_year_unsupported" {
+				later := gift
+				later.Date, later.Amount = "2027-06-01", usdPtr(1)
+				req.QCDElections = append(req.QCDElections, later)
+			} else {
+				req.SpecialCircumstances = []string{reason}
+			}
+			_, err := CompareRMDSchedule(t.Context(), req)
+			if ptr, _ := InputPointer(err); err == nil || ptr != "/qcdElections/0/amount" {
+				t.Fatalf("want the June gift's amount pointer, got %q (%v)", ptr, err)
+			}
+
+			req.Accounts[0].PriorDecemberBalance = usdPtr(10002)
+			res, err := CompareRMDSchedule(t.Context(), req)
+			if err != nil || res.Status != "unsupported" || len(res.Rows) != 0 || res.Totals != nil ||
+				len(res.UnsupportedElections) != 1 || res.UnsupportedElections[0].Code != reason {
+				t.Fatalf("funded gifts: got %+v (%v)", res, err)
+			}
+		})
+	}
+}
+
 func TestCompareRMDScheduleAC5UnsupportedAndValidationErrors(t *testing.T) {
 	// 2027 gift yields qcd_year_unsupported at its date and omits totals.
 	req2027 := sampleRMDScheduleRequest()

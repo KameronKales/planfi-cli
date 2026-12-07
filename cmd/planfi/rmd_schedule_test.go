@@ -111,8 +111,10 @@ func TestCompareRMDScheduleWire(t *testing.T) {
 		"ownerBirthDate": "1953-01-02",
 		"firstCalendarYear": 2026,
 		"years": 2,
-		"accounts": [{"id": "ira", "type": "traditional_ira", "priorDecemberBalance": {"currency": "USD", "amount": "265000.00"}}],
-		"qcdElections": [{"accountId": "ira", "date": "2027-01-15", "amount": {"currency": "USD", "amount": "4000.00"}, "qualification": "direct_eligible_charity_no_offset"}],
+		"accounts": [{"id": "ira", "type": "traditional_ira", "priorDecemberBalance": {"currency": "USD", "amount": "100.02"}}],
+		"qcdElections": [
+			{"accountId": "ira", "date": "2026-03-15", "amount": {"currency": "USD", "amount": "100.01"}, "qualification": "direct_eligible_charity_no_offset"},
+			{"accountId": "ira", "date": "2027-01-15", "amount": {"currency": "USD", "amount": "0.01"}, "qualification": "direct_eligible_charity_no_offset"}],
 		"specialCircumstances": ["first_year_april_deferral"]
 	}`
 	unsupOut := c.must(unsupReq, "--db", db, "--json", "ops", name)
@@ -137,7 +139,7 @@ func TestCompareRMDScheduleWire(t *testing.T) {
 		unsup.Result.UnsupportedElections[0].Code != "first_year_april_deferral" ||
 		unsup.Result.UnsupportedElections[0].Pointer != "/specialCircumstances/0" ||
 		unsup.Result.UnsupportedElections[1].Code != "qcd_year_unsupported" ||
-		unsup.Result.UnsupportedElections[1].Pointer != "/qcdElections/0/date" {
+		unsup.Result.UnsupportedElections[1].Pointer != "/qcdElections/1/date" {
 		t.Fatalf("unexpected unsupported response: %s", unsupOut)
 	}
 
@@ -147,6 +149,11 @@ func TestCompareRMDScheduleWire(t *testing.T) {
 		body    string
 		pointer string
 	}{
+		{
+			"unfunded gift with unsupported elections",
+			strings.Replace(unsupReq, `"100.02"`, `"100.00"`, 1),
+			"/qcdElections/0/amount",
+		},
 		{
 			"missing priorDecemberBalance",
 			`{"ownerBirthDate":"1953-01-02","firstCalendarYear":2026,"years":1,"accounts":[{"id":"ira","type":"traditional_ira"}]}`,
@@ -185,7 +192,7 @@ func TestCompareRMDScheduleWire(t *testing.T) {
 	} {
 		out, err := c.call(bad.body, "--db", db, "--json", "ops", name)
 		var e envelope
-		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "invalid_input" || e.Error.Pointer != bad.pointer {
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || len(e.Result) != 0 || e.Error == nil || e.Error.Code != "invalid_input" || e.Error.Pointer != bad.pointer {
 			t.Errorf("%s: want invalid_input at %s, got %s (%v)", bad.name, bad.pointer, out, err)
 		}
 	}
