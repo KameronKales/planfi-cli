@@ -898,3 +898,7 @@ cli/ops_debt_payoff_schema.go
 cmd/planfi/debt_payoff_test.go
 planning/debt_payoff.go
 planning/debt_payoff_test.go
+cli/ops_refinance_schema.go
+cmd/planfi/mortgage_refinance_test.go
+planning/mortgage_refinance.go
+planning/mortgage_refinance_test.go

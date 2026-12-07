@@ -1166,5 +1166,40 @@
       },
       "years": 30
     }
+  },
+  "compare-mortgage-refinance": {
+    "asOf": "2026-01-31",
+    "currentBalance": {
+      "currency": "USD",
+      "amount": "300000.00"
+    },
+    "currentAnnualRate": 0.07,
+    "currentRemainingMonths": 264,
+    "newAnnualRate": 0.0575,
+    "newTermMonths": 360,
+    "closingCostMode": "upfront_cash",
+    "closingCosts": {
+      "currency": "USD",
+      "amount": "5000.00"
+    },
+    "discountPoints": {
+      "currency": "USD",
+      "amount": "1000.00"
+    },
+    "currentPMI": {
+      "monthly": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "months": 0
+    },
+    "newPMI": {
+      "monthly": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "months": 0
+    },
+    "horizonMonths": 60
   }
 }

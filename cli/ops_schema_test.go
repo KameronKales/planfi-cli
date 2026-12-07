@@ -245,6 +245,79 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-social-security-claiming"].result.Validate(claimingUnavailable); err == nil {
 		t.Fatal("schema accepted unavailable forecastInputs with earners")
 	}
+	run("compare-mortgage-refinance", examples["compare-mortgage-refinance"])
+	refiNullCrossings := run("compare-mortgage-refinance", object{
+		"asOf":                   "2026-01-31",
+		"currentBalance":         object{"currency": "USD", "amount": "10.07"},
+		"currentAnnualRate":      0,
+		"currentRemainingMonths": 2,
+		"newAnnualRate":          0,
+		"newTermMonths":          2,
+		"closingCostMode":        "upfront_cash",
+		"closingCosts":           object{"currency": "USD", "amount": "0.01"},
+		"currentPMI":             object{"monthly": object{"currency": "USD", "amount": "0.00"}, "months": 0},
+		"newPMI":                 object{"monthly": object{"currency": "USD", "amount": "0.00"}, "months": 0},
+		"horizonMonths":          2,
+	}).(object)
+	refiMissing := run("compare-mortgage-refinance", object{
+		"asOf":                   "2026-01-31",
+		"currentBalance":         object{"currency": "USD", "amount": "300000.00"},
+		"currentAnnualRate":      0.07,
+		"currentRemainingMonths": 264,
+		"newAnnualRate":          0.0575,
+		"newTermMonths":          360,
+		"closingCostMode":        "upfront_cash",
+		"closingCosts":           object{"currency": "USD", "amount": "5000.00"},
+		"currentPMI":             object{"monthly": object{"currency": "USD", "amount": "0.00"}, "months": 0},
+		"horizonMonths":          60,
+	}).(object)
+	refiUnsupported := run("compare-mortgage-refinance", object{
+		"asOf":                   "2026-01-31",
+		"currentBalance":         object{"currency": "USD", "amount": "300000.00"},
+		"currentAnnualRate":      0.07,
+		"currentRemainingMonths": 264,
+		"newAnnualRate":          0.0575,
+		"newTermMonths":          360,
+		"closingCostMode":        "upfront_cash",
+		"closingCosts":           object{"currency": "USD", "amount": "5000.00"},
+		"currentPMI":             object{"monthly": object{"currency": "USD", "amount": "0.00"}, "months": 0},
+		"newPMI":                 object{"monthly": object{"currency": "USD", "amount": "0.00"}, "months": 0},
+		"horizonMonths":          60,
+		"specialCircumstances":   []any{"cash_out"},
+	}).(object)
+	run("compare-mortgage-refinance", object{
+		"asOf":                   "2026-01-31",
+		"currentBalance":         object{"currency": "USD", "amount": "0.00"},
+		"currentAnnualRate":      0.07,
+		"currentRemainingMonths": 264,
+		"newAnnualRate":          0.0575,
+		"newTermMonths":          360,
+		"closingCostMode":        "upfront_cash",
+		"closingCosts":           object{"currency": "USD", "amount": "5000.00"},
+		"horizonMonths":          60,
+	})
+	// Verify schema rejects source exclusivity violations, invalid PMI quotes, missing nullable fields, and status-branch leaks.
+	for _, badRefiReq := range []object{
+		{"asOf": "2026-01-31", "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "horizonMonths": 60},
+		{"asOf": "2026-01-31", "loanId": "birch", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "horizonMonths": 60},
+		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "newPMI": object{"monthly": object{"currency": "USD", "amount": "0.00"}, "months": 12}, "horizonMonths": 60},
+	} {
+		if err := contracts["compare-mortgage-refinance"].request.Validate(badRefiReq); err == nil {
+			t.Fatalf("schema accepted invalid mortgage refinance request: %+v", badRefiReq)
+		}
+	}
+	delete(refiNullCrossings, "netWorthReversalMonth")
+	if err := contracts["compare-mortgage-refinance"].result.Validate(refiNullCrossings); err == nil {
+		t.Fatal("schema accepted complete mortgage refinance result missing netWorthReversalMonth")
+	}
+	refiMissing["keep"] = object{}
+	if err := contracts["compare-mortgage-refinance"].result.Validate(refiMissing); err == nil {
+		t.Fatal("schema accepted insufficient_input mortgage refinance result with keep")
+	}
+	refiUnsupported["missing"] = []any{"/newPMI"}
+	if err := contracts["compare-mortgage-refinance"].result.Validate(refiUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported mortgage refinance result with missing")
+	}
 	run("assess-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "9.99"}, "withdrawals": []any{object{"currency": "USD", "amount": "10.00"}}, "paths": []any{object{"id": "flat", "equityReturns": []any{0}}}})
 	goal := decode(mustCommand(t, cfg, db, "", "invest", "example", "investment-target")).(object)
 	run("investment-target", goal)
