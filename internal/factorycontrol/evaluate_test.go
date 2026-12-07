@@ -411,3 +411,105 @@ func TestGitHubClientFetchSnapshotHappyPath(t *testing.T) {
 	}
 }
 
+func TestPRDrainPrioritizedAheadOfNewReadyWork(t *testing.T) {
+	base := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	mainGreen := []WorkflowRun{{ID: 1, Name: "Contributor checks", Status: "completed", Conclusion: "success", CreatedAt: base}}
+
+	// 1. Approved green PR drains first via merge_pr ahead of review_pr, fix_pr, and stage:ready.
+	snap := Snapshot{
+		Repository: "synthetic/planfi-cli",
+		MainRuns:   mainGreen,
+		Issues: []Issue{
+			{Number: 420, Title: "TLH screen", State: "open", Labels: []string{"stage:review", "mix:feature"}},
+			{Number: 427, Title: "Roth conversion", State: "open", Labels: []string{"stage:review", "mix:feature"}},
+			{Number: 431, Title: "Mortgage refi", State: "open", Labels: []string{"stage:review", "mix:feature"}},
+			{Number: 432, Title: "RMD QCD schedule", State: "open", Labels: []string{"stage:ready", "mix:feature"}},
+		},
+		PullRequests: []PullRequest{
+			{
+				Number: 424, State: "open", HeadRef: "feat/tlh", HeadSHA: "1111111111111111", LinkedIssues: []int{420},
+				CheckRuns: []CheckRun{{Name: "check", Conclusion: "success", HeadSHA: "1111111111111111"}},
+				Reviews:   []ReviewComment{{ID: 1, Verdict: "COMMENTED", HeadSHA: "1111111111111111", Body: "Independent-Reviewer: agy/reviewer\nVerdict: APPROVE"}},
+			},
+			{
+				Number: 429, State: "open", HeadRef: "feat/roth", HeadSHA: "2222222222222222", LinkedIssues: []int{427},
+				CheckRuns: []CheckRun{{Name: "check", Conclusion: "success", HeadSHA: "2222222222222222"}},
+			},
+			{
+				Number: 433, State: "open", HeadRef: "feat/refi", HeadSHA: "3333333333333333", LinkedIssues: []int{431},
+				CheckRuns: []CheckRun{{Name: "check", Conclusion: "failure", HeadSHA: "3333333333333333"}},
+			},
+		},
+	}
+
+	dec, err := Evaluate(snap, DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec.Action != "merge_pr" || dec.SelectedIssue == nil || dec.SelectedIssue.ExistingPR != 424 {
+		t.Fatalf("expected merge_pr on PR #424, got %+v", dec)
+	}
+
+	// 2. Once #424 is closed/merged, unreviewed green PR #429 is selected via review_pr ahead of fix_pr #433 and ready #432.
+	snap.Issues[0].State = "closed"
+	snap.PullRequests[0].State = "closed"
+	snap.PullRequests[0].Merged = true
+	dec2, err := Evaluate(snap, DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec2.Action != "review_pr" || dec2.SelectedIssue == nil || dec2.SelectedIssue.ExistingPR != 429 {
+		t.Fatalf("expected review_pr on PR #429, got %+v", dec2)
+	}
+
+	// 3. Once #429 is closed/merged, failing CI PR #433 is selected via fix_pr ahead of ready #432.
+	snap.Issues[1].State = "closed"
+	snap.PullRequests[1].State = "closed"
+	snap.PullRequests[1].Merged = true
+	dec3, err := Evaluate(snap, DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec3.Action != "fix_pr" || dec3.SelectedIssue == nil || dec3.SelectedIssue.ExistingPR != 433 {
+		t.Fatalf("expected fix_pr on PR #433, got %+v", dec3)
+	}
+}
+
+func TestIssueCommentContentionAndDomainLocks(t *testing.T) {
+	base := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	snap := Snapshot{
+		Repository: "synthetic/planfi-cli",
+		MainRuns:   []WorkflowRun{{ID: 1, Name: "Contributor checks", Status: "completed", Conclusion: "success", CreatedAt: base}},
+		PullRequests: []PullRequest{
+			{
+				Number:       430,
+				Title:        "Add compare-debt-payoff",
+				State:        "open",
+				HeadRef:      "feat/compare-debt-payoff",
+				ChangedFiles: []string{"cli/ops.go", "cli/ops_loans.go", "cli/ops_schema.go", "release-files.txt"},
+			},
+		},
+		Issues: []Issue{
+			{
+				Number: 431,
+				Title:  "Research read-only mortgage refinance comparison",
+				State:  "open",
+				Labels: []string{"stage:ready", "mix:feature"},
+				Comments: []Comment{
+					{ID: 1, Body: "PM spec: dispatch from cli/ops_loans.go and register in cli/ops_schema.go."},
+				},
+			},
+		},
+	}
+
+	dec, err := Evaluate(snap, DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec.Action != "hold" || dec.SelectedIssue != nil {
+		t.Fatalf("expected hold because PM spec comment conflicts with open PR #430, got %+v", dec)
+	}
+	if len(dec.Blocked) != 1 || dec.Blocked[0].Number != 431 {
+		t.Fatalf("expected issue #431 blocked by comment domain/contention lock, got %+v", dec.Blocked)
+	}
+}

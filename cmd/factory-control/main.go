@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/KameronKales/planfi-cli/internal/factorycontrol"
@@ -170,6 +171,11 @@ func loadSnapshot(ctx context.Context, fixturePath, repo, apiURL string) (factor
 	if token == "" {
 		token = strings.TrimSpace(os.Getenv("GH_TOKEN"))
 	}
+	if token == "" && apiURL == "" {
+		if out, err := exec.CommandContext(ctx, "gh", "auth", "token").Output(); err == nil {
+			token = strings.TrimSpace(string(out))
+		}
+	}
 	client := &factorycontrol.GitHubClient{
 		BaseURL: apiURL,
 		Token:   token,
@@ -207,7 +213,7 @@ Deterministic control plane for the PlanFi autonomous software factory.
 
 Commands:
   status   Evaluate current circuit-breaker, work-mix, WIP and telemetry state
-  plan     Select the next eligible factory action (incident_triage, resume_pr, dispatch_issue)
+  plan     Select the next eligible factory action (incident_triage, resume_pr, merge_pr, review_pr, fix_pr, dispatch_issue)
   drill    Run the offline circuit-breaker drill proving red main blocks feature dispatch
   brief    Generate a bounded failure-attempt handoff summary for a retry dispatch
 

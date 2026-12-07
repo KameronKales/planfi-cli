@@ -17,7 +17,7 @@ const (
 )
 
 var (
-	ansiRe = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]`)
+	ansiRe         = regexp.MustCompile(`\x1b\[[0-9;?]*[a-zA-Z]`)
 	secretPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`\b(?:ghp_[A-Za-z0-9_]{8,}|gho_[A-Za-z0-9_]{8,}|ghu_[A-Za-z0-9_]{8,}|ghs_[A-Za-z0-9_]{8,}|ghr_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16})\b`),
 		regexp.MustCompile(`(?i)\b(Bearer\s+)[A-Za-z0-9._\-+/=]{12,}`),
