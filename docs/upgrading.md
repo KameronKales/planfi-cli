@@ -23,4 +23,4 @@ For an older Invest or browser export with raw numeric dollars, import it into a
 
 ## Read opening cash after rc.10
 
-When upgrading from rc.10, replace a nil or JSON null check on `budget-records` opening cash with an observation presence check. In JSON, inspect `result.openingCash.status` and read the record under `value` when the status is `known`. In Go, use `record, known := records.OpeningCash.Value()`. A known record can hold $0.00. The JSON envelope remains version 1. [Current Budget record contract](operations.md#reload-a-budget-edit)
+When upgrading from rc.10, replace a nil or JSON null check on `budget-records` opening cash with an observation presence check. In JSON, inspect `result.openingCash.status` and read the record under `value` when the status is `known`. In Go, use `record, known := records.OpeningCash.Value()`. A known record can hold $0.00. The JSON envelope remains version 1. [Current Budget record contract](operations-budget.md#reload-a-budget-edit)

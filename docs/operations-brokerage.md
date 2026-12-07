@@ -1,0 +1,117 @@
+# PlanFi Operations: Brokerage Accounts, Portfolio, Loans and Currency
+
+Back to [Use PlanFi in your app](operations.md) (`planfi guide operations`).
+
+## Investment account inventory
+
+Open a household with `planning.Open` or `planning.WithStore`. Use the same request data and USD amounts with the typed CLI operations. The [account walkthrough](invest-brokerage.md#where-are-our-investment-accounts-held) includes a balance-only entry, optional holdings, a revision-checked edit, and an explicit forecast selection.
+
+| Operation | Go method on Household | Input |
+| --- | --- | --- |
+| `save-investment-account` | `SaveInvestmentAccount(ctx, q)` | `SaveInvestmentAccountRequest{Account: account, Revision: revision}`; omit revision to create. |
+| `list-investment-accounts` | `InvestmentAccounts(ctx, filter)` | `{}` or `owner`, `institution`, `kind`, `search`. |
+| `get-investment-account` | `InvestmentAccount(ctx, idOrName)` | `{"account":"finch-former"}`. |
+| `forecast-with-accounts` | `ForecastWithAccounts(ctx, q)` | `{"scenario":"baseline","accountIds":["joint-main","second"],"months":1}`. |
+
+Get the packaged [account request](../examples/investment-account.json) using `planfi invest accounts example`. In Go, `planning.KnownBalance(planning.USDFromCents(0))` records an observed zero. A zero-value `planning.Balance` records an unknown amount. In a list result, `knownBalanceTotal` sums recorded balances and `unknownBalanceCount` reports missing amounts. Each itemized account has `itemizedValue` and `unitemizedBalance`; an unknown balance yields an unknown difference.
+
+The development `forecast-with-accounts` operation accepts an optional `expectedRevisions` map from selected inventory ID to required revision. It can supply known prior-December balances for distinct modeled workplace plans and HSAs. The public Go call is `Household.ForecastWithAccounts`. The [account guide](invest-roth-workplace.md#project-workplace-accounts-and-medical-savings) includes a complete plan, mapping and expected results.
+
+`Household.RebalanceWithAccounts(ctx, request)` and `ops rebalance-with-accounts` preview trades from the same snapshot of selected inventory accounts. Read `sources`, followed by `proposal.allocation` and `proposal.trades`. An incomplete position breakdown returns `missing` and omits the proposal. [Runnable example and account fields](accounts.md#rebalance-the-accounts-on-your-statements).
+
+### Capture selected accounts and Budget cash together
+
+Call `ops forecast-with-accounts` with `scenario`, `months`, and `accountIds`. With a linked or copied Budget observation, `budgetCashSource` identifies the selector, kind, date, USD amount and revision. Its revision fingerprints the observed date, selector, kind and amount. The fingerprint changes when the observation changes. The per-account `sources` array records statement dates, amounts and saved inventory revisions. An independent cash assumption has no Budget source. A known zero retains its amount and source.
+
+A projected or reconciled cash close must share the statement closing date. An opening observation precedes that day's transactions and aligns with the previous day's closing statement. An incompatible pair returns `invalid_input` pointing to the selected account, with both dates in the message.
+
+For a portable result, pass the same request to `ops saved-forecast-receipt`. Its format-5 receipt includes `accountSources` and, when applicable, `budgetCashSource`, alongside the effective opening plan and monthly rows. Save the result object. Pass it to `ops replay-forecast` to reproduce each row offline. Receipts without a selection continue to use format 4. Go applications use `Household.ForecastWithAccountsReceipt(ctx, q)` with the same `planning.InventoryForecastRequest` as `ForecastWithAccounts`.
+
+Run `./planfi guide example dated-household` with a development build whose `ops schema saved-forecast-receipt` includes `accountIds`. The February check counts a $500 transfer once. After a revised $800 brokerage valuation, the example captures $1,300, edits both cash and brokerage and verifies all 13 original rows. [CLI walkthrough](walkthroughs/dated-household.md)
+
+Call `Household.InvestmentValuations(ctx, id)` or `ops investment-valuations` for every retained statement revision. `Household.SaveInvestmentFlow` / `ops save-investment-flow` takes a stable ID, date, positive USD amount and source and/or destination account ID. For example, record `{"id":"feb-deposit","date":"2026-02-01","toAccount":"birch","amount":{"currency":"USD","amount":"500.00"}}`. `Household.PortfolioPerformance` / `ops portfolio-performance` takes `accountIds`, `from` and `through`. Its account and household reports include USD gain, cumulative `timeWeightedReturn` and annualized ACT/365 `annualizedMoneyWeightedReturn`. Each rate has a separate reason field when unavailable (`unavailable` and `moneyWeightedUnavailable`, respectively). See the [worked example and flow conventions](invest-brokerage.md#how-much-of-my-balance-growth-came-from-investing).
+
+The named IRA example uses `planfi ops forecast < examples/withdrawal-order.json`. Inspect each month’s `rmd.orderedDraws` and `retirementSpending.unmet`; saved household forecasts and offline receipts preserve the same account order and posted cash.
+
+## Accept a combined forecast after reviewing its sources
+
+The development `forecast-with-accounts` operation returns `sourceVersion`. To capture what a customer just reviewed, pass that object unchanged as `expectedSourceVersion` on the same `forecast-with-accounts` or `saved-forecast-receipt` request. The engine checks the scenario, effective Budget cash and selected statement revisions and contents in one household read transaction. Go callers use `InventoryForecastRequest.ExpectedSourceVersion = &preview.SourceVersion`. A stale preview returns `revision_conflict` (`planning.ErrRevisionConflict` in Go). Recalculate without the precondition, display the new result, and ask the customer to accept it before trying again.
+
+A projected monthly cash close is identified by the effective observation, including its selector, date, source kind and amount. Edits that leave that observation unchanged and changes to unselected statements keep the version usable. Changing a selected card’s reconciled entries, amount or date also invalidates the reviewed sources. A newly discovered posting can make a prior card close ineligible for a fresh capture. A new revision of the selected scenario or a selected investment statement requires a fresh review, even when the amount stays the same. Reordering the selected investment accounts preserves the version. Keep the customer's horizon and other request options with the preview. The version covers these household sources. To reproduce all original inputs, market observations and monthly rows return the saved receipt to `replay-forecast`.
+
+Run `./planfi guide example accept-forecast` from the source checkout or full archive. The example opens with $1,349.50 in cash and $651 in two brokerage accounts. A $40 expense increase requires the app to refresh before accepting $1,960.50. The original $2,000.50 projection still replays. [Runnable consumer](walkthroughs/accept-forecast.md)
+
+## Translate a native-currency statement
+
+Use `ops save-investment-account` with the top-level `nativeStatement` described in the [investment guide](invest-brokerage.md#show-a-foreign-statement-in-usd). Its original amount, currency and quote are returned alongside `account.balance` by the save, account lookup and valuation history operations. `ops list-investment-accounts` accepts an optional inclusive `asOf` date. Go callers can use `NativeStatementBalance.ValueUSD(asOf)` directly, or supply the same evidence to `Household.SaveInvestmentAccount` and read as-of totals with `Household.InvestmentAccounts`. For an unquoted nonzero amount, check the boolean returned by `Balance.Value()` before using its USD value. [Runnable JSON input](../examples/native-currency-statement.json)
+
+## Household reporting currency
+
+Value cash, recorded liabilities and investments at closing rates, and compare native category budgets with spending converted on the posting date. [Household currency guide](household-currency.md)
+
+For translated security gains, inspect `planfi ops schema currency-security-report`. The [dated security report](security-report-currency.md) works through the Go library, JSON CLI and private offline HTML.
+
+## Brokerage trades, lots and tax-loss harvesting
+
+`Household.PostBrokerageTrade` and `ops post-brokerage-trade` accept a `PostBrokerageTradeRequest` with account ID, observed revision, and a dated settled fill. The resulting `InvestmentAccountDetail` includes updated cash and holdings and an `execution` with the original terms, signed cash change, allocated sale basis and realized gain. Trade IDs are scoped to an account. Retried identical trades return their original detail. Pass `reconcileTrades: true` to `SaveInvestmentAccount` to compare an observed statement with the executed positions. See the [worked brokerage trade example](invest-brokerage.md#record-an-executed-trade).
+
+For taxable statements, `forecast-with-accounts` and `saved-forecast-receipt` accept `brokerageAllocation.cashAnnualReturn`. The source records settled cash and the remainder invested at the scenario’s portfolio return. `rows[].brokerageCash` is included in net worth at its custodian. `rows[].cash` remains separate. [Worked example](invest-brokerage.md#forecast-brokerage-cash-at-its-own-return)
+
+`ops transfer-brokerage-lot` moves one specified lot between same-owner taxable brokerage accounts in a single transaction. Both snapshots carry the original basis and acquisition date. The performance report shows the paired dollar value under `kind: "in-kind"`. [Account transfer example](invest-brokerage.md#move-shares-between-your-taxable-brokerages)
+
+`ops screen-tax-loss-harvesting` and `Household.ScreenTaxLossHarvesting` inspect all active taxable brokerages in a single read transaction as of `asOf` (`YYYY-MM-DD`). Open tracked US-equity lots are priced solely from saved dated quotes whose UTC date equals `asOf` (preserving decimal unit prices and rounding once per lot half-cent up), omitting gain and break-even lots. Check `valuationStatus` before displaying `grossLoss`: any valuation diagnostic (`undated_account`, `older_statement`, `unitemized_balance`, `untracked_holding`, `missing_basis`, `missing_quote`, `stale_quote`, `future_quote`) sets `valuationStatus` to `"incomplete"` and `grossLoss` to `{"status":"unknown"}` while keeping individually evaluable rows. Each candidate flags saved same-symbol purchases across the household in `[lookbackFrom, asOf]` (`buy`, `drip`, `lot`, `reported_date`), distinguishes `taxable_deferral`, `ira_permanent_disallowance` and `review_required`, and reports `lookbackClearsOn` (`latestFlaggedDate + 31 days`) alongside `forwardWindowThrough` (`asOf + 30 days`). `purchaseCoverage` is `"saved_same_symbol_only"` — missing date lists, outside accounts, options, other substantially identical securities and future activity are never certified. [Tax-loss harvesting guide](invest-brokerage.md#screen-saved-taxable-lots-for-unrealized-losses-and-recent-purchases) · [Runnable walkthrough](walkthroughs/tax-loss-harvesting-screen.md)
+
+An eligible inherited taxable US-equity lot accepts `lot.acquisitionType: "inherited"` in `save-investment-account`. Preserve the actual `acquired` date and supply its documented `costBasis`. The statement, account-backed rebalance and posted sale recognize long-term character immediately. New sale receipts retain the declared provenance. Run `./planfi guide example inherited-stock`. [Taxable brokerage guide](invest-brokerage.md#sell-a-taxable-stock-lot-received-by-inheritance)
+
+## Brokerage dividends
+
+`post-brokerage-dividend` accepts an account ID, observed revision and a dividend with stable ID, payment date, paying equity symbol and positive USD amount. Optional `reinvestment` holds same-day shares, price and commission. The receipt records income, cash retained and new lot basis in one revision. Call `ops schema post-brokerage-dividend` for the request and result shapes. See the cash and reinvestment examples in [the Invest guide](invest-brokerage.md#cash-dividends-and-reinvestments).
+
+For `post-brokerage-trade`, `post-brokerage-dividend` reinvestments, and itemized brokerage lots, supply `shares` as a JSON number with up to six fractional digits of value. For example, `0.25`, `0.250000` and `25e-2` denote the same quarter share. Brokerage fill and reinvestment prices use USD cents. The forecast and quote interfaces that use `UnitPrice` also support subcent prices. Retain the original decimal representation when integrating with a language whose default numeric decoder rounds large numbers. See [fractional brokerage lots](invest-brokerage.md#fractional-brokerage-lots) for cash rounding, Go migration and the runnable statement example.
+
+## Same-security stock splits
+
+Submit `{"account":"juniper","revision":3,"split":{"id":"issuer-split","date":"2026-01-15","symbol":"DEMO","newShares":2,"oldShares":1}}` to `post-brokerage-split`. The result contains one account revision and a `split.lots` array of original lot IDs and exact before/after quantities. The receipt records the ratio in lowest terms. Split, trade and dividend IDs share the same account-scoped namespace. See the two [worked stock-split statements](invest-brokerage.md#stock-splits-in-a-brokerage-account).
+
+## Holding periods in saved taxable brokerages
+
+`save-investment-account` and `rebalance-with-accounts` derive a tracked ordinary purchase lot's `term` from `lot.acquired` and the dated statement. In `post-brokerage-trade`, a new sale returns the original purchase trade date as `execution.acquired` and the sale-date holding period as `execution.term` (`short` or `long`). Read both fields from `BrokerageExecution` in Go. Buys and historical sale receipts recorded by earlier clients omit the two fields. Retrying an old trade preserves its original receipt. Statement-only securities use the supplied holding term. Plain settled USD needs only its value and asset class. Run `./planfi guide example brokerage-holding-period` for the dated sale and estimated-tax responses.
+
+## Post an actual brokerage interest credit
+
+`Household.PostBrokerageInterest`, `ops post-brokerage-interest` and `invest accounts interest` accept a `PostBrokerageInterestRequest` with the account ID, observed revision and an `interest` object. Supply stable `id`, credit `date` (YYYY-MM-DD) and positive USD `amount`. The returned `InvestmentAccountDetail.interest` contains the credit and its `cashChange`. The ID namespace includes dividends, trades and splits. An exact retry returns the first receipt; conflicting terms fail before a revision is written. Read `recordedInterestIncome` alongside `recordedDividendIncome` and `netExternalFlow` in `portfolio-performance`. In Go use keyed struct literals when constructing `InvestmentAccountDetail` or `InvestmentPerformance`. Run `./planfi guide example brokerage-interest`.
+
+## Portfolio benchmark
+
+Pass an optional `benchmark` to `ops portfolio-performance` or `Household.PortfolioPerformance`. For a saved account named `brokerage`, with closing statements on both dates, send this document on stdin or as a JSON filename.
+
+```json
+{
+  "accountIds":["brokerage"], "from":"2025-12-31", "through":"2026-12-31",
+  "benchmark":{
+    "name":"Household policy index", "source":"Synthetic reinvested-income index",
+    "currency":"USD", "basis":"total_return",
+    "observations":[{"date":"2025-12-31","level":100},{"date":"2026-12-31","level":99}]
+  }
+}
+```
+
+Each calendar date must be unique and each level positive and finite. Only observations on the two named closes enter the cumulative index return. Pass an empty observation array to report missing dates. A missing endpoint appears in `benchmark.missingDates`; an independently known household return remains available. Missing household capital or statements can leave the benchmark return available with a `householdUnavailable` explanation. In either case a difference requires both returns.
+
+The response echoes source, currency, basis and the two observations used. `benchmark.return` and `household.timeWeightedReturn` are decimal fractions. For `total_return` the difference in **percentage points** is `activeReturnPoints = 100 × (household return − benchmark return)`. Select `price` for levels that exclude distributions; this returns the separately labeled `differenceToPriceIndexPoints`. Benchmark comparisons use household time-weighted return regardless of deposit timing. Annualized personal return remains a separate field. [Runnable example](walkthroughs/portfolio-benchmark.md)
+
+## Lender payments and outstanding principal
+
+Use `save-lender-loan`, `record-loan-payment` and `loan-register` to track principal and interest against an imported bank payment. Select `loanLiabilities` when forecasting a modeled debt from a dated Budget close. [Loan register and worked example](lender-loans.md)
+
+Mortgage payments can include restricted escrow. Use `record-escrow-disbursement` when the servicer pays a bill from that balance. [Dated escrow and linked net worth](lender-loans.md#when-the-servicer-collects-escrow)
+
+Use `compare-debt-payoff` to compare minimums-only baseline, avalanche, and snowball payoff schedules across saved lender loans at `asOf` and/or inline loans, with deterministic tie-breakers, per-loan payoff milestones, and explicit `insufficient_payment` / `horizon_exceeded` states. Inline-only calls work without `--db`. [Debt payoff strategy comparison](lender-loans.md#compare-payoff-strategies-across-loans)
+
+`save-reimbursement-claim` and `reimbursement-claims` record and review a payer's share of an observed purchase. A dated `reimbursementClaims` election on `forecast-with-accounts` and `saved-forecast-receipt` values any remaining claim as a noncash asset. [Budget example](budget.md#track-an-expense-someone-else-owes-you) · [Invest selection](invest-brokerage.md#include-outstanding-reimbursement-claims)
+
+## Compare a mortgage refinance
+
+Run `planfi ops sample compare-mortgage-refinance | planfi --json ops compare-mortgage-refinance` for a standalone inline comparison (without opening a household store), or replace `currentBalance` with `loanId` and pass `--db` to read a saved active lender loan's remaining principal through `asOf` in one `View` transaction. In Go, call `planning.CompareMortgageRefinance(ctx, req)` for inline requests or `(*planning.Household).CompareMortgageRefinance(ctx, req)` for either source.
+
+Supply fixed nominal annual note rates in `[0, 1]` on the `0.000001` grid, integer terms `1`–`600`, `horizonMonths` `0`–`600`, `closingCostMode` (`upfront_cash` or `rolled_in`), exact USD `closingCosts`, optional `discountPoints`, optional `currentMonthlyPI`, and explicit PMI quotes (`currentPMI`, `newPMI`). Results always include `asOf`, `closingCostMode`, `status`, and `recordedPrincipal` (`known` for a saved loan, `unknown` for an inline balance). Non-complete statuses (`no_outstanding_balance`, `unsupported` with sorted `reasons[]`, and `insufficient_input` with `missing[]` for omitted PMI quotes) exit `0` with `ok: true` and withhold comparative savings. Complete results report `keep` and `refinance` totals, nullable `cashFlowBreakEvenMonth`, `netWorthBreakEvenMonth`, and `netWorthReversalMonth` (scanning months 1 through full payoff independently of `horizonMonths`), and `atHorizon`, `atOldPayoff`, and `atFullPayoff` snapshots. See [Compare a mortgage refinance](lender-loans.md#compare-a-mortgage-refinance) for the worked horizon-reversal and PMI-recovery examples.

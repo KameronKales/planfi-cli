@@ -45,7 +45,7 @@ The sample closes January with 60,000 cents. Specify `-db` before the command ea
 
 Use `planfi budget help COMMAND` to see input fields. Updates use the current record revision returned by `list-plan`. A one-month bill override leaves the base schedule intact. Booking a card statement replaces that payment month's estimate. What-if changes are temporary. Month-end reconciliation preserves the original projection and carries actual closing cash into the following month.
 
-For a comma-delimited bank export, [map the date, payee, USD and transaction reference columns](operations.md#map-a-bank-csv-to-posted-transactions) and preview the rows before applying them. When the bank omits its transaction IDs, [review the original rows and possible overlaps](operations.md#import-an-original-csv-without-transaction-ids) before assigning a durable reference.
+For a comma-delimited bank export, [map the date, payee, USD and transaction reference columns](operations-budget.md#map-a-bank-csv-to-posted-transactions) and preview the rows before applying them. When the bank omits its transaction IDs, [review the original rows and possible overlaps](operations-budget.md#import-an-original-csv-without-transaction-ids) before assigning a durable reference.
 
 Use [bank statement reconciliation](bank-reconciliation.md) to check one deposit account against the bank and preserve its cleared transactions.
 
@@ -55,7 +55,7 @@ Read the [account guide](accounts.md) to reconcile a brokerage statement or reco
 
 For future bank imports, [create a reusable merchant category rule](merchant-rules.md).
 
-To find how much today's paycheck can cover toward a dated bill, [quote monthly funding for an envelope](operations.md#plan-monthly-funding-before-an-envelope-deadline).
+To find how much today's paycheck can cover toward a dated bill, [quote monthly funding for an envelope](operations-budget.md#plan-monthly-funding-before-an-envelope-deadline).
 
 ### Track an expense someone else owes you
 
@@ -67,7 +67,7 @@ The operation accepts imported ordinary checking transactions, including reviewe
 
 Run `./planfi guide example reimbursement-claims` for both settlements, the dated Invest selection and the original receipt replay.
 
-To compare a grocery cap with purchases and refunds while tracking cash separately, [review a monthly category spending target](operations.md#compare-monthly-spending-with-a-category-target).
+To compare a grocery cap with purchases and refunds while tracking cash separately, [review a monthly category spending target](operations-budget.md#compare-monthly-spending-with-a-category-target).
 
 ## When can I move money from checking to my brokerage?
 
@@ -88,6 +88,6 @@ Run the example with a source build that exposes `fundingSource` in `ops schema 
 ./planfi guide example brokerage-funding-window
 ```
 
-[Funding source fields and quote results](operations.md#investable-surplus-funding-source)
+[Funding source fields and quote results](operations-budget.md#investable-surplus-funding-source)
 
-When several bills compete for one paycheck, [compare dated targets in priority order](operations.md#split-available-cash-across-dated-targets). Preview both orders before assigning any money.
+When several bills compete for one paycheck, [compare dated targets in priority order](operations-budget.md#split-available-cash-across-dated-targets). Preview both orders before assigning any money.

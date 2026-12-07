@@ -148,8 +148,15 @@ docs/guides.go
 docs/install.md
 docs/integration.md
 docs/invest.md
+docs/invest-brokerage.md
+docs/invest-calculators.md
+docs/invest-retirement-tax.md
+docs/invest-roth-workplace.md
 docs/market-data.md
 docs/operations.md
+docs/operations-brokerage.md
+docs/operations-budget.md
+docs/operations-forecasts.md
 docs/upgrading.md
 docs/retirement-sampling.md
 docs/operation-typescript.md

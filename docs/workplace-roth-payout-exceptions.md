@@ -1,6 +1,6 @@
 # Record an exception to the early-distribution tax on workplace Roth cash
 
-Start with the [workplace Roth payout example](invest.md#split-a-workplace-401k-statement-into-pre-tax-and-designated-roth-money). Use the administrator's gross payment, Roth investment in the contract, participation year and plan access terms. An exception can reduce the federal 10% additional tax. Taxable earnings still enter the recipient's ordinary income. A payment after the participant's death uses the beneficiary election.
+Start with the [workplace Roth payout example](invest-roth-workplace.md#split-a-workplace-401k-statement-into-pre-tax-and-designated-roth-money). Use the administrator's gross payment, Roth investment in the contract, participation year and plan access terms. An exception can reduce the federal 10% additional tax. Taxable earnings still enter the recipient's ordinary income. A payment after the participant's death uses the beneficiary election.
 
 On a $1,000 nonqualified distribution with $200 taxable earnings and no rollover recapture, a documented $100 medical exception leaves $100 exposed to the additional tax. At a 12% ordinary rate that gives $24 regular tax, $10 additional tax and $966 projected after-tax proceeds. Add this object inside the existing event's `rothCashPayout`.
 

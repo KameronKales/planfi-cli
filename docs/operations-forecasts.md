@@ -1,0 +1,317 @@
+# PlanFi Operations: Forecasts, Receipts, Retirement and Tax
+
+Back to [Use PlanFi in your app](operations.md) (`planfi guide operations`).
+
+## Locate an invalid field
+
+For a field-specific failure, read the optional `error.pointer` as an RFC 6901 JSON Pointer into the submitted request. For example, submitting `{"date":"2026-01-01","amount":{"currency":"USD","amount":"10.007"}}` to `set-opening-cash` returns `invalid_input` with `pointer: "/amount/amount"`. An invalid second entry can point to `/entries/1/amount/amount`. Bare and wrapped forecast inputs use their respective roots. Preserve the error message for display and handle errors without a pointer at the form level. Existing schema errors may also carry the original display-oriented `path`.
+
+### Locate a typo in a forecast request
+
+Use the CLI to save a valid sample, validate it and inspect the forecast.
+
+```sh
+planfi ops example > forecast.json
+planfi --json ops validate-forecast forecast.json
+planfi --json ops forecast forecast.json
+```
+
+If an edit leaves malformed JSON, the error identifies the original file and position. For example, changing the opening stock amount from `"25000.00"` to `x25000.00` in the generated sample reports `source: "forecast.json"`, `line: 15`, and `column: 17` inside `error`. Restore `"25000.00"` and rerun the forecast. Net worth opens at $30,000.00 and closes at $36,187.26 after 12 months. Changing only `months` to `1` gives $30,506.00.
+
+The same coordinates appear for `forecast-summary` and `validate-forecast`. With `planfi --json ops forecast - < forecast.json`, the source is `stdin`. Lines and columns start at one. Each Unicode code point and each tab counts as one column. The declaration from `planfi ops typescript forecast` exposes the source, line and column as optional fields on an error response. An unfinished document points to the position where input ended. Once the JSON parses, field errors use the existing `error.pointer` contract.
+
+
+In Go use `pointer, ok := planning.InputPointer(err)`. The accessor supports wrapped errors. Use `errors.Is(err, planning.ErrInvalidInput)` to classify rejected inputs.
+
+
+
+
+Use `planfi ops NAME --help` or `planfi help ops NAME` to see what an operation does, its household access, and its schema command. Try `planfi help ops investment-target` for a runnable savings example.
+
+All typed operations accept one request filename or `-` after the operation name. Omitting it reads piped stdin. For example, `planfi --json ops forecast plan.json` runs the forecast directly from a downloaded plan. `ops schema`, `ops example`, `ops examples` and `ops catalog` retain their own command-line arguments.
+
+## Recording the version of a result
+
+The module tag identifies the official engine release. In Go, import the module root as `engine "github.com/KameronKales/planfi-cli"` and record `engine.Version()` alongside an ordinary forecast you persist. For a CLI integration, obtain the same release with `planfi version`. For standalone forecasts, keep the request you supplied along with the version and any external inputs your application supplied. For a household forecast, the returned monthly rows contain balances only. A later read of the household can see different quotes or a different scenario. When you need a reproducible dated household review, use `planfi review -save -as-of YYYY-MM-DD` and its `-replay` command. That snapshot captures the review’s effective inputs and reference data. Keep the matching release and tax rules for replay. To verify the rows of a saved-scenario forecast, capture a forecast receipt in the calculation that returns those rows. See [review and replay](review.md) and [calculation compatibility](releases.md#calculation-compatibility).
+
+## Keep a forecast receipt
+
+For a Budget cash link, copy or unlink, supply the revision returned by `create-scenario`, `get-scenario` or a previous `use-budget-cash`. A competing write returns `revision_conflict`. Inspect the latest selection before retrying. The `status` action takes only the scenario and action.
+
+Use `saved-forecast-receipt` when the app needs to reproduce the precise rows it stored. Receipt format 4 stores the effective plan under `effectivePlan` in the same format as the input to either forecast command, with linked Budget cash resolved for this projection. The receipt also contains the scenario revision, frozen UTC calculation time, engine and tax rules versions, normalized return history, held-share prices and sources, and imported rental observations. It contains private household data. Saving is the caller's choice.
+
+For a saved scenario that should refresh from January Budget cash, select the month before capturing the receipt. Use the same household for both commands. In this example the scenario is named `default` and Budget already has an opening balance.
+
+```sh
+echo '{"scenario":"default"}' | planfi --json --db household.sqlite ops get-scenario |
+  jq -e '.result | {scenario, revision, action:"link", month:"2024-01"}' |
+  planfi --json --db household.sqlite ops use-budget-cash
+```
+
+In Go, both scenario constructors return the saved `ScenarioInfo`. When creating a new scenario, pass its revision directly to the first edit or Budget selection.
+
+```go
+created, err := h.CreateScenario(ctx, "january", plan)
+if err != nil { return err }
+selection, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{
+    Scenario: created.Scenario, Revision: created.Revision, Action: planning.LinkBudgetCash, Month: "2024-01",
+})
+if err != nil { return err }
+if observation, known := selection.Observation.Value(); known {
+    fmt.Println(observation.Kind, observation.AsOf, observation.Amount)
+}
+receipt, err := h.ForecastWithReceipt(ctx, created.Scenario, 12)
+```
+
+Choose `copy` for a one-time snapshot. A `link` refreshes on each forecast and preserves the stored independent assumption. Use `unlink` to resume the stored assumption or `status` to inspect the selection. Omit `month` for those two actions. For link or copy, a month can also be `opening`, `current` or `latest` (latest reconciled month, the default). A known observation supplies the selector, kind, as-of date and USD amount. An independent scenario without Budget evidence returns `{"status":"unknown"}`. Inspecting or unlinking an independent scenario works without setting up Budget.
+
+**With `--json`, save the capture response’s `result` object.** It contains both the original rows and the inputs that replay needs. Replay reads that object on stdin and returns the verified rows in its own `result` array.
+
+This shell example uses jq and the saved `default` scenario from above. Run it in a private working directory using a fresh receipt filename.
+
+```sh
+echo '{"scenario":"default","months":12}' |
+  planfi --json --db household.sqlite ops saved-forecast-receipt |
+  jq -e 'if .ok then .result else error(.error.message) end' > forecast-receipt.json
+
+planfi --json ops replay-forecast < forecast-receipt.json |
+  jq -e --slurpfile saved forecast-receipt.json 'if .ok then .result == $saved[0].rows else error(.error.message) end'
+```
+
+A successful comparison prints `true` for all 13 rows together. To capture without jq, omit `--json` from the capture command and redirect its stdout straight to the receipt file. Both capture forms yield the same receipt structure. [CLI capture and replay](integration.md#capture-and-replay-a-receipt)
+
+Replay uses the captured inputs even after a quote, Budget balance or scenario changes. It checks the engine and rules versions and compares every monthly balance. The CLI accepts receipts up to 64 MiB. An application can also use `h.ForecastWithReceipt(ctx, id, months)`, serialize the returned `planning.ForecastReceipt`, and later call `planning.ReplayForecast(ctx, receipt)` without opening a store. The `integrityDigest` field binds the scenario label, revision, time, effective plan, market evidence and monthly rows using SHA-256. Replay checks this digest before recalculating. Whitespace and JSON object order may change.
+
+For a trusted audit trail, record the digest separately at capture time in an access-controlled audit store. On replay, compare the receipt’s `integrityDigest` against that retained value, then call replay. In Go, compare `receipt.IntegrityDigest` with the saved string. From the CLI, read it with `jq -er .integrityDigest forecast-receipt.json`. A party able to replace the receipt can also recompute its digest. Applications that require proof of authorship must authenticate their retained digest or sign receipts with their own keys. Format 2 receipts require their original engine.
+
+## Tax, Social Security, benefit and mortgage forecast ledgers
+
+A worker’s FRA recomputation is available in `ops forecast`, saved forecasts and receipts. Run `planfi --json ops forecast examples/social-security-fra-adjustment.json` to compare a partial work deduction with a full one. July’s `rmd.incomeTax.socialSecurity.reductionFactorAdjustment` records the two credits and $1,480 monthly rate. [Inputs and rounding](invest-retirement-tax.md#recompute-the-monthly-award-at-full-retirement-age)
+
+Run `planfi --json ops forecast examples/social-security-grace-year.json` for the 2026 initial grace-year decision. Read `rmd.incomeTax.socialSecurity.earningsTest.graceYear.status` and `benefitsPaid` in each completed month. The same ledger is captured by saved forecast receipts. [Worker inputs and limits](invest-retirement-tax.md#retiring-during-the-initial-social-security-grace-year)
+
+The optional `MonthBalance.RMD` (JSON `rmd`) carries exact USD fields when a household elects traditional account distributions. Read `rmd.gross` for the month’s required distribution before tax, `rmd.grossToday` for its first-projection-year purchasing power, and `rmd.accounts` for individual balances and draws in an account lifecycle forecast. [Distribution and tax ledger](invest-retirement-tax.md#fund-retirement-spending-with-required-distributions) · [Contributions and voluntary withdrawals](invest-retirement-tax.md#project-contributions-withdrawals-and-each-owners-first-rmd)
+
+A funded ordinary-income stream appears in `rows[m].RMD.IncomeTax` in Go and `result[m].rmd.incomeTax` in CLI JSON. The December row recognizes baseline federal liability. A saved receipt freezes the elected income basis, withholding, cash source and resulting tax ledger. [Funding example](invest-retirement-tax.md#pay-federal-tax-on-the-households-other-income)
+
+The optional `RMD.IncomeTax.SocialSecurity` / `rmd.incomeTax.socialSecurity` ledger splits gross benefit cash and withholding from the annual taxability estimate. A receipt freezes the claim schedule and both amounts. [Social Security tax example](invest-retirement-tax.md#include-taxable-social-security-in-the-household-forecast)
+
+Run `planfi --json ops forecast examples/roth-conversion-recapture.json` to inspect conversion-year principal and early-distribution tax in the named Roth IRA spending ledger. Saved forecast receipts replay the same per-year amounts.
+
+Run `planfi --json ops forecast examples/roth-annual-order.json` for a January withdrawal before a December conversion. The conversion year in `orderedDraws[].rothTaxation.conversionLayers` identifies the principal used. The receiving account's `credited` field identifies when money actually moved. Use `./planfi guide example roth-annual-order` to compare $100, $40 and $0 actually converted and verify the one-month forecast against the 12-month result. Named conversions require sufficient cash on the conversion date for their federal income tax.
+
+For named early Roth IRA spending, public Go and `ops forecast` accept an owner's dated `exceptions` alongside `penaltyException: "documented"`. Compare a partially eligible [education withdrawal](../examples/roth-exception-education.json) with [qualified first-home spending](../examples/roth-exception-home-seasoned.json). The public draw shows each qualified distribution, penalty-exempt amount and funded spending. [Inputs, codes and evidence](invest-roth-workplace.md#document-a-partial-early-roth-ira-distribution-exception)
+
+Run `planfi --json ops forecast examples/spousal-hsa.json` to see each spouse’s 2026 HSA limit and remaining contribution room in `benefits.hsaContributionRoom`. Dated employee deposits spend household cash and employer deposits add outside funds. The annual ceiling uses both spouses’ first-day coverage and owner-specific catch-ups. The same rows are available in saved forecasts, replay and the public Go API.
+
+Within `ops forecast`, `householdBenefits.accounts[].designatedRoth` splits one workplace 401(k) into its pre-tax and Roth portions. For `forecast-with-accounts`, the dated 401(k) inventory supplies `designatedRothBalance` as part of its published total. For a participant or beneficiary cash payout with documented basis, use a dated `rothCashPayout` election and inspect `benefits.accounts[].designatedRoth.payout` in the monthly response. [Workplace statement example](invest-roth-workplace.md#split-a-workplace-401k-statement-into-pre-tax-and-designated-roth-money) · [Designated Roth cash payouts](invest-roth-workplace.md#forecast-a-designated-roth-cash-payout) · [Inherited workplace account elections](inherited-workplace-roth.md)
+
+For `ops forecast`, [the mortgage insurance example](../examples/mortgage-insurance.json) models a lender-quoted monthly premium within the property mortgage. Inspect each month's `privateMortgageInsurance` entries for effective billing, separate principal amounts and past-due premiums. The [Invest guide](invest-calculators.md#include-private-mortgage-insurance-in-a-home-payment) lists supported loans and cancellation criteria.
+
+## Simulate retirement spending
+
+Use `planfi --json ops simulate-spending-paths examples/retirement-sampling-months.json` to sample joint stock/bond observations and see the unpaid spending for each path. The [sampling guide](retirement-sampling.md) covers monthly draws, moving blocks, data provenance and the Go entry point.
+
+## Investment target
+
+Use `planning.InvestmentTarget(ctx, planning.InvestmentTargetRequest{...})` or `planfi --json ops investment-target` to solve for a constant monthly investment. Both return `monthlyContribution` and `projectedBalance` in USD. The operation runs offline and requires no household. Inspect its contract with `planfi --json ops schema investment-target`.
+
+| Input | Meaning |
+| --- | --- |
+| `initialBalance`, `targetBalance` | Nonnegative USD amounts in the same dollar basis. |
+| `months` | Number of month-end deposits, from 1 through 1,440. |
+| `annualReturn` | Constant effective gross return from −1 to 1. Enter 0.05 for 5%. |
+| `annualFee` | Optional effective annual fraction of assets charged, from 0 to 1. Defaults to zero. |
+
+Each month the account compounds by the monthly equivalents of the gross return and fee retention, then receives the contribution. The solver finds the smallest whole-cent deposit that reaches the target when the final balance rounds to cents. An opening balance that reaches the target on its own requires $0.00 per month. The calculation assumes steady returns and excludes taxes, withdrawals and contribution limits. [Runnable three-month example](invest.md#how-much-should-i-invest-each-month)
+
+For a savings goal with a known bonus, add `"scheduledDeposits":[{"month":2,"amount":{"currency":"USD","amount":"300.00"}}]` to the investment-target example. At zero return, a $1,000 opening balance and $2,000 three-month target then require $233.34 per month. Months start at 1. Deposits occur after that month's growth, and amounts scheduled together are added. The monthly contribution in the result is additional to these one-time deposits.
+
+For a purchasing-power goal, enter the cost in today's dollars in `targetBalance`, a nominal investment return in `annualReturn`, and the expected annual price change in `annualInflation`. The result's `targetAtHorizon` is the needed nominal balance, rounded to cents. For example, a $1,000 bill in two years at 10% annual inflation requires $1,210. The regular and scheduled deposits remain nominal. If using real returns and real contributions throughout, leave inflation at zero to keep the calculation in today's dollars.
+
+## Model a losing stock year
+
+```sh
+planfi ops example one-year-stock-loss | planfi --json ops forecast
+```
+
+The shared plan accepts an effective annual stock return from −100% to +100% inclusive. Set `stocks.annualAppreciationRate` to `-0.20` in JSON or `plan.Stocks.AnnualAppreciationRate = -0.20` in Go. With no deposits, $25,000 in stocks ends twelve months at $20,000. The sample has another $5,000 in cash, so closing net worth is $25,000. The rate applies to every projected year. Both forecast commands return `invalid_input` with the field path and accepted range when a return is out of bounds.
+
+## Read outstanding debt
+
+`result[month].debtBalance` (Go `MonthBalance.DebtBalance`) is total modeled debt, including outstanding property mortgages and unpaid move tax. The detailed report’s `_num.debtBalance` excludes the mortgages already reflected in property equity. Adding the typed total to the property mortgage balances would count mortgages twice.
+
+Use `purchaseLoans` (Go `MonthBalance.PurchaseLoans`) to follow a financed purchase by its plan goal ID. A car appears when the purchase closes. It remains with a zero balance after payoff. Before closing, or if there are no financed purchases, the list is empty. Each entry contains `goalId`, `name`, and a typed USD `balance`.
+
+```go
+for _, loan := range rows[13].PurchaseLoans {
+    if loan.GoalID == "car" {
+        fmt.Println(loan.Balance.String()) // 7866.67 in retire-and-buy
+    }
+}
+```
+
+## Add a pension, debt or home to a typed forecast
+
+A pension under `guaranteedIncome` supplies a monthly benefit, starting age and annual cost-of-living adjustment. Each item in `debts` supplies a balance, rate and monthly minimum payment. Each home under `realEstate` has its own value and mortgage. The same file works for both forecast reports. [Complete pension, debt and mortgage example](../examples/advanced-plan.json)
+
+```sh
+planfi ops example mortgage-and-pension > home.json
+planfi --json ops forecast < home.json
+planfi invest forecast home.json
+```
+
+For a pension or annuity paid to one household member, set `guaranteedIncome.earnerIndex` to that member’s zero-based position in `earners`. Payments start at the recipient’s specified start age and COLAs accrue on payment anniversaries. For example, a 64-year-old with a $500.25 monthly pension starting at 65 first receives it in month 13, even if the other member is already 70. Omitting the index uses the household age.
+
+For a joint-and-survivor pension already in payment, set `guaranteedIncome.survivorEarnerIndex` to the beneficiary and `survivorPct` to the elected fraction (0 to 1). A $500 monthly pension with a 50% election pays $250 per month after the owner’s death while the beneficiary lives. COLAs continue on the original schedule. A linked single-life payment stops at the owner’s death. Model pre-commencement death benefits and annuity guarantees separately according to the contract.
+
+For existing debts and an owner-occupied mortgage, include the scheduled payments in retirement spending and use contributions after required payments during working years. In the example, $1,000 monthly spending includes $100 principal on each of two zero-interest loans. A $500.25 pension reduces the brokerage draw to $499.75. Debt drops by $200, so net worth moves from $201,800.00 to $201,500.25. The financed vehicle in the [worked cases](financial-cases.md) uses a separate purchase schedule and charges its installment to cash.
+
+For a future purchase under `realEstate`, PlanFi pays the difference between the purchase price and the new mortgage from household cash in the closing month. A $200,000 purchase with a $150,000 mortgage uses $50,000 of cash and leaves net worth unchanged at closing. An existing home enters at its opening equity. Supply any outside funds as a dated cash inflow. When a closing lacks cash, the forecast returns `invalid_input` with the property index, month, required equity and cash available. Unfunded net rental expenses and underwater sale proceeds also require household cash.
+
+Within retirement spending, PlanFi allocates funded dollars to owner-occupied mortgage installments in property order. The working share of an installment is paid from earnings before contributions. Remaining cash can cover an installment or catch up on past-due payments. Payments cover outstanding interest first. Unpaid principal continues to accrue interest at the loan rate. The amount past due appears in `mortgageArrears` and is included in `debtBalance`. For a $12,000 zero-interest mortgage with $100 due monthly, a year with no payment leaves $12,000 owed, including $1,200 past due. This model excludes lender fees, foreclosure and loan modifications.
+
+## Manage saved alternatives
+
+Use `ops list-scenarios` to discover scenario IDs and revisions. Fetch a plan, fork an alternative, edit one assumption, compare the results and archive the alternative using either Go or JSON. The offline walkthrough is available with `planfi guide scenario-workflow`. [Saved scenario workflow](scenario-workflow.md)
+
+## Retirement decisions and scenario editing
+
+`ops compare-plans` accepts `options.householdHistory: true` to add `householdHistorical` to each retirement decision and `householdHistoricalFundingPercentagePoints` to the difference for comparable horizons. Omit `options.market` for the bundled series, or supply consecutive real monthly equity returns, optional matching bond returns, and the first month of each twelve-month block in `yearlyDates`. The Go entry point is `planning.ComparePlansWithOptions(ctx, baseline, alternative, options)`. See the [worked Social Security bridge](invest.md#replay-dated-retirement-withdrawals).
+
+The `loanArrears` object in `forecast-summary` and each `compare-plans` scenario reports the first past-due month, peak past-due USD balance and closing past-due USD balance. A later cure preserves the first month and peak. See [how loan arrears relate to spending coverage](spending-funding.md#read-loan-arrears-alongside-spending-coverage).
+
+Read `retirementSpending` and `workingCareSpending` on each forecast row or request `ops forecast-summary` for totals and the first missed month in each category. Use `ops compare-plans` for a full decision report on two supplied plans. Use `ops compare-scenarios` to compare saved assumptions and current household data over the same horizon. [Monthly spending and decision contracts](spending-funding.md) · [Saved scenario lifecycle](scenario-workflow.md) · [Staggered retirement after a 20% loss](staggered-retirement.md)
+
+## Carry recurring Budget bills into retirement
+
+With a development build, run `./planfi guide example linked-budget-expenses`. The sample setup creates a temporary household with $12,000 at the January close. Three monthly $100 bills leave $11,700 in April. Changing the bill to $150 lowers the April close to $11,550. The earlier receipt still replays the $11,700 result.
+
+Set `budgetExpenseLinks` on an Invest plan when creating or editing the saved scenario. In Go, set `planning.Plan.BudgetExpenseLinks` and call `Household.Forecast` or `Household.ForecastWithAccounts`. Forecast month one is the named calendar month. A linked Budget close or selected brokerage statement must end immediately before it. A Budget opening must fall on its first day. For calendar-year retirement tax models, use January of their first modeled year.
+
+```json
+{"firstMonth":"2026-02","entries":[{"entryId":"dues","fromDate":"2026-02-01","throughDate":"2026-04-30"}]}
+```
+
+Choose existing recurring expenses by ID and inclusive posting dates. Selected amounts add to `desiredAnnualSpend` in their actual months. Enter only other spending in that manual amount. The forecast uses its usual retired spending share, portfolio draw policy and available recurring income. Working household members continue to use contributions after expenses. The annual spending indicator includes bills in the next twelve months from each row. Amounts follow the Budget schedule and any monthly overrides, including a zero-dollar override. Card-funded bills use the charge date for retirement spending. A matched bank debit replaces its scheduled occurrence. Card settlements, unmatched transactions and transfers do not add another bill. Overlapping selections for one ID are rejected.
+
+Run `ops forecast-with-accounts` with `{"scenario":"with-dues","months":3}` to see each contributing bill, source revision, dates and amounts in `budgetExpenseSchedule`. With live bills selected, account IDs are optional. Submit the returned `sourceVersion` as `expectedSourceVersion` on `saved-forecast-receipt` to detect changes before accepting the forecast. Missing or deleted sources require fixing the link. Receipts, extracted plans and forks freeze the resolved schedule. Use a saved household to calculate live links.
+
+## Estimate retirement spending from completed statements
+
+Run `ops retirement-spending-baseline` or call `Household.RetirementSpendingBaseline` with inclusive `firstMonth`, `lastMonth`, exact mapped bank destinations and spending category IDs. The operation reads your current household in a single snapshot. Review each month's signed net and the statement coverage shown for each selected destination. The result is a nominal USD estimate for your chosen categories. Separately account for cash purchases outside the register, escrow disbursements, uncategorized debits, other accounts and costs expected to change in retirement.
+
+A complete period includes all calendar days between the opening and closing statement evidence and requires its posted activity to have cleared. A signed bank correction or late posting can make an earlier month incomplete until a later reconciliation confirms it. Bank debits count attributable purchases and recorded lender interest. Refunds reduce spending. Bank-to-bank transfers, paired card settlements, lender principal, ordinary income and future scheduled bills contribute no spending. A known empty month counts; a partial or uncovered month suppresses the annual estimate. Net refunds across the selection yield `status: net-refunds` and no annual spending figure.
+
+`desiredAnnualSpend` equals observed net spending times twelve divided by the number of selected months, rounded once to the nearest cent, half up. With January groceries of $600 and February groceries of $500 less a $50 refund, the estimate is $6,300 per year. An empty reconciled March changes it to $4,200. The operation assumes prices from the observation period are representative, with no adjustment for inflation or seasonality. Review the selected window and prices before using a long or unusual history.
+
+Only a `complete` result supplies an amount to copy into the Invest plan's `desiredAnnualSpend`. Review overlapping linked bills, health care and other scheduled costs first. For an existing reconciled household, use its database path and choose the months, destinations and categories in the request.
+
+```sh
+./planfi --db household.sqlite --json ops retirement-spending-baseline < examples/retirement-spending/groceries.json
+```
+
+For a fresh sample household, follow the [complete spending walkthrough](walkthroughs/retirement-spending-baseline.md) or run `./planfi guide example retirement-spending-baseline`.
+
+## Compare retirement spending
+
+Run `ops compare-retirement-spending` or call `Household.CompareRetirementSpending` with a saved scenario, a horizon in months, a cash floor and up to 32 explicit annual amounts. Add `observedBaseline` with the calendar months, reconciled bank destinations and categories you expect to carry into retirement. Exclude expenses already modeled separately. A missing statement or a net refund can leave the annual estimate unavailable. The response identifies that condition and withholds a winner.
+
+For a saved scenario named `retired`, save the following as `choices.json` and run `planfi --db household.sqlite --json ops compare-retirement-spending choices.json` against its household database. Omit `observedBaseline` to compare only the amounts you provide.
+
+```json
+{
+  "scenario": "retired",
+  "months": 24,
+  "cashFloor": {"currency": "USD", "amount": "4000.00"},
+  "annualSpending": [
+    {"currency": "USD", "amount": "5700.00"},
+    {"currency": "USD", "amount": "6000.00"}
+  ],
+  "observedBaseline": {
+    "firstMonth": "2026-01", "lastMonth": "2026-02",
+    "destinations": ["checking"], "categories": ["groceries"]
+  }
+}
+```
+
+The comparison checks opening cash at month zero and each monthly closing balance. The highest feasible choice must fund required spending and care while keeping cash at or above your floor. Each row shows the earliest month with the lowest cash, the first breach when present, unmet spending and terminal balances. Loan arrears, unpaid federal income or move tax, and unpaid Medicare or Marketplace premiums can also disqualify an amount, even if a later payment cures the liability. For a plan with a dynamic spending strategy, the operation substitutes the fixed annual amount on each temporary projection and returns the saved settings in `overriddenSpendingStrategy`. The saved plan keeps its strategy. Choose a horizon that includes at least one month with a positive retired spending share. The result reports the number of those months in `retirementSpendingMonths`. An amount between the tested choices may also work. These are deterministic monthly results under your saved assumptions. Intramonth balances and probabilities of success require separate analysis.
+
+In the two-year example, the household starts with $16,000, earns zero and wants $4,000 available throughout. Reconciled groceries imply $6,300 per year. Spending $6,000 instead keeps exactly $4,000 when everything starts in cash. Putting $1,000 in a qualified Roth account that pays in month 24 leaves exactly the same ending cash but just $3,500 in month 23. Of the tested choices, $5,700 protects the reserve in that scenario. Run `./planfi guide example retirement-spending-choices` with a build that lists this operation. [CLI walkthrough](walkthroughs/retirement-spending-choices.md) · [Synthetic statement and assumptions](../examples/retirement-spending-baseline.json)
+
+## Assess spending paths
+
+Run `planfi --json ops assess-spending-paths examples/spending-return-paths.json` or call `planning.AssessSpendingPaths(ctx, request)`. The operation reads the request alone and needs no household or market database. Provide a USD starting balance, one nonnegative real USD withdrawal per month, and a nonempty array of named paths. Each path needs an `id` and one `equityReturns` observation per month. Supply matching `bondReturns` if any invested money is allocated to bonds. Returns are decimal real total returns, so −0.20 means a 20% loss. The first withdrawal occurs after the first month's return.
+
+The optional portfolio inputs are `cashFraction` (default zero), `equityAllocation` (share of the invested portion, default one), `annualFee` (annual asset fee on the invested portion, default zero), and `cashAnnualRealReturn` (default zero). The historical backtest’s monthly allocation, fee retention and withdrawal timing apply to each path. Provide the desired withdrawals net of outside income. The request contains no tax account elections or random sampler.
+
+Each supplied path counts once, including identical returns under distinct names. `distinctReturnSequences` counts distinct equity/bond inputs. `fundedShare` divides `fundedCount` by `pathCount` and uses 0–1. `meanUnpaidAll` uses every path and `meanUnpaidFailed` uses only `failedCount`; the latter is omitted if all paths fund spending. Monetary means use underlying losses before rounding to cents. `worstPathIds` includes failing paths tied at the largest reported unpaid amount; it is empty if none fail. A fully paid last withdrawal can leave zero. `firstUnfundedMonth` uses one-based month numbers. These shares describe the chosen stresses. Assigning a real-world probability requires additional assumptions about how returns occur.
+
+Run `./planfi guide example spending-paths` to check two sets with the same 50% funding share. Worst unpaid spending is $2.50 for the two-path set and $34.00 for the four-path set, with failed-only averages of $2.50 and $18.25. [Synthetic paths](../examples/spending-return-paths.json)
+
+## Compare married Social Security claiming dates
+
+Run `planfi ops sample compare-social-security-claiming | planfi --json ops compare-social-security-claiming` or call `planning.CompareSocialSecurityClaiming(ctx, req)`. The operation runs offline without opening a household store. Supply exactly two insured spouses in caller order A/B (`birthDate` in `YYYY-MM-DD`, constant-dollar `monthlyPia` in nonnegative whole dimes as USD, and `deathMonth` in `YYYY-MM` after birth and by age 120). Omit `claimPairs` to evaluate the 81 whole-year combinations from age 62 through 70, or pass 1–81 unique pairs in integer months `744`–`840`. Pass optional `annualRealDiscountRate` in `[0, 1]` (default `0`) to rank by present value from `valuationMonth` (the earlier of the two first legally eligible retirement months).
+
+Each complete pair returns `aClaimMonth`, `bClaimMonth`, `lifetimeBenefits`, `presentValue` and chronological constant-payment `periods[]` (inclusive `startMonth`, exclusive `endMonth`, split at each payment change and death). Each period lists `own`, `spousalExcess`, `survivorExcess` and `total` monthly payable USD for both recipients. When every requested pair is supported, the response reports `bestPair` (highest `presentValue` in cents, breaking ties by ascending A then B age) and `forecastInputs` (`status: "available"` with `originMonth`, `earners`, `socialSecurity` and `lifeEvents` including `ssSurvivorElection`, or `status: "unavailable", reason: "schedule_not_representable"` when the schedule exceeds Plan bounds such as a living-spouse step past age 75).
+
+Unsupported elections — including `pre_deemed_filing_cohort` (birth before January 2, 1954), `no_own_record` (explicit `$0.00` PIA), `death_before_both_claims`, `survivor_below_fra`, or any declared `specialCircumstances` (`restricted_application`, `divorced_or_remarried`, `disability`, `child_in_care_or_family_maximum`, `earnings_test`, `historical_wep_gpo`, `survivor_switching`) — exit `0` with `ok: true`, `status: "unsupported"` and named `reasons[]`, withholding `bestPair` and `forecastInputs` while preserving valid sibling rows. Malformed requests (missing or null PIA, non-dime precision, duplicate pairs, fractional ages, unknown keys) exit `1` with `invalid_input` and an input pointer.
+
+On the bundled sample (both born January 2, 1964, PIAs $3,000 and $1,000, deaths January 2044 and January 2055), claiming 70/62 pays $1,148,640.00 lifetime ($700/mo, then $4,920/mo joint, then $3,720/mo survivor). Omitting `claimPairs` selects 70/66 at $1,154,052.00 ($3,719/mo survivor after per-component dollar rounding). Merge `forecastInputs` into the synthetic base plan and replay every month directly through `ops validate-forecast` and `ops forecast`:
+
+```sh
+planfi ops sample compare-social-security-claiming | planfi --json ops compare-social-security-claiming > comparison.json
+jq --slurpfile c comparison.json '{plan: (. + ($c[0].result.forecastInputs | {earners, socialSecurity, lifeEvents})), months: 349}' examples/social-security-claiming/base-plan.json > replay.json
+planfi --json ops validate-forecast replay.json
+planfi --json ops forecast replay.json | jq '[.result[0,1,96,97,216,217,348,349].retirementSpending.funded.amount]'
+```
+
+[Base plan](../examples/social-security-claiming/base-plan.json) · [Statutory rules and legacy routine scope](invest-retirement-tax.md#compare-married-social-security-claiming-dates)
+
+## Compare annual RMDs with and without charitable distributions
+
+Run `planfi ops sample compare-rmd-schedule | planfi --json ops compare-rmd-schedule` or call `planning.CompareRMDSchedule(ctx, req)`. The operation runs offline without opening a household store. Supply one living original owner (`ownerBirthDate` in `YYYY-MM-DD`, `firstCalendarYear >= 2026`, whole-year horizon `years` from `1` through `50` with attained owner ages `0`–`120` throughout) and one or more named, fully pretax accounts (`id`, `type` of `traditional_ira` or `workplace_pretax`, required nonnegative `priorDecemberBalance` in `USD`, optional `annualReturnBps` integer from `-10000` through `10000` defaulting to `0`, and optional `soleSpouseBirthDate` in `YYYY-MM-DD` with spouse attained ages `0`–`120` throughout).
+
+Supply optional `qcdElections[]` (or omit / pass `[]` for no charitable gifts). Each election names a `traditional_ira` `accountId`, a Gregorian `date` within the projection horizon on or after the owner's age 70½ date (using month-end clamping), a positive `USD` `amount`, and `qualification: "direct_eligible_charity_no_offset"`. The bundled QCD edition covers tax year `2026` with a `$111,000.00` aggregate per-owner cap across all IRAs. A valid in-horizon gift in a later calendar year returns `status: "unsupported"` with `code: "qcd_year_unsupported"` at its date pointer, while later years with no charitable election remain projectable under the bundled lifetime tables.
+
+Each complete response returns `status: "complete"`, `rows[]` ordered by ascending `calendarYear` then request account order, `totals` (`baseline` and `withQcd`), and `unsupportedElections: []`. Each row includes `calendarYear`, `ownerAge`, `accountId`, `table` (`"II"` or `"III"`) and `divisor` when at or above the owner's RMD start age (both omitted before RMD age), and both `baseline` and `withQcd` records (`priorDecemberBalance`, `grossRmd`, `paidToCharity`, `appliedQcd`, `excessQcd`, `taxableRmd`, `endingBalance`). Each account funds its own RMD in the distribution year: dated gifts process in date order (input order for ties), `appliedQcd = min(paidToCharity, grossRmd)`, `excessQcd = paidToCharity - appliedQcd`, `taxableRmd = grossRmd - appliedQcd`, and annual growth applies once to the residual balance `priorDecemberBalance - paidToCharity - taxableRmd` rounded to nearest cent, half away from zero. Each path's `totals` sum the five distribution fields across all rows and sum only the final year's `endingBalance` across accounts.
+
+Declared `specialCircumstances[]` (`inherited_account`, `still_working_deferral`, `first_year_april_deferral`, `mixed_ira_basis`, `post_70_5_deduction_offset`, `split_interest_qcd`, `ongoing_sep_simple`, `cross_account_rmd_funding`, `beneficiary_change`) or an uncovered post-2026 gift year exit `0` with `ok: true`, `status: "unsupported"`, `rows: []`, omitted `totals`, and `unsupportedElections[]` in request order (circumstances first, gifts second). Structural errors, unknown circumstance codes, pre-70½ or workplace-account gifts, 2026 cap breaches, insufficient source funds, or signed 64-bit cent overflow exit `1` with `invalid_input` and a request-relative `error.pointer`.
+
+```sh
+planfi ops sample compare-rmd-schedule | planfi --json ops compare-rmd-schedule
+planfi --json ops schema -example compare-rmd-schedule
+planfi ops typescript compare-rmd-schedule
+```
+
+On the bundled sample (owner born `1953-01-02`, `$265,000.00` traditional IRA, `0` bps return, `$4,000.00` QCD on `2026-01-01`), 2026 uses Table `III` divisor `26.5` (`$10,000.00` gross RMD, `$4,000.00` applied QCD, `$6,000.00` taxable RMD, `$255,000.00` closing balance) and 2027 uses divisor `25.5` (`$10,000.00` gross RMD, `$245,000.00` closing balance), totaling `$20,000.00` baseline taxable RMD versus `$16,000.00` with the QCD. [Statutory rules and timing assumptions](invest-retirement-tax.md#compare-annual-rmds-with-and-without-charitable-distributions)
+
+## Compare Roth conversion headroom and cliff-capped candidates
+
+Run `planfi ops sample compare-roth-conversions | planfi --json ops compare-roth-conversions` or call `planning.CompareRothConversions(ctx, req)` for an inline `plan` without opening a household store, or pass `"scenario": "baseline"` with `--db FILE` / `h.CompareRothConversions(ctx, req)` to evaluate a saved household scenario (including linked Budget cash). Supply either a conversion-free 2026 `plan` or a saved `scenario` ID (not both), same-owner traditional `sourceId` and Roth `destinationId`, conversion `month` (`1`–`12`), optional `amounts` (0–16 nonnegative USD values), and optional `requiredTaxTreatments` (`state_tax`, `preferential_gains`, `niit`, `itemized_deductions`, `irmaa_appeal`).
+
+The operation evaluates 12 months, or 36 months when `householdRmd.medicareSurcharges` is configured so December of the 2028 two-year lookback premium year is included. `thresholds[]` reports `ordinary_bracket`, `marketplace_400_fpl`, and `medicare_irmaa` in fixed order with exact cent-accurate headroom (`at_threshold`, `source_limited`, `cash_limited`, `rmd_blocked`, `already_above`, `no_next_threshold`, or `not_applicable`). `candidates[]` deduplicates and sorts `$0.00`, each defined threshold maximum, the combined minimum (`all_caps`), and caller amounts, replaying every executable row through the standard forecast engine.
+
+Missing required financial elections — opening nondeductible IRA basis per owner (including `$0.00`), decision-year `incomeTaxFunding` or `seniorDeductions`, `socialSecurityTax` when Social Security is modeled, or Medicare lookback `historicalIncome` / `futureTable` — return `ok: true` with `status: "insufficient_input"`, structured `issues[]`, and empty `thresholds` and `candidates`. Nonempty `requiredTaxTreatments`, modeled exclusions, unsupported schedules (such as `withdrawalOrder`, overlapping voluntary IRA withdrawals or QCDs, or nonzero basis with growth or contributions), or tax years outside 2026 return `ok: true` with `status: "unsupported"`. Every result lists `exclusions[]`. Existing 2026 conversion events, cross-owner IDs, invalid months, negative or excessive amounts, and malformed plans exit `1` with `invalid_input` and an RFC 6901 pointer.
+
+```sh
+planfi --json ops schema -compact compare-roth-conversions
+planfi ops sample compare-roth-conversions | planfi --json ops compare-roth-conversions
+```
+
+On the bundled sample (single age 65, `$55,000` ordinary income, `$24,150` total deduction, `$30,850` baseline taxable income), exact 12% bracket headroom is `$19,550.00` (annual federal tax rises from `$3,454.00` to `$5,800.00`; month-12 cash `$4,200.00`). One more cent (`$19,550.01`) crosses into the 22% bracket while reported tax rounds to `$5,800.00`; `$19,551.00` raises tax to `$5,800.22`. [Roth conversion headroom rules and boundaries](invest-roth-workplace.md#compare-roth-conversion-headroom-for-tax-year-2026)
+
+## Compare 529 college funding, SECURE 2.0 Roth rollover, and liquidation
+
+Run `planfi --json ops compare-529-funding examples/compare-529-funding.json` (or pipe `planfi ops sample compare-529-funding`) or call `planning.Compare529Funding(ctx, req)`. The operation runs offline without opening a household database (`householdAccess: "none"`). Supply an ISO `asOf` date, nonnegative `openingBalance`, ordered `years` (`0`–`50`, each with nominal `contribution` and `qualifiedExpenseAtAsOfPrices`), optional `openingBasis`, `annualReturnBps` and `tuitionInflationBps` (`-10000` to `10000`, required when `years` is nonempty), optional `ordinaryFederalRateBps` (`0`–`10000`), optional `rollover` evidence (including provider-confirmed remaining `seasonedBalance` rather than inferred seasoning), and optional `requiredTreatments` (`state_tax_recapture`, `state_penalty`, `niit`, `additional_tax_exception`, `beneficiary_change`).
+
+Each completed year ends on the anniversary of `asOf` (February 29 normalizes to March 1 in non-leap years), posting growth, nominal contribution, and inflated expense `(1 + tuitionInflationBps/10000)^n` rounded once half away from zero. Partial draws reduce basis pro rata using positive pre-draw earnings; full draws close the ledger and clear remaining basis. Both disposition branches start from the same `leftoverBalance`: `rollover` reports direct trustee-to-trustee 2026 transfer capacity under the 15-year gate, `$35,000` lifetime cap, `$7,500`/`$8,600` IRA limit, earned-income floor, and `seasonedBalance`, while `liquidation` reports full non-qualified ordinary federal tax, 10% additional federal tax, and `netCash`.
+
+Missing evidence returns `ok: true` with `status: "insufficient_input"`, RFC 6901 `issues[]`, unknown dependent `Balance` fields, and retained independently determined values (including proved binding zeros such as explicit `$0.00` compensation). Decision years outside `2026` preserve the economic funding ledger while declining federal disposition estimates (`unsupported_year`). Requesting `state_tax_recapture` or `state_penalty` marks both branches `unsupported`, retains federal transfer capacity, and withholds `liquidation.netCash`. Negative money inputs, invalid dates, opening after `asOf`, `seasonedBalance` above `leftoverBalance`, contradictory rollover history, unknown fields/treatments, or arithmetic overflow exit `1` with `invalid_input` and an RFC 6901 pointer.
+
+```sh
+planfi --json ops schema -compact compare-529-funding
+planfi --json ops compare-529-funding examples/compare-529-funding.json
+```
+
+On [compare-529-funding.json](../examples/compare-529-funding.json) (`$10,000.00` opening, `$8,000.00` basis, 10% return, 5% tuition inflation, `$1,000.00` contribution, `$4,000.00` opening-price expense), July 1, 2026 funds the `$4,200.00` expense from `$12,000.00` available, leaving `$7,800.00` (`$5,850.00` basis, `$1,950.00` earnings). Full liquidation at 22% yields `$429.00` ordinary tax, `$195.00` additional tax, and `$7,176.00` net cash; the 15-year rollover transfers `$6,000.00` seasoned funds and retains `$1,800.00` in the 529. [529 rollover and funding walkthrough](walkthroughs/529-rollover-window.md) · [Statutory rules and exclusions](invest-roth-workplace.md#can-i-move-unused-529-funds-to-the-beneficiarys-roth-ira-today)

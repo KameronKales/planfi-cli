@@ -71,11 +71,11 @@ Follow a single cash balance through a Budget forecast, an Invest scenario and a
 | Looking for | Read |
 | --- | --- |
 | A download, upgrade or PATH help | [Installation](install.md) |
-| Forecasts, scenarios or historical withdrawals | [Invest](invest.md) · [Choose a calculation](scenario-guide.md) |
+| Forecasts, scenarios or historical withdrawals | [Invest](invest.md) · [Retirement, Social Security, healthcare and tax](invest-retirement-tax.md) · [Roth, workplace 401(k) and HSA](invest-roth-workplace.md) · [Specialist calculators](invest-calculators.md) · [Choose a calculation](scenario-guide.md) |
 | Bill timing, cards or monthly reconciliation | [Budget](budget.md) · [Daily cash calendar](cash-calendar.md) |
-| Brokerage balances or transfers between accounts | [Accounts and transfers](accounts.md) |
+| Brokerage balances, lots, tax-loss harvesting or transfers | [Accounts and transfers](accounts.md) · [Brokerage lots and performance](invest-brokerage.md) |
 | A check-in you can reproduce | [Monthly reviews](review.md) |
-| In-process Go calls, contract fields and compatibility | [Planning operations](operations.md) · [Upgrade an older integration](upgrading.md) |
+| In-process Go calls, contract fields and compatibility | [Planning operations](operations.md) · [Forecast and tax operations](operations-forecasts.md) · [Budget and envelope operations](operations-budget.md) · [Brokerage and loan operations](operations-brokerage.md) · [Upgrade an older integration](upgrading.md) |
 | A subprocess example and the JSON contract | [App integration](integration.md) |
 | Data provenance, providers or updates | [Data sources](data-sources.md) · [Market data](market-data.md) |
 | Moving a household or verifying a build | [Storage and backups](storage.md) · [Releases](releases.md) |
