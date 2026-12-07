@@ -1,0 +1,240 @@
+{
+  "id": "compare-debt-payoff-strategies",
+  "kind": "household_policy",
+  "edition": "development",
+  "scope": "Multi-loan debt payoff comparison (baseline minimums-only vs. avalanche vs. snowball) across saved lender loans and inline loans using exact monthly half-up cent rounding, deterministic tie-breakers, and infeasibility proofs.",
+  "authority": "PlanFi issue #428 locked specification and independent decimal monthly amortization ledger",
+  "assumptions": "Month 0 is the inclusive close of asOf; month 1 is the next calendar month; monthly interest accrues on opening principal at rateMillionths/12,000,000 rounded half-up to whole cents; baseline releases retired minimums while avalanche and snowball roll the fixed opening budget forward; 1,200-month maximum horizon.",
+  "units": "USD cents serialized as two-decimal USD objects; nominal annual APR fraction in [0,1] at 0.000001 increments; calendar months in YYYY-MM.",
+  "derivation": "Independent Python decimal monthly amortization ledger: AC1 ($5,000 @ 24% $150 min + $2,000 @ 6% $100 min + $200 extra) retires in 56mo ($3,434.68) baseline, 18mo ($1,056.26, saving $2,378.42 / 38mo) avalanche, and 19mo ($1,307.37, saving $2,127.31 / 37mo) snowball; rescued negative amortization ($100 @ 12% $1 min + $1 extra) leaves baseline infeasible and retires pooled strategies in 70mo ($39.36) with null savings; aggregate-deficit counterexample ($1 @ 60% $1.03 min + $100 @ 12% $0.01 min, $0 extra) retires first loan in mo 2 and portfolio in mo 359 ($272.10); 0% $1 min retires $1,200.00 in mo 1,200 and leaves $0.01 at horizon_exceeded on $1,200.01.",
+  "command": [
+    "ops",
+    "compare-debt-payoff"
+  ],
+  "setup": [
+    {
+      "operation": "save-lender-loan",
+      "input": {
+        "id": "card-high",
+        "date": "2026-01-01",
+        "principal": {
+          "currency": "USD",
+          "amount": "5000.00"
+        }
+      }
+    }
+  ],
+  "input": {
+    "asOf": "2026-01-31",
+    "extraMonthlyPayment": {
+      "currency": "USD",
+      "amount": "200.00"
+    },
+    "savedLoans": [
+      {
+        "loanId": "card-high",
+        "apr": 0.24,
+        "minPayment": {
+          "currency": "USD",
+          "amount": "150.00"
+        }
+      }
+    ],
+    "inlineLoans": [
+      {
+        "id": "auto-small",
+        "balance": {
+          "currency": "USD",
+          "amount": "2000.00"
+        },
+        "apr": 0.06,
+        "minPayment": {
+          "currency": "USD",
+          "amount": "100.00"
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "ac1-saved-and-inline",
+      "changes": {},
+      "expected": {
+        "/asOf": "2026-01-31",
+        "/baseline/status": "paid_off",
+        "/baseline/monthsToDebtFree": 56,
+        "/baseline/debtFreeMonth": "2030-09",
+        "/baseline/totalInterestPaid/amount": "3434.68",
+        "/baseline/interestSavedVsBaseline/amount": "0.00",
+        "/baseline/monthsSavedVsBaseline": 0,
+        "/baseline/milestones/0/loanId": "auto-small",
+        "/baseline/milestones/0/month": 22,
+        "/baseline/milestones/0/interestPaid/amount": "112.51",
+        "/baseline/milestones/1/loanId": "card-high",
+        "/baseline/milestones/1/month": 56,
+        "/baseline/milestones/1/interestPaid/amount": "3322.17",
+        "/avalanche/status": "paid_off",
+        "/avalanche/monthsToDebtFree": 18,
+        "/avalanche/debtFreeMonth": "2027-07",
+        "/avalanche/totalInterestPaid/amount": "1056.26",
+        "/avalanche/interestSavedVsBaseline/amount": "2378.42",
+        "/avalanche/monthsSavedVsBaseline": 38,
+        "/avalanche/milestones/0/loanId": "card-high",
+        "/avalanche/milestones/0/month": 17,
+        "/avalanche/milestones/0/interestPaid/amount": "946.99",
+        "/avalanche/milestones/1/loanId": "auto-small",
+        "/avalanche/milestones/1/month": 18,
+        "/avalanche/milestones/1/interestPaid/amount": "109.27",
+        "/snowball/status": "paid_off",
+        "/snowball/monthsToDebtFree": 19,
+        "/snowball/debtFreeMonth": "2027-08",
+        "/snowball/totalInterestPaid/amount": "1307.37",
+        "/snowball/interestSavedVsBaseline/amount": "2127.31",
+        "/snowball/monthsSavedVsBaseline": 37,
+        "/snowball/milestones/0/loanId": "auto-small",
+        "/snowball/milestones/0/month": 7,
+        "/snowball/milestones/0/interestPaid/amount": "39.30",
+        "/snowball/milestones/1/loanId": "card-high",
+        "/snowball/milestones/1/month": 19,
+        "/snowball/milestones/1/interestPaid/amount": "1268.07"
+      }
+    },
+    {
+      "id": "rescued-negative-amortization",
+      "omit": [
+        "/savedLoans"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "1.00"
+        },
+        "/inlineLoans": [
+          {
+            "id": "solo",
+            "balance": {
+              "currency": "USD",
+              "amount": "100.00"
+            },
+            "apr": 0.12,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "1.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/baseline/status": "insufficient_payment",
+        "/baseline/monthsSimulated": 0,
+        "/baseline/totalInterestPaid": null,
+        "/baseline/remainingLoanIds": [
+          "solo"
+        ],
+        "/avalanche/status": "paid_off",
+        "/avalanche/monthsToDebtFree": 70,
+        "/avalanche/totalInterestPaid/amount": "39.36",
+        "/avalanche/interestSavedVsBaseline": null,
+        "/avalanche/monthsSavedVsBaseline": null,
+        "/snowball/status": "paid_off",
+        "/snowball/monthsToDebtFree": 70,
+        "/snowball/totalInterestPaid/amount": "39.36",
+        "/snowball/interestSavedVsBaseline": null,
+        "/snowball/monthsSavedVsBaseline": null
+      }
+    },
+    {
+      "id": "aggregate-deficit-counterexample",
+      "omit": [
+        "/savedLoans"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "/inlineLoans": [
+          {
+            "id": "small",
+            "balance": {
+              "currency": "USD",
+              "amount": "1.00"
+            },
+            "apr": 0.6,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "1.03"
+            }
+          },
+          {
+            "id": "large",
+            "balance": {
+              "currency": "USD",
+              "amount": "100.00"
+            },
+            "apr": 0.12,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "0.01"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/baseline/status": "insufficient_payment",
+        "/baseline/monthsSimulated": 0,
+        "/avalanche/status": "paid_off",
+        "/avalanche/monthsToDebtFree": 359,
+        "/avalanche/totalInterestPaid/amount": "272.10",
+        "/avalanche/milestones/0/loanId": "small",
+        "/avalanche/milestones/0/month": 2,
+        "/avalanche/interestSavedVsBaseline": null,
+        "/snowball/status": "paid_off",
+        "/snowball/monthsToDebtFree": 359,
+        "/snowball/totalInterestPaid/amount": "272.10",
+        "/snowball/milestones/0/loanId": "small",
+        "/snowball/milestones/0/month": 2,
+        "/snowball/interestSavedVsBaseline": null
+      }
+    },
+    {
+      "id": "horizon-exceeded-boundary",
+      "omit": [
+        "/savedLoans"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "/inlineLoans": [
+          {
+            "id": "over",
+            "balance": {
+              "currency": "USD",
+              "amount": "1200.01"
+            },
+            "apr": 0,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "1.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/baseline/status": "horizon_exceeded",
+        "/baseline/monthsSimulated": 1200,
+        "/baseline/monthsToDebtFree": null,
+        "/baseline/totalInterestPaid": null,
+        "/baseline/remainingLoanIds": [
+          "over"
+        ],
+        "/avalanche/status": "horizon_exceeded",
+        "/avalanche/monthsSimulated": 1200,
+        "/snowball/status": "horizon_exceeded",
+        "/snowball/monthsSimulated": 1200
+      }
+    }
+  ]
+}

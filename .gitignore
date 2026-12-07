@@ -56,6 +56,8 @@ __pycache__/
 !/examples/financial-cases/flat.json
 !/examples/financial-cases/history.json
 !/examples/financial-cases/planning-conformance.json
+!/examples/financial-cases/groups/
+!/examples/financial-cases/groups/*.json
 !/examples/financial-cases/retire-and-buy.json
 !/examples/staggered-retirement.json
 !/examples/household-rmd.json

@@ -1,0 +1,247 @@
+{
+  "id": "mortgage-refinance-comparison",
+  "kind": "model_assumption",
+  "edition": "PlanFi nominal pre-tax fixed-rate integer-cent mortgage refinance model (v1)",
+  "scope": "Conventional fixed-rate USD mortgage keep-vs-refinance comparison across cash-flow break-even, payoff-equivalent net-worth break-even, term-reset reversal, PMI quotes, and cent/maturity boundaries",
+  "authority": "CFPB note rate vs. APR distinction (https://www.consumerfinance.gov/ask-cfpb/what-is-the-difference-between-a-mortgage-interest-rate-and-an-apr-en-135/) and exact rational level-payment amortization",
+  "assumptions": "Nominal pre-tax USD; constant home value and unrelated cash flows; month 0 is immediately after closing before installment 1; closing costs plus discount points are paid upfront (upfront_cash) or added to opening principal (rolled_in); escrow is pass-through and excluded.",
+  "units": "USD strings in exact whole cents; annual note rates as fractions in [0,1] on the 0.000001 grid; integer months.",
+  "derivation": "Independently derived via exact rational annuity math P*r/(1-(1+r)^(-N)) rounded half-up once to whole cents and an integer-cent monthly ledger with half-up interest round_half_up(balanceCents*rateMillionths/12000000).",
+  "command": [
+    "ops",
+    "compare-mortgage-refinance"
+  ],
+  "input": {
+    "asOf": "2026-01-31",
+    "currentBalance": {
+      "currency": "USD",
+      "amount": "300000.00"
+    },
+    "currentAnnualRate": 0.07,
+    "currentRemainingMonths": 264,
+    "newAnnualRate": 0.0575,
+    "newTermMonths": 360,
+    "closingCostMode": "upfront_cash",
+    "closingCosts": {
+      "currency": "USD",
+      "amount": "5000.00"
+    },
+    "discountPoints": {
+      "currency": "USD",
+      "amount": "1000.00"
+    },
+    "currentPMI": {
+      "monthly": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "months": 0
+    },
+    "newPMI": {
+      "monthly": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "months": 0
+    },
+    "horizonMonths": 60,
+    "specialCircumstances": []
+  },
+  "cases": [
+    {
+      "id": "upfront-horizon-20-before-crossing",
+      "changes": {
+        "/horizonMonths": 20
+      },
+      "expected": {
+        "/status": "complete",
+        "/recordedPrincipal/status": "unknown",
+        "/cashFlowBreakEvenMonth": 13,
+        "/netWorthBreakEvenMonth": 21,
+        "/netWorthReversalMonth": 239,
+        "/atHorizon/month": 20,
+        "/atHorizon/netWorthSavings/amount": "-7.86"
+      }
+    },
+    {
+      "id": "upfront-horizon-21-at-crossing",
+      "changes": {
+        "/horizonMonths": 21
+      },
+      "expected": {
+        "/status": "complete",
+        "/cashFlowBreakEvenMonth": 13,
+        "/netWorthBreakEvenMonth": 21,
+        "/netWorthReversalMonth": 239,
+        "/atHorizon/month": 21,
+        "/atHorizon/netWorthSavings/amount": "276.81"
+      }
+    },
+    {
+      "id": "upfront-horizon-60-and-reversal",
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/keep/monthlyPI/amount": "2230.27",
+        "/keep/totalInterest/amount": "288792.81",
+        "/keep/totalCashOutlay/amount": "588792.81",
+        "/refinance/monthlyPI/amount": "1750.72",
+        "/cashFlowBreakEvenMonth": 13,
+        "/netWorthBreakEvenMonth": 21,
+        "/netWorthReversalMonth": 239,
+        "/atHorizon/keepCashOutlay/amount": "133816.20",
+        "/atHorizon/refinanceCashOutlay/amount": "111043.20",
+        "/atHorizon/keepRemainingPrincipal/amount": "265616.07",
+        "/atHorizon/refinanceRemainingPrincipal/amount": "278286.49",
+        "/atHorizon/cashFlowSavings/amount": "22773.00",
+        "/atHorizon/netWorthSavings/amount": "10102.58",
+        "/atOldPayoff/month": 264,
+        "/atOldPayoff/netWorthSavings/amount": "-13859.98",
+        "/atFullPayoff/month": 360,
+        "/atFullPayoff/netWorthSavings/amount": "-47465.15"
+      }
+    },
+    {
+      "id": "rolled-in-horizon-0-and-reversal",
+      "changes": {
+        "/closingCostMode": "rolled_in",
+        "/horizonMonths": 0
+      },
+      "expected": {
+        "/status": "complete",
+        "/refinance/openingPrincipal/amount": "306000.00",
+        "/refinance/upfrontCashCost/amount": "0.00",
+        "/refinance/monthlyPI/amount": "1785.73",
+        "/cashFlowBreakEvenMonth": 1,
+        "/netWorthBreakEvenMonth": 23,
+        "/netWorthReversalMonth": 227,
+        "/atHorizon/month": 0,
+        "/atHorizon/cashFlowSavings/amount": "0.00",
+        "/atHorizon/netWorthSavings/amount": "-6000.00",
+        "/atOldPayoff/netWorthSavings/amount": "-19794.27",
+        "/atFullPayoff/netWorthSavings/amount": "-54073.07"
+      }
+    },
+    {
+      "id": "shorter-term-15y-no-reversal",
+      "changes": {
+        "/newAnnualRate": 0.0525,
+        "/newTermMonths": 180
+      },
+      "expected": {
+        "/status": "complete",
+        "/refinance/monthlyPI/amount": "2411.63",
+        "/cashFlowBreakEvenMonth": 198,
+        "/netWorthBreakEvenMonth": 14,
+        "/netWorthReversalMonth": null,
+        "/atHorizon/netWorthSavings/amount": "23960.77",
+        "/atOldPayoff/month": 264,
+        "/atOldPayoff/netWorthSavings/amount": "148698.53",
+        "/atFullPayoff/month": 264,
+        "/atFullPayoff/netWorthSavings/amount": "148698.53"
+      }
+    },
+    {
+      "id": "drop-current-pmi-36-months",
+      "changes": {
+        "/currentPMI": {
+          "monthly": {
+            "currency": "USD",
+            "amount": "180.00"
+          },
+          "months": 36
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/keep/totalPMI/amount": "6480.00",
+        "/keep/totalCashOutlay/amount": "595272.81",
+        "/cashFlowBreakEvenMonth": 10,
+        "/netWorthBreakEvenMonth": 13,
+        "/netWorthReversalMonth": 252,
+        "/atHorizon/netWorthSavings/amount": "16582.58",
+        "/atOldPayoff/netWorthSavings/amount": "-7379.98",
+        "/atFullPayoff/netWorthSavings/amount": "-40985.15"
+      }
+    },
+    {
+      "id": "cent-boundary-zero-fee-tie",
+      "changes": {
+        "/currentBalance/amount": "10.07",
+        "/currentAnnualRate": 0,
+        "/currentRemainingMonths": 2,
+        "/newAnnualRate": 0,
+        "/newTermMonths": 2,
+        "/closingCosts/amount": "0.00",
+        "/discountPoints/amount": "0.00",
+        "/horizonMonths": 2
+      },
+      "expected": {
+        "/status": "complete",
+        "/keep/monthlyPI/amount": "5.04",
+        "/cashFlowBreakEvenMonth": 1,
+        "/netWorthBreakEvenMonth": 1,
+        "/netWorthReversalMonth": null,
+        "/atFullPayoff/netWorthSavings/amount": "0.00"
+      }
+    },
+    {
+      "id": "cent-boundary-one-cent-fee-never-breaks-even",
+      "changes": {
+        "/currentBalance/amount": "10.07",
+        "/currentAnnualRate": 0,
+        "/currentRemainingMonths": 2,
+        "/newAnnualRate": 0,
+        "/newTermMonths": 2,
+        "/closingCosts/amount": "0.01",
+        "/discountPoints/amount": "0.00",
+        "/horizonMonths": 2
+      },
+      "expected": {
+        "/status": "complete",
+        "/cashFlowBreakEvenMonth": null,
+        "/netWorthBreakEvenMonth": null,
+        "/netWorthReversalMonth": null,
+        "/atFullPayoff/netWorthSavings/amount": "-0.01"
+      }
+    },
+    {
+      "id": "cash-out-declared-unsupported",
+      "changes": {
+        "/specialCircumstances": [
+          "cash_out"
+        ]
+      },
+      "expected": {
+        "/status": "unsupported",
+        "/reasons": [
+          "cash_out"
+        ]
+      }
+    },
+    {
+      "id": "missing-new-pmi-quote",
+      "missing_input": "Omitted newPMI leaves refinancing mortgage insurance unquoted; comparative savings are withheld until a quote or explicit zero is supplied.",
+      "omit": [
+        "/newPMI"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "insufficient_input",
+        "/missing": [
+          "/newPMI"
+        ]
+      }
+    },
+    {
+      "id": "after-tax-and-opportunity-cost-gap",
+      "unsupported": "After-tax mortgage interest or discount-point deductibility and investment opportunity cost on closing cash or monthly cash-flow savings are outside pre-tax compare-mortgage-refinance.",
+      "expected_behavior": "Callers declare specialCircumstances (tax_deduction, opportunity_cost) to receive status unsupported with explicit reason codes, or model full tax and portfolio interactions via ops compare-scenarios."
+    },
+    {
+      "id": "fha-va-streamline-and-arm-gap",
+      "unsupported": "FHA/VA streamline funding fees (UFMIP/VA funding fee refund schedules), adjustable-rate resets, interest-only periods, balloon maturities, and prepayment penalties are outside conventional fixed-rate compare-mortgage-refinance.",
+      "expected_behavior": "Callers declare the matching specialCircumstances token (fha_or_va, adjustable_rate, interest_only, balloon, prepayment_penalty) and receive status unsupported rather than an approximation."
+    }
+  ]
+}
