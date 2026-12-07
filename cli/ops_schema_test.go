@@ -260,6 +260,36 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-rmd-schedule"].result.Validate(rmdComplete); err == nil {
 		t.Fatal("schema accepted complete RMD schedule result without totals")
 	}
+	eduComplete := run("compare-529-funding", examples["compare-529-funding"]).(object)
+	var eduReqMissing, eduReqUnsupported, eduReqNoRate object
+	if err := json.Unmarshal(examples["compare-529-funding"].(json.RawMessage), &eduReqMissing); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(examples["compare-529-funding"].(json.RawMessage), &eduReqUnsupported); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(examples["compare-529-funding"].(json.RawMessage), &eduReqNoRate); err != nil {
+		t.Fatal(err)
+	}
+	delete(eduReqMissing, "ordinaryFederalRateBps")
+	eduInsufficient := run("compare-529-funding", eduReqMissing).(object)
+	eduReqUnsupported["requiredTreatments"] = []any{"state_tax_recapture"}
+	eduUnsupported := run("compare-529-funding", eduReqUnsupported).(object)
+	if eduComplete["status"] != "complete" || eduInsufficient["status"] != "insufficient_input" || eduUnsupported["status"] != "unsupported" {
+		t.Fatalf("unexpected compare-529-funding statuses: %v / %v / %v", eduComplete["status"], eduInsufficient["status"], eduUnsupported["status"])
+	}
+	eduComplete["issues"] = eduInsufficient["issues"]
+	if err := contracts["compare-529-funding"].result.Validate(eduComplete); err == nil {
+		t.Fatal("schema accepted complete compare-529-funding result with issues")
+	}
+	eduUnsupported["issues"] = []any{}
+	if err := contracts["compare-529-funding"].result.Validate(eduUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported compare-529-funding result without issues")
+	}
+	delete(eduReqNoRate, "annualReturnBps")
+	if err := contracts["compare-529-funding"].request.Validate(eduReqNoRate); err == nil {
+		t.Fatal("schema accepted nonempty compare-529-funding years without annualReturnBps")
+	}
 	rothComplete := run("compare-roth-conversions", examples["compare-roth-conversions"]).(object)
 	var rothReqMissing, rothReqUnsupported object
 	if err := json.Unmarshal(examples["compare-roth-conversions"].(json.RawMessage), &rothReqMissing); err != nil {

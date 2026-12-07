@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add the read-only `compare-529-funding` typed operation (`planning.Compare529Funding` and `planfi --json ops compare-529-funding`) to project a single-account 529 education funding ledger (growth, nominal contributions, inflated qualified expenses, and pro-rata basis/earnings allocation) and compare a 2026 SECURE 2.0 529-to-Roth IRA direct transfer against a full non-qualified cash liquidation without opening a household database.
+
+Calculation impact: existing `account-529-optimization` rollover and superfunding outputs are unchanged (pinned across the 15-year anniversary, last-cent lifetime cap, multi-year, and superfunding regressions) while sharing the exact integer-cent single-decision anniversary and room core in `internal/specialist/rollover529.go`. The new opt-in `compare-529-funding` operation uses checked integer-cent arithmetic with half-away-from-zero rounding and exact rational ratios: on `examples/compare-529-funding.json` (`$10,000.00` opening, `$8,000.00` basis, +1,000 bps return, +500 bps tuition inflation, `$1,000.00` contribution, `$4,000.00` opening-price expense), July 1, 2026 funds `$4,200.00` (`$3,150.00` basis, `$1,050.00` earnings), leaving `$7,800.00` (`$5,850.00` basis, `$1,950.00` earnings), `$7,176.00` liquidation net cash at 2,200 bps (`$429.00` ordinary tax + `$195.00` additional tax), and `$6,000.00` transferable to Roth (`$1,800.00` retained in the 529).

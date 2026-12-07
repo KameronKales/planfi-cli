@@ -29,6 +29,9 @@ func Test529TransferAnniversaryAndRoom(t *testing.T) {
 		{"recent-gains", map[string]any{"firstTransferDate": "2026-07-01", "recentContributions5yr": 5000, "recentContributionEarnings5yr": 3000}, true, []any{4000.}, 4000, 4000, 31000, 4840},
 		{"recent-loss", map[string]any{"firstTransferDate": "2026-07-01", "recentContributions5yr": 6000, "recentContributionEarnings5yr": -2000}, true, []any{7500., 500.}, 7500, 8000, 27000, 9625},
 		{"no-earned-income", map[string]any{"firstTransferDate": "2026-07-01", "beneficiaryEarnedIncome": 0}, true, []any{0., 0.}, 0, 0, 35000, 0},
+		{"single-year-before-anniversary", map[string]any{"firstTransferDate": "2026-06-30", "rollYears": 1, "yearsToRetirement": 0}, false, []any{0.}, 0, 0, 35000, 0},
+		{"single-year-on-anniversary", map[string]any{"firstTransferDate": "2026-07-01", "rollYears": 1, "yearsToRetirement": 0}, true, []any{7500.}, 7500, 7500, 27500, 7500},
+		{"single-year-last-cent", map[string]any{"firstTransferDate": "2026-07-01", "priorLifetimeRollovers": 34999.99, "rollYears": 1, "yearsToRetirement": 0}, true, []any{0.01}, 0.01, 0.01, 0, 0.01},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			q := map[string]any{"mode": "rollover", "accountOpenedOn": "2011-07-01", "firstTransferDate": "2026-06-30", "leftover529Balance": 12000, "beneficiaryEarnedIncome": 10000, "rollYears": 2, "yearsToRetirement": 2, "rothGrowthRate": 0.1}
@@ -67,5 +70,17 @@ func Test529InvalidTransferEvidence(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.field) {
 			t.Errorf("%s: got %v", tc.body, err)
 		}
+	}
+}
+
+func Test529SuperfundingRegression(t *testing.T) {
+	result, err := (History{}).Calculate("account-529-optimization", json.RawMessage(`{"mode":"superfunding","taxYear":2026,"giftPerDonor":100000,"married":true,"beneficiaryCount":2,"superfundGrowthRate":0,"yearsUntilCollege":10}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := result.(map[string]any)
+	sf := report["superfunding"].(map[string]any)
+	if sf["annualExclusion"] != 19000. || sf["fiveYearMaxPerDonor"] != 95000. || sf["fiveYearMaxPerBeneficiary"] != 190000. || sf["giftTaxFreeAmount"] != 380000. || sf["taxableGiftOverage"] != 10000. || sf["perYearReportedGift"] != 38000. || sf["valueAtCollege"] != 380000. {
+		t.Fatalf("unexpected superfunding result: %+v", sf)
 	}
 }

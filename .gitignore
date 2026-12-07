@@ -145,3 +145,4 @@ __pycache__/
 !/examples/social-security-claiming/*.json
 !/examples/benchmarks/owl/social-security-claiming-inputs.json
 !/examples/benchmarks/owl/social-security-claiming-observed.json
+!/examples/compare-529-funding.json
