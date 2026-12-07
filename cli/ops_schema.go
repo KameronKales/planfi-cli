@@ -98,6 +98,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.BankStatementRequest, planning.BankStatementResult]("bank", "import-bank-statement", "Apply a reviewed USD bank or credit-card statement in OFX/QFX or mapped CSV and explicitly confirmed corrections atomically.", "write"),
 	operation[planning.BankStatementRequest, planning.BankStatementResult]("bank", "preview-bank-statement", "Preview bank and credit-card postings in OFX/QFX or mapped CSV, schedule matches, unresolved row identities, conflicts and bank correction evidence.", "read"),
 	operation[planning.InventoryRebalanceRequest, planning.InventoryRebalanceResult]("brokerage", "rebalance-with-accounts", "Preview an allocation and account-specific trades using selected statement revisions.", "read"),
+	operation[planning.ScreenTaxLossHarvestingRequest, planning.ScreenTaxLossHarvestingResult]("brokerage", "screen-tax-loss-harvesting", "Screen active taxable brokerage lots for gross unrealized losses at same-day saved quotes and 30-day lookback same-symbol purchases across the household.", "read"),
 	operation[investmentAccountLookup, []planning.InvestmentAccountDetail]("brokerage", "investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"),
 	operation[planning.PostBrokerageInterestRequest, planning.InvestmentAccountDetail]("brokerage", "post-brokerage-interest", "Credit an actual positive USD bank-sweep interest payment to a taxable brokerage.", "write"),
 	operation[planning.PostBrokerageSplitRequest, planning.InvestmentAccountDetail]("brokerage", "post-brokerage-split", "Apply a same-security split to all open lots in a taxable brokerage.", "write"),
@@ -535,6 +536,28 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "string", "pattern": "^(19[0-9]{2}|20[0-9]{2}|21[0-9]{2})-(0[1-9]|1[0-2])$"}
 	case (owner == reflect.TypeFor[reviewRequest]() && key == "asOf") || (owner == reflect.TypeFor[cashRequest]() && key == "date"):
 		return schema{"type": "string", "format": "date"}
+	case owner == reflect.TypeFor[planning.ScreenTaxLossHarvestingRequest]() && key == "asOf":
+		return schema{"type": "string", "format": "date", "description": "Proposed sale date and inclusive household observation cutoff (YYYY-MM-DD)."}
+	case owner == reflect.TypeFor[planning.ScreenTaxLossHarvestingResult]() && (key == "asOf" || key == "lookbackFrom" || key == "forwardWindowThrough"):
+		return schema{"type": "string", "format": "date"}
+	case owner == reflect.TypeFor[planning.ScreenTaxLossHarvestingResult]() && key == "valuationStatus":
+		return schema{"type": "string", "enum": []string{"complete", "incomplete"}}
+	case owner == reflect.TypeFor[planning.ScreenTaxLossHarvestingResult]() && key == "purchaseCoverage":
+		return schema{"type": "string", "const": "saved_same_symbol_only", "description": "Covers saved household records for exact normalized symbols only; missing date lists, outside accounts, options, other substantially identical securities and future purchases are not certified."}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingCandidate]() && (key == "statementAsOf" || key == "acquired" || key == "lookbackClearsOn"):
+		return schema{"type": "string", "format": "date"}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingCandidate]() && key == "term":
+		return schema{"type": "string", "enum": []string{"short", "long"}}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingConflict]() && key == "date":
+		return schema{"type": "string", "format": "date"}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingConflict]() && key == "source":
+		return schema{"type": "string", "enum": []string{"buy", "drip", "lot", "reported_date"}}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingConflict]() && key == "potentialTreatment":
+		return schema{"type": "string", "enum": []string{"taxable_deferral", "ira_permanent_disallowance", "review_required"}}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingDiagnostic]() && key == "scope":
+		return schema{"type": "string", "enum": []string{"valuation", "purchases"}}
+	case owner == reflect.TypeFor[planning.TaxLossHarvestingDiagnostic]() && key == "code":
+		return schema{"type": "string", "enum": []string{"undated_account", "older_statement", "unitemized_balance", "untracked_holding", "missing_basis", "missing_quote", "stale_quote", "future_quote", "missing_symbol", "ambiguous_acquisition"}}
 	default:
 		return w.describe(t)
 	}

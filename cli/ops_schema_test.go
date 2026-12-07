@@ -419,6 +419,8 @@ func TestOperationContracts(t *testing.T) {
 	run("reconcile-month", object{"month": "2024-02", "actual": usd})
 	run("save-quotes", examples["save-quotes"])
 	run("list-quotes", examples["list-quotes"])
+	run("save-quotes", object{"items": []object{{"symbol": "DEMO", "price": object{"currency": "USD", "amount": "40.00"}, "asOf": "2026-02-06T21:00:00Z", "source": "synthetic"}}})
+	run("screen-tax-loss-harvesting", object{"asOf": "2026-02-06"})
 	tempRule := run("save-merchant-rule", object{"id": "temp-rule", "payeeContains": "Temp", "category": "misc"}).(object)
 	run("delete-merchant-rule", object{"id": "temp-rule", "revision": tempRule["revision"]})
 	tempTarget := run("save-category-spending-target", object{"month": "2026-08", "category": "misc", "target": usd}).(object)
@@ -463,6 +465,8 @@ func TestOperationContracts(t *testing.T) {
 		{"forecast", object{"plan": plan}},
 		{"forecast", object{"plan": plan, "months": 1, "unexpected": true}},
 		{"use-budget-cash", object{"scenario": "base", "action": "unlink"}},
+		{"screen-tax-loss-harvesting", object{}},
+		{"screen-tax-loss-harvesting", object{"asOf": "2026-12-01", "extra": true}},
 	} {
 		if err := contracts[tc.name].request.Validate(tc.body); err == nil {
 			t.Fatalf("%s schema accepted malformed request %+v", tc.name, tc.body)
