@@ -19,6 +19,7 @@ import (
 type MarketData struct {
 	Context          context.Context
 	PurchaseEvidence func(*projection.Purchases)
+	RothCapture      *RothConversionCapture
 	AsOf             time.Time
 	RentalMarkets    []rental.Record
 	// NowMillis controls the goal solver deadline. The default uses wall-clock time.

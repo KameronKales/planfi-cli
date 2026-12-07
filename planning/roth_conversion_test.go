@@ -1,0 +1,826 @@
+package planning_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+func loadExamplePlan(t *testing.T, name string) planning.Plan {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "examples", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wrapper struct {
+		Plan planning.Plan `json:"plan"`
+	}
+	if err := json.Unmarshal(raw, &wrapper); err != nil {
+		t.Fatal(name, err)
+	}
+	return wrapper.Plan
+}
+
+func usd(t *testing.T, s string) planning.USD {
+	t.Helper()
+	v, err := planning.ParseUSD(s)
+	if err != nil {
+		t.Fatal(s, err)
+	}
+	return v
+}
+
+func findCandidate(t *testing.T, res planning.RothConversionComparisonResult, amount string) planning.RothConversionCandidate {
+	t.Helper()
+	want := usd(t, amount)
+	for _, c := range res.Candidates {
+		if c.Amount == want {
+			return c
+		}
+	}
+	t.Fatalf("candidate %s not found in %+v", amount, res.Candidates)
+	return planning.RothConversionCandidate{}
+}
+
+func findThreshold(t *testing.T, res planning.RothConversionComparisonResult, kind string) planning.RothConversionThreshold {
+	t.Helper()
+	for _, th := range res.Thresholds {
+		if th.Kind == kind {
+			return th
+		}
+	}
+	t.Fatalf("threshold %s not found in %+v", kind, res.Thresholds)
+	return planning.RothConversionThreshold{}
+}
+
+func replayAnnualFederalTax(t *testing.T, plan planning.Plan, sourceID, destID string, month int, amount planning.USD, months int) (planning.USD, []planning.MonthBalance) {
+	t.Helper()
+	copyPlan := plan
+	rmd := *plan.HouseholdRMD
+	convs := slices.Clone(rmd.Conversions)
+	if amount.Cents() > 0 {
+		convs = append(convs, planning.HouseholdRothConversion{
+			SourceID:         sourceID,
+			DestinationID:    destID,
+			Year:             rmd.FirstCalendarYear,
+			Month:            planning.Integer(month),
+			Amount:           amount,
+			TaxPaymentSource: planning.HouseholdRMDConversionsTaxPaymentSourceKindCash,
+		})
+	}
+	rmd.Conversions = convs
+	copyPlan.HouseholdRMD = &rmd
+	rows, err := planning.Forecast(t.Context(), copyPlan, months)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var total int64
+	for m := 1; m <= 12; m++ {
+		if rows[m].RMD != nil && rows[m].RMD.IncomeTax != nil {
+			total += rows[m].RMD.IncomeTax.TotalLiability.Cents()
+		}
+	}
+	return planning.USDFromCents(total), rows
+}
+
+func TestCompareRothConversionsAC1Linear(t *testing.T) {
+	plan := loadExamplePlan(t, "baseline-income-tax.json")
+	plan.HouseholdRMD.Conversions = nil
+	snapshot, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := planning.RothConversionComparisonRequest{
+		Plan:          plan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "19550.01"), usd(t, "19551.00")},
+	}
+	res, err := planning.CompareRothConversions(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "complete" || res.IncomeYear != 2026 || res.Months != 12 || res.RulesVersion == "" {
+		t.Fatalf("unexpected header: %+v", res)
+	}
+	if len(res.Issues) != 0 || len(res.Exclusions) != 5 || len(res.Thresholds) != 3 {
+		t.Fatalf("unexpected arrays: %+v", res)
+	}
+	if res.Thresholds[0].Kind != "ordinary_bracket" || res.Thresholds[1].Kind != "marketplace_400_fpl" || res.Thresholds[2].Kind != "medicare_irmaa" {
+		t.Fatalf("unexpected threshold order: %+v", res.Thresholds)
+	}
+
+	ord := res.Thresholds[0]
+	if ord.Status != "at_threshold" || *ord.BaselineIncome != usd(t, "30850.00") || *ord.IncomeCeiling != usd(t, "50400.00") || *ord.MaxConversion != usd(t, "19550.00") {
+		t.Fatalf("ordinary threshold mismatch: %+v", ord)
+	}
+	if res.Thresholds[1].Status != "not_applicable" || res.Thresholds[2].Status != "not_applicable" {
+		t.Fatalf("expected inactive ACA/IRMAA: %+v", res.Thresholds)
+	}
+
+	c0 := findCandidate(t, res, "0.00")
+	if !slices.Equal(c0.Reasons, []string{"baseline"}) || *c0.OrdinaryTaxableIncome != usd(t, "30850.00") || *c0.FederalIncomeTax != usd(t, "3454.00") || *c0.DeltaFederalIncomeTax != usd(t, "0.00") || *c0.CashAtMonth12 != usd(t, "6546.00") || *c0.CashAtHorizon != usd(t, "6546.00") {
+		t.Fatalf("baseline candidate mismatch: %+v", c0)
+	}
+	cCap := findCandidate(t, res, "19550.00")
+	if !slices.Equal(cCap.Reasons, []string{"ordinary_bracket", "all_caps"}) || *cCap.OrdinaryTaxableIncome != usd(t, "50400.00") || *cCap.FederalIncomeTax != usd(t, "5800.00") || *cCap.DeltaFederalIncomeTax != usd(t, "2346.00") || *cCap.CashAtMonth12 != usd(t, "4200.00") {
+		t.Fatalf("cap candidate mismatch: %+v", cCap)
+	}
+	cCent := findCandidate(t, res, "19550.01")
+	if !slices.Equal(cCent.Reasons, []string{"caller"}) || *cCent.OrdinaryTaxableIncome != usd(t, "50400.01") || *cCent.FederalIncomeTax != usd(t, "5800.00") {
+		t.Fatalf("next-cent candidate mismatch: %+v", cCent)
+	}
+	cDollar := findCandidate(t, res, "19551.00")
+	if *cDollar.FederalIncomeTax != usd(t, "5800.22") || *cDollar.DeltaFederalIncomeTax != usd(t, "2346.22") || *cDollar.CashAtMonth12 != usd(t, "4199.78") {
+		t.Fatalf("+$1 candidate mismatch: %+v", cDollar)
+	}
+
+	// Verify exact parity with ordinary forecast replay and immutability of input plan.
+	for _, c := range res.Candidates {
+		fedTax, rows := replayAnnualFederalTax(t, plan, "traditional", "roth", 1, c.Amount, 12)
+		if *c.FederalIncomeTax != fedTax || *c.CashAtMonth12 != rows[12].Cash {
+			t.Fatalf("replay mismatch for %s: got tax %s cash %s, replay tax %s cash %s", c.Amount, *c.FederalIncomeTax, *c.CashAtMonth12, fedTax, rows[12].Cash)
+		}
+	}
+	after, err := json.Marshal(plan)
+	if err != nil || string(after) != string(snapshot) {
+		t.Fatalf("input plan mutated")
+	}
+}
+
+func TestCompareRothConversionsAC2SeniorPhaseout(t *testing.T) {
+	plan := loadExamplePlan(t, "baseline-income-tax.json")
+	plan.HouseholdRMD.Conversions = nil
+	eightyK := usd(t, "80000.00")
+	fiftyK := usd(t, "50000.00")
+	plan.DesiredAnnualSpend = &eightyK
+	plan.HouseholdRMD.OtherOrdinaryIncome = eightyK
+	plan.Cash.InitialValue = fiftyK
+
+	res, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          plan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "46745.29"), usd(t, "46746.28")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ord := findThreshold(t, res, "ordinary_bracket")
+	if ord.Status != "at_threshold" || *ord.BaselineIncome != usd(t, "56150.00") || *ord.IncomeCeiling != usd(t, "105700.00") || *ord.MaxConversion != usd(t, "46745.28") {
+		t.Fatalf("senior phaseout threshold mismatch: %+v", ord)
+	}
+	cCap := findCandidate(t, res, "46745.28")
+	if *cCap.FederalIncomeTax != usd(t, "17966.00") || *cCap.DeltaFederalIncomeTax != usd(t, "10901.00") || *cCap.OrdinaryTaxableIncome != usd(t, "105700.00") {
+		t.Fatalf("phaseout cap mismatch: %+v", cCap)
+	}
+	cNext := findCandidate(t, res, "46745.29")
+	if *cNext.FederalIncomeTax != usd(t, "17966.00") || *cNext.OrdinaryTaxableIncome != usd(t, "105700.01") {
+		t.Fatalf("phaseout next-cent mismatch: %+v", cNext)
+	}
+	cPlusOne := findCandidate(t, res, "46746.28")
+	if *cPlusOne.FederalIncomeTax != usd(t, "17966.25") {
+		t.Fatalf("phaseout +$1 tax mismatch: %+v", cPlusOne)
+	}
+}
+
+func TestCompareRothConversionsAC3ACACliff(t *testing.T) {
+	plan := loadExamplePlan(t, "marketplace-household.json")
+	plan.HouseholdRMD.Conversions = nil
+	sixtyK := usd(t, "60000.00")
+	plan.DesiredAnnualSpend = &sixtyK
+	plan.HouseholdRMD.OtherOrdinaryIncome = sixtyK
+
+	res, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          plan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "2600.00"), usd(t, "2600.01")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	aca := findThreshold(t, res, "marketplace_400_fpl")
+	if aca.Status != "at_threshold" || *aca.BaselineIncome != usd(t, "60000.00") || *aca.IncomeCeiling != usd(t, "62600.00") || *aca.MaxConversion != usd(t, "2600.00") {
+		t.Fatalf("ACA threshold mismatch: %+v", aca)
+	}
+	cSafe := findCandidate(t, res, "2600.00")
+	if !slices.Equal(cSafe.Reasons, []string{"marketplace_400_fpl", "all_caps", "caller"}) || *cSafe.MarketplaceMAGI != usd(t, "62600.00") || *cSafe.MarketplaceCredit != usd(t, "8420.64") || *cSafe.MarketplaceNetPremium != usd(t, "6234.96") {
+		t.Fatalf("ACA safe candidate mismatch: %+v", cSafe)
+	}
+	cOver := findCandidate(t, res, "2600.01")
+	if *cOver.MarketplaceMAGI != usd(t, "62600.01") || *cOver.MarketplaceCredit != usd(t, "0.00") || *cOver.MarketplaceNetPremium != usd(t, "14655.60") {
+		t.Fatalf("ACA over-cliff candidate mismatch: %+v", cOver)
+	}
+
+	// Known zero headroom at exact $62,600.00 baseline.
+	atCliff := usd(t, "62600.00")
+	plan.DesiredAnnualSpend = &atCliff
+	plan.HouseholdRMD.OtherOrdinaryIncome = atCliff
+	resZero, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: plan, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acaZero := findThreshold(t, resZero, "marketplace_400_fpl")
+	if acaZero.Status != "at_threshold" || acaZero.MaxConversion == nil || *acaZero.MaxConversion != usd(t, "0.00") {
+		t.Fatalf("expected known zero ACA max: %+v", acaZero)
+	}
+	c0 := findCandidate(t, resZero, "0.00")
+	if !slices.Equal(c0.Reasons, []string{"baseline", "marketplace_400_fpl", "all_caps"}) {
+		t.Fatalf("expected baseline + marketplace + all_caps on $0: %+v", c0.Reasons)
+	}
+
+	// Already above at $62,600.01 -> omit maxConversion and omit all_caps.
+	above := usd(t, "62600.01")
+	plan.DesiredAnnualSpend = &above
+	plan.HouseholdRMD.OtherOrdinaryIncome = above
+	resAbove, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: plan, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acaAbove := findThreshold(t, resAbove, "marketplace_400_fpl")
+	if acaAbove.Status != "already_above" || acaAbove.MaxConversion != nil {
+		t.Fatalf("expected already_above without maxConversion: %+v", acaAbove)
+	}
+	for _, c := range resAbove.Candidates {
+		if slices.Contains(c.Reasons, "all_caps") {
+			t.Fatalf("all_caps must be omitted when ACA baseline is already_above: %+v", c)
+		}
+	}
+
+	// Unelected coverage -> not_applicable.
+	plan.HouseholdRMD.MarketplaceCoverage = nil
+	resNone, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: plan, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acaNone := findThreshold(t, resNone, "marketplace_400_fpl")
+	if acaNone.Status != "not_applicable" || acaNone.BaselineIncome != nil || acaNone.IncomeCeiling != nil || acaNone.MaxConversion != nil {
+		t.Fatalf("expected not_applicable ACA: %+v", acaNone)
+	}
+	if resNone.Candidates[0].MarketplaceMAGI != nil || resNone.Candidates[0].MarketplaceCredit != nil {
+		t.Fatalf("expected omitted marketplace candidate fields when not_applicable")
+	}
+}
+
+func TestCompareRothConversionsAC4IRMAALookback(t *testing.T) {
+	ac1 := loadExamplePlan(t, "baseline-income-tax.json")
+	plan := loadExamplePlan(t, "medicare-premium-lookback.json")
+	plan.HouseholdRMD.Conversions = nil
+	hundredK := usd(t, "100000.00")
+	fiftyK := usd(t, "50000.00")
+	plan.DesiredAnnualSpend = &hundredK
+	plan.HouseholdRMD.OtherOrdinaryIncome = hundredK
+	plan.Cash.InitialValue = fiftyK
+	plan.HouseholdRMD.IncomeTaxFunding = ac1.HouseholdRMD.IncomeTaxFunding
+	plan.HouseholdRMD.SeniorDeductions = ac1.HouseholdRMD.SeniorDeductions
+
+	res, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          plan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "12000.01")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Months != 36 || res.IncomeYear != 2026 {
+		t.Fatalf("expected 36-month horizon for Medicare lookback: %+v", res)
+	}
+	irmaa := findThreshold(t, res, "medicare_irmaa")
+	if irmaa.Status != "at_threshold" || irmaa.PremiumYear != 2028 || irmaa.TableEdition != "frozen_CMS_2027" || *irmaa.BaselineIncome != usd(t, "100000.00") || *irmaa.IncomeCeiling != usd(t, "112000.00") || *irmaa.MaxConversion != usd(t, "12000.00") {
+		t.Fatalf("IRMAA threshold mismatch: %+v", irmaa)
+	}
+
+	cSafe := findCandidate(t, res, "12000.00")
+	if !slices.Equal(cSafe.Reasons, []string{"medicare_irmaa", "all_caps"}) || *cSafe.IRMAAMAGI != usd(t, "112000.00") || *cSafe.IRMAASurcharge != usd(t, "0.00") || *cSafe.CashAtHorizon != usd(t, "10866.20") {
+		t.Fatalf("IRMAA safe candidate mismatch: %+v", cSafe)
+	}
+	cOver := findCandidate(t, res, "12000.01")
+	if *cOver.IRMAAMAGI != usd(t, "112000.01") || *cOver.IRMAASurcharge != usd(t, "1189.20") || *cOver.CashAtHorizon != usd(t, "9677.00") {
+		t.Fatalf("IRMAA over candidate mismatch: %+v", cOver)
+	}
+
+	// Verify 2026 and 2027 surcharges agree across the pair in ordinary forecast replay.
+	_, safeRows := replayAnnualFederalTax(t, plan, "traditional", "roth", 1, usd(t, "12000.00"), 36)
+	_, overRows := replayAnnualFederalTax(t, plan, "traditional", "roth", 1, usd(t, "12000.01"), 36)
+	for m := 1; m <= 24; m++ {
+		if !reflect.DeepEqual(safeRows[m].MedicarePremiums, overRows[m].MedicarePremiums) {
+			t.Fatalf("month %d Medicare surcharges differed across 2026 conversion pair", m)
+		}
+	}
+
+	// Known zero at $112,000 baseline.
+	atTier := usd(t, "112000.00")
+	planAtTier := plan
+	rmdTier := *plan.HouseholdRMD
+	rmdTier.OtherOrdinaryIncome = atTier
+	planAtTier.DesiredAnnualSpend = &atTier
+	planAtTier.HouseholdRMD = &rmdTier
+	resZero, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: planAtTier, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	irmaaZero := findThreshold(t, resZero, "medicare_irmaa")
+	if irmaaZero.Status != "at_threshold" || irmaaZero.MaxConversion == nil || *irmaaZero.MaxConversion != usd(t, "0.00") {
+		t.Fatalf("expected known zero IRMAA max: %+v", irmaaZero)
+	}
+
+	// Six months of Part B-only coverage gives 6 * $83.70 = $502.20 above boundary.
+	planSixB := plan
+	rmdSixB := *plan.HouseholdRMD
+	mcSixB := *rmdSixB.MedicareSurcharges
+	mcSixB.People = []planning.MedicareBeneficiary{
+		{
+			PersonID: "Juniper",
+			PartB:    &planning.MedicareCoverageMonths{StartMonth: "2028-01", EndMonth: "2028-06"},
+		},
+	}
+	rmdSixB.MedicareSurcharges = &mcSixB
+	planSixB.HouseholdRMD = &rmdSixB
+	resSixB, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          planSixB,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "12000.01")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cSixB := findCandidate(t, resSixB, "12000.01")
+	if *cSixB.IRMAASurcharge != usd(t, "502.20") {
+		t.Fatalf("expected $502.20 for 6 months Part B-only, got %s", *cSixB.IRMAASurcharge)
+	}
+}
+
+func TestCompareRothConversionsAC5SocialSecurityAndBasis(t *testing.T) {
+	// Social Security tax torpedo case.
+	ssPlan := loadExamplePlan(t, "social-security-tax.json")
+	ssPlan.HouseholdRMD.Conversions = nil
+	resSS, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          ssPlan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "6432.44")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordSS := findThreshold(t, resSS, "ordinary_bracket")
+	if ordSS.Status != "at_threshold" || *ordSS.IncomeCeiling != usd(t, "12400.00") || *ordSS.MaxConversion != usd(t, "6432.43") {
+		t.Fatalf("Social Security threshold mismatch: %+v", ordSS)
+	}
+	cSSCap := findCandidate(t, resSS, "6432.43")
+	cSSNext := findCandidate(t, resSS, "6432.44")
+	if *cSSCap.OrdinaryTaxableIncome != usd(t, "12400.00") || *cSSNext.OrdinaryTaxableIncome != usd(t, "12400.01") {
+		t.Fatalf("Social Security boundary mismatch: cap=%+v next=%+v", cSSCap, cSSNext)
+	}
+
+	// Nondeductible IRA basis case ($20,000 basis on $100,000 total IRA).
+	basisPlan := loadExamplePlan(t, "baseline-income-tax.json")
+	basisPlan.HouseholdRMD.Conversions = nil
+	twentyK := usd(t, "20000.00")
+	basisPlan.HouseholdRMD.Accounts[0].OpeningNondeductibleBasis = &twentyK
+	resBasis, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          basisPlan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "24437.51")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordBasis := findThreshold(t, resBasis, "ordinary_bracket")
+	if ordBasis.Status != "at_threshold" || *ordBasis.IncomeCeiling != usd(t, "50400.00") || *ordBasis.MaxConversion != usd(t, "24437.50") {
+		t.Fatalf("basis threshold mismatch: %+v", ordBasis)
+	}
+	cBasisCap := findCandidate(t, resBasis, "24437.50")
+	cBasisNext := findCandidate(t, resBasis, "24437.51")
+	if *cBasisCap.OrdinaryTaxableIncome != usd(t, "50400.00") || *cBasisCap.FederalIncomeTax != usd(t, "5800.00") || *cBasisNext.OrdinaryTaxableIncome != usd(t, "50400.01") {
+		t.Fatalf("basis boundary mismatch: cap=%+v next=%+v", cBasisCap, cBasisNext)
+	}
+
+	// Split $100,000 across two same-owner IRAs -> same exact $24,437.50 result.
+	splitPlan := loadExamplePlan(t, "baseline-income-tax.json")
+	splitPlan.HouseholdRMD.Conversions = nil
+	splitPlan.HouseholdRMD.Accounts[0].PriorDecemberBalance = usd(t, "60000.00")
+	splitPlan.HouseholdRMD.Accounts[0].OpeningNondeductibleBasis = &twentyK
+	otherID := "traditional-2"
+	ownerID := "Juniper"
+	splitPlan.HouseholdRMD.Accounts = append(splitPlan.HouseholdRMD.Accounts, planning.HouseholdIRA{
+		BirthYear:            1961,
+		AnnualReturn:         0,
+		PriorDecemberBalance: usd(t, "40000.00"),
+		ID:                   &otherID,
+		OwnerID:              &ownerID,
+	})
+	resSplit, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          splitPlan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordSplit := findThreshold(t, resSplit, "ordinary_bracket")
+	if *ordSplit.MaxConversion != usd(t, "24437.50") {
+		t.Fatalf("split-IRA basis mismatch: %+v", ordSplit)
+	}
+
+	// Missing owner basis yields insufficient_input; supplied zero gives AC1 ($19,550.00).
+	missingBasis := loadExamplePlan(t, "baseline-income-tax.json")
+	missingBasis.HouseholdRMD.Conversions = nil
+	missingBasis.HouseholdRMD.Accounts[0].OpeningNondeductibleBasis = nil
+	resMissing, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: missingBasis, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resMissing.Status != "insufficient_input" || len(resMissing.Thresholds) != 0 || len(resMissing.Candidates) != 0 || len(resMissing.Issues) != 1 || resMissing.Issues[0].Pointer != "/plan/householdRmd/accounts/0/openingNondeductibleBasis" {
+		t.Fatalf("unexpected missing basis result: %+v", resMissing)
+	}
+}
+
+func TestCompareRothConversionsAC6FundingAndRMDLimits(t *testing.T) {
+	// 1. Small source IRA ($10.07) with caller $10.08.
+	smallPlan := loadExamplePlan(t, "baseline-income-tax.json")
+	smallPlan.HouseholdRMD.Conversions = nil
+	smallPlan.HouseholdRMD.Accounts[0].PriorDecemberBalance = usd(t, "10.07")
+	resSmall, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          smallPlan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "10.08")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordSmall := findThreshold(t, resSmall, "ordinary_bracket")
+	if ordSmall.Status != "source_limited" || *ordSmall.MaxConversion != usd(t, "10.07") {
+		t.Fatalf("small IRA threshold mismatch: %+v", ordSmall)
+	}
+	c1007 := findCandidate(t, resSmall, "10.07")
+	c1008 := findCandidate(t, resSmall, "10.08")
+	if c1007.Status != "evaluated" || c1008.Status != "source_limited" || c1008.FederalIncomeTax != nil || c1008.CashAtMonth12 != nil {
+		t.Fatalf("small IRA candidates mismatch: 10.07=%+v 10.08=%+v", c1007, c1008)
+	}
+
+	// 2. Insufficient conversion-date cash ($100 cash, $100,000 IRA).
+	lowCash := loadExamplePlan(t, "baseline-income-tax.json")
+	lowCash.HouseholdRMD.Conversions = nil
+	lowCash.Cash.InitialValue = usd(t, "100.00")
+	resLowCash, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          lowCash,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "500.00"), usd(t, "19550.00")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordCash := findThreshold(t, resLowCash, "ordinary_bracket")
+	if ordCash.Status != "cash_limited" || ordCash.MaxConversion == nil || ordCash.MaxConversion.Cents() <= 0 || ordCash.MaxConversion.Cents() >= 1955000 {
+		t.Fatalf("low cash threshold mismatch: %+v", ordCash)
+	}
+	c500 := findCandidate(t, resLowCash, "500.00")
+	cBig := findCandidate(t, resLowCash, "19550.00")
+	if c500.Status != "evaluated" || cBig.Status != "cash_limited" || cBig.FederalIncomeTax != nil {
+		t.Fatalf("low cash candidates mismatch: 500=%+v big=%+v", c500, cBig)
+	}
+
+	// 3. Age 73 RMD: $26,500 / 26.5 = $1,000 Jan RMD -> at most $25,500 convertible.
+	rmdPlan := loadExamplePlan(t, "baseline-income-tax.json")
+	rmdPlan.HouseholdRMD.Conversions = nil
+	zero := usd(t, "0.00")
+	rmdPlan.DesiredAnnualSpend = &zero
+	rmdPlan.HouseholdRMD.OtherOrdinaryIncome = zero
+	rmdPlan.Cash.InitialValue = usd(t, "50000.00")
+	rmdPlan.HouseholdRMD.Accounts[0].BirthYear = 1953
+	rmdPlan.HouseholdRMD.Accounts[0].PriorDecemberBalance = usd(t, "26500.00")
+	rmdPlan.HouseholdRMD.SeniorDeductions.TaxpayerBirthDates = []string{"1953-01-02"}
+
+	resRMD, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          rmdPlan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "25500.01")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordRMD := findThreshold(t, resRMD, "ordinary_bracket")
+	if ordRMD.Status != "source_limited" || *ordRMD.MaxConversion != usd(t, "25500.00") {
+		t.Fatalf("age-73 RMD threshold mismatch: %+v", ordRMD)
+	}
+	if findCandidate(t, resRMD, "25500.00").Status != "evaluated" || findCandidate(t, resRMD, "25500.01").Status != "source_limited" {
+		t.Fatalf("age-73 RMD candidate statuses mismatch: %+v", resRMD.Candidates)
+	}
+
+	// 4. First-RMD deferral blocks January conversion completely.
+	deferTrue := true
+	rmdPlan.HouseholdRMD.Accounts[0].DeferFirstRMD = &deferTrue
+	resDefer, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          rmdPlan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "1.00")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordDefer := findThreshold(t, resDefer, "ordinary_bracket")
+	if ordDefer.Status != "rmd_blocked" || ordDefer.MaxConversion == nil || *ordDefer.MaxConversion != usd(t, "0.00") {
+		t.Fatalf("deferred RMD threshold mismatch: %+v", ordDefer)
+	}
+	if findCandidate(t, resDefer, "0.00").Status != "evaluated" {
+		t.Fatalf("expected baseline $0 evaluated when RMD-blocked")
+	}
+	cBlocked := findCandidate(t, resDefer, "1.00")
+	if cBlocked.Status != "rmd_blocked" || cBlocked.FederalIncomeTax != nil {
+		t.Fatalf("expected $1.00 rmd_blocked without financials: %+v", cBlocked)
+	}
+}
+
+func TestCompareRothConversionsAC7IntegrationEdges(t *testing.T) {
+	base := loadExamplePlan(t, "baseline-income-tax.json")
+	base.HouseholdRMD.Conversions = nil
+
+	// Duplicate caller amounts + other-year conversion preserved.
+	otherYearPlan := base
+	rmdOther := *base.HouseholdRMD
+	rmdOther.Conversions = []planning.HouseholdRothConversion{{
+		SourceID: "traditional", DestinationID: "roth", Year: 2027, Month: 1,
+		Amount: usd(t, "5000.00"), TaxPaymentSource: planning.HouseholdRMDConversionsTaxPaymentSourceKindCash,
+	}}
+	otherYearPlan.HouseholdRMD = &rmdOther
+	resDup, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          otherYearPlan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "100.00"), usd(t, "100.00"), usd(t, "0.00")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resDup.Candidates) != 3 {
+		t.Fatalf("expected 3 deduplicated candidates, got %d: %+v", len(resDup.Candidates), resDup.Candidates)
+	}
+	if !slices.Equal(resDup.Candidates[0].Reasons, []string{"baseline", "caller"}) {
+		t.Fatalf("expected baseline+caller on $0: %+v", resDup.Candidates[0].Reasons)
+	}
+	if !slices.Equal(resDup.Candidates[1].Reasons, []string{"caller"}) || resDup.Candidates[1].Amount != usd(t, "100.00") {
+		t.Fatalf("expected deduplicated $100: %+v", resDup.Candidates[1])
+	}
+
+	// Top federal bracket + top IRMAA tier + inclusive top-tier boundary ($499,999.99).
+	topPlan := loadExamplePlan(t, "medicare-premium-lookback.json")
+	topPlan.HouseholdRMD.Conversions = nil
+	topPlan.HouseholdRMD.IncomeTaxFunding = base.HouseholdRMD.IncomeTaxFunding
+	topPlan.HouseholdRMD.SeniorDeductions = base.HouseholdRMD.SeniorDeductions
+	topPlan.Cash.InitialValue = usd(t, "500000.00")
+	sevenHundredK := usd(t, "700000.00")
+	topPlan.DesiredAnnualSpend = &sevenHundredK
+	topPlan.HouseholdRMD.OtherOrdinaryIncome = sevenHundredK
+	resTop, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: topPlan, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if findThreshold(t, resTop, "ordinary_bracket").Status != "no_next_threshold" || findThreshold(t, resTop, "medicare_irmaa").Status != "no_next_threshold" {
+		t.Fatalf("expected top tiers no_next_threshold: %+v", resTop.Thresholds)
+	}
+	if resTop.Candidates[0].IRMAASurcharge == nil || resTop.Candidates[0].IRMAASurcharge.Cents() <= 0 {
+		t.Fatalf("expected top-tier IRMAA surcharge still priced: %+v", resTop.Candidates[0])
+	}
+	for _, c := range resTop.Candidates {
+		if slices.Contains(c.Reasons, "all_caps") {
+			t.Fatalf("expected all_caps omitted when no applicable maxima exist")
+		}
+	}
+
+	nearTop := usd(t, "499000.00")
+	topPlan.DesiredAnnualSpend = &nearTop
+	topPlan.HouseholdRMD.OtherOrdinaryIncome = nearTop
+	resNearTop, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: topPlan, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	irmaaNear := findThreshold(t, resNearTop, "medicare_irmaa")
+	if irmaaNear.Status != "at_threshold" || *irmaaNear.IncomeCeiling != usd(t, "499999.99") || *irmaaNear.MaxConversion != usd(t, "999.99") {
+		t.Fatalf("expected inclusive top-tier safe cent $499,999.99 / max $999.99: %+v", irmaaNear)
+	}
+
+	// Invalid inputs: existing 2026 conversion, invalid month, >16 amounts, negative amount, unknown treatment, cross-owner.
+	withConv := loadExamplePlan(t, "baseline-income-tax.json")
+	_, err = planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: withConv, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if ptr, ok := planning.InputPointer(err); !errors.Is(err, planning.ErrInvalidInput) || !ok || ptr != "/plan/householdRmd/conversions/0" {
+		t.Fatalf("expected existing 2026 conversion error at /plan/householdRmd/conversions/0, got %v (%q)", err, ptr)
+	}
+	if _, err = planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: base, SourceID: "traditional", DestinationID: "roth", Month: 13,
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected invalid month error, got %v", err)
+	}
+	tooMany := make([]planning.USD, 17)
+	if _, err = planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: base, SourceID: "traditional", DestinationID: "roth", Month: 1, Amounts: tooMany,
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected excessive amounts error, got %v", err)
+	}
+	if _, err = planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: base, SourceID: "traditional", DestinationID: "roth", Month: 1, RequiredTaxTreatments: []string{"unknown_flag"},
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected unknown treatment error, got %v", err)
+	}
+	crossOwner := base
+	rmdCross := *base.HouseholdRMD
+	rmdCross.RothAccounts = []planning.HouseholdRothIRA{{ID: "roth", OwnerID: "OtherOwner", OpeningBalance: usd(t, "0.00")}}
+	crossOwner.HouseholdRMD = &rmdCross
+	if _, err = planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: crossOwner, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected cross-owner error, got %v", err)
+	}
+
+	// Missing inputs: incomeTaxFunding, seniorDeductions, socialSecurityTax, medicare futureTable, medicare historicalIncome.
+	noFunding := base
+	rmdNoFund := *base.HouseholdRMD
+	rmdNoFund.IncomeTaxFunding = nil
+	noFunding.HouseholdRMD = &rmdNoFund
+	resNoFund, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: noFunding, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil || resNoFund.Status != "insufficient_input" || resNoFund.Issues[0].Pointer != "/plan/householdRmd/incomeTaxFunding" {
+		t.Fatalf("expected missing incomeTaxFunding insufficient_input, got %+v (%v)", resNoFund, err)
+	}
+
+	noMedicareTable := loadExamplePlan(t, "medicare-premium-lookback.json")
+	noMedicareTable.HouseholdRMD.Conversions = nil
+	noMedicareTable.HouseholdRMD.IncomeTaxFunding = base.HouseholdRMD.IncomeTaxFunding
+	noMedicareTable.HouseholdRMD.SeniorDeductions = base.HouseholdRMD.SeniorDeductions
+	noMedicareTable.HouseholdRMD.MedicareSurcharges.FutureTable = nil
+	noMedicareTable.HouseholdRMD.MedicareSurcharges.HistoricalIncome = nil
+	resNoMC, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: noMedicareTable, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil || resNoMC.Status != "insufficient_input" || len(resNoMC.Issues) < 2 {
+		t.Fatalf("expected missing Medicare futureTable + historicalIncome insufficient_input, got %+v (%v)", resNoMC, err)
+	}
+
+	// Unsupported elections: requiredTaxTreatments, nonzero basis + growth, state tax.
+	resExcl, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: base, SourceID: "traditional", DestinationID: "roth", Month: 1,
+		RequiredTaxTreatments: []string{"state_tax"},
+	})
+	if err != nil || resExcl.Status != "unsupported" || resExcl.Issues[0].Code != "state_tax" || resExcl.Issues[0].Pointer != "/requiredTaxTreatments/0" {
+		t.Fatalf("expected unsupported state_tax, got %+v (%v)", resExcl, err)
+	}
+
+	basisGrowth := base
+	rmdBG := *base.HouseholdRMD
+	accsBG := slices.Clone(rmdBG.Accounts)
+	tenK := usd(t, "10000.00")
+	accsBG[0].OpeningNondeductibleBasis = &tenK
+	accsBG[0].AnnualReturn = 0.05
+	rmdBG.Accounts = accsBG
+	basisGrowth.HouseholdRMD = &rmdBG
+	resBG, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: basisGrowth, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil || resBG.Status != "unsupported" || resBG.Issues[0].Pointer != "/plan/householdRmd/accounts/0/annualReturn" {
+		t.Fatalf("expected unsupported basis with growth, got %+v (%v)", resBG, err)
+	}
+
+	// Cancellation returns context error without partial results.
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	resCanceled, err := planning.CompareRothConversions(canceledCtx, planning.RothConversionComparisonRequest{
+		Plan: base, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if !errors.Is(err, context.Canceled) || resCanceled.Status != "" || len(resCanceled.Candidates) != 0 {
+		t.Fatalf("expected context.Canceled without partial results, got %+v, %v", resCanceled, err)
+	}
+
+	// Coincident execution limit and threshold ceiling -> execution limit takes precedence.
+	coincide := base
+	rmdCoincide := *base.HouseholdRMD
+	accsCoincide := slices.Clone(rmdCoincide.Accounts)
+	accsCoincide[0].PriorDecemberBalance = usd(t, "19550.00")
+	rmdCoincide.Accounts = accsCoincide
+	coincide.HouseholdRMD = &rmdCoincide
+	resCoincide, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: coincide, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordCoincide := findThreshold(t, resCoincide, "ordinary_bracket")
+	if ordCoincide.Status != "source_limited" || *ordCoincide.MaxConversion != usd(t, "19550.00") {
+		t.Fatalf("expected source_limited precedence when execution and threshold coincide: %+v", ordCoincide)
+	}
+
+	// Missing socialSecurityTax when Social Security benefits are present -> insufficient_input.
+	ssMissing := loadExamplePlan(t, "social-security-tax.json")
+	ssMissing.HouseholdRMD.Conversions = nil
+	ssMissing.HouseholdRMD.IncomeTaxFunding.SocialSecurityTax = nil
+	resSSMissing, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: ssMissing, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil || resSSMissing.Status != "insufficient_input" || resSSMissing.Issues[0].Code != "missing_social_security_tax" {
+		t.Fatalf("expected missing_social_security_tax, got %+v (%v)", resSSMissing, err)
+	}
+
+	// Unsupported year (2027), overlapping withdrawals, modeled gainHarvesting, and nonzero basis + contributions.
+	year2027 := base
+	rmd2027 := *base.HouseholdRMD
+	rmd2027.FirstCalendarYear = 2027
+	year2027.HouseholdRMD = &rmd2027
+	res2027, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: year2027, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil || res2027.Status != "unsupported" || res2027.Issues[0].Code != "unsupported_tax_year" {
+		t.Fatalf("expected unsupported_tax_year for 2027, got %+v (%v)", res2027, err)
+	}
+
+	withDrawals := base
+	rmdW := *base.HouseholdRMD
+	rmdW.Withdrawals = &planning.RetirementWithdrawalSchedule{StartYear: 2026, EndYear: 2026, AnnualGrossTarget: usd(t, "5000.00")}
+	withDrawals.HouseholdRMD = &rmdW
+	resW, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: withDrawals, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil || resW.Status != "unsupported" || resW.Issues[0].Code != "unsupported_voluntary_withdrawals" {
+		t.Fatalf("expected unsupported_voluntary_withdrawals, got %+v (%v)", resW, err)
+	}
+
+	withGains := base
+	enabledTrue := true
+	withGains.GainHarvesting = &planning.GainHarvesting{Enabled: &enabledTrue}
+	resGains, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: withGains, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil || resGains.Status != "unsupported" || resGains.Issues[0].Code != "preferential_gains" {
+		t.Fatalf("expected unsupported preferential_gains, got %+v (%v)", resGains, err)
+	}
+
+	// Married filing jointly with two eligible seniors inside the $150,000-$250,000 12% combined phaseout.
+	mfj := loadExamplePlan(t, "baseline-income-tax.json")
+	mfj.HouseholdRMD.Conversions = nil
+	mfj.HouseholdRMD.FilingStatus = planning.FilingStatusMarriedJoint
+	income160k := usd(t, "160000.00")
+	mfj.DesiredAnnualSpend = &income160k
+	mfj.HouseholdRMD.OtherOrdinaryIncome = income160k
+	mfj.Cash.InitialValue = usd(t, "100000.00")
+	mfj.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{
+		TaxpayerBirthDates: []string{"1961-01-02", "1961-03-04"},
+	}
+	resMFJ, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: mfj, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil || resMFJ.Status != "complete" {
+		t.Fatalf("expected complete MFJ result, got %+v (%v)", resMFJ, err)
+	}
+	// MFJ 2026: std=32200, aged=2*1650=3300, enhanced=2*(6000 - 0.06*(160000-150000)) = 2*5400 = 10800 -> total ded=46300,
+	// baseline taxable = 160000 - 46300 = 113700 (22% ceiling = 211400).
+	// Phaseout runs from 160000 to 250000 (+90000 MAGI, +100800 taxable -> 214500 > 211400), so entire headroom stays in 1.12 slope:
+	// (211400 - 113700) / 1.12 = 97700 / 1.12 = 87232.1428... -> $87,232.14.
+	ordMFJ := findThreshold(t, resMFJ, "ordinary_bracket")
+	if ordMFJ.Status != "at_threshold" || *ordMFJ.BaselineIncome != usd(t, "113700.00") || *ordMFJ.IncomeCeiling != usd(t, "211400.00") || *ordMFJ.MaxConversion != usd(t, "87232.14") {
+		t.Fatalf("MFJ two-senior phaseout mismatch: %+v", ordMFJ)
+	}
+}

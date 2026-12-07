@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func validateMarketplace(rmd, plan map[string]any, path string) error {
+func validateMarketplace(rmd, plan map[string]any, path string, allowFinancialOmission bool) error {
 	cfg, _ := rmd["marketplaceCoverage"].(map[string]any)
 	if cfg == nil {
 		return nil
@@ -35,6 +35,9 @@ func validateMarketplace(rmd, plan map[string]any, path string) error {
 		if row["year"] == float64(2026) && row["incomeTaxFunding"] != nil {
 			funding = row["incomeTaxFunding"]
 		}
+	}
+	if allowFinancialOmission {
+		return nil
 	}
 	if funding == nil {
 		return invalid(path, "supply householdRmd.incomeTaxFunding for the coverage year's gross household income ledger")

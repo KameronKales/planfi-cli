@@ -1,0 +1,1083 @@
+package planning
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/invest"
+	"github.com/KameronKales/planfi-cli/internal/planwire"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
+)
+
+// RothConversionComparisonRequest evaluates same-owner traditional IRA to Roth
+// IRA conversion candidates for the decision tax year without mutating stored
+// household state.
+type RothConversionComparisonRequest struct {
+	Plan                  Plan     `json:"plan"`
+	SourceID              string   `json:"sourceId"`
+	DestinationID         string   `json:"destinationId"`
+	Month                 int      `json:"month"`
+	Amounts               []USD    `json:"amounts,omitempty"`
+	RequiredTaxTreatments []string `json:"requiredTaxTreatments,omitempty"`
+}
+
+// UnmarshalJSON validates the request envelope and plan structure while
+// allowing optional financial-election omissions to be reported as
+// insufficient_input by CompareRothConversions.
+func (r *RothConversionComparisonRequest) UnmarshalJSON(raw []byte) error {
+	var wire struct {
+		Plan                  *json.RawMessage `json:"plan"`
+		SourceID              string           `json:"sourceId"`
+		DestinationID         string           `json:"destinationId"`
+		Month                 int              `json:"month"`
+		Amounts               []USD            `json:"amounts,omitempty"`
+		RequiredTaxTreatments []string         `json:"requiredTaxTreatments,omitempty"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+	if wire.Plan == nil || len(bytes.TrimSpace(*wire.Plan)) == 0 {
+		return contractjson.At("plan", errors.New("plan is required"))
+	}
+	if _, err := planwire.ToEngineStructure(*wire.Plan); err != nil {
+		return contractjson.At("plan", err)
+	}
+	type rawPlan Plan
+	var decoded rawPlan
+	if err := json.Unmarshal(*wire.Plan, &decoded); err != nil {
+		return contractjson.At("plan", contractjson.Invalid(err))
+	}
+	*r = RothConversionComparisonRequest{
+		Plan:                  Plan(decoded),
+		SourceID:              wire.SourceID,
+		DestinationID:         wire.DestinationID,
+		Month:                 wire.Month,
+		Amounts:               wire.Amounts,
+		RequiredTaxTreatments: wire.RequiredTaxTreatments,
+	}
+	return nil
+}
+
+// RothConversionComparisonResult reports exact threshold ceilings and
+// forecast-replayed conversion candidates for a single tax year.
+type RothConversionComparisonResult struct {
+	Status       string                    `json:"status"`
+	IncomeYear   int                       `json:"incomeYear"`
+	Months       int                       `json:"months"`
+	RulesVersion string                    `json:"rulesVersion"`
+	Issues       []RothConversionIssue     `json:"issues"`
+	Exclusions   []string                  `json:"exclusions"`
+	Thresholds   []RothConversionThreshold `json:"thresholds"`
+	Candidates   []RothConversionCandidate `json:"candidates"`
+}
+
+// RothConversionIssue identifies a missing financial election or unsupported
+// treatment blocking a complete comparison.
+type RothConversionIssue struct {
+	Code    string `json:"code"`
+	Pointer string `json:"pointer"`
+	Message string `json:"message"`
+}
+
+// RothConversionThreshold reports one federal bracket, Marketplace cliff, or
+// Medicare IRMAA surcharge ceiling and the maximum executable gross conversion.
+type RothConversionThreshold struct {
+	Kind           string `json:"kind"`
+	Status         string `json:"status"`
+	BaselineIncome *USD   `json:"baselineIncome,omitempty"`
+	IncomeCeiling  *USD   `json:"incomeCeiling,omitempty"`
+	MaxConversion  *USD   `json:"maxConversion,omitempty"`
+	PremiumYear    int    `json:"premiumYear,omitempty"`
+	TableEdition   string `json:"tableEdition,omitempty"`
+}
+
+// RothConversionCandidate reports one deduplicated gross conversion amount and
+// its forecast-replayed tax, premium and cash outcomes.
+type RothConversionCandidate struct {
+	Amount                USD      `json:"amount"`
+	Reasons               []string `json:"reasons"`
+	Status                string   `json:"status"`
+	OrdinaryTaxableIncome *USD     `json:"ordinaryTaxableIncome,omitempty"`
+	FederalIncomeTax      *USD     `json:"federalIncomeTax,omitempty"`
+	DeltaFederalIncomeTax *USD     `json:"deltaFederalIncomeTax,omitempty"`
+	CashAtMonth12         *USD     `json:"cashAtMonth12,omitempty"`
+	CashAtHorizon         *USD     `json:"cashAtHorizon,omitempty"`
+	MarketplaceMAGI       *USD     `json:"marketplaceMagi,omitempty"`
+	MarketplaceCredit     *USD     `json:"marketplaceCredit,omitempty"`
+	MarketplaceNetPremium *USD     `json:"marketplaceNetPremium,omitempty"`
+	IRMAAMAGI             *USD     `json:"irmaaMagi,omitempty"`
+	IRMAASurcharge        *USD     `json:"irmaaSurcharge,omitempty"`
+}
+
+var rothExclusions = []string{
+	"state_tax",
+	"preferential_gains",
+	"niit",
+	"itemized_deductions",
+	"irmaa_appeal",
+}
+
+var rothExclusionMessages = map[string]string{
+	"state_tax":           "State and local income taxes are excluded from compare-roth-conversions.",
+	"preferential_gains":  "Preferential capital gains and qualified dividend stacking are excluded from compare-roth-conversions.",
+	"niit":                "Net Investment Income Tax (3.8% NIIT) is excluded from compare-roth-conversions.",
+	"itemized_deductions": "Itemized deductions are excluded; only the federal standard and senior deductions are modeled.",
+	"irmaa_appeal":        "Medicare IRMAA life-changing-event appeals (Form SSA-44) are excluded from compare-roth-conversions.",
+}
+
+var rothReasonOrder = []string{
+	"baseline",
+	"ordinary_bracket",
+	"marketplace_400_fpl",
+	"medicare_irmaa",
+	"all_caps",
+	"caller",
+}
+
+func (p Plan) engineDocumentStructure() (json.RawMessage, error) {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return nil, contractjson.Invalid(err)
+	}
+	return planwire.ToEngineStructure(raw)
+}
+
+func rothHasModeledSocialSecurity(plan Plan) bool {
+	if len(plan.SocialSecurity) > 0 {
+		return true
+	}
+	for _, e := range plan.LifeEvents {
+		if e.Type != LifeEventsTypeKindEarnerDeath || e.Parameters == nil {
+			continue
+		}
+		if e.Parameters.SSSurvivorAnnualBenefit != nil && e.Parameters.SSSurvivorAnnualBenefit.Cents() > 0 {
+			return true
+		}
+		if e.Parameters.SSSurvivorElection != nil && e.Parameters.SSSurvivorElection.MonthlyEntitlement.Cents() > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// CompareRothConversions computes exact single-year Roth conversion headroom
+// to the next federal ordinary bracket, ACA Marketplace 400% FPL cliff, and
+// Medicare IRMAA tier, then replays each candidate through the forecast engine.
+func CompareRothConversions(ctx context.Context, req RothConversionComparisonRequest) (RothConversionComparisonResult, error) {
+	var empty RothConversionComparisonResult
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+	if strings.TrimSpace(req.SourceID) == "" {
+		return empty, contractjson.At("sourceId", errors.New("supply a nonblank traditional IRA sourceId"))
+	}
+	if strings.TrimSpace(req.DestinationID) == "" {
+		return empty, contractjson.At("destinationId", errors.New("supply a nonblank Roth IRA destinationId"))
+	}
+	if req.Month < 1 || req.Month > 12 {
+		return empty, contractjson.At("month", errors.New("month must be between 1 and 12"))
+	}
+	if len(req.Amounts) > 16 {
+		return empty, contractjson.At("amounts", errors.New("supply at most 16 conversion amounts"))
+	}
+	for i, amt := range req.Amounts {
+		if amt.Cents() < 0 {
+			return empty, contractjson.At("amounts", contractjson.At(strconv.Itoa(i), errors.New("conversion amount must be nonnegative")))
+		}
+	}
+	for i, treatment := range req.RequiredTaxTreatments {
+		if _, ok := rothExclusionMessages[treatment]; !ok {
+			return empty, contractjson.At("requiredTaxTreatments", contractjson.At(strconv.Itoa(i), fmt.Errorf("unknown required tax treatment %q", treatment)))
+		}
+	}
+	if _, err := req.Plan.engineDocumentStructure(); err != nil {
+		return empty, contractjson.At("plan", err)
+	}
+	rmd := req.Plan.HouseholdRMD
+	if rmd == nil {
+		return empty, contractjson.At("plan", contractjson.At("householdRmd", errors.New("supply householdRmd with traditional and Roth IRA accounts")))
+	}
+	sourceIdx := -1
+	for i, acc := range rmd.Accounts {
+		if acc.ID != nil && *acc.ID == req.SourceID {
+			sourceIdx = i
+			break
+		}
+	}
+	if sourceIdx < 0 {
+		return empty, contractjson.At("sourceId", fmt.Errorf("traditional IRA %q not found in householdRmd.accounts", req.SourceID))
+	}
+	destIdx := -1
+	for i, acc := range rmd.RothAccounts {
+		if acc.ID == req.DestinationID {
+			destIdx = i
+			break
+		}
+	}
+	if destIdx < 0 {
+		return empty, contractjson.At("destinationId", fmt.Errorf("Roth IRA %q not found in householdRmd.rothAccounts", req.DestinationID))
+	}
+	sourceOwner := ""
+	if rmd.Accounts[sourceIdx].OwnerID != nil {
+		sourceOwner = strings.TrimSpace(*rmd.Accounts[sourceIdx].OwnerID)
+	}
+	if sourceOwner == "" {
+		return empty, contractjson.At("sourceId", errors.New("selected traditional IRA must have a nonblank ownerId"))
+	}
+	destOwner := strings.TrimSpace(rmd.RothAccounts[destIdx].OwnerID)
+	if destOwner == "" || destOwner != sourceOwner {
+		return empty, contractjson.At("destinationId", errors.New("sourceId and destinationId must belong to the same owner"))
+	}
+
+	incomeYear := int(rmd.FirstCalendarYear)
+	for i, conv := range rmd.Conversions {
+		if int(conv.Year) == incomeYear {
+			return empty, contractjson.At("plan", contractjson.At("householdRmd", contractjson.At("conversions", contractjson.At(strconv.Itoa(i),
+				fmt.Errorf("baseline plan already schedules a %d Roth conversion; remove it before comparing candidates", incomeYear)))))
+		}
+	}
+
+	months := 12
+	if rmd.MedicareSurcharges != nil {
+		months = 36
+	}
+	rulesVersion := specialist.TaxRulesInfo().RulesVersion
+	baseResult := RothConversionComparisonResult{
+		IncomeYear:   incomeYear,
+		Months:       months,
+		RulesVersion: rulesVersion,
+		Issues:       []RothConversionIssue{},
+		Exclusions:   slices.Clone(rothExclusions),
+		Thresholds:   []RothConversionThreshold{},
+		Candidates:   []RothConversionCandidate{},
+	}
+
+	var unsupportedIssues []RothConversionIssue
+	var insufficientIssues []RothConversionIssue
+
+	// Decision year and filing status scope.
+	if incomeYear != 2026 {
+		unsupportedIssues = append(unsupportedIssues, RothConversionIssue{
+			Code:    "unsupported_tax_year",
+			Pointer: "/plan/householdRmd/firstCalendarYear",
+			Message: fmt.Sprintf("Tax year %d is not supported; compare-roth-conversions currently supports tax year 2026.", incomeYear),
+		})
+	}
+
+	// Resolve effective decision-year elections (top-level + annual override).
+	effectiveStatus := rmd.FilingStatus
+	statusPointer := "/plan/householdRmd/filingStatus"
+	effectiveFunding := rmd.IncomeTaxFunding
+	fundingOverrideIdx := -1
+	effectiveSenior := rmd.SeniorDeductions
+	for i := range rmd.AnnualTaxAssumptions {
+		row := &rmd.AnnualTaxAssumptions[i]
+		if int(row.Year) != incomeYear {
+			continue
+		}
+		if row.FilingStatus != nil {
+			effectiveStatus = *row.FilingStatus
+			statusPointer = fmt.Sprintf("/plan/householdRmd/annualTaxAssumptions/%d/filingStatus", i)
+		}
+		if row.IncomeTaxFunding != nil {
+			effectiveFunding = row.IncomeTaxFunding
+			fundingOverrideIdx = i
+		}
+		if row.SeniorDeductions != nil {
+			effectiveSenior = row.SeniorDeductions
+		}
+	}
+	if effectiveStatus != FilingStatusSingle && effectiveStatus != FilingStatusMarriedJoint {
+		unsupportedIssues = append(unsupportedIssues, RothConversionIssue{
+			Code:    "unsupported_filing_status",
+			Pointer: statusPointer,
+			Message: "compare-roth-conversions currently supports single and married_joint filing statuses only.",
+		})
+	}
+
+	// Caller-flagged required tax treatments.
+	for i, treatment := range req.RequiredTaxTreatments {
+		unsupportedIssues = append(unsupportedIssues, RothConversionIssue{
+			Code:    treatment,
+			Pointer: fmt.Sprintf("/requiredTaxTreatments/%d", i),
+			Message: rothExclusionMessages[treatment],
+		})
+	}
+
+	// Modeled plan elections requiring excluded tax treatments.
+	unsupportedIssues = append(unsupportedIssues, checkUnsupportedRothElections(req.Plan, incomeYear)...)
+
+	// Required financial elections (checked before full forecast validation).
+	ownerOrder := make([]string, 0, len(rmd.Accounts))
+	firstOwnerIdx := map[string]int{}
+	ownerBasis := map[string]*USD{}
+	for i, acc := range rmd.Accounts {
+		owner := ""
+		if acc.OwnerID != nil {
+			owner = strings.TrimSpace(*acc.OwnerID)
+		}
+		if owner == "" {
+			insufficientIssues = append(insufficientIssues, RothConversionIssue{
+				Code:    "missing_opening_nondeductible_basis",
+				Pointer: fmt.Sprintf("/plan/householdRmd/accounts/%d/ownerId", i),
+				Message: "Identify every traditional IRA owner and supply each owner's openingNondeductibleBasis (including 0.00).",
+			})
+			continue
+		}
+		if _, seen := firstOwnerIdx[owner]; !seen {
+			firstOwnerIdx[owner] = i
+			ownerOrder = append(ownerOrder, owner)
+		}
+		if acc.OpeningNondeductibleBasis != nil {
+			ownerBasis[owner] = acc.OpeningNondeductibleBasis
+		}
+	}
+	for _, owner := range ownerOrder {
+		if ownerBasis[owner] == nil {
+			insufficientIssues = append(insufficientIssues, RothConversionIssue{
+				Code:    "missing_opening_nondeductible_basis",
+				Pointer: fmt.Sprintf("/plan/householdRmd/accounts/%d/openingNondeductibleBasis", firstOwnerIdx[owner]),
+				Message: fmt.Sprintf("Supply explicit openingNondeductibleBasis (including 0.00) once for traditional IRA owner %q.", owner),
+			})
+		}
+	}
+	if effectiveFunding == nil {
+		insufficientIssues = append(insufficientIssues, RothConversionIssue{
+			Code:    "missing_income_tax_funding",
+			Pointer: "/plan/householdRmd/incomeTaxFunding",
+			Message: "Supply householdRmd.incomeTaxFunding (or a decision-year annualTaxAssumptions override) to model federal tax and cash settlement.",
+		})
+	}
+	if effectiveSenior == nil {
+		insufficientIssues = append(insufficientIssues, RothConversionIssue{
+			Code:    "missing_senior_deductions",
+			Pointer: "/plan/householdRmd/seniorDeductions",
+			Message: "Supply householdRmd.seniorDeductions (or a decision-year annualTaxAssumptions override) with taxpayer birth dates.",
+		})
+	}
+	if rothHasModeledSocialSecurity(req.Plan) && (effectiveFunding == nil || effectiveFunding.SocialSecurityTax == nil) {
+		ptr := "/plan/householdRmd/incomeTaxFunding/socialSecurityTax"
+		if fundingOverrideIdx >= 0 {
+			ptr = fmt.Sprintf("/plan/householdRmd/annualTaxAssumptions/%d/incomeTaxFunding/socialSecurityTax", fundingOverrideIdx)
+		}
+		insufficientIssues = append(insufficientIssues, RothConversionIssue{
+			Code:    "missing_social_security_tax",
+			Pointer: ptr,
+			Message: "Elect incomeTaxFunding.socialSecurityTax when Social Security benefits are present in the plan.",
+		})
+	}
+	if mc := rmd.MedicareSurcharges; mc != nil {
+		histYears := map[int]bool{}
+		for _, h := range mc.HistoricalIncome {
+			histYears[int(h.IncomeYear)] = true
+		}
+		needsFutureTable := false
+		missingHist := map[int]bool{}
+		for _, person := range mc.People {
+			for _, win := range []*MedicareCoverageMonths{person.PartB, person.PartD} {
+				if win == nil {
+					continue
+				}
+				start, e1 := time.Parse("2006-01", win.StartMonth)
+				end, e2 := time.Parse("2006-01", win.EndMonth)
+				if e1 != nil || e2 != nil {
+					continue
+				}
+				for y := start.Year(); y <= end.Year(); y++ {
+					if y > 2027 && (mc.FutureTable == nil || *mc.FutureTable != HouseholdRMDMedicareSurchargesFutureTableKindFreeze2027) {
+						needsFutureTable = true
+					}
+					if y-2 < incomeYear && !histYears[y-2] {
+						missingHist[y-2] = true
+					}
+				}
+			}
+		}
+		if needsFutureTable {
+			insufficientIssues = append(insufficientIssues, RothConversionIssue{
+				Code:    "missing_medicare_future_table",
+				Pointer: "/plan/householdRmd/medicareSurcharges/futureTable",
+				Message: "Elect futureTable freeze_2027 to price Medicare IRMAA coverage after 2027.",
+			})
+		}
+		if len(missingHist) > 0 {
+			years := make([]int, 0, len(missingHist))
+			for y := range missingHist {
+				years = append(years, y)
+			}
+			sort.Ints(years)
+			for _, y := range years {
+				insufficientIssues = append(insufficientIssues, RothConversionIssue{
+					Code:    "missing_medicare_historical_income",
+					Pointer: "/plan/householdRmd/medicareSurcharges/historicalIncome",
+					Message: fmt.Sprintf("Supply historicalIncome MAGI and filing status for %d to price %d Medicare coverage.", y, y+2),
+				})
+			}
+		}
+	}
+
+	// Nonzero owner basis with growth or scheduled contributions in decision year.
+	for i, acc := range rmd.Accounts {
+		if acc.OwnerID == nil {
+			continue
+		}
+		b := ownerBasis[strings.TrimSpace(*acc.OwnerID)]
+		if b == nil || b.Cents() <= 0 {
+			continue
+		}
+		if acc.AnnualReturn != 0 {
+			unsupportedIssues = append(unsupportedIssues, RothConversionIssue{
+				Code:    "unsupported_basis_with_growth",
+				Pointer: fmt.Sprintf("/plan/householdRmd/accounts/%d/annualReturn", i),
+				Message: "Nonzero owner IRA basis with nonzero annualReturn in the decision year is not supported.",
+			})
+		}
+		for j, sched := range acc.Contributions {
+			if int(sched.StartYear) <= incomeYear && int(sched.EndYear) >= incomeYear && (sched.AnnualEmployee.Cents() > 0 || sched.AnnualEmployer.Cents() > 0) {
+				unsupportedIssues = append(unsupportedIssues, RothConversionIssue{
+					Code:    "unsupported_basis_with_contributions",
+					Pointer: fmt.Sprintf("/plan/householdRmd/accounts/%d/contributions/%d", i, j),
+					Message: "Nonzero owner IRA basis with scheduled IRA contributions in the decision year is not supported.",
+				})
+			}
+		}
+		if acc.SourceEarnerID != nil && strings.TrimSpace(*acc.SourceEarnerID) != "" {
+			unsupportedIssues = append(unsupportedIssues, RothConversionIssue{
+				Code:    "unsupported_basis_with_contributions",
+				Pointer: fmt.Sprintf("/plan/householdRmd/accounts/%d/sourceEarnerId", i),
+				Message: "Nonzero owner IRA basis with linked workplace IRA contributions in the decision year is not supported.",
+			})
+		}
+	}
+
+	if len(unsupportedIssues) > 0 {
+		baseResult.Status = "unsupported"
+		baseResult.Issues = unsupportedIssues
+		return baseResult, nil
+	}
+	if len(insufficientIssues) > 0 {
+		baseResult.Status = "insufficient_input"
+		baseResult.Issues = insufficientIssues
+		return baseResult, nil
+	}
+
+	// Full forecast validation and baseline projection.
+	rawBaseline, err := req.Plan.engineDocument()
+	if err != nil {
+		return empty, contractjson.At("plan", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+	history, err := invest.BundledHistory()
+	if err != nil {
+		return empty, err
+	}
+	capture := &specialist.RothConversionCapture{
+		SourceID: req.SourceID,
+		Month:    req.Month,
+	}
+	report, err := engine.ProjectContextWithRothCapture(ctx, planwire.Projection{Numeric: rawBaseline, Reported: rawBaseline}, months, history, capture)
+	if err != nil {
+		return empty, err
+	}
+	baselineRows, err := decodeMonthlyReport(ctx, report, months, nil)
+	if err != nil {
+		return empty, err
+	}
+	eval, err := capture.Evaluator()
+	if err != nil {
+		return empty, err
+	}
+
+	rmdBlocked := eval.RMDBlocked()
+	maxSourceCents := eval.MaxSourceCents()
+
+	replayCandidate := func(cents int64) ([]MonthBalance, bool, error) {
+		if cents == 0 {
+			return baselineRows, true, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, false, err
+		}
+		planCopy := clonePlanWithConversion(req.Plan, HouseholdRothConversion{
+			SourceID:         req.SourceID,
+			DestinationID:    req.DestinationID,
+			Year:             Integer(incomeYear),
+			Month:            Integer(req.Month),
+			Amount:           USDFromCents(cents),
+			TaxPaymentSource: HouseholdRMDConversionsTaxPaymentSourceKindCash,
+		})
+		rawCopy, err := planCopy.engineDocument()
+		if err != nil {
+			return nil, false, err
+		}
+		rows, err := project(ctx, rawCopy, months, history)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, false, err
+			}
+			if strings.Contains(err.Error(), "householdRmd.conversions: insufficient cash") {
+				return nil, false, nil
+			}
+			return nil, false, err
+		}
+		return rows, true, nil
+	}
+
+	// Determine the largest cash-executable gross conversion in [0, maxSourceCents].
+	maxExecutableCents := int64(0)
+	if !rmdBlocked && maxSourceCents > 0 {
+		if eval.Probe(maxSourceCents).CashSufficient {
+			maxExecutableCents = maxSourceCents
+		} else {
+			lo, hi := int64(0), maxSourceCents
+			for lo+1 < hi {
+				if err := ctx.Err(); err != nil {
+					return empty, err
+				}
+				mid := lo + (hi-lo)/2
+				if eval.Probe(mid).CashSufficient {
+					lo = mid
+				} else {
+					hi = mid
+				}
+			}
+			maxExecutableCents = lo
+		}
+		// In the rare case of a same-month RMD combined with nonzero owner basis,
+		// verify the exact cash boundary against the ordinary forecast replay.
+		if eval.NeedsCashReplayVerification() && maxExecutableCents < maxSourceCents {
+			for maxExecutableCents > 0 {
+				_, ok, err := replayCandidate(maxExecutableCents)
+				if err != nil {
+					return empty, err
+				}
+				if ok {
+					break
+				}
+				maxExecutableCents--
+			}
+			for maxExecutableCents < maxSourceCents {
+				_, ok, err := replayCandidate(maxExecutableCents + 1)
+				if err != nil {
+					return empty, err
+				}
+				if !ok {
+					break
+				}
+				maxExecutableCents++
+			}
+		}
+	}
+
+	classifyMax := func(c int64) string {
+		if rmdBlocked {
+			return "rmd_blocked"
+		}
+		if c == maxSourceCents {
+			return "source_limited"
+		}
+		if c == maxExecutableCents {
+			return "cash_limited"
+		}
+		return "at_threshold"
+	}
+
+	searchCeiling := func(within func(specialist.RothProbe) bool) (int64, error) {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		if maxExecutableCents == 0 || within(eval.Probe(maxExecutableCents)) {
+			return maxExecutableCents, nil
+		}
+		lo, hi := int64(0), maxExecutableCents
+		for lo+1 < hi {
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
+			mid := lo + (hi-lo)/2
+			if within(eval.Probe(mid)) {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		return lo, nil
+	}
+
+	p0 := eval.Probe(0)
+	thresholds := make([]RothConversionThreshold, 0, 3)
+
+	// 1. Federal ordinary bracket threshold.
+	baseTaxableUSD, err := projectedUSD(p0.OrdinaryTaxableBase)
+	if err != nil {
+		return empty, err
+	}
+	if ceiling, hasNext := eval.OrdinaryBracketCeiling(p0.OrdinaryTaxableBase); !hasNext {
+		thresholds = append(thresholds, RothConversionThreshold{
+			Kind:           "ordinary_bracket",
+			Status:         "no_next_threshold",
+			BaselineIncome: &baseTaxableUSD,
+		})
+	} else {
+		ceilingUSD, err := projectedUSD(ceiling)
+		if err != nil {
+			return empty, err
+		}
+		cStar, err := searchCeiling(func(p specialist.RothProbe) bool { return p.OrdinaryTaxableBase <= ceiling })
+		if err != nil {
+			return empty, err
+		}
+		maxUSD := USDFromCents(cStar)
+		thresholds = append(thresholds, RothConversionThreshold{
+			Kind:           "ordinary_bracket",
+			Status:         classifyMax(cStar),
+			BaselineIncome: &baseTaxableUSD,
+			IncomeCeiling:  &ceilingUSD,
+			MaxConversion:  &maxUSD,
+		})
+	}
+
+	// 2. ACA Marketplace 400% FPL cliff threshold.
+	acaApplicable, acaCeiling := eval.MarketplaceThreshold()
+	if !acaApplicable {
+		thresholds = append(thresholds, RothConversionThreshold{
+			Kind:   "marketplace_400_fpl",
+			Status: "not_applicable",
+		})
+	} else {
+		baseMagiUSD, err := projectedUSD(p0.MarketplaceMAGI)
+		if err != nil {
+			return empty, err
+		}
+		ceilingUSD, err := projectedUSD(acaCeiling)
+		if err != nil {
+			return empty, err
+		}
+		if p0.MarketplaceMAGI > acaCeiling {
+			thresholds = append(thresholds, RothConversionThreshold{
+				Kind:           "marketplace_400_fpl",
+				Status:         "already_above",
+				BaselineIncome: &baseMagiUSD,
+				IncomeCeiling:  &ceilingUSD,
+			})
+		} else {
+			cStar, err := searchCeiling(func(p specialist.RothProbe) bool { return p.MarketplaceMAGI <= acaCeiling })
+			if err != nil {
+				return empty, err
+			}
+			maxUSD := USDFromCents(cStar)
+			thresholds = append(thresholds, RothConversionThreshold{
+				Kind:           "marketplace_400_fpl",
+				Status:         classifyMax(cStar),
+				BaselineIncome: &baseMagiUSD,
+				IncomeCeiling:  &ceilingUSD,
+				MaxConversion:  &maxUSD,
+			})
+		}
+	}
+
+	// 3. Medicare IRMAA two-year lookback threshold.
+	irmaaApplicable, premYear, tableEdition, irmaaCeiling, irmaaHasNext := eval.MedicareIRMAAThreshold(p0.IRMAAMAGI)
+	if !irmaaApplicable {
+		thresholds = append(thresholds, RothConversionThreshold{
+			Kind:   "medicare_irmaa",
+			Status: "not_applicable",
+		})
+	} else {
+		baseMagiUSD, err := projectedUSD(p0.IRMAAMAGI)
+		if err != nil {
+			return empty, err
+		}
+		if !irmaaHasNext {
+			thresholds = append(thresholds, RothConversionThreshold{
+				Kind:           "medicare_irmaa",
+				Status:         "no_next_threshold",
+				BaselineIncome: &baseMagiUSD,
+				PremiumYear:    premYear,
+				TableEdition:   tableEdition,
+			})
+		} else {
+			ceilingUSD, err := projectedUSD(irmaaCeiling)
+			if err != nil {
+				return empty, err
+			}
+			cStar, err := searchCeiling(func(p specialist.RothProbe) bool { return p.IRMAAMAGI <= irmaaCeiling })
+			if err != nil {
+				return empty, err
+			}
+			maxUSD := USDFromCents(cStar)
+			thresholds = append(thresholds, RothConversionThreshold{
+				Kind:           "medicare_irmaa",
+				Status:         classifyMax(cStar),
+				BaselineIncome: &baseMagiUSD,
+				IncomeCeiling:  &ceilingUSD,
+				MaxConversion:  &maxUSD,
+				PremiumYear:    premYear,
+				TableEdition:   tableEdition,
+			})
+		}
+	}
+
+	// Assemble deduplicated, ascending candidate amounts with ordered reasons.
+	reasonMap := map[int64]map[string]bool{}
+	addReason := func(cents int64, reason string) {
+		set, ok := reasonMap[cents]
+		if !ok {
+			set = map[string]bool{}
+			reasonMap[cents] = set
+		}
+		set[reason] = true
+	}
+	addReason(0, "baseline")
+	var definedMaxima []int64
+	for _, th := range thresholds {
+		if th.MaxConversion != nil {
+			c := th.MaxConversion.Cents()
+			addReason(c, th.Kind)
+			definedMaxima = append(definedMaxima, c)
+		}
+	}
+	if len(definedMaxima) > 0 && thresholds[1].Status != "already_above" {
+		addReason(slices.Min(definedMaxima), "all_caps")
+	}
+	for _, amt := range req.Amounts {
+		addReason(amt.Cents(), "caller")
+	}
+
+	distinctAmounts := make([]int64, 0, len(reasonMap))
+	for cents := range reasonMap {
+		distinctAmounts = append(distinctAmounts, cents)
+	}
+	slices.Sort(distinctAmounts)
+
+	candidates := make([]RothConversionCandidate, 0, len(distinctAmounts))
+	var baselineFedTaxCents int64
+
+	for _, cents := range distinctAmounts {
+		if err := ctx.Err(); err != nil {
+			return empty, err
+		}
+		set := reasonMap[cents]
+		reasons := make([]string, 0, len(set))
+		for _, r := range rothReasonOrder {
+			if set[r] {
+				reasons = append(reasons, r)
+			}
+		}
+
+		// Classify unexecutable caller amounts with precedence RMD -> source -> cash.
+		if cents > 0 {
+			if rmdBlocked {
+				candidates = append(candidates, RothConversionCandidate{
+					Amount:  USDFromCents(cents),
+					Reasons: reasons,
+					Status:  "rmd_blocked",
+				})
+				continue
+			}
+			if cents > maxSourceCents {
+				candidates = append(candidates, RothConversionCandidate{
+					Amount:  USDFromCents(cents),
+					Reasons: reasons,
+					Status:  "source_limited",
+				})
+				continue
+			}
+			if cents > maxExecutableCents {
+				candidates = append(candidates, RothConversionCandidate{
+					Amount:  USDFromCents(cents),
+					Reasons: reasons,
+					Status:  "cash_limited",
+				})
+				continue
+			}
+		}
+
+		rows, executable, err := replayCandidate(cents)
+		if err != nil {
+			return empty, err
+		}
+		if !executable {
+			candidates = append(candidates, RothConversionCandidate{
+				Amount:  USDFromCents(cents),
+				Reasons: reasons,
+				Status:  "cash_limited",
+			})
+			continue
+		}
+
+		probe := eval.Probe(cents)
+		taxableUSD, err := projectedUSD(probe.OrdinaryTaxableBase)
+		if err != nil {
+			return empty, err
+		}
+		var fedTaxCents int64
+		for m := 1; m <= 12; m++ {
+			if rows[m].RMD != nil && rows[m].RMD.IncomeTax != nil {
+				fedTaxCents += rows[m].RMD.IncomeTax.TotalLiability.Cents()
+			}
+		}
+		if cents == 0 {
+			baselineFedTaxCents = fedTaxCents
+		}
+		fedTaxUSD := USDFromCents(fedTaxCents)
+		deltaTaxUSD := USDFromCents(fedTaxCents - baselineFedTaxCents)
+		cash12 := rows[12].Cash
+		cashHorizon := rows[months].Cash
+
+		cand := RothConversionCandidate{
+			Amount:                USDFromCents(cents),
+			Reasons:               reasons,
+			Status:                "evaluated",
+			OrdinaryTaxableIncome: &taxableUSD,
+			FederalIncomeTax:      &fedTaxUSD,
+			DeltaFederalIncomeTax: &deltaTaxUSD,
+			CashAtMonth12:         &cash12,
+			CashAtHorizon:         &cashHorizon,
+		}
+		if acaApplicable && rows[12].MarketplacePremiums != nil && rows[12].MarketplacePremiums.Annual != nil {
+			ann := rows[12].MarketplacePremiums.Annual
+			magi := ann.MAGI
+			credit := ann.FederalCredit
+			netPrem := ann.NetPremium
+			cand.MarketplaceMAGI = &magi
+			cand.MarketplaceCredit = &credit
+			cand.MarketplaceNetPremium = &netPrem
+		}
+		if irmaaApplicable {
+			var surchargeCents int64
+			var irmaaMagi USD
+			haveMagi := false
+			for m := 25; m <= 36 && m < len(rows); m++ {
+				mp := rows[m].MedicarePremiums
+				if mp == nil {
+					continue
+				}
+				surchargeCents += mp.Due.Cents()
+				if !haveMagi && len(mp.Beneficiaries) > 0 {
+					irmaaMagi = mp.Beneficiaries[0].MAGI
+					haveMagi = true
+				}
+			}
+			if !haveMagi {
+				irmaaMagi, err = projectedUSD(probe.IRMAAMAGI)
+				if err != nil {
+					return empty, err
+				}
+			}
+			surchargeUSD := USDFromCents(surchargeCents)
+			cand.IRMAAMAGI = &irmaaMagi
+			cand.IRMAASurcharge = &surchargeUSD
+		}
+		candidates = append(candidates, cand)
+	}
+
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+	baseResult.Status = "complete"
+	baseResult.Thresholds = thresholds
+	baseResult.Candidates = candidates
+	return baseResult, nil
+}
+
+func checkUnsupportedRothElections(plan Plan, incomeYear int) []RothConversionIssue {
+	var issues []RothConversionIssue
+	rmd := plan.HouseholdRMD
+
+	if len(rmd.WithdrawalOrder) > 0 {
+		issues = append(issues, RothConversionIssue{
+			Code:    "unsupported_withdrawal_order",
+			Pointer: "/plan/householdRmd/withdrawalOrder",
+			Message: "Conversion-dependent retirement spending draws (withdrawalOrder) are not supported by compare-roth-conversions.",
+		})
+	}
+	if rmd.Withdrawals != nil && int(rmd.Withdrawals.StartYear) <= incomeYear && int(rmd.Withdrawals.EndYear) >= incomeYear {
+		issues = append(issues, RothConversionIssue{
+			Code:    "unsupported_voluntary_withdrawals",
+			Pointer: "/plan/householdRmd/withdrawals",
+			Message: "Overlapping voluntary traditional IRA withdrawal schedules in the decision year are not supported by compare-roth-conversions.",
+		})
+	}
+	yearPrefix := fmt.Sprintf("%04d-", incomeYear)
+	for i, q := range rmd.QualifiedCharitableDistributions {
+		if strings.HasPrefix(q.Date, yearPrefix) {
+			issues = append(issues, RothConversionIssue{
+				Code:    "unsupported_qcd",
+				Pointer: fmt.Sprintf("/plan/householdRmd/qualifiedCharitableDistributions/%d", i),
+				Message: "Overlapping qualified charitable distributions in the decision year are not supported by compare-roth-conversions.",
+			})
+		}
+	}
+	if plan.HouseholdBenefits != nil {
+		if plan.HouseholdBenefits.StateTax != nil {
+			issues = append(issues, RothConversionIssue{
+				Code:    "state_tax",
+				Pointer: "/plan/householdBenefits/stateTax",
+				Message: rothExclusionMessages["state_tax"],
+			})
+		} else {
+			issues = append(issues, RothConversionIssue{
+				Code:    "unsupported_household_benefits",
+				Pointer: "/plan/householdBenefits",
+				Message: "Workplace retirement and HSA benefit schedules (householdBenefits) are not supported by compare-roth-conversions.",
+			})
+		}
+	}
+	if plan.MultiStatePartYearTax != nil {
+		issues = append(issues, RothConversionIssue{
+			Code:    "state_tax",
+			Pointer: "/plan/multiStatePartYearTax",
+			Message: rothExclusionMessages["state_tax"],
+		})
+	}
+	if plan.Relocation != nil {
+		issues = append(issues, RothConversionIssue{
+			Code:    "state_tax",
+			Pointer: "/plan/relocation",
+			Message: rothExclusionMessages["state_tax"],
+		})
+	}
+	if ts := plan.TaxSettings; ts != nil {
+		if ts.StateCode != nil && strings.TrimSpace(*ts.StateCode) != "" {
+			issues = append(issues, RothConversionIssue{
+				Code:    "state_tax",
+				Pointer: "/plan/taxSettings/stateCode",
+				Message: rothExclusionMessages["state_tax"],
+			})
+		}
+		if ts.StateFlatRate != nil && *ts.StateFlatRate > 0 {
+			issues = append(issues, RothConversionIssue{
+				Code:    "state_tax",
+				Pointer: "/plan/taxSettings/stateFlatRate",
+				Message: rothExclusionMessages["state_tax"],
+			})
+		}
+		if ts.StateUseBrackets != nil && *ts.StateUseBrackets {
+			issues = append(issues, RothConversionIssue{
+				Code:    "state_tax",
+				Pointer: "/plan/taxSettings/stateUseBrackets",
+				Message: rothExclusionMessages["state_tax"],
+			})
+		}
+		if ts.EnableNIIT != nil && *ts.EnableNIIT {
+			issues = append(issues, RothConversionIssue{
+				Code:    "niit",
+				Pointer: "/plan/taxSettings/enableNIIT",
+				Message: rothExclusionMessages["niit"],
+			})
+		}
+		if ts.NetInvestmentIncome != nil && ts.NetInvestmentIncome.Cents() > 0 {
+			issues = append(issues, RothConversionIssue{
+				Code:    "niit",
+				Pointer: "/plan/taxSettings/netInvestmentIncome",
+				Message: rothExclusionMessages["niit"],
+			})
+		}
+		if ts.AMTItemized != nil && *ts.AMTItemized {
+			issues = append(issues, RothConversionIssue{
+				Code:    "itemized_deductions",
+				Pointer: "/plan/taxSettings/amtItemized",
+				Message: rothExclusionMessages["itemized_deductions"],
+			})
+		}
+		if ts.AMTSaltAddback != nil && ts.AMTSaltAddback.Cents() > 0 {
+			issues = append(issues, RothConversionIssue{
+				Code:    "itemized_deductions",
+				Pointer: "/plan/taxSettings/amtSaltAddback",
+				Message: rothExclusionMessages["itemized_deductions"],
+			})
+		}
+	}
+	if cf := plan.HouseholdCashFlow; cf != nil {
+		if cf.StateCode != nil && strings.TrimSpace(*cf.StateCode) != "" {
+			issues = append(issues, RothConversionIssue{
+				Code:    "state_tax",
+				Pointer: "/plan/householdCashFlow/stateCode",
+				Message: rothExclusionMessages["state_tax"],
+			})
+		}
+		if cf.StateFlatRateOverride != nil && *cf.StateFlatRateOverride > 0 {
+			issues = append(issues, RothConversionIssue{
+				Code:    "state_tax",
+				Pointer: "/plan/householdCashFlow/stateFlatRateOverride",
+				Message: rothExclusionMessages["state_tax"],
+			})
+		}
+	}
+	if plan.GainHarvesting != nil && (plan.GainHarvesting.Enabled == nil || *plan.GainHarvesting.Enabled) {
+		issues = append(issues, RothConversionIssue{
+			Code:    "preferential_gains",
+			Pointer: "/plan/gainHarvesting",
+			Message: rothExclusionMessages["preferential_gains"],
+		})
+	}
+	if plan.TaxLots != nil && (plan.TaxLots.Enabled == nil || *plan.TaxLots.Enabled) {
+		issues = append(issues, RothConversionIssue{
+			Code:    "preferential_gains",
+			Pointer: "/plan/taxLots",
+			Message: rothExclusionMessages["preferential_gains"],
+		})
+	}
+	if plan.TaxLossHarvesting != nil && (plan.TaxLossHarvesting.Enabled == nil || *plan.TaxLossHarvesting.Enabled) {
+		issues = append(issues, RothConversionIssue{
+			Code:    "preferential_gains",
+			Pointer: "/plan/taxLossHarvesting",
+			Message: rothExclusionMessages["preferential_gains"],
+		})
+	}
+	if to := plan.TaxOptimization; to != nil {
+		if (to.RealizedCapitalGains != nil && to.RealizedCapitalGains.Cents() > 0) || (to.CapitalGainsTaxRate != nil && *to.CapitalGainsTaxRate > 0) {
+			issues = append(issues, RothConversionIssue{
+				Code:    "preferential_gains",
+				Pointer: "/plan/taxOptimization",
+				Message: rothExclusionMessages["preferential_gains"],
+			})
+		}
+		if to.OtherItemizedDeductions != nil && to.OtherItemizedDeductions.Cents() > 0 {
+			issues = append(issues, RothConversionIssue{
+				Code:    "itemized_deductions",
+				Pointer: "/plan/taxOptimization/otherItemizedDeductions",
+				Message: rothExclusionMessages["itemized_deductions"],
+			})
+		}
+	}
+	if plan.CharitableGiving != nil && plan.CharitableGiving.OtherItemizedDeductions != nil && plan.CharitableGiving.OtherItemizedDeductions.Cents() > 0 {
+		issues = append(issues, RothConversionIssue{
+			Code:    "itemized_deductions",
+			Pointer: "/plan/charitableGiving/otherItemizedDeductions",
+			Message: rothExclusionMessages["itemized_deductions"],
+		})
+	}
+	if plan.InheritedIRA != nil && ((plan.InheritedIRA.EnableNIIT != nil && *plan.InheritedIRA.EnableNIIT) || (plan.InheritedIRA.NetInvestmentIncome != nil && plan.InheritedIRA.NetInvestmentIncome.Cents() > 0)) {
+		issues = append(issues, RothConversionIssue{
+			Code:    "niit",
+			Pointer: "/plan/inheritedIra",
+			Message: rothExclusionMessages["niit"],
+		})
+	}
+	return issues
+}
+
+func clonePlanWithConversion(plan Plan, conversion HouseholdRothConversion) Plan {
+	copied := plan
+	rmd := *plan.HouseholdRMD
+	convs := make([]HouseholdRothConversion, len(rmd.Conversions)+1)
+	copy(convs, rmd.Conversions)
+	convs[len(rmd.Conversions)] = conversion
+	rmd.Conversions = convs
+	copied.HouseholdRMD = &rmd
+	return copied
+}

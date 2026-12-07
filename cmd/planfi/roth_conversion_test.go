@@ -1,0 +1,192 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+func TestCompareRothConversionsWire(t *testing.T) {
+	c := isolatedCLI(t)
+	const name = "compare-roth-conversions"
+	db := filepath.Join(c.dir, "unopened.sqlite")
+
+	sample := c.must("", "ops", "sample", name)
+
+	// Run CLI twice and compare with direct Go API call; never touch DB.
+	firstRaw := c.must(sample, "--db", db, "--json", "ops", name)
+	secondRaw := c.must(sample, "--db", db, "--json", "ops", name)
+	if firstRaw != secondRaw {
+		t.Fatalf("non-repeatable CLI output:\nfirst:  %s\nsecond: %s", firstRaw, secondRaw)
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatalf("read-only operation created database: %v", err)
+	}
+
+	var env struct {
+		APIVersion int                                     `json:"apiVersion"`
+		OK         bool                                    `json:"ok"`
+		Result     planning.RothConversionComparisonResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(firstRaw), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.APIVersion != 1 || !env.OK || env.Result.Status != "complete" {
+		t.Fatalf("unexpected CLI envelope: %s", firstRaw)
+	}
+
+	var goReq planning.RothConversionComparisonRequest
+	if err := json.Unmarshal([]byte(sample), &goReq); err != nil {
+		t.Fatal(err)
+	}
+	goRes1, err := planning.CompareRothConversions(t.Context(), goReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goRes2, err := planning.CompareRothConversions(t.Context(), goReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(goRes1, goRes2) || !reflect.DeepEqual(goRes1, env.Result) {
+		t.Fatalf("Go/CLI parity mismatch:\nGo:  %+v\nCLI: %+v", goRes1, env.Result)
+	}
+
+	// Verify each evaluated candidate matches a live `ops forecast` CLI replay.
+	var reqMap map[string]any
+	if err := json.Unmarshal([]byte(sample), &reqMap); err != nil {
+		t.Fatal(err)
+	}
+	for _, cand := range env.Result.Candidates {
+		if cand.Status != "evaluated" {
+			continue
+		}
+		var planMap map[string]any
+		rawPlan, _ := json.Marshal(reqMap["plan"])
+		if err := json.Unmarshal(rawPlan, &planMap); err != nil {
+			t.Fatal(err)
+		}
+		if cand.Amount.Cents() > 0 {
+			planMap["householdRmd"].(map[string]any)["conversions"] = []any{
+				map[string]any{
+					"sourceId":         "traditional",
+					"destinationId":    "roth",
+					"year":             2026,
+					"month":            1,
+					"amount":           map[string]any{"currency": "USD", "amount": cand.Amount.String()},
+					"taxPaymentSource": "cash",
+				},
+			}
+		}
+		forecastInput, _ := json.Marshal(map[string]any{"plan": planMap, "months": env.Result.Months})
+		forecastRaw := c.must(string(forecastInput), "--db", db, "--json", "ops", "forecast")
+		var fEnv struct {
+			OK     bool                    `json:"ok"`
+			Result []planning.MonthBalance `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(forecastRaw), &fEnv); err != nil || !fEnv.OK {
+			t.Fatalf("forecast replay failed for %s: %s (%v)", cand.Amount, forecastRaw, err)
+		}
+		var taxCents int64
+		for m := 1; m <= 12; m++ {
+			taxCents += fEnv.Result[m].RMD.IncomeTax.TotalLiability.Cents()
+		}
+		if planning.USDFromCents(taxCents) != *cand.FederalIncomeTax || fEnv.Result[12].Cash != *cand.CashAtMonth12 {
+			t.Fatalf("CLI forecast replay mismatch for %s: compare tax=%s cash=%s vs forecast tax=%s cash=%s",
+				cand.Amount, *cand.FederalIncomeTax, *cand.CashAtMonth12, planning.USDFromCents(taxCents), fEnv.Result[12].Cash)
+		}
+	}
+
+	// Missing financial elections over CLI JSON (even when forecast validation
+	// would reject them) must return ok:true with status insufficient_input.
+	acaFixture, err := os.ReadFile(filepath.Join("..", "..", "examples", "marketplace-household.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var acaWrap map[string]any
+	if err := json.Unmarshal(acaFixture, &acaWrap); err != nil {
+		t.Fatal(err)
+	}
+	acaPlan := acaWrap["plan"].(map[string]any)
+	acaRMD := acaPlan["householdRmd"].(map[string]any)
+	delete(acaRMD, "conversions")
+	delete(acaRMD, "incomeTaxFunding")
+	acaNoFundReq, _ := json.Marshal(map[string]any{
+		"plan": acaPlan, "sourceId": "traditional", "destinationId": "roth", "month": 1,
+	})
+	acaNoFundOut := c.must(string(acaNoFundReq), "--db", db, "--json", "ops", name)
+	var noFundEnv struct {
+		OK     bool                                    `json:"ok"`
+		Result planning.RothConversionComparisonResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(acaNoFundOut), &noFundEnv); err != nil || !noFundEnv.OK || noFundEnv.Result.Status != "insufficient_input" {
+		t.Fatalf("expected insufficient_input for ACA without incomeTaxFunding: %s (%v)", acaNoFundOut, err)
+	}
+
+	medicareFixture, err := os.ReadFile(filepath.Join("..", "..", "examples", "medicare-premium-lookback.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mcWrap map[string]any
+	if err := json.Unmarshal(medicareFixture, &mcWrap); err != nil {
+		t.Fatal(err)
+	}
+	mcPlan := mcWrap["plan"].(map[string]any)
+	mcRMD := mcPlan["householdRmd"].(map[string]any)
+	delete(mcRMD, "conversions")
+	mcRMD["incomeTaxFunding"] = reqMap["plan"].(map[string]any)["householdRmd"].(map[string]any)["incomeTaxFunding"]
+	mcRMD["seniorDeductions"] = reqMap["plan"].(map[string]any)["householdRmd"].(map[string]any)["seniorDeductions"]
+	delete(mcRMD["medicareSurcharges"].(map[string]any), "futureTable")
+	delete(mcRMD["medicareSurcharges"].(map[string]any), "historicalIncome")
+	mcReq, _ := json.Marshal(map[string]any{
+		"plan": mcPlan, "sourceId": "traditional", "destinationId": "roth", "month": 1,
+	})
+	mcOut := c.must(string(mcReq), "--db", db, "--json", "ops", name)
+	var mcEnv struct {
+		OK     bool                                    `json:"ok"`
+		Result planning.RothConversionComparisonResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(mcOut), &mcEnv); err != nil || !mcEnv.OK || mcEnv.Result.Status != "insufficient_input" || len(mcEnv.Result.Issues) < 2 {
+		t.Fatalf("expected insufficient_input for Medicare without futureTable/historicalIncome: %s (%v)", mcOut, err)
+	}
+
+	// Malformed inputs exit 1 with invalid_input and RFC 6901 pointer.
+	for _, bad := range []struct{ body, pointer string }{
+		{strings.Replace(sample, `"month":1`, `"month":0`, 1), "/month"},
+		{strings.Replace(sample, `"19550.01"`, `"-1.00"`, 1), "/amounts/0"},
+		{strings.Replace(sample, `"USD"`, `"EUR"`, 1), "/amounts/0/currency"},
+		{strings.Replace(sample, `"destinationId":"roth"`, `"destinationId":"missing"`, 1), "/destinationId"},
+	} {
+		out, err := c.call(bad.body, "--db", db, "--json", "ops", name)
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "invalid_input" || e.Error.Pointer != bad.pointer {
+			t.Errorf("want invalid_input at %s, got %s (%v)", bad.pointer, out, err)
+		}
+	}
+
+	// Existing 2026 conversion returns invalid_input pointing to the event.
+	baselineFixture, err := os.ReadFile(filepath.Join("..", "..", "examples", "baseline-income-tax.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var baseWrap map[string]any
+	if err := json.Unmarshal(baselineFixture, &baseWrap); err != nil {
+		t.Fatal(err)
+	}
+	dupConvReq, _ := json.Marshal(map[string]any{
+		"plan": baseWrap["plan"], "sourceId": "traditional", "destinationId": "roth", "month": 1,
+	})
+	out, err := c.call(string(dupConvReq), "--db", db, "--json", "ops", name)
+	var e envelope
+	if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "invalid_input" || e.Error.Pointer != "/plan/householdRmd/conversions/0" {
+		t.Fatalf("expected invalid_input at /plan/householdRmd/conversions/0, got %s (%v)", out, err)
+	}
+
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatalf("read-only operation created database during error checks: %v", err)
+	}
+}

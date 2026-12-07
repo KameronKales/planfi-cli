@@ -54,7 +54,7 @@ func ForecastWithGoalOutcomesContext(ctx context.Context, raw json.RawMessage, m
 		return nil, nil, err
 	}
 	var goals []PlannedGoalFunding
-	result, err := forecast(ctx, numeric, raw, true, months, false, history, &goals)
+	result, err := forecast(ctx, numeric, raw, true, months, false, history, &goals, nil)
 	return result, goals, err
 }
 
@@ -66,7 +66,7 @@ func PlannedGoalOutcomes(raw json.RawMessage) ([]PlannedGoalFunding, error) {
 		return nil, err
 	}
 	var goals []PlannedGoalFunding
-	_, err = forecast(context.Background(), numeric, raw, false, 0, false, History{}, &goals)
+	_, err = forecast(context.Background(), numeric, raw, false, 0, false, History{}, &goals, nil)
 	return goals, err
 }
 

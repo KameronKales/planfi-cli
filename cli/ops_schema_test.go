@@ -198,6 +198,29 @@ func TestOperationContracts(t *testing.T) {
 		run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{object{"id": "bill", "name": "Bill", "amount": usd, "kind": "expense", "frequency": frequency, "startDate": "2024-02-29", "nextWeekday": true}}})
 	}
 	run("simulate-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "180.00"}, "withdrawals": []any{object{"currency": "USD", "amount": "90.00"}}, "pathCount": 1, "seed": 0})
+	rothComplete := run("compare-roth-conversions", examples["compare-roth-conversions"]).(object)
+	var rothReqMissing, rothReqUnsupported object
+	if err := json.Unmarshal(examples["compare-roth-conversions"].(json.RawMessage), &rothReqMissing); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(examples["compare-roth-conversions"].(json.RawMessage), &rothReqUnsupported); err != nil {
+		t.Fatal(err)
+	}
+	delete(rothReqMissing["plan"].(object)["householdRmd"].(object)["accounts"].([]any)[0].(object), "openingNondeductibleBasis")
+	rothInsufficient := run("compare-roth-conversions", rothReqMissing).(object)
+	rothReqUnsupported["requiredTaxTreatments"] = []any{"state_tax"}
+	rothUnsupported := run("compare-roth-conversions", rothReqUnsupported).(object)
+	if rothComplete["status"] != "complete" || rothInsufficient["status"] != "insufficient_input" || rothUnsupported["status"] != "unsupported" {
+		t.Fatalf("unexpected compare-roth-conversions statuses: %v / %v / %v", rothComplete["status"], rothInsufficient["status"], rothUnsupported["status"])
+	}
+	rothUnsupported["candidates"] = []any{rothComplete["candidates"].([]any)[0]}
+	if err := contracts["compare-roth-conversions"].result.Validate(rothUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported compare-roth-conversions result with candidates")
+	}
+	rothComplete["issues"] = rothInsufficient["issues"]
+	if err := contracts["compare-roth-conversions"].result.Validate(rothComplete); err == nil {
+		t.Fatal("schema accepted complete compare-roth-conversions result with issues")
+	}
 	run("compare-social-security-claiming", examples["compare-social-security-claiming"])
 	claimingUnsupported := run("compare-social-security-claiming", object{
 		"spouses": []any{

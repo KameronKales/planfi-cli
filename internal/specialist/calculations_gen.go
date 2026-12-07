@@ -12658,6 +12658,9 @@ func (ctx *evaluation) projectNetWorth(ordered *orderedProjection, observed []fl
 						accumulatedBenefitCash += benefit.cashChange
 						v_baseCashValue = add(v_baseCashValue, benefit.cashChange)
 					}
+					if !sizing && ctx.RothCapture != nil {
+						ctx.RothCapture.captureAvailableCash(int(number(v_i)), v_availableCash)
+					}
 					if ira.conversionTax > 0 {
 						payment := ira.conversionTax
 						if v_availableCash+1e-8 < payment {

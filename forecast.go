@@ -10,6 +10,7 @@ import (
 
 	"github.com/KameronKales/planfi-cli/internal/planwire"
 	"github.com/KameronKales/planfi-cli/internal/projection"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
@@ -221,10 +222,16 @@ func Project(input planwire.Projection, monthly bool, months int, includeBacktes
 
 // ProjectContext checks cancellation during projection and historical simulations.
 func ProjectContext(ctx context.Context, input planwire.Projection, monthly bool, months int, includeBacktesting bool, history History) (any, error) {
-	return forecast(ctx, input.Numeric, input.Reported, monthly, months, includeBacktesting, history, nil)
+	return forecast(ctx, input.Numeric, input.Reported, monthly, months, includeBacktesting, history, nil, nil)
 }
 
-func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly bool, months int, includeBacktesting bool, history History, outcomes *[]PlannedGoalFunding) (any, error) {
+// ProjectContextWithRothCapture runs a monthly projection and captures first-year
+// baseline conversion state for CompareRothConversions without altering results.
+func ProjectContextWithRothCapture(ctx context.Context, input planwire.Projection, months int, history History, capture *specialist.RothConversionCapture) (any, error) {
+	return forecast(ctx, input.Numeric, input.Reported, true, months, false, history, nil, capture)
+}
+
+func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly bool, months int, includeBacktesting bool, history History, outcomes *[]PlannedGoalFunding, rothCapture *specialist.RothConversionCapture) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -250,6 +257,7 @@ func forecast(ctx context.Context, raw, reportedInput json.RawMessage, monthly b
 	}
 	if !fastForecastInput(in) {
 		market := history.specialistMarket(ctx)
+		market.RothCapture = rothCapture
 		var purchases *projection.Purchases
 		if outcomes != nil {
 			market.PurchaseEvidence = func(p *projection.Purchases) { purchases = p }
