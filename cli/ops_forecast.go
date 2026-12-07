@@ -16,7 +16,7 @@ type comparePlansRequest struct {
 	Alternative planning.Plan            `json:"alternative"`
 }
 
-func dispatchForecastOp(ctx context.Context, op, source string, raw []byte) (result any, failure error, handled bool) {
+func dispatchForecastOp(ctx context.Context, path, op, source string, raw []byte) (result any, failure error, handled bool) {
 	switch op {
 	case "forecast", "forecast-summary", "validate-forecast":
 		document, requestedMonths, err := planwire.Unwrap(raw)
@@ -63,6 +63,10 @@ func dispatchForecastOp(ctx context.Context, op, source string, raw []byte) (res
 		var q planning.RothConversionComparisonRequest
 		if err := json.Unmarshal(raw, &q); err != nil {
 			return nil, contractjson.Invalid(err), true
+		}
+		if q.Scenario != "" {
+			res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CompareRothConversions(ctx, q) })
+			return res, err, true
 		}
 		res, err := planning.CompareRothConversions(ctx, q)
 		return res, err, true

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -23,12 +24,14 @@ import (
 // IRA conversion candidates for the decision tax year without mutating stored
 // household state.
 type RothConversionComparisonRequest struct {
-	Plan                  Plan     `json:"plan"`
+	Scenario              string   `json:"scenario,omitempty"`
+	Plan                  Plan     `json:"plan,omitzero"`
 	SourceID              string   `json:"sourceId"`
 	DestinationID         string   `json:"destinationId"`
 	Month                 int      `json:"month"`
 	Amounts               []USD    `json:"amounts,omitempty"`
 	RequiredTaxTreatments []string `json:"requiredTaxTreatments,omitempty"`
+	hasPlan               bool
 }
 
 // UnmarshalJSON validates the request envelope and plan structure while
@@ -36,7 +39,8 @@ type RothConversionComparisonRequest struct {
 // insufficient_input by CompareRothConversions.
 func (r *RothConversionComparisonRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		Plan                  *json.RawMessage `json:"plan"`
+		Scenario              *string          `json:"scenario,omitempty"`
+		Plan                  *json.RawMessage `json:"plan,omitempty"`
 		SourceID              string           `json:"sourceId"`
 		DestinationID         string           `json:"destinationId"`
 		Month                 int              `json:"month"`
@@ -46,24 +50,42 @@ func (r *RothConversionComparisonRequest) UnmarshalJSON(raw []byte) error {
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
 	}
-	if wire.Plan == nil || len(bytes.TrimSpace(*wire.Plan)) == 0 {
-		return contractjson.At("plan", errors.New("plan is required"))
+	hasScenario := wire.Scenario != nil
+	hasPlan := wire.Plan != nil && len(bytes.TrimSpace(*wire.Plan)) > 0
+	if hasScenario && strings.TrimSpace(*wire.Scenario) == "" {
+		return contractjson.At("scenario", errors.New("scenario must be nonblank"))
 	}
-	if _, err := planwire.ToEngineStructure(*wire.Plan); err != nil {
-		return contractjson.At("plan", err)
+	if hasScenario && hasPlan {
+		return contractjson.At("scenario", errors.New("supply either scenario or plan, not both"))
 	}
-	type rawPlan Plan
-	var decoded rawPlan
-	if err := json.Unmarshal(*wire.Plan, &decoded); err != nil {
-		return contractjson.At("plan", contractjson.Invalid(err))
+	if !hasScenario && !hasPlan {
+		return contractjson.At("plan", errors.New("supply either plan or scenario"))
+	}
+	var decoded Plan
+	if hasPlan {
+		if _, err := planwire.ToEngineStructure(*wire.Plan); err != nil {
+			return contractjson.At("plan", err)
+		}
+		type rawPlan Plan
+		var p rawPlan
+		if err := json.Unmarshal(*wire.Plan, &p); err != nil {
+			return contractjson.At("plan", contractjson.Invalid(err))
+		}
+		decoded = Plan(p)
+	}
+	scenario := ""
+	if wire.Scenario != nil {
+		scenario = *wire.Scenario
 	}
 	*r = RothConversionComparisonRequest{
-		Plan:                  Plan(decoded),
+		Scenario:              scenario,
+		Plan:                  decoded,
 		SourceID:              wire.SourceID,
 		DestinationID:         wire.DestinationID,
 		Month:                 wire.Month,
 		Amounts:               wire.Amounts,
 		RequiredTaxTreatments: wire.RequiredTaxTreatments,
+		hasPlan:               hasPlan,
 	}
 	return nil
 }
@@ -170,6 +192,32 @@ func rothHasModeledSocialSecurity(plan Plan) bool {
 	return false
 }
 
+// CompareRothConversions resolves an optional saved household scenario (including
+// effective linked Budget cash) and evaluates single-year Roth conversion candidates
+// without mutating stored household state.
+func (h *Household) CompareRothConversions(ctx context.Context, req RothConversionComparisonRequest) (RothConversionComparisonResult, error) {
+	var empty RothConversionComparisonResult
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+	if req.Scenario != "" {
+		if req.hasPlan || !reflect.ValueOf(req.Plan).IsZero() {
+			return empty, contractjson.At("scenario", errors.New("supply either scenario or plan, not both"))
+		}
+		if err := validScenarioID(req.Scenario); err != nil {
+			return empty, contractjson.At("scenario", err)
+		}
+		plan, err := h.ExtractScenario(ctx, req.Scenario)
+		if err != nil {
+			return empty, err
+		}
+		req.Scenario = ""
+		req.Plan = plan
+		req.hasPlan = true
+	}
+	return CompareRothConversions(ctx, req)
+}
+
 // CompareRothConversions computes exact single-year Roth conversion headroom
 // to the next federal ordinary bracket, ACA Marketplace 400% FPL cliff, and
 // Medicare IRMAA tier, then replays each candidate through the forecast engine.
@@ -177,6 +225,9 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 	var empty RothConversionComparisonResult
 	if err := ctx.Err(); err != nil {
 		return empty, err
+	}
+	if req.Scenario != "" {
+		return empty, contractjson.At("scenario", errors.New("saved scenario requires a Household; use Household.CompareRothConversions"))
 	}
 	if strings.TrimSpace(req.SourceID) == "" {
 		return empty, contractjson.At("sourceId", errors.New("supply a nonblank traditional IRA sourceId"))

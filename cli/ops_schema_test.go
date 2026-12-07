@@ -313,6 +313,22 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-roth-conversions"].result.Validate(rothComplete); err == nil {
 		t.Fatal("schema accepted complete compare-roth-conversions result with issues")
 	}
+	// Validate scenario-only request and oneOf exclusivity (reject both or neither).
+	rothScenReq := object{"scenario": "baseline", "sourceId": "traditional", "destinationId": "roth", "month": 1}
+	if err := contracts["compare-roth-conversions"].request.Validate(rothScenReq); err != nil {
+		t.Fatalf("schema rejected valid scenario-only compare-roth-conversions request: %v", err)
+	}
+	var rothBothReq object
+	if err := json.Unmarshal(examples["compare-roth-conversions"].(json.RawMessage), &rothBothReq); err != nil {
+		t.Fatal(err)
+	}
+	rothBothReq["scenario"] = "baseline"
+	if err := contracts["compare-roth-conversions"].request.Validate(rothBothReq); err == nil {
+		t.Fatal("schema accepted compare-roth-conversions request with both scenario and plan")
+	}
+	if err := contracts["compare-roth-conversions"].request.Validate(object{"sourceId": "traditional", "destinationId": "roth", "month": 1}); err == nil {
+		t.Fatal("schema accepted compare-roth-conversions request with neither scenario nor plan")
+	}
 	run("compare-social-security-claiming", examples["compare-social-security-claiming"])
 	claimingUnsupported := run("compare-social-security-claiming", object{
 		"spouses": []any{

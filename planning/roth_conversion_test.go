@@ -824,3 +824,120 @@ func TestCompareRothConversionsAC7IntegrationEdges(t *testing.T) {
 		t.Fatalf("MFJ two-senior phaseout mismatch: %+v", ordMFJ)
 	}
 }
+
+func TestHouseholdCompareRothConversions(t *testing.T) {
+	ctx := t.Context()
+	plan := loadExamplePlan(t, "baseline-income-tax.json")
+	plan.HouseholdRMD.Conversions = nil
+	plan.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{
+		TaxpayerBirthDates: []string{"1961-01-02"},
+	}
+
+	inlineRes, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan:          plan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+	})
+	if err != nil || inlineRes.Status != "complete" {
+		t.Fatalf("inline CompareRothConversions failed: %+v (%v)", inlineRes, err)
+	}
+
+	h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "roth.db"))
+	if err != nil {
+		t.Fatalf("planning.Open: %v", err)
+	}
+	defer h.Close()
+	info, err := h.CreateScenario(ctx, "baseline", plan)
+	if err != nil {
+		t.Fatalf("CreateScenario: %v", err)
+	}
+
+	savedRes, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario:      "baseline",
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+	})
+	if err != nil {
+		t.Fatalf("Household.CompareRothConversions failed: %v", err)
+	}
+	inlineJSON, _ := json.Marshal(inlineRes)
+	savedJSON, _ := json.Marshal(savedRes)
+	if string(inlineJSON) != string(savedJSON) {
+		t.Fatalf("saved scenario result differs from inline:\nsaved:  %s\ninline: %s", savedJSON, inlineJSON)
+	}
+
+	// Reject both scenario and plan.
+	if _, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario: "baseline", Plan: plan, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	}); err == nil {
+		t.Fatal("expected error when both scenario and plan are provided")
+	}
+
+	// Reject unknown scenario with ErrScenarioNotFound.
+	if _, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario: "missing", SourceID: "traditional", DestinationID: "roth", Month: 1,
+	}); !errors.Is(err, planning.ErrScenarioNotFound) {
+		t.Fatalf("expected ErrScenarioNotFound for missing scenario, got %v", err)
+	}
+
+	// Standalone CompareRothConversions rejects scenario without Household.
+	if _, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario: "baseline", SourceID: "traditional", DestinationID: "roth", Month: 1,
+	}); err == nil {
+		t.Fatal("expected error when calling standalone CompareRothConversions with scenario")
+	}
+
+	// Whitespace-only scenario must be rejected at /scenario (not silently ignored).
+	if _, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario: "   ", Plan: plan, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	}); err == nil {
+		t.Fatal("expected error for whitespace-only scenario with plan")
+	}
+	if _, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario: "   ", SourceID: "traditional", DestinationID: "roth", Month: 1,
+	}); err == nil {
+		t.Fatal("expected error for whitespace-only scenario on standalone CompareRothConversions")
+	}
+
+	// JSON Marshal -> Unmarshal round-trip for a Scenario-only request must omit zero Plan.
+	scenReq := planning.RothConversionComparisonRequest{
+		Scenario:      "baseline",
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+	}
+	wireBytes, err := json.Marshal(scenReq)
+	if err != nil {
+		t.Fatalf("Marshal Scenario-only request: %v", err)
+	}
+	var roundTripped planning.RothConversionComparisonRequest
+	if err := json.Unmarshal(wireBytes, &roundTripped); err != nil {
+		t.Fatalf("Unmarshal Scenario-only request (%s): %v", wireBytes, err)
+	}
+	if roundTripped.Scenario != "baseline" {
+		t.Fatalf("expected round-tripped scenario baseline, got %+v", roundTripped)
+	}
+
+	// Linked Budget cash (non-round $1,234.56) overrides stored plan cash and tightens cash-limited headroom.
+	if _, err := h.SetOpeningCash(ctx, "2026-01-01", usd(t, "1234.56"), ""); err != nil {
+		t.Fatalf("SetOpeningCash: %v", err)
+	}
+	if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{
+		Scenario: "baseline", Revision: info.Revision, Action: planning.LinkBudgetCash, Month: "opening",
+	}); err != nil {
+		t.Fatalf("UseBudgetCash link: %v", err)
+	}
+	linkedRes, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario: "baseline", SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil || linkedRes.Status != "complete" {
+		t.Fatalf("linked Budget cash CompareRothConversions failed: %+v (%v)", linkedRes, err)
+	}
+	linkedOrd := findThreshold(t, linkedRes, "ordinary_bracket")
+	inlineOrd := findThreshold(t, inlineRes, "ordinary_bracket")
+	if linkedOrd.Status != "cash_limited" || linkedOrd.MaxConversion == nil || linkedOrd.MaxConversion.Cents() >= inlineOrd.MaxConversion.Cents() {
+		t.Fatalf("expected linked $1,234.56 Budget cash to tighten conversion headroom (cash_limited), got linked=%+v inline=%+v", linkedOrd, inlineOrd)
+	}
+}

@@ -189,4 +189,51 @@ func TestCompareRothConversionsWire(t *testing.T) {
 	if _, err := os.Stat(db); !os.IsNotExist(err) {
 		t.Fatalf("read-only operation created database during error checks: %v", err)
 	}
+
+	// Saved-household scenario mode: create scenario in db and verify identical CLI JSON output.
+	var sampleMap map[string]any
+	if err := json.Unmarshal([]byte(sample), &sampleMap); err != nil {
+		t.Fatal(err)
+	}
+	createReq, _ := json.Marshal(map[string]any{"scenario": "baseline", "plan": sampleMap["plan"]})
+	c.must(string(createReq), "--db", db, "--json", "ops", "create-scenario")
+
+	savedReq, _ := json.Marshal(map[string]any{
+		"scenario":      "baseline",
+		"sourceId":      sampleMap["sourceId"],
+		"destinationId": sampleMap["destinationId"],
+		"month":         sampleMap["month"],
+		"amounts":       sampleMap["amounts"],
+	})
+	savedOut := c.must(string(savedReq), "--db", db, "--json", "ops", name)
+	inlineOut := c.must(sample, "--json", "ops", name)
+	if savedOut != inlineOut {
+		t.Fatalf("saved scenario CLI output differs from inline:\nsaved:  %s\ninline: %s", savedOut, inlineOut)
+	}
+
+	// Reject both scenario and plan at /scenario.
+	bothReq, _ := json.Marshal(map[string]any{
+		"scenario":      "baseline",
+		"plan":          sampleMap["plan"],
+		"sourceId":      sampleMap["sourceId"],
+		"destinationId": sampleMap["destinationId"],
+		"month":         sampleMap["month"],
+	})
+	bothOut, err := c.call(string(bothReq), "--db", db, "--json", "ops", name)
+	var bothEnv envelope
+	if err == nil || json.Unmarshal([]byte(bothOut), &bothEnv) != nil || bothEnv.OK || bothEnv.Error == nil || bothEnv.Error.Code != "invalid_input" || bothEnv.Error.Pointer != "/scenario" {
+		t.Fatalf("expected invalid_input at /scenario when both scenario and plan supplied, got %s (%v)", bothOut, err)
+	}
+
+	// Link non-round Budget cash ($1,234.56) and verify CLI saved-scenario output reflects cash_limited headroom.
+	c.must(`{"date":"2026-01-01","amount":{"currency":"USD","amount":"1234.56"}}`, "--db", db, "--json", "ops", "set-opening-cash")
+	c.must(`{"scenario":"baseline","revision":1,"action":"link","month":"opening"}`, "--db", db, "--json", "ops", "use-budget-cash")
+	linkedOut := c.must(string(savedReq), "--db", db, "--json", "ops", name)
+	var linkedEnv struct {
+		OK     bool                                    `json:"ok"`
+		Result planning.RothConversionComparisonResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(linkedOut), &linkedEnv); err != nil || !linkedEnv.OK || linkedEnv.Result.Status != "complete" || len(linkedEnv.Result.Thresholds) == 0 || linkedEnv.Result.Thresholds[0].Status != "cash_limited" {
+		t.Fatalf("expected linked $1,234.56 Budget cash to yield cash_limited threshold via CLI, got %s (%v)", linkedOut, err)
+	}
 }
