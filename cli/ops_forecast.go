@@ -75,6 +75,10 @@ func dispatchForecastOp(ctx context.Context, path, op, source string, raw []byte
 		if err := contractjson.Object(raw, &q); err != nil {
 			return nil, err, true
 		}
+		if q.Scenario != "" {
+			res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CompareSocialSecurityClaiming(ctx, q) })
+			return res, err, true
+		}
 		res, err := planning.CompareSocialSecurityClaiming(ctx, q)
 		return res, err, true
 	case "compare-plans":

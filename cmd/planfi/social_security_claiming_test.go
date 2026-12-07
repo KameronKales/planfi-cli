@@ -107,4 +107,39 @@ func TestSocialSecurityClaimingWire(t *testing.T) {
 	if _, err := os.Stat(db); !os.IsNotExist(err) {
 		t.Fatalf("standalone calculation touched household: %v", err)
 	}
+
+	// Saved-household scenario mode: create scenario and verify byte-for-byte CLI parity with inline spouses.
+	baseRaw, err := os.ReadFile(filepath.Join("..", "..", "examples", "baseline-income-tax.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var baseWrap map[string]any
+	if err := json.Unmarshal(baseRaw, &baseWrap); err != nil {
+		t.Fatal(err)
+	}
+	planObj := baseWrap["plan"].(map[string]any)
+	rmdObj := planObj["householdRmd"].(map[string]any)
+	rmdObj["firstCalendarYear"] = 2026
+	rmdObj["filingStatus"] = "married_joint"
+	rmdObj["seniorDeductions"] = map[string]any{"taxpayerBirthDates": []string{"1964-01-02", "1964-01-02"}}
+	planObj["earners"] = []any{
+		map[string]any{"name": "A", "age": 62, "retirementAge": 62, "annualSalary": map[string]any{"currency": "USD", "amount": "0.00"}, "workStatus": "not_working"},
+		map[string]any{"name": "B", "age": 62, "retirementAge": 62, "annualSalary": map[string]any{"currency": "USD", "amount": "0.00"}, "workStatus": "not_working"},
+	}
+	planObj["socialSecurity"] = []any{
+		map[string]any{"earnerIndex": 0, "startAge": 67, "monthlyAmount": map[string]any{"currency": "USD", "amount": "3000.00"}},
+		map[string]any{"earnerIndex": 1, "startAge": 67, "monthlyAmount": map[string]any{"currency": "USD", "amount": "1000.00"}},
+	}
+	planObj["lifeEvents"] = []any{
+		map[string]any{"type": "earner_death", "earnerIndex": 0, "year": 18},
+		map[string]any{"type": "earner_death", "earnerIndex": 1, "year": 29},
+	}
+	createReq, _ := json.Marshal(map[string]any{"scenario": "baseline", "plan": planObj})
+	c.must(string(createReq), "--db", db, "--json", "ops", "create-scenario")
+
+	savedOut := c.must(`{"scenario":"baseline","claimPairs":[{"aAgeMonths":840,"bAgeMonths":744}]}`, "--db", db, "--json", "ops", name)
+	inlineOut := c.must(`{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}],"claimPairs":[{"aAgeMonths":840,"bAgeMonths":744}]}`, "--json", "ops", name)
+	if savedOut != inlineOut {
+		t.Fatalf("saved scenario CLI output differs from inline:\nsaved:  %s\ninline: %s", savedOut, inlineOut)
+	}
 }
