@@ -117,6 +117,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.InvestmentAccountFilter, planning.InvestmentInventory]("brokerage", "list-investment-accounts", "List matching account balances by institution, optionally as of a historical close.", "read"),
 	operation[planning.SaveInvestmentAccountRequest, planning.InvestmentAccountDetail]("brokerage", "save-investment-account", "Save a dated account, optional USD holdings and a sourced native-currency valuation.", "write"),
 	operation[archiveAccountRequest, planning.InvestmentAccountDetail]("brokerage", "archive-investment-account", "Archive an investment account at its observed revision while retaining historical valuations.", "write"),
+	operation[planning.RMDScheduleRequest, planning.RMDScheduleResult]("forecast", "compare-rmd-schedule", "Compare annual RMDs with and without dated Qualified Charitable Distributions across retirement accounts.", "none"),
 	operation[planning.SocialSecurityClaimingRequest, planning.SocialSecurityClaimingResult]("forecast", "compare-social-security-claiming", "Compare married workers’ lifetime Social Security benefits, survivor income and discounted payments by claiming date.", "none"),
 	operation[planning.SeededSpendingRequest, planning.SeededSpendingResult]("forecast", "simulate-spending-paths", "Sample repeatable paired monthly real returns and measure unpaid retirement spending.", "none"),
 	operation[planning.PathSeverityRequest, planning.PathSeverityResult]("forecast", "assess-spending-paths", "Compare funding and unpaid spending across equally weighted real return paths.", "none"),
@@ -308,6 +309,9 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 	root := w.describe(t)
 	if name == "compare-social-security-claiming" {
 		claimingContractSchema(root, request)
+	}
+	if name == "compare-rmd-schedule" {
+		rmdScheduleContractSchema(root, request)
 	}
 	if name == "compare-roth-conversions" {
 		rothConversionContractSchema(root, request)

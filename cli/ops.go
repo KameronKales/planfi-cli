@@ -40,6 +40,7 @@ forecast
   backtest          Test retirement spending against historical monthly real returns.
   calculate         Run a named specialist calculator offline.
   compare-plans     Compare two supplied plans, including historical decision analysis.
+  compare-rmd-schedule  Compare annual RMDs with and without dated Qualified Charitable Distributions.
   compare-roth-conversions  Compare single-year Roth conversion headroom and cliff-capped candidates.
   compare-social-security-claiming   Compare claiming dates for two married workers.
   forecast          Project a supplied plan, including any quoted private mortgage insurance.

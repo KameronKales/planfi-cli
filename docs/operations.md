@@ -256,6 +256,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `backtest` | `retirementBalance`, `annualSpending`, `currentAge` (optional `lifeExpectancy`, `equityAllocation`, `cashFraction`, `cashAnnualRealReturn`, `annualFee`, `history`) | `planning.Backtest(ctx, req)` | `BacktestSummary` with funded windows, failure rate and `hardestWindow` in typed USD |
 | `calculate` | `calculator`, `input` | `planning.Calculate(ctx, req)` | `CalculateResult` with validated specialist `calculator` name and JSON `output` |
 | `compare-plans` | `baseline`, `alternative` (optional `options`) | `planning.ComparePlansWithOptions(ctx, baseline, alternative, options)` | `DecisionComparison` with `baseline`, `alternative`, `alternativeMinusBaseline` |
+| `compare-rmd-schedule` | `ownerBirthDate`, `firstCalendarYear`, `years`, `accounts` (optional `qcdElections`, `specialCircumstances`) | `planning.CompareRMDSchedule(ctx, req)` | `RMDScheduleResult` with `status`, `rows`, `totals` (`baseline`, `withQcd`), and `unsupportedElections` |
 | `compare-roth-conversions` | `plan`, `sourceId`, `destinationId`, `month` (optional `amounts`, `requiredTaxTreatments`) | `planning.CompareRothConversions(ctx, req)` | `RothConversionComparisonResult` with `status`, `thresholds`, `candidates`, `issues`, and `exclusions` |
 | `compare-social-security-claiming` | `spouses` (2 insured workers), optional `claimPairs`, `annualRealDiscountRate`, `specialCircumstances` | `planning.CompareSocialSecurityClaiming(ctx, req)` | `SocialSecurityClaimingResult` with `valuationMonth`, `pairs`, `bestPair`, and `forecastInputs` |
 | `forecast` | Bare Plan (12 months), or `plan` and `months` | `planning.Forecast(ctx, plan, months)` | Monthly rows with `month`, `netWorth`, `liquidNetWorth`, `cash` |
@@ -868,6 +869,24 @@ planfi --json ops forecast replay.json | jq '[.result[0,1,96,97,216,217,348,349]
 ```
 
 [Base plan](../examples/social-security-claiming/base-plan.json) · [Statutory rules and legacy routine scope](invest.md#compare-married-social-security-claiming-dates)
+
+### Compare annual RMDs with and without charitable distributions
+
+Run `planfi ops sample compare-rmd-schedule | planfi --json ops compare-rmd-schedule` or call `planning.CompareRMDSchedule(ctx, req)`. The operation runs offline without opening a household store. Supply one living original owner (`ownerBirthDate` in `YYYY-MM-DD`, `firstCalendarYear >= 2026`, whole-year horizon `years` from `1` through `50` with attained owner ages `0`–`120` throughout) and one or more named, fully pretax accounts (`id`, `type` of `traditional_ira` or `workplace_pretax`, required nonnegative `priorDecemberBalance` in `USD`, optional `annualReturnBps` integer from `-10000` through `10000` defaulting to `0`, and optional `soleSpouseBirthDate` in `YYYY-MM-DD` with spouse attained ages `0`–`120` throughout).
+
+Supply optional `qcdElections[]` (or omit / pass `[]` for no charitable gifts). Each election names a `traditional_ira` `accountId`, a Gregorian `date` within the projection horizon on or after the owner's age 70½ date (using month-end clamping), a positive `USD` `amount`, and `qualification: "direct_eligible_charity_no_offset"`. The bundled QCD edition covers tax year `2026` with a `$111,000.00` aggregate per-owner cap across all IRAs. A valid in-horizon gift in a later calendar year returns `status: "unsupported"` with `code: "qcd_year_unsupported"` at its date pointer, while later years with no charitable election remain projectable under the bundled lifetime tables.
+
+Each complete response returns `status: "complete"`, `rows[]` ordered by ascending `calendarYear` then request account order, `totals` (`baseline` and `withQcd`), and `unsupportedElections: []`. Each row includes `calendarYear`, `ownerAge`, `accountId`, `table` (`"II"` or `"III"`) and `divisor` when at or above the owner's RMD start age (both omitted before RMD age), and both `baseline` and `withQcd` records (`priorDecemberBalance`, `grossRmd`, `paidToCharity`, `appliedQcd`, `excessQcd`, `taxableRmd`, `endingBalance`). Each account funds its own RMD in the distribution year: dated gifts process in date order (input order for ties), `appliedQcd = min(paidToCharity, grossRmd)`, `excessQcd = paidToCharity - appliedQcd`, `taxableRmd = grossRmd - appliedQcd`, and annual growth applies once to the residual balance `priorDecemberBalance - paidToCharity - taxableRmd` rounded to nearest cent, half away from zero. Each path's `totals` sum the five distribution fields across all rows and sum only the final year's `endingBalance` across accounts.
+
+Declared `specialCircumstances[]` (`inherited_account`, `still_working_deferral`, `first_year_april_deferral`, `mixed_ira_basis`, `post_70_5_deduction_offset`, `split_interest_qcd`, `ongoing_sep_simple`, `cross_account_rmd_funding`, `beneficiary_change`) or an uncovered post-2026 gift year exit `0` with `ok: true`, `status: "unsupported"`, `rows: []`, omitted `totals`, and `unsupportedElections[]` in request order (circumstances first, gifts second). Structural errors, unknown circumstance codes, pre-70½ or workplace-account gifts, 2026 cap breaches, insufficient source funds, or signed 64-bit cent overflow exit `1` with `invalid_input` and a request-relative `error.pointer`.
+
+```sh
+planfi ops sample compare-rmd-schedule | planfi --json ops compare-rmd-schedule
+planfi --json ops schema -example compare-rmd-schedule
+planfi ops typescript compare-rmd-schedule
+```
+
+On the bundled sample (owner born `1953-01-02`, `$265,000.00` traditional IRA, `0` bps return, `$4,000.00` QCD on `2026-01-01`), 2026 uses Table `III` divisor `26.5` (`$10,000.00` gross RMD, `$4,000.00` applied QCD, `$6,000.00` taxable RMD, `$255,000.00` closing balance) and 2027 uses divisor `25.5` (`$10,000.00` gross RMD, `$245,000.00` closing balance), totaling `$20,000.00` baseline taxable RMD versus `$16,000.00` with the QCD. [Statutory rules and timing assumptions](invest.md#compare-annual-rmds-with-and-without-charitable-distributions)
 
 ### Compare Roth conversion headroom and cliff-capped candidates
 

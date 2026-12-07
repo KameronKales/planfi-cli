@@ -106,6 +106,45 @@ if (claimingResponse.ok) {
   }
 }
 
+import type { Request as RMDScheduleRequest, Response as RMDScheduleResponse } from './compare-rmd-schedule';
+const rmdRequest: RMDScheduleRequest = {
+  ownerBirthDate: '1953-01-02',
+  firstCalendarYear: 2026,
+  years: 2,
+  accounts: [
+    {
+      id: 'ira',
+      type: 'traditional_ira',
+      priorDecemberBalance: { currency: 'USD', amount: '265000.00' },
+      annualReturnBps: 0,
+    },
+  ],
+  qcdElections: [
+    {
+      accountId: 'ira',
+      date: '2026-01-01',
+      amount: { currency: 'USD', amount: '4000.00' },
+      qualification: 'direct_eligible_charity_no_offset',
+    },
+  ],
+};
+void rmdRequest;
+declare const rmdResponse: RMDScheduleResponse;
+if (rmdResponse.ok) {
+  if (rmdResponse.result.status === 'complete') {
+    const taxable: string = rmdResponse.result.totals.withQcd.taxableRmd.amount;
+    const divisor: number | undefined = rmdResponse.result.rows[0].divisor;
+    void taxable;
+    void divisor;
+  } else {
+    const code: string = rmdResponse.result.unsupportedElections[0].code;
+    // @ts-expect-error unsupported RMD schedule comparisons omit totals
+    const missingTotals: string = rmdResponse.result.totals.baseline.taxableRmd.amount;
+    void code;
+    void missingTotals;
+  }
+}
+
 import type { Request as DebtPayoffRequest, Response as DebtPayoffResponse } from './compare-debt-payoff';
 const debtPayoffRequest: DebtPayoffRequest = {
   asOf: '2026-01-31',

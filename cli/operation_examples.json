@@ -221,6 +221,33 @@
     },
     "scenario": "choices"
   },
+  "compare-rmd-schedule": {
+    "ownerBirthDate": "1953-01-02",
+    "firstCalendarYear": 2026,
+    "years": 2,
+    "accounts": [
+      {
+        "id": "ira",
+        "type": "traditional_ira",
+        "priorDecemberBalance": {
+          "currency": "USD",
+          "amount": "265000.00"
+        },
+        "annualReturnBps": 0
+      }
+    ],
+    "qcdElections": [
+      {
+        "accountId": "ira",
+        "date": "2026-01-01",
+        "amount": {
+          "currency": "USD",
+          "amount": "4000.00"
+        },
+        "qualification": "direct_eligible_charity_no_offset"
+      }
+    ]
+  },
   "compare-roth-conversions": {
     "amounts": [
       {

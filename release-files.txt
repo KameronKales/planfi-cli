@@ -68,6 +68,7 @@ cli/ops_envelopes.go
 cli/ops_forecast.go
 cli/ops_loans.go
 cli/ops_quotes.go
+cli/ops_rmd_schema.go
 cli/ops_roth_schema.go
 cli/ops_scenarios.go
 cli/ops_schema.go
@@ -100,6 +101,7 @@ cmd/planfi/medicare_lookback_test.go
 cmd/planfi/workplace_state_test.go
 cmd/planfi/household_rmd_test.go
 cmd/planfi/rmd_beneficiary_test.go
+cmd/planfi/rmd_schedule_test.go
 cmd/planfi/withdrawal_order_test.go
 cmd/planfi/main.go
 cmd/planfi/mode_test.go
@@ -390,6 +392,7 @@ internal/specialist/benefit_rules_test.go
 internal/specialist/household_rmd.go
 internal/specialist/joint_life_table.go
 internal/specialist/rmd_beneficiary.go
+internal/specialist/rmd_beneficiary_test.go
 internal/specialist/medicare.go
 internal/specialist/methods.go
 internal/specialist/rental.go
@@ -885,6 +888,8 @@ planning/social_security_claiming_cases_test.go
 planning/social_security_claiming_test.go
 planning/social_security_export.go
 planning/social_security_export_test.go
+planning/rmd_schedule.go
+planning/rmd_schedule_test.go
 examples/social-security-claiming/base-plan.json
 examples/social-security-claiming/replay.py
 sdk/python/planfi_client.py
@@ -905,5 +910,6 @@ planning/mortgage_refinance_test.go
 examples/financial-cases/groups/compare-debt-payoff-strategies.json
 examples/financial-cases/groups/compare-roth-conversions-aca-cliff-2026.json
 examples/financial-cases/groups/mortgage-refinance-comparison.json
+examples/financial-cases/groups/rmd-qcd-schedule-comparison.json
 examples/financial-cases/groups/tax-loss-harvesting-anniversary-and-30-day-boundary.json
 examples/financial-cases/groups/tax-loss-harvesting-wash-sale-screen.json
