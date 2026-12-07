@@ -143,12 +143,23 @@ func TestCompareRMDScheduleWire(t *testing.T) {
 		t.Fatalf("unexpected unsupported response: %s", unsupOut)
 	}
 
+	// The funded 2027 transfer is outside the bundled rule edition.
+	laterGift := strings.NewReplacer("2026-01-01", "2027-01-01", "4000.00", "255000.00").Replace(sample)
+	if out := c.must(laterGift, "--db", db, "--json", "ops", name); !strings.Contains(out, `"qcd_year_unsupported"`) {
+		t.Fatalf("expected unsupported year for fully funded gift: %s", out)
+	}
+
 	// AC5: Negative request fixtures return exit 1, invalid_input, and exact request-relative pointer.
 	for _, bad := range []struct {
 		name    string
 		body    string
 		pointer string
 	}{
+		{
+			"gift exceeds the prior year's closing balance",
+			strings.Replace(laterGift, "255000.00", "255000.01", 1),
+			"/qcdElections/0/amount",
+		},
 		{
 			"unfunded gift with unsupported elections",
 			strings.Replace(unsupReq, `"100.02"`, `"100.00"`, 1),

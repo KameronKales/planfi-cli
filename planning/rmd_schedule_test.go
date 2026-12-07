@@ -387,6 +387,22 @@ func TestCompareRMDScheduleFundingBeforeUnsupported(t *testing.T) {
 	}
 }
 
+func TestCompareRMDScheduleFundingAfterCoveredYear(t *testing.T) {
+	req := sampleRMDScheduleRequest()
+	req.QCDElections[0].Date = "2027-01-01"
+	req.QCDElections[0].Amount = usdPtr(25500001)
+	if _, err := CompareRMDSchedule(t.Context(), req); err == nil {
+		t.Fatal("accepted gift exceeding the 2027 opening balance")
+	} else if ptr, _ := InputPointer(err); ptr != "/qcdElections/0/amount" {
+		t.Fatalf("unexpected pointer %q for %v", ptr, err)
+	}
+	req.QCDElections[0].Amount = usdPtr(25500000)
+	res, err := CompareRMDSchedule(t.Context(), req)
+	if err != nil || res.Status != "unsupported" || res.Totals != nil || len(res.Rows) != 0 {
+		t.Fatalf("fully funded gift: %+v (%v)", res, err)
+	}
+}
+
 func TestCompareRMDScheduleAC5UnsupportedAndValidationErrors(t *testing.T) {
 	// 2027 gift yields qcd_year_unsupported at its date and omits totals.
 	req2027 := sampleRMDScheduleRequest()
