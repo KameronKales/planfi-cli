@@ -1,10 +1,20 @@
 """End-to-end integration test for sdk/python/planfi_client.py against a built planfi binary."""
+import ast
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from planfi_client import PlanFiClient, PlanFiError, is_known, unwrap_observation, usd
+from planfi_client import (
+    CurrencyAmount,
+    PlanFiClient,
+    PlanFiError,
+    USD,
+    is_known,
+    unwrap_observation,
+    usd,
+)
 
 
 def main() -> None:
@@ -63,6 +73,39 @@ def main() -> None:
             raise AssertionError("expected PlanFiError for leading dash")
         except PlanFiError as err:
             assert err.code == "invalid_input", err.code
+
+        # 4. Generate per-operation Python TypedDict declarations via `planfi ops python <NAME>`.
+        unused_db = Path(work) / "unused-python-types.sqlite"
+        sample_ops = [
+            "forecast",
+            "set-opening-cash",
+            "budget-records",
+            "portfolio-performance",
+            "compare-roth-conversions",
+            "compare-debt-payoff",
+            "compare-mortgage-refinance",
+            "household-currency-report",
+        ]
+        for op_name in sample_ops:
+            proc = subprocess.run(
+                [str(binary), "--db", str(unused_db), "ops", "python", op_name],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True,
+            )
+            src = proc.stdout
+            ast.parse(src, filename=f"{op_name}.py")
+            ns: dict[str, object] = {}
+            exec(compile(src, f"{op_name}.py", "exec"), ns)
+            assert {"Request", "Result", "Response"}.issubset(ns), op_name
+            if "USD" in ns:
+                assert ns["USD"].__required_keys__ == USD.__required_keys__, op_name  # type: ignore[attr-defined]
+                assert ns["USD"].__optional_keys__ == USD.__optional_keys__, op_name  # type: ignore[attr-defined]
+            if "CurrencyAmount" in ns:
+                assert ns["CurrencyAmount"].__required_keys__ == CurrencyAmount.__required_keys__, op_name  # type: ignore[attr-defined]
+                assert ns["CurrencyAmount"].__optional_keys__ == CurrencyAmount.__optional_keys__, op_name  # type: ignore[attr-defined]
+        assert not unused_db.exists(), "ops python must not create household database"
 
         print("PASS Python SDK end-to-end integration")
 

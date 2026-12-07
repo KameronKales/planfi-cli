@@ -58,7 +58,11 @@ def unwrap_observation(observation: dict[str, Any]) -> Any | None:
 
 
 class PlanFiClient:
-    """Subprocess client wrapping `planfi --json ops` with envelope v1 validation."""
+    """Subprocess client wrapping `planfi --json ops` with envelope v1 validation.
+
+    Combine with `planfi ops python <NAME>` for per-operation Request/Result
+    TypedDict declarations compatible with USD, CurrencyAmount, and UnitPrice.
+    """
 
     def __init__(
         self,
