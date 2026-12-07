@@ -513,4 +513,3 @@ func TestIssueCommentContentionAndDomainLocks(t *testing.T) {
 		t.Fatalf("expected issue #431 blocked by comment domain/contention lock, got %+v", dec.Blocked)
 	}
 }
-

@@ -11,13 +11,13 @@ import (
 )
 
 var (
-	mixBuckets            = []string{"feature", "dx", "hygiene"}
-	openStages            = []string{"research", "spec", "ready", "review", "incident", "needs_human"}
-	opsDomainRe           = regexp.MustCompile(`cli/ops_([a-z0-9_]+)\.go`)
-	issueRefRe            = regexp.MustCompile(`(?i)\b(?:closes|fixes|resolves)\s+#([1-9][0-9]*)\b`)
-	branchNumRe           = regexp.MustCompile(`(?:^|[/-])([1-9][0-9]*)(?:[/-]|$)`)
-	reviewVerdictRe       = regexp.MustCompile(`(?i)\bVerdict\s*[:—-]\s*` + "`?" + `(APPROVE|REQUEST_CHANGES)` + "`?")
-	reviewSHARe           = regexp.MustCompile(`\b([0-9a-f]{7,40})\b`)
+	mixBuckets      = []string{"feature", "dx", "hygiene"}
+	openStages      = []string{"research", "spec", "ready", "review", "incident", "needs_human"}
+	opsDomainRe     = regexp.MustCompile(`cli/ops_([a-z0-9_]+)\.go`)
+	issueRefRe      = regexp.MustCompile(`(?i)\b(?:closes|fixes|resolves)\s+#([1-9][0-9]*)\b`)
+	branchNumRe     = regexp.MustCompile(`(?:^|[/-])([1-9][0-9]*)(?:[/-]|$)`)
+	reviewVerdictRe = regexp.MustCompile(`(?i)\bVerdict\s*[:—-]\s*` + "`?" + `(APPROVE|REQUEST_CHANGES)` + "`?")
+	reviewSHARe     = regexp.MustCompile(`\b([0-9a-f]{7,40})\b`)
 )
 
 // Evaluate runs the deterministic factory control-plane state machine against a
