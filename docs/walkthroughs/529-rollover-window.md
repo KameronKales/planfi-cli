@@ -68,4 +68,34 @@ JSON
   "priorLifetimeRollovers": 34999.99
 }
 JSON
+
+# Typed single-account funding projection and rollover vs. non-qualified liquidation (no database opened):
+./planfi --db "$work/unused.sqlite" --json ops compare-529-funding - <<'JSON'
+{
+  "asOf": "2025-07-01",
+  "openingBalance": {"currency": "USD", "amount": "10000.00"},
+  "openingBasis": {"currency": "USD", "amount": "8000.00"},
+  "annualReturnBps": 1000,
+  "tuitionInflationBps": 500,
+  "years": [
+    {
+      "contribution": {"currency": "USD", "amount": "1000.00"},
+      "qualifiedExpenseAtAsOfPrices": {"currency": "USD", "amount": "4000.00"}
+    }
+  ],
+  "ordinaryFederalRateBps": 2200,
+  "rollover": {
+    "accountOpenedOn": "2011-07-01",
+    "sameBeneficiarySinceOpening": true,
+    "beneficiaryAgeAtYearEnd": 25,
+    "seasonedBalance": {"currency": "USD", "amount": "6000.00"},
+    "beneficiaryCompensation": {"currency": "USD", "amount": "10000.00"},
+    "traditionalContributionsThisYear": {"currency": "USD", "amount": "0.00"},
+    "rothContributionsThisYear": {"currency": "USD", "amount": "0.00"},
+    "priorRolloversThisYear": {"currency": "USD", "amount": "0.00"},
+    "priorLifetimeRollovers": {"currency": "USD", "amount": "0.00"}
+  }
+}
+JSON
+test ! -e "$work/unused.sqlite"
 ```

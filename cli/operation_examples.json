@@ -96,6 +96,61 @@
   "category-spending": {
     "month": "2024-01"
   },
+  "compare-529-funding": {
+    "annualReturnBps": 1000,
+    "asOf": "2025-07-01",
+    "openingBalance": {
+      "amount": "10000.00",
+      "currency": "USD"
+    },
+    "openingBasis": {
+      "amount": "8000.00",
+      "currency": "USD"
+    },
+    "ordinaryFederalRateBps": 2200,
+    "rollover": {
+      "accountOpenedOn": "2011-07-01",
+      "beneficiaryAgeAtYearEnd": 25,
+      "beneficiaryCompensation": {
+        "amount": "10000.00",
+        "currency": "USD"
+      },
+      "priorLifetimeRollovers": {
+        "amount": "0.00",
+        "currency": "USD"
+      },
+      "priorRolloversThisYear": {
+        "amount": "0.00",
+        "currency": "USD"
+      },
+      "rothContributionsThisYear": {
+        "amount": "0.00",
+        "currency": "USD"
+      },
+      "sameBeneficiarySinceOpening": true,
+      "seasonedBalance": {
+        "amount": "6000.00",
+        "currency": "USD"
+      },
+      "traditionalContributionsThisYear": {
+        "amount": "0.00",
+        "currency": "USD"
+      }
+    },
+    "tuitionInflationBps": 500,
+    "years": [
+      {
+        "contribution": {
+          "amount": "1000.00",
+          "currency": "USD"
+        },
+        "qualifiedExpenseAtAsOfPrices": {
+          "amount": "4000.00",
+          "currency": "USD"
+        }
+      }
+    ]
+  },
   "compare-debt-payoff": {
     "asOf": "2026-01-31",
     "extraMonthlyPayment": {

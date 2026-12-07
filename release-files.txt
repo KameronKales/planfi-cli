@@ -915,3 +915,9 @@ examples/financial-cases/groups/mortgage-refinance-comparison.json
 examples/financial-cases/groups/rmd-qcd-schedule-comparison.json
 examples/financial-cases/groups/tax-loss-harvesting-anniversary-and-30-day-boundary.json
 examples/financial-cases/groups/tax-loss-harvesting-wash-sale-screen.json
+cli/ops_529_schema.go
+cmd/planfi/education_529_test.go
+examples/compare-529-funding.json
+examples/financial-cases/groups/compare-529-funding.json
+planning/education_529.go
+planning/education_529_test.go
