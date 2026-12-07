@@ -57,6 +57,7 @@ var operationDefinitions = []operationDefinition{
 	operation[monthRequest, planning.BudgetMonth]("budget", "budget-month", "Read scheduled calendar flows, covered balances and reconciliation.", "read"),
 	operation[struct{}, planning.BudgetRecords]("budget", "budget-records", "Read opening cash, scheduled entries and their revisions.", "read"),
 	operation[comparePlansRequest, planning.DecisionComparison]("forecast", "compare-plans", "Compare two supplied plans and their historical retirement outcomes.", "none"),
+	operation[planning.RothConversionComparisonRequest, planning.RothConversionComparisonResult]("forecast", "compare-roth-conversions", "Compare single-year Roth conversion candidates against federal ordinary brackets, Marketplace 400% FPL cliff and Medicare IRMAA tiers.", "none"),
 	operation[compareScenariosRequest, planning.ForecastComparison]("scenarios", "compare-scenarios", "Compare two saved scenarios over the same horizon.", "read"),
 	operation[scenarioRequest, scenarioRevisionRequest]("scenarios", "create-scenario", "Create an investment scenario with a canonical plan.", "write"),
 	operation[editScenarioRequest, planning.ScenarioInfo]("scenarios", "edit-scenario", "Edit one plan field at the observed scenario revision.", "write"),
@@ -305,6 +306,9 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 	root := w.describe(t)
 	if name == "compare-social-security-claiming" {
 		claimingContractSchema(root, request)
+	}
+	if name == "compare-roth-conversions" {
+		rothConversionContractSchema(root, request)
 	}
 	if request {
 		switch name {

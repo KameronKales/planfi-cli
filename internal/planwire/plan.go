@@ -69,12 +69,16 @@ func Unwrap(raw []byte) (json.RawMessage, *int, error) {
 }
 
 // ToEngine validates public input and unwraps its monetary values without applying defaults.
-func ToEngine(raw []byte) (json.RawMessage, error) { return convert(raw, true) }
+func ToEngine(raw []byte) (json.RawMessage, error) { return convert(raw, true, false) }
+
+// ToEngineStructure validates public input structure and units while deferring
+// optional financial-election omissions to callers that report insufficient_input.
+func ToEngineStructure(raw []byte) (json.RawMessage, error) { return convert(raw, true, true) }
 
 // FromEngine exports an engine document without materializing defaults or rounding inputs.
-func FromEngine(raw []byte) (json.RawMessage, error) { return convert(raw, false) }
+func FromEngine(raw []byte) (json.RawMessage, error) { return convert(raw, false, false) }
 
-func convert(raw []byte, toEngine bool) (json.RawMessage, error) {
+func convert(raw []byte, toEngine, allowFinancialOmission bool) (json.RawMessage, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
 	obj, err := contractjson.ReadValue(d)
@@ -89,7 +93,13 @@ func convert(raw []byte, toEngine bool) (json.RawMessage, error) {
 		if toEngine {
 			years = specialist.SupportedTaxYears()
 		}
-		normalized, err := validation.Parse(schema, engine, years...)
+		var normalized any
+		var err error
+		if allowFinancialOmission {
+			normalized, err = validation.ParseStructure(schema, engine, years...)
+		} else {
+			normalized, err = validation.Parse(schema, engine, years...)
+		}
 		if err != nil {
 			return err
 		}

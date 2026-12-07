@@ -22521,6 +22521,196 @@
           }
         }
       ]
+    },
+    {
+      "id": "compare-roth-conversions-aca-cliff-2026",
+      "kind": "statute",
+      "edition": "2026 federal tax (2026.7) and 2026 federal PTC (2025 HHS poverty guidelines)",
+      "scope": "2026 single filer age 60 in CA with traditional IRA to Roth IRA conversion headroom bounded by the 400% FPL Marketplace cliff.",
+      "authority": [
+        "IRS Rev. Proc. 2025-32, §§4.01 and 4.14 (2026 federal ordinary brackets and standard deduction), https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+        "IRS Rev. Proc. 2025-25, §3.01 (2026 applicable percentage table), https://www.irs.gov/irb/2025-32_IRB",
+        "2025 HHS poverty guidelines (400% FPL = 4 × $15,650 = $62,600 for 1 person in CA), https://www.govinfo.gov/content/pkg/FR-2025-01-17/pdf/2025-01218.pdf"
+      ],
+      "assumptions": "Single age 60, zero returns, $100,000 cash, $100,000 traditional IRA with explicit $0.00 nondeductible basis, 12 months Marketplace coverage at $1,221.30/month enrollment and benchmark premiums, charge_gross treatment, no withholding.",
+      "units": "Nominal USD to cents; integer-cent headroom against exact inclusive ceilings.",
+      "derivation": "One person in CA has a 2026 400% FPL MAGI ceiling of 4 × $15,650 = $62,600.00. At $60,000.00 baseline income, the maximum safe conversion is $2,600.00: annual contribution is 9.96% × $62,600 = $6,234.96 and federal credit is $14,655.60 − $6,234.96 = $8,420.64. Converting $2,600.01 raises MAGI to $62,600.01 (> 400% FPL), dropping the credit to $0.00 and raising net premium to $14,655.60. At $62,600.00 baseline, ACA headroom is a known $0.00; at $62,600.01 baseline, ACA status is already_above and maxConversion is omitted.",
+      "command": [
+        "ops",
+        "compare-roth-conversions"
+      ],
+      "input": {
+        "plan": {
+          "age": 60,
+          "retirementAge": 60,
+          "years": 3,
+          "lifeExpectancy": 90,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "60000.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "100000.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "single",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "60000.00"
+            },
+            "accounts": [
+              {
+                "birthYear": 1966,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "100000.00"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                }
+              }
+            ],
+            "rothAccounts": [
+              {
+                "id": "roth",
+                "ownerId": "Juniper",
+                "openingBalance": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualReturn": 0
+              }
+            ],
+            "seniorDeductions": {
+              "taxpayerBirthDates": [
+                "1966-01-02"
+              ]
+            },
+            "incomeTaxFunding": {
+              "incomeBasis": "gross",
+              "annualFederalWithholding": {
+                "currency": "USD",
+                "amount": "0.00"
+              }
+            },
+            "marketplaceCoverage": {
+              "startMonth": "2026-01",
+              "endMonth": "2026-12",
+              "householdSize": 1,
+              "state": "CA",
+              "monthlyEnrollmentPremium": {
+                "currency": "USD",
+                "amount": "1221.30"
+              },
+              "monthlyBenchmarkPremium": {
+                "currency": "USD",
+                "amount": "1221.30"
+              },
+              "additionalAnnualMagi": {
+                "currency": "USD",
+                "amount": "0.00"
+              },
+              "eligibility": "eligible_federal_coverage",
+              "premiumTreatment": "charge_gross"
+            }
+          }
+        },
+        "sourceId": "traditional",
+        "destinationId": "roth",
+        "month": 1,
+        "amounts": [
+          {
+            "currency": "USD",
+            "amount": "2600.00"
+          },
+          {
+            "currency": "USD",
+            "amount": "2600.01"
+          }
+        ]
+      },
+      "cases": [
+        {
+          "id": "aca-cliff-headroom-and-one-cent-over",
+          "changes": {},
+          "expected": {
+            "/status": "complete",
+            "/incomeYear": 2026,
+            "/months": 12,
+            "/thresholds/1/kind": "marketplace_400_fpl",
+            "/thresholds/1/status": "at_threshold",
+            "/thresholds/1/baselineIncome/amount": "60000.00",
+            "/thresholds/1/incomeCeiling/amount": "62600.00",
+            "/thresholds/1/maxConversion/amount": "2600.00",
+            "/candidates/1/amount/amount": "2600.00",
+            "/candidates/1/marketplaceMagi/amount": "62600.00",
+            "/candidates/1/marketplaceCredit/amount": "8420.64",
+            "/candidates/1/marketplaceNetPremium/amount": "6234.96",
+            "/candidates/2/amount/amount": "2600.01",
+            "/candidates/2/marketplaceMagi/amount": "62600.01",
+            "/candidates/2/marketplaceCredit/amount": "0.00",
+            "/candidates/2/marketplaceNetPremium/amount": "14655.60"
+          }
+        },
+        {
+          "id": "aca-cliff-known-zero",
+          "changes": {
+            "/plan/desiredAnnualSpend/amount": "62600.00",
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "62600.00",
+            "/amounts": []
+          },
+          "expected": {
+            "/status": "complete",
+            "/thresholds/1/kind": "marketplace_400_fpl",
+            "/thresholds/1/status": "at_threshold",
+            "/thresholds/1/maxConversion/amount": "0.00",
+            "/candidates/0/amount/amount": "0.00",
+            "/candidates/0/marketplaceCredit/amount": "8420.64"
+          }
+        },
+        {
+          "id": "aca-cliff-already-above",
+          "changes": {
+            "/plan/desiredAnnualSpend/amount": "62600.01",
+            "/plan/householdRmd/otherOrdinaryIncome/amount": "62600.01",
+            "/amounts": []
+          },
+          "expected": {
+            "/status": "complete",
+            "/thresholds/1/kind": "marketplace_400_fpl",
+            "/thresholds/1/status": "already_above",
+            "/candidates/0/amount/amount": "0.00",
+            "/candidates/0/marketplaceCredit/amount": "0.00",
+            "/candidates/0/marketplaceNetPremium/amount": "14655.60"
+          }
+        }
+      ]
     }
   ]
 }

@@ -741,6 +741,10 @@ func projectMonthly(ctx context.Context, plan json.RawMessage, months int, histo
 	if err != nil {
 		return nil, err
 	}
+	return decodeMonthlyReport(ctx, report, months, observe)
+}
+
+func decodeMonthlyReport(ctx context.Context, report any, months int, observe func(forecastReportRow) error) ([]MonthBalance, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

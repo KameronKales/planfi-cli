@@ -256,6 +256,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `backtest` | `retirementBalance`, `annualSpending`, `currentAge` (optional `lifeExpectancy`, `equityAllocation`, `cashFraction`, `cashAnnualRealReturn`, `annualFee`, `history`) | `planning.Backtest(ctx, req)` | `BacktestSummary` with funded windows, failure rate and `hardestWindow` in typed USD |
 | `calculate` | `calculator`, `input` | `planning.Calculate(ctx, req)` | `CalculateResult` with validated specialist `calculator` name and JSON `output` |
 | `compare-plans` | `baseline`, `alternative` (optional `options`) | `planning.ComparePlansWithOptions(ctx, baseline, alternative, options)` | `DecisionComparison` with `baseline`, `alternative`, `alternativeMinusBaseline` |
+| `compare-roth-conversions` | `plan`, `sourceId`, `destinationId`, `month` (optional `amounts`, `requiredTaxTreatments`) | `planning.CompareRothConversions(ctx, req)` | `RothConversionComparisonResult` with `status`, `thresholds`, `candidates`, `issues`, and `exclusions` |
 | `compare-social-security-claiming` | `spouses` (2 insured workers), optional `claimPairs`, `annualRealDiscountRate`, `specialCircumstances` | `planning.CompareSocialSecurityClaiming(ctx, req)` | `SocialSecurityClaimingResult` with `valuationMonth`, `pairs`, `bestPair`, and `forecastInputs` |
 | `forecast` | Bare Plan (12 months), or `plan` and `months` | `planning.Forecast(ctx, plan, months)` | Monthly rows with `month`, `netWorth`, `liquidNetWorth`, `cash` |
 | `forecast-summary` | Bare Plan (12 months), or `plan` and `months` | `planning.Forecast(ctx, plan, months)` then `planning.SummarizeForecast(rows)` | `ForecastSummary` with funding, liquidity and cash shortfalls |
@@ -857,6 +858,21 @@ planfi --json ops forecast replay.json | jq '[.result[0,1,96,97,216,217,348,349]
 ```
 
 [Base plan](../examples/social-security-claiming/base-plan.json) · [Statutory rules and legacy routine scope](invest.md#compare-married-social-security-claiming-dates)
+
+### Compare Roth conversion headroom and cliff-capped candidates
+
+Run `planfi ops sample compare-roth-conversions | planfi --json ops compare-roth-conversions` or call `planning.CompareRothConversions(ctx, req)`. The operation runs offline without opening a household store. Supply a complete conversion-free 2026 `plan`, same-owner traditional `sourceId` and Roth `destinationId`, conversion `month` (`1`–`12`), optional `amounts` (0–16 nonnegative USD values), and optional `requiredTaxTreatments` (`state_tax`, `preferential_gains`, `niit`, `itemized_deductions`, `irmaa_appeal`).
+
+The operation evaluates 12 months, or 36 months when `householdRmd.medicareSurcharges` is configured so December of the 2028 two-year lookback premium year is included. `thresholds[]` reports `ordinary_bracket`, `marketplace_400_fpl`, and `medicare_irmaa` in fixed order with exact cent-accurate headroom (`at_threshold`, `source_limited`, `cash_limited`, `rmd_blocked`, `already_above`, `no_next_threshold`, or `not_applicable`). `candidates[]` deduplicates and sorts `$0.00`, each defined threshold maximum, the combined minimum (`all_caps`), and caller amounts, replaying every executable row through the standard forecast engine.
+
+Missing required financial elections — opening nondeductible IRA basis per owner (including `$0.00`), decision-year `incomeTaxFunding` or `seniorDeductions`, `socialSecurityTax` when Social Security is modeled, or Medicare lookback `historicalIncome` / `futureTable` — return `ok: true` with `status: "insufficient_input"`, structured `issues[]`, and empty `thresholds` and `candidates`. Nonempty `requiredTaxTreatments`, modeled exclusions, unsupported schedules (such as `withdrawalOrder`, overlapping voluntary IRA withdrawals or QCDs, or nonzero basis with growth or contributions), or tax years outside 2026 return `ok: true` with `status: "unsupported"`. Every result lists `exclusions[]`. Existing 2026 conversion events, cross-owner IDs, invalid months, negative or excessive amounts, and malformed plans exit `1` with `invalid_input` and an RFC 6901 pointer.
+
+```sh
+planfi --json ops schema -compact compare-roth-conversions
+planfi ops sample compare-roth-conversions | planfi --json ops compare-roth-conversions
+```
+
+On the bundled sample (single age 65, `$55,000` ordinary income, `$24,150` total deduction, `$30,850` baseline taxable income), exact 12% bracket headroom is `$19,550.00` (annual federal tax rises from `$3,454.00` to `$5,800.00`; month-12 cash `$4,200.00`). One more cent (`$19,550.01`) crosses into the 22% bracket while reported tax rounds to `$5,800.00`; `$19,551.00` raises tax to `$5,800.22`. [Roth conversion headroom rules and boundaries](invest.md#compare-roth-conversion-headroom-for-tax-year-2026)
 
 ## Delete an entry, reconcile a month and maintain dated quotes
 

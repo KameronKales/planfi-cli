@@ -390,6 +390,16 @@ For 2026 a qualifying single filer age 65 or older gets an additional $2,050 sta
 
 For a single 73-year-old with $60,000 other ordinary income, a $10,000 taxable IRA payment adds $1,200 federal tax under `age_aware_2026` or $1,550 under the default `base_only_2026`. Read `rmd.taxTreatment` in forecast rows and receipts. Replay archived receipts with the rules edition that produced them. [IRS 2026 standard deduction](https://www.irs.gov/pub/irs-drop/rp-25-32.pdf) · [IRS senior deduction](https://www.irs.gov/newsroom/one-big-beautiful-bill-provisions-individuals-and-workers)
 
+## Compare Roth conversion headroom for tax year 2026
+
+Use `planfi --json ops compare-roth-conversions` or `planning.CompareRothConversions` to find the largest executable 2026 same-owner traditional IRA to Roth IRA conversion that stays within each active ceiling:
+
+- **Federal ordinary bracket (`ordinary_bracket`):** Compares the exact unrounded ordinary taxable base (after standard deduction, aged deduction, Pub. L. 119-21 §70103 enhanced senior deduction phaseout, Social Security provisional-income taxability, and year-end Form 8606 pro-rata IRA basis) against the first 2026 bracket upper bound at or above baseline taxable income. Inside the 6% single senior deduction phaseout (`$75,000`–`$175,000`), each converted dollar adds `$1.06` to the taxable base (`$80,000` single age 65 has `$46,745.28` exact 22% headroom rather than naive `$49,550.00`).
+- **ACA Marketplace 400% FPL cliff (`marketplace_400_fpl`):** Uses the eligible policy’s regional 2025 HHS poverty guideline (`4 × $15,650 = $62,600` for one person in CA) and household MAGI including full Social Security benefits. At `$60,000` baseline income, `$2,600.00` preserves the `$8,420.64` federal credit (`$6,234.96` net premium) while `$2,600.01` drops the credit to `$0.00` (`$14,655.60` net premium).
+- **Medicare IRMAA two-year lookback (`medicare_irmaa`):** Requires explicit `householdRmd.medicareSurcharges` with at least one covered Part B or Part D month in 2028 (`premiumYear: 2028`, `tableEdition: "frozen_CMS_2027"` under `futureTable: "freeze_2027"`), projecting 36 months so December 2028 cash reflects the surcharge. Never inferred from age.
+
+Execution limits take precedence in order **RMD obligation**, **source IRA balance**, then **conversion-date cash** (`rmd_blocked`, `source_limited`, `cash_limited`). State tax, preferential capital gains, NIIT, itemized deductions, and Medicare IRMAA appeals are always reported in `exclusions[]`. [Operations contract and runnable CLI command](operations.md#compare-roth-conversion-headroom-and-cliff-capped-candidates)
+
 ## Identify an unreachable debt payoff
 
 When every supplied payoff option is unreachable, the recommendation has option `none` and a null total cost. A $12 payment on $1,200 at 12% APR covers the monthly interest. After one interest-free payment on a transfer, 24% APR charges $23.76 on the remaining $1,188. Run `planfi invest fields debt-consolidation` for the input contract.

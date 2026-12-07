@@ -190,6 +190,102 @@
     },
     "scenario": "choices"
   },
+  "compare-roth-conversions": {
+    "amounts": [
+      {
+        "amount": "19550.01",
+        "currency": "USD"
+      },
+      {
+        "amount": "19551.00",
+        "currency": "USD"
+      }
+    ],
+    "destinationId": "roth",
+    "month": 1,
+    "plan": {
+      "age": 65,
+      "cash": {
+        "annualAppreciationRate": 0,
+        "initialValue": {
+          "amount": "10000.00",
+          "currency": "USD"
+        },
+        "monthlyContribution": {
+          "amount": "0.00",
+          "currency": "USD"
+        }
+      },
+      "desiredAnnualSpend": {
+        "amount": "55000.00",
+        "currency": "USD"
+      },
+      "householdRmd": {
+        "accounts": [
+          {
+            "annualReturn": 0,
+            "birthYear": 1961,
+            "id": "traditional",
+            "openingNondeductibleBasis": {
+              "amount": "0.00",
+              "currency": "USD"
+            },
+            "ownerId": "Juniper",
+            "priorDecemberBalance": {
+              "amount": "100000.00",
+              "currency": "USD"
+            }
+          }
+        ],
+        "filingStatus": "single",
+        "firstCalendarYear": 2026,
+        "incomeTaxFunding": {
+          "annualFederalWithholding": {
+            "amount": "0.00",
+            "currency": "USD"
+          },
+          "incomeBasis": "gross"
+        },
+        "otherOrdinaryIncome": {
+          "amount": "55000.00",
+          "currency": "USD"
+        },
+        "rothAccounts": [
+          {
+            "annualReturn": 0,
+            "id": "roth",
+            "openingBalance": {
+              "amount": "0.00",
+              "currency": "USD"
+            },
+            "ownerId": "Juniper"
+          }
+        ],
+        "seniorDeductions": {
+          "taxpayerBirthDates": [
+            "1961-01-02"
+          ]
+        }
+      },
+      "inflationRate": 0,
+      "lifeExpectancy": 90,
+      "retirementAge": 65,
+      "safeWithdrawalRate": 0.04,
+      "stocks": {
+        "annualAppreciationRate": 0,
+        "initialValue": {
+          "amount": "0.00",
+          "currency": "USD"
+        },
+        "monthlyContribution": {
+          "amount": "0.00",
+          "currency": "USD"
+        }
+      },
+      "years": 3
+    },
+    "sourceId": "traditional"
+  },
   "compare-social-security-claiming": {
     "spouses": [
       {

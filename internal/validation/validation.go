@@ -126,6 +126,17 @@ func Parse(name string, raw json.RawMessage, supportedTaxYears ...int) (any, err
 	return (parser{supportedTaxYears: supportedTaxYears}).normalize(name, input)
 }
 
+// ParseStructure validates schema structure, types, ranges and cross-field
+// invariants while deferring optional financial-election omissions to callers
+// that report insufficient_input instead of invalid_input.
+func ParseStructure(name string, raw json.RawMessage, supportedTaxYears ...int) (any, error) {
+	var input any
+	if err := json.Unmarshal(raw, &input); err != nil {
+		return nil, &Error{"", err.Error()}
+	}
+	return (parser{supportedTaxYears: supportedTaxYears, allowFinancialOmission: true}).normalize(name, input)
+}
+
 // Normalize accepts values produced by encoding/json (numbers are float64).
 // Optional fields are absent, declared defaults are applied only when a field
 // is missing and unrecognized keys are stripped or rejected per source schema.
@@ -171,8 +182,9 @@ type absent struct{}
 // Calculator inputs are closed objects. Internal model normalization retains its
 // source-schema key policy for legacy imports and internal calculation calls.
 type parser struct {
-	calculator        bool
-	supportedTaxYears []int
+	calculator             bool
+	supportedTaxYears      []int
+	allowFinancialOmission bool
 }
 
 func ParseCalculator(name string, raw json.RawMessage, supportedTaxYears []int) (any, error) {
@@ -332,7 +344,7 @@ func (p parser) node(id int, v any, present bool, path string) (any, error) {
 				return nil, err
 			}
 			if rmd, ok := o["householdRmd"].(map[string]any); ok {
-				if err := validateHouseholdRMD(rmd, o, m["cash"], childPath(path, "householdRmd")); err != nil {
+				if err := validateHouseholdRMD(rmd, o, m["cash"], childPath(path, "householdRmd"), p.allowFinancialOmission); err != nil {
 					return nil, err
 				}
 			}
@@ -621,14 +633,14 @@ func validateSeniorFilers(policy, status any, year float64, path string) error {
 	return nil
 }
 
-func validateHouseholdRMD(rmd, plan map[string]any, rawCash any, path string) error {
+func validateHouseholdRMD(rmd, plan map[string]any, rawCash any, path string, allowFinancialOmission bool) error {
 	if err := validateEarningsTest(rmd, plan, path); err != nil {
 		return err
 	}
-	if err := validateMarketplace(rmd, plan, path); err != nil {
+	if err := validateMarketplace(rmd, plan, path, allowFinancialOmission); err != nil {
 		return err
 	}
-	if err := validateMedicareSurcharges(rmd, path); err != nil {
+	if err := validateMedicareSurcharges(rmd, path, allowFinancialOmission); err != nil {
 		return err
 	}
 	checkRange := func(schedule map[string]any, schedulePath string) error {
@@ -729,7 +741,7 @@ func validateHouseholdRMD(rmd, plan map[string]any, rawCash any, path string) er
 			basisOwners[owner] = true
 		}
 	}
-	if len(basisOwners) > 0 {
+	if len(basisOwners) > 0 && !allowFinancialOmission {
 		for i, raw := range accounts {
 			owner, _ := raw.(map[string]any)["ownerId"].(string)
 			if !basisOwners[owner] {

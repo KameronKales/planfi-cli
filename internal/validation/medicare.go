@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func validateMedicareSurcharges(rmd map[string]any, path string) error {
+func validateMedicareSurcharges(rmd map[string]any, path string, allowFinancialOmission bool) error {
 	cfg, _ := rmd["medicareSurcharges"].(map[string]any)
 	if cfg == nil {
 		if len(rmd["accounts"].([]any)) == 0 && rmd["marketplaceCoverage"] == nil && rmd["retirementEarningsTest"] == nil {
@@ -53,12 +53,14 @@ func validateMedicareSurcharges(rmd map[string]any, path string) error {
 			if err != nil || end.Before(start) || end.Year() > 2100 {
 				return invalid(field+"."+part+".endMonth", "use YYYY-MM on or after the first covered month, through 2100")
 			}
-			for year := start.Year(); year <= end.Year(); year++ {
-				if year > 2027 && cfg["futureTable"] != "freeze_2027" {
-					return invalid(path+".futureTable", "the bundled Medicare premium tables cover 2026 and 2027; elect freeze_2027 for coverage in %d", year)
-				}
-				if year-2 < first && !seen[year-2] {
-					return invalid(path+".historicalIncome", "provide actual household MAGI and filing status for %d to price %d coverage", year-2, year)
+			if !allowFinancialOmission {
+				for year := start.Year(); year <= end.Year(); year++ {
+					if year > 2027 && cfg["futureTable"] != "freeze_2027" {
+						return invalid(path+".futureTable", "the bundled Medicare premium tables cover 2026 and 2027; elect freeze_2027 for coverage in %d", year)
+					}
+					if year-2 < first && !seen[year-2] {
+						return invalid(path+".historicalIncome", "provide actual household MAGI and filing status for %d to price %d coverage", year-2, year)
+					}
 				}
 			}
 		}

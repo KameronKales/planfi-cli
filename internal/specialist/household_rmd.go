@@ -129,6 +129,27 @@ func (s seniorTax) deduction(distributed float64) float64 {
 	return float64(s.eligible) * (s.aged + max(0, s.enhanced-reduction))
 }
 
+// annualOrdinaryTaxModel computes federal ordinary taxable income and tax for
+// one tax year. Both householdIRAs and CompareRothConversions share this exact
+// formula so bracket headroom and forecast replays agree to the cent.
+type annualOrdinaryTaxModel struct {
+	status        value
+	grossOrdinary float64
+	ordinary      float64
+	policy        seniorTax
+	ssYear        socialSecurityTaxYear
+}
+
+func (m annualOrdinaryTaxModel) taxableIncome(distributions float64) float64 {
+	_, ssTaxable := m.ssYear.taxable(m.grossOrdinary+distributions, m.status)
+	added := distributions + ssTaxable
+	return math.Max(0, m.ordinary+added-m.policy.deduction(added))
+}
+
+func (m annualOrdinaryTaxModel) federalTax(ctx *evaluation, distributions float64) float64 {
+	return number(call(ctx.federal_tax_federalTax, m.taxableIncome(distributions), m.status))
+}
+
 func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitMonth, projection *orderedProjection) []iraMonth {
 	cfg := get(plan, "householdRmd")
 	if !truth(cfg) {
@@ -243,10 +264,9 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 	var incomeBasis string
 	var grossOrdinary float64
 	var ssYear socialSecurityTaxYear
+	var taxModel annualOrdinaryTaxModel
 	tax := func(distributions float64) float64 {
-		_, ssTaxable := ssYear.taxable(grossOrdinary+distributions, status)
-		added := distributions + ssTaxable
-		return number(call(ctx.federal_tax_federalTax, math.Max(0, ordinary+added-policy.deduction(added)), status))
+		return taxModel.federalTax(ctx, distributions)
 	}
 	marketplace := newMarketplacePolicy(get(cfg, "marketplaceCoverage"))
 	medicare := newMedicareLookback(get(cfg, "medicareSurcharges"))
@@ -301,6 +321,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 			ssYear = ctx.socialSecurityTaxYear(plan, get(funding, "socialSecurityTax"), yearIndex)
 			ordinary = gross - number(get(federal_tax_STANDARD_DEDUCTION_2026, status))
 			policy = ctx.seniorPolicy(filers, status, year, gross)
+			taxModel = annualOrdinaryTaxModel{status: status, grossOrdinary: grossOrdinary, ordinary: ordinary, policy: policy, ssYear: ssYear}
 			if m == 1 {
 				rows[0].taxTreatment = policy.treatment
 			}
@@ -412,6 +433,9 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 			row.roth[i].balance = quotedCents(row.roth[i].balance * growth[i])
 			row.roth[i].converted = 0
 		}
+		if capture := ctx.RothCapture; capture != nil && m == capture.Month {
+			capture.captureConversionWindow(accounts, inputs)
+		}
 		for _, e := range scheduled[m] {
 			for i := range accounts {
 				a := &accounts[i]
@@ -468,6 +492,9 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 		start := m
 		if annualBasis {
 			start = m - 11
+			if capture := ctx.RothCapture; capture != nil && m == 12 {
+				capture.captureYearOnePreReconcile(firstYear, taxModel, baseTax, inputs, owners, openingBasis, rows[1:13], benefits, marketplace, medicare)
+			}
 			reconcileIRABasis(rows[start:m+1], inputs, owners, openingBasis)
 		}
 		for index := start; index <= m; index++ {
@@ -509,6 +536,9 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 			if flow.ss.elected {
 				flow.ss.provisional, flow.ss.taxable = ssYear.taxable(grossOrdinary+distributedYTD, status)
 			}
+		}
+		if capture := ctx.RothCapture; capture != nil && m == 12 {
+			capture.captureYearOnePostReconcile(rows[capture.Month].deposit)
 		}
 		if marketplace != nil && year == 2026 && month == 12 {
 			marketplace.settle(&row.marketplace, grossOrdinary+distributedYTD+ssYear.gross+ssYear.exemptInterest, tax(distributedYTD))
