@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/planning"
@@ -9,6 +10,17 @@ import (
 
 func dispatchLoanOp(ctx context.Context, path, op string, raw []byte) (any, error, bool) {
 	switch op {
+	case "compare-mortgage-refinance":
+		var q planning.MortgageRefinanceRequest
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, err, true
+		}
+		if q.LoanID != "" && q.CurrentBalance == nil {
+			res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CompareMortgageRefinance(ctx, q) })
+			return res, err, true
+		}
+		res, err := planning.CompareMortgageRefinance(ctx, q)
+		return res, err, true
 	case "archive-lender-loan":
 		var q deleteEntryRequest
 		if err := contractjson.Object(raw, &q); err != nil {

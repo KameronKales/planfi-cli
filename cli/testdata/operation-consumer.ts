@@ -135,3 +135,87 @@ if (debtPayoffResponse.ok) {
     void badInterest;
   }
 }
+
+import type { Request as RefinanceRequest, Response as RefinanceResponse } from './compare-mortgage-refinance';
+const refinanceInline: RefinanceRequest = {
+  asOf: '2026-01-31',
+  currentBalance: { currency: 'USD', amount: '300000.00' },
+  currentAnnualRate: 0.07,
+  currentRemainingMonths: 264,
+  newAnnualRate: 0.0575,
+  newTermMonths: 360,
+  closingCostMode: 'upfront_cash',
+  closingCosts: { currency: 'USD', amount: '5000.00' },
+  discountPoints: { currency: 'USD', amount: '1000.00' },
+  currentPMI: { monthly: { currency: 'USD', amount: '0.00' }, months: 0 },
+  newPMI: { monthly: { currency: 'USD', amount: '0.00' }, months: 0 },
+  horizonMonths: 60,
+};
+const refinanceSaved: RefinanceRequest = {
+  asOf: '2026-01-31',
+  loanId: 'birch',
+  currentAnnualRate: 0.07,
+  currentRemainingMonths: 264,
+  newAnnualRate: 0.0575,
+  newTermMonths: 360,
+  closingCostMode: 'rolled_in',
+  closingCosts: { currency: 'USD', amount: '5000.00' },
+  horizonMonths: 60,
+};
+const refinanceBoth: RefinanceRequest = {
+  asOf: '2026-01-31',
+  loanId: 'birch',
+  // @ts-expect-error loanId and currentBalance are mutually exclusive
+  currentBalance: { currency: 'USD', amount: '300000.00' },
+  currentAnnualRate: 0.07,
+  currentRemainingMonths: 264,
+  newAnnualRate: 0.0575,
+  newTermMonths: 360,
+  closingCostMode: 'rolled_in',
+  closingCosts: { currency: 'USD', amount: '5000.00' },
+  horizonMonths: 60,
+};
+// @ts-expect-error a principal source is required
+const refinanceNeither: RefinanceRequest = {
+  asOf: '2026-01-31',
+  currentAnnualRate: 0.07,
+  currentRemainingMonths: 264,
+  newAnnualRate: 0.0575,
+  newTermMonths: 360,
+  closingCostMode: 'rolled_in',
+  closingCosts: { currency: 'USD', amount: '5000.00' },
+  horizonMonths: 60,
+};
+void refinanceInline;
+void refinanceSaved;
+void refinanceBoth;
+void refinanceNeither;
+declare const refinanceResponse: RefinanceResponse;
+if (refinanceResponse.ok) {
+  const res = refinanceResponse.result;
+  if (res.status === 'complete') {
+    const horizonSaving: string = res.atHorizon.netWorthSavings.amount;
+    const rev: number | null = res.netWorthReversalMonth;
+    // @ts-expect-error netWorthReversalMonth is nullable when complete
+    const nonNullRev: number = res.netWorthReversalMonth;
+    void horizonSaving;
+    void rev;
+    void nonNullRev;
+  } else if (res.status === 'insufficient_input') {
+    const missingPaths: Array<'/currentPMI' | '/newPMI'> = res.missing;
+    // @ts-expect-error insufficient_input withholds savings
+    const noHorizon: string = res.atHorizon.netWorthSavings.amount;
+    void missingPaths;
+    void noHorizon;
+  } else if (res.status === 'unsupported') {
+    const reasonCodes: string[] = res.reasons;
+    // @ts-expect-error unsupported withholds keep totals
+    const noKeep: string = res.keep.monthlyPI.amount;
+    void reasonCodes;
+    void noKeep;
+  } else {
+    // @ts-expect-error no_outstanding_balance withholds savings
+    const noRefi: string = res.refinance.monthlyPI.amount;
+    void noRefi;
+  }
+}

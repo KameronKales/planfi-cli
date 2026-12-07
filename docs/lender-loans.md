@@ -58,3 +58,20 @@ EOF
 ```
 
 On this synthetic pair, baseline pays off in `2030-09` (56 months, `$3,434.68` interest), avalanche pays off in `2027-07` (18 months, `$1,056.26` interest, saving `$2,378.42` and 38 months), and snowball pays off in `2027-08` (19 months, `$1,307.37` interest, saving `$2,127.31` and 37 months). Fees, escrow, variable rates and daily proration are outside this schedule.
+
+## Compare a mortgage refinance
+
+Use `planfi --json ops compare-mortgage-refinance` (or `planning.CompareMortgageRefinance` / `(*planning.Household).CompareMortgageRefinance` in Go) to compare keeping an existing conventional fixed-rate mortgage against a quoted refinance offer at your planned sale horizon and at both loans' payoff dates. The operation is read-only: it never modifies saved loan records or revisions.
+
+Run the bundled inline sample without opening a household database:
+
+```sh
+planfi ops sample compare-mortgage-refinance | planfi --json ops compare-mortgage-refinance
+```
+
+To compare against a saved active lender loan instead of an inline `currentBalance`, replace `currentBalance` with `"loanId":"birch"` and supply `--db` (or `PLANFI_DB`). PlanFi reads the active loan and reviewed principal reductions through `asOf` in one read transaction — matching `loan-register`'s `remainingDebt` while excluding escrow, interest splits, deleted postings, and payments after `asOf` — and reports `recordedPrincipal.status = "known"`. Inline requests report `recordedPrincipal.status = "unknown"`.
+
+- **Note rate vs. APR:** Supply fixed nominal annual note rates (`currentAnnualRate`, `newAnnualRate`) as fractions in `[0, 1]` on the `0.000001` grid, plus explicit USD `closingCosts` and optional `discountPoints`. Using a fee-inclusive disclosure APR would double count upfront fees.
+- **Cash-flow vs. net-worth break-even and horizon reversal:** On the bundled sample ($300,000.00 remaining at 7.00% over 264 months vs. 5.75% over 360 months with $6,000.00 upfront fees), refinancing lowers monthly P&I from $2,230.27 to $1,750.72 and reaches cash-flow break-even at month 13 and payoff-equivalent net-worth break-even at month 21 (+$10,102.58 net-worth savings at month 60). Because resetting a 22-year balance back to 30 years slows principal paydown, net-worth savings reverse back to negative at month 239 (`netWorthReversalMonth: 239`), ending at −$13,859.98 at month 264 and −$47,465.15 at full 360-month payoff. Setting `"closingCostMode":"rolled_in"` finances the $6,000.00 fees into principal ($306,000.00, $1,785.73/mo), breaking even on cash flow at month 1, net worth at month 23, and reversing at month 227.
+- **PMI recovery:** Both `currentPMI` and `newPMI` are explicit quotes: either `$0.00` for `0` months or a positive monthly USD amount for `1` through that loan's contractual term. Omitting either quote returns `status: "insufficient_input"` with `missing` (e.g. `["/newPMI"]`) and withholds comparative savings. Supply the lender's quote or an explicit zero (`{"monthly":{"currency":"USD","amount":"0.00"},"months":0}`) and resubmit. On the bundled sample, dropping $180.00/mo of remaining PMI for 36 months moves net-worth break-even from month 21 to month 13 and pushes reversal from month 239 to month 252.
+- **Unsupported elections and paid-off loans:** A resolved principal of `$0.00` returns `status: "no_outstanding_balance"`. Declaring any `specialCircumstances` (`adjustable_rate`, `balloon`, `cash_out`, `fha_or_va`, `interest_only`, `opportunity_cost`, `prepayment_penalty`, `tax_deduction`) or supplying a `currentMonthlyPI` override that cannot retire the loan by maturity returns `status: "unsupported"` with sorted `reasons[]` and withholds savings.

@@ -84,6 +84,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.ReimbursementClaimsRequest, planning.ReimbursementClaimsReport]("loans", "reimbursement-claims", "Review outstanding claims, actual repayments and household cost at a dated close.", "read"),
 	operation[planning.LoanRegisterRequest, planning.LoanRegisterReport]("loans", "loan-register", "Inspect dated payments, outstanding principal and cash less this loan.", "read"),
 	operation[planning.CompareDebtPayoffRequest, planning.CompareDebtPayoffReport]("loans", "compare-debt-payoff", "Compare minimums-only, avalanche and snowball debt payoff schedules across selected saved or inline loans.", "read"),
+	operation[planning.MortgageRefinanceRequest, planning.MortgageRefinanceResult]("loans", "compare-mortgage-refinance", "Compare keeping an existing mortgage against a quoted refinance offer across break-even, horizon and payoff dates.", "read"),
 	operation[planning.AttributeBankPostingRequest, planning.AttributedBankPosting]("bank", "attribute-bank-posting", "Replace category allocations for an observed purchase or refund at its current revision.", "write"),
 	operation[planning.EnvelopePrioritiesRequest, planning.EnvelopePrioritiesResult]("envelopes", "quote-envelope-priorities", "Split available household cash across dated envelope targets in the supplied priority order.", "read"),
 	operation[planning.EnvelopeTargetRequest, planning.EnvelopeTargetQuote]("envelopes", "quote-envelope-target", "Quote monthly assignments from available cash to a category before a dated target.", "read"),
@@ -313,6 +314,9 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 	}
 	if name == "compare-debt-payoff" {
 		debtPayoffContractSchema(root, request)
+	}
+	if name == "compare-mortgage-refinance" {
+		refinanceContractSchema(root, request)
 	}
 	if request {
 		switch name {
