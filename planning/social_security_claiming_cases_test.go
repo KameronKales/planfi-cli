@@ -276,7 +276,9 @@ func TestSocialSecurityClaimingRankingAndIncomplete(t *testing.T) {
 			{"restricted application", "restricted_application", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"restricted_application"} }},
 			{"divorced or remarried", "divorced_or_remarried", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"divorced_or_remarried"} }},
 			{"disability", "disability", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"disability"} }},
-			{"child in care", "child_in_care_or_family_maximum", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"child_in_care_or_family_maximum"} }},
+			{"child in care", "child_in_care_or_family_maximum", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) {
+				r.SpecialCircumstances = []string{"child_in_care_or_family_maximum"}
+			}},
 			{"earnings test", "earnings_test", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"earnings_test"} }},
 			{"historical WEP/GPO", "historical_wep_gpo", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"historical_wep_gpo"} }},
 			{"survivor switching", "survivor_switching", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"survivor_switching"} }},

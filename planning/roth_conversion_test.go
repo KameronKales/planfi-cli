@@ -824,3 +824,67 @@ func TestCompareRothConversionsAC7IntegrationEdges(t *testing.T) {
 		t.Fatalf("MFJ two-senior phaseout mismatch: %+v", ordMFJ)
 	}
 }
+
+func TestHouseholdCompareRothConversions(t *testing.T) {
+	ctx := t.Context()
+	plan := loadExamplePlan(t, "baseline-income-tax.json")
+	plan.HouseholdRMD.Conversions = nil
+	plan.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{
+		TaxpayerBirthDates: []string{"1961-01-02"},
+	}
+
+	inlineRes, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan:          plan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+	})
+	if err != nil || inlineRes.Status != "complete" {
+		t.Fatalf("inline CompareRothConversions failed: %+v (%v)", inlineRes, err)
+	}
+
+	h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "roth.db"))
+	if err != nil {
+		t.Fatalf("planning.Open: %v", err)
+	}
+	defer h.Close()
+	if _, err := h.CreateScenario(ctx, "baseline", plan); err != nil {
+		t.Fatalf("CreateScenario: %v", err)
+	}
+
+	savedRes, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario:      "baseline",
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+	})
+	if err != nil {
+		t.Fatalf("Household.CompareRothConversions failed: %v", err)
+	}
+	inlineJSON, _ := json.Marshal(inlineRes)
+	savedJSON, _ := json.Marshal(savedRes)
+	if string(inlineJSON) != string(savedJSON) {
+		t.Fatalf("saved scenario result differs from inline:\nsaved:  %s\ninline: %s", savedJSON, inlineJSON)
+	}
+
+	// Reject both scenario and plan.
+	if _, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario: "baseline", Plan: plan, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	}); err == nil {
+		t.Fatal("expected error when both scenario and plan are provided")
+	}
+
+	// Reject unknown scenario with ErrScenarioNotFound.
+	if _, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario: "missing", SourceID: "traditional", DestinationID: "roth", Month: 1,
+	}); !errors.Is(err, planning.ErrScenarioNotFound) {
+		t.Fatalf("expected ErrScenarioNotFound for missing scenario, got %v", err)
+	}
+
+	// Standalone CompareRothConversions rejects scenario without Household.
+	if _, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario: "baseline", SourceID: "traditional", DestinationID: "roth", Month: 1,
+	}); err == nil {
+		t.Fatal("expected error when calling standalone CompareRothConversions with scenario")
+	}
+}

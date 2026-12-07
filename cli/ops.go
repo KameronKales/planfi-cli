@@ -221,7 +221,7 @@ func locateForecastSyntax(raw []byte, source string, err error) error {
 }
 
 func typedOperation(ctx context.Context, path, op, source string, raw []byte) (any, error) {
-	if res, err, ok := dispatchForecastOp(ctx, op, source, raw); ok {
+	if res, err, ok := dispatchForecastOp(ctx, path, op, source, raw); ok {
 		return res, err
 	}
 	for _, dispatch := range []func(context.Context, string, string, []byte) (any, error, bool){
