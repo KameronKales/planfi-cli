@@ -45,6 +45,13 @@ func dispatchForecastOp(ctx context.Context, op, source string, raw []byte) (res
 			return summary, sumErr, true
 		}
 		return rows, err, true
+	case "compare-rmd-schedule":
+		var q planning.RMDScheduleRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := planning.CompareRMDSchedule(ctx, q)
+		return res, err, true
 	case "compare-roth-conversions":
 		var q planning.RothConversionComparisonRequest
 		if err := json.Unmarshal(raw, &q); err != nil {

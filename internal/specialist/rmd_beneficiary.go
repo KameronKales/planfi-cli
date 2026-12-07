@@ -1,10 +1,35 @@
 package specialist
 
-import "time"
+import (
+	"math"
+	"strconv"
+	"time"
+)
 
 type rmdDetermination struct {
 	table, assumption string
 	divisor, required float64
+}
+
+// RMDLifetimeDivisorTenths returns the IRS Pub. 590-B lifetime table ("II" or "III")
+// and distribution period in exact tenths of a year for an owner attained age in 73..120.
+// When soleSpouse is true and the spouse attained age (0..120) is more than 10 years
+// younger than the owner, Joint and Last Survivor Table II is selected; otherwise
+// Uniform Lifetime Table III is selected.
+func RMDLifetimeDivisorTenths(ownerAge int, soleSpouse bool, spouseAge int) (table string, divisorTenths int64, ok bool) {
+	if ownerAge < 73 || ownerAge > 120 {
+		return "", 0, false
+	}
+	if soleSpouse {
+		if spouseAge < 0 || spouseAge > 120 {
+			return "", 0, false
+		}
+		if ownerAge-spouseAge > 10 {
+			return "II", int64(jointLifeTenths[ownerAge-73][spouseAge]), true
+		}
+	}
+	v := readProperty(rmd_UNIFORM_LIFETIME_TABLE, strconv.Itoa(ownerAge))
+	return "III", int64(math.Round(number(v) * 10)), true
 }
 
 // The ages attained on birthdays in the distribution year determine both

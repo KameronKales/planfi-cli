@@ -198,6 +198,68 @@ func TestOperationContracts(t *testing.T) {
 		run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{object{"id": "bill", "name": "Bill", "amount": usd, "kind": "expense", "frequency": frequency, "startDate": "2024-02-29", "nextWeekday": true}}})
 	}
 	run("simulate-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "180.00"}, "withdrawals": []any{object{"currency": "USD", "amount": "90.00"}}, "pathCount": 1, "seed": 0})
+	run("compare-rmd-schedule", examples["compare-rmd-schedule"])
+	rmdComplete := run("compare-rmd-schedule", object{
+		"ownerBirthDate":    "1951-06-15",
+		"firstCalendarYear": 2026,
+		"years":             1,
+		"accounts": []any{
+			object{
+				"id":                   "ira",
+				"type":                 "traditional_ira",
+				"priorDecemberBalance": object{"currency": "USD", "amount": "283000.00"},
+				"soleSpouseBirthDate":  "1966-06-15",
+			},
+		},
+	}).(object)
+	rmdUnsupported := run("compare-rmd-schedule", object{
+		"ownerBirthDate":    "1953-01-02",
+		"firstCalendarYear": 2026,
+		"years":             2,
+		"accounts": []any{
+			object{
+				"id":                   "ira",
+				"type":                 "traditional_ira",
+				"priorDecemberBalance": object{"currency": "USD", "amount": "265000.00"},
+			},
+		},
+		"qcdElections": []any{
+			object{
+				"accountId":     "ira",
+				"date":          "2027-01-15",
+				"amount":        object{"currency": "USD", "amount": "4000.00"},
+				"qualification": "direct_eligible_charity_no_offset",
+			},
+		},
+		"specialCircumstances": []any{"first_year_april_deferral"},
+	}).(object)
+	rmdUnsupported["totals"] = rmdComplete["totals"]
+	if err := contracts["compare-rmd-schedule"].result.Validate(rmdUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported RMD schedule result with totals")
+	}
+	delete(rmdUnsupported, "totals")
+	rmdUnsupported["rows"] = rmdComplete["rows"]
+	if err := contracts["compare-rmd-schedule"].result.Validate(rmdUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported RMD schedule result with non-empty rows")
+	}
+	rmdUnsupported["rows"] = []any{}
+	rmdUnsupported["unsupportedElections"] = []any{}
+	if err := contracts["compare-rmd-schedule"].result.Validate(rmdUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported RMD schedule result with empty unsupportedElections")
+	}
+	rmdCompleteWithUnsup := object{
+		"status":               rmdComplete["status"],
+		"rows":                 rmdComplete["rows"],
+		"totals":               rmdComplete["totals"],
+		"unsupportedElections": []any{object{"code": "qcd_year_unsupported", "pointer": "/qcdElections/0/date", "message": "unsupported"}},
+	}
+	if err := contracts["compare-rmd-schedule"].result.Validate(rmdCompleteWithUnsup); err == nil {
+		t.Fatal("schema accepted complete RMD schedule result with unsupportedElections")
+	}
+	delete(rmdComplete, "totals")
+	if err := contracts["compare-rmd-schedule"].result.Validate(rmdComplete); err == nil {
+		t.Fatal("schema accepted complete RMD schedule result without totals")
+	}
 	rothComplete := run("compare-roth-conversions", examples["compare-roth-conversions"]).(object)
 	var rothReqMissing, rothReqUnsupported object
 	if err := json.Unmarshal(examples["compare-roth-conversions"].(json.RawMessage), &rothReqMissing); err != nil {

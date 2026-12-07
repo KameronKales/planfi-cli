@@ -58,9 +58,7 @@ func validateQCDs(rmd map[string]any, path string, sourceOwners map[string]strin
 			return invalid(field+".ownerBirthDate", "enter a consistent birth date for the account owner")
 		}
 		births[owner] = birthday
-		// Clamp to month-end when the target month has fewer days.
-		last := time.Date(birth.Year()+70, birth.Month()+7, 0, 0, 0, 0, 0, time.UTC)
-		eligible := time.Date(last.Year(), last.Month(), min(last.Day(), birth.Day()), 0, 0, 0, 0, time.UTC)
+		eligible := retirement.Age70AndHalf(birth)
 		if date.Before(eligible) {
 			return invalid(field+".date", "the owner must have reached age 70½ on the transfer date")
 		}

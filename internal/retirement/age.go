@@ -13,6 +13,13 @@ func Age59AndHalf(birth time.Time) time.Time {
 	return first.AddDate(0, 0, min(birth.Day(), lastDay)-1)
 }
 
+// Age70AndHalf returns the corresponding day six calendar months after the
+// 70th birthday, clamping to month-end when that month has fewer days.
+func Age70AndHalf(birth time.Time) time.Time {
+	last := time.Date(birth.Year()+70, birth.Month()+7, 0, 0, 0, 0, 0, time.UTC)
+	return time.Date(last.Year(), last.Month(), min(last.Day(), birth.Day()), 0, 0, 0, 0, time.UTC)
+}
+
 // RetirementEntitlementMonth maps a fixed claiming age to its calendar month.
 // A worker first entitled at 62 must be 62 for the entire month.
 func RetirementEntitlementMonth(birth time.Time, startAge float64) time.Time {
