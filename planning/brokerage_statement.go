@@ -1257,7 +1257,7 @@ func reviewBrokerageStatement(tx household.Reader, q BrokerageStatementRequest) 
 	}
 	histIdx := buildBrokerageHistoryIndex(history)
 	if resolvedPreset != "" {
-		flagSplitPresetDividends(parsedRows, histIdx)
+		flagOverlappingPresetRows(parsedRows, histIdx)
 	}
 	savedRefs, err := loadBrokerageCSVRefs(tx, q.Account)
 	if err != nil {

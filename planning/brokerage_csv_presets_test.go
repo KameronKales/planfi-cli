@@ -739,3 +739,26 @@ func TestBrokerageCSVPresetsSplitDividend(t *testing.T) {
 		})
 	}
 }
+
+func TestBrokerageCSVPresetsVanguardOverlappingAcquisition(t *testing.T) {
+	ctx := t.Context()
+	h, acct := newTestBrokerageHousehold(t, "taxable", "2026-01-01", 1000000)
+	const holding = "Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,Acquisition Date,Cost Basis\n123,Example ETF,VTI,10,200,2000,2026-01-10,2000"
+	const purchases = "Account Number,Trade Date,Transaction Type,Symbol,Shares,Share Price,Transaction Description,Commission Fees,Investment Name,Net Amount\n123,2026-01-10,Buy,VTI,10,200,Buy,0,Example ETF,-2000"
+	req := planning.BrokerageStatementRequest{
+		Account: acct.Account.ID, Revision: acct.Revision, CSVPreset: "auto",
+		Statement: holding + "\n\n" + purchases,
+	}
+	prev, err := h.PreviewBrokerageStatement(ctx, req)
+	if err != nil || prev.Ready || len(prev.Rows) != 2 {
+		t.Fatalf("preview = %+v, err = %v", prev, err)
+	}
+	for _, row := range prev.Rows {
+		if row.Status != "unsupported-row" || !strings.Contains(row.Reason, "acquisition date") {
+			t.Fatalf("expected overlapping lot diagnostic, got %+v", row)
+		}
+	}
+	if _, err := h.ImportBrokerageStatement(ctx, req); err == nil {
+		t.Fatal("accepted the same acquisition from both sections")
+	}
+}

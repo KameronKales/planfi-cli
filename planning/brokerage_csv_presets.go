@@ -721,38 +721,45 @@ func parseBrokerageCSVPreset(statement, requestedPreset string) (string, []parse
 	}
 }
 
-// A DRIP already records the dividend and its reinvestment. With no payment ID
-// linking cash and share legs, posting both can count the distribution twice.
-func flagSplitPresetDividends(rows []parsedBrokerageRow, history brokerageHistoryIndex) {
-	type distribution struct{ date, symbol string }
-	cash := make(map[distribution]bool)
-	reinvested := make(map[distribution]bool)
-	for _, receipt := range history.dividends {
-		div := receipt.Dividend
-		key := distribution{div.Date, div.Symbol}
-		if div.Reinvestment == nil {
-			cash[key] = true
-		} else {
-			reinvested[key] = true
+// Institution exports can describe one acquisition in both holdings and trades,
+// or one distribution as both a dividend and a reinvestment. Keep ambiguous
+// rows out of automatic imports, including when one leg was posted earlier.
+func flagOverlappingPresetRows(rows []parsedBrokerageRow, history brokerageHistoryIndex) {
+	type event struct{ date, symbol, kind string }
+	seen := make(map[event]bool)
+	for _, lot := range history.openingLots {
+		seen[event{lot.Lot.Acquired, lot.Symbol, "opening_lot"}] = true
+	}
+	for _, execution := range history.executions {
+		if trade := execution.Trade; trade.Side == "buy" {
+			seen[event{trade.Date, trade.Symbol, "buy"}] = true
 		}
 	}
-	for _, row := range rows {
-		if row.unsupportedReason != "" {
-			continue
+	for _, receipt := range history.dividends {
+		div := receipt.Dividend
+		kind := "dividend"
+		if div.Reinvestment != nil {
+			kind = "drip"
 		}
-		key := distribution{row.date, row.symbol}
-		switch row.kind {
-		case "dividend":
-			cash[key] = true
-		case "drip":
-			reinvested[key] = true
+		seen[event{div.Date, div.Symbol, kind}] = true
+	}
+	for _, row := range rows {
+		if row.unsupportedReason == "" {
+			seen[event{row.date, row.symbol, row.kind}] = true
 		}
 	}
 	for i := range rows {
 		row := &rows[i]
-		key := distribution{row.date, row.symbol}
-		if (row.kind == "dividend" || row.kind == "drip") && row.unsupportedReason == "" && cash[key] && reinvested[key] {
+		if row.unsupportedReason != "" {
+			continue
+		}
+		has := func(kind string) bool { return seen[event{row.date, row.symbol, kind}] }
+		switch {
+		case (row.kind == "drip" && has("dividend")) || (row.kind == "dividend" && has("drip")):
 			row.unsupportedReason = "cash dividend and reinvestment for the same symbol and date require reconciliation to avoid counting dividend income twice"
+		case (row.kind == "opening_lot" && (has("buy") || has("drip"))) ||
+			((row.kind == "buy" || row.kind == "drip") && has("opening_lot")):
+			row.unsupportedReason = "holding and purchase or reinvestment share a symbol and acquisition date; reconcile the lot before importing"
 		}
 	}
 }
