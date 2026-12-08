@@ -100,12 +100,13 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 		}
 	}
 
-	// 2. Open and recently closed issues (skipping PR items returned by /issues).
-	var ghIssues []struct {
+	// 2. All open issues (paginated) plus recently closed issues (skipping PR items returned by /issues).
+	type ghIssue struct {
 		Number      int        `json:"number"`
 		Title       string     `json:"title"`
 		Body        string     `json:"body"`
 		State       string     `json:"state"`
+		Comments    *int       `json:"comments"`
 		PullRequest *struct{}  `json:"pull_request"`
 		CreatedAt   time.Time  `json:"created_at"`
 		UpdatedAt   time.Time  `json:"updated_at"`
@@ -114,8 +115,39 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 			Name string `json:"name"`
 		} `json:"labels"`
 	}
-	if err := c.getJSON(ctx, httpClient, fmt.Sprintf("%s/repos/%s/issues?state=all&per_page=50&sort=updated&direction=desc", base, repo), &ghIssues); err != nil {
-		return Snapshot{}, fmt.Errorf("fetch issues: %w", err)
+	const maxOpenIssuePages = 20
+	var ghIssues []ghIssue
+	seenIssue := make(map[int]bool)
+	openURL := fmt.Sprintf("%s/repos/%s/issues?state=open&per_page=100&sort=updated&direction=desc", base, repo)
+	for page := 0; openURL != "" && page < maxOpenIssuePages; page++ {
+		var batch []ghIssue
+		nextURL, err := c.getJSONWithLink(ctx, httpClient, openURL, &batch)
+		if err != nil {
+			return Snapshot{}, fmt.Errorf("fetch open issues (page %d): %w", page+1, err)
+		}
+		for _, gi := range batch {
+			if seenIssue[gi.Number] {
+				continue
+			}
+			seenIssue[gi.Number] = true
+			ghIssues = append(ghIssues, gi)
+		}
+		if nextURL != "" && !strings.HasPrefix(nextURL, base) {
+			break
+		}
+		openURL = nextURL
+	}
+	var closedIssues []ghIssue
+	closedURL := fmt.Sprintf("%s/repos/%s/issues?state=closed&per_page=50&sort=updated&direction=desc", base, repo)
+	if err := c.getJSON(ctx, httpClient, closedURL, &closedIssues); err != nil {
+		return Snapshot{}, fmt.Errorf("fetch closed issues: %w", err)
+	}
+	for _, gi := range closedIssues {
+		if seenIssue[gi.Number] {
+			continue
+		}
+		seenIssue[gi.Number] = true
+		ghIssues = append(ghIssues, gi)
 	}
 	for _, gi := range ghIssues {
 		if gi.PullRequest != nil {
@@ -138,15 +170,17 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 		// Fetch comments & label events for open stage:ready, capability, decompose,
 		// or verify issues so resume-in-place and capability metadata markers work live.
 		if isOpen(gi.State) && (hasLabel(labels, "stage:ready") || hasLabel(labels, LabelTypeCapability) || hasLabel(labels, LabelStageDecompose) || hasLabel(labels, LabelStageVerify)) {
-			comments, err := c.fetchIssueComments(ctx, httpClient, base, repo, gi.Number)
-			if err != nil {
-				return Snapshot{}, fmt.Errorf("fetch comments for issue #%d: %w", gi.Number, err)
+			if gi.Comments == nil || *gi.Comments > 0 {
+				comments, err := c.fetchIssueComments(ctx, httpClient, base, repo, gi.Number)
+				if err != nil {
+					return Snapshot{}, fmt.Errorf("fetch comments for issue #%d: %w", gi.Number, err)
+				}
+				iss.Comments = comments
 			}
 			events, err := c.fetchIssueEvents(ctx, httpClient, base, repo, gi.Number)
 			if err != nil {
 				return Snapshot{}, fmt.Errorf("fetch events for issue #%d: %w", gi.Number, err)
 			}
-			iss.Comments = comments
 			iss.Events = events
 		}
 		snap.Issues = append(snap.Issues, iss)
@@ -334,9 +368,14 @@ func (c *GitHubClient) fetchPRReviews(ctx context.Context, hc *http.Client, base
 }
 
 func (c *GitHubClient) getJSON(ctx context.Context, hc *http.Client, url string, dst any) error {
+	_, err := c.getJSONWithLink(ctx, hc, url, dst)
+	return err
+}
+
+func (c *GitHubClient) getJSONWithLink(ctx context.Context, hc *http.Client, url string, dst any) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "planfi-factory-control")
@@ -345,19 +384,38 @@ func (c *GitHubClient) getJSON(ctx context.Context, hc *http.Client, url string,
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return err
+		return "", err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// Never echo request headers or tokens.
-		return fmt.Errorf("GitHub API %s returned HTTP %d", url, resp.StatusCode)
+		return "", fmt.Errorf("GitHub API %s returned HTTP %d", url, resp.StatusCode)
 	}
 	if err := json.Unmarshal(body, dst); err != nil {
-		return fmt.Errorf("decode GitHub API %s: %w", url, err)
+		return "", fmt.Errorf("decode GitHub API %s: %w", url, err)
 	}
-	return nil
+	return parseNextLink(resp.Header.Get("Link")), nil
+}
+
+func parseNextLink(header string) string {
+	for _, part := range strings.Split(header, ",") {
+		segs := strings.Split(strings.TrimSpace(part), ";")
+		if len(segs) < 2 {
+			continue
+		}
+		target := strings.TrimSpace(segs[0])
+		if !strings.HasPrefix(target, "<") || !strings.HasSuffix(target, ">") {
+			continue
+		}
+		for _, param := range segs[1:] {
+			if strings.EqualFold(strings.TrimSpace(param), `rel="next"`) {
+				return target[1 : len(target)-1]
+			}
+		}
+	}
+	return ""
 }
