@@ -26,7 +26,8 @@ const accountUsage = `Usage: planfi invest accounts COMMAND
   list [--owner NAME] [--custodian NAME] [--kind TYPE] [--search TEXT] [--as-of YYYY-MM-DD]
   show ID|NAME                 Show the account balance, date and optional holdings.
   add ID --name NAME --owner NAME --custodian NAME --kind TYPE [--employer NAME]
-         [--balance USD --as-of YYYY-MM-DD]    Repeat --owner for a joint account.
+         [--balance USD --as-of YYYY-MM-DD] [--opened-on YYYY-MM-DD]
+         [--contribution-basis USD]    Repeat --owner for a joint account.
   example                      Print an editable account with two holdings.
   export ID|NAME                Print the current account as a revision-checked save request.
   save [REQUEST.json|-]        Create or update the complete account from JSON.
@@ -162,7 +163,9 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 		flags.StringVar(&q.Account.Kind, "kind", "", "account kind")
 		flags.StringVar(&q.Account.Employer, "employer", "", "plan sponsor")
 		flags.StringVar(&q.Account.AsOf, "as-of", "", "statement date")
+		flags.StringVar(&q.Account.OpenedOn, "opened-on", "", "account opening date")
 		balance := flags.String("balance", "", "statement balance in USD")
+		contributionBasis := flags.String("contribution-basis", "", "529 cumulative contribution basis in USD")
 		if err := flags.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -175,6 +178,13 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 				return contractjson.At("balance", err)
 			}
 			q.Account.Balance = planning.KnownBalance(value)
+		}
+		if *contributionBasis != "" {
+			value, err := planning.ParseUSD(*contributionBasis)
+			if err != nil {
+				return contractjson.At("contributionBasis", err)
+			}
+			q.Account.ContributionBasis = &value
 		}
 		h, err := planning.Open(ctx, path)
 		if err != nil {
@@ -236,11 +246,17 @@ func printAccount(out io.Writer, d planning.InvestmentAccountDetail) error {
 	if a.Employer != "" {
 		fmt.Fprintln(out, "Employer:", a.Employer)
 	}
+	if a.OpenedOn != "" {
+		fmt.Fprintln(out, "Opened:", a.OpenedOn)
+	}
 	fmt.Fprintf(out, "Balance: %s", displayedBalance(a.Balance))
 	if a.AsOf != "" {
 		fmt.Fprint(out, " as of ", a.AsOf)
 	}
 	fmt.Fprintln(out)
+	if a.ContributionBasis != nil {
+		fmt.Fprintf(out, "Contribution basis: $%s\n", a.ContributionBasis)
+	}
 	if n := d.NativeStatement; n != nil {
 		fmt.Fprintf(out, "Statement quantity: %s %s", n.Amount, n.Currency)
 		if q := n.Quote; q != nil {

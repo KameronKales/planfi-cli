@@ -61,7 +61,7 @@ func TestCompare529FundingWire(t *testing.T) {
 
 	// Catalog and schema discovery commands work without creating --db.
 	catalogRaw := c.must("", "--db", db, "--json", "ops", "catalog", "-search", name)
-	if !strings.Contains(catalogRaw, `"name":"compare-529-funding"`) || !strings.Contains(catalogRaw, `"householdAccess":"none"`) {
+	if !strings.Contains(catalogRaw, `"name":"compare-529-funding"`) || !strings.Contains(catalogRaw, `"householdAccess":"read"`) {
 		t.Fatalf("unexpected catalog output: %s", catalogRaw)
 	}
 	fullSchema := c.must("", "--db", db, "--json", "ops", "schema", name)
@@ -126,5 +126,137 @@ func TestCompare529FundingWire(t *testing.T) {
 
 	if _, err := os.Stat(db); !os.IsNotExist(err) {
 		t.Fatalf("database file created during CLI tests: %v", err)
+	}
+
+	// Saved household 529 account parity, incomplete-basis diagnostics, and error codes via SQLite --db.
+	savedDB := filepath.Join(c.dir, "household-529.sqlite")
+	c.must("", "--db", savedDB, "invest", "accounts", "add", "edu-529",
+		"--name", "College 529",
+		"--owner", "Finch",
+		"--custodian", "Birch State 529",
+		"--kind", "529",
+		"--opened-on", "2011-07-01",
+		"--balance", "10000.00",
+		"--as-of", "2025-07-01",
+		"--contribution-basis", "8000.00",
+	)
+
+	var savedReqMap map[string]any
+	if err := json.Unmarshal(rawExample, &savedReqMap); err != nil {
+		t.Fatal(err)
+	}
+	delete(savedReqMap, "asOf")
+	delete(savedReqMap, "openingBalance")
+	delete(savedReqMap, "openingBasis")
+	rolloverMap := savedReqMap["rollover"].(map[string]any)
+	delete(rolloverMap, "accountOpenedOn")
+	savedReqMap["accountId"] = "edu-529"
+	savedReqBytes, err := json.Marshal(savedReqMap)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	savedOut := c.must(string(savedReqBytes), "--db", savedDB, "--json", "ops", name)
+	var savedEnv struct {
+		APIVersion int                                   `json:"apiVersion"`
+		OK         bool                                  `json:"ok"`
+		Result     planning.Education529ComparisonResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(savedOut), &savedEnv); err != nil || !savedEnv.OK {
+		t.Fatalf("saved compare-529-funding failed: %s (%v)", savedOut, err)
+	}
+	wantAccount := &planning.Education529AccountSource{
+		AccountID:       "edu-529",
+		Revision:        1,
+		AsOf:            "2025-07-01",
+		StatementAsOf:   "2025-07-01",
+		BalanceSource:   "account",
+		BasisSource:     "statement",
+		OpenedOnSource:  "account",
+		BasisAnchorDate: "2025-07-01",
+	}
+	if !reflect.DeepEqual(savedEnv.Result.Account, wantAccount) {
+		t.Fatalf("saved CLI account provenance mismatch:\ngot:  %+v\nwant: %+v", savedEnv.Result.Account, wantAccount)
+	}
+	savedWithoutAcct := savedEnv.Result
+	savedWithoutAcct.Account = nil
+	if !reflect.DeepEqual(savedWithoutAcct, env.Result) {
+		t.Fatalf("saved CLI vs inline parity mismatch:\nsaved:  %+v\ninline: %+v", savedWithoutAcct, env.Result)
+	}
+
+	// Saved 529 account without basis anchor returns ok:true, status:insufficient_input, basisSource:unknown, and complete rollover.
+	c.must("", "--db", savedDB, "invest", "accounts", "add", "edu-nobasis",
+		"--name", "Unverified Basis 529",
+		"--owner", "Finch",
+		"--custodian", "Birch State 529",
+		"--kind", "529",
+		"--opened-on", "2011-07-01",
+		"--balance", "10000.00",
+		"--as-of", "2025-07-01",
+	)
+	savedReqMap["accountId"] = "edu-nobasis"
+	noBasisBytes, _ := json.Marshal(savedReqMap)
+	noBasisOut := c.must(string(noBasisBytes), "--db", savedDB, "--json", "ops", name)
+	var noBasisEnv struct {
+		OK     bool                                  `json:"ok"`
+		Result planning.Education529ComparisonResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(noBasisOut), &noBasisEnv); err != nil || !noBasisEnv.OK {
+		t.Fatalf("incomplete-basis CLI call failed: %s (%v)", noBasisOut, err)
+	}
+	if noBasisEnv.Result.Status != "insufficient_input" ||
+		noBasisEnv.Result.Liquidation.Status != "insufficient_input" ||
+		noBasisEnv.Result.Rollover.Status != "complete" ||
+		noBasisEnv.Result.Account == nil || noBasisEnv.Result.Account.BasisSource != "unknown" {
+		t.Fatalf("unexpected incomplete-basis result: %+v", noBasisEnv.Result)
+	}
+	if len(noBasisEnv.Result.Issues) != 1 || noBasisEnv.Result.Issues[0].Pointer != "/openingBasis" || noBasisEnv.Result.Issues[0].Code != "missing_evidence" {
+		t.Fatalf("unexpected incomplete-basis issues: %+v", noBasisEnv.Result.Issues)
+	}
+
+	// Missing accountId -> not_found at /accountId; non-529 kind -> invalid_input at /accountId.
+	c.must("", "--db", savedDB, "invest", "accounts", "add", "brok-cli",
+		"--name", "Taxable Brokerage",
+		"--owner", "Finch",
+		"--custodian", "Birch",
+		"--kind", "brokerage",
+		"--balance", "10000.00",
+		"--as-of", "2025-07-01",
+	)
+	for _, tc := range []struct {
+		name        string
+		body        string
+		wantCode    string
+		wantPointer string
+	}{
+		{
+			name:        "missing-account-id",
+			body:        `{"accountId":"missing-529","years":[]}`,
+			wantCode:    "not_found",
+			wantPointer: "/accountId",
+		},
+		{
+			name:        "non-529-account",
+			body:        `{"accountId":"brok-cli","years":[]}`,
+			wantCode:    "invalid_input",
+			wantPointer: "/accountId",
+		},
+		{
+			name:        "blank-account-id",
+			body:        `{"accountId":"","years":[]}`,
+			wantCode:    "invalid_input",
+			wantPointer: "/accountId",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := c.call(tc.body, "--db", savedDB, "--json", "ops", name)
+			if err == nil {
+				t.Fatalf("expected non-zero exit, got nil (stdout=%s)", out)
+			}
+			var e envelope
+			if json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || e.Error.Code != tc.wantCode || e.Error.Pointer != tc.wantPointer {
+				t.Fatalf("want %s at %s, got %s (%v)", tc.wantCode, tc.wantPointer, out, err)
+			}
+		})
 	}
 }

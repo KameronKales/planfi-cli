@@ -1,7 +1,9 @@
 package planning
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -12,8 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
 const (
@@ -29,8 +33,9 @@ const (
 // dispositions of any leftover balance: a SECURE 2.0 direct Roth IRA rollover
 // versus a full non-qualified cash liquidation.
 type Education529ComparisonRequest struct {
-	AsOf                   string                     `json:"asOf"`
-	OpeningBalance         USD                        `json:"openingBalance"`
+	AccountID              string                     `json:"accountId,omitempty"`
+	AsOf                   string                     `json:"asOf,omitempty"`
+	OpeningBalance         *USD                       `json:"openingBalance,omitempty"`
 	OpeningBasis           *USD                       `json:"openingBasis,omitempty"`
 	AnnualReturnBps        *int                       `json:"annualReturnBps,omitempty"`
 	TuitionInflationBps    *int                       `json:"tuitionInflationBps,omitempty"`
@@ -41,10 +46,51 @@ type Education529ComparisonRequest struct {
 }
 
 // UnmarshalJSON strictly decodes the request object, rejecting unknown fields,
-// duplicate keys, nulls and missing required fields with RFC 6901 pointers.
+// duplicate keys, nulls, missing required fields, and explicitly blank
+// accountId or asOf values with RFC 6901 pointers.
 func (r *Education529ComparisonRequest) UnmarshalJSON(raw []byte) error {
-	type wire Education529ComparisonRequest
-	return contractjson.Object(raw, (*wire)(r))
+	var wire struct {
+		AccountID              *string                    `json:"accountId,omitempty"`
+		AsOf                   *string                    `json:"asOf,omitempty"`
+		OpeningBalance         *USD                       `json:"openingBalance,omitempty"`
+		OpeningBasis           *USD                       `json:"openingBasis,omitempty"`
+		AnnualReturnBps        *int                       `json:"annualReturnBps,omitempty"`
+		TuitionInflationBps    *int                       `json:"tuitionInflationBps,omitempty"`
+		Years                  []Education529YearInput    `json:"years"`
+		OrdinaryFederalRateBps *int                       `json:"ordinaryFederalRateBps,omitempty"`
+		Rollover               *Education529RolloverInput `json:"rollover,omitempty"`
+		RequiredTreatments     []string                   `json:"requiredTreatments,omitempty"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+	accountID := ""
+	if wire.AccountID != nil {
+		if !inventoryLabel(*wire.AccountID) {
+			return contractjson.At("accountId", errors.New("supply a nonempty accountId without surrounding whitespace or control characters"))
+		}
+		accountID = *wire.AccountID
+	}
+	asOf := ""
+	if wire.AsOf != nil {
+		if strings.TrimSpace(*wire.AsOf) == "" {
+			return contractjson.At("asOf", errors.New("asOf must be a valid YYYY-MM-DD date"))
+		}
+		asOf = *wire.AsOf
+	}
+	*r = Education529ComparisonRequest{
+		AccountID:              accountID,
+		AsOf:                   asOf,
+		OpeningBalance:         wire.OpeningBalance,
+		OpeningBasis:           wire.OpeningBasis,
+		AnnualReturnBps:        wire.AnnualReturnBps,
+		TuitionInflationBps:    wire.TuitionInflationBps,
+		Years:                  wire.Years,
+		OrdinaryFederalRateBps: wire.OrdinaryFederalRateBps,
+		Rollover:               wire.Rollover,
+		RequiredTreatments:     wire.RequiredTreatments,
+	}
+	return nil
 }
 
 // Education529YearInput specifies one annual step of nominal 529 contribution
@@ -113,6 +159,19 @@ func (r *Education529RolloverInput) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// Education529AccountSource identifies the saved household 529 account and how
+// each opening field was resolved. Omitted for standalone inline requests.
+type Education529AccountSource struct {
+	AccountID       string `json:"accountId"`
+	Revision        int64  `json:"revision"`
+	AsOf            string `json:"asOf"`
+	StatementAsOf   string `json:"statementAsOf,omitempty"`
+	BalanceSource   string `json:"balanceSource"`  // "account" | "override"
+	BasisSource     string `json:"basisSource"`    // "statement" | "ledger" | "override" | "unknown"
+	OpenedOnSource  string `json:"openedOnSource"` // "account" | "override" | "unknown"
+	BasisAnchorDate string `json:"basisAnchorDate,omitempty"`
+}
+
 // Education529ComparisonResult reports the chronological single-account 529
 // funding ledger alongside the mutually exclusive Roth rollover and
 // non-qualified liquidation alternatives for the leftover balance.
@@ -121,6 +180,7 @@ type Education529ComparisonResult struct {
 	DecisionDate     string                        `json:"decisionDate"`
 	DecisionYear     int                           `json:"decisionYear"`
 	RulesVersion     string                        `json:"rulesVersion"`
+	Account          *Education529AccountSource    `json:"account,omitempty"`
 	Issues           []Education529Issue           `json:"issues"`
 	Exclusions       []string                      `json:"exclusions"`
 	Rows             []Education529YearRow         `json:"rows"`
@@ -199,10 +259,16 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 	if err := ctx.Err(); err != nil {
 		return empty, err
 	}
+	if req.AccountID != "" {
+		return empty, contractjson.At("accountId", errors.New("saved accountId requires a Household; use (*Household).Compare529Funding"))
+	}
 
 	asOf, err := parseStrictISODate(req.AsOf)
 	if err != nil {
 		return empty, contractjson.At("asOf", err)
+	}
+	if req.OpeningBalance == nil {
+		return empty, contractjson.At("openingBalance", errors.New("openingBalance is required"))
 	}
 	if req.OpeningBalance.Cents() < 0 {
 		return empty, contractjson.At("openingBalance", errors.New("openingBalance must be nonnegative"))
@@ -648,15 +714,7 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 		}
 	}
 
-	sort.Slice(issues, func(i, j int) bool {
-		if issues[i].Pointer != issues[j].Pointer {
-			return issues[i].Pointer < issues[j].Pointer
-		}
-		if issues[i].Code != issues[j].Code {
-			return issues[i].Code < issues[j].Code
-		}
-		return issues[i].Message < issues[j].Message
-	})
+	sortEducation529Issues(issues)
 
 	return Education529ComparisonResult{
 		Status:           combine529Status(rolloverRes.Status, liquidationRes.Status),
@@ -675,6 +733,301 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 		Rollover:         rolloverRes,
 		Liquidation:      liquidationRes,
 	}, nil
+}
+
+type resolved529Account struct {
+	effectiveAsOf     string
+	effectiveBalance  USD
+	effectiveBasis    *USD
+	effectiveRollover *Education529RolloverInput
+	revision          int64
+	statementAsOf     string
+	balanceSource     string
+	basisSource       string
+	openedOnSource    string
+	basisAnchorDate   string
+	basisUnknownMsg   string
+}
+
+// Compare529Funding projects a single-account 529 funding ledger and compares
+// a SECURE 2.0 529-to-Roth IRA rollover against a full non-qualified
+// liquidation. When req.AccountID is empty, it delegates directly to the
+// stateless Compare529Funding without opening a transaction. When req.AccountID
+// is supplied, it resolves the saved 529 account statement, basis ledger, and
+// opening date in one read-only snapshot, honoring explicit inline overrides.
+func (h *Household) Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (Education529ComparisonResult, error) {
+	var empty Education529ComparisonResult
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+	if req.AccountID == "" {
+		return Compare529Funding(ctx, req)
+	}
+	if !inventoryLabel(req.AccountID) {
+		return empty, contractjson.At("accountId", errors.New("supply a nonempty accountId without surrounding whitespace or control characters"))
+	}
+
+	resolved, err := transaction(ctx, h.db.View, func(tx household.Reader) (resolved529Account, error) {
+		return resolveHousehold529Account(tx, req)
+	})
+	if err != nil {
+		return empty, err
+	}
+
+	delegated := req
+	delegated.AccountID = ""
+	delegated.AsOf = resolved.effectiveAsOf
+	balCopy := resolved.effectiveBalance
+	delegated.OpeningBalance = &balCopy
+	delegated.OpeningBasis = resolved.effectiveBasis
+	delegated.Rollover = resolved.effectiveRollover
+
+	res, err := Compare529Funding(ctx, delegated)
+	if err != nil {
+		return empty, err
+	}
+	if resolved.basisUnknownMsg != "" {
+		enriched := false
+		for i := range res.Issues {
+			if res.Issues[i].Code == "missing_evidence" && res.Issues[i].Pointer == "/openingBasis" {
+				res.Issues[i].Message = resolved.basisUnknownMsg
+				enriched = true
+			}
+		}
+		if enriched {
+			sortEducation529Issues(res.Issues)
+		}
+	}
+	res.Account = &Education529AccountSource{
+		AccountID:       req.AccountID,
+		Revision:        resolved.revision,
+		AsOf:            resolved.effectiveAsOf,
+		StatementAsOf:   resolved.statementAsOf,
+		BalanceSource:   resolved.balanceSource,
+		BasisSource:     resolved.basisSource,
+		OpenedOnSource:  resolved.openedOnSource,
+		BasisAnchorDate: resolved.basisAnchorDate,
+	}
+	return res, nil
+}
+
+func resolveHousehold529Account(tx household.Reader, req Education529ComparisonRequest) (resolved529Account, error) {
+	var out resolved529Account
+
+	current, err := readInvestmentAccount(tx, req.AccountID)
+	if err != nil {
+		if errors.Is(err, household.ErrNotFound) {
+			return out, &locatedError{
+				pointer: "/accountId",
+				cause:   fmt.Errorf("investment account %q: %w", req.AccountID, household.ErrNotFound),
+			}
+		}
+		return out, err
+	}
+	if current.Account.Archived {
+		return out, contractjson.At("accountId", fmt.Errorf("investment account %q is archived", req.AccountID))
+	}
+	if current.Account.Kind != "529" {
+		return out, contractjson.At("accountId", fmt.Errorf("investment account %q has kind %q; supply a 529 account", req.AccountID, current.Account.Kind))
+	}
+
+	revisions, err := readValuations(tx, req.AccountID)
+	if err != nil {
+		return out, err
+	}
+	flowRows, err := storage.Scan(tx, "investflow")
+	if err != nil {
+		return out, err
+	}
+	var flows []InvestmentFlow
+	for _, row := range flowRows {
+		var rec investmentFlowRecord
+		if err := json.Unmarshal(row.Value, &rec); err != nil {
+			return out, err
+		}
+		var f InvestmentFlow
+		if err := json.Unmarshal([]byte(rec.Document), &f); err != nil {
+			return out, err
+		}
+		if f.FromAccount == req.AccountID || f.ToAccount == req.AccountID {
+			flows = append(flows, f)
+		}
+	}
+	slices.SortFunc(flows, func(a, b InvestmentFlow) int {
+		if c := cmp.Compare(a.Date, b.Date); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	effectiveAsOf := req.AsOf
+	if effectiveAsOf != "" {
+		if _, err := parseStrictISODate(effectiveAsOf); err != nil {
+			return out, contractjson.At("asOf", err)
+		}
+	} else {
+		effectiveAsOf = current.Account.AsOf
+		if effectiveAsOf == "" {
+			return out, contractjson.At("asOf", fmt.Errorf("investment account %q has no statement asOf date; supply asOf", req.AccountID))
+		}
+	}
+	snap, found := valuationAsOf(revisions, effectiveAsOf)
+	if found && snap.Account.Kind != "529" {
+		return out, contractjson.At("accountId", fmt.Errorf("investment account %q had kind %q as of %s; supply a 529 account", req.AccountID, snap.Account.Kind, effectiveAsOf))
+	}
+	if !found && current.Account.OpenedOn != "" && effectiveAsOf < current.Account.OpenedOn {
+		return out, contractjson.At("asOf", fmt.Errorf("asOf %s precedes account openedOn %s", effectiveAsOf, current.Account.OpenedOn))
+	}
+
+	out.effectiveAsOf = effectiveAsOf
+	if found {
+		out.revision = snap.Revision
+		out.statementAsOf = snap.Account.AsOf
+	} else {
+		out.revision = current.Revision
+	}
+
+	// Opening balance precedence.
+	if req.OpeningBalance != nil {
+		if req.OpeningBalance.Cents() < 0 {
+			return out, contractjson.At("openingBalance", errors.New("openingBalance must be nonnegative"))
+		}
+		out.effectiveBalance = *req.OpeningBalance
+		out.balanceSource = "override"
+	} else {
+		if !found {
+			return out, contractjson.At("asOf", fmt.Errorf("investment account %q has no statement valuation on or before %s", req.AccountID, effectiveAsOf))
+		}
+		bal, known := snap.Account.Balance.Value()
+		if !known {
+			return out, contractjson.At("accountId", fmt.Errorf("investment account %q has an unknown balance as of %s", req.AccountID, snap.Account.AsOf))
+		}
+		for _, f := range flows {
+			if snap.Account.AsOf < f.Date && f.Date <= effectiveAsOf {
+				return out, contractjson.At("asOf", fmt.Errorf("investment account %q has flow %q on %s after statement date %s; record a statement on or after %s or supply openingBalance", req.AccountID, f.ID, f.Date, snap.Account.AsOf, f.Date))
+			}
+		}
+		out.effectiveBalance = bal
+		out.balanceSource = "account"
+	}
+
+	// Opening basis precedence & ledger reconstruction.
+	if req.OpeningBasis != nil {
+		out.effectiveBasis = req.OpeningBasis
+		out.basisSource = "override"
+	} else {
+		byDate := make(map[string]InvestmentAccountDetail)
+		for _, v := range revisions {
+			if v.Account.AsOf == "" || v.Account.AsOf > effectiveAsOf {
+				continue
+			}
+			if prev, ok := byDate[v.Account.AsOf]; !ok || v.Revision > prev.Revision {
+				byDate[v.Account.AsOf] = v
+			}
+		}
+		dates := make([]string, 0, len(byDate))
+		for d := range byDate {
+			dates = append(dates, d)
+		}
+		slices.Sort(dates)
+
+		hasAnchor := false
+		var anchorDate string
+		var anchorBasis int64
+		for i := len(dates) - 1; i >= 0; i-- {
+			stmt := byDate[dates[i]]
+			if stmt.Account.ContributionBasis != nil {
+				hasAnchor = true
+				anchorDate = stmt.Account.AsOf
+				anchorBasis = stmt.Account.ContributionBasis.Cents()
+				break
+			}
+			if bal, known := stmt.Account.Balance.Value(); known && bal.Cents() == 0 {
+				hasAnchor = true
+				anchorDate = stmt.Account.AsOf
+				anchorBasis = 0
+				break
+			}
+		}
+
+		if !hasAnchor {
+			out.basisSource = "unknown"
+			out.basisUnknownMsg = fmt.Sprintf("Saved 529 account %q has no verified contributionBasis or $0.00 closing statement on or before %s; record contributionBasis on a statement or supply openingBasis.", req.AccountID, effectiveAsOf)
+		} else {
+			basisCents := anchorBasis
+			addedFlows := 0
+			for _, f := range flows {
+				if f.Date <= anchorDate || f.Date > effectiveAsOf {
+					continue
+				}
+				if f.Kind != "" {
+					out.basisSource = "unknown"
+					out.basisUnknownMsg = fmt.Sprintf("Saved 529 account %q has non-cash flow %q (%s) on %s after basis anchor %s; record a statement contributionBasis on or after %s or supply openingBasis.", req.AccountID, f.ID, f.Kind, f.Date, anchorDate, f.Date)
+					break
+				}
+				if f.FromAccount == req.AccountID {
+					out.basisSource = "unknown"
+					out.basisUnknownMsg = fmt.Sprintf("Saved 529 account %q has withdrawal flow %q on %s after basis anchor %s whose pro-rata basis allocation is unrecorded; record a statement contributionBasis on or after %s or supply openingBasis.", req.AccountID, f.ID, f.Date, anchorDate, f.Date)
+					break
+				}
+				if f.ToAccount == req.AccountID && f.FromAccount != "" {
+					out.basisSource = "unknown"
+					out.basisUnknownMsg = fmt.Sprintf("Saved 529 account %q has inbound transfer flow %q from %q on %s after basis anchor %s whose carryover basis is unrecorded; record a statement contributionBasis on or after %s or supply openingBasis.", req.AccountID, f.ID, f.FromAccount, f.Date, anchorDate, f.Date)
+					break
+				}
+				basisCents, err = checkedAdd64(basisCents, f.Amount.Cents())
+				if err != nil {
+					return out, err
+				}
+				addedFlows++
+			}
+			if out.basisSource == "" {
+				v := USDFromCents(basisCents)
+				out.effectiveBasis = &v
+				out.basisAnchorDate = anchorDate
+				if addedFlows > 0 {
+					out.basisSource = "ledger"
+				} else {
+					out.basisSource = "statement"
+				}
+			}
+		}
+	}
+
+	// Account opening date precedence.
+	savedOpenedOn := ""
+	if found {
+		savedOpenedOn = snap.Account.OpenedOn
+	} else if current.Account.OpenedOn != "" && current.Account.OpenedOn <= effectiveAsOf {
+		savedOpenedOn = current.Account.OpenedOn
+	}
+	out.effectiveRollover = req.Rollover
+	out.openedOnSource = "unknown"
+	if req.Rollover != nil && req.Rollover.AccountOpenedOn != "" {
+		out.openedOnSource = "override"
+	} else if savedOpenedOn != "" {
+		var cloned Education529RolloverInput
+		if req.Rollover != nil {
+			cloned = *req.Rollover
+		}
+		cloned.AccountOpenedOn = savedOpenedOn
+		out.effectiveRollover = &cloned
+		out.openedOnSource = "account"
+	}
+
+	return out, nil
+}
+
+func sortEducation529Issues(issues []Education529Issue) {
+	sort.Slice(issues, func(i, j int) bool {
+		if issues[i].Pointer != issues[j].Pointer {
+			return issues[i].Pointer < issues[j].Pointer
+		}
+		if issues[i].Code != issues[j].Code {
+			return issues[i].Code < issues[j].Code
+		}
+		return issues[i].Message < issues[j].Message
+	})
 }
 
 func isRollover529BindingZero(leftoverCents int64, decisionYear int, decisionDate, openedOn time.Time, hasOpenedOn bool, r *Education529RolloverInput) bool {
@@ -742,7 +1095,7 @@ func parseStrictISODate(s string) (time.Time, error) {
 		return time.Time{}, errors.New("date must use YYYY-MM-DD format")
 	}
 	t, err := time.Parse(time.DateOnly, s)
-	if err != nil || t.Format(time.DateOnly) != s {
+	if err != nil || t.Format(time.DateOnly) != s || t.Year() < 1 {
 		return time.Time{}, errors.New("date must be a valid YYYY-MM-DD calendar date")
 	}
 	return t, nil

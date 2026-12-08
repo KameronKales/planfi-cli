@@ -98,4 +98,40 @@ JSON
 }
 JSON
 test ! -e "$work/unused.sqlite"
+
+# Save a 529 account in a household database and run the exact same comparison via accountId:
+./planfi --db "$work/household.sqlite" invest accounts add edu-529 \
+  --name "College 529" \
+  --owner Finch \
+  --custodian "Birch State 529" \
+  --kind 529 \
+  --opened-on 2011-07-01 \
+  --balance 10000.00 \
+  --as-of 2025-07-01 \
+  --contribution-basis 8000.00
+
+./planfi --db "$work/household.sqlite" --json ops compare-529-funding - <<'JSON'
+{
+  "accountId": "edu-529",
+  "annualReturnBps": 1000,
+  "tuitionInflationBps": 500,
+  "years": [
+    {
+      "contribution": {"currency": "USD", "amount": "1000.00"},
+      "qualifiedExpenseAtAsOfPrices": {"currency": "USD", "amount": "4000.00"}
+    }
+  ],
+  "ordinaryFederalRateBps": 2200,
+  "rollover": {
+    "sameBeneficiarySinceOpening": true,
+    "beneficiaryAgeAtYearEnd": 25,
+    "seasonedBalance": {"currency": "USD", "amount": "6000.00"},
+    "beneficiaryCompensation": {"currency": "USD", "amount": "10000.00"},
+    "traditionalContributionsThisYear": {"currency": "USD", "amount": "0.00"},
+    "rothContributionsThisYear": {"currency": "USD", "amount": "0.00"},
+    "priorRolloversThisYear": {"currency": "USD", "amount": "0.00"},
+    "priorLifetimeRollovers": {"currency": "USD", "amount": "0.00"}
+  }
+}
+JSON
 ```

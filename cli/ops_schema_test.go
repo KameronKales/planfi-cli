@@ -314,6 +314,51 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-529-funding"].request.Validate(eduReqNoRate); err == nil {
 		t.Fatal("schema accepted nonempty compare-529-funding years without annualReturnBps")
 	}
+	for _, validEduReq := range []object{
+		{"accountId": "edu-529", "years": []any{}},
+		{"accountId": "edu-529", "asOf": "2026-07-01", "openingBalance": object{"currency": "USD", "amount": "0.00"}, "openingBasis": object{"currency": "USD", "amount": "0.00"}, "years": []any{}},
+		{"asOf": "2026-07-01", "openingBalance": object{"currency": "USD", "amount": "100.00"}, "years": []any{}},
+	} {
+		if err := contracts["compare-529-funding"].request.Validate(validEduReq); err != nil {
+			t.Fatalf("schema rejected valid compare-529-funding request %+v: %v", validEduReq, err)
+		}
+	}
+	for _, badEduReq := range []object{
+		{"years": []any{}},
+		{"asOf": "2026-07-01", "years": []any{}},
+		{"openingBalance": object{"currency": "USD", "amount": "100.00"}, "years": []any{}},
+		{"accountId": "", "years": []any{}},
+		{"accountId": "   ", "years": []any{}},
+	} {
+		if err := contracts["compare-529-funding"].request.Validate(badEduReq); err == nil {
+			t.Fatalf("schema accepted invalid compare-529-funding request: %+v", badEduReq)
+		}
+	}
+	eduWithAccount := run("compare-529-funding", examples["compare-529-funding"]).(object)
+	eduWithAccount["account"] = object{
+		"accountId":       "edu-529",
+		"revision":        1,
+		"asOf":            "2025-07-01",
+		"statementAsOf":   "2025-07-01",
+		"balanceSource":   "account",
+		"basisSource":     "statement",
+		"openedOnSource":  "account",
+		"basisAnchorDate": "2025-07-01",
+	}
+	if err := contracts["compare-529-funding"].result.Validate(eduWithAccount); err != nil {
+		t.Fatalf("schema rejected valid compare-529-funding result with account provenance: %v", err)
+	}
+	for _, badAcct := range []object{
+		{"accountId": "edu-529", "revision": 0, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "account"},
+		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "invalid", "basisSource": "statement", "openedOnSource": "account"},
+		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "inferred", "openedOnSource": "account"},
+		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "guessed"},
+	} {
+		eduWithAccount["account"] = badAcct
+		if err := contracts["compare-529-funding"].result.Validate(eduWithAccount); err == nil {
+			t.Fatalf("schema accepted invalid compare-529-funding account provenance: %+v", badAcct)
+		}
+	}
 	hsaComplete := run("compare-hsa-strategy", examples["compare-hsa-strategy"]).(object)
 	hbComplete := run("compare-healthcare-bridge", examples["compare-healthcare-bridge"]).(object)
 	var hbReqNoCobra, hbReqInsuff, hbReqUnsupported object

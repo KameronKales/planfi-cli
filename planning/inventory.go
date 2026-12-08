@@ -41,17 +41,23 @@ type InvestmentAccount struct {
 	DesignatedRothBalance *USD `json:"designatedRothBalance,omitempty"`
 	// DesignatedRothBasis is the plan's recorded investment in the contract
 	// on AsOf. After an investment loss it can exceed the Roth market value.
-	DesignatedRothBasis *USD                `json:"designatedRothBasis,omitempty"`
-	ID                  string              `json:"id"`
-	Name                string              `json:"name"`
-	Owners              []string            `json:"owners"`
-	Institution         string              `json:"institution"`
-	Employer            string              `json:"employer,omitempty"`
-	Kind                string              `json:"kind"`
-	AsOf                string              `json:"asOf,omitempty"`
-	Balance             Balance             `json:"balance"`
-	Archived            bool                `json:"archived,omitempty"`
-	Holdings            []InvestmentHolding `json:"holdings,omitempty"`
+	DesignatedRothBasis *USD `json:"designatedRothBasis,omitempty"`
+	// OpenedOn is the statutory account opening date (YYYY-MM-DD), e.g., for
+	// IRC §529 15-year maturity checks.
+	OpenedOn string `json:"openedOn,omitempty"`
+	// ContributionBasis is the custodian-confirmed cumulative 529 contribution
+	// basis on AsOf. After an investment loss it can exceed Balance.
+	ContributionBasis *USD                `json:"contributionBasis,omitempty"`
+	ID                string              `json:"id"`
+	Name              string              `json:"name"`
+	Owners            []string            `json:"owners"`
+	Institution       string              `json:"institution"`
+	Employer          string              `json:"employer,omitempty"`
+	Kind              string              `json:"kind"`
+	AsOf              string              `json:"asOf,omitempty"`
+	Balance           Balance             `json:"balance"`
+	Archived          bool                `json:"archived,omitempty"`
+	Holdings          []InvestmentHolding `json:"holdings,omitempty"`
 }
 
 func (a *InvestmentAccount) UnmarshalJSON(raw []byte) error {
@@ -124,7 +130,7 @@ func inventoryLabel(value string) bool {
 
 func investmentKind(kind string) bool {
 	switch kind {
-	case "401k", "403b", "457b", "traditional-ira", "roth-ira", "hsa", "brokerage", "other":
+	case "401k", "403b", "457b", "traditional-ira", "roth-ira", "hsa", "529", "brokerage", "other":
 		return true
 	}
 	return false
@@ -138,7 +144,7 @@ func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDet
 		}
 	}
 	if !investmentKind(a.Kind) {
-		return result, contractjson.At("kind", errors.New("use 401k, 403b, 457b, traditional-ira, roth-ira, hsa, brokerage or other"))
+		return result, contractjson.At("kind", errors.New("use 401k, 403b, 457b, traditional-ira, roth-ira, hsa, 529, brokerage or other"))
 	}
 	if a.Employer != "" && !inventoryLabel(a.Employer) {
 		return result, contractjson.At("employer", errors.New("supply a plan or employer label"))
@@ -161,13 +167,25 @@ func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDet
 	if basis := a.DesignatedRothBasis; basis != nil && (a.DesignatedRothBalance == nil || basis.cents < 0) {
 		return result, contractjson.At("designatedRothBasis", errors.New("supply nonnegative statement basis together with the designated Roth balance"))
 	}
+	if basis := a.ContributionBasis; basis != nil && (a.Kind != "529" || basis.cents < 0) {
+		return result, contractjson.At("contributionBasis", errors.New("supply a nonnegative contributionBasis only for a 529 account"))
+	}
 	if balance.cents < 0 {
 		return result, contractjson.At("balance", errors.New("supply a nonnegative asset balance"))
 	}
-	if a.AsOf != "" || known || len(a.Holdings) > 0 {
+	if a.AsOf != "" || known || len(a.Holdings) > 0 || a.ContributionBasis != nil {
 		date, err := time.Parse(time.DateOnly, a.AsOf)
 		if err != nil || date.Year() < 1 {
 			return result, contractjson.At("asOf", errors.New("supply the statement date as YYYY-MM-DD"))
+		}
+	}
+	if a.OpenedOn != "" {
+		opened, err := parseStrictISODate(a.OpenedOn)
+		if err != nil || opened.Year() < 1 {
+			return result, contractjson.At("openedOn", errors.New("supply the account opening date as YYYY-MM-DD"))
+		}
+		if a.AsOf != "" && a.OpenedOn > a.AsOf {
+			return result, contractjson.At("openedOn", errors.New("account opening date cannot be after asOf"))
 		}
 	}
 	// Keep the caller's statement intact when refreshing dated purchase lots.
