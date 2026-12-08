@@ -1,8 +1,10 @@
 package planning
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,11 +13,17 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 )
 
+const (
+	defaultBillVarianceWindowDays = 5
+	maxBillVarianceWindowDays     = 14
+)
+
 // BillVarianceRequest compares scheduled Budget expense occurrences for a month
 // against matched actual bank postings.
 type BillVarianceRequest struct {
-	Month string `json:"month"`
-	AsOf  string `json:"asOf,omitempty"`
+	Month          string `json:"month"`
+	AsOf           string `json:"asOf,omitempty"`
+	DateWindowDays *int   `json:"dateWindowDays,omitempty"`
 }
 
 func (q *BillVarianceRequest) UnmarshalJSON(raw []byte) error {
@@ -25,25 +33,29 @@ func (q *BillVarianceRequest) UnmarshalJSON(raw []byte) error {
 
 // BillVarianceItem describes one scheduled bill occurrence and its observed actual payment.
 type BillVarianceItem struct {
-	EntryID       string  `json:"entryId"`
-	Name          string  `json:"name"`
-	Category      string  `json:"category,omitempty"`
-	ScheduledDate string  `json:"scheduledDate"`
-	Scheduled     USD     `json:"scheduled"`
-	Actual        Balance `json:"actual"`
-	Variance      Balance `json:"variance"`
-	Status        string  `json:"status"`
-	MatchedFITID  string  `json:"matchedFitId,omitempty"`
-	MatchedDate   string  `json:"matchedDate,omitempty"`
+	EntryID       string   `json:"entryId"`
+	Name          string   `json:"name"`
+	Category      string   `json:"category,omitempty"`
+	ScheduledDate string   `json:"scheduledDate"`
+	Scheduled     USD      `json:"scheduled"`
+	Actual        Balance  `json:"actual"`
+	Variance      Balance  `json:"variance"`
+	Status        string   `json:"status"`
+	MatchedFITID  string   `json:"matchedFitId,omitempty"`
+	MatchedFITIDs []string `json:"matchedFitIds,omitempty"`
+	MatchedDate   string   `json:"matchedDate,omitempty"`
 }
 
 // BillVarianceReport summarizes scheduled vs actual bills for one calendar month.
 type BillVarianceReport struct {
-	Month          string             `json:"month"`
-	AsOf           string             `json:"asOf"`
-	ScheduledTotal USD                `json:"scheduledTotal"`
-	ActualTotal    USD                `json:"actualTotal"`
-	Items          []BillVarianceItem `json:"items"`
+	Month             string             `json:"month"`
+	AsOf              string             `json:"asOf"`
+	EvidenceStatus    string             `json:"evidenceStatus"`
+	BankPostingCount  int                `json:"bankPostingCount"`
+	LatestPostingDate string             `json:"latestPostingDate,omitempty"`
+	ScheduledTotal    USD                `json:"scheduledTotal"`
+	ActualTotal       USD                `json:"actualTotal"`
+	Items             []BillVarianceItem `json:"items"`
 }
 
 // BillVariance compares scheduled Budget expenses in q.Month against actual
@@ -56,23 +68,59 @@ func (h *Household) BillVariance(ctx context.Context, q BillVarianceRequest) (Bi
 	}
 	monthEnd := first.AddDate(0, 1, -1).Format(time.DateOnly)
 	asOf := monthEnd
+	explicitAsOf := false
 	if q.AsOf != "" {
 		if _, err := time.Parse(time.DateOnly, q.AsOf); err != nil {
 			return empty, contractjson.At("asOf", errors.New("use YYYY-MM-DD format"))
 		}
 		asOf = q.AsOf
+		explicitAsOf = true
+	}
+	windowDays := defaultBillVarianceWindowDays
+	if q.DateWindowDays != nil {
+		if *q.DateWindowDays < 0 || *q.DateWindowDays > maxBillVarianceWindowDays {
+			return empty, contractjson.At("dateWindowDays", errors.New("dateWindowDays must be an integer from 0 to 14"))
+		}
+		windowDays = *q.DateWindowDays
 	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (BillVarianceReport, error) {
 		p, err := budget.Records(ctx, tx)
 		if err != nil {
 			return empty, err
 		}
-		return billVarianceWithPlan(ctx, p, q.Month, asOf)
+		return billVarianceWithPlan(ctx, p, q.Month, asOf, explicitAsOf, windowDays)
 	})
 }
 
-func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string) (BillVarianceReport, error) {
+func billDateDiffDays(a, b string) (int, bool) {
+	ta, err := time.Parse(time.DateOnly, a)
+	if err != nil {
+		return 0, false
+	}
+	tb, err := time.Parse(time.DateOnly, b)
+	if err != nil {
+		return 0, false
+	}
+	days := int(ta.Sub(tb) / (24 * time.Hour))
+	if days < 0 {
+		days = -days
+	}
+	return days, true
+}
+
+func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string, explicitAsOf bool, windowDays int) (BillVarianceReport, error) {
 	var empty BillVarianceReport
+	first, err := time.Parse("2006-01", month)
+	if err != nil || len(month) != 7 {
+		return empty, contractjson.At("month", errors.New("use YYYY-MM format"))
+	}
+	monthEndTime := first.AddDate(0, 1, -1)
+	minDate := first.AddDate(0, 0, -windowDays).Format(time.DateOnly)
+	maxDate := asOf
+	if !explicitAsOf {
+		maxDate = monthEndTime.AddDate(0, 0, windowDays).Format(time.DateOnly)
+	}
+
 	categories := map[string]string{}
 	for _, e := range p.Entries {
 		categories[e.ID] = e.Category
@@ -83,50 +131,113 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 	if err != nil {
 		return empty, err
 	}
+
 	var actuals []budget.BankPosting
+	bankPostingCount := 0
+	latestPostingDate := ""
 	for _, bp := range p.BankPostings {
-		if bp.Deleted || bp.Cents >= 0 || bp.TransferID != "" || bp.NativeTransferID != "" || !strings.HasPrefix(bp.Date, month+"-") || bp.Date > asOf {
+		if bp.Deleted {
 			continue
 		}
-		actuals = append(actuals, bp)
+		matchedInMonth := bp.Schedule != "" && strings.HasPrefix(bp.MatchedDate(), month+"-")
+		inMonth := strings.HasPrefix(bp.Date, month+"-")
+		if (inMonth || matchedInMonth) && bp.Date <= maxDate {
+			if !explicitAsOf || bp.Date <= asOf {
+				bankPostingCount++
+				if bp.Date > latestPostingDate {
+					latestPostingDate = bp.Date
+				}
+			}
+		}
+		if bp.Cents >= 0 || bp.TransferID != "" || bp.NativeTransferID != "" {
+			continue
+		}
+		if bp.Date > maxDate {
+			continue
+		}
+		if matchedInMonth || (bp.Date >= minDate && bp.Date <= maxDate) {
+			actuals = append(actuals, bp)
+		}
 	}
+
+	// Deterministic candidate order across all storage backends.
+	slices.SortFunc(actuals, func(a, b budget.BankPosting) int {
+		if c := cmp.Compare(a.Date, b.Date); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.FITID, b.FITID); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.Destination, b.Destination); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Key, b.Key)
+	})
+
 	used := make([]bool, len(actuals))
 	report := BillVarianceReport{
-		Month: month,
-		AsOf:  asOf,
-		Items: []BillVarianceItem{},
+		Month:             month,
+		AsOf:              asOf,
+		BankPostingCount:  bankPostingCount,
+		LatestPostingDate: latestPostingDate,
+		Items:             []BillVarianceItem{},
 	}
+
 	var schedSum, actualSum int64
+	hasMissingAfterLatest := false
 	for _, ev := range window.Events {
 		if ev.Kind != "expense" {
 			continue
 		}
 		scheduledCents := ev.Amount
 		schedSum += scheduledCents
-		matchIdx := -1
+
+		// Pass 1: aggregate all explicitly linked postings for (ev.ID, ev.Date)
+		// (supporting both cross-month cleared dates and multi-part split payments).
+		var matchedIdxs []int
 		for i, bp := range actuals {
-			if used[i] {
+			if used[i] || bp.Schedule != ev.ID {
 				continue
 			}
-			if bp.Schedule == ev.ID && (bp.ScheduleDate == "" || bp.ScheduleDate == ev.Date) {
-				matchIdx = i
-				break
+			if bp.ScheduleDate != "" {
+				if bp.ScheduleDate == ev.Date {
+					matchedIdxs = append(matchedIdxs, i)
+				}
+				continue
+			}
+			if d, ok := billDateDiffDays(bp.Date, ev.Date); ok && d <= windowDays {
+				matchedIdxs = append(matchedIdxs, i)
 			}
 		}
-		if matchIdx < 0 {
+
+		// Pass 2: unlinked payee-name fallback within ±windowDays, preferring nearest date.
+		if len(matchedIdxs) == 0 {
 			needle := strings.ToLower(strings.TrimSpace(ev.Name))
 			if needle != "" {
+				bestIdx := -1
+				bestDist := windowDays + 1
 				for i, bp := range actuals {
 					if used[i] || bp.Schedule != "" {
 						continue
 					}
-					if strings.Contains(strings.ToLower(bp.Name), needle) {
-						matchIdx = i
-						break
+					if !strings.Contains(strings.ToLower(bp.Name), needle) {
+						continue
 					}
+					d, ok := billDateDiffDays(bp.Date, ev.Date)
+					if !ok || d > windowDays {
+						continue
+					}
+					if d < bestDist {
+						bestDist = d
+						bestIdx = i
+					}
+				}
+				if bestIdx >= 0 {
+					matchedIdxs = append(matchedIdxs, bestIdx)
 				}
 			}
 		}
+
 		item := BillVarianceItem{
 			EntryID:       ev.ID,
 			Name:          ev.Name,
@@ -134,16 +245,26 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 			ScheduledDate: ev.Date,
 			Scheduled:     USDFromCents(scheduledCents),
 		}
-		if matchIdx >= 0 {
-			used[matchIdx] = true
-			bp := actuals[matchIdx]
-			actualCents := -bp.Cents
+		if len(matchedIdxs) > 0 {
+			var actualCents int64
+			fitIDs := make([]string, 0, len(matchedIdxs))
+			latestMatchDate := ""
+			for _, idx := range matchedIdxs {
+				used[idx] = true
+				bp := actuals[idx]
+				actualCents += -bp.Cents
+				fitIDs = append(fitIDs, bp.FITID)
+				if bp.Date > latestMatchDate {
+					latestMatchDate = bp.Date
+				}
+			}
 			actualSum += actualCents
 			diff := actualCents - scheduledCents
 			item.Actual = KnownBalance(USDFromCents(actualCents))
 			item.Variance = KnownBalance(USDFromCents(diff))
-			item.MatchedFITID = bp.FITID
-			item.MatchedDate = bp.Date
+			item.MatchedFITID = fitIDs[0]
+			item.MatchedFITIDs = fitIDs
+			item.MatchedDate = latestMatchDate
 			if diff == 0 {
 				item.Status = "matched"
 			} else {
@@ -151,11 +272,24 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 			}
 		} else if ev.Date <= asOf {
 			item.Status = "missing_past_due"
+			if latestPostingDate != "" && ev.Date > latestPostingDate {
+				hasMissingAfterLatest = true
+			}
 		} else {
 			item.Status = "upcoming"
 		}
 		report.Items = append(report.Items, item)
 	}
+
+	switch {
+	case bankPostingCount == 0:
+		report.EvidenceStatus = "no_bank_postings"
+	case hasMissingAfterLatest:
+		report.EvidenceStatus = "partial_month"
+	default:
+		report.EvidenceStatus = "complete"
+	}
+
 	report.ScheduledTotal = USDFromCents(schedSum)
 	report.ActualTotal = USDFromCents(actualSum)
 	return report, nil

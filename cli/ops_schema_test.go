@@ -783,7 +783,16 @@ func TestOperationContracts(t *testing.T) {
 	pay := run("save-entry", examples["save-entry"])
 	run("budget-records", empty)
 	run("budget-month", object{"month": "2024-02"})
-	run("bill-variance", object{"month": "2024-02"})
+	bvBill := run("save-entry", object{"entry": object{"id": "bv-net", "name": "Fiber Net", "kind": "expense", "frequency": "once", "startDate": "2024-02-05", "amount": object{"currency": "USD", "amount": "50.00"}}}).(object)
+	bvMiss := run("save-entry", object{"entry": object{"id": "bv-gym", "name": "Local Gym", "kind": "expense", "frequency": "once", "startDate": "2024-02-10", "amount": object{"currency": "USD", "amount": "25.00"}}}).(object)
+	bvPost := run("save-manual-posting", object{"id": "bv-net-pay", "destination": "checking", "date": "2024-02-05", "payee": "Fiber Net Autopay", "amount": object{"currency": "USD", "amount": "-55.00"}}).(object)
+	bvReport := run("bill-variance", object{"month": "2024-02", "asOf": "2024-02-15", "dateWindowDays": 5}).(object)
+	if len(bvReport["items"].([]any)) < 2 {
+		t.Fatalf("expected non-empty bill-variance items, got %v", bvReport)
+	}
+	run("void-manual-posting", object{"id": "bv-net-pay", "destination": "checking", "revision": bvPost["revision"]})
+	run("delete-entry", object{"id": "bv-net", "revision": bvBill["revision"]})
+	run("delete-entry", object{"id": "bv-gym", "revision": bvMiss["revision"]})
 	run("backtest", examples["backtest"])
 	run("calculate", examples["calculate"])
 	id := object{"scenario": "base"}
