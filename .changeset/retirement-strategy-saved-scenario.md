@@ -1,0 +1,7 @@
+---
+"planfi-cli": patch
+---
+
+Connect saved household scenarios and live linked Budget cash to `(*planning.Household).CompareRetirementStrategy` via `ExtractScenario` in a single read-only transaction with zero store mutations, mapping `Plan` balances, RMDs, Roth accounts, Social Security, Medicare surcharges, and ACA Marketplace coverage plus top-level overrides and structured `insufficient_input` / `ErrScenarioNotFound` reporting (slice 4 of #452 / #474).
+
+Calculation impact: Purely additive Go API method `(*planning.Household).CompareRetirementStrategy` (slice 4 of #452); zero changes to existing `ops forecast`, `compare-roth-conversions`, `compare-rmd-schedule`, `compare-social-security-claiming`, or standalone `planning.CompareRetirementStrategy` formulas. Saved scenario mapping delegates directly to the verified `CompareRetirementStrategy` engine after resolving effective linked Budget cash via `ExtractScenario`. Conformance tests (`TestHouseholdCompareRetirementStrategy` across memory and temporary SQLite stores) verify exact byte-for-byte Case 3 parity (`$2,634,486.97` baseline / `$2,783,951.76` IRMAA-safe 22% ladder / `+$149,464.79` delta), live linked Budget cash re-reads with preserved revisions, `ErrScenarioNotFound` on missing/archived scenarios, and `insufficient_input` pointers (`/scenario`, `/taxableBasis`, `/priorMagi`). CLI `ops compare-retirement-strategy` dispatch, Draft 2020-12 JSON Schema, SDK codegen, offline docs, and the feature minor changeset remain owned by sibling slice #475.
