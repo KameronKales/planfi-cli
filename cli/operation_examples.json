@@ -849,44 +849,36 @@
     }
   },
   "preview-bank-statement": {
-    "accountId": "CARD-X",
+    "accountId": "amex-1001",
     "allocations": {
-      "P1": [
+      "320260050000000001": [
         {
           "amount": {
-            "amount": "120.00",
+            "amount": "120.07",
             "currency": "USD"
           },
           "category": "groceries"
         }
       ],
-      "R1": [
+      "320260080000000002": [
         {
           "amount": {
-            "amount": "20.00",
+            "amount": "20.03",
             "currency": "USD"
           },
           "category": "groceries"
         }
       ]
     },
-    "bankId": "demo",
-    "csvMapping": {
-      "accountType": "credit-card",
-      "amountColumn": "Amount",
-      "currency": "USD",
-      "dateColumn": "Date",
-      "dateFormat": "YYYY-MM-DD",
-      "payeeColumn": "Merchant",
-      "referenceColumn": "Reference"
-    },
-    "destination": "visa",
-    "statement": "Date,Merchant,Amount,Reference\r\n2024-01-10,Groceries,-120.00,P1\r\n2024-01-11,Groceries refund,20.00,R1\r\n2024-01-20,Checking payment,80.00,PAY1\r\n",
+    "bankId": "amex",
+    "csvPreset": "auto",
+    "destination": "amex",
+    "statement": "Date,Description,Card Member,Account #,Amount,Extended Details,Appears On Your Statement As,Reference,Category\n01/05/2026,Corner Market,JANE DOE,-10001,$120.07,GROCERY,CORNER MARKET,'320260050000000001',Merchandise\n01/08/2026,Corner Market,JANE DOE,-10001,-$20.03,GROCERY REFUND,CORNER MARKET,'320260080000000002',Merchandise\n01/20/2026,AUTOPAY PAYMENT,JANE DOE,-10001,($80.00),AUTOPAY,AUTOPAY PAYMENT,'320260200000000003',Payment\n",
     "transfers": {
-      "PAY1": {
+      "320260200000000003": {
         "cardPayment": true,
         "counterparty": "checking",
-        "id": "payment-jan"
+        "id": "pay-jan"
       }
     }
   },

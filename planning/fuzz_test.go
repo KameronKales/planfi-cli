@@ -61,18 +61,111 @@ func FuzzParseBankCSV(f *testing.F) {
 	f.Add("Date,Payee,Ref,Amount\n2026-01-05,\"Unclosed quote")
 	f.Fuzz(func(t *testing.T, statement string) {
 		req := BankStatementRequest{
-			Statement: statement,
+			BankID:      "fuzz-bank",
+			AccountID:   "fuzz-acct",
+			Destination: "checking",
+			Statement:   statement,
 			CSVMapping: &BankCSVMapping{
 				AccountType:     "deposit",
 				Currency:        "USD",
-				DateFormat:      "2006-01-02",
+				DateFormat:      "YYYY-MM-DD",
 				DateColumn:      "Date",
 				PayeeColumn:     "Payee",
 				ReferenceColumn: "Ref",
 				AmountColumn:    "Amount",
 			},
 		}
-		_, _ = parseBankCSV(req)
+		stmt, err := parseBankCSV(req)
+		if err != nil {
+			return
+		}
+		if len(stmt.rows) == 0 || len(stmt.rows) > csvMaxRows {
+			t.Fatalf("unexpected row count %d", len(stmt.rows))
+		}
+		for _, r := range stmt.rows {
+			if r.line < 2 || r.amount.Cents() == 0 || r.amount.Cents() > csvMaxAmountCents || r.amount.Cents() < -csvMaxAmountCents {
+				t.Fatalf("invalid parsed row: %+v", r)
+			}
+			if (r.amount.Cents() < 0) != (r.kind == "DEBIT") {
+				t.Fatalf("kind/sign mismatch: %+v", r)
+			}
+		}
+	})
+}
+
+func FuzzParseBankCSVPreset(f *testing.F) {
+	f.Add("Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\nDEBIT,01/20/2026,AMEX,-$80.00,ACH_DEBIT,$920.05,,\n")
+	f.Add("Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n01/09/2026,01/10/2026,Airline Co,Travel,Sale,\"-$1,234.56\",\n")
+	f.Add("Date,Description,Card Member,Account #,Amount,Extended Details,Appears On Your Statement As,Reference,Category\n01/05/2026,Corner Market,JANE DOE,-10001,$120.07,GROCERY,CORNER MARKET,'320260050000000001',Merchandise\n")
+	f.Add("Date,Description,Amount\n01/05/2026,Corner Market,$120.07\n")
+	f.Add("Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit\n2026-01-12,2026-01-12,1234,City Coffee,Dining,5.75,\n")
+	f.Add("")
+	f.Add("\uFEFFDate,Description,Amount\r\n   \r\n01/05/2026,\"Quoted, Shop\",($10.00)\r\n")
+	f.Fuzz(func(t *testing.T, statement string) {
+		detected, detectErr := DetectBankCSVPreset(statement)
+		for _, preset := range []string{"auto", "chase-checking", "chase-card", "amex-card", "capital-one-card"} {
+			req := BankStatementRequest{
+				BankID:      "fuzz-bank",
+				AccountID:   "fuzz-acct",
+				Destination: "fuzz-dest",
+				CSVPreset:   preset,
+				Statement:   statement,
+			}
+			stmt, err := req.parse()
+			if err != nil {
+				continue
+			}
+			if stmt.csvPreset == "" || stmt.csvPreset == "auto" || stmt.csvMapping == nil {
+				t.Fatalf("preset %q produced invalid metadata: preset=%q mapping=%v", preset, stmt.csvPreset, stmt.csvMapping)
+			}
+			if preset == "auto" && (detectErr != nil || detected != stmt.csvPreset) {
+				t.Fatalf("auto preset mismatch: DetectBankCSVPreset=(%q,%v), parse=%q", detected, detectErr, stmt.csvPreset)
+			}
+			if len(stmt.rows) == 0 || len(stmt.rows) > csvMaxRows {
+				t.Fatalf("preset %q unexpected row count %d", preset, len(stmt.rows))
+			}
+			for _, r := range stmt.rows {
+				if r.line < 2 || r.amount.Cents() == 0 || r.amount.Cents() > csvMaxAmountCents || r.amount.Cents() < -csvMaxAmountCents {
+					t.Fatalf("preset %q invalid row: %+v", preset, r)
+				}
+				if (r.amount.Cents() < 0) != (r.kind == "DEBIT") {
+					t.Fatalf("preset %q kind/sign mismatch: %+v", preset, r)
+				}
+			}
+		}
+	})
+}
+
+func FuzzParseCurrencyCSVAmount(f *testing.F) {
+	for _, seed := range []string{
+		"$1,234.56", "-$1,234.56", "$-1,234.56", "($1,234.56)", "(1234.56)",
+		"+$50.00", "$+50.00", "$0.00", "0", "$100,000,000.00", "-$100,000,000.00",
+		"$100,000,000.01", "10,07", "$10,07", "1,23.45", "$10.075", "(-$10.00)",
+		"-(10.00)", "(+10.00)", "$$10.00", "$ 10.00", "1e2", "+-10.00", "", "  ",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		for _, signed := range []bool{true, false} {
+			v, err := parseCurrencyCSVAmount(raw, signed)
+			if err != nil {
+				continue
+			}
+			if v.Cents() > csvMaxAmountCents || v.Cents() < -csvMaxAmountCents {
+				t.Fatalf("parseCurrencyCSVAmount(%q, %t) out of range: %d", raw, signed, v.Cents())
+			}
+			if !signed && v.Cents() < 0 {
+				t.Fatalf("parseCurrencyCSVAmount(%q, false) returned negative %d", raw, v.Cents())
+			}
+			rt, err := parseCurrencyCSVAmount(v.String(), signed)
+			if err != nil || rt.Cents() != v.Cents() {
+				t.Fatalf("parseCurrencyCSVAmount(%q, %t) round-trip %q failed: %v (%d != %d)", raw, signed, v.String(), err, rt.Cents(), v.Cents())
+			}
+			p, err := ParseUSD(v.String())
+			if err != nil || p.Cents() != v.Cents() {
+				t.Fatalf("ParseUSD(%q) mismatch: %v (%d != %d)", v.String(), err, p.Cents(), v.Cents())
+			}
+		}
 	})
 }
 

@@ -508,6 +508,8 @@ planning/model_gen.go
 planning/model_test.go
 planning/ofx.go
 planning/bank_csv.go
+planning/bank_csv_presets.go
+planning/bank_csv_presets_test.go
 planning/bank_journal.go
 planning/bank_journal_test.go
 planning/csv_reference.go
@@ -623,6 +625,7 @@ scripts/verification/workplace-roth.py
 docs/card-register.md
 examples/card-register.json
 examples/card-register-60.json
+examples/bank-csv-presets.json
 examples/card-register-csv.json
 examples/card-finance-charges.json
 examples/benchmarks/actual/card-csv.cjs

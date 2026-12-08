@@ -8,7 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/household/postgres"
+	"github.com/KameronKales/planfi-cli/internal/budget"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -452,5 +456,368 @@ func TestPortableBankJournal(t *testing.T) {
 	out, err := c.call(doc(q), "ops", "export-bank-journal", "--text")
 	if err == nil || out != "" {
 		t.Fatal(out, err)
+	}
+}
+
+type bankCSVPresetFixture struct {
+	Amex          planning.BankStatementRequest `json:"amex"`
+	ChaseChecking planning.BankStatementRequest `json:"chaseChecking"`
+}
+
+// Exercises F1, F3, F4, idempotent re-import, and atomic rollback across memory, SQLite, and PostgreSQL.
+func TestBankCSVPresetsAcrossStores(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			var store household.Store
+			var err error
+			switch backend {
+			case "memory":
+				store = memory.New()
+			case "sqlite":
+				store, err = storage.OpenStore(ctx, filepath.Join(t.TempDir(), "presets.sqlite"))
+			case "postgres":
+				store, err = postgres.Open(ctx, disposablePostgres(t))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			h, err := planning.WithStore(store)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			if _, err = h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(100005), ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = h.MoveCategoryFunds(ctx, planning.CategoryMove{
+				ID:     "fund-groceries",
+				Date:   "2026-01-01",
+				To:     "groceries",
+				Amount: planning.USDFromCents(25000),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			created, err := h.CreateScenario(ctx, "linked", testPlan())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = h.UseBudgetCash(ctx, planning.BudgetCashRequest{
+				Scenario: "linked",
+				Month:    "2026-01",
+				Action:   planning.LinkBudgetCash,
+				Revision: created.Revision,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			checkLinkedCash := func(wantCents int64) {
+				t.Helper()
+				rows, err := h.Forecast(ctx, "linked", 1)
+				if err != nil || rows[0].Cash.Cents() != wantCents {
+					t.Fatalf("linked cash = %v (err %v), want %d cents", rows, err, wantCents)
+				}
+			}
+			assertZeroStored := func(contextLabel string) {
+				t.Helper()
+				if err := store.View(ctx, func(tx household.Reader) error {
+					rec, err := budget.Records(ctx, tx)
+					if err != nil {
+						return err
+					}
+					if len(rec.BankPostings) != 0 || len(rec.CSVReferences) != 0 {
+						t.Fatalf("%s: expected 0 postings and 0 CSVReferences after rollback, got %d postings, %d CSVReferences",
+							contextLabel, len(rec.BankPostings), len(rec.CSVReferences))
+					}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+				checkLinkedCash(100005)
+			}
+
+			// Atomic rollback across all 4 presets: valid rows 1-2 followed by malformed row 3 (line 4).
+			open := planning.USDFromCents(100005)
+			malformedCases := []struct {
+				name  string
+				req   planning.BankStatementRequest
+				match string
+			}{
+				{
+					name: "chase-checking malformed row 3",
+					req: planning.BankStatementRequest{
+						BankID:                   "chase",
+						AccountID:                "chk-bad",
+						Destination:              "checking",
+						CSVPreset:                "chase-checking",
+						CSVRunningBalanceOpening: &open,
+						Statement: strings.Join([]string{
+							"Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #",
+							"DEBIT,01/05/2026,Shop One,-$10.00,ACH_DEBIT,$990.05,,",
+							"DEBIT,01/06/2026,Shop Two,-$20.00,ACH_DEBIT,$970.05,,",
+							"DEBIT,01/07/2026,Bad Row,-$10,07,ACH_DEBIT,$959.98,,",
+						}, "\n") + "\n",
+					},
+					match: "line 4",
+				},
+				{
+					name: "chase-card blank post date row 3",
+					req: planning.BankStatementRequest{
+						BankID:      "chase",
+						AccountID:   "card-bad",
+						Destination: "chase-card",
+						CSVPreset:   "chase-card",
+						Statement: strings.Join([]string{
+							"Transaction Date,Post Date,Description,Category,Type,Amount",
+							"01/05/2026,01/06/2026,Shop One,Shopping,Sale,-$10.00",
+							"01/06/2026,01/07/2026,Shop Two,Shopping,Sale,-$20.00",
+							"01/07/2026,,Pending Row,Shopping,Sale,-$5.00",
+						}, "\n") + "\n",
+					},
+					match: "CSV line 4: missing posting date",
+				},
+				{
+					name: "amex-card sub-cent row 3",
+					req: planning.BankStatementRequest{
+						BankID:      "amex",
+						AccountID:   "amex-bad",
+						Destination: "amex",
+						CSVPreset:   "amex-card",
+						Statement: strings.Join([]string{
+							"Date,Description,Card Member,Account #,Amount,Extended Details,Appears On Your Statement As,Reference,Category",
+							"01/05/2026,Shop One,JANE DOE,-10001,$10.00,ONE,SHOP ONE,'REF1',Merchandise",
+							"01/06/2026,Shop Two,JANE DOE,-10001,$20.00,TWO,SHOP TWO,'REF2',Merchandise",
+							"01/07/2026,Bad Three,JANE DOE,-10001,$10.075,BAD,BAD THREE,'REF3',Merchandise",
+						}, "\n") + "\n",
+					},
+					match: "line 4",
+				},
+				{
+					name: "capital-one-card parenthesized debit row 3",
+					req: planning.BankStatementRequest{
+						BankID:      "capone",
+						AccountID:   "cap-bad",
+						Destination: "capone",
+						CSVPreset:   "capital-one-card",
+						Statement: strings.Join([]string{
+							"Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit",
+							"2026-01-05,2026-01-05,1234,Shop One,Dining,10.00,",
+							"2026-01-06,2026-01-06,1234,Shop Two,Dining,20.00,",
+							"2026-01-07,2026-01-07,1234,Bad Three,Dining,(5.00),",
+						}, "\n") + "\n",
+					},
+					match: "line 4",
+				},
+			}
+			for _, tc := range malformedCases {
+				if _, err := h.ImportBankStatement(ctx, tc.req); err == nil || !strings.Contains(err.Error(), tc.match) {
+					t.Fatalf("%s: got err=%v, want containing %q", tc.name, err, tc.match)
+				}
+				assertZeroStored(tc.name)
+			}
+
+			// Case F1 via synthetic fixture: Amex Extended + Chase Checking with trailing comma & running balance.
+			fixture := bankFixture[bankCSVPresetFixture](t, "bank-csv-presets")
+			amexRes, err := h.ImportBankStatement(ctx, fixture.Amex)
+			if err != nil || amexRes.CSVPreset != "amex-card" || !amexRes.Ready || len(amexRes.Rows) != 3 {
+				t.Fatalf("amex import failed: %+v %v", amexRes, err)
+			}
+			// Idempotent re-import of Amex Extended (zero manual csvReferences).
+			amexReimp, err := h.ImportBankStatement(ctx, fixture.Amex)
+			if err != nil || amexReimp.CSVPreset != "amex-card" || !amexReimp.Ready {
+				t.Fatalf("amex re-import failed: %+v %v", amexReimp, err)
+			}
+			for _, row := range amexReimp.Rows {
+				if row.Status != "duplicate" {
+					t.Fatalf("expected duplicate on amex re-import: %+v", row)
+				}
+			}
+
+			chasePreview, err := h.PreviewBankStatement(ctx, fixture.ChaseChecking)
+			if err != nil || chasePreview.CSVPreset != "chase-checking" || chasePreview.Ready || len(chasePreview.Rows) != 1 {
+				t.Fatalf("chase preview failed: %+v %v", chasePreview, err)
+			}
+			rev := chasePreview.Rows[0].ReferenceReview
+			chaseReq := fixture.ChaseChecking
+			chaseReq.CSVReferences = map[string]planning.CSVReferenceChoice{
+				rev.RowToken: {Action: "new", FITID: "chk-pay-jan", CandidateVersion: rev.CandidateVersion},
+			}
+			chaseReq.Transfers = map[string]planning.BankTransferSelection{
+				"chk-pay-jan": {ID: "pay-jan", Counterparty: "amex", CardPayment: true},
+			}
+			chaseRes, err := h.ImportBankStatement(ctx, chaseReq)
+			if err != nil || chaseRes.CSVPreset != "chase-checking" || !chaseRes.Ready || chaseRes.Rows[0].Status != "transfer-paired" {
+				t.Fatalf("chase import failed: %+v %v", chaseRes, err)
+			}
+			// Idempotent re-import of Chase Checking under explicit preset matches saved rowToken.
+			chaseReimpReq := fixture.ChaseChecking
+			chaseReimpReq.CSVPreset = "chase-checking"
+			chaseReimpReq.Transfers = chaseReq.Transfers
+			chaseReimp, err := h.ImportBankStatement(ctx, chaseReimpReq)
+			if err != nil || !chaseReimp.Ready || chaseReimp.Rows[0].Status != "duplicate" {
+				t.Fatalf("chase re-import failed: %+v %v", chaseReimp, err)
+			}
+
+			checkLinkedCash(92005)
+			envelopes, err := h.CategoryEnvelopes(ctx, planning.EnvelopeRequest{Date: "2026-01-31"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if envelopes.Cash.Cents() != 92005 || envelopes.CardPaymentReserve.Cents() != 2004 || envelopes.Unassigned.Cents() != 75005 {
+				t.Fatalf("envelopes = %+v", envelopes)
+			}
+			if len(envelopes.Categories) != 1 || envelopes.Categories[0].Balance.Cents() != 14996 {
+				t.Fatalf("groceries envelope = %+v", envelopes.Categories)
+			}
+
+			// Case F3: same-day duplicate Capital One charges + idempotent re-import across auto/explicit.
+			capOneCSV := "Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit\n" +
+				"2026-01-12,2026-01-12,1234,City Coffee,Dining,5.75,\n" +
+				"2026-01-12,2026-01-12,1234,City Coffee,Dining,5.75,\n"
+			capPrev, err := h.PreviewBankStatement(ctx, planning.BankStatementRequest{
+				BankID: "capone", AccountID: "1234", Destination: "capone", CSVPreset: "auto", Statement: capOneCSV,
+			})
+			if err != nil || capPrev.CSVPreset != "capital-one-card" || capPrev.Ready || len(capPrev.Rows) != 2 {
+				t.Fatalf("capone preview failed: %+v %v", capPrev, err)
+			}
+			capImp, err := h.ImportBankStatement(ctx, planning.BankStatementRequest{
+				BankID: "capone", AccountID: "1234", Destination: "capone", CSVPreset: "capital-one-card", Statement: capOneCSV,
+				CSVReferences: map[string]planning.CSVReferenceChoice{
+					capPrev.Rows[0].ReferenceReview.RowToken: {Action: "new", FITID: "coffee-1", CandidateVersion: capPrev.Rows[0].ReferenceReview.CandidateVersion},
+					capPrev.Rows[1].ReferenceReview.RowToken: {Action: "new", FITID: "coffee-2", CandidateVersion: capPrev.Rows[1].ReferenceReview.CandidateVersion},
+				},
+				Allocations: map[string][]planning.PostingAllocation{
+					"coffee-1": {{Category: "dining", Amount: planning.USDFromCents(575)}},
+					"coffee-2": {{Category: "dining", Amount: planning.USDFromCents(575)}},
+				},
+			})
+			if err != nil || !capImp.Ready || capImp.Rows[0].Status != "new" || capImp.Rows[1].Status != "new" {
+				t.Fatalf("capone import failed: %+v %v", capImp, err)
+			}
+			capReimp, err := h.ImportBankStatement(ctx, planning.BankStatementRequest{
+				BankID: "capone", AccountID: "1234", Destination: "capone", CSVPreset: "auto", Statement: capOneCSV,
+			})
+			if err != nil || !capReimp.Ready || capReimp.Rows[0].Status != "duplicate" || capReimp.Rows[1].Status != "duplicate" {
+				t.Fatalf("capone re-import failed: %+v %v", capReimp, err)
+			}
+		})
+	}
+}
+
+func TestBankCSVPresetsCLI(t *testing.T) {
+	c := isolatedCLI(t)
+	operationResult(t, c, `{"date":"2026-01-01","amount":{"amount":"1000.05","currency":"USD"}}`, "ops", "set-opening-cash")
+	operationResult(t, c, `{"id":"fund-groceries","date":"2026-01-01","to":"groceries","amount":{"amount":"250.00","currency":"USD"}}`, "ops", "move-category-funds")
+
+	fixture := bankFixture[bankCSVPresetFixture](t, "bank-csv-presets")
+	amexBody, err := json.Marshal(fixture.Amex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var amexPrev planning.BankStatementResult
+	if err := json.Unmarshal(operationResult(t, c, string(amexBody), "ops", "preview-bank-statement"), &amexPrev); err != nil {
+		t.Fatal(err)
+	}
+	if amexPrev.CSVPreset != "amex-card" || !amexPrev.Ready || amexPrev.Rows[0].FITID != "320260050000000001" || amexPrev.Rows[0].Amount.Cents() != -12007 {
+		t.Fatalf("unexpected CLI amex preview: %+v", amexPrev)
+	}
+	operationResult(t, c, string(amexBody), "ops", "import-bank-statement")
+
+	chaseBody, err := json.Marshal(fixture.ChaseChecking)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chasePrev planning.BankStatementResult
+	if err := json.Unmarshal(operationResult(t, c, string(chaseBody), "ops", "preview-bank-statement"), &chasePrev); err != nil {
+		t.Fatal(err)
+	}
+	if chasePrev.CSVPreset != "chase-checking" || chasePrev.Ready || chasePrev.Rows[0].ReferenceReview == nil {
+		t.Fatalf("unexpected CLI chase preview: %+v", chasePrev)
+	}
+	chaseImpReq := fixture.ChaseChecking
+	chaseImpReq.CSVReferences = map[string]planning.CSVReferenceChoice{
+		chasePrev.Rows[0].ReferenceReview.RowToken: {
+			Action:           "new",
+			FITID:            "chk-pay-jan",
+			CandidateVersion: chasePrev.Rows[0].ReferenceReview.CandidateVersion,
+		},
+	}
+	chaseImpReq.Transfers = map[string]planning.BankTransferSelection{
+		"chk-pay-jan": {ID: "pay-jan", Counterparty: "amex", CardPayment: true},
+	}
+	chaseImpBody, err := json.Marshal(chaseImpReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operationResult(t, c, string(chaseImpBody), "ops", "import-bank-statement")
+
+	var spending planning.CategorySpendingReport
+	if err := json.Unmarshal(operationResult(t, c, `{"month":"2026-01"}`, "ops", "category-spending"), &spending); err != nil {
+		t.Fatal(err)
+	}
+	if spending.Net.Cents() != 10004 {
+		t.Fatalf("CLI groceries net = %d cents, want 10004", spending.Net.Cents())
+	}
+
+	var envelopes planning.EnvelopeReport
+	if err := json.Unmarshal(operationResult(t, c, `{"date":"2026-01-31"}`, "ops", "category-envelopes"), &envelopes); err != nil {
+		t.Fatal(err)
+	}
+	if envelopes.Cash.Cents() != 92005 || envelopes.CardPaymentReserve.Cents() != 2004 || envelopes.Unassigned.Cents() != 75005 || envelopes.Categories[0].Balance.Cents() != 14996 {
+		t.Fatalf("CLI envelopes = %+v", envelopes)
+	}
+
+	// Verify structured CLI JSON error codes and pointers.
+	errorCases := []struct {
+		name    string
+		body    string
+		wantPtr string
+	}{
+		{
+			name:    "bare 3-col auto fails closed",
+			body:    `{"bankId":"amex","accountId":"1001","destination":"amex","csvPreset":"auto","statement":"Date,Description,Amount\n01/05/2026,Shop,$10.00\n"}`,
+			wantPtr: "/csvPreset",
+		},
+		{
+			name:    "csvPreset and csvMapping mutually exclusive",
+			body:    `{"bankId":"b","accountId":"a","destination":"d","csvPreset":"amex-card","csvMapping":{"currency":"USD","dateFormat":"YYYY-MM-DD","dateColumn":"Date","payeeColumn":"Description","amountColumn":"Amount","referencePolicy":"review_missing"},"statement":"Date,Description,Amount\n"}`,
+			wantPtr: "/csvPreset",
+		},
+		{
+			name:    "csvRunningBalanceOpening on credit-card preset",
+			body:    `{"bankId":"amex","accountId":"1001","destination":"amex","csvPreset":"amex-card","csvRunningBalanceOpening":{"currency":"USD","amount":"100.00"},"statement":"Date,Description,Amount\n01/05/2026,Shop,$10.00\n"}`,
+			wantPtr: "/csvRunningBalanceOpening",
+		},
+		{
+			name:    "invalid amountFormat pointer",
+			body:    `{"bankId":"b","accountId":"a","destination":"d","csvMapping":{"currency":"USD","dateFormat":"YYYY-MM-DD","dateColumn":"Date","payeeColumn":"Payee","amountColumn":"Amount","referencePolicy":"review_missing","amountFormat":"euro"},"statement":"Date,Payee,Amount\n2026-01-05,Shop,10.00\n"}`,
+			wantPtr: "/csvMapping/amountFormat",
+		},
+		{
+			name:    "invertAmountSign with split debit/credit pointer",
+			body:    `{"bankId":"b","accountId":"a","destination":"d","csvMapping":{"currency":"USD","dateFormat":"YYYY-MM-DD","dateColumn":"Date","payeeColumn":"Payee","debitColumn":"Debit","creditColumn":"Credit","referencePolicy":"review_missing","invertAmountSign":true},"statement":"Date,Payee,Debit,Credit\n2026-01-05,Shop,10.00,\n"}`,
+			wantPtr: "/csvMapping/invertAmountSign",
+		},
+	}
+	for _, tc := range errorCases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := c.call(tc.body, "--json", "ops", "preview-bank-statement")
+			if err == nil {
+				t.Fatalf("expected error, got %s", out)
+			}
+			var env struct {
+				OK    bool `json:"ok"`
+				Error struct {
+					Code    string `json:"code"`
+					Pointer string `json:"pointer"`
+				} `json:"error"`
+			}
+			if jerr := json.Unmarshal([]byte(out), &env); jerr != nil {
+				t.Fatalf("invalid error JSON %q: %v", out, jerr)
+			}
+			if env.OK || env.Error.Code != "invalid_input" || env.Error.Pointer != tc.wantPtr {
+				t.Fatalf("got %+v, want invalid_input at %q", env.Error, tc.wantPtr)
+			}
+		})
 	}
 }

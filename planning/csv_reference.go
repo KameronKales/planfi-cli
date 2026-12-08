@@ -68,11 +68,11 @@ type csvReferenceIndex struct {
 	file, scope string
 }
 
-func newCSVReferenceIndex(q BankStatementRequest, known map[string]budget.BankPosting, corrections map[string]budget.BankCorrection, saved map[string]string) (*csvReferenceIndex, error) {
+func newCSVReferenceIndex(q BankStatementRequest, resolvedMapping *BankCSVMapping, known map[string]budget.BankPosting, corrections map[string]budget.BankCorrection, saved map[string]string) (*csvReferenceIndex, error) {
 	idx := &csvReferenceIndex{known: known, corrections: corrections, saved: saved, linked: map[string]bool{},
 		all: map[csvPostingDetails][]string{}, local: map[csvPostingDetails][]string{}, scope: issuerReferenceScope(q.BankID, q.AccountID, q.Destination)}
-	if q.CSVMapping != nil && q.CSVMapping.ReferencePolicy == "review_missing" {
-		mapping := *q.CSVMapping
+	if resolvedMapping != nil && resolvedMapping.ReferencePolicy == "review_missing" {
+		mapping := *resolvedMapping
 		if mapping.AccountType == "" {
 			mapping.AccountType = "deposit"
 		}
@@ -148,8 +148,8 @@ func (idx *csvReferenceIndex) preview(r *bankTransaction) error {
 	return nil
 }
 
-func reviewCSVReferences(q BankStatementRequest, rows []bankTransaction, known map[string]budget.BankPosting, corrections map[string]budget.BankCorrection, saved map[string]string) error {
-	idx, err := newCSVReferenceIndex(q, known, corrections, saved)
+func reviewCSVReferences(q BankStatementRequest, resolvedMapping *BankCSVMapping, rows []bankTransaction, known map[string]budget.BankPosting, corrections map[string]budget.BankCorrection, saved map[string]string) error {
+	idx, err := newCSVReferenceIndex(q, resolvedMapping, known, corrections, saved)
 	if err != nil {
 		return err
 	}

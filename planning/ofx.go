@@ -24,6 +24,8 @@ type bankTransaction struct {
 type depositStatement struct {
 	bank, account string
 	creditCard    bool
+	csvPreset     string
+	csvMapping    *BankCSVMapping
 	rows          []bankTransaction
 	closing       *DatedCash
 }

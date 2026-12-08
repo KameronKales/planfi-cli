@@ -659,6 +659,42 @@ func TestOperationContracts(t *testing.T) {
 	review := preview["rows"].([]any)[0].(object)["referenceReview"].(object)
 	noID["csvReferences"] = object{review["rowToken"].(string): object{"fitId": "PARKING", "action": "new", "candidateVersion": review["candidateVersion"]}}
 	run("import-bank-statement", noID)
+	presetFile, err := os.ReadFile("../examples/bank-csv-presets.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	presetExamples := decode(presetFile).(object)
+	amexPreset := presetExamples["amex"].(object)
+	amexPreset["transfers"].(object)["320260200000000003"].(object)["counterparty"] = "preset-checking"
+	amexPrev := run("preview-bank-statement", amexPreset).(object)
+	if amexPrev["csvPreset"] != "amex-card" || amexPrev["ready"] != true {
+		t.Fatalf("unexpected amex preset preview: %+v", amexPrev)
+	}
+	run("import-bank-statement", amexPreset)
+	chasePreset := presetExamples["chaseChecking"].(object)
+	chasePreset["destination"] = "preset-checking"
+	chasePrev := run("preview-bank-statement", chasePreset).(object)
+	if chasePrev["csvPreset"] != "chase-checking" || chasePrev["ready"] != false {
+		t.Fatalf("unexpected chase preset preview: %+v", chasePrev)
+	}
+	chaseRev := chasePrev["rows"].([]any)[0].(object)["referenceReview"].(object)
+	chasePreset["csvReferences"] = object{chaseRev["rowToken"].(string): object{"fitId": "chk-pay-jan", "action": "new", "candidateVersion": chaseRev["candidateVersion"]}}
+	chasePreset["transfers"] = object{"chk-pay-jan": object{"id": "pay-jan", "counterparty": "amex", "cardPayment": true}}
+	chaseImp := run("import-bank-statement", chasePreset).(object)
+	if chaseImp["csvPreset"] != "chase-checking" || chaseImp["ready"] != true {
+		t.Fatalf("unexpected chase preset import: %+v", chaseImp)
+	}
+	if err := contracts["preview-bank-statement"].request.Validate(object{
+		"bankId": "b", "accountId": "a", "destination": "d", "csvPreset": "unknown-bank", "statement": "",
+	}); err == nil {
+		t.Fatal("schema accepted invalid csvPreset enum value")
+	}
+	if err := contracts["preview-bank-statement"].request.Validate(object{
+		"bankId": "b", "accountId": "a", "destination": "d", "statement": "",
+		"csvMapping": object{"currency": "USD", "dateFormat": "YYYY-MM-DD", "dateColumn": "Date", "payeeColumn": "Payee", "amountColumn": "Amount", "amountFormat": "euro"},
+	}); err == nil {
+		t.Fatal("schema accepted invalid csvMapping.amountFormat enum value")
+	}
 	bank := decode(bankFile)
 	run("preview-bank-statement", bank)
 	run("import-bank-statement", bank)
