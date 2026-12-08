@@ -3,6 +3,7 @@ package planning
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -131,12 +132,23 @@ func (h *Household) SaveManualPosting(ctx context.Context, q ManualPostingReques
 		}
 	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (AttributedBankPosting, error) {
+		if err := checkNativeDestination(tx, q.Destination); err != nil {
+			if errors.Is(err, ErrInvalidInput) {
+				return empty, contractjson.At("destination", err)
+			}
+			return empty, err
+		}
+		existing, err := budget.Records(ctx, tx)
+		if err != nil {
+			return empty, err
+		}
+		for _, old := range existing.BankPostings {
+			if old.Destination == q.Destination && old.CreditCard {
+				return empty, contractjson.At("destination", fmt.Errorf("destination %q is a credit-card register; manual postings only support cash destinations", q.Destination))
+			}
+		}
 		key := manualPostingKey(q.Destination, q.ID)
 		if q.Revision != "" {
-			existing, err := budget.Records(ctx, tx)
-			if err != nil {
-				return empty, err
-			}
 			found := false
 			for _, old := range existing.BankPostings {
 				if old.Key != key {
@@ -206,6 +218,9 @@ func (h *Household) VoidManualPosting(ctx context.Context, q VoidManualPostingRe
 			}
 			if p.Revision != q.Revision {
 				return struct{}{}, ErrRevisionConflict
+			}
+			if p.LoanPayment != nil || p.TransferID != "" || p.NativeTransferID != "" {
+				return struct{}{}, contractjson.Invalid(errors.New("cannot void a posting linked to a loan payment or transfer"))
 			}
 			p.Deleted = true
 			_, err := budget.SaveBankPostingRevision(ctx, tx, p, q.Revision)
