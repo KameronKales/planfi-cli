@@ -1111,6 +1111,8 @@ func TestOpportunityBriefCLIOperationParityAndErrors(t *testing.T) {
 		{`{"asOf":"2026-06-15","debtPayoff":{"extraMonthlyPayment":{"currency":"USD","amount":"100.00"},"savedLoans":[{"loanId":"missing-loan","apr":0.08,"minPayment":{"currency":"USD","amount":"200.00"}}]}}`, "not_found", "/debtPayoff/savedLoans/0/loanId"},
 		{`{"asOf":"2026-06-15","rmd":{"scenarioId":"missing-rmd"}}`, "not_found", "/rmd/scenarioId"},
 		{`{"asOf":"2026-06-15","rmd":{"accountIds":["missing-ira"],"ownerBirthDate":"1953-01-02"}}`, "not_found", "/rmd/accountIds/0"},
+		{`{"asOf":"2026-06-15","socialSecurity":{"scenario":"missing-ss"}}`, "not_found", "/socialSecurity/scenario"},
+		{`{"asOf":"2026-06-15","education529":{"accountId":"missing-529","years":[]}}`, "not_found", "/education529/accountId"},
 	}
 	for _, tc := range errorCases {
 		out, callErr := c.call(tc.body, "--json", "ops", "household-opportunity-brief")
@@ -1150,6 +1152,52 @@ func TestOpportunityBriefCLIOperationParityAndErrors(t *testing.T) {
 	}
 	if !foundRMDItem {
 		t.Fatalf("CLI brief missing rank-2 rmd_qcd item: %+v", rmdBrief.Opportunities)
+	}
+
+	// CLI parity for social_security and education_529 brief sections.
+	ssEduBriefJSON := operationResult(t, c, `{
+		"asOf":"2026-06-15",
+		"socialSecurity":{
+			"spouses":[
+				{"birthDate":"1964-06-15","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2054-06"},
+				{"birthDate":"1964-06-15","monthlyPia":{"currency":"USD","amount":"1500.00"},"deathMonth":"2054-06"}
+			],
+			"claimPairs":[{"aAgeMonths":744,"bAgeMonths":744},{"aAgeMonths":840,"bAgeMonths":804}],
+			"annualRealDiscountRate":0.02
+		},
+		"education529":{
+			"openingBalance":{"currency":"USD","amount":"10000.00"},
+			"openingBasis":{"currency":"USD","amount":"4000.00"},
+			"years":[],
+			"ordinaryFederalRateBps":2200,
+			"rollover":{
+				"accountOpenedOn":"2008-01-15",
+				"sameBeneficiarySinceOpening":true,
+				"beneficiaryAgeAtYearEnd":24,
+				"seasonedBalance":{"currency":"USD","amount":"10000.00"},
+				"beneficiaryCompensation":{"currency":"USD","amount":"20000.00"},
+				"traditionalContributionsThisYear":{"currency":"USD","amount":"0.00"},
+				"rothContributionsThisYear":{"currency":"USD","amount":"0.00"},
+				"priorRolloversThisYear":{"currency":"USD","amount":"0.00"},
+				"priorLifetimeRollovers":{"currency":"USD","amount":"0.00"}
+			}
+		}
+	}`, "ops", "household-opportunity-brief")
+	var ssEduBrief planning.OpportunityBriefResult
+	if err := json.Unmarshal(ssEduBriefJSON, &ssEduBrief); err != nil {
+		t.Fatal(err)
+	}
+	var foundSSItem, found529Item bool
+	for _, item := range ssEduBrief.Opportunities {
+		if item.Section == "social_security" && item.Kind == "social_security_claiming_uplift" {
+			foundSSItem = true
+		}
+		if item.Section == "education_529" && item.Kind == "education_529_roth_rollover" {
+			found529Item = true
+		}
+	}
+	if !foundSSItem || !found529Item {
+		t.Fatalf("expected social_security and education_529 items in CLI brief: %+v", ssEduBrief.Opportunities)
 	}
 	// Refresh stateBefore after adding brief-ira so the read-only immutability check below stays exact.
 	hMid, err := planning.Open(ctx, dbPath)

@@ -10,8 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/retirement"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
@@ -208,6 +210,18 @@ var claimingSpecialMessages = map[string]string{
 // (reading two spouses' taxpayerBirthDates, Social Security PIAs, and earner_death
 // life events) and ranks gross benefits over the resolved lifetimes without mutating state.
 func (h *Household) CompareSocialSecurityClaiming(ctx context.Context, req SocialSecurityClaimingRequest) (SocialSecurityClaimingResult, error) {
+	if err := ctx.Err(); err != nil {
+		return SocialSecurityClaimingResult{}, err
+	}
+	if req.Scenario == "" {
+		return CompareSocialSecurityClaiming(ctx, req)
+	}
+	return transaction(ctx, h.db.View, func(tx household.Reader) (SocialSecurityClaimingResult, error) {
+		return compareSocialSecurityClaimingWithTx(ctx, tx, req)
+	})
+}
+
+func compareSocialSecurityClaimingWithTx(ctx context.Context, tx household.Reader, req SocialSecurityClaimingRequest) (SocialSecurityClaimingResult, error) {
 	var empty SocialSecurityClaimingResult
 	if err := ctx.Err(); err != nil {
 		return empty, err
@@ -219,9 +233,16 @@ func (h *Household) CompareSocialSecurityClaiming(ctx context.Context, req Socia
 		if err := validScenarioID(req.Scenario); err != nil {
 			return empty, contractjson.At("scenario", err)
 		}
-		plan, err := h.ExtractScenario(ctx, req.Scenario)
+		stored, err := storage.Read(tx, req.Scenario)
 		if err != nil {
+			if errors.Is(err, household.ErrNotFound) {
+				return empty, &locatedError{pointer: "/scenario", cause: err}
+			}
 			return empty, err
+		}
+		plan, err := decodeStoredPlan(stored.Input)
+		if err != nil {
+			return empty, contractjson.At("scenario", err)
 		}
 		spouses, err := socialSecuritySpousesFromPlan(plan)
 		if err != nil {

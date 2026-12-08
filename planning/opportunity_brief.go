@@ -18,12 +18,14 @@ import (
 // OpportunityBriefRequest configures a single-snapshot read-only household
 // opportunity brief across Tier 1 DB-native checks and optional Tier 2 inputs.
 type OpportunityBriefRequest struct {
-	AsOf              string                       `json:"asOf"`
-	CashCalendar      *CashCalendarBriefOptions    `json:"cashCalendar,omitempty"`
-	RothConversion    *RothConversionBriefInput    `json:"rothConversion,omitempty"`
-	DebtPayoff        *DebtPayoffBriefInput        `json:"debtPayoff,omitempty"`
-	MortgageRefinance *MortgageRefinanceBriefInput `json:"mortgageRefinance,omitempty"`
-	RMD               *RMDBriefInput               `json:"rmd,omitempty"`
+	AsOf              string                         `json:"asOf"`
+	CashCalendar      *CashCalendarBriefOptions      `json:"cashCalendar,omitempty"`
+	RothConversion    *RothConversionBriefInput      `json:"rothConversion,omitempty"`
+	DebtPayoff        *DebtPayoffBriefInput          `json:"debtPayoff,omitempty"`
+	MortgageRefinance *MortgageRefinanceBriefInput   `json:"mortgageRefinance,omitempty"`
+	RMD               *RMDBriefInput                 `json:"rmd,omitempty"`
+	SocialSecurity    *SocialSecurityClaimingRequest `json:"socialSecurity,omitempty"`
+	Education529      *Education529ComparisonRequest `json:"education529,omitempty"`
 }
 
 func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
@@ -368,27 +370,21 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		sections = append(sections, secRMD)
 		work = append(work, rmdItems...)
 
-		// 8-9. Tier 3 forward-compatible not_connected sections
-		sections = append(sections,
-			OpportunitySectionSummary{
-				Section:  "social_security",
-				Status:   "not_connected",
-				DetailOp: "compare-social-security-claiming",
-				Diagnostics: []OpportunityDiagnostic{{
-					Code:    "storage_linkage_pending",
-					Message: "Social Security claiming opportunity brief linkage is pending; run compare-social-security-claiming directly.",
-				}},
-			},
-			OpportunitySectionSummary{
-				Section:  "education_529",
-				Status:   "not_connected",
-				DetailOp: "compare-529-funding",
-				Diagnostics: []OpportunityDiagnostic{{
-					Code:    "storage_linkage_pending",
-					Message: "529 education funding opportunity brief linkage is pending; run compare-529-funding directly.",
-				}},
-			},
-		)
+		// 8. social_security
+		secSS, ssItems, err := briefSocialSecurity(ctx, tx, req.SocialSecurity)
+		if err != nil {
+			return empty, err
+		}
+		sections = append(sections, secSS)
+		work = append(work, ssItems...)
+
+		// 9. education_529
+		sec529, eduItems, err := briefEducation529(ctx, tx, req.AsOf, req.Education529)
+		if err != nil {
+			return empty, err
+		}
+		sections = append(sections, sec529)
+		work = append(work, eduItems...)
 
 		sortOpportunityWork(work)
 		opportunities := make([]OpportunityItem, len(work))
@@ -1121,6 +1117,201 @@ func briefRMDQCD(ctx context.Context, tx household.Reader, asOfUTC time.Time, in
 	}
 	sec.OpportunityCount = len(items)
 	return sec, items, nil
+}
+
+func briefSocialSecurity(ctx context.Context, tx household.Reader, in *SocialSecurityClaimingRequest) (OpportunitySectionSummary, []opportunityWork, error) {
+	sec := OpportunitySectionSummary{
+		Section:     "social_security",
+		DetailOp:    "compare-social-security-claiming",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+	if in == nil {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: "Supply socialSecurity inputs to evaluate Social Security claiming uplift.",
+		}}
+		return sec, nil, nil
+	}
+
+	res, err := compareSocialSecurityClaimingWithTx(ctx, tx, *in)
+	if err != nil {
+		return sec, nil, wrapSubRequestError("socialSecurity", err)
+	}
+
+	if res.Status == "unsupported" || res.Status == "insufficient_input" {
+		sec.Status = res.Status
+		type diagKey struct{ code, msg string }
+		seen := make(map[diagKey]bool)
+		for _, p := range res.Pairs {
+			for _, r := range p.Reasons {
+				k := diagKey{code: r.Code, msg: r.Message}
+				if seen[k] {
+					continue
+				}
+				seen[k] = true
+				sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+					Code:    r.Code,
+					Message: r.Message,
+				})
+			}
+		}
+		if len(sec.Diagnostics) == 0 {
+			sec.Diagnostics = []OpportunityDiagnostic{{
+				Code:    res.Status,
+				Message: fmt.Sprintf("Social Security claiming evaluation returned status %q.", res.Status),
+			}}
+		}
+		return sec, nil, nil
+	}
+
+	if res.BestPair == nil {
+		sec.Status = "not_applicable"
+		return sec, nil, nil
+	}
+
+	var (
+		bestRow     *SocialSecurityClaimingRow
+		earliestRow *SocialSecurityClaimingRow
+	)
+	for i := range res.Pairs {
+		row := &res.Pairs[i]
+		if row.Status != "complete" || row.PresentValue == nil {
+			continue
+		}
+		if row.AAgeMonths == res.BestPair.AAgeMonths && row.BAgeMonths == res.BestPair.BAgeMonths {
+			bestRow = row
+		}
+		if earliestRow == nil ||
+			(row.AAgeMonths+row.BAgeMonths) < (earliestRow.AAgeMonths+earliestRow.BAgeMonths) ||
+			((row.AAgeMonths+row.BAgeMonths) == (earliestRow.AAgeMonths+earliestRow.BAgeMonths) && row.AAgeMonths < earliestRow.AAgeMonths) {
+			earliestRow = row
+		}
+	}
+	if bestRow == nil || earliestRow == nil {
+		sec.Status = "not_applicable"
+		return sec, nil, nil
+	}
+
+	uplift := USDFromCents(bestRow.PresentValue.Cents() - earliestRow.PresentValue.Cents())
+	metric := &OpportunityMetric{
+		Kind:  "claiming_pv_uplift",
+		Value: KnownBalance(uplift),
+	}
+	sec.Status = "ready"
+	sec.HeadlineMetric = metric
+
+	if uplift.Cents() <= 0 {
+		return sec, nil, nil
+	}
+
+	sec.OpportunityCount = 1
+	item := OpportunityItem{
+		ID:           "social_security:optimal_claiming",
+		Section:      "social_security",
+		Kind:         "social_security_claiming_uplift",
+		PriorityTier: "tax_optimization",
+		PriorityRank: 4,
+		Title:        fmt.Sprintf("Optimal Social Security claiming (%dm/%dm)", bestRow.AAgeMonths, bestRow.BAgeMonths),
+		Summary:      fmt.Sprintf("Claiming at %d/%d months adds %s present value over the earliest evaluated pair (%d/%d months).", bestRow.AAgeMonths, bestRow.BAgeMonths, formatBriefUSD(uplift), earliestRow.AAgeMonths, earliestRow.BAgeMonths),
+		Metric:       *metric,
+		Caveats:      []string{},
+		DetailOp:     "compare-social-security-claiming",
+	}
+	return sec, []opportunityWork{{item: item}}, nil
+}
+
+func briefEducation529(ctx context.Context, tx household.Reader, asOf string, in *Education529ComparisonRequest) (OpportunitySectionSummary, []opportunityWork, error) {
+	sec := OpportunitySectionSummary{
+		Section:     "education_529",
+		DetailOp:    "compare-529-funding",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+	if in == nil {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: "Supply education529 inputs to evaluate 529 education funding and SECURE 2.0 Roth rollover eligibility.",
+		}}
+		return sec, nil, nil
+	}
+
+	req := *in
+	if req.AccountID == "" && req.AsOf == "" {
+		req.AsOf = asOf
+	}
+	res, err := compare529FundingWithTx(ctx, tx, req)
+	if err != nil {
+		return sec, nil, wrapSubRequestError("education529", err)
+	}
+
+	if res.Status == "unsupported" || res.Status == "insufficient_input" {
+		sec.Status = res.Status
+		for _, iss := range res.Issues {
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    iss.Code,
+				Message: iss.Message,
+			})
+		}
+		if len(sec.Diagnostics) == 0 {
+			sec.Diagnostics = []OpportunityDiagnostic{{
+				Code:    res.Status,
+				Message: fmt.Sprintf("529 education funding evaluation returned status %q.", res.Status),
+			}}
+		}
+		return sec, nil, nil
+	}
+
+	if res.LeftoverBalance.Cents() <= 0 || res.Rollover.Status == "not_applicable" {
+		sec.Status = "not_applicable"
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  "rollover_transferable",
+			Value: KnownBalance(USDFromCents(0)),
+		}
+		return sec, nil, nil
+	}
+
+	transferable, hasTransfer := res.Rollover.Transferable.Value()
+	if !hasTransfer || transferable.Cents() <= 0 {
+		sec.Status = "ready"
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  "rollover_transferable",
+			Value: res.Rollover.Transferable,
+		}
+		return sec, nil, nil
+	}
+
+	metric := OpportunityMetric{
+		Kind:  "rollover_transferable",
+		Value: KnownBalance(transferable),
+	}
+	summary := fmt.Sprintf("Up to %s of leftover 529 balance is eligible for a SECURE 2.0 direct Roth IRA rollover on %s.", formatBriefUSD(transferable), res.DecisionDate)
+	if netCash, okNet := res.Liquidation.NetCash.Value(); okNet && res.Liquidation.Status == "complete" {
+		advantage := USDFromCents(res.LeftoverBalance.Cents() - netCash.Cents())
+		metric = OpportunityMetric{
+			Kind:  "rollover_net_advantage",
+			Value: KnownBalance(advantage),
+		}
+		summary = fmt.Sprintf("Rolling over %s to a Roth IRA on %s avoids %s in federal liquidation tax and 10%% penalty compared to non-qualified cash-out.", formatBriefUSD(transferable), res.DecisionDate, formatBriefUSD(advantage))
+	}
+
+	sec.Status = "ready"
+	sec.HeadlineMetric = &metric
+	sec.OpportunityCount = 1
+	item := OpportunityItem{
+		ID:           "education_529:roth_rollover",
+		Section:      "education_529",
+		Kind:         "education_529_roth_rollover",
+		PriorityTier: "tax_optimization",
+		PriorityRank: 4,
+		Title:        "SECURE 2.0 529-to-Roth IRA rollover",
+		Summary:      summary,
+		Date:         res.DecisionDate,
+		Metric:       metric,
+		Caveats:      []string{},
+		DetailOp:     "compare-529-funding",
+	}
+	return sec, []opportunityWork{{item: item}}, nil
 }
 
 func sortOpportunityWork(items []opportunityWork) {
