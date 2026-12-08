@@ -70,4 +70,37 @@ func TestReimbursementPostingsCannotBeSpentTwice(t *testing.T) {
 	if err != nil || !cancelled.Void || cancelled.Revision != 2 {
 		t.Fatal(cancelled, err)
 	}
+
+	// Re-splitting a claimed purchase changes its revision and transitions the claim to needs-review.
+	sp, err := h.CategorySpending(ctx, CategorySpendingRequest{Month: "2026-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var t1Rev string
+	for _, p := range sp.Postings {
+		if p.FITID == "T1" {
+			t1Rev = p.Revision
+		}
+	}
+	if t1Rev == "" {
+		t.Fatal("missing T1 posting")
+	}
+	if _, err := h.AttributeBankPosting(ctx, AttributeBankPostingRequest{
+		Destination: "checking",
+		FITID:       "T1",
+		Revision:    t1Rev,
+		Allocations: []PostingAllocation{
+			{Category: "travel", Amount: amount(20000)},
+			{Category: "meals", Amount: amount(10000)},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	afterResplit, err := h.ReimbursementClaims(ctx, ReimbursementClaimsRequest{Date: "2026-02-28", Payer: "Employer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterResplit.Claims) == 0 || afterResplit.Claims[0].Status != "needs-review" {
+		t.Fatalf("expected claim to transition to needs-review after re-splitting expense, got %+v", afterResplit.Claims)
+	}
 }

@@ -92,4 +92,54 @@ func TestManualPostingAndBillOverrideFlows(t *testing.T) {
 	if jan.Expenses.Cents() != 18500 || feb.Expenses.Cents() != 14000 {
 		t.Fatalf("expected Jan $185.00 and Feb $140.00, got Jan=%s Feb=%s", jan.Expenses, feb.Expenses)
 	}
+
+	// 4. Split manual posting create, re-split via AttributeBankPosting, and void restoring cash & envelopes.
+	if _, err := h.MoveCategoryFunds(ctx, planning.CategoryMove{ID: "fund-home", Date: "2026-01-01", To: "household", Amount: planning.USDFromCents(10000)}); err != nil {
+		t.Fatal(err)
+	}
+	manSplit, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "man-split-1",
+		Destination: "checking",
+		Date:        "2026-01-20",
+		Payee:       "Supercenter",
+		Amount:      planning.USDFromCents(-7500),
+		Allocations: []planning.PostingAllocation{
+			{Category: "groceries", Amount: planning.USDFromCents(5000)},
+			{Category: "household", Amount: planning.USDFromCents(2500)},
+		},
+	})
+	if err != nil || len(manSplit.Allocations) != 2 {
+		t.Fatalf("save split manual posting failed: %+v %v", manSplit, err)
+	}
+	reSplit, err := h.AttributeBankPosting(ctx, planning.AttributeBankPostingRequest{
+		Destination: "checking",
+		FITID:       manSplit.FITID,
+		Revision:    manSplit.Revision,
+		Allocations: []planning.PostingAllocation{
+			{Category: "groceries", Amount: planning.USDFromCents(4000)},
+			{Category: "household", Amount: planning.USDFromCents(3500)},
+		},
+	})
+	if err != nil || reSplit.Allocations[0].Amount.Cents() != 4000 {
+		t.Fatalf("re-split manual posting failed: %+v %v", reSplit, err)
+	}
+	if _, err := h.VoidManualPosting(ctx, planning.VoidManualPostingRequest{
+		ID:          "man-split-1",
+		Destination: "checking",
+		Revision:    reSplit.Revision,
+	}); err != nil {
+		t.Fatalf("void split manual posting failed: %v", err)
+	}
+	envFinal, err := h.CategoryEnvelopes(ctx, planning.EnvelopeRequest{Date: "2026-01-31"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cat := range envFinal.Categories {
+		if cat.Category == "groceries" && cat.Balance.Cents() != 20000 {
+			t.Fatalf("expected groceries restored to $200.00 after void, got %s", cat.Balance)
+		}
+		if cat.Category == "household" && cat.Balance.Cents() != 10000 {
+			t.Fatalf("expected household restored to $100.00 after void, got %s", cat.Balance)
+		}
+	}
 }
