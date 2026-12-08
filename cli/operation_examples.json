@@ -1127,6 +1127,9 @@
     "id": "auto",
     "revision": "rev-1"
   },
+  "list-lender-loans": {
+    "includeArchived": false
+  },
   "set-bill-override": {
     "id": "electric",
     "month": "2026-01",

@@ -351,6 +351,13 @@ func writeInvestmentSnapshot(tx household.Writer, detail InvestmentAccountDetail
 	rec := inventoryRecord{Revision: detail.Revision, Document: string(raw)}
 	current := rec
 	if old.Revision > 0 {
+		prior, err := old.detail(a.ID)
+		if err != nil {
+			return detail, err
+		}
+		if prior.Account.Archived {
+			return InvestmentAccountDetail{}, contractjson.Invalid(fmt.Errorf("investment account %q is archived and cannot be modified", a.ID))
+		}
 		// Earlier stores retain only their latest observation. Seed its history once.
 		has, err := storage.Exists(tx, valuationKey(a.ID, old.Revision))
 		if err != nil {
@@ -360,10 +367,6 @@ func writeInvestmentSnapshot(tx household.Writer, detail InvestmentAccountDetail
 			if err := writeValuation(tx, a.ID, old); err != nil {
 				return detail, err
 			}
-		}
-		prior, err := old.detail(a.ID)
-		if err != nil {
-			return detail, err
 		}
 		if a.AsOf != "" && a.AsOf < prior.Account.AsOf {
 			// The revision advances, but a backdated statement must not

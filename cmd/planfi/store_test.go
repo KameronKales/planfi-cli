@@ -188,6 +188,7 @@ func TestHouseholdBackends(t *testing.T) {
 			checkTypedHouseholdEdits(t, c, h, rev)
 			checkRMDScheduleBackendParity(t, c, h)
 			checkManualPostingAndBillOverrideParity(t, c, h)
+			checkArchiveImmutabilityAndListLoansParity(t, c, h)
 
 		})
 	}
@@ -837,5 +838,83 @@ func checkManualPostingAndBillOverrideParity(t *testing.T, c cliTest, h *plannin
 	}
 	if marRestored.Expenses.Cents() != 4567 {
 		t.Fatalf("expected Mar restored to $45.67 after clear:true, got %s", marRestored.Expenses)
+	}
+}
+
+func checkArchiveImmutabilityAndListLoansParity(t *testing.T, c cliTest, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+
+	// 1. Save two loans, archive one, verify list-lender-loans and loan-register via Go API & CLI JSON.
+	loanB, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+		ID: "backend-zeta", Date: "2024-02-01", Principal: planning.USDFromCents(200000),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+		ID: "backend-alpha", Date: "2024-02-01", Principal: planning.USDFromCents(100000),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	archivedLoan, err := h.ArchiveLenderLoan(ctx, "backend-zeta", loanB.Revision)
+	if err != nil || !archivedLoan.Archived {
+		t.Fatalf("backend ArchiveLenderLoan failed: %+v %v", archivedLoan, err)
+	}
+
+	activeJSON := operationResult(t, c, `{}`, "ops", "list-lender-loans")
+	var activeLoans []planning.LenderLoan
+	if err := json.Unmarshal(activeJSON, &activeLoans); err != nil {
+		t.Fatal(err)
+	}
+	if len(activeLoans) != 1 || activeLoans[0].ID != "backend-alpha" || activeLoans[0].Archived {
+		t.Fatalf("expected only backend-alpha in active list-lender-loans, got %+v", activeLoans)
+	}
+
+	allJSON := operationResult(t, c, `{"includeArchived":true}`, "ops", "list-lender-loans")
+	var allLoans []planning.LenderLoan
+	if err := json.Unmarshal(allJSON, &allLoans); err != nil {
+		t.Fatal(err)
+	}
+	if len(allLoans) != 2 || allLoans[0].ID != "backend-alpha" || allLoans[1].ID != "backend-zeta" || !allLoans[1].Archived {
+		t.Fatalf("expected sorted [backend-alpha, backend-zeta(archived)], got %+v", allLoans)
+	}
+
+	regJSON := operationResult(t, c, `{"loanId":"backend-zeta","date":"2024-02-29"}`, "ops", "loan-register")
+	var reg planning.LoanRegisterReport
+	if err := json.Unmarshal(regJSON, &reg); err != nil {
+		t.Fatal(err)
+	}
+	if !reg.Loan.Archived || reg.RemainingDebt.Cents() != 200000 {
+		t.Fatalf("expected loan-register to preserve archived:true and $2,000.00 balance, got %+v", reg)
+	}
+
+	// 2. Verify archived loan and archived investment account reject mutations with invalid_input.
+	if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+		ID: "backend-zeta", Date: "2024-02-01", Principal: planning.USDFromCents(200000), Revision: archivedLoan.Revision,
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput mutating archived loan, got %v", err)
+	}
+	acct, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "backend-archived-acct", Name: "Archived Acct", Kind: "brokerage", Institution: "Example",
+			Owners: []string{"Juniper"}, AsOf: "2024-02-01", Balance: planning.KnownBalance(planning.USDFromCents(100000)),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archivedAcct, err := h.ArchiveInvestmentAccount(ctx, "backend-archived-acct", acct.Revision)
+	if err != nil || !archivedAcct.Account.Archived {
+		t.Fatalf("backend ArchiveInvestmentAccount failed: %+v %v", archivedAcct, err)
+	}
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Revision: archivedAcct.Revision,
+		Account: planning.InvestmentAccount{
+			ID: "backend-archived-acct", Name: "Archived Acct", Kind: "brokerage", Institution: "Example",
+			Owners: []string{"Juniper"}, AsOf: "2024-02-15", Balance: planning.KnownBalance(planning.USDFromCents(120000)),
+		},
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput mutating archived investment account, got %v", err)
 	}
 }

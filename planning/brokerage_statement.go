@@ -1724,6 +1724,9 @@ func (h *Household) ImportBrokerageStatement(ctx context.Context, q BrokerageSta
 		if err != nil {
 			return BrokerageStatementResult{}, err
 		}
+		if current.Account.Archived {
+			return BrokerageStatementResult{}, contractjson.At("account", fmt.Errorf("investment account %q is archived and cannot import statements", q.Account))
+		}
 		for _, op := range planned {
 			if err := ctx.Err(); err != nil {
 				return BrokerageStatementResult{}, err

@@ -173,6 +173,12 @@ func (h *Household) TransferBrokerageLot(ctx context.Context, q BrokerageLotTran
 			}
 			return empty, contractjson.At("toAccount", err)
 		}
+		if from.Account.Archived {
+			return empty, contractjson.At("fromAccount", fmt.Errorf("investment account %q is archived and cannot transfer lots", q.FromAccount))
+		}
+		if to.Account.Archived {
+			return empty, contractjson.At("toAccount", fmt.Errorf("investment account %q is archived and cannot receive lots", q.ToAccount))
+		}
 		if !transferOwnersMatch(from.Account.Owners, to.Account.Owners) {
 			return empty, contractjson.At("toAccount", errors.New("both taxable brokerages must have the same beneficial owners"))
 		}

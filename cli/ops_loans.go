@@ -28,6 +28,13 @@ func dispatchLoanOp(ctx context.Context, path, op string, raw []byte) (any, erro
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ArchiveLenderLoan(ctx, q.ID, q.Revision) })
 		return res, err, true
+	case "list-lender-loans":
+		var q planning.ListLenderLoansRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ListLenderLoans(ctx, q) })
+		return res, err, true
 	case "save-lender-loan":
 		var q planning.LenderLoan
 		if err := contractjson.Object(raw, &q); err != nil {
