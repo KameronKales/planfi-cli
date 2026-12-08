@@ -11,6 +11,7 @@ func claimingContractSchema(root schema, request bool) {
 		fields["aAgeMonths"], fields["bAgeMonths"] = age, age
 	}
 	if request {
+		fields["scenario"] = schema{"type": "string", "minLength": 1}
 		spouses := fields["spouses"].(schema)
 		spouses["minItems"], spouses["maxItems"] = 2, 2
 		person := spouses["items"].(schema)["properties"].(schema)
@@ -26,6 +27,10 @@ func claimingContractSchema(root schema, request bool) {
 			"restricted_application", "divorced_or_remarried", "disability", "child_in_care_or_family_maximum",
 			"earnings_test", "historical_wep_gpo", "survivor_switching",
 		}}
+		root["oneOf"] = []schema{
+			{"required": []string{"spouses"}, "properties": schema{"scenario": false}},
+			{"required": []string{"scenario"}, "properties": schema{"spouses": false}},
+		}
 		return
 	}
 	fields["valuationMonth"] = month

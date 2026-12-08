@@ -7,15 +7,19 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/retirement"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 // SocialSecurityClaimingRequest compares two insured spouses in caller order.
 // Omit ClaimPairs to compare all 81 whole-year combinations from 62 to 70.
 type SocialSecurityClaimingRequest struct {
-	Spouses                []SocialSecurityClaimingSpouse `json:"spouses"`
+	Scenario               string                         `json:"scenario,omitempty"`
+	Spouses                []SocialSecurityClaimingSpouse `json:"spouses,omitempty"`
 	ClaimPairs             []SocialSecurityClaimPair      `json:"claimPairs,omitempty"`
 	AnnualRealDiscountRate float64                        `json:"annualRealDiscountRate,omitempty"` // allow-float64: effective annual real discount rate as a fraction in [0,1]
 	SpecialCircumstances   []string                       `json:"specialCircumstances,omitempty"`
@@ -31,12 +35,37 @@ type SocialSecurityClaimPair struct {
 }
 
 func (q *SocialSecurityClaimingRequest) UnmarshalJSON(raw []byte) error {
-	type wire SocialSecurityClaimingRequest
-	var w wire
-	if err := contractjson.Object(raw, &w); err != nil {
+	var wire struct {
+		Scenario               *string                        `json:"scenario,omitempty"`
+		Spouses                []SocialSecurityClaimingSpouse `json:"spouses,omitempty"`
+		ClaimPairs             []SocialSecurityClaimPair      `json:"claimPairs,omitempty"`
+		AnnualRealDiscountRate float64                        `json:"annualRealDiscountRate,omitempty"` // allow-float64: effective annual real discount rate as a fraction in [0,1]
+		SpecialCircumstances   []string                       `json:"specialCircumstances,omitempty"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
 	}
-	*q = SocialSecurityClaimingRequest(w)
+	hasScenario := wire.Scenario != nil
+	if hasScenario && strings.TrimSpace(*wire.Scenario) == "" {
+		return contractjson.At("scenario", errors.New("scenario must be nonblank"))
+	}
+	if hasScenario && wire.Spouses != nil {
+		return contractjson.At("scenario", errors.New("supply either scenario or spouses, not both"))
+	}
+	if !hasScenario && len(wire.Spouses) == 0 {
+		return contractjson.At("spouses", errors.New("supply either spouses or scenario"))
+	}
+	scenario := ""
+	if wire.Scenario != nil {
+		scenario = *wire.Scenario
+	}
+	*q = SocialSecurityClaimingRequest{
+		Scenario:               scenario,
+		Spouses:                wire.Spouses,
+		ClaimPairs:             wire.ClaimPairs,
+		AnnualRealDiscountRate: wire.AnnualRealDiscountRate,
+		SpecialCircumstances:   wire.SpecialCircumstances,
+	}
 	return nil
 }
 func (s *SocialSecurityClaimingSpouse) UnmarshalJSON(raw []byte) error {
@@ -124,7 +153,7 @@ func claimWorkerDetails(s SocialSecurityClaimingSpouse, i int) (claimWorker, err
 	}
 	// Both supported birth cohorts begin after 1953. The survivor FRA
 	// transition starts two birth years later than the retirement transition.
-	w.retirementFRA = w.ageOrigin + 66*12 + 2*min(6, max(0, attained.Year()-1954))
+	w.retirementFRA = claimMonthIndex(retirement.FullRetirementMonth(birth))
 	w.survivorFRA = w.ageOrigin + 66*12 + 2*min(6, max(0, attained.Year()-1956))
 	return w, nil
 }
@@ -175,12 +204,148 @@ var claimingSpecialMessages = map[string]string{
 	"survivor_switching":              "Switching between survivor and own benefits requires a separate election.",
 }
 
+// CompareSocialSecurityClaiming resolves an optional saved household scenario
+// (reading two spouses' taxpayerBirthDates, Social Security PIAs, and earner_death
+// life events) and ranks gross benefits over the resolved lifetimes without mutating state.
+func (h *Household) CompareSocialSecurityClaiming(ctx context.Context, req SocialSecurityClaimingRequest) (SocialSecurityClaimingResult, error) {
+	var empty SocialSecurityClaimingResult
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+	if req.Scenario != "" {
+		if req.Spouses != nil {
+			return empty, contractjson.At("scenario", errors.New("supply either scenario or spouses, not both"))
+		}
+		if err := validScenarioID(req.Scenario); err != nil {
+			return empty, contractjson.At("scenario", err)
+		}
+		plan, err := h.ExtractScenario(ctx, req.Scenario)
+		if err != nil {
+			return empty, err
+		}
+		spouses, err := socialSecuritySpousesFromPlan(plan)
+		if err != nil {
+			return empty, contractjson.At("scenario", err)
+		}
+		req.Scenario = ""
+		req.Spouses = spouses
+	}
+	return CompareSocialSecurityClaiming(ctx, req)
+}
+
+func socialSecuritySpousesFromPlan(plan Plan) ([]SocialSecurityClaimingSpouse, error) {
+	if plan.HouseholdRMD == nil || plan.HouseholdRMD.SeniorDeductions == nil || len(plan.HouseholdRMD.SeniorDeductions.TaxpayerBirthDates) != 2 {
+		return nil, errors.New("saved scenario must define exactly two taxpayerBirthDates under householdRmd.seniorDeductions")
+	}
+	startYear := int(plan.HouseholdRMD.FirstCalendarYear)
+	if startYear < 1 {
+		return nil, errors.New("saved scenario must define a positive householdRmd.firstCalendarYear")
+	}
+	if len(plan.SocialSecurity) != 2 {
+		return nil, errors.New("saved scenario must define exactly two socialSecurity entries, one per spouse")
+	}
+	if len(plan.Earners) > 2 {
+		return nil, errors.New("saved scenario must describe at most two earners")
+	}
+	deaths, err := claimingDeathMonths(plan.LifeEvents, startYear*12)
+	if err != nil {
+		return nil, err
+	}
+
+	earnerNames := make([]string, len(plan.Earners))
+	for i, earner := range plan.Earners {
+		if earner.Name != nil {
+			earnerNames[i] = *earner.Name
+		}
+	}
+	spouses := make([]SocialSecurityClaimingSpouse, 2)
+	for i, ss := range plan.SocialSecurity {
+		idx := i
+		if ss.EarnerIndex != nil {
+			if *ss.EarnerIndex != 0 && *ss.EarnerIndex != 1 {
+				return nil, fmt.Errorf("socialSecurity[%d].earnerIndex must be 0 or 1", i)
+			}
+			idx = int(*ss.EarnerIndex)
+		} else if len(earnerNames) > 0 {
+			name := ""
+			if ss.Name != nil {
+				name = *ss.Name
+			}
+			owner, err := validation.ImplicitBenefitOwner(earnerNames, name, ss.IsSpouse)
+			if err != nil || owner != i {
+				return nil, fmt.Errorf("socialSecurity[%d] needs an explicit earnerIndex because its saved owner does not match its position", i)
+			}
+		} else if ss.IsSpouse != nil && ((*ss.IsSpouse && i == 0) || (!*ss.IsSpouse && i == 1)) {
+			return nil, fmt.Errorf("socialSecurity[%d] needs an explicit earnerIndex because its saved owner does not match its position", i)
+		}
+		if spouses[idx].MonthlyPIA != nil {
+			return nil, fmt.Errorf("multiple socialSecurity entries for earner %d", idx)
+		}
+		spouse := SocialSecurityClaimingSpouse{
+			BirthDate:  plan.HouseholdRMD.SeniorDeductions.TaxpayerBirthDates[idx],
+			MonthlyPIA: &ss.MonthlyAmount,
+			DeathMonth: deaths[idx],
+		}
+		w, err := claimWorkerDetails(spouse, idx)
+		if err != nil {
+			return nil, fmt.Errorf("saved earner %d: %v", idx, err)
+		}
+		// Only a fixed own-record amount at full retirement age supplies
+		// the PIA directly. An adjusted award cannot be inverted exactly.
+		fraMonths := w.retirementFRA - w.ageOrigin
+		if math.Abs(ss.StartAge*12-float64(fraMonths)) > 1e-7 ||
+			(ss.ClaimAge != nil && math.Abs(*ss.ClaimAge*12-float64(fraMonths)) > 1e-7) {
+			return nil, fmt.Errorf("socialSecurity[%d] must supply a monthlyAmount at full retirement age (%d years %d months) for earner %d", i, fraMonths/12, fraMonths%12, idx)
+		}
+		if ss.FRA != nil && math.Abs(*ss.FRA*12-float64(fraMonths)) > 1e-7 {
+			return nil, fmt.Errorf("socialSecurity[%d].fra does not match full retirement age (%d years %d months) for earner %d", i, fraMonths/12, fraMonths%12, idx)
+		}
+		if len(ss.EarningsHistory) > 0 || (ss.AIME != nil && ss.AIME.cents > 0) {
+			return nil, fmt.Errorf("socialSecurity[%d] must supply a fixed monthlyAmount for earner %d", i, idx)
+		}
+		spouses[idx] = spouse
+	}
+	return spouses, nil
+}
+
+// An earner_death offset identifies a calendar month relative to the plan's January origin.
+func claimingDeathMonths(events []LifeEvent, originMonth int) ([2]string, error) {
+	var deaths [2]string
+	for i, ev := range events {
+		if ev.Type != LifeEventsTypeKindEarnerDeath {
+			continue
+		}
+		if ev.EarnerIndex != 0 && ev.EarnerIndex != 1 {
+			return deaths, fmt.Errorf("lifeEvents[%d].earnerIndex must be 0 or 1 for earner_death", i)
+		}
+		idx := int(ev.EarnerIndex)
+		if deaths[idx] != "" {
+			return deaths, fmt.Errorf("multiple earner_death events for earner %d", idx)
+		}
+		if ev.Year < 0 {
+			return deaths, fmt.Errorf("lifeEvents[%d].year must be nonnegative", i)
+		}
+		months := ev.Year * 12
+		if math.Abs(months-math.Round(months)) > 1e-7 {
+			return deaths, fmt.Errorf("lifeEvents[%d].year must identify a whole month for earner_death", i)
+		}
+		deaths[idx] = claimMonthName(originMonth + int(math.Round(months)))
+	}
+	if deaths[0] == "" || deaths[1] == "" {
+		return deaths, errors.New("saved scenario must define one earner_death life event for each spouse")
+	}
+	return deaths, nil
+}
+
 // CompareSocialSecurityClaiming ranks gross benefits over the supplied lifetimes.
 // An unsupported pair retains its dates and reasons and prevents selection of a winner.
 func CompareSocialSecurityClaiming(ctx context.Context, req SocialSecurityClaimingRequest) (SocialSecurityClaimingResult, error) {
 	var empty SocialSecurityClaimingResult
 	if err := ctx.Err(); err != nil {
 		return empty, err
+	}
+	if req.Scenario != "" {
+		return empty, contractjson.At("scenario", errors.New("saved scenario requires a Household; use Household.CompareSocialSecurityClaiming"))
 	}
 	if len(req.Spouses) != 2 {
 		return empty, contractjson.At("spouses", errors.New("supply exactly two spouses in A/B order"))

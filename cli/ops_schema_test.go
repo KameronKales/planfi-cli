@@ -330,6 +330,20 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatal("schema accepted compare-roth-conversions request with neither scenario nor plan")
 	}
 	run("compare-social-security-claiming", examples["compare-social-security-claiming"])
+	if err := contracts["compare-social-security-claiming"].request.Validate(object{"scenario": "baseline"}); err != nil {
+		t.Fatalf("schema rejected valid scenario-only compare-social-security-claiming request: %v", err)
+	}
+	var ssBothReq object
+	if err := json.Unmarshal(examples["compare-social-security-claiming"].(json.RawMessage), &ssBothReq); err != nil {
+		t.Fatal(err)
+	}
+	ssBothReq["scenario"] = "baseline"
+	if err := contracts["compare-social-security-claiming"].request.Validate(ssBothReq); err == nil {
+		t.Fatal("schema accepted compare-social-security-claiming request with both scenario and spouses")
+	}
+	if err := contracts["compare-social-security-claiming"].request.Validate(object{}); err == nil {
+		t.Fatal("schema accepted compare-social-security-claiming request with neither scenario nor spouses")
+	}
 	claimingUnsupported := run("compare-social-security-claiming", object{
 		"spouses": []any{
 			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "3000.00"}, "deathMonth": "2044-01"},

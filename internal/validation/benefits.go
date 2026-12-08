@@ -1,6 +1,9 @@
 package validation
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // Resolve ownership on the normalized copy. Portable input keeps the caller's
 // supplied fields; repeats and saved forecasts resolve against the same plan.
@@ -35,6 +38,7 @@ func resolveBenefitOwners(plan map[string]any, path string) error {
 			}
 		}
 	}
+	var names []string
 	benefits, _ := plan["socialSecurity"].([]any)
 	for i, item := range benefits {
 		b := item.(map[string]any)
@@ -51,31 +55,50 @@ func resolveBenefitOwners(plan map[string]any, path string) error {
 		if len(earners) == 0 {
 			continue
 		}
-		owner := -1
-		if len(earners) == 1 {
-			owner = 0
-		} else if name, ok := b["name"].(string); ok && name != "" {
-			for j, item := range earners {
-				if item.(map[string]any)["name"] == name {
-					if owner >= 0 {
-						return invalid(field+".earnerIndex", "duplicate earner names; supply earnerIndex")
-					}
-					owner = j
-				}
+		if names == nil {
+			names = make([]string, len(earners))
+			for j, earner := range earners {
+				names[j], _ = earner.(map[string]any)["name"].(string)
 			}
 		}
-		if owner < 0 && len(earners) == 2 {
-			if spouse, ok := b["isSpouse"].(bool); ok {
-				owner = 0
-				if spouse {
-					owner = 1
-				}
-			}
+		name, _ := b["name"].(string)
+		var isSpouse *bool
+		if spouse, ok := b["isSpouse"].(bool); ok {
+			isSpouse = &spouse
 		}
-		if owner < 0 {
-			return invalid(field+".earnerIndex", "identify the benefit owner by earnerIndex or a unique matching earner name")
+		owner, err := ImplicitBenefitOwner(names, name, isSpouse)
+		if err != nil {
+			return invalid(field+".earnerIndex", "%s", err)
 		}
 		b["earnerIndex"] = float64(owner)
 	}
 	return nil
+}
+
+// ImplicitBenefitOwner identifies the forecast recipient when a benefit omits earnerIndex.
+func ImplicitBenefitOwner(earnerNames []string, benefitName string, isSpouse *bool) (int, error) {
+	if len(earnerNames) == 1 {
+		return 0, nil
+	}
+	owner := -1
+	if benefitName != "" {
+		for i, name := range earnerNames {
+			if name == benefitName {
+				if owner >= 0 {
+					return -1, errors.New("duplicate earner names; supply earnerIndex")
+				}
+				owner = i
+			}
+		}
+	}
+	if owner >= 0 {
+		return owner, nil
+	}
+	if len(earnerNames) == 2 && isSpouse != nil {
+		if *isSpouse {
+			return 1, nil
+		}
+		return 0, nil
+	}
+	return -1, errors.New("identify the benefit owner by earnerIndex or a unique matching earner name")
 }
