@@ -56,22 +56,19 @@ func operationTypeScript(name string, out io.Writer) error {
 		body schema
 	}{{"Request", contract.Request}, {"Result", contract.Result}} {
 		// Decode the actual wire schema, including the plan schema's custom types.
-		raw, err := json.Marshal(part.body)
+		root, err := decodeTSSchema(part.body)
 		if err != nil {
 			return err
 		}
-		var root tsSchema
-		if err := json.Unmarshal(raw, &root); err != nil {
-			return err
-		}
+		resolveRef := func(key string) string { return part.name + key }
 		for _, key := range slices.Sorted(maps.Keys(root.Defs)) {
-			t, err := root.Defs[key].typeString(part.name)
+			t, err := root.Defs[key].typeString(resolveRef)
 			if err != nil {
 				return err
 			}
 			fmt.Fprintf(&file, "type %s%s = %s;\n", part.name, key, t)
 		}
-		t, err := root.typeString(part.name)
+		t, err := root.typeString(resolveRef)
 		if err != nil {
 			return err
 		}
@@ -82,8 +79,240 @@ func operationTypeScript(name string, out io.Writer) error {
 	return err
 }
 
-func (s *tsSchema) typeString(prefix string) (string, error) {
-	base, err := s.baseType(prefix)
+var reservedBundledTSNames = map[string]bool{
+	"Json":                true,
+	"PlanFiErrorResponse": true,
+	"OperationResponse":   true,
+	"OperationMap":        true,
+	"OperationName":       true,
+}
+
+func operationTypePrefix(name string) string {
+	var b strings.Builder
+	upperNext := true
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c == '-' || c == '_' {
+			upperNext = true
+			continue
+		}
+		if upperNext && c >= 'a' && c <= 'z' {
+			b.WriteByte(c - ('a' - 'A'))
+			upperNext = false
+			continue
+		}
+		b.WriteByte(c)
+		upperNext = false
+	}
+	return b.String()
+}
+
+func decodeTSSchema(body schema) (tsSchema, error) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return tsSchema{}, err
+	}
+	var root tsSchema
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return tsSchema{}, err
+	}
+	return root, nil
+}
+
+func collectTSSchemaRefs(s *tsSchema, refs map[string]bool) {
+	if s == nil {
+		return
+	}
+	if key, ok := strings.CutPrefix(s.Ref, "#/$defs/"); ok {
+		refs[key] = true
+	}
+	for _, prop := range s.Properties {
+		collectTSSchemaRefs(prop, refs)
+	}
+	collectTSSchemaRefs(s.Items, refs)
+	for _, elem := range s.PrefixItems {
+		collectTSSchemaRefs(elem, refs)
+	}
+	for _, option := range s.OneOf {
+		collectTSSchemaRefs(option, refs)
+	}
+	for _, option := range s.AnyOf {
+		collectTSSchemaRefs(option, refs)
+	}
+	for _, option := range s.AllOf {
+		collectTSSchemaRefs(option, refs)
+	}
+	collectTSSchemaRefs(s.Not, refs)
+	if len(s.AdditionalProperties) > 0 && string(s.AdditionalProperties) != "true" && string(s.AdditionalProperties) != "false" {
+		var extras tsSchema
+		if err := json.Unmarshal(s.AdditionalProperties, &extras); err == nil {
+			collectTSSchemaRefs(&extras, refs)
+		}
+	}
+}
+
+func operationsTypeScript(domain string, out io.Writer) error {
+	var selected []operationDefinition
+	for _, op := range operationDefinitions {
+		if domain != "" && op.Domain != domain {
+			continue
+		}
+		selected = append(selected, op)
+	}
+	slices.SortFunc(selected, func(a, b operationDefinition) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+
+	type decodedOp struct {
+		name    string
+		prefix  string
+		request tsSchema
+		result  tsSchema
+	}
+
+	seenPrefixes := make(map[string]string, len(selected))
+	emittedOpTypes := make(map[string]bool, len(selected)*2)
+	ops := make([]decodedOp, 0, len(selected))
+
+	defCanonical := make(map[string]string)
+	defConflict := make(map[string]bool)
+	defSample := make(map[string]*tsSchema)
+	canonicalRef := func(key string) string { return "#/$defs/" + key }
+
+	for _, op := range selected {
+		prefix := operationTypePrefix(op.Name)
+		if prefix == "" {
+			return fmt.Errorf("operation %q produced an empty TypeScript type prefix", op.Name)
+		}
+		if prev, exists := seenPrefixes[prefix]; exists {
+			return fmt.Errorf("TypeScript type prefix collision %q between operations %q and %q", prefix, prev, op.Name)
+		}
+		seenPrefixes[prefix] = op.Name
+		for _, suffix := range []string{"Request", "Result"} {
+			typeName := prefix + suffix
+			if reservedBundledTSNames[typeName] {
+				return fmt.Errorf("operation %q TypeScript type %q collides with reserved identifier", op.Name, typeName)
+			}
+			emittedOpTypes[typeName] = true
+		}
+
+		contract, err := describeOperation(op.Name, false)
+		if err != nil {
+			return err
+		}
+		reqRoot, err := decodeTSSchema(contract.Request)
+		if err != nil {
+			return err
+		}
+		resRoot, err := decodeTSSchema(contract.Result)
+		if err != nil {
+			return err
+		}
+		for _, root := range []*tsSchema{&reqRoot, &resRoot} {
+			for _, key := range slices.Sorted(maps.Keys(root.Defs)) {
+				body, err := root.Defs[key].typeString(canonicalRef)
+				if err != nil {
+					return err
+				}
+				if prev, exists := defCanonical[key]; !exists {
+					defCanonical[key] = body
+					defSample[key] = root.Defs[key]
+				} else if prev != body {
+					defConflict[key] = true
+				}
+			}
+		}
+		ops = append(ops, decodedOp{
+			name:    op.Name,
+			prefix:  prefix,
+			request: reqRoot,
+			result:  resRoot,
+		})
+	}
+
+	sharedDefs := make(map[string]bool)
+	for key := range defCanonical {
+		if defConflict[key] || reservedBundledTSNames[key] || emittedOpTypes[key] {
+			continue
+		}
+		sharedDefs[key] = true
+	}
+	for changed := true; changed; {
+		changed = false
+		for key := range sharedDefs {
+			refs := make(map[string]bool)
+			collectTSSchemaRefs(defSample[key], refs)
+			for refKey := range refs {
+				if !sharedDefs[refKey] {
+					delete(sharedDefs, key)
+					changed = true
+					break
+				}
+			}
+		}
+	}
+
+	var file strings.Builder
+	if domain == "" {
+		file.WriteString("// PlanFi operations (all). Generated from the installed CLI.\n")
+	} else {
+		fmt.Fprintf(&file, "// PlanFi operations (domain: %s). Generated from the installed CLI.\n", domain)
+	}
+	file.WriteString("type Json = null | boolean | number | string | Json[] | { [key: string]: Json };\n")
+	file.WriteString("export type PlanFiErrorResponse = { code: string; message: string; path?: string; pointer?: string; source?: string; line?: number; column?: number };\n")
+	file.WriteString("export type OperationResponse<TResult> =\n  | { apiVersion: 1; ok: true; result: TResult }\n  | { apiVersion: 1; ok: false; error: PlanFiErrorResponse };\n")
+
+	sharedRef := func(key string) string { return key }
+	for _, key := range slices.Sorted(maps.Keys(sharedDefs)) {
+		body, err := defSample[key].typeString(sharedRef)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&file, "export type %s = %s;\n", key, body)
+	}
+
+	for _, op := range ops {
+		for _, part := range []struct {
+			name string
+			root *tsSchema
+		}{{"Request", &op.request}, {"Result", &op.result}} {
+			resolveRef := func(key string) string {
+				if sharedDefs[key] {
+					return key
+				}
+				return op.prefix + part.name + key
+			}
+			for _, key := range slices.Sorted(maps.Keys(part.root.Defs)) {
+				if sharedDefs[key] {
+					continue
+				}
+				body, err := part.root.Defs[key].typeString(resolveRef)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(&file, "type %s%s%s = %s;\n", op.prefix, part.name, key, body)
+			}
+			body, err := part.root.typeString(resolveRef)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(&file, "export type %s%s = %s;\n", op.prefix, part.name, body)
+		}
+	}
+
+	file.WriteString("export interface OperationMap {\n")
+	for _, op := range ops {
+		fmt.Fprintf(&file, "  %s: { request: %sRequest; result: %sResult };\n", strconv.Quote(op.name), op.prefix, op.prefix)
+	}
+	file.WriteString("}\n")
+	file.WriteString("export type OperationName = keyof OperationMap;\n")
+
+	_, err := io.WriteString(out, file.String())
+	return err
+}
+
+func (s *tsSchema) typeString(resolveRef func(string) string) (string, error) {
+	base, err := s.baseType(resolveRef)
 	if err != nil {
 		return "", err
 	}
@@ -100,7 +329,7 @@ func (s *tsSchema) typeString(prefix string) (string, error) {
 		}
 		var types []string
 		for _, option := range group.options {
-			t, err := option.typeString(prefix)
+			t, err := option.typeString(resolveRef)
 			if err != nil {
 				return "", err
 			}
@@ -114,7 +343,7 @@ func (s *tsSchema) typeString(prefix string) (string, error) {
 	return strings.Join(terms, " & "), nil
 }
 
-func (s *tsSchema) baseType(prefix string) (string, error) {
+func (s *tsSchema) baseType(resolveRef func(string) string) (string, error) {
 	if s.Bool != nil {
 		if *s.Bool {
 			return "Json", nil
@@ -123,7 +352,7 @@ func (s *tsSchema) baseType(prefix string) (string, error) {
 	}
 	if s.Ref != "" {
 		if key, ok := strings.CutPrefix(s.Ref, "#/$defs/"); ok {
-			return prefix + key, nil
+			return resolveRef(key), nil
 		}
 		return "", fmt.Errorf("unsupported TypeScript schema reference %q", s.Ref)
 	}
@@ -149,7 +378,7 @@ func (s *tsSchema) baseType(prefix string) (string, error) {
 		return "", fmt.Errorf("unsupported TypeScript schema exclusion")
 	}
 	if s.Type == "object" || s.Properties != nil || len(s.Required) > 0 {
-		return s.objectType(prefix)
+		return s.objectType(resolveRef)
 	}
 	switch s.Type {
 	case "", "null", "boolean", "string", "number":
@@ -163,7 +392,7 @@ func (s *tsSchema) baseType(prefix string) (string, error) {
 			}
 			fields := make([]string, len(s.PrefixItems))
 			for i, elem := range s.PrefixItems {
-				t, err := elem.typeString(prefix)
+				t, err := elem.typeString(resolveRef)
 				if err != nil {
 					return "", err
 				}
@@ -173,7 +402,7 @@ func (s *tsSchema) baseType(prefix string) (string, error) {
 		}
 		item := "Json"
 		if s.Items != nil {
-			t, err := s.Items.typeString(prefix)
+			t, err := s.Items.typeString(resolveRef)
 			if err != nil {
 				return "", err
 			}
@@ -185,10 +414,10 @@ func (s *tsSchema) baseType(prefix string) (string, error) {
 	}
 }
 
-func (s *tsSchema) objectType(prefix string) (string, error) {
+func (s *tsSchema) objectType(resolveRef func(string) string) (string, error) {
 	var fields []string
 	for _, key := range slices.Sorted(maps.Keys(s.Properties)) {
-		t, err := s.Properties[key].typeString(prefix)
+		t, err := s.Properties[key].typeString(resolveRef)
 		if err != nil {
 			return "", err
 		}
@@ -218,7 +447,7 @@ func (s *tsSchema) objectType(prefix string) (string, error) {
 		if err := json.Unmarshal(s.AdditionalProperties, &extras); err != nil {
 			return "", err
 		}
-		t, err := extras.typeString(prefix)
+		t, err := extras.typeString(resolveRef)
 		if err != nil {
 			return "", err
 		}

@@ -151,7 +151,7 @@ See [Locate an invalid field](operations-forecasts.md#locate-an-invalid-field) f
 
 ## Generate TypeScript operation declarations
 
-Run `planfi ops typescript NAME` to export the request, result and JSON response types from the development CLI. See the [operation declarations guide](operation-typescript.md) for a direct CLI walkthrough.
+Run `planfi ops typescript NAME` to export one operation's request, result and JSON response types, or `planfi ops typescript -all` / `planfi ops typescript -domain DOMAIN` to emit a bundled `OperationMap` module from the development CLI. See the [operation declarations guide](operation-typescript.md) for a direct CLI walkthrough.
 
 ## Generate Python operation declarations
 

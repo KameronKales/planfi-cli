@@ -77,6 +77,7 @@ cli/ops_schema.go
 cli/ops_schema_test.go
 cli/ops_typescript.go
 cli/ops_typescript_test.go
+cli/testdata/bundled-consumer.ts
 cli/testdata/operation-consumer.ts
 cli/run.go
 cli/scenarios_test.go

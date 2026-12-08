@@ -73,11 +73,26 @@ export interface PlanFiClientOptions {
   timeoutMs?: number;
 }
 
+export interface OperationSpec {
+  request: unknown;
+  result: unknown;
+}
+
+export type OperationRegistry = Record<string, OperationSpec>;
+
+type OperationCallArgs<TReq> = Record<string, never> extends TReq
+  ? [body?: TReq]
+  : [body: TReq];
+
 /**
  * Thin, zero-dependency subprocess client for `planfi --json ops`.
- * Combine with `planfi ops typescript <NAME>` for per-operation Request/Result types.
+ * Combine with `planfi ops typescript -all` (or `-domain DOMAIN`) and
+ * `new PlanFiClient<OperationMap>()` for typed operation calls, or use
+ * `planfi ops typescript <NAME>` for per-operation Request/Result types.
  */
-export class PlanFiClient {
+export class PlanFiClient<
+  TOps extends { [K in keyof TOps]: OperationSpec } = OperationRegistry,
+> {
   readonly binary: string;
   readonly db?: string;
   readonly timeoutMs: number;
@@ -154,9 +169,17 @@ export class PlanFiClient {
     }
   }
 
-  call<TReq = unknown, TRes = unknown>(op: string, body?: TReq): Promise<TRes> {
+  call<K extends keyof TOps & string>(
+    op: K,
+    ...args: OperationCallArgs<TOps[K]["request"]>
+  ): Promise<TOps[K]["result"]>;
+  call<TReq = unknown, TRes = unknown>(
+    op: string extends keyof TOps ? string : never,
+    body?: TReq,
+  ): Promise<TRes>;
+  call(op: string, body?: unknown): Promise<unknown> {
     this.assertOpName(op);
-    return this.runRaw<TRes>(["ops", op], body ?? {});
+    return this.runRaw(["ops", op], body ?? {});
   }
 
   catalog(filter?: { domain?: string; search?: string }): Promise<OperationInfo[]> {
@@ -175,8 +198,12 @@ export class PlanFiClient {
     return this.runRaw<Record<string, unknown>>(args);
   }
 
-  sample<TReq = unknown>(name: string): Promise<TReq> {
+  sample<K extends keyof TOps & string>(name: K): Promise<TOps[K]["request"]>;
+  sample<TReq = unknown>(
+    name: string extends keyof TOps ? string : never,
+  ): Promise<TReq>;
+  sample(name: string): Promise<unknown> {
     this.assertOpName(name);
-    return this.runRaw<TReq>(["ops", "sample", name]);
+    return this.runRaw(["ops", "sample", name]);
   }
 }
