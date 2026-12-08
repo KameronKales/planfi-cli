@@ -300,3 +300,55 @@ func FuzzPlanUnmarshalJSON(f *testing.F) {
 		_ = json.Unmarshal(raw, &p)
 	})
 }
+
+func FuzzParseOFXInvestmentStatement(f *testing.F) {
+	f.Add("OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><INVSTMTMSGSRSV1><INVSTMTTRNRS><INVSTMTRS><CURDEF>USD<INVACCTFROM><BROKERID>b<ACCTID>a</INVACCTFROM><INVTRANLIST><BUYSTOCK><INVBUY><INVTRAN><FITID>b1<DTTRADE>20260110</INVTRAN><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><UNITS>5.5<UNITPRICE>240.10<COMMISSION>1.07<TOTAL>-1321.62</INVBUY><BUYTYPE>BUY</BUYSTOCK><SELLSTOCK><INVSELL><INVTRAN><FITID>s1<DTTRADE>20260310</INVTRAN><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><UNITS>-2<UNITPRICE>260.00<COMMISSION>1.20<TOTAL>518.80</INVSELL><SELLTYPE>SELL</SELLSTOCK><INCOME><INVTRAN><FITID>d1<DTTRADE>20260201</INVTRAN><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><INCOMETYPE>DIV<TOTAL>42.15</INCOME><REINVEST><INVTRAN><FITID>r1<DTTRADE>20260215</INVTRAN><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><INCOMETYPE>DIV<TOTAL>-62.50<UNITS>0.25<UNITPRICE>250.00</REINVEST></INVTRANLIST><INVPOSLIST><POSSTOCK><INVPOS><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><POSTYPE>LONG<UNITS>3.75<MKTVAL>975.00<DTPRICEASOF>20260331</INVPOS></POSSTOCK></INVPOSLIST></INVSTMTRS></INVSTMTTRNRS></INVSTMTMSGSRSV1><SECLISTMSGSRSV1><SECLIST><STOCKINFO><SECINFO><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><TICKER>VTI</SECINFO></STOCKINFO></SECLIST></SECLISTMSGSRSV1></OFX>")
+	f.Add(`<?xml version="1.0" encoding="UTF-8"?><?OFX OFXHEADER="200" VERSION="220"?><OFX><INVSTMTMSGSRSV1><INVSTMTTRNRS><INVSTMTRS><CURDEF>USD</CURDEF><INVACCTFROM><BROKERID>b</BROKERID><ACCTID>a</ACCTID></INVACCTFROM><INVTRANLIST><BUYMF><INVBUY><INVTRAN><FITID>m1</FITID><DTTRADE>20260115160000[-5:EST]</DTTRADE></INVTRAN><SECID><UNIQUEID>921908109</UNIQUEID><UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE></SECID><UNITS>2</UNITS><UNITPRICE>125.00</UNITPRICE><TOTAL>-250.00</TOTAL></INVBUY><BUYTYPE>BUY</BUYTYPE></BUYMF></INVTRANLIST></INVSTMTRS></INVSTMTTRNRS></INVSTMTMSGSRSV1></OFX>`)
+	f.Add(`<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`)
+	f.Add(`<!DOCTYPE OFX [<!ENTITY a "b">]><OFX></OFX>`)
+	f.Add(`<OFX><A><B><C>unclosed`)
+	f.Add("")
+	f.Fuzz(func(t *testing.T, raw string) {
+		aliases := map[string]string{"921908109": "VTSAX"}
+		for _, a := range []map[string]string{nil, aliases} {
+			stmt, err := parseOFXInvestmentStatement(raw, a)
+			if err != nil {
+				continue
+			}
+			if len(stmt.rows) > ofxMaxTransactions {
+				t.Fatalf("unexpected OFX transaction count %d", len(stmt.rows))
+			}
+			if len(stmt.positions) > ofxMaxPositions {
+				t.Fatalf("unexpected OFX position count %d", len(stmt.positions))
+			}
+			for _, r := range stmt.rows {
+				if r.unsupportedReason != "" {
+					if r.date != "" && len(r.date) != 10 {
+						t.Fatalf("invalid unsupported row date: %+v", r)
+					}
+					continue
+				}
+				if r.id == "" || len(r.date) != 10 {
+					t.Fatalf("invalid supported OFX row: %+v", r)
+				}
+				switch r.kind {
+				case "buy", "sell", "drip":
+					if !r.hasShares || r.shares.cmp(ShareQuantity{}) <= 0 || !r.hasPrice || r.price.Cents() <= 0 {
+						t.Fatalf("invalid OFX %s row: %+v", r.kind, r)
+					}
+				case "dividend", "interest":
+					if !r.hasAmount || r.amount.Cents() <= 0 {
+						t.Fatalf("invalid OFX %s row: %+v", r.kind, r)
+					}
+				default:
+					t.Fatalf("unexpected supported OFX row kind %q", r.kind)
+				}
+			}
+			for _, p := range stmt.positions {
+				if p.symbol == "" {
+					t.Fatalf("OFX position missing resolved symbol: %+v", p)
+				}
+			}
+		}
+	})
+}

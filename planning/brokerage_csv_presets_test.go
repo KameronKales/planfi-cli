@@ -165,13 +165,13 @@ func TestBrokerageCSVPresetsMutualExclusionAndAutoFailClosed(t *testing.T) {
 	})
 	assertInvalidPointer(t, err, "/csvPreset")
 
-	// Neither csvPreset nor csvMapping -> fail closed at /csvMapping.
+	// Neither csvPreset nor csvMapping dispatches to OFX/QFX and rejects raw CSV at /statement.
 	_, err = h.PreviewBrokerageStatement(ctx, planning.BrokerageStatementRequest{
 		Account:   acct.Account.ID,
 		Revision:  acct.Revision,
 		Statement: syntheticFidelityCSV,
 	})
-	assertInvalidPointer(t, err, "/csvMapping")
+	assertInvalidPointer(t, err, "/statement")
 }
 
 func TestBrokerageCSVPresetsFidelityEndToEndAndOverlap(t *testing.T) {

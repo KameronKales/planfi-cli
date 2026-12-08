@@ -656,9 +656,12 @@ planning/brokerage_statement.go
 planning/brokerage_statement_test.go
 planning/brokerage_csv_presets.go
 planning/brokerage_csv_presets_test.go
+planning/ofx_investment.go
+planning/ofx_investment_test.go
 cmd/planfi/brokerage_statement_test.go
 examples/brokerage-statement.json
 examples/brokerage-csv-presets.json
+examples/brokerage-ofx-statement.json
 examples/benchmarks/gnucash/brokerage-trades.py
 examples/benchmarks/gnucash/brokerage-observed.json
 internal/budget/lender_loan.go

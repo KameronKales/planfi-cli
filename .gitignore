@@ -19,6 +19,7 @@
 !/examples/brokerage-trades.json
 !/examples/brokerage-statement.json
 !/examples/brokerage-csv-presets.json
+!/examples/brokerage-ofx-statement.json
 !/examples/benchmarks/gnucash/brokerage-observed.json
 !/examples/household-fx-*.json
 !/examples/benchmarks/retiregolden/earnings-observed.json

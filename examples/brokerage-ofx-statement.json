@@ -1,0 +1,56 @@
+{
+  "account": {
+    "id": "ofx-taxable",
+    "name": "Oak Taxable OFX Brokerage",
+    "kind": "brokerage",
+    "owners": ["Finch"],
+    "institution": "Synthetic Broker",
+    "asOf": "2026-01-01",
+    "balance": {
+      "status": "known",
+      "value": { "currency": "USD", "amount": "12000.00" }
+    },
+    "holdings": [
+      {
+        "name": "Cash",
+        "assetClass": "cash",
+        "value": { "currency": "USD", "amount": "10000.00" }
+      },
+      {
+        "name": "VTI",
+        "symbol": "VTI",
+        "assetClass": "us_equity",
+        "value": { "currency": "USD", "amount": "2000.00" },
+        "costBasis": { "currency": "USD", "amount": "2000.00" },
+        "lot": {
+          "id": "lot-open-1",
+          "acquired": "2024-06-15",
+          "shares": 10
+        }
+      }
+    ]
+  },
+  "ofx102": {
+    "account": "ofx-taxable",
+    "revision": 1,
+    "securityAliases": {
+      "921908109": "VTSAX"
+    },
+    "lotReliefPolicy": "spec_id",
+    "lotSelections": {
+      "ofx-sell-vti-1": [
+        { "lotId": "lot-open-1", "shares": 10 },
+        { "lotId": "ofx-buy-vti-1", "shares": 2 }
+      ],
+      "ofx-sellmf-1": [
+        { "lotId": "ofx-buymf-1", "shares": 1 }
+      ]
+    },
+    "statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nSECURITY:NONE\nENCODING:USASCII\nCHARSET:1252\nCOMPRESSION:NONE\nOLDFILEUID:NONE\nNEWFILEUID:NONE\n\n<OFX>\n<SIGNONMSGSRSV1>\n<SONRS>\n<STATUS>\n<CODE>0\n<SEVERITY>INFO\n</STATUS>\n<DTSERVER>20260331160000\n<LANGUAGE>ENG\n</SONRS>\n</SIGNONMSGSRSV1>\n<INVSTMTMSGSRSV1>\n<INVSTMTTRNRS>\n<TRNUID>1001\n<STATUS>\n<CODE>0\n<SEVERITY>INFO\n</STATUS>\n<INVSTMTRS>\n<DTASOF>20260331160000\n<CURDEF>USD\n<INVACCTFROM>\n<BROKERID>synthetic-broker.example\n<ACCTID>OFX-ACCT-1001\n</INVACCTFROM>\n<INVTRANLIST>\n<DTSTART>20260101000000\n<DTEND>20260331235959\n<BUYSTOCK>\n<INVBUY>\n<INVTRAN>\n<FITID>ofx-buy-vti-1\n<DTTRADE>20260110120000\n<MEMO>Buy VTI\n</INVTRAN>\n<SECID>\n<UNIQUEID>922908769\n<UNIQUEIDTYPE>CUSIP\n</SECID>\n<UNITS>5.5\n<UNITPRICE>240.10\n<COMMISSION>1.00\n<FEES>0.07\n<TOTAL>-1321.62\n</INVBUY>\n<BUYTYPE>BUY\n</BUYSTOCK>\n<BUYMF>\n<INVBUY>\n<INVTRAN>\n<FITID>ofx-buymf-1\n<DTTRADE>20260115160000.000[-5:EST]\n<MEMO>Buy VTSAX\n</INVTRAN>\n<SECID>\n<UNIQUEID>921908109\n<UNIQUEIDTYPE>CUSIP\n</SECID>\n<UNITS>2\n<UNITPRICE>125.00\n<TOTAL>-250.00\n</INVBUY>\n<BUYTYPE>BUY\n</BUYMF>\n<INCOME>\n<INVTRAN>\n<FITID>ofx-div-1\n<DTTRADE>20260201120000\n<MEMO>VTI Dividend\n</INVTRAN>\n<SECID>\n<UNIQUEID>922908769\n<UNIQUEIDTYPE>CUSIP\n</SECID>\n<INCOMETYPE>DIV\n<TOTAL>42.15\n</INCOME>\n<REINVEST>\n<INVTRAN>\n<FITID>ofx-drip-1\n<DTTRADE>20260215120000\n<MEMO>VTI DRIP\n</INVTRAN>\n<SECID>\n<UNIQUEID>922908769\n<UNIQUEIDTYPE>CUSIP\n</SECID>\n<INCOMETYPE>DIV\n<TOTAL>-62.50\n<UNITS>0.25\n<UNITPRICE>250.00\n</REINVEST>\n<INCOME>\n<INVTRAN>\n<FITID>ofx-int-1\n<DTTRADE>20260228120000\n<MEMO>Core Sweep Interest\n</INVTRAN>\n<SECID>\n<UNIQUEID>CASH00001\n<UNIQUEIDTYPE>CUSIP\n</SECID>\n<INCOMETYPE>INTEREST\n<TOTAL>10.07\n</INCOME>\n<SELLSTOCK>\n<INVSELL>\n<INVTRAN>\n<FITID>ofx-sell-vti-1\n<DTTRADE>20260310120000\n<MEMO>Sell VTI\n</INVTRAN>\n<SECID>\n<UNIQUEID>922908769\n<UNIQUEIDTYPE>CUSIP\n</SECID>\n<UNITS>-12\n<UNITPRICE>260.00\n<COMMISSION>1.20\n<TOTAL>3118.80\n</INVSELL>\n<SELLTYPE>SELL\n</SELLSTOCK>\n<SELLMF>\n<INVSELL>\n<INVTRAN>\n<FITID>ofx-sellmf-1\n<DTTRADE>20260315160000\n<MEMO>Sell VTSAX\n</INVTRAN>\n<SECID>\n<UNIQUEID>921908109\n<UNIQUEIDTYPE>CUSIP\n</SECID>\n<UNITS>-1\n<UNITPRICE>130.00\n<TOTAL>130.00\n</INVSELL>\n<SELLTYPE>SELL\n</SELLMF>\n</INVTRANLIST>\n<INVPOSLIST>\n<POSSTOCK>\n<INVPOS>\n<SECID>\n<UNIQUEID>922908769\n<UNIQUEIDTYPE>CUSIP\n</SECID>\n<POSTYPE>LONG\n<UNITS>3.75\n<UNITPRICE>270.00\n<MKTVAL>1012.50\n<DTPRICEASOF>20260331160000\n</INVPOS>\n</POSSTOCK>\n<POSMF>\n<INVPOS>\n<SECID>\n<UNIQUEID>921908109\n<UNIQUEIDTYPE>CUSIP\n</SECID>\n<POSTYPE>LONG\n<UNITS>1\n<UNITPRICE>130.00\n<MKTVAL>130.00\n<DTPRICEASOF>20260331160000\n</INVPOS>\n</POSMF>\n</INVPOSLIST>\n</INVSTMTRS>\n</INVSTMTTRNRS>\n</INVSTMTMSGSRSV1>\n<SECLISTMSGSRSV1>\n<SECLIST>\n<STOCKINFO>\n<SECINFO>\n<SECID>\n<UNIQUEID>922908769\n<UNIQUEIDTYPE>CUSIP\n</SECID>\n<SECNAME>VANGUARD TOTAL STOCK MARKET ETF\n<TICKER>VTI\n</SECINFO>\n</STOCKINFO>\n<MFINFO>\n<SECINFO>\n<SECID>\n<UNIQUEID>921908109\n<UNIQUEIDTYPE>CUSIP\n</SECID>\n<SECNAME>VANGUARD TOTAL STOCK MARKET INDEX FUND\n</SECINFO>\n</MFINFO>\n<OTHERINFO>\n<SECINFO>\n<SECID>\n<UNIQUEID>CASH00001\n<UNIQUEIDTYPE>CUSIP\n</SECID>\n<SECNAME>CORE SETTLED CASH\n<TICKER>CORECASH\n</SECINFO>\n</OTHERINFO>\n</SECLIST>\n</SECLISTMSGSRSV1>\n</OFX>\n"
+  },
+  "ofx220Overlap": {
+    "account": "ofx-taxable",
+    "revision": 9,
+    "statement": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<?OFX OFXHEADER=\"200\" VERSION=\"220\" SECURITY=\"NONE\" OLDFILEUID=\"NONE\" NEWFILEUID=\"NONE\"?>\n<OFX>\n  <INVSTMTMSGSRSV1>\n    <INVSTMTTRNRS>\n      <TRNUID>1002</TRNUID>\n      <INVSTMTRS>\n        <DTASOF>20260401160000</DTASOF>\n        <CURDEF>USD</CURDEF>\n        <INVACCTFROM>\n          <BROKERID>synthetic-broker.example</BROKERID>\n          <ACCTID>OFX-ACCT-1001</ACCTID>\n        </INVACCTFROM>\n        <INVTRANLIST>\n          <DTSTART>20260201000000</DTSTART>\n          <DTEND>20260401235959</DTEND>\n          <INCOME>\n            <INVTRAN>\n              <FITID>ofx-div-1</FITID>\n              <DTTRADE>20260201120000</DTTRADE>\n            </INVTRAN>\n            <SECID>\n              <UNIQUEID>922908769</UNIQUEID>\n              <UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE>\n            </SECID>\n            <INCOMETYPE>DIV</INCOMETYPE>\n            <TOTAL>42.15</TOTAL>\n          </INCOME>\n          <INCOME>\n            <INVTRAN>\n              <FITID>ofx-int-1</FITID>\n              <DTTRADE>20260228120000</DTTRADE>\n            </INVTRAN>\n            <SECID>\n              <UNIQUEID>CASH00001</UNIQUEID>\n              <UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE>\n            </SECID>\n            <INCOMETYPE>INTEREST</INCOMETYPE>\n            <TOTAL>10.07</TOTAL>\n          </INCOME>\n          <INCOME>\n            <INVTRAN>\n              <FITID>ofx-int-2</FITID>\n              <DTTRADE>20260331120000</DTTRADE>\n            </INVTRAN>\n            <SECID>\n              <UNIQUEID>CASH00001</UNIQUEID>\n              <UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE>\n            </SECID>\n            <INCOMETYPE>INTEREST</INCOMETYPE>\n            <TOTAL>12.34</TOTAL>\n          </INCOME>\n        </INVTRANLIST>\n        <INVPOSLIST>\n          <POSSTOCK>\n            <INVPOS>\n              <SECID>\n                <UNIQUEID>922908769</UNIQUEID>\n                <UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE>\n              </SECID>\n              <POSTYPE>LONG</POSTYPE>\n              <UNITS>3.75</UNITS>\n              <UNITPRICE>260.00</UNITPRICE>\n              <MKTVAL>975.00</MKTVAL>\n              <DTPRICEASOF>20260331</DTPRICEASOF>\n            </INVPOS>\n          </POSSTOCK>\n          <POSMF>\n            <INVPOS>\n              <SECID>\n                <UNIQUEID>921908109</UNIQUEID>\n                <UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE>\n              </SECID>\n              <POSTYPE>LONG</POSTYPE>\n              <UNITS>1</UNITS>\n              <UNITPRICE>130.00</UNITPRICE>\n              <MKTVAL>130.00</MKTVAL>\n              <DTPRICEASOF>20260331</DTPRICEASOF>\n            </INVPOS>\n          </POSMF>\n        </INVPOSLIST>\n      </INVSTMTRS>\n    </INVSTMTTRNRS>\n  </INVSTMTMSGSRSV1>\n  <SECLISTMSGSRSV1>\n    <SECLIST>\n      <STOCKINFO>\n        <SECINFO>\n          <SECID>\n            <UNIQUEID>922908769</UNIQUEID>\n            <UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE>\n          </SECID>\n          <TICKER>VTI</TICKER>\n        </SECINFO>\n      </STOCKINFO>\n      <MFINFO>\n        <SECINFO>\n          <SECID>\n            <UNIQUEID>921908109</UNIQUEID>\n            <UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE>\n          </SECID>\n          <TICKER>VTSAX</TICKER>\n        </SECINFO>\n      </MFINFO>\n      <OTHERINFO>\n        <SECINFO>\n          <SECID>\n            <UNIQUEID>CASH00001</UNIQUEID>\n            <UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE>\n          </SECID>\n          <TICKER>CORECASH</TICKER>\n        </SECINFO>\n      </OTHERINFO>\n    </SECLIST>\n  </SECLISTMSGSRSV1>\n</OFX>\n"
+  }
+}

@@ -858,8 +858,33 @@ func TestOperationContracts(t *testing.T) {
 	stmtCash := object{"currency": "USD", "amount": "10000.00"}
 	stmtAccount := object{"id": "stmt-broker", "name": "Statement Broker", "kind": "brokerage", "owners": []string{"Finch"}, "institution": "Broker", "asOf": "2026-01-01", "balance": object{"status": "known", "value": stmtCash}, "holdings": []object{{"name": "Cash", "assetClass": "cash", "value": stmtCash}}}
 	run("save-investment-account", object{"account": stmtAccount})
-	// Preset auto-detection preview example resolves to fidelity and validates Draft 2020-12 result schema.
-	presetPrevRes := run("preview-brokerage-statement", examples["preview-brokerage-statement"]).(object)
+	// OFX 2.20 XML preview example with securityAliases and INVPOSLIST validates Draft 2020-12 request/result schemas.
+	ofxPrevRes := run("preview-brokerage-statement", examples["preview-brokerage-statement"]).(object)
+	if ofxPrevRes["ready"] != true {
+		t.Fatalf("expected OFX preview ready=true, got %+v", ofxPrevRes)
+	}
+	if _, hasPreset := ofxPrevRes["csvPreset"]; hasPreset {
+		t.Fatalf("expected csvPreset omitted for OFX statement, got %+v", ofxPrevRes)
+	}
+	if recon, ok := ofxPrevRes["positionReconciliation"].([]any); !ok || len(recon) != 2 {
+		t.Fatalf("expected 2 positionReconciliation entries for OFX preview, got %+v", ofxPrevRes["positionReconciliation"])
+	}
+	// OFX 1.02 SGML preview also validates Draft 2020-12 schemas.
+	ofx102PrevRes := run("preview-brokerage-statement", object{
+		"account":   "stmt-broker",
+		"revision":  1,
+		"statement": "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><INVSTMTMSGSRSV1><INVSTMTTRNRS><INVSTMTRS><CURDEF>USD<INVACCTFROM><BROKERID>b<ACCTID>a</INVACCTFROM><INVTRANLIST><INCOME><INVTRAN><FITID>ofx-sgml-div<DTTRADE>20260201</INVTRAN><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><INCOMETYPE>DIV<TOTAL>42.15</INCOME></INVTRANLIST><INVPOSLIST><POSSTOCK><INVPOS><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><POSTYPE>LONG<UNITS>5<MKTVAL>1250.00<DTPRICEASOF>20260228</INVPOS></POSSTOCK></INVPOSLIST></INVSTMTRS></INVSTMTTRNRS></INVSTMTMSGSRSV1><SECLISTMSGSRSV1><SECLIST><STOCKINFO><SECINFO><SECID><UNIQUEID>922908769<UNIQUEIDTYPE>CUSIP</SECID><TICKER>VTI</SECINFO></STOCKINFO></SECLIST></SECLISTMSGSRSV1></OFX>\n",
+	}).(object)
+	if ofx102PrevRes["ready"] != true {
+		t.Fatalf("expected OFX 1.02 SGML preview ready=true, got %+v", ofx102PrevRes)
+	}
+	// Preset auto-detection previews (Fidelity, Vanguard multi-section, Schwab) validate Draft 2020-12 schemas.
+	presetPrevRes := run("preview-brokerage-statement", object{
+		"account":   "stmt-broker",
+		"revision":  1,
+		"csvPreset": "auto",
+		"statement": "Brokerage Account History\n\nRun Date,Action,Symbol,Description,Type,Quantity,Price ($),Commission ($),Fees ($),Accrued Interest ($),Amount ($)\n02/28/2026,INTEREST EARNED,,CORE CASH SWEEP,Cash,,,,,$0.00,$10.07\n02/01/2026,DIVIDEND RECEIVED VANGUARD TOTAL STOCK MKT ETF (VTI) (Cash),VTI,VANGUARD TOTAL STOCK MKT ETF,Cash,,,,,,$42.15\n01/10/2026,YOU BOUGHT VANGUARD TOTAL STOCK MKT ETF (VTI) (Cash),VTI,VANGUARD TOTAL STOCK MKT ETF,Cash,5.5,$240.10,$1.00,$0.07,,\"-$1,321.62\"\n\n\"Date downloaded 03/15/2026\"\n",
+	}).(object)
 	if presetPrevRes["csvPreset"] != "fidelity" || presetPrevRes["ready"] != false {
 		t.Fatalf("expected fidelity auto preview result, got %+v", presetPrevRes)
 	}
@@ -923,6 +948,11 @@ func TestOperationContracts(t *testing.T) {
 		"account": "stmt-broker", "revision": 1, "lotReliefPolicy": "average_cost", "statement": "Date,Action\n",
 	}); err == nil {
 		t.Fatal("preview-brokerage-statement schema accepted unsupported lotReliefPolicy")
+	}
+	if err := contracts["preview-brokerage-statement"].request.Validate(object{
+		"account": "stmt-broker", "revision": 1, "securityAliases": object{"921908109": ""}, "statement": "<OFX/>",
+	}); err == nil {
+		t.Fatal("preview-brokerage-statement schema accepted empty securityAliases value")
 	}
 	if err := contracts["preview-brokerage-statement"].request.Validate(object{
 		"account": "stmt-broker", "revision": 0, "statement": "Date,Action\n",

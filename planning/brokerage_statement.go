@@ -31,6 +31,7 @@ type BrokerageStatementRequest struct {
 	Statement       string                             `json:"statement"`
 	CSVMapping      *BrokerageCSVMapping               `json:"csvMapping,omitempty"`
 	CSVPreset       string                             `json:"csvPreset,omitempty"`
+	SecurityAliases map[string]string                  `json:"securityAliases,omitempty"`
 	LotReliefPolicy string                             `json:"lotReliefPolicy,omitempty"`
 	LotSelections   map[string][]BrokerageLotSelection `json:"lotSelections,omitempty"`
 	RowReferences   map[string]CSVReferenceChoice      `json:"rowReferences,omitempty"`
@@ -116,13 +117,14 @@ type BrokerageStatementRow struct {
 // BrokerageStatementResult summarizes a brokerage statement preview or atomic
 // batch import, including readiness and applied/duplicate row counts.
 type BrokerageStatementResult struct {
-	Account        string                  `json:"account"`
-	Revision       int64                   `json:"revision"`
-	CSVPreset      string                  `json:"csvPreset,omitempty"`
-	Ready          bool                    `json:"ready"`
-	Rows           []BrokerageStatementRow `json:"rows"`
-	AppliedCount   int                     `json:"appliedCount"`
-	DuplicateCount int                     `json:"duplicateCount"`
+	Account                string                            `json:"account"`
+	Revision               int64                             `json:"revision"`
+	CSVPreset              string                            `json:"csvPreset,omitempty"`
+	Ready                  bool                              `json:"ready"`
+	Rows                   []BrokerageStatementRow           `json:"rows"`
+	PositionReconciliation []BrokeragePositionReconciliation `json:"positionReconciliation,omitempty"`
+	AppliedCount           int                               `json:"appliedCount"`
+	DuplicateCount         int                               `json:"duplicateCount"`
 }
 
 type parsedBrokerageRow struct {
@@ -1156,8 +1158,13 @@ func validateBrokerageStatementRequest(q BrokerageStatementRequest) (string, err
 	if q.CSVPreset != "" && q.CSVMapping != nil {
 		return "", contractjson.At("csvPreset", errors.New("csvPreset and csvMapping are mutually exclusive"))
 	}
-	if q.CSVPreset == "" && q.CSVMapping == nil {
-		return "", contractjson.At("csvMapping", errors.New("supply csvMapping or csvPreset for brokerage CSV statements"))
+	if len(q.SecurityAliases) > 0 {
+		if q.CSVPreset != "" || q.CSVMapping != nil {
+			return "", contractjson.At("securityAliases", errors.New("securityAliases is only supported for OFX/QFX investment statements"))
+		}
+		if _, err := normalizeSecurityAliases(q.SecurityAliases); err != nil {
+			return "", err
+		}
 	}
 	if q.CSVPreset != "" {
 		if _, _, err := validateBrokeragePresetOption(q.CSVPreset); err != nil {
@@ -1216,6 +1223,7 @@ func reviewBrokerageStatement(tx household.Reader, q BrokerageStatementRequest) 
 		parsedRows     []parsedBrokerageRow
 		resolvedPreset string
 		fileDigest     string
+		ofxStmt        parsedOFXInvestmentStatement
 	)
 	if q.CSVPreset != "" {
 		resolvedPreset, parsedRows, err = parseBrokerageCSVPreset(q.Statement, q.CSVPreset)
@@ -1223,12 +1231,18 @@ func reviewBrokerageStatement(tx household.Reader, q BrokerageStatementRequest) 
 			return BrokerageStatementResult{}, nil, nil, err
 		}
 		fileDigest = csvReviewDigest([]any{"brokerage-csv-preset-reference-v1", q.Account, resolvedPreset, q.Statement})
-	} else {
+	} else if q.CSVMapping != nil {
 		parsedRows, err = parseBrokerageCSV(q.Statement, *q.CSVMapping)
 		if err != nil {
 			return BrokerageStatementResult{}, nil, nil, err
 		}
 		fileDigest = csvReviewDigest([]any{"brokerage-csv-reference-v1", q.Account, *q.CSVMapping, q.Statement})
+	} else {
+		ofxStmt, err = parseOFXInvestmentStatement(q.Statement, q.SecurityAliases)
+		if err != nil {
+			return BrokerageStatementResult{}, nil, nil, err
+		}
+		parsedRows = ofxStmt.rows
 	}
 
 	current, err := readInvestmentAccount(tx, q.Account)
@@ -1327,7 +1341,10 @@ func reviewBrokerageStatement(tx household.Reader, q BrokerageStatementRequest) 
 		}
 
 		if firstLine, dup := usedRowIDs[activityID]; dup {
-			return BrokerageStatementResult{}, nil, nil, contractjson.Invalid(fmt.Errorf("CSV line %d: duplicate activity ID %q also used on line %d", r.line, activityID, firstLine))
+			if r.line > 0 {
+				return BrokerageStatementResult{}, nil, nil, contractjson.Invalid(fmt.Errorf("CSV line %d: duplicate activity ID %q also used on line %d", r.line, activityID, firstLine))
+			}
+			return BrokerageStatementResult{}, nil, nil, contractjson.Invalid(fmt.Errorf("duplicate activity ID %q in statement", activityID))
 		}
 		usedRowIDs[activityID] = r.line
 		resolvedIDs[i] = activityID
@@ -1499,7 +1516,8 @@ func reviewBrokerageStatement(tx household.Reader, q BrokerageStatementRequest) 
 				legID := activityID
 				if len(selections) > 1 {
 					legID = fmt.Sprintf("%s#lot-%d", activityID, li+1)
-					if histIdx.usedIDs[legID] || usedRowIDs[legID] > 0 {
+					_, usedInStmt := usedRowIDs[legID]
+					if histIdx.usedIDs[legID] || usedInStmt {
 						legErr = fmt.Errorf("derived multi-lot leg ID %q conflicts with an existing activity ID", legID)
 						break
 					}
@@ -1589,10 +1607,18 @@ func reviewBrokerageStatement(tx household.Reader, q BrokerageStatementRequest) 
 	// Optimistic concurrency check: allow exact all-duplicate retries on an earlier revision,
 	// while failing closed with ErrRevisionConflict whenever any new or unresolved row exists.
 	if q.Revision != current.Revision {
-		allDuplicate := result.Ready && len(planned) == 0 && result.DuplicateCount == len(parsedRows)
+		allDuplicate := result.Ready && len(planned) == 0 && len(parsedRows) > 0 && result.DuplicateCount == len(parsedRows)
 		if !allDuplicate {
 			return BrokerageStatementResult{}, nil, nil, fmt.Errorf("%w: account %q is at revision %d", ErrRevisionConflict, q.Account, current.Revision)
 		}
+	}
+
+	if ofxStmt.hasPosList {
+		recon, err := reconcileOFXPositions(ofxStmt.positions, sim.Account)
+		if err != nil {
+			return BrokerageStatementResult{}, nil, nil, err
+		}
+		result.PositionReconciliation = recon
 	}
 
 	return result, planned, pendingRefs, nil

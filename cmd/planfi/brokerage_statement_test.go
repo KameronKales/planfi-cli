@@ -527,3 +527,187 @@ func TestBrokerageStatementCSVPresetCLIEndToEnd(t *testing.T) {
 		t.Fatalf("expected invalid_input at /csvPreset for unrecognized auto headers, got err=%v out=%s", err, out)
 	}
 }
+
+func TestBrokerageStatementOFXAcrossStores(t *testing.T) {
+	rawExample, err := os.ReadFile(filepath.Join("..", "..", "examples", "brokerage-ofx-statement.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Account       planning.InvestmentAccount         `json:"account"`
+		OFX102        planning.BrokerageStatementRequest `json:"ofx102"`
+		OFX220Overlap planning.BrokerageStatementRequest `json:"ofx220Overlap"`
+	}
+	if err := json.Unmarshal(rawExample, &fixture); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			var h *planning.Household
+			var err error
+			switch backend {
+			case "memory":
+				h, err = planning.WithStore(memory.New())
+			case "sqlite":
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "brokerage-ofx.sqlite"))
+			case "postgres":
+				h, err = planning.Open(ctx, disposablePostgres(t))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: fixture.Account}); err != nil {
+				t.Fatal(err)
+			}
+
+			assertState := func(wantRev int64, wantCash int64, wantVals int) {
+				t.Helper()
+				cur, err := h.InvestmentAccount(ctx, fixture.Account.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if cur.Revision != wantRev {
+					t.Fatalf("want revision %d, got %d", wantRev, cur.Revision)
+				}
+				var gotCash int64
+				for _, hold := range cur.Account.Holdings {
+					if hold.AssetClass == "cash" && hold.Lot == nil {
+						gotCash = hold.Value.Cents()
+					}
+				}
+				if gotCash != wantCash {
+					t.Fatalf("want cash %d cents, got %d cents", wantCash, gotCash)
+				}
+				vals, err := h.InvestmentValuations(ctx, fixture.Account.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(vals) != wantVals {
+					t.Fatalf("want %d valuations, got %d", wantVals, len(vals))
+				}
+			}
+
+			// 1. Atomic rollback: malformed date after valid earlier OFX transactions -> 0 partial revisions.
+			badDate := fixture.OFX102
+			badDate.Statement = strings.Replace(fixture.OFX102.Statement, "20260228120000", "20260230120000", 1)
+			if _, err := h.ImportBrokerageStatement(ctx, badDate); err == nil {
+				t.Fatal("expected malformed OFX date to fail")
+			}
+			assertState(1, 1000000, 1)
+
+			// 2. Atomic rollback: unresolved CUSIP after valid earlier OFX transactions -> 0 partial revisions.
+			unresolved := fixture.OFX102
+			unresolved.SecurityAliases = nil
+			if _, err := h.ImportBrokerageStatement(ctx, unresolved); err == nil {
+				t.Fatal("expected unresolved CUSIP to fail")
+			}
+			assertState(1, 1000000, 1)
+
+			// 3. Atomic rollback: insufficient cash buy after valid opening state -> 0 partial revisions.
+			insuffCash := fixture.OFX102
+			insuffCash.Statement = strings.Replace(fixture.OFX102.Statement, "<UNITS>5.5\n<UNITPRICE>240.10\n<COMMISSION>1.00\n<FEES>0.07\n<TOTAL>-1321.62", "<UNITS>100\n<UNITPRICE>240.10\n<COMMISSION>1.00\n<FEES>0.07\n<TOTAL>-24011.07", 1)
+			if _, err := h.ImportBrokerageStatement(ctx, insuffCash); err == nil {
+				t.Fatal("expected insufficient cash OFX buy to fail")
+			}
+			assertState(1, 1000000, 1)
+
+			// 4. Atomic rollback: unsupported money-market sweep after valid earlier transactions -> 0 partial revisions.
+			withSweep := fixture.OFX102
+			withSweep.Statement = strings.Replace(
+				fixture.OFX102.Statement,
+				"</INVTRANLIST>",
+				"<BUYMF><INVBUY><INVTRAN><FITID>ofx-sweep-1\n<DTTRADE>20260320\n</INVTRAN><SECID><UNIQUEID>31617H102\n<UNIQUEIDTYPE>CUSIP\n</SECID><UNITS>10\n<UNITPRICE>1.00\n<TOTAL>-10.00\n</INVBUY><BUYTYPE>BUY\n</BUYMF>\n</INVTRANLIST>",
+				1,
+			)
+			withSweep.SecurityAliases = map[string]string{"921908109": "VTSAX", "31617H102": "SPAXX"}
+			if _, err := h.ImportBrokerageStatement(ctx, withSweep); err == nil {
+				t.Fatal("expected SPAXX sweep transaction to block OFX import")
+			}
+			assertState(1, 1000000, 1)
+
+			// 5. Full valid OFX 1.02 SGML batch import commits atomically.
+			imp, err := h.ImportBrokerageStatement(ctx, fixture.OFX102)
+			if err != nil {
+				t.Fatalf("import OFX 1.02: %v", err)
+			}
+			if !imp.Ready || imp.AppliedCount != 7 || imp.DuplicateCount != 0 || imp.Revision != 9 || len(imp.PositionReconciliation) != 2 {
+				t.Fatalf("unexpected OFX 1.02 import result: %+v", imp)
+			}
+			assertState(9, 1172940, 9)
+
+			// 6. Idempotent FITID re-import of identical OFX 1.02 produces 0 writes and 7 duplicates.
+			reimpReq := fixture.OFX102
+			reimpReq.Revision = imp.Revision
+			reimp, err := h.ImportBrokerageStatement(ctx, reimpReq)
+			if err != nil {
+				t.Fatalf("re-import OFX 1.02: %v", err)
+			}
+			if !reimp.Ready || reimp.AppliedCount != 0 || reimp.DuplicateCount != 7 || reimp.Revision != 9 {
+				t.Fatalf("unexpected OFX 1.02 re-import result: %+v", reimp)
+			}
+			assertState(9, 1172940, 9)
+
+			// 7. Overlapping OFX 2.20 XML statement deduplicates prior FITIDs and commits only new activity.
+			ovImp, err := h.ImportBrokerageStatement(ctx, fixture.OFX220Overlap)
+			if err != nil {
+				t.Fatalf("import OFX 2.20 overlap: %v", err)
+			}
+			if !ovImp.Ready || ovImp.AppliedCount != 1 || ovImp.DuplicateCount != 2 || ovImp.Revision != 10 {
+				t.Fatalf("unexpected OFX 2.20 overlap result: %+v", ovImp)
+			}
+			assertState(10, 1174174, 10)
+		})
+	}
+}
+
+func TestBrokerageStatementOFXCLIEndToEnd(t *testing.T) {
+	c := isolatedCLI(t)
+	db := filepath.Join(t.TempDir(), "brokerage-ofx-cli.sqlite")
+
+	rawExample, err := os.ReadFile(filepath.Join("..", "..", "examples", "brokerage-ofx-statement.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Account       json.RawMessage `json:"account"`
+		OFX102        json.RawMessage `json:"ofx102"`
+		OFX220Overlap json.RawMessage `json:"ofx220Overlap"`
+	}
+	if err := json.Unmarshal(rawExample, &fixture); err != nil {
+		t.Fatal(err)
+	}
+
+	savePayload, _ := json.Marshal(map[string]json.RawMessage{"account": fixture.Account})
+	operationResult(t, c, string(savePayload), "--db", db, "ops", "save-investment-account")
+
+	// Preview OFX 1.02 SGML via CLI JSON.
+	prevRaw := operationResult(t, c, string(fixture.OFX102), "--db", db, "ops", "preview-brokerage-statement")
+	var prevRes planning.BrokerageStatementResult
+	if err := json.Unmarshal(prevRaw, &prevRes); err != nil || !prevRes.Ready || len(prevRes.Rows) != 7 || len(prevRes.PositionReconciliation) != 2 {
+		t.Fatalf("unexpected CLI OFX preview: %s err=%v", string(prevRaw), err)
+	}
+
+	// Import OFX 1.02 SGML via CLI JSON.
+	impRaw := operationResult(t, c, string(fixture.OFX102), "--db", db, "ops", "import-brokerage-statement")
+	var impRes planning.BrokerageStatementResult
+	if err := json.Unmarshal(impRaw, &impRes); err != nil || !impRes.Ready || impRes.AppliedCount != 7 || impRes.Revision != 9 {
+		t.Fatalf("unexpected CLI OFX import: %s err=%v", string(impRaw), err)
+	}
+
+	// Import overlapping OFX 2.20 XML via CLI JSON.
+	ovRaw := operationResult(t, c, string(fixture.OFX220Overlap), "--db", db, "ops", "import-brokerage-statement")
+	var ovRes planning.BrokerageStatementResult
+	if err := json.Unmarshal(ovRaw, &ovRes); err != nil || !ovRes.Ready || ovRes.AppliedCount != 1 || ovRes.DuplicateCount != 2 || ovRes.Revision != 10 {
+		t.Fatalf("unexpected CLI OFX 2.20 overlap import: %s err=%v", string(ovRaw), err)
+	}
+
+	// Bank-only OFX returns structured invalid_input at /statement directing callers to preview-bank-statement.
+	out, err := c.call(`{"account":"ofx-taxable","revision":10,"statement":"<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"}`, "--db", db, "--json", "ops", "preview-brokerage-statement")
+	if err == nil || !strings.Contains(out, `"code":"invalid_input"`) || !strings.Contains(out, `"/statement"`) || !strings.Contains(out, "preview-bank-statement") {
+		t.Fatalf("expected invalid_input at /statement directing to preview-bank-statement, got err=%v out=%s", err, out)
+	}
+}
