@@ -51,15 +51,16 @@ type InventoryAllocation struct {
 }
 
 type InventoryTrade struct {
-	AccountID        string `json:"accountId"`
-	Action           string `json:"action"`
-	AssetClass       string `json:"assetClass"`
-	Holding          string `json:"holding,omitempty"`
-	Symbol           string `json:"symbol,omitempty"`
-	Amount           USD    `json:"amount"`
-	RealizedGain     USD    `json:"realizedGain"`
-	EstimatedTax     USD    `json:"estimatedTax"`
-	WashSaleDeferred bool   `json:"washSaleDeferred,omitempty"`
+	AccountID         string `json:"accountId"`
+	Action            string `json:"action"`
+	AssetClass        string `json:"assetClass"`
+	Holding           string `json:"holding,omitempty"`
+	Symbol            string `json:"symbol,omitempty"`
+	Amount            USD    `json:"amount"`
+	RealizedGain      USD    `json:"realizedGain"`
+	EstimatedTax      USD    `json:"estimatedTax"`
+	WashSaleDeferred  bool   `json:"washSaleDeferred,omitempty"`
+	WashSaleTreatment string `json:"washSaleTreatment,omitempty"`
 }
 
 var rebalanceKinds = map[string]string{"brokerage": "taxable", "traditional-ira": "traditional_ira", "roth-ira": "roth_ira", "401k": "401k"}
@@ -131,6 +132,7 @@ func (h *Household) RebalanceWithAccounts(ctx context.Context, q InventoryRebala
 	if err := q.validate(); err != nil {
 		return InventoryRebalanceResult{}, err
 	}
+	var washEvidence *householdWashEvidence
 	result, err := transaction(ctx, h.db.View, func(r household.Reader) (InventoryRebalanceResult, error) {
 		var out InventoryRebalanceResult
 		var asOf string
@@ -156,20 +158,26 @@ func (h *Household) RebalanceWithAccounts(ctx context.Context, q InventoryRebala
 			}
 			out.Sources = append(out.Sources, d)
 		}
+		var err error
+		washEvidence, err = collectHouseholdWashEvidence(ctx, r, asOf)
+		if err != nil {
+			return out, err
+		}
 		return out, nil
 	})
 	if err != nil {
 		return InventoryRebalanceResult{}, err
 	}
-	return q.propose(result)
+	return q.propose(result, washEvidence)
 }
 
 type statementLot struct {
-	id      string
-	holding InvestmentHolding
+	id            string
+	holding       InvestmentHolding
+	washTreatment string
 }
 
-func (q InventoryRebalanceRequest) propose(result InventoryRebalanceResult) (InventoryRebalanceResult, error) {
+func (q InventoryRebalanceRequest) propose(result InventoryRebalanceResult, washEvidence *householdWashEvidence) (InventoryRebalanceResult, error) {
 	var holdings []map[string]any
 	var lots []statementLot
 	for _, d := range result.Sources {
@@ -210,11 +218,18 @@ func (q InventoryRebalanceRequest) propose(result InventoryRebalanceResult) (Inv
 			if h.Term != "" {
 				lot["term"] = h.Term
 			}
-			if len(h.RecentPurchaseDates) > 0 {
+			var washTreatment string
+			if kind == "taxable" {
+				dates, treatment := washEvidence.conflictsForHolding(a.ID, a.Owners, h)
+				if len(dates) > 0 {
+					lot["recentPurchaseDates"] = dates
+					washTreatment = treatment
+				}
+			} else if len(h.RecentPurchaseDates) > 0 {
 				lot["recentPurchaseDates"] = h.RecentPurchaseDates
 			}
 			holdings = append(holdings, lot)
-			lots = append(lots, statementLot{a.ID, h})
+			lots = append(lots, statementLot{a.ID, h, washTreatment})
 		}
 	}
 	if len(holdings) == 0 && len(result.Missing) == 0 {
@@ -295,6 +310,9 @@ func statementProposal(calculated any, lots []statementLot, sources []Investment
 			trade.AccountID = lot.id
 			trade.Holding = lot.holding.Name
 			trade.Symbol = lot.holding.Symbol
+			if trade.WashSaleDeferred && lot.washTreatment != "" {
+				trade.WashSaleTreatment = lot.washTreatment
+			}
 			cash[lot.id] += trade.Amount.cents
 			out.Trades = append(out.Trades, trade)
 			continue

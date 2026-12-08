@@ -1138,3 +1138,36 @@ func TestOpportunityBriefCLIOperationParityAndErrors(t *testing.T) {
 		t.Fatalf("household-opportunity-brief mutated store: before=%+v after=%+v", stateBefore, stateAfter)
 	}
 }
+
+func TestRebalanceWithAccountsWashSaleCLI(t *testing.T) {
+	c := isolatedCLI(t)
+	db := filepath.Join(c.dir, "tlh2.sqlite")
+
+	// Save taxable brokerage with DEMO loss lot + recent DRIP and an unselected Roth IRA with DEMO buy within 30d.
+	c.must(`{"account":{"id":"taxable","name":"Taxable","kind":"brokerage","owners":["Juniper"],"institution":"Example","asOf":"2026-12-01","balance":{"status":"known","value":{"currency":"USD","amount":"880.00"}},"holdings":[{"name":"DEMO buy-1","symbol":"DEMO","assetClass":"us_equity","value":{"currency":"USD","amount":"800.00"},"costBasis":{"currency":"USD","amount":"1000.00"},"term":"long","lot":{"id":"buy-1","acquired":"2025-06-01","shares":10}},{"name":"DEMO drip-1","symbol":"DEMO","assetClass":"us_equity","value":{"currency":"USD","amount":"80.00"},"costBasis":{"currency":"USD","amount":"80.00"},"term":"short","recentPurchaseDates":["2026-11-20"],"lot":{"id":"drip-1","acquired":"2026-11-20","shares":1}}]}}`, "--db", db, "--json", "ops", "save-investment-account")
+	c.must(`{"account":{"id":"roth","name":"Roth IRA","kind":"roth-ira","owners":["Juniper"],"institution":"Example","asOf":"2026-12-01","balance":{"status":"known","value":{"currency":"USD","amount":"500.00"}},"holdings":[{"name":"DEMO Roth","symbol":"DEMO","assetClass":"us_equity","value":{"currency":"USD","amount":"500.00"},"recentPurchaseDates":["2026-11-18"]}]}}`, "--db", db, "--json", "ops", "save-investment-account")
+
+	out := c.must(`{"accountIds":["taxable"],"filingStatus":"single","ordinaryTaxableIncome":{"currency":"USD","amount":"50000.00"},"targets":[{"assetClass":"bonds","targetPct":1}]}`, "--db", db, "--json", "ops", "rebalance-with-accounts")
+	var env struct {
+		OK     bool                              `json:"ok"`
+		Result planning.InventoryRebalanceResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatal(err)
+	}
+	if !env.OK || env.Result.Proposal == nil {
+		t.Fatalf("unexpected CLI result: %s", out)
+	}
+	var matched bool
+	for _, tr := range env.Result.Proposal.Trades {
+		if tr.Action == "sell" && tr.Holding == "DEMO buy-1" {
+			matched = true
+			if !tr.WashSaleDeferred || tr.WashSaleTreatment != "ira_permanent_disallowance" {
+				t.Fatalf("CLI wash sale mismatch: %+v", tr)
+			}
+		}
+	}
+	if !matched {
+		t.Fatalf("expected sell trade for DEMO buy-1 in %s", out)
+	}
+}
