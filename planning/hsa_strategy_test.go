@@ -1,0 +1,868 @@
+package planning_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+func mustHSAUSD(t *testing.T, s string) planning.USD {
+	t.Helper()
+	u, err := planning.ParseUSD(s)
+	if err != nil {
+		t.Fatalf("ParseUSD(%q): %v", s, err)
+	}
+	return u
+}
+
+func ptrHSAUSD(t *testing.T, s string) *planning.USD {
+	t.Helper()
+	u := mustHSAUSD(t, s)
+	return &u
+}
+
+func assertHSAUSD(t *testing.T, label string, got planning.USD, want string) {
+	t.Helper()
+	if got.String() != want {
+		t.Errorf("%s = %s, want %s", label, got.String(), want)
+	}
+}
+
+func assertHSAPtrUSD(t *testing.T, label string, got *planning.USD, want string) {
+	t.Helper()
+	if got == nil {
+		t.Fatalf("%s = nil, want %s", label, want)
+	}
+	assertHSAUSD(t, label, *got, want)
+}
+
+func assertHSABalanceKnown(t *testing.T, label string, got planning.Balance, want string) {
+	t.Helper()
+	v, ok := got.Value()
+	if !ok {
+		t.Fatalf("%s = unknown, want known %s", label, want)
+	}
+	assertHSAUSD(t, label, v, want)
+}
+
+func assertHSABalanceUnknown(t *testing.T, label string, got planning.Balance) {
+	t.Helper()
+	if v, ok := got.Value(); ok {
+		t.Fatalf("%s = known %s, want unknown", label, v.String())
+	}
+}
+
+func ac1HSARequest(t *testing.T) planning.HSAStrategyComparisonRequest {
+	t.Helper()
+	return planning.HSAStrategyComparisonRequest{
+		StartYear:                      new(2026),
+		OwnerAge:                       new(40),
+		HorizonYears:                   10,
+		OpeningHSABalance:              ptrHSAUSD(t, "10000.00"),
+		ExistingUnreimbursedReceipts:   mustHSAUSD(t, "0.00"),
+		AnnualEmployerContribution:     ptrHSAUSD(t, "0.00"),
+		AnnualEmployeeContribution:     ptrHSAUSD(t, "0.00"),
+		AnnualQualifiedMedicalExpenses: ptrHSAUSD(t, "2000.00"),
+		HSAAnnualReturn:                new(0.07),
+		AlternativeAnnualReturn:        0.07,
+		AlternativeAnnualYieldRate:     0.02,
+		AlternativeYieldTaxKind:        "qualified_dividend",
+		CurrentOrdinaryMarginalRate:    new(0.22),
+		LongTermCapitalGainsRate:       0.15,
+		TerminalWithdrawalKind:         "qualified_medical",
+	}
+}
+
+func TestCompareHSAStrategyAC1BaselineQualifiedMedical(t *testing.T) {
+	ctx := context.Background()
+	res, err := planning.CompareHSAStrategy(ctx, ac1HSARequest(t))
+	if err != nil {
+		t.Fatalf("CompareHSAStrategy AC1 failed: %v", err)
+	}
+	if res.Status != "complete" {
+		t.Fatalf("status = %q, want complete (issues: %+v)", res.Status, res.Issues)
+	}
+	if res.StartYear != 2026 || res.HorizonYears != 10 || res.HorizonOwnerAge != 49 || res.MedicareEnrollmentAge != 65 {
+		t.Fatalf("unexpected header: %+v", res)
+	}
+	if res.RulesVersion == "" {
+		t.Fatal("expected non-empty rulesVersion")
+	}
+	if len(res.Issues) != 0 {
+		t.Fatalf("expected empty issues, got %+v", res.Issues)
+	}
+	if len(res.Exclusions) != 7 {
+		t.Fatalf("expected 7 exclusions, got %v", res.Exclusions)
+	}
+	if res.BreakEvenYear == nil || *res.BreakEvenYear != 1 {
+		t.Fatalf("breakEvenYear = %v, want 1", res.BreakEvenYear)
+	}
+	assertHSAPtrUSD(t, "totalQualifiedMedicalExpenses", res.TotalQualifiedMedicalExpenses, "20000.00")
+
+	if len(res.Years) != 10 {
+		t.Fatalf("len(years) = %d, want 10", len(res.Years))
+	}
+	yr1 := res.Years[0]
+	if yr1.Year != 1 || yr1.CalendarYear != 2026 || yr1.OwnerAge != 40 {
+		t.Fatalf("unexpected year 1 metadata: %+v", yr1)
+	}
+	assertHSAUSD(t, "yr1.spendNowHsaDraw", yr1.SpendNowHSADraw, "2000.00")
+	assertHSAUSD(t, "yr1.spendNowHsaBalance", yr1.SpendNowHSABalance, "8560.00")
+	assertHSAUSD(t, "yr1.spendNowSideBalance", yr1.SpendNowSideBalance, "2134.00")
+	assertHSAUSD(t, "yr1.investAndDeferHsaBalance", yr1.InvestAndDeferHSABalance, "10700.00")
+	assertHSAUSD(t, "yr1.netAdvantage", yr1.NetAdvantage, "21.00")
+	assertHSABalanceUnknown(t, "yr1.statutoryLimit", yr1.StatutoryLimit)
+
+	yr6 := res.Years[5]
+	assertHSAUSD(t, "yr6.spendNowHsaDraw", yr6.SpendNowHSADraw, "1718.93")
+	assertHSAUSD(t, "yr6.spendNowOutOfPocketSpillover", yr6.SpendNowOutOfPocketSpillover, "281.07")
+	assertHSAUSD(t, "yr6.spendNowHsaBalance", yr6.SpendNowHSABalance, "0.00")
+
+	if res.SpendNow == nil || res.InvestAndDefer == nil {
+		t.Fatal("expected spendNow and investAndDefer outcomes")
+	}
+	assertHSAUSD(t, "spendNow.hsaClosingBalance", res.SpendNow.HSAClosingBalance, "0.00")
+	assertHSAUSD(t, "spendNow.sideAccountClosingBalance", res.SpendNow.SideAccountClosingBalance, "19248.27")
+	assertHSAUSD(t, "spendNow.sideAccountCostBasis", res.SpendNow.SideAccountCostBasis, "13629.37")
+	assertHSAUSD(t, "spendNow.cumulativeYieldTaxPaid", res.SpendNow.CumulativeYieldTaxPaid, "337.13")
+	assertHSAUSD(t, "spendNow.sideAccountTerminalTax", res.SpendNow.SideAccountTerminalTax, "842.84")
+	assertHSAUSD(t, "spendNow.unreimbursedReceipts", res.SpendNow.UnreimbursedReceipts, "8281.07")
+	assertHSAUSD(t, "spendNow.terminalAfterTaxWealth", res.SpendNow.TerminalAfterTaxWealth, "18405.43")
+
+	assertHSAUSD(t, "investAndDefer.hsaClosingBalance", res.InvestAndDefer.HSAClosingBalance, "19671.52")
+	assertHSAUSD(t, "investAndDefer.unreimbursedReceipts", res.InvestAndDefer.UnreimbursedReceipts, "20000.00")
+	assertHSAUSD(t, "investAndDefer.terminalAfterTaxWealth", res.InvestAndDefer.TerminalAfterTaxWealth, "19671.52")
+
+	assertHSAPtrUSD(t, "netAdvantage", res.NetAdvantage, "1266.09")
+	assertHSAPtrUSD(t, "qualifiedMedicalNetAdvantage", res.QualifiedMedicalNetAdvantage, "1266.09")
+	if res.ShoeboxThenNonQualifiedNetAdvantage == nil {
+		t.Fatal("expected shoeboxThenNonQualifiedNetAdvantage observation on complete result")
+	}
+	assertHSABalanceUnknown(t, "shoeboxThenNonQualifiedNetAdvantage", *res.ShoeboxThenNonQualifiedNetAdvantage)
+}
+
+func TestCompareHSAStrategyAC2CatchUpMedicareStopAndFICAInvariance(t *testing.T) {
+	ctx := context.Background()
+	req := planning.HSAStrategyComparisonRequest{
+		StartYear:                      new(2026),
+		OwnerAge:                       new(54),
+		HorizonYears:                   12,
+		Coverage:                       "self_only",
+		MedicareEnrollmentAge:          new(65),
+		OpeningHSABalance:              ptrHSAUSD(t, "15000.00"),
+		ExistingUnreimbursedReceipts:   mustHSAUSD(t, "1500.00"),
+		AnnualEmployerContribution:     ptrHSAUSD(t, "1000.00"),
+		AnnualEmployeeContribution:     ptrHSAUSD(t, "4400.00"),
+		ContributionChannel:            "payroll_section_125",
+		PayrollFICARate:                new(0.0765),
+		AnnualQualifiedMedicalExpenses: ptrHSAUSD(t, "2000.00"),
+		HSAAnnualReturn:                new(0.07),
+		AlternativeAnnualReturn:        0.07,
+		AlternativeAnnualYieldRate:     0.02,
+		AlternativeYieldTaxKind:        "qualified_dividend",
+		CurrentOrdinaryMarginalRate:    new(0.24),
+		LongTermCapitalGainsRate:       0.15,
+		TerminalWithdrawalKind:         "qualified_medical",
+	}
+
+	res, err := planning.CompareHSAStrategy(ctx, req)
+	if err != nil {
+		t.Fatalf("CompareHSAStrategy AC2 failed: %v", err)
+	}
+	if res.Status != "complete" {
+		t.Fatalf("status = %q, want complete", res.Status)
+	}
+	assertHSABalanceKnown(t, "yr1.statutoryLimit", res.Years[0].StatutoryLimit, "4400.00")
+	assertHSAUSD(t, "yr1.allowedEmployer", res.Years[0].AllowedEmployerContribution, "1000.00")
+	assertHSAUSD(t, "yr1.allowedEmployee", res.Years[0].AllowedEmployeeContribution, "3400.00")
+	assertHSAUSD(t, "yr1.excessCapped", res.Years[0].ExcessContributionCapped, "1000.00")
+
+	assertHSABalanceKnown(t, "yr2.statutoryLimit", res.Years[1].StatutoryLimit, "5400.00")
+	assertHSAUSD(t, "yr2.allowedEmployee", res.Years[1].AllowedEmployeeContribution, "4400.00")
+	assertHSAUSD(t, "yr2.excessCapped", res.Years[1].ExcessContributionCapped, "0.00")
+
+	assertHSABalanceKnown(t, "yr12.statutoryLimit", res.Years[11].StatutoryLimit, "0.00")
+	assertHSAUSD(t, "yr12.allowedEmployer", res.Years[11].AllowedEmployerContribution, "0.00")
+	assertHSAUSD(t, "yr12.allowedEmployee", res.Years[11].AllowedEmployeeContribution, "0.00")
+	assertHSAUSD(t, "yr12.excessCapped", res.Years[11].ExcessContributionCapped, "5400.00")
+
+	c := res.Contributions
+	assertHSAUSD(t, "totalAllowedEmployer", c.TotalAllowedEmployer, "11000.00")
+	assertHSAUSD(t, "totalAllowedEmployee", c.TotalAllowedEmployee, "47400.00")
+	assertHSAUSD(t, "totalCappedExcess", c.TotalCappedExcess, "6400.00")
+	assertHSAUSD(t, "federalIncomeTaxSaved", c.FederalIncomeTaxSaved, "11376.00")
+	assertHSAUSD(t, "payrollFicaTaxSaved", c.PayrollFICATaxSaved, "3626.10")
+	assertHSAUSD(t, "totalUpfrontTaxSaved", c.TotalUpfrontTaxSaved, "15002.10")
+
+	assertHSAUSD(t, "spendNow.terminalAfterTaxWealth", res.SpendNow.TerminalAfterTaxWealth, "126825.56")
+	assertHSAUSD(t, "spendNow.hsaClosingBalance", res.SpendNow.HSAClosingBalance, "90830.86")
+	assertHSAUSD(t, "spendNow.sideAccountClosingBalance", res.SpendNow.SideAccountClosingBalance, "37506.64")
+	assertHSAUSD(t, "spendNow.sideAccountTerminalTax", res.SpendNow.SideAccountTerminalTax, "1511.94")
+	assertHSAUSD(t, "investAndDefer.terminalAfterTaxWealth", res.InvestAndDefer.TerminalAfterTaxWealth, "129112.15")
+	assertHSAUSD(t, "investAndDefer.unreimbursedReceipts", res.InvestAndDefer.UnreimbursedReceipts, "25500.00")
+	assertHSAPtrUSD(t, "netAdvantage", res.NetAdvantage, "2286.59")
+
+	// Direct Form 8889 drops FICA savings to $0.00 while netAdvantage stays invariant.
+	reqDirect := req
+	reqDirect.ContributionChannel = "direct_form_8889"
+	reqDirect.PayrollFICARate = nil
+	resDirect, err := planning.CompareHSAStrategy(ctx, reqDirect)
+	if err != nil {
+		t.Fatalf("CompareHSAStrategy AC2 direct failed: %v", err)
+	}
+	assertHSAUSD(t, "direct.payrollFicaTaxSaved", resDirect.Contributions.PayrollFICATaxSaved, "0.00")
+	assertHSAUSD(t, "direct.totalUpfrontTaxSaved", resDirect.Contributions.TotalUpfrontTaxSaved, "11376.00")
+	assertHSAPtrUSD(t, "direct.netAdvantage", resDirect.NetAdvantage, "2286.59")
+}
+
+func TestCompareHSAStrategyAC3PenaltyCliffAge64Vs65(t *testing.T) {
+	ctx := context.Background()
+	base := func(horizon int, horOrd float64) planning.HSAStrategyComparisonRequest {
+		return planning.HSAStrategyComparisonRequest{
+			StartYear:                      new(2026),
+			OwnerAge:                       new(60),
+			HorizonYears:                   horizon,
+			OpeningHSABalance:              ptrHSAUSD(t, "20000.00"),
+			ExistingUnreimbursedReceipts:   mustHSAUSD(t, "0.00"),
+			AnnualEmployerContribution:     ptrHSAUSD(t, "0.00"),
+			AnnualEmployeeContribution:     ptrHSAUSD(t, "0.00"),
+			AnnualQualifiedMedicalExpenses: ptrHSAUSD(t, "2000.00"),
+			HSAAnnualReturn:                new(0.07),
+			AlternativeAnnualReturn:        0.07,
+			AlternativeAnnualYieldRate:     0.02,
+			AlternativeYieldTaxKind:        "qualified_dividend",
+			CurrentOrdinaryMarginalRate:    new(0.22),
+			LongTermCapitalGainsRate:       0.15,
+			HorizonOrdinaryMarginalRate:    new(horOrd),
+			TerminalWithdrawalKind:         "shoebox_then_nonqualified",
+		}
+	}
+
+	// 3a: Age 64 -> 20% penalty
+	r3a, err := planning.CompareHSAStrategy(ctx, base(5, 0.22))
+	if err != nil {
+		t.Fatalf("AC3a failed: %v", err)
+	}
+	assertHSAUSD(t, "3a.spendNow.penalty", r3a.SpendNow.HSATerminalPenalty, "3148.89")
+	assertHSAUSD(t, "3a.investAndDefer.penalty", r3a.InvestAndDefer.HSATerminalPenalty, "3610.21")
+	assertHSAUSD(t, "3a.spendNow.wealth", r3a.SpendNow.TerminalAfterTaxWealth, "21084.48")
+	assertHSAUSD(t, "3a.investAndDefer.wealth", r3a.InvestAndDefer.TerminalAfterTaxWealth, "20469.59")
+	assertHSAPtrUSD(t, "3a.netAdvantage", r3a.NetAdvantage, "-614.89")
+	if r3a.BreakEvenYear != nil {
+		t.Fatalf("3a.breakEvenYear = %d, want nil", *r3a.BreakEvenYear)
+	}
+	assertHSAPtrUSD(t, "3a.qualifiedMedicalNetAdvantage", r3a.QualifiedMedicalNetAdvantage, "353.88")
+	assertHSABalanceKnown(t, "3a.shoeboxThenNonQualifiedNetAdvantage", *r3a.ShoeboxThenNonQualifiedNetAdvantage, "-614.89")
+
+	// 3b: Age 65 @ 22% ord -> penalty drops to 0.00
+	r3b, err := planning.CompareHSAStrategy(ctx, base(6, 0.22))
+	if err != nil {
+		t.Fatalf("AC3b failed: %v", err)
+	}
+	assertHSAUSD(t, "3b.spendNow.penalty", r3b.SpendNow.HSATerminalPenalty, "0.00")
+	assertHSAUSD(t, "3b.investAndDefer.penalty", r3b.InvestAndDefer.HSATerminalPenalty, "0.00")
+	assertHSAUSD(t, "3b.spendNow.wealth", r3b.SpendNow.TerminalAfterTaxWealth, "26268.65")
+	assertHSAUSD(t, "3b.investAndDefer.wealth", r3b.InvestAndDefer.TerminalAfterTaxWealth, "26051.39")
+	assertHSAPtrUSD(t, "3b.netAdvantage", r3b.NetAdvantage, "-217.26")
+	if r3b.BreakEvenYear != nil {
+		t.Fatalf("3b.breakEvenYear = %d, want nil", *r3b.BreakEvenYear)
+	}
+	assertHSAPtrUSD(t, "3b.qualifiedMedicalNetAdvantage", r3b.QualifiedMedicalNetAdvantage, "510.51")
+
+	// 3c: Age 65 @ 12% ord -> invest_and_defer wins at year 6
+	r3c, err := planning.CompareHSAStrategy(ctx, base(6, 0.12))
+	if err != nil {
+		t.Fatalf("AC3c failed: %v", err)
+	}
+	assertHSAUSD(t, "3c.spendNow.wealth", r3c.SpendNow.TerminalAfterTaxWealth, "27739.30")
+	assertHSAUSD(t, "3c.investAndDefer.wealth", r3c.InvestAndDefer.TerminalAfterTaxWealth, "27852.85")
+	assertHSAPtrUSD(t, "3c.netAdvantage", r3c.NetAdvantage, "113.55")
+	if r3c.BreakEvenYear == nil || *r3c.BreakEvenYear != 6 {
+		t.Fatalf("3c.breakEvenYear = %v, want 6", r3c.BreakEvenYear)
+	}
+}
+
+func TestCompareHSAStrategyAC4CashDragAndHYSABasisStepUp(t *testing.T) {
+	ctx := context.Background()
+
+	// 4a: Uninvested HSA cash drag reversal
+	req4a := ac1HSARequest(t)
+	req4a.HSAAnnualReturn = new(0.005)
+	r4a, err := planning.CompareHSAStrategy(ctx, req4a)
+	if err != nil {
+		t.Fatalf("AC4a failed: %v", err)
+	}
+	assertHSAUSD(t, "4a.spendNow.wealth", r4a.SpendNow.TerminalAfterTaxWealth, "16237.89")
+	assertHSAUSD(t, "4a.investAndDefer.wealth", r4a.InvestAndDefer.TerminalAfterTaxWealth, "10511.41")
+	assertHSAPtrUSD(t, "4a.netAdvantage", r4a.NetAdvantage, "-5726.48")
+	if r4a.BreakEvenYear != nil {
+		t.Fatalf("4a.breakEvenYear = %d, want nil", *r4a.BreakEvenYear)
+	}
+
+	// 4b: HYSA ordinary interest steps up basis -> $0.00 terminal LTCG
+	req4b := planning.HSAStrategyComparisonRequest{
+		StartYear:                      new(2026),
+		OwnerAge:                       new(40),
+		HorizonYears:                   5,
+		OpeningHSABalance:              ptrHSAUSD(t, "10000.00"),
+		ExistingUnreimbursedReceipts:   mustHSAUSD(t, "0.00"),
+		AnnualEmployerContribution:     ptrHSAUSD(t, "0.00"),
+		AnnualEmployeeContribution:     ptrHSAUSD(t, "0.00"),
+		AnnualQualifiedMedicalExpenses: ptrHSAUSD(t, "2000.00"),
+		HSAAnnualReturn:                new(0.07),
+		AlternativeAnnualReturn:        0.04,
+		AlternativeAnnualYieldRate:     0.04,
+		AlternativeYieldTaxKind:        "ordinary_interest",
+		CurrentOrdinaryMarginalRate:    new(0.24),
+		LongTermCapitalGainsRate:       0.15,
+		TerminalWithdrawalKind:         "qualified_medical",
+	}
+	r4b, err := planning.CompareHSAStrategy(ctx, req4b)
+	if err != nil {
+		t.Fatalf("AC4b failed: %v", err)
+	}
+	assertHSAUSD(t, "4b.cumulativeYieldTaxPaid", r4b.SpendNow.CumulativeYieldTaxPaid, "299.94")
+	assertHSAUSD(t, "4b.sideAccountClosingBalance", r4b.SpendNow.SideAccountClosingBalance, "10949.82")
+	assertHSAUSD(t, "4b.sideAccountCostBasis", r4b.SpendNow.SideAccountCostBasis, "10949.82")
+	assertHSAUSD(t, "4b.sideAccountTerminalTax", r4b.SpendNow.SideAccountTerminalTax, "0.00")
+	assertHSAUSD(t, "4b.spendNow.wealth", r4b.SpendNow.TerminalAfterTaxWealth, "12668.75")
+	assertHSAUSD(t, "4b.investAndDefer.wealth", r4b.InvestAndDefer.TerminalAfterTaxWealth, "14025.52")
+	assertHSAPtrUSD(t, "4b.netAdvantage", r4b.NetAdvantage, "1356.77")
+	if r4b.BreakEvenYear == nil || *r4b.BreakEvenYear != 1 {
+		t.Fatalf("4b.breakEvenYear = %v, want 1", r4b.BreakEvenYear)
+	}
+}
+
+func TestCompareHSAStrategyAC5ProrationQMEGrowthMidYearMedicareAndZeroQME(t *testing.T) {
+	ctx := context.Background()
+
+	// 5a: Family 7-month floor proration + non-round cents + QME growth
+	req5a := planning.HSAStrategyComparisonRequest{
+		StartYear:                      new(2026),
+		OwnerAge:                       new(40),
+		HorizonYears:                   3,
+		Coverage:                       "family",
+		FirstYearEligibleMonths:        new(7),
+		OpeningHSABalance:              ptrHSAUSD(t, "10000.07"),
+		ExistingUnreimbursedReceipts:   mustHSAUSD(t, "500.03"),
+		AnnualEmployerContribution:     ptrHSAUSD(t, "1000.00"),
+		AnnualEmployeeContribution:     ptrHSAUSD(t, "5000.00"),
+		ContributionChannel:            "payroll_section_125",
+		PayrollFICARate:                new(0.0765),
+		AnnualQualifiedMedicalExpenses: ptrHSAUSD(t, "1234.57"),
+		AnnualMedicalExpenseGrowthRate: new(0.035),
+		HSAAnnualReturn:                new(0.065),
+		AlternativeAnnualReturn:        0.065,
+		AlternativeAnnualYieldRate:     0.0175,
+		AlternativeYieldTaxKind:        "qualified_dividend",
+		CurrentOrdinaryMarginalRate:    new(0.22),
+		LongTermCapitalGainsRate:       0.15,
+		TerminalWithdrawalKind:         "qualified_medical",
+	}
+	r5a, err := planning.CompareHSAStrategy(ctx, req5a)
+	if err != nil {
+		t.Fatalf("AC5a failed: %v", err)
+	}
+	assertHSABalanceKnown(t, "5a.yr1.statutoryLimit", r5a.Years[0].StatutoryLimit, "5104.16")
+	assertHSAUSD(t, "5a.yr1.allowedEmployee", r5a.Years[0].AllowedEmployeeContribution, "4104.16")
+	assertHSAUSD(t, "5a.yr1.excessCapped", r5a.Years[0].ExcessContributionCapped, "895.84")
+	assertHSAUSD(t, "5a.yr1.qme", r5a.Years[0].QualifiedMedicalExpense, "1234.57")
+	assertHSAUSD(t, "5a.yr2.qme", r5a.Years[1].QualifiedMedicalExpense, "1277.78")
+	assertHSAUSD(t, "5a.yr3.qme", r5a.Years[2].QualifiedMedicalExpense, "1322.50")
+	assertHSAPtrUSD(t, "5a.totalQME", r5a.TotalQualifiedMedicalExpenses, "3834.85")
+	assertHSAUSD(t, "5a.federalIncomeTaxSaved", r5a.Contributions.FederalIncomeTaxSaved, "3102.92")
+	assertHSAUSD(t, "5a.payrollFicaTaxSaved", r5a.Contributions.PayrollFICATaxSaved, "1078.97")
+	assertHSAUSD(t, "5a.spendNow.wealth", r5a.SpendNow.TerminalAfterTaxWealth, "31362.60")
+	assertHSAUSD(t, "5a.investAndDefer.wealth", r5a.InvestAndDefer.TerminalAfterTaxWealth, "31440.49")
+	assertHSAPtrUSD(t, "5a.netAdvantage", r5a.NetAdvantage, "77.89")
+
+	// 5b: Mid-year age-65 Medicare enrollment
+	req5b := ac1HSARequest(t)
+	req5b.OwnerAge = new(65)
+	req5b.MedicareEnrollmentAge = new(65)
+	req5b.Coverage = "self_only"
+	req5b.FirstYearEligibleMonths = new(6)
+	req5b.HorizonYears = 2
+	r5b, err := planning.CompareHSAStrategy(ctx, req5b)
+	if err != nil {
+		t.Fatalf("AC5b failed: %v", err)
+	}
+	assertHSABalanceKnown(t, "5b.yr1.statutoryLimit", r5b.Years[0].StatutoryLimit, "2700.00")
+	assertHSABalanceKnown(t, "5b.yr2.statutoryLimit", r5b.Years[1].StatutoryLimit, "0.00")
+
+	// 5c: Zero-QME tie
+	req5c := ac1HSARequest(t)
+	req5c.AnnualQualifiedMedicalExpenses = ptrHSAUSD(t, "0.00")
+	r5c, err := planning.CompareHSAStrategy(ctx, req5c)
+	if err != nil {
+		t.Fatalf("AC5c failed: %v", err)
+	}
+	assertHSAPtrUSD(t, "5c.netAdvantage", r5c.NetAdvantage, "0.00")
+	if r5c.BreakEvenYear != nil {
+		t.Fatalf("5c.breakEvenYear = %d, want nil", *r5c.BreakEvenYear)
+	}
+}
+
+func TestCompareHSAStrategyAC6BoundariesAndPrecedence(t *testing.T) {
+	ctx := context.Background()
+
+	// (a) CA and NJ unsupported; TX complete
+	for _, st := range []string{"CA", "NJ"} {
+		req := ac1HSARequest(t)
+		req.State = st
+		res, err := planning.CompareHSAStrategy(ctx, req)
+		if err != nil {
+			t.Fatalf("state=%s failed: %v", st, err)
+		}
+		if res.Status != "unsupported" {
+			t.Fatalf("state=%s status = %q, want unsupported", st, res.Status)
+		}
+		if len(res.Issues) != 1 || res.Issues[0].Code != "state_hsa_nonconformity" || res.Issues[0].Pointer != "/state" {
+			t.Fatalf("state=%s unexpected issues: %+v", st, res.Issues)
+		}
+		if len(res.Years) != 0 || res.SpendNow != nil || res.InvestAndDefer != nil || res.NetAdvantage != nil {
+			t.Fatalf("state=%s should omit comparative fields and years", st)
+		}
+		raw, err := json.Marshal(res)
+		if err != nil {
+			t.Fatalf("marshal non-complete: %v", err)
+		}
+		var obj map[string]any
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			t.Fatalf("unmarshal non-complete: %v", err)
+		}
+		for _, forbidden := range []string{"spendNow", "investAndDefer", "netAdvantage", "breakEvenYear", "contributions", "totalQualifiedMedicalExpenses", "qualifiedMedicalNetAdvantage", "shoeboxThenNonQualifiedNetAdvantage"} {
+			if _, exists := obj[forbidden]; exists {
+				t.Errorf("non-complete JSON should omit %q", forbidden)
+			}
+		}
+	}
+	reqTX := ac1HSARequest(t)
+	reqTX.State = "TX"
+	if resTX, err := planning.CompareHSAStrategy(ctx, reqTX); err != nil || resTX.Status != "complete" {
+		t.Fatalf("state=TX got status=%q err=%v, want complete", resTX.Status, err)
+	}
+
+	// (b) Unsupported tax year 2027
+	req2027 := ac1HSARequest(t)
+	req2027.StartYear = new(2027)
+	res2027, err := planning.CompareHSAStrategy(ctx, req2027)
+	if err != nil || res2027.Status != "unsupported" || len(res2027.Issues) != 1 || res2027.Issues[0].Code != "unsupported_tax_year" || res2027.Issues[0].Pointer != "/startYear" {
+		t.Fatalf("startYear=2027 got %+v err=%v", res2027, err)
+	}
+
+	// (c) requiredTaxTreatments
+	reqTreat := ac1HSARequest(t)
+	reqTreat.RequiredTaxTreatments = []string{"niit", "spousal_hsa_allocation"}
+	resTreat, err := planning.CompareHSAStrategy(ctx, reqTreat)
+	if err != nil || resTreat.Status != "unsupported" || len(resTreat.Issues) != 2 ||
+		resTreat.Issues[0].Pointer != "/requiredTaxTreatments/0" || resTreat.Issues[1].Pointer != "/requiredTaxTreatments/1" {
+		t.Fatalf("requiredTaxTreatments got %+v err=%v", resTreat, err)
+	}
+
+	// (d) employee contrib without coverage & contributionChannel
+	reqD := ac1HSARequest(t)
+	reqD.AnnualEmployeeContribution = ptrHSAUSD(t, "1000.00")
+	resD, err := planning.CompareHSAStrategy(ctx, reqD)
+	if err != nil || resD.Status != "insufficient_input" || len(resD.Issues) != 2 ||
+		resD.Issues[0].Pointer != "/coverage" || resD.Issues[1].Pointer != "/contributionChannel" {
+		t.Fatalf("missing coverage/channel got %+v err=%v", resD, err)
+	}
+
+	// (e) payroll_section_125 without payrollFicaRate
+	reqE := ac1HSARequest(t)
+	reqE.Coverage = "self_only"
+	reqE.AnnualEmployeeContribution = ptrHSAUSD(t, "1000.00")
+	reqE.ContributionChannel = "payroll_section_125"
+	resE, err := planning.CompareHSAStrategy(ctx, reqE)
+	if err != nil || resE.Status != "insufficient_input" || len(resE.Issues) != 1 || resE.Issues[0].Pointer != "/payrollFicaRate" {
+		t.Fatalf("missing payrollFicaRate got %+v err=%v", resE, err)
+	}
+
+	// (f) shoebox_then_nonqualified without horizonOrdinaryMarginalRate
+	reqF := ac1HSARequest(t)
+	reqF.TerminalWithdrawalKind = "shoebox_then_nonqualified"
+	resF, err := planning.CompareHSAStrategy(ctx, reqF)
+	if err != nil || resF.Status != "insufficient_input" || len(resF.Issues) != 1 || resF.Issues[0].Pointer != "/horizonOrdinaryMarginalRate" {
+		t.Fatalf("missing horizonOrdinaryMarginalRate got %+v err=%v", resF, err)
+	}
+
+	// (g) Precedence: unsupported (CA) wins over insufficient_input (missing coverage)
+	reqG := ac1HSARequest(t)
+	reqG.State = "CA"
+	reqG.AnnualEmployeeContribution = ptrHSAUSD(t, "1000.00")
+	resG, err := planning.CompareHSAStrategy(ctx, reqG)
+	if err != nil || resG.Status != "unsupported" || len(resG.Issues) != 1 || resG.Issues[0].Pointer != "/state" {
+		t.Fatalf("precedence CA+missing coverage got %+v err=%v", resG, err)
+	}
+
+	// (h) invalid_input boundaries with exact RFC 6901 pointers
+	invalidCases := []struct {
+		name    string
+		mutate  func(*planning.HSAStrategyComparisonRequest)
+		pointer string
+	}{
+		{
+			name:    "yield_gt_return",
+			mutate:  func(r *planning.HSAStrategyComparisonRequest) { r.AlternativeAnnualYieldRate = 0.08 },
+			pointer: "/alternativeAnnualYieldRate",
+		},
+		{
+			name: "direct_with_fica",
+			mutate: func(r *planning.HSAStrategyComparisonRequest) {
+				r.ContributionChannel = "direct_form_8889"
+				r.PayrollFICARate = new(0.0765)
+			},
+			pointer: "/payrollFicaRate",
+		},
+		{
+			name:    "invalid_state",
+			mutate:  func(r *planning.HSAStrategyComparisonRequest) { r.State = "XX" },
+			pointer: "/state",
+		},
+		{
+			name: "eligible_months_after_medicare_age",
+			mutate: func(r *planning.HSAStrategyComparisonRequest) {
+				r.OwnerAge = new(66)
+				r.MedicareEnrollmentAge = new(65)
+				r.FirstYearEligibleMonths = new(6)
+			},
+			pointer: "/firstYearEligibleMonths",
+		},
+		{
+			name:    "negative_opening_balance",
+			mutate:  func(r *planning.HSAStrategyComparisonRequest) { r.OpeningHSABalance = ptrHSAUSD(t, "-1.00") },
+			pointer: "/openingHsaBalance",
+		},
+		{
+			name:    "unknown_required_tax_treatment",
+			mutate:  func(r *planning.HSAStrategyComparisonRequest) { r.RequiredTaxTreatments = []string{"not_a_code"} },
+			pointer: "/requiredTaxTreatments/0",
+		},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := ac1HSARequest(t)
+			tc.mutate(&req)
+			_, err := planning.CompareHSAStrategy(ctx, req)
+			if !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+			ptr, ok := planning.InputPointer(err)
+			if !ok || ptr != tc.pointer {
+				t.Fatalf("pointer = %q (ok=%v), want %q (err=%v)", ptr, ok, tc.pointer, err)
+			}
+		})
+	}
+
+	// Unknown JSON field rejected at RFC 6901 pointer
+	var dec planning.HSAStrategyComparisonRequest
+	err = json.Unmarshal([]byte(`{"startYear":2026,"unknownField":1}`), &dec)
+	if !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for unknown JSON field, got %v", err)
+	}
+	if ptr, _ := planning.InputPointer(err); ptr != "/unknownField" {
+		t.Fatalf("unknown field pointer = %q, want /unknownField", ptr)
+	}
+}
+
+func TestHouseholdCompareHSAStrategySavedAccountAndScenario(t *testing.T) {
+	ctx := context.Background()
+	stores := []struct {
+		name string
+		open func(t *testing.T) *planning.Household
+	}{
+		{
+			name: "memory",
+			open: func(t *testing.T) *planning.Household {
+				h, err := planning.WithStore(memory.New())
+				if err != nil {
+					t.Fatalf("open memory household: %v", err)
+				}
+				return h
+			},
+		},
+		{
+			name: "sqlite",
+			open: func(t *testing.T) *planning.Household {
+				h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "household.sqlite"))
+				if err != nil {
+					t.Fatalf("open sqlite household: %v", err)
+				}
+				return h
+			},
+		},
+	}
+
+	for _, st := range stores {
+		t.Run(st.name, func(t *testing.T) {
+			h := st.open(t)
+			defer h.Close()
+
+			// 1. Save an active HSA investment account and verify exact parity with inline AC1.
+			_, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:          "main-hsa",
+					Name:        "Main HSA",
+					Owners:      []string{"Alex"},
+					Institution: "Fidelity",
+					Kind:        "hsa",
+					AsOf:        "2025-12-31",
+					Balance:     planning.KnownBalance(mustHSAUSD(t, "10000.00")),
+				},
+			})
+			if err != nil {
+				t.Fatalf("SaveInvestmentAccount(main-hsa): %v", err)
+			}
+
+			inlineRes, err := planning.CompareHSAStrategy(ctx, ac1HSARequest(t))
+			if err != nil {
+				t.Fatalf("inline AC1: %v", err)
+			}
+			savedAcctReq := ac1HSARequest(t)
+			savedAcctReq.HSAAccountID = "main-hsa"
+			savedAcctReq.OpeningHSABalance = nil
+			savedAcctRes, err := h.CompareHSAStrategy(ctx, savedAcctReq)
+			if err != nil {
+				t.Fatalf("Household.CompareHSAStrategy(hsaAccountId): %v", err)
+			}
+			if !reflect.DeepEqual(savedAcctRes, inlineRes) {
+				t.Fatalf("saved HSA account result differs from inline:\ngot:  %+v\nwant: %+v", savedAcctRes, inlineRes)
+			}
+
+			// Standalone rejects hsaAccountId.
+			if _, err := planning.CompareHSAStrategy(ctx, savedAcctReq); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for standalone hsaAccountId, got %v", err)
+			}
+
+			// Unknown saved HSA balance returns insufficient_input at /hsaAccountId.
+			_, err = h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:          "unknown-hsa",
+					Name:        "Unknown HSA",
+					Owners:      []string{"Alex"},
+					Institution: "Fidelity",
+					Kind:        "hsa",
+					Balance:     planning.Balance{},
+				},
+			})
+			if err != nil {
+				t.Fatalf("SaveInvestmentAccount(unknown-hsa): %v", err)
+			}
+			unkReq := savedAcctReq
+			unkReq.HSAAccountID = "unknown-hsa"
+			unkRes, err := h.CompareHSAStrategy(ctx, unkReq)
+			if err != nil || unkRes.Status != "insufficient_input" || len(unkRes.Issues) != 1 || unkRes.Issues[0].Pointer != "/hsaAccountId" {
+				t.Fatalf("unknown saved HSA balance got %+v err=%v", unkRes, err)
+			}
+
+			// Non-HSA saved account rejected at /hsaAccountId.
+			_, err = h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:          "taxable",
+					Name:        "Taxable",
+					Owners:      []string{"Alex"},
+					Institution: "Fidelity",
+					Kind:        "brokerage",
+					AsOf:        "2025-12-31",
+					Balance:     planning.KnownBalance(mustHSAUSD(t, "5000.00")),
+				},
+			})
+			if err != nil {
+				t.Fatalf("SaveInvestmentAccount(taxable): %v", err)
+			}
+			wrongKindReq := savedAcctReq
+			wrongKindReq.HSAAccountID = "taxable"
+			if _, err := h.CompareHSAStrategy(ctx, wrongKindReq); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for non-HSA account, got %v", err)
+			}
+
+			// Missing saved account returns household.ErrNotFound.
+			missAcctReq := savedAcctReq
+			missAcctReq.HSAAccountID = "no-such-hsa"
+			if _, err := h.CompareHSAStrategy(ctx, missAcctReq); !errors.Is(err, household.ErrNotFound) {
+				t.Fatalf("expected ErrNotFound for missing HSA account, got %v", err)
+			}
+
+			// 2. Save a scenario with householdBenefits HSA account and verify exact parity with inline AC2.
+			covSelf := planning.HouseholdBenefitsAccountsHSACoverageKindSelf
+			plan := planning.Plan{
+				Years: 1,
+				Cash: &planning.Cash{
+					InitialValue: mustHSAUSD(t, "5000.00"),
+				},
+				Stocks: planning.Stocks{
+					InitialValue:           mustHSAUSD(t, "25000.00"),
+					AnnualAppreciationRate: 0.07,
+				},
+				HouseholdBenefits: &planning.HouseholdBenefits{
+					FirstCalendarYear:    2026,
+					OrdinaryMarginalRate: new(0.24),
+					Accounts: []planning.BenefitAccount{
+						{
+							ID:             "alex-hsa",
+							OwnerID:        "Alex",
+							Kind:           planning.HouseholdBenefitsAccountsKindKindHSA,
+							BirthDate:      "1972-06-15",
+							OpeningBalance: mustHSAUSD(t, "15000.00"),
+							AnnualReturn:   0.07,
+							HSACoverage:    &covSelf,
+							EligibleMonths: new(planning.Integer(12)),
+							Events: []planning.BenefitAccountEvent{
+								{
+									Year:     2026,
+									Month:    1,
+									Employer: ptrHSAUSD(t, "1000.00"),
+									Employee: ptrHSAUSD(t, "4400.00"),
+								},
+							},
+						},
+					},
+				},
+			}
+			if _, err := h.CreateScenario(ctx, "hsa-base", plan); err != nil {
+				t.Fatalf("CreateScenario(hsa-base): %v", err)
+			}
+
+			scenReq := planning.HSAStrategyComparisonRequest{
+				Scenario:                       "hsa-base",
+				HorizonYears:                   12,
+				ExistingUnreimbursedReceipts:   mustHSAUSD(t, "1500.00"),
+				ContributionChannel:            "payroll_section_125",
+				PayrollFICARate:                new(0.0765),
+				AnnualQualifiedMedicalExpenses: ptrHSAUSD(t, "2000.00"),
+				AlternativeAnnualReturn:        0.07,
+				AlternativeAnnualYieldRate:     0.02,
+				AlternativeYieldTaxKind:        "qualified_dividend",
+				LongTermCapitalGainsRate:       0.15,
+				TerminalWithdrawalKind:         "qualified_medical",
+			}
+			scenRes, err := h.CompareHSAStrategy(ctx, scenReq)
+			if err != nil {
+				t.Fatalf("Household.CompareHSAStrategy(scenario): %v", err)
+			}
+			if scenRes.Status != "complete" {
+				t.Fatalf("scenario status = %q, want complete (%+v)", scenRes.Status, scenRes.Issues)
+			}
+			assertHSAPtrUSD(t, "scenario.netAdvantage", scenRes.NetAdvantage, "2286.59")
+			assertHSAUSD(t, "scenario.payrollFicaTaxSaved", scenRes.Contributions.PayrollFICATaxSaved, "3626.10")
+
+			// Standalone rejects scenario.
+			if _, err := planning.CompareHSAStrategy(ctx, scenReq); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for standalone scenario, got %v", err)
+			}
+
+			// Missing scenario returns ErrScenarioNotFound.
+			missScen := scenReq
+			missScen.Scenario = "missing-scenario"
+			if _, err := h.CompareHSAStrategy(ctx, missScen); !errors.Is(err, planning.ErrScenarioNotFound) {
+				t.Fatalf("expected ErrScenarioNotFound for missing scenario, got %v", err)
+			}
+
+			// Both hsaAccountId and openingHsaBalance (without scenario) rejected.
+			bothReq := ac1HSARequest(t)
+			bothReq.HSAAccountID = "main-hsa"
+			if _, err := h.CompareHSAStrategy(ctx, bothReq); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for hsaAccountId + openingHsaBalance, got %v", err)
+			}
+
+			// Archived saved HSA account rejected at /hsaAccountId.
+			_, err = h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:          "old-hsa",
+					Name:        "Old HSA",
+					Owners:      []string{"Alex"},
+					Institution: "Fidelity",
+					Kind:        "hsa",
+					AsOf:        "2025-12-31",
+					Balance:     planning.KnownBalance(mustHSAUSD(t, "5000.00")),
+					Archived:    true,
+				},
+			})
+			if err != nil {
+				t.Fatalf("SaveInvestmentAccount(old-hsa): %v", err)
+			}
+			archReq := savedAcctReq
+			archReq.HSAAccountID = "old-hsa"
+			if _, err := h.CompareHSAStrategy(ctx, archReq); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for archived HSA account, got %v", err)
+			}
+
+			// Multi-HSA scenario requires hsaAccountId disambiguation; supplying it selects the matching account.
+			multiHB := *plan.HouseholdBenefits
+			multiHB.Accounts = append([]planning.BenefitAccount(nil), plan.HouseholdBenefits.Accounts...)
+			multiHB.Accounts = append(multiHB.Accounts, planning.BenefitAccount{
+				ID:             "second-hsa",
+				OwnerID:        "Alex",
+				Kind:           planning.HouseholdBenefitsAccountsKindKindHSA,
+				BirthDate:      "1972-06-15",
+				OpeningBalance: mustHSAUSD(t, "10000.00"),
+				AnnualReturn:   0.07,
+				HSACoverage:    &covSelf,
+				EligibleMonths: new(planning.Integer(12)),
+			})
+			multiPlan := plan
+			multiPlan.HouseholdBenefits = &multiHB
+			if _, err := h.CreateScenario(ctx, "hsa-multi", multiPlan); err != nil {
+				t.Fatalf("CreateScenario(hsa-multi): %v", err)
+			}
+			multiReq := scenReq
+			multiReq.Scenario = "hsa-multi"
+			if _, err := h.CompareHSAStrategy(ctx, multiReq); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for ambiguous multi-HSA scenario, got %v", err)
+			}
+			multiReq.HSAAccountID = "alex-hsa"
+			multiRes, err := h.CompareHSAStrategy(ctx, multiReq)
+			if err != nil || multiRes.Status != "complete" {
+				t.Fatalf("multi-HSA disambiguated failed: %+v (%v)", multiRes, err)
+			}
+			assertHSAPtrUSD(t, "multi.netAdvantage", multiRes.NetAdvantage, "2286.59")
+
+			// Scenario inheriting CA state returns unsupported state_hsa_nonconformity.
+			caPlan := plan
+			caPlan.HouseholdCashFlow = &planning.HouseholdCashFlow{StateCode: new("CA")}
+			if _, err := h.CreateScenario(ctx, "hsa-ca", caPlan); err != nil {
+				t.Fatalf("CreateScenario(hsa-ca): %v", err)
+			}
+			caReq := scenReq
+			caReq.Scenario = "hsa-ca"
+			caRes, err := h.CompareHSAStrategy(ctx, caReq)
+			if err != nil || caRes.Status != "unsupported" || len(caRes.Issues) != 1 || caRes.Issues[0].Code != "state_hsa_nonconformity" {
+				t.Fatalf("CA scenario got %+v err=%v", caRes, err)
+			}
+		})
+	}
+
+	// Off-grid 7-decimal rate rejected at JSON decode with RFC 6901 pointer.
+	var offGrid planning.HSAStrategyComparisonRequest
+	err := json.Unmarshal([]byte(`{
+		"startYear": 2026,
+		"ownerAge": 40,
+		"horizonYears": 10,
+		"openingHsaBalance": {"currency": "USD", "amount": "10000.00"},
+		"existingUnreimbursedReceipts": {"currency": "USD", "amount": "0.00"},
+		"annualEmployerContribution": {"currency": "USD", "amount": "0.00"},
+		"annualEmployeeContribution": {"currency": "USD", "amount": "0.00"},
+		"annualQualifiedMedicalExpenses": {"currency": "USD", "amount": "2000.00"},
+		"hsaAnnualReturn": 0.0700001,
+		"alternativeAnnualReturn": 0.07,
+		"alternativeAnnualYieldRate": 0.02,
+		"alternativeYieldTaxKind": "qualified_dividend",
+		"currentOrdinaryMarginalRate": 0.22,
+		"longTermCapitalGainsRate": 0.15,
+		"terminalWithdrawalKind": "qualified_medical"
+	}`), &offGrid)
+	if !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for off-grid rate, got %v", err)
+	}
+	if ptr, _ := planning.InputPointer(err); ptr != "/hsaAnnualReturn" {
+		t.Fatalf("off-grid rate pointer = %q, want /hsaAnnualReturn", ptr)
+	}
+}

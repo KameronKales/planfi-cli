@@ -182,6 +182,38 @@
       }
     ]
   },
+  "compare-hsa-strategy": {
+    "alternativeAnnualReturn": 0.07,
+    "alternativeAnnualYieldRate": 0.02,
+    "alternativeYieldTaxKind": "qualified_dividend",
+    "annualEmployeeContribution": {
+      "amount": "0.00",
+      "currency": "USD"
+    },
+    "annualEmployerContribution": {
+      "amount": "0.00",
+      "currency": "USD"
+    },
+    "annualQualifiedMedicalExpenses": {
+      "amount": "2000.00",
+      "currency": "USD"
+    },
+    "currentOrdinaryMarginalRate": 0.22,
+    "existingUnreimbursedReceipts": {
+      "amount": "0.00",
+      "currency": "USD"
+    },
+    "horizonYears": 10,
+    "hsaAnnualReturn": 0.07,
+    "longTermCapitalGainsRate": 0.15,
+    "openingHsaBalance": {
+      "amount": "10000.00",
+      "currency": "USD"
+    },
+    "ownerAge": 40,
+    "startYear": 2026,
+    "terminalWithdrawalKind": "qualified_medical"
+  },
   "compare-plans": {
     "alternative": {
       "age": 40,
