@@ -25,6 +25,11 @@ const (
 	// QCDQualificationDirectNoOffset confirms a direct trustee transfer to an eligible charity
 	// with zero post-70½ deductible traditional IRA contribution offset under IRC §408(d)(8).
 	QCDQualificationDirectNoOffset = "direct_eligible_charity_no_offset"
+	// RMDIRAModePerAccount requires each Traditional IRA to fund its own RMD (default).
+	RMDIRAModePerAccount = "per_account"
+	// RMDIRAModeAggregate aggregates Traditional IRA RMDs under 26 CFR §1.408-8 Q&A-9 while
+	// keeping workplace_pretax accounts strictly isolated under 26 CFR §1.401(a)(9)-8.
+	RMDIRAModeAggregate = "aggregate"
 )
 
 // RMDScheduleRequest compares multi-year required minimum distributions with and
@@ -39,6 +44,8 @@ type RMDScheduleRequest struct {
 	Accounts             []RMDScheduleAccount     `json:"accounts,omitempty"`
 	QCDElections         []RMDScheduleQCDElection `json:"qcdElections,omitempty"`
 	IncludeSavedQCDs     *bool                    `json:"includeSavedQcds,omitempty"`
+	IRARMDMode           string                   `json:"iraRmdMode,omitempty"`
+	IRAFundingOrder      []string                 `json:"iraFundingOrder,omitempty"`
 	SpecialCircumstances []string                 `json:"specialCircumstances,omitempty"`
 }
 
@@ -71,6 +78,8 @@ func (q *RMDScheduleRequest) UnmarshalJSON(raw []byte) error {
 		Accounts             []RMDScheduleAccount     `json:"accounts,omitempty"`
 		QCDElections         []RMDScheduleQCDElection `json:"qcdElections,omitempty"`
 		IncludeSavedQCDs     *bool                    `json:"includeSavedQcds,omitempty"`
+		IRARMDMode           *string                  `json:"iraRmdMode,omitempty"`
+		IRAFundingOrder      []string                 `json:"iraFundingOrder,omitempty"`
 		SpecialCircumstances []string                 `json:"specialCircumstances,omitempty"`
 	}
 	var w wire
@@ -92,6 +101,12 @@ func (q *RMDScheduleRequest) UnmarshalJSON(raw []byte) error {
 	if w.Accounts != nil && len(w.Accounts) == 0 {
 		return contractjson.At("accounts", errors.New("supply at least one retirement account"))
 	}
+	if w.IRARMDMode != nil && strings.TrimSpace(*w.IRARMDMode) == "" {
+		return contractjson.At("iraRmdMode", errors.New("iraRmdMode must be per_account or aggregate"))
+	}
+	if w.IRAFundingOrder != nil && len(w.IRAFundingOrder) == 0 {
+		return contractjson.At("iraFundingOrder", errors.New("supply at least one traditional_ira account id"))
+	}
 	out := RMDScheduleRequest{
 		AccountIDs:           w.AccountIDs,
 		FirstCalendarYear:    w.FirstCalendarYear,
@@ -99,6 +114,7 @@ func (q *RMDScheduleRequest) UnmarshalJSON(raw []byte) error {
 		Accounts:             w.Accounts,
 		QCDElections:         w.QCDElections,
 		IncludeSavedQCDs:     w.IncludeSavedQCDs,
+		IRAFundingOrder:      w.IRAFundingOrder,
 		SpecialCircumstances: w.SpecialCircumstances,
 	}
 	if w.ScenarioID != nil {
@@ -109,6 +125,9 @@ func (q *RMDScheduleRequest) UnmarshalJSON(raw []byte) error {
 	}
 	if w.OwnerBirthDate != nil {
 		out.OwnerBirthDate = *w.OwnerBirthDate
+	}
+	if w.IRARMDMode != nil {
+		out.IRARMDMode = *w.IRARMDMode
 	}
 	*q = out
 	return nil
@@ -355,6 +374,8 @@ type rmdScheduleResolvedInput struct {
 	years                int
 	accounts             []rmdResolvedAccount
 	qcds                 []rmdResolvedQCD
+	iraRmdMode           string
+	iraFundingOrder      []string
 	specialCircumstances []string
 	scenarioUnsupported  []RMDScheduleUnsupportedElection
 }
@@ -450,6 +471,8 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 		years:                req.Years,
 		accounts:             resolvedAccounts,
 		qcds:                 resolvedQCDs,
+		iraRmdMode:           req.IRARMDMode,
+		iraFundingOrder:      req.IRAFundingOrder,
 		specialCircumstances: req.SpecialCircumstances,
 	})
 }
@@ -527,6 +550,43 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 		}
 		accountIndex[a.id] = i
 		accounts[i] = parsed
+	}
+
+	iraMode := in.iraRmdMode
+	if iraMode == "" {
+		iraMode = RMDIRAModePerAccount
+	}
+	if iraMode != RMDIRAModePerAccount && iraMode != RMDIRAModeAggregate {
+		return empty, contractjson.At("iraRmdMode", errors.New("iraRmdMode must be per_account or aggregate"))
+	}
+	var iraOrder []int
+	if len(in.iraFundingOrder) > 0 && iraMode != RMDIRAModeAggregate {
+		return empty, contractjson.At("iraFundingOrder", errors.New("iraFundingOrder requires iraRmdMode \"aggregate\""))
+	}
+	if iraMode == RMDIRAModeAggregate {
+		seenOrder := make(map[int]bool, len(in.iraFundingOrder))
+		for k, id := range in.iraFundingOrder {
+			if strings.TrimSpace(id) == "" {
+				return empty, rmdField("iraFundingOrder", k, "", "account id must be nonblank")
+			}
+			idx, exists := accountIndex[id]
+			if !exists {
+				return empty, rmdField("iraFundingOrder", k, "", "iraFundingOrder id must match a declared account")
+			}
+			if accounts[idx].acctType != RMDAccountTraditionalIRA {
+				return empty, rmdField("iraFundingOrder", k, "", "workplace_pretax accounts cannot be aggregated with Traditional IRAs under 26 CFR 1.401(a)(9)-8")
+			}
+			if seenOrder[idx] {
+				return empty, rmdField("iraFundingOrder", k, "", "duplicate account id in iraFundingOrder")
+			}
+			seenOrder[idx] = true
+			iraOrder = append(iraOrder, idx)
+		}
+		for i := range accounts {
+			if accounts[i].acctType == RMDAccountTraditionalIRA && !seenOrder[i] {
+				iraOrder = append(iraOrder, i)
+			}
+		}
 	}
 
 	unsupported := []RMDScheduleUnsupportedElection{}
@@ -649,106 +709,193 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 			}, nil
 		}
 
+		tables := make([]string, len(accounts))
+		divisors := make([]*float64, len(accounts))
+		basePriors := make([]int64, len(accounts))
+		baseGrosses := make([]int64, len(accounts))
+		baseTaxables := make([]int64, len(accounts))
+		baseEnds := make([]int64, len(accounts))
+		qcdPriors := make([]int64, len(accounts))
+		qcdGrosses := make([]int64, len(accounts))
+		appliedQCDs := make([]int64, len(accounts))
+		excessQCDs := make([]int64, len(accounts))
+		taxableRMDs := make([]int64, len(accounts))
+		qcdEnds := make([]int64, len(accounts))
+
 		for i := range accounts {
 			a := &accounts[i]
-			var table string
 			var divisorTenths int64
-			var divisorPtr *float64
 			if ownerAge >= startAge {
 				spouseAge := 0
 				if a.hasSoleSpouse {
 					spouseAge = year - a.spouseBirthYear
 				}
 				var ok bool
-				table, divisorTenths, ok = specialist.RMDLifetimeDivisorTenths(ownerAge, a.hasSoleSpouse, spouseAge)
+				tables[i], divisorTenths, ok = specialist.RMDLifetimeDivisorTenths(ownerAge, a.hasSoleSpouse, spouseAge)
 				if !ok {
 					return empty, a.source.errAt("soleSpouseBirthDate", "owner or spouse age is outside IRS lifetime table bounds")
 				}
 				d := float64(divisorTenths) / 10
-				divisorPtr = &d
+				divisors[i] = &d
 			}
-
-			// Baseline path (zero gifts).
-			basePrior := a.baselineBalance
-			var baseGross int64
+			basePriors[i] = a.baselineBalance
+			qcdPriors[i] = a.withQCDBalance
 			if divisorTenths > 0 {
-				baseGross = roundDivTenths(basePrior, divisorTenths)
+				baseGrosses[i] = roundDivTenths(basePriors[i], divisorTenths)
+				qcdGrosses[i] = roundDivTenths(qcdPriors[i], divisorTenths)
 			}
-			baseResidual := basePrior - baseGross
-			baseEnd, ok := roundApplyBps(baseResidual, a.annualReturnBps)
-			if !ok {
-				return empty, a.source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
-			}
-			a.baselineBalance = baseEnd
+		}
 
-			qcdPrior := a.withQCDBalance
-			var qcdGross int64
-			if divisorTenths > 0 {
-				qcdGross = roundDivTenths(qcdPrior, divisorTenths)
-			}
-			paidToCharity := paid[i]
-			appliedQCD := min(paidToCharity, qcdGross)
-			excessQCD := paidToCharity - appliedQCD
-			taxableRMD := qcdGross - appliedQCD
-			qcdResidual := qcdPrior - paidToCharity - taxableRMD
-			qcdEnd, ok := roundApplyBps(qcdResidual, a.annualReturnBps)
-			if !ok {
-				return empty, a.source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
-			}
-			a.withQCDBalance = qcdEnd
+		if iraMode == RMDIRAModePerAccount {
+			for i := range accounts {
+				a := &accounts[i]
+				baseTaxables[i] = baseGrosses[i]
+				baseEnd, ok := roundApplyBps(basePriors[i]-baseTaxables[i], a.annualReturnBps)
+				if !ok {
+					return empty, a.source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
+				}
+				baseEnds[i] = baseEnd
+				a.baselineBalance = baseEnd
 
+				paidToCharity := paid[i]
+				appliedQCDs[i] = min(paidToCharity, qcdGrosses[i])
+				excessQCDs[i] = paidToCharity - appliedQCDs[i]
+				taxableRMDs[i] = qcdGrosses[i] - appliedQCDs[i]
+				qcdEnd, ok := roundApplyBps(qcdPriors[i]-paidToCharity-taxableRMDs[i], a.annualReturnBps)
+				if !ok {
+					return empty, a.source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
+				}
+				qcdEnds[i] = qcdEnd
+				a.withQCDBalance = qcdEnd
+			}
+		} else {
+			// Workplace plans (401(k)/403(b)) remain strictly isolated per 26 CFR §1.401(a)(9)-8.
+			for i := range accounts {
+				a := &accounts[i]
+				if a.acctType == RMDAccountTraditionalIRA {
+					continue
+				}
+				baseTaxables[i] = baseGrosses[i]
+				baseEnd, ok := roundApplyBps(basePriors[i]-baseTaxables[i], a.annualReturnBps)
+				if !ok {
+					return empty, a.source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
+				}
+				baseEnds[i] = baseEnd
+				a.baselineBalance = baseEnd
+
+				taxableRMDs[i] = qcdGrosses[i]
+				qcdEnd, ok := roundApplyBps(qcdPriors[i]-taxableRMDs[i], a.annualReturnBps)
+				if !ok {
+					return empty, a.source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
+				}
+				qcdEnds[i] = qcdEnd
+				a.withQCDBalance = qcdEnd
+			}
+
+			// Traditional IRAs aggregate RMD and QCD offset under 26 CFR §1.408-8 Q&A-9 & IRC §408(d)(8).
+			var aggBaseGross, aggQCDGross int64
+			for _, idx := range iraOrder {
+				var ok bool
+				aggBaseGross, ok = addCheckedInt64(aggBaseGross, baseGrosses[idx])
+				if !ok {
+					return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
+				}
+				aggQCDGross, ok = addCheckedInt64(aggQCDGross, qcdGrosses[idx])
+				if !ok {
+					return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
+				}
+			}
+			remBase := aggBaseGross
+			for _, idx := range iraOrder {
+				draw := min(remBase, basePriors[idx])
+				baseTaxables[idx] = draw
+				remBase -= draw
+				baseEnd, ok := roundApplyBps(basePriors[idx]-draw, accounts[idx].annualReturnBps)
+				if !ok {
+					return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
+				}
+				baseEnds[idx] = baseEnd
+				accounts[idx].baselineBalance = baseEnd
+			}
+
+			remAggGross := aggQCDGross
+			for _, idx := range iraOrder {
+				if paid[idx] > 0 {
+					applied := min(paid[idx], remAggGross)
+					appliedQCDs[idx] = applied
+					excessQCDs[idx] = paid[idx] - applied
+					remAggGross -= applied
+				}
+			}
+			remTaxable := remAggGross
+			for _, idx := range iraOrder {
+				avail := qcdPriors[idx] - paid[idx]
+				draw := min(remTaxable, avail)
+				taxableRMDs[idx] = draw
+				remTaxable -= draw
+				qcdEnd, ok := roundApplyBps(avail-draw, accounts[idx].annualReturnBps)
+				if !ok {
+					return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
+				}
+				qcdEnds[idx] = qcdEnd
+				accounts[idx].withQCDBalance = qcdEnd
+			}
+		}
+
+		for i := range accounts {
+			a := &accounts[i]
 			rows = append(rows, RMDScheduleRow{
 				CalendarYear: year,
 				OwnerAge:     ownerAge,
 				AccountID:    a.id,
-				Table:        table,
-				Divisor:      divisorPtr,
+				Table:        tables[i],
+				Divisor:      divisors[i],
 				Baseline: RMDSchedulePathRecord{
-					PriorDecemberBalance: USDFromCents(basePrior),
-					GrossRMD:             USDFromCents(baseGross),
+					PriorDecemberBalance: USDFromCents(basePriors[i]),
+					GrossRMD:             USDFromCents(baseGrosses[i]),
 					PaidToCharity:        USDFromCents(0),
 					AppliedQCD:           USDFromCents(0),
 					ExcessQCD:            USDFromCents(0),
-					TaxableRMD:           USDFromCents(baseGross),
-					EndingBalance:        USDFromCents(baseEnd),
+					TaxableRMD:           USDFromCents(baseTaxables[i]),
+					EndingBalance:        USDFromCents(baseEnds[i]),
 				},
 				WithQCD: RMDSchedulePathRecord{
-					PriorDecemberBalance: USDFromCents(qcdPrior),
-					GrossRMD:             USDFromCents(qcdGross),
-					PaidToCharity:        USDFromCents(paidToCharity),
-					AppliedQCD:           USDFromCents(appliedQCD),
-					ExcessQCD:            USDFromCents(excessQCD),
-					TaxableRMD:           USDFromCents(taxableRMD),
-					EndingBalance:        USDFromCents(qcdEnd),
+					PriorDecemberBalance: USDFromCents(qcdPriors[i]),
+					GrossRMD:             USDFromCents(qcdGrosses[i]),
+					PaidToCharity:        USDFromCents(paid[i]),
+					AppliedQCD:           USDFromCents(appliedQCDs[i]),
+					ExcessQCD:            USDFromCents(excessQCDs[i]),
+					TaxableRMD:           USDFromCents(taxableRMDs[i]),
+					EndingBalance:        USDFromCents(qcdEnds[i]),
 				},
 			})
 
-			if err := addTotal(&baseTot.grossRMD, baseGross, i); err != nil {
+			if err := addTotal(&baseTot.grossRMD, baseGrosses[i], i); err != nil {
 				return empty, err
 			}
-			if err := addTotal(&baseTot.taxableRMD, baseGross, i); err != nil {
+			if err := addTotal(&baseTot.taxableRMD, baseTaxables[i], i); err != nil {
 				return empty, err
 			}
-			if err := addTotal(&qcdTot.grossRMD, qcdGross, i); err != nil {
+			if err := addTotal(&qcdTot.grossRMD, qcdGrosses[i], i); err != nil {
 				return empty, err
 			}
-			if err := addTotal(&qcdTot.paidToCharity, paidToCharity, i); err != nil {
+			if err := addTotal(&qcdTot.paidToCharity, paid[i], i); err != nil {
 				return empty, err
 			}
-			if err := addTotal(&qcdTot.appliedQCD, appliedQCD, i); err != nil {
+			if err := addTotal(&qcdTot.appliedQCD, appliedQCDs[i], i); err != nil {
 				return empty, err
 			}
-			if err := addTotal(&qcdTot.excessQCD, excessQCD, i); err != nil {
+			if err := addTotal(&qcdTot.excessQCD, excessQCDs[i], i); err != nil {
 				return empty, err
 			}
-			if err := addTotal(&qcdTot.taxableRMD, taxableRMD, i); err != nil {
+			if err := addTotal(&qcdTot.taxableRMD, taxableRMDs[i], i); err != nil {
 				return empty, err
 			}
 			if isFinalYear {
-				if err := addTotal(&baseTot.endingBalance, baseEnd, i); err != nil {
+				if err := addTotal(&baseTot.endingBalance, baseEnds[i], i); err != nil {
 					return empty, err
 				}
-				if err := addTotal(&qcdTot.endingBalance, qcdEnd, i); err != nil {
+				if err := addTotal(&qcdTot.endingBalance, qcdEnds[i], i); err != nil {
 					return empty, err
 				}
 			}

@@ -3,6 +3,7 @@ package planning
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"testing"
 )
@@ -624,5 +625,92 @@ func TestCompareRMDScheduleAC5UnsupportedAndValidationErrors(t *testing.T) {
 	cancel()
 	if _, err := CompareRMDSchedule(ctx, sampleRMDScheduleRequest()); err == nil {
 		t.Fatal("expected cancelled context error")
+	}
+}
+
+func TestCompareRMDScheduleIRAAggregationAndWorkplaceIsolation(t *testing.T) {
+	ctx := t.Context()
+	bal265k := USDFromCents(26500000)
+	qcd15k := USDFromCents(1500000)
+
+	// AC-2: Two $265,000 Traditional IRAs ($20,000 aggregate RMD at age 73, divisor 26.5)
+	// + $15,000 QCD from IRA-1 + $265,000 workplace_pretax 401(k) ($10,000 isolated RMD).
+	req := RMDScheduleRequest{
+		OwnerBirthDate:    "1953-01-02",
+		FirstCalendarYear: 2026,
+		Years:             1,
+		IRARMDMode:        RMDIRAModeAggregate,
+		Accounts: []RMDScheduleAccount{
+			{ID: "ira-1", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: &bal265k},
+			{ID: "ira-2", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: &bal265k},
+			{ID: "work-401k", Type: RMDAccountWorkplacePretax, PriorDecemberBalance: &bal265k},
+		},
+		QCDElections: []RMDScheduleQCDElection{{
+			AccountID:     "ira-1",
+			Date:          "2026-03-01",
+			Amount:        &qcd15k,
+			Qualification: QCDQualificationDirectNoOffset,
+		}},
+	}
+	res, err := CompareRMDSchedule(ctx, req)
+	if err != nil || res.Status != "complete" || len(res.Rows) != 3 {
+		t.Fatalf("aggregate RMD failed: %+v (%v)", res, err)
+	}
+	// Totals: WithQCD gross $30k, appliedQCD $15k, excessQCD $0, taxableRMD $15k ($5k IRA + $10k 401k).
+	if res.Totals.WithQCD.GrossRMD.Cents() != 3000000 ||
+		res.Totals.WithQCD.AppliedQCD.Cents() != 1500000 ||
+		res.Totals.WithQCD.ExcessQCD.Cents() != 0 ||
+		res.Totals.WithQCD.TaxableRMD.Cents() != 1500000 {
+		t.Fatalf("unexpected aggregate totals: %+v", res.Totals.WithQCD)
+	}
+	// Default funding order [ira-1, ira-2]: ira-1 funds remaining $5k taxable RMD (ending $245k), ira-2 keeps $265k.
+	if res.Rows[0].WithQCD.AppliedQCD.Cents() != 1500000 || res.Rows[0].WithQCD.TaxableRMD.Cents() != 500000 || res.Rows[0].WithQCD.EndingBalance.Cents() != 24500000 {
+		t.Fatalf("unexpected ira-1 row: %+v", res.Rows[0].WithQCD)
+	}
+	if res.Rows[1].WithQCD.TaxableRMD.Cents() != 0 || res.Rows[1].WithQCD.EndingBalance.Cents() != 26500000 {
+		t.Fatalf("unexpected ira-2 row: %+v", res.Rows[1].WithQCD)
+	}
+	// 401(k) strictly isolated: full $10,000 taxable RMD, $255,000 ending balance.
+	if res.Rows[2].WithQCD.GrossRMD.Cents() != 1000000 || res.Rows[2].WithQCD.TaxableRMD.Cents() != 1000000 || res.Rows[2].WithQCD.EndingBalance.Cents() != 25500000 {
+		t.Fatalf("unexpected 401(k) row: %+v", res.Rows[2].WithQCD)
+	}
+
+	// Custom iraFundingOrder ["ira-2", "ira-1"] draws the $5,000 remaining taxable RMD from ira-2 ($260k) while ira-1 keeps $250k.
+	orderedReq := req
+	orderedReq.IRAFundingOrder = []string{"ira-2", "ira-1"}
+	orderedRes, err := CompareRMDSchedule(ctx, orderedReq)
+	if err != nil || orderedRes.Status != "complete" {
+		t.Fatalf("custom iraFundingOrder failed: %+v (%v)", orderedRes, err)
+	}
+	if orderedRes.Rows[0].WithQCD.TaxableRMD.Cents() != 0 || orderedRes.Rows[0].WithQCD.EndingBalance.Cents() != 25000000 ||
+		orderedRes.Rows[1].WithQCD.TaxableRMD.Cents() != 500000 || orderedRes.Rows[1].WithQCD.EndingBalance.Cents() != 26000000 {
+		t.Fatalf("unexpected custom funding order rows: ira1=%+v ira2=%+v", orderedRes.Rows[0].WithQCD, orderedRes.Rows[1].WithQCD)
+	}
+
+	// Invalid pointers: workplace_pretax in iraFundingOrder, iraFundingOrder under per_account, unknown iraRmdMode.
+	for _, tc := range []struct {
+		name    string
+		mutate  func(r *RMDScheduleRequest)
+		pointer string
+	}{
+		{"workplace_pretax in iraFundingOrder", func(r *RMDScheduleRequest) { r.IRAFundingOrder = []string{"ira-1", "work-401k"} }, "/iraFundingOrder/1"},
+		{"iraFundingOrder under per_account", func(r *RMDScheduleRequest) {
+			r.IRARMDMode = RMDIRAModePerAccount
+			r.IRAFundingOrder = []string{"ira-1"}
+		}, "/iraFundingOrder"},
+		{"invalid iraRmdMode", func(r *RMDScheduleRequest) { r.IRARMDMode = "pooled" }, "/iraRmdMode"},
+		{"duplicate iraFundingOrder", func(r *RMDScheduleRequest) { r.IRAFundingOrder = []string{"ira-1", "ira-1"} }, "/iraFundingOrder/1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := req
+			tc.mutate(&r)
+			_, err := CompareRMDSchedule(ctx, r)
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+			if ptr, ok := InputPointer(err); !ok || ptr != tc.pointer {
+				t.Fatalf("pointer = %q (ok=%v), want %q (%v)", ptr, ok, tc.pointer, err)
+			}
+		})
 	}
 }

@@ -540,6 +540,8 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 		years:                q.Years,
 		accounts:             resolvedAccounts,
 		qcds:                 resolvedQCDs,
+		iraRmdMode:           q.IRARMDMode,
+		iraFundingOrder:      q.IRAFundingOrder,
 		specialCircumstances: q.SpecialCircumstances,
 		scenarioUnsupported:  scenarioUnsupported,
 	}, nil

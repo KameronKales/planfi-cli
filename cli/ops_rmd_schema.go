@@ -23,6 +23,13 @@ func rmdScheduleContractSchema(root schema, request bool) {
 		fields["firstCalendarYear"] = schema{"type": "integer", "minimum": 2026}
 		fields["years"] = schema{"type": "integer", "minimum": 1, "maximum": 50}
 		fields["includeSavedQcds"] = schema{"type": "boolean"}
+		fields["iraRmdMode"] = schema{"type": "string", "enum": []string{"per_account", "aggregate"}}
+		fields["iraFundingOrder"] = schema{
+			"type":        "array",
+			"minItems":    1,
+			"uniqueItems": true,
+			"items":       schema{"type": "string", "minLength": 1, "pattern": `\S`},
+		}
 
 		accounts := fields["accounts"].(schema)
 		accounts["minItems"] = 1
