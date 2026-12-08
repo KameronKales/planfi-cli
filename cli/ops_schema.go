@@ -107,8 +107,8 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.InventoryRebalanceRequest, planning.InventoryRebalanceResult]("brokerage", "rebalance-with-accounts", "Preview an allocation and account-specific trades using selected statement revisions.", "read"),
 	operation[planning.ScreenTaxLossHarvestingRequest, planning.ScreenTaxLossHarvestingResult]("brokerage", "screen-tax-loss-harvesting", "Screen active taxable brokerage lots for gross unrealized losses at same-day saved quotes and 30-day lookback same-symbol purchases across the household.", "read"),
 	operation[investmentAccountLookup, []planning.InvestmentAccountDetail]("brokerage", "investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"),
-	operation[planning.BrokerageStatementRequest, planning.BrokerageStatementResult]("brokerage", "import-brokerage-statement", "Atomically batch-import reviewed taxable USD brokerage trades, dividends/DRIP, sweep interest, and opening lots from a built-in institution CSV preset (fidelity, vanguard, schwab, auto) or mapped CSV with IRC section 1012 tax-lot relief and idempotent deduplication.", "write"),
-	operation[planning.BrokerageStatementRequest, planning.BrokerageStatementResult]("brokerage", "preview-brokerage-statement", "Preview taxable USD brokerage activities and opening tax lots from a built-in institution CSV preset (fidelity, vanguard, schwab, auto) or mapped CSV with IRC section 1012 tax-lot relief (spec_id default or opt-in fifo/lifo/hifo), missing-reference review, duplicates, conflicts, and explicit unsupported-row exclusions.", "read"),
+	operation[planning.BrokerageStatementRequest, planning.BrokerageStatementResult]("brokerage", "import-brokerage-statement", "Atomically batch-import reviewed taxable USD brokerage trades, dividends/DRIP, sweep interest, and opening lots from OFX/QFX INVSTMTMSGSRSV1 (1.x SGML or 2.x XML), a built-in institution CSV preset (fidelity, vanguard, schwab, auto), or mapped CSV with IRC section 1012 tax-lot relief, SECLIST resolution, INVPOSLIST position reconciliation, and idempotent deduplication.", "write"),
+	operation[planning.BrokerageStatementRequest, planning.BrokerageStatementResult]("brokerage", "preview-brokerage-statement", "Preview taxable USD brokerage activities and opening tax lots from OFX/QFX INVSTMTMSGSRSV1 (1.x SGML or 2.x XML), a built-in institution CSV preset (fidelity, vanguard, schwab, auto), or mapped CSV with IRC section 1012 tax-lot relief (spec_id default or opt-in fifo/lifo/hifo), SECLIST resolution, INVPOSLIST position reconciliation, missing-reference review, duplicates, conflicts, and explicit unsupported-row exclusions.", "read"),
 	operation[planning.PostBrokerageInterestRequest, planning.InvestmentAccountDetail]("brokerage", "post-brokerage-interest", "Credit an actual positive USD bank-sweep interest payment to a taxable brokerage.", "write"),
 	operation[planning.PostBrokerageSplitRequest, planning.InvestmentAccountDetail]("brokerage", "post-brokerage-split", "Apply a same-security split to all open lots in a taxable brokerage.", "write"),
 	operation[planning.PostBrokerageDividendRequest, planning.InvestmentAccountDetail]("brokerage", "post-brokerage-dividend", "Post a USD dividend and optional linked same-day reinvestment.", "write"),
@@ -554,7 +554,9 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 	case owner == reflect.TypeFor[planning.BankCSVMapping]() && key == "invertAmountSign":
 		return schema{"type": "boolean", "default": false, "description": "Negate signed amountColumn values (e.g., positive-charge credit-card exports where charges are + and payments/refunds are -). Invalid with debitColumn/creditColumn."}
 	case owner == reflect.TypeFor[planning.BrokerageStatementRequest]() && key == "csvPreset":
-		return schema{"type": "string", "enum": []string{"auto", "fidelity", "vanguard", "schwab"}, "description": "Built-in USD brokerage CSV institution preset (fidelity, vanguard, schwab) or \"auto\" for unambiguous header detection. Mutually exclusive with csvMapping."}
+		return schema{"type": "string", "enum": []string{"auto", "fidelity", "vanguard", "schwab"}, "description": "Built-in USD brokerage CSV institution preset (fidelity, vanguard, schwab) or \"auto\" for unambiguous header detection. Mutually exclusive with csvMapping; omit both to parse an OFX/QFX INVSTMTMSGSRSV1 statement."}
+	case owner == reflect.TypeFor[planning.BrokerageStatementRequest]() && key == "securityAliases":
+		return schema{"type": "object", "additionalProperties": schema{"type": "string", "minLength": 1}, "description": "Optional CUSIP/UNIQUEID to uppercase equity ticker overrides for OFX/QFX investment statements when SECLIST omits TICKER. Invalid with csvPreset or csvMapping."}
 	case owner == reflect.TypeFor[planning.BrokerageStatementRequest]() && key == "lotReliefPolicy":
 		return schema{"type": "string", "enum": []string{"spec_id", "fifo", "lifo", "hifo"}, "default": "spec_id", "description": "IRC section 1012 / Treas. Reg. 1.1012-1(c) tax-lot relief policy for sells. Defaults to spec_id (explicit lotSelections required); fifo, lifo, and hifo require explicit opt-in."}
 	case owner == reflect.TypeFor[planning.BrokerageCSVMapping]() && key == "currency":
@@ -578,7 +580,13 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 	case owner == reflect.TypeFor[planning.BrokerageLotRelief]() && key == "acquisitionType":
 		return schema{"type": "string", "enum": []string{"purchase", "inherited"}}
 	case owner == reflect.TypeFor[planning.BrokerageStatementResult]() && key == "csvPreset":
-		return schema{"type": "string", "enum": []string{"fidelity", "vanguard", "schwab"}, "description": "Resolved built-in brokerage CSV preset ID when the request supplied csvPreset (including auto). Omitted for manual csvMapping."}
+		return schema{"type": "string", "enum": []string{"fidelity", "vanguard", "schwab"}, "description": "Resolved built-in brokerage CSV preset ID when the request supplied csvPreset (including auto). Omitted for OFX/QFX and manual csvMapping."}
+	case owner == reflect.TypeFor[planning.BrokeragePositionReconciliation]() && (key == "reportedShares" || key == "trackedShares"):
+		return schema{"type": "number", "minimum": 0, "multipleOf": 0.000001, "description": "Nonnegative aggregate brokerage shares, to one millionth of a share."}
+	case owner == reflect.TypeFor[planning.BrokeragePositionReconciliation]() && key == "priceAsOf":
+		return schema{"type": "string", "format": "date"}
+	case owner == reflect.TypeFor[planning.BrokeragePositionReconciliation]() && key == "status":
+		return schema{"type": "string", "enum": []string{"matched", "share_mismatch", "missing_in_account", "missing_in_statement", "excluded"}}
 	case owner == reflect.TypeFor[planning.BrokerageStatementResult]() && (key == "appliedCount" || key == "duplicateCount"):
 		return schema{"type": "integer", "minimum": 0}
 	case owner == reflect.TypeFor[planning.BrokerageInterest]() && key == "amount":
