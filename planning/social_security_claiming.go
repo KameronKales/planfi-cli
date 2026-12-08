@@ -12,6 +12,7 @@ import (
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/retirement"
+	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
 // SocialSecurityClaimingRequest compares two insured spouses in caller order.
@@ -246,27 +247,17 @@ func socialSecuritySpousesFromPlan(plan Plan) ([]SocialSecurityClaimingSpouse, e
 	if len(plan.Earners) > 2 {
 		return nil, errors.New("saved scenario must describe at most two earners")
 	}
-	var deaths [2]string
-	for i, ev := range plan.LifeEvents {
-		if ev.Type != LifeEventsTypeKindEarnerDeath {
-			continue
-		}
-		if ev.EarnerIndex != 0 && ev.EarnerIndex != 1 {
-			return nil, fmt.Errorf("lifeEvents[%d].earnerIndex must be 0 or 1 for earner_death", i)
-		}
-		idx := int(ev.EarnerIndex)
-		if deaths[idx] != "" {
-			return nil, fmt.Errorf("multiple earner_death events for earner %d", idx)
-		}
-		if ev.Year < 0 {
-			return nil, fmt.Errorf("lifeEvents[%d].year must be nonnegative", i)
-		}
-		deaths[idx] = claimMonthName(startYear*12 + int(math.Round(ev.Year*12)))
-	}
-	if deaths[0] == "" || deaths[1] == "" {
-		return nil, errors.New("saved scenario must define one earner_death life event for each spouse")
+	deaths, err := claimingDeathMonths(plan.LifeEvents, startYear*12)
+	if err != nil {
+		return nil, err
 	}
 
+	earnerNames := make([]string, len(plan.Earners))
+	for i, earner := range plan.Earners {
+		if earner.Name != nil {
+			earnerNames[i] = *earner.Name
+		}
+	}
 	spouses := make([]SocialSecurityClaimingSpouse, 2)
 	for i, ss := range plan.SocialSecurity {
 		idx := i
@@ -275,6 +266,15 @@ func socialSecuritySpousesFromPlan(plan Plan) ([]SocialSecurityClaimingSpouse, e
 				return nil, fmt.Errorf("socialSecurity[%d].earnerIndex must be 0 or 1", i)
 			}
 			idx = int(*ss.EarnerIndex)
+		} else if len(earnerNames) > 0 {
+			name := ""
+			if ss.Name != nil {
+				name = *ss.Name
+			}
+			owner, err := validation.ImplicitBenefitOwner(earnerNames, name, ss.IsSpouse)
+			if err != nil || owner != i {
+				return nil, fmt.Errorf("socialSecurity[%d] needs an explicit earnerIndex because its saved owner does not match its position", i)
+			}
 		}
 		if spouses[idx].MonthlyPIA != nil {
 			return nil, fmt.Errorf("multiple socialSecurity entries for earner %d", idx)
@@ -301,6 +301,35 @@ func socialSecuritySpousesFromPlan(plan Plan) ([]SocialSecurityClaimingSpouse, e
 		spouses[idx] = spouse
 	}
 	return spouses, nil
+}
+
+// An earner_death offset identifies a calendar month relative to the plan's January origin.
+func claimingDeathMonths(events []LifeEvent, originMonth int) ([2]string, error) {
+	var deaths [2]string
+	for i, ev := range events {
+		if ev.Type != LifeEventsTypeKindEarnerDeath {
+			continue
+		}
+		if ev.EarnerIndex != 0 && ev.EarnerIndex != 1 {
+			return deaths, fmt.Errorf("lifeEvents[%d].earnerIndex must be 0 or 1 for earner_death", i)
+		}
+		idx := int(ev.EarnerIndex)
+		if deaths[idx] != "" {
+			return deaths, fmt.Errorf("multiple earner_death events for earner %d", idx)
+		}
+		if ev.Year < 0 {
+			return deaths, fmt.Errorf("lifeEvents[%d].year must be nonnegative", i)
+		}
+		months := ev.Year * 12
+		if math.Abs(months-math.Round(months)) > 1e-7 {
+			return deaths, fmt.Errorf("lifeEvents[%d].year must identify a whole month for earner_death", i)
+		}
+		deaths[idx] = claimMonthName(originMonth + int(math.Round(months)))
+	}
+	if deaths[0] == "" || deaths[1] == "" {
+		return deaths, errors.New("saved scenario must define one earner_death life event for each spouse")
+	}
+	return deaths, nil
 }
 
 // CompareSocialSecurityClaiming ranks gross benefits over the supplied lifetimes.

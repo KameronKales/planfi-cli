@@ -154,6 +154,7 @@ func TestSavedClaimingTransitionalFRA(t *testing.T) {
 	// January 1 uses the previous birth cohort. The 1957 FRA is 66 years, 6 months.
 	plan.HouseholdRMD.SeniorDeductions.TaxpayerBirthDates[0] = "1958-01-01"
 	plan.Earners[0].Age = 68
+	plan.LifeEvents[0].Year = 18 + 1./12
 	plan.SocialSecurity[0].StartAge = 66.5
 	plan.SocialSecurity[0], plan.SocialSecurity[1] = plan.SocialSecurity[1], plan.SocialSecurity[0]
 	h, err := p.WithStore(memory.New())
@@ -171,6 +172,7 @@ func TestSavedClaimingTransitionalFRA(t *testing.T) {
 	}
 	inline := claimingHousehold()
 	inline.Spouses[0].BirthDate = "1958-01-01"
+	inline.Spouses[0].DeathMonth = "2044-02"
 	inline.ClaimPairs = pair
 	if !reflect.DeepEqual(got, compareClaiming(t, inline)) {
 		t.Fatal("reordered saved benefits differ from inline")
@@ -196,6 +198,15 @@ func TestSavedClaimingInvalidScenario(t *testing.T) {
 		{"delayed", func(plan *p.Plan) { plan.SocialSecurity[1].StartAge = 70 }, "socialSecurity[1]"},
 		{"early-claim", func(plan *p.Plan) { plan.SocialSecurity[0].ClaimAge = new(62.) }, "socialSecurity[0]"},
 		{"missing-award", func(plan *p.Plan) { plan.SocialSecurity = plan.SocialSecurity[:1] }, "socialSecurity"},
+		{"reversed-names", func(plan *p.Plan) {
+			plan.SocialSecurity[0].EarnerIndex = nil
+			plan.SocialSecurity[0].Name = plan.Earners[1].Name
+		}, "explicit earnerIndex"},
+		{"reversed-spouse-flag", func(plan *p.Plan) {
+			plan.SocialSecurity[0].EarnerIndex = nil
+			plan.SocialSecurity[0].IsSpouse = new(true)
+		}, "explicit earnerIndex"},
+		{"fractional-month", func(plan *p.Plan) { plan.LifeEvents[0].Year = 18.01 }, "whole month"},
 		{"duplicate-owner", func(plan *p.Plan) { plan.SocialSecurity[1].EarnerIndex = new(p.Integer(0)) }, "earner 0"},
 		{"third-owner", func(plan *p.Plan) {
 			plan.Earners = append(plan.Earners, plan.Earners[0])
