@@ -245,3 +245,18 @@ func medicareTierForYear(magi float64, status string, premiumYear int) medicareI
 	tier.annual = quotedCents(12 * (tier.b + tier.d))
 	return tier
 }
+
+// RMDExcisePenaltyRatesBps returns the IRC §4974(a) standard shortfall excise
+// penalty rate (2500 bps, loaded from tax-rules-2026.json) and the IRC §4974(e)
+// timely-corrected rate (1000 bps).
+func RMDExcisePenaltyRatesBps() (standardBps, timelyCorrectedBps int64, err error) {
+	fig, err := TaxFigure("rmd_excise_penalty", 2026, "", nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	val, ok := fig["value"].(float64)
+	if !ok || val <= 0 || val > 100 {
+		return 0, 0, fmt.Errorf("invalid rmd_excise_penalty figure: %v", fig["value"])
+	}
+	return int64(val*100 + 0.5), 1000, nil
+}

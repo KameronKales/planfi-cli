@@ -30,6 +30,13 @@ func rmdScheduleContractSchema(root schema, request bool) {
 			"uniqueItems": true,
 			"items":       schema{"type": "string", "minLength": 1, "pattern": `\S`},
 		}
+		fields["deferFirstRmd"] = schema{"type": "boolean"}
+		actuals := fields["actualDistributions"].(schema)
+		actualProps := actuals["items"].(schema)["properties"].(schema)
+		actualProps["accountId"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+		actualProps["calendarYear"] = schema{"type": "integer", "minimum": 2026}
+		actualAmt := actualProps["amount"].(schema)["properties"].(schema)
+		actualAmt["amount"] = schema{"type": "string", "pattern": `^((0|[1-9][0-9]*)(\.[0-9]{1,2})?|-0(\.0{1,2})?)$`}
 
 		accounts := fields["accounts"].(schema)
 		accounts["minItems"] = 1
@@ -40,6 +47,7 @@ func rmdScheduleContractSchema(root schema, request bool) {
 		balProps["amount"] = schema{"type": "string", "pattern": `^((0|[1-9][0-9]*)(\.[0-9]{1,2})?|-0(\.0{1,2})?)$`}
 		acctProps["annualReturnBps"] = schema{"type": "integer", "minimum": -10000, "maximum": 10000, "default": 0}
 		acctProps["soleSpouseBirthDate"] = schema{"type": "string", "format": "date"}
+		acctProps["deferFirstRmd"] = schema{"type": "boolean"}
 
 		gifts := fields["qcdElections"].(schema)
 		giftProps := gifts["items"].(schema)["properties"].(schema)

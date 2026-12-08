@@ -281,6 +281,7 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 						return empty, contractjson.At("scenarioId", err)
 					}
 					acct.soleSpouseBirthDate = spouseDOB
+					acct.deferFirstRmd = ira.DeferFirstRMD
 				case hasBenefit:
 					if ba.Kind != HouseholdBenefitsAccountsKindKind401K || inv.invKind != "401k" {
 						return empty, rmdField("accountIds", inv.reqIdx, "", fmt.Sprintf("investment account %q has kind %q, conflicting with %q account in scenario %q", inv.id, inv.invKind, ba.Kind, q.ScenarioID))
@@ -396,6 +397,7 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 						priorBalanceCents:   e.ira.PriorDecemberBalance.cents,
 						annualReturnBps:     bps,
 						soleSpouseBirthDate: spouseDOB,
+						deferFirstRmd:       e.ira.DeferFirstRMD,
 						inlineIdx:           -1,
 						errorPointer:        "/scenarioId",
 						spousePointer:       "/scenarioId",
@@ -466,6 +468,7 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 			acctType:            a.Type,
 			annualReturnBps:     a.AnnualReturnBps,
 			soleSpouseBirthDate: a.SoleSpouseBirthDate,
+			deferFirstRmd:       a.DeferFirstRMD,
 			inlineIdx:           j,
 		}
 		if a.PriorDecemberBalance != nil {
@@ -542,6 +545,8 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 		qcds:                 resolvedQCDs,
 		iraRmdMode:           q.IRARMDMode,
 		iraFundingOrder:      q.IRAFundingOrder,
+		deferFirstRmd:        q.DeferFirstRMD,
+		actualDistributions:  q.ActualDistributions,
 		specialCircumstances: q.SpecialCircumstances,
 		scenarioUnsupported:  scenarioUnsupported,
 	}, nil
@@ -577,9 +582,6 @@ func scenarioAnnualReturnToBps(r float64) (int, error) {
 func applyScenarioIRAGuardrails(ira HouseholdIRA, lastCalendarYear int, addUnsupported func(string)) (string, error) {
 	if ira.OpeningNondeductibleBasis != nil && ira.OpeningNondeductibleBasis.cents > 0 {
 		addUnsupported("mixed_ira_basis")
-	}
-	if ira.DeferFirstRMD != nil && *ira.DeferFirstRMD {
-		addUnsupported("first_year_april_deferral")
 	}
 	var spouseDOB string
 	if ira.Beneficiary != nil && ira.Beneficiary.Designation == RMDBeneficiaryDesignationSoleSpouse {
