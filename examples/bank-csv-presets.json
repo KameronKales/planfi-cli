@@ -1,0 +1,47 @@
+{
+  "amex": {
+    "bankId": "amex",
+    "accountId": "amex-1001",
+    "destination": "amex",
+    "csvPreset": "auto",
+    "statement": "Date,Description,Card Member,Account #,Amount,Extended Details,Appears On Your Statement As,Reference,Category\n01/05/2026,Corner Market,JANE DOE,-10001,$120.07,GROCERY,CORNER MARKET,'320260050000000001',Merchandise\n01/08/2026,Corner Market,JANE DOE,-10001,-$20.03,GROCERY REFUND,CORNER MARKET,'320260080000000002',Merchandise\n01/20/2026,AUTOPAY PAYMENT,JANE DOE,-10001,($80.00),AUTOPAY,AUTOPAY PAYMENT,'320260200000000003',Payment\n",
+    "allocations": {
+      "320260050000000001": [
+        {
+          "category": "groceries",
+          "amount": {
+            "currency": "USD",
+            "amount": "120.07"
+          }
+        }
+      ],
+      "320260080000000002": [
+        {
+          "category": "groceries",
+          "amount": {
+            "currency": "USD",
+            "amount": "20.03"
+          }
+        }
+      ]
+    },
+    "transfers": {
+      "320260200000000003": {
+        "id": "pay-jan",
+        "counterparty": "checking",
+        "cardPayment": true
+      }
+    }
+  },
+  "chaseChecking": {
+    "bankId": "chase",
+    "accountId": "chk-2002",
+    "destination": "checking",
+    "csvPreset": "auto",
+    "csvRunningBalanceOpening": {
+      "currency": "USD",
+      "amount": "1000.05"
+    },
+    "statement": "Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\nDEBIT,01/20/2026,AMEX EPAYMENT,-$80.00,ACH_DEBIT,$920.05,,\n"
+  }
+}

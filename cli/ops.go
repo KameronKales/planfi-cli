@@ -108,7 +108,7 @@ bank
   import-bank-statement   Apply reviewed postings and explicitly confirmed corrections.
   merchant-rules          List saved merchant category rules and their revisions.
   preview-bank-reconciliation  Compare posted register cash with one dated bank statement.
-  preview-bank-statement  Review bank and credit-card postings in OFX/QFX or mapped CSV, schedule matches and bank corrections.
+  preview-bank-statement  Review bank and credit-card postings in OFX/QFX, institution CSV preset, or mapped CSV, schedule matches and bank corrections.
                           Issuer OFX accepts negative posted INT, FEE and SRVCHG charges.
                           Choose csvMapping.accountType=credit-card for an issuer CSV. Omit for deposits.
                           For CSV, map dates, payees and signed or debit/credit amounts. Supply a referenceColumn or use

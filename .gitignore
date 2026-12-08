@@ -66,6 +66,7 @@ __pycache__/
 !/examples/bank-statement.json
 !/examples/bank-csv-first.json
 !/examples/bank-csv-next.json
+!/examples/bank-csv-presets.json
 !/examples/benchmarks/actual/csv-observed.json
 !/examples/roth-posting.json
 

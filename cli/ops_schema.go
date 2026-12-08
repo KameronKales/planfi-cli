@@ -101,8 +101,8 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.RetirementSpendingBaselineRequest, planning.RetirementSpendingBaselineResult]("budget", "retirement-spending-baseline", "Estimate annual retirement spending from named categories and reconciled bank accounts across complete months.", "read"),
 	operation[planning.CategorySpendingRequest, planning.CategorySpendingReport]("envelopes", "category-spending", "Reconcile posted purchases, refunds and net spending by category for one month.", "read"),
 	operation[struct{}, []planning.BankTransfer]("bank", "bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
-	operation[planning.BankStatementRequest, planning.BankStatementResult]("bank", "import-bank-statement", "Apply a reviewed USD bank or credit-card statement in OFX/QFX or mapped CSV and explicitly confirmed corrections atomically.", "write"),
-	operation[planning.BankStatementRequest, planning.BankStatementResult]("bank", "preview-bank-statement", "Preview bank and credit-card postings in OFX/QFX or mapped CSV, schedule matches, unresolved row identities, conflicts and bank correction evidence.", "read"),
+	operation[planning.BankStatementRequest, planning.BankStatementResult]("bank", "import-bank-statement", "Apply a reviewed USD bank or credit-card statement in OFX/QFX, built-in institution CSV preset, or mapped CSV and explicitly confirmed corrections atomically.", "write"),
+	operation[planning.BankStatementRequest, planning.BankStatementResult]("bank", "preview-bank-statement", "Preview bank and credit-card postings in OFX/QFX, built-in institution CSV preset, or mapped CSV, schedule matches, unresolved row identities, conflicts and bank correction evidence.", "read"),
 	operation[planning.InventoryRebalanceRequest, planning.InventoryRebalanceResult]("brokerage", "rebalance-with-accounts", "Preview an allocation and account-specific trades using selected statement revisions.", "read"),
 	operation[planning.ScreenTaxLossHarvestingRequest, planning.ScreenTaxLossHarvestingResult]("brokerage", "screen-tax-loss-harvesting", "Screen active taxable brokerage lots for gross unrealized losses at same-day saved quotes and 30-day lookback same-symbol purchases across the household.", "read"),
 	operation[investmentAccountLookup, []planning.InvestmentAccountDetail]("brokerage", "investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"),
@@ -536,8 +536,20 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "integer", "minimum": 0, "maximum": 10000, "description": "Percentage in basis points, e.g. 5000 means 50 percent."}
 	case key == "reserveFloor" || (owner == reflect.TypeFor[planning.ScheduledInvestmentDeposit]() && key == "amount") || (owner == reflect.TypeFor[planning.InvestmentTargetRequest]() && (key == "initialBalance" || key == "targetBalance")):
 		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}}
+	case owner == reflect.TypeFor[planning.BankStatementRequest]() && key == "csvPreset":
+		return schema{"type": "string", "enum": []string{"auto", "chase-checking", "chase-card", "amex-card", "capital-one-card"}, "description": "Built-in USD institution CSV preset or \"auto\" for unambiguous header detection. Mutually exclusive with csvMapping."}
+	case owner == reflect.TypeFor[planning.BankStatementRequest]() && key == "csvRunningBalanceOpening":
+		usd := planwire.USDSchema()
+		usd["description"] = "Opening USD balance before the earliest row when verifying running balances on a deposit CSV preset that includes a balance column (such as chase-checking). Requires csvPreset; omit for credit cards."
+		return usd
+	case owner == reflect.TypeFor[planning.BankStatementResult]() && key == "csvPreset":
+		return schema{"type": "string", "enum": []string{"chase-checking", "chase-card", "amex-card", "capital-one-card"}, "description": "Resolved built-in CSV preset ID when the request supplied csvPreset (including auto). Omitted for OFX and manual csvMapping."}
 	case owner == reflect.TypeFor[planning.BankCSVMapping]() && key == "accountType":
 		return schema{"type": "string", "enum": []string{"deposit", "credit-card"}, "default": "deposit", "description": "Choose credit-card for a signed issuer CSV. Omit for checking or savings."}
+	case owner == reflect.TypeFor[planning.BankCSVMapping]() && key == "amountFormat":
+		return schema{"type": "string", "enum": []string{"plain", "currency"}, "default": "plain", "description": "CSV monetary format: plain (strict decimal USD without symbols or commas) or currency (US $, valid 3-digit comma grouping, and accounting parentheses for signed amounts)."}
+	case owner == reflect.TypeFor[planning.BankCSVMapping]() && key == "invertAmountSign":
+		return schema{"type": "boolean", "default": false, "description": "Negate signed amountColumn values (e.g., positive-charge credit-card exports where charges are + and payments/refunds are -). Invalid with debitColumn/creditColumn."}
 	case owner == reflect.TypeFor[planning.BrokerageInterest]() && key == "amount":
 		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"not": schema{"pattern": `^(-|0(\.0{1,2})?$)`}}}}}}
 	case owner == reflect.TypeFor[planning.BrokerageDividend]() && key == "taxCharacter":

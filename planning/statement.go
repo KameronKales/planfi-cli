@@ -16,9 +16,17 @@ type BankStatementRequest struct {
 	CSVSourceID string `json:"csvSourceId,omitempty"`
 	// CSVReferences maps a preview token to an explicit source identity decision.
 	CSVReferences map[string]CSVReferenceChoice `json:"csvReferences,omitempty"`
-	// CSVMapping selects mapped CSV input. Omit for OFX/QFX.
-	CSVMapping      *BankCSVMapping             `json:"csvMapping,omitempty"`
-	LoanCorrections map[string]LoanPaymentSplit `json:"loanCorrections,omitempty"`
+	// CSVMapping selects mapped CSV input. Omit for OFX/QFX or when using CSVPreset.
+	CSVMapping *BankCSVMapping `json:"csvMapping,omitempty"`
+	// CSVPreset selects a built-in USD institution CSV profile
+	// ("chase-checking", "chase-card", "amex-card", "capital-one-card")
+	// or "auto" for unambiguous header detection. Mutually exclusive with CSVMapping.
+	CSVPreset string `json:"csvPreset,omitempty"`
+	// CSVRunningBalanceOpening supplies the opening USD balance before the earliest row
+	// when verifying running balances on a deposit CSV preset that includes a balance
+	// column (such as "chase-checking"). Requires CSVPreset; omit for credit cards.
+	CSVRunningBalanceOpening *USD                        `json:"csvRunningBalanceOpening,omitempty"`
+	LoanCorrections          map[string]LoanPaymentSplit `json:"loanCorrections,omitempty"`
 	// RuleSetRevision pins the rule snapshot returned by preview; omit to use the latest rules.
 	RuleSetRevision string `json:"ruleSetRevision,omitempty"`
 	// ConfirmCorrections maps each correction FITID to its exact preview token.
@@ -54,11 +62,14 @@ type BankStatementRow struct {
 	Correction         *BankCorrectionEvidence `json:"correction,omitempty"`
 }
 type BankStatementResult struct {
-	RuleSetRevision string             `json:"ruleSetRevision"`
-	StatementClose  *DatedCash         `json:"statementClose,omitempty"`
-	Destination     string             `json:"destination"`
-	Rows            []BankStatementRow `json:"rows"`
-	Ready           bool               `json:"ready"`
+	RuleSetRevision string     `json:"ruleSetRevision"`
+	StatementClose  *DatedCash `json:"statementClose,omitempty"`
+	Destination     string     `json:"destination"`
+	// CSVPreset reports the resolved built-in preset ID (e.g., "amex-card") when the
+	// request supplied csvPreset (including "auto"). Omitted for OFX and manual csvMapping.
+	CSVPreset string             `json:"csvPreset,omitempty"`
+	Rows      []BankStatementRow `json:"rows"`
+	Ready     bool               `json:"ready"`
 }
 
 func (h *Household) PreviewBankStatement(ctx context.Context, q BankStatementRequest) (BankStatementResult, error) {
@@ -116,6 +127,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		return report, nil, errors.New("provide the bankId and accountId from the statement and a named destination")
 	}
 	report.StatementClose = statement.closing
+	report.CSVPreset = statement.csvPreset
 	plan, err := budget.Records(ctx, tx)
 	if err != nil {
 		return report, nil, err
@@ -156,7 +168,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 			corrections[c.ID] = c
 		}
 	}
-	if err := reviewCSVReferences(q, statement.rows, known, corrections, plan.CSVReferences); err != nil {
+	if err := reviewCSVReferences(q, statement.csvMapping, statement.rows, known, corrections, plan.CSVReferences); err != nil {
 		return report, nil, err
 	}
 	changed := map[string]bool{}

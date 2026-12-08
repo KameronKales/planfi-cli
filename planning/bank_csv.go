@@ -28,6 +28,14 @@ type BankCSVMapping struct {
 	AmountColumn    string `json:"amountColumn,omitempty"`
 	DebitColumn     string `json:"debitColumn,omitempty"`
 	CreditColumn    string `json:"creditColumn,omitempty"`
+	// AmountFormat controls CSV monetary parsing: "" or "plain" (default, strict decimal
+	// USD without symbols or commas) or "currency" (US "$", valid 3-digit comma grouping,
+	// and accounting parentheses for signed amounts).
+	AmountFormat string `json:"amountFormat,omitempty"`
+	// InvertAmountSign negates signed amountColumn values (e.g., positive-charge card
+	// exports where charges are + and payments/refunds are -). Invalid with
+	// debitColumn/creditColumn.
+	InvertAmountSign bool `json:"invertAmountSign,omitempty"`
 }
 
 // BankCSVRunningBalance checks each observed deposit-account balance after posting.
@@ -84,7 +92,13 @@ func (r bankTransaction) matchesPostingKind(old budget.BankPosting) bool {
 }
 
 func (q BankStatementRequest) parse() (depositStatement, error) {
-	if q.CSVMapping == nil {
+	if q.CSVPreset != "" && q.CSVMapping != nil {
+		return depositStatement{}, contractjson.At("csvPreset", errors.New("supply either csvPreset or csvMapping, not both"))
+	}
+	if q.CSVPreset == "" && q.CSVRunningBalanceOpening != nil {
+		return depositStatement{}, contractjson.At("csvRunningBalanceOpening", errors.New("csvRunningBalanceOpening requires csvPreset; use csvMapping.runningBalance with a manual mapping"))
+	}
+	if q.CSVPreset == "" && q.CSVMapping == nil {
 		return parseStatement(q.Statement)
 	}
 	return parseBankCSV(q)
@@ -93,6 +107,8 @@ func (q BankStatementRequest) parse() (depositStatement, error) {
 type csvColumns struct {
 	date, payee, reference, signed, debit, credit, balance int
 	dateLayout                                             string
+	amountFormat                                           string
+	invertAmountSign                                       bool
 }
 
 // Resolve every mapped header once. Duplicate header names and reusing a single
@@ -113,6 +129,14 @@ func (m BankCSVMapping) resolve(header []string) (csvColumns, error) {
 	if m.ReferenceColumn == "" && m.ReferencePolicy == "" {
 		return c, errors.New("csvMapping.referenceColumn is required: supply a stable reference per transaction; date, payee and amount cannot identify repeated purchases")
 	}
+	if m.AmountFormat != "" && m.AmountFormat != "plain" && m.AmountFormat != "currency" {
+		return c, contractjson.At("csvMapping", contractjson.At("amountFormat", errors.New("csvMapping.amountFormat must be plain or currency when supplied")))
+	}
+	if m.InvertAmountSign && (m.DebitColumn != "" || m.CreditColumn != "") {
+		return c, contractjson.At("csvMapping", contractjson.At("invertAmountSign", errors.New("csvMapping.invertAmountSign requires a signed amountColumn and cannot be combined with debitColumn or creditColumn")))
+	}
+	c.amountFormat = m.AmountFormat
+	c.invertAmountSign = m.InvertAmountSign
 	byName := make(map[string]int, len(header))
 	for i, name := range header {
 		if _, exists := byName[name]; exists || strings.TrimSpace(name) == "" {
@@ -172,25 +196,35 @@ func csvDollar(raw string, signed bool) (USD, error) {
 	if err != nil {
 		return USD{}, err
 	}
-	if (!signed && strings.HasPrefix(raw, "-")) || m.cents > 10000000000 || m.cents < -10000000000 {
+	if (!signed && strings.HasPrefix(raw, "-")) || m.cents > csvMaxAmountCents || m.cents < -csvMaxAmountCents {
 		return USD{}, errors.New("unsupported USD amount or debit/credit sign")
 	}
 	return m, nil
 }
 
+func (c csvColumns) parseDollar(raw string, signed bool) (USD, error) {
+	if c.amountFormat == "currency" {
+		return parseCurrencyCSVAmount(raw, signed)
+	}
+	return csvDollar(raw, signed)
+}
+
 func (c csvColumns) amount(row []string) (USD, error) {
 	if c.signed >= 0 {
-		m, err := csvDollar(row[c.signed], true)
+		m, err := c.parseDollar(row[c.signed], true)
 		if err == nil && m.cents == 0 {
 			err = errors.New("posted amount must be nonzero")
 		}
+		if err == nil && c.invertAmountSign {
+			m = USDFromCents(-m.cents)
+		}
 		return m, err
 	}
-	debit, err := csvDollar(row[c.debit], false)
+	debit, err := c.parseDollar(row[c.debit], false)
 	if err != nil {
 		return USD{}, fmt.Errorf("debit: %w", err)
 	}
-	credit, err := csvDollar(row[c.credit], false)
+	credit, err := c.parseDollar(row[c.credit], false)
 	if err != nil {
 		return USD{}, fmt.Errorf("credit: %w", err)
 	}
@@ -202,31 +236,70 @@ func (c csvColumns) amount(row []string) (USD, error) {
 
 func parseBankCSV(q BankStatementRequest) (depositStatement, error) {
 	out := depositStatement{bank: q.BankID, account: q.AccountID}
-	switch q.CSVMapping.AccountType {
-	case "", "deposit":
-	case "credit-card":
-		out.creditCard = true
-	default:
-		return out, errors.New("csvMapping.accountType must be deposit or credit-card")
+	presetMode := q.CSVPreset != ""
+	if presetMode {
+		if _, _, err := validatePresetOption(q); err != nil {
+			return out, err
+		}
 	}
 	if strings.TrimSpace(q.AccountID) == "" || strings.TrimSpace(q.BankID) == "" || strings.ContainsRune(q.BankID+q.AccountID, 0) {
 		return out, errors.New("CSV requires bankId and accountId for the bank or card account")
 	}
-	if len(q.Statement) > 4<<20 {
+	if len(q.Statement) > csvMaxBytes {
 		return out, errors.New("statement exceeds 4 MiB")
 	}
 	if !utf8.ValidString(q.Statement) || strings.ContainsRune(q.Statement, 0) {
 		return out, errors.New("CSV must contain UTF-8 text without NUL characters")
 	}
 	reader := csv.NewReader(strings.NewReader(strings.TrimPrefix(q.Statement, "\uFEFF")))
+	if presetMode {
+		reader.FieldsPerRecord = -1
+	}
 	header, err := reader.Read()
 	if err != nil {
+		if presetMode && q.CSVPreset == "auto" {
+			return out, contractjson.At("csvPreset", fmt.Errorf("CSV header: %w", err))
+		}
 		return out, fmt.Errorf("CSV header: %w", err)
 	}
-	columns, err := q.CSVMapping.resolve(header)
+	if len(header) > csvMaxColumns {
+		return out, contractjson.Invalid(fmt.Errorf("CSV header exceeds maximum of %d columns", csvMaxColumns))
+	}
+	var mapping BankCSVMapping
+	stripQuotedRef := false
+	if presetMode {
+		var headerSet map[string]bool
+		header, headerSet, err = normalizePresetHeader(header)
+		if err != nil {
+			if q.CSVPreset == "auto" {
+				return out, contractjson.At("csvPreset", err)
+			}
+			return out, err
+		}
+		var resolvedPreset string
+		resolvedPreset, mapping, stripQuotedRef, err = resolveBankCSVPreset(q, headerSet)
+		if err != nil {
+			return out, err
+		}
+		out.csvPreset = resolvedPreset
+		resolvedCopy := mapping
+		out.csvMapping = &resolvedCopy
+	} else {
+		mapping = *q.CSVMapping
+		out.csvMapping = q.CSVMapping
+	}
+	switch mapping.AccountType {
+	case "", "deposit":
+	case "credit-card":
+		out.creditCard = true
+	default:
+		return out, errors.New("csvMapping.accountType must be deposit or credit-card")
+	}
+	columns, err := mapping.resolve(header)
 	if err != nil {
 		return out, err
 	}
+	expectedCols := len(header)
 	var observed []USD
 	seen := map[string]int{}
 	for {
@@ -238,20 +311,42 @@ func parseBankCSV(q BankStatementRequest) (depositStatement, error) {
 			return out, fmt.Errorf("CSV: %w", err)
 		}
 		line, _ := reader.FieldPos(0)
+		if presetMode {
+			if len(record) == 1 && strings.TrimSpace(record[0]) == "" {
+				continue
+			}
+			if len(record) == expectedCols+1 && strings.TrimSpace(record[expectedCols]) == "" {
+				record = record[:expectedCols]
+			}
+			if len(record) != expectedCols {
+				return out, fmt.Errorf("CSV line %d: wrong number of fields", line)
+			}
+		}
+		if len(out.rows) >= csvMaxRows {
+			return out, fmt.Errorf("CSV exceeds maximum of %d transaction rows", csvMaxRows)
+		}
 		id := ""
 		if columns.reference >= 0 {
-			id = strings.TrimSpace(record[columns.reference])
+			if stripQuotedRef {
+				id = stripExcelQuotedReference(record[columns.reference])
+			} else {
+				id = strings.TrimSpace(record[columns.reference])
+			}
 		}
-		if id == "" && q.CSVMapping.ReferencePolicy != "review_missing" {
+		if id == "" && mapping.ReferencePolicy != "review_missing" {
 			return out, fmt.Errorf("CSV line %d: missing stable reference; supply the same ID on every export of this transaction", line)
 		}
 		if first, ok := seen[id]; id != "" && ok {
 			return out, fmt.Errorf("CSV line %d: reference %q also appears on line %d; resolve the duplicate before importing", line, id, first)
 		}
 		seen[id] = line
-		date, err := time.Parse(columns.dateLayout, strings.TrimSpace(record[columns.date]))
+		dateRaw := strings.TrimSpace(record[columns.date])
+		if dateRaw == "" {
+			return out, fmt.Errorf("CSV line %d: missing posting date; export posted transactions only", line)
+		}
+		date, err := time.Parse(columns.dateLayout, dateRaw)
 		if err != nil || date.Year() < 1900 || date.Year() > 2199 {
-			return out, fmt.Errorf("CSV line %d: invalid date %q for %s", line, record[columns.date], q.CSVMapping.DateFormat)
+			return out, fmt.Errorf("CSV line %d: invalid date %q for %s", line, record[columns.date], mapping.DateFormat)
 		}
 		name := strings.TrimSpace(record[columns.payee])
 		if name == "" || len(name) > 160 {
@@ -261,10 +356,19 @@ func parseBankCSV(q BankStatementRequest) (depositStatement, error) {
 		if err != nil {
 			return out, fmt.Errorf("CSV line %d: %w", line, err)
 		}
-		if q.CSVMapping.RunningBalance != nil {
-			balance, err := ParseUSD(strings.TrimPrefix(strings.TrimSpace(record[columns.balance]), "+"))
-			if err != nil || strings.HasPrefix(strings.TrimSpace(record[columns.balance]), "+-") {
-				return out, fmt.Errorf("CSV line %d: invalid running USD balance %q", line, record[columns.balance])
+		if mapping.RunningBalance != nil {
+			var balance USD
+			if columns.amountFormat == "currency" {
+				balance, err = parseCurrencyCSVAmount(record[columns.balance], true)
+				if err != nil {
+					return out, fmt.Errorf("CSV line %d: invalid running USD balance %q", line, record[columns.balance])
+				}
+			} else {
+				trimmed := strings.TrimSpace(record[columns.balance])
+				balance, err = ParseUSD(strings.TrimPrefix(trimmed, "+"))
+				if err != nil || strings.HasPrefix(trimmed, "+-") {
+					return out, fmt.Errorf("CSV line %d: invalid running USD balance %q", line, record[columns.balance])
+				}
 			}
 			observed = append(observed, balance)
 		}
@@ -277,7 +381,7 @@ func parseBankCSV(q BankStatementRequest) (depositStatement, error) {
 	if len(out.rows) == 0 {
 		return out, errors.New("CSV requires at least one posted transaction")
 	}
-	if b := q.CSVMapping.RunningBalance; b != nil {
+	if b := mapping.RunningBalance; b != nil {
 		return out, b.check(out.rows, observed)
 	}
 	return out, nil
