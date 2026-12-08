@@ -133,6 +133,7 @@ brokerage
   currency-security-report    Compare dated gains in household currency; use --html for a private offline file.
   forecast-with-accounts      Preview selected balances or linked recurring expenses and pin a later forecast with sourceVersion.
   get-investment-account      Read one account and its holdings by ID or name.
+  import-brokerage-statement  Atomically batch-import reviewed taxable USD brokerage activities and opening lots from mapped CSV.
   investment-valuations       Read retained statement revisions and corrections for one named account.
   list-investment-accounts    List household accounts and balances by custodian, optionally as of a date.
   portfolio-performance       Measure actual returns, benchmark comparisons and optional per-security gains.
@@ -140,6 +141,7 @@ brokerage
   post-brokerage-interest     Credit ordinary bank-sweep interest to settled brokerage cash.
   post-brokerage-split        Apply a forward or reverse split to all lots of one brokerage security.
   post-brokerage-trade        Record one executed taxable brokerage purchase or specific-lot sale.
+  preview-brokerage-statement Preview taxable USD brokerage CSV rows, IRC section 1012 tax-lot relief, identity review, and exclusions.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
   screen-tax-loss-harvesting  Screen active taxable brokerage lots for gross unrealized losses and 30-day lookback purchases.
   archive-investment-account  Archive an investment account at its observed revision.

@@ -84,6 +84,20 @@ func dispatchBrokerageOp(ctx context.Context, path, op string, raw []byte) (any,
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.PostBrokerageSplit(ctx, q) })
 		return res, err, true
+	case "preview-brokerage-statement":
+		var q planning.BrokerageStatementRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.PreviewBrokerageStatement(ctx, q) })
+		return res, err, true
+	case "import-brokerage-statement":
+		var q planning.BrokerageStatementRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ImportBrokerageStatement(ctx, q) })
+		return res, err, true
 	case "save-investment-flow":
 		var q planning.InvestmentFlow
 		if err := contractjson.Object(raw, &q); err != nil {

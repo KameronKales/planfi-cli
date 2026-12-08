@@ -169,6 +169,69 @@ func FuzzParseCurrencyCSVAmount(f *testing.F) {
 	})
 }
 
+func FuzzParseBrokerageCSV(f *testing.F) {
+	f.Add("Date,Action,Symbol,Shares,Price,Commission,Amount,CostBasis,TaxChar,Ref\n2024-06-15,opening_lot,VTI,10,$200.00,$0.00,,\"$2,000.00\",,lot-1\n2026-01-10,buy,VTI,5.5,$240.10,$1.07,\"($1,321.62)\",,,buy-1\n2026-02-01,dividend,VTI,,,,$42.15,,qualified,div-1\n2026-02-15,drip,VTI,0.25,$250.00,$0.00,$62.50,,qualified,drip-1\n2026-02-28,interest,,,,,$10.07,,,int-1\n2026-03-10,sell,VTI,12,$260.00,$1.20,\"$3,118.80\",,,sell-1\n")
+	f.Add("Date,Action,Symbol,Shares,Price,Commission,Amount,CostBasis,TaxChar,Ref\n2026-01-05,buy,SPAXX,100,1.00,0.00,-100.00,,,,swp-1\n")
+	f.Add("Date,Action,Symbol,Shares,Price,Commission,Amount,CostBasis,TaxChar,Ref\n")
+	f.Add("")
+	f.Add("\uFEFFDate,Action,Symbol,Shares,Price,Commission,Amount,CostBasis,TaxChar,Ref\r\n2026-01-05,\"Unclosed")
+	f.Fuzz(func(t *testing.T, statement string) {
+		for _, tc := range []struct {
+			format string
+			policy string
+		}{
+			{"plain", ""},
+			{"currency", "review_missing"},
+		} {
+			m := BrokerageCSVMapping{
+				Currency:           "USD",
+				DateFormat:         "YYYY-MM-DD",
+				DateColumn:         "Date",
+				ActionColumn:       "Action",
+				SymbolColumn:       "Symbol",
+				SharesColumn:       "Shares",
+				PriceColumn:        "Price",
+				CommissionColumn:   "Commission",
+				AmountColumn:       "Amount",
+				CostBasisColumn:    "CostBasis",
+				TaxCharacterColumn: "TaxChar",
+				ReferenceColumn:    "Ref",
+				ReferencePolicy:    tc.policy,
+				AmountFormat:       tc.format,
+			}
+			rows, err := parseBrokerageCSV(statement, m)
+			if err != nil {
+				continue
+			}
+			if len(rows) == 0 || len(rows) > csvMaxRows {
+				t.Fatalf("unexpected brokerage CSV row count %d", len(rows))
+			}
+			for _, r := range rows {
+				if r.line < 2 || len(r.date) != 10 {
+					t.Fatalf("invalid parsed brokerage row: %+v", r)
+				}
+				if r.unsupportedReason != "" {
+					continue
+				}
+				switch r.kind {
+				case "buy", "sell", "drip":
+					if !r.hasShares || r.shares.cmp(ShareQuantity{}) <= 0 || !r.hasPrice || r.price.Cents() <= 0 {
+						t.Fatalf("invalid %s row: %+v", r.kind, r)
+					}
+				case "opening_lot":
+					if !r.hasShares || r.shares.cmp(ShareQuantity{}) <= 0 || !r.hasCostBasis || r.costBasis.Cents() < 0 {
+						t.Fatalf("invalid opening_lot row: %+v", r)
+					}
+				case "dividend", "interest":
+					if !r.hasAmount || r.amount.Cents() <= 0 {
+						t.Fatalf("invalid %s row: %+v", r.kind, r)
+					}
+				}
+			}
+		}
+	})
+}
+
 func FuzzPlanUnmarshalJSON(f *testing.F) {
 	f.Add([]byte(`{"age":40,"retirementAge":65,"lifeExpectancy":90,"years":30,"desiredAnnualSpend":{"currency":"USD","amount":"36000.00"},"safeWithdrawalRate":0.04,"inflationRate":0.02,"stocks":{"initialValue":{"currency":"USD","amount":"25000.00"},"monthlyContribution":{"currency":"USD","amount":"300.00"},"annualAppreciationRate":0.05}}`))
 	f.Add([]byte(`{}`))

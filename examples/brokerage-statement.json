@@ -1,0 +1,48 @@
+{
+  "account": {
+    "id": "oak-taxable",
+    "name": "Oak Taxable Brokerage",
+    "owners": ["Finch"],
+    "institution": "Synthetic Custodian",
+    "kind": "brokerage",
+    "asOf": "2026-01-01",
+    "balance": {
+      "status": "known",
+      "value": { "currency": "USD", "amount": "10000.00" }
+    },
+    "holdings": [
+      {
+        "name": "Settled Cash",
+        "assetClass": "cash",
+        "value": { "currency": "USD", "amount": "10000.00" }
+      }
+    ]
+  },
+  "statement": {
+    "account": "oak-taxable",
+    "revision": 1,
+    "lotReliefPolicy": "spec_id",
+    "lotSelections": {
+      "sell-1": [
+        { "lotId": "lot-open-1", "shares": 10 },
+        { "lotId": "buy-1", "shares": 2 }
+      ]
+    },
+    "csvMapping": {
+      "currency": "USD",
+      "dateFormat": "YYYY-MM-DD",
+      "dateColumn": "Date",
+      "actionColumn": "Action",
+      "symbolColumn": "Symbol",
+      "sharesColumn": "Shares",
+      "priceColumn": "Price",
+      "commissionColumn": "Commission",
+      "amountColumn": "Amount",
+      "costBasisColumn": "CostBasis",
+      "taxCharacterColumn": "TaxChar",
+      "referenceColumn": "Ref",
+      "amountFormat": "currency"
+    },
+    "statement": "Date,Action,Symbol,Shares,Price,Commission,Amount,CostBasis,TaxChar,Ref\n2024-06-15,opening_lot,VTI,10,$200.00,$0.00,,\"$2,000.00\",,lot-open-1\n2026-01-10,buy,VTI,5.5,$240.10,$1.07,\"($1,321.62)\",,,buy-1\n2026-02-01,dividend,VTI,,,,$42.15,,qualified,div-1\n2026-02-15,drip,VTI,0.25,$250.00,$0.00,$62.50,,qualified,drip-1\n2026-02-28,interest,,,,,$10.07,,,int-1\n2026-03-10,sell,VTI,12,$260.00,$1.20,\"$3,118.80\",,,sell-1\n"
+  }
+}
