@@ -117,6 +117,8 @@ jobs:
           path: ${{ runner.temp }}/go-coverage-summary.json
           overwrite: true
           if-no-files-found: warn
+      - name: Run race detector on storage, household and planning
+        run: go test -race -count=1 ./internal/storage ./household/... ./planning
       - name: Run the two-household developer example
         run: |
           go build -o "$RUNNER_TEMP/planfi" ./cmd/planfi
