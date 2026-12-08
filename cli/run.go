@@ -257,7 +257,7 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 		if o.mode == cli.JSON {
 			rest = append([]string{"-format", "json"}, rest...)
 		}
-		return invest.Review(ctx, rest, out, strings.TrimSpace(releaseVersion))
+		return invest.ReviewWithBrief(ctx, rest, out, strings.TrimSpace(releaseVersion), renderReviewOpportunityBrief)
 	case "data":
 		return invest.DataWithExchangeRates(ctx, rest, in, out, o.config.resolveQuotes, o.mode, exchangeRates)
 	case "invest":

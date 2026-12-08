@@ -288,382 +288,435 @@ func (h *Household) ScreenTaxLossHarvesting(ctx context.Context, q ScreenTaxLoss
 		return ScreenTaxLossHarvestingResult{}, err
 	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (ScreenTaxLossHarvestingResult, error) {
+		return screenTaxLossHarvestingTx(ctx, tx, q.AsOf, lookbackFrom, forwardThrough)
+	})
+}
+
+func screenTaxLossHarvestingTx(ctx context.Context, tx household.Reader, asOf, lookbackFrom, forwardThrough string) (ScreenTaxLossHarvestingResult, error) {
+	if err := ctx.Err(); err != nil {
+		return ScreenTaxLossHarvestingResult{}, err
+	}
+	quotesBySymbol, err := readDatedQuotes(ctx, tx)
+	if err != nil {
+		return ScreenTaxLossHarvestingResult{}, err
+	}
+	var accounts []tlhAccountSnapshot
+	if err := scanInvestmentAccounts(tx, func(current InvestmentAccountDetail) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		history, err := readValuations(tx, current.Account.ID)
+		if err != nil {
+			return err
+		}
+		snap, hasSnap := valuationAsOf(history, asOf)
+		item := tlhAccountSnapshot{
+			id:      current.Account.ID,
+			history: history,
+			snap:    snap,
+			hasSnap: hasSnap,
+		}
+		if !hasSnap {
+			for _, d := range history {
+				if d.Account.AsOf == "" && (!item.hasUndated || d.Revision > item.undated.Revision) {
+					item.hasUndated = true
+					item.undated = d
+				}
+			}
+		}
+		accounts = append(accounts, item)
+		return nil
+	}); err != nil {
+		return ScreenTaxLossHarvestingResult{}, err
+	}
+
+	// Build in-kind transfer lineage graph across all accounts using snapshots on or before asOf.
+	edges := map[tlhLotRef]tlhTransferEdge{}
+	outgoing := map[tlhLotRef]int{}
+	seenTransfers := map[string]bool{}
+	fromRemained := map[string]bool{}
+	for _, acct := range accounts {
+		for _, d := range acct.history {
+			if d.Account.AsOf == "" || d.Account.AsOf > asOf || d.Transfer == nil {
+				continue
+			}
+			m := d.Transfer
+			if m.Transfer.FromAccount == acct.id {
+				remained := slices.ContainsFunc(d.Account.Holdings, func(h InvestmentHolding) bool {
+					return h.Lot != nil && h.Lot.ID == m.Transfer.LotID
+				})
+				fromRemained[m.Transfer.ID] = remained
+			}
+		}
+	}
+	for _, acct := range accounts {
+		for _, d := range acct.history {
+			if d.Account.AsOf == "" || d.Account.AsOf > asOf || d.Transfer == nil {
+				continue
+			}
+			m := d.Transfer
+			if seenTransfers[m.Transfer.ID] {
+				continue
+			}
+			seenTransfers[m.Transfer.ID] = true
+			src := tlhLotRef{accountID: m.Transfer.FromAccount, lotID: m.Transfer.LotID}
+			dst := tlhLotRef{accountID: m.Transfer.ToAccount, lotID: m.DestinationLotID}
+			edges[dst] = tlhTransferEdge{src: src, remainedInFrom: fromRemained[m.Transfer.ID]}
+			outgoing[src]++
+		}
+	}
+	resolveOrigin := func(ref tlhLotRef) (origin tlhLotRef, moved bool, partial bool) {
+		cur := ref
+		visited := map[tlhLotRef]bool{cur: true}
+		for {
+			edge, ok := edges[cur]
+			if !ok {
+				break
+			}
+			moved = true
+			if edge.remainedInFrom || outgoing[edge.src] > 1 {
+				partial = true
+			}
+			if visited[edge.src] {
+				partial = true
+				break
+			}
+			visited[edge.src] = true
+			cur = edge.src
+		}
+		if outgoing[ref] > 0 {
+			partial = true
+		}
+		return cur, moved, partial
+	}
+
+	diags := newTLHDiagnosticSet()
+	var candidates []tlhCandidateWork
+	var totalLoss USD
+
+	// Evaluate active accounts for valuation diagnostics, purchase-coverage diagnostics, and candidate lots.
+	for _, acct := range accounts {
 		if err := ctx.Err(); err != nil {
 			return ScreenTaxLossHarvestingResult{}, err
 		}
-		quotesBySymbol, err := readDatedQuotes(ctx, tx)
-		if err != nil {
-			return ScreenTaxLossHarvestingResult{}, err
-		}
-		var accounts []tlhAccountSnapshot
-		if err := scanInvestmentAccounts(tx, func(current InvestmentAccountDetail) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			history, err := readValuations(tx, current.Account.ID)
-			if err != nil {
-				return err
-			}
-			snap, hasSnap := valuationAsOf(history, q.AsOf)
-			item := tlhAccountSnapshot{
-				id:      current.Account.ID,
-				history: history,
-				snap:    snap,
-				hasSnap: hasSnap,
-			}
-			if !hasSnap {
-				for _, d := range history {
-					if d.Account.AsOf == "" && (!item.hasUndated || d.Revision > item.undated.Revision) {
-						item.hasUndated = true
-						item.undated = d
-					}
+		if !acct.hasSnap {
+			if acct.hasUndated && !acct.undated.Account.Archived {
+				if acct.undated.Account.Kind == "brokerage" {
+					diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "undated_account", AccountID: acct.id})
 				}
+				diags.add(TaxLossHarvestingDiagnostic{Scope: "purchases", Code: "undated_account", AccountID: acct.id})
 			}
-			accounts = append(accounts, item)
-			return nil
-		}); err != nil {
-			return ScreenTaxLossHarvestingResult{}, err
+			continue
+		}
+		a := acct.snap.Account
+		if a.Archived {
+			continue
+		}
+		isBrokerage := a.Kind == "brokerage"
+		if a.AsOf < asOf {
+			if isBrokerage {
+				diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "older_statement", AccountID: acct.id})
+			}
+			diags.add(TaxLossHarvestingDiagnostic{Scope: "purchases", Code: "older_statement", AccountID: acct.id})
+		}
+		bal, knownBal := a.Balance.Value()
+		if !knownBal || acct.snap.ItemizedValue.Cents() != bal.Cents() {
+			if isBrokerage {
+				diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "unitemized_balance", AccountID: acct.id})
+			}
+			diags.add(TaxLossHarvestingDiagnostic{Scope: "purchases", Code: "unitemized_balance", AccountID: acct.id})
+		}
+		if !isBrokerage {
+			continue
 		}
 
-		// Build in-kind transfer lineage graph across all accounts using snapshots on or before asOf.
-		edges := map[tlhLotRef]tlhTransferEdge{}
-		outgoing := map[tlhLotRef]int{}
-		seenTransfers := map[string]bool{}
-		fromRemained := map[string]bool{}
-		for _, acct := range accounts {
-			for _, d := range acct.history {
-				if d.Account.AsOf == "" || d.Account.AsOf > q.AsOf || d.Transfer == nil {
-					continue
-				}
-				m := d.Transfer
-				if m.Transfer.FromAccount == acct.id {
-					remained := slices.ContainsFunc(d.Account.Holdings, func(h InvestmentHolding) bool {
-						return h.Lot != nil && h.Lot.ID == m.Transfer.LotID
-					})
-					fromRemained[m.Transfer.ID] = remained
-				}
-			}
-		}
-		for _, acct := range accounts {
-			for _, d := range acct.history {
-				if d.Account.AsOf == "" || d.Account.AsOf > q.AsOf || d.Transfer == nil {
-					continue
-				}
-				m := d.Transfer
-				if seenTransfers[m.Transfer.ID] {
-					continue
-				}
-				seenTransfers[m.Transfer.ID] = true
-				src := tlhLotRef{accountID: m.Transfer.FromAccount, lotID: m.Transfer.LotID}
-				dst := tlhLotRef{accountID: m.Transfer.ToAccount, lotID: m.DestinationLotID}
-				edges[dst] = tlhTransferEdge{src: src, remainedInFrom: fromRemained[m.Transfer.ID]}
-				outgoing[src]++
-			}
-		}
-		resolveOrigin := func(ref tlhLotRef) (origin tlhLotRef, moved bool, partial bool) {
-			cur := ref
-			visited := map[tlhLotRef]bool{cur: true}
-			for {
-				edge, ok := edges[cur]
-				if !ok {
-					break
-				}
-				moved = true
-				if edge.remainedInFrom || outgoing[edge.src] > 1 {
-					partial = true
-				}
-				if visited[edge.src] {
-					partial = true
-					break
-				}
-				visited[edge.src] = true
-				cur = edge.src
-			}
-			if outgoing[ref] > 0 {
-				partial = true
-			}
-			return cur, moved, partial
-		}
-
-		diags := newTLHDiagnosticSet()
-		var candidates []tlhCandidateWork
-		var totalLoss USD
-
-		// Evaluate active accounts for valuation diagnostics, purchase-coverage diagnostics, and candidate lots.
-		for _, acct := range accounts {
-			if err := ctx.Err(); err != nil {
-				return ScreenTaxLossHarvestingResult{}, err
-			}
-			if !acct.hasSnap {
-				if acct.hasUndated && !acct.undated.Account.Archived {
-					if acct.undated.Account.Kind == "brokerage" {
-						diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "undated_account", AccountID: acct.id})
-					}
-					diags.add(TaxLossHarvestingDiagnostic{Scope: "purchases", Code: "undated_account", AccountID: acct.id})
-				}
-				continue
-			}
-			a := acct.snap.Account
-			if a.Archived {
-				continue
-			}
-			isBrokerage := a.Kind == "brokerage"
-			if a.AsOf < q.AsOf {
-				if isBrokerage {
-					diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "older_statement", AccountID: acct.id})
-				}
-				diags.add(TaxLossHarvestingDiagnostic{Scope: "purchases", Code: "older_statement", AccountID: acct.id})
-			}
-			bal, knownBal := a.Balance.Value()
-			if !knownBal || acct.snap.ItemizedValue.Cents() != bal.Cents() {
-				if isBrokerage {
-					diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "unitemized_balance", AccountID: acct.id})
-				}
-				diags.add(TaxLossHarvestingDiagnostic{Scope: "purchases", Code: "unitemized_balance", AccountID: acct.id})
-			}
-			if !isBrokerage {
-				continue
-			}
-
-			for _, holding := range a.Holdings {
-				if holding.Lot == nil {
-					if isOutOfScopeForTaxableLotValuation(holding) {
-						continue
-					}
-					sym := normalizeScreenSymbol(holding.Symbol)
-					diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "untracked_holding", AccountID: acct.id, Symbol: sym})
-					if holding.CostBasis == nil {
-						diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "missing_basis", AccountID: acct.id, Symbol: sym})
-					}
-					continue
-				}
-				if holding.AssetClass != "us_equity" || holding.Lot.Quantity().cmp(ShareQuantity{}) <= 0 {
+		for _, holding := range a.Holdings {
+			if holding.Lot == nil {
+				if isOutOfScopeForTaxableLotValuation(holding) {
 					continue
 				}
 				sym := normalizeScreenSymbol(holding.Symbol)
-				quote, ok := quotesBySymbol[sym]
-				if !ok {
-					diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "missing_quote", AccountID: acct.id, LotID: holding.Lot.ID, Symbol: sym})
+				diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "untracked_holding", AccountID: acct.id, Symbol: sym})
+				if holding.CostBasis == nil {
+					diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "missing_basis", AccountID: acct.id, Symbol: sym})
+				}
+				continue
+			}
+			if holding.AssetClass != "us_equity" || holding.Lot.Quantity().cmp(ShareQuantity{}) <= 0 {
+				continue
+			}
+			sym := normalizeScreenSymbol(holding.Symbol)
+			quote, ok := quotesBySymbol[sym]
+			if !ok {
+				diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "missing_quote", AccountID: acct.id, LotID: holding.Lot.ID, Symbol: sym})
+				continue
+			}
+			quoteDate := quote.AsOf.UTC().Format(time.DateOnly)
+			if quoteDate < asOf {
+				t := quote.AsOf.UTC()
+				diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "stale_quote", AccountID: acct.id, LotID: holding.Lot.ID, Symbol: sym, QuoteAsOf: &t})
+				continue
+			}
+			if quoteDate > asOf {
+				t := quote.AsOf.UTC()
+				diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "future_quote", AccountID: acct.id, LotID: holding.Lot.ID, Symbol: sym, QuoteAsOf: &t})
+				continue
+			}
+			marketValue, err := shareValueAtUnitPrice(holding.Lot.Quantity(), quote.Price)
+			if err != nil {
+				return ScreenTaxLossHarvestingResult{}, err
+			}
+			basis := *holding.CostBasis
+			diff := marketValue.Cents() - basis.Cents()
+			if diff >= 0 {
+				continue
+			}
+			if diff == math.MinInt64 {
+				return ScreenTaxLossHarvestingResult{}, errors.New("unrealized loss exceeds supported USD range")
+			}
+			totalLoss, err = addMoney(totalLoss, USDFromCents(-diff))
+			if err != nil {
+				return ScreenTaxLossHarvestingResult{}, err
+			}
+			candidates = append(candidates, tlhCandidateWork{
+				candidate: TaxLossHarvestingCandidate{
+					AccountID:          acct.id,
+					StatementAsOf:      a.AsOf,
+					LotID:              holding.Lot.ID,
+					Symbol:             sym,
+					Acquired:           holding.Lot.Acquired,
+					Shares:             holding.Lot.Quantity(),
+					Term:               holding.Lot.holdingTerm(asOf),
+					Quote:              quote,
+					CostBasis:          basis,
+					MarketValue:        marketValue,
+					UnrealizedGainLoss: USDFromCents(diff),
+					Conflicts:          []TaxLossHarvestingConflict{},
+				},
+				owners: a.Owners,
+			})
+		}
+	}
+
+	// Collect household purchase evidence within [lookbackFrom, asOf].
+	var identifiedEvents []tlhPurchaseEvent
+	identifiedByOrigin := map[tlhLotRef]bool{}
+	seenReceipt := map[string]bool{}
+
+	// Pass 1: Retained buy and DRIP receipts through asOf (including subsequently sold or archived accounts).
+	for _, acct := range accounts {
+		if !acct.hasSnap {
+			continue
+		}
+		acctKind := acct.snap.Account.Kind
+		acctOwners := acct.snap.Account.Owners
+		for _, d := range acct.history {
+			if d.Account.AsOf == "" || d.Account.AsOf > asOf {
+				continue
+			}
+			if d.Execution != nil && d.Execution.Trade.Side == "buy" {
+				tr := d.Execution.Trade
+				if inDateWindow(tr.Date, lookbackFrom, asOf) {
+					key := acct.id + "\x00buy\x00" + tr.ID
+					if !seenReceipt[key] {
+						seenReceipt[key] = true
+						ref := tlhLotRef{accountID: acct.id, lotID: tr.ID}
+						identifiedByOrigin[ref] = true
+						identifiedEvents = append(identifiedEvents, tlhPurchaseEvent{
+							accountID:   acct.id,
+							accountKind: acctKind,
+							owners:      acctOwners,
+							symbol:      normalizeScreenSymbol(tr.Symbol),
+							date:        tr.Date,
+							source:      "buy",
+							eventID:     tr.ID,
+							origin:      &ref,
+						})
+					}
+				}
+			}
+			if d.Dividend != nil && d.Dividend.Dividend.Reinvestment != nil {
+				dv := d.Dividend.Dividend
+				if inDateWindow(dv.Date, lookbackFrom, asOf) {
+					key := acct.id + "\x00drip\x00" + dv.ID
+					if !seenReceipt[key] {
+						seenReceipt[key] = true
+						ref := tlhLotRef{accountID: acct.id, lotID: dv.ID}
+						identifiedByOrigin[ref] = true
+						identifiedEvents = append(identifiedEvents, tlhPurchaseEvent{
+							accountID:   acct.id,
+							accountKind: acctKind,
+							owners:      acctOwners,
+							symbol:      normalizeScreenSymbol(dv.Symbol),
+							date:        dv.Date,
+							source:      "drip",
+							eventID:     dv.ID,
+							origin:      &ref,
+						})
+					}
+				}
+			}
+		}
+	}
+
+	// Pass 2: Ordinary open acquisition lots from applicable account snapshots (non-moved first, then moved).
+	for _, onlyMoved := range []bool{false, true} {
+		for _, acct := range accounts {
+			if !acct.hasSnap {
+				continue
+			}
+			a := acct.snap.Account
+			for _, holding := range a.Holdings {
+				if holding.Lot == nil || holding.Lot.AcquisitionType == BrokerageInherited {
 					continue
 				}
-				quoteDate := quote.AsOf.UTC().Format(time.DateOnly)
-				if quoteDate < q.AsOf {
-					t := quote.AsOf.UTC()
-					diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "stale_quote", AccountID: acct.id, LotID: holding.Lot.ID, Symbol: sym, QuoteAsOf: &t})
+				if !inDateWindow(holding.Lot.Acquired, lookbackFrom, asOf) {
 					continue
 				}
-				if quoteDate > q.AsOf {
-					t := quote.AsOf.UTC()
-					diags.add(TaxLossHarvestingDiagnostic{Scope: "valuation", Code: "future_quote", AccountID: acct.id, LotID: holding.Lot.ID, Symbol: sym, QuoteAsOf: &t})
+				ref := tlhLotRef{accountID: acct.id, lotID: holding.Lot.ID}
+				origin, moved, _ := resolveOrigin(ref)
+				if moved != onlyMoved {
 					continue
 				}
-				marketValue, err := shareValueAtUnitPrice(holding.Lot.Quantity(), quote.Price)
-				if err != nil {
-					return ScreenTaxLossHarvestingResult{}, err
-				}
-				basis := *holding.CostBasis
-				diff := marketValue.Cents() - basis.Cents()
-				if diff >= 0 {
+				if identifiedByOrigin[origin] {
 					continue
 				}
-				if diff == math.MinInt64 {
-					return ScreenTaxLossHarvestingResult{}, errors.New("unrealized loss exceeds supported USD range")
-				}
-				totalLoss, err = addMoney(totalLoss, USDFromCents(-diff))
-				if err != nil {
-					return ScreenTaxLossHarvestingResult{}, err
-				}
-				candidates = append(candidates, tlhCandidateWork{
-					candidate: TaxLossHarvestingCandidate{
-						AccountID:          acct.id,
-						StatementAsOf:      a.AsOf,
-						LotID:              holding.Lot.ID,
-						Symbol:             sym,
-						Acquired:           holding.Lot.Acquired,
-						Shares:             holding.Lot.Quantity(),
-						Term:               holding.Lot.holdingTerm(q.AsOf),
-						Quote:              quote,
-						CostBasis:          basis,
-						MarketValue:        marketValue,
-						UnrealizedGainLoss: USDFromCents(diff),
-						Conflicts:          []TaxLossHarvestingConflict{},
-					},
-					owners: a.Owners,
+				identifiedByOrigin[origin] = true
+				origCopy := origin
+				identifiedEvents = append(identifiedEvents, tlhPurchaseEvent{
+					accountID:   acct.id,
+					accountKind: a.Kind,
+					owners:      a.Owners,
+					symbol:      normalizeScreenSymbol(holding.Symbol),
+					date:        holding.Lot.Acquired,
+					source:      "lot",
+					eventID:     holding.Lot.ID,
+					origin:      &origCopy,
 				})
 			}
 		}
+	}
 
-		// Collect household purchase evidence within [lookbackFrom, asOf].
-		var identifiedEvents []tlhPurchaseEvent
-		identifiedByOrigin := map[tlhLotRef]bool{}
-		seenReceipt := map[string]bool{}
+	// Pass 3: Reported purchase dates from applicable account snapshots and earlier dated snapshots in window.
+	type reportedKey struct{ accountID, symbol, date string }
+	seenReported := map[reportedKey]bool{}
+	var reportedEvents []tlhPurchaseEvent
+	addReported := func(acct tlhAccountSnapshot, sym, date string) {
+		if !inDateWindow(date, lookbackFrom, asOf) {
+			return
+		}
+		if sym == "" {
+			diags.add(TaxLossHarvestingDiagnostic{Scope: "purchases", Code: "missing_symbol", AccountID: acct.id})
+			return
+		}
+		rk := reportedKey{acct.id, sym, date}
+		if seenReported[rk] {
+			return
+		}
+		seenReported[rk] = true
+		reportedEvents = append(reportedEvents, tlhPurchaseEvent{
+			accountID:   acct.id,
+			accountKind: acct.snap.Account.Kind,
+			owners:      acct.snap.Account.Owners,
+			symbol:      sym,
+			date:        date,
+			source:      "reported_date",
+		})
+	}
 
-		// Pass 1: Retained buy and DRIP receipts through asOf (including subsequently sold or archived accounts).
-		for _, acct := range accounts {
-			if !acct.hasSnap {
+	for _, acct := range accounts {
+		if !acct.hasSnap {
+			continue
+		}
+		// Latest revision per statement date on or before asOf.
+		latestByDate := map[string]InvestmentAccountDetail{}
+		for _, d := range acct.history {
+			at := d.Account.AsOf
+			if at == "" || at > asOf {
 				continue
 			}
-			acctKind := acct.snap.Account.Kind
-			acctOwners := acct.snap.Account.Owners
-			for _, d := range acct.history {
-				if d.Account.AsOf == "" || d.Account.AsOf > q.AsOf {
-					continue
-				}
-				if d.Execution != nil && d.Execution.Trade.Side == "buy" {
-					tr := d.Execution.Trade
-					if inDateWindow(tr.Date, lookbackFrom, q.AsOf) {
-						key := acct.id + "\x00buy\x00" + tr.ID
-						if !seenReceipt[key] {
-							seenReceipt[key] = true
-							ref := tlhLotRef{accountID: acct.id, lotID: tr.ID}
-							identifiedByOrigin[ref] = true
-							identifiedEvents = append(identifiedEvents, tlhPurchaseEvent{
-								accountID:   acct.id,
-								accountKind: acctKind,
-								owners:      acctOwners,
-								symbol:      normalizeScreenSymbol(tr.Symbol),
-								date:        tr.Date,
-								source:      "buy",
-								eventID:     tr.ID,
-								origin:      &ref,
-							})
-						}
+			if prev, ok := latestByDate[at]; !ok || d.Revision > prev.Revision {
+				latestByDate[at] = d
+			}
+		}
+		// Applicable snapshot (snap) + earlier dated snapshots within [lookbackFrom, snap.Account.AsOf).
+		var snapshots []InvestmentAccountDetail
+		snapshots = append(snapshots, acct.snap)
+		for at, d := range latestByDate {
+			if at >= lookbackFrom && at < acct.snap.Account.AsOf {
+				snapshots = append(snapshots, d)
+			}
+		}
+		for _, d := range snapshots {
+			for _, holding := range d.Account.Holdings {
+				sym := normalizeScreenSymbol(holding.Symbol)
+				for _, dt := range holding.RecentPurchaseDates {
+					if holding.Lot != nil && holding.Lot.AcquisitionType != BrokerageInherited && dt == holding.Lot.Acquired {
+						continue
 					}
-				}
-				if d.Dividend != nil && d.Dividend.Dividend.Reinvestment != nil {
-					dv := d.Dividend.Dividend
-					if inDateWindow(dv.Date, lookbackFrom, q.AsOf) {
-						key := acct.id + "\x00drip\x00" + dv.ID
-						if !seenReceipt[key] {
-							seenReceipt[key] = true
-							ref := tlhLotRef{accountID: acct.id, lotID: dv.ID}
-							identifiedByOrigin[ref] = true
-							identifiedEvents = append(identifiedEvents, tlhPurchaseEvent{
-								accountID:   acct.id,
-								accountKind: acctKind,
-								owners:      acctOwners,
-								symbol:      normalizeScreenSymbol(dv.Symbol),
-								date:        dv.Date,
-								source:      "drip",
-								eventID:     dv.ID,
-								origin:      &ref,
-							})
-						}
-					}
+					addReported(acct, sym, dt)
 				}
 			}
 		}
+	}
 
-		// Pass 2: Ordinary open acquisition lots from applicable account snapshots (non-moved first, then moved).
-		for _, onlyMoved := range []bool{false, true} {
-			for _, acct := range accounts {
-				if !acct.hasSnap {
-					continue
-				}
-				a := acct.snap.Account
-				for _, holding := range a.Holdings {
-					if holding.Lot == nil || holding.Lot.AcquisitionType == BrokerageInherited {
-						continue
-					}
-					if !inDateWindow(holding.Lot.Acquired, lookbackFrom, q.AsOf) {
-						continue
-					}
-					ref := tlhLotRef{accountID: acct.id, lotID: holding.Lot.ID}
-					origin, moved, _ := resolveOrigin(ref)
-					if moved != onlyMoved {
-						continue
-					}
-					if identifiedByOrigin[origin] {
-						continue
-					}
-					identifiedByOrigin[origin] = true
-					origCopy := origin
-					identifiedEvents = append(identifiedEvents, tlhPurchaseEvent{
-						accountID:   acct.id,
-						accountKind: a.Kind,
-						owners:      a.Owners,
-						symbol:      normalizeScreenSymbol(holding.Symbol),
-						date:        holding.Lot.Acquired,
-						source:      "lot",
-						eventID:     holding.Lot.ID,
-						origin:      &origCopy,
-					})
-				}
-			}
-		}
+	// Match purchase evidence to each candidate lot.
+	type acctSymDate struct{ accountID, symbol, date string }
+	for i := range candidates {
+		cw := &candidates[i]
+		c := &cw.candidate
+		cRef := tlhLotRef{accountID: c.AccountID, lotID: c.LotID}
+		cOrigin, cMoved, cPartial := resolveOrigin(cRef)
 
-		// Pass 3: Reported purchase dates from applicable account snapshots and earlier dated snapshots in window.
-		type reportedKey struct{ accountID, symbol, date string }
-		seenReported := map[reportedKey]bool{}
-		var reportedEvents []tlhPurchaseEvent
-		addReported := func(acct tlhAccountSnapshot, sym, date string) {
-			if !inDateWindow(date, lookbackFrom, q.AsOf) {
-				return
-			}
-			if sym == "" {
-				diags.add(TaxLossHarvestingDiagnostic{Scope: "purchases", Code: "missing_symbol", AccountID: acct.id})
-				return
-			}
-			rk := reportedKey{acct.id, sym, date}
-			if seenReported[rk] {
-				return
-			}
-			seenReported[rk] = true
-			reportedEvents = append(reportedEvents, tlhPurchaseEvent{
-				accountID:   acct.id,
-				accountKind: acct.snap.Account.Kind,
-				owners:      acct.snap.Account.Owners,
-				symbol:      sym,
-				date:        date,
-				source:      "reported_date",
+		if cPartial && inDateWindow(c.Acquired, lookbackFrom, asOf) {
+			diags.add(TaxLossHarvestingDiagnostic{
+				Scope:     "purchases",
+				Code:      "ambiguous_acquisition",
+				AccountID: c.AccountID,
+				LotID:     c.LotID,
+				Symbol:    c.Symbol,
 			})
 		}
 
-		for _, acct := range accounts {
-			if !acct.hasSnap {
+		includedIdentifiedDays := map[acctSymDate]bool{}
+		excludedSelfDays := map[acctSymDate]bool{}
+
+		for _, ev := range identifiedEvents {
+			if ev.symbol != c.Symbol {
 				continue
 			}
-			// Latest revision per statement date on or before asOf.
-			latestByDate := map[string]InvestmentAccountDetail{}
-			for _, d := range acct.history {
-				at := d.Account.AsOf
-				if at == "" || at > q.AsOf {
-					continue
-				}
-				if prev, ok := latestByDate[at]; !ok || d.Revision > prev.Revision {
-					latestByDate[at] = d
-				}
+			dayKey := acctSymDate{ev.accountID, ev.symbol, ev.date}
+			if !cPartial && *ev.origin == cOrigin {
+				excludedSelfDays[dayKey] = true
+				continue
 			}
-			// Applicable snapshot (snap) + earlier dated snapshots within [lookbackFrom, snap.Account.AsOf).
-			var snapshots []InvestmentAccountDetail
-			snapshots = append(snapshots, acct.snap)
-			for at, d := range latestByDate {
-				if at >= lookbackFrom && at < acct.snap.Account.AsOf {
-					snapshots = append(snapshots, d)
-				}
+			if cPartial && !cMoved && *ev.origin == cRef {
+				excludedSelfDays[dayKey] = true
+				continue
 			}
-			for _, d := range snapshots {
-				for _, holding := range d.Account.Holdings {
-					sym := normalizeScreenSymbol(holding.Symbol)
-					for _, dt := range holding.RecentPurchaseDates {
-						if holding.Lot != nil && holding.Lot.AcquisitionType != BrokerageInherited && dt == holding.Lot.Acquired {
-							continue
-						}
-						addReported(acct, sym, dt)
-					}
-				}
-			}
+			ambiguous := cPartial && cMoved && *ev.origin == cOrigin
+			includedIdentifiedDays[dayKey] = true
+			c.Conflicts = append(c.Conflicts, TaxLossHarvestingConflict{
+				AccountID:          ev.accountID,
+				AccountKind:        ev.accountKind,
+				Date:               ev.date,
+				Source:             ev.source,
+				PotentialTreatment: classifyWashTreatment(cw.owners, ev.owners, ev.accountKind, ambiguous),
+				EventID:            ev.eventID,
+			})
 		}
 
-		// Match purchase evidence to each candidate lot.
-		type acctSymDate struct{ accountID, symbol, date string }
-		for i := range candidates {
-			cw := &candidates[i]
-			c := &cw.candidate
-			cRef := tlhLotRef{accountID: c.AccountID, lotID: c.LotID}
-			cOrigin, cMoved, cPartial := resolveOrigin(cRef)
-
-			if cPartial && inDateWindow(c.Acquired, lookbackFrom, q.AsOf) {
+		for _, ev := range reportedEvents {
+			if ev.symbol != c.Symbol {
+				continue
+			}
+			dayKey := acctSymDate{ev.accountID, ev.symbol, ev.date}
+			if includedIdentifiedDays[dayKey] {
+				// Redundant date-only mention attributable to an identified conflict on the same account/symbol/day.
+				continue
+			}
+			ambiguous := excludedSelfDays[dayKey]
+			if ambiguous {
 				diags.add(TaxLossHarvestingDiagnostic{
 					Scope:     "purchases",
 					Code:      "ambiguous_acquisition",
@@ -672,127 +725,78 @@ func (h *Household) ScreenTaxLossHarvesting(ctx context.Context, q ScreenTaxLoss
 					Symbol:    c.Symbol,
 				})
 			}
-
-			includedIdentifiedDays := map[acctSymDate]bool{}
-			excludedSelfDays := map[acctSymDate]bool{}
-
-			for _, ev := range identifiedEvents {
-				if ev.symbol != c.Symbol {
-					continue
-				}
-				dayKey := acctSymDate{ev.accountID, ev.symbol, ev.date}
-				if !cPartial && *ev.origin == cOrigin {
-					excludedSelfDays[dayKey] = true
-					continue
-				}
-				if cPartial && !cMoved && *ev.origin == cRef {
-					excludedSelfDays[dayKey] = true
-					continue
-				}
-				ambiguous := cPartial && cMoved && *ev.origin == cOrigin
-				includedIdentifiedDays[dayKey] = true
-				c.Conflicts = append(c.Conflicts, TaxLossHarvestingConflict{
-					AccountID:          ev.accountID,
-					AccountKind:        ev.accountKind,
-					Date:               ev.date,
-					Source:             ev.source,
-					PotentialTreatment: classifyWashTreatment(cw.owners, ev.owners, ev.accountKind, ambiguous),
-					EventID:            ev.eventID,
-				})
-			}
-
-			for _, ev := range reportedEvents {
-				if ev.symbol != c.Symbol {
-					continue
-				}
-				dayKey := acctSymDate{ev.accountID, ev.symbol, ev.date}
-				if includedIdentifiedDays[dayKey] {
-					// Redundant date-only mention attributable to an identified conflict on the same account/symbol/day.
-					continue
-				}
-				ambiguous := excludedSelfDays[dayKey]
-				if ambiguous {
-					diags.add(TaxLossHarvestingDiagnostic{
-						Scope:     "purchases",
-						Code:      "ambiguous_acquisition",
-						AccountID: c.AccountID,
-						LotID:     c.LotID,
-						Symbol:    c.Symbol,
-					})
-				}
-				c.Conflicts = append(c.Conflicts, TaxLossHarvestingConflict{
-					AccountID:          ev.accountID,
-					AccountKind:        ev.accountKind,
-					Date:               ev.date,
-					Source:             ev.source,
-					PotentialTreatment: classifyWashTreatment(cw.owners, ev.owners, ev.accountKind, ambiguous),
-				})
-			}
-
-			slices.SortFunc(c.Conflicts, func(a, b TaxLossHarvestingConflict) int {
-				if n := cmp.Compare(a.Date, b.Date); n != 0 {
-					return n
-				}
-				if n := cmp.Compare(a.AccountID, b.AccountID); n != 0 {
-					return n
-				}
-				if n := cmp.Compare(a.Source, b.Source); n != 0 {
-					return n
-				}
-				return cmp.Compare(a.EventID, b.EventID)
+			c.Conflicts = append(c.Conflicts, TaxLossHarvestingConflict{
+				AccountID:          ev.accountID,
+				AccountKind:        ev.accountKind,
+				Date:               ev.date,
+				Source:             ev.source,
+				PotentialTreatment: classifyWashTreatment(cw.owners, ev.owners, ev.accountKind, ambiguous),
 			})
-			if len(c.Conflicts) > 0 {
-				latest, _ := time.Parse(time.DateOnly, c.Conflicts[len(c.Conflicts)-1].Date)
-				c.LookbackClearsOn = latest.AddDate(0, 0, 31).Format(time.DateOnly)
-			}
 		}
 
-		// Sort candidates and diagnostics deterministically.
-		finalCandidates := make([]TaxLossHarvestingCandidate, len(candidates))
-		for i, cw := range candidates {
-			finalCandidates[i] = cw.candidate
-		}
-		slices.SortFunc(finalCandidates, func(a, b TaxLossHarvestingCandidate) int {
-			if n := cmp.Compare(a.AccountID, b.AccountID); n != 0 {
-				return n
-			}
-			return cmp.Compare(a.LotID, b.LotID)
-		})
-
-		issues := diags.items
-		slices.SortFunc(issues, func(a, b TaxLossHarvestingDiagnostic) int {
-			if n := cmp.Compare(a.Scope, b.Scope); n != 0 {
-				return n
-			}
-			if n := cmp.Compare(a.Code, b.Code); n != 0 {
+		slices.SortFunc(c.Conflicts, func(a, b TaxLossHarvestingConflict) int {
+			if n := cmp.Compare(a.Date, b.Date); n != 0 {
 				return n
 			}
 			if n := cmp.Compare(a.AccountID, b.AccountID); n != 0 {
 				return n
 			}
-			if n := cmp.Compare(a.LotID, b.LotID); n != 0 {
+			if n := cmp.Compare(a.Source, b.Source); n != 0 {
 				return n
 			}
-			return cmp.Compare(a.Symbol, b.Symbol)
+			return cmp.Compare(a.EventID, b.EventID)
 		})
+		if len(c.Conflicts) > 0 {
+			latest, _ := time.Parse(time.DateOnly, c.Conflicts[len(c.Conflicts)-1].Date)
+			c.LookbackClearsOn = latest.AddDate(0, 0, 31).Format(time.DateOnly)
+		}
+	}
 
-		valuationIncomplete := slices.ContainsFunc(issues, func(d TaxLossHarvestingDiagnostic) bool {
-			return d.Scope == "valuation"
-		})
-		res := ScreenTaxLossHarvestingResult{
-			AsOf:                 q.AsOf,
-			LookbackFrom:         lookbackFrom,
-			ForwardWindowThrough: forwardThrough,
-			ValuationStatus:      "complete",
-			GrossLoss:            KnownBalance(totalLoss),
-			PurchaseCoverage:     "saved_same_symbol_only",
-			Candidates:           finalCandidates,
-			Issues:               issues,
+	// Sort candidates and diagnostics deterministically.
+	finalCandidates := make([]TaxLossHarvestingCandidate, len(candidates))
+	for i, cw := range candidates {
+		finalCandidates[i] = cw.candidate
+	}
+	slices.SortFunc(finalCandidates, func(a, b TaxLossHarvestingCandidate) int {
+		if n := cmp.Compare(a.AccountID, b.AccountID); n != 0 {
+			return n
 		}
-		if valuationIncomplete {
-			res.ValuationStatus = "incomplete"
-			res.GrossLoss = Balance{}
-		}
-		return res, nil
+		return cmp.Compare(a.LotID, b.LotID)
 	})
+
+	issues := diags.items
+	slices.SortFunc(issues, func(a, b TaxLossHarvestingDiagnostic) int {
+		if n := cmp.Compare(a.Scope, b.Scope); n != 0 {
+			return n
+		}
+		if n := cmp.Compare(a.Code, b.Code); n != 0 {
+			return n
+		}
+		if n := cmp.Compare(a.AccountID, b.AccountID); n != 0 {
+			return n
+		}
+		if n := cmp.Compare(a.LotID, b.LotID); n != 0 {
+			return n
+		}
+		return cmp.Compare(a.Symbol, b.Symbol)
+	})
+
+	valuationIncomplete := slices.ContainsFunc(issues, func(d TaxLossHarvestingDiagnostic) bool {
+		return d.Scope == "valuation"
+	})
+	res := ScreenTaxLossHarvestingResult{
+		AsOf:                 asOf,
+		LookbackFrom:         lookbackFrom,
+		ForwardWindowThrough: forwardThrough,
+		ValuationStatus:      "complete",
+		GrossLoss:            KnownBalance(totalLoss),
+		PurchaseCoverage:     "saved_same_symbol_only",
+		Candidates:           finalCandidates,
+		Issues:               issues,
+	}
+	if valuationIncomplete {
+		res.ValuationStatus = "incomplete"
+		res.GrossLoss = Balance{}
+	}
+	return res, nil
 }
