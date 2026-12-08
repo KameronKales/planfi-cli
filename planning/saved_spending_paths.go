@@ -25,10 +25,10 @@ type SavedSpendingPathsRequest struct {
 	Seed                  uint32                 `json:"seed"`
 	PathCount             int                    `json:"pathCount"`
 	BlockMonths           *int                   `json:"blockMonths,omitempty"`
-	EquityAllocation      *float64               `json:"equityAllocation,omitempty"`
-	CashFraction          float64                `json:"cashFraction,omitempty"`
-	CashAnnualRealReturn  float64                `json:"cashAnnualRealReturn,omitempty"`
-	AnnualFee             float64                `json:"annualFee,omitempty"`
+	EquityAllocation      *float64               `json:"equityAllocation,omitempty"`     // allow-float64: portfolio equity allocation fraction in [0,1] (pre-existing wire field)
+	CashFraction          float64                `json:"cashFraction,omitempty"`         // allow-float64: cash allocation fraction in [0,1] (pre-existing wire field)
+	CashAnnualRealReturn  float64                `json:"cashAnnualRealReturn,omitempty"` // allow-float64: annual real cash return fraction in [-1,1] (pre-existing wire field)
+	AnnualFee             float64                `json:"annualFee,omitempty"`            // allow-float64: annual portfolio fee fraction in [0,1] (pre-existing wire field)
 }
 
 func (q *SavedSpendingPathsRequest) UnmarshalJSON(raw []byte) error {
@@ -43,10 +43,10 @@ func (q *SavedSpendingPathsRequest) UnmarshalJSON(raw []byte) error {
 		Seed                  uint32                 `json:"seed"`
 		PathCount             int                    `json:"pathCount"`
 		BlockMonths           *int                   `json:"blockMonths,omitempty"`
-		EquityAllocation      *float64               `json:"equityAllocation,omitempty"`
-		CashFraction          float64                `json:"cashFraction,omitempty"`
-		CashAnnualRealReturn  float64                `json:"cashAnnualRealReturn,omitempty"`
-		AnnualFee             float64                `json:"annualFee,omitempty"`
+		EquityAllocation      *float64               `json:"equityAllocation,omitempty"`     // allow-float64: portfolio equity allocation fraction in [0,1] (pre-existing wire field)
+		CashFraction          float64                `json:"cashFraction,omitempty"`         // allow-float64: cash allocation fraction in [0,1] (pre-existing wire field)
+		CashAnnualRealReturn  float64                `json:"cashAnnualRealReturn,omitempty"` // allow-float64: annual real cash return fraction in [-1,1] (pre-existing wire field)
+		AnnualFee             float64                `json:"annualFee,omitempty"`            // allow-float64: annual portfolio fee fraction in [0,1] (pre-existing wire field)
 	}
 	var w wire
 	if err := contractjson.Object(raw, &w); err != nil {
