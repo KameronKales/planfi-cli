@@ -3,6 +3,7 @@ package planning
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
@@ -140,6 +141,9 @@ func (h *Household) RecordEscrowDisbursement(ctx context.Context, q EscrowDisbur
 		l, err := findLenderLoan(p, q.LoanID)
 		if err != nil {
 			return empty, err
+		}
+		if l.Archived {
+			return empty, contractjson.At("loanId", fmt.Errorf("lender loan %q is archived and cannot accept escrow disbursements", l.ID))
 		}
 		d := budget.EscrowDisbursement{LoanID: q.LoanID, ID: q.ID, Date: q.Date, Category: q.Category, Cents: q.Amount.Cents(), Revision: q.Revision}
 		for i, old := range p.EscrowDisbursements {

@@ -158,6 +158,7 @@ loans
   archive-lender-loan  Archive a lender loan at its observed revision.
   compare-debt-payoff  Compare minimums-only, avalanche and snowball payoff schedules on selected loans.
   compare-mortgage-refinance  Compare keeping a mortgage against a refinance offer across break-even, horizon and payoff dates.
+  list-lender-loans  List saved lender loans, hiding archived loans by default.
   loan-register  Inspect dated payments, outstanding principal and cash less this loan.
   record-escrow-disbursement  Record a tax or insurance payment from restricted escrow.
   record-loan-payment  Apply reviewed principal and interest to an existing bank debit.

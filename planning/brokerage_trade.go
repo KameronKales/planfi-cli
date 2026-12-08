@@ -397,6 +397,9 @@ func (h *Household) postBrokerageActivity(ctx context.Context, account string, r
 		if current.Revision != revision {
 			return current, fmt.Errorf("%w: account %q is at revision %d", ErrRevisionConflict, account, current.Revision)
 		}
+		if current.Account.Archived {
+			return current, contractjson.At("account", fmt.Errorf("investment account %q is archived and cannot accept brokerage activity", account))
+		}
 		if prior := lastBrokerageActivity(history); prior != nil {
 			if date < prior.Account.AsOf {
 				return current, contractjson.At(field, errors.New("activity date precedes latest execution"))

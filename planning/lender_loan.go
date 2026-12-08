@@ -42,6 +42,18 @@ type LoanRegisterRequest struct {
 	LoanID string `json:"loanId"`
 	Date   string `json:"date"`
 }
+
+// ListLenderLoansRequest filters saved lender loans. Archived loans are hidden
+// by default unless IncludeArchived is true.
+type ListLenderLoansRequest struct {
+	IncludeArchived bool `json:"includeArchived,omitempty"`
+}
+
+func (q *ListLenderLoansRequest) UnmarshalJSON(raw []byte) error {
+	type wire ListLenderLoansRequest
+	return contractjson.Object(raw, (*wire)(q))
+}
+
 type LoanRegisterReport struct {
 	Escrow             *LoanEscrowReport       `json:"escrow,omitempty"`
 	Loan               LenderLoan              `json:"loan"`
@@ -69,6 +81,21 @@ func presentLoanPayment(p *budget.LoanPayment) *LoanPaymentSplit {
 	}
 	return &LoanPaymentSplit{LoanID: p.LoanID, Principal: USDFromCents(p.Principal), Interest: USDFromCents(p.Interest), Escrow: presentEscrow(p.Escrow)}
 }
+func presentLenderLoan(l budget.LenderLoan) LenderLoan {
+	out := LenderLoan{
+		ID:        l.ID,
+		Date:      l.Date,
+		Principal: USDFromCents(l.Principal),
+		Archived:  l.Archived,
+		Revision:  l.Revision,
+	}
+	if l.EscrowOpened {
+		opening := USDFromCents(l.OpeningEscrow)
+		out.OpeningEscrow = &opening
+	}
+	return out
+}
+
 func findLenderLoan(p budget.Plan, id string) (budget.LenderLoan, error) {
 	for _, l := range p.LenderLoans {
 		if l.ID == id {
@@ -105,6 +132,12 @@ func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoa
 		}
 		l := budget.LenderLoan{ID: q.ID, Date: q.Date, Principal: q.Principal.Cents(), Revision: q.Revision, EscrowOpened: q.OpeningEscrow != nil, OpeningEscrow: escrowCents(q.OpeningEscrow)}
 		old, err := findLenderLoan(p, l.ID)
+		if err == nil && old.Archived {
+			if q.Revision != "" && q.Revision != old.Revision {
+				return LenderLoan{}, ErrRevisionConflict
+			}
+			return LenderLoan{}, contractjson.At("id", fmt.Errorf("lender loan %q is archived and cannot be modified", l.ID))
+		}
 		if err == nil && old.Date == l.Date && old.Principal == l.Principal && old.OpeningEscrow == l.OpeningEscrow && old.EscrowOpened == l.EscrowOpened {
 			q.Revision = old.Revision
 			return q, nil
@@ -112,8 +145,11 @@ func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoa
 		if err := validateLoanRegister(p, l); err != nil {
 			return LenderLoan{}, err
 		}
-		q.Revision, err = budget.SaveLenderLoan(ctx, tx, l)
-		return q, err
+		l.Revision, err = budget.SaveLenderLoan(ctx, tx, l)
+		if err != nil {
+			return LenderLoan{}, err
+		}
+		return presentLenderLoan(l), nil
 	})
 }
 
@@ -132,6 +168,9 @@ func (h *Household) RecordLoanPayment(ctx context.Context, q RecordLoanPaymentRe
 		l, err := findLenderLoan(p, q.LoanID)
 		if err != nil {
 			return empty, err
+		}
+		if l.Archived {
+			return empty, contractjson.At("loanId", fmt.Errorf("lender loan %q is archived and cannot accept new payments", l.ID))
 		}
 		for i, b := range p.BankPostings {
 			id := b.FITID
@@ -162,6 +201,9 @@ func (h *Household) RecordLoanPayment(ctx context.Context, q RecordLoanPaymentRe
 				if e != nil {
 					return empty, e
 				}
+				if prior.Archived {
+					return empty, contractjson.Invalid(fmt.Errorf("lender loan %q is archived and its payments cannot be reassigned", prior.ID))
+				}
 				if e = validateEscrow(p, prior); e != nil {
 					return empty, e
 				}
@@ -178,6 +220,27 @@ func (h *Household) RecordLoanPayment(ctx context.Context, q RecordLoanPaymentRe
 		return empty, fmt.Errorf("active bank posting %q in %q: %w", q.FITID, q.Destination, household.ErrNotFound)
 	})
 }
+
+// ListLenderLoans returns saved lender loans sorted by ascending ID. Archived
+// loans are omitted unless q.IncludeArchived is true.
+func (h *Household) ListLenderLoans(ctx context.Context, q ListLenderLoansRequest) ([]LenderLoan, error) {
+	return transaction(ctx, h.db.View, func(tx household.Reader) ([]LenderLoan, error) {
+		p, err := budget.Records(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		loans := []LenderLoan{}
+		for _, l := range p.LenderLoans {
+			if l.Archived && !q.IncludeArchived {
+				continue
+			}
+			loans = append(loans, presentLenderLoan(l))
+		}
+		sort.Slice(loans, func(i, j int) bool { return loans[i].ID < loans[j].ID })
+		return loans, nil
+	})
+}
+
 func (h *Household) LoanRegister(ctx context.Context, q LoanRegisterRequest) (LoanRegisterReport, error) {
 	return transaction(ctx, h.db.View, func(tx household.Reader) (LoanRegisterReport, error) {
 		p, err := budget.Records(ctx, tx)
@@ -215,11 +278,7 @@ func lenderReport(ctx context.Context, p budget.Plan, q LoanRegisterRequest) (Lo
 	if !validBankDate(q.Date) || q.Date < l.Date {
 		return r, contractjson.At("date", errors.New("supply a date on or after the opening principal"))
 	}
-	r.Loan = LenderLoan{ID: l.ID, Date: l.Date, Principal: USDFromCents(l.Principal), Revision: l.Revision}
-	if l.EscrowOpened {
-		opening := USDFromCents(l.OpeningEscrow)
-		r.Loan.OpeningEscrow = &opening
-	}
+	r.Loan = presentLenderLoan(l)
 	for _, b := range p.BankPostings {
 		if b.Deleted || b.Date > q.Date || b.LoanPayment == nil || b.LoanPayment.LoanID != l.ID {
 			continue

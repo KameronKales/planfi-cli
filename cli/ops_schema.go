@@ -81,6 +81,7 @@ var operationDefinitions = []operationDefinition{
 	operation[struct{}, []planning.MerchantRule]("bank", "merchant-rules", "List merchant category rules and their current revisions.", "read"),
 	operation[planning.LenderLoan, planning.LenderLoan]("loans", "save-lender-loan", "Save a dated opening principal for a lender loan.", "write"),
 	operation[deleteEntryRequest, planning.LenderLoan]("loans", "archive-lender-loan", "Archive a lender loan at its observed revision while retaining its register history.", "write"),
+	operation[planning.ListLenderLoansRequest, []planning.LenderLoan]("loans", "list-lender-loans", "List saved lender loans sorted by ID, hiding archived loans unless includeArchived is true.", "read"),
 	operation[planning.EscrowDisbursement, planning.EscrowDisbursement]("loans", "record-escrow-disbursement", "Record a servicer payment from restricted mortgage escrow.", "write"),
 	operation[planning.RecordLoanPaymentRequest, planning.AttributedBankPosting]("loans", "record-loan-payment", "Apply reviewed principal and interest to an existing bank debit.", "write"),
 	operation[planning.SaveReimbursementClaimRequest, planning.SavedReimbursementClaim]("loans", "save-reimbursement-claim", "Save a third-party claim against a checking purchase and its reviewed repayments and write-offs.", "write"),

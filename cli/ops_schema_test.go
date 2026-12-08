@@ -1002,6 +1002,24 @@ func TestOperationContracts(t *testing.T) {
 	}
 	tempLoan := run("save-lender-loan", object{"id": "temp-loan", "date": "2026-01-01", "principal": usd}).(object)
 	run("archive-lender-loan", object{"id": "temp-loan", "revision": tempLoan["revision"]})
+	activeLoans := run("list-lender-loans", object{}).([]any)
+	for _, entry := range activeLoans {
+		if entry.(object)["id"] == "temp-loan" {
+			t.Fatal("archived loan should be hidden by default", activeLoans)
+		}
+	}
+	allLoans := run("list-lender-loans", object{"includeArchived": true}).([]any)
+	foundTempLoan := false
+	for _, entry := range allLoans {
+		loan := entry.(object)
+		if loan["id"] == "temp-loan" && loan["archived"] == true {
+			foundTempLoan = true
+			break
+		}
+	}
+	if !foundTempLoan {
+		t.Fatal("archived loan missing from list-lender-loans with includeArchived", allLoans)
+	}
 	tempBill := run("save-entry", object{"entry": object{"id": "temp-bill", "name": "Temp Bill", "kind": "expense", "frequency": "monthly", "startDate": "2026-01-15", "amount": usd}}).(object)
 	run("set-bill-override", object{"id": "temp-bill", "month": "2026-01", "amount": object{"currency": "USD", "amount": "120.00"}, "revision": tempBill["revision"]})
 	manual := run("save-manual-posting", object{"id": "manual-1", "destination": "checking", "date": "2026-01-08", "payee": "Corner Market", "amount": object{"currency": "USD", "amount": "-42.15"}, "category": "groceries"}).(object)

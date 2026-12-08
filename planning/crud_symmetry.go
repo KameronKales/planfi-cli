@@ -93,17 +93,6 @@ func (h *Household) ArchiveLenderLoan(ctx context.Context, id, revision string) 
 		if err != nil {
 			return LenderLoan{}, err
 		}
-		out := LenderLoan{
-			ID:        saved.ID,
-			Date:      saved.Date,
-			Principal: USDFromCents(saved.Principal),
-			Archived:  saved.Archived,
-			Revision:  saved.Revision,
-		}
-		if saved.EscrowOpened {
-			esc := USDFromCents(saved.OpeningEscrow)
-			out.OpeningEscrow = &esc
-		}
-		return out, nil
+		return presentLenderLoan(saved), nil
 	})
 }

@@ -46,6 +46,9 @@ func ArchiveLenderLoan(ctx context.Context, tx storage.Writer, id, revision stri
 	if err := json.Unmarshal([]byte(rec.Payload), &loan); err != nil {
 		return LenderLoan{}, err
 	}
+	if loan.Archived {
+		return LenderLoan{}, contractjson.Invalid(errors.New("lender loan is already archived"))
+	}
 	loan.Archived = true
 	loan.Revision = revision
 	nextRev, err := (store{tx}).save(ctx, key, revision, loan)
