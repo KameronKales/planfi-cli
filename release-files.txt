@@ -462,6 +462,9 @@ mortgage.go
 planning/AGENTS.md
 planning/marketplace.go
 planning/retirement_earnings.go
+planning/retirement_strategy.go
+planning/retirement_strategy_test.go
+planning/retirement_strategy_types.go
 planning/backtest_and_calculators.go
 planning/backtest_and_calculators_test.go
 planning/bill_variance.go
