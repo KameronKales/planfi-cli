@@ -550,6 +550,25 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatal("schema accepted compare-roth-conversions request with neither scenario nor plan")
 	}
 	rsComplete := run("compare-retirement-strategy", examples["compare-retirement-strategy"]).(object)
+	// A horizon starting in the last supported opening year can extend past it.
+	rsLate := run("compare-retirement-strategy", object{
+		"firstCalendarYear": 2199, "years": 2,
+		"household": object{
+			"filingStatus": "single", "taxpayerBirthDates": []string{"2139-01-02"},
+			"baseAnnualSpending": object{"currency": "USD", "amount": "0.00"},
+			"pretaxAccounts": []object{{
+				"id": "ira", "birthYear": 2139, "soleSpouseBirthYear": 2200,
+				"priorDecemberBalance": object{"currency": "USD", "amount": "10000.00"},
+			}},
+		},
+		"strategies": []object{{
+			"id": "baseline", "withdrawalOrder": "taxable_first",
+			"rothConversion": object{"startYear": 2200, "endYear": 2200, "maxAnnualConversion": usd},
+		}},
+	}).(object)
+	if rsLate["status"] != "complete" {
+		t.Fatalf("expected complete retirement strategy across 2199–2200: %v", rsLate)
+	}
 	var rsReqMissingMagi, rsReqUnsupportedTreat, rsReqUnsupportedFiling, rsReqUnsupportedWithhold object
 	for _, dst := range []*object{&rsReqMissingMagi, &rsReqUnsupportedTreat, &rsReqUnsupportedFiling, &rsReqUnsupportedWithhold} {
 		if err := json.Unmarshal(examples["compare-retirement-strategy"].(json.RawMessage), dst); err != nil {

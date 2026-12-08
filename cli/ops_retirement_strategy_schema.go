@@ -128,7 +128,7 @@ func retirementStrategyContractSchema(root schema, request bool) {
 		pretaxProps["birthYear"] = schema{"type": "integer", "minimum": 1900, "maximum": 2199}
 		pretaxProps["priorDecemberBalance"] = nonNegativeUSD()
 		pretaxProps["annualReturnBps"] = schema{"type": "integer", "minimum": -5000, "maximum": 3000}
-		pretaxProps["soleSpouseBirthYear"] = schema{"type": "integer", "minimum": 1900, "maximum": 2199}
+		pretaxProps["soleSpouseBirthYear"] = schema{"type": "integer", "minimum": 1900, "maximum": 2238}
 
 		hhProps["roth"] = nonNegativeUSD()
 		hhProps["rothReturnBps"] = schema{"type": "integer", "minimum": -5000, "maximum": 3000}
@@ -173,8 +173,8 @@ func retirementStrategyContractSchema(root schema, request bool) {
 		stratProps["withdrawalOrder"] = schema{"type": "string", "enum": withdrawalOrders}
 
 		rcProps := stratProps["rothConversion"].(schema)["properties"].(schema)
-		rcProps["startYear"] = schema{"type": "integer", "minimum": 2026, "maximum": 2199}
-		rcProps["endYear"] = schema{"type": "integer", "minimum": 2026, "maximum": 2199}
+		rcProps["startYear"] = schema{"type": "integer", "minimum": 2026, "maximum": 2238}
+		rcProps["endYear"] = schema{"type": "integer", "minimum": 2026, "maximum": 2238}
 		rcProps["targetBracketRateBps"] = schema{"type": "integer", "enum": []int{1000, 1200, 2200, 2400, 3200, 3500}}
 		rcProps["maxAnnualConversion"] = nonNegativeUSD()
 		rcProps["avoidIrmaaTier"] = schema{"type": "integer", "minimum": 0, "maximum": 5}

@@ -1732,7 +1732,7 @@ func TestCompareRetirementStrategyCLI(t *testing.T) {
 			{
 				name:        "unknown_json_field",
 				body:        `{"firstCalendarYear":2026,"years":1,"unexpectedField":true,"household":{"filingStatus":"single","taxpayerBirthDates":["1961-01-15"],"baseAnnualSpending":{"currency":"USD","amount":"40000.00"}},"strategies":[{"id":"base","withdrawalOrder":"taxable_first"}]}`,
-				wantPointer: "",
+				wantPointer: "/unexpectedField",
 			},
 		}
 		for _, tc := range invalidCases {
@@ -1746,7 +1746,7 @@ func TestCompareRetirementStrategyCLI(t *testing.T) {
 				if e.Error.Code != "invalid_input" {
 					t.Fatalf("%s: got code %q, want invalid_input (out=%s)", tc.name, e.Error.Code, out)
 				}
-				if tc.wantPointer != "" && e.Error.Pointer != tc.wantPointer {
+				if e.Error.Pointer != tc.wantPointer {
 					t.Fatalf("%s: got pointer %q, want %q (out=%s)", tc.name, e.Error.Pointer, tc.wantPointer, out)
 				}
 			})
