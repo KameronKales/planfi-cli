@@ -16841,6 +16841,21 @@ func (ctx *evaluation) healthcare_calculator_generateHealthcareProjection(argume
 	_ = v_summary
 	var v_strategies value = call(ctx.healthcare_calculator_generateStrategies, v_input, v_projections, v_summary)
 	_ = v_strategies
+	if arr, ok := v_strategies.(*array); ok && len(arr.items) > 0 {
+		bestIdx := 0
+		bestNet := number(readProperty(arr.items[0], "netCost"))
+		for i := 1; i < len(arr.items); i++ {
+			candNet := number(readProperty(arr.items[i], "netCost"))
+			if candNet < bestNet {
+				bestNet = candNet
+				bestIdx = i
+			}
+		}
+		for i := range arr.items {
+			set(arr.items[i], "isRecommended", i == bestIdx)
+		}
+		set(v_summary, "optimalStrategy", readProperty(arr.items[bestIdx], "name"))
+	}
 	var v_result value = objectOf(entry{"projections", v_projections}, entry{"summary", v_summary}, entry{"strategies", v_strategies})
 	_ = v_result
 	if truth(greaterEqual(readProperty(ctx.healthcare_calculator_projectionCache, "size"), healthcare_calculator_CACHE_SIZE_LIMIT)) {

@@ -97,3 +97,101 @@ func TestHealthcareBridgeStatutoryHelpers(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyHealthcareCalculatorOptimalStrategyAgreement(t *testing.T) {
+	baseInput := func() map[string]any {
+		return map[string]any{
+			"annualOutOfPocketMedical": 2000.0,
+			"assumeSubsidyExtension":   false,
+			"cobraAvailable":           false,
+			"currentAge":               60.0,
+			"currentHSABalance":        0.0,
+			"hasExistingHSA":           false,
+			"householdSize":            1.0,
+			"hsaCoverageType":          "individual",
+			"hsaInvestmentReturn":      0.07,
+			"includeRothConversions":   false,
+			"marginalTaxRate":          0.24,
+			"medicalInflationRate":     0.05,
+			"medicareEligibilityAge":   65.0,
+			"planToContributeToHSA":    false,
+			"projectedMAGI":            62600.0,
+			"retirementAge":            60.0,
+			"state":                    "CA",
+			"tobaccoUser":              false,
+		}
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(m map[string]any)
+	}{
+		{
+			name:   "ca_62600_aca_only",
+			mutate: func(m map[string]any) {},
+		},
+		{
+			name: "ca_62600_with_cobra_18m",
+			mutate: func(m map[string]any) {
+				m["cobraAvailable"] = true
+				m["cobraMonthlyPremium"] = 800.0
+				m["cobraMonthsRemaining"] = 18.0
+			},
+		},
+		{
+			name: "ca_62600_with_cobra_and_hsa",
+			mutate: func(m map[string]any) {
+				m["cobraAvailable"] = true
+				m["cobraMonthlyPremium"] = 800.0
+				m["cobraMonthsRemaining"] = 18.0
+				m["planToContributeToHSA"] = true
+				m["hsaAnnualContribution"] = 4300.0
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := baseInput()
+			tc.mutate(in)
+			raw, err := Calculate("healthcare-calculator", in)
+			if err != nil {
+				t.Fatalf("Calculate(healthcare-calculator): %v", err)
+			}
+			res, ok := raw.(map[string]any)
+			if !ok {
+				t.Fatalf("unexpected result type %T", raw)
+			}
+			summary := res["summary"].(map[string]any)
+			optimal := summary["optimalStrategy"].(string)
+			strategies := res["strategies"].([]any)
+			if len(strategies) == 0 {
+				t.Fatal("expected at least one strategy")
+			}
+			recCount := 0
+			var recName string
+			var recNet, minNet float64
+			for i, s := range strategies {
+				sm := s.(map[string]any)
+				net := sm["netCost"].(float64)
+				if i == 0 || net < minNet {
+					minNet = net
+				}
+				if sm["isRecommended"].(bool) {
+					recCount++
+					recName = sm["name"].(string)
+					recNet = net
+				}
+			}
+			if recCount != 1 {
+				t.Fatalf("expected exactly 1 recommended strategy, got %d (strategies=%+v)", recCount, strategies)
+			}
+			if optimal != recName {
+				t.Fatalf("summary.optimalStrategy = %q disagrees with isRecommended strategy %q", optimal, recName)
+			}
+			if recNet != minNet {
+				t.Fatalf("recommended strategy %q has netCost=%.2f, want min netCost=%.2f", recName, recNet, minNet)
+			}
+		})
+	}
+}
