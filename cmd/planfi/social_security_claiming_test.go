@@ -58,6 +58,10 @@ func TestSocialSecurityClaimingWire(t *testing.T) {
 	}
 	base := string(grid[:len(grid)-1])
 	for _, bad := range []struct{ body, pointer string }{
+		{`{}`, "/spouses"},
+		{`{"scenario":""}`, "/scenario"},
+		{`{"scenario":"baseline","spouses":[]}`, "/scenario"},
+		{base + `,"scenario":"baseline"}`, "/scenario"},
 		{base + `,"claimPairs":[]}`, "/claimPairs"},
 		{base + `,"claimPairs":null}`, "/claimPairs"},
 		{base + `,"claimPairs":[{"aAgeMonths":841,"bAgeMonths":744}]}`, "/claimPairs/0/aAgeMonths"},
@@ -142,4 +146,18 @@ func TestSocialSecurityClaimingWire(t *testing.T) {
 	if savedOut != inlineOut {
 		t.Fatalf("saved scenario CLI output differs from inline:\nsaved:  %s\ninline: %s", savedOut, inlineOut)
 	}
+	// A delayed payment alone cannot identify the worker's full-retirement-age PIA.
+	planObj["socialSecurity"].([]any)[0].(map[string]any)["startAge"] = 70
+	createReq, err = json.Marshal(map[string]any{"scenario": "delayed", "plan": planObj})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.must(string(createReq), "--db", db, "--json", "ops", "create-scenario")
+	bad, err := c.call(`{"scenario":"delayed"}`, "--db", db, "--json", "ops", name)
+	var invalid envelope
+	if err == nil || json.Unmarshal([]byte(bad), &invalid) != nil || invalid.OK || invalid.Error == nil ||
+		invalid.Error.Code != "invalid_input" || invalid.Error.Pointer != "/scenario" || !strings.Contains(invalid.Error.Message, "socialSecurity[0]") {
+		t.Fatalf("expected invalid_input at /scenario for delayed payment, got %s (%v)", bad, err)
+	}
+
 }

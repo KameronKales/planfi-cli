@@ -44,7 +44,7 @@ forecast
   compare-plans     Compare two supplied plans, including historical decision analysis.
   compare-rmd-schedule  Compare annual RMDs with and without dated Qualified Charitable Distributions.
   compare-roth-conversions  Compare single-year Roth conversion headroom and cliff-capped candidates.
-  compare-social-security-claiming   Compare claiming dates for two married workers.
+  compare-social-security-claiming   Compare claiming dates for two married workers, inline or from a saved scenario.
   forecast          Project a supplied plan, including any quoted private mortgage insurance.
                     For early Roth IRA spending, supply householdRmd.rothContributionBasis and withdrawalOrder.
                     Use documented exceptions for an eligible owner, calendar month, Form 5329 code and qualified amount.

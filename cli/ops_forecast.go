@@ -72,7 +72,7 @@ func dispatchForecastOp(ctx context.Context, path, op, source string, raw []byte
 		return res, err, true
 	case "compare-social-security-claiming":
 		var q planning.SocialSecurityClaimingRequest
-		if err := contractjson.Object(raw, &q); err != nil {
+		if err := json.Unmarshal(raw, &q); err != nil {
 			return nil, err, true
 		}
 		if q.Scenario != "" {

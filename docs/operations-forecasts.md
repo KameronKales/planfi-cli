@@ -251,7 +251,17 @@ Run `./planfi guide example spending-paths` to check two sets with the same 50% 
 
 ## Compare married Social Security claiming dates
 
-Run `planfi ops sample compare-social-security-claiming | planfi --json ops compare-social-security-claiming` or call `planning.CompareSocialSecurityClaiming(ctx, req)` offline without opening a household store, or pass `"scenario": "baseline"` with `--db FILE` / `h.CompareSocialSecurityClaiming(ctx, req)` to resolve both spouses from a saved household scenario (`householdRmd.seniorDeductions.taxpayerBirthDates`, `socialSecurity` PIAs, and `earner_death` `lifeEvents`). Supply either `spouses` (two insured workers in caller order A/B with `birthDate`, constant-dollar `monthlyPia` in nonnegative whole dimes as USD, and `deathMonth`) or a saved `scenario` (not both). Omit `claimPairs` to evaluate the 81 whole-year combinations from age 62 through 70, or pass 1–81 unique pairs in integer months `744`–`840`. Pass optional `annualRealDiscountRate` in `[0, 1]` (default `0`) to rank by present value from `valuationMonth` (the earlier of the two first legally eligible retirement months).
+Run `planfi ops sample compare-social-security-claiming | planfi --json ops compare-social-security-claiming` or call `planning.CompareSocialSecurityClaiming(ctx, req)` to compare two insured spouses offline. Supply `spouses` in A/B order, each with a Gregorian `birthDate` (YYYY-MM-DD), a constant-dollar `monthlyPia` in nonnegative whole dimes as USD, and a `deathMonth` (YYYY-MM) after birth and by age 120.
+
+To read the same inputs from an existing saved scenario, run:
+
+```sh
+echo '{"scenario":"baseline"}' | planfi --db FILE --json ops compare-social-security-claiming
+```
+
+The corresponding Go call is `h.CompareSocialSecurityClaiming(ctx, req)`. The scenario supplies two `householdRmd.seniorDeductions.taxpayerBirthDates`, two fixed `socialSecurity` entries (one per spouse, in positional order when `earnerIndex` is omitted), and one `earner_death` life event per spouse. Death offsets count from January of `householdRmd.firstCalendarYear`. Each `monthlyAmount` must represent the worker's own primary insurance amount at their full retirement age. For an early or delayed award, supply the statement PIAs using inline `spouses`. Incomplete or ambiguous saved inputs return `invalid_input` at `/scenario`.
+
+Omit `claimPairs` to evaluate the 81 whole-year combinations from age 62 through 70, or pass 1–81 unique pairs in integer months `744`–`840`. Pass optional `annualRealDiscountRate` in `[0, 1]` (default `0`) to rank by present value from `valuationMonth` (the earlier of the two first legally eligible retirement months).
 
 Each complete pair returns `aClaimMonth`, `bClaimMonth`, `lifetimeBenefits`, `presentValue` and chronological constant-payment `periods[]` (inclusive `startMonth`, exclusive `endMonth`, split at each payment change and death). Each period lists `own`, `spousalExcess`, `survivorExcess` and `total` monthly payable USD for both recipients. When every requested pair is supported, the response reports `bestPair` (highest `presentValue` in cents, breaking ties by ascending A then B age) and `forecastInputs` (`status: "available"` with `originMonth`, `earners`, `socialSecurity` and `lifeEvents` including `ssSurvivorElection`, or `status: "unavailable", reason: "schedule_not_representable"` when the schedule exceeds Plan bounds such as a living-spouse step past age 75).
 

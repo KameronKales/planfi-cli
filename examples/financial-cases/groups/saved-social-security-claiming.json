@@ -1,0 +1,159 @@
+{
+  "id": "saved-social-security-claiming",
+  "kind": "model_assumption",
+  "edition": "PlanFi apiVersion 1",
+  "scope": "Saved married household with two own-record monthly amounts at full retirement age.",
+  "authority": [
+    "PlanFi issue #448, saved-scenario financial resolution rules",
+    "SSA full retirement age by birth year, https://www.ssa.gov/benefits/retirement/planner/agereduction.html"
+  ],
+  "assumptions": "Both spouses were born on January 2, 1964. The scenario starts January 2026. Deaths are 18 and 29 years after that origin. No discount or COLA.",
+  "units": "Constant USD per entitlement month, death month excluded.",
+  "derivation": "At age 67 both own payments equal the saved PIAs. While both live, the lower earner also receives $500 in spousal excess. 156 months at $4,500 plus 132 survivor months at $3,000 = $1,098,000. For 70/62, 96 months at $700 plus 120 at $4,920 plus 132 at $3,720 = $1,148,640.",
+  "setup": [
+    {
+      "operation": "create-scenario",
+      "input": {
+        "scenario": "baseline",
+        "plan": {
+          "age": 62,
+          "retirementAge": 62,
+          "years": 30,
+          "lifeExpectancy": 95,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "120000.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "earners": [
+            {
+              "name": "A",
+              "age": 62
+            },
+            {
+              "name": "B",
+              "age": 62
+            }
+          ],
+          "householdRmd": {
+            "firstCalendarYear": 2026,
+            "filingStatus": "married_joint",
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "0"
+            },
+            "accounts": [
+              {
+                "birthYear": 1964,
+                "annualReturn": 0,
+                "priorDecemberBalance": {
+                  "currency": "USD",
+                  "amount": "100000"
+                },
+                "ownerId": "Juniper",
+                "id": "traditional",
+                "openingNondeductibleBasis": {
+                  "currency": "USD",
+                  "amount": "0"
+                }
+              }
+            ],
+            "seniorDeductions": {
+              "taxpayerBirthDates": [
+                "1964-01-02",
+                "1964-01-02"
+              ]
+            }
+          },
+          "socialSecurity": [
+            {
+              "name": "A",
+              "startAge": 67,
+              "monthlyAmount": {
+                "currency": "USD",
+                "amount": "3000.00"
+              }
+            },
+            {
+              "name": "B",
+              "startAge": 67,
+              "monthlyAmount": {
+                "currency": "USD",
+                "amount": "1000.00"
+              }
+            }
+          ],
+          "lifeEvents": [
+            {
+              "type": "earner_death",
+              "earnerIndex": 0,
+              "year": 18
+            },
+            {
+              "type": "earner_death",
+              "earnerIndex": 1,
+              "year": 29
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "command": [
+    "ops",
+    "compare-social-security-claiming"
+  ],
+  "input": {
+    "scenario": "baseline",
+    "claimPairs": [
+      {
+        "aAgeMonths": 804,
+        "bAgeMonths": 804
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "both-at-fra",
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/pairs/0/lifetimeBenefits/amount": "1098000.00"
+      }
+    },
+    {
+      "id": "delayed-and-early-pair",
+      "changes": {
+        "/claimPairs/0/aAgeMonths": 840,
+        "/claimPairs/0/bAgeMonths": 744
+      },
+      "expected": {
+        "/status": "complete",
+        "/pairs/0/lifetimeBenefits/amount": "1148640.00"
+      }
+    }
+  ]
+}
