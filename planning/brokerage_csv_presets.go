@@ -721,6 +721,42 @@ func parseBrokerageCSVPreset(statement, requestedPreset string) (string, []parse
 	}
 }
 
+// A DRIP already records the dividend and its reinvestment. With no payment ID
+// linking cash and share legs, posting both can count the distribution twice.
+func flagSplitPresetDividends(rows []parsedBrokerageRow, history brokerageHistoryIndex) {
+	type distribution struct{ date, symbol string }
+	cash := make(map[distribution]bool)
+	reinvested := make(map[distribution]bool)
+	for _, receipt := range history.dividends {
+		div := receipt.Dividend
+		key := distribution{div.Date, div.Symbol}
+		if div.Reinvestment == nil {
+			cash[key] = true
+		} else {
+			reinvested[key] = true
+		}
+	}
+	for _, row := range rows {
+		if row.unsupportedReason != "" {
+			continue
+		}
+		key := distribution{row.date, row.symbol}
+		switch row.kind {
+		case "dividend":
+			cash[key] = true
+		case "drip":
+			reinvested[key] = true
+		}
+	}
+	for i := range rows {
+		row := &rows[i]
+		key := distribution{row.date, row.symbol}
+		if (row.kind == "dividend" || row.kind == "drip") && row.unsupportedReason == "" && cash[key] && reinvested[key] {
+			row.unsupportedReason = "cash dividend and reinvestment for the same symbol and date require reconciliation to avoid counting dividend income twice"
+		}
+	}
+}
+
 func parseFidelityBrokerageCSV(reader *csv.Reader, header []string) ([]parsedBrokerageRow, error) {
 	idx := indexHeaderMap(header)
 	headerLen := len(header)
@@ -989,6 +1025,7 @@ func parseVanguardBrokerageCSV(reader *csv.Reader, firstHeader []string, firstSe
 	idx := indexHeaderMap(firstHeader)
 	headerLen := len(firstHeader)
 	seenTransactions := section == "transactions"
+	var sourceAccount string
 	var rows []parsedBrokerageRow
 
 	for {
@@ -1024,6 +1061,12 @@ func parseVanguardBrokerageCSV(reader *csv.Reader, firstHeader []string, firstSe
 		if len(rows) >= csvMaxRows {
 			return nil, contractjson.Invalid(fmt.Errorf("CSV exceeds maximum of %d rows", csvMaxRows))
 		}
+
+		account := presetCell(rec, idx, "Account Number")
+		if account == "" || (sourceAccount != "" && account != sourceAccount) {
+			return nil, contractjson.At("statement", fmt.Errorf("CSV line %d: Vanguard rows must identify a single source account across all sections", line))
+		}
+		sourceAccount = account
 
 		if section == "holdings" {
 			row, err := parseVanguardHoldingRow(rec, idx, line)
@@ -1123,6 +1166,8 @@ func parseVanguardHoldingRow(rec []string, idx map[string]int, line int) (parsed
 		row.unsupportedReason = "Vanguard Holdings row lacks the Acquisition Date required for an opening tax lot"
 	case isBlankOrDash(costBasisRaw):
 		row.unsupportedReason = "Vanguard Holdings row lacks the Cost Basis required for an opening tax lot"
+	case !hasPrice && !hasTotalVal:
+		row.unsupportedReason = "Vanguard Holdings row requires Total Value or Share Price to value an opening tax lot"
 	}
 	if row.unsupportedReason != "" {
 		row.kind = "unsupported"
@@ -1135,6 +1180,9 @@ func parseVanguardHoldingRow(rec []string, idx map[string]int, line int) (parsed
 		return row, contractjson.Invalid(fmt.Errorf("CSV line %d: Cost Basis: %w", line, err))
 	}
 	row.kind = "opening_lot"
+	if hasTotalVal {
+		row.marketValue = &totalVal
+	}
 	row.costBasis, row.hasCostBasis = basis, true
 	row.amount, row.hasAmount = basis, true
 	row.hasCommission = true

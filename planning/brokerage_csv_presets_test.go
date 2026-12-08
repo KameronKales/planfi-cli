@@ -636,3 +636,106 @@ func TestBrokerageCSVPresetsSweepsAndUnsupportedActions(t *testing.T) {
 		}
 	}
 }
+
+func TestBrokerageCSVPresetsVanguardHoldingValuation(t *testing.T) {
+	ctx := t.Context()
+	h, acct := newTestBrokerageHousehold(t, "taxable", "2026-01-01", 1000000)
+	req := planning.BrokerageStatementRequest{
+		Account: acct.Account.ID, Revision: acct.Revision, CSVPreset: "auto",
+		Statement: "Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,Acquisition Date,Cost Basis\n" +
+			"123,Example ETF,VTI,10,,3000.00,2020-06-15,2100.07",
+	}
+	prev, err := h.PreviewBrokerageStatement(ctx, req)
+	if err != nil || len(prev.Rows) != 1 || prev.Rows[0].ReferenceReview == nil {
+		t.Fatalf("preview = %+v, err = %v", prev, err)
+	}
+	ref := prev.Rows[0].ReferenceReview
+	req.RowReferences = map[string]planning.CSVReferenceChoice{
+		ref.RowToken: {Action: "new", FITID: "opening", CandidateVersion: ref.CandidateVersion},
+	}
+	if _, err := h.ImportBrokerageStatement(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.InvestmentAccount(ctx, acct.Account.ID)
+	if err != nil || len(got.Account.Holdings) != 2 {
+		t.Fatalf("account = %+v, err = %v", got, err)
+	}
+	lot := got.Account.Holdings[1]
+	if lot.Value.Cents() != 300000 || lot.CostBasis == nil || lot.CostBasis.Cents() != 210007 {
+		t.Fatalf("opening lot = %+v", lot)
+	}
+}
+
+func TestBrokerageCSVPresetsVanguardSingleSourceAccount(t *testing.T) {
+	ctx := t.Context()
+	h, acct := newTestBrokerageHousehold(t, "taxable", "2026-01-01", 1000000)
+	req := planning.BrokerageStatementRequest{
+		Account: acct.Account.ID, Revision: acct.Revision, CSVPreset: "auto",
+		Statement: strings.Replace(syntheticVanguardCombinedCSV, "12345678,2026-01-10", "9876,2026-01-10", 1),
+	}
+	if _, err := h.PreviewBrokerageStatement(ctx, req); err == nil {
+		t.Fatal("preview accepted different source accounts in Holdings and Transactions")
+	} else {
+		assertInvalidPointer(t, err, "/statement")
+	}
+	if _, err := h.ImportBrokerageStatement(ctx, req); err == nil {
+		t.Fatal("import accepted a mixed-account statement")
+	}
+	got, err := h.InvestmentAccount(ctx, acct.Account.ID)
+	if err != nil || got.Revision != acct.Revision {
+		t.Fatalf("mixed-account import: revision = %d, err = %v", got.Revision, err)
+	}
+}
+
+func TestBrokerageCSVPresetsSplitDividend(t *testing.T) {
+	for _, tc := range []struct{ preset, header, dividend, drip string }{
+		{"fidelity",
+			"Run Date,Action,Symbol,Description,Type,Quantity,Price ($),Commission ($),Fees ($),Accrued Interest ($),Amount ($)",
+			"02/15/2026,DIVIDEND RECEIVED,VTI,Example ETF,Cash,,,,,,62.50",
+			"02/15/2026,REINVESTMENT,VTI,Example ETF,Cash,0.25,250.00,0,0,,-62.50"},
+		{"vanguard",
+			"Account Number,Trade Date,Transaction Type,Symbol,Shares,Share Price,Transaction Description,Commission Fees,Investment Name,Net Amount",
+			"123,2026-02-15,Dividend,VTI,,,Dividend,0,Example ETF,62.50",
+			"123,2026-02-15,Reinvestment,VTI,0.25,250.00,Reinvestment,0,Example ETF,-62.50"},
+	} {
+		t.Run(tc.preset, func(t *testing.T) {
+			ctx := t.Context()
+			h, acct := newTestBrokerageHousehold(t, "taxable", "2026-01-01", 1000000)
+			req := planning.BrokerageStatementRequest{
+				Account: acct.Account.ID, Revision: acct.Revision, CSVPreset: tc.preset,
+				Statement: strings.Join([]string{tc.header, tc.drip, tc.dividend}, "\n"),
+			}
+			prev, err := h.PreviewBrokerageStatement(ctx, req)
+			if err != nil || prev.Ready || len(prev.Rows) != 2 {
+				t.Fatalf("split dividend preview = %+v, err = %v", prev, err)
+			}
+			for _, row := range prev.Rows {
+				if row.Status != "unsupported-row" || !strings.Contains(row.Reason, "twice") {
+					t.Fatalf("split dividend diagnostic = %+v", row)
+				}
+			}
+
+			// Two separate exports can contain the two legs of the same distribution.
+			req.Statement = tc.header + "\n" + tc.drip
+			prev, err = h.PreviewBrokerageStatement(ctx, req)
+			if err != nil || len(prev.Rows) != 1 || prev.Rows[0].ReferenceReview == nil {
+				t.Fatalf("single DRIP preview = %+v, err = %v", prev, err)
+			}
+			ref := prev.Rows[0].ReferenceReview
+			req.RowReferences = map[string]planning.CSVReferenceChoice{
+				ref.RowToken: {Action: "new", FITID: "drip", CandidateVersion: ref.CandidateVersion},
+			}
+			imp, err := h.ImportBrokerageStatement(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Statement = tc.header + "\n" + tc.dividend
+			req.Revision = imp.Revision
+			req.RowReferences = nil
+			prev, err = h.PreviewBrokerageStatement(ctx, req)
+			if err != nil || prev.Ready || len(prev.Rows) != 1 || prev.Rows[0].Status != "unsupported-row" {
+				t.Fatalf("cash leg of saved DRIP = %+v, err = %v", prev, err)
+			}
+		})
+	}
+}

@@ -141,6 +141,7 @@ type parsedBrokerageRow struct {
 	hasAmount         bool
 	costBasis         USD
 	hasCostBasis      bool
+	marketValue       *USD
 	taxCharacter      string
 	acquisitionType   BrokerageAcquisitionType
 	unsupportedReason string
@@ -1095,7 +1096,9 @@ func applyBrokerageOpeningLot(current InvestmentAccountDetail, r parsedBrokerage
 		return current, fmt.Errorf("duplicate lot %q", activityID)
 	}
 	val := r.costBasis
-	if r.hasPrice {
+	if r.marketValue != nil {
+		val = *r.marketValue
+	} else if r.hasPrice {
 		val, err = shareValue(r.shares, r.price)
 		if err != nil {
 			return current, err
@@ -1253,6 +1256,9 @@ func reviewBrokerageStatement(tx household.Reader, q BrokerageStatementRequest) 
 		return BrokerageStatementResult{}, nil, nil, err
 	}
 	histIdx := buildBrokerageHistoryIndex(history)
+	if resolvedPreset != "" {
+		flagSplitPresetDividends(parsedRows, histIdx)
+	}
 	savedRefs, err := loadBrokerageCSVRefs(tx, q.Account)
 	if err != nil {
 		return BrokerageStatementResult{}, nil, nil, err
