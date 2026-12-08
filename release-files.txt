@@ -952,6 +952,7 @@ cmd/planfi/mortgage_refinance_test.go
 planning/mortgage_refinance.go
 planning/mortgage_refinance_test.go
 examples/financial-cases/groups/compare-debt-payoff-strategies.json
+examples/financial-cases/groups/compare-retirement-strategy.json
 examples/financial-cases/groups/compare-roth-conversions-aca-cliff-2026.json
 examples/financial-cases/groups/mortgage-refinance-comparison.json
 examples/financial-cases/groups/rmd-qcd-schedule-comparison.json

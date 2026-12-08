@@ -1342,16 +1342,12 @@ func TestCompareRetirementStrategyCLI(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: marshal go result: %v", label, err)
 		}
-		var cliRes planning.RetirementStrategyResult
-		if err := json.Unmarshal(cliRaw, &cliRes); err != nil {
-			t.Fatalf("%s: unmarshal cli result: %v\nraw=%s", label, err, cliRaw)
+		var cliCompact bytes.Buffer
+		if err := json.Compact(&cliCompact, cliRaw); err != nil {
+			t.Fatalf("%s: compact CLI result: %v", label, err)
 		}
-		cliCompact, err := json.Marshal(cliRes)
-		if err != nil {
-			t.Fatalf("%s: re-marshal cli result: %v", label, err)
-		}
-		if !bytes.Equal(goJSON, cliCompact) {
-			t.Fatalf("%s: Go vs CLI JSON mismatch\ngo:  %s\ncli: %s", label, goJSON, cliCompact)
+		if !bytes.Equal(goJSON, cliCompact.Bytes()) {
+			t.Fatalf("%s: Go vs CLI JSON mismatch\ngo:  %s\ncli: %s", label, goJSON, cliCompact.Bytes())
 		}
 	}
 

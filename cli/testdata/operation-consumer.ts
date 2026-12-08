@@ -274,16 +274,8 @@ const rsSaved: RetirementStrategyRequest = {
   scenario: 'retire-base',
   strategies: [{ id: 'baseline', withdrawalOrder: 'taxable_first' }],
 };
-const rsBoth: RetirementStrategyRequest = {
-  scenario: 'retire-base',
-  // @ts-expect-error scenario and household are mutually exclusive
-  household: {
-    filingStatus: 'single',
-    taxpayerBirthDates: ['1958-06-15'],
-    baseAnnualSpending: { currency: 'USD', amount: '60000.00' },
-  },
-  strategies: [{ id: 'baseline', withdrawalOrder: 'taxable_first' }],
-};
+// @ts-expect-error scenario and household are mutually exclusive
+const rsBoth: RetirementStrategyRequest = { ...rsInline, scenario: rsSaved.scenario };
 // @ts-expect-error either scenario or household is required
 const rsNeither: RetirementStrategyRequest = {
   firstCalendarYear: 2026,

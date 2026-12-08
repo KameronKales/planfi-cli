@@ -1,0 +1,45 @@
+{
+  "id": "compare-retirement-strategy",
+  "kind": "statute",
+  "edition": "2026 federal income tax",
+  "scope": "One year of $60,000 spending funded from taxable or pretax savings.",
+  "authority": ["PlanFi #452, PRD section 4.3, Case 1a–1b (2026 federal rules)"],
+  "assumptions": "A single filer aged 68 has no other income, no account growth and no inflation. The taxable account has 60% cost basis.",
+  "units": "Nominal USD rounded to cents.",
+  "derivation": "A $60,000 taxable sale realizes $24,000 of gains, covered by the $24,150 deduction. A $64,606.82 pretax draw leaves $40,456.82 of taxable ordinary income. Tax is 10% of $12,400 plus 12% of $28,056.82, or $4,606.82, leaving the same $60,000 to spend.",
+  "command": ["ops", "compare-retirement-strategy"],
+  "input": {
+    "firstCalendarYear": 2026,
+    "years": 1,
+    "inflationBps": 0,
+    "household": {
+      "filingStatus": "single",
+      "taxpayerBirthDates": ["1958-06-15"],
+      "baseAnnualSpending": {"currency": "USD", "amount": "60000.00"},
+      "taxable": {"currency": "USD", "amount": "200000.00"},
+      "taxableBasis": {"currency": "USD", "amount": "120000.00"},
+      "pretaxAccounts": [{
+        "id": "ira",
+        "birthYear": 1958,
+        "priorDecemberBalance": {"currency": "USD", "amount": "400000.00"}
+      }],
+      "roth": {"currency": "USD", "amount": "100000.00"}
+    },
+    "strategies": [
+      {"id": "taxable", "withdrawalOrder": "taxable_first"},
+      {"id": "pretax", "withdrawalOrder": "pretax_first"}
+    ]
+  },
+  "cases": [{
+    "id": "withdrawal-order",
+    "changes": {},
+    "expected": {
+      "/status": "complete",
+      "/strategies/0/years/0/taxableWithdrawal/amount": "60000.00",
+      "/strategies/0/years/0/realizedLtcg/amount": "24000.00",
+      "/strategies/0/years/0/federalTotalTax/amount": "0.00",
+      "/strategies/1/years/0/pretaxVoluntaryWithdrawal/amount": "64606.82",
+      "/strategies/1/years/0/federalTotalTax/amount": "4606.82"
+    }
+  }]
+}
