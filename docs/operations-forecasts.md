@@ -110,7 +110,7 @@ For `ops forecast`, [the mortgage insurance example](../examples/mortgage-insura
 
 ## Simulate retirement spending
 
-Use `planfi --json ops simulate-spending-paths examples/retirement-sampling-months.json` to sample joint stock/bond observations and see the unpaid spending for each path. The [sampling guide](retirement-sampling.md) covers monthly draws, moving blocks, data provenance and the Go entry point.
+Use `planfi --json ops simulate-spending-paths examples/retirement-sampling-months.json` to sample joint stock/bond observations and see the unpaid spending for each path. For a saved household scenario, use `planfi --json ops saved-spending-paths` (or `h.SimulateSpendingPaths(ctx, req)`) with optional `accountIds`, `expectedRevisions`, `expectedSourceVersion`, and `withdrawalMode` (`"constant"` default, or `"scenario_net"` to extract dated retirement portfolio withdrawals net of Social Security and pension income); unset or zero spending in `constant` mode fails closed with `invalid_input` instead of silently running `$0.00` withdrawals, and the result reports `sources`, `sourceVersion`, `historySource`, and `quoteCount` provenance. The [sampling guide](retirement-sampling.md) covers monthly draws, moving blocks, data provenance and the Go entry point.
 
 ## Investment target
 

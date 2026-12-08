@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
@@ -12,40 +13,93 @@ import (
 
 // SavedSpendingPathsRequest runs repeatable sequence-of-returns stress testing
 // against a saved household scenario, using its effective linked Budget cash,
-// saved quotes and stored return history.
+// optional selected investment accounts, saved quotes and stored return history.
 type SavedSpendingPathsRequest struct {
-	Scenario             string   `json:"scenario"`
-	Months               int      `json:"months"`
-	MonthlyWithdrawal    *USD     `json:"monthlyWithdrawal,omitempty"`
-	Seed                 uint32   `json:"seed"`
-	PathCount            int      `json:"pathCount"`
-	BlockMonths          *int     `json:"blockMonths,omitempty"`
-	EquityAllocation     *float64 `json:"equityAllocation,omitempty"`
-	CashFraction         float64  `json:"cashFraction,omitempty"`
-	CashAnnualRealReturn float64  `json:"cashAnnualRealReturn,omitempty"`
-	AnnualFee            float64  `json:"annualFee,omitempty"`
+	Scenario              string                 `json:"scenario"`
+	AccountIDs            []string               `json:"accountIds,omitempty"`
+	ExpectedRevisions     map[string]int64       `json:"expectedRevisions,omitempty"`
+	ExpectedSourceVersion *ForecastSourceVersion `json:"expectedSourceVersion,omitempty"`
+	Months                int                    `json:"months"`
+	WithdrawalMode        string                 `json:"withdrawalMode,omitempty"`
+	MonthlyWithdrawal     *USD                   `json:"monthlyWithdrawal,omitempty"`
+	Seed                  uint32                 `json:"seed"`
+	PathCount             int                    `json:"pathCount"`
+	BlockMonths           *int                   `json:"blockMonths,omitempty"`
+	EquityAllocation      *float64               `json:"equityAllocation,omitempty"`
+	CashFraction          float64                `json:"cashFraction,omitempty"`
+	CashAnnualRealReturn  float64                `json:"cashAnnualRealReturn,omitempty"`
+	AnnualFee             float64                `json:"annualFee,omitempty"`
 }
 
 func (q *SavedSpendingPathsRequest) UnmarshalJSON(raw []byte) error {
-	type wire SavedSpendingPathsRequest
-	return contractjson.Object(raw, (*wire)(q))
+	type wire struct {
+		Scenario              string                 `json:"scenario"`
+		AccountIDs            []string               `json:"accountIds,omitempty"`
+		ExpectedRevisions     map[string]int64       `json:"expectedRevisions,omitempty"`
+		ExpectedSourceVersion *ForecastSourceVersion `json:"expectedSourceVersion,omitempty"`
+		Months                int                    `json:"months"`
+		WithdrawalMode        *string                `json:"withdrawalMode,omitempty"`
+		MonthlyWithdrawal     *USD                   `json:"monthlyWithdrawal,omitempty"`
+		Seed                  uint32                 `json:"seed"`
+		PathCount             int                    `json:"pathCount"`
+		BlockMonths           *int                   `json:"blockMonths,omitempty"`
+		EquityAllocation      *float64               `json:"equityAllocation,omitempty"`
+		CashFraction          float64                `json:"cashFraction,omitempty"`
+		CashAnnualRealReturn  float64                `json:"cashAnnualRealReturn,omitempty"`
+		AnnualFee             float64                `json:"annualFee,omitempty"`
+	}
+	var w wire
+	if err := contractjson.Object(raw, &w); err != nil {
+		return err
+	}
+	mode := ""
+	if w.WithdrawalMode != nil {
+		if strings.TrimSpace(*w.WithdrawalMode) == "" {
+			return contractjson.At("withdrawalMode", errors.New("withdrawalMode must be constant or scenario_net"))
+		}
+		mode = *w.WithdrawalMode
+	}
+	*q = SavedSpendingPathsRequest{
+		Scenario:              w.Scenario,
+		AccountIDs:            w.AccountIDs,
+		ExpectedRevisions:     w.ExpectedRevisions,
+		ExpectedSourceVersion: w.ExpectedSourceVersion,
+		Months:                w.Months,
+		WithdrawalMode:        mode,
+		MonthlyWithdrawal:     w.MonthlyWithdrawal,
+		Seed:                  w.Seed,
+		PathCount:             w.PathCount,
+		BlockMonths:           w.BlockMonths,
+		EquityAllocation:      w.EquityAllocation,
+		CashFraction:          w.CashFraction,
+		CashAnnualRealReturn:  w.CashAnnualRealReturn,
+		AnnualFee:             w.AnnualFee,
+	}
+	return nil
 }
 
-// SavedSpendingPathsResult pairs the resolved household inputs with the seeded
-// path severity assessment.
+// SavedSpendingPathsResult pairs the resolved household inputs and provenance
+// with the seeded path severity assessment.
 type SavedSpendingPathsResult struct {
-	Scenario          string               `json:"scenario"`
-	ScenarioRevision  int64                `json:"scenarioRevision"`
-	CashSource        string               `json:"cashSource"`
-	StartingBalance   USD                  `json:"startingBalance"`
-	MonthlyWithdrawal USD                  `json:"monthlyWithdrawal"`
-	Months            int                  `json:"months"`
-	Simulation        SeededSpendingResult `json:"simulation"`
+	Scenario          string                    `json:"scenario"`
+	ScenarioRevision  int64                     `json:"scenarioRevision"`
+	CashSource        string                    `json:"cashSource"`
+	Sources           []InventoryForecastSource `json:"sources,omitempty"`
+	SourceVersion     *ForecastSourceVersion    `json:"sourceVersion,omitempty"`
+	HistorySource     string                    `json:"historySource"`
+	QuoteCount        int                       `json:"quoteCount"`
+	StartingBalance   USD                       `json:"startingBalance"`
+	WithdrawalMode    string                    `json:"withdrawalMode"`
+	MonthlyWithdrawal USD                       `json:"monthlyWithdrawal"`
+	Withdrawals       []USD                     `json:"withdrawals,omitempty"`
+	Months            int                       `json:"months"`
+	Simulation        SeededSpendingResult      `json:"simulation"`
 }
 
 // SimulateSpendingPaths resolves a saved scenario's opening liquid net worth
-// (including linked Budget cash and saved quotes), spending draw and return
-// history, then runs SimulateSpendingPaths deterministically.
+// (including optional selected investment accounts, linked Budget cash and
+// saved quotes), spending draw and return history, then runs
+// SimulateSpendingPaths deterministically.
 func (h *Household) SimulateSpendingPaths(ctx context.Context, q SavedSpendingPathsRequest) (SavedSpendingPathsResult, error) {
 	var empty SavedSpendingPathsResult
 	if err := validScenarioID(q.Scenario); err != nil {
@@ -54,12 +108,83 @@ func (h *Household) SimulateSpendingPaths(ctx context.Context, q SavedSpendingPa
 	if q.Months < 1 || q.Months > 1200 {
 		return empty, contractjson.At("months", errors.New("supply 1 through 1200 months"))
 	}
-	var evidence invest.MarketEvidence
-	inputs, err := h.forecastInputs(ctx, q.Scenario, 1, &evidence)
-	if err != nil {
-		return empty, err
+	mode := q.WithdrawalMode
+	if mode == "" {
+		mode = "constant"
 	}
-	rows, err := project(ctx, inputs.Scenario.Input, 1, inputs.History)
+	switch mode {
+	case "constant":
+		if q.MonthlyWithdrawal != nil && q.MonthlyWithdrawal.Cents() <= 0 {
+			return empty, contractjson.At("monthlyWithdrawal", errors.New("monthly withdrawal must be positive"))
+		}
+	case "scenario_net":
+		if q.MonthlyWithdrawal != nil {
+			return empty, contractjson.At("monthlyWithdrawal", errors.New("monthlyWithdrawal cannot be supplied when withdrawalMode is scenario_net"))
+		}
+	default:
+		return empty, contractjson.At("withdrawalMode", errors.New("withdrawalMode must be constant or scenario_net"))
+	}
+
+	projectMonths := 1
+	if mode == "scenario_net" {
+		projectMonths = q.Months
+	}
+
+	var (
+		evidence      invest.MarketEvidence
+		inputs        invest.ForecastInputs
+		sources       []InventoryForecastSource
+		sourceVersion *ForecastSourceVersion
+		err           error
+	)
+	if len(q.AccountIDs) > 0 || len(q.ExpectedRevisions) > 0 || q.ExpectedSourceVersion != nil {
+		var invResult InventoryForecastResult
+		inputs, invResult, err = h.inventoryInputs(ctx, InventoryForecastRequest{
+			Scenario:              q.Scenario,
+			AccountIDs:            q.AccountIDs,
+			ExpectedRevisions:     q.ExpectedRevisions,
+			ExpectedSourceVersion: q.ExpectedSourceVersion,
+			Months:                projectMonths,
+		}, &evidence)
+		if err != nil {
+			return empty, err
+		}
+		sources = invResult.Sources
+		sv := invResult.SourceVersion
+		sourceVersion = &sv
+	} else {
+		inputs, err = h.forecastInputs(ctx, q.Scenario, projectMonths, &evidence)
+		if err != nil {
+			return empty, err
+		}
+	}
+
+	var netSchedule []USD
+	var observe func(forecastReportRow) error
+	if mode == "scenario_net" {
+		netSchedule = make([]USD, 0, projectMonths+1)
+		observe = func(row forecastReportRow) error {
+			var reqSpend, ongoing, share float64
+			if v := row.Numeric["requiredRetirementSpending"]; v != nil {
+				reqSpend = *v
+			}
+			if v := row.Numeric["annualRetirementIncome"]; v != nil {
+				ongoing = *v
+			}
+			if v := row.Numeric["retirementSpendingShare"]; v != nil {
+				share = *v
+			}
+			net := max(0.0, reqSpend-(ongoing*share/12.0))
+			u, err := projectedUSD(net)
+			if err != nil {
+				return err
+			}
+			netSchedule = append(netSchedule, u)
+			return nil
+		}
+	}
+
+	rows, err := projectMonthly(ctx, inputs.Scenario.Input, projectMonths, inputs.History, observe)
 	if err != nil {
 		return empty, err
 	}
@@ -70,25 +195,52 @@ func (h *Household) SimulateSpendingPaths(ctx context.Context, q SavedSpendingPa
 	if starting.Cents() < 0 {
 		return empty, contractjson.At("scenario", errors.New("scenario opening liquid net worth must be non-negative"))
 	}
-	var monthly USD
-	if q.MonthlyWithdrawal != nil {
-		if q.MonthlyWithdrawal.Cents() < 0 {
-			return empty, contractjson.At("monthlyWithdrawal", errors.New("monthly withdrawal must be non-negative"))
-		}
-		monthly = *q.MonthlyWithdrawal
-	} else {
-		plan, err := decodeStoredPlan(inputs.Scenario.Input)
-		if err != nil {
-			return empty, err
-		}
-		if plan.DesiredAnnualSpend != nil && plan.DesiredAnnualSpend.Cents() > 0 {
+
+	var (
+		monthly           USD
+		withdrawals       []USD
+		resultWithdrawals []USD
+	)
+	if mode == "constant" {
+		if q.MonthlyWithdrawal != nil {
+			monthly = *q.MonthlyWithdrawal
+		} else {
+			plan, err := decodeStoredPlan(inputs.Scenario.Input)
+			if err != nil {
+				return empty, err
+			}
+			if plan.DesiredAnnualSpend == nil || plan.DesiredAnnualSpend.Cents() <= 0 {
+				return empty, contractjson.At("monthlyWithdrawal", errors.New("supply positive monthlyWithdrawal or configure positive desiredAnnualSpend on the scenario"))
+			}
 			monthly = USDFromCents(int64(math.Round(float64(plan.DesiredAnnualSpend.Cents()) / 12.0)))
+			if monthly.Cents() <= 0 {
+				return empty, contractjson.At("monthlyWithdrawal", errors.New("resolved monthly withdrawal must be positive"))
+			}
 		}
+		withdrawals = make([]USD, q.Months)
+		for i := range withdrawals {
+			withdrawals[i] = monthly
+		}
+	} else {
+		if len(netSchedule) < q.Months+1 {
+			return empty, errors.New("scenario projection returned fewer rows than requested months")
+		}
+		withdrawals = make([]USD, q.Months)
+		hasPositive := false
+		for i := 0; i < q.Months; i++ {
+			w := netSchedule[i+1]
+			if w.Cents() > 0 {
+				hasPositive = true
+			}
+			withdrawals[i] = w
+		}
+		if !hasPositive {
+			return empty, contractjson.At("withdrawalMode", errors.New("scenario_net produced no positive retirement withdrawals over the requested horizon"))
+		}
+		monthly = withdrawals[0]
+		resultWithdrawals = withdrawals
 	}
-	withdrawals := make([]USD, q.Months)
-	for i := range withdrawals {
-		withdrawals[i] = monthly
-	}
+
 	var history *MonthlyReturnHistory
 	if len(inputs.History.YearlyDates) > 0 && len(inputs.History.MonthlyReturns) > 0 {
 		first, parseErr := time.Parse(time.DateOnly, inputs.History.YearlyDates[0])
@@ -127,12 +279,22 @@ func (h *Household) SimulateSpendingPaths(ctx context.Context, q SavedSpendingPa
 	if inputs.Scenario.CashSource != "" {
 		cashSource = "budget:" + inputs.Scenario.CashSource
 	}
+	historySource := evidence.HistorySource
+	if historySource == "" {
+		historySource = sim.History.Source
+	}
 	return SavedSpendingPathsResult{
 		Scenario:          inputs.Scenario.ID,
 		ScenarioRevision:  inputs.Scenario.Revision,
 		CashSource:        cashSource,
+		Sources:           sources,
+		SourceVersion:     sourceVersion,
+		HistorySource:     historySource,
+		QuoteCount:        len(evidence.Quotes),
 		StartingBalance:   starting,
+		WithdrawalMode:    mode,
 		MonthlyWithdrawal: monthly,
+		Withdrawals:       resultWithdrawals,
 		Months:            q.Months,
 		Simulation:        sim,
 	}, nil

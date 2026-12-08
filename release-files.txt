@@ -125,6 +125,7 @@ cmd/planfi/inventory_store_test.go
 cmd/planfi/envelopes_test.go
 cmd/planfi/category_spending_plan_test.go
 cmd/planfi/posting_allocations_test.go
+cmd/planfi/saved_spending_paths_test.go
 cmd/planfi/store_test.go
 cmd/planfi/bank_reconciliation_test.go
 cmd/planfi/bank_correction_test.go
@@ -951,6 +952,7 @@ examples/financial-cases/groups/mortgage-refinance-comparison.json
 examples/financial-cases/groups/rmd-qcd-schedule-comparison.json
 examples/financial-cases/groups/saved-social-security-claiming.json
 examples/financial-cases/groups/tax-loss-harvesting-anniversary-and-30-day-boundary.json
+examples/financial-cases/groups/saved-spending-paths.json
 examples/financial-cases/groups/tax-loss-harvesting-netting-and-carryforward.json
 examples/financial-cases/groups/tax-loss-harvesting-wash-sale-screen.json
 cli/ops_529_schema.go
