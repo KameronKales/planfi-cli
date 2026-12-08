@@ -466,6 +466,8 @@ planning/retirement_earnings.go
 planning/retirement_strategy.go
 planning/retirement_strategy_cliffs.go
 planning/retirement_strategy_cliffs_test.go
+planning/retirement_strategy_household.go
+planning/retirement_strategy_household_test.go
 planning/retirement_strategy_test.go
 planning/retirement_strategy_types.go
 planning/backtest_and_calculators.go
