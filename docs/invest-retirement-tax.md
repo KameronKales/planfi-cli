@@ -248,3 +248,48 @@ Run a saved scenario at several annual spending levels with `ops compare-retirem
 ## How much spending would go unpaid if losses clustered?
 
 Use `ops assess-spending-paths` to test a withdrawal schedule against explicit return paths. With $200 invested and $90 due at each of two month ends, a 20% loss followed by a 25% gain leaves $2.50 unpaid. Reversing those returns funds both withdrawals and leaves $38. Adding two consecutive losses and two consecutive gains still funds half the supplied paths, but raises the worst unpaid spending to $34. The result shows both the fraction funded and the dollar size of a shortfall. [Request and worked example](operations-forecasts.md#assess-spending-paths)
+
+## Compare multi-year retirement drawdown strategies
+
+Use `planfi [--db FILE] --json ops compare-retirement-strategy` (or `planning.CompareRetirementStrategy` for inline inputs and `(*planning.Household).CompareRetirementStrategy` for saved scenarios) to compare 1 to 8 multi-year (1–40 calendar years) retirement drawdown strategies side by side without hand-authoring annual transfer schedules. Supply either inline `household` (runs completely offline without opening `--db`) or saved `scenario` (reads the effective plan via `ExtractScenario` in one read-only transaction, picking up live linked Budget cash), never both.
+
+```sh
+planfi --json ops schema -compact compare-retirement-strategy
+planfi ops sample compare-retirement-strategy | planfi --json ops compare-retirement-strategy
+```
+
+The bundled sample models a 20-year married-filing-jointly horizon (`2026`–`2045`, both spouses born `1961-01-15`, `2.50%` inflation, `6.00%` investment return, `$300,000.00` taxable with `$210,000.00` basis, two `$600,000.00` IRAs, `$100,000.00` Roth, `$80,000.00` base spending, `$60,000.00` Social Security starting `2031`, `$100,000.00` `2024`–`2025` prior MAGI, and terminal embedded tax rates of `2200` bps pretax / `0` bps taxable gain):
+
+| Strategy | Total Federal Tax | Total IRMAA | Total RMDs | Ending After-Tax Wealth | Delta vs. Baseline |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `baseline` (`taxable_first`, no conversions) | `$142,424.00` | `$0.00` | `$968,608.02` | `$2,634,486.97` | `$0.00` |
+| `roth_22_irmaa_safe` (22% ladder + `avoidIrmaaTier: 1`) | `$160,286.75` | `$0.00` | `$363,746.47` | `$2,783,951.76` | `+$149,464.79` |
+| `roth_24_unguarded` (24% ladder, no IRMAA cap) | `$174,204.17` | `$19,783.92` | `$302,381.91` | `$2,692,273.11` | `+$57,786.14` |
+
+To evaluate a saved scenario from `--db FILE`, pass `{"scenario":"retire-base","taxableBasis":{"currency":"USD","amount":"210000.00"},"strategies":[...]}` with `--db FILE` (or `PLANFI_DB`). When a saved scenario has a positive `stocks.initialValue`, `taxableBasis` is required; when Medicare IRMAA enrollees are active in year 0 or 1, `priorMagi` (or `householdRmd.medicareSurcharges.historicalIncome`) must cover the 2-year lookback income years—otherwise the operation fails closed with `status: "insufficient_input"`, `strategies: []`, and exact RFC 6901 pointers (`/taxableBasis`, `/priorMagi`, or `/scenario`).
+
+### Annual timing convention vs. monthly `ops forecast`
+
+Unlike monthly `ops forecast` (which posts monthly deposits, January RMDs, and December tax settlements across 1–1,440 months), `compare-retirement-strategy` steps once per calendar year `y` in exact integer cents:
+
+1. **Exogenous cash flows & targets:** Index `spendingTarget`, optional `otherOrdinaryIncome`, `taxExemptInterest`, and direct or SSA Title II PIA `socialSecurityGross`.
+2. **2-year IRMAA lookback:** Price `irmaaSurcharge` for active Medicare enrollees from `magiHistory[y - 2]`.
+3. **Mandatory RMDs:** Distribute IRS Pub. 590-B Table III (or Table II Joint Life when `soleSpouseBirthYear` is >10 years younger) RMDs from opening pretax balances before voluntary draws or Roth conversions.
+4. **Coupled spending, tax & ACA settlement:** Solve the exact cent-minimal voluntary withdrawal following `withdrawalOrder` (`taxable_first`, `pretax_first`, or `pro_rata`, always spending `cash` first), stacking realized LTCG on ordinary taxable income (IRS Schedule D Tax Worksheet) and using a two-interval solver around the discontinuous ACA 400% FPL cliff.
+5. **Multi-year Roth conversion ladder:** Binary-search the maximum annual conversion satisfying `targetBracketRateBps`, `avoidIrmaaTier` (checking `premiumYear = y + 2`), `avoidAcaCliff`, `maxAnnualConversion`, and tax payment affordability (`outside` default, or `withhold` when all pretax owners are age 60+), recording the tightest constraint in `rothConversionCapReason`.
+6. **MAGI, surplus reinvestment & year-end growth:** Save `magiHistory[y]` for `y + 2` IRMAA, reinvest cash surplus into taxable brokerage (increasing basis dollar for dollar), and apply annual returns in basis points once at year end.
+7. **Terminal after-tax wealth & baseline deltas:** Apply `terminalTaxRates` (`pretaxRateBps`, `taxableGainRateBps`), deflate to `firstCalendarYear` purchasing power for `endingAfterTaxWealthReal`, and compute `deltaVsBaseline` against `strategies[0]`.
+
+### Statutory vs. projected tax-rule tagging
+
+Every response separates enacted calendar years (`statutoryTaxYears`, e.g. `[2026]`) from inflation-projected years (`projectedTaxYears`, `2027+`), and every annual ledger row tags each component in `taxRuleBasis`:
+
+- **`federalBrackets` (`statutory` in 2026 / `projected_indexed` in 2027+):** Ordinary, LTCG, and standard/age-65+ deductions load from 2026 statutory tables (`rulesVersion: "2026.7"`) and scale in `2027+` by `inflationBps` using exact `math/big` half-up rounding.
+- **`seniorDeduction` (`statutory_active` in 2026–2028 / `statutory_sunset` in 2029+):** Models the unindexed OBBBA `$6,000` enhanced senior deduction (6% phase-out above `$75,000` single / `$150,000` MFJ) and its scheduled 2029 sunset to `$0.00`.
+- **`socialSecurity` (`statutory_unindexed` in all years):** IRC §86 provisional-income thresholds (`$25k/$34k` single; `$32k/$44k` MFJ) are never inflation-indexed.
+- **`irmaa` (`CMS_2026`, `CMS_2027`, `projected_indexed`, `frozen_CMS_2027`, or `not_applicable`):** Enacted 2026–2027 CMS tables; `2028+` follows `irmaaIndexing` (`projected_indexed` default, scaling thresholds by `inflationBps` and surcharges by `healthcareInflationBps`, or `frozen_2027`).
+- **`aca` (`statutory`, `projected_indexed`, or `not_applicable`):** Enacted 2026 HHS FPL / IRS Form 8962 schedule; `2027+` scales FPL by `inflationBps` and quoted premiums by `healthcareInflationBps`.
+
+### Scope and explicit v1 exclusions
+
+`compare-retirement-strategy` supports `single` and `married_joint` filing statuses and federal income tax, RMDs, IRC §86 Social Security taxation, IRMAA, and ACA PTC. Every response lists `exclusions`: `state_tax`, `niit`, `itemized_deductions`, `irmaa_appeal`, `early_withdrawal_penalty`, and `short_term_gains`. Pass any required treatment in `requiredTaxTreatments` (or supply an unsupported filing status such as `married_separate`, or `conversionTaxSource: "withhold"` below age 60) to receive `status: "unsupported"` with structured `issues[]` and `strategies: []` instead of silently omitting it.

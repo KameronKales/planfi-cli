@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1321,4 +1322,438 @@ func TestRebalanceWithAccountsWashSaleCLI(t *testing.T) {
 	if !matched {
 		t.Fatalf("expected sell trade for DEMO buy-1 in %s", out)
 	}
+}
+
+func TestCompareRetirementStrategyCLI(t *testing.T) {
+	ctx := t.Context()
+
+	mustMarshal := func(t *testing.T, v any) string {
+		t.Helper()
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	assertCLIParity := func(t *testing.T, label string, goRes planning.RetirementStrategyResult, cliRaw json.RawMessage) {
+		t.Helper()
+		goJSON, err := json.Marshal(goRes)
+		if err != nil {
+			t.Fatalf("%s: marshal go result: %v", label, err)
+		}
+		var cliRes planning.RetirementStrategyResult
+		if err := json.Unmarshal(cliRaw, &cliRes); err != nil {
+			t.Fatalf("%s: unmarshal cli result: %v\nraw=%s", label, err, cliRaw)
+		}
+		cliCompact, err := json.Marshal(cliRes)
+		if err != nil {
+			t.Fatalf("%s: re-marshal cli result: %v", label, err)
+		}
+		if !bytes.Equal(goJSON, cliCompact) {
+			t.Fatalf("%s: Go vs CLI JSON mismatch\ngo:  %s\ncli: %s", label, goJSON, cliCompact)
+		}
+	}
+
+	// AC1: Case 1a-1d inline requests — exact Go/CLI JSON parity without opening any DB.
+	t.Run("AC1_inline_case1a_to_1d_parity", func(t *testing.T) {
+		c := isolatedCLI(t)
+		unopenedDB := filepath.Join(c.dir, "inline-must-not-open.sqlite")
+
+		// Case 1a-1c: Single age 68 (1958-06-15), 0% inflation/return, $60k spending,
+		// taxable $200k ($120k basis), pretax $400k, roth $100k.
+		case1abc := planning.RetirementStrategyRequest{
+			FirstCalendarYear: new(2026),
+			Years:             new(1),
+			InflationBps:      new(0),
+			Household: &planning.RetirementStrategyHousehold{
+				FilingStatus:       "single",
+				TaxpayerBirthDates: []string{"1958-06-15"},
+				BaseAnnualSpending: planning.USDFromCents(6000000),
+				Taxable:            new(planning.USDFromCents(20000000)),
+				TaxableBasis:       new(planning.USDFromCents(12000000)),
+				PretaxAccounts: []planning.RetirementStrategyPretaxAccount{
+					{ID: "ira", BirthYear: 1958, PriorDecemberBalance: planning.USDFromCents(40000000)},
+				},
+				Roth: new(planning.USDFromCents(10000000)),
+			},
+			Strategies: []planning.RetirementStrategyConfig{
+				{ID: "case1a_taxable_first", WithdrawalOrder: planning.RetirementWithdrawalTaxableFirst},
+				{ID: "case1b_pretax_first", WithdrawalOrder: planning.RetirementWithdrawalPretaxFirst},
+				{ID: "case1c_pro_rata", WithdrawalOrder: planning.RetirementWithdrawalProRata},
+			},
+		}
+		go1abc, err := planning.CompareRetirementStrategy(ctx, case1abc)
+		if err != nil {
+			t.Fatalf("go Case 1a-1c: %v", err)
+		}
+		cli1abc := operationResult(t, c, mustMarshal(t, case1abc), "--db", unopenedDB, "ops", "compare-retirement-strategy")
+		assertCLIParity(t, "Case 1a-1c", go1abc, cli1abc)
+
+		if _, err := os.Stat(unopenedDB); !os.IsNotExist(err) {
+			t.Fatalf("inline compare-retirement-strategy opened/created DB: %v", err)
+		}
+		if go1abc.Status != "complete" || len(go1abc.Strategies) != 3 {
+			t.Fatalf("unexpected Case 1a-1c status/count: %+v", go1abc)
+		}
+		// Verify PRD Case 1a-1c exact cent expectations.
+		if got := go1abc.Strategies[0].Years[0].FederalTotalTax.String(); got != "0.00" {
+			t.Fatalf("Case 1a tax: got %s, want 0.00", got)
+		}
+		if got := go1abc.Strategies[1].Years[0].PretaxVoluntaryWithdrawal.String(); got != "64606.82" {
+			t.Fatalf("Case 1b draw: got %s, want 64606.82", got)
+		}
+		if got := go1abc.Strategies[1].Years[0].FederalTotalTax.String(); got != "4606.82" {
+			t.Fatalf("Case 1b tax: got %s, want 4606.82", got)
+		}
+		r1c := go1abc.Strategies[2].Years[0]
+		if got := r1c.TaxableWithdrawal.Cents() + r1c.PretaxVoluntaryWithdrawal.Cents() + r1c.RothWithdrawal.Cents(); got != 6107500 {
+			t.Fatalf("Case 1c gross draw cents: got %d, want 6107500", got)
+		}
+		if got := r1c.FederalTotalTax.String(); got != "1075.00" {
+			t.Fatalf("Case 1c tax: got %s, want 1075.00", got)
+		}
+
+		// Case 1d: LTCG 15% stacking + OBBBA 6% senior deduction phase-out.
+		case1d := planning.RetirementStrategyRequest{
+			FirstCalendarYear: new(2026),
+			Years:             new(1),
+			InflationBps:      new(0),
+			Household: &planning.RetirementStrategyHousehold{
+				FilingStatus:        "single",
+				TaxpayerBirthDates:  []string{"1958-06-15"},
+				BaseAnnualSpending:  planning.USDFromCents(10000000),
+				OtherOrdinaryIncome: new(planning.USDFromCents(6000000)),
+				Taxable:             new(planning.USDFromCents(20000000)),
+				TaxableBasis:        new(planning.USDFromCents(8000000)),
+			},
+			Strategies: []planning.RetirementStrategyConfig{
+				{ID: "case1d_ltcg_stacking", WithdrawalOrder: planning.RetirementWithdrawalTaxableFirst},
+			},
+		}
+		go1d, err := planning.CompareRetirementStrategy(ctx, case1d)
+		if err != nil {
+			t.Fatalf("go Case 1d: %v", err)
+		}
+		cli1d := operationResult(t, c, mustMarshal(t, case1d), "ops", "compare-retirement-strategy")
+		assertCLIParity(t, "Case 1d", go1d, cli1d)
+		r1d := go1d.Strategies[0].Years[0]
+		if r1d.TaxableWithdrawal.String() != "46397.79" ||
+			r1d.RealizedLTCG.String() != "27838.67" ||
+			r1d.StandardAndSeniorDeduction.String() != "23379.68" ||
+			r1d.FederalOrdinaryTax.String() != "4146.44" ||
+			r1d.FederalLTCGTax.String() != "2251.35" ||
+			r1d.FederalTotalTax.String() != "6397.79" {
+			t.Fatalf("Case 1d cent mismatch: draw=%s ltcg=%s ded=%s ord=%s ltcgTax=%s total=%s",
+				r1d.TaxableWithdrawal, r1d.RealizedLTCG, r1d.StandardAndSeniorDeduction,
+				r1d.FederalOrdinaryTax, r1d.FederalLTCGTax, r1d.FederalTotalTax)
+		}
+	})
+
+	// AC6: Saved scenario reads via --db FILE with live Budget cash updates,
+	// zero store mutations, not_found, and insufficient_input.
+	t.Run("AC6_saved_scenario_budget_cash_and_errors", func(t *testing.T) {
+		c := isolatedCLI(t)
+		dbPath := filepath.Join(c.dir, "retirement-strategy.sqlite")
+		freeze := planning.HouseholdRMDMedicareSurchargesFutureTableKindFreeze2027
+		birth1961 := planning.Integer(1961)
+		plan := planning.Plan{
+			Age:                new(65.0),
+			RetirementAge:      new(65.0),
+			LifeExpectancy:     new(95.0),
+			Years:              20,
+			DesiredAnnualSpend: new(planning.USDFromCents(8000000)),
+			InflationRate:      new(0.025),
+			Cash:               &planning.Cash{InitialValue: planning.USDFromCents(0), AnnualAppreciationRate: 0},
+			Stocks:             planning.Stocks{InitialValue: planning.USDFromCents(30000000), AnnualAppreciationRate: 0.06},
+			HouseholdRMD: &planning.HouseholdRMD{
+				FirstCalendarYear:   2026,
+				FilingStatus:        planning.FilingStatusMarriedJoint,
+				OtherOrdinaryIncome: planning.USDFromCents(0),
+				SeniorDeductions:    &planning.SeniorDeductions{TaxpayerBirthDates: []string{"1961-01-15", "1961-01-15"}},
+				Accounts: []planning.HouseholdIRA{
+					{ID: new("spouse_a_ira"), OwnerID: new("spouse_a"), BirthYear: 1961, PriorDecemberBalance: planning.USDFromCents(60000000), AnnualReturn: 0.06},
+					{ID: new("spouse_b_ira"), OwnerID: new("spouse_b"), BirthYear: 1961, PriorDecemberBalance: planning.USDFromCents(60000000), AnnualReturn: 0.06},
+				},
+				RothAccounts: []planning.HouseholdRothIRA{
+					{ID: "spouse_a_roth", OwnerID: "spouse_a", OpeningBalance: planning.USDFromCents(6000000), AnnualReturn: 0.06},
+					{ID: "spouse_b_roth", OwnerID: "spouse_b", OpeningBalance: planning.USDFromCents(4000000), AnnualReturn: 0.06},
+				},
+				MedicareSurcharges: &planning.MedicareSurchargePolicy{
+					People: []planning.MedicareBeneficiary{
+						{
+							PersonID: "spouse_a",
+							PartB:    &planning.MedicareCoverageMonths{StartMonth: "2026-01", EndMonth: "2045-12"},
+							PartD:    &planning.MedicareCoverageMonths{StartMonth: "2026-01", EndMonth: "2045-12"},
+						},
+						{
+							PersonID: "spouse_b",
+							PartB:    &planning.MedicareCoverageMonths{StartMonth: "2026-01", EndMonth: "2045-12"},
+							PartD:    &planning.MedicareCoverageMonths{StartMonth: "2026-01", EndMonth: "2045-12"},
+						},
+					},
+					HistoricalIncome: []planning.MedicareHistoricalIncome{
+						{IncomeYear: 2024, MAGI: planning.USDFromCents(10000000), FilingStatus: planning.FilingStatusMarriedJoint},
+						{IncomeYear: 2025, MAGI: planning.USDFromCents(10000000), FilingStatus: planning.FilingStatusMarriedJoint},
+					},
+					FutureTable: &freeze,
+				},
+			},
+			SocialSecurity: []planning.SocialSecurity{
+				{Name: new("household_ss"), MonthlyAmount: planning.USDFromCents(500000), StartAge: 70, BirthYear: &birth1961},
+			},
+		}
+
+		// Create scenario and link Budget cash ($0.00 initially).
+		operationResult(t, c, mustMarshal(t, map[string]any{"scenario": "retire-base", "plan": plan}), "--db", dbPath, "ops", "create-scenario")
+		openCashRev := field[string](t, operationResult(t, c, `{"date":"2026-01-01","amount":{"currency":"USD","amount":"0.00"}}`, "--db", dbPath, "ops", "set-opening-cash"), "revision")
+		operationResult(t, c, `{"scenario":"retire-base","revision":1,"action":"link","month":"2026-01"}`, "--db", dbPath, "ops", "use-budget-cash")
+
+		// Also save a scenario without medicareSurcharges so passing a top-level medicare
+		// override without priorMagi exercises missing priorMagi insufficient_input.
+		planNoMed := plan
+		rmdCopy := *plan.HouseholdRMD
+		rmdCopy.MedicareSurcharges = nil
+		planNoMed.HouseholdRMD = &rmdCopy
+		operationResult(t, c, mustMarshal(t, map[string]any{"scenario": "no-prior-magi", "plan": planNoMed}), "--db", dbPath, "ops", "create-scenario")
+
+		h, err := planning.Open(ctx, dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stateBefore, err := h.StateSummary(ctx)
+		if err != nil {
+			h.Close()
+			t.Fatal(err)
+		}
+
+		savedReq := planning.RetirementStrategyRequest{
+			Scenario:     "retire-base",
+			TaxableBasis: new(planning.USDFromCents(21000000)),
+			Strategies: []planning.RetirementStrategyConfig{
+				{ID: "baseline", Name: "Taxable-first (no conversions)", WithdrawalOrder: planning.RetirementWithdrawalTaxableFirst},
+				{
+					ID:              "roth_22_irmaa_safe",
+					Name:            "Taxable-first + 22% Roth ladder (IRMAA Tier 1 cap)",
+					WithdrawalOrder: planning.RetirementWithdrawalTaxableFirst,
+					RothConversion: &planning.RetirementStrategyRothConfig{
+						TargetBracketRateBps: new(2200),
+						AvoidIRMAATier:       1,
+						ConversionTaxSource:  planning.RetirementConversionTaxOutside,
+					},
+				},
+			},
+		}
+
+		goSaved, err := h.CompareRetirementStrategy(ctx, savedReq)
+		if err != nil {
+			h.Close()
+			t.Fatalf("go saved scenario: %v", err)
+		}
+		h.Close()
+
+		cliSaved := operationResult(t, c, mustMarshal(t, savedReq), "--db", dbPath, "ops", "compare-retirement-strategy")
+		assertCLIParity(t, "Saved Case 3", goSaved, cliSaved)
+		if goSaved.Strategies[0].Summary.EndingAfterTaxWealth.String() != "2634486.97" ||
+			goSaved.Strategies[1].Summary.EndingAfterTaxWealth.String() != "2783951.76" ||
+			goSaved.Strategies[1].DeltaVsBaseline.EndingAfterTaxWealth.String() != "149464.79" {
+			t.Fatalf("unexpected saved Case 3 wealth: base=%s ladder=%s delta=%s",
+				goSaved.Strategies[0].Summary.EndingAfterTaxWealth,
+				goSaved.Strategies[1].Summary.EndingAfterTaxWealth,
+				goSaved.Strategies[1].DeltaVsBaseline.EndingAfterTaxWealth)
+		}
+
+		// Verify read-only: zero store mutations or revision bumps.
+		hCheck, err := planning.Open(ctx, dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stateAfterRead, err := hCheck.StateSummary(ctx)
+		hCheck.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(stateBefore, stateAfterRead) {
+			t.Fatalf("compare-retirement-strategy mutated store: before=%+v after=%+v", stateBefore, stateAfterRead)
+		}
+
+		// Update linked Budget cash to $50,000.00 and re-read — must reflect live Budget cash.
+		operationResult(t, c, `{"date":"2026-01-01","amount":{"currency":"USD","amount":"50000.00"},"revision":"`+openCashRev+`"}`, "--db", dbPath, "ops", "set-opening-cash")
+		hLive, err := planning.Open(ctx, dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		goAfterCash, err := hLive.CompareRetirementStrategy(ctx, savedReq)
+		hLive.Close()
+		if err != nil {
+			t.Fatalf("go saved after cash update: %v", err)
+		}
+		cliAfterCash := operationResult(t, c, mustMarshal(t, savedReq), "--db", dbPath, "ops", "compare-retirement-strategy")
+		assertCLIParity(t, "Saved Case 3 live Budget cash update", goAfterCash, cliAfterCash)
+		if got := goAfterCash.Strategies[0].Years[0].CashWithdrawal.String(); got != "50000.00" {
+			t.Fatalf("expected live Budget cash withdrawal 50000.00 in year 0, got %s", got)
+		}
+		if goAfterCash.Strategies[0].Years[0].TaxableWithdrawal.Cents() >= goSaved.Strategies[0].Years[0].TaxableWithdrawal.Cents() {
+			t.Fatalf("expected lower taxable withdrawal after $50k Budget cash update: before=%s after=%s",
+				goSaved.Strategies[0].Years[0].TaxableWithdrawal, goAfterCash.Strategies[0].Years[0].TaxableWithdrawal)
+		}
+
+		// Missing scenario -> exit 1, error.code == "not_found".
+		notFoundOut, err := c.call(mustMarshal(t, planning.RetirementStrategyRequest{
+			Scenario:   "missing-scenario",
+			Strategies: []planning.RetirementStrategyConfig{{ID: "base", WithdrawalOrder: planning.RetirementWithdrawalTaxableFirst}},
+		}), "--json", "--db", dbPath, "ops", "compare-retirement-strategy")
+		var envNotFound envelope
+		if err == nil || json.Unmarshal([]byte(notFoundOut), &envNotFound) != nil || envNotFound.OK || envNotFound.Error == nil || envNotFound.Error.Code != "not_found" {
+			t.Fatalf("expected not_found error for missing scenario, err=%v out=%s", err, notFoundOut)
+		}
+
+		// Missing taxableBasis when stocks > 0 -> status: "insufficient_input", pointer /taxableBasis, strategies: [].
+		insuffBasisRaw := operationResult(t, c, mustMarshal(t, planning.RetirementStrategyRequest{
+			Scenario:   "retire-base",
+			Strategies: []planning.RetirementStrategyConfig{{ID: "base", WithdrawalOrder: planning.RetirementWithdrawalTaxableFirst}},
+		}), "--db", dbPath, "ops", "compare-retirement-strategy")
+		var insuffBasis planning.RetirementStrategyResult
+		if err := json.Unmarshal(insuffBasisRaw, &insuffBasis); err != nil {
+			t.Fatal(err)
+		}
+		if insuffBasis.Status != "insufficient_input" || len(insuffBasis.Strategies) != 0 || len(insuffBasis.Issues) == 0 || insuffBasis.Issues[0].Pointer != "/taxableBasis" {
+			t.Fatalf("expected insufficient_input at /taxableBasis, got %+v", insuffBasis)
+		}
+
+		// Missing priorMagi when Medicare is active in year 0/1 -> status: "insufficient_input", pointer /priorMagi, strategies: [].
+		insuffMagiRaw := operationResult(t, c, mustMarshal(t, planning.RetirementStrategyRequest{
+			Scenario:     "no-prior-magi",
+			TaxableBasis: new(planning.USDFromCents(21000000)),
+			Medicare: &planning.RetirementStrategyMedicareConfig{
+				Enrollees: []planning.RetirementStrategyMedicareEnrollee{{PersonID: "spouse_a", StartYear: 2026}},
+			},
+			Strategies: []planning.RetirementStrategyConfig{{ID: "base", WithdrawalOrder: planning.RetirementWithdrawalTaxableFirst}},
+		}), "--db", dbPath, "ops", "compare-retirement-strategy")
+		var insuffMagi planning.RetirementStrategyResult
+		if err := json.Unmarshal(insuffMagiRaw, &insuffMagi); err != nil {
+			t.Fatal(err)
+		}
+		if insuffMagi.Status != "insufficient_input" || len(insuffMagi.Strategies) != 0 || len(insuffMagi.Issues) == 0 || insuffMagi.Issues[0].Pointer != "/priorMagi" {
+			t.Fatalf("expected insufficient_input at /priorMagi, got %+v", insuffMagi)
+		}
+	})
+
+	// AC7: Unsupported elections and invalid requests with RFC 6901 pointers.
+	t.Run("AC7_unsupported_and_invalid_requests", func(t *testing.T) {
+		c := isolatedCLI(t)
+		baseReq := func() planning.RetirementStrategyRequest {
+			return planning.RetirementStrategyRequest{
+				FirstCalendarYear: new(2026),
+				Years:             new(1),
+				Household: &planning.RetirementStrategyHousehold{
+					FilingStatus:       "single",
+					TaxpayerBirthDates: []string{"1961-01-15"},
+					BaseAnnualSpending: planning.USDFromCents(4000000),
+					Taxable:            new(planning.USDFromCents(10000000)),
+					TaxableBasis:       new(planning.USDFromCents(8000000)),
+					PretaxAccounts: []planning.RetirementStrategyPretaxAccount{
+						{ID: "ira", BirthYear: 1961, PriorDecemberBalance: planning.USDFromCents(10000000)},
+					},
+				},
+				Strategies: []planning.RetirementStrategyConfig{
+					{ID: "baseline", WithdrawalOrder: planning.RetirementWithdrawalTaxableFirst},
+				},
+			}
+		}
+
+		// Unsupported 1: requiredTaxTreatments: ["state_tax"].
+		reqState := baseReq()
+		reqState.RequiredTaxTreatments = []string{"state_tax"}
+		rawState := operationResult(t, c, mustMarshal(t, reqState), "ops", "compare-retirement-strategy")
+		var resState planning.RetirementStrategyResult
+		if err := json.Unmarshal(rawState, &resState); err != nil {
+			t.Fatal(err)
+		}
+		if resState.Status != "unsupported" || len(resState.Strategies) != 0 || len(resState.Issues) != 1 ||
+			resState.Issues[0].Code != "state_tax" || resState.Issues[0].Pointer != "/requiredTaxTreatments/0" {
+			t.Fatalf("unexpected state_tax unsupported result: %+v", resState)
+		}
+
+		// Unsupported 2: filingStatus: "married_separate".
+		reqMFS := baseReq()
+		reqMFS.Household.FilingStatus = "married_separate"
+		rawMFS := operationResult(t, c, mustMarshal(t, reqMFS), "ops", "compare-retirement-strategy")
+		var resMFS planning.RetirementStrategyResult
+		if err := json.Unmarshal(rawMFS, &resMFS); err != nil {
+			t.Fatal(err)
+		}
+		if resMFS.Status != "unsupported" || len(resMFS.Strategies) != 0 || len(resMFS.Issues) != 1 ||
+			resMFS.Issues[0].Code != "unsupported_filing_status" || resMFS.Issues[0].Pointer != "/household/filingStatus" {
+			t.Fatalf("unexpected married_separate unsupported result: %+v", resMFS)
+		}
+
+		// Unsupported 3: conversionTaxSource: "withhold" at age 58 (birthYear 1968 in 2026).
+		reqWithhold := baseReq()
+		reqWithhold.Household.TaxpayerBirthDates = []string{"1968-01-15"}
+		reqWithhold.Household.PretaxAccounts[0].BirthYear = 1968
+		reqWithhold.Strategies[0].RothConversion = &planning.RetirementStrategyRothConfig{
+			TargetBracketRateBps: new(2200),
+			ConversionTaxSource:  planning.RetirementConversionTaxWithhold,
+		}
+		rawWithhold := operationResult(t, c, mustMarshal(t, reqWithhold), "ops", "compare-retirement-strategy")
+		var resWithhold planning.RetirementStrategyResult
+		if err := json.Unmarshal(rawWithhold, &resWithhold); err != nil {
+			t.Fatal(err)
+		}
+		if resWithhold.Status != "unsupported" || len(resWithhold.Strategies) != 0 || len(resWithhold.Issues) != 1 ||
+			resWithhold.Issues[0].Code != "early_withdrawal_penalty" ||
+			resWithhold.Issues[0].Pointer != "/strategies/0/rothConversion/conversionTaxSource" {
+			t.Fatalf("unexpected withhold-at-58 unsupported result: %+v", resWithhold)
+		}
+
+		// Invalid requests: must exit 1 with code "invalid_input" and expected pointer.
+		invalidCases := []struct {
+			name        string
+			body        string
+			wantPointer string
+		}{
+			{
+				name:        "both_scenario_and_household",
+				body:        `{"scenario":"retire-base","firstCalendarYear":2026,"years":1,"household":{"filingStatus":"single","taxpayerBirthDates":["1961-01-15"],"baseAnnualSpending":{"currency":"USD","amount":"40000.00"}},"strategies":[{"id":"base","withdrawalOrder":"taxable_first"}]}`,
+				wantPointer: "/scenario",
+			},
+			{
+				name:        "negative_base_annual_spending",
+				body:        `{"firstCalendarYear":2026,"years":1,"household":{"filingStatus":"single","taxpayerBirthDates":["1961-01-15"],"baseAnnualSpending":{"currency":"USD","amount":"-1.00"}},"strategies":[{"id":"base","withdrawalOrder":"taxable_first"}]}`,
+				wantPointer: "/household/baseAnnualSpending",
+			},
+			{
+				name:        "duplicate_strategy_ids",
+				body:        `{"firstCalendarYear":2026,"years":1,"household":{"filingStatus":"single","taxpayerBirthDates":["1961-01-15"],"baseAnnualSpending":{"currency":"USD","amount":"40000.00"}},"strategies":[{"id":"dup","withdrawalOrder":"taxable_first"},{"id":"dup","withdrawalOrder":"pretax_first"}]}`,
+				wantPointer: "/strategies/1/id",
+			},
+			{
+				name:        "taxable_basis_exceeds_taxable",
+				body:        `{"firstCalendarYear":2026,"years":1,"household":{"filingStatus":"single","taxpayerBirthDates":["1961-01-15"],"baseAnnualSpending":{"currency":"USD","amount":"40000.00"},"taxable":{"currency":"USD","amount":"10000.00"},"taxableBasis":{"currency":"USD","amount":"10000.01"}},"strategies":[{"id":"base","withdrawalOrder":"taxable_first"}]}`,
+				wantPointer: "/household/taxableBasis",
+			},
+			{
+				name:        "unknown_json_field",
+				body:        `{"firstCalendarYear":2026,"years":1,"unexpectedField":true,"household":{"filingStatus":"single","taxpayerBirthDates":["1961-01-15"],"baseAnnualSpending":{"currency":"USD","amount":"40000.00"}},"strategies":[{"id":"base","withdrawalOrder":"taxable_first"}]}`,
+				wantPointer: "",
+			},
+		}
+		for _, tc := range invalidCases {
+			t.Run(tc.name, func(t *testing.T) {
+				subCLI := isolatedCLI(t)
+				out, err := subCLI.call(tc.body, "--json", "ops", "compare-retirement-strategy")
+				var e envelope
+				if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || len(e.Result) != 0 {
+					t.Fatalf("%s: expected invalid_input envelope, err=%v out=%s", tc.name, err, out)
+				}
+				if e.Error.Code != "invalid_input" {
+					t.Fatalf("%s: got code %q, want invalid_input (out=%s)", tc.name, e.Error.Code, out)
+				}
+				if tc.wantPointer != "" && e.Error.Pointer != tc.wantPointer {
+					t.Fatalf("%s: got pointer %q, want %q (out=%s)", tc.name, e.Error.Pointer, tc.wantPointer, out)
+				}
+			})
+		}
+	})
 }
