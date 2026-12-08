@@ -189,6 +189,7 @@ func TestHouseholdBackends(t *testing.T) {
 			checkRMDScheduleBackendParity(t, c, h)
 			checkManualPostingAndBillOverrideParity(t, c, h)
 			checkArchiveImmutabilityAndListLoansParity(t, c, h)
+			checkHSAStrategyBackendParity(t, c, h)
 
 		})
 	}
@@ -916,5 +917,106 @@ func checkArchiveImmutabilityAndListLoansParity(t *testing.T, c cliTest, h *plan
 		},
 	}); !errors.Is(err, planning.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput mutating archived investment account, got %v", err)
+	}
+}
+
+func checkHSAStrategyBackendParity(t *testing.T, c cliTest, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+
+	// 1. Saved inventory HSA account parity across Go API and CLI JSON.
+	hsaBal := planning.USDFromCents(1250050)
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "backend-hsa", Name: "Backend HSA", Kind: "hsa", Institution: "Example HSA",
+			Owners: []string{"Juniper"}, AsOf: "2026-01-01", Balance: planning.KnownBalance(hsaBal),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	startYear := 2026
+	ownerAge := 54
+	medicareAge := 65
+	emp := planning.USDFromCents(100000)
+	ee := planning.USDFromCents(400000)
+	qme := planning.USDFromCents(200000)
+	hsaRet := 0.07
+	ordRate := 0.22
+	fica := 0.0765
+	spouseEmp := planning.USDFromCents(50000)
+	spouseEE := planning.USDFromCents(450000)
+
+	goAcctRes, err := h.CompareHSAStrategy(ctx, planning.HSAStrategyComparisonRequest{
+		HSAAccountID:                   "backend-hsa",
+		StartYear:                      &startYear,
+		OwnerAge:                       &ownerAge,
+		HorizonYears:                   2,
+		Coverage:                       "family",
+		MedicareEnrollmentAge:          &medicareAge,
+		ExistingUnreimbursedReceipts:   planning.USDFromCents(0),
+		AnnualEmployerContribution:     &emp,
+		AnnualEmployeeContribution:     &ee,
+		ContributionChannel:            "payroll_section_125",
+		PayrollFICARate:                &fica,
+		AnnualQualifiedMedicalExpenses: &qme,
+		HSAAnnualReturn:                &hsaRet,
+		AlternativeAnnualReturn:        0.07,
+		AlternativeAnnualYieldRate:     0.02,
+		AlternativeYieldTaxKind:        "qualified_dividend",
+		CurrentOrdinaryMarginalRate:    &ordRate,
+		LongTermCapitalGainsRate:       0.15,
+		TerminalWithdrawalKind:         "qualified_medical",
+		Spouse: &planning.HSAStrategySpouseInput{
+			OwnerAge:                   55,
+			AnnualEmployerContribution: &spouseEmp,
+			AnnualEmployeeContribution: &spouseEE,
+			ContributionChannel:        "payroll_section_125",
+			PayrollFICARate:            &fica,
+		},
+	})
+	if err != nil || goAcctRes.Status != "complete" {
+		t.Fatalf("backend CompareHSAStrategy (hsaAccountId) failed: %+v %v", goAcctRes, err)
+	}
+	cliAcctJSON := operationResult(t, c, `{
+		"hsaAccountId":"backend-hsa",
+		"startYear":2026,
+		"ownerAge":54,
+		"horizonYears":2,
+		"coverage":"family",
+		"medicareEnrollmentAge":65,
+		"existingUnreimbursedReceipts":{"currency":"USD","amount":"0.00"},
+		"annualEmployerContribution":{"currency":"USD","amount":"1000.00"},
+		"annualEmployeeContribution":{"currency":"USD","amount":"4000.00"},
+		"contributionChannel":"payroll_section_125",
+		"payrollFicaRate":0.0765,
+		"annualQualifiedMedicalExpenses":{"currency":"USD","amount":"2000.00"},
+		"hsaAnnualReturn":0.07,
+		"alternativeAnnualReturn":0.07,
+		"alternativeAnnualYieldRate":0.02,
+		"alternativeYieldTaxKind":"qualified_dividend",
+		"currentOrdinaryMarginalRate":0.22,
+		"longTermCapitalGainsRate":0.15,
+		"terminalWithdrawalKind":"qualified_medical",
+		"spouse":{
+			"ownerAge":55,
+			"annualEmployerContribution":{"currency":"USD","amount":"500.00"},
+			"annualEmployeeContribution":{"currency":"USD","amount":"4500.00"},
+			"contributionChannel":"payroll_section_125",
+			"payrollFicaRate":0.0765
+		}
+	}`, "ops", "compare-hsa-strategy")
+	var cliAcctRes planning.HSAStrategyComparisonResult
+	if err := json.Unmarshal(cliAcctJSON, &cliAcctRes); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cliAcctRes, goAcctRes) {
+		t.Fatalf("backend CompareHSAStrategy CLI/Go mismatch:\ngot=%+v\nwant=%+v", cliAcctRes, goAcctRes)
+	}
+	// Year 1: primary (age 54) capped at $4,375 ($625 excess), spouse (age 55) allowed full $5,000 (under $5,375).
+	if goAcctRes.Years[0].AllowedEmployerContribution.Cents() != 150000 ||
+		goAcctRes.Years[0].AllowedEmployeeContribution.Cents() != 787500 ||
+		goAcctRes.Years[0].ExcessContributionCapped.Cents() != 62500 {
+		t.Fatalf("unexpected dual-spouse year 1 capping: %+v", goAcctRes.Years[0])
 	}
 }

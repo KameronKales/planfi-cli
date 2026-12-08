@@ -1,16 +1,16 @@
 {
   "id": "compare-hsa-strategy-2026",
   "kind": "statute",
-  "edition": "2026 federal tax (2026.7) and IRC §223 HSA rules",
+  "edition": "2026 federal tax (2026.7) and IRC \u00a7223 HSA rules",
   "scope": "Side-by-side comparison of paying qualified medical expenses from an HSA today (spend_now) versus paying out-of-pocket and investing the HSA for tax-free compounding and deferred reimbursement (invest_and_defer), including 2026 statutory contribution caps, age-55+ catch-up, monthly proration, Medicare stop, Section 125 FICA savings, taxable-account dividend/interest drag with cost-basis step-up, pre-65 20% non-qualified penalty cliff, and CA/NJ state non-conformity boundaries.",
   "authority": [
-    "26 U.S.C. §223(b)(2), (3), (7) and §223(f)(1)–(4) (HSA annual contribution limits, age 55+ catch-up, Medicare stop, qualified vs. non-qualified distributions, and 20% additional tax before age 65), https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section223",
-    "IRS Rev. Proc. 2025-19, §2.01 (2026 HSA self-only $4,400 and family $8,750 limits), https://www.irs.gov/pub/irs-drop/rp-25-19.pdf",
+    "26 U.S.C. \u00a7223(b)(2), (3), (7) and \u00a7223(f)(1)\u2013(4) (HSA annual contribution limits, age 55+ catch-up, Medicare stop, qualified vs. non-qualified distributions, and 20% additional tax before age 65), https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section223",
+    "IRS Rev. Proc. 2025-19, \u00a72.01 (2026 HSA self-only $4,400 and family $8,750 limits), https://www.irs.gov/pub/irs-drop/rp-25-19.pdf",
     "IRS Publication 969 (Health Savings Accounts and Other Tax-Favored Health Plans: monthly proration, nominal receipt banking, and non-qualified distributions), https://www.irs.gov/publications/p969",
-    "26 U.S.C. §125 and §3121(a)(5)(G) (Section 125 cafeteria-plan payroll FICA exclusion vs. direct Form 8889 deductions)",
-    "Cal. Rev. & Tax. Code §17131.4 and N.J. Stat. Ann. §54A:6-24 (state HSA non-conformity)"
+    "26 U.S.C. \u00a7125 and \u00a73121(a)(5)(G) (Section 125 cafeteria-plan payroll FICA exclusion vs. direct Form 8889 deductions)",
+    "Cal. Rev. & Tax. Code \u00a717131.4 and N.J. Stat. Ann. \u00a754A:6-24 (state HSA non-conformity)"
   ],
-  "assumptions": "Single HSA owner, beginning-of-year statutory contributions and QME funding, full-year integer-cent half-up compounding, reinvested after-tax taxable yield stepping up side-account cost basis, federal-only modeling pinned to 2026 IRS statutory caps with CA/NJ and declared excluded treatments explicitly reported as unsupported.",
+  "assumptions": "Single HSA owner or dual-spouse family HDHP split (Form 8889 joint family cap with per-spouse age-55+ catch-ups), beginning-of-year statutory contributions and QME funding, full-year integer-cent half-up compounding, reinvested after-tax taxable yield stepping up side-account cost basis, federal-only modeling pinned to 2026 IRS statutory caps with CA/NJ and declared excluded treatments explicitly reported as unsupported.",
   "units": "Nominal USD in exact integer cents; annual rates on the 0.000001 decimal grid; calendar years and integer owner ages.",
   "derivation": "AC1 ($10,000 opening HSA, $2,000/yr QME, 7% return, 2% qualified dividend, 15% LTCG, 10 years, qualified_medical): Year 1 spend_now draws $2,000 into side account ($2,134.00 after 15% dividend tax on $40.00 yield; $8,560.00 HSA; $10,679.00 after-tax vs $10,700.00 invest_and_defer -> +$21.00). Year 6 HSA depletes ($1,718.93 draw, $281.07 out-of-pocket spillover). Year 10 terminal wealth: spend_now $18,405.43 ($19,248.27 side balance, $13,629.37 basis, $337.13 cumulative yield tax, $842.84 terminal LTCG) vs invest_and_defer $19,671.52 -> netAdvantage +$1,266.09. AC2 (age 54 to 65, self_only): cap rises $4,400 -> $5,400 at age 55 and drops to $0 at age 65; netAdvantage $2,286.59 invariant across Section 125 ($3,626.10 FICA saved) and Form 8889 ($0 FICA saved). AC3 (age 60, $20,000 opening, shoebox_then_nonqualified): age 64 incurs 20% penalty (-$614.89), age 65 removes penalty (-$217.26 at 22%, +$113.55 at 12%). AC4b (4% HYSA ordinary interest at 24%): basis equals balance ($10,949.82) so terminal LTCG is $0.00. AC5a (family 7 months): floor($8,750 * 7 / 12) = $5,104.16.",
   "command": [
@@ -56,7 +56,8 @@
     "longTermCapitalGainsRate": 0.15,
     "horizonOrdinaryMarginalRate": 0.22,
     "terminalWithdrawalKind": "qualified_medical",
-    "requiredTaxTreatments": []
+    "requiredTaxTreatments": [],
+    "spouse": {}
   },
   "cases": [
     {
@@ -70,7 +71,8 @@
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
         "/horizonOrdinaryMarginalRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {},
       "expected": {
@@ -109,7 +111,8 @@
         "/firstYearEligibleMonths",
         "/annualMedicalExpenseGrowthRate",
         "/horizonOrdinaryMarginalRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/ownerAge": 54,
@@ -152,7 +155,8 @@
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
         "/horizonOrdinaryMarginalRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/ownerAge": 54,
@@ -183,7 +187,8 @@
         "/contributionChannel",
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/ownerAge": 60,
@@ -214,7 +219,8 @@
         "/contributionChannel",
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/ownerAge": 60,
@@ -244,7 +250,8 @@
         "/contributionChannel",
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/ownerAge": 60,
@@ -272,7 +279,8 @@
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
         "/horizonOrdinaryMarginalRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/hsaAnnualReturn": 0.005
@@ -296,7 +304,8 @@
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
         "/horizonOrdinaryMarginalRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/horizonYears": 5,
@@ -323,7 +332,8 @@
         "/state",
         "/medicareEnrollmentAge",
         "/horizonOrdinaryMarginalRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/horizonYears": 3,
@@ -362,7 +372,8 @@
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
         "/horizonOrdinaryMarginalRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/ownerAge": 65,
@@ -388,7 +399,8 @@
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
         "/horizonOrdinaryMarginalRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/annualQualifiedMedicalExpenses/amount": "0.00"
@@ -409,7 +421,8 @@
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
         "/horizonOrdinaryMarginalRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/state": "CA"
@@ -431,7 +444,8 @@
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
         "/horizonOrdinaryMarginalRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/startYear": 2027
@@ -452,7 +466,8 @@
         "/contributionChannel",
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
-        "/horizonOrdinaryMarginalRate"
+        "/horizonOrdinaryMarginalRate",
+        "/spouse"
       ],
       "changes": {
         "/requiredTaxTreatments": [
@@ -479,7 +494,8 @@
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
         "/horizonOrdinaryMarginalRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/annualEmployeeContribution/amount": "1000.00"
@@ -501,7 +517,8 @@
         "/payrollFicaRate",
         "/annualMedicalExpenseGrowthRate",
         "/horizonOrdinaryMarginalRate",
-        "/requiredTaxTreatments"
+        "/requiredTaxTreatments",
+        "/spouse"
       ],
       "changes": {
         "/state": "CA",
@@ -511,6 +528,112 @@
         "/status": "unsupported",
         "/issues/0/code": "state_hsa_nonconformity",
         "/issues/0/pointer": "/state"
+      }
+    },
+    {
+      "id": "ac7a-dual-spouse-54-55-catchup-isolation",
+      "omit": [
+        "/state",
+        "/firstYearEligibleMonths",
+        "/annualMedicalExpenseGrowthRate",
+        "/horizonOrdinaryMarginalRate"
+      ],
+      "changes": {
+        "/ownerAge": 54,
+        "/horizonYears": 1,
+        "/coverage": "family",
+        "/openingHsaBalance/amount": "0.00",
+        "/annualEmployeeContribution/amount": "5000.00",
+        "/payrollFicaRate": 0.0765,
+        "/requiredTaxTreatments": [
+          "spousal_hsa_allocation"
+        ],
+        "/spouse": {
+          "ownerAge": 55,
+          "medicareEnrollmentAge": 65,
+          "annualEmployeeContribution": {
+            "currency": "USD",
+            "amount": "5000.00"
+          },
+          "contributionChannel": "payroll_section_125",
+          "payrollFicaRate": 0.0765
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/years/0/statutoryLimit/value/amount": "9750.00",
+        "/years/0/allowedEmployeeContribution/amount": "9375.00",
+        "/years/0/excessContributionCapped/amount": "625.00"
+      }
+    },
+    {
+      "id": "ac7b-dual-spouse-55-55-both-catchups",
+      "omit": [
+        "/state",
+        "/firstYearEligibleMonths",
+        "/annualMedicalExpenseGrowthRate",
+        "/horizonOrdinaryMarginalRate",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/ownerAge": 55,
+        "/horizonYears": 1,
+        "/coverage": "family",
+        "/openingHsaBalance/amount": "0.00",
+        "/annualEmployeeContribution/amount": "5375.00",
+        "/payrollFicaRate": 0.0765,
+        "/spouse": {
+          "ownerAge": 55,
+          "medicareEnrollmentAge": 65,
+          "annualEmployeeContribution": {
+            "currency": "USD",
+            "amount": "5375.00"
+          },
+          "contributionChannel": "payroll_section_125",
+          "payrollFicaRate": 0.0765
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/years/0/statutoryLimit/value/amount": "10750.00",
+        "/years/0/allowedEmployeeContribution/amount": "10750.00",
+        "/years/0/excessContributionCapped/amount": "0.00"
+      }
+    },
+    {
+      "id": "ac7c-dual-spouse-asymmetric-medicare-cessation",
+      "omit": [
+        "/state",
+        "/firstYearEligibleMonths",
+        "/annualMedicalExpenseGrowthRate",
+        "/horizonOrdinaryMarginalRate",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/ownerAge": 64,
+        "/horizonYears": 2,
+        "/coverage": "family",
+        "/openingHsaBalance/amount": "0.00",
+        "/annualEmployeeContribution/amount": "9750.00",
+        "/payrollFicaRate": 0.0765,
+        "/spouse": {
+          "ownerAge": 65,
+          "medicareEnrollmentAge": 65,
+          "annualEmployeeContribution": {
+            "currency": "USD",
+            "amount": "1000.00"
+          },
+          "contributionChannel": "payroll_section_125",
+          "payrollFicaRate": 0.0765
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/years/0/statutoryLimit/value/amount": "9750.00",
+        "/years/0/allowedEmployeeContribution/amount": "9750.00",
+        "/years/0/excessContributionCapped/amount": "1000.00",
+        "/years/1/statutoryLimit/value/amount": "0.00",
+        "/years/1/allowedEmployeeContribution/amount": "0.00"
       }
     }
   ]

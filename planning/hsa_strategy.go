@@ -64,38 +64,95 @@ var hsaValidUSStates = map[string]bool{
 	"WY": true,
 }
 
+// HSAStrategySpouseInput supplies the second spouse's HSA parameters under
+// family HDHP coverage so Form 8889 joint family limit splitting and separate
+// age-55+ catch-up contributions are enforced per spouse's own HSA.
+type HSAStrategySpouseInput struct {
+	OwnerAge                   int      `json:"ownerAge"`
+	FirstYearEligibleMonths    *int     `json:"firstYearEligibleMonths,omitempty"`
+	MedicareEnrollmentAge      *int     `json:"medicareEnrollmentAge,omitempty"`
+	OpeningHSABalance          *USD     `json:"openingHsaBalance,omitempty"`
+	AnnualEmployerContribution *USD     `json:"annualEmployerContribution,omitempty"`
+	AnnualEmployeeContribution *USD     `json:"annualEmployeeContribution,omitempty"`
+	ContributionChannel        string   `json:"contributionChannel,omitempty"`
+	PayrollFICARate            *float64 `json:"payrollFicaRate,omitempty"` // allow-float64: payroll FICA tax rate fraction in [0, 0.0765] on the 0.000001 grid
+	PrimaryFamilyLimitShare    *USD     `json:"primaryFamilyLimitShare,omitempty"`
+}
+
+func (s *HSAStrategySpouseInput) UnmarshalJSON(raw []byte) error {
+	var wire struct {
+		OwnerAge                   int          `json:"ownerAge"`
+		FirstYearEligibleMonths    *int         `json:"firstYearEligibleMonths,omitempty"`
+		MedicareEnrollmentAge      *int         `json:"medicareEnrollmentAge,omitempty"`
+		OpeningHSABalance          *USD         `json:"openingHsaBalance,omitempty"`
+		AnnualEmployerContribution *USD         `json:"annualEmployerContribution,omitempty"`
+		AnnualEmployeeContribution *USD         `json:"annualEmployeeContribution,omitempty"`
+		ContributionChannel        *string      `json:"contributionChannel,omitempty"`
+		PayrollFICARate            *wireHSARate `json:"payrollFicaRate,omitempty"`
+		PrimaryFamilyLimitShare    *USD         `json:"primaryFamilyLimitShare,omitempty"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+	var channel string
+	if wire.ContributionChannel != nil {
+		if strings.TrimSpace(*wire.ContributionChannel) == "" {
+			return contractjson.At("contributionChannel", errors.New("contributionChannel must be payroll_section_125 or direct_form_8889"))
+		}
+		channel = *wire.ContributionChannel
+	}
+	var fica *float64
+	if wire.PayrollFICARate != nil {
+		f := float64(*wire.PayrollFICARate)
+		fica = &f
+	}
+	*s = HSAStrategySpouseInput{
+		OwnerAge:                   wire.OwnerAge,
+		FirstYearEligibleMonths:    wire.FirstYearEligibleMonths,
+		MedicareEnrollmentAge:      wire.MedicareEnrollmentAge,
+		OpeningHSABalance:          wire.OpeningHSABalance,
+		AnnualEmployerContribution: wire.AnnualEmployerContribution,
+		AnnualEmployeeContribution: wire.AnnualEmployeeContribution,
+		ContributionChannel:        channel,
+		PayrollFICARate:            fica,
+		PrimaryFamilyLimitShare:    wire.PrimaryFamilyLimitShare,
+	}
+	return nil
+}
+
 // HSAStrategyComparisonRequest compares paying current qualified medical expenses
 // from an HSA today (spend_now) against paying out-of-pocket and investing the
 // HSA for tax-free compounding and deferred reimbursement (invest_and_defer).
 // Callers may pass standalone inline values or read saved household state via
 // Scenario and/or HSAAccountID with (*Household).CompareHSAStrategy.
 type HSAStrategyComparisonRequest struct {
-	Scenario                       string   `json:"scenario,omitempty"`
-	HSAAccountID                   string   `json:"hsaAccountId,omitempty"`
-	StartYear                      *int     `json:"startYear,omitempty"`
-	OwnerAge                       *int     `json:"ownerAge,omitempty"`
-	HorizonYears                   int      `json:"horizonYears"`
-	State                          string   `json:"state,omitempty"`
-	Coverage                       string   `json:"coverage,omitempty"`
-	FirstYearEligibleMonths        *int     `json:"firstYearEligibleMonths,omitempty"`
-	MedicareEnrollmentAge          *int     `json:"medicareEnrollmentAge,omitempty"`
-	OpeningHSABalance              *USD     `json:"openingHsaBalance,omitempty"`
-	ExistingUnreimbursedReceipts   USD      `json:"existingUnreimbursedReceipts"`
-	AnnualEmployerContribution     *USD     `json:"annualEmployerContribution,omitempty"`
-	AnnualEmployeeContribution     *USD     `json:"annualEmployeeContribution,omitempty"`
-	ContributionChannel            string   `json:"contributionChannel,omitempty"`
-	PayrollFICARate                *float64 `json:"payrollFicaRate,omitempty"` // allow-float64: payroll FICA tax rate fraction in [0, 0.0765] on the 0.000001 grid
-	AnnualQualifiedMedicalExpenses *USD     `json:"annualQualifiedMedicalExpenses,omitempty"`
-	AnnualMedicalExpenseGrowthRate *float64 `json:"annualMedicalExpenseGrowthRate,omitempty"` // allow-float64: annual medical expense growth fraction in [0, 0.25] on the 0.000001 grid
-	HSAAnnualReturn                *float64 `json:"hsaAnnualReturn,omitempty"`                // allow-float64: expected annual HSA investment return fraction in [0, 1] on the 0.000001 grid
-	AlternativeAnnualReturn        float64  `json:"alternativeAnnualReturn"`                  // allow-float64: expected annual alternative account total return fraction in [0, 1] on the 0.000001 grid
-	AlternativeAnnualYieldRate     float64  `json:"alternativeAnnualYieldRate"`               // allow-float64: expected annual taxable yield fraction in [0, alternativeAnnualReturn] on the 0.000001 grid
-	AlternativeYieldTaxKind        string   `json:"alternativeYieldTaxKind"`
-	CurrentOrdinaryMarginalRate    *float64 `json:"currentOrdinaryMarginalRate,omitempty"` // allow-float64: current federal ordinary marginal tax rate fraction in [0, 1] on the 0.000001 grid
-	LongTermCapitalGainsRate       float64  `json:"longTermCapitalGainsRate"`              // allow-float64: federal long-term capital gains and qualified dividend rate fraction in [0, 1] on the 0.000001 grid
-	HorizonOrdinaryMarginalRate    *float64 `json:"horizonOrdinaryMarginalRate,omitempty"` // allow-float64: horizon federal ordinary marginal tax rate fraction in [0, 1] on the 0.000001 grid
-	TerminalWithdrawalKind         string   `json:"terminalWithdrawalKind"`
-	RequiredTaxTreatments          []string `json:"requiredTaxTreatments,omitempty"`
+	Scenario                       string                  `json:"scenario,omitempty"`
+	HSAAccountID                   string                  `json:"hsaAccountId,omitempty"`
+	StartYear                      *int                    `json:"startYear,omitempty"`
+	OwnerAge                       *int                    `json:"ownerAge,omitempty"`
+	HorizonYears                   int                     `json:"horizonYears"`
+	State                          string                  `json:"state,omitempty"`
+	Coverage                       string                  `json:"coverage,omitempty"`
+	FirstYearEligibleMonths        *int                    `json:"firstYearEligibleMonths,omitempty"`
+	MedicareEnrollmentAge          *int                    `json:"medicareEnrollmentAge,omitempty"`
+	OpeningHSABalance              *USD                    `json:"openingHsaBalance,omitempty"`
+	ExistingUnreimbursedReceipts   USD                     `json:"existingUnreimbursedReceipts"`
+	AnnualEmployerContribution     *USD                    `json:"annualEmployerContribution,omitempty"`
+	AnnualEmployeeContribution     *USD                    `json:"annualEmployeeContribution,omitempty"`
+	ContributionChannel            string                  `json:"contributionChannel,omitempty"`
+	PayrollFICARate                *float64                `json:"payrollFicaRate,omitempty"` // allow-float64: payroll FICA tax rate fraction in [0, 0.0765] on the 0.000001 grid
+	AnnualQualifiedMedicalExpenses *USD                    `json:"annualQualifiedMedicalExpenses,omitempty"`
+	AnnualMedicalExpenseGrowthRate *float64                `json:"annualMedicalExpenseGrowthRate,omitempty"` // allow-float64: annual medical expense growth fraction in [0, 0.25] on the 0.000001 grid
+	HSAAnnualReturn                *float64                `json:"hsaAnnualReturn,omitempty"`                // allow-float64: expected annual HSA investment return fraction in [0, 1] on the 0.000001 grid
+	AlternativeAnnualReturn        float64                 `json:"alternativeAnnualReturn"`                  // allow-float64: expected annual alternative account total return fraction in [0, 1] on the 0.000001 grid
+	AlternativeAnnualYieldRate     float64                 `json:"alternativeAnnualYieldRate"`               // allow-float64: expected annual taxable yield fraction in [0, alternativeAnnualReturn] on the 0.000001 grid
+	AlternativeYieldTaxKind        string                  `json:"alternativeYieldTaxKind"`
+	CurrentOrdinaryMarginalRate    *float64                `json:"currentOrdinaryMarginalRate,omitempty"` // allow-float64: current federal ordinary marginal tax rate fraction in [0, 1] on the 0.000001 grid
+	LongTermCapitalGainsRate       float64                 `json:"longTermCapitalGainsRate"`              // allow-float64: federal long-term capital gains and qualified dividend rate fraction in [0, 1] on the 0.000001 grid
+	HorizonOrdinaryMarginalRate    *float64                `json:"horizonOrdinaryMarginalRate,omitempty"` // allow-float64: horizon federal ordinary marginal tax rate fraction in [0, 1] on the 0.000001 grid
+	TerminalWithdrawalKind         string                  `json:"terminalWithdrawalKind"`
+	RequiredTaxTreatments          []string                `json:"requiredTaxTreatments,omitempty"`
+	Spouse                         *HSAStrategySpouseInput `json:"spouse,omitempty"`
 }
 
 type wireHSARate float64
@@ -114,32 +171,33 @@ func (r *wireHSARate) UnmarshalJSON(raw []byte) error {
 // with RFC 6901 error pointers.
 func (r *HSAStrategyComparisonRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		Scenario                       *string      `json:"scenario,omitempty"`
-		HSAAccountID                   *string      `json:"hsaAccountId,omitempty"`
-		StartYear                      *int         `json:"startYear,omitempty"`
-		OwnerAge                       *int         `json:"ownerAge,omitempty"`
-		HorizonYears                   int          `json:"horizonYears"`
-		State                          *string      `json:"state,omitempty"`
-		Coverage                       *string      `json:"coverage,omitempty"`
-		FirstYearEligibleMonths        *int         `json:"firstYearEligibleMonths,omitempty"`
-		MedicareEnrollmentAge          *int         `json:"medicareEnrollmentAge,omitempty"`
-		OpeningHSABalance              *USD         `json:"openingHsaBalance,omitempty"`
-		ExistingUnreimbursedReceipts   USD          `json:"existingUnreimbursedReceipts"`
-		AnnualEmployerContribution     *USD         `json:"annualEmployerContribution,omitempty"`
-		AnnualEmployeeContribution     *USD         `json:"annualEmployeeContribution,omitempty"`
-		ContributionChannel            *string      `json:"contributionChannel,omitempty"`
-		PayrollFICARate                *wireHSARate `json:"payrollFicaRate,omitempty"`
-		AnnualQualifiedMedicalExpenses *USD         `json:"annualQualifiedMedicalExpenses,omitempty"`
-		AnnualMedicalExpenseGrowthRate *wireHSARate `json:"annualMedicalExpenseGrowthRate,omitempty"`
-		HSAAnnualReturn                *wireHSARate `json:"hsaAnnualReturn,omitempty"`
-		AlternativeAnnualReturn        wireHSARate  `json:"alternativeAnnualReturn"`
-		AlternativeAnnualYieldRate     wireHSARate  `json:"alternativeAnnualYieldRate"`
-		AlternativeYieldTaxKind        string       `json:"alternativeYieldTaxKind"`
-		CurrentOrdinaryMarginalRate    *wireHSARate `json:"currentOrdinaryMarginalRate,omitempty"`
-		LongTermCapitalGainsRate       wireHSARate  `json:"longTermCapitalGainsRate"`
-		HorizonOrdinaryMarginalRate    *wireHSARate `json:"horizonOrdinaryMarginalRate,omitempty"`
-		TerminalWithdrawalKind         string       `json:"terminalWithdrawalKind"`
-		RequiredTaxTreatments          []string     `json:"requiredTaxTreatments,omitempty"`
+		Scenario                       *string                 `json:"scenario,omitempty"`
+		HSAAccountID                   *string                 `json:"hsaAccountId,omitempty"`
+		StartYear                      *int                    `json:"startYear,omitempty"`
+		OwnerAge                       *int                    `json:"ownerAge,omitempty"`
+		HorizonYears                   int                     `json:"horizonYears"`
+		State                          *string                 `json:"state,omitempty"`
+		Coverage                       *string                 `json:"coverage,omitempty"`
+		FirstYearEligibleMonths        *int                    `json:"firstYearEligibleMonths,omitempty"`
+		MedicareEnrollmentAge          *int                    `json:"medicareEnrollmentAge,omitempty"`
+		OpeningHSABalance              *USD                    `json:"openingHsaBalance,omitempty"`
+		ExistingUnreimbursedReceipts   USD                     `json:"existingUnreimbursedReceipts"`
+		AnnualEmployerContribution     *USD                    `json:"annualEmployerContribution,omitempty"`
+		AnnualEmployeeContribution     *USD                    `json:"annualEmployeeContribution,omitempty"`
+		ContributionChannel            *string                 `json:"contributionChannel,omitempty"`
+		PayrollFICARate                *wireHSARate            `json:"payrollFicaRate,omitempty"`
+		AnnualQualifiedMedicalExpenses *USD                    `json:"annualQualifiedMedicalExpenses,omitempty"`
+		AnnualMedicalExpenseGrowthRate *wireHSARate            `json:"annualMedicalExpenseGrowthRate,omitempty"`
+		HSAAnnualReturn                *wireHSARate            `json:"hsaAnnualReturn,omitempty"`
+		AlternativeAnnualReturn        wireHSARate             `json:"alternativeAnnualReturn"`
+		AlternativeAnnualYieldRate     wireHSARate             `json:"alternativeAnnualYieldRate"`
+		AlternativeYieldTaxKind        string                  `json:"alternativeYieldTaxKind"`
+		CurrentOrdinaryMarginalRate    *wireHSARate            `json:"currentOrdinaryMarginalRate,omitempty"`
+		LongTermCapitalGainsRate       wireHSARate             `json:"longTermCapitalGainsRate"`
+		HorizonOrdinaryMarginalRate    *wireHSARate            `json:"horizonOrdinaryMarginalRate,omitempty"`
+		TerminalWithdrawalKind         string                  `json:"terminalWithdrawalKind"`
+		RequiredTaxTreatments          []string                `json:"requiredTaxTreatments,omitempty"`
+		Spouse                         *HSAStrategySpouseInput `json:"spouse,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -207,6 +265,7 @@ func (r *HSAStrategyComparisonRequest) UnmarshalJSON(raw []byte) error {
 		HorizonOrdinaryMarginalRate:    ratePtr(wire.HorizonOrdinaryMarginalRate),
 		TerminalWithdrawalKind:         wire.TerminalWithdrawalKind,
 		RequiredTaxTreatments:          wire.RequiredTaxTreatments,
+		Spouse:                         wire.Spouse,
 	}
 	return nil
 }
@@ -389,7 +448,7 @@ func CompareHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest) (
 	if req.HSAAccountID != "" {
 		return HSAStrategyComparisonResult{}, contractjson.At("hsaAccountId", errors.New("saved HSA account requires a Household; use (*Household).CompareHSAStrategy"))
 	}
-	return evaluateHSAStrategy(ctx, req, false)
+	return evaluateHSAStrategy(ctx, req, false, nil)
 }
 
 // CompareHSAStrategy evaluates a read-only HSA spend_now vs. invest_and_defer
@@ -401,7 +460,7 @@ func (h *Household) CompareHSAStrategy(ctx context.Context, req HSAStrategyCompa
 		return HSAStrategyComparisonResult{}, err
 	}
 	if req.Scenario == "" && req.HSAAccountID == "" {
-		return evaluateHSAStrategy(ctx, req, false)
+		return evaluateHSAStrategy(ctx, req, false, nil)
 	}
 	if req.Scenario != "" {
 		if err := validScenarioID(req.Scenario); err != nil {
@@ -414,11 +473,11 @@ func (h *Household) CompareHSAStrategy(ctx context.Context, req HSAStrategyCompa
 		if err != nil {
 			return HSAStrategyComparisonResult{}, err
 		}
-		resolved, err := resolveHSARequestFromPlan(req, plan)
+		resolved, scenarioUnsupported, err := resolveHSARequestFromPlan(req, plan)
 		if err != nil {
 			return HSAStrategyComparisonResult{}, err
 		}
-		return evaluateHSAStrategy(ctx, resolved, false)
+		return evaluateHSAStrategy(ctx, resolved, false, scenarioUnsupported)
 	}
 
 	// Saved inventory HSA account mode (hsaAccountId != "" && scenario == "").
@@ -456,10 +515,76 @@ func (h *Household) CompareHSAStrategy(ctx context.Context, req HSAStrategyCompa
 		req.OpeningHSABalance = &zero
 	}
 	req.HSAAccountID = ""
-	return evaluateHSAStrategy(ctx, req, unknownSavedBalance)
+	return evaluateHSAStrategy(ctx, req, unknownSavedBalance, nil)
 }
 
-func resolveHSARequestFromPlan(req HSAStrategyComparisonRequest, plan Plan) (HSAStrategyComparisonRequest, error) {
+func spousalCoverageFamilyMonths(periods []HSACoveragePeriod) (int, bool) {
+	var cov [12]string
+	for _, p := range periods {
+		start := int(p.StartMonth)
+		end := int(p.EndMonth)
+		if start < 1 || end > 12 || start > end {
+			return 0, false
+		}
+		for m := start; m <= end; m++ {
+			cov[m-1] = string(p.Coverage)
+		}
+	}
+	months := 0
+	ended := false
+	for m := 0; m < 12; m++ {
+		switch cov[m] {
+		case "family":
+			if ended {
+				return 0, false
+			}
+			months++
+		case "", "none", "ineligible", "medicare":
+			ended = true
+		default:
+			// Mixed self-only and family coverage cannot be reduced to firstYearEligibleMonths.
+			return 0, false
+		}
+	}
+	return months, true
+}
+
+func sumBenefitAccountEvents(acct BenefitAccount, year int) (USD, USD, error) {
+	var empSum, eeSum USD
+	for _, ev := range acct.Events {
+		if int(ev.Year) != year {
+			continue
+		}
+		if ev.Employer != nil {
+			var err error
+			empSum, err = addMoney(empSum, *ev.Employer)
+			if err != nil {
+				return USD{}, USD{}, err
+			}
+		}
+		if ev.Employee != nil {
+			var err error
+			eeSum, err = addMoney(eeSum, *ev.Employee)
+			if err != nil {
+				return USD{}, USD{}, err
+			}
+		}
+	}
+	return empSum, eeSum, nil
+}
+
+func benefitAccountAge(acct BenefitAccount, startYear int) (int, error) {
+	if !validBankDate(acct.BirthDate) {
+		return 0, fmt.Errorf("saved HSA account %q has invalid birthDate %q", acct.ID, acct.BirthDate)
+	}
+	birthYear, err := strconv.Atoi(acct.BirthDate[:4])
+	if err != nil {
+		return 0, fmt.Errorf("saved HSA account %q has invalid birthDate %q", acct.ID, acct.BirthDate)
+	}
+	return startYear - birthYear, nil
+}
+
+func resolveHSARequestFromPlan(req HSAStrategyComparisonRequest, plan Plan) (HSAStrategyComparisonRequest, []HSAStrategyIssue, error) {
 	resolved := req
 	resolved.Scenario = ""
 	resolved.HSAAccountID = ""
@@ -472,8 +597,152 @@ func resolveHSARequestFromPlan(req HSAStrategyComparisonRequest, plan Plan) (HSA
 			}
 		}
 		if len(matches) == 0 {
-			return resolved, contractjson.At("scenario", fmt.Errorf("saved scenario %q does not contain an HSA account under householdBenefits", req.Scenario))
+			return resolved, nil, contractjson.At("scenario", fmt.Errorf("saved scenario %q does not contain an HSA account under householdBenefits", req.Scenario))
 		}
+		if resolved.StartYear == nil {
+			y := int(plan.HouseholdBenefits.FirstCalendarYear)
+			resolved.StartYear = &y
+		}
+		if resolved.CurrentOrdinaryMarginalRate == nil && plan.HouseholdBenefits.OrdinaryMarginalRate != nil {
+			r := *plan.HouseholdBenefits.OrdinaryMarginalRate
+			resolved.CurrentOrdinaryMarginalRate = &r
+		}
+		if resolved.State == "" {
+			if plan.HouseholdBenefits.StateTax != nil && plan.HouseholdBenefits.StateTax.OpeningState != "" {
+				resolved.State = string(plan.HouseholdBenefits.StateTax.OpeningState)
+			} else if plan.HouseholdCashFlow != nil && plan.HouseholdCashFlow.StateCode != nil && *plan.HouseholdCashFlow.StateCode != "" {
+				resolved.State = *plan.HouseholdCashFlow.StateCode
+			}
+		}
+
+		// Handle saved spousalHsaAllocation explicitly so a single owner is never silently
+		// granted the full family limit ($8,750).
+		if alloc := plan.HouseholdBenefits.SpousalHSAAllocation; alloc != nil {
+			failClosed := func(msg string) (HSAStrategyComparisonRequest, []HSAStrategyIssue, error) {
+				acct := matches[0]
+				if resolved.OwnerAge == nil {
+					if age, err := benefitAccountAge(acct, *resolved.StartYear); err == nil && age >= 18 && age <= 100 {
+						resolved.OwnerAge = &age
+					} else {
+						age := 40
+						resolved.OwnerAge = &age
+					}
+				}
+				if resolved.OpeningHSABalance == nil {
+					bal := acct.OpeningBalance
+					resolved.OpeningHSABalance = &bal
+				}
+				if resolved.HSAAnnualReturn == nil {
+					ret := acct.AnnualReturn
+					resolved.HSAAnnualReturn = &ret
+				}
+				if resolved.AnnualEmployerContribution == nil {
+					zero := USD{}
+					resolved.AnnualEmployerContribution = &zero
+				}
+				if resolved.AnnualEmployeeContribution == nil {
+					zero := USD{}
+					resolved.AnnualEmployeeContribution = &zero
+				}
+				if resolved.CurrentOrdinaryMarginalRate == nil {
+					zeroRate := 0.0
+					resolved.CurrentOrdinaryMarginalRate = &zeroRate
+				}
+				if resolved.AnnualQualifiedMedicalExpenses == nil {
+					zero := USD{}
+					resolved.AnnualQualifiedMedicalExpenses = &zero
+				}
+				return resolved, []HSAStrategyIssue{{
+					Code:    "spousal_hsa_allocation",
+					Pointer: "/scenario",
+					Message: msg,
+				}}, nil
+			}
+			if req.HSAAccountID != "" {
+				return failClosed(fmt.Sprintf("saved scenario %q defines spousalHsaAllocation; omit hsaAccountId to evaluate both spouses together rather than applying the full family cap to one account", req.Scenario))
+			}
+			if req.Spouse != nil {
+				return failClosed(fmt.Sprintf("saved scenario %q already defines spousalHsaAllocation; omit inline spouse or evaluate standalone", req.Scenario))
+			}
+			if len(alloc.Spouses) != 2 || int(alloc.Year) != *resolved.StartYear {
+				return failClosed(fmt.Sprintf("saved scenario %q has spousalHsaAllocation for year %d that cannot be mapped to startYear %d", req.Scenario, alloc.Year, *resolved.StartYear))
+			}
+			byOwner := map[string][]BenefitAccount{}
+			for _, acct := range matches {
+				byOwner[acct.OwnerID] = append(byOwner[acct.OwnerID], acct)
+			}
+			firstOwner, secondOwner := alloc.Spouses[0].OwnerID, alloc.Spouses[1].OwnerID
+			if len(matches) != 2 || firstOwner == "" || secondOwner == "" || firstOwner == secondOwner || len(byOwner[firstOwner]) != 1 || len(byOwner[secondOwner]) != 1 {
+				return failClosed(fmt.Sprintf("saved scenario %q spousalHsaAllocation requires exactly one HSA account per spouse", req.Scenario))
+			}
+			acct0, acct1 := byOwner[firstOwner][0], byOwner[secondOwner][0]
+			m0, ok0 := spousalCoverageFamilyMonths(alloc.Spouses[0].Coverage)
+			m1, ok1 := spousalCoverageFamilyMonths(alloc.Spouses[1].Coverage)
+			if !ok0 || !ok1 {
+				return failClosed(fmt.Sprintf("saved scenario %q spousalHsaAllocation contains non-contiguous or mixed self/family coverage periods that require explicit monthly modeling", req.Scenario))
+			}
+			if resolved.HSAAnnualReturn == nil && acct0.AnnualReturn != acct1.AnnualReturn {
+				return failClosed(fmt.Sprintf("saved scenario %q spousal HSA accounts have different annualReturn values (%.6f vs %.6f); supply hsaAnnualReturn explicitly or evaluate separately", req.Scenario, acct0.AnnualReturn, acct1.AnnualReturn))
+			}
+			age0, err := benefitAccountAge(acct0, *resolved.StartYear)
+			if err != nil {
+				return resolved, nil, contractjson.At("scenario", err)
+			}
+			age1, err := benefitAccountAge(acct1, *resolved.StartYear)
+			if err != nil {
+				return resolved, nil, contractjson.At("scenario", err)
+			}
+			emp0, ee0, err := sumBenefitAccountEvents(acct0, *resolved.StartYear)
+			if err != nil {
+				return resolved, nil, contractjson.At("scenario", err)
+			}
+			emp1, ee1, err := sumBenefitAccountEvents(acct1, *resolved.StartYear)
+			if err != nil {
+				return resolved, nil, contractjson.At("scenario", err)
+			}
+			if resolved.OwnerAge == nil {
+				resolved.OwnerAge = &age0
+			}
+			if resolved.OpeningHSABalance == nil {
+				bal0 := acct0.OpeningBalance
+				resolved.OpeningHSABalance = &bal0
+			}
+			if resolved.HSAAnnualReturn == nil {
+				ret0 := acct0.AnnualReturn
+				resolved.HSAAnnualReturn = &ret0
+			}
+			if resolved.Coverage == "" {
+				resolved.Coverage = "family"
+			}
+			if resolved.FirstYearEligibleMonths == nil {
+				resolved.FirstYearEligibleMonths = &m0
+			}
+			if resolved.AnnualEmployerContribution == nil {
+				resolved.AnnualEmployerContribution = &emp0
+			}
+			if resolved.AnnualEmployeeContribution == nil {
+				resolved.AnnualEmployeeContribution = &ee0
+			}
+			bal1 := acct1.OpeningBalance
+			spouseInput := &HSAStrategySpouseInput{
+				OwnerAge:                   age1,
+				FirstYearEligibleMonths:    &m1,
+				OpeningHSABalance:          &bal1,
+				AnnualEmployerContribution: &emp1,
+				AnnualEmployeeContribution: &ee1,
+				PrimaryFamilyLimitShare:    alloc.FirstSpouseFamilyShare,
+			}
+			if resolved.ContributionChannel != "" {
+				spouseInput.ContributionChannel = resolved.ContributionChannel
+			}
+			if resolved.PayrollFICARate != nil {
+				rateCopy := *resolved.PayrollFICARate
+				spouseInput.PayrollFICARate = &rateCopy
+			}
+			resolved.Spouse = spouseInput
+			return resolved, nil, nil
+		}
+
 		var chosen BenefitAccount
 		if req.HSAAccountID != "" {
 			found := false
@@ -485,27 +754,19 @@ func resolveHSARequestFromPlan(req HSAStrategyComparisonRequest, plan Plan) (HSA
 				}
 			}
 			if !found {
-				return resolved, contractjson.At("hsaAccountId", fmt.Errorf("saved scenario %q has no HSA account with id %q", req.Scenario, req.HSAAccountID))
+				return resolved, nil, contractjson.At("hsaAccountId", fmt.Errorf("saved scenario %q has no HSA account with id %q", req.Scenario, req.HSAAccountID))
 			}
 		} else if len(matches) == 1 {
 			chosen = matches[0]
 		} else {
-			return resolved, contractjson.At("hsaAccountId", fmt.Errorf("saved scenario %q contains %d HSA accounts; supply hsaAccountId to select one", req.Scenario, len(matches)))
+			return resolved, nil, contractjson.At("hsaAccountId", fmt.Errorf("saved scenario %q contains %d HSA accounts; supply hsaAccountId to select one", req.Scenario, len(matches)))
 		}
 
-		if resolved.StartYear == nil {
-			y := int(plan.HouseholdBenefits.FirstCalendarYear)
-			resolved.StartYear = &y
-		}
 		if resolved.OwnerAge == nil {
-			if !validBankDate(chosen.BirthDate) {
-				return resolved, contractjson.At("scenario", fmt.Errorf("saved HSA account %q has invalid birthDate %q", chosen.ID, chosen.BirthDate))
-			}
-			birthYear, err := strconv.Atoi(chosen.BirthDate[:4])
+			age, err := benefitAccountAge(chosen, *resolved.StartYear)
 			if err != nil {
-				return resolved, contractjson.At("scenario", fmt.Errorf("saved HSA account %q has invalid birthDate %q", chosen.ID, chosen.BirthDate))
+				return resolved, nil, contractjson.At("scenario", err)
 			}
-			age := *resolved.StartYear - birthYear
 			resolved.OwnerAge = &age
 		}
 		if resolved.OpeningHSABalance == nil {
@@ -528,30 +789,10 @@ func resolveHSARequestFromPlan(req HSAStrategyComparisonRequest, plan Plan) (HSA
 			m := int(*chosen.EligibleMonths)
 			resolved.FirstYearEligibleMonths = &m
 		}
-		if resolved.CurrentOrdinaryMarginalRate == nil && plan.HouseholdBenefits.OrdinaryMarginalRate != nil {
-			r := *plan.HouseholdBenefits.OrdinaryMarginalRate
-			resolved.CurrentOrdinaryMarginalRate = &r
-		}
 		if resolved.AnnualEmployerContribution == nil || resolved.AnnualEmployeeContribution == nil {
-			var empSum, eeSum USD
-			for _, ev := range chosen.Events {
-				if int(ev.Year) != *resolved.StartYear {
-					continue
-				}
-				if ev.Employer != nil {
-					var err error
-					empSum, err = addMoney(empSum, *ev.Employer)
-					if err != nil {
-						return resolved, contractjson.At("scenario", err)
-					}
-				}
-				if ev.Employee != nil {
-					var err error
-					eeSum, err = addMoney(eeSum, *ev.Employee)
-					if err != nil {
-						return resolved, contractjson.At("scenario", err)
-					}
-				}
+			empSum, eeSum, err := sumBenefitAccountEvents(chosen, *resolved.StartYear)
+			if err != nil {
+				return resolved, nil, contractjson.At("scenario", err)
 			}
 			if resolved.AnnualEmployerContribution == nil {
 				resolved.AnnualEmployerContribution = &empSum
@@ -560,19 +801,12 @@ func resolveHSARequestFromPlan(req HSAStrategyComparisonRequest, plan Plan) (HSA
 				resolved.AnnualEmployeeContribution = &eeSum
 			}
 		}
-		if resolved.State == "" {
-			if plan.HouseholdBenefits.StateTax != nil && plan.HouseholdBenefits.StateTax.OpeningState != "" {
-				resolved.State = string(plan.HouseholdBenefits.StateTax.OpeningState)
-			} else if plan.HouseholdCashFlow != nil && plan.HouseholdCashFlow.StateCode != nil && *plan.HouseholdCashFlow.StateCode != "" {
-				resolved.State = *plan.HouseholdCashFlow.StateCode
-			}
-		}
-		return resolved, nil
+		return resolved, nil, nil
 	}
 
 	if plan.HSARetirement != nil {
 		if req.HSAAccountID != "" {
-			return resolved, contractjson.At("hsaAccountId", fmt.Errorf("saved scenario %q uses aggregate hsaRetirement without named HSA account IDs", req.Scenario))
+			return resolved, nil, contractjson.At("hsaAccountId", fmt.Errorf("saved scenario %q uses aggregate hsaRetirement without named HSA account IDs", req.Scenario))
 		}
 		hr := plan.HSARetirement
 		if resolved.StartYear == nil && hr.TaxYear != nil && math.Trunc(*hr.TaxYear) == *hr.TaxYear {
@@ -627,10 +861,24 @@ func resolveHSARequestFromPlan(req HSAStrategyComparisonRequest, plan Plan) (HSA
 		if resolved.State == "" && plan.HouseholdCashFlow != nil && plan.HouseholdCashFlow.StateCode != nil && *plan.HouseholdCashFlow.StateCode != "" {
 			resolved.State = *plan.HouseholdCashFlow.StateCode
 		}
-		return resolved, nil
+		return resolved, nil, nil
 	}
 
-	return resolved, contractjson.At("scenario", fmt.Errorf("saved scenario %q does not contain an HSA account under householdBenefits or hsaRetirement", req.Scenario))
+	return resolved, nil, contractjson.At("scenario", fmt.Errorf("saved scenario %q does not contain an HSA account under householdBenefits or hsaRetirement", req.Scenario))
+}
+
+type validatedHSAStrategySpouse struct {
+	ownerAge                     int
+	medicareEnrollmentAge        int
+	firstYearEligibleMonths      *int
+	openingHSACents              int64
+	annualEmployerCents          int64
+	annualEmployeeCents          int64
+	contributionChannel          string
+	hasPayrollFICA               bool
+	payrollFICAMillionths        int64
+	hasPrimaryFamilyLimitShare   bool
+	primaryFamilyLimitShareCents int64
 }
 
 type validatedHSAStrategy struct {
@@ -661,6 +909,7 @@ type validatedHSAStrategy struct {
 	terminalWithdrawalKind  string
 	requiredTaxTreatments   []string
 	unknownSavedBalance     bool
+	spouse                  *validatedHSAStrategySpouse
 }
 
 func hsaRateToMillionths(val float64, maxMillionths int64, rangeDesc string) (int64, error) {
@@ -868,6 +1117,82 @@ func validateHSAStrategyRequest(req HSAStrategyComparisonRequest, unknownSavedBa
 		}
 	}
 
+	if req.Spouse != nil {
+		if v.coverage == "self_only" {
+			return v, contractjson.At("coverage", errors.New("coverage must be family when spouse is supplied"))
+		}
+		sp := req.Spouse
+		if sp.OwnerAge < 18 || sp.OwnerAge > 100 {
+			return v, contractjson.At("spouse", contractjson.At("ownerAge", errors.New("ownerAge must be an integer from 18 to 100")))
+		}
+		vs := &validatedHSAStrategySpouse{
+			ownerAge:              sp.OwnerAge,
+			medicareEnrollmentAge: hsaDefaultMedicareAge,
+		}
+		if sp.MedicareEnrollmentAge != nil {
+			if *sp.MedicareEnrollmentAge < 65 || *sp.MedicareEnrollmentAge > 100 {
+				return v, contractjson.At("spouse", contractjson.At("medicareEnrollmentAge", errors.New("medicareEnrollmentAge must be an integer from 65 to 100")))
+			}
+			vs.medicareEnrollmentAge = *sp.MedicareEnrollmentAge
+		}
+		if sp.FirstYearEligibleMonths != nil {
+			m := *sp.FirstYearEligibleMonths
+			if m < 0 || m > 12 {
+				return v, contractjson.At("spouse", contractjson.At("firstYearEligibleMonths", errors.New("firstYearEligibleMonths must be an integer from 0 to 12")))
+			}
+			if m > 0 && vs.ownerAge > vs.medicareEnrollmentAge {
+				return v, contractjson.At("spouse", contractjson.At("firstYearEligibleMonths", errors.New("firstYearEligibleMonths must be 0 when ownerAge exceeds medicareEnrollmentAge")))
+			}
+			vs.firstYearEligibleMonths = &m
+		}
+		if sp.OpeningHSABalance != nil {
+			if sp.OpeningHSABalance.Cents() < 0 {
+				return v, contractjson.At("spouse", contractjson.At("openingHsaBalance", errors.New("openingHsaBalance must be nonnegative")))
+			}
+			vs.openingHSACents = sp.OpeningHSABalance.Cents()
+		}
+		if sp.AnnualEmployerContribution != nil {
+			if sp.AnnualEmployerContribution.Cents() < 0 {
+				return v, contractjson.At("spouse", contractjson.At("annualEmployerContribution", errors.New("annualEmployerContribution must be nonnegative")))
+			}
+			vs.annualEmployerCents = sp.AnnualEmployerContribution.Cents()
+		}
+		if sp.AnnualEmployeeContribution != nil {
+			if sp.AnnualEmployeeContribution.Cents() < 0 {
+				return v, contractjson.At("spouse", contractjson.At("annualEmployeeContribution", errors.New("annualEmployeeContribution must be nonnegative")))
+			}
+			vs.annualEmployeeCents = sp.AnnualEmployeeContribution.Cents()
+		}
+		if sp.ContributionChannel != "" {
+			if sp.ContributionChannel != "payroll_section_125" && sp.ContributionChannel != "direct_form_8889" {
+				return v, contractjson.At("spouse", contractjson.At("contributionChannel", errors.New("contributionChannel must be payroll_section_125 or direct_form_8889")))
+			}
+			vs.contributionChannel = sp.ContributionChannel
+		}
+		if sp.PayrollFICARate != nil {
+			m, err := hsaRateToMillionths(*sp.PayrollFICARate, hsaMaxPayrollFICAMillion, "[0, 0.0765]")
+			if err != nil {
+				return v, contractjson.At("spouse", contractjson.At("payrollFicaRate", err))
+			}
+			if vs.contributionChannel == "direct_form_8889" && m > 0 {
+				return v, contractjson.At("spouse", contractjson.At("payrollFicaRate", errors.New("payrollFicaRate must be omitted or 0 when contributionChannel is direct_form_8889")))
+			}
+			vs.hasPayrollFICA = true
+			vs.payrollFICAMillionths = m
+		}
+		if sp.PrimaryFamilyLimitShare != nil {
+			if v.coverage != "family" {
+				return v, contractjson.At("coverage", errors.New("coverage must be family when spouse.primaryFamilyLimitShare is supplied"))
+			}
+			if sp.PrimaryFamilyLimitShare.Cents() < 0 {
+				return v, contractjson.At("spouse", contractjson.At("primaryFamilyLimitShare", errors.New("primaryFamilyLimitShare must be nonnegative")))
+			}
+			vs.hasPrimaryFamilyLimitShare = true
+			vs.primaryFamilyLimitShareCents = sp.PrimaryFamilyLimitShare.Cents()
+		}
+		v.spouse = vs
+	}
+
 	return v, nil
 }
 
@@ -972,7 +1297,7 @@ func valueHSABalance(hsaCents, receiptsCents int64, age int, withdrawalKind stri
 	}, nil
 }
 
-func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, unknownSavedBalance bool) (HSAStrategyComparisonResult, error) {
+func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, unknownSavedBalance bool, scenarioUnsupported []HSAStrategyIssue) (HSAStrategyComparisonResult, error) {
 	if err := ctx.Err(); err != nil {
 		return HSAStrategyComparisonResult{}, err
 	}
@@ -982,7 +1307,18 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 	}
 
 	rulesInfo := specialist.TaxRulesInfo()
-	exclusions := append([]string(nil), hsaStrategyExclusions...)
+	var exclusions []string
+	if v.spouse == nil {
+		exclusions = append([]string(nil), hsaStrategyExclusions...)
+	} else {
+		exclusions = make([]string, 0, len(hsaStrategyExclusions)-1)
+		for _, code := range hsaStrategyExclusions {
+			if code == "spousal_hsa_allocation" {
+				continue
+			}
+			exclusions = append(exclusions, code)
+		}
+	}
 	base := HSAStrategyComparisonResult{
 		StartYear:              v.startYear,
 		HorizonYears:           v.horizonYears,
@@ -995,8 +1331,9 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 		Years:                  []HSAStrategyYearRow{},
 	}
 
-	// Precedence 1: unsupported (startYear != 2026, CA/NJ state non-conformity, requiredTaxTreatments).
+	// Precedence 1: unsupported (scenario spousal guard, startYear != 2026, CA/NJ state non-conformity, requiredTaxTreatments).
 	var unsupported []HSAStrategyIssue
+	unsupported = append(unsupported, scenarioUnsupported...)
 	if v.startYear != hsaStrategySupportedYear {
 		unsupported = append(unsupported, HSAStrategyIssue{
 			Code:    "unsupported_tax_year",
@@ -1012,11 +1349,26 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 		})
 	}
 	for i, code := range v.requiredTaxTreatments {
+		if v.spouse != nil && code == "spousal_hsa_allocation" {
+			continue
+		}
 		unsupported = append(unsupported, HSAStrategyIssue{
 			Code:    code,
 			Pointer: fmt.Sprintf("/requiredTaxTreatments/%d", i),
 			Message: hsaStrategyExclusionMessages[code],
 		})
+	}
+	if v.spouse != nil && v.terminalWithdrawalKind == "shoebox_then_nonqualified" {
+		for t := 1; t <= v.horizonYears; t++ {
+			if (v.ownerAge+t-1 < 65) != (v.spouse.ownerAge+t-1 < 65) {
+				unsupported = append(unsupported, HSAStrategyIssue{
+					Code:    "spousal_age_65_penalty_mismatch",
+					Pointer: "/terminalWithdrawalKind",
+					Message: "shoebox_then_nonqualified is unsupported when spouses straddle age 65 because the IRC §223(f)(4) 20% non-qualified penalty waiver applies per HSA owner",
+				})
+				break
+			}
+		}
 	}
 	if len(unsupported) > 0 {
 		base.Status = "unsupported"
@@ -1033,7 +1385,9 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 			Message: "saved HSA account balance is unknown; record a statement balance or supply openingHsaBalance inline",
 		})
 	}
-	if (v.annualEmployerCents > 0 || v.annualEmployeeCents > 0) && v.coverage == "" {
+	anyContributions := v.annualEmployerCents > 0 || v.annualEmployeeCents > 0 ||
+		(v.spouse != nil && (v.spouse.annualEmployerCents > 0 || v.spouse.annualEmployeeCents > 0))
+	if anyContributions && v.coverage == "" {
 		insufficient = append(insufficient, HSAStrategyIssue{
 			Code:    "missing_coverage",
 			Pointer: "/coverage",
@@ -1052,6 +1406,20 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 			Code:    "missing_payroll_fica_rate",
 			Pointer: "/payrollFicaRate",
 			Message: "supply payrollFicaRate when contributionChannel is payroll_section_125 and annualEmployeeContribution is positive",
+		})
+	}
+	if v.spouse != nil && v.spouse.annualEmployeeCents > 0 && v.spouse.contributionChannel == "" {
+		insufficient = append(insufficient, HSAStrategyIssue{
+			Code:    "missing_contribution_channel",
+			Pointer: "/spouse/contributionChannel",
+			Message: "supply spouse.contributionChannel (payroll_section_125 or direct_form_8889) when spouse.annualEmployeeContribution is positive",
+		})
+	}
+	if v.spouse != nil && v.spouse.annualEmployeeCents > 0 && v.spouse.contributionChannel == "payroll_section_125" && !v.spouse.hasPayrollFICA {
+		insufficient = append(insufficient, HSAStrategyIssue{
+			Code:    "missing_payroll_fica_rate",
+			Pointer: "/spouse/payrollFicaRate",
+			Message: "supply spouse.payrollFicaRate when spouse.contributionChannel is payroll_section_125 and spouse.annualEmployeeContribution is positive",
 		})
 	}
 	if v.terminalWithdrawalKind == "shoebox_then_nonqualified" && !v.hasHorizonOrd {
@@ -1073,7 +1441,13 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 	}
 
 	spendHSACents := v.openingHSACents
-	deferHSACents := v.openingHSACents
+	if v.spouse != nil {
+		spendHSACents, err = addCentsChecked(spendHSACents, v.spouse.openingHSACents)
+		if err != nil {
+			return HSAStrategyComparisonResult{}, err
+		}
+	}
+	deferHSACents := spendHSACents
 	spendReceiptsCents := v.existingReceiptsCents
 	deferReceiptsCents := v.existingReceiptsCents
 	sideBalCents := int64(0)
@@ -1141,27 +1515,127 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 
 		var statLimitObs Balance
 		var limitCents int64
-		if v.coverage != "" {
-			baseLimit := selfOnlyLimitCents
-			if v.coverage == "family" {
-				baseLimit = familyLimitCents
+		var allowedEmp, allowedEE, plannedTotal, ficaSaved int64
+		if v.spouse != nil {
+			spouseAge := v.spouse.ownerAge + t - 1
+			var spouseEligMonths int
+			if t == 1 && v.spouse.firstYearEligibleMonths != nil {
+				spouseEligMonths = *v.spouse.firstYearEligibleMonths
+			} else if spouseAge < v.spouse.medicareEnrollmentAge {
+				spouseEligMonths = 12
+			} else {
+				spouseEligMonths = 0
 			}
-			if age >= hsaCatchUpAge {
-				baseLimit += catchUpCents
-			}
-			limitCents = (baseLimit * int64(eligMonths)) / 12
-			statLimitObs = KnownBalance(USDFromCents(limitCents))
-		}
 
-		// 3. Contribution capping & tax savings
-		var allowedEmp, allowedEE int64
-		if v.coverage != "" {
-			allowedEmp = min(v.annualEmployerCents, limitCents)
-			allowedEE = min(v.annualEmployeeCents, limitCents-allowedEmp)
-		}
-		plannedTotal, err := addCentsChecked(v.annualEmployerCents, v.annualEmployeeCents)
-		if err != nil {
-			return HSAStrategyComparisonResult{}, err
+			var limit1, limit2 int64
+			if v.coverage != "" {
+				// Form 8889 lines 3, 6, 7 in 24ths of cents matching internal/specialist/spousal_hsa.go.
+				var personal1, personal2, shared int64
+				for month := 1; month <= 12; month++ {
+					e1 := month <= eligMonths
+					e2 := month <= spouseEligMonths
+					joint := e1 && e2
+					if joint {
+						shared += 2 * familyLimitCents
+					}
+					if e1 {
+						if age >= hsaCatchUpAge {
+							personal1 += 2 * catchUpCents
+						}
+						if !joint {
+							personal1 += 2 * familyLimitCents
+						}
+					}
+					if e2 {
+						if spouseAge >= hsaCatchUpAge {
+							personal2 += 2 * catchUpCents
+						}
+						if !joint {
+							personal2 += 2 * familyLimitCents
+						}
+					}
+				}
+				sharedCents := shared / 24
+				first := shared / 2
+				if v.spouse.hasPrimaryFamilyLimitShare {
+					if t == 1 && v.spouse.primaryFamilyLimitShareCents > sharedCents {
+						return HSAStrategyComparisonResult{}, contractjson.At("spouse", contractjson.At("primaryFamilyLimitShare", fmt.Errorf("primaryFamilyLimitShare exceeds the $%.2f jointly allocable family limit for %d", float64(sharedCents)/100, calYear)))
+					}
+					first = min(v.spouse.primaryFamilyLimitShareCents, sharedCents) * 24
+				}
+				limit1 = (personal1 + first) / 24
+				limit2 = (personal2 + shared - first) / 24
+				limitCents = limit1 + limit2
+				statLimitObs = KnownBalance(USDFromCents(limitCents))
+			}
+
+			var allowedEmp1, allowedEE1, allowedEmp2, allowedEE2 int64
+			if v.coverage != "" {
+				allowedEmp1 = min(v.annualEmployerCents, limit1)
+				allowedEE1 = min(v.annualEmployeeCents, limit1-allowedEmp1)
+				allowedEmp2 = min(v.spouse.annualEmployerCents, limit2)
+				allowedEE2 = min(v.spouse.annualEmployeeCents, limit2-allowedEmp2)
+			}
+			allowedEmp = allowedEmp1 + allowedEmp2
+			allowedEE = allowedEE1 + allowedEE2
+			planned1, err := addCentsChecked(v.annualEmployerCents, v.annualEmployeeCents)
+			if err != nil {
+				return HSAStrategyComparisonResult{}, err
+			}
+			planned2, err := addCentsChecked(v.spouse.annualEmployerCents, v.spouse.annualEmployeeCents)
+			if err != nil {
+				return HSAStrategyComparisonResult{}, err
+			}
+			plannedTotal, err = addCentsChecked(planned1, planned2)
+			if err != nil {
+				return HSAStrategyComparisonResult{}, err
+			}
+
+			var fica1, fica2 int64
+			if v.contributionChannel == "payroll_section_125" && v.hasPayrollFICA {
+				fica1, err = roundHalfUpRate(allowedEE1, v.payrollFICAMillionths)
+				if err != nil {
+					return HSAStrategyComparisonResult{}, err
+				}
+			}
+			if v.spouse.contributionChannel == "payroll_section_125" && v.spouse.hasPayrollFICA {
+				fica2, err = roundHalfUpRate(allowedEE2, v.spouse.payrollFICAMillionths)
+				if err != nil {
+					return HSAStrategyComparisonResult{}, err
+				}
+			}
+			ficaSaved, err = addCentsChecked(fica1, fica2)
+			if err != nil {
+				return HSAStrategyComparisonResult{}, err
+			}
+		} else {
+			if v.coverage != "" {
+				baseLimit := selfOnlyLimitCents
+				if v.coverage == "family" {
+					baseLimit = familyLimitCents
+				}
+				if age >= hsaCatchUpAge {
+					baseLimit += catchUpCents
+				}
+				limitCents = (baseLimit * int64(eligMonths)) / 12
+				statLimitObs = KnownBalance(USDFromCents(limitCents))
+			}
+
+			// 3. Contribution capping & tax savings
+			if v.coverage != "" {
+				allowedEmp = min(v.annualEmployerCents, limitCents)
+				allowedEE = min(v.annualEmployeeCents, limitCents-allowedEmp)
+			}
+			plannedTotal, err = addCentsChecked(v.annualEmployerCents, v.annualEmployeeCents)
+			if err != nil {
+				return HSAStrategyComparisonResult{}, err
+			}
+			if v.contributionChannel == "payroll_section_125" && v.hasPayrollFICA {
+				ficaSaved, err = roundHalfUpRate(allowedEE, v.payrollFICAMillionths)
+				if err != nil {
+					return HSAStrategyComparisonResult{}, err
+				}
+			}
 		}
 		allowedTotal := allowedEmp + allowedEE
 		excessCapped := plannedTotal - allowedTotal
@@ -1169,13 +1643,6 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 		incTaxSaved, err := roundHalfUpRate(allowedEE, v.currOrdMillionths)
 		if err != nil {
 			return HSAStrategyComparisonResult{}, err
-		}
-		var ficaSaved int64
-		if v.contributionChannel == "payroll_section_125" && v.hasPayrollFICA {
-			ficaSaved, err = roundHalfUpRate(allowedEE, v.payrollFICAMillionths)
-			if err != nil {
-				return HSAStrategyComparisonResult{}, err
-			}
 		}
 
 		totalAllowedEmp, err = addCentsChecked(totalAllowedEmp, allowedEmp)
@@ -1362,7 +1829,8 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 	}
 
 	var shoeboxAdvObs Balance
-	if v.hasHorizonOrd {
+	straddles65AtHorizon := v.spouse != nil && (horizonAge < 65) != (v.spouse.ownerAge+v.horizonYears-1 < 65)
+	if v.hasHorizonOrd && !straddles65AtHorizon {
 		spNonQ, err := valueHSABalance(spendHSACents, spendReceiptsCents, horizonAge, "shoebox_then_nonqualified", v.horizonOrdMillionths)
 		if err != nil {
 			return HSAStrategyComparisonResult{}, err
