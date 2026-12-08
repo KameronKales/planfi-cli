@@ -59,11 +59,134 @@ func TestOperationTypescript(t *testing.T) {
 	if !bytes.Equal(first.Bytes(), again.Bytes()) || !strings.HasPrefix(first.String(), "// PlanFi operation set-opening-cash") {
 		t.Fatal("expected repeatable declaration text")
 	}
-	for _, tail := range [][]string{{}, {"typo"}, {"budget-month", "extra"}} {
+	for _, tail := range [][]string{
+		{},
+		{"typo"},
+		{"budget-month", "extra"},
+		{"-all", "-domain", "forecast"},
+		{"-all", "forecast"},
+		{"-domain", "forecast", "forecast"},
+		{"-domain", ""},
+		{"-domain", "bogus"},
+		{"-unknown-flag"},
+	} {
 		res, err := command(t, cli.Config{}, db, "", append([]string{"ops", "typescript"}, tail...)...)
 		if err == nil || res.Error == nil || res.Error.Code != "invalid_input" {
 			t.Fatal(tail, res, err)
 		}
+	}
+
+	t.Run("bundled-all", func(t *testing.T) {
+		var first, again bytes.Buffer
+		args := []string{"--db", db, "ops", "typescript", "-all"}
+		for _, buffer := range []*bytes.Buffer{&first, &again} {
+			if err := (cli.Config{}).Run(t.Context(), args, nil, buffer); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !bytes.Equal(first.Bytes(), again.Bytes()) {
+			t.Fatal("expected deterministic -all output")
+		}
+		text := first.String()
+		for _, want := range []string{
+			"// PlanFi operations (all). Generated from the installed CLI.\n",
+			"export type PlanFiErrorResponse =",
+			"export type OperationResponse<TResult> =",
+			"export type Plan = ",
+			"export interface OperationMap {",
+			"export type OperationName = keyof OperationMap;",
+		} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("-all output missing %q", want)
+			}
+		}
+		if count := strings.Count(text, "export type Plan = "); count != 1 {
+			t.Fatalf("expected deduplicated export type Plan once, got %d", count)
+		}
+		if strings.Contains(text, "type ForecastRequestPlan = ") {
+			t.Fatal("expected shared Plan to be deduplicated instead of scoped")
+		}
+		for _, op := range catalog {
+			entry := `  "` + op.Name + `": { request: `
+			if !strings.Contains(text, entry) {
+				t.Fatalf("-all OperationMap missing entry for %s", op.Name)
+			}
+		}
+		var jsonText string
+		raw := mustCommand(t, cli.Config{}, db, "", "ops", "typescript", "-all")
+		if err := json.Unmarshal(raw, &jsonText); err != nil {
+			t.Fatal(err)
+		}
+		if jsonText != strings.TrimSuffix(text, "\n") {
+			t.Fatal("--json ops typescript -all should wrap the exact raw text")
+		}
+	})
+
+	t.Run("bundled-domains", func(t *testing.T) {
+		var forecastCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "forecast"), &forecastCatalog); err != nil {
+			t.Fatal(err)
+		}
+		var forecastOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "typescript", "-domain", "forecast"}, nil, &forecastOut); err != nil {
+			t.Fatal(err)
+		}
+		forecastText := forecastOut.String()
+		if !strings.HasPrefix(forecastText, "// PlanFi operations (domain: forecast). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected forecast domain header: %q", forecastText[:min(120, len(forecastText))])
+		}
+		if count := strings.Count(forecastText, "export type Plan = "); count != 1 {
+			t.Fatalf("expected forecast domain bundle to export Plan once, got %d", count)
+		}
+		for _, op := range forecastCatalog {
+			if !strings.Contains(forecastText, `  "`+op.Name+`": { request: `) {
+				t.Fatalf("forecast bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(forecastText, `  "budget-records": { request: `) {
+			t.Fatal("forecast bundle should not include budget-records")
+		}
+
+		var quotesCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "quotes"), &quotesCatalog); err != nil {
+			t.Fatal(err)
+		}
+		var quotesOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "typescript", "-domain", "quotes"}, nil, &quotesOut); err != nil {
+			t.Fatal(err)
+		}
+		quotesText := quotesOut.String()
+		if !strings.HasPrefix(quotesText, "// PlanFi operations (domain: quotes). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected quotes domain header")
+		}
+		if strings.Contains(quotesText, "export type Plan = ") {
+			t.Fatal("quotes domain bundle must not emit unused Plan type")
+		}
+		for _, op := range quotesCatalog {
+			if !strings.Contains(quotesText, `  "`+op.Name+`": { request: `) {
+				t.Fatalf("quotes bundle missing %s", op.Name)
+			}
+		}
+	})
+
+	t.Run("help", func(t *testing.T) {
+		for _, args := range [][]string{
+			{"ops", "help"},
+			{"ops", "help", "typescript"},
+			{"ops", "typescript", "--help"},
+		} {
+			var out bytes.Buffer
+			if err := (cli.Config{}).Run(t.Context(), args, nil, &out); err != nil {
+				t.Fatal(args, err)
+			}
+			if !strings.Contains(out.String(), "typescript NAME | -all | -domain DOMAIN") {
+				t.Fatalf("%v missing updated typescript usage: %s", args, out.String())
+			}
+		}
+	})
+
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatal("bundled type discovery opened a household", err)
 	}
 }
 
@@ -97,6 +220,61 @@ func TestTypeScriptCompiler(t *testing.T) {
 		t.Fatal(err)
 	}
 	if output, err := exec.CommandContext(t.Context(), compiler, "--strict", "--noEmit", target).CombinedOutput(); err != nil {
-		t.Fatalf("tsc: %s: %v", output, err)
+		t.Fatalf("tsc (single-op): %s: %v", output, err)
+	}
+
+	for _, bundle := range []struct {
+		file string
+		args []string
+	}{
+		{"planfi-all.d.ts", []string{"ops", "typescript", "-all"}},
+		{"planfi-forecast.d.ts", []string{"ops", "typescript", "-domain", "forecast"}},
+	} {
+		var output bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), bundle.args, nil, &output); err != nil {
+			t.Fatal(bundle.args, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, bundle.file), output.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clientSrc, err := os.ReadFile("../sdk/typescript/client.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "client.ts"), clientSrc, 0600); err != nil {
+		t.Fatal(err)
+	}
+	nodeStubs := `declare module "node:child_process" {
+  export function execFile(
+    file: string,
+    args: readonly string[],
+    options: { encoding: "utf8"; timeout?: number; maxBuffer?: number },
+    callback: (error: Error | null, stdout: string, stderr: string) => void,
+  ): { stdin?: { on(event: string, listener: () => void): void; write(chunk: string): void; end(): void } };
+}
+declare module "node:util" {
+  export function promisify(fn: unknown): (
+    file: string,
+    args: readonly string[],
+    options: { encoding: "utf8"; timeout?: number; maxBuffer?: number },
+  ) => Promise<{ stdout: string; stderr: string }> & {
+    child: { stdin?: { on(event: string, listener: () => void): void; write(chunk: string): void; end(): void } };
+  };
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "node-stubs.d.ts"), []byte(nodeStubs), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bundledConsumer, err := os.ReadFile("testdata/bundled-consumer.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundledTarget := filepath.Join(dir, "bundled-consumer.ts")
+	if err := os.WriteFile(bundledTarget, bundledConsumer, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.CommandContext(t.Context(), compiler, "--strict", "--noEmit", "--target", "ES2022", "--module", "ESNext", "--moduleResolution", "bundler", filepath.Join(dir, "node-stubs.d.ts"), bundledTarget).CombinedOutput(); err != nil {
+		t.Fatalf("tsc (bundled): %s: %v", output, err)
 	}
 }

@@ -33,7 +33,7 @@ Discovery
   examples          List bundled synthetic forecast requests by name.
   example [NAME]    Print a forecast request. Defaults to monthly-saving.
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
-  typescript NAME             Generate matching TypeScript Request, Result and Response declarations.
+  typescript NAME | -all | -domain DOMAIN  Generate TypeScript declarations for one operation, a domain or all operations.
   python NAME                 Generate matching Python TypedDict Request, Result and Response declarations.
 
 forecast
@@ -246,7 +246,7 @@ func operationHelp(name string, out io.Writer) error {
 		_, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s [-domain DOMAIN] [-search TEXT]\nList operation names, descriptions and household access. Both planfi ops list and planfi ops catalog show the same registry.\nInspect an operation with planfi ops schema NAME and find bundled forecast requests with planfi ops examples.\n", name)
 		return err
 	}
-	utilities := map[string]string{"sample": "sample NAME", "example": "example [NAME]", "examples": "examples", "schema": "schema [-compact] [-example] NAME | schema -result NAME | schema plan", "typescript": "typescript NAME", "python": "python NAME"}
+	utilities := map[string]string{"sample": "sample NAME", "example": "example [NAME]", "examples": "examples", "schema": "schema [-compact] [-example] NAME | schema -result NAME | schema plan", "typescript": "typescript NAME | -all | -domain DOMAIN", "python": "python NAME"}
 	if syntax, ok := utilities[name]; ok {
 		_, err := fmt.Fprintf(out, "Usage: planfi ops %s\n", syntax)
 		return err
@@ -319,10 +319,35 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 		return json.NewEncoder(out).Encode(listOperations(*domain, *search))
 	}
 	if args[0] == "typescript" {
-		if len(args) != 2 {
-			return contractjson.Invalid(errors.New("usage: planfi ops typescript NAME"))
+		flags := flag.NewFlagSet("ops typescript", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		all := flags.Bool("all", false, "generate bundled declarations for all operations")
+		domain := flags.String("domain", "", "generate bundled declarations for one operation domain")
+		if err := flags.Parse(args[1:]); err != nil {
+			return contractjson.Invalid(err)
 		}
-		return operationTypeScript(args[1], out)
+		domainSet := false
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name == "domain" {
+				domainSet = true
+			}
+		})
+		if *all && domainSet {
+			return contractjson.Invalid(errors.New("use -all or -domain, not both"))
+		}
+		if *all || domainSet {
+			if flags.NArg() != 0 {
+				return contractjson.Invalid(errors.New("usage: planfi ops typescript NAME | planfi ops typescript -all | planfi ops typescript -domain DOMAIN"))
+			}
+			if domainSet && !slices.Contains(operationDomains, *domain) {
+				return contractjson.Invalid(fmt.Errorf("unknown domain %q; choose from %s", *domain, strings.Join(operationDomains, ", ")))
+			}
+			return operationsTypeScript(*domain, out)
+		}
+		if flags.NArg() != 1 {
+			return contractjson.Invalid(errors.New("usage: planfi ops typescript NAME | planfi ops typescript -all | planfi ops typescript -domain DOMAIN"))
+		}
+		return operationTypeScript(flags.Arg(0), out)
 	}
 	if args[0] == "python" {
 		if len(args) != 2 {
