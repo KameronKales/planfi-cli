@@ -290,6 +290,71 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-529-funding"].request.Validate(eduReqNoRate); err == nil {
 		t.Fatal("schema accepted nonempty compare-529-funding years without annualReturnBps")
 	}
+	hsaComplete := run("compare-hsa-strategy", examples["compare-hsa-strategy"]).(object)
+	var hsaReqNullBE, hsaReqMissing, hsaReqUnsupported object
+	if err := json.Unmarshal(examples["compare-hsa-strategy"].(json.RawMessage), &hsaReqNullBE); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(examples["compare-hsa-strategy"].(json.RawMessage), &hsaReqMissing); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(examples["compare-hsa-strategy"].(json.RawMessage), &hsaReqUnsupported); err != nil {
+		t.Fatal(err)
+	}
+	hsaReqNullBE["hsaAnnualReturn"] = 0.005
+	hsaNullBE := run("compare-hsa-strategy", hsaReqNullBE).(object)
+	hsaReqMissing["terminalWithdrawalKind"] = "shoebox_then_nonqualified"
+	hsaInsufficient := run("compare-hsa-strategy", hsaReqMissing).(object)
+	hsaReqUnsupported["state"] = "CA"
+	hsaUnsupported := run("compare-hsa-strategy", hsaReqUnsupported).(object)
+	if hsaComplete["status"] != "complete" || hsaNullBE["status"] != "complete" || hsaNullBE["breakEvenYear"] != nil ||
+		hsaInsufficient["status"] != "insufficient_input" || hsaUnsupported["status"] != "unsupported" {
+		t.Fatalf("unexpected compare-hsa-strategy statuses: %v / %v (be=%v) / %v / %v",
+			hsaComplete["status"], hsaNullBE["status"], hsaNullBE["breakEvenYear"], hsaInsufficient["status"], hsaUnsupported["status"])
+	}
+	// Validate saved hsaAccountId and saved scenario request shapes against schema.
+	var hsaSavedAcctReq object
+	if err := json.Unmarshal(examples["compare-hsa-strategy"].(json.RawMessage), &hsaSavedAcctReq); err != nil {
+		t.Fatal(err)
+	}
+	delete(hsaSavedAcctReq, "openingHsaBalance")
+	hsaSavedAcctReq["hsaAccountId"] = "main-hsa"
+	if err := contracts["compare-hsa-strategy"].request.Validate(hsaSavedAcctReq); err != nil {
+		t.Fatalf("schema rejected valid saved hsaAccountId compare-hsa-strategy request: %v", err)
+	}
+	hsaSavedAcctReq["openingHsaBalance"] = object{"currency": "USD", "amount": "10000.00"}
+	if err := contracts["compare-hsa-strategy"].request.Validate(hsaSavedAcctReq); err == nil {
+		t.Fatal("schema accepted compare-hsa-strategy request with both hsaAccountId and openingHsaBalance without scenario")
+	}
+	hsaScenReq := object{
+		"scenario":                     "hsa-base",
+		"horizonYears":                 12,
+		"existingUnreimbursedReceipts": object{"currency": "USD", "amount": "1500.00"},
+		"alternativeAnnualReturn":      0.07,
+		"alternativeAnnualYieldRate":   0.02,
+		"alternativeYieldTaxKind":      "qualified_dividend",
+		"longTermCapitalGainsRate":     0.15,
+		"terminalWithdrawalKind":       "qualified_medical",
+	}
+	if err := contracts["compare-hsa-strategy"].request.Validate(hsaScenReq); err != nil {
+		t.Fatalf("schema rejected valid saved scenario compare-hsa-strategy request: %v", err)
+	}
+	if err := contracts["compare-hsa-strategy"].request.Validate(object{"horizonYears": 10}); err == nil {
+		t.Fatal("schema accepted incomplete inline compare-hsa-strategy request")
+	}
+	// Negative result contract assertions.
+	hsaComplete["issues"] = hsaInsufficient["issues"]
+	if err := contracts["compare-hsa-strategy"].result.Validate(hsaComplete); err == nil {
+		t.Fatal("schema accepted complete compare-hsa-strategy result with issues")
+	}
+	hsaUnsupported["netAdvantage"] = object{"currency": "USD", "amount": "0.00"}
+	if err := contracts["compare-hsa-strategy"].result.Validate(hsaUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported compare-hsa-strategy result with comparative netAdvantage")
+	}
+	hsaInsufficient["issues"] = []any{}
+	if err := contracts["compare-hsa-strategy"].result.Validate(hsaInsufficient); err == nil {
+		t.Fatal("schema accepted insufficient_input compare-hsa-strategy result without issues")
+	}
 	rothComplete := run("compare-roth-conversions", examples["compare-roth-conversions"]).(object)
 	var rothReqMissing, rothReqUnsupported object
 	if err := json.Unmarshal(examples["compare-roth-conversions"].(json.RawMessage), &rothReqMissing); err != nil {

@@ -41,6 +41,7 @@ forecast
   backtest          Test retirement spending against historical monthly real returns.
   calculate         Run a named specialist calculator offline.
   compare-529-funding       Project 529 college funding and compare a SECURE 2.0 Roth rollover against liquidation.
+  compare-hsa-strategy      Compare paying medical expenses from an HSA now vs. investing and deferring reimbursement.
   compare-plans     Compare two supplied plans, including historical decision analysis.
   compare-rmd-schedule  Compare annual RMDs with and without dated Qualified Charitable Distributions.
   compare-roth-conversions  Compare single-year Roth conversion headroom and cliff-capped candidates.
