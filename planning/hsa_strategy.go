@@ -9,9 +9,11 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/invest"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
@@ -462,6 +464,18 @@ func (h *Household) CompareHSAStrategy(ctx context.Context, req HSAStrategyCompa
 	if req.Scenario == "" && req.HSAAccountID == "" {
 		return evaluateHSAStrategy(ctx, req, false, nil)
 	}
+	return transaction(ctx, h.db.View, func(tx household.Reader) (HSAStrategyComparisonResult, error) {
+		return compareHSAStrategyTx(ctx, tx, req)
+	})
+}
+
+func compareHSAStrategyTx(ctx context.Context, tx household.Reader, req HSAStrategyComparisonRequest) (HSAStrategyComparisonResult, error) {
+	if err := ctx.Err(); err != nil {
+		return HSAStrategyComparisonResult{}, err
+	}
+	if req.Scenario == "" && req.HSAAccountID == "" {
+		return evaluateHSAStrategy(ctx, req, false, nil)
+	}
 	if req.Scenario != "" {
 		if err := validScenarioID(req.Scenario); err != nil {
 			return HSAStrategyComparisonResult{}, contractjson.At("scenario", err)
@@ -469,7 +483,11 @@ func (h *Household) CompareHSAStrategy(ctx context.Context, req HSAStrategyCompa
 		if req.HSAAccountID != "" && !inventoryLabel(req.HSAAccountID) {
 			return HSAStrategyComparisonResult{}, contractjson.At("hsaAccountId", errors.New("supply a nonempty HSA account ID without surrounding whitespace or control characters"))
 		}
-		plan, err := h.ExtractScenario(ctx, req.Scenario)
+		s, err := invest.EffectiveScenario(tx, req.Scenario, time.Now().UTC())
+		if err != nil {
+			return HSAStrategyComparisonResult{}, err
+		}
+		plan, err := decodeStoredPlan(s.Input)
 		if err != nil {
 			return HSAStrategyComparisonResult{}, err
 		}
@@ -487,13 +505,10 @@ func (h *Household) CompareHSAStrategy(ctx context.Context, req HSAStrategyCompa
 	if !inventoryLabel(req.HSAAccountID) {
 		return HSAStrategyComparisonResult{}, contractjson.At("hsaAccountId", errors.New("supply a nonempty HSA account ID without surrounding whitespace or control characters"))
 	}
-	detail, err := transaction(ctx, h.db.View, func(tx household.Reader) (InvestmentAccountDetail, error) {
-		d, err := readInvestmentAccount(tx, req.HSAAccountID)
-		if errors.Is(err, household.ErrNotFound) {
-			return InvestmentAccountDetail{}, fmt.Errorf("hsa account %q: %w", req.HSAAccountID, household.ErrNotFound)
-		}
-		return d, err
-	})
+	detail, err := readInvestmentAccount(tx, req.HSAAccountID)
+	if errors.Is(err, household.ErrNotFound) {
+		return HSAStrategyComparisonResult{}, fmt.Errorf("hsa account %q: %w", req.HSAAccountID, household.ErrNotFound)
+	}
 	if err != nil {
 		return HSAStrategyComparisonResult{}, err
 	}

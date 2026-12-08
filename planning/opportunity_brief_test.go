@@ -59,6 +59,8 @@ func assertBriefCanonicalSectionsAndNoNulls(t *testing.T, res planning.Opportuni
 		"rmd_qcd",
 		"social_security",
 		"education_529",
+		"hsa_strategy",
+		"healthcare_bridge",
 	}
 	if len(res.Sections) != len(wantOrder) {
 		t.Fatalf("expected %d sections, got %d", len(wantOrder), len(res.Sections))
@@ -1362,6 +1364,190 @@ func TestOpportunityBriefSocialSecurityAndEducation529(t *testing.T) {
 				t.Fatalf("expected ErrNotFound for missing 529 account, got %v", err)
 			} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/education529/accountId" {
 				t.Fatalf("expected /education529/accountId pointer, got %q (ok=%v)", ptr, ok)
+			}
+		})
+	}
+}
+
+func TestOpportunityBriefHSAAndHealthcareBridge(t *testing.T) {
+	ctx := t.Context()
+	for _, storeKind := range []string{"memory", "sqlite"} {
+		t.Run(storeKind, func(t *testing.T) {
+			var h *planning.Household
+			var err error
+			if storeKind == "memory" {
+				h, err = planning.WithStore(memory.New())
+			} else {
+				requireSQLite(t)
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "brief-hsa-hb.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = h.Close() })
+
+			// Seed a saved HSA investment account ($10,000.00).
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:          "hsa-main",
+					Name:        "Main HSA",
+					Owners:      []string{"Juniper"},
+					Institution: "Example HSA",
+					Kind:        "hsa",
+					AsOf:        "2026-06-15",
+					Balance:     planning.KnownBalance(usd(t, "10000.00")),
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			// 1. Omitted backward compatibility: hsa_strategy & healthcare_bridge report insufficient_input (not_configured).
+			omittedBrief, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertBriefCanonicalSectionsAndNoNulls(t, omittedBrief)
+			for _, secName := range []string{"hsa_strategy", "healthcare_bridge"} {
+				s := findBriefSection(t, omittedBrief, secName)
+				if s.Status != "insufficient_input" || len(s.Diagnostics) != 1 || s.Diagnostics[0].Code != "not_configured" {
+					t.Fatalf("expected not_configured for omitted %s, got %+v", secName, s)
+				}
+			}
+
+			// 2. Complete DB-linked HSA strategy + Healthcare Bridge (with COBRA + pre-reconciliation cash shortfall).
+			fPtr := func(v float64) *float64 { return &v }
+			iPtr := func(v int) *int { return &v }
+			uPtr := func(s string) *planning.USD { u := usd(t, s); return &u }
+
+			hsaReq := planning.HSAStrategyComparisonRequest{
+				HSAAccountID:                   "hsa-main",
+				StartYear:                      iPtr(2026),
+				OwnerAge:                       iPtr(45),
+				HorizonYears:                   10,
+				State:                          "TX",
+				Coverage:                       "self_only",
+				ExistingUnreimbursedReceipts:   usd(t, "0.00"),
+				AnnualEmployerContribution:     uPtr("0.00"),
+				AnnualEmployeeContribution:     uPtr("0.00"),
+				AnnualQualifiedMedicalExpenses: uPtr("2000.00"),
+				AnnualMedicalExpenseGrowthRate: fPtr(0.0),
+				HSAAnnualReturn:                fPtr(0.07),
+				AlternativeAnnualReturn:        0.07,
+				AlternativeAnnualYieldRate:     0.02,
+				AlternativeYieldTaxKind:        "qualified_dividend",
+				CurrentOrdinaryMarginalRate:    fPtr(0.24),
+				LongTermCapitalGainsRate:       0.15,
+				TerminalWithdrawalKind:         "qualified_medical",
+			}
+			hsaDirect, err := h.CompareHSAStrategy(ctx, hsaReq)
+			if err != nil || hsaDirect.Status != "complete" || hsaDirect.NetAdvantage == nil {
+				t.Fatalf("direct CompareHSAStrategy failed: %+v (%v)", hsaDirect, err)
+			}
+
+			hbReq := planning.HealthcareBridgeRequest{
+				CoverageStartMonth: "2026-01",
+				MedicareStartMonth: "2027-01",
+				State:              "CA",
+				HouseholdSize:      iPtr(1),
+				FilingStatus:       "single",
+				OrdinaryIncome:     uPtr("45000.00"),
+				Marketplace: &planning.HealthcareBridgeMarketplace{
+					MonthlyEnrollmentPremium: usd(t, "1221.30"),
+					MonthlyBenchmarkPremium:  usd(t, "1221.30"),
+					Eligibility:              "eligible_federal_coverage",
+				},
+				Cobra: &planning.HealthcareBridgeCobra{
+					MonthlyPremium: usd(t, "800.00"),
+					Months:         12,
+				},
+				CashFlow: &planning.HealthcareBridgeCashFlow{
+					OpeningCash:         usd(t, "5000.00"),
+					AnnualOtherSpending: usd(t, "42000.00"),
+				},
+			}
+			hbDirect, err := h.CompareHealthcareBridge(ctx, hbReq)
+			if err != nil || hbDirect.Status != "complete" || hbDirect.Comparison == nil {
+				t.Fatalf("direct CompareHealthcareBridge failed: %+v (%v)", hbDirect, err)
+			}
+
+			brief, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf:             "2026-06-15",
+				HSAStrategy:      &hsaReq,
+				HealthcareBridge: &hbReq,
+			})
+			if err != nil {
+				t.Fatalf("OpportunityBrief failed: %v", err)
+			}
+			assertBriefCanonicalSectionsAndNoNulls(t, brief)
+
+			// Cent-exact parity for hsa_strategy.
+			hsaSec := findBriefSection(t, brief, "hsa_strategy")
+			if hsaSec.Status != "ready" || hsaSec.OpportunityCount != 1 || hsaSec.HeadlineMetric == nil || hsaSec.HeadlineMetric.Kind != "hsa_net_advantage" {
+				t.Fatalf("unexpected hsa_strategy section: %+v", hsaSec)
+			}
+			if gotAdv, ok := hsaSec.HeadlineMetric.Value.Value(); !ok || gotAdv.Cents() != hsaDirect.NetAdvantage.Cents() {
+				t.Fatalf("hsa_strategy netAdvantage = (%s, %v), want %s", gotAdv, ok, hsaDirect.NetAdvantage)
+			}
+
+			// Cent-exact parity for healthcare_bridge savings AND pre-reconciliation cash shortfall.
+			hbSec := findBriefSection(t, brief, "healthcare_bridge")
+			if hbSec.Status != "ready" || hbSec.OpportunityCount != 2 || hbSec.HeadlineMetric == nil || hbSec.HeadlineMetric.Kind != "healthcare_bridge_net_savings" {
+				t.Fatalf("unexpected healthcare_bridge section: %+v", hbSec)
+			}
+			if gotSav, ok := hbSec.HeadlineMetric.Value.Value(); !ok || gotSav.Cents() != hbDirect.Comparison.NetPremiumSavings.Cents() {
+				t.Fatalf("healthcare_bridge netSavings = (%s, %v), want %s", gotSav, ok, hbDirect.Comparison.NetPremiumSavings)
+			}
+			var foundShortfall, foundSavings bool
+			for _, it := range brief.Opportunities {
+				if it.Section == "healthcare_bridge" && it.Kind == "healthcare_bridge_cash_shortfall" {
+					foundShortfall = true
+					if it.PriorityRank != 1 || it.PriorityTier != "liquidity_risk" {
+						t.Fatalf("unexpected shortfall priority: %+v", it)
+					}
+					if v, ok := it.Metric.Value.Value(); !ok || v.Cents() != hbDirect.Strategies[0].CashSummary.MaxShortfall.Cents() {
+						t.Fatalf("shortfall = (%s, %v), want %s", v, ok, hbDirect.Strategies[0].CashSummary.MaxShortfall)
+					}
+				}
+				if it.Section == "healthcare_bridge" && it.Kind == "healthcare_bridge_savings" {
+					foundSavings = true
+					if len(it.Caveats) == 0 || !strings.Contains(it.Caveats[0], "400% FPL cliff") {
+						t.Fatalf("expected 400%% FPL cliff caveat on healthcare_bridge_savings, got %+v", it.Caveats)
+					}
+				}
+			}
+			if !foundShortfall || !foundSavings {
+				t.Fatalf("expected both shortfall and savings items, got %+v", brief.Opportunities)
+			}
+
+			// 3. Unsupported & insufficient_input propagate cleanly into section diagnostics without failing the brief.
+			unsupHSA := hsaReq
+			unsupHSA.State = "CA"
+			insuffHB := hbReq
+			insuffHB.MedicareStartMonth = "2028-01" // 2027+ without futureRulesPolicy -> insufficient_input
+			statusBrief, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf:             "2026-06-15",
+				HSAStrategy:      &unsupHSA,
+				HealthcareBridge: &insuffHB,
+			})
+			if err != nil {
+				t.Fatalf("OpportunityBrief status propagation failed: %v", err)
+			}
+			assertBriefCanonicalSectionsAndNoNulls(t, statusBrief)
+			if s := findBriefSection(t, statusBrief, "hsa_strategy"); s.Status != "unsupported" || len(s.Diagnostics) == 0 {
+				t.Fatalf("expected unsupported hsa_strategy for CA, got %+v", s)
+			}
+			if s := findBriefSection(t, statusBrief, "healthcare_bridge"); s.Status != "insufficient_input" || len(s.Diagnostics) == 0 || s.Diagnostics[0].Code != "missing_future_rules_policy" {
+				t.Fatalf("expected insufficient_input healthcare_bridge, got %+v", s)
+			}
+
+			// 4. Missing HSA account returns ErrNotFound.
+			missingHSA := hsaReq
+			missingHSA.HSAAccountID = "missing-hsa"
+			if _, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf:        "2026-06-15",
+				HSAStrategy: &missingHSA,
+			}); !errors.Is(err, household.ErrNotFound) {
+				t.Fatalf("expected ErrNotFound for missing HSA account, got %v", err)
 			}
 		})
 	}

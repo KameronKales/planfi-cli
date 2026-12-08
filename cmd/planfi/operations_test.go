@@ -1199,7 +1199,72 @@ func TestOpportunityBriefCLIOperationParityAndErrors(t *testing.T) {
 	if !foundSSItem || !found529Item {
 		t.Fatalf("expected social_security and education_529 items in CLI brief: %+v", ssEduBrief.Opportunities)
 	}
-	// Refresh stateBefore after adding brief-ira so the read-only immutability check below stays exact.
+
+	// Verify DB-linked hsa_strategy and healthcare_bridge sections via CLI.
+	operationResult(t, c, `{"account":{"id":"brief-hsa","name":"Brief HSA","owners":["Juniper"],"institution":"Example","kind":"hsa","asOf":"2026-06-15","balance":{"status":"known","value":{"currency":"USD","amount":"10000.00"}}}}`, "ops", "save-investment-account")
+	hsaHBJSON := operationResult(t, c, `{
+		"asOf":"2026-06-15",
+		"hsaStrategy":{
+			"hsaAccountId":"brief-hsa",
+			"startYear":2026,
+			"ownerAge":45,
+			"horizonYears":10,
+			"state":"TX",
+			"coverage":"self_only",
+			"existingUnreimbursedReceipts":{"currency":"USD","amount":"0.00"},
+			"annualEmployerContribution":{"currency":"USD","amount":"0.00"},
+			"annualEmployeeContribution":{"currency":"USD","amount":"0.00"},
+			"annualQualifiedMedicalExpenses":{"currency":"USD","amount":"2000.00"},
+			"annualMedicalExpenseGrowthRate":0.0,
+			"hsaAnnualReturn":0.07,
+			"alternativeAnnualReturn":0.07,
+			"alternativeAnnualYieldRate":0.02,
+			"alternativeYieldTaxKind":"qualified_dividend",
+			"currentOrdinaryMarginalRate":0.24,
+			"longTermCapitalGainsRate":0.15,
+			"terminalWithdrawalKind":"qualified_medical"
+		},
+		"healthcareBridge":{
+			"coverageStartMonth":"2026-01",
+			"medicareStartMonth":"2027-01",
+			"state":"CA",
+			"householdSize":1,
+			"filingStatus":"single",
+			"ordinaryIncome":{"currency":"USD","amount":"45000.00"},
+			"marketplace":{
+				"monthlyEnrollmentPremium":{"currency":"USD","amount":"1221.30"},
+				"monthlyBenchmarkPremium":{"currency":"USD","amount":"1221.30"},
+				"eligibility":"eligible_federal_coverage"
+			},
+			"cobra":{
+				"monthlyPremium":{"currency":"USD","amount":"800.00"},
+				"months":12
+			},
+			"cashFlow":{
+				"openingCash":{"currency":"USD","amount":"5000.00"},
+				"annualOtherSpending":{"currency":"USD","amount":"42000.00"}
+			}
+		}
+	}`, "ops", "household-opportunity-brief")
+	var hsaHBBrief planning.OpportunityBriefResult
+	if err := json.Unmarshal(hsaHBJSON, &hsaHBBrief); err != nil {
+		t.Fatal(err)
+	}
+	var foundHSA, foundHBSavings, foundHBShortfall bool
+	for _, item := range hsaHBBrief.Opportunities {
+		switch item.Kind {
+		case "hsa_invest_and_defer":
+			foundHSA = true
+		case "healthcare_bridge_savings":
+			foundHBSavings = true
+		case "healthcare_bridge_cash_shortfall":
+			foundHBShortfall = true
+		}
+	}
+	if !foundHSA || !foundHBSavings || !foundHBShortfall {
+		t.Fatalf("expected hsa_strategy and healthcare_bridge items in CLI brief: %+v", hsaHBBrief.Opportunities)
+	}
+	// Refresh stateBefore after adding brief-ira and brief-hsa so the read-only immutability check below stays exact.
 	hMid, err := planning.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatal(err)

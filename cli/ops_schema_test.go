@@ -1038,8 +1038,8 @@ func TestOperationContracts(t *testing.T) {
 	link := run("use-budget-cash", object{"scenario": "base", "action": "link", "month": "2024-02", "revision": initial["revision"]}).(object)
 	run("household-state", object{})
 	briefRes := run("household-opportunity-brief", examples["household-opportunity-brief"]).(object)
-	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 9 {
-		t.Fatalf("expected 9 opportunity brief sections, got %+v", briefRes)
+	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 11 {
+		t.Fatalf("expected 11 opportunity brief sections, got %+v", briefRes)
 	}
 	run("household-opportunity-brief", object{
 		"asOf": "2026-06-15",
@@ -1066,6 +1066,47 @@ func TestOperationContracts(t *testing.T) {
 				"rothContributionsThisYear":        object{"currency": "USD", "amount": "0.00"},
 				"priorRolloversThisYear":           object{"currency": "USD", "amount": "0.00"},
 				"priorLifetimeRollovers":           object{"currency": "USD", "amount": "0.00"},
+			},
+		},
+		"hsaStrategy": object{
+			"startYear":                      2026,
+			"ownerAge":                       45,
+			"horizonYears":                   10,
+			"state":                          "TX",
+			"coverage":                       "self_only",
+			"openingHsaBalance":              object{"currency": "USD", "amount": "10000.00"},
+			"existingUnreimbursedReceipts":   object{"currency": "USD", "amount": "0.00"},
+			"annualEmployerContribution":     object{"currency": "USD", "amount": "0.00"},
+			"annualEmployeeContribution":     object{"currency": "USD", "amount": "0.00"},
+			"annualQualifiedMedicalExpenses": object{"currency": "USD", "amount": "2000.00"},
+			"annualMedicalExpenseGrowthRate": 0.0,
+			"hsaAnnualReturn":                0.07,
+			"alternativeAnnualReturn":        0.07,
+			"alternativeAnnualYieldRate":     0.02,
+			"alternativeYieldTaxKind":        "qualified_dividend",
+			"currentOrdinaryMarginalRate":    0.24,
+			"longTermCapitalGainsRate":       0.15,
+			"terminalWithdrawalKind":         "qualified_medical",
+		},
+		"healthcareBridge": object{
+			"coverageStartMonth": "2026-01",
+			"medicareStartMonth": "2027-01",
+			"state":              "CA",
+			"householdSize":      1,
+			"filingStatus":       "single",
+			"ordinaryIncome":     object{"currency": "USD", "amount": "45000.00"},
+			"marketplace": object{
+				"monthlyEnrollmentPremium": object{"currency": "USD", "amount": "1221.30"},
+				"monthlyBenchmarkPremium":  object{"currency": "USD", "amount": "1221.30"},
+				"eligibility":              "eligible_federal_coverage",
+			},
+			"cobra": object{
+				"monthlyPremium": object{"currency": "USD", "amount": "800.00"},
+				"months":         12,
+			},
+			"cashFlow": object{
+				"openingCash":         object{"currency": "USD", "amount": "5000.00"},
+				"annualOtherSpending": object{"currency": "USD", "amount": "0.00"},
 			},
 		},
 	})

@@ -156,6 +156,12 @@ func opportunityBriefContractSchema(root schema, request bool) {
 				oneOf[1]["required"] = []string{"openingBalance"}
 			}
 		}
+
+		// hsaStrategy
+		hsaStrategyContractSchema(fields["hsaStrategy"].(schema), true)
+
+		// healthcareBridge
+		healthcareBridgeContractSchema(fields["healthcareBridge"].(schema), true)
 		return
 	}
 
@@ -163,6 +169,7 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"cash_calendar", "bill_variance", "tax_loss_harvesting",
 		"roth_conversion", "debt_payoff", "mortgage_refinance",
 		"rmd_qcd", "social_security", "education_529",
+		"hsa_strategy", "healthcare_bridge",
 	}
 	sectionStatuses := []string{
 		"ready", "incomplete", "insufficient_input",
@@ -173,6 +180,7 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"gross_conversion_headroom", "lifetime_interest_savings_nominal",
 		"horizon_net_worth_savings_nominal", "required_minimum_distribution",
 		"claiming_pv_uplift", "rollover_net_advantage", "rollover_transferable",
+		"hsa_net_advantage", "healthcare_bridge_net_savings", "healthcare_bridge_net_premium",
 	}
 	itemMetricKinds := []string{
 		"reserve_peak_gap", "scheduled_bill_amount", "bill_variance_signed",
@@ -180,6 +188,8 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"lifetime_interest_savings_nominal", "horizon_net_worth_savings_nominal",
 		"required_minimum_distribution",
 		"claiming_pv_uplift", "rollover_net_advantage", "rollover_transferable",
+		"hsa_net_advantage", "healthcare_bridge_net_savings",
+		"healthcare_bridge_cash_shortfall", "healthcare_bridge_cliff_loss",
 	}
 	itemKinds := []string{
 		"cash_reserve_breach", "bill_missing_past_due", "bill_amount_changed",
@@ -187,6 +197,8 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"debt_avalanche_savings", "mortgage_refinance_savings",
 		"rmd_distribution_due", "social_security_claiming_uplift",
 		"education_529_roth_rollover",
+		"hsa_invest_and_defer", "healthcare_bridge_cash_shortfall",
+		"healthcare_bridge_savings", "healthcare_bridge_fpl_cliff",
 	}
 	priorityTiers := []string{
 		"liquidity_risk", "statutory_deadline", "cash_flow_variance",
@@ -196,8 +208,8 @@ func opportunityBriefContractSchema(root schema, request bool) {
 	fields["snapshotDigest"] = schema{"type": "string", "pattern": "^[0-9a-f]{64}$"}
 
 	sectionsSchema := fields["sections"].(schema)
-	sectionsSchema["minItems"] = 9
-	sectionsSchema["maxItems"] = 9
+	sectionsSchema["minItems"] = 11
+	sectionsSchema["maxItems"] = 11
 	secFields := sectionsSchema["items"].(schema)["properties"].(schema)
 	secFields["section"] = schema{"type": "string", "enum": sectionNames}
 	secFields["status"] = schema{"type": "string", "enum": sectionStatuses}
