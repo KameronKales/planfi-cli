@@ -12,7 +12,7 @@ import (
 
 var (
 	mixBuckets      = []string{"feature", "dx", "hygiene"}
-	openStages      = []string{"research", "spec", "ready", "review", "incident", "needs_human"}
+	openStages      = []string{"research", "spec", "decompose", "ready", "review", "verify", "incident", "needs_human"}
 	opsDomainRe     = regexp.MustCompile(`cli/ops_([a-z0-9_]+)\.go`)
 	issueRefRe      = regexp.MustCompile(`(?i)\b(?:closes|fixes|resolves)\s+#([1-9][0-9]*)\b`)
 	branchNumRe     = regexp.MustCompile(`(?:^|[/-])([1-9][0-9]*)(?:[/-]|$)`)
@@ -57,7 +57,15 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 	activeDomainPRs, contentionLocks := analyzeOpenPRs(snap.PullRequests, cfg.ContentionFiles)
 	activeDomains := sortedKeys(activeDomainPRs)
 
-	metrics := computeMetrics(snap, cfg, cbOpen, mainGreen, workMix)
+	var capStatuses []CapabilityStatus
+	var capTelemetry *CapabilityTelemetry
+	var blockedByNums map[int][]int
+	var blockedByKeys map[int][]string
+	if cfg.EnableCapabilities {
+		capStatuses, capTelemetry, blockedByNums, blockedByKeys = BuildCapabilityStatuses(snap, cfg)
+	}
+
+	metrics := computeMetrics(snap, cfg, cbOpen, mainGreen, workMix, capTelemetry)
 
 	dec := Decision{
 		Repository:            snap.Repository,
@@ -67,6 +75,8 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 		WorkMix:               workMix,
 		ActiveDomains:         activeDomains,
 		ContentionLocks:       contentionLocks,
+		Capabilities:          capStatuses,
+		CapabilitySummary:     capTelemetry,
 		Metrics:               metrics,
 	}
 
@@ -124,8 +134,17 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 	var mergeCandidates []drainCandidate
 	var reviewCandidates []drainCandidate
 	var fixCandidates []drainCandidate
+	var verifyCandidates []candidate
+	var reviewDecompCandidates []candidate
+	var materializeCandidates []candidate
+	var decomposeCandidates []candidate
 	var readyCandidates []candidate
 	var specCandidates []candidate
+
+	capStatusByIssue := make(map[int]CapabilityStatus, len(capStatuses))
+	for _, st := range capStatuses {
+		capStatusByIssue[st.CapabilityIssue] = st
+	}
 
 	for _, iss := range snap.Issues {
 		if !isOpen(iss.State) {
@@ -147,6 +166,106 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 		}
 
 		stage := issueStage(iss.Labels)
+
+		// Safety invariant: parent capabilities are never dispatched directly to an
+		// engineering worker, regardless of whether capability orchestration is enabled.
+		isCap := IsCapabilityIssue(iss)
+		if !cfg.EnableCapabilities && isCap {
+			if stage == "ready" || stage == "spec" || stage == "decompose" || stage == "verify" {
+				dec.Blocked = append(dec.Blocked, BlockedIssue{
+					Number: iss.Number,
+					Title:  iss.Title,
+					Reason: "parent capability cannot be dispatched directly to an engineering worker (enable_capabilities=false)",
+				})
+			}
+			continue
+		}
+
+		if cfg.EnableCapabilities {
+			sa := ResolveScopeAssessment(iss)
+			isMultiSliceSpec := false
+			if sa != nil && (stage == "spec" || stage == "decompose") {
+				cls, _ := AssessScope(*sa)
+				isMultiSliceSpec = cls == ScopeMultiSliceCapability
+			}
+			if isCap || isMultiSliceSpec || stage == "decompose" || stage == "verify" {
+				st, hasStatus := capStatusByIssue[iss.Number]
+				if hasStatus && st.RemediationLimitExceeded {
+					dec.Blocked = append(dec.Blocked, BlockedIssue{
+						Number: iss.Number,
+						Title:  iss.Title,
+						Reason: st.RemediationLimitReason,
+					})
+					dec.Escalations = append(dec.Escalations, Escalation{
+						Number:   iss.Number,
+						Title:    iss.Title,
+						Reason:   st.RemediationLimitReason,
+						Attempts: st.VerificationAttempts,
+					})
+					continue
+				}
+				if hasStatus && st.VerificationStatus == "verified" {
+					// Aggregate verification succeeded; parent is ready to close.
+					continue
+				}
+				if hasStatus && st.VerificationStatus == "eligible" {
+					verifyCandidates = append(verifyCandidates, candidate{
+						issue:   iss,
+						stage:   "verify",
+						bucket:  mixBucket(iss.Labels),
+						domains: issueDomains(iss, cfg.ContentionFiles),
+					})
+					continue
+				}
+				if hasStatus && st.VerificationStatus == "incomplete" {
+					dec.Blocked = append(dec.Blocked, BlockedIssue{
+						Number: iss.Number,
+						Title:  iss.Title,
+						Reason: fmt.Sprintf("capability #%d completeness verification incomplete (%d blocking gap(s)); waiting on corrective slices", iss.Number, len(st.BlockingGaps)),
+					})
+					continue
+				}
+				if !hasStatus || st.ChildrenTotal == 0 {
+					if iss.Attempts > cfg.MaxAttempts {
+						reason := fmt.Sprintf("exceeded max attempts (%d > %d); escalate to needs-human", iss.Attempts, cfg.MaxAttempts)
+						dec.Blocked = append(dec.Blocked, BlockedIssue{Number: iss.Number, Title: iss.Title, Reason: reason})
+						dec.Escalations = append(dec.Escalations, Escalation{Number: iss.Number, Title: iss.Title, Reason: reason, Attempts: iss.Attempts})
+						continue
+					}
+					if plan := ResolveDecompositionPlan(iss); plan != nil {
+						val := ValidateDecomposition(iss, *plan)
+						if val.Valid {
+							if val.RequiresIndependentReview && !strings.EqualFold(strings.TrimSpace(plan.ReviewVerdict), "APPROVE") {
+								reviewDecompCandidates = append(reviewDecompCandidates, candidate{
+									issue:   iss,
+									stage:   "decompose",
+									bucket:  mixBucket(iss.Labels),
+									domains: issueDomains(iss, cfg.ContentionFiles),
+								})
+								continue
+							}
+							materializeCandidates = append(materializeCandidates, candidate{
+								issue:   iss,
+								stage:   "decompose",
+								bucket:  mixBucket(iss.Labels),
+								domains: issueDomains(iss, cfg.ContentionFiles),
+							})
+							continue
+						}
+					}
+					decomposeCandidates = append(decomposeCandidates, candidate{
+						issue:   iss,
+						stage:   "decompose",
+						bucket:  mixBucket(iss.Labels),
+						domains: issueDomains(iss, cfg.ContentionFiles),
+					})
+					continue
+				}
+				// Parent capability has active/blocked children; never dispatch parent directly.
+				continue
+			}
+		}
+
 		if stage == "review" {
 			linkedPR := openPRByIssue[iss.Number]
 			if linkedPR == nil || linkedPR.HeadRef == "changeset-release/main" {
@@ -202,6 +321,27 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 		}
 		if stage != "ready" && stage != "spec" {
 			continue
+		}
+
+		// Dependency-aware child scheduling: keep dependency-blocked slices out of the runnable queue.
+		if cfg.EnableCapabilities {
+			depNums := blockedByNums[iss.Number]
+			depKeys := blockedByKeys[iss.Number]
+			if len(depNums) > 0 || len(depKeys) > 0 {
+				var parts []string
+				for _, n := range depNums {
+					parts = append(parts, fmt.Sprintf("#%d", n))
+				}
+				for _, k := range depKeys {
+					parts = append(parts, k)
+				}
+				dec.Blocked = append(dec.Blocked, BlockedIssue{
+					Number: iss.Number,
+					Title:  iss.Title,
+					Reason: fmt.Sprintf("blocked by unmerged dependency %s", strings.Join(parts, ", ")),
+				})
+				continue
+			}
 		}
 
 		if iss.Attempts > cfg.MaxAttempts {
@@ -309,7 +449,68 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 		return dec, nil
 	}
 
-	// Priority 3: Dispatch eligible stage:ready issue from mix bucket furthest below target.
+	// Priority 3 (when capabilities enabled): Finish aggregate verification,
+	// conditional decomposition review, child materialization, or decomposition.
+	if cfg.EnableCapabilities {
+		if len(verifyCandidates) > 0 {
+			sort.Slice(verifyCandidates, func(i, j int) bool { return verifyCandidates[i].issue.Number < verifyCandidates[j].issue.Number })
+			chosen := verifyCandidates[0]
+			dec.Action = "verify_capability"
+			dec.SelectedIssue = &SelectedIssue{
+				Number:        chosen.issue.Number,
+				Title:         chosen.issue.Title,
+				Stage:         "verify",
+				MixBucket:     chosen.bucket,
+				Domains:       chosen.domains,
+				DispatchBrief: fmt.Sprintf("Run independent capability completeness verification for #%d (%s); inspect implementation and test evidence against all parent acceptance criteria.", chosen.issue.Number, chosen.issue.Title),
+			}
+			return dec, nil
+		}
+		if len(reviewDecompCandidates) > 0 {
+			sort.Slice(reviewDecompCandidates, func(i, j int) bool { return reviewDecompCandidates[i].issue.Number < reviewDecompCandidates[j].issue.Number })
+			chosen := reviewDecompCandidates[0]
+			dec.Action = "review_decomposition"
+			dec.SelectedIssue = &SelectedIssue{
+				Number:        chosen.issue.Number,
+				Title:         chosen.issue.Title,
+				Stage:         "decompose",
+				MixBucket:     chosen.bucket,
+				Domains:       chosen.domains,
+				DispatchBrief: fmt.Sprintf("Run targeted independent decomposition review for #%d (%s) before materializing child slices.", chosen.issue.Number, chosen.issue.Title),
+			}
+			return dec, nil
+		}
+		if len(materializeCandidates) > 0 {
+			sort.Slice(materializeCandidates, func(i, j int) bool { return materializeCandidates[i].issue.Number < materializeCandidates[j].issue.Number })
+			chosen := materializeCandidates[0]
+			dec.Action = "materialize_children"
+			dec.SelectedIssue = &SelectedIssue{
+				Number:        chosen.issue.Number,
+				Title:         chosen.issue.Title,
+				Stage:         "decompose",
+				MixBucket:     chosen.bucket,
+				Domains:       chosen.domains,
+				DispatchBrief: fmt.Sprintf("Materialize validated child slice issues idempotently for capability #%d (%s).", chosen.issue.Number, chosen.issue.Title),
+			}
+			return dec, nil
+		}
+		if len(decomposeCandidates) > 0 {
+			sort.Slice(decomposeCandidates, func(i, j int) bool { return decomposeCandidates[i].issue.Number < decomposeCandidates[j].issue.Number })
+			chosen := decomposeCandidates[0]
+			dec.Action = "decompose_capability"
+			dec.SelectedIssue = &SelectedIssue{
+				Number:        chosen.issue.Number,
+				Title:         chosen.issue.Title,
+				Stage:         "decompose",
+				MixBucket:     chosen.bucket,
+				Domains:       chosen.domains,
+				DispatchBrief: fmt.Sprintf("Run capability decomposition agent for #%d (%s) to produce a validated dependency-aware vertical-slice plan.", chosen.issue.Number, chosen.issue.Title),
+			}
+			return dec, nil
+		}
+	}
+
+	// Priority 4: Dispatch eligible stage:ready issue from mix bucket furthest below target.
 	pool := readyCandidates
 	if len(pool) == 0 {
 		pool = specCandidates
@@ -385,6 +586,38 @@ func FormatPrometheus(m Metrics) string {
 	for _, stage := range openStages {
 		fmt.Fprintf(&b, "planfi_factory_open_issues{stage=%q} %d\n", stage, m.OpenIssues[stage])
 	}
+
+	b.WriteString("# HELP planfi_factory_capabilities_active Number of active parent capabilities.\n")
+	b.WriteString("# TYPE planfi_factory_capabilities_active gauge\n")
+	fmt.Fprintf(&b, "planfi_factory_capabilities_active %d\n", m.CapabilitiesActive)
+
+	b.WriteString("# HELP planfi_factory_capabilities_verified_total Number of verified complete parent capabilities.\n")
+	b.WriteString("# TYPE planfi_factory_capabilities_verified_total counter\n")
+	fmt.Fprintf(&b, "planfi_factory_capabilities_verified_total %d\n", m.CapabilitiesVerifiedTotal)
+
+	b.WriteString("# HELP planfi_factory_capability_children_runnable Number of runnable child implementation slices.\n")
+	b.WriteString("# TYPE planfi_factory_capability_children_runnable gauge\n")
+	fmt.Fprintf(&b, "planfi_factory_capability_children_runnable %d\n", m.CapabilityChildrenRunnable)
+
+	b.WriteString("# HELP planfi_factory_capability_children_blocked Number of dependency-blocked child implementation slices.\n")
+	b.WriteString("# TYPE planfi_factory_capability_children_blocked gauge\n")
+	fmt.Fprintf(&b, "planfi_factory_capability_children_blocked %d\n", m.CapabilityChildrenBlocked)
+
+	b.WriteString("# HELP planfi_factory_capability_blocking_gaps Outstanding blocking gaps across active capabilities.\n")
+	b.WriteString("# TYPE planfi_factory_capability_blocking_gaps gauge\n")
+	fmt.Fprintf(&b, "planfi_factory_capability_blocking_gaps %d\n", m.CapabilityBlockingGaps)
+
+	b.WriteString("# HELP planfi_factory_capability_corrective_slices_total Total corrective follow-up slices generated for capabilities.\n")
+	b.WriteString("# TYPE planfi_factory_capability_corrective_slices_total counter\n")
+	fmt.Fprintf(&b, "planfi_factory_capability_corrective_slices_total %d\n", m.CapabilityCorrectiveSlices)
+
+	b.WriteString("# HELP planfi_factory_capability_tokens_total Cumulative worker tokens recorded across capabilities.\n")
+	b.WriteString("# TYPE planfi_factory_capability_tokens_total counter\n")
+	fmt.Fprintf(&b, "planfi_factory_capability_tokens_total %d\n", m.CapabilityTokensTotal)
+
+	b.WriteString("# HELP planfi_factory_capability_duration_seconds_total Cumulative worker duration in seconds across capabilities.\n")
+	b.WriteString("# TYPE planfi_factory_capability_duration_seconds_total counter\n")
+	fmt.Fprintf(&b, "planfi_factory_capability_duration_seconds_total %d\n", m.CapabilityDurationSeconds)
 	return b.String()
 }
 
@@ -404,6 +637,15 @@ func normalizeConfig(cfg Config) Config {
 	}
 	if len(cfg.ContentionFiles) == 0 {
 		cfg.ContentionFiles = def.ContentionFiles
+	}
+	if cfg.MaxVerificationAttempts <= 0 {
+		cfg.MaxVerificationAttempts = def.MaxVerificationAttempts
+	}
+	if cfg.MaxFollowUpSlices <= 0 {
+		cfg.MaxFollowUpSlices = def.MaxFollowUpSlices
+	}
+	if cfg.MaxCapabilityExecutions <= 0 {
+		cfg.MaxCapabilityExecutions = def.MaxCapabilityExecutions
 	}
 	return cfg
 }
@@ -770,7 +1012,7 @@ func buildResumeBrief(iss Issue, pr PullRequest, humanDecision string) string {
 	return b.String()
 }
 
-func computeMetrics(snap Snapshot, cfg Config, cbOpen bool, mainGreen bool, workMix WorkMixSummary) Metrics {
+func computeMetrics(snap Snapshot, cfg Config, cbOpen bool, mainGreen bool, workMix WorkMixSummary, capTelemetry *CapabilityTelemetry) Metrics {
 	// Rolling PR metrics over the last MetricsWindow merged/closed PRs (or PRs with CI data).
 	var recent []PullRequest
 	for _, pr := range snap.PullRequests {
@@ -828,7 +1070,7 @@ func computeMetrics(snap Snapshot, cfg Config, cbOpen bool, mainGreen bool, work
 		if hasLabel(iss.Labels, "needs-human") {
 			openCounts["needs_human"]++
 		}
-		for _, st := range []string{"research", "spec", "ready", "review"} {
+		for _, st := range []string{"research", "spec", "decompose", "ready", "review", "verify"} {
 			if hasLabel(iss.Labels, "stage:"+st) {
 				openCounts[st]++
 			}
@@ -849,7 +1091,7 @@ func computeMetrics(snap Snapshot, cfg Config, cbOpen bool, mainGreen bool, work
 		mixRatio[bucket] = workMix.ActualRatios[bucket]
 	}
 
-	return Metrics{
+	m := Metrics{
 		CircuitBreakerOpen:      cbVal,
 		MainGreen:               mgVal,
 		FirstPassCIRatio:        firstPassRatio,
@@ -858,6 +1100,17 @@ func computeMetrics(snap Snapshot, cfg Config, cbOpen bool, mainGreen bool, work
 		WorkMixRatio:            mixRatio,
 		OpenIssues:              openCounts,
 	}
+	if capTelemetry != nil {
+		m.CapabilitiesActive = capTelemetry.ActiveCapabilities
+		m.CapabilitiesVerifiedTotal = capTelemetry.VerifiedCapabilities
+		m.CapabilityChildrenRunnable = capTelemetry.RunnableChildren
+		m.CapabilityChildrenBlocked = capTelemetry.BlockedChildren
+		m.CapabilityBlockingGaps = capTelemetry.OutstandingBlockingGaps
+		m.CapabilityCorrectiveSlices = capTelemetry.CorrectiveSlicesGenerated
+		m.CapabilityTokensTotal = capTelemetry.TotalTokens
+		m.CapabilityDurationSeconds = capTelemetry.CumulativeDurationSeconds
+	}
+	return m
 }
 
 func isOpen(state string) bool {
@@ -884,7 +1137,7 @@ func mixBucket(labels []string) string {
 }
 
 func issueStage(labels []string) string {
-	for _, st := range []string{"ready", "spec", "review", "research"} {
+	for _, st := range []string{"verify", "decompose", "ready", "spec", "review", "research"} {
 		if hasLabel(labels, "stage:"+st) {
 			return st
 		}

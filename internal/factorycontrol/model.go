@@ -26,18 +26,27 @@ type WorkflowRun struct {
 
 // Issue describes a factory-tracked GitHub issue.
 type Issue struct {
-	Number    int          `json:"number"`
-	Title     string       `json:"title"`
-	Body      string       `json:"body,omitempty"`
-	State     string       `json:"state"`
-	Labels    []string     `json:"labels"`
-	Domains   []string     `json:"domains,omitempty"`
-	Attempts  int          `json:"attempts,omitempty"`
-	CreatedAt time.Time    `json:"created_at,omitempty"`
-	UpdatedAt time.Time    `json:"updated_at,omitempty"`
-	ClosedAt  *time.Time   `json:"closed_at,omitempty"`
-	Comments  []Comment    `json:"comments,omitempty"`
-	Events    []IssueEvent `json:"events,omitempty"`
+	Number                int                  `json:"number"`
+	Title                 string               `json:"title"`
+	Body                  string               `json:"body,omitempty"`
+	State                 string               `json:"state"`
+	Labels                []string             `json:"labels"`
+	Domains               []string             `json:"domains,omitempty"`
+	Attempts              int                  `json:"attempts,omitempty"`
+	ParentIssue           int                  `json:"parent_issue,omitempty"`
+	SubIssues             []int                `json:"sub_issues,omitempty"`
+	Capability            *CapabilityMeta      `json:"capability,omitempty"`
+	Slice                 *SliceMeta           `json:"slice,omitempty"`
+	ScopeAssessment       *ScopeAssessment     `json:"scope_assessment,omitempty"`
+	Decomposition         *DecompositionPlan   `json:"decomposition,omitempty"`
+	CompletenessReports   []CompletenessReport `json:"completeness_reports,omitempty"`
+	WorkerTokens          int                  `json:"worker_tokens,omitempty"`
+	WorkerDurationSeconds int                  `json:"worker_duration_seconds,omitempty"`
+	CreatedAt             time.Time            `json:"created_at,omitempty"`
+	UpdatedAt             time.Time            `json:"updated_at,omitempty"`
+	ClosedAt              *time.Time           `json:"closed_at,omitempty"`
+	Comments              []Comment            `json:"comments,omitempty"`
+	Events                []IssueEvent         `json:"events,omitempty"`
 }
 
 // Comment describes an issue comment.
@@ -131,11 +140,16 @@ type FailureBrief struct {
 
 // Config tunes control-plane limits and target ratios.
 type Config struct {
-	MaxAttempts     int                `json:"max_attempts"`
-	WorkMixWindow   int                `json:"work_mix_window"`
-	MetricsWindow   int                `json:"metrics_window"`
-	TargetMix       map[string]float64 `json:"target_mix"`
-	ContentionFiles []string           `json:"contention_files"`
+	MaxAttempts                  int                `json:"max_attempts"`
+	WorkMixWindow                int                `json:"work_mix_window"`
+	MetricsWindow                int                `json:"metrics_window"`
+	TargetMix                    map[string]float64 `json:"target_mix"`
+	ContentionFiles              []string           `json:"contention_files"`
+	EnableCapabilities           bool               `json:"enable_capabilities,omitempty"`
+	MaxVerificationAttempts      int                `json:"max_verification_attempts,omitempty"`
+	MaxFollowUpSlices            int                `json:"max_follow_up_slices,omitempty"`
+	MaxCapabilityExecutions      int                `json:"max_capability_executions,omitempty"`
+	MaxCapabilityDurationSeconds int                `json:"max_capability_duration_seconds,omitempty"`
 }
 
 // DefaultConfig returns the standard 60/20/20 PlanFi factory configuration.
@@ -154,23 +168,30 @@ func DefaultConfig() Config {
 			"cli/ops_schema.go",
 			"release-files.txt",
 		},
+		EnableCapabilities:           false,
+		MaxVerificationAttempts:      3,
+		MaxFollowUpSlices:            5,
+		MaxCapabilityExecutions:      25,
+		MaxCapabilityDurationSeconds: 0,
 	}
 }
 
 // Decision is the machine-readable output of evaluating a Snapshot.
 type Decision struct {
-	Repository            string           `json:"repository"`
-	CircuitBreaker        string           `json:"circuit_breaker"`
-	CircuitBreakerReasons []string         `json:"circuit_breaker_reasons,omitempty"`
-	MainGreen             bool             `json:"main_green"`
-	Action                string           `json:"action"`
-	SelectedIssue         *SelectedIssue   `json:"selected_issue,omitempty"`
-	WorkMix               WorkMixSummary   `json:"work_mix"`
-	ActiveDomains         []string         `json:"active_domains,omitempty"`
-	ContentionLocks       []ContentionLock `json:"contention_locks,omitempty"`
-	Blocked               []BlockedIssue   `json:"blocked,omitempty"`
-	Escalations           []Escalation     `json:"escalations,omitempty"`
-	Metrics               Metrics          `json:"metrics"`
+	Repository            string               `json:"repository"`
+	CircuitBreaker        string               `json:"circuit_breaker"`
+	CircuitBreakerReasons []string             `json:"circuit_breaker_reasons,omitempty"`
+	MainGreen             bool                 `json:"main_green"`
+	Action                string               `json:"action"`
+	SelectedIssue         *SelectedIssue       `json:"selected_issue,omitempty"`
+	WorkMix               WorkMixSummary       `json:"work_mix"`
+	ActiveDomains         []string             `json:"active_domains,omitempty"`
+	ContentionLocks       []ContentionLock     `json:"contention_locks,omitempty"`
+	Capabilities          []CapabilityStatus   `json:"capabilities,omitempty"`
+	CapabilitySummary     *CapabilityTelemetry `json:"capability_summary,omitempty"`
+	Blocked               []BlockedIssue       `json:"blocked,omitempty"`
+	Escalations           []Escalation         `json:"escalations,omitempty"`
+	Metrics               Metrics              `json:"metrics"`
 }
 
 // SelectedIssue describes the next ticket selected for dispatch or resume.
@@ -220,11 +241,19 @@ type Escalation struct {
 
 // Metrics holds the factory health telemetry gauges/counters.
 type Metrics struct {
-	CircuitBreakerOpen      int                `json:"planfi_factory_circuit_breaker_open"`
-	MainGreen               int                `json:"planfi_factory_main_green"`
-	FirstPassCIRatio        float64            `json:"planfi_factory_first_pass_ci_ratio"`
-	RetriesToMergeAvg       float64            `json:"planfi_factory_retries_to_merge_avg"`
-	RetryRepeatFailureTotal int                `json:"planfi_factory_retry_repeat_failure_total"`
-	WorkMixRatio            map[string]float64 `json:"planfi_factory_work_mix_ratio"`
-	OpenIssues              map[string]int     `json:"planfi_factory_open_issues"`
+	CircuitBreakerOpen         int                `json:"planfi_factory_circuit_breaker_open"`
+	MainGreen                  int                `json:"planfi_factory_main_green"`
+	FirstPassCIRatio           float64            `json:"planfi_factory_first_pass_ci_ratio"`
+	RetriesToMergeAvg          float64            `json:"planfi_factory_retries_to_merge_avg"`
+	RetryRepeatFailureTotal    int                `json:"planfi_factory_retry_repeat_failure_total"`
+	WorkMixRatio               map[string]float64 `json:"planfi_factory_work_mix_ratio"`
+	OpenIssues                 map[string]int     `json:"planfi_factory_open_issues"`
+	CapabilitiesActive         int                `json:"planfi_factory_capabilities_active,omitempty"`
+	CapabilitiesVerifiedTotal  int                `json:"planfi_factory_capabilities_verified_total,omitempty"`
+	CapabilityChildrenRunnable int                `json:"planfi_factory_capability_children_runnable,omitempty"`
+	CapabilityChildrenBlocked  int                `json:"planfi_factory_capability_children_blocked,omitempty"`
+	CapabilityBlockingGaps     int                `json:"planfi_factory_capability_blocking_gaps,omitempty"`
+	CapabilityCorrectiveSlices int                `json:"planfi_factory_capability_corrective_slices_total,omitempty"`
+	CapabilityTokensTotal      int                `json:"planfi_factory_capability_tokens_total,omitempty"`
+	CapabilityDurationSeconds  int                `json:"planfi_factory_capability_duration_seconds_total,omitempty"`
 }

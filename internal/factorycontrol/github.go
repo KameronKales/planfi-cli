@@ -135,9 +135,9 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 			UpdatedAt: gi.UpdatedAt,
 			ClosedAt:  gi.ClosedAt,
 		}
-		// Fetch comments & label events for open stage:ready issues so resume-in-place
-		// can surface the latest post-pause human decision.
-		if isOpen(gi.State) && hasLabel(labels, "stage:ready") {
+		// Fetch comments & label events for open stage:ready, capability, decompose,
+		// or verify issues so resume-in-place and capability metadata markers work live.
+		if isOpen(gi.State) && (hasLabel(labels, "stage:ready") || hasLabel(labels, LabelTypeCapability) || hasLabel(labels, LabelStageDecompose) || hasLabel(labels, LabelStageVerify)) {
 			comments, err := c.fetchIssueComments(ctx, httpClient, base, repo, gi.Number)
 			if err != nil {
 				return Snapshot{}, fmt.Errorf("fetch comments for issue #%d: %w", gi.Number, err)

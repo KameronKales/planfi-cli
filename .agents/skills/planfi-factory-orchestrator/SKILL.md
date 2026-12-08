@@ -13,7 +13,8 @@ Route every ticket through the smallest required set of skills before implementa
 
 | Ticket type | Required route |
 | --- | --- |
-| New financial capability or domain | `planfi-market-research` (if competitive/discovery) → `planfi-product-manager` → `planfi-financial-specialist` → `planfi-financial-ux-designer` (if CLI/UI flow) → `planfi-ship-work` → `planfi-pr-reviewer` |
+| Small (`single-slice`) financial feature | `planfi-market-research` (if discovery) → `planfi-product-manager` → `planfi-financial-specialist` → `planfi-financial-ux-designer` (if CLI/UI flow) → `planfi-ship-work` → `planfi-pr-reviewer` |
+| Large (`multi-slice-capability`) product capability | `planfi-market-research` (once per capability) → `planfi-product-manager` (scope assessment) → `planfi-capability-decomposer` → deterministic `validate-decomposition` (+ conditional independent review) → dependency-aware child slices (`planfi-ship-work` → `planfi-pr-reviewer`) → `planfi-capability-verifier` → complete or bounded corrective slices |
 | Typed `ops` / Go API polish or DX fix | `planfi-typed-operation` → `planfi-ship-work` → `planfi-pr-reviewer` |
 | Refactoring, security, schema or dependency hygiene | `planfi-api-gardener` / `planfi-security-fuzz` / `planfi-schema-codegen-check` / `planfi-dependency-hygiene` → `planfi-ship-work` → `planfi-pr-reviewer` |
 | Red `main` CI or conformance regression | Stop feature intake → `planfi-incident-triage` → `planfi-pr-reviewer` |
@@ -23,11 +24,16 @@ Route every ticket through the smallest required set of skills before implementa
 Use the deterministic Go control plane (`cmd/factory-control`, backed by `internal/factorycontrol`) as the source of truth for queue selection, 60/20/20 work-mix ratios, domain WIP and contention locks, resume-in-place prioritization, retry caps, Prometheus telemetry, and circuit-breaker state:
 
 ```sh
-go run ./cmd/factory-control plan --repo KameronKales/planfi-cli
-go run ./cmd/factory-control status --repo KameronKales/planfi-cli --prometheus
+go run ./cmd/factory-control plan --repo KameronKales/planfi-cli --enable-capabilities
+go run ./cmd/factory-control status --repo KameronKales/planfi-cli --enable-capabilities --prometheus
 go run ./cmd/factory-control brief --repo KameronKales/planfi-cli --issue <N> --format markdown
+go run ./cmd/factory-control validate-decomposition --fixture <snapshot.json> --issue <N> --plan <plan.json>
+go run ./cmd/factory-control validate-completeness --fixture <snapshot.json> --issue <N> --report <report.json> --head-sha <SHA>
+go run ./cmd/factory-control migrate --repo KameronKales/planfi-cli
 go run ./cmd/factory-control drill
 ```
+
+Parent capabilities (`type:capability`) are never dispatched directly to engineering workers. Dependency-blocked child slices stay out of the runnable queue until prerequisite slices merge, while unrelated capabilities and ordinary `single-slice` tickets continue without extra LLM calls. Run `migrate` in dry-run mode before enabling automatic decomposition on existing backlog issues so active PRs, merged work, and `needs-human` tickets are never disrupted.
 
 For retry dispatches after CI failure or `REQUEST_CHANGES`, attach the control plane's bounded `brief` Markdown block (`## Prior Attempts & Blocking Findings`) instead of dumping raw CI logs or full comment threads into the builder prompt.
 

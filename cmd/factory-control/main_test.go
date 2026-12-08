@@ -82,3 +82,118 @@ func TestCLIDrillAndFixtureOutputs(t *testing.T) {
 		t.Fatalf("unexpected brief JSON: %+v", briefJSON)
 	}
 }
+
+func TestCLICapabilitySubcommands(t *testing.T) {
+	dir := t.TempDir()
+	snap := factorycontrol.Snapshot{
+		Repository: "synthetic/planfi",
+		MainRuns:   []factorycontrol.WorkflowRun{{ID: 1, Name: "CI", Status: "completed", Conclusion: "success", HeadSHA: "abc12345"}},
+		Issues: []factorycontrol.Issue{
+			{
+				Number: 452,
+				Title:  "Multi-year tax-aware retirement drawdown engine",
+				State:  "open",
+				Labels: []string{factorycontrol.LabelTypeCapability, "stage:decompose", "mix:feature"},
+				Capability: &factorycontrol.CapabilityMeta{
+					AcceptanceCriteria: []factorycontrol.AcceptanceCriterion{
+						{ID: "AC-1", Description: "Policy ordering", Required: true},
+					},
+				},
+			},
+			{
+				Number: 451,
+				Title:  "State income tax engine",
+				State:  "open",
+				Labels: []string{"stage:spec", "mix:feature"},
+			},
+		},
+	}
+	snapPath := filepath.Join(dir, "snapshot.json")
+	rawSnap, _ := json.Marshal(snap)
+	if err := os.WriteFile(snapPath, rawSnap, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. plan --enable-capabilities routes #452 to decompose_capability.
+	var out, errOut bytes.Buffer
+	if code := run([]string{"plan", "--fixture", snapPath, "--enable-capabilities"}, &out, &errOut); code != 0 {
+		t.Fatalf("plan exited %d: %s", code, errOut.String())
+	}
+	var dec factorycontrol.Decision
+	if err := json.Unmarshal(out.Bytes(), &dec); err != nil {
+		t.Fatal(err)
+	}
+	if dec.Action != "decompose_capability" || dec.SelectedIssue == nil || dec.SelectedIssue.Number != 452 {
+		t.Fatalf("unexpected capability plan: %+v", dec)
+	}
+
+	// 2. validate-decomposition: valid plan exits 0, invalid exits 2.
+	validPlanPath := filepath.Join(dir, "plan-valid.json")
+	validPlan, _ := json.Marshal(factorycontrol.DecompositionPlan{
+		CapabilityIssue: 452,
+		Slices: []factorycontrol.PlannedSlice{
+			{
+				Key:                "s1",
+				Title:              "Policy ordering",
+				Outcome:            "Deterministic ordering works",
+				Scope:              "internal/retirement",
+				AcceptanceCriteria: []string{"Ordering passes"},
+				RequiredTests:      []string{"TestOrder"},
+				SatisfiesCriteria:  []string{"AC-1"},
+			},
+		},
+	})
+	_ = os.WriteFile(validPlanPath, validPlan, 0o600)
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"validate-decomposition", "--fixture", snapPath, "--issue", "452", "--plan", validPlanPath}, &out, &errOut); code != 0 {
+		t.Fatalf("validate-decomposition valid exited %d: %s", code, errOut.String())
+	}
+
+	badPlanPath := filepath.Join(dir, "plan-bad.json")
+	badPlan, _ := json.Marshal(factorycontrol.DecompositionPlan{CapabilityIssue: 452, Slices: []factorycontrol.PlannedSlice{{Key: "s1"}}})
+	_ = os.WriteFile(badPlanPath, badPlan, 0o600)
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"validate-decomposition", "--fixture", snapPath, "--issue", "452", "--plan", badPlanPath}, &out, &errOut); code != 2 {
+		t.Fatalf("expected validate-decomposition invalid exit 2, got %d", code)
+	}
+
+	// 3. validate-completeness: valid report exits 0, stale SHA exits 2.
+	reportPath := filepath.Join(dir, "report.json")
+	rep, _ := json.Marshal(factorycontrol.CompletenessReport{
+		CapabilityIssue:  452,
+		VerificationSHA:  "abc12345",
+		Verdict:          "complete",
+		CriteriaTotal:    1,
+		CriteriaVerified: 1,
+		Criteria: []factorycontrol.CriterionEvidence{
+			{Criterion: "AC-1", Status: factorycontrol.CriterionImplementedVerified, Evidence: "TestOrder passes"},
+		},
+	})
+	_ = os.WriteFile(reportPath, rep, 0o600)
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"validate-completeness", "--fixture", snapPath, "--issue", "452", "--report", reportPath, "--head-sha", "abc12345"}, &out, &errOut); code != 0 {
+		t.Fatalf("validate-completeness valid exited %d: %s", code, errOut.String())
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"validate-completeness", "--fixture", snapPath, "--issue", "452", "--report", reportPath, "--head-sha", "ffffffff"}, &out, &errOut); code != 2 {
+		t.Fatalf("expected validate-completeness stale SHA exit 2, got %d", code)
+	}
+
+	// 4. migrate dry-run recommends #451 for migration and skips #452 (already capability).
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"migrate", "--fixture", snapPath}, &out, &errOut); code != 0 {
+		t.Fatalf("migrate exited %d: %s", code, errOut.String())
+	}
+	var mig factorycontrol.MigrationReport
+	if err := json.Unmarshal(out.Bytes(), &mig); err != nil {
+		t.Fatal(err)
+	}
+	if !mig.DryRun || mig.RecommendedMigrate != 1 {
+		t.Fatalf("unexpected migrate report: %+v", mig)
+	}
+}

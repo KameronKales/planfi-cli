@@ -26,7 +26,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	subcmd := args[0]
 	switch subcmd {
-	case "status", "plan", "drill", "brief":
+	case "status", "plan", "drill", "brief", "validate-decomposition", "validate-completeness", "migrate":
 	default:
 		fmt.Fprintf(stderr, "factory-control: unknown command %q\n", subcmd)
 		printUsage(stderr)
@@ -42,9 +42,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	maxAttempts := fs.Int("max-attempts", 3, "Maximum autonomous attempts per ticket before escalating")
 	outputPath := fs.String("output", "", "Optional file path to write the rendered output")
 	failOnOpen := fs.Bool("fail-on-open", false, "Exit with status 2 when the circuit breaker is open")
-	issueNum := fs.Int("issue", 0, "Target issue number for the brief subcommand")
+	issueNum := fs.Int("issue", 0, "Target issue number for brief or validation subcommands")
 	format := fs.String("format", "json", "Output format for brief: json or markdown")
 	maxBytes := fs.Int("max-bytes", factorycontrol.DefaultMaxBriefBytes, "Maximum byte budget for failure-attempt brief")
+	enableCapabilities := fs.Bool("enable-capabilities", false, "Enable autonomous capability decomposition, dependency scheduling, and completeness verification")
+	maxVerificationAttempts := fs.Int("max-verification-attempts", 3, "Maximum capability completeness verification attempts before escalating")
+	maxFollowUpSlices := fs.Int("max-follow-up-slices", 5, "Maximum automatically generated corrective follow-up slices per capability")
+	maxCapabilityExecutions := fs.Int("max-capability-executions", 25, "Maximum cumulative worker executions per capability")
+	planPath := fs.String("plan", "", "Path to a JSON decomposition plan for validate-decomposition")
+	reportPath := fs.String("report", "", "Path to a JSON completeness report for validate-completeness")
+	headSHA := fs.String("head-sha", "", "Expected repository head commit SHA for validate-completeness")
 
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
@@ -100,9 +107,96 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
+	if subcmd == "migrate" {
+		cfg := factorycontrol.DefaultConfig()
+		cfg.EnableCapabilities = true
+		report := factorycontrol.PlanMigration(snap, cfg)
+		return writeJSONOutput(report, *outputPath, stdout, stderr, 0)
+	}
+
+	if subcmd == "validate-decomposition" {
+		if *issueNum <= 0 {
+			fmt.Fprintln(stderr, "factory-control: --issue N is required for validate-decomposition")
+			return 2
+		}
+		parent, ok := findIssue(snap, *issueNum)
+		if !ok {
+			fmt.Fprintf(stderr, "factory-control: issue #%d not found in snapshot\n", *issueNum)
+			return 1
+		}
+		var plan factorycontrol.DecompositionPlan
+		if *planPath != "" {
+			raw, err := os.ReadFile(*planPath)
+			if err != nil {
+				fmt.Fprintf(stderr, "factory-control: read plan: %v\n", err)
+				return 1
+			}
+			if err := json.Unmarshal(raw, &plan); err != nil {
+				fmt.Fprintf(stderr, "factory-control: parse plan JSON: %v\n", err)
+				return 1
+			}
+		} else if embedded := factorycontrol.ResolveDecompositionPlan(parent); embedded != nil {
+			plan = *embedded
+		} else {
+			fmt.Fprintln(stderr, "factory-control: --plan FILE is required when issue has no embedded decomposition plan")
+			return 2
+		}
+		res := factorycontrol.ValidateDecomposition(parent, plan)
+		code := 0
+		if !res.Valid {
+			code = 2
+		}
+		return writeJSONOutput(res, *outputPath, stdout, stderr, code)
+	}
+
+	if subcmd == "validate-completeness" {
+		if *issueNum <= 0 {
+			fmt.Fprintln(stderr, "factory-control: --issue N is required for validate-completeness")
+			return 2
+		}
+		parent, ok := findIssue(snap, *issueNum)
+		if !ok {
+			fmt.Fprintf(stderr, "factory-control: issue #%d not found in snapshot\n", *issueNum)
+			return 1
+		}
+		var report factorycontrol.CompletenessReport
+		if *reportPath != "" {
+			raw, err := os.ReadFile(*reportPath)
+			if err != nil {
+				fmt.Fprintf(stderr, "factory-control: read report: %v\n", err)
+				return 1
+			}
+			if err := json.Unmarshal(raw, &report); err != nil {
+				fmt.Fprintf(stderr, "factory-control: parse report JSON: %v\n", err)
+				return 1
+			}
+		} else if reports := factorycontrol.ResolveCompletenessReports(parent); len(reports) > 0 {
+			report = reports[len(reports)-1]
+		} else {
+			fmt.Fprintln(stderr, "factory-control: --report FILE is required when issue has no embedded completeness report")
+			return 2
+		}
+		res := factorycontrol.ValidateCompletenessReport(parent, report, *headSHA)
+		code := 0
+		if !res.Valid {
+			code = 2
+		}
+		return writeJSONOutput(res, *outputPath, stdout, stderr, code)
+	}
+
 	cfg := factorycontrol.DefaultConfig()
 	if *maxAttempts > 0 {
 		cfg.MaxAttempts = *maxAttempts
+	}
+	cfg.EnableCapabilities = *enableCapabilities
+	if *maxVerificationAttempts > 0 {
+		cfg.MaxVerificationAttempts = *maxVerificationAttempts
+	}
+	if *maxFollowUpSlices > 0 {
+		cfg.MaxFollowUpSlices = *maxFollowUpSlices
+	}
+	if *maxCapabilityExecutions > 0 {
+		cfg.MaxCapabilityExecutions = *maxCapabilityExecutions
 	}
 
 	decision, err := factorycontrol.Evaluate(snap, cfg)
@@ -206,26 +300,65 @@ func builtInCircuitBreakerDrill() factorycontrol.Snapshot {
 	}
 }
 
+func findIssue(snap factorycontrol.Snapshot, number int) (factorycontrol.Issue, bool) {
+	for _, iss := range snap.Issues {
+		if iss.Number == number {
+			return iss, true
+		}
+	}
+	return factorycontrol.Issue{}, false
+}
+
+func writeJSONOutput(v any, outputPath string, stdout, stderr io.Writer, exitCode int) int {
+	raw, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		fmt.Fprintf(stderr, "factory-control: marshal output: %v\n", err)
+		return 1
+	}
+	rendered := string(raw) + "\n"
+	if outputPath != "" {
+		if err := os.WriteFile(outputPath, []byte(rendered), 0o600); err != nil {
+			fmt.Fprintf(stderr, "factory-control: write output: %v\n", err)
+			return 1
+		}
+	}
+	if _, err := io.WriteString(stdout, rendered); err != nil {
+		fmt.Fprintf(stderr, "factory-control: write stdout: %v\n", err)
+		return 1
+	}
+	return exitCode
+}
+
 func printUsage(w io.Writer) {
-	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief> [flags]
+	fmt.Fprintln(w, `Usage: factory-control <status|plan|drill|brief|validate-decomposition|validate-completeness|migrate> [flags]
 
 Deterministic control plane for the PlanFi autonomous software factory.
 
 Commands:
-  status   Evaluate current circuit-breaker, work-mix, WIP and telemetry state
-  plan     Select the next eligible factory action (incident_triage, resume_pr, merge_pr, review_pr, fix_pr, dispatch_issue)
-  drill    Run the offline circuit-breaker drill proving red main blocks feature dispatch
-  brief    Generate a bounded failure-attempt handoff summary for a retry dispatch
+  status                  Evaluate current circuit-breaker, work-mix, WIP, capability and telemetry state
+  plan                    Select the next eligible factory action (incident_triage, resume_pr, merge_pr, review_pr, fix_pr, verify_capability, review_decomposition, materialize_children, decompose_capability, dispatch_issue)
+  drill                   Run the offline circuit-breaker drill proving red main blocks feature dispatch
+  brief                   Generate a bounded failure-attempt handoff summary for a retry dispatch
+  validate-decomposition  Deterministically validate a capability decomposition plan against parent criteria
+  validate-completeness   Deterministically validate a capability completeness report against parent criteria and head SHA
+  migrate                 Run dry-run migration analysis for existing backlog issues
 
 Flags:
-  --fixture FILE     Evaluate an offline JSON snapshot fixture (no network)
-  --repo OWNER/REPO  Fetch live repository state via the GitHub REST API
-  --api-url URL      Override the GitHub REST API base URL
-  --prometheus       Output Prometheus text exposition format instead of JSON
-  --max-attempts N   Maximum autonomous attempts before escalating (default 3)
-  --output FILE      Write rendered output to FILE in addition to stdout
-  --fail-on-open     Exit 2 when the circuit breaker is open
-  --issue N          Target issue number for brief
-  --format FMT       Output format for brief: json or markdown (default json)
-  --max-bytes N      Maximum byte budget for brief Markdown (default 4096)`)
+  --fixture FILE                  Evaluate an offline JSON snapshot fixture (no network)
+  --repo OWNER/REPO               Fetch live repository state via the GitHub REST API
+  --api-url URL                   Override the GitHub REST API base URL
+  --prometheus                    Output Prometheus text exposition format instead of JSON
+  --max-attempts N                Maximum autonomous attempts before escalating (default 3)
+  --enable-capabilities           Enable capability decomposition, dependency scheduling, and completeness verification
+  --max-verification-attempts N   Maximum capability verification attempts before escalating (default 3)
+  --max-follow-up-slices N        Maximum corrective follow-up slices per capability (default 5)
+  --max-capability-executions N   Maximum cumulative worker executions per capability (default 25)
+  --output FILE                   Write rendered output to FILE in addition to stdout
+  --fail-on-open                  Exit 2 when the circuit breaker is open
+  --issue N                       Target issue number for brief or validation subcommands
+  --plan FILE                     Decomposition plan JSON file for validate-decomposition
+  --report FILE                   Completeness report JSON file for validate-completeness
+  --head-sha SHA                  Expected repository head commit SHA for validate-completeness
+  --format FMT                    Output format for brief: json or markdown (default json)
+  --max-bytes N                   Maximum byte budget for brief Markdown (default 4096)`)
 }
