@@ -654,8 +654,11 @@ cmd/planfi/brokerage_trade_test.go
 examples/brokerage-trades.json
 planning/brokerage_statement.go
 planning/brokerage_statement_test.go
+planning/brokerage_csv_presets.go
+planning/brokerage_csv_presets_test.go
 cmd/planfi/brokerage_statement_test.go
 examples/brokerage-statement.json
+examples/brokerage-csv-presets.json
 examples/benchmarks/gnucash/brokerage-trades.py
 examples/benchmarks/gnucash/brokerage-observed.json
 internal/budget/lender_loan.go

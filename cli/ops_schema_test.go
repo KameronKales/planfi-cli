@@ -858,19 +858,45 @@ func TestOperationContracts(t *testing.T) {
 	stmtCash := object{"currency": "USD", "amount": "10000.00"}
 	stmtAccount := object{"id": "stmt-broker", "name": "Statement Broker", "kind": "brokerage", "owners": []string{"Finch"}, "institution": "Broker", "asOf": "2026-01-01", "balance": object{"status": "known", "value": stmtCash}, "holdings": []object{{"name": "Cash", "assetClass": "cash", "value": stmtCash}}}
 	run("save-investment-account", object{"account": stmtAccount})
-	stmtExample := decode(examples["preview-brokerage-statement"].(json.RawMessage)).(object)
+	// Preset auto-detection preview example resolves to fidelity and validates Draft 2020-12 result schema.
+	presetPrevRes := run("preview-brokerage-statement", examples["preview-brokerage-statement"]).(object)
+	if presetPrevRes["csvPreset"] != "fidelity" || presetPrevRes["ready"] != false {
+		t.Fatalf("expected fidelity auto preview result, got %+v", presetPrevRes)
+	}
+	// Vanguard multi-section and Schwab auto-detection previews validate Draft 2020-12 schemas.
+	vanPrevRes := run("preview-brokerage-statement", object{
+		"account":   "stmt-broker",
+		"revision":  1,
+		"csvPreset": "auto",
+		"statement": "Account Number,Investment Name,Symbol,Shares,Share Price,Total Value\n12345678,VANGUARD TOTAL STOCK MARKET ETF,VTI,10,$250.00,\"$2,500.00\"\n\nAccount Number,Trade Date,Transaction Type,Symbol,Shares,Share Price,Transaction Description,Commission Fees,Investment Name,Net Amount\n12345678,2026-01-15,Sweep in,VMFXX,100,$1.00,Sweep,$0.00,VANGUARD FEDERAL MONEY MARKET FUND,-$100.00\n",
+	}).(object)
+	if vanPrevRes["csvPreset"] != "vanguard" || vanPrevRes["ready"] != false {
+		t.Fatalf("expected vanguard auto preview result, got %+v", vanPrevRes)
+	}
+	schPrevRes := run("preview-brokerage-statement", object{
+		"account":   "stmt-broker",
+		"revision":  1,
+		"csvPreset": "auto",
+		"statement": "\"Transactions for account ...123\"\n\"Date\",\"Action\",\"Symbol\",\"Description\",\"Quantity\",\"Price\",\"Fees & Comm\",\"Amount\"\n\"01/10/2026\",\"Buy\",\"VTI\",\"VTI\",\"5.5\",\"$240.10\",\"$1.07\",\"($1,321.62)\"\n\"Transactions Total\",\"\",\"\",\"\",\"\",\"\",\"\",\"-$1,321.62\"\n",
+	}).(object)
+	if schPrevRes["csvPreset"] != "schwab" || schPrevRes["ready"] != false {
+		t.Fatalf("expected schwab auto preview result, got %+v", schPrevRes)
+	}
+	stmtImportExample := decode(examples["import-brokerage-statement"].(json.RawMessage)).(object)
 	// Default spec_id without lotSelections emits needs-lot-selection and ready=false.
 	stmtPreviewNoSel := object{
 		"account":    "stmt-broker",
 		"revision":   1,
-		"csvMapping": stmtExample["csvMapping"],
-		"statement":  stmtExample["statement"],
+		"csvMapping": stmtImportExample["csvMapping"],
+		"statement":  stmtImportExample["statement"],
 	}
 	noSelRes := run("preview-brokerage-statement", stmtPreviewNoSel).(object)
 	if noSelRes["ready"] != false {
 		t.Fatalf("expected ready=false when spec_id lotSelections omitted, got %+v", noSelRes)
 	}
-	run("preview-brokerage-statement", examples["preview-brokerage-statement"])
+	if _, hasPreset := noSelRes["csvPreset"]; hasPreset {
+		t.Fatalf("expected csvPreset omitted for manual csvMapping, got %+v", noSelRes)
+	}
 	impRes := run("import-brokerage-statement", examples["import-brokerage-statement"]).(object)
 	if impRes["ready"] != true || impRes["appliedCount"] != float64(6) || impRes["duplicateCount"] != float64(0) {
 		t.Fatalf("unexpected brokerage statement import result: %+v", impRes)
@@ -879,14 +905,19 @@ func TestOperationContracts(t *testing.T) {
 	reimp := object{
 		"account":         "stmt-broker",
 		"revision":        impRes["revision"],
-		"csvMapping":      stmtExample["csvMapping"],
+		"csvMapping":      stmtImportExample["csvMapping"],
 		"lotReliefPolicy": "spec_id",
-		"lotSelections":   stmtExample["lotSelections"],
-		"statement":       stmtExample["statement"],
+		"lotSelections":   stmtImportExample["lotSelections"],
+		"statement":       stmtImportExample["statement"],
 	}
 	reimpRes := run("import-brokerage-statement", reimp).(object)
 	if reimpRes["ready"] != true || reimpRes["appliedCount"] != float64(0) || reimpRes["duplicateCount"] != float64(6) {
 		t.Fatalf("unexpected brokerage statement re-import result: %+v", reimpRes)
+	}
+	if err := contracts["preview-brokerage-statement"].request.Validate(object{
+		"account": "stmt-broker", "revision": 1, "csvPreset": "robinhood", "statement": "Date,Action\n",
+	}); err == nil {
+		t.Fatal("preview-brokerage-statement schema accepted unsupported csvPreset")
 	}
 	if err := contracts["preview-brokerage-statement"].request.Validate(object{
 		"account": "stmt-broker", "revision": 1, "lotReliefPolicy": "average_cost", "statement": "Date,Action\n",

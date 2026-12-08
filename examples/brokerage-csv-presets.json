@@ -1,0 +1,42 @@
+{
+  "account": {
+    "id": "preset-taxable",
+    "name": "Preset Taxable Brokerage",
+    "owners": ["Finch"],
+    "institution": "Synthetic Custodian",
+    "kind": "brokerage",
+    "asOf": "2026-01-01",
+    "balance": {
+      "status": "known",
+      "value": { "currency": "USD", "amount": "10000.00" }
+    },
+    "holdings": [
+      {
+        "name": "Settled Cash",
+        "assetClass": "cash",
+        "value": { "currency": "USD", "amount": "10000.00" }
+      }
+    ]
+  },
+  "fidelity": {
+    "account": "preset-taxable",
+    "revision": 1,
+    "csvPreset": "auto",
+    "lotReliefPolicy": "fifo",
+    "statement": "Brokerage Account History\nAccount: Individual - X12345678\n\nRun Date,Action,Symbol,Description,Type,Quantity,Price ($),Commission ($),Fees ($),Accrued Interest ($),Amount ($)\n03/10/2026,YOU SOLD VANGUARD TOTAL STOCK MKT ETF (VTI) (Cash),VTI,VANGUARD TOTAL STOCK MKT ETF,Cash,-2,$260.00,$1.00,$0.20,,$518.80\n02/28/2026,INTEREST EARNED,,CORE CASH SWEEP,Cash,,,,,$0.00,$10.07\n02/15/2026,REINVESTMENT VANGUARD TOTAL STOCK MKT ETF (VTI) (Cash),VTI,VANGUARD TOTAL STOCK MKT ETF,Cash,0.25,$250.00,$0.00,$0.00,,-$62.50\n02/01/2026,DIVIDEND RECEIVED VANGUARD TOTAL STOCK MKT ETF (VTI) (Cash),VTI,VANGUARD TOTAL STOCK MKT ETF,Cash,,,,,,$42.15\n01/10/2026,YOU BOUGHT VANGUARD TOTAL STOCK MKT ETF (VTI) (Cash),VTI,VANGUARD TOTAL STOCK MKT ETF,Cash,5.5,$240.10,$1.00,$0.07,,\"-$1,321.62\"\n\n\"The data and information in this spreadsheet is provided to you solely for your use.\"\n\"Date downloaded 03/15/2026 10:15 a.m ET\"\n"
+  },
+  "vanguard": {
+    "account": "preset-taxable",
+    "revision": 1,
+    "csvPreset": "auto",
+    "lotReliefPolicy": "fifo",
+    "statement": "Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,Cost Basis,Acquisition Date\n12345678,VANGUARD TOTAL STOCK MARKET ETF,VTI,10,$200.00,\"$2,000.00\",\"$2,000.00\",2024-06-15\n\nAccount Number,Trade Date,Settlement Date,Transaction Type,Transaction Description,Investment Name,Symbol,Shares,Share Price,Principal Amount,Commission Fees,Net Amount,Accrued Interest,Account Type\n12345678,2026-01-10,2026-01-12,Buy,Buy VTI,VANGUARD TOTAL STOCK MARKET ETF,VTI,5.5,$240.10,\"-$1,320.55\",$1.07,\"-$1,321.62\",$0.00,CASH\n12345678,02/01/2026,02/01/2026,Dividend,Dividend VTI,VANGUARD TOTAL STOCK MARKET ETF,VTI,0.0,0.00,$42.15,$0.00,$42.15,$0.00,CASH\n12345678,02/15/2026,02/15/2026,Reinvestment,Reinvestment VTI,VANGUARD TOTAL STOCK MARKET ETF,VTI,0.25,$250.00,-$62.50,$0.00,-$62.50,$0.00,CASH\n12345678,02/28/2026,02/28/2026,Interest,Bank Sweep Interest,CORE CASH,,0.0,0.00,$10.07,$0.00,$10.07,$0.00,CASH\n12345678,03/10/2026,03/11/2026,Sell,Sell VTI,VANGUARD TOTAL STOCK MARKET ETF,VTI,-12,$260.00,\"$3,120.00\",$1.20,\"$3,118.80\",$0.00,CASH\n"
+  },
+  "schwab": {
+    "account": "preset-taxable",
+    "revision": 1,
+    "csvPreset": "auto",
+    "lotReliefPolicy": "fifo",
+    "statement": "\"Transactions  for account Individual ...123 as of 03/15/2026 10:00:00 ET\"\n\n\"Date\",\"Action\",\"Symbol\",\"Description\",\"Quantity\",\"Price\",\"Fees & Comm\",\"Amount\"\n\"03/10/2026\",\"Sell\",\"VTI\",\"VANGUARD TOTAL STOCK MKT ETF\",\"2\",\"$260.00\",\"$1.20\",\"$518.80\"\n\"02/28/2026\",\"Bank Interest\",\"\",\"BANK INTEREST\",\"\",\"\",\"\",\"$10.07\"\n\"02/15/2026 as of 02/14/2026\",\"Reinvest Shares\",\"VTI\",\"VANGUARD TOTAL STOCK MKT ETF\",\"0.25\",\"$250.00\",\"\",\"-$62.50\"\n\"02/01/2026\",\"Qualified Dividend\",\"VTI\",\"VANGUARD TOTAL STOCK MKT ETF\",\"\",\"\",\"\",\"$42.15\"\n\"01/10/2026\",\"Buy\",\"VTI\",\"VANGUARD TOTAL STOCK MKT ETF\",\"5.5\",\"$240.10\",\"$1.07\",\"($1,321.62)\"\n\"Transactions Total\",\"\",\"\",\"\",\"\",\"\",\"\",\"-$813.10\"\n"
+  }
+}

@@ -232,6 +232,64 @@ func FuzzParseBrokerageCSV(f *testing.F) {
 	})
 }
 
+func FuzzParseBrokerageCSVPreset(f *testing.F) {
+	f.Add("Brokerage Account History\n\nRun Date,Action,Symbol,Description,Type,Quantity,Price ($),Commission ($),Fees ($),Accrued Interest ($),Amount ($)\n01/10/2026,YOU BOUGHT VTI,VTI,VANGUARD TOTAL STOCK MKT ETF,Cash,5.5,$240.10,$1.00,$0.07,,\"-$1,321.62\"\n01/15/2026,YOU BOUGHT SPAXX,SPAXX**,MONEY MARKET,Cash,10,$1.00,$0.00,$0.00,,-$10.00\n\n\"Date downloaded 03/15/2026\"\n")
+	f.Add("Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,Cost Basis,Acquisition Date\n12345678,VANGUARD TOTAL STOCK MARKET ETF,VTI,10,$200.00,\"$2,000.00\",\"$2,000.00\",2024-06-15\n\nAccount Number,Trade Date,Transaction Type,Symbol,Shares,Share Price,Transaction Description,Commission Fees,Investment Name,Net Amount\n12345678,2026-01-10,Buy,VTI,5.5,$240.10,Buy VTI,$1.07,VANGUARD TOTAL STOCK MARKET ETF,\"-$1,321.62\"\n12345678,2026-01-15,Sweep in,VMFXX,100,$1.00,Sweep,$0.00,VANGUARD FEDERAL MONEY MARKET FUND,-$100.00\n")
+	f.Add("Account Number,Investment Name,Symbol,Shares,Share Price,Total Value\n12345678,VTI,VTI,10,$250.00,\"$2,500.00\"\n\nAccount Number,Trade Date,Transaction Type,Symbol,Shares,Share Price,Transaction Description,Commission Fees,Investment Name,Principal Amount\n12345678,02/01/2026,Dividend,VTI,0.0,0.00,Div,$0.00,VTI,$42.15\n")
+	f.Add("\"Transactions  for account Individual ...123 as of 03/15/2026\"\n\n\"Date\",\"Action\",\"Symbol\",\"Description\",\"Quantity\",\"Price\",\"Fees & Comm\",\"Amount\"\n\"01/10/2026\",\"Buy\",\"VTI\",\"VTI\",\"5.5\",\"$240.10\",\"$1.07\",\"($1,321.62)\"\n\"01/15/2026\",\"Buy\",\"SWVXX\",\"MONEY FUND\",\"10\",\"$1.00\",\"\",\"-$10.00\"\n\"Transactions Total\",\"\",\"\",\"\",\"\",\"\",\"\",\"-$1,331.62\"\n")
+	f.Add("Date,Action,Symbol,Shares,Price,Amount\n2026-01-10,buy,VTI,5,200.00,-1000.00\n")
+	f.Add("")
+	f.Add("\uFEFF\"Transactions\"\r\n\"Date\",\"Action\",\"Unclosed")
+	f.Fuzz(func(t *testing.T, statement string) {
+		detected, detectErr := DetectBrokerageCSVPreset(statement)
+		for _, preset := range []string{"auto", "fidelity", "vanguard", "schwab"} {
+			resolved, rows, err := parseBrokerageCSVPreset(statement, preset)
+			if err != nil {
+				continue
+			}
+			if resolved == "" || resolved == "auto" {
+				t.Fatalf("preset %q produced invalid resolved preset %q", preset, resolved)
+			}
+			if preset == "auto" && (detectErr != nil || detected != resolved) {
+				t.Fatalf("auto preset mismatch: DetectBrokerageCSVPreset=(%q,%v), parse=%q", detected, detectErr, resolved)
+			}
+			if len(rows) == 0 || len(rows) > csvMaxRows {
+				t.Fatalf("preset %q unexpected row count %d", preset, len(rows))
+			}
+			for _, r := range rows {
+				if r.line < 2 {
+					t.Fatalf("preset %q invalid line number %+v", preset, r)
+				}
+				if r.unsupportedReason != "" {
+					if r.date != "" && len(r.date) != 10 {
+						t.Fatalf("preset %q invalid unsupported row date: %+v", preset, r)
+					}
+					continue
+				}
+				if len(r.date) != 10 {
+					t.Fatalf("preset %q missing ISO date on supported row: %+v", preset, r)
+				}
+				switch r.kind {
+				case "buy", "sell", "drip":
+					if !r.hasShares || r.shares.cmp(ShareQuantity{}) <= 0 || !r.hasPrice || r.price.Cents() <= 0 {
+						t.Fatalf("preset %q invalid %s row: %+v", preset, r.kind, r)
+					}
+				case "opening_lot":
+					if !r.hasShares || r.shares.cmp(ShareQuantity{}) <= 0 || !r.hasCostBasis || r.costBasis.Cents() < 0 {
+						t.Fatalf("preset %q invalid opening_lot row: %+v", preset, r)
+					}
+				case "dividend", "interest":
+					if !r.hasAmount || r.amount.Cents() <= 0 {
+						t.Fatalf("preset %q invalid %s row: %+v", preset, r.kind, r)
+					}
+				default:
+					t.Fatalf("preset %q unexpected supported kind %q", preset, r.kind)
+				}
+			}
+		}
+	})
+}
+
 func FuzzPlanUnmarshalJSON(f *testing.F) {
 	f.Add([]byte(`{"age":40,"retirementAge":65,"lifeExpectancy":90,"years":30,"desiredAnnualSpend":{"currency":"USD","amount":"36000.00"},"safeWithdrawalRate":0.04,"inflationRate":0.02,"stocks":{"initialValue":{"currency":"USD","amount":"25000.00"},"monthlyContribution":{"currency":"USD","amount":"300.00"},"annualAppreciationRate":0.05}}`))
 	f.Add([]byte(`{}`))
