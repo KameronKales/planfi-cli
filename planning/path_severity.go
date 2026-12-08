@@ -97,7 +97,7 @@ type PathSeverityResult struct {
 	DistinctReturnSequences  int                         `json:"distinctReturnSequences"`
 	FundedCount              int                         `json:"fundedCount"`
 	FailedCount              int                         `json:"failedCount"`
-	FundedShare              float64                     `json:"fundedShare"`
+	FundedShare              float64                     `json:"fundedShare"` // allow-float64: unitless 0-1 funded path share (pre-existing wire field)
 	MeanUnpaidAll            USD                         `json:"meanUnpaidAll"`
 	MeanUnpaidFailed         *USD                        `json:"meanUnpaidFailed,omitempty"`
 	WorstUnpaid              USD                         `json:"worstUnpaid"`
