@@ -874,6 +874,79 @@ func TestHouseholdCompareHealthcareBridgeSavedScenarioMAGIParity(t *testing.T) {
 			t.Fatalf("got status=%q issues=%+v, want unsupported scenario_nondeductible_ira_basis", got.Status, got.Issues)
 		}
 	})
+
+	t.Run("inline_ordinary_override_bypasses_rmd_and_withdrawal_order", func(t *testing.T) {
+		p := wrapped.Plan
+		rmdCopy := *wrapped.Plan.HouseholdRMD
+		rmdCopy.WithdrawalOrder = []planning.RetirementWithdrawalSource{{
+			AccountID:      "traditional",
+			OwnerID:        "Juniper",
+			OwnerBirthDate: "1966-01-02",
+		}}
+		p.HouseholdRMD = &rmdCopy
+		if _, err := h.CreateScenario(ctx, "marketplace-withdrawal-order", p); err != nil {
+			t.Fatalf("CreateScenario: %v", err)
+		}
+		// Without inline ordinaryIncome -> fail closed.
+		got, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{Scenario: "marketplace-withdrawal-order"})
+		if err != nil {
+			t.Fatalf("CompareHealthcareBridge: %v", err)
+		}
+		if got.Status != "unsupported" || len(got.Issues) == 0 || got.Issues[0].Code != "scenario_retirement_withdrawals" {
+			t.Fatalf("got status=%q issues=%+v, want unsupported scenario_retirement_withdrawals", got.Status, got.Issues)
+		}
+		// With inline ordinaryIncome (without additionalMagi) -> completes cleanly!
+		ord := hbMustParseUSD(t, "62600.00")
+		overrideRes, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{
+			Scenario:       "marketplace-withdrawal-order",
+			OrdinaryIncome: &ord,
+		})
+		if err != nil {
+			t.Fatalf("CompareHealthcareBridge override: %v", err)
+		}
+		if overrideRes.Status != "complete" {
+			t.Fatalf("override status = %q, want complete (issues=%+v)", overrideRes.Status, overrideRes.Issues)
+		}
+		hbAssertUSD(t, "override credit", overrideRes.Strategies[0].TotalAcaFederalCredit, "8420.64")
+		hbAssertUSD(t, "override ending cash", overrideRes.Strategies[0].CashSummary.EndingCash, "88433.04")
+	})
+
+	t.Run("unsupported_derived_ss_with_earnings_history_and_inline_additional_override", func(t *testing.T) {
+		p := ssPlan
+		by := planning.Integer(1961)
+		p.SocialSecurity = []planning.SocialSecurity{{
+			StartAge:      65,
+			MonthlyAmount: hbMustParseUSD(t, "2000.00"),
+			BirthYear:     &by,
+			EarningsHistory: []planning.EarningsRecord{{
+				Year:     2020,
+				Earnings: hbMustParseUSD(t, "80000.00"),
+			}},
+		}}
+		if _, err := h.CreateScenario(ctx, "marketplace-derived-ss", p); err != nil {
+			t.Fatalf("CreateScenario: %v", err)
+		}
+		got, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{Scenario: "marketplace-derived-ss"})
+		if err != nil {
+			t.Fatalf("CompareHealthcareBridge: %v", err)
+		}
+		if got.Status != "unsupported" || len(got.Issues) == 0 || got.Issues[0].Code != "scenario_derived_social_security" {
+			t.Fatalf("got status=%q issues=%+v, want unsupported scenario_derived_social_security", got.Status, got.Issues)
+		}
+		// Supplying inline additionalMagi bypasses SS fail-closed cleanly.
+		add := hbMustParseUSD(t, "24100.00")
+		overrideRes, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{
+			Scenario:       "marketplace-derived-ss",
+			AdditionalMagi: &add,
+		})
+		if err != nil {
+			t.Fatalf("CompareHealthcareBridge additionalMagi override: %v", err)
+		}
+		if overrideRes.Status != "complete" {
+			t.Fatalf("override status = %q, want complete (issues=%+v)", overrideRes.Status, overrideRes.Issues)
+		}
+		hbAssertUSD(t, "override MAGI", overrideRes.Strategies[0].Years[0].Magi, "45101.00")
+	})
 }
 
 func TestCompareHealthcareBridgeTieHawaiiDedupAndAdditionalMagi(t *testing.T) {

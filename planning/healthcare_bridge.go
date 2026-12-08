@@ -561,40 +561,16 @@ func resolveHealthcareBridgeRequestFromPlan(req HealthcareBridgeRequest, plan Pl
 
 			// Fail closed on saved-scenario MAGI drivers that compare-healthcare-bridge
 			// does not model natively, rather than silently understating MAGI.
-			if resolveIncomeFromPlan || resolveAdditionalFromPlan {
-				if rmd.Withdrawals != nil {
+			// Gate ordinary-income drivers on resolveIncomeFromPlan and Social Security
+			// drivers on resolveAdditionalFromPlan so single-field inline overrides work
+			// as documented in the issue messages.
+			if resolveIncomeFromPlan {
+				if rmd.Withdrawals != nil || len(rmd.WithdrawalOrder) > 0 {
 					sc.unsupportedIssues = append(sc.unsupportedIssues, HealthcareBridgeIssue{
 						Code:    "scenario_retirement_withdrawals",
 						Pointer: "/scenario",
-						Message: fmt.Sprintf("saved scenario %q schedules householdRmd.withdrawals during the bridge; run ops forecast or supply inline ordinaryIncome/annualIncome.", req.Scenario),
+						Message: fmt.Sprintf("saved scenario %q schedules householdRmd.withdrawals or withdrawalOrder during the bridge; run ops forecast or supply inline ordinaryIncome/annualIncome.", req.Scenario),
 					})
-				}
-				if rmd.RetirementEarningsTest != nil {
-					sc.unsupportedIssues = append(sc.unsupportedIssues, HealthcareBridgeIssue{
-						Code:    "scenario_retirement_earnings_test",
-						Pointer: "/scenario",
-						Message: fmt.Sprintf("saved scenario %q configures householdRmd.retirementEarningsTest; run ops forecast or supply inline ordinaryIncome/additionalMagi.", req.Scenario),
-					})
-				}
-				for _, ev := range plan.LifeEvents {
-					if ev.Type == "earner_death" && ev.Parameters != nil && ev.Parameters.SSSurvivorElection != nil {
-						sc.unsupportedIssues = append(sc.unsupportedIssues, HealthcareBridgeIssue{
-							Code:    "scenario_survivor_social_security",
-							Pointer: "/scenario",
-							Message: fmt.Sprintf("saved scenario %q includes Social Security survivor life events; run ops forecast or supply inline additionalMagi/annualIncome.", req.Scenario),
-						})
-						break
-					}
-				}
-				for _, ss := range plan.SocialSecurity {
-					if ss.MonthlyAmount.Cents() == 0 && (ss.AIME != nil || len(ss.EarningsHistory) > 0) {
-						sc.unsupportedIssues = append(sc.unsupportedIssues, HealthcareBridgeIssue{
-							Code:    "scenario_derived_social_security",
-							Pointer: "/scenario",
-							Message: fmt.Sprintf("saved scenario %q derives Social Security from AIME or earningsHistory without monthlyAmount; run ops forecast or supply inline additionalMagi.", req.Scenario),
-						})
-						break
-					}
 				}
 				rmdActive := false
 				for _, acc := range rmd.Accounts {
@@ -619,6 +595,42 @@ func resolveHealthcareBridgeRequestFromPlan(req HealthcareBridgeRequest, plan Pl
 						Pointer: "/scenario",
 						Message: fmt.Sprintf("saved scenario %q has Traditional IRA accounts subject to RMDs during %d–%d; run ops forecast or supply inline ordinaryIncome/annualIncome.", req.Scenario, sy, lastYear),
 					})
+				}
+			}
+			if resolveAdditionalFromPlan {
+				if rmd.RetirementEarningsTest != nil {
+					sc.unsupportedIssues = append(sc.unsupportedIssues, HealthcareBridgeIssue{
+						Code:    "scenario_retirement_earnings_test",
+						Pointer: "/scenario",
+						Message: fmt.Sprintf("saved scenario %q configures householdRmd.retirementEarningsTest; run ops forecast or supply inline additionalMagi/annualIncome.", req.Scenario),
+					})
+				}
+				firstCalYear := int(rmd.FirstCalendarYear)
+				for _, ev := range plan.LifeEvents {
+					if ev.Type != "earner_death" {
+						continue
+					}
+					hasSurvivor := ev.Parameters != nil && (ev.Parameters.SSSurvivorElection != nil || (ev.Parameters.SSSurvivorAnnualBenefit != nil && ev.Parameters.SSSurvivorAnnualBenefit.Cents() > 0))
+					deathYear := firstCalYear + int(ev.Year)
+					stopsOwnSS := len(plan.SocialSecurity) > 0 && deathYear <= lastYear
+					if hasSurvivor || stopsOwnSS {
+						sc.unsupportedIssues = append(sc.unsupportedIssues, HealthcareBridgeIssue{
+							Code:    "scenario_survivor_social_security",
+							Pointer: "/scenario",
+							Message: fmt.Sprintf("saved scenario %q includes earner_death Social Security events affecting bridge MAGI; run ops forecast or supply inline additionalMagi/annualIncome.", req.Scenario),
+						})
+						break
+					}
+				}
+				for _, ss := range plan.SocialSecurity {
+					if (len(ss.EarningsHistory) > 0 && ss.BirthYear != nil) || (ss.MonthlyAmount.Cents() == 0 && (ss.AIME != nil || len(ss.EarningsHistory) > 0)) {
+						sc.unsupportedIssues = append(sc.unsupportedIssues, HealthcareBridgeIssue{
+							Code:    "scenario_derived_social_security",
+							Pointer: "/scenario",
+							Message: fmt.Sprintf("saved scenario %q derives Social Security from AIME or earningsHistory; run ops forecast or supply inline additionalMagi/annualIncome.", req.Scenario),
+						})
+						break
+					}
 				}
 			}
 
@@ -727,8 +739,11 @@ func resolveHealthcareBridgeRequestFromPlan(req HealthcareBridgeRequest, plan Pl
 				var ordCents int64
 				if resolveIncomeFromPlan {
 					gross := baseOrdinaryGross
-					if hasOv && ov.OtherOrdinaryIncome != nil {
-						gross = *ov.OtherOrdinaryIncome
+					if hasOv && (ov.OtherOrdinaryIncome != nil || ov.IncomeTaxFunding != nil) {
+						gross = rmd.OtherOrdinaryIncome
+						if ov.OtherOrdinaryIncome != nil {
+							gross = *ov.OtherOrdinaryIncome
+						}
 						funding := rmd.IncomeTaxFunding
 						if ov.IncomeTaxFunding != nil {
 							funding = ov.IncomeTaxFunding
@@ -802,11 +817,17 @@ func scenarioEarnerAge(plan Plan, earnerIndex *Integer) (float64, bool) {
 			return float64(plan.Earners[idx].Age), true
 		}
 	}
+	if len(plan.Earners) > 0 {
+		maxAge := float64(plan.Earners[0].Age)
+		for _, e := range plan.Earners[1:] {
+			if float64(e.Age) > maxAge {
+				maxAge = float64(e.Age)
+			}
+		}
+		return maxAge, true
+	}
 	if plan.Age != nil {
 		return float64(*plan.Age), true
-	}
-	if len(plan.Earners) > 0 {
-		return float64(plan.Earners[0].Age), true
 	}
 	return 0, false
 }
