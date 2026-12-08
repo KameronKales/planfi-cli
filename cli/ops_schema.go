@@ -56,7 +56,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.BillVarianceRequest, planning.BillVarianceReport]("budget", "bill-variance", "Compare scheduled Budget bills against matched actual bank postings for a month.", "read"),
 	operation[monthRequest, planning.BudgetMonth]("budget", "budget-month", "Read scheduled calendar flows, covered balances and reconciliation.", "read"),
 	operation[struct{}, planning.BudgetRecords]("budget", "budget-records", "Read opening cash, scheduled entries and their revisions.", "read"),
-	operation[planning.Education529ComparisonRequest, planning.Education529ComparisonResult]("forecast", "compare-529-funding", "Project 529 education funding and compare a SECURE 2.0 Roth IRA rollover against a full non-qualified liquidation.", "none"),
+	operation[planning.Education529ComparisonRequest, planning.Education529ComparisonResult]("forecast", "compare-529-funding", "Project 529 education funding and compare a SECURE 2.0 Roth IRA rollover against a full non-qualified liquidation, inline or from a saved household 529 account.", "read"),
 	operation[planning.HealthcareBridgeRequest, planning.HealthcareBridgeResult]("forecast", "compare-healthcare-bridge", "Compare pre-65 ACA Marketplace versus COBRA-first healthcare bridges, pre-reconciliation cash sufficiency, and MAGI subsidy cliff and phase-out surtax sensitivity, inline or from a saved household scenario.", "read"),
 	operation[planning.HSAStrategyComparisonRequest, planning.HSAStrategyComparisonResult]("forecast", "compare-hsa-strategy", "Compare paying qualified medical expenses from an HSA today versus paying out-of-pocket and investing the HSA for deferred reimbursement, inline or from a saved household.", "read"),
 	operation[comparePlansRequest, planning.DecisionComparison]("forecast", "compare-plans", "Compare two supplied plans and their historical retirement outcomes.", "none"),
@@ -498,6 +498,10 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "boolean", "const": true, "description": "Confirm fully identified endpoint securities and complete intervening activity."}
 	}
 	switch {
+	case owner == reflect.TypeFor[planning.InvestmentAccount]() && key == "openedOn":
+		return schema{"type": "string", "format": "date", "description": "Account opening date (YYYY-MM-DD)."}
+	case owner == reflect.TypeFor[planning.InvestmentAccount]() && key == "contributionBasis":
+		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}, "description": "Custodian-confirmed cumulative 529 contribution basis on asOf."}
 	case owner == reflect.TypeFor[planning.PortfolioPerformanceRequest]() && key == "securityAttribution":
 		return schema{"type": "string", "enum": []string{"", "complete-records"}, "description": "Use complete-records when both statements identify every security and all intervening activity is recorded. Omit or pass an empty string for the aggregate report."}
 	case owner == reflect.TypeFor[planning.PortfolioBenchmark]() && key == "basis":

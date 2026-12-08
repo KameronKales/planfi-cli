@@ -27,6 +27,7 @@ func education529ContractSchema(root schema, request bool) {
 	}
 
 	if request {
+		fields["accountId"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
 		fields["asOf"] = isoDate()
 		fields["openingBalance"] = nonNegativeUSD()
 		fields["openingBasis"] = nonNegativeUSD()
@@ -53,11 +54,24 @@ func education529ContractSchema(root schema, request bool) {
 		rollover["priorRolloversThisYear"] = nonNegativeUSD()
 		rollover["priorLifetimeRollovers"] = nonNegativeUSD()
 
-		root["oneOf"] = []schema{
-			{"properties": schema{"years": schema{"type": "array", "maxItems": 0}}},
+		root["allOf"] = []schema{
 			{
-				"properties": schema{"years": schema{"type": "array", "minItems": 1}},
-				"required":   []string{"annualReturnBps", "tuitionInflationBps"},
+				"oneOf": []schema{
+					{"required": []string{"accountId"}},
+					{
+						"properties": schema{"accountId": false},
+						"required":   []string{"asOf", "openingBalance"},
+					},
+				},
+			},
+			{
+				"oneOf": []schema{
+					{"properties": schema{"years": schema{"type": "array", "maxItems": 0}}},
+					{
+						"properties": schema{"years": schema{"type": "array", "minItems": 1}},
+						"required":   []string{"annualReturnBps", "tuitionInflationBps"},
+					},
+				},
 			},
 		}
 		return
@@ -67,6 +81,15 @@ func education529ContractSchema(root schema, request bool) {
 	fields["decisionDate"] = isoDate()
 	fields["decisionYear"] = schema{"type": "integer"}
 	fields["rulesVersion"] = schema{"type": "string", "minLength": 1}
+	account := fields["account"].(schema)["properties"].(schema)
+	account["accountId"] = schema{"type": "string", "minLength": 1}
+	account["revision"] = schema{"type": "integer", "minimum": 1}
+	account["asOf"] = isoDate()
+	account["statementAsOf"] = isoDate()
+	account["balanceSource"] = schema{"type": "string", "enum": []string{"account", "override"}}
+	account["basisSource"] = schema{"type": "string", "enum": []string{"statement", "ledger", "override", "unknown"}}
+	account["openedOnSource"] = schema{"type": "string", "enum": []string{"account", "override", "unknown"}}
+	account["basisAnchorDate"] = isoDate()
 	fields["exclusions"] = schema{
 		"type":     "array",
 		"minItems": len(exclusions),

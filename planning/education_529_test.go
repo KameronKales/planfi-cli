@@ -3,11 +3,15 @@ package planning_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -150,7 +154,7 @@ func TestCompare529FundingLedgerAndTaxBoundaries(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				req := planning.Education529ComparisonRequest{
 					AsOf:                "2025-07-01",
-					OpeningBalance:      planning.USDFromCents(tc.openingCents),
+					OpeningBalance:      edu529USDPtr(tc.openingCents),
 					OpeningBasis:        edu529USDPtr(10000),
 					AnnualReturnBps:     edu529IntPtr(0),
 					TuitionInflationBps: edu529IntPtr(0),
@@ -181,7 +185,7 @@ func TestCompare529FundingLedgerAndTaxBoundaries(t *testing.T) {
 	t.Run("later-deposit-does-not-cure-recorded-shortfall", func(t *testing.T) {
 		req := planning.Education529ComparisonRequest{
 			AsOf:                "2024-07-01",
-			OpeningBalance:      planning.USDFromCents(9999),
+			OpeningBalance:      edu529USDPtr(9999),
 			OpeningBasis:        edu529USDPtr(10000),
 			AnnualReturnBps:     edu529IntPtr(0),
 			TuitionInflationBps: edu529IntPtr(0),
@@ -219,7 +223,7 @@ func TestCompare529FundingLedgerAndTaxBoundaries(t *testing.T) {
 	t.Run("empty-schedule-loss-liquidation-known-zero-tax", func(t *testing.T) {
 		req := planning.Education529ComparisonRequest{
 			AsOf:           "2026-07-01",
-			OpeningBalance: planning.USDFromCents(8000),
+			OpeningBalance: edu529USDPtr(8000),
 			OpeningBasis:   edu529USDPtr(10000),
 			Years:          []planning.Education529YearInput{},
 			Rollover: &planning.Education529RolloverInput{
@@ -247,7 +251,7 @@ func TestCompare529FundingLedgerAndTaxBoundaries(t *testing.T) {
 	t.Run("partial-draw-in-loss-returns-basis", func(t *testing.T) {
 		req := planning.Education529ComparisonRequest{
 			AsOf:                "2025-07-01",
-			OpeningBalance:      planning.USDFromCents(8000),
+			OpeningBalance:      edu529USDPtr(8000),
 			OpeningBasis:        edu529USDPtr(10000),
 			AnnualReturnBps:     edu529IntPtr(0),
 			TuitionInflationBps: edu529IntPtr(0),
@@ -272,7 +276,7 @@ func TestCompare529FundingLedgerAndTaxBoundaries(t *testing.T) {
 	t.Run("rounding-half-away-from-zero", func(t *testing.T) {
 		req := planning.Education529ComparisonRequest{
 			AsOf:                   "2026-07-01",
-			OpeningBalance:         planning.USDFromCents(105),
+			OpeningBalance:         edu529USDPtr(105),
 			OpeningBasis:           edu529USDPtr(100),
 			Years:                  []planning.Education529YearInput{},
 			OrdinaryFederalRateBps: edu529IntPtr(0),
@@ -296,7 +300,7 @@ func TestCompare529FundingLedgerAndTaxBoundaries(t *testing.T) {
 	t.Run("feb-29-anniversary-normalization", func(t *testing.T) {
 		req := planning.Education529ComparisonRequest{
 			AsOf:                "2024-02-29",
-			OpeningBalance:      planning.USDFromCents(10000),
+			OpeningBalance:      edu529USDPtr(10000),
 			OpeningBasis:        edu529USDPtr(10000),
 			AnnualReturnBps:     edu529IntPtr(0),
 			TuitionInflationBps: edu529IntPtr(500),
@@ -351,7 +355,7 @@ func TestCompare529FundingTransferCeilings(t *testing.T) {
 	base := func() planning.Education529ComparisonRequest {
 		return planning.Education529ComparisonRequest{
 			AsOf:                   "2026-07-01",
-			OpeningBalance:         planning.USDFromCents(1200000),
+			OpeningBalance:         edu529USDPtr(1200000),
 			OpeningBasis:           edu529USDPtr(1200000),
 			Years:                  []planning.Education529YearInput{},
 			OrdinaryFederalRateBps: edu529IntPtr(2200),
@@ -713,7 +717,7 @@ func TestCompare529FundingMissingUnsupportedAndInvalid(t *testing.T) {
 		}
 		_, err = planning.Compare529Funding(ctx, planning.Education529ComparisonRequest{
 			AsOf:                "2025-07-01",
-			OpeningBalance:      planning.USDFromCents(10000),
+			OpeningBalance:      edu529USDPtr(10000),
 			AnnualReturnBps:     edu529IntPtr(10000),
 			TuitionInflationBps: edu529IntPtr(10000),
 			Years:               overflowYears,
@@ -722,4 +726,1086 @@ func TestCompare529FundingMissingUnsupportedAndInvalid(t *testing.T) {
 			t.Fatal("expected arithmetic overflow error")
 		}
 	})
+}
+
+func openEdu529TestHousehold(t *testing.T, backend string) *planning.Household {
+	t.Helper()
+	var (
+		h   *planning.Household
+		err error
+	)
+	switch backend {
+	case "memory":
+		h, err = planning.WithStore(memory.New())
+	case "sqlite":
+		h, err = planning.Open(t.Context(), filepath.Join(t.TempDir(), "edu529.sqlite"))
+	default:
+		t.Fatalf("unknown backend %q", backend)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Close() })
+	return h
+}
+
+func TestInventory529AccountValidation(t *testing.T) {
+	ctx := context.Background()
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h := openEdu529TestHousehold(t, backend)
+
+			// Valid 529 account with openedOn and contributionBasis (including loss position and $0.00 basis).
+			saved, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:                "edu-529",
+					Name:              "College 529",
+					Owners:            []string{"Finch"},
+					Institution:       "Birch State 529",
+					Kind:              "529",
+					OpenedOn:          "2011-07-01",
+					AsOf:              "2025-07-01",
+					Balance:           planning.KnownBalance(planning.USDFromCents(8000)),
+					ContributionBasis: edu529USDPtr(10000), // loss position allowed
+				},
+			})
+			if err != nil {
+				t.Fatalf("save valid 529 failed: %v", err)
+			}
+			got, err := h.InvestmentAccount(ctx, "edu-529")
+			if err != nil {
+				t.Fatalf("read 529 failed: %v", err)
+			}
+			if got.Account.Kind != "529" || got.Account.OpenedOn != "2011-07-01" ||
+				got.Account.ContributionBasis == nil || got.Account.ContributionBasis.Cents() != 10000 ||
+				got.Revision != saved.Revision {
+				t.Fatalf("round-trip mismatch: %+v", got)
+			}
+
+			// Confirmed $0.00 basis is valid.
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:                "edu-zero-basis",
+					Name:              "Zero Basis 529",
+					Owners:            []string{"Finch"},
+					Institution:       "Birch State 529",
+					Kind:              "529",
+					AsOf:              "2025-07-01",
+					Balance:           planning.KnownBalance(planning.USDFromCents(0)),
+					ContributionBasis: edu529USDPtr(0),
+				},
+			}); err != nil {
+				t.Fatalf("save $0.00 basis 529 failed: %v", err)
+			}
+
+			// All 5 required invalid cases return ErrInvalidInput with exact pointers.
+			invalidCases := []struct {
+				name        string
+				account     planning.InvestmentAccount
+				wantPointer string
+			}{
+				{
+					name: "multi-owner-529",
+					account: planning.InvestmentAccount{
+						ID:          "bad-owners",
+						Name:        "Joint 529",
+						Owners:      []string{"Finch", "River"},
+						Institution: "Birch",
+						Kind:        "529",
+					},
+					wantPointer: "/account/owners",
+				},
+				{
+					name: "openedOn-after-asOf",
+					account: planning.InvestmentAccount{
+						ID:          "bad-opened",
+						Name:        "Future Open 529",
+						Owners:      []string{"Finch"},
+						Institution: "Birch",
+						Kind:        "529",
+						OpenedOn:    "2025-07-02",
+						AsOf:        "2025-07-01",
+						Balance:     planning.KnownBalance(planning.USDFromCents(100)),
+					},
+					wantPointer: "/account/openedOn",
+				},
+				{
+					name: "invalid-openedOn-date",
+					account: planning.InvestmentAccount{
+						ID:          "bad-opened-date",
+						Name:        "Bad Date 529",
+						Owners:      []string{"Finch"},
+						Institution: "Birch",
+						Kind:        "529",
+						OpenedOn:    "2025-02-30",
+					},
+					wantPointer: "/account/openedOn",
+				},
+				{
+					name: "negative-contributionBasis",
+					account: planning.InvestmentAccount{
+						ID:                "bad-neg-basis",
+						Name:              "Neg Basis 529",
+						Owners:            []string{"Finch"},
+						Institution:       "Birch",
+						Kind:              "529",
+						AsOf:              "2025-07-01",
+						Balance:           planning.KnownBalance(planning.USDFromCents(100)),
+						ContributionBasis: edu529USDPtr(-1),
+					},
+					wantPointer: "/account/contributionBasis",
+				},
+				{
+					name: "contributionBasis-on-non-529",
+					account: planning.InvestmentAccount{
+						ID:                "bad-kind-basis",
+						Name:              "Brokerage With 529 Basis",
+						Owners:            []string{"Finch"},
+						Institution:       "Birch",
+						Kind:              "brokerage",
+						AsOf:              "2025-07-01",
+						Balance:           planning.KnownBalance(planning.USDFromCents(100)),
+						ContributionBasis: edu529USDPtr(50),
+					},
+					wantPointer: "/account/contributionBasis",
+				},
+				{
+					name: "contributionBasis-without-asOf",
+					account: planning.InvestmentAccount{
+						ID:                "bad-no-asof",
+						Name:              "Undated Basis 529",
+						Owners:            []string{"Finch"},
+						Institution:       "Birch",
+						Kind:              "529",
+						ContributionBasis: edu529USDPtr(50),
+					},
+					wantPointer: "/account/asOf",
+				},
+			}
+			for _, tc := range invalidCases {
+				t.Run(tc.name, func(t *testing.T) {
+					_, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: tc.account})
+					if !errors.Is(err, planning.ErrInvalidInput) {
+						t.Fatalf("expected ErrInvalidInput, got %v", err)
+					}
+					ptr, ok := planning.InputPointer(err)
+					if !ok || ptr != tc.wantPointer {
+						t.Fatalf("pointer = %q (ok=%v), want %q (err=%v)", ptr, ok, tc.wantPointer, err)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestHouseholdCompare529FundingParity(t *testing.T) {
+	ctx := context.Background()
+	inlineReq := loadCase2Request(t)
+	inlineRes, err := planning.Compare529Funding(ctx, inlineReq)
+	if err != nil {
+		t.Fatalf("inline Compare529Funding failed: %v", err)
+	}
+	if inlineRes.Account != nil {
+		t.Fatalf("expected nil Account on inline result, got %+v", inlineRes.Account)
+	}
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h := openEdu529TestHousehold(t, backend)
+
+			// Inline request through Household delegates directly without setting Account.
+			hhInlineRes, err := h.Compare529Funding(ctx, inlineReq)
+			if err != nil {
+				t.Fatalf("household inline delegate failed: %v", err)
+			}
+			if !reflect.DeepEqual(hhInlineRes, inlineRes) {
+				t.Fatalf("household inline mismatch:\ngot:  %+v\nwant: %+v", hhInlineRes, inlineRes)
+			}
+
+			// F1: Save edu-529 matching examples/compare-529-funding.json.
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:                "edu-529",
+					Name:              "College 529",
+					Owners:            []string{"Finch"},
+					Institution:       "Birch State 529",
+					Kind:              "529",
+					OpenedOn:          "2011-07-01",
+					AsOf:              "2025-07-01",
+					Balance:           planning.KnownBalance(planning.USDFromCents(1000000)),
+					ContributionBasis: edu529USDPtr(800000),
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			stateBefore, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			rolloverCopy := *inlineReq.Rollover
+			rolloverCopy.AccountOpenedOn = ""
+			savedReq := planning.Education529ComparisonRequest{
+				AccountID:              "edu-529",
+				AnnualReturnBps:        inlineReq.AnnualReturnBps,
+				TuitionInflationBps:    inlineReq.TuitionInflationBps,
+				Years:                  inlineReq.Years,
+				OrdinaryFederalRateBps: inlineReq.OrdinaryFederalRateBps,
+				Rollover:               &rolloverCopy,
+			}
+			savedRes, err := h.Compare529Funding(ctx, savedReq)
+			if err != nil {
+				t.Fatalf("saved Compare529Funding failed: %v", err)
+			}
+			// Caller's Rollover struct must never be mutated.
+			if rolloverCopy.AccountOpenedOn != "" {
+				t.Fatalf("caller Rollover was mutated: AccountOpenedOn=%q", rolloverCopy.AccountOpenedOn)
+			}
+
+			wantAccount := &planning.Education529AccountSource{
+				AccountID:       "edu-529",
+				Revision:        1,
+				AsOf:            "2025-07-01",
+				StatementAsOf:   "2025-07-01",
+				BalanceSource:   "account",
+				BasisSource:     "statement",
+				OpenedOnSource:  "account",
+				BasisAnchorDate: "2025-07-01",
+			}
+			if !reflect.DeepEqual(savedRes.Account, wantAccount) {
+				t.Fatalf("account provenance mismatch:\ngot:  %+v\nwant: %+v", savedRes.Account, wantAccount)
+			}
+			// Every non-Account field must match inline parity byte-for-byte.
+			savedWithoutAccount := savedRes
+			savedWithoutAccount.Account = nil
+			if !reflect.DeepEqual(savedWithoutAccount, inlineRes) {
+				t.Fatalf("saved vs inline parity mismatch:\nsaved:  %+v\ninline: %+v", savedWithoutAccount, inlineRes)
+			}
+
+			// Repeat read must produce identical result and leave HouseholdState unchanged.
+			savedRes2, err := h.Compare529Funding(ctx, savedReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(savedRes2, savedRes) {
+				t.Fatalf("repeat read differed:\n1: %+v\n2: %+v", savedRes, savedRes2)
+			}
+			stateAfter, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(stateBefore, stateAfter) {
+				t.Fatalf("read-only compare-529-funding changed household state:\nbefore: %+v\nafter:  %+v", stateBefore, stateAfter)
+			}
+		})
+	}
+}
+
+func TestHouseholdCompare529FundingLedgerAndHistory(t *testing.T) {
+	ctx := context.Background()
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h := openEdu529TestHousehold(t, backend)
+
+			// F2: Zero-balance opening statement + non-round flows + boundary flows.
+			rev1, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:          "edu-ledger",
+					Name:        "Ledger 529",
+					Owners:      []string{"Finch"},
+					Institution: "Birch State 529",
+					Kind:        "529",
+					OpenedOn:    "2011-07-01",
+					AsOf:        "2011-07-01",
+					Balance:     planning.KnownBalance(planning.USDFromCents(0)),
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range []planning.InvestmentFlow{
+				{ID: "f0", Date: "2011-07-01", ToAccount: "edu-ledger", Amount: planning.USDFromCents(50000)},  // same day as anchor close -> excluded
+				{ID: "f1", Date: "2011-07-02", ToAccount: "edu-ledger", Amount: planning.USDFromCents(500001)}, // $5,000.01
+				{ID: "f2", Date: "2018-03-15", ToAccount: "edu-ledger", Amount: planning.USDFromCents(300002)}, // $3,000.02
+				{ID: "f3", Date: "2026-07-02", ToAccount: "edu-ledger", Amount: planning.USDFromCents(99900)},  // after asOf -> excluded
+			} {
+				if _, err := h.SaveInvestmentFlow(ctx, f); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rev2, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Revision: rev1.Revision,
+				Account: planning.InvestmentAccount{
+					ID:          "edu-ledger",
+					Name:        "Ledger 529",
+					Owners:      []string{"Finch"},
+					Institution: "Birch State 529",
+					Kind:        "529",
+					OpenedOn:    "2011-07-01",
+					AsOf:        "2026-07-01",
+					Balance:     planning.KnownBalance(planning.USDFromCents(1000007)), // $10,000.07
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			res, err := h.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+				AccountID:              "edu-ledger",
+				AsOf:                   "2026-07-01",
+				Years:                  []planning.Education529YearInput{},
+				OrdinaryFederalRateBps: edu529IntPtr(2200),
+				Rollover: &planning.Education529RolloverInput{
+					SeasonedBalance: edu529USDPtr(0),
+				},
+			})
+			if err != nil {
+				t.Fatalf("F2 failed: %v", err)
+			}
+			if res.Status != "complete" {
+				t.Fatalf("F2 status = %q, issues = %+v", res.Status, res.Issues)
+			}
+			assertKnownUSD(t, "F2 leftoverBasis", res.LeftoverBasis, 800003)
+			assertKnownUSD(t, "F2 leftoverEarnings", res.LeftoverEarnings, 200004)
+			assertKnownUSD(t, "F2 ordinaryFederalTax", res.Liquidation.OrdinaryFederalTax, 44001)
+			assertKnownUSD(t, "F2 additionalFederalTax", res.Liquidation.AdditionalFederalTax, 20000)
+			assertKnownUSD(t, "F2 netCash", res.Liquidation.NetCash, 936006)
+			if res.Account == nil || res.Account.Revision != rev2.Revision ||
+				res.Account.BasisSource != "ledger" || res.Account.BasisAnchorDate != "2011-07-01" ||
+				res.Account.BalanceSource != "account" || res.Account.OpenedOnSource != "account" {
+				t.Fatalf("F2 account provenance = %+v", res.Account)
+			}
+
+			// Mid-life contributionBasis anchor + subsequent deposit + historical asOf + backdated same-date revision correction.
+			r1, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:                "edu-hist",
+					Name:              "History 529",
+					Owners:            []string{"Finch"},
+					Institution:       "Birch State 529",
+					Kind:              "529",
+					OpenedOn:          "2010-01-01",
+					AsOf:              "2025-12-31",
+					Balance:           planning.KnownBalance(planning.USDFromCents(1000000)),
+					ContributionBasis: edu529USDPtr(700000),
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{
+				ID:        "hist-dep",
+				Date:      "2026-03-01",
+				ToAccount: "edu-hist",
+				Amount:    planning.USDFromCents(100000),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			r2, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Revision: r1.Revision,
+				Account: planning.InvestmentAccount{
+					ID:          "edu-hist",
+					Name:        "History 529",
+					Owners:      []string{"Finch"},
+					Institution: "Birch State 529",
+					Kind:        "529",
+					OpenedOn:    "2010-01-01",
+					AsOf:        "2026-06-30",
+					Balance:     planning.KnownBalance(planning.USDFromCents(1150000)),
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Backdated same-date revision correction on 2025-12-31 updates basis from $7,000.00 to $7,500.00 and balance to $10,200.00.
+			r3, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Revision: r2.Revision,
+				Account: planning.InvestmentAccount{
+					ID:                "edu-hist",
+					Name:              "History 529",
+					Owners:            []string{"Finch"},
+					Institution:       "Birch State 529",
+					Kind:              "529",
+					OpenedOn:          "2010-01-01",
+					AsOf:              "2025-12-31",
+					Balance:           planning.KnownBalance(planning.USDFromCents(1020000)),
+					ContributionBasis: edu529USDPtr(750000),
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Querying 2026-06-30 rolls forward from the corrected 2025-12-31 anchor ($7,500 + $1,000 = $8,500).
+			resMid, err := h.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+				AccountID:              "edu-hist",
+				AsOf:                   "2026-06-30",
+				Years:                  []planning.Education529YearInput{},
+				OrdinaryFederalRateBps: edu529IntPtr(2000),
+				Rollover:               &planning.Education529RolloverInput{SeasonedBalance: edu529USDPtr(0)},
+			})
+			if err != nil {
+				t.Fatalf("mid-life anchor failed: %v", err)
+			}
+			assertKnownUSD(t, "mid-life leftoverBasis", resMid.LeftoverBasis, 850000)
+			assertKnownUSD(t, "mid-life leftoverEarnings", resMid.LeftoverEarnings, 300000)
+			if resMid.Account.Revision != r2.Revision || resMid.Account.BasisSource != "ledger" || resMid.Account.BasisAnchorDate != "2025-12-31" {
+				t.Fatalf("unexpected mid-life provenance: %+v", resMid.Account)
+			}
+
+			// Querying historical 2025-12-31 ignores later 2026-06-30 statement & 2026-03-01 flow, and picks higher revision r3.
+			resHist, err := h.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+				AccountID:           "edu-hist",
+				AsOf:                "2025-12-31",
+				AnnualReturnBps:     edu529IntPtr(0),
+				TuitionInflationBps: edu529IntPtr(0),
+				Years: []planning.Education529YearInput{
+					{Contribution: planning.USDFromCents(0), QualifiedExpenseAtAsOfPrices: planning.USDFromCents(0)},
+				},
+				OrdinaryFederalRateBps: edu529IntPtr(2000),
+				Rollover:               &planning.Education529RolloverInput{SeasonedBalance: edu529USDPtr(0)},
+			})
+			if err != nil {
+				t.Fatalf("historical asOf failed: %v", err)
+			}
+			if resHist.LeftoverBalance.Cents() != 1020000 {
+				t.Fatalf("historical leftoverBalance = %s, want 10200.00", resHist.LeftoverBalance)
+			}
+			assertKnownUSD(t, "historical leftoverBasis", resHist.LeftoverBasis, 750000)
+			if resHist.Account.Revision != r3.Revision || resHist.Account.StatementAsOf != "2025-12-31" || resHist.Account.BasisSource != "statement" {
+				t.Fatalf("unexpected historical provenance: %+v", resHist.Account)
+			}
+		})
+	}
+}
+
+func TestHouseholdCompare529FundingOverrides(t *testing.T) {
+	ctx := context.Background()
+	h := openEdu529TestHousehold(t, "sqlite")
+
+	// F3: Loss position ($80 balance, $100 basis) vs observable $0.00 openingBasis override.
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:                "edu-loss",
+			Name:              "Loss 529",
+			Owners:            []string{"Finch"},
+			Institution:       "Birch State 529",
+			Kind:              "529",
+			OpenedOn:          "2011-07-01",
+			AsOf:              "2026-07-01",
+			Balance:           planning.KnownBalance(planning.USDFromCents(8000)),
+			ContributionBasis: edu529USDPtr(10000),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	f3a, err := h.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+		AccountID:              "edu-loss",
+		Years:                  []planning.Education529YearInput{},
+		OrdinaryFederalRateBps: edu529IntPtr(2200),
+		Rollover:               &planning.Education529RolloverInput{SeasonedBalance: edu529USDPtr(0)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertKnownUSD(t, "F3a leftoverEarnings", f3a.LeftoverEarnings, -2000)
+	assertKnownUSD(t, "F3a taxableEarnings", f3a.Liquidation.TaxableEarnings, 0)
+	assertKnownUSD(t, "F3a netCash", f3a.Liquidation.NetCash, 8000)
+	if f3a.Account.BasisSource != "statement" {
+		t.Fatalf("F3a basisSource = %q, want statement", f3a.Account.BasisSource)
+	}
+
+	f3b, err := h.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+		AccountID:              "edu-loss",
+		OpeningBasis:           edu529USDPtr(0), // explicit $0.00 override
+		Years:                  []planning.Education529YearInput{},
+		OrdinaryFederalRateBps: edu529IntPtr(2200),
+		Rollover:               &planning.Education529RolloverInput{SeasonedBalance: edu529USDPtr(0)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertKnownUSD(t, "F3b leftoverEarnings", f3b.LeftoverEarnings, 8000)
+	assertKnownUSD(t, "F3b ordinaryFederalTax", f3b.Liquidation.OrdinaryFederalTax, 1760)
+	assertKnownUSD(t, "F3b additionalFederalTax", f3b.Liquidation.AdditionalFederalTax, 800)
+	assertKnownUSD(t, "F3b netCash", f3b.Liquidation.NetCash, 5440)
+	if f3b.Liquidation.Gross.Cents() != 8000 || f3b.Account.BasisSource != "override" || f3b.Account.BasisAnchorDate != "" {
+		t.Fatalf("F3b mismatch: gross=%s account=%+v", f3b.Liquidation.Gross, f3b.Account)
+	}
+
+	// Explicit $0.00 openingBalance override.
+	zeroBal, err := h.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+		AccountID:              "edu-loss",
+		OpeningBalance:         edu529USDPtr(0),
+		Years:                  []planning.Education529YearInput{},
+		OrdinaryFederalRateBps: edu529IntPtr(2200),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if zeroBal.LeftoverBalance.Cents() != 0 || zeroBal.Account.BalanceSource != "override" {
+		t.Fatalf("zero balance override mismatch: leftover=%s account=%+v", zeroBal.LeftoverBalance, zeroBal.Account)
+	}
+
+	// F4: Opening-date override across 15-year cliff.
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:                "edu-cliff",
+			Name:              "Cliff 529",
+			Owners:            []string{"Finch"},
+			Institution:       "Birch State 529",
+			Kind:              "529",
+			OpenedOn:          "2011-07-01",
+			AsOf:              "2026-07-01",
+			Balance:           planning.KnownBalance(planning.USDFromCents(1200000)),
+			ContributionBasis: edu529USDPtr(1200000),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	callerRollover := &planning.Education529RolloverInput{
+		SameBeneficiarySinceOpening:      edu529BoolPtr(true),
+		BeneficiaryAgeAtYearEnd:          edu529IntPtr(25),
+		SeasonedBalance:                  edu529USDPtr(1200000),
+		BeneficiaryCompensation:          edu529USDPtr(1000000),
+		TraditionalContributionsThisYear: edu529USDPtr(0),
+		RothContributionsThisYear:        edu529USDPtr(0),
+		PriorRolloversThisYear:           edu529USDPtr(0),
+		PriorLifetimeRollovers:           edu529USDPtr(0),
+	}
+	f4a, err := h.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+		AccountID:              "edu-cliff",
+		Years:                  []planning.Education529YearInput{},
+		OrdinaryFederalRateBps: edu529IntPtr(2200),
+		Rollover:               callerRollover,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if callerRollover.AccountOpenedOn != "" {
+		t.Fatalf("callerRollover mutated: %+v", callerRollover)
+	}
+	assertKnownUSD(t, "F4a transferable", f4a.Rollover.Transferable, 750000)
+	assertKnownUSD(t, "F4a retained529", f4a.Rollover.Retained529, 450000)
+	assertKnownUSD(t, "F4a liquidation.netCash", f4a.Liquidation.NetCash, 1200000)
+	if f4a.Account.OpenedOnSource != "account" {
+		t.Fatalf("F4a openedOnSource = %q, want account", f4a.Account.OpenedOnSource)
+	}
+
+	overrideRollover := *callerRollover
+	overrideRollover.AccountOpenedOn = "2011-07-02"
+	f4b, err := h.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+		AccountID:              "edu-cliff",
+		Years:                  []planning.Education529YearInput{},
+		OrdinaryFederalRateBps: edu529IntPtr(2200),
+		Rollover:               &overrideRollover,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertKnownUSD(t, "F4b transferable", f4b.Rollover.Transferable, 0)
+	assertKnownUSD(t, "F4b retained529", f4b.Rollover.Retained529, 1200000)
+	assertKnownUSD(t, "F4b liquidation.netCash", f4b.Liquidation.NetCash, 1200000)
+	if f4b.Account.OpenedOnSource != "override" {
+		t.Fatalf("F4b openedOnSource = %q, want override", f4b.Account.OpenedOnSource)
+	}
+}
+
+func TestHouseholdCompare529FundingIncompleteAndSeasoning(t *testing.T) {
+	ctx := context.Background()
+	inlineReq := loadCase2Request(t)
+
+	newSavedReq := func(accountID string) planning.Education529ComparisonRequest {
+		rCopy := *inlineReq.Rollover
+		rCopy.AccountOpenedOn = ""
+		return planning.Education529ComparisonRequest{
+			AccountID:              accountID,
+			AnnualReturnBps:        inlineReq.AnnualReturnBps,
+			TuitionInflationBps:    inlineReq.TuitionInflationBps,
+			Years:                  inlineReq.Years,
+			OrdinaryFederalRateBps: inlineReq.OrdinaryFederalRateBps,
+			Rollover:               &rCopy,
+		}
+	}
+
+	checkF5Incomplete := func(t *testing.T, res planning.Education529ComparisonResult, wantMsgSubstr string) {
+		t.Helper()
+		if res.Status != "insufficient_input" || res.Liquidation.Status != "insufficient_input" || res.Rollover.Status != "complete" {
+			t.Fatalf("statuses = top:%s liq:%s roll:%s (issues=%+v)", res.Status, res.Liquidation.Status, res.Rollover.Status, res.Issues)
+		}
+		if res.LeftoverBalance.Cents() != 780000 {
+			t.Fatalf("leftoverBalance = %s, want 7800.00", res.LeftoverBalance)
+		}
+		assertUnknownUSD(t, "leftoverBasis", res.LeftoverBasis)
+		assertUnknownUSD(t, "leftoverEarnings", res.LeftoverEarnings)
+		assertUnknownUSD(t, "liquidation.netCash", res.Liquidation.NetCash)
+		assertKnownUSD(t, "rollover.transferable", res.Rollover.Transferable, 600000)
+		if res.Account == nil || res.Account.BasisSource != "unknown" || res.Account.BasisAnchorDate != "" {
+			t.Fatalf("unexpected account provenance: %+v", res.Account)
+		}
+		if len(res.Issues) != 1 || res.Issues[0].Code != "missing_evidence" || res.Issues[0].Pointer != "/openingBasis" ||
+			!strings.Contains(strings.ToLower(res.Issues[0].Message), wantMsgSubstr) {
+			t.Fatalf("unexpected issues (want %q): %+v", wantMsgSubstr, res.Issues)
+		}
+	}
+
+	t.Run("F5a-no-anchor-and-recovery", func(t *testing.T) {
+		h := openEdu529TestHousehold(t, "sqlite")
+		r1, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID:          "edu-no-anchor",
+				Name:        "No Anchor 529",
+				Owners:      []string{"Finch"},
+				Institution: "Birch",
+				Kind:        "529",
+				OpenedOn:    "2011-07-01",
+				AsOf:        "2025-07-01",
+				Balance:     planning.KnownBalance(planning.USDFromCents(1000000)),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{
+			ID:        "dep-pre",
+			Date:      "2025-06-01",
+			ToAccount: "edu-no-anchor",
+			Amount:    planning.USDFromCents(100000),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		res, err := h.Compare529Funding(ctx, newSavedReq("edu-no-anchor"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkF5Incomplete(t, res, "no verified contributionbasis")
+
+		// Adding a 2025-07-01 revision with contributionBasis: $8,000.00 restores complete / $7,176.00.
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Revision: r1.Revision,
+			Account: planning.InvestmentAccount{
+				ID:                "edu-no-anchor",
+				Name:              "No Anchor 529",
+				Owners:            []string{"Finch"},
+				Institution:       "Birch",
+				Kind:              "529",
+				OpenedOn:          "2011-07-01",
+				AsOf:              "2025-07-01",
+				Balance:           planning.KnownBalance(planning.USDFromCents(1000000)),
+				ContributionBasis: edu529USDPtr(800000),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		recovered, err := h.Compare529Funding(ctx, newSavedReq("edu-no-anchor"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if recovered.Status != "complete" || recovered.Account.BasisSource != "statement" {
+			t.Fatalf("expected recovery complete, got status=%s account=%+v", recovered.Status, recovered.Account)
+		}
+		assertKnownUSD(t, "recovered netCash", recovered.Liquidation.NetCash, 717600)
+	})
+
+	t.Run("F5b-unallocated-withdrawal-and-recovery", func(t *testing.T) {
+		h := openEdu529TestHousehold(t, "memory")
+		r1, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID:          "edu-wd",
+				Name:        "Withdrawal 529",
+				Owners:      []string{"Finch"},
+				Institution: "Birch",
+				Kind:        "529",
+				OpenedOn:    "2011-07-01",
+				AsOf:        "2011-07-01",
+				Balance:     planning.KnownBalance(planning.USDFromCents(0)),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []planning.InvestmentFlow{
+			{ID: "dep-1", Date: "2015-01-10", ToAccount: "edu-wd", Amount: planning.USDFromCents(1200000)},
+			{ID: "wd-1", Date: "2024-09-01", FromAccount: "edu-wd", Amount: planning.USDFromCents(300000)},
+		} {
+			if _, err := h.SaveInvestmentFlow(ctx, f); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r2, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Revision: r1.Revision,
+			Account: planning.InvestmentAccount{
+				ID:          "edu-wd",
+				Name:        "Withdrawal 529",
+				Owners:      []string{"Finch"},
+				Institution: "Birch",
+				Kind:        "529",
+				OpenedOn:    "2011-07-01",
+				AsOf:        "2025-07-01",
+				Balance:     planning.KnownBalance(planning.USDFromCents(1000000)),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := h.Compare529Funding(ctx, newSavedReq("edu-wd"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkF5Incomplete(t, res, "withdrawal")
+
+		// Subsequent statement with contributionBasis restores complete.
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Revision: r2.Revision,
+			Account: planning.InvestmentAccount{
+				ID:                "edu-wd",
+				Name:              "Withdrawal 529",
+				Owners:            []string{"Finch"},
+				Institution:       "Birch",
+				Kind:              "529",
+				OpenedOn:          "2011-07-01",
+				AsOf:              "2025-07-01",
+				Balance:           planning.KnownBalance(planning.USDFromCents(1000000)),
+				ContributionBasis: edu529USDPtr(800000),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		recovered, err := h.Compare529Funding(ctx, newSavedReq("edu-wd"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if recovered.Status != "complete" {
+			t.Fatalf("expected complete after statement basis, got %s (%+v)", recovered.Status, recovered.Issues)
+		}
+		assertKnownUSD(t, "recovered netCash", recovered.Liquidation.NetCash, 717600)
+	})
+
+	t.Run("F5c-inbound-transfer-and-recovery", func(t *testing.T) {
+		h := openEdu529TestHousehold(t, "memory")
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID:          "edu-a",
+				Name:        "Source 529",
+				Owners:      []string{"Finch"},
+				Institution: "Birch",
+				Kind:        "529",
+				AsOf:        "2011-07-01",
+				Balance:     planning.KnownBalance(planning.USDFromCents(800000)),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		r1, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID:          "edu-b",
+				Name:        "Target 529",
+				Owners:      []string{"Finch"},
+				Institution: "Birch",
+				Kind:        "529",
+				OpenedOn:    "2011-07-01",
+				AsOf:        "2011-07-01",
+				Balance:     planning.KnownBalance(planning.USDFromCents(0)),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{
+			ID:          "xfer-1",
+			Date:        "2020-01-15",
+			FromAccount: "edu-a",
+			ToAccount:   "edu-b",
+			Amount:      planning.USDFromCents(800000),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Revision: r1.Revision,
+			Account: planning.InvestmentAccount{
+				ID:          "edu-b",
+				Name:        "Target 529",
+				Owners:      []string{"Finch"},
+				Institution: "Birch",
+				Kind:        "529",
+				OpenedOn:    "2011-07-01",
+				AsOf:        "2025-07-01",
+				Balance:     planning.KnownBalance(planning.USDFromCents(1000000)),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		res, err := h.Compare529Funding(ctx, newSavedReq("edu-b"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkF5Incomplete(t, res, "inbound transfer")
+	})
+
+	t.Run("F6a-immature-saved-account-omitted-rollover", func(t *testing.T) {
+		h := openEdu529TestHousehold(t, "sqlite")
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID:                "edu-young",
+				Name:              "Young 529",
+				Owners:            []string{"Finch"},
+				Institution:       "Birch",
+				Kind:              "529",
+				OpenedOn:          "2020-07-01",
+				AsOf:              "2025-07-01",
+				Balance:           planning.KnownBalance(planning.USDFromCents(1000000)),
+				ContributionBasis: edu529USDPtr(800000),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		res, err := h.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+			AccountID:              "edu-young",
+			AnnualReturnBps:        inlineReq.AnnualReturnBps,
+			TuitionInflationBps:    inlineReq.TuitionInflationBps,
+			Years:                  inlineReq.Years,
+			OrdinaryFederalRateBps: inlineReq.OrdinaryFederalRateBps,
+			// Rollover omitted!
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Status != "complete" || res.Rollover.Status != "complete" || res.Liquidation.Status != "complete" {
+			t.Fatalf("F6a statuses = top:%s roll:%s liq:%s (issues=%+v)", res.Status, res.Rollover.Status, res.Liquidation.Status, res.Issues)
+		}
+		assertKnownUSD(t, "F6a transferable", res.Rollover.Transferable, 0)
+		assertKnownUSD(t, "F6a retained529", res.Rollover.Retained529, 780000)
+		if res.Account.OpenedOnSource != "account" {
+			t.Fatalf("F6a openedOnSource = %q, want account", res.Account.OpenedOnSource)
+		}
+	})
+
+	t.Run("F6b-seasoned-balance-never-inferred-from-old-deposits", func(t *testing.T) {
+		h := openEdu529TestHousehold(t, "sqlite")
+		r1, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID:          "edu-mature",
+				Name:        "Mature 529",
+				Owners:      []string{"Finch"},
+				Institution: "Birch",
+				Kind:        "529",
+				OpenedOn:    "2011-07-01",
+				AsOf:        "2011-07-01",
+				Balance:     planning.KnownBalance(planning.USDFromCents(0)),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{
+			ID:        "old-dep",
+			Date:      "2015-01-10", // > 5 years old!
+			ToAccount: "edu-mature",
+			Amount:    planning.USDFromCents(800000),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Revision: r1.Revision,
+			Account: planning.InvestmentAccount{
+				ID:          "edu-mature",
+				Name:        "Mature 529",
+				Owners:      []string{"Finch"},
+				Institution: "Birch",
+				Kind:        "529",
+				OpenedOn:    "2011-07-01",
+				AsOf:        "2025-07-01",
+				Balance:     planning.KnownBalance(planning.USDFromCents(1000000)),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		req := newSavedReq("edu-mature")
+		req.Rollover.SeasonedBalance = nil // omitted
+		res, err := h.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Status != "insufficient_input" || res.Rollover.Status != "insufficient_input" || res.Liquidation.Status != "complete" {
+			t.Fatalf("F6b statuses = top:%s roll:%s liq:%s", res.Status, res.Rollover.Status, res.Liquidation.Status)
+		}
+		assertUnknownUSD(t, "F6b transferable", res.Rollover.Transferable)
+		assertKnownUSD(t, "F6b liquidation.netCash", res.Liquidation.NetCash, 717600)
+		if len(res.Issues) != 1 || res.Issues[0].Code != "missing_evidence" || res.Issues[0].Pointer != "/rollover/seasonedBalance" {
+			t.Fatalf("F6b issues = %+v", res.Issues)
+		}
+	})
+}
+
+func TestHouseholdCompare529FundingErrors(t *testing.T) {
+	ctx := context.Background()
+	h := openEdu529TestHousehold(t, "sqlite")
+
+	// Seed accounts covering error boundaries.
+	rArch, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "edu-archived",
+			Name:        "Archived 529",
+			Owners:      []string{"Finch"},
+			Institution: "Birch",
+			Kind:        "529",
+			AsOf:        "2025-07-01",
+			Balance:     planning.KnownBalance(planning.USDFromCents(10000)),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ArchiveInvestmentAccount(ctx, "edu-archived", rArch.Revision); err != nil {
+		t.Fatal(err)
+	}
+	for _, acct := range []planning.InvestmentAccount{
+		{ID: "brok-1", Name: "Brokerage", Owners: []string{"Finch"}, Institution: "Birch", Kind: "brokerage", AsOf: "2025-07-01", Balance: planning.KnownBalance(planning.USDFromCents(10000))},
+		{ID: "other-1", Name: "Other", Owners: []string{"Finch"}, Institution: "Birch", Kind: "other", AsOf: "2025-07-01", Balance: planning.KnownBalance(planning.USDFromCents(10000))},
+		{ID: "edu-undated", Name: "Undated 529", Owners: []string{"Finch"}, Institution: "Birch", Kind: "529"},
+		{ID: "edu-unknown-bal", Name: "Unknown Bal 529", Owners: []string{"Finch"}, Institution: "Birch", Kind: "529", AsOf: "2025-07-01"},
+		{ID: "edu-f7", Name: "F7 529", Owners: []string{"Finch"}, Institution: "Birch", Kind: "529", OpenedOn: "2011-07-01", AsOf: "2025-06-30", Balance: planning.KnownBalance(planning.USDFromCents(1000000)), ContributionBasis: edu529USDPtr(800000)},
+	} {
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: acct}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{
+		ID:        "f7-dep",
+		Date:      "2025-07-01",
+		ToAccount: "edu-f7",
+		Amount:    planning.USDFromCents(100000),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Missing accountId returns household.ErrNotFound (not ErrInvalidInput) at /accountId.
+	_, err = h.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+		AccountID: "does-not-exist",
+		Years:     []planning.Education529YearInput{},
+	})
+	if !errors.Is(err, household.ErrNotFound) || errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("missing accountId err = %v, want ErrNotFound without ErrInvalidInput", err)
+	}
+	if ptr, ok := planning.InputPointer(err); !ok || ptr != "/accountId" {
+		t.Fatalf("missing accountId pointer = %q (%v), want /accountId", ptr, ok)
+	}
+
+	// Stateless Compare529Funding rejects AccountID != "".
+	_, err = planning.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+		AccountID: "edu-f7",
+		Years:     []planning.Education529YearInput{},
+	})
+	if !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("stateless accountId err = %v, want ErrInvalidInput", err)
+	}
+	if ptr, ok := planning.InputPointer(err); !ok || ptr != "/accountId" {
+		t.Fatalf("stateless accountId pointer = %q (%v), want /accountId", ptr, ok)
+	}
+
+	// Invalid household requests.
+	invalidCases := []struct {
+		name        string
+		req         planning.Education529ComparisonRequest
+		wantPointer string
+	}{
+		{
+			name:        "archived-529",
+			req:         planning.Education529ComparisonRequest{AccountID: "edu-archived", Years: []planning.Education529YearInput{}},
+			wantPointer: "/accountId",
+		},
+		{
+			name:        "non-529-brokerage",
+			req:         planning.Education529ComparisonRequest{AccountID: "brok-1", Years: []planning.Education529YearInput{}},
+			wantPointer: "/accountId",
+		},
+		{
+			name:        "non-529-other",
+			req:         planning.Education529ComparisonRequest{AccountID: "other-1", Years: []planning.Education529YearInput{}},
+			wantPointer: "/accountId",
+		},
+		{
+			name:        "undated-529-omitted-asOf",
+			req:         planning.Education529ComparisonRequest{AccountID: "edu-undated", Years: []planning.Education529YearInput{}},
+			wantPointer: "/asOf",
+		},
+		{
+			name:        "asOf-before-first-statement-without-override",
+			req:         planning.Education529ComparisonRequest{AccountID: "edu-f7", AsOf: "2025-06-29", Years: []planning.Education529YearInput{}},
+			wantPointer: "/asOf",
+		},
+		{
+			name:        "unknown-balance-without-override",
+			req:         planning.Education529ComparisonRequest{AccountID: "edu-unknown-bal", Years: []planning.Education529YearInput{}},
+			wantPointer: "/accountId",
+		},
+		{
+			name:        "F7a-post-statement-unreflected-flow",
+			req:         planning.Education529ComparisonRequest{AccountID: "edu-f7", AsOf: "2025-07-01", Years: []planning.Education529YearInput{}},
+			wantPointer: "/asOf",
+		},
+		{
+			name:        "whitespace-accountId",
+			req:         planning.Education529ComparisonRequest{AccountID: "  ", Years: []planning.Education529YearInput{}},
+			wantPointer: "/accountId",
+		},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := h.Compare529Funding(ctx, tc.req)
+			if !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+			ptr, ok := planning.InputPointer(err)
+			if !ok || ptr != tc.wantPointer {
+				t.Fatalf("pointer = %q (%v), want %q (err=%v)", ptr, ok, tc.wantPointer, err)
+			}
+		})
+	}
+
+	// F7(b): Passing explicit openingBalance: $11,000.00 succeeds with rolled-forward $9,000.00 basis.
+	f7b, err := h.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+		AccountID:              "edu-f7",
+		AsOf:                   "2025-07-01",
+		OpeningBalance:         edu529USDPtr(1100000),
+		AnnualReturnBps:        edu529IntPtr(0),
+		TuitionInflationBps:    edu529IntPtr(0),
+		Years:                  []planning.Education529YearInput{{Contribution: planning.USDFromCents(0), QualifiedExpenseAtAsOfPrices: planning.USDFromCents(0)}},
+		OrdinaryFederalRateBps: edu529IntPtr(2200),
+		Rollover:               &planning.Education529RolloverInput{SeasonedBalance: edu529USDPtr(0)},
+	})
+	if err != nil {
+		t.Fatalf("F7b failed: %v", err)
+	}
+	assertKnownUSD(t, "F7b leftoverBasis", f7b.LeftoverBasis, 900000)
+	assertKnownUSD(t, "F7b leftoverEarnings", f7b.LeftoverEarnings, 200000)
+	if f7b.Account.BalanceSource != "override" || f7b.Account.BasisSource != "ledger" || f7b.Account.BasisAnchorDate != "2025-06-30" {
+		t.Fatalf("F7b account provenance = %+v", f7b.Account)
+	}
+
+	// Wire JSON rejects explicitly blank accountId and asOf.
+	for _, wireTC := range []struct {
+		name        string
+		raw         string
+		wantPointer string
+	}{
+		{"blank-accountId", `{"accountId":"","years":[]}`, "/accountId"},
+		{"whitespace-accountId", `{"accountId":"   ","years":[]}`, "/accountId"},
+		{"blank-asOf", `{"accountId":"edu-f7","asOf":"","years":[]}`, "/asOf"},
+	} {
+		t.Run(wireTC.name, func(t *testing.T) {
+			var req planning.Education529ComparisonRequest
+			err := json.Unmarshal([]byte(wireTC.raw), &req)
+			if !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+			ptr, ok := planning.InputPointer(err)
+			if !ok || ptr != wireTC.wantPointer {
+				t.Fatalf("pointer = %q (%v), want %q (err=%v)", ptr, ok, wireTC.wantPointer, err)
+			}
+		})
+	}
 }
