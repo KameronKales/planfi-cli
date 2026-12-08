@@ -275,6 +275,8 @@ func socialSecuritySpousesFromPlan(plan Plan) ([]SocialSecurityClaimingSpouse, e
 			if err != nil || owner != i {
 				return nil, fmt.Errorf("socialSecurity[%d] needs an explicit earnerIndex because its saved owner does not match its position", i)
 			}
+		} else if ss.IsSpouse != nil && ((*ss.IsSpouse && i == 0) || (!*ss.IsSpouse && i == 1)) {
+			return nil, fmt.Errorf("socialSecurity[%d] needs an explicit earnerIndex because its saved owner does not match its position", i)
 		}
 		if spouses[idx].MonthlyPIA != nil {
 			return nil, fmt.Errorf("multiple socialSecurity entries for earner %d", idx)
@@ -295,7 +297,10 @@ func socialSecuritySpousesFromPlan(plan Plan) ([]SocialSecurityClaimingSpouse, e
 			(ss.ClaimAge != nil && math.Abs(*ss.ClaimAge*12-float64(fraMonths)) > 1e-7) {
 			return nil, fmt.Errorf("socialSecurity[%d] must supply a monthlyAmount at full retirement age (%d years %d months) for earner %d", i, fraMonths/12, fraMonths%12, idx)
 		}
-		if len(ss.EarningsHistory) > 0 {
+		if ss.FRA != nil && math.Abs(*ss.FRA*12-float64(fraMonths)) > 1e-7 {
+			return nil, fmt.Errorf("socialSecurity[%d].fra does not match full retirement age (%d years %d months) for earner %d", i, fraMonths/12, fraMonths%12, idx)
+		}
+		if len(ss.EarningsHistory) > 0 || (ss.AIME != nil && ss.AIME.cents > 0) {
 			return nil, fmt.Errorf("socialSecurity[%d] must supply a fixed monthlyAmount for earner %d", i, idx)
 		}
 		spouses[idx] = spouse

@@ -159,5 +159,9 @@ func TestSocialSecurityClaimingWire(t *testing.T) {
 		invalid.Error.Code != "invalid_input" || invalid.Error.Pointer != "/scenario" || !strings.Contains(invalid.Error.Message, "socialSecurity[0]") {
 		t.Fatalf("expected invalid_input at /scenario for delayed payment, got %s (%v)", bad, err)
 	}
-
+	badJSON, err := c.call(`{`, "--json", "ops", name)
+	invalid = envelope{}
+	if err == nil || json.Unmarshal([]byte(badJSON), &invalid) != nil || invalid.OK || invalid.Error == nil || invalid.Error.Code != "invalid_input" {
+		t.Fatalf("expected invalid_input for malformed JSON, got %s (%v)", badJSON, err)
+	}
 }

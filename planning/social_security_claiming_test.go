@@ -197,6 +197,8 @@ func TestSavedClaimingInvalidScenario(t *testing.T) {
 		{"early", func(plan *p.Plan) { plan.SocialSecurity[0].StartAge = 62 }, "socialSecurity[0]"},
 		{"delayed", func(plan *p.Plan) { plan.SocialSecurity[1].StartAge = 70 }, "socialSecurity[1]"},
 		{"early-claim", func(plan *p.Plan) { plan.SocialSecurity[0].ClaimAge = new(62.) }, "socialSecurity[0]"},
+		{"mismatched-fra", func(plan *p.Plan) { plan.SocialSecurity[0].FRA = new(66.) }, "socialSecurity[0].fra"},
+		{"positive-aime", func(plan *p.Plan) { plan.SocialSecurity[0].AIME = claimingPIA(500000) }, "fixed monthlyAmount"},
 		{"missing-award", func(plan *p.Plan) { plan.SocialSecurity = plan.SocialSecurity[:1] }, "socialSecurity"},
 		{"reversed-names", func(plan *p.Plan) {
 			plan.SocialSecurity[0].EarnerIndex = nil
