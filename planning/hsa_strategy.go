@@ -621,7 +621,7 @@ func resolveHSARequestFromPlan(req HSAStrategyComparisonRequest, plan Plan) (HSA
 			failClosed := func(msg string) (HSAStrategyComparisonRequest, []HSAStrategyIssue, error) {
 				acct := matches[0]
 				if resolved.OwnerAge == nil {
-					if age, err := benefitAccountAge(acct, *resolved.StartYear); err == nil {
+					if age, err := benefitAccountAge(acct, *resolved.StartYear); err == nil && age >= 18 && age <= 100 {
 						resolved.OwnerAge = &age
 					} else {
 						age := 40
@@ -672,7 +672,7 @@ func resolveHSARequestFromPlan(req HSAStrategyComparisonRequest, plan Plan) (HSA
 				byOwner[acct.OwnerID] = append(byOwner[acct.OwnerID], acct)
 			}
 			firstOwner, secondOwner := alloc.Spouses[0].OwnerID, alloc.Spouses[1].OwnerID
-			if firstOwner == "" || secondOwner == "" || firstOwner == secondOwner || len(byOwner[firstOwner]) != 1 || len(byOwner[secondOwner]) != 1 {
+			if len(matches) != 2 || firstOwner == "" || secondOwner == "" || firstOwner == secondOwner || len(byOwner[firstOwner]) != 1 || len(byOwner[secondOwner]) != 1 {
 				return failClosed(fmt.Sprintf("saved scenario %q spousalHsaAllocation requires exactly one HSA account per spouse", req.Scenario))
 			}
 			acct0, acct1 := byOwner[firstOwner][0], byOwner[secondOwner][0]
@@ -1181,6 +1181,9 @@ func validateHSAStrategyRequest(req HSAStrategyComparisonRequest, unknownSavedBa
 			vs.payrollFICAMillionths = m
 		}
 		if sp.PrimaryFamilyLimitShare != nil {
+			if v.coverage != "family" {
+				return v, contractjson.At("coverage", errors.New("coverage must be family when spouse.primaryFamilyLimitShare is supplied"))
+			}
 			if sp.PrimaryFamilyLimitShare.Cents() < 0 {
 				return v, contractjson.At("spouse", contractjson.At("primaryFamilyLimitShare", errors.New("primaryFamilyLimitShare must be nonnegative")))
 			}
@@ -1354,6 +1357,18 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 			Pointer: fmt.Sprintf("/requiredTaxTreatments/%d", i),
 			Message: hsaStrategyExclusionMessages[code],
 		})
+	}
+	if v.spouse != nil && v.terminalWithdrawalKind == "shoebox_then_nonqualified" {
+		for t := 1; t <= v.horizonYears; t++ {
+			if (v.ownerAge+t-1 < 65) != (v.spouse.ownerAge+t-1 < 65) {
+				unsupported = append(unsupported, HSAStrategyIssue{
+					Code:    "spousal_age_65_penalty_mismatch",
+					Pointer: "/terminalWithdrawalKind",
+					Message: "shoebox_then_nonqualified is unsupported when spouses straddle age 65 because the IRC §223(f)(4) 20% non-qualified penalty waiver applies per HSA owner",
+				})
+				break
+			}
+		}
 	}
 	if len(unsupported) > 0 {
 		base.Status = "unsupported"
@@ -1814,7 +1829,8 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 	}
 
 	var shoeboxAdvObs Balance
-	if v.hasHorizonOrd {
+	straddles65AtHorizon := v.spouse != nil && (horizonAge < 65) != (v.spouse.ownerAge+v.horizonYears-1 < 65)
+	if v.hasHorizonOrd && !straddles65AtHorizon {
 		spNonQ, err := valueHSABalance(spendHSACents, spendReceiptsCents, horizonAge, "shoebox_then_nonqualified", v.horizonOrdMillionths)
 		if err != nil {
 			return HSAStrategyComparisonResult{}, err

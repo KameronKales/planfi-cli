@@ -1098,4 +1098,37 @@ func TestCompareHSAStrategyDualSpouseForm8889AndSavedScenarios(t *testing.T) {
 	if err != nil || mixedRes.Status != "unsupported" || len(mixedRes.Issues) != 1 || mixedRes.Issues[0].Code != "spousal_hsa_allocation" {
 		t.Fatalf("expected unsupported spousal_hsa_allocation for mixed self/family coverage, got %+v (%v)", mixedRes, err)
 	}
+
+	// 6. Straddling age 65: shoebox_then_nonqualified fails closed (unsupported), and
+	// qualified_medical with horizonOrdinaryMarginalRate leaves shoeboxThenNonQualifiedNetAdvantage unknown.
+	horizonOrd := 0.22
+	straddleReq := baseCoupleReq(66, 55, 1, zero, zero, zero, zero)
+	straddleReq.OpeningHSABalance = &zero
+	spouseBal := planning.USDFromCents(5000000)
+	straddleReq.Spouse.OpeningHSABalance = &spouseBal
+	straddleReq.HorizonOrdinaryMarginalRate = &horizonOrd
+	straddleReq.TerminalWithdrawalKind = "shoebox_then_nonqualified"
+	straddleRes, err := planning.CompareHSAStrategy(ctx, straddleReq)
+	if err != nil || straddleRes.Status != "unsupported" || len(straddleRes.Issues) != 1 || straddleRes.Issues[0].Code != "spousal_age_65_penalty_mismatch" {
+		t.Fatalf("expected unsupported spousal_age_65_penalty_mismatch when straddling age 65, got %+v (%v)", straddleRes, err)
+	}
+	straddleQualReq := straddleReq
+	straddleQualReq.TerminalWithdrawalKind = "qualified_medical"
+	straddleQualRes, err := planning.CompareHSAStrategy(ctx, straddleQualReq)
+	if err != nil || straddleQualRes.Status != "complete" {
+		t.Fatalf("expected complete for qualified_medical straddling age 65, got %+v (%v)", straddleQualRes, err)
+	}
+	if _, known := straddleQualRes.ShoeboxThenNonQualifiedNetAdvantage.Value(); known {
+		t.Fatalf("expected unknown shoeboxThenNonQualifiedNetAdvantage when straddling age 65 at horizon, got %+v", straddleQualRes.ShoeboxThenNonQualifiedNetAdvantage)
+	}
+
+	// 7. primaryFamilyLimitShare without coverage:"family" must be rejected even with $0 contributions.
+	noCovReq := baseCoupleReq(54, 55, 1, zero, zero, zero, zero)
+	noCovReq.Coverage = ""
+	noCovReq.Spouse.PrimaryFamilyLimitShare = &fullFamily
+	if _, err := planning.CompareHSAStrategy(ctx, noCovReq); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for primaryFamilyLimitShare without family coverage, got %v", err)
+	} else if ptr, _ := planning.InputPointer(err); ptr != "/coverage" {
+		t.Fatalf("expected /coverage pointer, got %q", ptr)
+	}
 }
