@@ -26,6 +26,8 @@ type OpportunityBriefRequest struct {
 	RMD               *RMDBriefInput                 `json:"rmd,omitempty"`
 	SocialSecurity    *SocialSecurityClaimingRequest `json:"socialSecurity,omitempty"`
 	Education529      *Education529ComparisonRequest `json:"education529,omitempty"`
+	HSAStrategy       *HSAStrategyComparisonRequest  `json:"hsaStrategy,omitempty"`
+	HealthcareBridge  *HealthcareBridgeRequest       `json:"healthcareBridge,omitempty"`
 }
 
 func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
@@ -311,7 +313,7 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 			return empty, err
 		}
 
-		sections := make([]OpportunitySectionSummary, 0, 9)
+		sections := make([]OpportunitySectionSummary, 0, 11)
 		var work []opportunityWork
 
 		// 1. cash_calendar
@@ -385,6 +387,22 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		}
 		sections = append(sections, sec529)
 		work = append(work, eduItems...)
+
+		// 10. hsa_strategy
+		secHSA, hsaItems, err := briefHSAStrategy(ctx, tx, req.HSAStrategy)
+		if err != nil {
+			return empty, err
+		}
+		sections = append(sections, secHSA)
+		work = append(work, hsaItems...)
+
+		// 11. healthcare_bridge
+		secHB, hbItems, err := briefHealthcareBridge(ctx, tx, req.HealthcareBridge)
+		if err != nil {
+			return empty, err
+		}
+		sections = append(sections, secHB)
+		work = append(work, hbItems...)
 
 		sortOpportunityWork(work)
 		opportunities := make([]OpportunityItem, len(work))
@@ -1312,6 +1330,242 @@ func briefEducation529(ctx context.Context, tx household.Reader, asOf string, in
 		DetailOp:     "compare-529-funding",
 	}
 	return sec, []opportunityWork{{item: item}}, nil
+}
+
+func briefHSAStrategy(ctx context.Context, tx household.Reader, opt *HSAStrategyComparisonRequest) (OpportunitySectionSummary, []opportunityWork, error) {
+	sec := OpportunitySectionSummary{
+		Section:     "hsa_strategy",
+		DetailOp:    "compare-hsa-strategy",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+	if opt == nil {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: "Supply hsaStrategy inputs to evaluate HSA spend-now versus invest-and-defer compounding advantage.",
+		}}
+		return sec, nil, nil
+	}
+
+	res, err := compareHSAStrategyTx(ctx, tx, *opt)
+	if err != nil {
+		return OpportunitySectionSummary{}, nil, wrapSubRequestError("hsaStrategy", err)
+	}
+
+	if res.Status != "complete" {
+		sec.Status = res.Status
+		seen := make(map[string]struct{}, len(res.Issues))
+		for _, iss := range res.Issues {
+			key := iss.Code + "\x00" + iss.Message
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    iss.Code,
+				Message: iss.Message,
+			})
+		}
+		if len(sec.Diagnostics) == 0 {
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    res.Status,
+				Message: "HSA strategy comparison did not complete.",
+			})
+		}
+		return sec, nil, nil
+	}
+
+	sec.Status = "ready"
+	if res.NetAdvantage == nil {
+		return sec, nil, nil
+	}
+	adv := *res.NetAdvantage
+	metric := OpportunityMetric{
+		Kind:  "hsa_net_advantage",
+		Value: KnownBalance(adv),
+	}
+	sec.HeadlineMetric = &metric
+
+	if adv.Cents() <= 0 {
+		return sec, nil, nil
+	}
+	caveats := []string{}
+	if res.BreakEvenYear != nil {
+		caveats = append(caveats, fmt.Sprintf("Invest-and-defer breaks even in year %d of the %d-year horizon.", *res.BreakEvenYear, res.HorizonYears))
+	}
+	sec.OpportunityCount = 1
+	item := OpportunityItem{
+		ID:           "hsa_strategy:invest_and_defer",
+		Section:      "hsa_strategy",
+		Kind:         "hsa_invest_and_defer",
+		PriorityTier: "tax_optimization",
+		PriorityRank: 4,
+		Title:        "HSA invest-and-defer compounding advantage",
+		Summary:      fmt.Sprintf("Paying qualified medical expenses out-of-pocket and leaving the HSA invested adds %s in after-tax wealth over %d years.", formatBriefUSD(adv), res.HorizonYears),
+		Metric:       metric,
+		Caveats:      caveats,
+		DetailOp:     "compare-hsa-strategy",
+	}
+	return sec, []opportunityWork{{item: item}}, nil
+}
+
+func briefHealthcareBridge(ctx context.Context, tx household.Reader, opt *HealthcareBridgeRequest) (OpportunitySectionSummary, []opportunityWork, error) {
+	sec := OpportunitySectionSummary{
+		Section:     "healthcare_bridge",
+		DetailOp:    "compare-healthcare-bridge",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+	if opt == nil {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: "Supply healthcareBridge inputs to evaluate pre-65 COBRA-versus-ACA premiums, cash shortfalls, and 400% FPL cliff proximity.",
+		}}
+		return sec, nil, nil
+	}
+
+	res, err := compareHealthcareBridgeTx(ctx, tx, *opt)
+	if err != nil {
+		return OpportunitySectionSummary{}, nil, wrapSubRequestError("healthcareBridge", err)
+	}
+
+	if res.Status != "complete" {
+		sec.Status = res.Status
+		seen := make(map[string]struct{}, len(res.Issues))
+		for _, iss := range res.Issues {
+			key := iss.Code + "\x00" + iss.Message
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    iss.Code,
+				Message: iss.Message,
+			})
+		}
+		if len(sec.Diagnostics) == 0 {
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    res.Status,
+				Message: "Healthcare bridge comparison did not complete.",
+			})
+		}
+		return sec, nil, nil
+	}
+
+	sec.Status = "ready"
+	var items []opportunityWork
+
+	// Headline metric: net premium savings when COBRA comparison is present, otherwise ACA total net premium.
+	if res.Comparison != nil {
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  "healthcare_bridge_net_savings",
+			Value: KnownBalance(res.Comparison.NetPremiumSavings),
+		}
+	} else if len(res.Strategies) > 0 {
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  "healthcare_bridge_net_premium",
+			Value: KnownBalance(res.Strategies[0].TotalNetPremium),
+		}
+	}
+
+	// Surface pre-reconciliation cash shortfall (preferring the lower-cost strategy if insufficient,
+	// otherwise the largest shortfall across evaluated strategies).
+	var shortfallStrat *HealthcareBridgeStrategy
+	preferredKind := ""
+	if res.Comparison != nil && res.Comparison.LowerNetPremiumStrategy != "tie" {
+		preferredKind = res.Comparison.LowerNetPremiumStrategy
+	}
+	for i := range res.Strategies {
+		st := &res.Strategies[i]
+		if st.CashSummary == nil || st.CashSummary.Sufficient || st.CashSummary.MaxShortfall.Cents() <= 0 {
+			continue
+		}
+		if st.Kind == preferredKind {
+			shortfallStrat = st
+			break
+		}
+		if shortfallStrat == nil || st.CashSummary.MaxShortfall.Cents() > shortfallStrat.CashSummary.MaxShortfall.Cents() {
+			shortfallStrat = st
+		}
+	}
+	if shortfallStrat != nil {
+		cs := shortfallStrat.CashSummary
+		shortfallDate := ""
+		if len(cs.LowestCashMonth) == 7 {
+			shortfallDate = cs.LowestCashMonth + "-01"
+		}
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           "healthcare_bridge:cash_shortfall:" + shortfallStrat.Kind,
+				Section:      "healthcare_bridge",
+				Kind:         "healthcare_bridge_cash_shortfall",
+				PriorityTier: "liquidity_risk",
+				PriorityRank: 1,
+				Title:        "Pre-reconciliation healthcare bridge cash shortfall",
+				Summary:      fmt.Sprintf("Strategy %s projects a pre-reconciliation cash shortfall of %s (lowest cash %s in %s before PTC reconciliation).", shortfallStrat.Kind, formatBriefUSD(cs.MaxShortfall), formatBriefUSD(cs.LowestCash), cs.LowestCashMonth),
+				Date:         shortfallDate,
+				Metric: OpportunityMetric{
+					Kind:  "healthcare_bridge_cash_shortfall",
+					Value: KnownBalance(cs.MaxShortfall),
+				},
+				Caveats:  []string{"Cash flow assumes no advance PTC credits until annual tax reconciliation."},
+				DetailOp: "compare-healthcare-bridge",
+			},
+			isOverdraft: true,
+		})
+	}
+
+	// Surface COBRA-vs-ACA net premium savings and 400% FPL cliff proximity.
+	var cliffCaveat string
+	if res.MagiSensitivity != nil && res.MagiSensitivity.Cliff400Fpl != nil {
+		c := res.MagiSensitivity.Cliff400Fpl
+		cliffCaveat = fmt.Sprintf("400%% FPL cliff at %s MAGI (%s headroom; +$0.01 over cliff loses %s in ACA subsidy).", formatBriefUSD(c.ThresholdMagi), formatSignedBriefUSD(c.HeadroomFromBaseline), formatBriefUSD(c.CliffSubsidyLoss))
+	}
+	if res.Comparison != nil && res.Comparison.NetPremiumSavings.Cents() > 0 {
+		caveats := []string{}
+		if cliffCaveat != "" {
+			caveats = append(caveats, cliffCaveat)
+		}
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           "healthcare_bridge:savings:" + res.Comparison.LowerNetPremiumStrategy,
+				Section:      "healthcare_bridge",
+				Kind:         "healthcare_bridge_savings",
+				PriorityTier: "tax_optimization",
+				PriorityRank: 4,
+				Title:        "Pre-65 healthcare bridge strategy savings",
+				Summary:      fmt.Sprintf("Choosing %s saves %s in net healthcare premiums over the %d-month bridge (%s to %s).", res.Comparison.LowerNetPremiumStrategy, formatBriefUSD(res.Comparison.NetPremiumSavings), res.BridgeMonths, res.CoverageStartMonth, res.MedicareStartMonth),
+				Metric: OpportunityMetric{
+					Kind:  "healthcare_bridge_net_savings",
+					Value: KnownBalance(res.Comparison.NetPremiumSavings),
+				},
+				Caveats:  caveats,
+				DetailOp: "compare-healthcare-bridge",
+			},
+		})
+	} else if res.Comparison == nil && res.MagiSensitivity != nil && res.MagiSensitivity.Cliff400Fpl != nil && res.MagiSensitivity.Cliff400Fpl.CliffSubsidyLoss.Cents() > 0 {
+		c := res.MagiSensitivity.Cliff400Fpl
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           "healthcare_bridge:fpl_cliff_400",
+				Section:      "healthcare_bridge",
+				Kind:         "healthcare_bridge_fpl_cliff",
+				PriorityTier: "tax_optimization",
+				PriorityRank: 4,
+				Title:        "ACA 400% FPL subsidy cliff proximity",
+				Summary:      cliffCaveat,
+				Metric: OpportunityMetric{
+					Kind:  "healthcare_bridge_cliff_loss",
+					Value: KnownBalance(c.CliffSubsidyLoss),
+				},
+				Caveats:  []string{},
+				DetailOp: "compare-healthcare-bridge",
+			},
+		})
+	}
+
+	sec.OpportunityCount = len(items)
+	return sec, items, nil
 }
 
 func sortOpportunityWork(items []opportunityWork) {

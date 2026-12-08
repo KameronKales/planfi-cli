@@ -9,8 +9,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/invest"
 	"github.com/KameronKales/planfi-cli/internal/retirement"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
@@ -508,10 +511,29 @@ func (h *Household) CompareHealthcareBridge(ctx context.Context, req HealthcareB
 	if req.Scenario == "" {
 		return evaluateHealthcareBridge(ctx, req)
 	}
+	return transaction(ctx, h.db.View, func(tx household.Reader) (HealthcareBridgeResult, error) {
+		return compareHealthcareBridgeTx(ctx, tx, req)
+	})
+}
+
+func compareHealthcareBridgeTx(ctx context.Context, tx household.Reader, req HealthcareBridgeRequest) (HealthcareBridgeResult, error) {
+	if err := ctx.Err(); err != nil {
+		return HealthcareBridgeResult{}, err
+	}
+	if req.Scenario == "" {
+		return evaluateHealthcareBridge(ctx, req)
+	}
 	if err := validScenarioID(req.Scenario); err != nil {
 		return HealthcareBridgeResult{}, contractjson.At("scenario", err)
 	}
-	plan, err := h.ExtractScenario(ctx, req.Scenario)
+	s, err := invest.EffectiveScenario(tx, req.Scenario, time.Now().UTC())
+	if err != nil {
+		if errors.Is(err, household.ErrNotFound) {
+			return HealthcareBridgeResult{}, &locatedError{pointer: "/scenario", cause: err}
+		}
+		return HealthcareBridgeResult{}, err
+	}
+	plan, err := decodeStoredPlan(s.Input)
 	if err != nil {
 		return HealthcareBridgeResult{}, err
 	}
