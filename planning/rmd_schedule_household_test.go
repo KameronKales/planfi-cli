@@ -963,6 +963,11 @@ func TestCompareRMDScheduleHouseholdAC3UnsupportedGuardrails(t *testing.T) {
 				if res.Status != "complete" || res.Totals == nil || len(res.UnsupportedElections) != 0 {
 					t.Fatalf("want complete, got %+v", res)
 				}
+				if tc.name == "deferFirstRmd true on saved IRAs is complete" {
+					if len(res.Rows) != 4 || res.Rows[0].Baseline.GrossRMD.Cents() != 0 || res.Rows[2].Baseline.GrossRMD.Cents() != 2039216 {
+						t.Fatalf("expected Year-1 $0.00 and Year-2 $20,392.16 deferred RMDs, got %+v", res.Rows)
+					}
+				}
 				return
 			}
 			if res.Status != "unsupported" || len(res.Rows) != 0 || res.Totals != nil || len(res.UnsupportedElections) != len(tc.wantCodes) {

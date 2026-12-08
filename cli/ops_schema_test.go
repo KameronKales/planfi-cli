@@ -199,6 +199,26 @@ func TestOperationContracts(t *testing.T) {
 	}
 	run("simulate-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "180.00"}, "withdrawals": []any{object{"currency": "USD", "amount": "90.00"}}, "pathCount": 1, "seed": 0})
 	run("compare-rmd-schedule", examples["compare-rmd-schedule"])
+	run("compare-rmd-schedule", object{
+		"ownerBirthDate":    "1953-01-02",
+		"firstCalendarYear": 2026,
+		"years":             2,
+		"deferFirstRmd":     true,
+		"accounts": []any{
+			object{
+				"id":                   "ira",
+				"type":                 "traditional_ira",
+				"priorDecemberBalance": object{"currency": "USD", "amount": "265000.00"},
+			},
+		},
+		"actualDistributions": []any{
+			object{
+				"accountId":    "ira",
+				"calendarYear": 2027,
+				"amount":       object{"currency": "USD", "amount": "15000.00"},
+			},
+		},
+	})
 	rmdComplete := run("compare-rmd-schedule", object{
 		"ownerBirthDate":    "1951-06-15",
 		"firstCalendarYear": 2026,

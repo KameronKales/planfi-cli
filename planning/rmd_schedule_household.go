@@ -468,6 +468,7 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 			acctType:            a.Type,
 			annualReturnBps:     a.AnnualReturnBps,
 			soleSpouseBirthDate: a.SoleSpouseBirthDate,
+			deferFirstRmd:       a.DeferFirstRMD,
 			inlineIdx:           j,
 		}
 		if a.PriorDecemberBalance != nil {

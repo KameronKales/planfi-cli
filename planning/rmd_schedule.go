@@ -849,11 +849,18 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 				yearBase := roundDivTenths(basePriors[i], divisorTenths)
 				yearQCD := roundDivTenths(qcdPriors[i], divisorTenths)
 				if a.deferFirstRmd && ownerAge == startAge {
-					// IRC §401(a)(9)(C)(i): April 1 RBD deferral shifts the first distribution
-					// calendar year's RMD into the following calendar year while leaving the
-					// Dec 31 Year-1 balance unreduced for Year-2 RMD computation.
+					// IRC §401(a)(9)(C)(i) & Notice 2007-7 Q&A-42: April 1 RBD deferral shifts
+					// any unsatisfied Year-1 RMD into Year 2 while leaving the Dec 31 Year-1
+					// balance unreduced by deferred distributions. In per_account mode, any
+					// Year-1 QCD satisfies Year-1 RMD first and only the remainder defers.
 					a.deferredBaseRMD = yearBase
-					a.deferredQCDRMD = yearQCD
+					if iraMode == RMDIRAModePerAccount {
+						satisfiedY1 := min(paid[i], yearQCD)
+						qcdGrosses[i] = satisfiedY1
+						a.deferredQCDRMD = yearQCD - satisfiedY1
+					} else {
+						a.deferredQCDRMD = yearQCD
+					}
 				} else {
 					baseSum, ok := addCheckedInt64(yearBase, a.deferredBaseRMD)
 					if !ok {
@@ -952,6 +959,37 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 					remAggGross -= applied
 				}
 			}
+			// In Year 1 (ownerAge == startAge), any remaining aggregate Traditional IRA QCDs
+			// satisfy deferred Year-1 Traditional IRA RMDs first under Notice 2007-7 Q&A-42,
+			// reducing the deferred carryover to Year 2 without creating taxable Year-1 draws.
+			if ownerAge == startAge {
+				var totalDefQCD int64
+				for _, idx := range iraOrder {
+					totalDefQCD += accounts[idx].deferredQCDRMD
+				}
+				remDef := totalDefQCD
+				var satisfiedDef int64
+				for _, idx := range iraOrder {
+					if excessQCDs[idx] > 0 && remDef > 0 {
+						applyDef := min(excessQCDs[idx], remDef)
+						appliedQCDs[idx] += applyDef
+						excessQCDs[idx] -= applyDef
+						remDef -= applyDef
+						satisfiedDef += applyDef
+					}
+				}
+				for _, idx := range iraOrder {
+					if satisfiedDef == 0 {
+						break
+					}
+					if accounts[idx].deferredQCDRMD > 0 {
+						take := min(accounts[idx].deferredQCDRMD, satisfiedDef)
+						accounts[idx].deferredQCDRMD -= take
+						qcdGrosses[idx] += take
+						satisfiedDef -= take
+					}
+				}
+			}
 			remTaxable := remAggGross
 			for _, idx := range iraOrder {
 				avail := qcdPriors[idx] - paid[idx]
@@ -967,66 +1005,163 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 			}
 		}
 
-		for i := range accounts {
-			a := &accounts[i]
-			var baseShortfall, qcdShortfall *RMDScheduleShortfallPenalty
-			if actualCash, hasActual := actualDistMap[actualDistKey{accountIdx: i, year: year}]; hasActual {
-				baseGap := max(int64(0), baseTaxables[i]-actualCash)
-				baseStd, ok := roundPercentBps(baseGap, standardPenaltyBps)
-				if !ok {
-					return empty, a.source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
+		baseShortfalls := make([]*RMDScheduleShortfallPenalty, len(accounts))
+		qcdShortfalls := make([]*RMDScheduleShortfallPenalty, len(accounts))
+
+		// In aggregate mode, Traditional IRA actual distributions are evaluated at the
+		// aggregate Traditional IRA pool level (26 CFR §1.408-8 Q&A-9), while
+		// workplace_pretax accounts remain strictly isolated per-account (26 CFR §1.401(a)(9)-8).
+		if iraMode == RMDIRAModeAggregate && len(iraOrder) > 0 {
+			hasAnyIRAActual := false
+			var aggActualCash, aggReqBase, aggReqQCD int64
+			for _, idx := range iraOrder {
+				if c, ok := actualDistMap[actualDistKey{accountIdx: idx, year: year}]; ok {
+					hasAnyIRAActual = true
+					var addOK bool
+					aggActualCash, addOK = addCheckedInt64(aggActualCash, c)
+					if !addOK {
+						return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
+					}
 				}
-				baseTimely, ok := roundPercentBps(baseGap, timelyPenaltyBps)
-				if !ok {
-					return empty, a.source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
+				var addOK bool
+				aggReqBase, addOK = addCheckedInt64(aggReqBase, baseTaxables[idx])
+				if !addOK {
+					return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
 				}
-				baseShortfall = &RMDScheduleShortfallPenalty{
-					ActualDistribution:     USDFromCents(actualCash),
-					Shortfall:              USDFromCents(baseGap),
-					StandardPenalty25:      USDFromCents(baseStd),
-					TimelyCorrectedPenalty: USDFromCents(baseTimely),
+				aggReqQCD, addOK = addCheckedInt64(aggReqQCD, taxableRMDs[idx])
+				if !addOK {
+					return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
+				}
+			}
+			if hasAnyIRAActual {
+				aggBaseGap := max(int64(0), aggReqBase-aggActualCash)
+				aggBaseStd, ok := roundPercentBps(aggBaseGap, standardPenaltyBps)
+				if !ok {
+					return empty, accounts[iraOrder[0]].source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
+				}
+				aggBaseTimely, ok := roundPercentBps(aggBaseGap, timelyPenaltyBps)
+				if !ok {
+					return empty, accounts[iraOrder[0]].source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
+				}
+				aggQCDGap := max(int64(0), aggReqQCD-aggActualCash)
+				aggQCDStd, ok := roundPercentBps(aggQCDGap, standardPenaltyBps)
+				if !ok {
+					return empty, accounts[iraOrder[0]].source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
+				}
+				aggQCDTimely, ok := roundPercentBps(aggQCDGap, timelyPenaltyBps)
+				if !ok {
+					return empty, accounts[iraOrder[0]].source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
+				}
+				for k, idx := range iraOrder {
+					actualCash := actualDistMap[actualDistKey{accountIdx: idx, year: year}]
+					var bGap, bStd, bTimely, qGap, qStd, qTimely int64
+					if k == 0 {
+						bGap, bStd, bTimely = aggBaseGap, aggBaseStd, aggBaseTimely
+						qGap, qStd, qTimely = aggQCDGap, aggQCDStd, aggQCDTimely
+					}
+					baseShortfalls[idx] = &RMDScheduleShortfallPenalty{
+						ActualDistribution:     USDFromCents(actualCash),
+						Shortfall:              USDFromCents(bGap),
+						StandardPenalty25:      USDFromCents(bStd),
+						TimelyCorrectedPenalty: USDFromCents(bTimely),
+					}
+					qcdShortfalls[idx] = &RMDScheduleShortfallPenalty{
+						ActualDistribution:     USDFromCents(actualCash),
+						Shortfall:              USDFromCents(qGap),
+						StandardPenalty25:      USDFromCents(qStd),
+						TimelyCorrectedPenalty: USDFromCents(qTimely),
+					}
 				}
 				baseTot.hasShortfall = true
-				if err := addTotal(&baseTot.actualDist, actualCash, i); err != nil {
+				if err := addTotal(&baseTot.actualDist, aggActualCash, iraOrder[0]); err != nil {
 					return empty, err
 				}
-				if err := addTotal(&baseTot.shortfall, baseGap, i); err != nil {
+				if err := addTotal(&baseTot.shortfall, aggBaseGap, iraOrder[0]); err != nil {
 					return empty, err
 				}
-				if err := addTotal(&baseTot.standardPen, baseStd, i); err != nil {
+				if err := addTotal(&baseTot.standardPen, aggBaseStd, iraOrder[0]); err != nil {
 					return empty, err
 				}
-				if err := addTotal(&baseTot.timelyPen, baseTimely, i); err != nil {
+				if err := addTotal(&baseTot.timelyPen, aggBaseTimely, iraOrder[0]); err != nil {
 					return empty, err
-				}
-
-				qcdGap := max(int64(0), taxableRMDs[i]-actualCash)
-				qcdStd, ok := roundPercentBps(qcdGap, standardPenaltyBps)
-				if !ok {
-					return empty, a.source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
-				}
-				qcdTimely, ok := roundPercentBps(qcdGap, timelyPenaltyBps)
-				if !ok {
-					return empty, a.source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
-				}
-				qcdShortfall = &RMDScheduleShortfallPenalty{
-					ActualDistribution:     USDFromCents(actualCash),
-					Shortfall:              USDFromCents(qcdGap),
-					StandardPenalty25:      USDFromCents(qcdStd),
-					TimelyCorrectedPenalty: USDFromCents(qcdTimely),
 				}
 				qcdTot.hasShortfall = true
-				if err := addTotal(&qcdTot.actualDist, actualCash, i); err != nil {
+				if err := addTotal(&qcdTot.actualDist, aggActualCash, iraOrder[0]); err != nil {
 					return empty, err
 				}
-				if err := addTotal(&qcdTot.shortfall, qcdGap, i); err != nil {
+				if err := addTotal(&qcdTot.shortfall, aggQCDGap, iraOrder[0]); err != nil {
 					return empty, err
 				}
-				if err := addTotal(&qcdTot.standardPen, qcdStd, i); err != nil {
+				if err := addTotal(&qcdTot.standardPen, aggQCDStd, iraOrder[0]); err != nil {
 					return empty, err
 				}
-				if err := addTotal(&qcdTot.timelyPen, qcdTimely, i); err != nil {
+				if err := addTotal(&qcdTot.timelyPen, aggQCDTimely, iraOrder[0]); err != nil {
 					return empty, err
+				}
+			}
+		}
+
+		for i := range accounts {
+			a := &accounts[i]
+			if !(iraMode == RMDIRAModeAggregate && a.acctType == RMDAccountTraditionalIRA) {
+				if actualCash, hasActual := actualDistMap[actualDistKey{accountIdx: i, year: year}]; hasActual {
+					baseGap := max(int64(0), baseTaxables[i]-actualCash)
+					baseStd, ok := roundPercentBps(baseGap, standardPenaltyBps)
+					if !ok {
+						return empty, a.source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
+					}
+					baseTimely, ok := roundPercentBps(baseGap, timelyPenaltyBps)
+					if !ok {
+						return empty, a.source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
+					}
+					baseShortfalls[i] = &RMDScheduleShortfallPenalty{
+						ActualDistribution:     USDFromCents(actualCash),
+						Shortfall:              USDFromCents(baseGap),
+						StandardPenalty25:      USDFromCents(baseStd),
+						TimelyCorrectedPenalty: USDFromCents(baseTimely),
+					}
+					baseTot.hasShortfall = true
+					if err := addTotal(&baseTot.actualDist, actualCash, i); err != nil {
+						return empty, err
+					}
+					if err := addTotal(&baseTot.shortfall, baseGap, i); err != nil {
+						return empty, err
+					}
+					if err := addTotal(&baseTot.standardPen, baseStd, i); err != nil {
+						return empty, err
+					}
+					if err := addTotal(&baseTot.timelyPen, baseTimely, i); err != nil {
+						return empty, err
+					}
+
+					qcdGap := max(int64(0), taxableRMDs[i]-actualCash)
+					qcdStd, ok := roundPercentBps(qcdGap, standardPenaltyBps)
+					if !ok {
+						return empty, a.source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
+					}
+					qcdTimely, ok := roundPercentBps(qcdGap, timelyPenaltyBps)
+					if !ok {
+						return empty, a.source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
+					}
+					qcdShortfalls[i] = &RMDScheduleShortfallPenalty{
+						ActualDistribution:     USDFromCents(actualCash),
+						Shortfall:              USDFromCents(qcdGap),
+						StandardPenalty25:      USDFromCents(qcdStd),
+						TimelyCorrectedPenalty: USDFromCents(qcdTimely),
+					}
+					qcdTot.hasShortfall = true
+					if err := addTotal(&qcdTot.actualDist, actualCash, i); err != nil {
+						return empty, err
+					}
+					if err := addTotal(&qcdTot.shortfall, qcdGap, i); err != nil {
+						return empty, err
+					}
+					if err := addTotal(&qcdTot.standardPen, qcdStd, i); err != nil {
+						return empty, err
+					}
+					if err := addTotal(&qcdTot.timelyPen, qcdTimely, i); err != nil {
+						return empty, err
+					}
 				}
 			}
 
@@ -1044,7 +1179,7 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 					ExcessQCD:            USDFromCents(0),
 					TaxableRMD:           USDFromCents(baseTaxables[i]),
 					EndingBalance:        USDFromCents(baseEnds[i]),
-					Shortfall:            baseShortfall,
+					Shortfall:            baseShortfalls[i],
 				},
 				WithQCD: RMDSchedulePathRecord{
 					PriorDecemberBalance: USDFromCents(qcdPriors[i]),
@@ -1054,7 +1189,7 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 					ExcessQCD:            USDFromCents(excessQCDs[i]),
 					TaxableRMD:           USDFromCents(taxableRMDs[i]),
 					EndingBalance:        USDFromCents(qcdEnds[i]),
-					Shortfall:            qcdShortfall,
+					Shortfall:            qcdShortfalls[i],
 				},
 			})
 
