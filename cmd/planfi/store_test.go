@@ -144,6 +144,7 @@ func TestHouseholdBackends(t *testing.T) {
 			}
 			prices := operationResult(t, c, "", "data", "quotes")
 			ledger := operationResult(t, c, "", "invest", "transfer", "-plan", "base", "-list")
+			stateSummary := operationResult(t, c, `{}`, "ops", "household-state")
 			check := func(c cliTest) {
 				t.Helper()
 				for _, pair := range [][2]json.RawMessage{
@@ -152,6 +153,7 @@ func TestHouseholdBackends(t *testing.T) {
 					{saved, operationResult(t, c, "", "review", "-plan", "base", "-replay", "2024-02-29")},
 					{overview, operationResult(t, c, `{"month":"2024-02"}`, "ops", "budget-month")},
 					{history, operationResult(t, c, `{"month":"2024-02","after_sequence":0}`, "budget", "forecast-history", "-")},
+					{stateSummary, operationResult(t, c, `{}`, "ops", "household-state")},
 				} {
 					var want, got any
 					if json.Unmarshal(pair[0], &want) != nil || json.Unmarshal(pair[1], &got) != nil || !reflect.DeepEqual(want, got) {
