@@ -330,6 +330,42 @@ func TestBrokerageCSVPresetsFidelityEndToEndAndOverlap(t *testing.T) {
 	}
 }
 
+func TestBrokerageCSVPresetsVanguardRequiresLotRecords(t *testing.T) {
+	ctx := t.Context()
+	h, acct := newTestBrokerageHousehold(t, "lot-records", "2026-01-01", 1000000)
+	const header = "Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,"
+	const holding = "123,Example ETF,VTI,10,$300.00,$3000.00,"
+	for _, tc := range []struct {
+		name, columns, values, missing, date string
+	}{
+		{"missing basis column", "Acquisition Date", "2020-06-15", "Cost Basis", "2020-06-15"},
+		{"blank basis cell", "Acquisition Date,Cost Basis", "2020-06-15,", "Cost Basis", "2020-06-15"},
+		{"valuation date only", "Date,Cost Basis", "2020-06-15,$2100.07", "Acquisition Date", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := planning.BrokerageStatementRequest{
+				Account: acct.Account.ID, Revision: acct.Revision, CSVPreset: "vanguard",
+				Statement: header + tc.columns + "\n" + holding + tc.values,
+			}
+			prev, err := h.PreviewBrokerageStatement(ctx, req)
+			if err != nil || prev.Ready || len(prev.Rows) != 1 {
+				t.Fatalf("preview = %+v, err = %v", prev, err)
+			}
+			row := prev.Rows[0]
+			if row.Kind != "unsupported" || row.Status != "unsupported-row" || row.Date != tc.date || !strings.Contains(row.Reason, tc.missing) {
+				t.Fatalf("expected a diagnostic for missing %s, got %+v", tc.missing, row)
+			}
+			if _, err := h.ImportBrokerageStatement(ctx, req); err == nil {
+				t.Fatal("import accepted an incomplete holding")
+			}
+			after, err := h.InvestmentAccount(ctx, acct.Account.ID)
+			if err != nil || after.Revision != acct.Revision || len(after.Account.Holdings) != len(acct.Account.Holdings) {
+				t.Fatalf("account after rejected import = %+v, err = %v", after, err)
+			}
+		})
+	}
+}
+
 func TestBrokerageCSVPresetsVanguardMultiSectionAndUndatedHoldings(t *testing.T) {
 	ctx := t.Context()
 	h, acct := newTestBrokerageHousehold(t, "van-taxable", "2026-01-01", 1000000)

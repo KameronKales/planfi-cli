@@ -1053,13 +1053,13 @@ func parseVanguardHoldingRow(rec []string, idx map[string]int, line int) (parsed
 	priceRaw := presetCell(rec, idx, "Share Price")
 	totalValRaw := presetCell(rec, idx, "Total Value")
 	costBasisRaw, _ := presetFirstCell(rec, idx, "Cost Basis", "Total Cost", "Basis")
-	acqDateRaw, hasAcqDateCol := presetFirstCell(rec, idx, "Acquisition Date", "Acquired Date", "Purchase Date", "Date")
+	acqDateRaw, _ := presetFirstCell(rec, idx, "Acquisition Date", "Acquired Date", "Purchase Date")
 	acqTypeRaw := presetCell(rec, idx, "Acquisition Type")
 	washRaw := presetCell(rec, idx, "Wash Sale")
 	basisMethodRaw := presetCell(rec, idx, "Basis Method")
 
 	var dateISO string
-	if hasAcqDateCol && acqDateRaw != "" {
+	if !isBlankOrDash(acqDateRaw) {
 		parsed, err := parseVanguardDate(acqDateRaw)
 		if err != nil {
 			return parsedBrokerageRow{}, contractjson.Invalid(fmt.Errorf("CSV line %d: %w", line, err))
@@ -1109,54 +1109,35 @@ func parseVanguardHoldingRow(rec []string, idx map[string]int, line int) (parsed
 		totalVal, hasTotalVal = tv, true
 	}
 
-	// Never fabricate an acquisition date for undated aggregate Vanguard Holdings rows.
-	if !hasAcqDateCol || acqDateRaw == "" {
-		row := parsedBrokerageRow{
-			line:              line,
-			kind:              "unsupported",
-			symbol:            symbol,
-			shares:            shares,
-			hasShares:         true,
-			price:             price,
-			hasPrice:          hasPrice,
-			amount:            totalVal,
-			hasAmount:         hasTotalVal,
-			unsupportedReason: "Vanguard aggregate Holdings row lacks Acquisition Date required for an IRC §1012 opening tax lot; include Acquisition Date (and Cost Basis) to import opening lots or export Transactions only",
-		}
+	row := parsedBrokerageRow{
+		line:      line,
+		date:      dateISO,
+		symbol:    symbol,
+		shares:    shares,
+		hasShares: true,
+		price:     price,
+		hasPrice:  hasPrice,
+	}
+	switch {
+	case dateISO == "":
+		row.unsupportedReason = "Vanguard Holdings row lacks the Acquisition Date required for an opening tax lot"
+	case isBlankOrDash(costBasisRaw):
+		row.unsupportedReason = "Vanguard Holdings row lacks the Cost Basis required for an opening tax lot"
+	}
+	if row.unsupportedReason != "" {
+		row.kind = "unsupported"
+		row.amount, row.hasAmount = totalVal, hasTotalVal
 		return row, nil
 	}
 
-	row := parsedBrokerageRow{
-		line:          line,
-		date:          dateISO,
-		kind:          "opening_lot",
-		symbol:        symbol,
-		shares:        shares,
-		hasShares:     true,
-		price:         price,
-		hasPrice:      hasPrice,
-		commission:    USD{},
-		hasCommission: true,
+	basis, err := parseCurrencyCSVAmount(costBasisRaw, false)
+	if err != nil {
+		return row, contractjson.Invalid(fmt.Errorf("CSV line %d: Cost Basis: %w", line, err))
 	}
-	switch {
-	case !isBlankOrDash(costBasisRaw):
-		cb, err := parseCurrencyCSVAmount(costBasisRaw, false)
-		if err != nil {
-			return row, contractjson.Invalid(fmt.Errorf("CSV line %d: Cost Basis: %w", line, err))
-		}
-		row.costBasis, row.hasCostBasis = cb, true
-	case hasTotalVal:
-		row.costBasis, row.hasCostBasis = totalVal, true
-	case hasPrice:
-		gross, err := shareValue(shares, price)
-		if err != nil {
-			return row, contractjson.Invalid(fmt.Errorf("CSV line %d: %w", line, err))
-		}
-		row.costBasis, row.hasCostBasis = gross, true
-	default:
-		return row, contractjson.Invalid(fmt.Errorf("CSV line %d: Vanguard Holdings opening lot requires Cost Basis, Total Value, or Share Price", line))
-	}
-	row.amount, row.hasAmount = row.costBasis, true
+	row.kind = "opening_lot"
+	row.costBasis, row.hasCostBasis = basis, true
+	row.amount, row.hasAmount = basis, true
+	row.hasCommission = true
 
 	if acqLower := strings.ToLower(acqTypeRaw); acqLower != "" {
 		switch BrokerageAcquisitionType(acqLower) {

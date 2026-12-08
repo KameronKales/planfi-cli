@@ -1,0 +1,81 @@
+{
+  "id": "vanguard-holdings-opening-basis",
+  "kind": "model_assumption",
+  "edition": "Brokerage statement CSV v1",
+  "scope": "Opening tax lots in a taxable USD brokerage account from a Vanguard Holdings export.",
+  "authority": [
+    "PlanFi #469, PR #568 review of Vanguard Holdings. The caller must supply a lot-level acquisition date and cost basis."
+  ],
+  "assumptions": "The synthetic holding has 10 shares, a current share price of $300.00, and an acquisition date of 2020-06-15. The export has no transaction ID.",
+  "units": "USD to cents. Basis is the total for the lot.",
+  "derivation": "The position is worth 10 × $300.00 = $3,000.00. A stated basis of $2,100.07 gives the opening lot that amount. An empty basis cell leaves the acquisition cost unknown and blocks import before identity review.",
+  "command": [
+    "ops",
+    "preview-brokerage-statement"
+  ],
+  "setup": [
+    {
+      "operation": "save-investment-account",
+      "input": {
+        "account": {
+          "id": "preset-taxable",
+          "name": "Preset Taxable Brokerage",
+          "owners": [
+            "Finch"
+          ],
+          "institution": "Synthetic Custodian",
+          "kind": "brokerage",
+          "asOf": "2026-01-01",
+          "balance": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "10000.00"
+            }
+          },
+          "holdings": [
+            {
+              "name": "Settled Cash",
+              "assetClass": "cash",
+              "value": {
+                "currency": "USD",
+                "amount": "10000.00"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "input": {
+    "account": "preset-taxable",
+    "revision": 1,
+    "csvPreset": "auto",
+    "statement": "Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,Acquisition Date,Cost Basis\n123,Example ETF,VTI,10,$300.00,$3000.00,2020-06-15,$2100.07"
+  },
+  "cases": [
+    {
+      "id": "reported-lot-basis",
+      "changes": {},
+      "expected": {
+        "/csvPreset": "vanguard",
+        "/rows/0/kind": "opening_lot",
+        "/rows/0/status": "needs-reference",
+        "/rows/0/amount/amount": "2100.07"
+      }
+    },
+    {
+      "id": "missing-lot-basis",
+      "changes": {
+        "/statement": "Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,Acquisition Date,Cost Basis\n123,Example ETF,VTI,10,$300.00,$3000.00,2020-06-15,"
+      },
+      "missing_input": "Acquisition cost is missing from the holding.",
+      "expected": {
+        "/ready": false,
+        "/rows/0/kind": "unsupported",
+        "/rows/0/status": "unsupported-row",
+        "/rows/0/date": "2020-06-15"
+      }
+    }
+  ]
+}
