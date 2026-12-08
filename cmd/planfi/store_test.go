@@ -190,6 +190,7 @@ func TestHouseholdBackends(t *testing.T) {
 			checkManualPostingAndBillOverrideParity(t, c, h)
 			checkArchiveImmutabilityAndListLoansParity(t, c, h)
 			checkHSAStrategyBackendParity(t, c, h)
+			checkSavedSpendingPathsBackendParity(t, c, h)
 
 		})
 	}
@@ -1018,5 +1019,64 @@ func checkHSAStrategyBackendParity(t *testing.T, c cliTest, h *planning.Househol
 		goAcctRes.Years[0].AllowedEmployeeContribution.Cents() != 787500 ||
 		goAcctRes.Years[0].ExcessContributionCapped.Cents() != 62500 {
 		t.Fatalf("unexpected dual-spouse year 1 capping: %+v", goAcctRes.Years[0])
+	}
+}
+
+func checkSavedSpendingPathsBackendParity(t *testing.T, c cliTest, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+
+	plan := planning.Plan{
+		Age: new(65.0), RetirementAge: new(65.0), LifeExpectancy: new(90.0), Years: 25,
+		DesiredAnnualSpend: new(planning.USDFromCents(3600000)), SafeWithdrawalRate: new(0.04), InflationRate: new(0.0),
+		Stocks: planning.Stocks{InitialValue: planning.USDFromCents(8000000)},
+		Cash:   &planning.Cash{InitialValue: planning.USDFromCents(500000)},
+		SocialSecurity: []planning.SocialSecurity{{
+			StartAge:      65.0,
+			MonthlyAmount: planning.USDFromCents(100000),
+		}},
+	}
+	if _, err := h.CreateScenario(ctx, "backend-ssp", plan); err != nil {
+		t.Fatal(err)
+	}
+	acct, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "backend-ssp-acct", Name: "Backend Brokerage", Kind: "brokerage", Institution: "Example",
+			Owners: []string{"Juniper"}, AsOf: "2026-01-31", Balance: planning.KnownBalance(planning.USDFromCents(12000000)),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	goRes, err := h.SimulateSpendingPaths(ctx, planning.SavedSpendingPathsRequest{
+		Scenario:          "backend-ssp",
+		AccountIDs:        []string{"backend-ssp-acct"},
+		ExpectedRevisions: map[string]int64{"backend-ssp-acct": acct.Revision},
+		Months:            12,
+		WithdrawalMode:    "scenario_net",
+		Seed:              19,
+		PathCount:         4,
+	})
+	if err != nil {
+		t.Fatalf("backend SimulateSpendingPaths failed: %v", err)
+	}
+	cliRaw := operationResult(t, c, `{
+		"scenario":"backend-ssp",
+		"accountIds":["backend-ssp-acct"],
+		"expectedRevisions":{"backend-ssp-acct":1},
+		"months":12,
+		"withdrawalMode":"scenario_net",
+		"seed":19,
+		"pathCount":4
+	}`, "ops", "saved-spending-paths")
+	var cliRes planning.SavedSpendingPathsResult
+	if err := json.Unmarshal(cliRaw, &cliRes); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cliRes, goRes) {
+		t.Fatalf("backend saved-spending-paths CLI/Go mismatch:\ngot=%+v\nwant=%+v", cliRes, goRes)
+	}
+	if goRes.StartingBalance.Cents() != 12500000 || goRes.MonthlyWithdrawal.Cents() != 200000 || len(goRes.Sources) != 1 {
+		t.Fatalf("unexpected backend saved-spending-paths result: %+v", goRes)
 	}
 }

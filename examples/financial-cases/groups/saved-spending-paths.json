@@ -1,0 +1,132 @@
+{
+  "id": "saved-spending-paths-accounts-and-net-schedule",
+  "kind": "model_assumption",
+  "edition": "PlanFi saved-household sequence-of-returns stress testing (2026)",
+  "scope": "Verify saved-spending-paths resolves selected investment accounts (accountIds), extracts dated Social Security/pension net retirement withdrawals (withdrawalMode=scenario_net), and reports deterministic source/history/quote provenance.",
+  "authority": [
+    "PlanFi PathSeverityResult and InventoryForecastResult contract (docs/operations-forecasts.md)",
+    "Bundled Shiller monthly real stock/bond return dataset (internal/invest)"
+  ],
+  "assumptions": "Retired household age 65, $36,000/yr desired annual spending, $12,000/yr Social Security starting at age 65 (net portfolio withdrawal $2,000.00/mo), $5,000 scenario cash, and a $150,000 selected brokerage account (opening liquid net worth $155,000.00).",
+  "units": "Nominal USD in integer cents; deterministic seeded PRNG replay (seed=42, pathCount=4, months=12).",
+  "derivation": "Opening liquid net worth = $150,000 brokerage + $5,000 cash = $155,000.00. In constant mode without monthlyWithdrawal, desiredAnnualSpend $36,000/12 = $3,000.00/mo. In scenario_net mode, $36,000/yr spending minus $12,000/yr Social Security = $24,000/yr = $2,000.00/mo across all 12 months.",
+  "setup": [
+    {
+      "operation": "create-scenario",
+      "input": {
+        "scenario": "retire-net",
+        "plan": {
+          "age": 65,
+          "retirementAge": 65,
+          "lifeExpectancy": 90,
+          "years": 25,
+          "desiredAnnualSpend": {
+            "currency": "USD",
+            "amount": "36000.00"
+          },
+          "safeWithdrawalRate": 0.04,
+          "inflationRate": 0,
+          "stocks": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "100000.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0.05
+          },
+          "cash": {
+            "initialValue": {
+              "currency": "USD",
+              "amount": "5000.00"
+            },
+            "monthlyContribution": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualAppreciationRate": 0
+          },
+          "socialSecurity": [
+            {
+              "startAge": 65,
+              "monthlyAmount": {
+                "currency": "USD",
+                "amount": "1000.00"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "operation": "save-investment-account",
+      "input": {
+        "account": {
+          "id": "broker-1",
+          "name": "Taxable Brokerage",
+          "kind": "brokerage",
+          "institution": "Example",
+          "owners": [
+            "Juniper"
+          ],
+          "asOf": "2026-01-31",
+          "balance": {
+            "status": "known",
+            "value": {
+              "currency": "USD",
+              "amount": "150000.00"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "command": [
+    "ops",
+    "saved-spending-paths"
+  ],
+  "input": {
+    "scenario": "retire-net",
+    "accountIds": [
+      "broker-1"
+    ],
+    "months": 12,
+    "withdrawalMode": "constant",
+    "seed": 42,
+    "pathCount": 4
+  },
+  "cases": [
+    {
+      "id": "constant-with-selected-account",
+      "changes": {},
+      "expected": {
+        "/scenario": "retire-net",
+        "/startingBalance/amount": "155000.00",
+        "/withdrawalMode": "constant",
+        "/monthlyWithdrawal/amount": "3000.00",
+        "/sources/0/accountId": "broker-1",
+        "/sources/0/amount/amount": "150000.00",
+        "/quoteCount": 0,
+        "/simulation/assessment/pathCount": 4
+      }
+    },
+    {
+      "id": "scenario-net-with-social-security-offset",
+      "changes": {
+        "/withdrawalMode": "scenario_net"
+      },
+      "expected": {
+        "/scenario": "retire-net",
+        "/startingBalance/amount": "155000.00",
+        "/withdrawalMode": "scenario_net",
+        "/monthlyWithdrawal/amount": "2000.00",
+        "/withdrawals/0/amount": "2000.00",
+        "/withdrawals/11/amount": "2000.00",
+        "/sources/0/accountId": "broker-1",
+        "/simulation/assessment/pathCount": 4
+      }
+    }
+  ]
+}
