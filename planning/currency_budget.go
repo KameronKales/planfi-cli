@@ -236,5 +236,5 @@ func checkNativeDestination(r household.Reader, destination string) error {
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("destination %q already has a native-currency register", destination)
+	return contractjson.Invalid(fmt.Errorf("destination %q already has a native-currency register", destination))
 }

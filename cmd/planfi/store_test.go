@@ -187,6 +187,7 @@ func TestHouseholdBackends(t *testing.T) {
 			t.Setenv("PLANFI_DB", target)
 			checkTypedHouseholdEdits(t, c, h, rev)
 			checkRMDScheduleBackendParity(t, c, h)
+			checkManualPostingAndBillOverrideParity(t, c, h)
 
 		})
 	}
@@ -768,5 +769,73 @@ func checkRMDScheduleBackendParity(t *testing.T, c cliTest, h *planning.Househol
 	}
 	if !reflect.DeepEqual(gotCLI, wantInline) {
 		t.Fatalf("backend CLI JSON mismatch:\ngot=%+v\nwant=%+v", gotCLI, wantInline)
+	}
+}
+
+func checkManualPostingAndBillOverrideParity(t *testing.T, c cliTest, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+
+	// 1. Save a manual posting via Go API, inspect via CLI JSON, then void via CLI JSON.
+	saved, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID:          "backend-man-1",
+		Destination: "checking",
+		Date:        "2024-02-15",
+		Payee:       "Corner Grocer",
+		Amount:      planning.USDFromCents(-1234),
+		Category:    "groceries",
+	})
+	if err != nil || saved.Revision == "" {
+		t.Fatalf("backend SaveManualPosting failed: %+v %v", saved, err)
+	}
+	voidReq := fmt.Sprintf(`{"id":"backend-man-1","destination":"checking","revision":%q}`, saved.Revision)
+	voidRes := operationResult(t, c, voidReq, "ops", "void-manual-posting")
+	if field[string](t, voidRes, "id") != "backend-man-1" {
+		t.Fatalf("unexpected void-manual-posting result: %s", string(voidRes))
+	}
+
+	// 2. Create a recurring bill, override a single month to $0.00, then clear:true to restore.
+	billRev, err := h.SaveEntry(ctx, planning.Entry{
+		ID:        "backend-water",
+		Name:      "Water",
+		Kind:      planning.Expense,
+		Frequency: planning.Monthly,
+		StartDate: "2024-03-10",
+		Category:  "utilities",
+		Amount:    planning.USDFromCents(4567),
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero := planning.USDFromCents(0)
+	billRev, err = h.SetBillOverride(ctx, planning.BillOverrideRequest{
+		ID:       "backend-water",
+		Month:    "2024-03",
+		Amount:   &zero,
+		Revision: billRev,
+	})
+	if err != nil {
+		t.Fatalf("backend SetBillOverride $0.00 failed: %v", err)
+	}
+	marZero, err := h.MonthlyBudget(ctx, "2024-03")
+	if err != nil {
+		t.Fatal(err)
+	}
+	aprBase, err := h.MonthlyBudget(ctx, "2024-04")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if marZero.Expenses.Cents() != 0 || aprBase.Expenses.Cents() != 4567 {
+		t.Fatalf("expected Mar $0.00 and Apr $45.67, got Mar=%s Apr=%s", marZero.Expenses, aprBase.Expenses)
+	}
+
+	clearReq := fmt.Sprintf(`{"id":"backend-water","month":"2024-03","clear":true,"revision":%q}`, billRev)
+	operationResult(t, c, clearReq, "ops", "set-bill-override")
+	marRestored, err := h.MonthlyBudget(ctx, "2024-03")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if marRestored.Expenses.Cents() != 4567 {
+		t.Fatalf("expected Mar restored to $45.67 after clear:true, got %s", marRestored.Expenses)
 	}
 }
