@@ -717,6 +717,238 @@ func TestHouseholdCompareHealthcareBridgeSavedScenarioAndLinkedCash(t *testing.T
 	}
 }
 
+func TestHouseholdCompareHealthcareBridgeSavedScenarioMAGIParity(t *testing.T) {
+	ctx := context.Background()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatalf("WithStore: %v", err)
+	}
+	defer h.Close()
+
+	rawPlan, err := os.ReadFile(filepath.Join("..", "examples", "marketplace-household.json"))
+	if err != nil {
+		t.Fatalf("read marketplace-household.json: %v", err)
+	}
+	var wrapped struct {
+		Plan planning.Plan `json:"plan"`
+	}
+	if err := json.Unmarshal(rawPlan, &wrapped); err != nil {
+		t.Fatalf("unmarshal plan: %v", err)
+	}
+
+	// 1. Saved examples/marketplace-household.json WITH its $1.00 Roth conversion intact
+	// must match planning.Forecast to the exact cent (crossing 400% FPL cliff -> $0.00 credit).
+	if _, err := h.CreateScenario(ctx, "marketplace-with-conv", wrapped.Plan); err != nil {
+		t.Fatalf("CreateScenario: %v", err)
+	}
+	rows, err := planning.Forecast(ctx, wrapped.Plan, 12)
+	if err != nil {
+		t.Fatalf("Forecast: %v", err)
+	}
+	annual := rows[12].MarketplacePremiums.Annual
+	res, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{
+		Scenario: "marketplace-with-conv",
+	})
+	if err != nil {
+		t.Fatalf("CompareHealthcareBridge: %v", err)
+	}
+	if res.Status != "complete" {
+		t.Fatalf("status = %q, want complete (issues=%+v)", res.Status, res.Issues)
+	}
+	s := res.Strategies[0]
+	hbAssertUSD(t, "conv MAGI", s.Years[0].Magi, annual.MAGI.String())
+	hbAssertUSD(t, "conv credit", s.TotalAcaFederalCredit, annual.FederalCredit.String())
+	hbAssertUSD(t, "conv net premium", s.TotalAcaNetPremium, annual.NetPremium.String())
+	hbAssertUSD(t, "conv federal tax", s.TotalFederalIncomeTax, annual.FederalIncomeTax.String())
+	hbAssertUSD(t, "conv ending cash", s.CashSummary.EndingCash, rows[12].Cash.String())
+	hbAssertUSD(t, "conv ending cash literal", s.CashSummary.EndingCash, "80012.28")
+
+	// 2. Saved scenario with Social Security + tax-exempt interest + $1.00 conversion
+	// must match planning.Forecast MAGI ($45,101.00) and federal ACA credit to the exact cent.
+	ssPlan := wrapped.Plan
+	age65 := 65.0
+	ssPlan.Age = &age65
+	ssPlan.RetirementAge = &age65
+	ssRMD := *wrapped.Plan.HouseholdRMD
+	ssRMD.OtherOrdinaryIncome = hbMustParseUSD(t, "21000.00")
+	ssFunding := *wrapped.Plan.HouseholdRMD.IncomeTaxFunding
+	ssFunding.SocialSecurityTax = &planning.SocialSecurityTaxElection{
+		AnnualTaxExemptInterest: hbMustParseUSD(t, "100.00"),
+	}
+	ssRMD.IncomeTaxFunding = &ssFunding
+	ssPlan.HouseholdRMD = &ssRMD
+	ssPlan.SocialSecurity = []planning.SocialSecurity{{
+		StartAge:      65,
+		MonthlyAmount: hbMustParseUSD(t, "2000.00"),
+	}}
+	if _, err := h.CreateScenario(ctx, "marketplace-ss-exempt", ssPlan); err != nil {
+		t.Fatalf("CreateScenario ss: %v", err)
+	}
+	ssRows, err := planning.Forecast(ctx, ssPlan, 12)
+	if err != nil {
+		t.Fatalf("Forecast ss: %v", err)
+	}
+	ssAnnual := ssRows[12].MarketplacePremiums.Annual
+	ssRes, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{
+		Scenario: "marketplace-ss-exempt",
+	})
+	if err != nil {
+		t.Fatalf("CompareHealthcareBridge ss: %v", err)
+	}
+	if ssRes.Status != "complete" {
+		t.Fatalf("ss status = %q, want complete (issues=%+v)", ssRes.Status, ssRes.Issues)
+	}
+	hbAssertUSD(t, "ss+exempt MAGI", ssRes.Strategies[0].Years[0].Magi, "45101.00")
+	hbAssertUSD(t, "ss+exempt MAGI parity", ssRes.Strategies[0].Years[0].Magi, ssAnnual.MAGI.String())
+	hbAssertUSD(t, "ss+exempt credit parity", ssRes.Strategies[0].TotalAcaFederalCredit, ssAnnual.FederalCredit.String())
+
+	// 3. Fail closed (status: "unsupported") on unmodeled saved-scenario MAGI drivers.
+	t.Run("unsupported_rmd_during_bridge", func(t *testing.T) {
+		p := wrapped.Plan
+		rmdCopy := *wrapped.Plan.HouseholdRMD
+		rmdCopy.Conversions = nil
+		accts := append([]planning.HouseholdIRA(nil), wrapped.Plan.HouseholdRMD.Accounts...)
+		accts[0].BirthYear = 1953 // age 73 in 2026 -> active RMD
+		rmdCopy.Accounts = accts
+		p.HouseholdRMD = &rmdCopy
+		if _, err := h.CreateScenario(ctx, "marketplace-rmd-73", p); err != nil {
+			t.Fatalf("CreateScenario: %v", err)
+		}
+		got, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{Scenario: "marketplace-rmd-73"})
+		if err != nil {
+			t.Fatalf("CompareHealthcareBridge: %v", err)
+		}
+		if got.Status != "unsupported" || len(got.Issues) == 0 || got.Issues[0].Code != "scenario_rmd_during_bridge" || got.Issues[0].Pointer != "/scenario" {
+			t.Fatalf("got status=%q issues=%+v, want unsupported scenario_rmd_during_bridge at /scenario", got.Status, got.Issues)
+		}
+	})
+
+	t.Run("unsupported_survivor_social_security", func(t *testing.T) {
+		p := wrapped.Plan
+		rmdCopy := *wrapped.Plan.HouseholdRMD
+		fundingCopy := *wrapped.Plan.HouseholdRMD.IncomeTaxFunding
+		fundingCopy.SocialSecurityTax = &planning.SocialSecurityTaxElection{}
+		rmdCopy.IncomeTaxFunding = &fundingCopy
+		p.HouseholdRMD = &rmdCopy
+		p.Earners = []planning.Earner{{Age: 62}, {Age: 62}}
+		p.LifeEvents = []planning.LifeEvent{{
+			Type:        "earner_death",
+			EarnerIndex: 0,
+			Year:        0,
+			Parameters: &planning.LifeEventParameters{
+				SSSurvivorElection: &planning.SurvivorElection{
+					EarnerIndex:        1,
+					MonthlyEntitlement: hbMustParseUSD(t, "2000.00"),
+					StartAge:           62,
+				},
+			},
+		}}
+		if _, err := h.CreateScenario(ctx, "marketplace-survivor", p); err != nil {
+			t.Fatalf("CreateScenario: %v", err)
+		}
+		got, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{Scenario: "marketplace-survivor"})
+		if err != nil {
+			t.Fatalf("CompareHealthcareBridge: %v", err)
+		}
+		if got.Status != "unsupported" || len(got.Issues) == 0 || got.Issues[0].Code != "scenario_survivor_social_security" {
+			t.Fatalf("got status=%q issues=%+v, want unsupported scenario_survivor_social_security", got.Status, got.Issues)
+		}
+	})
+
+	t.Run("unsupported_nondeductible_basis_with_conversion", func(t *testing.T) {
+		p := wrapped.Plan
+		rmdCopy := *wrapped.Plan.HouseholdRMD
+		accts := append([]planning.HouseholdIRA(nil), wrapped.Plan.HouseholdRMD.Accounts...)
+		basis := hbMustParseUSD(t, "10000.00")
+		accts[0].OpeningNondeductibleBasis = &basis
+		rmdCopy.Accounts = accts
+		p.HouseholdRMD = &rmdCopy
+		if _, err := h.CreateScenario(ctx, "marketplace-basis-conv", p); err != nil {
+			t.Fatalf("CreateScenario: %v", err)
+		}
+		got, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{Scenario: "marketplace-basis-conv"})
+		if err != nil {
+			t.Fatalf("CompareHealthcareBridge: %v", err)
+		}
+		if got.Status != "unsupported" || len(got.Issues) == 0 || got.Issues[0].Code != "scenario_nondeductible_ira_basis" {
+			t.Fatalf("got status=%q issues=%+v, want unsupported scenario_nondeductible_ira_basis", got.Status, got.Issues)
+		}
+	})
+
+	t.Run("inline_ordinary_override_bypasses_rmd_and_withdrawal_order", func(t *testing.T) {
+		p := wrapped.Plan
+		rmdCopy := *wrapped.Plan.HouseholdRMD
+		rmdCopy.WithdrawalOrder = []planning.RetirementWithdrawalSource{{
+			AccountID:      "traditional",
+			OwnerID:        "Juniper",
+			OwnerBirthDate: "1966-01-02",
+		}}
+		p.HouseholdRMD = &rmdCopy
+		if _, err := h.CreateScenario(ctx, "marketplace-withdrawal-order", p); err != nil {
+			t.Fatalf("CreateScenario: %v", err)
+		}
+		// Without inline ordinaryIncome -> fail closed.
+		got, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{Scenario: "marketplace-withdrawal-order"})
+		if err != nil {
+			t.Fatalf("CompareHealthcareBridge: %v", err)
+		}
+		if got.Status != "unsupported" || len(got.Issues) == 0 || got.Issues[0].Code != "scenario_retirement_withdrawals" {
+			t.Fatalf("got status=%q issues=%+v, want unsupported scenario_retirement_withdrawals", got.Status, got.Issues)
+		}
+		// With inline ordinaryIncome (without additionalMagi) -> completes cleanly!
+		ord := hbMustParseUSD(t, "62600.00")
+		overrideRes, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{
+			Scenario:       "marketplace-withdrawal-order",
+			OrdinaryIncome: &ord,
+		})
+		if err != nil {
+			t.Fatalf("CompareHealthcareBridge override: %v", err)
+		}
+		if overrideRes.Status != "complete" {
+			t.Fatalf("override status = %q, want complete (issues=%+v)", overrideRes.Status, overrideRes.Issues)
+		}
+		hbAssertUSD(t, "override credit", overrideRes.Strategies[0].TotalAcaFederalCredit, "8420.64")
+		hbAssertUSD(t, "override ending cash", overrideRes.Strategies[0].CashSummary.EndingCash, "88433.04")
+	})
+
+	t.Run("unsupported_derived_ss_with_earnings_history_and_inline_additional_override", func(t *testing.T) {
+		p := ssPlan
+		by := planning.Integer(1961)
+		p.SocialSecurity = []planning.SocialSecurity{{
+			StartAge:      65,
+			MonthlyAmount: hbMustParseUSD(t, "2000.00"),
+			BirthYear:     &by,
+			EarningsHistory: []planning.EarningsRecord{{
+				Year:     2020,
+				Earnings: hbMustParseUSD(t, "80000.00"),
+			}},
+		}}
+		if _, err := h.CreateScenario(ctx, "marketplace-derived-ss", p); err != nil {
+			t.Fatalf("CreateScenario: %v", err)
+		}
+		got, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{Scenario: "marketplace-derived-ss"})
+		if err != nil {
+			t.Fatalf("CompareHealthcareBridge: %v", err)
+		}
+		if got.Status != "unsupported" || len(got.Issues) == 0 || got.Issues[0].Code != "scenario_derived_social_security" {
+			t.Fatalf("got status=%q issues=%+v, want unsupported scenario_derived_social_security", got.Status, got.Issues)
+		}
+		// Supplying inline additionalMagi bypasses SS fail-closed cleanly.
+		add := hbMustParseUSD(t, "24100.00")
+		overrideRes, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{
+			Scenario:       "marketplace-derived-ss",
+			AdditionalMagi: &add,
+		})
+		if err != nil {
+			t.Fatalf("CompareHealthcareBridge additionalMagi override: %v", err)
+		}
+		if overrideRes.Status != "complete" {
+			t.Fatalf("override status = %q, want complete (issues=%+v)", overrideRes.Status, overrideRes.Issues)
+		}
+		hbAssertUSD(t, "override MAGI", overrideRes.Strategies[0].Years[0].Magi, "45101.00")
+	})
+}
+
 func TestCompareHealthcareBridgeTieHawaiiDedupAndAdditionalMagi(t *testing.T) {
 	ctx := context.Background()
 

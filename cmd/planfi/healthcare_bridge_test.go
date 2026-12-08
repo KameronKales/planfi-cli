@@ -99,7 +99,9 @@ func TestCompareHealthcareBridgeWire(t *testing.T) {
 		t.Fatalf("unexpected invalid_input error: %s", badOut)
 	}
 
-	// 4. Saved household scenario via --db matches Case F1.
+	// 4. Saved household scenario via --db matches ops forecast on examples/marketplace-household.json
+	// both with its scheduled $1.00 Roth conversion intact ($0.00 credit, $80,012.28 ending cash)
+	// and without conversions ($8,420.64 credit, $88,433.04 ending cash).
 	db := filepath.Join(c.dir, "household.sqlite")
 	mpRaw, err := os.ReadFile(filepath.Join("..", "..", "examples", "marketplace-household.json"))
 	if err != nil {
@@ -117,7 +119,7 @@ func TestCompareHealthcareBridgeWire(t *testing.T) {
 	})
 	c.must(string(createReq), "--db", db, "--json", "ops", "create-scenario")
 
-	savedOut := c.must(`{"scenario":"marketplace","magiDeltas":[{"currency":"USD","amount":"1.00"}]}`, "--db", db, "--json", "ops", name)
+	savedOut := c.must(`{"scenario":"marketplace"}`, "--db", db, "--json", "ops", name)
 	var savedEnv struct {
 		OK     bool                            `json:"ok"`
 		Result planning.HealthcareBridgeResult `json:"result"`
@@ -128,9 +130,38 @@ func TestCompareHealthcareBridgeWire(t *testing.T) {
 	if !savedEnv.OK || savedEnv.Result.Status != "complete" {
 		t.Fatalf("saved scenario failed: %s", savedOut)
 	}
-	if savedEnv.Result.Strategies[0].TotalAcaFederalCredit.String() != "8420.64" ||
-		savedEnv.Result.Strategies[0].CashSummary.EndingCash.String() != "88433.04" {
-		t.Fatalf("saved scenario mismatch: credit=%s endingCash=%s",
-			savedEnv.Result.Strategies[0].TotalAcaFederalCredit, savedEnv.Result.Strategies[0].CashSummary.EndingCash)
+	if savedEnv.Result.Strategies[0].TotalAcaFederalCredit.String() != "0.00" ||
+		savedEnv.Result.Strategies[0].TotalAcaNetPremium.String() != "14655.60" ||
+		savedEnv.Result.Strategies[0].CashSummary.EndingCash.String() != "80012.28" {
+		t.Fatalf("saved scenario with conversion mismatch: credit=%s net=%s endingCash=%s",
+			savedEnv.Result.Strategies[0].TotalAcaFederalCredit,
+			savedEnv.Result.Strategies[0].TotalAcaNetPremium,
+			savedEnv.Result.Strategies[0].CashSummary.EndingCash)
+	}
+
+	// Same scenario without conversion matches Case F1 ($8,420.64 credit, $88,433.04 ending cash).
+	rmdMap := mpDoc.Plan["householdRmd"].(map[string]any)
+	delete(rmdMap, "conversions")
+	createNoConvReq, _ := json.Marshal(map[string]any{
+		"scenario": "marketplace-no-conv",
+		"plan":     mpDoc.Plan,
+	})
+	c.must(string(createNoConvReq), "--db", db, "--json", "ops", "create-scenario")
+
+	noConvOut := c.must(`{"scenario":"marketplace-no-conv","magiDeltas":[{"currency":"USD","amount":"1.00"}]}`, "--db", db, "--json", "ops", name)
+	var noConvEnv struct {
+		OK     bool                            `json:"ok"`
+		Result planning.HealthcareBridgeResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(noConvOut), &noConvEnv); err != nil {
+		t.Fatal(err)
+	}
+	if !noConvEnv.OK || noConvEnv.Result.Status != "complete" {
+		t.Fatalf("saved scenario without conversion failed: %s", noConvOut)
+	}
+	if noConvEnv.Result.Strategies[0].TotalAcaFederalCredit.String() != "8420.64" ||
+		noConvEnv.Result.Strategies[0].CashSummary.EndingCash.String() != "88433.04" {
+		t.Fatalf("saved scenario without conversion mismatch: credit=%s endingCash=%s",
+			noConvEnv.Result.Strategies[0].TotalAcaFederalCredit, noConvEnv.Result.Strategies[0].CashSummary.EndingCash)
 	}
 }
