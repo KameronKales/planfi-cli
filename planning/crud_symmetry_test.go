@@ -177,8 +177,8 @@ func TestSecondaryDomainDeleteAndArchiveSymmetry(t *testing.T) {
 				t.Fatalf("expected ErrInvalidInput transferring lot to archived account, got %v", err)
 			}
 			if _, err := h.ImportBrokerageStatement(ctx, planning.BrokerageStatementRequest{
-				Account:  "old-broker",
-				Revision: archivedAcct.Revision,
+				Account:   "old-broker",
+				Revision:  archivedAcct.Revision,
 				Statement: "Date,Type,Ref,Amount\n2026-01-20,INTEREST,int-csv-1,5.00\n",
 				CSVMapping: &planning.BrokerageCSVMapping{
 					Currency:        "USD",

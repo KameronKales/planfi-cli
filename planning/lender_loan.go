@@ -53,6 +53,7 @@ func (q *ListLenderLoansRequest) UnmarshalJSON(raw []byte) error {
 	type wire ListLenderLoansRequest
 	return contractjson.Object(raw, (*wire)(q))
 }
+
 type LoanRegisterReport struct {
 	Escrow             *LoanEscrowReport       `json:"escrow,omitempty"`
 	Loan               LenderLoan              `json:"loan"`
@@ -219,6 +220,7 @@ func (h *Household) RecordLoanPayment(ctx context.Context, q RecordLoanPaymentRe
 		return empty, fmt.Errorf("active bank posting %q in %q: %w", q.FITID, q.Destination, household.ErrNotFound)
 	})
 }
+
 // ListLenderLoans returns saved lender loans sorted by ascending ID. Archived
 // loans are omitted unless q.IncludeArchived is true.
 func (h *Household) ListLenderLoans(ctx context.Context, q ListLenderLoansRequest) ([]LenderLoan, error) {
