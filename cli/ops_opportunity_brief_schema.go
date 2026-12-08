@@ -106,24 +106,24 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		// rmd
 		rmdSchema := fields["rmd"].(schema)
 		rmd := rmdSchema["properties"].(schema)
-		rmd["scenarioId"] = schema{"type": "string", "minLength": 1}
-		rmd["ownerId"] = schema{"type": "string", "minLength": 1}
+		rmd["scenarioId"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+		rmd["ownerId"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
 		rmd["accountIds"] = schema{
 			"type":        "array",
 			"minItems":    1,
 			"uniqueItems": true,
-			"items":       schema{"type": "string", "minLength": 1},
+			"items":       schema{"type": "string", "minLength": 1, "pattern": `\S`},
 		}
 		rmd["ownerBirthDate"] = dateSchema()
 		rmdAcct := rmd["accounts"].(schema)["items"].(schema)["properties"].(schema)
-		rmdAcct["id"] = schema{"type": "string", "minLength": 1}
+		rmdAcct["id"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
 		rmdAcct["type"] = schema{"type": "string", "enum": []string{"traditional_ira", "workplace_pretax"}}
 		rmdAcct["priorDecemberBalance"] = nonNegativeUSD()
 		rmdAcct["annualReturnBps"] = schema{"type": "integer", "minimum": -10000, "maximum": 10000}
 		rmdAcct["soleSpouseBirthDate"] = dateSchema()
 		rmd["accounts"].(schema)["minItems"] = 1
 		rmdQCD := rmd["qcdElections"].(schema)["items"].(schema)["properties"].(schema)
-		rmdQCD["accountId"] = schema{"type": "string", "minLength": 1}
+		rmdQCD["accountId"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
 		rmdQCD["date"] = dateSchema()
 		rmdQCD["amount"] = positiveUSD()
 		rmdQCD["qualification"] = schema{"type": "string", "enum": []string{"direct_eligible_charity_no_offset"}}
@@ -135,6 +135,14 @@ func opportunityBriefContractSchema(root schema, request bool) {
 				"inherited_account", "mixed_ira_basis", "ongoing_sep_simple",
 				"post_70_5_deduction_offset", "split_interest_qcd", "still_working_deferral",
 			}},
+		}
+		rmdSchema["anyOf"] = []schema{
+			{"required": []string{"scenarioId"}},
+			{"required": []string{"ownerBirthDate", "accounts"}},
+			{"required": []string{"ownerBirthDate", "accountIds"}},
+		}
+		rmdSchema["dependentRequired"] = schema{
+			"includeSavedQcds": []string{"scenarioId"},
 		}
 		return
 	}

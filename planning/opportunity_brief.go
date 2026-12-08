@@ -1058,6 +1058,12 @@ func briefRMDQCD(ctx context.Context, tx household.Reader, asOfUTC time.Time, in
 		SpecialCircumstances: in.SpecialCircumstances,
 	})
 	if err != nil {
+		if ptr, ok := contractjson.Pointer(err); ok && ptr == "/firstCalendarYear" {
+			return OpportunitySectionSummary{}, nil, &locatedError{
+				pointer: "/asOf",
+				cause:   err,
+			}
+		}
 		return OpportunitySectionSummary{}, nil, wrapSubRequestError("rmd", err)
 	}
 	if res.Status == "unsupported" {

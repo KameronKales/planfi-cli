@@ -986,6 +986,18 @@ func TestOpportunityBriefValidationAndErrorPointers(t *testing.T) {
 			wantErr:     household.ErrNotFound,
 			wantPointer: "/rmd/accountIds/0",
 		},
+		{
+			name: "rmd asOf before 2026 maps pointer to /asOf",
+			req: planning.OpportunityBriefRequest{
+				AsOf: "2025-06-15",
+				RMD: &planning.RMDBriefInput{
+					AccountIDs:     []string{"any-ira"},
+					OwnerBirthDate: "1953-01-02",
+				},
+			},
+			wantErr:     planning.ErrInvalidInput,
+			wantPointer: "/asOf",
+		},
 	}
 
 	for _, tc := range tests {
@@ -1143,6 +1155,53 @@ func TestOpportunityBriefRMDQCDParityAndRanking(t *testing.T) {
 			unsupSec := findBriefSection(t, unsup, "rmd_qcd")
 			if unsupSec.Status != "unsupported" || len(unsupSec.Diagnostics) != 1 || unsupSec.Diagnostics[0].Code != "first_year_april_deferral" {
 				t.Fatalf("expected unsupported rmd_qcd section, got %+v", unsupSec)
+			}
+
+			// 3. Pre-RMD age (65 in 2026) -> ready, $0.00 headline, 0 items.
+			preRMD, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf: "2026-06-15",
+				RMD: &planning.RMDBriefInput{
+					AccountIDs:     []string{"juniper-ira"},
+					OwnerBirthDate: "1961-01-02",
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			preSec := findBriefSection(t, preRMD, "rmd_qcd")
+			if preVal, ok := preSec.HeadlineMetric.Value.Value(); preSec.Status != "ready" || preSec.OpportunityCount != 0 || !ok || preVal.Cents() != 0 {
+				t.Fatalf("expected pre-RMD ready with $0.00 headline and 0 items, got %+v", preSec)
+			}
+
+			// 4. Full QCD satisfaction emits both qcd_offset_applied and fully_satisfied_by_qcd caveats.
+			fullQCD := direct.Rows[0].WithQCD.GrossRMD
+			fullRes, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf: "2026-06-15",
+				RMD: &planning.RMDBriefInput{
+					AccountIDs:     []string{"juniper-ira"},
+					OwnerBirthDate: "1953-01-02",
+					QCDElections: []planning.RMDScheduleQCDElection{{
+						AccountID:     "juniper-ira",
+						Date:          "2026-03-01",
+						Amount:        &fullQCD,
+						Qualification: planning.QCDQualificationDirectNoOffset,
+					}},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var foundFull bool
+			for _, item := range fullRes.Opportunities {
+				if item.Section == "rmd_qcd" {
+					if !slices.Contains(item.Caveats, "qcd_offset_applied") || !slices.Contains(item.Caveats, "fully_satisfied_by_qcd") {
+						t.Fatalf("expected both qcd caveats, got %v", item.Caveats)
+					}
+					foundFull = true
+				}
+			}
+			if !foundFull {
+				t.Fatalf("missing rmd_qcd item on full QCD run")
 			}
 		})
 	}
