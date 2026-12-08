@@ -132,7 +132,11 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 		return empty, err
 	}
 
-	var actuals []budget.BankPosting
+	type actualCandidate struct {
+		posting budget.BankPosting
+		counted bool
+	}
+	var actuals []actualCandidate
 	bankPostingCount := 0
 	latestPostingDate := ""
 	for _, bp := range p.BankPostings {
@@ -141,12 +145,11 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 		}
 		matchedInMonth := bp.Schedule != "" && strings.HasPrefix(bp.MatchedDate(), month+"-")
 		inMonth := strings.HasPrefix(bp.Date, month+"-")
-		if (inMonth || matchedInMonth) && bp.Date <= maxDate {
-			if !explicitAsOf || bp.Date <= asOf {
-				bankPostingCount++
-				if bp.Date > latestPostingDate {
-					latestPostingDate = bp.Date
-				}
+		counted := (inMonth || matchedInMonth) && bp.Date <= maxDate
+		if counted {
+			bankPostingCount++
+			if bp.Date > latestPostingDate {
+				latestPostingDate = bp.Date
 			}
 		}
 		if bp.Cents >= 0 || bp.TransferID != "" || bp.NativeTransferID != "" {
@@ -156,35 +159,33 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 			continue
 		}
 		if matchedInMonth || (bp.Date >= minDate && bp.Date <= maxDate) {
-			actuals = append(actuals, bp)
+			actuals = append(actuals, actualCandidate{posting: bp, counted: counted})
 		}
 	}
 
 	// Deterministic candidate order across all storage backends.
-	slices.SortFunc(actuals, func(a, b budget.BankPosting) int {
-		if c := cmp.Compare(a.Date, b.Date); c != 0 {
+	slices.SortFunc(actuals, func(a, b actualCandidate) int {
+		ap, bp := a.posting, b.posting
+		if c := cmp.Compare(ap.Date, bp.Date); c != 0 {
 			return c
 		}
-		if c := cmp.Compare(a.FITID, b.FITID); c != 0 {
+		if c := cmp.Compare(ap.FITID, bp.FITID); c != 0 {
 			return c
 		}
-		if c := cmp.Compare(a.Destination, b.Destination); c != 0 {
+		if c := cmp.Compare(ap.Destination, bp.Destination); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.Key, b.Key)
+		return cmp.Compare(ap.Key, bp.Key)
 	})
 
 	used := make([]bool, len(actuals))
 	report := BillVarianceReport{
-		Month:             month,
-		AsOf:              asOf,
-		BankPostingCount:  bankPostingCount,
-		LatestPostingDate: latestPostingDate,
-		Items:             []BillVarianceItem{},
+		Month: month,
+		AsOf:  asOf,
+		Items: []BillVarianceItem{},
 	}
 
 	var schedSum, actualSum int64
-	hasMissingAfterLatest := false
 	for _, ev := range window.Events {
 		if ev.Kind != "expense" {
 			continue
@@ -195,7 +196,8 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 		// Pass 1: aggregate all explicitly linked postings for (ev.ID, ev.Date)
 		// (supporting both cross-month cleared dates and multi-part split payments).
 		var matchedIdxs []int
-		for i, bp := range actuals {
+		for i, cand := range actuals {
+			bp := cand.posting
 			if used[i] || bp.Schedule != ev.ID {
 				continue
 			}
@@ -216,7 +218,8 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 			if needle != "" {
 				bestIdx := -1
 				bestDist := windowDays + 1
-				for i, bp := range actuals {
+				for i, cand := range actuals {
+					bp := cand.posting
 					if used[i] || bp.Schedule != "" {
 						continue
 					}
@@ -251,7 +254,14 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 			latestMatchDate := ""
 			for _, idx := range matchedIdxs {
 				used[idx] = true
-				bp := actuals[idx]
+				bp := actuals[idx].posting
+				if !actuals[idx].counted {
+					actuals[idx].counted = true
+					bankPostingCount++
+					if bp.Date > latestPostingDate {
+						latestPostingDate = bp.Date
+					}
+				}
 				actualCents += -bp.Cents
 				fitIDs = append(fitIDs, bp.FITID)
 				if bp.Date > latestMatchDate {
@@ -272,15 +282,24 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 			}
 		} else if ev.Date <= asOf {
 			item.Status = "missing_past_due"
-			if latestPostingDate != "" && ev.Date > latestPostingDate {
-				hasMissingAfterLatest = true
-			}
 		} else {
 			item.Status = "upcoming"
 		}
 		report.Items = append(report.Items, item)
 	}
 
+	hasMissingAfterLatest := false
+	if latestPostingDate != "" {
+		for _, it := range report.Items {
+			if it.Status == "missing_past_due" && it.ScheduledDate > latestPostingDate {
+				hasMissingAfterLatest = true
+				break
+			}
+		}
+	}
+
+	report.BankPostingCount = bankPostingCount
+	report.LatestPostingDate = latestPostingDate
 	switch {
 	case bankPostingCount == 0:
 		report.EvidenceStatus = "no_bank_postings"

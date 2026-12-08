@@ -222,3 +222,64 @@ func TestBillVarianceCrossMonthSplitWeeklyAndCompleteness(t *testing.T) {
 		})
 	}
 }
+
+func TestBillVarianceSoleCrossMonthUnlinkedEvidenceStatus(t *testing.T) {
+	ctx := t.Context()
+
+	// Case A: Jan 31 bill matched to a sole unlinked Feb 1 posting -> bankPostingCount=1, complete.
+	h1, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h1.Close()
+	if _, err := h1.SaveEntry(ctx, planning.Entry{
+		ID: "rent", Name: "Oakwood Rent", Kind: planning.Expense, Frequency: planning.Once,
+		StartDate: "2026-01-31", Amount: planning.USDFromCents(150000),
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h1.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID: "rent-feb1", Destination: "checking", Date: "2026-02-01", Payee: "Oakwood Rent LLC", Amount: planning.USDFromCents(-150000),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rep1, err := h1.BillVariance(ctx, planning.BillVarianceRequest{Month: "2026-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep1.EvidenceStatus != "complete" || rep1.BankPostingCount != 1 || rep1.LatestPostingDate != "2026-02-01" ||
+		len(rep1.Items) != 1 || rep1.Items[0].Status != "matched" {
+		t.Fatalf("expected complete sole-Feb1 match, got %+v", rep1)
+	}
+
+	// Case B: Feb 1 bill clearing early via sole unlinked Jan 31 posting (both omitted and explicit asOf).
+	h2, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h2.Close()
+	if _, err := h2.SaveEntry(ctx, planning.Entry{
+		ID: "rent-feb", Name: "Oakwood Rent", Kind: planning.Expense, Frequency: planning.Once,
+		StartDate: "2026-02-01", Amount: planning.USDFromCents(150000),
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h2.SaveManualPosting(ctx, planning.ManualPostingRequest{
+		ID: "rent-jan31", Destination: "checking", Date: "2026-01-31", Payee: "Oakwood Rent LLC", Amount: planning.USDFromCents(-150000),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range []planning.BillVarianceRequest{
+		{Month: "2026-02"},
+		{Month: "2026-02", AsOf: "2026-02-15"},
+	} {
+		rep2, err := h2.BillVariance(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rep2.EvidenceStatus != "complete" || rep2.BankPostingCount != 1 || rep2.LatestPostingDate != "2026-01-31" ||
+			len(rep2.Items) != 1 || rep2.Items[0].Status != "matched" {
+			t.Fatalf("req %+v: expected complete early-Jan31 match, got %+v", req, rep2)
+		}
+	}
+}
