@@ -102,6 +102,48 @@ func opportunityBriefContractSchema(root schema, request bool) {
 			{"required": []string{"loanId"}, "properties": schema{"currentBalance": false}},
 			{"required": []string{"currentBalance"}, "properties": schema{"loanId": false}},
 		}
+
+		// rmd
+		rmdSchema := fields["rmd"].(schema)
+		rmd := rmdSchema["properties"].(schema)
+		rmd["scenarioId"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+		rmd["ownerId"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+		rmd["accountIds"] = schema{
+			"type":        "array",
+			"minItems":    1,
+			"uniqueItems": true,
+			"items":       schema{"type": "string", "minLength": 1, "pattern": `\S`},
+		}
+		rmd["ownerBirthDate"] = dateSchema()
+		rmdAcct := rmd["accounts"].(schema)["items"].(schema)["properties"].(schema)
+		rmdAcct["id"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+		rmdAcct["type"] = schema{"type": "string", "enum": []string{"traditional_ira", "workplace_pretax"}}
+		rmdAcct["priorDecemberBalance"] = nonNegativeUSD()
+		rmdAcct["annualReturnBps"] = schema{"type": "integer", "minimum": -10000, "maximum": 10000}
+		rmdAcct["soleSpouseBirthDate"] = dateSchema()
+		rmd["accounts"].(schema)["minItems"] = 1
+		rmdQCD := rmd["qcdElections"].(schema)["items"].(schema)["properties"].(schema)
+		rmdQCD["accountId"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+		rmdQCD["date"] = dateSchema()
+		rmdQCD["amount"] = positiveUSD()
+		rmdQCD["qualification"] = schema{"type": "string", "enum": []string{"direct_eligible_charity_no_offset"}}
+		rmd["specialCircumstances"] = schema{
+			"type":        "array",
+			"uniqueItems": true,
+			"items": schema{"type": "string", "enum": []string{
+				"beneficiary_change", "cross_account_rmd_funding", "first_year_april_deferral",
+				"inherited_account", "mixed_ira_basis", "ongoing_sep_simple",
+				"post_70_5_deduction_offset", "split_interest_qcd", "still_working_deferral",
+			}},
+		}
+		rmdSchema["anyOf"] = []schema{
+			{"required": []string{"scenarioId"}},
+			{"required": []string{"ownerBirthDate", "accounts"}},
+			{"required": []string{"ownerBirthDate", "accountIds"}},
+		}
+		rmdSchema["dependentRequired"] = schema{
+			"includeSavedQcds": []string{"scenarioId"},
+		}
 		return
 	}
 
@@ -117,17 +159,19 @@ func opportunityBriefContractSchema(root schema, request bool) {
 	headlineMetricKinds := []string{
 		"lowest_projected_cash", "gross_unrealized_loss",
 		"gross_conversion_headroom", "lifetime_interest_savings_nominal",
-		"horizon_net_worth_savings_nominal",
+		"horizon_net_worth_savings_nominal", "required_minimum_distribution",
 	}
 	itemMetricKinds := []string{
 		"reserve_peak_gap", "scheduled_bill_amount", "bill_variance_signed",
 		"gross_unrealized_loss", "gross_conversion_headroom",
 		"lifetime_interest_savings_nominal", "horizon_net_worth_savings_nominal",
+		"required_minimum_distribution",
 	}
 	itemKinds := []string{
 		"cash_reserve_breach", "bill_missing_past_due", "bill_amount_changed",
 		"tlh_harvest_candidate", "roth_conversion_headroom",
 		"debt_avalanche_savings", "mortgage_refinance_savings",
+		"rmd_distribution_due",
 	}
 	priorityTiers := []string{
 		"liquidity_risk", "statutory_deadline", "cash_flow_variance",

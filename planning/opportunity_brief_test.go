@@ -858,13 +858,13 @@ func TestOpportunityBriefZeroOpportunityAndDeterminism(t *testing.T) {
 	if !ok || tlhVal != usd(t, "0.00") {
 		t.Fatalf("zero-loss TLH headline = (%s, %v), want Known($0.00)", tlhVal, ok)
 	}
-	for _, name := range []string{"roth_conversion", "debt_payoff", "mortgage_refinance"} {
+	for _, name := range []string{"roth_conversion", "debt_payoff", "mortgage_refinance", "rmd_qcd"} {
 		s := findBriefSection(t, res1, name)
 		if s.Status != "insufficient_input" {
 			t.Fatalf("Tier 2 section %s = %+v, want insufficient_input", name, s)
 		}
 	}
-	for _, name := range []string{"rmd_qcd", "social_security", "education_529"} {
+	for _, name := range []string{"social_security", "education_529"} {
 		s := findBriefSection(t, res1, name)
 		if s.Status != "not_connected" || len(s.Diagnostics) != 1 || s.Diagnostics[0].Code != "storage_linkage_pending" {
 			t.Fatalf("Tier 3 section %s = %+v, want not_connected", name, s)
@@ -965,6 +965,39 @@ func TestOpportunityBriefValidationAndErrorPointers(t *testing.T) {
 			wantErr:     household.ErrNotFound,
 			wantPointer: "/mortgageRefinance/loanId",
 		},
+		{
+			name: "missing rmd scenarioId",
+			req: planning.OpportunityBriefRequest{
+				AsOf: "2026-06-15",
+				RMD:  &planning.RMDBriefInput{ScenarioID: "missing-rmd-scenario"},
+			},
+			wantErr:     household.ErrNotFound,
+			wantPointer: "/rmd/scenarioId",
+		},
+		{
+			name: "missing rmd accountIds",
+			req: planning.OpportunityBriefRequest{
+				AsOf: "2026-06-15",
+				RMD: &planning.RMDBriefInput{
+					AccountIDs:     []string{"missing-ira"},
+					OwnerBirthDate: "1953-01-02",
+				},
+			},
+			wantErr:     household.ErrNotFound,
+			wantPointer: "/rmd/accountIds/0",
+		},
+		{
+			name: "rmd asOf before 2026 maps pointer to /asOf",
+			req: planning.OpportunityBriefRequest{
+				AsOf: "2025-06-15",
+				RMD: &planning.RMDBriefInput{
+					AccountIDs:     []string{"any-ira"},
+					OwnerBirthDate: "1953-01-02",
+				},
+			},
+			wantErr:     planning.ErrInvalidInput,
+			wantPointer: "/asOf",
+		},
 	}
 
 	for _, tc := range tests {
@@ -986,5 +1019,190 @@ func TestOpportunityBriefValidationAndErrorPointers(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, after) {
 		t.Fatalf("invalid requests mutated household state")
+	}
+}
+
+func TestOpportunityBriefRMDQCDParityAndRanking(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			var h *planning.Household
+			var err error
+			if backend == "memory" {
+				h, err = planning.WithStore(memory.New())
+			} else {
+				requireSQLite(t)
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "brief-rmd.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// Seed rank 1 (cash overdraft), rank 3 (past-due bill), and saved Traditional IRA for rank 2 RMD.
+			if _, err := h.SetOpeningCash(ctx, "2026-06-01", usd(t, "100.00"), ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveEntry(ctx, planning.Entry{
+				ID: "past-due-bill", Name: "Utilities", Kind: planning.Expense, Frequency: planning.Once,
+				StartDate: "2026-06-05", Amount: usd(t, "50.00"),
+			}, ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveEntry(ctx, planning.Entry{
+				ID: "big-rent", Name: "Rent", Kind: planning.Expense, Frequency: planning.Once,
+				StartDate: "2026-06-20", Amount: usd(t, "500.00"),
+			}, ""); err != nil {
+				t.Fatal(err)
+			}
+			// Seed a checking posting in 2026-06 so bill_variance has bank evidence and emits past-due-bill at rank 3.
+			if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+				ID: "june-coffee", Destination: "checking", Date: "2026-06-02", Payee: "Coffee Shop", Amount: usd(t, "-5.00"),
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			iraBal := usd(t, "265010.07")
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID: "juniper-ira", Name: "Juniper Traditional IRA", Owners: []string{"Juniper"},
+					Institution: "Example Custodian", Kind: "traditional-ira",
+					AsOf: "2025-12-31", Balance: planning.KnownBalance(iraBal),
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			// 1. Compare direct CompareRMDSchedule with OpportunityBrief (with QCD offset).
+			qcdAmt := usd(t, "4010.07")
+			direct, err := h.CompareRMDSchedule(ctx, planning.RMDScheduleRequest{
+				AccountIDs:        []string{"juniper-ira"},
+				OwnerBirthDate:    "1953-01-02",
+				FirstCalendarYear: 2026,
+				Years:             1,
+				QCDElections: []planning.RMDScheduleQCDElection{{
+					AccountID:     "juniper-ira",
+					Date:          "2026-03-01",
+					Amount:        &qcdAmt,
+					Qualification: planning.QCDQualificationDirectNoOffset,
+				}},
+			})
+			if err != nil || direct.Status != "complete" || len(direct.Rows) != 1 {
+				t.Fatalf("direct CompareRMDSchedule failed: %+v (%v)", direct, err)
+			}
+
+			brief, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf: "2026-06-15",
+				RMD: &planning.RMDBriefInput{
+					AccountIDs:     []string{"juniper-ira"},
+					OwnerBirthDate: "1953-01-02",
+					QCDElections: []planning.RMDScheduleQCDElection{{
+						AccountID:     "juniper-ira",
+						Date:          "2026-03-01",
+						Amount:        &qcdAmt,
+						Qualification: planning.QCDQualificationDirectNoOffset,
+					}},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sec := findBriefSection(t, brief, "rmd_qcd")
+			if sec.Status != "ready" || sec.OpportunityCount != 1 || sec.HeadlineMetric == nil {
+				t.Fatalf("rmd_qcd section = %+v", sec)
+			}
+			if sec.HeadlineMetric.Kind != "required_minimum_distribution" {
+				t.Fatalf("headline kind = %q, want required_minimum_distribution", sec.HeadlineMetric.Kind)
+			}
+			headlineVal, ok := sec.HeadlineMetric.Value.Value()
+			if !ok || headlineVal != direct.Totals.WithQCD.GrossRMD {
+				t.Fatalf("rmd_qcd headline = (%s, %v), want exact cent parity %s", headlineVal, ok, direct.Totals.WithQCD.GrossRMD)
+			}
+
+			// Verify strict priority ordering: rank 1 (liquidity_risk) < rank 2 (statutory_deadline) < rank 3 (cash_flow_variance).
+			if len(brief.Opportunities) < 3 {
+				t.Fatalf("expected >= 3 opportunities (ranks 1, 2, 3), got %+v", brief.Opportunities)
+			}
+			if brief.Opportunities[0].PriorityRank != 1 ||
+				brief.Opportunities[1].PriorityRank != 2 ||
+				brief.Opportunities[1].PriorityTier != "statutory_deadline" ||
+				brief.Opportunities[1].Section != "rmd_qcd" ||
+				brief.Opportunities[1].Kind != "rmd_distribution_due" ||
+				brief.Opportunities[1].Date != "2026-12-31" ||
+				brief.Opportunities[2].PriorityRank != 3 {
+				t.Fatalf("unexpected priority ordering: %+v", brief.Opportunities)
+			}
+			itemVal, ok := brief.Opportunities[1].Metric.Value.Value()
+			if !ok || itemVal != direct.Rows[0].WithQCD.GrossRMD {
+				t.Fatalf("rmd item metric = (%s, %v), want %s", itemVal, ok, direct.Rows[0].WithQCD.GrossRMD)
+			}
+			if !slices.Contains(brief.Opportunities[1].Caveats, "qcd_offset_applied") {
+				t.Fatalf("expected qcd_offset_applied caveat, got %v", brief.Opportunities[1].Caveats)
+			}
+
+			// 2. Unsupported RMD special circumstance degrades rmd_qcd to status: unsupported without failing sibling sections.
+			unsup, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf: "2026-06-15",
+				RMD: &planning.RMDBriefInput{
+					AccountIDs:           []string{"juniper-ira"},
+					OwnerBirthDate:       "1953-01-02",
+					SpecialCircumstances: []string{"first_year_april_deferral"},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			unsupSec := findBriefSection(t, unsup, "rmd_qcd")
+			if unsupSec.Status != "unsupported" || len(unsupSec.Diagnostics) != 1 || unsupSec.Diagnostics[0].Code != "first_year_april_deferral" {
+				t.Fatalf("expected unsupported rmd_qcd section, got %+v", unsupSec)
+			}
+
+			// 3. Pre-RMD age (65 in 2026) -> ready, $0.00 headline, 0 items.
+			preRMD, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf: "2026-06-15",
+				RMD: &planning.RMDBriefInput{
+					AccountIDs:     []string{"juniper-ira"},
+					OwnerBirthDate: "1961-01-02",
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			preSec := findBriefSection(t, preRMD, "rmd_qcd")
+			if preVal, ok := preSec.HeadlineMetric.Value.Value(); preSec.Status != "ready" || preSec.OpportunityCount != 0 || !ok || preVal.Cents() != 0 {
+				t.Fatalf("expected pre-RMD ready with $0.00 headline and 0 items, got %+v", preSec)
+			}
+
+			// 4. Full QCD satisfaction emits both qcd_offset_applied and fully_satisfied_by_qcd caveats.
+			fullQCD := direct.Rows[0].WithQCD.GrossRMD
+			fullRes, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf: "2026-06-15",
+				RMD: &planning.RMDBriefInput{
+					AccountIDs:     []string{"juniper-ira"},
+					OwnerBirthDate: "1953-01-02",
+					QCDElections: []planning.RMDScheduleQCDElection{{
+						AccountID:     "juniper-ira",
+						Date:          "2026-03-01",
+						Amount:        &fullQCD,
+						Qualification: planning.QCDQualificationDirectNoOffset,
+					}},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var foundFull bool
+			for _, item := range fullRes.Opportunities {
+				if item.Section == "rmd_qcd" {
+					if !slices.Contains(item.Caveats, "qcd_offset_applied") || !slices.Contains(item.Caveats, "fully_satisfied_by_qcd") {
+						t.Fatalf("expected both qcd caveats, got %v", item.Caveats)
+					}
+					foundFull = true
+				}
+			}
+			if !foundFull {
+				t.Fatalf("missing rmd_qcd item on full QCD run")
+			}
+		})
 	}
 }

@@ -26,6 +26,19 @@ func (h *Household) CompareRMDSchedule(ctx context.Context, q RMDScheduleRequest
 	if q.ScenarioID == "" && len(q.AccountIDs) == 0 && q.OwnerID == "" && q.IncludeSavedQCDs == nil {
 		return CompareRMDSchedule(ctx, q)
 	}
+	return transaction(ctx, h.db.View, func(tx household.Reader) (RMDScheduleResult, error) {
+		return compareRMDScheduleWithTx(ctx, tx, q)
+	})
+}
+
+func compareRMDScheduleWithTx(ctx context.Context, tx household.Reader, q RMDScheduleRequest) (RMDScheduleResult, error) {
+	var empty RMDScheduleResult
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+	if q.ScenarioID == "" && len(q.AccountIDs) == 0 && q.OwnerID == "" && q.IncludeSavedQCDs == nil {
+		return CompareRMDSchedule(ctx, q)
+	}
 
 	if q.IncludeSavedQCDs != nil && q.ScenarioID == "" {
 		return empty, contractjson.At("includeSavedQcds", errors.New("includeSavedQcds requires scenarioId"))
@@ -70,9 +83,7 @@ func (h *Household) CompareRMDSchedule(ctx context.Context, q RMDScheduleRequest
 		seenAccountIDs[id] = struct{}{}
 	}
 
-	resolvedInput, err := transaction(ctx, h.db.View, func(tx household.Reader) (rmdScheduleResolvedInput, error) {
-		return resolveHouseholdRMDSchedule(tx, q, callerBirth)
-	})
+	resolvedInput, err := resolveHouseholdRMDSchedule(tx, q, callerBirth)
 	if err != nil {
 		return empty, err
 	}

@@ -23,6 +23,7 @@ type OpportunityBriefRequest struct {
 	RothConversion    *RothConversionBriefInput    `json:"rothConversion,omitempty"`
 	DebtPayoff        *DebtPayoffBriefInput        `json:"debtPayoff,omitempty"`
 	MortgageRefinance *MortgageRefinanceBriefInput `json:"mortgageRefinance,omitempty"`
+	RMD               *RMDBriefInput               `json:"rmd,omitempty"`
 }
 
 func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
@@ -134,6 +135,69 @@ func (i *MortgageRefinanceBriefInput) UnmarshalJSON(raw []byte) error {
 		HorizonMonths:          w.HorizonMonths,
 		SpecialCircumstances:   w.SpecialCircumstances,
 	}
+	return nil
+}
+
+// RMDBriefInput selects saved household retirement accounts, a saved scenario,
+// and/or inline accounts to evaluate current-year RMD/QCD obligations as of AsOf.
+type RMDBriefInput struct {
+	ScenarioID           string                   `json:"scenarioId,omitempty"`
+	OwnerID              string                   `json:"ownerId,omitempty"`
+	AccountIDs           []string                 `json:"accountIds,omitempty"`
+	OwnerBirthDate       string                   `json:"ownerBirthDate,omitempty"`
+	Accounts             []RMDScheduleAccount     `json:"accounts,omitempty"`
+	QCDElections         []RMDScheduleQCDElection `json:"qcdElections,omitempty"`
+	IncludeSavedQCDs     *bool                    `json:"includeSavedQcds,omitempty"`
+	SpecialCircumstances []string                 `json:"specialCircumstances,omitempty"`
+}
+
+func (i *RMDBriefInput) UnmarshalJSON(raw []byte) error {
+	type wire struct {
+		ScenarioID           *string                  `json:"scenarioId,omitempty"`
+		OwnerID              *string                  `json:"ownerId,omitempty"`
+		AccountIDs           []string                 `json:"accountIds,omitempty"`
+		OwnerBirthDate       *string                  `json:"ownerBirthDate,omitempty"`
+		Accounts             []RMDScheduleAccount     `json:"accounts,omitempty"`
+		QCDElections         []RMDScheduleQCDElection `json:"qcdElections,omitempty"`
+		IncludeSavedQCDs     *bool                    `json:"includeSavedQcds,omitempty"`
+		SpecialCircumstances []string                 `json:"specialCircumstances,omitempty"`
+	}
+	var w wire
+	if err := contractjson.Object(raw, &w); err != nil {
+		return err
+	}
+	if w.ScenarioID != nil && *w.ScenarioID == "" {
+		return contractjson.At("scenarioId", errors.New("scenarioId must be nonblank"))
+	}
+	if w.OwnerID != nil && *w.OwnerID == "" {
+		return contractjson.At("ownerId", errors.New("ownerId must be nonblank"))
+	}
+	if w.OwnerBirthDate != nil && *w.OwnerBirthDate == "" {
+		return contractjson.At("ownerBirthDate", errors.New("expected Gregorian date YYYY-MM-DD"))
+	}
+	if w.AccountIDs != nil && len(w.AccountIDs) == 0 {
+		return contractjson.At("accountIds", errors.New("supply at least one saved account id"))
+	}
+	if w.Accounts != nil && len(w.Accounts) == 0 {
+		return contractjson.At("accounts", errors.New("supply at least one retirement account"))
+	}
+	out := RMDBriefInput{
+		AccountIDs:           w.AccountIDs,
+		Accounts:             w.Accounts,
+		QCDElections:         w.QCDElections,
+		IncludeSavedQCDs:     w.IncludeSavedQCDs,
+		SpecialCircumstances: w.SpecialCircumstances,
+	}
+	if w.ScenarioID != nil {
+		out.ScenarioID = *w.ScenarioID
+	}
+	if w.OwnerID != nil {
+		out.OwnerID = *w.OwnerID
+	}
+	if w.OwnerBirthDate != nil {
+		out.OwnerBirthDate = *w.OwnerBirthDate
+	}
+	*i = out
 	return nil
 }
 
@@ -296,17 +360,16 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		sections = append(sections, secRefi)
 		work = append(work, refiItems...)
 
-		// 7-9. Tier 3 forward-compatible not_connected sections
+		// 7. rmd_qcd
+		secRMD, rmdItems, err := briefRMDQCD(ctx, tx, asOfUTC, req.RMD)
+		if err != nil {
+			return empty, err
+		}
+		sections = append(sections, secRMD)
+		work = append(work, rmdItems...)
+
+		// 8-9. Tier 3 forward-compatible not_connected sections
 		sections = append(sections,
-			OpportunitySectionSummary{
-				Section:  "rmd_qcd",
-				Status:   "not_connected",
-				DetailOp: "compare-rmd-schedule",
-				Diagnostics: []OpportunityDiagnostic{{
-					Code:    "storage_linkage_pending",
-					Message: "RMD/QCD opportunity brief linkage is pending; run compare-rmd-schedule directly.",
-				}},
-			},
 			OpportunitySectionSummary{
 				Section:  "social_security",
 				Status:   "not_connected",
@@ -968,6 +1031,105 @@ func briefMortgageRefinance(ctx context.Context, p budget.Plan, asOf string, in 
 	return sec, []opportunityWork{item}, nil
 }
 
+func briefRMDQCD(ctx context.Context, tx household.Reader, asOfUTC time.Time, in *RMDBriefInput) (OpportunitySectionSummary, []opportunityWork, error) {
+	sec := OpportunitySectionSummary{
+		Section:     "rmd_qcd",
+		DetailOp:    "compare-rmd-schedule",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+	if in == nil {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: "Supply rmd inputs (scenarioId, accountIds, or accounts) to evaluate current-year RMD and QCD obligations.",
+		}}
+		return sec, nil, nil
+	}
+	res, err := compareRMDScheduleWithTx(ctx, tx, RMDScheduleRequest{
+		ScenarioID:           in.ScenarioID,
+		OwnerID:              in.OwnerID,
+		AccountIDs:           in.AccountIDs,
+		OwnerBirthDate:       in.OwnerBirthDate,
+		FirstCalendarYear:    asOfUTC.Year(),
+		Years:                1,
+		Accounts:             in.Accounts,
+		QCDElections:         in.QCDElections,
+		IncludeSavedQCDs:     in.IncludeSavedQCDs,
+		SpecialCircumstances: in.SpecialCircumstances,
+	})
+	if err != nil {
+		if ptr, ok := contractjson.Pointer(err); ok && ptr == "/firstCalendarYear" {
+			return OpportunitySectionSummary{}, nil, &locatedError{
+				pointer: "/asOf",
+				cause:   err,
+			}
+		}
+		return OpportunitySectionSummary{}, nil, wrapSubRequestError("rmd", err)
+	}
+	if res.Status == "unsupported" {
+		sec.Status = "unsupported"
+		for _, u := range res.UnsupportedElections {
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    u.Code,
+				Message: u.Message,
+			})
+		}
+		return sec, nil, nil
+	}
+
+	sec.Status = "ready"
+	grossTotal := res.Totals.WithQCD.GrossRMD
+	sec.HeadlineMetric = &OpportunityMetric{
+		Kind:  "required_minimum_distribution",
+		Value: KnownBalance(grossTotal),
+	}
+	if grossTotal.Cents() <= 0 {
+		return sec, nil, nil
+	}
+
+	var items []opportunityWork
+	for _, row := range res.Rows {
+		gross := row.WithQCD.GrossRMD
+		if gross.Cents() <= 0 {
+			continue
+		}
+		deadline := fmt.Sprintf("%04d-12-31", row.CalendarYear)
+		appliedQCD := row.WithQCD.AppliedQCD
+		taxable := row.WithQCD.TaxableRMD
+		caveats := []string{}
+		summary := fmt.Sprintf("Required minimum distribution of %s due by %s for %s (taxable RMD %s).",
+			formatBriefUSD(gross), deadline, row.AccountID, formatBriefUSD(taxable))
+		if appliedQCD.Cents() > 0 {
+			caveats = append(caveats, "qcd_offset_applied")
+			if taxable.Cents() == 0 {
+				caveats = append(caveats, "fully_satisfied_by_qcd")
+			}
+			summary = fmt.Sprintf("Required minimum distribution of %s due by %s for %s (%s offset by QCD; %s taxable RMD remaining).",
+				formatBriefUSD(gross), deadline, row.AccountID, formatBriefUSD(appliedQCD), formatBriefUSD(taxable))
+		}
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           fmt.Sprintf("rmd_qcd:rmd:%d:%s", row.CalendarYear, row.AccountID),
+				Section:      "rmd_qcd",
+				Kind:         "rmd_distribution_due",
+				PriorityTier: "statutory_deadline",
+				PriorityRank: 2,
+				Title:        fmt.Sprintf("RMD due by %s (%s)", deadline, row.AccountID),
+				Summary:      summary,
+				Metric: OpportunityMetric{
+					Kind:  "required_minimum_distribution",
+					Value: KnownBalance(gross),
+				},
+				Date:     deadline,
+				Caveats:  caveats,
+				DetailOp: "compare-rmd-schedule",
+			},
+		})
+	}
+	sec.OpportunityCount = len(items)
+	return sec, items, nil
+}
+
 func sortOpportunityWork(items []opportunityWork) {
 	slices.SortFunc(items, func(a, b opportunityWork) int {
 		if c := cmp.Compare(a.item.PriorityRank, b.item.PriorityRank); c != 0 {
@@ -981,6 +1143,16 @@ func sortOpportunityWork(items []opportunityWork) {
 				}
 				return 1
 			}
+			if c := cmp.Compare(a.item.Date, b.item.Date); c != 0 {
+				return c
+			}
+			va, _ := a.item.Metric.Value.Value()
+			vb, _ := b.item.Metric.Value.Value()
+			if c := cmp.Compare(vb.Cents(), va.Cents()); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.item.ID, b.item.ID)
+		case 2:
 			if c := cmp.Compare(a.item.Date, b.item.Date); c != 0 {
 				return c
 			}
