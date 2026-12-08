@@ -1021,6 +1021,34 @@ func TestOperationContracts(t *testing.T) {
 	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 9 {
 		t.Fatalf("expected 9 opportunity brief sections, got %+v", briefRes)
 	}
+	run("household-opportunity-brief", object{
+		"asOf": "2026-06-15",
+		"socialSecurity": object{
+			"spouses": []any{
+				object{"birthDate": "1964-06-15", "monthlyPia": object{"currency": "USD", "amount": "3000.00"}, "deathMonth": "2054-06"},
+				object{"birthDate": "1964-06-15", "monthlyPia": object{"currency": "USD", "amount": "1500.00"}, "deathMonth": "2054-06"},
+			},
+			"claimPairs":             []any{object{"aAgeMonths": 744, "bAgeMonths": 744}, object{"aAgeMonths": 840, "bAgeMonths": 804}},
+			"annualRealDiscountRate": 0.02,
+		},
+		"education529": object{
+			"openingBalance":         object{"currency": "USD", "amount": "10000.00"},
+			"openingBasis":           object{"currency": "USD", "amount": "4000.00"},
+			"years":                  []any{},
+			"ordinaryFederalRateBps": 2200,
+			"rollover": object{
+				"accountOpenedOn":                  "2008-01-15",
+				"sameBeneficiarySinceOpening":      true,
+				"beneficiaryAgeAtYearEnd":          24,
+				"seasonedBalance":                  object{"currency": "USD", "amount": "10000.00"},
+				"beneficiaryCompensation":          object{"currency": "USD", "amount": "20000.00"},
+				"traditionalContributionsThisYear": object{"currency": "USD", "amount": "0.00"},
+				"rothContributionsThisYear":        object{"currency": "USD", "amount": "0.00"},
+				"priorRolloversThisYear":           object{"currency": "USD", "amount": "0.00"},
+				"priorLifetimeRollovers":           object{"currency": "USD", "amount": "0.00"},
+			},
+		},
+	})
 	if err := contracts["household-opportunity-brief"].request.Validate(object{"asOf": "2026-06-15", "extra": true}); err == nil {
 		t.Fatal("schema accepted unknown field in household-opportunity-brief request")
 	}

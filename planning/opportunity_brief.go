@@ -1121,8 +1121,9 @@ func briefRMDQCD(ctx context.Context, tx household.Reader, asOfUTC time.Time, in
 
 func briefSocialSecurity(ctx context.Context, tx household.Reader, in *SocialSecurityClaimingRequest) (OpportunitySectionSummary, []opportunityWork, error) {
 	sec := OpportunitySectionSummary{
-		Section:  "social_security",
-		DetailOp: "compare-social-security-claiming",
+		Section:     "social_security",
+		DetailOp:    "compare-social-security-claiming",
+		Diagnostics: []OpportunityDiagnostic{},
 	}
 	if in == nil {
 		sec.Status = "insufficient_input"
@@ -1140,8 +1141,15 @@ func briefSocialSecurity(ctx context.Context, tx household.Reader, in *SocialSec
 
 	if res.Status == "unsupported" || res.Status == "insufficient_input" {
 		sec.Status = res.Status
+		type diagKey struct{ code, msg string }
+		seen := make(map[diagKey]bool)
 		for _, p := range res.Pairs {
 			for _, r := range p.Reasons {
+				k := diagKey{code: r.Code, msg: r.Message}
+				if seen[k] {
+					continue
+				}
+				seen[k] = true
 				sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
 					Code:    r.Code,
 					Message: r.Message,
@@ -1207,6 +1215,7 @@ func briefSocialSecurity(ctx context.Context, tx household.Reader, in *SocialSec
 		Title:        fmt.Sprintf("Optimal Social Security claiming (%dm/%dm)", bestRow.AAgeMonths, bestRow.BAgeMonths),
 		Summary:      fmt.Sprintf("Claiming at %d/%d months adds %s present value over the earliest evaluated pair (%d/%d months).", bestRow.AAgeMonths, bestRow.BAgeMonths, formatBriefUSD(uplift), earliestRow.AAgeMonths, earliestRow.BAgeMonths),
 		Metric:       *metric,
+		Caveats:      []string{},
 		DetailOp:     "compare-social-security-claiming",
 	}
 	return sec, []opportunityWork{{item: item}}, nil
@@ -1214,8 +1223,9 @@ func briefSocialSecurity(ctx context.Context, tx household.Reader, in *SocialSec
 
 func briefEducation529(ctx context.Context, tx household.Reader, asOf string, in *Education529ComparisonRequest) (OpportunitySectionSummary, []opportunityWork, error) {
 	sec := OpportunitySectionSummary{
-		Section:  "education_529",
-		DetailOp: "compare-529-funding",
+		Section:     "education_529",
+		DetailOp:    "compare-529-funding",
+		Diagnostics: []OpportunityDiagnostic{},
 	}
 	if in == nil {
 		sec.Status = "insufficient_input"
@@ -1298,6 +1308,7 @@ func briefEducation529(ctx context.Context, tx household.Reader, asOf string, in
 		Summary:      summary,
 		Date:         res.DecisionDate,
 		Metric:       metric,
+		Caveats:      []string{},
 		DetailOp:     "compare-529-funding",
 	}
 	return sec, []opportunityWork{{item: item}}, nil

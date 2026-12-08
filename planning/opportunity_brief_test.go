@@ -1291,6 +1291,7 @@ func TestOpportunityBriefSocialSecurityAndEducation529(t *testing.T) {
 			if err != nil {
 				t.Fatalf("OpportunityBrief failed: %v", err)
 			}
+			assertBriefCanonicalSectionsAndNoNulls(t, brief)
 
 			// Verify exact cent parity for social_security PV uplift.
 			ssSec := findBriefSection(t, brief, "social_security")
@@ -1337,8 +1338,8 @@ func TestOpportunityBriefSocialSecurityAndEducation529(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if s := findBriefSection(t, unsupBrief, "social_security"); s.Status != "unsupported" || len(s.Diagnostics) == 0 {
-				t.Fatalf("expected unsupported social_security section, got %+v", s)
+			if s := findBriefSection(t, unsupBrief, "social_security"); s.Status != "unsupported" || len(s.Diagnostics) != 1 || s.Diagnostics[0].Code != "historical_wep_gpo" {
+				t.Fatalf("expected deduplicated unsupported social_security section, got %+v", s)
 			}
 
 			// Verify exact RFC 6901 error pointers for missing scenario and missing 529 account.
