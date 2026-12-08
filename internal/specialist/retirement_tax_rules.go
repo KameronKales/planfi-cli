@@ -39,13 +39,11 @@ const (
 )
 
 var (
-	bigOne       = big.NewInt(1)
-	bigTen       = big.NewInt(10)
-	bigSeventeen = big.NewInt(17)
-	bigThirty4   = big.NewInt(34)
-	bigForty     = big.NewInt(40)
-	bigLTCG15Bps = big.NewInt(ltcgRate15Bps)
-	bigLTCG20Bps = big.NewInt(ltcgRate20Bps)
+	bigOne        = big.NewInt(1)
+	bigFifty      = big.NewInt(50)
+	bigEightyFive = big.NewInt(85)
+	bigLTCG15Bps  = big.NewInt(ltcgRate15Bps)
+	bigLTCG20Bps  = big.NewInt(ltcgRate20Bps)
 )
 
 // ScaleCentsHalfUp scales baseCents by (1 + bps/10000)^years using exact math/big
@@ -530,12 +528,14 @@ func TaxableSocialSecurityCents(otherOrdinaryCents, realizedLTCGCents, taxExempt
 	nonSS.Add(nonSS, big.NewInt(taxExemptInterestCents))
 
 	ssBig := big.NewInt(ssGrossCents)
-	// prov2 = 2 * (otherOrdinary + realizedLTCG + taxExemptInterest) + ssGross
-	prov2 := new(big.Int).Add(new(big.Int).Mul(nonSS, bigTwo), ssBig)
-	provisionalCents, err := checkedRoundDivHalfAwayInt64(prov2, bigTwo)
-	if err != nil {
-		return SocialSecurityTaxabilityCents{}, err
+	// Provisional income uses integer-cent division for ssGross/2:
+	//   provisional = otherOrdinary + realizedLTCG + taxExemptInterest + ssGross/2
+	halfSS := new(big.Int).Quo(ssBig, bigTwo)
+	provBig := new(big.Int).Add(nonSS, halfSS)
+	if !provBig.IsInt64() {
+		return SocialSecurityTaxabilityCents{}, errors.New("integer-cent calculation overflowed int64")
 	}
+	provisionalCents := provBig.Int64()
 
 	if ssGrossCents == 0 {
 		return SocialSecurityTaxabilityCents{
@@ -547,33 +547,30 @@ func TaxableSocialSecurityCents(otherOrdinaryCents, realizedLTCGCents, taxExempt
 		}, nil
 	}
 
-	// Exact rational computation in fortieths of a cent so there is one final round:
-	//   lower  = 0.5 * min(ssGross, max(0, min(prov, T2) - T1))
-	//          = 10 * min(2*ssGross, max(0, min(prov2, 2*T2) - 2*T1)) / 40
-	//   upper  = 0.85 * max(0, prov - T2)
-	//          = 17 * max(0, prov2 - 2*T2) / 40
-	//   cap    = 0.85 * ssGross = 34 * ssGross / 40
-	first2 := new(big.Int).Mul(big.NewInt(firstCents), bigTwo)
-	second2 := new(big.Int).Mul(big.NewInt(secondCents), bigTwo)
+	// Exact integer-cent computation in hundredths of a cent so there is one final round:
+	//   lower = 50 * min(ssGross, max(0, min(prov, T2) - T1)) / 100
+	//   upper = 85 * max(0, prov - T2) / 100
+	//   cap   = 85 * ssGross / 100
+	firstBig := big.NewInt(firstCents)
+	secondBig := big.NewInt(secondCents)
 
-	band1 := new(big.Int).Sub(minBig(prov2, second2), first2)
+	band1 := new(big.Int).Sub(minBig(provBig, secondBig), firstBig)
 	if band1.Sign() < 0 {
 		band1.SetInt64(0)
 	}
-	twoSS := new(big.Int).Mul(ssBig, bigTwo)
-	lower4 := minBig(twoSS, band1)
+	lower := minBig(ssBig, band1)
 
-	above2 := new(big.Int).Sub(prov2, second2)
+	above2 := new(big.Int).Sub(provBig, secondBig)
 	if above2.Sign() < 0 {
 		above2.SetInt64(0)
 	}
 
-	total40 := new(big.Int).Add(
-		new(big.Int).Mul(bigTen, lower4),
-		new(big.Int).Mul(bigSeventeen, above2),
+	total100 := new(big.Int).Add(
+		new(big.Int).Mul(bigFifty, lower),
+		new(big.Int).Mul(bigEightyFive, above2),
 	)
-	cap40 := new(big.Int).Mul(bigThirty4, ssBig)
-	taxableCents, err := checkedRoundDivHalfAwayInt64(minBig(cap40, total40), bigForty)
+	cap100 := new(big.Int).Mul(bigEightyFive, ssBig)
+	taxableCents, err := checkedRoundDivHalfAwayInt64(minBig(cap100, total100), bigHundred)
 	if err != nil {
 		return SocialSecurityTaxabilityCents{}, err
 	}

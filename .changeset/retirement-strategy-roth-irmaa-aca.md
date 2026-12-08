@@ -1,0 +1,7 @@
+---
+"planfi-cli": patch
+---
+
+Add 2-year Medicare IRMAA lookback surcharge pricing, discontinuity-safe two-interval ACA 400% FPL spending solver, and multi-year bracket-filling Roth conversion ladder (`outside` and `withhold` tax payment with bracket, IRMAA, ACA, annual-cap, and affordability guardrails) to `planning.CompareRetirementStrategy` (slice 3 of #452 / #473).
+
+Calculation impact: Purely additive to the new `planning.CompareRetirementStrategy` engine (slice 3 of #452); zero changes to existing `ops forecast`, `compare-roth-conversions`, `compare-rmd-schedule`, `compare-social-security-claiming`, or any existing CLI/Go calculation results. Aligns `specialist.TaxableSocialSecurityCents` provisional income integer-cent division (`ssGross/2`) with PRD §4.1 so odd-cent projected Social Security benefits match exact cent derivations across 20-year simulations. Conformance tests verify AC3 (20-year MFJ baseline `$2,634,486.97`, IRMAA-safe 22% Roth ladder `$2,783,951.76` / `+$149,464.79` with `$786,764.09` conversions and `$0.00` IRMAA, and unguarded 24% ladder `$2,692,273.11` with `$19,783.92` IRMAA across 2 cliff years), AC4 (2-year IRMAA lookback under `frozen_2027` at `$112,000.00` vs `$112,000.01` -> `$1,189.20` and `projected_indexed` at 300 bps -> `$115,360.00`), and AC5 (ACA 400% FPL cliff at `$62,600.00` vs `$62,600.01` and two-interval spending boundary at `$51,033.04` vs `$51,033.05`). Saved household reads and CLI `ops compare-retirement-strategy` registration/docs/minor changeset remain owned by sibling slices #474 and #475.

@@ -60,7 +60,9 @@ var retirementStrategyValidStates = map[string]bool{
 // CompareRetirementStrategy compares 1 to 8 inline multi-year retirement
 // drawdown strategies over 1 to 40 calendar years using checked integer-cent
 // arithmetic, statutory vs inflation-indexed federal tax rules, IRS Pub. 590-B
-// RMDs, and IRC §86 Social Security taxation.
+// RMDs, IRC §86 Social Security taxation, 2-year Medicare IRMAA lookback,
+// discontinuity-safe ACA 400% FPL Marketplace PTC/cliffs, and multi-year Roth
+// conversion ladders.
 func CompareRetirementStrategy(ctx context.Context, req RetirementStrategyRequest) (RetirementStrategyResult, error) {
 	return compareRetirementStrategyWithStatusPointer(ctx, req, "/household/filingStatus")
 }
@@ -900,11 +902,6 @@ type spendingEval struct {
 	netProceeds   int64
 }
 
-type rothConversionStepResult struct {
-	grossConversion int64
-	capReason       string
-}
-
 func runRetirementStrategy(ctx context.Context, v validatedRetirementStrategy, strat validatedStrategyConfig) (RetirementStrategyOutcome, error) {
 	cash := v.cashCents
 	taxable := v.taxableCents
@@ -976,8 +973,11 @@ func runRetirementStrategy(ctx context.Context, v validatedRetirementStrategy, s
 			return RetirementStrategyOutcome{}, err
 		}
 
-		// Step 2: Lookback Medicare IRMAA (hook for slice 3 roth-ladder-irmaa-aca).
-		irmaa := lookupYearIRMAAStub(v.medicare, y, magiHistory)
+		// Step 2: Lookback Medicare IRMAA (2-year MAGI lookback).
+		irmaa, err := lookupYearIRMAA(v, y, magiHistory)
+		if err != nil {
+			return RetirementStrategyOutcome{}, err
+		}
 
 		// Step 3: Mandatory per-owner RMDs from opening balances.
 		rmdTotal, err := distributeYearRMDs(pretax, y)
@@ -985,7 +985,12 @@ func runRetirementStrategy(ctx context.Context, v validatedRetirementStrategy, s
 			return RetirementStrategyOutcome{}, err
 		}
 
-		// Step 4: Spending & coupled federal tax settlement via exact cent-minimal binary search.
+		// Step 4: Spending & coupled federal tax + ACA settlement via
+		// discontinuity-safe two-interval binary search.
+		acaCtx, err := resolveYearACAContext(v, y, yearIdx)
+		if err != nil {
+			return RetirementStrategyOutcome{}, err
+		}
 		inflows, err := rsAdd3(otherOrd, ssGross, rmdTotal)
 		if err != nil {
 			return RetirementStrategyOutcome{}, err
@@ -1004,15 +1009,15 @@ func runRetirementStrategy(ctx context.Context, v validatedRetirementStrategy, s
 		}
 
 		evalAt := func(w int64) (spendingEval, error) {
-			return evaluateCoreWithdrawal(
+			return evaluateYearWithdrawal(
 				w, strat.withdrawalOrder,
 				cash, taxable, taxableBasis, availPretax, roth,
 				inflows, otherOrd, rmdTotal, ssGross, taxExempt,
-				v.filingStatus, eligibleSeniors, taxRules,
+				v.filingStatus, eligibleSeniors, taxRules, acaCtx,
 			)
 		}
 
-		chosenEval, err := solveCoreYearSpending(totalAvail, cashTarget, evalAt)
+		chosenEval, err := solveYearSpendingTwoInterval(totalAvail, cashTarget, acaCtx, evalAt)
 		if err != nil {
 			return RetirementStrategyOutcome{}, err
 		}
@@ -1042,10 +1047,35 @@ func runRetirementStrategy(ctx context.Context, v validatedRetirementStrategy, s
 			surplus = 0
 		}
 
-		// Step 5: Multi-year Roth conversion ladder (no-op stub in slice 2; owned by slice 3).
-		rothStep := rothConversionStepResult{
-			grossConversion: 0,
-			capReason:       RetirementRothCapNone,
+		// Step 5: Multi-year Roth conversion ladder (outer integer-cent binary
+		// search with bracket, IRMAA y+2 lookback, ACA 400% FPL, annual cap,
+		// and outside/withhold affordability guardrails).
+		remPretax, err := sumPretaxBalances(pretax)
+		if err != nil {
+			return RetirementStrategyOutcome{}, err
+		}
+		rothStep, err := solveYearRothConversion(
+			v, strat.rothConversion, y, taxRules, eligibleSeniors, acaCtx,
+			otherOrd, rmdTotal, ssGross, taxExempt,
+			chosenEval, surplus, cash, taxable, taxableBasis, remPretax,
+		)
+		if err != nil {
+			return RetirementStrategyOutcome{}, err
+		}
+		if rothStep.grossConversion > 0 {
+			deductPretaxSequential(pretax, rothStep.grossConversion)
+			roth, err = rsAdd(roth, rothStep.netToRoth)
+			if err != nil {
+				return RetirementStrategyOutcome{}, err
+			}
+			cash -= rothStep.extraCashDraw
+			taxable -= rothStep.extraTaxableDraw
+			taxableBasis -= rothStep.extraTaxableBasis
+			if taxable == 0 {
+				taxableBasis = 0
+			}
+			surplus = rothStep.newSurplus
+			chosenEval = rothStep.finalEval
 		}
 
 		// Step 6: Record MAGI, reinvest surplus, and apply year-end returns.
@@ -1291,23 +1321,6 @@ func strategyYearSocialSecurityCents(streams []validatedSocialSecurity, override
 		}
 	}
 	return total, nil
-}
-
-func lookupYearIRMAAStub(mc *validatedMedicareConfig, calendarYear int, magiHistory map[int]int64) yearIRMAALookup {
-	if activeMedicareEnrolleeCount(mc, calendarYear) == 0 {
-		return yearIRMAALookup{ruleBasis: specialist.IRMAABasisNotApplicable}
-	}
-	lookbackYear := calendarYear - 2
-	var lookbackPtr *USD
-	if magi, ok := magiHistory[lookbackYear]; ok {
-		u := USDFromCents(magi)
-		lookbackPtr = &u
-	}
-	return yearIRMAALookup{
-		lookbackYear: lookbackYear,
-		lookbackMAGI: lookbackPtr,
-		ruleBasis:    specialist.IRMAABasisNotApplicable,
-	}
 }
 
 func distributeYearRMDs(pretax []pretaxAccountState, calendarYear int) (int64, error) {

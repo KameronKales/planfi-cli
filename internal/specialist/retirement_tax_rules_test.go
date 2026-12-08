@@ -281,6 +281,14 @@ func TestRetirementTaxRulesSocialSecurityIRC86(t *testing.T) {
 		t.Fatalf("zero SS = (%+v, %v)", zeroSS, err)
 	}
 
+	// Odd-cent projected SS benefit uses integer-cent division for ssGross/2 per PRD §4.1.
+	// other=$10,000.00 + ssGross=$67,884.49 (ssGross/2 = $33,942.24) -> provisional = $43,942.24 (< $44k MFJ T2).
+	// band1 = $43,942.24 - $32,000.00 = $11,942.24 -> 50% = $5,971.12.
+	oddSS, err := TaxableSocialSecurityCents(1000000, 0, 0, 6788449, "married_joint")
+	if err != nil || oddSS.ProvisionalCents != 4394224 || oddSS.TaxableCents != 597112 {
+		t.Fatalf("odd-cent SS = (%+v, %v), want prov=4394224 taxable=597112", oddSS, err)
+	}
+
 	// Error cases.
 	if _, err := TaxableSocialSecurityCents(-1, 0, 0, 1000, "single"); err == nil {
 		t.Fatal("expected error for negative income")
