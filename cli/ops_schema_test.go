@@ -855,6 +855,50 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatal("dividend schema accepted return of capital")
 	}
 
+	stmtCash := object{"currency": "USD", "amount": "10000.00"}
+	stmtAccount := object{"id": "stmt-broker", "name": "Statement Broker", "kind": "brokerage", "owners": []string{"Finch"}, "institution": "Broker", "asOf": "2026-01-01", "balance": object{"status": "known", "value": stmtCash}, "holdings": []object{{"name": "Cash", "assetClass": "cash", "value": stmtCash}}}
+	run("save-investment-account", object{"account": stmtAccount})
+	stmtExample := decode(examples["preview-brokerage-statement"].(json.RawMessage)).(object)
+	// Default spec_id without lotSelections emits needs-lot-selection and ready=false.
+	stmtPreviewNoSel := object{
+		"account":    "stmt-broker",
+		"revision":   1,
+		"csvMapping": stmtExample["csvMapping"],
+		"statement":  stmtExample["statement"],
+	}
+	noSelRes := run("preview-brokerage-statement", stmtPreviewNoSel).(object)
+	if noSelRes["ready"] != false {
+		t.Fatalf("expected ready=false when spec_id lotSelections omitted, got %+v", noSelRes)
+	}
+	run("preview-brokerage-statement", examples["preview-brokerage-statement"])
+	impRes := run("import-brokerage-statement", examples["import-brokerage-statement"]).(object)
+	if impRes["ready"] != true || impRes["appliedCount"] != float64(6) || impRes["duplicateCount"] != float64(0) {
+		t.Fatalf("unexpected brokerage statement import result: %+v", impRes)
+	}
+	// Re-importing produces 0 applied and 6 duplicates.
+	reimp := object{
+		"account":         "stmt-broker",
+		"revision":        impRes["revision"],
+		"csvMapping":      stmtExample["csvMapping"],
+		"lotReliefPolicy": "spec_id",
+		"lotSelections":   stmtExample["lotSelections"],
+		"statement":       stmtExample["statement"],
+	}
+	reimpRes := run("import-brokerage-statement", reimp).(object)
+	if reimpRes["ready"] != true || reimpRes["appliedCount"] != float64(0) || reimpRes["duplicateCount"] != float64(6) {
+		t.Fatalf("unexpected brokerage statement re-import result: %+v", reimpRes)
+	}
+	if err := contracts["preview-brokerage-statement"].request.Validate(object{
+		"account": "stmt-broker", "revision": 1, "lotReliefPolicy": "average_cost", "statement": "Date,Action\n",
+	}); err == nil {
+		t.Fatal("preview-brokerage-statement schema accepted unsupported lotReliefPolicy")
+	}
+	if err := contracts["preview-brokerage-statement"].request.Validate(object{
+		"account": "stmt-broker", "revision": 0, "statement": "Date,Action\n",
+	}); err == nil {
+		t.Fatal("preview-brokerage-statement schema accepted revision 0")
+	}
+
 	run("investment-valuations", object{"account": "synthetic-joint"})
 	run("save-investment-flow", object{"id": "actual-in", "date": "2026-02-01", "toAccount": "synthetic-joint", "amount": usd})
 	run("portfolio-performance", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28"})
