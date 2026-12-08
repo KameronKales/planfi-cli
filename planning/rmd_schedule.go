@@ -30,11 +30,15 @@ const (
 // RMDScheduleRequest compares multi-year required minimum distributions with and
 // without dated Qualified Charitable Distributions for one living original owner.
 type RMDScheduleRequest struct {
-	OwnerBirthDate       string                   `json:"ownerBirthDate"`
+	ScenarioID           string                   `json:"scenarioId,omitempty"`
+	OwnerID              string                   `json:"ownerId,omitempty"`
+	AccountIDs           []string                 `json:"accountIds,omitempty"`
+	OwnerBirthDate       string                   `json:"ownerBirthDate,omitempty"`
 	FirstCalendarYear    int                      `json:"firstCalendarYear"`
 	Years                int                      `json:"years"`
-	Accounts             []RMDScheduleAccount     `json:"accounts"`
+	Accounts             []RMDScheduleAccount     `json:"accounts,omitempty"`
 	QCDElections         []RMDScheduleQCDElection `json:"qcdElections,omitempty"`
+	IncludeSavedQCDs     *bool                    `json:"includeSavedQcds,omitempty"`
 	SpecialCircumstances []string                 `json:"specialCircumstances,omitempty"`
 }
 
@@ -57,12 +61,56 @@ type RMDScheduleQCDElection struct {
 }
 
 func (q *RMDScheduleRequest) UnmarshalJSON(raw []byte) error {
-	type wire RMDScheduleRequest
+	type wire struct {
+		ScenarioID           *string                  `json:"scenarioId,omitempty"`
+		OwnerID              *string                  `json:"ownerId,omitempty"`
+		AccountIDs           []string                 `json:"accountIds,omitempty"`
+		OwnerBirthDate       *string                  `json:"ownerBirthDate,omitempty"`
+		FirstCalendarYear    int                      `json:"firstCalendarYear"`
+		Years                int                      `json:"years"`
+		Accounts             []RMDScheduleAccount     `json:"accounts,omitempty"`
+		QCDElections         []RMDScheduleQCDElection `json:"qcdElections,omitempty"`
+		IncludeSavedQCDs     *bool                    `json:"includeSavedQcds,omitempty"`
+		SpecialCircumstances []string                 `json:"specialCircumstances,omitempty"`
+	}
 	var w wire
 	if err := contractjson.Object(raw, &w); err != nil {
 		return err
 	}
-	*q = RMDScheduleRequest(w)
+	if w.ScenarioID != nil && *w.ScenarioID == "" {
+		return contractjson.At("scenarioId", errors.New("scenarioId must be nonblank"))
+	}
+	if w.OwnerID != nil && *w.OwnerID == "" {
+		return contractjson.At("ownerId", errors.New("ownerId must be nonblank"))
+	}
+	if w.OwnerBirthDate != nil && *w.OwnerBirthDate == "" {
+		return contractjson.At("ownerBirthDate", errors.New("expected Gregorian date YYYY-MM-DD"))
+	}
+	if w.AccountIDs != nil && len(w.AccountIDs) == 0 {
+		return contractjson.At("accountIds", errors.New("supply at least one saved account id"))
+	}
+	if w.Accounts != nil && len(w.Accounts) == 0 {
+		return contractjson.At("accounts", errors.New("supply at least one retirement account"))
+	}
+	out := RMDScheduleRequest{
+		AccountIDs:           w.AccountIDs,
+		FirstCalendarYear:    w.FirstCalendarYear,
+		Years:                w.Years,
+		Accounts:             w.Accounts,
+		QCDElections:         w.QCDElections,
+		IncludeSavedQCDs:     w.IncludeSavedQCDs,
+		SpecialCircumstances: w.SpecialCircumstances,
+	}
+	if w.ScenarioID != nil {
+		out.ScenarioID = *w.ScenarioID
+	}
+	if w.OwnerID != nil {
+		out.OwnerID = *w.OwnerID
+	}
+	if w.OwnerBirthDate != nil {
+		out.OwnerBirthDate = *w.OwnerBirthDate
+	}
+	*q = out
 	return nil
 }
 
@@ -240,6 +288,77 @@ func roundApplyBps(residual int64, bps int) (int64, bool) {
 	return int64(q), true
 }
 
+func rmdInvalidAt(pointer, message string) error {
+	return &locatedError{
+		pointer: pointer,
+		cause:   contractjson.Invalid(errors.New(message)),
+	}
+}
+
+func rmdNotFoundAt(pointer string, cause error) error {
+	return &locatedError{
+		pointer: pointer,
+		cause:   cause,
+	}
+}
+
+type rmdResolvedAccount struct {
+	id                  string
+	acctType            string
+	hasBalance          bool
+	priorBalanceCents   int64
+	annualReturnBps     int
+	soleSpouseBirthDate string
+	inlineIdx           int // >= 0 for inline accounts[inlineIdx], < 0 for saved accounts
+	errorPointer        string
+	spousePointer       string
+}
+
+func (a rmdResolvedAccount) errAt(field, message string) error {
+	if a.inlineIdx >= 0 {
+		return rmdField("accounts", a.inlineIdx, field, message)
+	}
+	if field == "soleSpouseBirthDate" && a.spousePointer != "" {
+		return rmdInvalidAt(a.spousePointer, message)
+	}
+	return rmdInvalidAt(a.errorPointer, message)
+}
+
+type rmdResolvedQCD struct {
+	accountID     string
+	date          string
+	hasAmount     bool
+	amountCents   int64
+	qualification string
+	inlineIdx     int // >= 0 for inline qcdElections[inlineIdx], < 0 for saved scenario QCDs
+	errorPointer  string
+}
+
+func (g rmdResolvedQCD) errAt(field, message string) error {
+	if g.inlineIdx >= 0 {
+		return rmdField("qcdElections", g.inlineIdx, field, message)
+	}
+	return rmdInvalidAt(g.errorPointer, message)
+}
+
+func (g rmdResolvedQCD) pointerFor(field string) string {
+	if g.inlineIdx >= 0 {
+		return fmt.Sprintf("/qcdElections/%d/%s", g.inlineIdx, field)
+	}
+	return g.errorPointer
+}
+
+type rmdScheduleResolvedInput struct {
+	ownerBirth           time.Time
+	ownerBirthPointer    string
+	firstCalendarYear    int
+	years                int
+	accounts             []rmdResolvedAccount
+	qcds                 []rmdResolvedQCD
+	specialCircumstances []string
+	scenarioUnsupported  []RMDScheduleUnsupportedElection
+}
+
 type rmdParsedAccount struct {
 	id              string
 	acctType        string
@@ -248,13 +367,14 @@ type rmdParsedAccount struct {
 	spouseBirthYear int
 	baselineBalance int64
 	withQCDBalance  int64
+	source          rmdResolvedAccount
 }
 
 type rmdParsedGift struct {
-	origIdx     int
 	accountIdx  int
 	date        string
 	amountCents int64
+	source      rmdResolvedQCD
 }
 
 // CompareRMDSchedule projects a standalone multi-year RMD schedule for one living
@@ -264,6 +384,18 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 	var empty RMDScheduleResult
 	if err := ctx.Err(); err != nil {
 		return empty, err
+	}
+	if req.ScenarioID != "" {
+		return empty, contractjson.At("scenarioId", errors.New("saved scenario references require a household; use (*Household).CompareRMDSchedule"))
+	}
+	if len(req.AccountIDs) > 0 {
+		return empty, contractjson.At("accountIds", errors.New("saved account references require a household; use (*Household).CompareRMDSchedule"))
+	}
+	if req.OwnerID != "" {
+		return empty, contractjson.At("ownerId", errors.New("ownerId requires scenarioId or accountIds with a household"))
+	}
+	if req.IncludeSavedQCDs != nil {
+		return empty, contractjson.At("includeSavedQcds", errors.New("includeSavedQcds requires scenarioId with a household"))
 	}
 
 	ownerBirth, ok := parseGregorianDate(req.OwnerBirthDate)
@@ -276,66 +408,129 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 	if req.Years < 1 || req.Years > 50 {
 		return empty, contractjson.At("years", errors.New("years must be an integer from 1 to 50"))
 	}
-	firstAge := int64(req.FirstCalendarYear) - int64(ownerBirth.Year())
-	if firstAge < 0 || firstAge > 120 {
-		return empty, contractjson.At("ownerBirthDate", errors.New("owner attained age must be between 0 and 120 throughout the projection horizon"))
-	}
-	lastAge := firstAge + int64(req.Years) - 1
-	if lastAge > 120 {
-		return empty, contractjson.At("years", errors.New("owner attained age must remain at most 120 throughout the projection horizon"))
-	}
-	lastCalendarYear := req.FirstCalendarYear + req.Years - 1
-
 	if len(req.Accounts) == 0 {
 		return empty, contractjson.At("accounts", errors.New("supply at least one retirement account"))
 	}
-	accounts := make([]rmdParsedAccount, len(req.Accounts))
-	accountIndex := make(map[string]int, len(req.Accounts))
+
+	resolvedAccounts := make([]rmdResolvedAccount, len(req.Accounts))
 	for i, a := range req.Accounts {
-		if strings.TrimSpace(a.ID) == "" {
-			return empty, rmdField("accounts", i, "id", "account id must be nonblank")
+		ra := rmdResolvedAccount{
+			id:                  a.ID,
+			acctType:            a.Type,
+			annualReturnBps:     a.AnnualReturnBps,
+			soleSpouseBirthDate: a.SoleSpouseBirthDate,
+			inlineIdx:           i,
 		}
-		if _, dup := accountIndex[a.ID]; dup {
-			return empty, rmdField("accounts", i, "id", "duplicate account id")
+		if a.PriorDecemberBalance != nil {
+			ra.hasBalance = true
+			ra.priorBalanceCents = a.PriorDecemberBalance.cents
 		}
-		if a.Type != RMDAccountTraditionalIRA && a.Type != RMDAccountWorkplacePretax {
-			return empty, rmdField("accounts", i, "type", "account type must be traditional_ira or workplace_pretax")
+		resolvedAccounts[i] = ra
+	}
+
+	resolvedQCDs := make([]rmdResolvedQCD, len(req.QCDElections))
+	for i, g := range req.QCDElections {
+		rg := rmdResolvedQCD{
+			accountID:     g.AccountID,
+			date:          g.Date,
+			qualification: g.Qualification,
+			inlineIdx:     i,
 		}
-		if a.PriorDecemberBalance == nil {
-			return empty, rmdField("accounts", i, "priorDecemberBalance", "supply a nonnegative prior December 31 balance")
+		if g.Amount != nil {
+			rg.hasAmount = true
+			rg.amountCents = g.Amount.cents
 		}
-		if a.PriorDecemberBalance.cents < 0 {
-			return empty, rmdField("accounts", i, "priorDecemberBalance", "prior December 31 balance cannot be negative")
+		resolvedQCDs[i] = rg
+	}
+
+	return evaluateRMDSchedule(ctx, rmdScheduleResolvedInput{
+		ownerBirth:           ownerBirth,
+		ownerBirthPointer:    "/ownerBirthDate",
+		firstCalendarYear:    req.FirstCalendarYear,
+		years:                req.Years,
+		accounts:             resolvedAccounts,
+		qcds:                 resolvedQCDs,
+		specialCircumstances: req.SpecialCircumstances,
+	})
+}
+
+func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDScheduleResult, error) {
+	var empty RMDScheduleResult
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+
+	if in.firstCalendarYear < 2026 {
+		return empty, contractjson.At("firstCalendarYear", errors.New("firstCalendarYear must be 2026 or later"))
+	}
+	if in.years < 1 || in.years > 50 {
+		return empty, contractjson.At("years", errors.New("years must be an integer from 1 to 50"))
+	}
+	firstAge := int64(in.firstCalendarYear) - int64(in.ownerBirth.Year())
+	if firstAge < 0 || firstAge > 120 {
+		ptr := in.ownerBirthPointer
+		if ptr == "" {
+			ptr = "/ownerBirthDate"
 		}
-		if a.AnnualReturnBps < -10000 || a.AnnualReturnBps > 10000 {
-			return empty, rmdField("accounts", i, "annualReturnBps", "annualReturnBps must be between -10000 and 10000")
+		return empty, rmdInvalidAt(ptr, "owner attained age must be between 0 and 120 throughout the projection horizon")
+	}
+	lastAge := firstAge + int64(in.years) - 1
+	if lastAge > 120 {
+		return empty, contractjson.At("years", errors.New("owner attained age must remain at most 120 throughout the projection horizon"))
+	}
+	lastCalendarYear := in.firstCalendarYear + in.years - 1
+
+	if len(in.accounts) == 0 {
+		return empty, contractjson.At("accounts", errors.New("supply at least one retirement account"))
+	}
+	accounts := make([]rmdParsedAccount, len(in.accounts))
+	accountIndex := make(map[string]int, len(in.accounts))
+	for i, a := range in.accounts {
+		if strings.TrimSpace(a.id) == "" {
+			return empty, a.errAt("id", "account id must be nonblank")
+		}
+		if _, dup := accountIndex[a.id]; dup {
+			return empty, a.errAt("id", "duplicate account id")
+		}
+		if a.acctType != RMDAccountTraditionalIRA && a.acctType != RMDAccountWorkplacePretax {
+			return empty, a.errAt("type", "account type must be traditional_ira or workplace_pretax")
+		}
+		if !a.hasBalance {
+			return empty, a.errAt("priorDecemberBalance", "supply a nonnegative prior December 31 balance")
+		}
+		if a.priorBalanceCents < 0 {
+			return empty, a.errAt("priorDecemberBalance", "prior December 31 balance cannot be negative")
+		}
+		if a.annualReturnBps < -10000 || a.annualReturnBps > 10000 {
+			return empty, a.errAt("annualReturnBps", "annualReturnBps must be between -10000 and 10000")
 		}
 		parsed := rmdParsedAccount{
-			id:              a.ID,
-			acctType:        a.Type,
-			annualReturnBps: a.AnnualReturnBps,
-			baselineBalance: a.PriorDecemberBalance.cents,
-			withQCDBalance:  a.PriorDecemberBalance.cents,
+			id:              a.id,
+			acctType:        a.acctType,
+			annualReturnBps: a.annualReturnBps,
+			baselineBalance: a.priorBalanceCents,
+			withQCDBalance:  a.priorBalanceCents,
+			source:          a,
 		}
-		if a.SoleSpouseBirthDate != "" {
-			spouseBirth, ok := parseGregorianDate(a.SoleSpouseBirthDate)
+		if a.soleSpouseBirthDate != "" {
+			spouseBirth, ok := parseGregorianDate(a.soleSpouseBirthDate)
 			if !ok {
-				return empty, rmdField("accounts", i, "soleSpouseBirthDate", "expected Gregorian date YYYY-MM-DD")
+				return empty, a.errAt("soleSpouseBirthDate", "expected Gregorian date YYYY-MM-DD")
 			}
-			spouseFirstAge := int64(req.FirstCalendarYear) - int64(spouseBirth.Year())
-			spouseLastAge := spouseFirstAge + int64(req.Years) - 1
+			spouseFirstAge := int64(in.firstCalendarYear) - int64(spouseBirth.Year())
+			spouseLastAge := spouseFirstAge + int64(in.years) - 1
 			if spouseFirstAge < 0 || spouseLastAge > 120 {
-				return empty, rmdField("accounts", i, "soleSpouseBirthDate", "spouse attained age must be between 0 and 120 throughout the projection horizon")
+				return empty, a.errAt("soleSpouseBirthDate", "spouse attained age must be between 0 and 120 throughout the projection horizon")
 			}
 			parsed.hasSoleSpouse = true
 			parsed.spouseBirthYear = spouseBirth.Year()
 		}
-		accountIndex[a.ID] = i
+		accountIndex[a.id] = i
 		accounts[i] = parsed
 	}
 
 	unsupported := []RMDScheduleUnsupportedElection{}
-	for i, code := range req.SpecialCircumstances {
+	for i, code := range in.specialCircumstances {
 		msg, ok := rmdScheduleSpecialMessages[code]
 		if !ok {
 			return empty, rmdField("specialCircumstances", i, "", "unknown special circumstance")
@@ -346,60 +541,67 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 			Message: msg,
 		})
 	}
+	unsupported = append(unsupported, in.scenarioUnsupported...)
 
-	age70Half := retirement.Age70AndHalf(ownerBirth)
+	age70Half := retirement.Age70AndHalf(in.ownerBirth)
 	const maxQCD2026Cents = int64(retirement.QCDLimit2026) * 100
 	var qcdTotal2026 int64
 	giftsByYear := make(map[int][]rmdParsedGift)
 	firstUnsupportedYear := lastCalendarYear + 1
 	if len(unsupported) > 0 {
-		firstUnsupportedYear = req.FirstCalendarYear
+		firstUnsupportedYear = in.firstCalendarYear
 	}
-	for i, g := range req.QCDElections {
-		acctIdx, exists := accountIndex[g.AccountID]
+	seenSavedQCDYearUnsupported := false
+	for _, g := range in.qcds {
+		acctIdx, exists := accountIndex[g.accountID]
 		if !exists {
-			return empty, rmdField("qcdElections", i, "accountId", "accountId must match a declared account")
+			return empty, g.errAt("accountId", "accountId must match a declared account")
 		}
 		if accounts[acctIdx].acctType != RMDAccountTraditionalIRA {
-			return empty, rmdField("qcdElections", i, "accountId", "QCD elections are eligible only from a traditional_ira account")
+			return empty, g.errAt("accountId", "QCD elections are eligible only from a traditional_ira account")
 		}
-		transferDate, ok := parseGregorianDate(g.Date)
+		transferDate, ok := parseGregorianDate(g.date)
 		if !ok {
-			return empty, rmdField("qcdElections", i, "date", "expected Gregorian date YYYY-MM-DD")
+			return empty, g.errAt("date", "expected Gregorian date YYYY-MM-DD")
 		}
-		if transferDate.Year() < req.FirstCalendarYear || transferDate.Year() > lastCalendarYear {
-			return empty, rmdField("qcdElections", i, "date", "QCD transfer date must fall within the projection horizon")
+		if transferDate.Year() < in.firstCalendarYear || transferDate.Year() > lastCalendarYear {
+			return empty, g.errAt("date", "QCD transfer date must fall within the projection horizon")
 		}
 		if transferDate.Before(age70Half) {
-			return empty, rmdField("qcdElections", i, "date", "the owner must have reached age 70½ on the transfer date")
+			return empty, g.errAt("date", "the owner must have reached age 70½ on the transfer date")
 		}
-		if g.Amount == nil || g.Amount.cents <= 0 {
-			return empty, rmdField("qcdElections", i, "amount", "QCD amount must be positive")
+		if !g.hasAmount || g.amountCents <= 0 {
+			return empty, g.errAt("amount", "QCD amount must be positive")
 		}
-		if g.Qualification != QCDQualificationDirectNoOffset {
-			return empty, rmdField("qcdElections", i, "qualification", "qualification must be direct_eligible_charity_no_offset")
+		if g.qualification != QCDQualificationDirectNoOffset {
+			return empty, g.errAt("qualification", "qualification must be direct_eligible_charity_no_offset")
 		}
 		if transferDate.Year() == 2026 {
-			if g.Amount.cents > maxQCD2026Cents-qcdTotal2026 {
-				return empty, rmdField("qcdElections", i, "amount", "total 2026 QCD elections exceed the $111,000.00 annual per-owner limit")
+			if g.amountCents > maxQCD2026Cents-qcdTotal2026 {
+				return empty, g.errAt("amount", "total 2026 QCD elections exceed the $111,000.00 annual per-owner limit")
 			}
-			qcdTotal2026 += g.Amount.cents
+			qcdTotal2026 += g.amountCents
 		} else {
 			firstUnsupportedYear = min(firstUnsupportedYear, transferDate.Year())
-			unsupported = append(unsupported, RMDScheduleUnsupportedElection{
-				Code:    "qcd_year_unsupported",
-				Pointer: fmt.Sprintf("/qcdElections/%d/date", i),
-				Message: fmt.Sprintf("Bundled QCD statutory limits cover tax year 2026 only; tax year %d requires a future tax-year rule edition.", transferDate.Year()),
-			})
+			if g.inlineIdx >= 0 || !seenSavedQCDYearUnsupported {
+				if g.inlineIdx < 0 {
+					seenSavedQCDYearUnsupported = true
+				}
+				unsupported = append(unsupported, RMDScheduleUnsupportedElection{
+					Code:    "qcd_year_unsupported",
+					Pointer: g.pointerFor("date"),
+					Message: fmt.Sprintf("Bundled QCD statutory limits cover tax year 2026 only; tax year %d requires a future tax-year rule edition.", transferDate.Year()),
+				})
+			}
 		}
 		year := transferDate.Year()
 		giftsByYear[year] = append(giftsByYear[year], rmdParsedGift{
-			origIdx: i, accountIdx: acctIdx, date: g.Date, amountCents: g.Amount.cents,
+			accountIdx: acctIdx, date: g.date, amountCents: g.amountCents, source: g,
 		})
 	}
 
-	startAge := retirement.RMDStartAge(float64(ownerBirth.Year()))
-	rows := make([]RMDScheduleRow, 0, req.Years*len(accounts))
+	startAge := retirement.RMDStartAge(float64(in.ownerBirth.Year()))
+	rows := make([]RMDScheduleRow, 0, in.years*len(accounts))
 
 	type pathAccum struct {
 		grossRMD      int64
@@ -413,19 +615,19 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 	addTotal := func(dst *int64, delta int64, acctIdx int) error {
 		sum, ok := addCheckedInt64(*dst, delta)
 		if !ok {
-			return rmdField("accounts", acctIdx, "priorDecemberBalance", "projected total exceeds signed 64-bit cents")
+			return accounts[acctIdx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
 		}
 		*dst = sum
 		return nil
 	}
 
-	for y := 0; y < req.Years; y++ {
+	for y := 0; y < in.years; y++ {
 		if err := ctx.Err(); err != nil {
 			return empty, err
 		}
-		year := req.FirstCalendarYear + y
-		ownerAge := year - ownerBirth.Year()
-		isFinalYear := y == req.Years-1
+		year := in.firstCalendarYear + y
+		ownerAge := year - in.ownerBirth.Year()
+		isFinalYear := y == in.years-1
 
 		// Gifts precede settlement and growth. Even in the first unsupported
 		// year, each source's opening balance is known from the covered prefix.
@@ -437,7 +639,7 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 		for _, gift := range gifts {
 			i := gift.accountIdx
 			if gift.amountCents > accounts[i].withQCDBalance-paid[i] {
-				return empty, rmdField("qcdElections", gift.origIdx, "amount", "QCD amount exceeds available account funds")
+				return empty, gift.source.errAt("amount", "QCD amount exceeds available account funds")
 			}
 			paid[i] += gift.amountCents
 		}
@@ -460,7 +662,7 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 				var ok bool
 				table, divisorTenths, ok = specialist.RMDLifetimeDivisorTenths(ownerAge, a.hasSoleSpouse, spouseAge)
 				if !ok {
-					return empty, rmdField("accounts", i, "soleSpouseBirthDate", "owner or spouse age is outside IRS lifetime table bounds")
+					return empty, a.source.errAt("soleSpouseBirthDate", "owner or spouse age is outside IRS lifetime table bounds")
 				}
 				d := float64(divisorTenths) / 10
 				divisorPtr = &d
@@ -475,7 +677,7 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 			baseResidual := basePrior - baseGross
 			baseEnd, ok := roundApplyBps(baseResidual, a.annualReturnBps)
 			if !ok {
-				return empty, rmdField("accounts", i, "priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
+				return empty, a.source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
 			}
 			a.baselineBalance = baseEnd
 
@@ -491,7 +693,7 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 			qcdResidual := qcdPrior - paidToCharity - taxableRMD
 			qcdEnd, ok := roundApplyBps(qcdResidual, a.annualReturnBps)
 			if !ok {
-				return empty, rmdField("accounts", i, "priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
+				return empty, a.source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
 			}
 			a.withQCDBalance = qcdEnd
 

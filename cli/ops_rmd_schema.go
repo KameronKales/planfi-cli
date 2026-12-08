@@ -11,9 +11,18 @@ func rmdScheduleContractSchema(root schema, request bool) {
 		"ongoing_sep_simple", "cross_account_rmd_funding", "beneficiary_change",
 	}
 	if request {
+		fields["scenarioId"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+		fields["ownerId"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+		fields["accountIds"] = schema{
+			"type":        "array",
+			"minItems":    1,
+			"uniqueItems": true,
+			"items":       schema{"type": "string", "minLength": 1, "pattern": `\S`},
+		}
 		fields["ownerBirthDate"] = schema{"type": "string", "format": "date"}
 		fields["firstCalendarYear"] = schema{"type": "integer", "minimum": 2026}
 		fields["years"] = schema{"type": "integer", "minimum": 1, "maximum": 50}
+		fields["includeSavedQcds"] = schema{"type": "boolean"}
 
 		accounts := fields["accounts"].(schema)
 		accounts["minItems"] = 1
@@ -34,6 +43,14 @@ func rmdScheduleContractSchema(root schema, request bool) {
 		giftProps["qualification"] = schema{"type": "string", "const": "direct_eligible_charity_no_offset"}
 
 		fields["specialCircumstances"].(schema)["items"] = schema{"type": "string", "enum": specialCodes}
+		root["anyOf"] = []schema{
+			{"required": []string{"scenarioId"}},
+			{"required": []string{"ownerBirthDate", "accounts"}},
+			{"required": []string{"ownerBirthDate", "accountIds"}},
+		}
+		root["dependentRequired"] = schema{
+			"includeSavedQcds": []string{"scenarioId"},
+		}
 		return
 	}
 

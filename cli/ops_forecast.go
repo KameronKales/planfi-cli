@@ -47,8 +47,14 @@ func dispatchForecastOp(ctx context.Context, path, op, source string, raw []byte
 		return rows, err, true
 	case "compare-rmd-schedule":
 		var q planning.RMDScheduleRequest
-		if err := contractjson.Object(raw, &q); err != nil {
-			return nil, err, true
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, contractjson.Invalid(err), true
+		}
+		if q.ScenarioID != "" || len(q.AccountIDs) > 0 || q.OwnerID != "" || q.IncludeSavedQCDs != nil {
+			res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) {
+				return h.CompareRMDSchedule(ctx, q)
+			})
+			return res, err, true
 		}
 		res, err := planning.CompareRMDSchedule(ctx, q)
 		return res, err, true

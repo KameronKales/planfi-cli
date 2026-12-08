@@ -899,6 +899,8 @@ planning/social_security_claiming_test.go
 planning/social_security_export.go
 planning/social_security_export_test.go
 planning/rmd_schedule.go
+planning/rmd_schedule_household.go
+planning/rmd_schedule_household_test.go
 planning/rmd_schedule_test.go
 examples/social-security-claiming/base-plan.json
 examples/social-security-claiming/replay.py

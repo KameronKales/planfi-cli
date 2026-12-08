@@ -13,9 +13,28 @@ func TestCompareRMDScheduleWire(t *testing.T) {
 	const name = "compare-rmd-schedule"
 	db := filepath.Join(c.dir, "unused.sqlite")
 
-	// AC6: discover in forecast catalog, inspect schema -example, run sample via file and stdin with no DB created.
+	// AC5: discover in forecast catalog with householdAccess: "read", inspect schema -example, run sample via file and stdin with no DB created.
 	catalogOut := c.must("", "--db", db, "--json", "ops", "catalog", "-domain", "forecast")
-	if !strings.Contains(catalogOut, `"`+name+`"`) {
+	var catalogEnv struct {
+		OK     bool `json:"ok"`
+		Result []struct {
+			Name            string `json:"name"`
+			HouseholdAccess string `json:"householdAccess"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(catalogOut), &catalogEnv); err != nil {
+		t.Fatal(err)
+	}
+	foundRMD := false
+	for _, item := range catalogEnv.Result {
+		if item.Name == name {
+			foundRMD = true
+			if item.HouseholdAccess != "read" {
+				t.Fatalf("want householdAccess=read for %s, got %q", name, item.HouseholdAccess)
+			}
+		}
+	}
+	if !foundRMD {
 		t.Fatalf("forecast catalog missing %s: %s", name, catalogOut)
 	}
 	schemaOut := c.must("", "--db", db, "--json", "ops", "schema", "-example", name)
@@ -208,12 +227,152 @@ func TestCompareRMDScheduleWire(t *testing.T) {
 		}
 	}
 
-	// TypeScript generation works without opening DB.
+	// TypeScript and Python generation work without opening DB.
 	tsOut := c.must("", "--db", db, "ops", "typescript", name)
-	if !strings.Contains(tsOut, "export type Request =") || !strings.Contains(tsOut, `"qcd_year_unsupported"`) {
+	if !strings.Contains(tsOut, "export type Request =") || !strings.Contains(tsOut, `"qcd_year_unsupported"`) || !strings.Contains(tsOut, "scenarioId") {
 		t.Fatalf("unexpected TypeScript output: %s", tsOut)
+	}
+	pyOut := c.must("", "--db", db, "ops", "python", name)
+	if !strings.Contains(pyOut, "scenarioId") || !strings.Contains(pyOut, "accountIds") || !strings.Contains(pyOut, "includeSavedQcds") {
+		t.Fatalf("unexpected Python output: %s", pyOut)
 	}
 	if _, err := os.Stat(db); !os.IsNotExist(err) {
 		t.Fatalf("discovery/typegen created database: %v", err)
+	}
+}
+
+func TestCompareRMDScheduleWireHousehold(t *testing.T) {
+	c := isolatedCLI(t)
+	const name = "compare-rmd-schedule"
+	db := filepath.Join(c.dir, "household.sqlite")
+
+	// Household-backed request without --db or PLANFI_DB fails with command_failed and omitted pointer.
+	t.Setenv("PLANFI_DB", "")
+	noDBOut, err := c.call(`{"scenarioId":"retire","firstCalendarYear":2026,"years":1}`, "--json", "ops", name)
+	var noDBReply envelope
+	if err == nil || json.Unmarshal([]byte(noDBOut), &noDBReply) != nil || noDBReply.OK || noDBReply.Error == nil || noDBReply.Error.Code != "command_failed" || noDBReply.Error.Pointer != "" {
+		t.Fatalf("want command_failed with omitted pointer when --db absent, got %s (%v)", noDBOut, err)
+	}
+
+	// Seed saved accounts (2025-12-31 + newer 2026-06-30 statement + 401(k) with designated Roth).
+	c.must(`{
+		"account": {
+			"id": "ira-main",
+			"name": "Main Traditional IRA",
+			"owners": ["Juniper"],
+			"institution": "Example Custodian",
+			"kind": "traditional-ira",
+			"asOf": "2025-12-31",
+			"balance": {"status": "known", "value": {"currency": "USD", "amount": "265010.07"}}
+		}
+	}`, "--db", db, "--json", "ops", "save-investment-account")
+	c.must(`{
+		"revision": 1,
+		"account": {
+			"id": "ira-main",
+			"name": "Main Traditional IRA",
+			"owners": ["Juniper"],
+			"institution": "Example Custodian",
+			"kind": "traditional-ira",
+			"asOf": "2026-06-30",
+			"balance": {"status": "known", "value": {"currency": "USD", "amount": "290000.00"}}
+		}
+	}`, "--db", db, "--json", "ops", "save-investment-account")
+	c.must(`{
+		"account": {
+			"id": "old-401k",
+			"name": "Former 401(k)",
+			"owners": ["Juniper"],
+			"institution": "Example Plan",
+			"kind": "401k",
+			"asOf": "2025-12-31",
+			"balance": {"status": "known", "value": {"currency": "USD", "amount": "100010.07"}},
+			"designatedRothBalance": {"currency": "USD", "amount": "15000.00"}
+		}
+	}`, "--db", db, "--json", "ops", "save-investment-account")
+
+	// Saved-account CLI JSON output matches inline CLI JSON output byte-for-byte.
+	savedReq := `{
+		"accountIds": ["ira-main", "old-401k"],
+		"ownerBirthDate": "1953-01-02",
+		"firstCalendarYear": 2026,
+		"years": 2,
+		"qcdElections": [{
+			"accountId": "ira-main",
+			"date": "2026-01-01",
+			"amount": {"currency": "USD", "amount": "4010.07"},
+			"qualification": "direct_eligible_charity_no_offset"
+		}]
+	}`
+	inlineReq := `{
+		"ownerBirthDate": "1953-01-02",
+		"firstCalendarYear": 2026,
+		"years": 2,
+		"accounts": [
+			{"id": "ira-main", "type": "traditional_ira", "priorDecemberBalance": {"currency": "USD", "amount": "265010.07"}},
+			{"id": "old-401k", "type": "workplace_pretax", "priorDecemberBalance": {"currency": "USD", "amount": "85010.07"}}
+		],
+		"qcdElections": [{
+			"accountId": "ira-main",
+			"date": "2026-01-01",
+			"amount": {"currency": "USD", "amount": "4010.07"},
+			"qualification": "direct_eligible_charity_no_offset"
+		}]
+	}`
+	savedOut := c.must(savedReq, "--db", db, "--json", "ops", name)
+	inlineOut := c.must(inlineReq, "--db", db, "--json", "ops", name)
+	if savedOut != inlineOut {
+		t.Fatalf("saved-account CLI output differs from inline:\nsaved=%s\ninline=%s", savedOut, inlineOut)
+	}
+
+	// Create saved QCD scenario (W3) and verify scenarioId-only and includeSavedQcds modes via CLI JSON.
+	qcdExample, err := os.ReadFile(filepath.Join("..", "..", "examples", "qualified-charitable-distribution.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wrapped struct {
+		Plan map[string]any `json:"plan"`
+	}
+	if err := json.Unmarshal(qcdExample, &wrapped); err != nil {
+		t.Fatal(err)
+	}
+	wrapped.Plan["householdRmd"].(map[string]any)["accounts"].([]any)[0].(map[string]any)["annualReturn"] = 0.05
+	createReq, err := json.Marshal(map[string]any{"scenario": "retire-qcd", "plan": wrapped.Plan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.must(string(createReq), "--db", db, "--json", "ops", "create-scenario")
+
+	w3Out := c.must(`{"scenarioId":"retire-qcd","firstCalendarYear":2026,"years":1}`, "--db", db, "--json", "ops", name)
+	if !strings.Contains(w3Out, `"paidToCharity":{"currency":"USD","amount":"4000.00"}`) ||
+		!strings.Contains(w3Out, `"taxableRmd":{"currency":"USD","amount":"6000.00"}`) ||
+		!strings.Contains(w3Out, `"endingBalance":{"currency":"USD","amount":"267750.00"}`) {
+		t.Fatalf("unexpected W3 CLI output: %s", w3Out)
+	}
+	w3NoSaved := c.must(`{"scenarioId":"retire-qcd","firstCalendarYear":2026,"years":1,"includeSavedQcds":false}`, "--db", db, "--json", "ops", name)
+	if !strings.Contains(w3NoSaved, `"paidToCharity":{"currency":"USD","amount":"0.00"}`) ||
+		!strings.Contains(w3NoSaved, `"taxableRmd":{"currency":"USD","amount":"10000.00"}`) {
+		t.Fatalf("unexpected W3 includeSavedQcds=false CLI output: %s", w3NoSaved)
+	}
+
+	// Verify not_found and invalid_input CLI codes and RFC 6901 pointers.
+	for _, tc := range []struct {
+		name    string
+		body    string
+		code    string
+		pointer string
+	}{
+		{"unknown scenarioId", `{"scenarioId":"missing","firstCalendarYear":2026,"years":1}`, "not_found", "/scenarioId"},
+		{"unknown accountIds[1]", `{"accountIds":["ira-main","missing-acct"],"ownerBirthDate":"1953-01-02","firstCalendarYear":2026,"years":1}`, "not_found", "/accountIds/1"},
+		{"empty scenarioId", `{"scenarioId":"","firstCalendarYear":2026,"years":1}`, "invalid_input", "/scenarioId"},
+		{"empty accountIds", `{"accountIds":[],"ownerBirthDate":"1953-01-02","firstCalendarYear":2026,"years":1}`, "invalid_input", "/accountIds"},
+		{"includeSavedQcds without scenarioId", `{"accountIds":["ira-main"],"ownerBirthDate":"1953-01-02","firstCalendarYear":2026,"years":1,"includeSavedQcds":true}`, "invalid_input", "/includeSavedQcds"},
+		{"combined 2026 QCD cap breach", `{"scenarioId":"retire-qcd","firstCalendarYear":2026,"years":1,"includeSavedQcds":true,"qcdElections":[{"accountId":"traditional","date":"2026-02-01","amount":{"currency":"USD","amount":"107000.01"},"qualification":"direct_eligible_charity_no_offset"}]}`, "invalid_input", "/qcdElections/0/amount"},
+	} {
+		out, err := c.call(tc.body, "--db", db, "--json", "ops", name)
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || len(e.Result) != 0 || e.Error == nil || e.Error.Code != tc.code || e.Error.Pointer != tc.pointer {
+			t.Errorf("%s: want %s at %s, got %s (%v)", tc.name, tc.code, tc.pointer, out, err)
+		}
 	}
 }

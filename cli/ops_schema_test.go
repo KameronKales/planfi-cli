@@ -260,6 +260,30 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-rmd-schedule"].result.Validate(rmdComplete); err == nil {
 		t.Fatal("schema accepted complete RMD schedule result without totals")
 	}
+	for _, validRMDReq := range []object{
+		{"scenarioId": "retire", "firstCalendarYear": 2026, "years": 2},
+		{"scenarioId": "retire", "ownerId": "Juniper", "includeSavedQcds": false, "firstCalendarYear": 2026, "years": 1},
+		{"ownerBirthDate": "1953-01-02", "firstCalendarYear": 2026, "years": 2, "accountIds": []any{"ira-main"}},
+		{"scenarioId": "retire", "accountIds": []any{"ira-main"}, "firstCalendarYear": 2026, "years": 1, "accounts": []any{object{"id": "extra-ira", "type": "traditional_ira", "priorDecemberBalance": object{"currency": "USD", "amount": "1000.00"}}}},
+	} {
+		if err := contracts["compare-rmd-schedule"].request.Validate(validRMDReq); err != nil {
+			t.Fatalf("schema rejected valid RMD schedule request %+v: %v", validRMDReq, err)
+		}
+	}
+	for _, badRMDReq := range []object{
+		{"firstCalendarYear": 2026, "years": 1},
+		{"ownerBirthDate": "1953-01-02", "firstCalendarYear": 2026, "years": 1},
+		{"accountIds": []any{"ira-main"}, "firstCalendarYear": 2026, "years": 1},
+		{"ownerBirthDate": "1953-01-02", "firstCalendarYear": 2026, "years": 1, "accountIds": []any{"ira-main"}, "includeSavedQcds": true},
+		{"ownerBirthDate": "1953-01-02", "firstCalendarYear": 2026, "years": 1, "accountIds": []any{}},
+		{"ownerBirthDate": "1953-01-02", "firstCalendarYear": 2026, "years": 1, "accounts": []any{}},
+		{"scenarioId": "", "firstCalendarYear": 2026, "years": 1},
+		{"ownerBirthDate": "1953-01-02", "firstCalendarYear": 2026, "years": 1, "accountIds": []any{"ira-main", "ira-main"}},
+	} {
+		if err := contracts["compare-rmd-schedule"].request.Validate(badRMDReq); err == nil {
+			t.Fatalf("schema accepted invalid RMD schedule request: %+v", badRMDReq)
+		}
+	}
 	eduComplete := run("compare-529-funding", examples["compare-529-funding"]).(object)
 	var eduReqMissing, eduReqUnsupported, eduReqNoRate object
 	if err := json.Unmarshal(examples["compare-529-funding"].(json.RawMessage), &eduReqMissing); err != nil {
@@ -618,6 +642,25 @@ func TestOperationContracts(t *testing.T) {
 		"savedLoans":          []object{{"loanId": "term-loan", "apr": 0.12, "minPayment": object{"currency": "USD", "amount": "100.00"}}},
 		"inlineLoans":         []object{{"id": "auto-small", "balance": object{"currency": "USD", "amount": "200.00"}, "apr": 0, "minPayment": object{"currency": "USD", "amount": "50.00"}}},
 	})
+	qcdFixture, err := os.ReadFile("../examples/qualified-charitable-distribution.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("create-scenario", object{"scenario": "rmd-qcd-saved", "plan": decode(qcdFixture).(object)["plan"]})
+	run("save-investment-account", object{
+		"account": object{
+			"id":          "traditional",
+			"name":        "Traditional IRA",
+			"owners":      []string{"Juniper"},
+			"institution": "Example Custodian",
+			"kind":        "traditional-ira",
+			"asOf":        "2025-12-31",
+			"balance":     object{"status": "known", "value": object{"currency": "USD", "amount": "265000.00"}},
+		},
+	})
+	run("compare-rmd-schedule", object{"scenarioId": "rmd-qcd-saved", "firstCalendarYear": 2026, "years": 1})
+	run("compare-rmd-schedule", object{"accountIds": []string{"traditional"}, "ownerBirthDate": "1953-01-02", "firstCalendarYear": 2026, "years": 1})
+	run("compare-rmd-schedule", object{"scenarioId": "rmd-qcd-saved", "accountIds": []string{"traditional"}, "firstCalendarYear": 2026, "years": 1, "includeSavedQcds": true})
 	debtIncomplete := run("compare-debt-payoff", object{
 		"asOf":                "2026-01-31",
 		"extraMonthlyPayment": object{"currency": "USD", "amount": "1.00"},
