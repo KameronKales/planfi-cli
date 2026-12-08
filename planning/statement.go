@@ -193,7 +193,7 @@ func reviewStatement(ctx context.Context, tx household.Reader, q BankStatementRe
 		}
 		if r.action != "" {
 			correctionRows[r.id] = true
-			p, edit := reviewBankCorrection(q, r, known, corrections, changed, &row)
+			p, edit := reviewBankCorrection(plan, q, r, known, corrections, changed, &row)
 			if row.Status == "conflict" || row.Status == "needs-confirmation" {
 				report.Ready = false
 			}

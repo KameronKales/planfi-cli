@@ -43,7 +43,7 @@ func correctionEvidence(c budget.BankCorrection) BankCorrectionEvidence {
 	out.CashChange = USDFromCents(newCents - c.BeforeCents)
 	return out
 }
-func reviewBankCorrection(q BankStatementRequest, r bankTransaction, known map[string]budget.BankPosting, corrections map[string]budget.BankCorrection, changed map[string]bool, row *BankStatementRow) (budget.BankPosting, bool) {
+func reviewBankCorrection(plan budget.Plan, q BankStatementRequest, r bankTransaction, known map[string]budget.BankPosting, corrections map[string]budget.BankCorrection, changed map[string]bool, row *BankStatementRow) (budget.BankPosting, bool) {
 	var none budget.BankPosting
 	row.Status = "conflict"
 	if _, ok := q.Matches[r.id]; ok {
@@ -99,6 +99,12 @@ func reviewBankCorrection(q BankStatementRequest, r bankTransaction, known map[s
 	if p.TransferID != "" || r.kind == "XFER" {
 		row.Reason = "review owned transfers separately; this correction path supports ordinary bank postings"
 		return none, false
+	}
+	if p.LoanPayment != nil {
+		if loan, err := findLenderLoan(plan, p.LoanPayment.LoanID); err == nil && loan.Archived {
+			row.Reason = fmt.Sprintf("lender loan %q is archived and its payments cannot be modified by bank corrections", loan.ID)
+			return none, false
+		}
 	}
 	c := budget.BankCorrection{Bank: p.Bank, Account: p.Account, Destination: p.Destination, ID: r.id, Target: r.target, Original: original, Action: r.action, Date: r.date, Name: r.name, Kind: r.kind, Cents: r.amount.cents, BeforeDate: p.Date, BeforeName: p.Name, BeforeKind: p.BankKind, BeforeCSV: p.FromCSV, BeforeCents: p.Cents, PriorRevision: p.Revision}
 	c.BeforeLoanPayment = p.LoanPayment

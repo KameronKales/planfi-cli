@@ -176,6 +176,21 @@ func TestSecondaryDomainDeleteAndArchiveSymmetry(t *testing.T) {
 			}); !errors.Is(err, planning.ErrInvalidInput) {
 				t.Fatalf("expected ErrInvalidInput transferring lot to archived account, got %v", err)
 			}
+			if _, err := h.ImportBrokerageStatement(ctx, planning.BrokerageStatementRequest{
+				Account:  "old-broker",
+				Revision: archivedAcct.Revision,
+				Statement: "Date,Type,Ref,Amount\n2026-01-20,INTEREST,int-csv-1,5.00\n",
+				CSVMapping: &planning.BrokerageCSVMapping{
+					Currency:        "USD",
+					DateFormat:      "YYYY-MM-DD",
+					DateColumn:      "Date",
+					ActionColumn:    "Type",
+					ReferenceColumn: "Ref",
+					AmountColumn:    "Amount",
+				},
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput importing brokerage statement to archived account, got %v", err)
+			}
 			afterAcct, err := h.InvestmentAccount(ctx, "old-broker")
 			if err != nil || !afterAcct.Account.Archived || afterAcct.Revision != archivedAcct.Revision {
 				t.Fatalf("archived investment account mutated unexpectedly: %+v %v", afterAcct, err)
@@ -233,7 +248,12 @@ func TestSecondaryDomainDeleteAndArchiveSymmetry(t *testing.T) {
 				t.Fatalf("expected [alpha-loan, zeta-loan(archived)] sorted by id, got %+v %v", allLoans, err)
 			}
 
-			// Archived loan cannot be saved/unarchived, double-archived, paid, reassigned away from, or disbursed.
+			// Archived loan cannot be saved/unarchived (stale revision checked first), double-archived, paid, reassigned away from, or disbursed.
+			if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID: "zeta-loan", Date: "2026-01-01", Principal: planning.USDFromCents(1000000), OpeningEscrow: &openingEscrow, Revision: loan.Revision,
+			}); !errors.Is(err, planning.ErrRevisionConflict) {
+				t.Fatalf("expected ErrRevisionConflict on stale SaveLenderLoan for archived loan, got %v", err)
+			}
 			if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
 				ID: "zeta-loan", Date: "2026-01-01", Principal: planning.USDFromCents(1000000), OpeningEscrow: &openingEscrow, Revision: archivedLoan.Revision,
 			}); !errors.Is(err, planning.ErrInvalidInput) {
@@ -274,6 +294,104 @@ func TestSecondaryDomainDeleteAndArchiveSymmetry(t *testing.T) {
 			regAfter, err := h.LoanRegister(ctx, planning.LoanRegisterRequest{LoanID: "zeta-loan", Date: "2026-01-31"})
 			if err != nil || !regAfter.Loan.Archived || regAfter.Loan.Revision != archivedLoan.Revision || regAfter.RemainingDebt.Cents() != 980000 {
 				t.Fatalf("archived loan mutated unexpectedly: %+v %v", regAfter, err)
+			}
+
+			// 5. OFX bank corrections (DELETE and REPLACE with loanCorrections) cannot mutate payments on an archived loan.
+			ofxInit := `OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+SECURITY:NONE
+ENCODING:USASCII
+CHARSET:1252
+COMPRESSION:NONE
+OLDFILEUID:NONE
+NEWFILEUID:NONE
+<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111000025<ACCTID>5551<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260112<TRNAMT>-300.00<FITID>OFXLOAN1<NAME>Mortgage Servicer</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`
+			if _, err := h.ImportBankStatement(ctx, planning.BankStatementRequest{
+				BankID: "111000025", AccountID: "5551", Destination: "ofx-checking", Statement: ofxInit,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			ofxLoan, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID: "ofx-loan", Date: "2026-01-01", Principal: planning.USDFromCents(500000),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			spending, err := h.CategorySpending(ctx, planning.CategorySpendingRequest{Month: "2026-01"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ofxRev string
+			for _, p := range spending.Postings {
+				if p.Destination == "ofx-checking" && p.FITID == "OFXLOAN1" {
+					ofxRev = p.Revision
+					break
+				}
+			}
+			if ofxRev == "" {
+				t.Fatal("missing imported OFXLOAN1 posting")
+			}
+			linkedOfx, err := h.RecordLoanPayment(ctx, planning.RecordLoanPaymentRequest{
+				LoanID: "ofx-loan", Destination: "ofx-checking", FITID: "OFXLOAN1", Revision: ofxRev,
+				Principal: planning.USDFromCents(25000), Interest: planning.USDFromCents(5000),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.ArchiveLenderLoan(ctx, "ofx-loan", ofxLoan.Revision); err != nil {
+				t.Fatal(err)
+			}
+
+			ofxDelete := `OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+SECURITY:NONE
+ENCODING:USASCII
+CHARSET:1252
+COMPRESSION:NONE
+OLDFILEUID:NONE
+NEWFILEUID:NONE
+<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111000025<ACCTID>5551<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260112<TRNAMT>-300.00<FITID>OFXLOAN1-DEL<CORRECTFITID>OFXLOAN1<CORRECTACTION>DELETE<NAME>Mortgage Servicer</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`
+			prevDel, err := h.PreviewBankStatement(ctx, planning.BankStatementRequest{
+				BankID: "111000025", AccountID: "5551", Destination: "ofx-checking", Statement: ofxDelete, ConfirmCorrections: map[string]string{"OFXLOAN1-DEL": linkedOfx.Revision},
+			})
+			if err != nil || prevDel.Ready || len(prevDel.Rows) != 1 || prevDel.Rows[0].Status != "conflict" {
+				t.Fatalf("expected conflict previewing OFX DELETE against archived loan, got %+v %v", prevDel, err)
+			}
+			if _, err := h.ImportBankStatement(ctx, planning.BankStatementRequest{
+				BankID: "111000025", AccountID: "5551", Destination: "ofx-checking", Statement: ofxDelete, ConfirmCorrections: map[string]string{"OFXLOAN1-DEL": linkedOfx.Revision},
+			}); err == nil {
+				t.Fatal("expected error importing OFX DELETE against archived loan")
+			}
+
+			ofxReplace := `OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+SECURITY:NONE
+ENCODING:USASCII
+CHARSET:1252
+COMPRESSION:NONE
+OLDFILEUID:NONE
+NEWFILEUID:NONE
+<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111000025<ACCTID>5551<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260112<TRNAMT>-310.00<FITID>OFXLOAN1-REP<CORRECTFITID>OFXLOAN1<CORRECTACTION>REPLACE<NAME>Mortgage Servicer</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`
+			replaceReq := planning.BankStatementRequest{
+				BankID: "111000025", AccountID: "5551", Destination: "ofx-checking", Statement: ofxReplace,
+				ConfirmCorrections: map[string]string{"OFXLOAN1-REP": linkedOfx.Revision},
+				LoanCorrections: map[string]planning.LoanPaymentSplit{
+					"OFXLOAN1-REP": {LoanID: "ofx-loan", Principal: planning.USDFromCents(26000), Interest: planning.USDFromCents(5000)},
+				},
+			}
+			prevRep, err := h.PreviewBankStatement(ctx, replaceReq)
+			if err != nil || prevRep.Ready || len(prevRep.Rows) != 1 || prevRep.Rows[0].Status != "conflict" {
+				t.Fatalf("expected conflict previewing OFX REPLACE against archived loan, got %+v %v", prevRep, err)
+			}
+			if _, err := h.ImportBankStatement(ctx, replaceReq); err == nil {
+				t.Fatal("expected error importing OFX REPLACE against archived loan")
+			}
+			ofxReg, err := h.LoanRegister(ctx, planning.LoanRegisterRequest{LoanID: "ofx-loan", Date: "2026-01-31"})
+			if err != nil || !ofxReg.Loan.Archived || ofxReg.RemainingDebt.Cents() != 475000 || len(ofxReg.Payments) != 1 {
+				t.Fatalf("archived ofx-loan mutated after rejected bank corrections: %+v %v", ofxReg, err)
 			}
 		})
 	}

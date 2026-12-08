@@ -132,6 +132,9 @@ func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoa
 		l := budget.LenderLoan{ID: q.ID, Date: q.Date, Principal: q.Principal.Cents(), Revision: q.Revision, EscrowOpened: q.OpeningEscrow != nil, OpeningEscrow: escrowCents(q.OpeningEscrow)}
 		old, err := findLenderLoan(p, l.ID)
 		if err == nil && old.Archived {
+			if q.Revision != "" && q.Revision != old.Revision {
+				return LenderLoan{}, ErrRevisionConflict
+			}
 			return LenderLoan{}, contractjson.At("id", fmt.Errorf("lender loan %q is archived and cannot be modified", l.ID))
 		}
 		if err == nil && old.Date == l.Date && old.Principal == l.Principal && old.OpeningEscrow == l.OpeningEscrow && old.EscrowOpened == l.EscrowOpened {
@@ -141,8 +144,11 @@ func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoa
 		if err := validateLoanRegister(p, l); err != nil {
 			return LenderLoan{}, err
 		}
-		q.Revision, err = budget.SaveLenderLoan(ctx, tx, l)
-		return q, err
+		l.Revision, err = budget.SaveLenderLoan(ctx, tx, l)
+		if err != nil {
+			return LenderLoan{}, err
+		}
+		return presentLenderLoan(l), nil
 	})
 }
 
