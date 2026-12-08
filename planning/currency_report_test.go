@@ -134,6 +134,38 @@ func TestCurrencyReportFromExistingBankEvidence(t *testing.T) {
 	if b.result.NetWorth.Value.Amount != "70.00" || b.result.Accounts[1].Source != "budget-opening" || len(b.result.Accounts[1].Components) != 1 || b.result.Accounts[1].Components[0].Native.Amount != "75.00" {
 		t.Fatal(b.result)
 	}
+
+	// Multi-category USD split expands across categories without double-counting account cash.
+	splitRaw := budget.Plan{
+		Balance: &budget.SavedBalance{Balance: budget.Balance{Date: "2026-01-01", Cents: 20000}},
+		BankPostings: []budget.BankPosting{{
+			Destination: "checking",
+			FITID:       "split-usd",
+			Date:        "2026-01-05",
+			Cents:       -14000,
+			Allocations: []budget.PostingAllocation{
+				{Category: "food", Cents: 9000},
+				{Category: "household", Cents: 5000},
+			},
+		}},
+	}
+	sb := currencyReportBuilder{result: HouseholdCurrencyReport{AsOf: "2026-01-31", Currency: "USD"}}
+	if err := sb.existingBudget(t.Context(), splitRaw); err != nil {
+		t.Fatal(err)
+	}
+	if err := sb.finish(); err != nil {
+		t.Fatal(err)
+	}
+	if sb.result.NetWorth.Value.Amount != "60.00" || len(sb.result.Categories) != 2 {
+		t.Fatalf("unexpected multi-category USD split currency report: %+v", sb.result)
+	}
+	catTotals := map[string]string{}
+	for _, c := range sb.result.Categories {
+		catTotals[c.Category] = c.Spending.Value.Amount
+	}
+	if catTotals["food"] != "90.00" || catTotals["household"] != "50.00" {
+		t.Fatalf("expected food=90.00 and household=50.00, got %+v", catTotals)
+	}
 }
 
 func TestCurrencyAccountIdentityAndObservedZero(t *testing.T) {

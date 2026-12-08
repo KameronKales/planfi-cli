@@ -73,4 +73,28 @@ func TestBillVarianceDetectsPriceHikeMissingAndUpcomingBills(t *testing.T) {
 	if report.ScheduledTotal.Cents() != 131500 || report.ActualTotal.Cents() != 8000 {
 		t.Fatalf("unexpected totals: scheduled=%s actual=%s", report.ScheduledTotal, report.ActualTotal)
 	}
+
+	// Splitting the matched internet bill across two categories must not break BillVariance matching.
+	sp, err := h.CategorySpending(ctx, planning.CategorySpendingRequest{Month: "2026-01"})
+	if err != nil || len(sp.Postings) != 1 {
+		t.Fatalf("expected 1 posting, got %+v %v", sp, err)
+	}
+	if _, err := h.AttributeBankPosting(ctx, planning.AttributeBankPostingRequest{
+		Destination: "checking",
+		FITID:       sp.Postings[0].FITID,
+		Revision:    sp.Postings[0].Revision,
+		Allocations: []planning.PostingAllocation{
+			{Category: "utilities", Amount: planning.USDFromCents(6000)},
+			{Category: "office", Amount: planning.USDFromCents(2000)},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	afterSplit, err := h.BillVariance(ctx, planning.BillVarianceRequest{Month: "2026-01", AsOf: "2026-01-15"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterSplit.ActualTotal.Cents() != 8000 || afterSplit.ScheduledTotal.Cents() != 131500 {
+		t.Fatalf("split matched bill altered bill variance totals: %+v", afterSplit)
+	}
 }

@@ -105,8 +105,17 @@ func attributedPosting(plan budget.Plan, p budget.BankPosting) AttributedBankPos
 func (h *Household) AttributeBankPosting(ctx context.Context, q AttributeBankPostingRequest) (AttributedBankPosting, error) {
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (AttributedBankPosting, error) {
 		var empty AttributedBankPosting
-		if q.Revision == "" || q.Destination == "" || q.FITID == "" || q.Allocations == nil {
-			return empty, contractjson.Invalid(errors.New("supply destination, fitId, revision and an allocations array"))
+		if q.Destination == "" {
+			return empty, contractjson.At("destination", errors.New("supply a bank destination"))
+		}
+		if q.FITID == "" {
+			return empty, contractjson.At("fitId", errors.New("supply a bank posting FITID"))
+		}
+		if q.Revision == "" {
+			return empty, contractjson.At("revision", errors.New("supply the saved posting revision"))
+		}
+		if q.Allocations == nil {
+			return empty, contractjson.At("allocations", errors.New("supply an allocations array"))
 		}
 		plan, err := budget.Records(ctx, tx)
 		if err != nil {
@@ -124,6 +133,9 @@ func (h *Household) AttributeBankPosting(ctx context.Context, q AttributeBankPos
 			}
 			if p.TransferID != "" || p.NativeTransferID != "" || p.Cents > 0 && p.Schedule != "" && len(q.Allocations) > 0 {
 				return empty, contractjson.Invalid(errors.New("a confirmed transfer or matched income posting cannot be attributed as spending"))
+			}
+			if p.CreditCard && p.Cents > 0 && len(q.Allocations) == 0 {
+				return empty, contractjson.At("allocations", errors.New("a credit-card refund must retain category allocations"))
 			}
 			var parts []budget.PostingAllocation
 			if len(q.Allocations) > 0 {

@@ -6280,6 +6280,121 @@
       ]
     },
     {
+      "id": "posted-split-card-refund-envelopes",
+      "kind": "household_policy",
+      "edition": "2026-12; Actual API 26.12.0",
+      "scope": "Single invented checking opening balance and credit-card register with purchase and multi-category refund",
+      "authority": [
+        "Credit-card purchase reserves funded category cash into cardPaymentReserve; multi-category credit-card refund reduces cardPaymentReserve symmetrically with crediting each refunded category envelope."
+      ],
+      "assumptions": "Opening cash $500.00; $200.00 moved to groceries and $100.00 to household ($200.00 unassigned). Card purchase -$100.00 (groceries) reserves $100.00; multi-category card refund +$40.00 ($25.00 groceries + $15.00 household) releases $40.00 back to those envelopes.",
+      "units": "USD to cents; envelope balances on 2026-01-31",
+      "derivation": "Net cardPaymentReserve = $100.00 - $40.00 = $60.00; groceries = $200.00 - $100.00 + $25.00 = $125.00; household = $100.00 + $15.00 = $115.00; unassigned stays $200.00; checking cash stays $500.00.",
+      "command": [
+        "ops",
+        "category-envelopes"
+      ],
+      "input": {
+        "date": "2026-01-31"
+      },
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "500.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "fund-groceries",
+            "date": "2026-01-01",
+            "to": "groceries",
+            "amount": {
+              "currency": "USD",
+              "amount": "200.00"
+            }
+          }
+        },
+        {
+          "operation": "move-category-funds",
+          "input": {
+            "id": "fund-household",
+            "date": "2026-01-01",
+            "to": "household",
+            "amount": {
+              "currency": "USD",
+              "amount": "100.00"
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "destination": "visa",
+            "bankId": "card-1",
+            "accountId": "visa-1",
+            "statement": "Date,Payee,Ref,Amount\n2026-01-05,Market,card-buy-1,-100.00\n2026-01-08,Market Return,card-ref-1,40.00\n",
+            "csvMapping": {
+              "accountType": "credit-card",
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Payee",
+              "referenceColumn": "Ref",
+              "amountColumn": "Amount"
+            },
+            "allocations": {
+              "card-buy-1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  }
+                }
+              ],
+              "card-ref-1": [
+                {
+                  "category": "groceries",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "25.00"
+                  }
+                },
+                {
+                  "category": "household",
+                  "amount": {
+                    "currency": "USD",
+                    "amount": "15.00"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "card-purchase-and-multi-category-refund-reserve",
+          "changes": {},
+          "expected": {
+            "/cash/amount": "500.00",
+            "/cardPaymentReserve/amount": "60.00",
+            "/unassigned/amount": "200.00",
+            "/categories/0/category": "groceries",
+            "/categories/0/balance/amount": "125.00",
+            "/categories/1/category": "household",
+            "/categories/1/balance/amount": "115.00"
+          }
+        }
+      ]
+    },
+    {
       "id": "merchant-import-enabled",
       "kind": "household_policy",
       "edition": "December 2026; Actual Budget API 26.12.0",
