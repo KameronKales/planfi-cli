@@ -26,6 +26,7 @@ func healthcareBridgeContractSchema(root schema, request bool) {
 		"federal_standard_deduction_only",
 		"cobra_premium_quoted_verbatim",
 		"future_rules_frozen_2026",
+		"split_age_couple_medicare_transition",
 	}
 	usStates := []string{
 		"AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "DC", "FL",
@@ -71,6 +72,17 @@ func healthcareBridgeContractSchema(root schema, request bool) {
 		cobraProps["monthlyPremium"] = nonNegativeUSD()
 		cobraProps["months"] = schema{"type": "integer", "minimum": 1, "maximum": 36}
 
+		stProps := fields["spouseTransition"].(schema)["properties"].(schema)
+		stProps["firstMedicareStartMonth"] = schema{"type": "string", "pattern": monthPattern}
+		postMPProps := stProps["postTransitionMarketplace"].(schema)["properties"].(schema)
+		postMPProps["monthlyEnrollmentPremium"] = nonNegativeUSD()
+		postMPProps["monthlyBenchmarkPremium"] = nonNegativeUSD()
+		postMPProps["eligibility"] = schema{"type": "string", "enum": []string{"eligible_federal_coverage", "no_federal_credit"}}
+		postMPProps["annualPremiumInflationBps"] = schema{"type": "integer", "minimum": 0, "maximum": 2500}
+		postCobraProps := stProps["postTransitionCobra"].(schema)["properties"].(schema)
+		postCobraProps["monthlyPremium"] = nonNegativeUSD()
+		fields["spouseTransition"].(schema)["required"] = []string{"firstMedicareStartMonth", "postTransitionMarketplace"}
+
 		cashProps := fields["cashFlow"].(schema)["properties"].(schema)
 		cashProps["openingCash"] = nonNegativeUSD()
 		cashProps["annualOtherSpending"] = nonNegativeUSD()
@@ -115,7 +127,7 @@ func healthcareBridgeContractSchema(root schema, request bool) {
 	}
 	fields["exclusions"] = schema{
 		"type":        "array",
-		"minItems":    len(exclusions),
+		"minItems":    len(exclusions) - 1,
 		"maxItems":    len(exclusions),
 		"uniqueItems": true,
 		"items":       schema{"type": "string", "enum": exclusions},
