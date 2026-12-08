@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	engine "github.com/KameronKales/planfi-cli"
@@ -65,18 +66,60 @@ type SpendingPathOutcome struct {
 	MaxMarketDrawdown  float64 `json:"maxMarketDrawdown"`
 }
 
+// UnpaidPercentiles reports deterministic nearest-rank percentiles of total
+// unpaid spending across all evaluated paths.
+type UnpaidPercentiles struct {
+	P50 USD `json:"p50"`
+	P90 USD `json:"p90"`
+	P95 USD `json:"p95"`
+}
+
+// EndingBalancePercentiles reports deterministic nearest-rank percentiles of
+// ending balances across all evaluated paths.
+type EndingBalancePercentiles struct {
+	P10 USD `json:"p10"`
+	P50 USD `json:"p50"`
+	P90 USD `json:"p90"`
+}
+
+// ShortfallMonthDistribution reports the 1-based first-unfunded-month
+// distribution across failed paths using deterministic nearest-rank ordering.
+type ShortfallMonthDistribution struct {
+	Earliest int `json:"earliest"`
+	P10      int `json:"p10"`
+	Median   int `json:"median"`
+	Latest   int `json:"latest"`
+}
+
 type PathSeverityResult struct {
-	Months                  int                   `json:"months"`
-	PathCount               int                   `json:"pathCount"`
-	DistinctReturnSequences int                   `json:"distinctReturnSequences"`
-	FundedCount             int                   `json:"fundedCount"`
-	FailedCount             int                   `json:"failedCount"`
-	FundedShare             float64               `json:"fundedShare"`
-	MeanUnpaidAll           USD                   `json:"meanUnpaidAll"`
-	MeanUnpaidFailed        *USD                  `json:"meanUnpaidFailed,omitempty"`
-	WorstUnpaid             USD                   `json:"worstUnpaid"`
-	WorstPathIDs            []string              `json:"worstPathIds"`
-	Outcomes                []SpendingPathOutcome `json:"outcomes"`
+	Months                   int                         `json:"months"`
+	PathCount                int                         `json:"pathCount"`
+	DistinctReturnSequences  int                         `json:"distinctReturnSequences"`
+	FundedCount              int                         `json:"fundedCount"`
+	FailedCount              int                         `json:"failedCount"`
+	FundedShare              float64                     `json:"fundedShare"`
+	MeanUnpaidAll            USD                         `json:"meanUnpaidAll"`
+	MeanUnpaidFailed         *USD                        `json:"meanUnpaidFailed,omitempty"`
+	WorstUnpaid              USD                         `json:"worstUnpaid"`
+	WorstPathIDs             []string                    `json:"worstPathIds"`
+	UnpaidPercentiles        UnpaidPercentiles           `json:"unpaidPercentiles"`
+	EndingBalancePercentiles EndingBalancePercentiles    `json:"endingBalancePercentiles"`
+	FirstShortfallMonth      *ShortfallMonthDistribution `json:"firstShortfallMonth,omitempty"`
+	Outcomes                 []SpendingPathOutcome       `json:"outcomes"`
+}
+
+func nearestRankIndex(n, percentile int) int {
+	if n <= 1 {
+		return 0
+	}
+	rank := (percentile*n + 99) / 100
+	if rank < 1 {
+		rank = 1
+	}
+	if rank > n {
+		rank = n
+	}
+	return rank - 1
 }
 
 func pathInputDollars(a USD) (float64, error) {
@@ -237,6 +280,40 @@ func AssessSpendingPaths(ctx context.Context, q PathSeverityRequest) (PathSeveri
 			return empty, err
 		}
 		out.MeanUnpaidFailed = &mean
+	}
+
+	unpaidCents := make([]int64, len(out.Outcomes))
+	endingCents := make([]int64, len(out.Outcomes))
+	shortfallMonths := make([]int, 0, out.FailedCount)
+	for i, row := range out.Outcomes {
+		unpaidCents[i] = row.TotalUnpaid.cents
+		endingCents[i] = row.EndingBalance.cents
+		if row.FirstUnfundedMonth != nil {
+			shortfallMonths = append(shortfallMonths, *row.FirstUnfundedMonth)
+		}
+	}
+	slices.Sort(unpaidCents)
+	slices.Sort(endingCents)
+	n := len(out.Outcomes)
+	out.UnpaidPercentiles = UnpaidPercentiles{
+		P50: USDFromCents(unpaidCents[nearestRankIndex(n, 50)]),
+		P90: USDFromCents(unpaidCents[nearestRankIndex(n, 90)]),
+		P95: USDFromCents(unpaidCents[nearestRankIndex(n, 95)]),
+	}
+	out.EndingBalancePercentiles = EndingBalancePercentiles{
+		P10: USDFromCents(endingCents[nearestRankIndex(n, 10)]),
+		P50: USDFromCents(endingCents[nearestRankIndex(n, 50)]),
+		P90: USDFromCents(endingCents[nearestRankIndex(n, 90)]),
+	}
+	if len(shortfallMonths) > 0 {
+		slices.Sort(shortfallMonths)
+		m := len(shortfallMonths)
+		out.FirstShortfallMonth = &ShortfallMonthDistribution{
+			Earliest: shortfallMonths[0],
+			P10:      shortfallMonths[nearestRankIndex(m, 10)],
+			Median:   shortfallMonths[nearestRankIndex(m, 50)],
+			Latest:   shortfallMonths[m-1],
+		}
 	}
 	return out, nil
 }
