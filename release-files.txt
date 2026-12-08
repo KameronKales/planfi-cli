@@ -969,6 +969,8 @@ examples/financial-cases/groups/compare-healthcare-bridge.json
 examples/financial-cases/groups/vanguard-holdings-opening-basis.json
 internal/specialist/healthcare_bridge.go
 internal/specialist/healthcare_bridge_test.go
+internal/specialist/retirement_tax_rules.go
+internal/specialist/retirement_tax_rules_test.go
 internal/specialist/tlh_tax.go
 planning/healthcare_bridge.go
 planning/healthcare_bridge_test.go
