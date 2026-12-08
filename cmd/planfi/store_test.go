@@ -184,6 +184,7 @@ func TestHouseholdBackends(t *testing.T) {
 			}
 			t.Setenv("PLANFI_DB", target)
 			checkTypedHouseholdEdits(t, c, h, rev)
+			checkRMDScheduleBackendParity(t, c, h)
 
 		})
 	}
@@ -642,5 +643,128 @@ func checkTypedHouseholdEdits(t *testing.T, c cliTest, h *planning.Household, re
 	var wire []planning.MonthBalance
 	if json.Unmarshal(out, &wire) != nil || len(wire) != 2 || wire[0].NetWorth != rows[0].NetWorth {
 		t.Fatal(string(out))
+	}
+}
+
+func checkRMDScheduleBackendParity(t *testing.T, c cliTest, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+
+	bal := planning.USDFromCents(26501007)
+	laterBal := planning.USDFromCents(29000000)
+	qcdAmt := planning.USDFromCents(401007)
+	rev1, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "rmd-ira",
+			Name:        "Backend Traditional IRA",
+			Owners:      []string{"Juniper"},
+			Institution: "Example Custodian",
+			Kind:        "traditional-ira",
+			AsOf:        "2025-12-31",
+			Balance:     planning.KnownBalance(bal),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Revision: rev1.Revision,
+		Account: planning.InvestmentAccount{
+			ID:          "rmd-ira",
+			Name:        "Backend Traditional IRA",
+			Owners:      []string{"Juniper"},
+			Institution: "Example Custodian",
+			Kind:        "traditional-ira",
+			AsOf:        "2026-06-30",
+			Balance:     planning.KnownBalance(laterBal),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rmdPlan := testPlan()
+	id := "rmd-ira"
+	owner := "Juniper"
+	zero := planning.USDFromCents(0)
+	rmdPlan.HouseholdRMD = &planning.HouseholdRMD{
+		FirstCalendarYear:   2026,
+		FilingStatus:        planning.FilingStatusSingle,
+		OtherOrdinaryIncome: zero,
+		Accounts: []planning.HouseholdIRA{{
+			ID:                        &id,
+			OwnerID:                   &owner,
+			BirthYear:                 1953,
+			PriorDecemberBalance:      bal,
+			AnnualReturn:              0,
+			OpeningNondeductibleBasis: &zero,
+		}},
+		SeniorDeductions: &planning.SeniorDeductions{TaxpayerBirthDates: []string{"1953-01-02"}},
+		QualifiedCharitableDistributions: []planning.QualifiedCharitableDistribution{{
+			ID:             "backend-qcd",
+			SourceID:       "rmd-ira",
+			OwnerID:        "Juniper",
+			OwnerBirthDate: "1953-01-02",
+			Date:           "2026-01-01",
+			Recipient:      "Town Library Foundation",
+			Amount:         qcdAmt,
+			Qualification:  planning.HouseholdRMDQualifiedCharitableDistributionsQualificationKindDirectEligibleCharityNoOffset,
+		}},
+	}
+	if _, err := h.CreateScenario(ctx, "rmd-qcd", rmdPlan); err != nil {
+		t.Fatal(err)
+	}
+
+	wantInline, err := planning.CompareRMDSchedule(ctx, planning.RMDScheduleRequest{
+		OwnerBirthDate:    "1953-01-02",
+		FirstCalendarYear: 2026,
+		Years:             1,
+		Accounts: []planning.RMDScheduleAccount{{
+			ID:                   "rmd-ira",
+			Type:                 planning.RMDAccountTraditionalIRA,
+			PriorDecemberBalance: &bal,
+		}},
+		QCDElections: []planning.RMDScheduleQCDElection{{
+			AccountID:     "rmd-ira",
+			Date:          "2026-01-01",
+			Amount:        &qcdAmt,
+			Qualification: planning.QCDQualificationDirectNoOffset,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gotAccounts, err := h.CompareRMDSchedule(ctx, planning.RMDScheduleRequest{
+		AccountIDs:        []string{"rmd-ira"},
+		OwnerBirthDate:    "1953-01-02",
+		FirstCalendarYear: 2026,
+		Years:             1,
+		QCDElections: []planning.RMDScheduleQCDElection{{
+			AccountID:     "rmd-ira",
+			Date:          "2026-01-01",
+			Amount:        &qcdAmt,
+			Qualification: planning.QCDQualificationDirectNoOffset,
+		}},
+	})
+	if err != nil || !reflect.DeepEqual(gotAccounts, wantInline) {
+		t.Fatalf("backend accountIds mismatch: err=%v got=%+v want=%+v", err, gotAccounts, wantInline)
+	}
+
+	gotScenario, err := h.CompareRMDSchedule(ctx, planning.RMDScheduleRequest{
+		ScenarioID:        "rmd-qcd",
+		FirstCalendarYear: 2026,
+		Years:             1,
+	})
+	if err != nil || !reflect.DeepEqual(gotScenario, wantInline) {
+		t.Fatalf("backend scenarioId mismatch: err=%v got=%+v want=%+v", err, gotScenario, wantInline)
+	}
+
+	cliJSON := operationResult(t, c, `{"scenarioId":"rmd-qcd","firstCalendarYear":2026,"years":1}`, "ops", "compare-rmd-schedule")
+	var gotCLI planning.RMDScheduleResult
+	if err := json.Unmarshal(cliJSON, &gotCLI); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotCLI, wantInline) {
+		t.Fatalf("backend CLI JSON mismatch:\ngot=%+v\nwant=%+v", gotCLI, wantInline)
 	}
 }
