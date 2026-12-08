@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func printReview(out io.Writer, r review, o reviewOptions) error {
+func printReview(out io.Writer, r review, o reviewOptions, briefText string) error {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "Household review · %s · %s\n", r.Scenario, r.AsOf)
 	fmt.Fprintf(&b, "Net worth $%.2f · Liquid net worth $%.2f\nCash $%.2f (%s) · Investments $%.2f\n", r.Balances["totalNetWorth"], r.Balances["liquidNetWorth"], r.Balances["cashValue"], r.CashSource, r.Balances["stockValue"])
@@ -68,6 +68,9 @@ func printReview(out io.Writer, r review, o reviewOptions) error {
 	}
 	if actions == 0 {
 		fmt.Fprintln(&b, "  Keep the current assumptions under review at your next check-in.")
+	}
+	if strings.TrimSpace(briefText) != "" {
+		fmt.Fprintf(&b, "\n%s\n", strings.TrimRight(briefText, "\n"))
 	}
 	fmt.Fprintf(&b, "\nPlanFi %s · Tax rules %s · %s history through %s\n", r.EngineVersion, r.RulesVersion, r.HistorySource, r.HistoryThrough)
 	switch {

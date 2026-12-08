@@ -1,0 +1,1124 @@
+package planning
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/internal/budget"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/invest"
+)
+
+// OpportunityBriefRequest configures a single-snapshot read-only household
+// opportunity brief across Tier 1 DB-native checks and optional Tier 2 inputs.
+type OpportunityBriefRequest struct {
+	AsOf              string                       `json:"asOf"`
+	CashCalendar      *CashCalendarBriefOptions    `json:"cashCalendar,omitempty"`
+	RothConversion    *RothConversionBriefInput    `json:"rothConversion,omitempty"`
+	DebtPayoff        *DebtPayoffBriefInput        `json:"debtPayoff,omitempty"`
+	MortgageRefinance *MortgageRefinanceBriefInput `json:"mortgageRefinance,omitempty"`
+}
+
+func (q *OpportunityBriefRequest) UnmarshalJSON(raw []byte) error {
+	type wire OpportunityBriefRequest
+	return contractjson.Object(raw, (*wire)(q))
+}
+
+// CashCalendarBriefOptions overrides the default single-month $0.00 reserve
+// floor used for the cash_calendar section.
+type CashCalendarBriefOptions struct {
+	ThroughMonth string `json:"throughMonth,omitempty"`
+	ReserveFloor *USD   `json:"reserveFloor,omitempty"`
+}
+
+func (o *CashCalendarBriefOptions) UnmarshalJSON(raw []byte) error {
+	type wire CashCalendarBriefOptions
+	return contractjson.Object(raw, (*wire)(o))
+}
+
+// RothConversionBriefInput selects a saved scenario and traditional/Roth IRA
+// accounts to evaluate single-year Roth conversion headroom as of AsOf.
+type RothConversionBriefInput struct {
+	Scenario              string   `json:"scenario"`
+	SourceID              string   `json:"sourceId"`
+	DestinationID         string   `json:"destinationId"`
+	Month                 int      `json:"month"`
+	Amounts               []USD    `json:"amounts,omitempty"`
+	RequiredTaxTreatments []string `json:"requiredTaxTreatments,omitempty"`
+}
+
+func (i *RothConversionBriefInput) UnmarshalJSON(raw []byte) error {
+	type wire RothConversionBriefInput
+	return contractjson.Object(raw, (*wire)(i))
+}
+
+// DebtPayoffBriefInput supplies extra monthly payment and saved/inline loans
+// to evaluate avalanche interest savings as of AsOf.
+type DebtPayoffBriefInput struct {
+	ExtraMonthlyPayment USD                        `json:"extraMonthlyPayment"`
+	SavedLoans          []SavedDebtPayoffSelection `json:"savedLoans,omitempty"`
+	InlineLoans         []InlineDebtPayoffLoan     `json:"inlineLoans,omitempty"`
+}
+
+func (i *DebtPayoffBriefInput) UnmarshalJSON(raw []byte) error {
+	type wire DebtPayoffBriefInput
+	return contractjson.Object(raw, (*wire)(i))
+}
+
+// MortgageRefinanceBriefInput supplies a saved loanId or inline currentBalance
+// and refinance offer terms to evaluate horizon net-worth savings as of AsOf.
+type MortgageRefinanceBriefInput struct {
+	LoanID                 string            `json:"loanId,omitempty"`
+	CurrentBalance         *USD              `json:"currentBalance,omitempty"`
+	CurrentAnnualRate      float64           `json:"currentAnnualRate"` // allow-float64: fixed nominal annual note rate fraction in [0,1] on the 0.000001 grid
+	CurrentRemainingMonths int               `json:"currentRemainingMonths"`
+	CurrentMonthlyPI       *USD              `json:"currentMonthlyPI,omitempty"`
+	NewAnnualRate          float64           `json:"newAnnualRate"` // allow-float64: fixed nominal annual note rate fraction in [0,1] on the 0.000001 grid
+	NewTermMonths          int               `json:"newTermMonths"`
+	ClosingCostMode        string            `json:"closingCostMode"`
+	ClosingCosts           USD               `json:"closingCosts"`
+	DiscountPoints         *USD              `json:"discountPoints,omitempty"`
+	CurrentPMI             *MortgagePMIQuote `json:"currentPMI,omitempty"`
+	NewPMI                 *MortgagePMIQuote `json:"newPMI,omitempty"`
+	HorizonMonths          int               `json:"horizonMonths"`
+	SpecialCircumstances   []string          `json:"specialCircumstances,omitempty"`
+}
+
+func (i *MortgageRefinanceBriefInput) UnmarshalJSON(raw []byte) error {
+	type wire struct {
+		LoanID                 *string           `json:"loanId,omitempty"`
+		CurrentBalance         *USD              `json:"currentBalance,omitempty"`
+		CurrentAnnualRate      float64           `json:"currentAnnualRate"` // allow-float64: fixed nominal annual note rate fraction in [0,1] on the 0.000001 grid
+		CurrentRemainingMonths int               `json:"currentRemainingMonths"`
+		CurrentMonthlyPI       *USD              `json:"currentMonthlyPI,omitempty"`
+		NewAnnualRate          float64           `json:"newAnnualRate"` // allow-float64: fixed nominal annual note rate fraction in [0,1] on the 0.000001 grid
+		NewTermMonths          int               `json:"newTermMonths"`
+		ClosingCostMode        string            `json:"closingCostMode"`
+		ClosingCosts           USD               `json:"closingCosts"`
+		DiscountPoints         *USD              `json:"discountPoints,omitempty"`
+		CurrentPMI             *MortgagePMIQuote `json:"currentPMI,omitempty"`
+		NewPMI                 *MortgagePMIQuote `json:"newPMI,omitempty"`
+		HorizonMonths          int               `json:"horizonMonths"`
+		SpecialCircumstances   []string          `json:"specialCircumstances,omitempty"`
+	}
+	var w wire
+	if err := contractjson.Object(raw, &w); err != nil {
+		return err
+	}
+	loanID := ""
+	if w.LoanID != nil {
+		if *w.LoanID == "" {
+			return contractjson.At("loanId", errors.New("supply a non-empty lender loan ID"))
+		}
+		loanID = *w.LoanID
+	}
+	*i = MortgageRefinanceBriefInput{
+		LoanID:                 loanID,
+		CurrentBalance:         w.CurrentBalance,
+		CurrentAnnualRate:      w.CurrentAnnualRate,
+		CurrentRemainingMonths: w.CurrentRemainingMonths,
+		CurrentMonthlyPI:       w.CurrentMonthlyPI,
+		NewAnnualRate:          w.NewAnnualRate,
+		NewTermMonths:          w.NewTermMonths,
+		ClosingCostMode:        w.ClosingCostMode,
+		ClosingCosts:           w.ClosingCosts,
+		DiscountPoints:         w.DiscountPoints,
+		CurrentPMI:             w.CurrentPMI,
+		NewPMI:                 w.NewPMI,
+		HorizonMonths:          w.HorizonMonths,
+		SpecialCircumstances:   w.SpecialCircumstances,
+	}
+	return nil
+}
+
+// OpportunityBriefResult reports snapshot-consistent, urgency-prioritized
+// household opportunities and per-section completeness without summing
+// heterogeneous dollar units across domains.
+type OpportunityBriefResult struct {
+	AsOf           string                      `json:"asOf"`
+	SnapshotDigest string                      `json:"snapshotDigest"`
+	Sections       []OpportunitySectionSummary `json:"sections"`
+	Opportunities  []OpportunityItem           `json:"opportunities"`
+}
+
+// OpportunitySectionSummary reports one domain's completeness status, count of
+// emitted items, optional domain-native headline metric, and diagnostics.
+type OpportunitySectionSummary struct {
+	Section          string                  `json:"section"`
+	Status           string                  `json:"status"`
+	OpportunityCount int                     `json:"opportunityCount"`
+	HeadlineMetric   *OpportunityMetric      `json:"headlineMetric,omitempty"`
+	DetailOp         string                  `json:"detailOp"`
+	Diagnostics      []OpportunityDiagnostic `json:"diagnostics"`
+}
+
+// OpportunityMetric pairs a domain-specific metric kind with a known/unknown USD value.
+type OpportunityMetric struct {
+	Kind  string  `json:"kind"`
+	Value Balance `json:"value"`
+}
+
+// OpportunityDiagnostic explains why a section is incomplete, insufficient,
+// unsupported, not applicable, or not yet connected.
+type OpportunityDiagnostic struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// OpportunityItem describes one prioritized, quantified opportunity from an
+// existing engine calculator with explicit caveats and follow-up operation name.
+type OpportunityItem struct {
+	ID           string            `json:"id"`
+	Section      string            `json:"section"`
+	Kind         string            `json:"kind"`
+	PriorityTier string            `json:"priorityTier"`
+	PriorityRank int               `json:"priorityRank"`
+	Title        string            `json:"title"`
+	Summary      string            `json:"summary"`
+	Metric       OpportunityMetric `json:"metric"`
+	Date         string            `json:"date,omitempty"`
+	Caveats      []string          `json:"caveats"`
+	DetailOp     string            `json:"detailOp"`
+}
+
+type opportunityWork struct {
+	item            OpportunityItem
+	isOverdraft     bool
+	tlhHasConflicts bool
+}
+
+// OpportunityBrief evaluates all available household domains inside one
+// read-only snapshot transaction and returns prioritized opportunities with
+// explicit per-section completeness semantics.
+func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRequest) (OpportunityBriefResult, error) {
+	var empty OpportunityBriefResult
+	if err := ctx.Err(); err != nil {
+		return empty, err
+	}
+	lookbackFrom, forwardThrough, err := screenAsOfDates(req.AsOf)
+	if err != nil {
+		return empty, err
+	}
+	asOfDate, err := time.Parse(time.DateOnly, req.AsOf)
+	if err != nil || asOfDate.Year() < 1900 || asOfDate.Year() > 2199 {
+		return empty, contractjson.At("asOf", errors.New("supply asOf as YYYY-MM-DD from 1900 through 2199"))
+	}
+	asOfUTC := time.Date(asOfDate.Year(), asOfDate.Month(), asOfDate.Day(), 12, 0, 0, 0, time.UTC)
+	month := req.AsOf[:7]
+
+	throughMonth := month
+	reserveFloor := USD{}
+	if req.CashCalendar != nil {
+		if req.CashCalendar.ThroughMonth != "" {
+			throughMonth = req.CashCalendar.ThroughMonth
+		}
+		if req.CashCalendar.ReserveFloor != nil {
+			if req.CashCalendar.ReserveFloor.Cents() < 0 {
+				return empty, contractjson.At("cashCalendar", contractjson.At("reserveFloor", errors.New("reserveFloor must be nonnegative")))
+			}
+			reserveFloor = *req.CashCalendar.ReserveFloor
+		}
+	}
+
+	if req.RothConversion != nil {
+		if err := validScenarioID(req.RothConversion.Scenario); err != nil {
+			return empty, contractjson.At("rothConversion", contractjson.At("scenario", err))
+		}
+	}
+
+	return transaction(ctx, h.db.View, func(tx household.Reader) (OpportunityBriefResult, error) {
+		if err := ctx.Err(); err != nil {
+			return empty, err
+		}
+		state, err := stateSummaryTx(tx)
+		if err != nil {
+			return empty, err
+		}
+		budgetPlan, err := budget.Records(ctx, tx)
+		if err != nil {
+			return empty, err
+		}
+
+		sections := make([]OpportunitySectionSummary, 0, 9)
+		var work []opportunityWork
+
+		// 1. cash_calendar
+		secCash, cashItems, err := briefCashCalendar(ctx, budgetPlan, month, throughMonth, reserveFloor)
+		if err != nil {
+			return empty, err
+		}
+		sections = append(sections, secCash)
+		work = append(work, cashItems...)
+
+		// 2. bill_variance
+		secBill, billItems, err := briefBillVariance(ctx, budgetPlan, month, req.AsOf)
+		if err != nil {
+			return empty, err
+		}
+		sections = append(sections, secBill)
+		work = append(work, billItems...)
+
+		// 3. tax_loss_harvesting
+		secTLH, tlhItems, err := briefTaxLossHarvesting(ctx, tx, req.AsOf, lookbackFrom, forwardThrough)
+		if err != nil {
+			return empty, err
+		}
+		sections = append(sections, secTLH)
+		work = append(work, tlhItems...)
+
+		// 4. roth_conversion
+		secRoth, rothItems, err := briefRothConversion(ctx, tx, asOfUTC, req.RothConversion)
+		if err != nil {
+			return empty, err
+		}
+		sections = append(sections, secRoth)
+		work = append(work, rothItems...)
+
+		// 5. debt_payoff
+		secDebt, debtItems, err := briefDebtPayoff(ctx, budgetPlan, req.AsOf, req.DebtPayoff)
+		if err != nil {
+			return empty, err
+		}
+		sections = append(sections, secDebt)
+		work = append(work, debtItems...)
+
+		// 6. mortgage_refinance
+		secRefi, refiItems, err := briefMortgageRefinance(ctx, budgetPlan, req.AsOf, req.MortgageRefinance)
+		if err != nil {
+			return empty, err
+		}
+		sections = append(sections, secRefi)
+		work = append(work, refiItems...)
+
+		// 7-9. Tier 3 forward-compatible not_connected sections
+		sections = append(sections,
+			OpportunitySectionSummary{
+				Section:  "rmd_qcd",
+				Status:   "not_connected",
+				DetailOp: "compare-rmd-schedule",
+				Diagnostics: []OpportunityDiagnostic{{
+					Code:    "storage_linkage_pending",
+					Message: "RMD/QCD opportunity brief linkage is pending; run compare-rmd-schedule directly.",
+				}},
+			},
+			OpportunitySectionSummary{
+				Section:  "social_security",
+				Status:   "not_connected",
+				DetailOp: "compare-social-security-claiming",
+				Diagnostics: []OpportunityDiagnostic{{
+					Code:    "storage_linkage_pending",
+					Message: "Social Security claiming opportunity brief linkage is pending; run compare-social-security-claiming directly.",
+				}},
+			},
+			OpportunitySectionSummary{
+				Section:  "education_529",
+				Status:   "not_connected",
+				DetailOp: "compare-529-funding",
+				Diagnostics: []OpportunityDiagnostic{{
+					Code:    "storage_linkage_pending",
+					Message: "529 education funding opportunity brief linkage is pending; run compare-529-funding directly.",
+				}},
+			},
+		)
+
+		sortOpportunityWork(work)
+		opportunities := make([]OpportunityItem, len(work))
+		for i, w := range work {
+			opportunities[i] = w.item
+		}
+
+		return OpportunityBriefResult{
+			AsOf:           req.AsOf,
+			SnapshotDigest: state.Digest,
+			Sections:       sections,
+			Opportunities:  opportunities,
+		}, nil
+	})
+}
+
+func briefCashCalendar(ctx context.Context, p budget.Plan, month, throughMonth string, reserveFloor USD) (OpportunitySectionSummary, []opportunityWork, error) {
+	cal, err := calendarFor(ctx, p, month, throughMonth, reserveFloor)
+	if err != nil {
+		return OpportunitySectionSummary{}, nil, wrapSubRequestError("cashCalendar", err)
+	}
+	sec := OpportunitySectionSummary{
+		Section:     "cash_calendar",
+		DetailOp:    "budget-calendar",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+	if cal.Reserve == nil {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "missing_opening_cash",
+			Message: "Record opening cash in Budget to project daily cash runway and reserve breaches.",
+		}}
+		return sec, nil, nil
+	}
+	firstDay := cal.Days[0].Date
+	lastDay := cal.Days[len(cal.Days)-1].Date
+	partial := cal.Reserve.From > firstDay || cal.Reserve.Through < lastDay
+	if partial {
+		sec.Status = "incomplete"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "partial_calendar_coverage",
+			Message: fmt.Sprintf("Opening cash covers %s through %s of the %s..%s calendar window.", cal.Reserve.From, cal.Reserve.Through, firstDay, lastDay),
+		}}
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  "lowest_projected_cash",
+			Value: Balance{},
+		}
+	} else {
+		sec.Status = "ready"
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  "lowest_projected_cash",
+			Value: KnownBalance(cal.Reserve.LowestCash),
+		}
+	}
+
+	items := make([]opportunityWork, 0, len(cal.Reserve.Breaches))
+	for _, b := range cal.Reserve.Breaches {
+		overdraft := b.LowestCash.Cents() < 0
+		caveats := []string{}
+		if overdraft {
+			caveats = append(caveats, "cash_overdraft")
+		}
+		if b.RecoveredOn == "" {
+			caveats = append(caveats, "unrecovered_in_horizon")
+		}
+		recovery := " (does not recover in horizon)"
+		if b.RecoveredOn != "" {
+			recovery = fmt.Sprintf(" (recovers %s)", b.RecoveredOn)
+		}
+		title := fmt.Sprintf("Reserve floor breach starting %s", b.From)
+		if overdraft {
+			title = fmt.Sprintf("Projected cash overdraft starting %s", b.From)
+		}
+		summary := fmt.Sprintf("Projected cash drops to %s (peak gap %s below %s floor) from %s through %s%s.",
+			formatBriefUSD(b.LowestCash), formatBriefUSD(b.PeakGap), formatBriefUSD(reserveFloor), b.From, b.Through, recovery)
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           fmt.Sprintf("cash_calendar:breach:%s", b.From),
+				Section:      "cash_calendar",
+				Kind:         "cash_reserve_breach",
+				PriorityTier: "liquidity_risk",
+				PriorityRank: 1,
+				Title:        title,
+				Summary:      summary,
+				Metric: OpportunityMetric{
+					Kind:  "reserve_peak_gap",
+					Value: KnownBalance(b.PeakGap),
+				},
+				Date:     b.From,
+				Caveats:  caveats,
+				DetailOp: "budget-calendar",
+			},
+			isOverdraft: overdraft,
+		})
+	}
+	sec.OpportunityCount = len(items)
+	return sec, items, nil
+}
+
+func briefBillVariance(ctx context.Context, p budget.Plan, month, asOf string) (OpportunitySectionSummary, []opportunityWork, error) {
+	report, err := billVarianceWithPlan(ctx, p, month, asOf)
+	if err != nil {
+		return OpportunitySectionSummary{}, nil, err
+	}
+	sec := OpportunitySectionSummary{
+		Section:     "bill_variance",
+		DetailOp:    "bill-variance",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+	if len(report.Items) == 0 {
+		sec.Status = "not_applicable"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "no_scheduled_bills",
+			Message: fmt.Sprintf("No scheduled Budget bills occur in %s.", month),
+		}}
+		return sec, nil, nil
+	}
+	hasDueBill := false
+	for _, it := range report.Items {
+		if it.ScheduledDate <= asOf {
+			hasDueBill = true
+			break
+		}
+	}
+	hasBankPostings := false
+	for _, bp := range p.BankPostings {
+		if !bp.Deleted && strings.HasPrefix(bp.Date, month+"-") && bp.Date <= asOf {
+			hasBankPostings = true
+			break
+		}
+	}
+	if hasDueBill && !hasBankPostings {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "no_bank_postings_for_month",
+			Message: fmt.Sprintf("No imported bank postings exist in %s through %s to reconcile due bills.", month, asOf),
+		}}
+		return sec, nil, nil
+	}
+
+	sec.Status = "ready"
+	var items []opportunityWork
+	for _, it := range report.Items {
+		switch it.Status {
+		case "missing_past_due":
+			items = append(items, opportunityWork{
+				item: OpportunityItem{
+					ID:           fmt.Sprintf("bill_variance:missing:%s:%s", it.EntryID, it.ScheduledDate),
+					Section:      "bill_variance",
+					Kind:         "bill_missing_past_due",
+					PriorityTier: "cash_flow_variance",
+					PriorityRank: 3,
+					Title:        fmt.Sprintf("Past-due scheduled bill: %s", it.Name),
+					Summary:      fmt.Sprintf("%s (%s) scheduled for %s has no matched bank posting through %s.", it.Name, formatBriefUSD(it.Scheduled), it.ScheduledDate, asOf),
+					Metric: OpportunityMetric{
+						Kind:  "scheduled_bill_amount",
+						Value: KnownBalance(it.Scheduled),
+					},
+					Date:     it.ScheduledDate,
+					Caveats:  []string{},
+					DetailOp: "bill-variance",
+				},
+			})
+		case "amount_changed":
+			variance, ok := it.Variance.Value()
+			if !ok || variance.Cents() == 0 {
+				continue
+			}
+			actual, _ := it.Actual.Value()
+			items = append(items, opportunityWork{
+				item: OpportunityItem{
+					ID:           fmt.Sprintf("bill_variance:changed:%s:%s", it.EntryID, it.ScheduledDate),
+					Section:      "bill_variance",
+					Kind:         "bill_amount_changed",
+					PriorityTier: "cash_flow_variance",
+					PriorityRank: 3,
+					Title:        fmt.Sprintf("Bill amount changed: %s", it.Name),
+					Summary:      fmt.Sprintf("%s posted at %s vs. %s scheduled on %s (%s).", it.Name, formatBriefUSD(actual), formatBriefUSD(it.Scheduled), it.ScheduledDate, formatSignedBriefUSD(variance)),
+					Metric: OpportunityMetric{
+						Kind:  "bill_variance_signed",
+						Value: KnownBalance(variance),
+					},
+					Date:     it.ScheduledDate,
+					Caveats:  []string{},
+					DetailOp: "bill-variance",
+				},
+			})
+		}
+	}
+	sec.OpportunityCount = len(items)
+	return sec, items, nil
+}
+
+func briefTaxLossHarvesting(ctx context.Context, tx household.Reader, asOf, lookbackFrom, forwardThrough string) (OpportunitySectionSummary, []opportunityWork, error) {
+	res, err := screenTaxLossHarvestingTx(ctx, tx, asOf, lookbackFrom, forwardThrough)
+	if err != nil {
+		return OpportunitySectionSummary{}, nil, err
+	}
+	sec := OpportunitySectionSummary{
+		Section:  "tax_loss_harvesting",
+		DetailOp: "screen-tax-loss-harvesting",
+		HeadlineMetric: &OpportunityMetric{
+			Kind:  "gross_unrealized_loss",
+			Value: res.GrossLoss,
+		},
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+	if res.ValuationStatus == "complete" {
+		sec.Status = "ready"
+	} else {
+		sec.Status = "incomplete"
+		seen := map[string]bool{}
+		for _, issue := range res.Issues {
+			if issue.Scope != "valuation" || seen[issue.Code] {
+				continue
+			}
+			seen[issue.Code] = true
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    issue.Code,
+				Message: tlhValuationDiagnosticMessage(issue.Code),
+			})
+		}
+	}
+
+	items := make([]opportunityWork, 0, len(res.Candidates))
+	for _, c := range res.Candidates {
+		loss := USDFromCents(-c.UnrealizedGainLoss.Cents())
+		caveats := []string{
+			"gross_loss_not_after_tax_savings",
+			"saved_same_symbol_lookback_only",
+		}
+		hasConflicts := len(c.Conflicts) > 0
+		hasIRADisallowance := false
+		if hasConflicts {
+			caveats = append(caveats, "wash_sale_lookback_conflict")
+			for _, cf := range c.Conflicts {
+				if cf.PotentialTreatment == "ira_permanent_disallowance" {
+					hasIRADisallowance = true
+					break
+				}
+			}
+			if hasIRADisallowance {
+				caveats = append(caveats, "ira_permanent_disallowance_risk")
+			}
+		}
+		conflictNote := "no saved 30-day same-symbol wash-sale conflicts"
+		if hasConflicts {
+			conflictNote = fmt.Sprintf("%d saved 30-day wash-sale conflict(s)", len(c.Conflicts))
+			if hasIRADisallowance {
+				conflictNote += " including IRA permanent disallowance risk"
+			}
+		}
+		summary := fmt.Sprintf("%s lot %s in %s has %s gross unrealized %s loss (basis %s, value %s; %s).",
+			c.Symbol, c.LotID, c.AccountID, formatBriefUSD(loss), c.Term, formatBriefUSD(c.CostBasis), formatBriefUSD(c.MarketValue), conflictNote)
+		items = append(items, opportunityWork{
+			item: OpportunityItem{
+				ID:           fmt.Sprintf("tax_loss_harvesting:lot:%s:%s", c.AccountID, c.LotID),
+				Section:      "tax_loss_harvesting",
+				Kind:         "tlh_harvest_candidate",
+				PriorityTier: "tax_optimization",
+				PriorityRank: 4,
+				Title:        fmt.Sprintf("Tax-loss harvest candidate: %s (%s)", c.Symbol, c.AccountID),
+				Summary:      summary,
+				Metric: OpportunityMetric{
+					Kind:  "gross_unrealized_loss",
+					Value: KnownBalance(loss),
+				},
+				Caveats:  caveats,
+				DetailOp: "screen-tax-loss-harvesting",
+			},
+			tlhHasConflicts: hasConflicts,
+		})
+	}
+	sec.OpportunityCount = len(items)
+	return sec, items, nil
+}
+
+func tlhValuationDiagnosticMessage(code string) string {
+	switch code {
+	case "undated_account":
+		return "One or more active brokerage accounts lack a dated statement on or before asOf."
+	case "older_statement":
+		return "One or more active brokerage accounts use a statement dated earlier than asOf."
+	case "unitemized_balance":
+		return "One or more active brokerage accounts have an unitemized or unknown balance."
+	case "untracked_holding":
+		return "One or more taxable holdings lack tracked lot records."
+	case "missing_basis":
+		return "One or more taxable holdings are missing cost basis."
+	case "missing_quote":
+		return "One or more taxable equity lots are missing a saved quote."
+	case "stale_quote":
+		return "One or more taxable equity lots have a quote dated earlier than asOf."
+	case "future_quote":
+		return "One or more taxable equity lots have a quote dated after asOf."
+	default:
+		return fmt.Sprintf("Tax-loss harvesting valuation is incomplete (%s).", code)
+	}
+}
+
+func briefRothConversion(ctx context.Context, tx household.Reader, asOfUTC time.Time, in *RothConversionBriefInput) (OpportunitySectionSummary, []opportunityWork, error) {
+	sec := OpportunitySectionSummary{
+		Section:     "roth_conversion",
+		DetailOp:    "compare-roth-conversions",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+	if in == nil {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: "Supply rothConversion inputs (scenario, sourceId, destinationId, month) to evaluate Roth conversion headroom.",
+		}}
+		return sec, nil, nil
+	}
+	s, err := invest.EffectiveScenario(tx, in.Scenario, asOfUTC)
+	if err != nil {
+		if errors.Is(err, household.ErrNotFound) {
+			return OpportunitySectionSummary{}, nil, &locatedError{
+				pointer: "/rothConversion/scenario",
+				cause:   err,
+			}
+		}
+		return OpportunitySectionSummary{}, nil, wrapSubRequestError("rothConversion", err)
+	}
+	plan, err := decodeStoredPlan(s.Input)
+	if err != nil {
+		return OpportunitySectionSummary{}, nil, err
+	}
+	res, err := CompareRothConversions(ctx, RothConversionComparisonRequest{
+		Plan:                  plan,
+		SourceID:              in.SourceID,
+		DestinationID:         in.DestinationID,
+		Month:                 in.Month,
+		Amounts:               in.Amounts,
+		RequiredTaxTreatments: in.RequiredTaxTreatments,
+		hasPlan:               true,
+	})
+	if err != nil {
+		return OpportunitySectionSummary{}, nil, wrapSubRequestError("rothConversion", err)
+	}
+	switch res.Status {
+	case "insufficient_input":
+		sec.Status = "insufficient_input"
+		for _, issue := range res.Issues {
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    issue.Code,
+				Message: issue.Message,
+			})
+		}
+		return sec, nil, nil
+	case "unsupported":
+		sec.Status = "unsupported"
+		for _, issue := range res.Issues {
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    issue.Code,
+				Message: issue.Message,
+			})
+		}
+		return sec, nil, nil
+	}
+
+	sec.Status = "ready"
+	var selected *RothConversionCandidate
+	acaAlreadyAbove := false
+	for idx := range res.Candidates {
+		c := &res.Candidates[idx]
+		if c.Status == "evaluated" && slices.Contains(c.Reasons, "all_caps") {
+			selected = c
+			break
+		}
+	}
+	if selected == nil {
+		marketplaceAbove := slices.ContainsFunc(res.Thresholds, func(th RothConversionThreshold) bool {
+			return th.Kind == "marketplace_400_fpl" && th.Status == "already_above"
+		})
+		if marketplaceAbove {
+			for idx := range res.Candidates {
+				c := &res.Candidates[idx]
+				if c.Status == "evaluated" && c.Amount.Cents() > 0 &&
+					(slices.Contains(c.Reasons, "ordinary_bracket") || slices.Contains(c.Reasons, "medicare_irmaa")) {
+					selected = c
+					acaAlreadyAbove = true
+					break
+				}
+			}
+		}
+	}
+
+	headroom := USD{}
+	if selected != nil {
+		headroom = selected.Amount
+	}
+	sec.HeadlineMetric = &OpportunityMetric{
+		Kind:  "gross_conversion_headroom",
+		Value: KnownBalance(headroom),
+	}
+	if selected == nil || headroom.Cents() <= 0 {
+		return sec, nil, nil
+	}
+
+	caveats := []string{"excludes_state_tax_niit_preferential_gains_itemized"}
+	if acaAlreadyAbove {
+		caveats = append(caveats, "marketplace_400_fpl_already_above")
+	}
+	taxNote := ""
+	if selected.DeltaFederalIncomeTax != nil {
+		taxNote = fmt.Sprintf(" (+%s est. federal tax)", formatBriefUSD(*selected.DeltaFederalIncomeTax))
+	}
+	item := opportunityWork{
+		item: OpportunityItem{
+			ID:           fmt.Sprintf("roth_conversion:headroom:%d:%s:%s", res.IncomeYear, in.SourceID, in.DestinationID),
+			Section:      "roth_conversion",
+			Kind:         "roth_conversion_headroom",
+			PriorityTier: "tax_optimization",
+			PriorityRank: 4,
+			Title:        fmt.Sprintf("Roth conversion headroom (%d): %s -> %s", res.IncomeYear, in.SourceID, in.DestinationID),
+			Summary:      fmt.Sprintf("Up to %s gross conversion headroom in %d%s from %s to %s.", formatBriefUSD(headroom), res.IncomeYear, taxNote, in.SourceID, in.DestinationID),
+			Metric: OpportunityMetric{
+				Kind:  "gross_conversion_headroom",
+				Value: KnownBalance(headroom),
+			},
+			Caveats:  caveats,
+			DetailOp: "compare-roth-conversions",
+		},
+	}
+	sec.OpportunityCount = 1
+	return sec, []opportunityWork{item}, nil
+}
+
+func briefDebtPayoff(ctx context.Context, p budget.Plan, asOf string, in *DebtPayoffBriefInput) (OpportunitySectionSummary, []opportunityWork, error) {
+	sec := OpportunitySectionSummary{
+		Section:     "debt_payoff",
+		DetailOp:    "compare-debt-payoff",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+	if in == nil {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: "Supply debtPayoff inputs (extraMonthlyPayment and savedLoans/inlineLoans) to evaluate debt avalanche savings.",
+		}}
+		return sec, nil, nil
+	}
+	res, err := compareDebtPayoffWithPlan(ctx, p, CompareDebtPayoffRequest{
+		AsOf:                asOf,
+		ExtraMonthlyPayment: in.ExtraMonthlyPayment,
+		SavedLoans:          in.SavedLoans,
+		InlineLoans:         in.InlineLoans,
+	})
+	if err != nil {
+		return OpportunitySectionSummary{}, nil, wrapSubRequestError("debtPayoff", err)
+	}
+	if res.Avalanche.Status != DebtPayoffPaidOff {
+		sec.Status = "incomplete"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    fmt.Sprintf("avalanche_%s", res.Avalanche.Status),
+			Message: fmt.Sprintf("Avalanche strategy did not pay off all selected loans (%s).", res.Avalanche.Status),
+		}}
+		return sec, nil, nil
+	}
+	if res.Baseline.Status != DebtPayoffPaidOff {
+		sec.Status = "incomplete"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "baseline_not_paid_off",
+			Message: fmt.Sprintf("Minimums-only baseline did not pay off (%s), while avalanche pays off by %s.", res.Baseline.Status, *res.Avalanche.DebtFreeMonth),
+		}}
+		sec.HeadlineMetric = &OpportunityMetric{
+			Kind:  "lifetime_interest_savings_nominal",
+			Value: Balance{},
+		}
+		item := opportunityWork{
+			item: OpportunityItem{
+				ID:           "debt_payoff:avalanche",
+				Section:      "debt_payoff",
+				Kind:         "debt_avalanche_savings",
+				PriorityTier: "debt_optimization",
+				PriorityRank: 5,
+				Title:        "Debt avalanche achieves payoff",
+				Summary:      fmt.Sprintf("Minimums-only baseline did not pay off (%s); avalanche pays off all loans by %s (%s nominal interest).", res.Baseline.Status, *res.Avalanche.DebtFreeMonth, formatBriefUSD(*res.Avalanche.TotalInterestPaid)),
+				Metric: OpportunityMetric{
+					Kind:  "lifetime_interest_savings_nominal",
+					Value: Balance{},
+				},
+				Caveats:  []string{"nominal_multi_year_interest_pre_tax"},
+				DetailOp: "compare-debt-payoff",
+			},
+		}
+		sec.OpportunityCount = 1
+		return sec, []opportunityWork{item}, nil
+	}
+
+	sec.Status = "ready"
+	saved := *res.Avalanche.InterestSavedVsBaseline
+	sec.HeadlineMetric = &OpportunityMetric{
+		Kind:  "lifetime_interest_savings_nominal",
+		Value: KnownBalance(saved),
+	}
+	if saved.Cents() <= 0 {
+		return sec, nil, nil
+	}
+	monthsSaved := 0
+	if res.Avalanche.MonthsSavedVsBaseline != nil {
+		monthsSaved = *res.Avalanche.MonthsSavedVsBaseline
+	}
+	item := opportunityWork{
+		item: OpportunityItem{
+			ID:           "debt_payoff:avalanche",
+			Section:      "debt_payoff",
+			Kind:         "debt_avalanche_savings",
+			PriorityTier: "debt_optimization",
+			PriorityRank: 5,
+			Title:        "Debt avalanche interest savings",
+			Summary:      fmt.Sprintf("Avalanche payoff saves %s in lifetime nominal interest and %d months vs. minimums (debt-free %s).", formatBriefUSD(saved), monthsSaved, *res.Avalanche.DebtFreeMonth),
+			Metric: OpportunityMetric{
+				Kind:  "lifetime_interest_savings_nominal",
+				Value: KnownBalance(saved),
+			},
+			Caveats:  []string{"nominal_multi_year_interest_pre_tax"},
+			DetailOp: "compare-debt-payoff",
+		},
+	}
+	sec.OpportunityCount = 1
+	return sec, []opportunityWork{item}, nil
+}
+
+func briefMortgageRefinance(ctx context.Context, p budget.Plan, asOf string, in *MortgageRefinanceBriefInput) (OpportunitySectionSummary, []opportunityWork, error) {
+	sec := OpportunitySectionSummary{
+		Section:     "mortgage_refinance",
+		DetailOp:    "compare-mortgage-refinance",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+	if in == nil {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: "Supply mortgageRefinance inputs (loanId or currentBalance and refinance offer terms) to evaluate refinance savings.",
+		}}
+		return sec, nil, nil
+	}
+	res, err := compareMortgageRefinanceWithPlan(ctx, p, MortgageRefinanceRequest{
+		AsOf:                   asOf,
+		LoanID:                 in.LoanID,
+		CurrentBalance:         in.CurrentBalance,
+		CurrentAnnualRate:      in.CurrentAnnualRate,
+		CurrentRemainingMonths: in.CurrentRemainingMonths,
+		CurrentMonthlyPI:       in.CurrentMonthlyPI,
+		NewAnnualRate:          in.NewAnnualRate,
+		NewTermMonths:          in.NewTermMonths,
+		ClosingCostMode:        in.ClosingCostMode,
+		ClosingCosts:           in.ClosingCosts,
+		DiscountPoints:         in.DiscountPoints,
+		CurrentPMI:             in.CurrentPMI,
+		NewPMI:                 in.NewPMI,
+		HorizonMonths:          in.HorizonMonths,
+		SpecialCircumstances:   in.SpecialCircumstances,
+	})
+	if err != nil {
+		if errors.Is(err, household.ErrNotFound) {
+			return OpportunitySectionSummary{}, nil, &locatedError{
+				pointer: "/mortgageRefinance/loanId",
+				cause:   err,
+			}
+		}
+		if ptr, ok := contractjson.Pointer(err); ok && ptr == "/asOf" {
+			return OpportunitySectionSummary{}, nil, err
+		}
+		return OpportunitySectionSummary{}, nil, wrapSubRequestError("mortgageRefinance", err)
+	}
+	switch res.Status {
+	case "no_outstanding_balance":
+		sec.Status = "not_applicable"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "no_outstanding_balance",
+			Message: fmt.Sprintf("Selected mortgage has zero outstanding balance as of %s.", asOf),
+		}}
+		return sec, nil, nil
+	case "unsupported":
+		sec.Status = "unsupported"
+		for _, reason := range res.Reasons {
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    reason,
+				Message: fmt.Sprintf("Mortgage refinance comparison is unsupported for %s.", reason),
+			})
+		}
+		return sec, nil, nil
+	case "insufficient_input":
+		sec.Status = "insufficient_input"
+		for _, missing := range res.Missing {
+			field := strings.TrimPrefix(missing, "/")
+			code := "missing_" + field
+			switch missing {
+			case "/currentPMI":
+				code = "missing_current_pmi"
+			case "/newPMI":
+				code = "missing_new_pmi"
+			}
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    code,
+				Message: fmt.Sprintf("Supply %s to complete the mortgage refinance comparison.", field),
+			})
+		}
+		return sec, nil, nil
+	}
+
+	sec.Status = "ready"
+	nw := res.AtHorizon.NetWorthSavings
+	sec.HeadlineMetric = &OpportunityMetric{
+		Kind:  "horizon_net_worth_savings_nominal",
+		Value: KnownBalance(nw),
+	}
+	if nw.Cents() <= 0 {
+		return sec, nil, nil
+	}
+	loanKey := "inline"
+	if in.LoanID != "" {
+		loanKey = in.LoanID
+	}
+	caveats := []string{"nominal_pre_tax_excludes_opportunity_cost"}
+	if res.NetWorthReversalMonth != nil {
+		caveats = append(caveats, "net_worth_reverses_after_horizon")
+	}
+	item := opportunityWork{
+		item: OpportunityItem{
+			ID:           fmt.Sprintf("mortgage_refinance:%s", loanKey),
+			Section:      "mortgage_refinance",
+			Kind:         "mortgage_refinance_savings",
+			PriorityTier: "debt_optimization",
+			PriorityRank: 5,
+			Title:        fmt.Sprintf("Mortgage refinance net-worth savings (%s)", loanKey),
+			Summary:      fmt.Sprintf("Refinancing saves %s in nominal net worth over %d months (cash-flow savings %s).", formatBriefUSD(nw), in.HorizonMonths, formatSignedBriefUSD(res.AtHorizon.CashFlowSavings)),
+			Metric: OpportunityMetric{
+				Kind:  "horizon_net_worth_savings_nominal",
+				Value: KnownBalance(nw),
+			},
+			Caveats:  caveats,
+			DetailOp: "compare-mortgage-refinance",
+		},
+	}
+	sec.OpportunityCount = 1
+	return sec, []opportunityWork{item}, nil
+}
+
+func sortOpportunityWork(items []opportunityWork) {
+	slices.SortFunc(items, func(a, b opportunityWork) int {
+		if c := cmp.Compare(a.item.PriorityRank, b.item.PriorityRank); c != 0 {
+			return c
+		}
+		switch a.item.PriorityRank {
+		case 1:
+			if a.isOverdraft != b.isOverdraft {
+				if a.isOverdraft {
+					return -1
+				}
+				return 1
+			}
+			if c := cmp.Compare(a.item.Date, b.item.Date); c != 0 {
+				return c
+			}
+			va, _ := a.item.Metric.Value.Value()
+			vb, _ := b.item.Metric.Value.Value()
+			if c := cmp.Compare(vb.Cents(), va.Cents()); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.item.ID, b.item.ID)
+		case 3:
+			rankKind := func(k string) int {
+				if k == "bill_missing_past_due" {
+					return 0
+				}
+				return 1
+			}
+			if c := cmp.Compare(rankKind(a.item.Kind), rankKind(b.item.Kind)); c != 0 {
+				return c
+			}
+			if a.item.Kind == "bill_missing_past_due" {
+				if c := cmp.Compare(a.item.Date, b.item.Date); c != 0 {
+					return c
+				}
+				va, _ := a.item.Metric.Value.Value()
+				vb, _ := b.item.Metric.Value.Value()
+				if c := cmp.Compare(vb.Cents(), va.Cents()); c != 0 {
+					return c
+				}
+				return cmp.Compare(a.item.ID, b.item.ID)
+			}
+			va, _ := a.item.Metric.Value.Value()
+			vb, _ := b.item.Metric.Value.Value()
+			aOver := va.Cents() > 0
+			bOver := vb.Cents() > 0
+			if aOver != bOver {
+				if aOver {
+					return -1
+				}
+				return 1
+			}
+			absCents := func(c int64) int64 {
+				if c < 0 {
+					return -c
+				}
+				return c
+			}
+			if c := cmp.Compare(absCents(vb.Cents()), absCents(va.Cents())); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(a.item.Date, b.item.Date); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.item.ID, b.item.ID)
+		case 4:
+			taxBucket := func(w opportunityWork) int {
+				if w.item.Kind == "roth_conversion_headroom" {
+					return 0
+				}
+				if !w.tlhHasConflicts {
+					return 1
+				}
+				return 2
+			}
+			if c := cmp.Compare(taxBucket(a), taxBucket(b)); c != 0 {
+				return c
+			}
+			va, _ := a.item.Metric.Value.Value()
+			vb, _ := b.item.Metric.Value.Value()
+			if c := cmp.Compare(vb.Cents(), va.Cents()); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.item.ID, b.item.ID)
+		case 5:
+			va, oka := a.item.Metric.Value.Value()
+			vb, okb := b.item.Metric.Value.Value()
+			aKnownPos := oka && va.Cents() > 0
+			bKnownPos := okb && vb.Cents() > 0
+			if aKnownPos != bKnownPos {
+				if aKnownPos {
+					return -1
+				}
+				return 1
+			}
+			if aKnownPos && bKnownPos {
+				if c := cmp.Compare(vb.Cents(), va.Cents()); c != 0 {
+					return c
+				}
+			}
+			return cmp.Compare(a.item.ID, b.item.ID)
+		default:
+			return cmp.Compare(a.item.ID, b.item.ID)
+		}
+	})
+}
+
+func wrapSubRequestError(key string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	inner, hasPtr := contractjson.Pointer(err)
+	if errors.Is(err, household.ErrNotFound) {
+		return &locatedError{
+			pointer: "/" + contractjson.Escape(key) + inner,
+			cause:   err,
+		}
+	}
+	if errors.Is(err, ErrInvalidInput) || hasPtr {
+		return contractjson.At(key, err)
+	}
+	return err
+}
+
+func formatBriefUSD(u USD) string {
+	neg := u.Cents() < 0
+	s := u.String()
+	if neg {
+		s = strings.TrimPrefix(s, "-")
+	}
+	whole, frac, _ := strings.Cut(s, ".")
+	var grouped strings.Builder
+	for i, ch := range whole {
+		if i > 0 && (len(whole)-i)%3 == 0 {
+			grouped.WriteByte(',')
+		}
+		grouped.WriteRune(ch)
+	}
+	if neg {
+		return "-$" + grouped.String() + "." + frac
+	}
+	return "$" + grouped.String() + "." + frac
+}
+
+func formatSignedBriefUSD(u USD) string {
+	if u.Cents() > 0 {
+		return "+" + formatBriefUSD(u)
+	}
+	return formatBriefUSD(u)
+}

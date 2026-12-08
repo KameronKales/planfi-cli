@@ -841,6 +841,13 @@ func TestOperationContracts(t *testing.T) {
 	run("list-scenarios", empty)
 	link := run("use-budget-cash", object{"scenario": "base", "action": "link", "month": "2024-02", "revision": initial["revision"]}).(object)
 	run("household-state", object{})
+	briefRes := run("household-opportunity-brief", examples["household-opportunity-brief"]).(object)
+	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 9 {
+		t.Fatalf("expected 9 opportunity brief sections, got %+v", briefRes)
+	}
+	if err := contracts["household-opportunity-brief"].request.Validate(object{"asOf": "2026-06-15", "extra": true}); err == nil {
+		t.Fatal("schema accepted unknown field in household-opportunity-brief request")
+	}
 	run("review", object{"scenario": "base", "asOf": "2024-02-29"})
 	months := object{"scenario": "base", "months": 2}
 	run("saved-forecast", months)

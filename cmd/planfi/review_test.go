@@ -173,3 +173,84 @@ func TestReviewExplainsWorseningRetirementShortfall(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestReviewOpportunityBriefTextAndBackwardCompatibility(t *testing.T) {
+	// 1. Partial / missing-data household (no opening cash, no bank postings).
+	cPartial := isolatedCLI(t)
+	cPartial.must("", "data", "migrate", cPartial.write("plan.json", example(t)))
+	partialText := cPartial.must("", "review", "-as-of", "2024-11-15")
+	if !strings.Contains(partialText, "Household opportunities (as of 2024-11-15)") ||
+		!strings.Contains(partialText, "No immediate opportunities found across ready checks.") ||
+		!strings.Contains(partialText, "Needs input: cash_calendar (missing_opening_cash)") ||
+		!strings.Contains(partialText, "Not connected: rmd_qcd, social_security, education_529.") {
+		t.Fatalf("partial review text missing expected brief/completeness:\n%s", partialText)
+	}
+	noBriefText := cPartial.must("", "review", "-as-of", "2024-11-15", "-no-brief")
+	if strings.Contains(noBriefText, "Household opportunities (as of") {
+		t.Fatalf("-no-brief did not omit opportunities section:\n%s", noBriefText)
+	}
+
+	// 2. Complete household with cash overdraft + past-due bill + TLH loss + save/show/replay/JSON compatibility.
+	c := isolatedCLI(t)
+	c.must("", "data", "migrate", c.write("plan.json", example(t)))
+	c.must(`{"as_of":"2024-11-01","cash_cents":10000}`, "budget", "set-starting-cash", "-")
+	c.must(`{"id":"internet","kind":"expense","name":"Internet","amount_cents":6500,"frequency":"once","start_date":"2024-11-05"}`, "budget", "save-entry", "-")
+	c.must(`{"id":"gym","kind":"expense","name":"Gym","amount_cents":4999,"frequency":"once","start_date":"2024-11-10"}`, "budget", "save-entry", "-")
+	c.must(`{"id":"tax","kind":"expense","name":"Tax Draft","amount_cents":15000,"frequency":"once","start_date":"2024-11-20"}`, "budget", "save-entry", "-")
+	importReq := `{"destination":"checking","bankId":"b1","accountId":"a1","statement":"Date,Payee,Ref,Amount\n2024-11-05,Internet Autopay,fit-1,-80.07\n","csvMapping":{"accountType":"deposit","currency":"USD","dateFormat":"YYYY-MM-DD","dateColumn":"Date","payeeColumn":"Payee","referenceColumn":"Ref","amountColumn":"Amount"}}`
+	c.must(importReq, "--json", "ops", "import-bank-statement")
+
+	liveText := c.must("", "review", "-as-of", "2024-11-15")
+	if !strings.Contains(liveText, "Household opportunities (as of 2024-11-15)") ||
+		!strings.Contains(liveText, "[liquidity_risk]") ||
+		!strings.Contains(liveText, "[cash_flow_variance]") ||
+		!strings.Contains(liveText, "+$15.07") {
+		t.Fatalf("complete live review missing expected opportunity brief:\n%s", liveText)
+	}
+	// Verify liquidity_risk ranks before cash_flow_variance in text output.
+	if strings.Index(liveText, "[liquidity_risk]") > strings.Index(liveText, "[cash_flow_variance]") {
+		t.Fatalf("expected liquidity_risk before cash_flow_variance:\n%s", liveText)
+	}
+	// Verify brief sits between Decisions to consider and PlanFi footer.
+	idxDec := strings.Index(liveText, "Decisions to consider")
+	idxOpp := strings.Index(liveText, "Household opportunities (as of 2024-11-15)")
+	idxFoot := strings.Index(liveText, "PlanFi ")
+	if !(idxDec >= 0 && idxOpp > idxDec && idxFoot > idxOpp) {
+		t.Fatalf("unexpected section order (dec=%d opp=%d foot=%d):\n%s", idxDec, idxOpp, idxFoot, liveText)
+	}
+
+	// JSON and --json review must remain unchanged (no opportunity brief key injected).
+	savedJSON := c.must("", "review", "-as-of", "2024-11-15", "-save", "-format", "json")
+	if strings.Contains(savedJSON, "opportunities") || strings.Contains(savedJSON, "Household opportunities") {
+		t.Fatalf("-format json unexpectedly changed:\n%s", savedJSON)
+	}
+	envJSON := c.must("", "--json", "review", "-as-of", "2024-11-15")
+	if strings.Contains(envJSON, "Household opportunities") {
+		t.Fatalf("--json review unexpectedly included text brief:\n%s", envJSON)
+	}
+	// -show and -replay in text and JSON modes remain unchanged and pass replay verification.
+	showText := c.must("", "review", "-show", "2024-11-15")
+	if strings.Contains(showText, "Household opportunities (as of") {
+		t.Fatalf("-show text unexpectedly appended live brief:\n%s", showText)
+	}
+	replayText := c.must("", "review", "-replay", "2024-11-15")
+	if strings.Contains(replayText, "Household opportunities (as of") || !strings.Contains(replayText, "Verified against the saved results") {
+		t.Fatalf("-replay text unexpected:\n%s", replayText)
+	}
+	if replayJSON := c.must("", "review", "-replay", "2024-11-15", "-format", "json"); replayJSON != savedJSON {
+		t.Fatalf("-replay -format json differed from saved review")
+	}
+
+	// 3. Zero-opportunity household renders explicit zero message while preserving completeness lines.
+	cZero := isolatedCLI(t)
+	cZero.must("", "data", "migrate", cZero.write("plan.json", example(t)))
+	cZero.must(`{"as_of":"2024-11-01","cash_cents":500000}`, "budget", "set-starting-cash", "-")
+	cZero.must(`{"id":"internet","kind":"expense","name":"Internet","amount_cents":6500,"frequency":"once","start_date":"2024-11-05"}`, "budget", "save-entry", "-")
+	cZero.must(`{"destination":"checking","bankId":"b1","accountId":"a1","statement":"Date,Payee,Ref,Amount\n2024-11-05,Internet Autopay,fit-1,-65.00\n","csvMapping":{"accountType":"deposit","currency":"USD","dateFormat":"YYYY-MM-DD","dateColumn":"Date","payeeColumn":"Payee","referenceColumn":"Ref","amountColumn":"Amount"}}`, "--json", "ops", "import-bank-statement")
+	zeroText := cZero.must("", "review", "-as-of", "2024-11-15")
+	if !strings.Contains(zeroText, "Household opportunities (as of 2024-11-15)") ||
+		!strings.Contains(zeroText, "No immediate opportunities found across ready checks.") ||
+		!strings.Contains(zeroText, "Needs input: roth_conversion (not_configured)") {
+		t.Fatalf("zero-opportunity review text unexpected:\n%s", zeroText)
+	}
+}

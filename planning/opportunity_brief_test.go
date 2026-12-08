@@ -1,0 +1,990 @@
+package planning_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+func openBriefStores(t *testing.T, fn func(t *testing.T, h *planning.Household)) {
+	t.Helper()
+	t.Run("memory", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+		fn(t, h)
+	})
+	t.Run("sqlite", func(t *testing.T) {
+		h, err := planning.Open(t.Context(), filepath.Join(t.TempDir(), "brief.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+		fn(t, h)
+	})
+}
+
+func findBriefSection(t *testing.T, res planning.OpportunityBriefResult, name string) planning.OpportunitySectionSummary {
+	t.Helper()
+	for _, s := range res.Sections {
+		if s.Section == name {
+			return s
+		}
+	}
+	t.Fatalf("section %q not found in %+v", name, res.Sections)
+	return planning.OpportunitySectionSummary{}
+}
+
+func assertBriefCanonicalSectionsAndNoNulls(t *testing.T, res planning.OpportunityBriefResult) {
+	t.Helper()
+	wantOrder := []string{
+		"cash_calendar",
+		"bill_variance",
+		"tax_loss_harvesting",
+		"roth_conversion",
+		"debt_payoff",
+		"mortgage_refinance",
+		"rmd_qcd",
+		"social_security",
+		"education_529",
+	}
+	if len(res.Sections) != len(wantOrder) {
+		t.Fatalf("expected %d sections, got %d", len(wantOrder), len(res.Sections))
+	}
+	for i, want := range wantOrder {
+		if res.Sections[i].Section != want {
+			t.Fatalf("section[%d] = %q, want %q", i, res.Sections[i].Section, want)
+		}
+	}
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(raw)
+	for _, bad := range []string{`"sections":null`, `"opportunities":null`, `"diagnostics":null`, `"caveats":null`} {
+		if strings.Contains(s, bad) {
+			t.Fatalf("JSON marshaled nil slice (%s): %s", bad, s)
+		}
+	}
+}
+
+func importBriefCSV(t *testing.T, ctx context.Context, h *planning.Household, csv string) {
+	t.Helper()
+	if _, err := h.ImportBankStatement(ctx, planning.BankStatementRequest{
+		Destination: "checking",
+		BankID:      "bank-1",
+		AccountID:   "acct-1",
+		Statement:   csv,
+		CSVMapping: &planning.BankCSVMapping{
+			AccountType:     "deposit",
+			Currency:        "USD",
+			DateFormat:      "YYYY-MM-DD",
+			DateColumn:      "Date",
+			PayeeColumn:     "Payee",
+			ReferenceColumn: "Ref",
+			AmountColumn:    "Amount",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpportunityBriefCaseF1OverdraftAndBoundary(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+		if _, err := h.SetOpeningCash(ctx, "2026-06-01", usd(t, "1000.00"), ""); err != nil {
+			t.Fatal(err)
+		}
+		var taxRev string
+		for _, e := range []planning.Entry{
+			{ID: "rent", Name: "Rent", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-05", Amount: usd(t, "800.00")},
+			{ID: "paycheck", Name: "Paycheck", Kind: planning.Income, Frequency: planning.Once, StartDate: "2026-06-10", Amount: usd(t, "1000.00")},
+			{ID: "tax", Name: "Quarterly Tax", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-20", Amount: usd(t, "1200.01")},
+			{ID: "refund", Name: "Refund", Kind: planning.Income, Frequency: planning.Once, StartDate: "2026-06-25", Amount: usd(t, "500.00")},
+		} {
+			rev, err := h.SaveEntry(ctx, e, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e.ID == "tax" {
+				taxRev = rev
+			}
+		}
+
+		floor := usd(t, "500.00")
+		res, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf: "2026-06-15",
+			CashCalendar: &planning.CashCalendarBriefOptions{
+				ThroughMonth: "2026-06",
+				ReserveFloor: &floor,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, res)
+		sec := findBriefSection(t, res, "cash_calendar")
+		if sec.Status != "ready" || sec.OpportunityCount != 2 {
+			t.Fatalf("unexpected cash_calendar section: %+v", sec)
+		}
+		if sec.HeadlineMetric == nil || sec.HeadlineMetric.Kind != "lowest_projected_cash" {
+			t.Fatalf("unexpected headlineMetric: %+v", sec.HeadlineMetric)
+		}
+		low, ok := sec.HeadlineMetric.Value.Value()
+		if !ok || low != usd(t, "-0.01") {
+			t.Fatalf("lowest_projected_cash = (%v, %v), want -$0.01", low, ok)
+		}
+		if len(res.Opportunities) != 2 {
+			t.Fatalf("expected 2 cash breaches, got %d: %+v", len(res.Opportunities), res.Opportunities)
+		}
+		// Breach B (overdraft -$0.01 on 2026-06-20) must rank #1 ahead of earlier non-overdraft Breach A (2026-06-05).
+		b1, b2 := res.Opportunities[0], res.Opportunities[1]
+		if b1.ID != "cash_calendar:breach:2026-06-20" || b1.PriorityRank != 1 || b1.PriorityTier != "liquidity_risk" {
+			t.Fatalf("expected Breach B #1, got %+v", b1)
+		}
+		gap1, _ := b1.Metric.Value.Value()
+		if gap1 != usd(t, "500.01") || !slices.Equal(b1.Caveats, []string{"cash_overdraft", "unrecovered_in_horizon"}) {
+			t.Fatalf("unexpected Breach B metric/caveats: %+v", b1)
+		}
+		if b2.ID != "cash_calendar:breach:2026-06-05" {
+			t.Fatalf("expected Breach A #2, got %+v", b2)
+		}
+		gap2, _ := b2.Metric.Value.Value()
+		if gap2 != usd(t, "300.00") || len(b2.Caveats) != 0 {
+			t.Fatalf("unexpected Breach A metric/caveats: %+v", b2)
+		}
+
+		// Adjacent $0.01 boundary: change tax to $1,200.00 -> close on 2026-06-20 is $0.00 (no longer overdraft).
+		if _, err := h.SaveEntry(ctx, planning.Entry{
+			ID: "tax", Name: "Quarterly Tax", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-20", Amount: usd(t, "1200.00"),
+		}, taxRev); err != nil {
+			t.Fatal(err)
+		}
+		res2, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf: "2026-06-15",
+			CashCalendar: &planning.CashCalendarBriefOptions{
+				ThroughMonth: "2026-06",
+				ReserveFloor: &floor,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res2.Opportunities) != 2 || res2.Opportunities[0].ID != "cash_calendar:breach:2026-06-05" || res2.Opportunities[1].ID != "cash_calendar:breach:2026-06-20" {
+			t.Fatalf("adjacent boundary ordering mismatch: %+v", res2.Opportunities)
+		}
+		if slices.Contains(res2.Opportunities[1].Caveats, "cash_overdraft") {
+			t.Fatalf("$0.00 close must not be flagged cash_overdraft: %+v", res2.Opportunities[1].Caveats)
+		}
+
+		// Default reserveFloor ($0.00): $0.00 >= $0.00 -> 0 breaches, ready, Known($0.00).
+		res3, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sec3 := findBriefSection(t, res3, "cash_calendar")
+		low3, ok3 := sec3.HeadlineMetric.Value.Value()
+		if sec3.Status != "ready" || sec3.OpportunityCount != 0 || !ok3 || low3 != usd(t, "0.00") || len(res3.Opportunities) != 0 {
+			t.Fatalf("default floor boundary mismatch: sec=%+v opps=%+v", sec3, res3.Opportunities)
+		}
+	})
+}
+
+func TestOpportunityBriefCaseF2PartialAndMissingOpeningCash(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// Missing opening cash -> insufficient_input, headlineMetric nil, 0 items.
+	res1, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBriefCanonicalSectionsAndNoNulls(t, res1)
+	sec1 := findBriefSection(t, res1, "cash_calendar")
+	if sec1.Status != "insufficient_input" || sec1.HeadlineMetric != nil || sec1.OpportunityCount != 0 || len(sec1.Diagnostics) != 1 || sec1.Diagnostics[0].Code != "missing_opening_cash" {
+		t.Fatalf("missing opening cash mismatch: %+v", sec1)
+	}
+
+	// Partial calendar coverage: opening cash on 2026-06-10 ($100.00), expense $150.00 on 2026-06-12 -> close -$50.00.
+	if _, err := h.SetOpeningCash(ctx, "2026-06-10", usd(t, "100.00"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveEntry(ctx, planning.Entry{
+		ID: "bill", Name: "Emergency Repair", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-12", Amount: usd(t, "150.00"),
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+	res2, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec2 := findBriefSection(t, res2, "cash_calendar")
+	if sec2.Status != "incomplete" || sec2.OpportunityCount != 1 || len(sec2.Diagnostics) != 1 || sec2.Diagnostics[0].Code != "partial_calendar_coverage" {
+		t.Fatalf("partial coverage section mismatch: %+v", sec2)
+	}
+	if sec2.HeadlineMetric == nil || sec2.HeadlineMetric.Kind != "lowest_projected_cash" {
+		t.Fatalf("expected headline metric on incomplete coverage: %+v", sec2.HeadlineMetric)
+	}
+	if _, known := sec2.HeadlineMetric.Value.Value(); known {
+		t.Fatalf("partial coverage headline metric must be unknown, got %+v", sec2.HeadlineMetric.Value)
+	}
+	if len(res2.Opportunities) != 1 || res2.Opportunities[0].ID != "cash_calendar:breach:2026-06-12" {
+		t.Fatalf("expected covered breach to be surfaced, got %+v", res2.Opportunities)
+	}
+	gap, _ := res2.Opportunities[0].Metric.Value.Value()
+	if gap != usd(t, "50.00") {
+		t.Fatalf("peakGap = %s, want $50.00", gap)
+	}
+}
+
+func TestOpportunityBriefCaseF3BillVarianceGuardAndOrdering(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// No scheduled bills -> not_applicable.
+	res0, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec0 := findBriefSection(t, res0, "bill_variance")
+	if sec0.Status != "not_applicable" || len(sec0.Diagnostics) != 1 || sec0.Diagnostics[0].Code != "no_scheduled_bills" {
+		t.Fatalf("expected not_applicable, got %+v", sec0)
+	}
+
+	// Scheduled rent $1,250.37 due 2026-06-05, 0 bank postings in 2026-06 -> insufficient_input, 0 items.
+	if _, err := h.SaveEntry(ctx, planning.Entry{
+		ID: "rent-due", Name: "Rent", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-05", Amount: usd(t, "1250.37"),
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+	res1, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec1 := findBriefSection(t, res1, "bill_variance")
+	if sec1.Status != "insufficient_input" || sec1.OpportunityCount != 0 || sec1.HeadlineMetric != nil || len(sec1.Diagnostics) != 1 || sec1.Diagnostics[0].Code != "no_bank_postings_for_month" || len(res1.Opportunities) != 0 {
+		t.Fatalf("false-positive guard failed: sec=%+v opps=%+v", sec1, res1.Opportunities)
+	}
+
+	// Fresh household with imported bank statement per Case F3.
+	h2, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h2.Close()
+	for _, e := range []planning.Entry{
+		{ID: "internet", Name: "Internet", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-06-05", Amount: usd(t, "65.00")},
+		{ID: "utility", Name: "Utility", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-06-08", Amount: usd(t, "120.00")},
+		{ID: "gym", Name: "Gym", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-06-10", Amount: usd(t, "49.99")},
+		{ID: "rent", Name: "Rent", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-06-25", Amount: usd(t, "1500.00")},
+	} {
+		if _, err := h2.SaveEntry(ctx, e, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	importBriefCSV(t, ctx, h2, "Date,Payee,Ref,Amount\n2026-06-05,Internet Autopay,fit-1,-80.07\n2026-06-08,Utility Co,fit-2,-109.93\n")
+
+	res2, err := h2.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec2 := findBriefSection(t, res2, "bill_variance")
+	if sec2.Status != "ready" || sec2.OpportunityCount != 3 || sec2.HeadlineMetric != nil {
+		t.Fatalf("unexpected bill_variance section: %+v", sec2)
+	}
+	if len(res2.Opportunities) != 3 {
+		t.Fatalf("expected 3 bill items, got %+v", res2.Opportunities)
+	}
+	wantIDs := []string{
+		"bill_variance:missing:gym:2026-06-10",
+		"bill_variance:changed:internet:2026-06-05",
+		"bill_variance:changed:utility:2026-06-08",
+	}
+	wantAmounts := []planning.USD{usd(t, "49.99"), usd(t, "15.07"), usd(t, "-10.07")}
+	for i := range wantIDs {
+		got := res2.Opportunities[i]
+		val, ok := got.Metric.Value.Value()
+		if got.ID != wantIDs[i] || !ok || val != wantAmounts[i] {
+			t.Fatalf("item[%d] = (%s, %s), want (%s, %s)", i, got.ID, val, wantIDs[i], wantAmounts[i])
+		}
+	}
+}
+
+func TestOpportunityBriefCaseF4TLHWashSalePriorityAndIncompleteValuation(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// Taxable account with lot-clean (VTI basis $2,500, val $2,000 -> -$500) and lot-wash (QQQ basis $4,000, val $3,000 -> -$1,000).
+	vtiBasis := usd(t, "2500.00")
+	qqqBasis := usd(t, "4000.00")
+	taxable, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "taxable-main",
+			Name:        "Taxable Main",
+			Owners:      []string{"Alex"},
+			Institution: "Example Brokerage",
+			Kind:        "brokerage",
+			AsOf:        "2026-06-15",
+			Balance:     planning.KnownBalance(usd(t, "5000.00")),
+			Holdings: []planning.InvestmentHolding{
+				{
+					Name:       "VTI",
+					Symbol:     "VTI",
+					AssetClass: "us_equity",
+					Value:      usd(t, "2000.00"),
+					CostBasis:  &vtiBasis,
+					Lot: &planning.BrokerageLot{
+						ID:       "lot-clean",
+						Acquired: "2024-01-10",
+						Shares:   10,
+					},
+				},
+				{
+					Name:       "QQQ",
+					Symbol:     "QQQ",
+					AssetClass: "us_equity",
+					Value:      usd(t, "3000.00"),
+					CostBasis:  &qqqBasis,
+					Lot: &planning.BrokerageLot{
+						ID:       "lot-wash",
+						Acquired: "2024-02-10",
+						Shares:   10,
+					},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Same-owner traditional-ira bought QQQ on 2026-06-01 -> ira_permanent_disallowance.
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "trad-ira",
+			Name:        "Traditional IRA",
+			Owners:      []string{"Alex"},
+			Institution: "Example IRA",
+			Kind:        "traditional-ira",
+			AsOf:        "2026-06-15",
+			Balance:     planning.KnownBalance(usd(t, "3000.00")),
+			Holdings: []planning.InvestmentHolding{
+				{
+					Name:                "QQQ",
+					Symbol:              "QQQ",
+					AssetClass:          "us_equity",
+					Value:               usd(t, "3000.00"),
+					RecentPurchaseDates: []string{"2026-06-01"},
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	asOfQuote := time.Date(2026, 6, 15, 20, 0, 0, 0, time.UTC)
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{
+		{Symbol: "VTI", Price: mustUnitPrice(t, "200.00"), AsOf: asOfQuote, Source: "test"},
+		{Symbol: "QQQ", Price: mustUnitPrice(t, "300.00"), AsOf: asOfQuote, Source: "test"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec := findBriefSection(t, res, "tax_loss_harvesting")
+	if sec.Status != "ready" || sec.OpportunityCount != 2 {
+		t.Fatalf("unexpected TLH section: %+v", sec)
+	}
+	gross, ok := sec.HeadlineMetric.Value.Value()
+	if !ok || gross != usd(t, "1500.00") {
+		t.Fatalf("TLH headline gross loss = (%s, %v), want $1500.00", gross, ok)
+	}
+	if len(res.Opportunities) != 2 {
+		t.Fatalf("expected 2 TLH items, got %+v", res.Opportunities)
+	}
+	// lot-clean ($500) must rank ahead of lot-wash ($1,000) despite smaller gross loss.
+	c1, c2 := res.Opportunities[0], res.Opportunities[1]
+	if c1.ID != "tax_loss_harvesting:lot:taxable-main:lot-clean" || c2.ID != "tax_loss_harvesting:lot:taxable-main:lot-wash" {
+		t.Fatalf("wash-sale priority mismatch: #1=%s #2=%s", c1.ID, c2.ID)
+	}
+	if !slices.Equal(c1.Caveats, []string{"gross_loss_not_after_tax_savings", "saved_same_symbol_lookback_only"}) {
+		t.Fatalf("clean lot caveats mismatch: %+v", c1.Caveats)
+	}
+	if !slices.Equal(c2.Caveats, []string{"gross_loss_not_after_tax_savings", "saved_same_symbol_lookback_only", "wash_sale_lookback_conflict", "ira_permanent_disallowance_risk"}) {
+		t.Fatalf("wash lot caveats mismatch: %+v", c2.Caveats)
+	}
+
+	// Add 3rd lot (VXUS / SCHB us_equity) with stale quote dated 2026-06-14 -> flips status to incomplete and headline to unknown.
+	schbBasis := usd(t, "1000.00")
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Revision: taxable.Revision,
+		Account: planning.InvestmentAccount{
+			ID:          "taxable-main",
+			Name:        "Taxable Main",
+			Owners:      []string{"Alex"},
+			Institution: "Example Brokerage",
+			Kind:        "brokerage",
+			AsOf:        "2026-06-15",
+			Balance:     planning.KnownBalance(usd(t, "5900.00")),
+			Holdings: append(taxable.Account.Holdings, planning.InvestmentHolding{
+				Name:       "SCHB",
+				Symbol:     "SCHB",
+				AssetClass: "us_equity",
+				Value:      usd(t, "900.00"),
+				CostBasis:  &schbBasis,
+				Lot: &planning.BrokerageLot{
+					ID:       "lot-stale",
+					Acquired: "2024-03-01",
+					Shares:   10,
+				},
+			}),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	staleQuote := time.Date(2026, 6, 14, 20, 0, 0, 0, time.UTC)
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{
+		{Symbol: "SCHB", Price: mustUnitPrice(t, "90.00"), AsOf: staleQuote, Source: "test"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resStale, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secStale := findBriefSection(t, resStale, "tax_loss_harvesting")
+	if secStale.Status != "incomplete" || secStale.OpportunityCount != 2 {
+		t.Fatalf("expected incomplete TLH with 2 preserved candidates, got %+v", secStale)
+	}
+	if _, known := secStale.HeadlineMetric.Value.Value(); known {
+		t.Fatalf("incomplete TLH headlineMetric must be unknown, got %+v", secStale.HeadlineMetric.Value)
+	}
+	if !slices.ContainsFunc(secStale.Diagnostics, func(d planning.OpportunityDiagnostic) bool { return d.Code == "stale_quote" }) {
+		t.Fatalf("expected stale_quote diagnostic, got %+v", secStale.Diagnostics)
+	}
+	if len(resStale.Opportunities) != 2 {
+		t.Fatalf("expected both evaluable candidates preserved, got %+v", resStale.Opportunities)
+	}
+}
+
+func TestOpportunityBriefCaseF5AndF6CompleteMultiDomainAndParity(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+
+		// 1. Cash overdraft ($50.00 peakGap on 2026-06-20).
+		if _, err := h.SetOpeningCash(ctx, "2026-06-01", usd(t, "100.00"), ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveEntry(ctx, planning.Entry{
+			ID: "coffee-sub", Name: "Coffee Club", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-05", Amount: usd(t, "10.00"),
+		}, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveEntry(ctx, planning.Entry{
+			ID: "big-bill", Name: "Tax Draft", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-20", Amount: usd(t, "140.00"),
+		}, ""); err != nil {
+			t.Fatal(err)
+		}
+		// 2. Bill variance: gym $49.99 past due on 2026-06-10 + matched Coffee Club posting on 2026-06-05 so bank postings exist.
+		if _, err := h.SaveEntry(ctx, planning.Entry{
+			ID: "gym", Name: "Gym", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-10", Amount: usd(t, "49.99"),
+		}, ""); err != nil {
+			t.Fatal(err)
+		}
+		importBriefCSV(t, ctx, h, "Date,Payee,Ref,Amount\n2026-06-05,Coffee Club,fit-coffee,-10.00\n")
+
+		// 3. Clean TLH lot with $5,000.00 gross loss.
+		basis := usd(t, "15000.00")
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID:          "taxable-main",
+				Name:        "Taxable Main",
+				Owners:      []string{"Alex"},
+				Institution: "Example Brokerage",
+				Kind:        "brokerage",
+				AsOf:        "2026-06-15",
+				Balance:     planning.KnownBalance(usd(t, "10000.00")),
+				Holdings: []planning.InvestmentHolding{{
+					Name:       "VTI",
+					Symbol:     "VTI",
+					AssetClass: "us_equity",
+					Value:      usd(t, "10000.00"),
+					CostBasis:  &basis,
+					Lot: &planning.BrokerageLot{
+						ID:       "lot-5k",
+						Acquired: "2024-01-15",
+						Shares:   100,
+					},
+				}},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+			Symbol: "VTI", Price: mustUnitPrice(t, "100.00"), AsOf: time.Date(2026, 6, 15, 20, 0, 0, 0, time.UTC), Source: "test",
+		}}); err != nil {
+			t.Fatal(err)
+		}
+
+		// 4. Saved ACA Marketplace scenario for Roth conversion (Case F6: exact $2,600.00 cliff ceiling).
+		plan := loadExamplePlan(t, "marketplace-household.json")
+		plan.HouseholdRMD.Conversions = nil
+		sixtyK := usd(t, "60000.00")
+		plan.DesiredAnnualSpend = &sixtyK
+		plan.HouseholdRMD.OtherOrdinaryIncome = sixtyK
+		if _, err := h.CreateScenario(ctx, "aca-roth", plan); err != nil {
+			t.Fatal(err)
+		}
+
+		// 5. Saved mortgage lender loan for refinance comparison.
+		if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+			ID: "home-mortgage", Date: "2026-01-01", Principal: usd(t, "300000.00"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		zeroPMI := &planning.MortgagePMIQuote{Monthly: usd(t, "0.00"), Months: 0}
+		// Term-extension refinance offer: positive cash-flow savings, negative/non-positive net-worth savings at 36m horizon.
+		negRefi := &planning.MortgageRefinanceBriefInput{
+			LoanID:                 "home-mortgage",
+			CurrentAnnualRate:      0.060000,
+			CurrentRemainingMonths: 240,
+			NewAnnualRate:          0.059500,
+			NewTermMonths:          360,
+			ClosingCostMode:        "upfront_cash",
+			ClosingCosts:           usd(t, "8000.00"),
+			CurrentPMI:             zeroPMI,
+			NewPMI:                 zeroPMI,
+			HorizonMonths:          36,
+		}
+		debtIn := &planning.DebtPayoffBriefInput{
+			ExtraMonthlyPayment: usd(t, "400.00"),
+			InlineLoans: []planning.InlineDebtPayoffLoan{
+				{ID: "card-high", Balance: usd(t, "15000.00"), APR: 0.24, MinPayment: usd(t, "350.00")},
+				{ID: "auto-low", Balance: usd(t, "10000.00"), APR: 0.05, MinPayment: usd(t, "250.00")},
+			},
+		}
+		rothIn := &planning.RothConversionBriefInput{
+			Scenario:      "aca-roth",
+			SourceID:      "traditional",
+			DestinationID: "roth",
+			Month:         1,
+		}
+
+		stateBefore, err := h.StateSummary(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf:              "2026-06-15",
+			RothConversion:    rothIn,
+			DebtPayoff:        debtIn,
+			MortgageRefinance: negRefi,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, res)
+		if res.SnapshotDigest != stateBefore.Digest {
+			t.Fatalf("SnapshotDigest = %s, want StateSummary.Digest %s", res.SnapshotDigest, stateBefore.Digest)
+		}
+
+		// Parity checks against individual calculators.
+		rothDirect, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+			Scenario: "aca-roth", SourceID: "traditional", DestinationID: "roth", Month: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		debtDirect, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+			AsOf: "2026-06-15", ExtraMonthlyPayment: debtIn.ExtraMonthlyPayment, InlineLoans: debtIn.InlineLoans,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		refiDirectNeg, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+			AsOf: "2026-06-15", LoanID: negRefi.LoanID, CurrentAnnualRate: negRefi.CurrentAnnualRate,
+			CurrentRemainingMonths: negRefi.CurrentRemainingMonths, NewAnnualRate: negRefi.NewAnnualRate,
+			NewTermMonths: negRefi.NewTermMonths, ClosingCostMode: negRefi.ClosingCostMode,
+			ClosingCosts: negRefi.ClosingCosts, CurrentPMI: zeroPMI, NewPMI: zeroPMI, HorizonMonths: negRefi.HorizonMonths,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if refiDirectNeg.AtHorizon.CashFlowSavings.Cents() <= 0 || refiDirectNeg.AtHorizon.NetWorthSavings.Cents() > 0 {
+			t.Fatalf("test fixture must have positive cashFlowSavings and <=0 netWorthSavings, got %+v", refiDirectNeg.AtHorizon)
+		}
+
+		// Negative net-worth refi must emit 0 items while section is ready with signed headlineMetric.
+		secRefiNeg := findBriefSection(t, res, "mortgage_refinance")
+		nwNeg, okNeg := secRefiNeg.HeadlineMetric.Value.Value()
+		if secRefiNeg.Status != "ready" || secRefiNeg.OpportunityCount != 0 || !okNeg || nwNeg != refiDirectNeg.AtHorizon.NetWorthSavings {
+			t.Fatalf("negative net-worth refi gate failed: %+v", secRefiNeg)
+		}
+
+		// Case F5 cross-domain ordering:
+		// 1: cash_reserve_breach (rank 1)
+		// 2: bill_missing_past_due (rank 3)
+		// 3: roth_conversion_headroom (rank 4, bucket 0 -> $2,600.00 exact ACA cliff)
+		// 4: tlh_harvest_candidate (rank 4, bucket 1 -> $5,000.00 clean loss)
+		// 5: debt_avalanche_savings (rank 5 -> exact parity with debtDirect)
+		wantOrder := []string{
+			"cash_calendar:breach:2026-06-20",
+			"bill_variance:missing:gym:2026-06-10",
+			"roth_conversion:headroom:2026:traditional:roth",
+			"tax_loss_harvesting:lot:taxable-main:lot-5k",
+			"debt_payoff:avalanche",
+		}
+		if len(res.Opportunities) != len(wantOrder) {
+			t.Fatalf("got %d opportunities, want %d: %+v", len(res.Opportunities), len(wantOrder), res.Opportunities)
+		}
+		for i, wantID := range wantOrder {
+			if res.Opportunities[i].ID != wantID {
+				t.Fatalf("opportunities[%d].ID = %q, want %q", i, res.Opportunities[i].ID, wantID)
+			}
+		}
+		// Exact Roth cliff parity ($2,600.00).
+		rothVal, _ := res.Opportunities[2].Metric.Value.Value()
+		allCaps := findCandidate(t, rothDirect, "2600.00")
+		if rothVal != allCaps.Amount {
+			t.Fatalf("roth headroom = %s, want %s", rothVal, allCaps.Amount)
+		}
+		// Exact Debt parity.
+		debtVal, _ := res.Opportunities[4].Metric.Value.Value()
+		if debtVal != *debtDirect.Avalanche.InterestSavedVsBaseline {
+			t.Fatalf("debt savings = %s, want %s", debtVal, *debtDirect.Avalanche.InterestSavedVsBaseline)
+		}
+
+		// Lower newAnnualRate so AtHorizon.NetWorthSavings > $0.00 -> emits 1 mortgage_refinance_savings item (rank 5).
+		posRefi := *negRefi
+		posRefi.NewAnnualRate = 0.045000
+		posRefi.ClosingCosts = usd(t, "3000.00")
+		posRefi.HorizonMonths = 60
+		resPos, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf:              "2026-06-15",
+			MortgageRefinance: &posRefi,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secRefiPos := findBriefSection(t, resPos, "mortgage_refinance")
+		nwPos, okPos := secRefiPos.HeadlineMetric.Value.Value()
+		if secRefiPos.Status != "ready" || secRefiPos.OpportunityCount != 1 || !okPos || nwPos.Cents() <= 0 {
+			t.Fatalf("positive net-worth refi failed: %+v", secRefiPos)
+		}
+		foundRefi := false
+		for _, op := range resPos.Opportunities {
+			if op.ID == "mortgage_refinance:home-mortgage" {
+				foundRefi = true
+				v, _ := op.Metric.Value.Value()
+				if op.PriorityRank != 5 || op.PriorityTier != "debt_optimization" || v != nwPos || !slices.Contains(op.Caveats, "nominal_pre_tax_excludes_opportunity_cost") {
+					t.Fatalf("unexpected refi item: %+v", op)
+				}
+			}
+		}
+		if !foundRefi {
+			t.Fatalf("mortgage_refinance:home-mortgage not emitted in %+v", resPos.Opportunities)
+		}
+	})
+}
+
+func TestOpportunityBriefDebtRescueAndRothAlreadyAbove(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// ACA scenario already above 400% FPL -> falls back to ordinary_bracket with caveat.
+	plan := loadExamplePlan(t, "marketplace-household.json")
+	plan.HouseholdRMD.Conversions = nil
+	seventyK := usd(t, "70000.00")
+	plan.DesiredAnnualSpend = &seventyK
+	plan.HouseholdRMD.OtherOrdinaryIncome = seventyK
+	if _, err := h.CreateScenario(ctx, "aca-above", plan); err != nil {
+		t.Fatal(err)
+	}
+
+	// Debt payoff where baseline minPayment <= monthly interest ($10,000 @ 24% = $200/mo interest, min $150)
+	// while extra $200/mo lets avalanche pay off -> incomplete rescue with Unknown metric!
+	res, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+		AsOf: "2026-06-15",
+		RothConversion: &planning.RothConversionBriefInput{
+			Scenario:      "aca-above",
+			SourceID:      "traditional",
+			DestinationID: "roth",
+			Month:         1,
+		},
+		DebtPayoff: &planning.DebtPayoffBriefInput{
+			ExtraMonthlyPayment: usd(t, "200.00"),
+			InlineLoans: []planning.InlineDebtPayoffLoan{
+				{ID: "card", Balance: usd(t, "10000.00"), APR: 0.24, MinPayment: usd(t, "150.00")},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secRoth := findBriefSection(t, res, "roth_conversion")
+	if secRoth.Status != "ready" || secRoth.OpportunityCount != 1 {
+		t.Fatalf("expected roth already_above fallback item, got %+v", secRoth)
+	}
+	var rothItem, debtItem *planning.OpportunityItem
+	for i := range res.Opportunities {
+		switch res.Opportunities[i].Section {
+		case "roth_conversion":
+			rothItem = &res.Opportunities[i]
+		case "debt_payoff":
+			debtItem = &res.Opportunities[i]
+		}
+	}
+	if rothItem == nil || !slices.Contains(rothItem.Caveats, "marketplace_400_fpl_already_above") {
+		t.Fatalf("expected marketplace_400_fpl_already_above caveat, got %+v", rothItem)
+	}
+	secDebt := findBriefSection(t, res, "debt_payoff")
+	if secDebt.Status != "incomplete" || secDebt.OpportunityCount != 1 || secDebt.HeadlineMetric == nil {
+		t.Fatalf("expected debt_payoff incomplete rescue, got %+v", secDebt)
+	}
+	if _, known := secDebt.HeadlineMetric.Value.Value(); known {
+		t.Fatalf("debt rescue headline metric must be unknown")
+	}
+	if debtItem == nil || debtItem.ID != "debt_payoff:avalanche" {
+		t.Fatalf("expected debt rescue item, got %+v", debtItem)
+	}
+	if _, known := debtItem.Metric.Value.Value(); known {
+		t.Fatalf("debt rescue item metric must be unknown")
+	}
+}
+
+func TestOpportunityBriefZeroOpportunityAndDeterminism(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// Cash well above floor, due bill matched exactly, taxable lot at a gain.
+	if _, err := h.SetOpeningCash(ctx, "2026-06-01", usd(t, "10000.00"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveEntry(ctx, planning.Entry{
+		ID: "internet", Name: "Internet", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-06-05", Amount: usd(t, "65.00"),
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+	importBriefCSV(t, ctx, h, "Date,Payee,Ref,Amount\n2026-06-05,Internet Autopay,fit-1,-65.00\n")
+	basis := usd(t, "1000.00")
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "taxable-main", Name: "Taxable Main", Owners: []string{"Alex"}, Institution: "Example",
+			Kind: "brokerage", AsOf: "2026-06-15", Balance: planning.KnownBalance(usd(t, "1500.00")),
+			Holdings: []planning.InvestmentHolding{{
+				Name: "VTI", Symbol: "VTI", AssetClass: "us_equity", Value: usd(t, "1500.00"), CostBasis: &basis,
+				Lot: &planning.BrokerageLot{ID: "lot-gain", Acquired: "2024-01-01", Shares: 10},
+			}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+		Symbol: "VTI", Price: mustUnitPrice(t, "150.00"), AsOf: time.Date(2026, 6, 15, 20, 0, 0, 0, time.UTC), Source: "test",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	before, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res1, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res2, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBriefCanonicalSectionsAndNoNulls(t, res1)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("OpportunityBrief mutated household state: before=%+v after=%+v", before, after)
+	}
+	raw1, _ := json.Marshal(res1)
+	raw2, _ := json.Marshal(res2)
+	if string(raw1) != string(raw2) || res1.SnapshotDigest != before.Digest {
+		t.Fatalf("OpportunityBrief is non-deterministic: %s vs %s", raw1, raw2)
+	}
+	if len(res1.Opportunities) != 0 {
+		t.Fatalf("expected 0 opportunities, got %+v", res1.Opportunities)
+	}
+	for _, name := range []string{"cash_calendar", "bill_variance", "tax_loss_harvesting"} {
+		s := findBriefSection(t, res1, name)
+		if s.Status != "ready" || s.OpportunityCount != 0 {
+			t.Fatalf("Tier 1 section %s = %+v, want ready with 0", name, s)
+		}
+	}
+	tlhSec := findBriefSection(t, res1, "tax_loss_harvesting")
+	tlhVal, ok := tlhSec.HeadlineMetric.Value.Value()
+	if !ok || tlhVal != usd(t, "0.00") {
+		t.Fatalf("zero-loss TLH headline = (%s, %v), want Known($0.00)", tlhVal, ok)
+	}
+	for _, name := range []string{"roth_conversion", "debt_payoff", "mortgage_refinance"} {
+		s := findBriefSection(t, res1, name)
+		if s.Status != "insufficient_input" {
+			t.Fatalf("Tier 2 section %s = %+v, want insufficient_input", name, s)
+		}
+	}
+	for _, name := range []string{"rmd_qcd", "social_security", "education_529"} {
+		s := findBriefSection(t, res1, name)
+		if s.Status != "not_connected" || len(s.Diagnostics) != 1 || s.Diagnostics[0].Code != "storage_linkage_pending" {
+			t.Fatalf("Tier 3 section %s = %+v, want not_connected", name, s)
+		}
+	}
+}
+
+func TestOpportunityBriefValidationAndErrorPointers(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	before, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Unknown JSON field rejected strictly.
+	var badReq planning.OpportunityBriefRequest
+	if err := json.Unmarshal([]byte(`{"asOf":"2026-06-15","extra":true}`), &badReq); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for unknown field, got %v", err)
+	}
+
+	negFloor := usd(t, "-1.00")
+	tests := []struct {
+		name        string
+		req         planning.OpportunityBriefRequest
+		wantErr     error
+		wantPointer string
+	}{
+		{
+			name:        "bad leap day asOf",
+			req:         planning.OpportunityBriefRequest{AsOf: "2026-02-29"},
+			wantErr:     planning.ErrInvalidInput,
+			wantPointer: "/asOf",
+		},
+		{
+			name: "negative reserveFloor",
+			req: planning.OpportunityBriefRequest{
+				AsOf:         "2026-06-15",
+				CashCalendar: &planning.CashCalendarBriefOptions{ReserveFloor: &negFloor},
+			},
+			wantErr:     planning.ErrInvalidInput,
+			wantPointer: "/cashCalendar/reserveFloor",
+		},
+		{
+			name: "invalid throughMonth",
+			req: planning.OpportunityBriefRequest{
+				AsOf:         "2026-06-15",
+				CashCalendar: &planning.CashCalendarBriefOptions{ThroughMonth: "2026-05"},
+			},
+			wantErr:     planning.ErrInvalidInput,
+			wantPointer: "/cashCalendar/throughMonth",
+		},
+		{
+			name: "missing roth scenario",
+			req: planning.OpportunityBriefRequest{
+				AsOf: "2026-06-15",
+				RothConversion: &planning.RothConversionBriefInput{
+					Scenario: "does-not-exist", SourceID: "traditional", DestinationID: "roth", Month: 1,
+				},
+			},
+			wantErr:     planning.ErrScenarioNotFound,
+			wantPointer: "/rothConversion/scenario",
+		},
+		{
+			name: "missing debt payoff saved loan",
+			req: planning.OpportunityBriefRequest{
+				AsOf: "2026-06-15",
+				DebtPayoff: &planning.DebtPayoffBriefInput{
+					ExtraMonthlyPayment: usd(t, "100.00"),
+					SavedLoans: []planning.SavedDebtPayoffSelection{
+						{LoanID: "missing-loan", APR: 0.08, MinPayment: usd(t, "200.00")},
+					},
+				},
+			},
+			wantErr:     household.ErrNotFound,
+			wantPointer: "/debtPayoff/savedLoans/0/loanId",
+		},
+		{
+			name: "missing mortgage refinance saved loan",
+			req: planning.OpportunityBriefRequest{
+				AsOf: "2026-06-15",
+				MortgageRefinance: &planning.MortgageRefinanceBriefInput{
+					LoanID:                 "missing-mortgage",
+					CurrentAnnualRate:      0.06,
+					CurrentRemainingMonths: 240,
+					NewAnnualRate:          0.05,
+					NewTermMonths:          240,
+					ClosingCostMode:        "upfront_cash",
+					ClosingCosts:           usd(t, "3000.00"),
+					HorizonMonths:          60,
+				},
+			},
+			wantErr:     household.ErrNotFound,
+			wantPointer: "/mortgageRefinance/loanId",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := h.OpportunityBrief(ctx, tc.req)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+			ptr, ok := planning.InputPointer(err)
+			if !ok || ptr != tc.wantPointer {
+				t.Fatalf("pointer = (%q, %v), want %q (err=%v)", ptr, ok, tc.wantPointer, err)
+			}
+		})
+	}
+
+	after, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("invalid requests mutated household state")
+	}
+}

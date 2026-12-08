@@ -67,6 +67,7 @@ cli/ops_currency.go
 cli/ops_envelopes.go
 cli/ops_forecast.go
 cli/ops_loans.go
+cli/ops_opportunity_brief_schema.go
 cli/ops_python.go
 cli/ops_python_test.go
 cli/ops_quotes.go
@@ -79,6 +80,7 @@ cli/ops_typescript.go
 cli/ops_typescript_test.go
 cli/testdata/bundled-consumer.ts
 cli/testdata/operation-consumer.ts
+cli/review_brief.go
 cli/run.go
 cli/scenarios_test.go
 cli/sqlite_disabled_test.go
@@ -486,6 +488,8 @@ planning/household.go
 planning/household_benefits_test.go
 planning/household_state.go
 planning/household_state_test.go
+planning/opportunity_brief.go
+planning/opportunity_brief_test.go
 planning/inventory.go
 planning/inventory_rebalance.go
 planning/inventory_rebalance_test.go

@@ -318,33 +318,57 @@ func (h *Household) CompareDebtPayoff(ctx context.Context, q CompareDebtPayoffRe
 			if err != nil {
 				return nil, err
 			}
-			out := make([]payoffLoanInput, len(in.saved))
-			for i, item := range in.saved {
-				l, err := findLenderLoan(p, item.id)
-				if err != nil {
-					return nil, &locatedError{
-						pointer: fmt.Sprintf("/savedLoans/%d/loanId", i),
-						cause:   err,
-					}
-				}
-				if l.Archived {
-					return nil, atItem("savedLoans", i, contractjson.At("loanId", fmt.Errorf("lender loan %q is archived", item.id)))
-				}
-				if q.AsOf < l.Date {
-					return nil, atItem("savedLoans", i, contractjson.At("loanId", fmt.Errorf("lender loan %q opens on %s, after asOf %s", item.id, l.Date, q.AsOf)))
-				}
-				_, remaining, err := lenderPrincipalAsOf(p, l, q.AsOf)
-				if err != nil {
-					return nil, atItem("savedLoans", i, err)
-				}
-				if remaining.Cents() <= 0 {
-					return nil, atItem("savedLoans", i, contractjson.At("loanId", fmt.Errorf("lender loan %q is already settled on %s", item.id, q.AsOf)))
-				}
-				item.balanceCents = remaining.Cents()
-				out[i] = item
-			}
-			return out, nil
+			return resolveSavedDebtPayoffLoans(p, q.AsOf, in.saved)
 		})
+		if err != nil {
+			return CompareDebtPayoffReport{}, err
+		}
+		loans = append(loans, resolved...)
+	}
+	loans = append(loans, in.inline...)
+	return runDebtPayoffComparison(ctx, q.AsOf, in.asOfYear, in.asOfMonth, in.extraCents, loans)
+}
+
+func resolveSavedDebtPayoffLoans(p budget.Plan, asOf string, saved []payoffLoanInput) ([]payoffLoanInput, error) {
+	out := make([]payoffLoanInput, len(saved))
+	for i, item := range saved {
+		l, err := findLenderLoan(p, item.id)
+		if err != nil {
+			return nil, &locatedError{
+				pointer: fmt.Sprintf("/savedLoans/%d/loanId", i),
+				cause:   err,
+			}
+		}
+		if l.Archived {
+			return nil, atItem("savedLoans", i, contractjson.At("loanId", fmt.Errorf("lender loan %q is archived", item.id)))
+		}
+		if asOf < l.Date {
+			return nil, atItem("savedLoans", i, contractjson.At("loanId", fmt.Errorf("lender loan %q opens on %s, after asOf %s", item.id, l.Date, asOf)))
+		}
+		_, remaining, err := lenderPrincipalAsOf(p, l, asOf)
+		if err != nil {
+			return nil, atItem("savedLoans", i, err)
+		}
+		if remaining.Cents() <= 0 {
+			return nil, atItem("savedLoans", i, contractjson.At("loanId", fmt.Errorf("lender loan %q is already settled on %s", item.id, asOf)))
+		}
+		item.balanceCents = remaining.Cents()
+		out[i] = item
+	}
+	return out, nil
+}
+
+func compareDebtPayoffWithPlan(ctx context.Context, p budget.Plan, q CompareDebtPayoffRequest) (CompareDebtPayoffReport, error) {
+	if err := ctx.Err(); err != nil {
+		return CompareDebtPayoffReport{}, err
+	}
+	in, err := validateCompareDebtPayoffRequest(q, true)
+	if err != nil {
+		return CompareDebtPayoffReport{}, err
+	}
+	loans := make([]payoffLoanInput, 0, len(in.saved)+len(in.inline))
+	if len(in.saved) > 0 {
+		resolved, err := resolveSavedDebtPayoffLoans(p, q.AsOf, in.saved)
 		if err != nil {
 			return CompareDebtPayoffReport{}, err
 		}

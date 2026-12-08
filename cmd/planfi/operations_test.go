@@ -990,3 +990,151 @@ func TestScreenTaxLossHarvestingCLIAndParityA7(t *testing.T) {
 		t.Fatal("read-only screen mutated household storage")
 	}
 }
+
+func TestOpportunityBriefCLIOperationParityAndErrors(t *testing.T) {
+	c := isolatedCLI(t)
+	dbPath := filepath.Join(c.dir, "household.sqlite")
+	ctx := t.Context()
+
+	h, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2026-06-01", planning.USDFromCents(100000), ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []planning.Entry{
+		{ID: "internet", Name: "Internet", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-05", Amount: planning.USDFromCents(6500)},
+		{ID: "utility", Name: "Utility", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-08", Amount: planning.USDFromCents(12000)},
+		{ID: "gym", Name: "Gym", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-10", Amount: planning.USDFromCents(4999)},
+		{ID: "tax", Name: "Tax Draft", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-20", Amount: planning.USDFromCents(120001)},
+	} {
+		if _, err := h.SaveEntry(ctx, entry, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.ImportBankStatement(ctx, planning.BankStatementRequest{
+		Destination: "checking",
+		BankID:      "bank-1",
+		AccountID:   "acct-1",
+		Statement:   "Date,Payee,Ref,Amount\n2026-06-05,Internet Autopay,fit-1,-80.07\n2026-06-08,Utility Co,fit-2,-109.93\n",
+		CSVMapping: &planning.BankCSVMapping{
+			AccountType: "deposit", Currency: "USD", DateFormat: "YYYY-MM-DD",
+			DateColumn: "Date", PayeeColumn: "Payee", ReferenceColumn: "Ref", AmountColumn: "Amount",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	basis := planning.USDFromCents(250000)
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "taxable-main", Name: "Taxable Main", Owners: []string{"Alex"}, Institution: "Example",
+			Kind: "brokerage", AsOf: "2026-06-15", Balance: planning.KnownBalance(planning.USDFromCents(200000)),
+			Holdings: []planning.InvestmentHolding{{
+				Name: "VTI", Symbol: "VTI", AssetClass: "us_equity", Value: planning.USDFromCents(200000), CostBasis: &basis,
+				Lot: &planning.BrokerageLot{ID: "lot-1", Acquired: "2024-01-10", Shares: 10},
+			}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p200, err := planning.ParseUnitPrice("200.00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+		Symbol: "VTI", Price: p200, AsOf: time.Date(2026, 6, 15, 20, 0, 0, 0, time.UTC), Source: "test",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	req := planning.OpportunityBriefRequest{
+		AsOf: "2026-06-15",
+		DebtPayoff: &planning.DebtPayoffBriefInput{
+			ExtraMonthlyPayment: planning.USDFromCents(30000),
+			InlineLoans: []planning.InlineDebtPayoffLoan{
+				{ID: "card", Balance: planning.USDFromCents(500000), APR: 0.22, MinPayment: planning.USDFromCents(15000)},
+			},
+		},
+	}
+	stateBefore, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goRes, err := h.OpportunityBrief(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goJSON, err := json.Marshal(goRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reqBytes, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliRes1 := operationResult(t, c, string(reqBytes), "ops", "household-opportunity-brief")
+	cliRes2 := operationResult(t, c, string(reqBytes), "ops", "household-opportunity-brief")
+	if string(cliRes1) != string(cliRes2) {
+		t.Fatalf("non-deterministic CLI output:\n1: %s\n2: %s", cliRes1, cliRes2)
+	}
+	var gotGo, gotCLI any
+	if err := json.Unmarshal(goJSON, &gotGo); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(cliRes1, &gotCLI); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotGo, gotCLI) {
+		t.Fatalf("Go vs CLI mismatch:\nGo:  %s\nCLI: %s", goJSON, cliRes1)
+	}
+
+	// Verify non-round amounts ($15.07 / -$10.07) and snapshotDigest parity in CLI JSON.
+	if !strings.Contains(string(cliRes1), `"15.07"`) || !strings.Contains(string(cliRes1), `"-10.07"`) || !strings.Contains(string(cliRes1), stateBefore.Digest) {
+		t.Fatalf("CLI JSON missing expected non-round amounts or snapshotDigest: %s", cliRes1)
+	}
+
+	// Verify invalid_input and not_found error codes and exact pointers.
+	errorCases := []struct {
+		body    string
+		code    string
+		pointer string
+	}{
+		{`{"asOf":"2026-02-29"}`, "invalid_input", "/asOf"},
+		{`{"asOf":"2026-06-15","cashCalendar":{"reserveFloor":{"currency":"USD","amount":"-1.00"}}}`, "invalid_input", "/cashCalendar/reserveFloor"},
+		{`{"asOf":"2026-06-15","unknownField":1}`, "invalid_input", ""},
+		{`{"asOf":"2026-06-15","rothConversion":{"scenario":"missing","sourceId":"traditional","destinationId":"roth","month":1}}`, "not_found", "/rothConversion/scenario"},
+		{`{"asOf":"2026-06-15","debtPayoff":{"extraMonthlyPayment":{"currency":"USD","amount":"100.00"},"savedLoans":[{"loanId":"missing-loan","apr":0.08,"minPayment":{"currency":"USD","amount":"200.00"}}]}}`, "not_found", "/debtPayoff/savedLoans/0/loanId"},
+	}
+	for _, tc := range errorCases {
+		out, callErr := c.call(tc.body, "--json", "ops", "household-opportunity-brief")
+		var e envelope
+		if callErr == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil {
+			t.Fatalf("body %s: expected error envelope, got err=%v out=%s", tc.body, callErr, out)
+		}
+		if e.Error.Code != tc.code {
+			t.Fatalf("body %s: code = %q, want %q (out=%s)", tc.body, e.Error.Code, tc.code, out)
+		}
+		if tc.pointer != "" && e.Error.Pointer != tc.pointer {
+			t.Fatalf("body %s: pointer = %q, want %q (out=%s)", tc.body, e.Error.Pointer, tc.pointer, out)
+		}
+	}
+
+	// Verify store remained completely unchanged after successful and failed calls.
+	hAfter, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hAfter.Close()
+	stateAfter, err := hAfter.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(stateBefore, stateAfter) {
+		t.Fatalf("household-opportunity-brief mutated store: before=%+v after=%+v", stateBefore, stateAfter)
+	}
+}

@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add read-only `ops household-opportunity-brief`, `(*planning.Household).OpportunityBrief`, and a live text `Household opportunities (as of YYYY-MM-DD)` summary section in `planfi review` (with `-no-brief` to omit it).
+
+Calculation impact: additive read-only aggregation across existing engine calculators inside a single `h.db.View` snapshot transaction with zero duplicated formulas and no summed cross-domain dollar totals. Tier 1 evaluates daily cash reserve/overdraft breaches (`cash_calendar`), monthly bill variance with a zero-bank-postings false-positive guard (`bill_variance`), and same-day quoted taxable US-equity lots with 30-day lookback wash-sale flags (`tax_loss_harvesting`). Optional Tier 2 inputs evaluate Roth conversion cliff-capped headroom (`roth_conversion`), debt avalanche interest savings (`debt_payoff`), and net-worth-gated mortgage refinance savings (`mortgage_refinance`). Tier 3 (`rmd_qcd`, `social_security`, `education_529`) reports explicit `not_connected` status. Items rank strictly by urgency tier (`liquidity_risk` > `statutory_deadline` > `cash_flow_variance` > `tax_optimization` > `debt_optimization`). For example, a household with a $50.00 cash overdraft (`rank 1`), a $49.99 past-due bill (`rank 3`), a $5,000.00 clean TLH lot (`rank 4`), and $12,000.00 debt avalanche savings (`rank 5`) surfaces them strictly in urgency-tier order rather than raw dollar order. Existing operations, formulas, `planfi review -format json`, `-save`, `-show`, `-replay`, and `-list` outputs are unchanged.

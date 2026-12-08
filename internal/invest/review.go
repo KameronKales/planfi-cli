@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/planwire"
@@ -20,7 +21,7 @@ import (
 
 type reviewOptions struct {
 	path, plan, date, show, replay, cash, budgetMonth, format string
-	save, list                                                bool
+	save, list, noBrief                                       bool
 	quoteDays                                                 int
 }
 
@@ -59,6 +60,13 @@ type review struct {
 // Review records a complete point-in-time view in one database transaction.
 // Source selection is local to the review and never invokes a vendor.
 func Review(ctx context.Context, args []string, out io.Writer, version string) error {
+	return ReviewWithBrief(ctx, args, out, version, nil)
+}
+
+// ReviewWithBrief runs a household review and, on live text runs when -no-brief
+// is not set, invokes briefFn against the open store before closing it to append
+// a concise Household opportunities summary.
+func ReviewWithBrief(ctx context.Context, args []string, out io.Writer, version string, briefFn func(context.Context, household.Store, string) (string, error)) error {
 	var o reviewOptions
 	f := flag.NewFlagSet("review", flag.ContinueOnError)
 	f.SetOutput(out)
@@ -69,6 +77,7 @@ func Review(ctx context.Context, args []string, out io.Writer, version string) e
 	f.StringVar(&o.show, "show", "", "Open a saved review by date")
 	f.StringVar(&o.replay, "replay", "", "Recalculate from a saved review's frozen inputs and check against its results")
 	f.BoolVar(&o.list, "list", false, "List saved dates for this scenario")
+	f.BoolVar(&o.noBrief, "no-brief", false, "Omit the live Household opportunities summary section from text output")
 	f.StringVar(&o.cash, "cash", "", "Observed cash in USD; saving also updates independent scenario cash")
 	f.StringVar(&o.budgetMonth, "budget-month", "", "Use a reconciled Budget month (YYYY-MM or latest) for this review")
 	f.IntVar(&o.quoteDays, "max-quote-days", 30, "Flag observations older than this many calendar days")
@@ -158,7 +167,14 @@ func Review(ctx context.Context, args []string, out io.Writer, version string) e
 	if o.format == "json" {
 		return encodeReview(out, public)
 	}
-	return printReview(out, r, o)
+	var briefText string
+	if briefFn != nil && o.format == "text" && !o.noBrief && !o.list && o.show == "" && o.replay == "" {
+		briefText, err = briefFn(ctx, db, o.date)
+		if err != nil {
+			return err
+		}
+	}
+	return printReview(out, r, o, briefText)
 }
 
 // Convert only the embedded plans. Preserve the rest of an archived report,
@@ -239,7 +255,7 @@ func openReview(ctx context.Context, tx storage.Reader, id string, o reviewOptio
 		}
 		return encodeReview(out, public)
 	}
-	return printReview(out, r, o)
+	return printReview(out, r, o, "")
 }
 func readReview(tx storage.Reader, id, date string) (review, error) {
 	var r review

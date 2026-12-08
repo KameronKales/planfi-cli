@@ -361,19 +361,41 @@ func (h *Household) CompareMortgageRefinance(ctx context.Context, q MortgageRefi
 		if err != nil {
 			return USD{}, err
 		}
-		l, err := findLenderLoan(p, q.LoanID)
-		if err != nil {
-			return USD{}, err
-		}
-		if l.Archived {
-			return USD{}, contractjson.At("loanId", fmt.Errorf("lender loan %q is archived", q.LoanID))
-		}
-		if q.AsOf < l.Date {
-			return USD{}, contractjson.At("asOf", errors.New("supply asOf on or after the loan opening date"))
-		}
-		_, remaining, err := lenderPrincipalAsOf(p, l, q.AsOf)
-		return remaining, err
+		return resolveSavedMortgagePrincipal(p, q.LoanID, q.AsOf)
 	})
+	if err != nil {
+		return MortgageRefinanceResult{}, err
+	}
+	return compareMortgageRefinance(ctx, q, v, principal, KnownBalance(principal))
+}
+
+func resolveSavedMortgagePrincipal(p budget.Plan, loanID, asOf string) (USD, error) {
+	l, err := findLenderLoan(p, loanID)
+	if err != nil {
+		return USD{}, err
+	}
+	if l.Archived {
+		return USD{}, contractjson.At("loanId", fmt.Errorf("lender loan %q is archived", loanID))
+	}
+	if asOf < l.Date {
+		return USD{}, contractjson.At("asOf", errors.New("supply asOf on or after the loan opening date"))
+	}
+	_, remaining, err := lenderPrincipalAsOf(p, l, asOf)
+	return remaining, err
+}
+
+func compareMortgageRefinanceWithPlan(ctx context.Context, p budget.Plan, q MortgageRefinanceRequest) (MortgageRefinanceResult, error) {
+	if err := ctx.Err(); err != nil {
+		return MortgageRefinanceResult{}, err
+	}
+	v, err := validateMortgageRefinanceRequest(q)
+	if err != nil {
+		return MortgageRefinanceResult{}, err
+	}
+	if q.LoanID == "" {
+		return compareMortgageRefinance(ctx, q, v, *q.CurrentBalance, Balance{})
+	}
+	principal, err := resolveSavedMortgagePrincipal(p, q.LoanID, q.AsOf)
 	if err != nil {
 		return MortgageRefinanceResult{}, err
 	}

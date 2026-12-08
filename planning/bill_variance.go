@@ -67,91 +67,96 @@ func (h *Household) BillVariance(ctx context.Context, q BillVarianceRequest) (Bi
 		if err != nil {
 			return empty, err
 		}
-		categories := map[string]string{}
-		for _, e := range p.Entries {
-			categories[e.ID] = e.Category
+		return billVarianceWithPlan(ctx, p, q.Month, asOf)
+	})
+}
+
+func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string) (BillVarianceReport, error) {
+	var empty BillVarianceReport
+	categories := map[string]string{}
+	for _, e := range p.Entries {
+		categories[e.ID] = e.Category
+	}
+	schedPlan := p
+	schedPlan.BankPostings = nil
+	window, err := budget.ProjectCalendarWindow(ctx, schedPlan, month, month)
+	if err != nil {
+		return empty, err
+	}
+	var actuals []budget.BankPosting
+	for _, bp := range p.BankPostings {
+		if bp.Deleted || bp.Cents >= 0 || bp.TransferID != "" || bp.NativeTransferID != "" || !strings.HasPrefix(bp.Date, month+"-") || bp.Date > asOf {
+			continue
 		}
-		schedPlan := p
-		schedPlan.BankPostings = nil
-		window, err := budget.ProjectCalendarWindow(ctx, schedPlan, q.Month, q.Month)
-		if err != nil {
-			return empty, err
+		actuals = append(actuals, bp)
+	}
+	used := make([]bool, len(actuals))
+	report := BillVarianceReport{
+		Month: month,
+		AsOf:  asOf,
+		Items: []BillVarianceItem{},
+	}
+	var schedSum, actualSum int64
+	for _, ev := range window.Events {
+		if ev.Kind != "expense" {
+			continue
 		}
-		var actuals []budget.BankPosting
-		for _, bp := range p.BankPostings {
-			if bp.Deleted || bp.Cents >= 0 || bp.TransferID != "" || bp.NativeTransferID != "" || !strings.HasPrefix(bp.Date, q.Month+"-") || bp.Date > asOf {
+		scheduledCents := ev.Amount
+		schedSum += scheduledCents
+		matchIdx := -1
+		for i, bp := range actuals {
+			if used[i] {
 				continue
 			}
-			actuals = append(actuals, bp)
-		}
-		used := make([]bool, len(actuals))
-		report := BillVarianceReport{
-			Month: q.Month,
-			AsOf:  asOf,
-			Items: []BillVarianceItem{},
-		}
-		var schedSum, actualSum int64
-		for _, ev := range window.Events {
-			if ev.Kind != "expense" {
-				continue
+			if bp.Schedule == ev.ID && (bp.ScheduleDate == "" || bp.ScheduleDate == ev.Date) {
+				matchIdx = i
+				break
 			}
-			scheduledCents := ev.Amount
-			schedSum += scheduledCents
-			matchIdx := -1
-			for i, bp := range actuals {
-				if used[i] {
-					continue
-				}
-				if bp.Schedule == ev.ID && (bp.ScheduleDate == "" || bp.ScheduleDate == ev.Date) {
-					matchIdx = i
-					break
-				}
-			}
-			if matchIdx < 0 {
-				needle := strings.ToLower(strings.TrimSpace(ev.Name))
-				if needle != "" {
-					for i, bp := range actuals {
-						if used[i] || bp.Schedule != "" {
-							continue
-						}
-						if strings.Contains(strings.ToLower(bp.Name), needle) {
-							matchIdx = i
-							break
-						}
+		}
+		if matchIdx < 0 {
+			needle := strings.ToLower(strings.TrimSpace(ev.Name))
+			if needle != "" {
+				for i, bp := range actuals {
+					if used[i] || bp.Schedule != "" {
+						continue
+					}
+					if strings.Contains(strings.ToLower(bp.Name), needle) {
+						matchIdx = i
+						break
 					}
 				}
 			}
-			item := BillVarianceItem{
-				EntryID:       ev.ID,
-				Name:          ev.Name,
-				Category:      categories[ev.ID],
-				ScheduledDate: ev.Date,
-				Scheduled:     USDFromCents(scheduledCents),
-			}
-			if matchIdx >= 0 {
-				used[matchIdx] = true
-				bp := actuals[matchIdx]
-				actualCents := -bp.Cents
-				actualSum += actualCents
-				diff := actualCents - scheduledCents
-				item.Actual = KnownBalance(USDFromCents(actualCents))
-				item.Variance = KnownBalance(USDFromCents(diff))
-				item.MatchedFITID = bp.FITID
-				item.MatchedDate = bp.Date
-				if diff == 0 {
-					item.Status = "matched"
-				} else {
-					item.Status = "amount_changed"
-				}
-			} else if ev.Date <= asOf {
-				item.Status = "missing_past_due"
-			} else {
-				item.Status = "upcoming"
-			}
-			report.Items = append(report.Items, item)
 		}
-		report.ScheduledTotal = USDFromCents(schedSum)
-		report.ActualTotal = USDFromCents(actualSum)
-		return report, nil
-	})
+		item := BillVarianceItem{
+			EntryID:       ev.ID,
+			Name:          ev.Name,
+			Category:      categories[ev.ID],
+			ScheduledDate: ev.Date,
+			Scheduled:     USDFromCents(scheduledCents),
+		}
+		if matchIdx >= 0 {
+			used[matchIdx] = true
+			bp := actuals[matchIdx]
+			actualCents := -bp.Cents
+			actualSum += actualCents
+			diff := actualCents - scheduledCents
+			item.Actual = KnownBalance(USDFromCents(actualCents))
+			item.Variance = KnownBalance(USDFromCents(diff))
+			item.MatchedFITID = bp.FITID
+			item.MatchedDate = bp.Date
+			if diff == 0 {
+				item.Status = "matched"
+			} else {
+				item.Status = "amount_changed"
+			}
+		} else if ev.Date <= asOf {
+			item.Status = "missing_past_due"
+		} else {
+			item.Status = "upcoming"
+		}
+		report.Items = append(report.Items, item)
+	}
+	report.ScheduledTotal = USDFromCents(schedSum)
+	report.ActualTotal = USDFromCents(actualSum)
+	return report, nil
 }

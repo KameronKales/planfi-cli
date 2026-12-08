@@ -1094,6 +1094,9 @@
     "destination": "checking",
     "revision": "rev-1"
   },
+  "household-opportunity-brief": {
+    "asOf": "2026-06-15"
+  },
   "household-state": {},
   "review": {
     "asOf": "2024-02-29",
