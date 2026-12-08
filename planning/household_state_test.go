@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/planning"
@@ -157,7 +158,8 @@ func TestHouseholdStateSummaryCanonicalCrossBackendAndCopy(t *testing.T) {
 	}
 
 	// Now also populate Budget (which carries wall-clock timestamps on individual writes)
-	// and verify storage.Copy between SQLite and memory preserves StateSummary identically.
+	// and verify storage.Copy (SQLite -> SQLite) preserves StateSummary identically.
+	// Cross-backend memory -> SQLite and PostgreSQL -> SQLite copies are verified in cmd/planfi/store_test.go.
 	sqlH2, err := planning.Open(ctx, sqlPath)
 	if err != nil {
 		t.Fatal(err)
@@ -188,5 +190,56 @@ func TestHouseholdStateSummaryCanonicalCrossBackendAndCopy(t *testing.T) {
 	}
 	if !reflect.DeepEqual(beforeCopy, afterCopy) {
 		t.Fatalf("storage.Copy changed StateSummary:\nbefore (sqlite): %+v\nafter  (copied): %+v", beforeCopy, afterCopy)
+	}
+}
+
+func TestHouseholdStateSummaryCanonicalJSONEdgeCases(t *testing.T) {
+	ctx := t.Context()
+	digestFor := func(t *testing.T, payload []byte) string {
+		t.Helper()
+		st := memory.New()
+		if err := st.Update(ctx, func(w household.Writer) error {
+			return w.Put(household.Key{Collection: "v1/reference", Parts: []string{"test"}}, payload)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		h, err := planning.WithStore(st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+		s, err := h.StateSummary(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Reference.Digest
+	}
+
+	// Reordered keys, whitespace, and null object fields canonicalize identically.
+	dBase := digestFor(t, []byte(`{"a":1,"b":"x","arr":[1,null,2]}`))
+	dReordered := digestFor(t, []byte(` { "b" : "x" , "nullField" : null , "arr" : [ 1 , null , 2 ] , "a" : 1 } `))
+	if dBase != dReordered {
+		t.Fatalf("expected canonical digests to match: %s vs %s", dBase, dReordered)
+	}
+	// Null elements inside arrays must NOT be stripped.
+	dNoArrNull := digestFor(t, []byte(`{"a":1,"b":"x","arr":[1,2]}`))
+	if dBase == dNoArrNull {
+		t.Fatalf("expected array null element to change digest")
+	}
+	// Trailing non-JSON garbage must NOT collide with clean JSON.
+	dGarbage := digestFor(t, []byte(`{"a":1,"b":"x","arr":[1,null,2]} garbage`))
+	if dBase == dGarbage {
+		t.Fatalf("trailing non-JSON garbage must not collide with clean JSON digest")
+	}
+	// Second concatenated JSON value must NOT collide with single JSON value.
+	dSecond := digestFor(t, []byte(`{"a":1,"b":"x","arr":[1,null,2]}{"extra":true}`))
+	if dBase == dSecond {
+		t.Fatalf("second concatenated JSON value must not collide with single JSON value")
+	}
+	// Plain non-JSON payloads hash deterministically without error.
+	dRaw1 := digestFor(t, []byte(`not-json-payload`))
+	dRaw2 := digestFor(t, []byte(`not-json-payload`))
+	if dRaw1 == "" || dRaw1 != dRaw2 {
+		t.Fatalf("expected deterministic raw digest for non-JSON payload")
 	}
 }
