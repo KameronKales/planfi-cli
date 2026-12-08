@@ -313,7 +313,7 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 			return empty, err
 		}
 
-		sections := make([]OpportunitySectionSummary, 0, 9)
+		sections := make([]OpportunitySectionSummary, 0, 11)
 		var work []opportunityWork
 
 		// 1. cash_calendar
@@ -1366,6 +1366,12 @@ func briefHSAStrategy(ctx context.Context, tx household.Reader, opt *HSAStrategy
 				Message: iss.Message,
 			})
 		}
+		if len(sec.Diagnostics) == 0 {
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    res.Status,
+				Message: "HSA strategy comparison did not complete.",
+			})
+		}
 		return sec, nil, nil
 	}
 
@@ -1435,6 +1441,12 @@ func briefHealthcareBridge(ctx context.Context, tx household.Reader, opt *Health
 			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
 				Code:    iss.Code,
 				Message: iss.Message,
+			})
+		}
+		if len(sec.Diagnostics) == 0 {
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    res.Status,
+				Message: "Healthcare bridge comparison did not complete.",
 			})
 		}
 		return sec, nil, nil

@@ -1540,7 +1540,33 @@ func TestOpportunityBriefHSAAndHealthcareBridge(t *testing.T) {
 				t.Fatalf("expected insufficient_input healthcare_bridge, got %+v", s)
 			}
 
-			// 4. Missing HSA account returns ErrNotFound.
+			// 4. ACA-only healthcare_bridge (Comparison == nil) emits healthcare_bridge_net_premium headline and healthcare_bridge_fpl_cliff item.
+			acaOnlyHB := hbReq
+			acaOnlyHB.Cobra = nil
+			acaOnlyHB.CashFlow = nil
+			acaBrief, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf:             "2026-06-15",
+				HealthcareBridge: &acaOnlyHB,
+			})
+			if err != nil {
+				t.Fatalf("ACA-only OpportunityBrief failed: %v", err)
+			}
+			assertBriefCanonicalSectionsAndNoNulls(t, acaBrief)
+			acaSec := findBriefSection(t, acaBrief, "healthcare_bridge")
+			if acaSec.Status != "ready" || acaSec.HeadlineMetric == nil || acaSec.HeadlineMetric.Kind != "healthcare_bridge_net_premium" || acaSec.OpportunityCount != 1 {
+				t.Fatalf("unexpected ACA-only healthcare_bridge section: %+v", acaSec)
+			}
+			var foundCliff bool
+			for _, it := range acaBrief.Opportunities {
+				if it.Section == "healthcare_bridge" && it.Kind == "healthcare_bridge_fpl_cliff" && it.Metric.Kind == "healthcare_bridge_cliff_loss" {
+					foundCliff = true
+				}
+			}
+			if !foundCliff {
+				t.Fatalf("expected healthcare_bridge_fpl_cliff item for ACA-only bridge, got %+v", acaBrief.Opportunities)
+			}
+
+			// 5. Missing HSA account and missing scenarios return ErrNotFound with exact leaf RFC 6901 pointers.
 			missingHSA := hsaReq
 			missingHSA.HSAAccountID = "missing-hsa"
 			if _, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
@@ -1548,6 +1574,31 @@ func TestOpportunityBriefHSAAndHealthcareBridge(t *testing.T) {
 				HSAStrategy: &missingHSA,
 			}); !errors.Is(err, household.ErrNotFound) {
 				t.Fatalf("expected ErrNotFound for missing HSA account, got %v", err)
+			} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/hsaStrategy/hsaAccountId" {
+				t.Fatalf("expected /hsaStrategy/hsaAccountId pointer, got %q (ok=%v)", ptr, ok)
+			}
+
+			missingHSAScen := hsaReq
+			missingHSAScen.HSAAccountID = ""
+			missingHSAScen.Scenario = "missing-hsa-scen"
+			if _, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf:        "2026-06-15",
+				HSAStrategy: &missingHSAScen,
+			}); !errors.Is(err, household.ErrNotFound) {
+				t.Fatalf("expected ErrNotFound for missing HSA scenario, got %v", err)
+			} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/hsaStrategy/scenario" {
+				t.Fatalf("expected /hsaStrategy/scenario pointer, got %q (ok=%v)", ptr, ok)
+			}
+
+			missingHBScen := hbReq
+			missingHBScen.Scenario = "missing-hb-scen"
+			if _, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf:             "2026-06-15",
+				HealthcareBridge: &missingHBScen,
+			}); !errors.Is(err, household.ErrNotFound) {
+				t.Fatalf("expected ErrNotFound for missing healthcareBridge scenario, got %v", err)
+			} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/healthcareBridge/scenario" {
+				t.Fatalf("expected /healthcareBridge/scenario pointer, got %q (ok=%v)", ptr, ok)
 			}
 		})
 	}

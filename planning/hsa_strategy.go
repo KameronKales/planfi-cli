@@ -485,6 +485,9 @@ func compareHSAStrategyTx(ctx context.Context, tx household.Reader, req HSAStrat
 		}
 		s, err := invest.EffectiveScenario(tx, req.Scenario, time.Now().UTC())
 		if err != nil {
+			if errors.Is(err, household.ErrNotFound) {
+				return HSAStrategyComparisonResult{}, &locatedError{pointer: "/scenario", cause: err}
+			}
 			return HSAStrategyComparisonResult{}, err
 		}
 		plan, err := decodeStoredPlan(s.Input)
@@ -507,7 +510,10 @@ func compareHSAStrategyTx(ctx context.Context, tx household.Reader, req HSAStrat
 	}
 	detail, err := readInvestmentAccount(tx, req.HSAAccountID)
 	if errors.Is(err, household.ErrNotFound) {
-		return HSAStrategyComparisonResult{}, fmt.Errorf("hsa account %q: %w", req.HSAAccountID, household.ErrNotFound)
+		return HSAStrategyComparisonResult{}, &locatedError{
+			pointer: "/hsaAccountId",
+			cause:   fmt.Errorf("hsa account %q: %w", req.HSAAccountID, household.ErrNotFound),
+		}
 	}
 	if err != nil {
 		return HSAStrategyComparisonResult{}, err

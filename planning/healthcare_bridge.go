@@ -528,6 +528,9 @@ func compareHealthcareBridgeTx(ctx context.Context, tx household.Reader, req Hea
 	}
 	s, err := invest.EffectiveScenario(tx, req.Scenario, time.Now().UTC())
 	if err != nil {
+		if errors.Is(err, household.ErrNotFound) {
+			return HealthcareBridgeResult{}, &locatedError{pointer: "/scenario", cause: err}
+		}
 		return HealthcareBridgeResult{}, err
 	}
 	plan, err := decodeStoredPlan(s.Input)
