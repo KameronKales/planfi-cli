@@ -90,8 +90,8 @@ func dispatchScenarioOp(ctx context.Context, path, op string, raw []byte) (any, 
 		return res, err, true
 	case "saved-spending-paths":
 		var q planning.SavedSpendingPathsRequest
-		if err := contractjson.Object(raw, &q); err != nil {
-			return nil, err, true
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, contractjson.Invalid(err), true
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SimulateSpendingPaths(ctx, q) })
 		return res, err, true

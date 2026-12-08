@@ -231,4 +231,33 @@ func TestSavedSpendingPathsAccountsNetScheduleAndFailClosed(t *testing.T) {
 	}); !errors.Is(err, planning.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for scenario_net + monthlyWithdrawal, got %v", err)
 	}
+
+	// Reject scenario_net when all projected months have $0.00 net retirement withdrawals.
+	if _, err := h.SimulateSpendingPaths(ctx, planning.SavedSpendingPathsRequest{
+		Scenario: "zero-spend", Months: 12, WithdrawalMode: "scenario_net", Seed: 42, PathCount: 4,
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for all-zero scenario_net, got %v", err)
+	} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/withdrawalMode" {
+		t.Fatalf("expected /withdrawalMode pointer, got %q (ok=%v)", ptr, ok)
+	}
+
+	// CLI rejects explicit empty withdrawalMode "" with invalid_input at /withdrawalMode
+	// (verifying cli/ops_scenarios.go invokes SavedSpendingPathsRequest.UnmarshalJSON).
+	out, err := c.call(`{"scenario":"retire-net","months":12,"withdrawalMode":"","seed":42,"pathCount":4}`, "--json", "ops", "saved-spending-paths")
+	if err == nil {
+		t.Fatalf("expected CLI error for empty withdrawalMode, got stdout=%s", out)
+	}
+	var env struct {
+		OK    bool `json:"ok"`
+		Error struct {
+			Code    string `json:"code"`
+			Pointer string `json:"pointer"`
+		} `json:"error"`
+	}
+	if jerr := json.Unmarshal([]byte(out), &env); jerr != nil {
+		t.Fatalf("parse CLI error envelope %q: %v", out, jerr)
+	}
+	if env.OK || env.Error.Code != "invalid_input" || env.Error.Pointer != "/withdrawalMode" {
+		t.Fatalf("expected invalid_input at /withdrawalMode, got %+v", env)
+	}
 }
