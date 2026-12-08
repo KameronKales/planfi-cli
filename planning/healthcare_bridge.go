@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/retirement"
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
@@ -456,16 +457,22 @@ func (h *Household) CompareHealthcareBridge(ctx context.Context, req HealthcareB
 	if err != nil {
 		return HealthcareBridgeResult{}, err
 	}
-	resolved, err := resolveHealthcareBridgeRequestFromPlan(req, plan)
+	resolved, sc, err := resolveHealthcareBridgeRequestFromPlan(req, plan)
 	if err != nil {
 		return HealthcareBridgeResult{}, err
 	}
-	return evaluateHealthcareBridge(ctx, resolved)
+	return evaluateHealthcareBridgeWithContext(ctx, resolved, sc)
 }
 
-func resolveHealthcareBridgeRequestFromPlan(req HealthcareBridgeRequest, plan Plan) (HealthcareBridgeRequest, error) {
+type hbScenarioContext struct {
+	nonCashOrdinaryByYear map[int]int64
+	unsupportedIssues     []HealthcareBridgeIssue
+}
+
+func resolveHealthcareBridgeRequestFromPlan(req HealthcareBridgeRequest, plan Plan) (HealthcareBridgeRequest, hbScenarioContext, error) {
 	resolved := req
 	resolved.Scenario = ""
+	var sc hbScenarioContext
 
 	rmd := plan.HouseholdRMD
 	var mc *MarketplaceCoverage
@@ -473,20 +480,26 @@ func resolveHealthcareBridgeRequestFromPlan(req HealthcareBridgeRequest, plan Pl
 		mc = rmd.MarketplaceCoverage
 	}
 
+	resolveIncomeFromPlan := req.OrdinaryIncome == nil && len(req.AnnualIncome) == 0
+	resolveAdditionalFromPlan := req.AdditionalMagi == nil && len(req.AnnualIncome) == 0
+
+	var baseOrdinaryGross USD
 	if rmd != nil {
 		if resolved.FilingStatus == "" && rmd.FilingStatus != "" {
 			resolved.FilingStatus = string(rmd.FilingStatus)
 		}
-		if resolved.OrdinaryIncome == nil {
-			gross := rmd.OtherOrdinaryIncome
-			if rmd.IncomeTaxFunding != nil && rmd.IncomeTaxFunding.IncomeBasis == IncomeBasisNet {
-				sum, err := addMoney(gross, rmd.IncomeTaxFunding.AnnualFederalWithholding)
-				if err != nil {
-					return resolved, contractjson.At("scenario", err)
-				}
-				gross = sum
+		gross := rmd.OtherOrdinaryIncome
+		if rmd.IncomeTaxFunding != nil && rmd.IncomeTaxFunding.IncomeBasis == IncomeBasisNet {
+			sum, err := addMoney(gross, rmd.IncomeTaxFunding.AnnualFederalWithholding)
+			if err != nil {
+				return resolved, sc, contractjson.At("scenario", err)
 			}
-			resolved.OrdinaryIncome = &gross
+			gross = sum
+		}
+		baseOrdinaryGross = gross
+		if resolved.OrdinaryIncome == nil {
+			g := gross
+			resolved.OrdinaryIncome = &g
 		}
 	}
 
@@ -500,7 +513,7 @@ func resolveHealthcareBridgeRequestFromPlan(req HealthcareBridgeRequest, plan Pl
 			} else if mc.EndMonth != "" {
 				ey, em, ok := parseHealthcareBridgeMonth(mc.EndMonth)
 				if !ok {
-					return resolved, contractjson.At("scenario", fmt.Errorf("saved scenario %q has invalid marketplaceCoverage.endMonth %q", req.Scenario, mc.EndMonth))
+					return resolved, sc, contractjson.At("scenario", fmt.Errorf("saved scenario %q has invalid marketplaceCoverage.endMonth %q", req.Scenario, mc.EndMonth))
 				}
 				resolved.MedicareStartMonth = nextHealthcareBridgeMonth(ey, em)
 			}
@@ -510,7 +523,7 @@ func resolveHealthcareBridgeRequestFromPlan(req HealthcareBridgeRequest, plan Pl
 		}
 		if resolved.HouseholdSize == nil {
 			if math.IsNaN(mc.HouseholdSize) || math.IsInf(mc.HouseholdSize, 0) || math.Trunc(mc.HouseholdSize) != mc.HouseholdSize {
-				return resolved, contractjson.At("scenario", fmt.Errorf("saved scenario %q has non-integer marketplaceCoverage.householdSize", req.Scenario))
+				return resolved, sc, contractjson.At("scenario", fmt.Errorf("saved scenario %q has non-integer marketplaceCoverage.householdSize", req.Scenario))
 			}
 			sz := int(mc.HouseholdSize)
 			resolved.HouseholdSize = &sz
@@ -537,7 +550,7 @@ func resolveHealthcareBridgeRequestFromPlan(req HealthcareBridgeRequest, plan Pl
 		}
 	}
 
-	if len(resolved.AnnualIncome) == 0 && rmd != nil && len(rmd.AnnualTaxAssumptions) > 0 {
+	if len(resolved.AnnualIncome) == 0 && rmd != nil {
 		sy, sm, ok1 := parseHealthcareBridgeMonth(resolved.CoverageStartMonth)
 		my, mm, ok2 := parseHealthcareBridgeMonth(resolved.MedicareStartMonth)
 		if ok1 && ok2 && (sy < my || (sy == my && sm < mm)) {
@@ -545,34 +558,229 @@ func resolveHealthcareBridgeRequestFromPlan(req HealthcareBridgeRequest, plan Pl
 			if mm == 1 {
 				lastYear = my - 1
 			}
+
+			// Fail closed on saved-scenario MAGI drivers that compare-healthcare-bridge
+			// does not model natively, rather than silently understating MAGI.
+			if resolveIncomeFromPlan || resolveAdditionalFromPlan {
+				if rmd.Withdrawals != nil {
+					sc.unsupportedIssues = append(sc.unsupportedIssues, HealthcareBridgeIssue{
+						Code:    "scenario_retirement_withdrawals",
+						Pointer: "/scenario",
+						Message: fmt.Sprintf("saved scenario %q schedules householdRmd.withdrawals during the bridge; run ops forecast or supply inline ordinaryIncome/annualIncome.", req.Scenario),
+					})
+				}
+				if rmd.RetirementEarningsTest != nil {
+					sc.unsupportedIssues = append(sc.unsupportedIssues, HealthcareBridgeIssue{
+						Code:    "scenario_retirement_earnings_test",
+						Pointer: "/scenario",
+						Message: fmt.Sprintf("saved scenario %q configures householdRmd.retirementEarningsTest; run ops forecast or supply inline ordinaryIncome/additionalMagi.", req.Scenario),
+					})
+				}
+				for _, ev := range plan.LifeEvents {
+					if ev.Type == "earner_death" && ev.Parameters != nil && ev.Parameters.SSSurvivorElection != nil {
+						sc.unsupportedIssues = append(sc.unsupportedIssues, HealthcareBridgeIssue{
+							Code:    "scenario_survivor_social_security",
+							Pointer: "/scenario",
+							Message: fmt.Sprintf("saved scenario %q includes Social Security survivor life events; run ops forecast or supply inline additionalMagi/annualIncome.", req.Scenario),
+						})
+						break
+					}
+				}
+				for _, ss := range plan.SocialSecurity {
+					if ss.MonthlyAmount.Cents() == 0 && (ss.AIME != nil || len(ss.EarningsHistory) > 0) {
+						sc.unsupportedIssues = append(sc.unsupportedIssues, HealthcareBridgeIssue{
+							Code:    "scenario_derived_social_security",
+							Pointer: "/scenario",
+							Message: fmt.Sprintf("saved scenario %q derives Social Security from AIME or earningsHistory without monthlyAmount; run ops forecast or supply inline additionalMagi.", req.Scenario),
+						})
+						break
+					}
+				}
+				rmdActive := false
+				for _, acc := range rmd.Accounts {
+					if acc.PriorDecemberBalance.Cents() <= 0 {
+						continue
+					}
+					birthYear := int(acc.BirthYear)
+					startAge := retirement.RMDStartAge(float64(birthYear))
+					for y := sy; y <= lastYear; y++ {
+						if y-birthYear >= startAge {
+							rmdActive = true
+							break
+						}
+					}
+					if rmdActive {
+						break
+					}
+				}
+				if rmdActive {
+					sc.unsupportedIssues = append(sc.unsupportedIssues, HealthcareBridgeIssue{
+						Code:    "scenario_rmd_during_bridge",
+						Pointer: "/scenario",
+						Message: fmt.Sprintf("saved scenario %q has Traditional IRA accounts subject to RMDs during %d–%d; run ops forecast or supply inline ordinaryIncome/annualIncome.", req.Scenario, sy, lastYear),
+					})
+				}
+			}
+
+			// Collect annualTaxAssumptions indexed by calendar year.
+			annualByYear := make(map[int]DistributionTaxYear, len(rmd.AnnualTaxAssumptions))
 			for _, ov := range rmd.AnnualTaxAssumptions {
 				y := int(ov.Year)
-				if y < sy || y > lastYear || ov.OtherOrdinaryIncome == nil {
+				if y >= sy && y <= lastYear {
+					annualByYear[y] = ov
+				}
+			}
+
+			// Sum scheduled Roth conversions per bridge year (IRC §408A(d)(3)).
+			convByYear := make(map[int]int64)
+			hasBridgeConversion := false
+			if resolveIncomeFromPlan {
+				for _, conv := range rmd.Conversions {
+					y := int(conv.Year)
+					if y < sy || y > lastYear || conv.Amount.Cents() <= 0 {
+						continue
+					}
+					sum, err := hbAdd(convByYear[y], conv.Amount.Cents())
+					if err != nil {
+						return resolved, sc, contractjson.At("scenario", err)
+					}
+					convByYear[y] = sum
+					hasBridgeConversion = true
+				}
+				if hasBridgeConversion {
+					for _, acc := range rmd.Accounts {
+						if acc.OpeningNondeductibleBasis != nil && acc.OpeningNondeductibleBasis.Cents() > 0 {
+							sc.unsupportedIssues = append(sc.unsupportedIssues, HealthcareBridgeIssue{
+								Code:    "scenario_nondeductible_ira_basis",
+								Pointer: "/scenario",
+								Message: fmt.Sprintf("saved scenario %q combines scheduled Roth conversions with nonzero openingNondeductibleBasis (Form 8606 pro-rata); run ops forecast or supply inline ordinaryIncome.", req.Scenario),
+							})
+							break
+						}
+					}
+				}
+			}
+
+			// Sum gross Social Security benefits and tax-exempt interest per bridge year (IRC §36B(d)(2)(B)).
+			extraMagiByYear := make(map[int]int64)
+			if resolveAdditionalFromPlan {
+				firstCalYear := int(rmd.FirstCalendarYear)
+				for y := sy; y <= lastYear; y++ {
+					var extra int64
+					// Tax-exempt interest (year override takes precedence over base funding election).
+					funding := rmd.IncomeTaxFunding
+					if ov, ok := annualByYear[y]; ok && ov.IncomeTaxFunding != nil {
+						funding = ov.IncomeTaxFunding
+					}
+					if funding != nil && funding.SocialSecurityTax != nil && funding.SocialSecurityTax.AnnualTaxExemptInterest.Cents() > 0 {
+						var err error
+						extra, err = hbAdd(extra, funding.SocialSecurityTax.AnnualTaxExemptInterest.Cents())
+						if err != nil {
+							return resolved, sc, contractjson.At("scenario", err)
+						}
+					}
+					// Full gross Social Security benefits active during calendar year y.
+					for _, ss := range plan.SocialSecurity {
+						monthly := ss.MonthlyAmount.Cents()
+						if monthly <= 0 {
+							continue
+						}
+						startAge, okAge := scenarioEarnerAge(plan, ss.EarnerIndex)
+						if !okAge {
+							continue
+						}
+						activeMonths := 0
+						for m := 0; m < 12; m++ {
+							ageAtMonth := startAge + float64((y-firstCalYear)*12+m)/12.0
+							if ageAtMonth >= ss.StartAge {
+								activeMonths++
+							}
+						}
+						if activeMonths > 0 {
+							annualSS, err := hbMul(monthly, int64(activeMonths))
+							if err != nil {
+								return resolved, sc, contractjson.At("scenario", err)
+							}
+							extra, err = hbAdd(extra, annualSS)
+							if err != nil {
+								return resolved, sc, contractjson.At("scenario", err)
+							}
+						}
+					}
+					if extra > 0 {
+						extraMagiByYear[y] = extra
+					}
+				}
+			}
+
+			baseAddCents := int64(0)
+			if resolved.AdditionalMagi != nil {
+				baseAddCents = resolved.AdditionalMagi.Cents()
+			}
+			for y := sy; y <= lastYear; y++ {
+				ov, hasOv := annualByYear[y]
+				convCents := convByYear[y]
+				extraAdd := extraMagiByYear[y]
+				if !hasOv && convCents == 0 && extraAdd == 0 {
 					continue
 				}
-				gross := *ov.OtherOrdinaryIncome
-				funding := rmd.IncomeTaxFunding
-				if ov.IncomeTaxFunding != nil {
-					funding = ov.IncomeTaxFunding
-				}
-				if funding != nil && funding.IncomeBasis == IncomeBasisNet {
-					sum, err := addMoney(gross, funding.AnnualFederalWithholding)
-					if err != nil {
-						return resolved, contractjson.At("scenario", err)
+				var ordCents int64
+				if resolveIncomeFromPlan {
+					gross := baseOrdinaryGross
+					if hasOv && ov.OtherOrdinaryIncome != nil {
+						gross = *ov.OtherOrdinaryIncome
+						funding := rmd.IncomeTaxFunding
+						if ov.IncomeTaxFunding != nil {
+							funding = ov.IncomeTaxFunding
+						}
+						if funding != nil && funding.IncomeBasis == IncomeBasisNet {
+							sum, err := addMoney(gross, funding.AnnualFederalWithholding)
+							if err != nil {
+								return resolved, sc, contractjson.At("scenario", err)
+							}
+							gross = sum
+						}
 					}
-					gross = sum
+					var err error
+					ordCents, err = hbAdd(gross.Cents(), convCents)
+					if err != nil {
+						return resolved, sc, contractjson.At("scenario", err)
+					}
+					if convCents > 0 {
+						if sc.nonCashOrdinaryByYear == nil {
+							sc.nonCashOrdinaryByYear = make(map[int]int64)
+						}
+						sc.nonCashOrdinaryByYear[y] = convCents
+					}
+				} else if resolved.OrdinaryIncome != nil {
+					ordCents = resolved.OrdinaryIncome.Cents()
 				}
-				resolved.AnnualIncome = append(resolved.AnnualIncome, HealthcareBridgeAnnualIncome{
+
+				addCents := baseAddCents
+				if resolveAdditionalFromPlan && extraAdd > 0 {
+					var err error
+					addCents, err = hbAdd(baseAddCents, extraAdd)
+					if err != nil {
+						return resolved, sc, contractjson.At("scenario", err)
+					}
+				}
+
+				item := HealthcareBridgeAnnualIncome{
 					Year:           y,
-					OrdinaryIncome: gross,
-				})
+					OrdinaryIncome: USDFromCents(ordCents),
+				}
+				if addCents != baseAddCents {
+					am := USDFromCents(addCents)
+					item.AdditionalMagi = &am
+				}
+				resolved.AnnualIncome = append(resolved.AnnualIncome, item)
 			}
 		}
 	}
 
 	if resolved.CashFlow == nil && plan.Cash != nil && plan.DesiredAnnualSpend != nil {
 		if plan.Cash.InitialValue.Cents() < 0 {
-			return resolved, contractjson.At("scenario", fmt.Errorf("saved scenario %q has negative opening cash %s", req.Scenario, plan.Cash.InitialValue))
+			return resolved, sc, contractjson.At("scenario", fmt.Errorf("saved scenario %q has negative opening cash %s", req.Scenario, plan.Cash.InitialValue))
 		}
 		resolved.CashFlow = &HealthcareBridgeCashFlow{
 			OpeningCash:         plan.Cash.InitialValue,
@@ -581,10 +789,26 @@ func resolveHealthcareBridgeRequestFromPlan(req HealthcareBridgeRequest, plan Pl
 	}
 
 	if mc == nil && resolved.Marketplace == nil {
-		return resolved, contractjson.At("scenario", fmt.Errorf("saved scenario %q does not define householdRmd.marketplaceCoverage; supply marketplace inputs inline or configure marketplaceCoverage on the scenario", req.Scenario))
+		return resolved, sc, contractjson.At("scenario", fmt.Errorf("saved scenario %q does not define householdRmd.marketplaceCoverage; supply marketplace inputs inline or configure marketplaceCoverage on the scenario", req.Scenario))
 	}
 
-	return resolved, nil
+	return resolved, sc, nil
+}
+
+func scenarioEarnerAge(plan Plan, earnerIndex *Integer) (float64, bool) {
+	if earnerIndex != nil {
+		idx := int(*earnerIndex)
+		if idx >= 0 && idx < len(plan.Earners) {
+			return float64(plan.Earners[idx].Age), true
+		}
+	}
+	if plan.Age != nil {
+		return float64(*plan.Age), true
+	}
+	if len(plan.Earners) > 0 {
+		return float64(plan.Earners[0].Age), true
+	}
+	return 0, false
 }
 
 type validatedHealthcareBridge struct {
@@ -818,6 +1042,10 @@ func (v validatedHealthcareBridge) yearIncome(year int) hbYearIncome {
 }
 
 func evaluateHealthcareBridge(ctx context.Context, req HealthcareBridgeRequest) (HealthcareBridgeResult, error) {
+	return evaluateHealthcareBridgeWithContext(ctx, req, hbScenarioContext{})
+}
+
+func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBridgeRequest, sc hbScenarioContext) (HealthcareBridgeResult, error) {
 	if err := ctx.Err(); err != nil {
 		return HealthcareBridgeResult{}, err
 	}
@@ -860,6 +1088,9 @@ func evaluateHealthcareBridge(ctx context.Context, req HealthcareBridgeRequest) 
 			Pointer: fmt.Sprintf("/requiredTreatments/%d", i),
 			Message: healthcareBridgeExclusionMessages[tok],
 		})
+	}
+	if len(sc.unsupportedIssues) > 0 {
+		unsupported = append(unsupported, sc.unsupportedIssues...)
 	}
 	if len(unsupported) > 0 {
 		baseResult.Status = "unsupported"
@@ -1141,7 +1372,11 @@ func evaluateHealthcareBridge(ctx context.Context, req HealthcareBridgeRequest) 
 			for i := 0; i < v.bridgeMonths; i++ {
 				y, m := advanceHealthcareBridgeMonth(v.startYear, v.startMonth, i)
 				ys := schedules[yearIndex[y]]
-				incMonth := specialist.InstallmentCents(ys.ordinaryCents, m)
+				cashOrd := ys.ordinaryCents - sc.nonCashOrdinaryByYear[y]
+				if cashOrd < 0 {
+					cashOrd = 0
+				}
+				incMonth := specialist.InstallmentCents(cashOrd, m)
 				spendMonth := specialist.InstallmentCents(otherSpend, m)
 				var err error
 				if cash, err = hbAdd(cash, incMonth); err != nil {
