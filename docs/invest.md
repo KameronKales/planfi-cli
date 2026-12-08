@@ -8,7 +8,7 @@ Detailed retirement, tax, brokerage, and specialist calculator topics live in fo
 
 | Guide (`planfi guide <topic>`) | Covers |
 | --- | --- |
-| [Retirement distributions, Social Security, healthcare and tax](invest-retirement-tax.md) (`invest-retirement-tax`) | RMDs, QCDs, Social Security claiming and earnings test, senior deductions, Marketplace credits, Medicare IRMAA, state moves, spending floor |
+| [Retirement distributions, Social Security, healthcare and tax](invest-retirement-tax.md) (`invest-retirement-tax`) | RMDs, QCDs, Social Security claiming and earnings test, senior deductions, Marketplace credits and pre-65 healthcare bridges, Medicare IRMAA, state moves, spending floor |
 | [Roth conversions, early withdrawals, workplace 401(k) and HSA](invest-roth-workplace.md) (`invest-roth-workplace`) | 2026 Roth conversion headroom, IRA basis, workplace 401(k)/HSA rules, early Roth withdrawals and exceptions, designated Roth payouts, 529-to-Roth rollovers |
 | [Accounts, brokerage lots, performance and tax-loss harvesting](invest-brokerage.md) (`invest-brokerage`) | Account inventory, foreign-currency statements, performance attribution, trades, dividends, splits, wash sales, brokerage cash, transfers, benchmarks, tax-loss harvesting |
 | [Specialist calculators (bonds, rebalancing, debt, annuities and PMI)](invest-calculators.md) (`invest-calculators`) | Mortgage prepayments and PMI, I/EE bonds, CD/bond ladders, rebalancing, safe-harbor estimated taxes, debt payoff, annuities, SEPP, life insurance |

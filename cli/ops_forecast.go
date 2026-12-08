@@ -59,6 +59,17 @@ func dispatchForecastOp(ctx context.Context, path, op, source string, raw []byte
 		}
 		res, err := planning.Compare529Funding(ctx, q)
 		return res, err, true
+	case "compare-healthcare-bridge":
+		var q planning.HealthcareBridgeRequest
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, contractjson.Invalid(err), true
+		}
+		if q.Scenario != "" {
+			res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CompareHealthcareBridge(ctx, q) })
+			return res, err, true
+		}
+		res, err := planning.CompareHealthcareBridge(ctx, q)
+		return res, err, true
 	case "compare-hsa-strategy":
 		var q planning.HSAStrategyComparisonRequest
 		if err := json.Unmarshal(raw, &q); err != nil {

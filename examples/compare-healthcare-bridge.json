@@ -1,0 +1,69 @@
+{
+  "coverageStartMonth": "2026-01",
+  "medicareStartMonth": "2028-01",
+  "state": "CA",
+  "householdSize": 1,
+  "filingStatus": "single",
+  "ordinaryIncome": {
+    "currency": "USD",
+    "amount": "45000.00"
+  },
+  "additionalMagi": {
+    "currency": "USD",
+    "amount": "0.00"
+  },
+  "marketplace": {
+    "monthlyEnrollmentPremium": {
+      "currency": "USD",
+      "amount": "1221.30"
+    },
+    "monthlyBenchmarkPremium": {
+      "currency": "USD",
+      "amount": "1221.30"
+    },
+    "eligibility": "eligible_federal_coverage",
+    "annualPremiumInflationBps": 0
+  },
+  "cobra": {
+    "monthlyPremium": {
+      "currency": "USD",
+      "amount": "800.00"
+    },
+    "months": 18
+  },
+  "cashFlow": {
+    "openingCash": {
+      "currency": "USD",
+      "amount": "25000.00"
+    },
+    "annualOtherSpending": {
+      "currency": "USD",
+      "amount": "45000.00"
+    }
+  },
+  "sensitivityYear": 2026,
+  "magiDeltas": [
+    {
+      "currency": "USD",
+      "amount": "-5000.00"
+    },
+    {
+      "currency": "USD",
+      "amount": "1000.00"
+    },
+    {
+      "currency": "USD",
+      "amount": "5000.00"
+    },
+    {
+      "currency": "USD",
+      "amount": "17600.00"
+    },
+    {
+      "currency": "USD",
+      "amount": "17600.01"
+    }
+  ],
+  "futureRulesPolicy": "freeze_2026",
+  "requiredTreatments": []
+}

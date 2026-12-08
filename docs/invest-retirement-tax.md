@@ -181,6 +181,10 @@ With `charge_gross`, premiums are additional monthly bills. The model assumes en
 
 [IRS applicable percentages](https://www.irs.gov/irb/2025-32_IRB) · [HHS poverty guidelines](https://www.govinfo.gov/content/pkg/FR-2025-01-17/pdf/2025-01218.pdf) · [IRS Form 8962](https://www.irs.gov/forms-pubs/about-form-8962)
 
+### Compare pre-65 ACA Marketplace vs. COBRA-first healthcare bridges
+
+Use `planfi --json ops compare-healthcare-bridge examples/compare-healthcare-bridge.json` (or `planning.CompareHealthcareBridge` / `h.CompareHealthcareBridge`) to compare ACA Marketplace immediate enrollment against an optional COBRA-first bridge to Medicare, check monthly pre-reconciliation cash sufficiency, and measure the combined marginal effective tax rate (federal ordinary tax plus ACA subsidy phase-out surtax and 400% FPL cliff) across incremental ordinary-income deltas. Calendar year `2026` uses enacted 2025 HHS FPL guidelines and IRS Rev. Proc. 2025-25 applicable percentages (`ruleBasis: "enacted_2026"`); bridges extending into `2027+` require an explicit `futureRulesPolicy: "freeze_2026"` election rather than silently extrapolating statutory schedules. [Request contract, saved scenarios and worked example](operations-forecasts.md#compare-pre-65-healthcare-bridges-and-aca-magi-sensitivity)
+
 ## Size a conversion at a Medicare income threshold
 
 The 2026 Medicare estimate uses 2024 MAGI and assumes twelve months of both Part B and Part D for one single filer or two joint filers. Reported surcharges exclude standard and plan-specific premiums. Headroom is the additional income possible before the surcharge rises. At $109,000 a single filer has zero headroom. At $109,001 the extra monthly cost is $81.20 for Part B and $14.50 for Part D, or $1,148.40 per year. Run `planfi invest fields irmaa-tiers` for the input contract.

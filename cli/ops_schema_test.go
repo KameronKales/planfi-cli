@@ -291,6 +291,46 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatal("schema accepted nonempty compare-529-funding years without annualReturnBps")
 	}
 	hsaComplete := run("compare-hsa-strategy", examples["compare-hsa-strategy"]).(object)
+	hbComplete := run("compare-healthcare-bridge", examples["compare-healthcare-bridge"]).(object)
+	var hbReqNoCobra, hbReqInsuff, hbReqUnsupported object
+	if err := json.Unmarshal(examples["compare-healthcare-bridge"].(json.RawMessage), &hbReqNoCobra); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(examples["compare-healthcare-bridge"].(json.RawMessage), &hbReqInsuff); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(examples["compare-healthcare-bridge"].(json.RawMessage), &hbReqUnsupported); err != nil {
+		t.Fatal(err)
+	}
+	delete(hbReqNoCobra, "cobra")
+	hbNoCobra := run("compare-healthcare-bridge", hbReqNoCobra).(object)
+	delete(hbReqInsuff, "futureRulesPolicy")
+	hbInsufficient := run("compare-healthcare-bridge", hbReqInsuff).(object)
+	hbReqUnsupported["filingStatus"] = "married_separate"
+	hbUnsupported := run("compare-healthcare-bridge", hbReqUnsupported).(object)
+	if hbComplete["status"] != "complete" || hbNoCobra["status"] != "complete" ||
+		hbInsufficient["status"] != "insufficient_input" || hbUnsupported["status"] != "unsupported" {
+		t.Fatalf("unexpected compare-healthcare-bridge statuses: %v / %v / %v / %v",
+			hbComplete["status"], hbNoCobra["status"], hbInsufficient["status"], hbUnsupported["status"])
+	}
+	if err := contracts["compare-healthcare-bridge"].request.Validate(object{"scenario": "marketplace"}); err != nil {
+		t.Fatalf("schema rejected valid saved scenario compare-healthcare-bridge request: %v", err)
+	}
+	if err := contracts["compare-healthcare-bridge"].request.Validate(object{"state": "CA"}); err == nil {
+		t.Fatal("schema accepted incomplete inline compare-healthcare-bridge request")
+	}
+	hbComplete["issues"] = hbInsufficient["issues"]
+	if err := contracts["compare-healthcare-bridge"].result.Validate(hbComplete); err == nil {
+		t.Fatal("schema accepted complete compare-healthcare-bridge result with issues")
+	}
+	hbUnsupported["magiSensitivity"] = hbNoCobra["magiSensitivity"]
+	if err := contracts["compare-healthcare-bridge"].result.Validate(hbUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported compare-healthcare-bridge result with magiSensitivity")
+	}
+	hbInsufficient["issues"] = []any{}
+	if err := contracts["compare-healthcare-bridge"].result.Validate(hbInsufficient); err == nil {
+		t.Fatal("schema accepted insufficient_input compare-healthcare-bridge result without issues")
+	}
 	var hsaReqNullBE, hsaReqMissing, hsaReqUnsupported object
 	if err := json.Unmarshal(examples["compare-hsa-strategy"].(json.RawMessage), &hsaReqNullBE); err != nil {
 		t.Fatal(err)
