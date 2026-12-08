@@ -953,12 +953,21 @@ func TestCompareRetirementStrategyValidationAndStatuses(t *testing.T) {
 	if resFullJSON.Status != "complete" {
 		t.Fatalf("full JSON status = %q (issues=%+v)", resFullJSON.Status, resFullJSON.Issues)
 	}
-	// In 2026: other=$20k + taxExempt=$4k + 0.5*$24k = $36k provisional -> ssTaxable=$6,200.00.
-	// Ordinary gross = $20k + $6.2k = $26.2k; MAGI = $26.2k + $4k = $30.2k; ded = $24,150 -> ordTaxable = $2,050 -> tax = $205.00.
+	// In 2026: Step 5 converts all $10,000 pretax into Roth (capReason=pretax_exhausted, funded from surplus).
+	// other=$20k + conv=$10k + taxExempt=$4k + 0.5*$24k = $46k provisional -> ssTaxable=$4,500 + 0.85*$12k = $14,700.00.
+	// Ordinary gross = $30k + $14.7k = $44.7k; MAGI = $44.7k + $4k = $48.7k; ded = $24,150 -> ordTaxable = $20,550 -> tax = $2,218.00.
 	y0 := resFullJSON.Strategies[0].Years[0]
-	if y0.SocialSecurityTaxable.Cents() != 620000 || y0.MAGI.Cents() != 3020000 || y0.FederalTotalTax.Cents() != 20500 {
-		t.Errorf("taxExemptInterest 2026 got ssTax=%s magi=%s tax=%s, want 6200.00/30200.00/205.00",
+	if y0.RothConversion.Cents() != 1000000 || y0.RothConversionCapReason != RetirementRothCapPretaxExhausted {
+		t.Errorf("full JSON 2026 rothConversion=%s reason=%q, want 10000.00/pretax_exhausted",
+			y0.RothConversion, y0.RothConversionCapReason)
+	}
+	if y0.SocialSecurityTaxable.Cents() != 1470000 || y0.MAGI.Cents() != 4870000 || y0.FederalTotalTax.Cents() != 221800 {
+		t.Errorf("taxExemptInterest+Roth 2026 got ssTax=%s magi=%s tax=%s, want 14700.00/48700.00/2218.00",
 			y0.SocialSecurityTaxable, y0.MAGI, y0.FederalTotalTax)
+	}
+	if y0.TaxRuleBasis.IRMAA != specialist.IRMAABasisCMS2026 || y0.TaxRuleBasis.ACA != specialist.TaxRuleBasisStatutory || y0.ACACliffCrossed || y0.ACACredit.Cents() <= 0 {
+		t.Errorf("full JSON 2026 IRMAA/ACA unexpected: basis=%+v cliff=%v credit=%s",
+			y0.TaxRuleBasis, y0.ACACliffCrossed, y0.ACACredit)
 	}
 	// In 2027: otherOrdinaryIncomeIndexed=true scales $20,000 by 2.5% -> $20,500.00.
 	y1 := resFullJSON.Strategies[0].Years[1]
