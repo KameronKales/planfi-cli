@@ -866,8 +866,8 @@ func TestOpportunityBriefZeroOpportunityAndDeterminism(t *testing.T) {
 	}
 	for _, name := range []string{"social_security", "education_529"} {
 		s := findBriefSection(t, res1, name)
-		if s.Status != "not_connected" || len(s.Diagnostics) != 1 || s.Diagnostics[0].Code != "storage_linkage_pending" {
-			t.Fatalf("Tier 3 section %s = %+v, want not_connected", name, s)
+		if s.Status != "insufficient_input" || len(s.Diagnostics) != 1 || s.Diagnostics[0].Code != "not_configured" {
+			t.Fatalf("Tier 3 section %s = %+v, want insufficient_input (not_configured)", name, s)
 		}
 	}
 }
@@ -1202,6 +1202,165 @@ func TestOpportunityBriefRMDQCDParityAndRanking(t *testing.T) {
 			}
 			if !foundFull {
 				t.Fatalf("missing rmd_qcd item on full QCD run")
+			}
+		})
+	}
+}
+
+func TestOpportunityBriefSocialSecurityAndEducation529(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			var h *planning.Household
+			var err error
+			if backend == "memory" {
+				h, err = planning.WithStore(memory.New())
+			} else {
+				requireSQLite(t)
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "brief-ss-529.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// Save a 529 account opened in 2008 (>= 15-year seasoning by 2026) with known basis.
+			bal529 := usd(t, "10000.00")
+			basis529 := usd(t, "4000.00")
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID: "college-529", Name: "College 529", Owners: []string{"Juniper"},
+					Institution: "Example State 529", Kind: "529",
+					AsOf: "2026-06-15", OpenedOn: "2008-01-15",
+					Balance:           planning.KnownBalance(bal529),
+					ContributionBasis: &basis529,
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			piaA := usd(t, "3000.00")
+			piaB := usd(t, "1500.00")
+			ssReq := planning.SocialSecurityClaimingRequest{
+				Spouses: []planning.SocialSecurityClaimingSpouse{
+					{BirthDate: "1964-06-15", MonthlyPIA: &piaA, DeathMonth: "2054-06"},
+					{BirthDate: "1964-06-15", MonthlyPIA: &piaB, DeathMonth: "2054-06"},
+				},
+				ClaimPairs: []planning.SocialSecurityClaimPair{
+					{AAgeMonths: 744, BAgeMonths: 744}, // 62/62
+					{AAgeMonths: 840, BAgeMonths: 804}, // 70/67
+				},
+				AnnualRealDiscountRate: 0.02,
+			}
+			ssDirect, err := h.CompareSocialSecurityClaiming(ctx, ssReq)
+			if err != nil || ssDirect.Status != "complete" || ssDirect.BestPair == nil {
+				t.Fatalf("direct CompareSocialSecurityClaiming failed: %+v (%v)", ssDirect, err)
+			}
+
+			sameBen := true
+			benAge := 24
+			seasoned := usd(t, "10000.00")
+			comp := usd(t, "20000.00")
+			zero := usd(t, "0.00")
+			ordRate := 2200
+			eduReq := planning.Education529ComparisonRequest{
+				AccountID:              "college-529",
+				Years:                  []planning.Education529YearInput{},
+				OrdinaryFederalRateBps: &ordRate,
+				Rollover: &planning.Education529RolloverInput{
+					SameBeneficiarySinceOpening:      &sameBen,
+					BeneficiaryAgeAtYearEnd:          &benAge,
+					SeasonedBalance:                  &seasoned,
+					BeneficiaryCompensation:          &comp,
+					TraditionalContributionsThisYear: &zero,
+					RothContributionsThisYear:        &zero,
+					PriorRolloversThisYear:           &zero,
+					PriorLifetimeRollovers:           &zero,
+				},
+			}
+			eduDirect, err := h.Compare529Funding(ctx, eduReq)
+			if err != nil || eduDirect.Status != "complete" {
+				t.Fatalf("direct Compare529Funding failed: %+v (%v)", eduDirect, err)
+			}
+
+			brief, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf:           "2026-06-15",
+				SocialSecurity: &ssReq,
+				Education529:   &eduReq,
+			})
+			if err != nil {
+				t.Fatalf("OpportunityBrief failed: %v", err)
+			}
+
+			// Verify exact cent parity for social_security PV uplift.
+			ssSec := findBriefSection(t, brief, "social_security")
+			if ssSec.Status != "ready" || ssSec.OpportunityCount != 1 || ssSec.HeadlineMetric == nil || ssSec.HeadlineMetric.Kind != "claiming_pv_uplift" {
+				t.Fatalf("unexpected social_security section: %+v", ssSec)
+			}
+			wantUplift := ssDirect.Pairs[1].PresentValue.Cents() - ssDirect.Pairs[0].PresentValue.Cents()
+			if gotUplift, ok := ssSec.HeadlineMetric.Value.Value(); !ok || gotUplift.Cents() != wantUplift {
+				t.Fatalf("social_security uplift = (%s, %v), want %d cents", gotUplift, ok, wantUplift)
+			}
+
+			// Verify exact cent parity for education_529 rollover net advantage.
+			eduSec := findBriefSection(t, brief, "education_529")
+			if eduSec.Status != "ready" || eduSec.OpportunityCount != 1 || eduSec.HeadlineMetric == nil || eduSec.HeadlineMetric.Kind != "rollover_net_advantage" {
+				t.Fatalf("unexpected education_529 section: %+v", eduSec)
+			}
+			netCash, _ := eduDirect.Liquidation.NetCash.Value()
+			wantAdv := eduDirect.LeftoverBalance.Cents() - netCash.Cents()
+			if gotAdv, ok := eduSec.HeadlineMetric.Value.Value(); !ok || gotAdv.Cents() != wantAdv {
+				t.Fatalf("education_529 net advantage = (%s, %v), want %d cents", gotAdv, ok, wantAdv)
+			}
+
+			// Verify insufficient_input preservation when rollover seasoning evidence is omitted.
+			incompEdu := eduReq
+			incompEdu.Rollover = nil
+			incompBrief, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf:         "2026-06-15",
+				Education529: &incompEdu,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s := findBriefSection(t, incompBrief, "education_529"); s.Status != "insufficient_input" || len(s.Diagnostics) == 0 {
+				t.Fatalf("expected insufficient_input education_529 section, got %+v", s)
+			}
+
+			// Verify unsupported preservation for Social Security specialCircumstances.
+			unsupSS := ssReq
+			unsupSS.SpecialCircumstances = []string{"historical_wep_gpo"}
+			unsupBrief, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf:           "2026-06-15",
+				SocialSecurity: &unsupSS,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s := findBriefSection(t, unsupBrief, "social_security"); s.Status != "unsupported" || len(s.Diagnostics) == 0 {
+				t.Fatalf("expected unsupported social_security section, got %+v", s)
+			}
+
+			// Verify exact RFC 6901 error pointers for missing scenario and missing 529 account.
+			if _, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf:           "2026-06-15",
+				SocialSecurity: &planning.SocialSecurityClaimingRequest{Scenario: "missing-ss"},
+			}); !errors.Is(err, household.ErrNotFound) {
+				t.Fatalf("expected ErrNotFound for missing SS scenario, got %v", err)
+			} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/socialSecurity/scenario" {
+				t.Fatalf("expected /socialSecurity/scenario pointer, got %q (ok=%v)", ptr, ok)
+			}
+
+			if _, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf: "2026-06-15",
+				Education529: &planning.Education529ComparisonRequest{
+					AccountID: "missing-529",
+					Years:     []planning.Education529YearInput{},
+				},
+			}); !errors.Is(err, household.ErrNotFound) {
+				t.Fatalf("expected ErrNotFound for missing 529 account, got %v", err)
+			} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/education529/accountId" {
+				t.Fatalf("expected /education529/accountId pointer, got %q (ok=%v)", ptr, ok)
 			}
 		})
 	}

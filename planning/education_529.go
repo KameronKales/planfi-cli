@@ -756,6 +756,18 @@ type resolved529Account struct {
 // is supplied, it resolves the saved 529 account statement, basis ledger, and
 // opening date in one read-only snapshot, honoring explicit inline overrides.
 func (h *Household) Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (Education529ComparisonResult, error) {
+	if err := ctx.Err(); err != nil {
+		return Education529ComparisonResult{}, err
+	}
+	if req.AccountID == "" {
+		return Compare529Funding(ctx, req)
+	}
+	return transaction(ctx, h.db.View, func(tx household.Reader) (Education529ComparisonResult, error) {
+		return compare529FundingWithTx(ctx, tx, req)
+	})
+}
+
+func compare529FundingWithTx(ctx context.Context, tx household.Reader, req Education529ComparisonRequest) (Education529ComparisonResult, error) {
 	var empty Education529ComparisonResult
 	if err := ctx.Err(); err != nil {
 		return empty, err
@@ -767,9 +779,7 @@ func (h *Household) Compare529Funding(ctx context.Context, req Education529Compa
 		return empty, contractjson.At("accountId", errors.New("supply a nonempty accountId without surrounding whitespace or control characters"))
 	}
 
-	resolved, err := transaction(ctx, h.db.View, func(tx household.Reader) (resolved529Account, error) {
-		return resolveHousehold529Account(tx, req)
-	})
+	resolved, err := resolveHousehold529Account(tx, req)
 	if err != nil {
 		return empty, err
 	}

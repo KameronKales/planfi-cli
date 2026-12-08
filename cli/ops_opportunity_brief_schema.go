@@ -144,6 +144,18 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		rmdSchema["dependentRequired"] = schema{
 			"includeSavedQcds": []string{"scenarioId"},
 		}
+
+		// socialSecurity
+		claimingContractSchema(fields["socialSecurity"].(schema), true)
+
+		// education529 (asOf defaults to top-level brief asOf when omitted inline)
+		eduSchema := fields["education529"].(schema)
+		education529ContractSchema(eduSchema, true)
+		if allOf, ok := eduSchema["allOf"].([]schema); ok && len(allOf) > 0 {
+			if oneOf, ok := allOf[0]["oneOf"].([]schema); ok && len(oneOf) == 2 {
+				oneOf[1]["required"] = []string{"openingBalance"}
+			}
+		}
 		return
 	}
 
@@ -160,18 +172,21 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		"lowest_projected_cash", "gross_unrealized_loss",
 		"gross_conversion_headroom", "lifetime_interest_savings_nominal",
 		"horizon_net_worth_savings_nominal", "required_minimum_distribution",
+		"claiming_pv_uplift", "rollover_net_advantage", "rollover_transferable",
 	}
 	itemMetricKinds := []string{
 		"reserve_peak_gap", "scheduled_bill_amount", "bill_variance_signed",
 		"gross_unrealized_loss", "gross_conversion_headroom",
 		"lifetime_interest_savings_nominal", "horizon_net_worth_savings_nominal",
 		"required_minimum_distribution",
+		"claiming_pv_uplift", "rollover_net_advantage", "rollover_transferable",
 	}
 	itemKinds := []string{
 		"cash_reserve_breach", "bill_missing_past_due", "bill_amount_changed",
 		"tlh_harvest_candidate", "roth_conversion_headroom",
 		"debt_avalanche_savings", "mortgage_refinance_savings",
-		"rmd_distribution_due",
+		"rmd_distribution_due", "social_security_claiming_uplift",
+		"education_529_roth_rollover",
 	}
 	priorityTiers := []string{
 		"liquidity_risk", "statutory_deadline", "cash_flow_variance",
