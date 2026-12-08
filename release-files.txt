@@ -936,3 +936,11 @@ docs/walkthroughs/compare-hsa-strategy.md
 examples/financial-cases/groups/compare-hsa-strategy.json
 planning/hsa_strategy.go
 planning/hsa_strategy_test.go
+cli/ops_healthcare_bridge_schema.go
+cmd/planfi/healthcare_bridge_test.go
+examples/compare-healthcare-bridge.json
+examples/financial-cases/groups/compare-healthcare-bridge.json
+internal/specialist/healthcare_bridge.go
+internal/specialist/healthcare_bridge_test.go
+planning/healthcare_bridge.go
+planning/healthcare_bridge_test.go

@@ -41,6 +41,7 @@ forecast
   backtest          Test retirement spending against historical monthly real returns.
   calculate         Run a named specialist calculator offline.
   compare-529-funding       Project 529 college funding and compare a SECURE 2.0 Roth rollover against liquidation.
+  compare-healthcare-bridge Compare pre-65 ACA Marketplace vs. COBRA-first bridges and MAGI subsidy sensitivity, inline or from a saved scenario.
   compare-hsa-strategy      Compare paying medical expenses from an HSA now vs. investing and deferring reimbursement.
   compare-plans     Compare two supplied plans, including historical decision analysis.
   compare-rmd-schedule  Compare annual RMDs with and without dated Qualified Charitable Distributions.
