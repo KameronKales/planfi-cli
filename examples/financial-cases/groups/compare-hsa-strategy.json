@@ -512,6 +512,112 @@
         "/issues/0/code": "state_hsa_nonconformity",
         "/issues/0/pointer": "/state"
       }
+    },
+    {
+      "id": "ac7a-dual-spouse-54-55-catchup-isolation",
+      "omit": [
+        "/state",
+        "/firstYearEligibleMonths",
+        "/annualMedicalExpenseGrowthRate",
+        "/horizonOrdinaryMarginalRate"
+      ],
+      "changes": {
+        "/ownerAge": 54,
+        "/horizonYears": 1,
+        "/coverage": "family",
+        "/openingHsaBalance/amount": "0.00",
+        "/annualEmployeeContribution/amount": "5000.00",
+        "/payrollFicaRate": 0.0765,
+        "/requiredTaxTreatments": [
+          "spousal_hsa_allocation"
+        ],
+        "/spouse": {
+          "ownerAge": 55,
+          "medicareEnrollmentAge": 65,
+          "annualEmployeeContribution": {
+            "currency": "USD",
+            "amount": "5000.00"
+          },
+          "contributionChannel": "payroll_section_125",
+          "payrollFicaRate": 0.0765
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/years/0/statutoryLimit/value/amount": "9750.00",
+        "/years/0/allowedEmployeeContribution/amount": "9375.00",
+        "/years/0/excessContributionCapped/amount": "625.00"
+      }
+    },
+    {
+      "id": "ac7b-dual-spouse-55-55-both-catchups",
+      "omit": [
+        "/state",
+        "/firstYearEligibleMonths",
+        "/annualMedicalExpenseGrowthRate",
+        "/horizonOrdinaryMarginalRate",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/ownerAge": 55,
+        "/horizonYears": 1,
+        "/coverage": "family",
+        "/openingHsaBalance/amount": "0.00",
+        "/annualEmployeeContribution/amount": "5375.00",
+        "/payrollFicaRate": 0.0765,
+        "/spouse": {
+          "ownerAge": 55,
+          "medicareEnrollmentAge": 65,
+          "annualEmployeeContribution": {
+            "currency": "USD",
+            "amount": "5375.00"
+          },
+          "contributionChannel": "payroll_section_125",
+          "payrollFicaRate": 0.0765
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/years/0/statutoryLimit/value/amount": "10750.00",
+        "/years/0/allowedEmployeeContribution/amount": "10750.00",
+        "/years/0/excessContributionCapped/amount": "0.00"
+      }
+    },
+    {
+      "id": "ac7c-dual-spouse-asymmetric-medicare-cessation",
+      "omit": [
+        "/state",
+        "/firstYearEligibleMonths",
+        "/annualMedicalExpenseGrowthRate",
+        "/horizonOrdinaryMarginalRate",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/ownerAge": 64,
+        "/horizonYears": 2,
+        "/coverage": "family",
+        "/openingHsaBalance/amount": "0.00",
+        "/annualEmployeeContribution/amount": "9750.00",
+        "/payrollFicaRate": 0.0765,
+        "/spouse": {
+          "ownerAge": 65,
+          "medicareEnrollmentAge": 65,
+          "annualEmployeeContribution": {
+            "currency": "USD",
+            "amount": "1000.00"
+          },
+          "contributionChannel": "payroll_section_125",
+          "payrollFicaRate": 0.0765
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/years/0/statutoryLimit/value/amount": "9750.00",
+        "/years/0/allowedEmployeeContribution/amount": "9750.00",
+        "/years/0/excessContributionCapped/amount": "1000.00",
+        "/years/1/statutoryLimit/value/amount": "0.00",
+        "/years/1/allowedEmployeeContribution/amount": "0.00"
+      }
     }
   ]
 }

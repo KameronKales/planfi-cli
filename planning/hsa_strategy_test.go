@@ -866,3 +866,236 @@ func TestHouseholdCompareHSAStrategySavedAccountAndScenario(t *testing.T) {
 		t.Fatalf("off-grid rate pointer = %q, want /hsaAnnualReturn", ptr)
 	}
 }
+
+func TestCompareHSAStrategyDualSpouseForm8889AndSavedScenarios(t *testing.T) {
+	ctx := t.Context()
+	startYear := 2026
+	age54 := 54
+	age55 := 55
+	age64 := 64
+	medicare65 := 65
+	zero := planning.USDFromCents(0)
+	hsaRet := 0.07
+	ordRate := 0.22
+	fica := 0.0765
+	qme := planning.USDFromCents(200000)
+
+	baseCoupleReq := func(primaryAge, spouseAge, horizon int, primaryEmp, primaryEE, spouseEmp, spouseEE planning.USD) planning.HSAStrategyComparisonRequest {
+		pAge := primaryAge
+		return planning.HSAStrategyComparisonRequest{
+			StartYear:                      &startYear,
+			OwnerAge:                       &pAge,
+			HorizonYears:                   horizon,
+			Coverage:                       "family",
+			MedicareEnrollmentAge:          &medicare65,
+			OpeningHSABalance:              &zero,
+			ExistingUnreimbursedReceipts:   zero,
+			AnnualEmployerContribution:     &primaryEmp,
+			AnnualEmployeeContribution:     &primaryEE,
+			ContributionChannel:            "payroll_section_125",
+			PayrollFICARate:                &fica,
+			AnnualQualifiedMedicalExpenses: &qme,
+			HSAAnnualReturn:                &hsaRet,
+			AlternativeAnnualReturn:        0.07,
+			AlternativeAnnualYieldRate:     0.02,
+			AlternativeYieldTaxKind:        "qualified_dividend",
+			CurrentOrdinaryMarginalRate:    &ordRate,
+			LongTermCapitalGainsRate:       0.15,
+			TerminalWithdrawalKind:         "qualified_medical",
+			RequiredTaxTreatments:          []string{"spousal_hsa_allocation"},
+			Spouse: &planning.HSAStrategySpouseInput{
+				OwnerAge:                   spouseAge,
+				MedicareEnrollmentAge:      &medicare65,
+				AnnualEmployerContribution: &spouseEmp,
+				AnnualEmployeeContribution: &spouseEE,
+				ContributionChannel:        "payroll_section_125",
+				PayrollFICARate:            &fica,
+			},
+		}
+	}
+
+	// 1. Age 54 / Age 55 catch-up isolation:
+	// Default 50/50 split of $8,750 = $4,375 each.
+	// Primary (age 54) cap = $4,375 (cannot use spouse's $1,000 catch-up); wants $5,000 -> $625 capped.
+	// Spouse (age 55) cap = $4,375 + $1,000 = $5,375; wants $5,000 -> full $5,000 allowed.
+	req5455 := baseCoupleReq(age54, age55, 1, zero, planning.USDFromCents(500000), zero, planning.USDFromCents(500000))
+	res5455, err := planning.CompareHSAStrategy(ctx, req5455)
+	if err != nil || res5455.Status != "complete" {
+		t.Fatalf("dual-spouse 54/55 failed: %+v (%v)", res5455, err)
+	}
+	for _, ex := range res5455.Exclusions {
+		if ex == "spousal_hsa_allocation" {
+			t.Fatalf("spousal_hsa_allocation should be omitted from exclusions when spouse is supplied: %v", res5455.Exclusions)
+		}
+	}
+	if lim, known := res5455.Years[0].StatutoryLimit.Value(); !known || lim.Cents() != 975000 {
+		t.Fatalf("expected combined statutory limit $9,750.00, got %+v", res5455.Years[0].StatutoryLimit)
+	}
+	if res5455.Years[0].AllowedEmployeeContribution.Cents() != 937500 || res5455.Years[0].ExcessContributionCapped.Cents() != 62500 {
+		t.Fatalf("expected $9,375.00 allowed and $625.00 excess capped, got %+v", res5455.Years[0])
+	}
+
+	// 2. Age 55 / Age 55 dual catch-up: $5,375 each = $10,750 combined, $0 excess.
+	req5555 := baseCoupleReq(age55, age55, 1, zero, planning.USDFromCents(537500), zero, planning.USDFromCents(537500))
+	res5555, err := planning.CompareHSAStrategy(ctx, req5555)
+	if err != nil || res5555.Status != "complete" {
+		t.Fatalf("dual-spouse 55/55 failed: %+v (%v)", res5555, err)
+	}
+	if lim, known := res5555.Years[0].StatutoryLimit.Value(); !known || lim.Cents() != 1075000 {
+		t.Fatalf("expected combined statutory limit $10,750.00, got %+v", res5555.Years[0].StatutoryLimit)
+	}
+	if res5555.Years[0].AllowedEmployeeContribution.Cents() != 1075000 || res5555.Years[0].ExcessContributionCapped.Cents() != 0 {
+		t.Fatalf("expected $10,750.00 allowed and $0.00 excess, got %+v", res5555.Years[0])
+	}
+
+	// 3. Custom primaryFamilyLimitShare ($8,750 to primary age 54; spouse age 55 retains own $1,000 catch-up).
+	fullFamily := planning.USDFromCents(875000)
+	reqCustom := baseCoupleReq(age54, age55, 1, zero, planning.USDFromCents(875000), zero, planning.USDFromCents(100000))
+	reqCustom.Spouse.PrimaryFamilyLimitShare = &fullFamily
+	resCustom, err := planning.CompareHSAStrategy(ctx, reqCustom)
+	if err != nil || resCustom.Status != "complete" {
+		t.Fatalf("dual-spouse custom share failed: %+v (%v)", resCustom, err)
+	}
+	if resCustom.Years[0].AllowedEmployeeContribution.Cents() != 975000 || resCustom.Years[0].ExcessContributionCapped.Cents() != 0 {
+		t.Fatalf("expected $9,750.00 allowed and $0.00 excess with full primary share + spouse catch-up, got %+v", resCustom.Years[0])
+	}
+	overShare := planning.USDFromCents(875001)
+	reqOver := reqCustom
+	reqOver.Spouse.PrimaryFamilyLimitShare = &overShare
+	if _, err := planning.CompareHSAStrategy(ctx, reqOver); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for primaryFamilyLimitShare > $8,750, got %v", err)
+	} else if ptr, _ := planning.InputPointer(err); ptr != "/spouse/primaryFamilyLimitShare" {
+		t.Fatalf("expected /spouse/primaryFamilyLimitShare pointer, got %q", ptr)
+	}
+
+	// 4. Asymmetric Medicare cessation: primary age 64, spouse age 65.
+	// Year 1: primary gets full family + catch-up = $9,750, spouse gets $0 (enrolled in Medicare).
+	// Year 2: primary turns 65 -> both $0.
+	reqMed := baseCoupleReq(age64, age55+10, 2, zero, planning.USDFromCents(975000), zero, planning.USDFromCents(100000))
+	resMed, err := planning.CompareHSAStrategy(ctx, reqMed)
+	if err != nil || resMed.Status != "complete" {
+		t.Fatalf("asymmetric Medicare cessation failed: %+v (%v)", resMed, err)
+	}
+	if lim0, _ := resMed.Years[0].StatutoryLimit.Value(); lim0.Cents() != 975000 {
+		t.Fatalf("expected year 1 limit $9,750.00, got %s", lim0)
+	}
+	if resMed.Years[0].AllowedEmployeeContribution.Cents() != 975000 || resMed.Years[0].ExcessContributionCapped.Cents() != 100000 {
+		t.Fatalf("expected year 1 $9,750.00 allowed and $1,000.00 spouse excess capped, got %+v", resMed.Years[0])
+	}
+	if lim1, _ := resMed.Years[1].StatutoryLimit.Value(); lim1.Cents() != 0 || resMed.Years[1].AllowedEmployeeContribution.Cents() != 0 {
+		t.Fatalf("expected year 2 limit and allowed $0.00, got %+v", resMed.Years[1])
+	}
+
+	// 5. Saved scenario with SpousalHSAAllocation: clean 2-spouse resolution + fail-closed unsupported guards.
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	const basePlanJSON = `{"age":54,"retirementAge":65,"years":2,"lifeExpectancy":90,"desiredAnnualSpend":{"currency":"USD","amount":"60000.00"},"safeWithdrawalRate":0.04,"cash":{"initialValue":{"currency":"USD","amount":"10000.00"},"monthlyContribution":{"currency":"USD","amount":"0.00"},"annualAppreciationRate":0},"stocks":{"initialValue":{"currency":"USD","amount":"50000.00"},"monthlyContribution":{"currency":"USD","amount":"0.00"},"annualAppreciationRate":0.07}}`
+	var couplePlan planning.Plan
+	if err := json.Unmarshal([]byte(basePlanJSON), &couplePlan); err != nil {
+		t.Fatal(err)
+	}
+	famCov := planning.HouseholdBenefitsAccountsHSACoverageKindFamily
+	ee5000 := planning.USDFromCents(500000)
+	couplePlan.HouseholdBenefits = &planning.HouseholdBenefits{
+		FirstCalendarYear:    2026,
+		OrdinaryMarginalRate: &ordRate,
+		Accounts: []planning.BenefitAccount{
+			{
+				ID:             "alex-hsa",
+				OwnerID:        "alex",
+				Kind:           planning.HouseholdBenefitsAccountsKindKindHSA,
+				BirthDate:      "1972-03-15", // age 54 in 2026
+				OpeningBalance: planning.USDFromCents(1000000),
+				AnnualReturn:   0.07,
+				HSACoverage:    &famCov,
+				Events:         []planning.BenefitAccountEvent{{Year: 2026, Month: 1, Employee: &ee5000}},
+			},
+			{
+				ID:             "blair-hsa",
+				OwnerID:        "blair",
+				Kind:           planning.HouseholdBenefitsAccountsKindKindHSA,
+				BirthDate:      "1971-04-10", // age 55 in 2026
+				OpeningBalance: planning.USDFromCents(500000),
+				AnnualReturn:   0.07,
+				HSACoverage:    &famCov,
+				Events:         []planning.BenefitAccountEvent{{Year: 2026, Month: 1, Employee: &ee5000}},
+			},
+		},
+		SpousalHSAAllocation: &planning.SpousalHSAAllocation{
+			Year: 2026,
+			Spouses: []planning.HSASpouse{
+				{OwnerID: "alex", Coverage: []planning.HSACoveragePeriod{{StartMonth: 1, EndMonth: 12, Coverage: planning.HSAEligibilityFamily}}},
+				{OwnerID: "blair", Coverage: []planning.HSACoveragePeriod{{StartMonth: 1, EndMonth: 12, Coverage: planning.HSAEligibilityFamily}}},
+			},
+		},
+	}
+	if _, err := h.CreateScenario(ctx, "couple-hsa", couplePlan); err != nil {
+		t.Fatal(err)
+	}
+
+	scenReq := planning.HSAStrategyComparisonRequest{
+		Scenario:                       "couple-hsa",
+		HorizonYears:                   1,
+		ExistingUnreimbursedReceipts:   zero,
+		ContributionChannel:            "payroll_section_125",
+		PayrollFICARate:                &fica,
+		AnnualQualifiedMedicalExpenses: &qme,
+		AlternativeAnnualReturn:        0.07,
+		AlternativeAnnualYieldRate:     0.02,
+		AlternativeYieldTaxKind:        "qualified_dividend",
+		LongTermCapitalGainsRate:       0.15,
+		TerminalWithdrawalKind:         "qualified_medical",
+	}
+	scenRes, err := h.CompareHSAStrategy(ctx, scenReq)
+	if err != nil || scenRes.Status != "complete" {
+		t.Fatalf("saved spousal scenario failed: %+v (%v)", scenRes, err)
+	}
+	// Must enforce $4,375 cap on Alex (age 54, $625 excess) and $5,000 allowed on Blair (age 55), NOT $8,750 on one owner.
+	if lim, _ := scenRes.Years[0].StatutoryLimit.Value(); lim.Cents() != 975000 {
+		t.Fatalf("expected saved spousal limit $9,750.00, got %s", lim)
+	}
+	if scenRes.Years[0].AllowedEmployeeContribution.Cents() != 937500 || scenRes.Years[0].ExcessContributionCapped.Cents() != 62500 {
+		t.Fatalf("expected saved spousal $9,375.00 allowed and $625.00 excess, got %+v", scenRes.Years[0])
+	}
+
+	// Selecting a single hsaAccountId from a SpousalHSAAllocation scenario must fail closed (status: unsupported).
+	singleIDReq := scenReq
+	singleIDReq.HSAAccountID = "alex-hsa"
+	singleIDRes, err := h.CompareHSAStrategy(ctx, singleIDReq)
+	if err != nil || singleIDRes.Status != "unsupported" || len(singleIDRes.Issues) != 1 || singleIDRes.Issues[0].Code != "spousal_hsa_allocation" {
+		t.Fatalf("expected unsupported spousal_hsa_allocation when pinning single hsaAccountId, got %+v (%v)", singleIDRes, err)
+	}
+
+	// Mixed self/family mid-year transition in SpousalHSAAllocation must also fail closed (status: unsupported).
+	mixedPlan := couplePlan
+	mixedBenefits := *couplePlan.HouseholdBenefits
+	mixedAccounts := append([]planning.BenefitAccount(nil), couplePlan.HouseholdBenefits.Accounts...)
+	mixedAccounts[0].HSACoverage = nil
+	mixedBenefits.Accounts = mixedAccounts
+	mixedBenefits.SpousalHSAAllocation = &planning.SpousalHSAAllocation{
+		Year: 2026,
+		Spouses: []planning.HSASpouse{
+			{OwnerID: "alex", Coverage: []planning.HSACoveragePeriod{
+				{StartMonth: 1, EndMonth: 6, Coverage: planning.HSAEligibilitySelf},
+				{StartMonth: 7, EndMonth: 12, Coverage: planning.HSAEligibilityFamily},
+			}},
+			{OwnerID: "blair", Coverage: []planning.HSACoveragePeriod{
+				{StartMonth: 1, EndMonth: 12, Coverage: planning.HSAEligibilityFamily},
+			}},
+		},
+	}
+	mixedPlan.HouseholdBenefits = &mixedBenefits
+	if _, err := h.CreateScenario(ctx, "couple-mixed-hsa", mixedPlan); err != nil {
+		t.Fatal(err)
+	}
+	mixedReq := scenReq
+	mixedReq.Scenario = "couple-mixed-hsa"
+	mixedRes, err := h.CompareHSAStrategy(ctx, mixedReq)
+	if err != nil || mixedRes.Status != "unsupported" || len(mixedRes.Issues) != 1 || mixedRes.Issues[0].Code != "spousal_hsa_allocation" {
+		t.Fatalf("expected unsupported spousal_hsa_allocation for mixed self/family coverage, got %+v (%v)", mixedRes, err)
+	}
+}
