@@ -714,3 +714,103 @@ func TestCompareRMDScheduleIRAAggregationAndWorkplaceIsolation(t *testing.T) {
 		})
 	}
 }
+
+func TestCompareRMDScheduleDeferralAndShortfallPenalties(t *testing.T) {
+	ctx := t.Context()
+	bal265 := USDFromCents(26500000)
+	deferTrue := true
+
+	// 1. IRC §401(a)(9)(C)(i) first-year April 1 deferral: Year 1 $0.00 ($265k close),
+	// Year 2 = round($265,000 / 25.5) ($10,392.16) + deferred Year 1 ($10,000.00) = $20,392.16.
+	deferRes, err := CompareRMDSchedule(ctx, RMDScheduleRequest{
+		OwnerBirthDate:    "1953-01-02",
+		FirstCalendarYear: 2026,
+		Years:             2,
+		DeferFirstRMD:     &deferTrue,
+		Accounts: []RMDScheduleAccount{
+			{ID: "ira-1", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: &bal265},
+		},
+	})
+	if err != nil || deferRes.Status != "complete" || len(deferRes.Rows) != 2 {
+		t.Fatalf("deferFirstRmd failed: %+v (%v)", deferRes, err)
+	}
+	if deferRes.Rows[0].Baseline.GrossRMD.Cents() != 0 || deferRes.Rows[0].Baseline.EndingBalance.Cents() != 26500000 {
+		t.Fatalf("Year 1 deferred row = %+v, want gross=0 end=265000.00", deferRes.Rows[0].Baseline)
+	}
+	if deferRes.Rows[1].Baseline.GrossRMD.Cents() != 2039216 || deferRes.Rows[1].Baseline.EndingBalance.Cents() != 24460784 {
+		t.Fatalf("Year 2 double-RMD row = %+v, want gross=20392.16 end=244607.84", deferRes.Rows[1].Baseline)
+	}
+	if deferRes.Totals.Baseline.GrossRMD.Cents() != 2039216 || deferRes.Totals.Baseline.Shortfall != nil {
+		t.Fatalf("unexpected deferred totals: %+v", deferRes.Totals.Baseline)
+	}
+
+	// 2. IRC §4974 shortfall excise penalty: $10,000 RMD with $6,000 actual cash ($4,000 shortfall)
+	// => 25% standard = $1,000.00, 10% timely corrected = $400.00.
+	// With $3,000 QCD: total qualifying = $9,000 ($1,000 shortfall) => 25% = $250.00, 10% = $100.00.
+	actual6000 := USDFromCents(600000)
+	qcd3000 := USDFromCents(300000)
+	penRes, err := CompareRMDSchedule(ctx, RMDScheduleRequest{
+		OwnerBirthDate:    "1953-01-02",
+		FirstCalendarYear: 2026,
+		Years:             1,
+		Accounts: []RMDScheduleAccount{
+			{ID: "ira-1", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: &bal265},
+		},
+		QCDElections: []RMDScheduleQCDElection{
+			{AccountID: "ira-1", Date: "2026-06-15", Amount: &qcd3000, Qualification: QCDQualificationDirectNoOffset},
+		},
+		ActualDistributions: []RMDScheduleActualDistribution{
+			{AccountID: "ira-1", CalendarYear: 2026, Amount: &actual6000},
+		},
+	})
+	if err != nil || penRes.Status != "complete" {
+		t.Fatalf("shortfall penalty failed: %+v (%v)", penRes, err)
+	}
+	bs := penRes.Rows[0].Baseline.Shortfall
+	if bs == nil || bs.ActualDistribution.Cents() != 600000 || bs.Shortfall.Cents() != 400000 ||
+		bs.StandardPenalty25.Cents() != 100000 || bs.TimelyCorrectedPenalty.Cents() != 40000 {
+		t.Fatalf("unexpected baseline shortfall: %+v", bs)
+	}
+	qs := penRes.Rows[0].WithQCD.Shortfall
+	if qs == nil || qs.ActualDistribution.Cents() != 600000 || qs.Shortfall.Cents() != 100000 ||
+		qs.StandardPenalty25.Cents() != 25000 || qs.TimelyCorrectedPenalty.Cents() != 10000 {
+		t.Fatalf("unexpected withQcd shortfall: %+v", qs)
+	}
+	if penRes.Totals.Baseline.Shortfall == nil || penRes.Totals.Baseline.Shortfall.StandardPenalty25.Cents() != 100000 ||
+		penRes.Totals.WithQCD.Shortfall == nil || penRes.Totals.WithQCD.Shortfall.TimelyCorrectedPenalty.Cents() != 10000 {
+		t.Fatalf("unexpected shortfall totals: base=%+v qcd=%+v", penRes.Totals.Baseline.Shortfall, penRes.Totals.WithQCD.Shortfall)
+	}
+
+	// 3. Invalid actualDistributions pointers.
+	neg := USDFromCents(-100)
+	for _, tc := range []struct {
+		name    string
+		actuals []RMDScheduleActualDistribution
+		pointer string
+	}{
+		{"unknown account", []RMDScheduleActualDistribution{{AccountID: "missing", CalendarYear: 2026, Amount: &actual6000}}, "/actualDistributions/0/accountId"},
+		{"out-of-horizon year", []RMDScheduleActualDistribution{{AccountID: "ira-1", CalendarYear: 2027, Amount: &actual6000}}, "/actualDistributions/0/calendarYear"},
+		{"missing amount", []RMDScheduleActualDistribution{{AccountID: "ira-1", CalendarYear: 2026}}, "/actualDistributions/0/amount"},
+		{"negative amount", []RMDScheduleActualDistribution{{AccountID: "ira-1", CalendarYear: 2026, Amount: &neg}}, "/actualDistributions/0/amount"},
+		{"duplicate entry", []RMDScheduleActualDistribution{
+			{AccountID: "ira-1", CalendarYear: 2026, Amount: &actual6000},
+			{AccountID: "ira-1", CalendarYear: 2026, Amount: &actual6000},
+		}, "/actualDistributions/1/calendarYear"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := CompareRMDSchedule(ctx, RMDScheduleRequest{
+				OwnerBirthDate:      "1953-01-02",
+				FirstCalendarYear:   2026,
+				Years:               1,
+				Accounts:            []RMDScheduleAccount{{ID: "ira-1", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: &bal265}},
+				ActualDistributions: tc.actuals,
+			})
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+			if ptr, ok := InputPointer(err); !ok || ptr != tc.pointer {
+				t.Fatalf("pointer = %q (ok=%v), want %q (%v)", ptr, ok, tc.pointer, err)
+			}
+		})
+	}
+}

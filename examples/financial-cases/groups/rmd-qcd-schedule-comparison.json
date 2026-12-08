@@ -7,11 +7,12 @@
     "26 CFR 1.401(a)(9)-2(b)(2) required beginning date, https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol6/xhtml/CFR-2025-title26-vol6-sec1-401a9-2.html",
     "Treasury proposed regulation for 1959 birth cohort (89 FR 58644), https://www.govinfo.gov/content/pkg/FR-2024-07-19/pdf/2024-14543.pdf",
     "IRS Pub. 590-B Appendix B Tables II and III and Qualified Charitable Distributions, https://www.irs.gov/publications/p590b",
-    "IRS Notice 2025-67, p. 5 (2026 $111,000 per-owner QCD limit), https://www.irs.gov/pub/irs-drop/n-25-67.pdf"
+    "IRS Notice 2025-67, p. 5 (2026 $111,000 per-owner QCD limit), https://www.irs.gov/pub/irs-drop/n-25-67.pdf",
+    "IRC \u00a74974(a) and \u00a74974(e) RMD shortfall excise tax (25% standard, 10% timely corrected), https://www.law.cornell.edu/uscode/text/26/4974"
   ],
   "assumptions": "Synthetic living original owner born 1953-01-02 with $265,000.00 fully pretax traditional IRA, 0 bps annual return, and optional 2026-01-01 $4,000.00 direct QCD. Each account funds its own RMD in the distribution year; annual growth applies once to residual balance after charitable gifts and taxable RMD.",
   "units": "USD cents formatted with two decimals; IRS divisors in published tenths; annual return in integer basis points; half-away-from-zero cent rounding.",
-  "derivation": "Age 73 Table III divisor 26.5: $265,000.00 / 26.5 = $10,000.00 gross RMD; $4,000.00 QCD applies $4,000.00 leaving $6,000.00 taxable and $255,000.00 close; 2027 age 74 divisor 25.5 gives $255,000.00 / 25.5 = $10,000.00 and $245,000.00 close. With $12,000.00 QCD, 2026 excess is $2,000.00, taxable is $0.00, close is $253,000.00, and 2027 gross is round($253,000.00 / 25.5) = $9,921.57 closing at $243,078.43. At age 75 with $283,000.00, sole spouse aged 60/64/65 gives Table II 28.3 ($10,000.00), Table II 25.3 ($11,185.77), and Table III 24.6 ($11,504.07). DOB 1955-08-31 turns 70\u00bd on 2026-02-28 (month-end clamp); $100.00 QCD before RMD age leaves $0.00 gross/applied/taxable, $100.00 excess, $900.00 close. Traditional IRA aggregation (26 CFR 1.408-8 Q&A-9 & 1.401(a)(9)-8): two $265,000 Traditional IRAs at age 73 (divisor 26.5 -> $10,000 each = $20,000 aggregate IRA RMD) with a $15,000 QCD from ira-1 apply $15,000 to aggregate IRA RMD ($5,000 remaining taxable IRA RMD), while a $265,000 workplace_pretax 401(k) stays isolated with its full $10,000 taxable RMD (total taxable RMD $15,000).",
+  "derivation": "Age 73 Table III divisor 26.5: $265,000.00 / 26.5 = $10,000.00 gross RMD; $4,000.00 QCD applies $4,000.00 leaving $6,000.00 taxable and $255,000.00 close; 2027 age 74 divisor 25.5 gives $255,000.00 / 25.5 = $10,000.00 and $245,000.00 close. With $12,000.00 QCD, 2026 excess is $2,000.00, taxable is $0.00, close is $253,000.00, and 2027 gross is round($253,000.00 / 25.5) = $9,921.57 closing at $243,078.43. At age 75 with $283,000.00, sole spouse aged 60/64/65 gives Table II 28.3 ($10,000.00), Table II 25.3 ($11,185.77), and Table III 24.6 ($11,504.07). DOB 1955-08-31 turns 70\u00bd on 2026-02-28 (month-end clamp); $100.00 QCD before RMD age leaves $0.00 gross/applied/taxable, $100.00 excess, $900.00 close. Traditional IRA aggregation (26 CFR 1.408-8 Q&A-9 & 1.401(a)(9)-8): two $265,000 Traditional IRAs at age 73 (divisor 26.5 -> $10,000 each = $20,000 aggregate IRA RMD) with a $15,000 QCD from ira-1 apply $15,000 to aggregate IRA RMD ($5,000 remaining taxable IRA RMD), while a $265,000 workplace_pretax 401(k) stays isolated with its full $10,000 taxable RMD (total taxable RMD $15,000). First-year April 1 deferral (IRC \u00a7401(a)(9)(C)(i)): age 73 $265,000.00 at 0 bps defers $10,000.00 to 2027 (2026 gross $0.00, close $265,000.00); 2027 age 74 divisor 25.5 yields round($265,000/25.5) = $10,392.16 + $10,000.00 deferred = $20,392.16 gross RMD (close $244,607.84). IRC \u00a74974 shortfall: $6,000.00 actual cash against $10,000.00 baseline RMD leaves $4,000.00 shortfall ($1,000.00 at 25%, $400.00 at 10%); with $4,000.00 QCD, $6,000.00 cash + $4,000.00 QCD = $10,000.00 ($0.00 shortfall, $0.00 penalty).",
   "command": [
     "ops",
     "compare-rmd-schedule"
@@ -44,7 +45,9 @@
     ],
     "specialCircumstances": [],
     "iraRmdMode": "per_account",
-    "iraFundingOrder": []
+    "iraFundingOrder": [],
+    "deferFirstRmd": false,
+    "actualDistributions": []
   },
   "cases": [
     {
@@ -71,7 +74,9 @@
       },
       "omit": [
         "/iraRmdMode",
-        "/iraFundingOrder"
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     },
     {
@@ -95,7 +100,9 @@
       },
       "omit": [
         "/iraRmdMode",
-        "/iraFundingOrder"
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     },
     {
@@ -115,7 +122,9 @@
       },
       "omit": [
         "/iraRmdMode",
-        "/iraFundingOrder"
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     },
     {
@@ -131,7 +140,9 @@
       },
       "omit": [
         "/iraRmdMode",
-        "/iraFundingOrder"
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     },
     {
@@ -160,7 +171,9 @@
       },
       "omit": [
         "/iraRmdMode",
-        "/iraFundingOrder"
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     },
     {
@@ -189,7 +202,9 @@
       },
       "omit": [
         "/iraRmdMode",
-        "/iraFundingOrder"
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     },
     {
@@ -218,7 +233,9 @@
       },
       "omit": [
         "/iraRmdMode",
-        "/iraFundingOrder"
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     },
     {
@@ -241,7 +258,9 @@
       },
       "omit": [
         "/iraRmdMode",
-        "/iraFundingOrder"
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     },
     {
@@ -264,7 +283,9 @@
       },
       "omit": [
         "/iraRmdMode",
-        "/iraFundingOrder"
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     },
     {
@@ -304,7 +325,9 @@
       },
       "omit": [
         "/iraRmdMode",
-        "/iraFundingOrder"
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     },
     {
@@ -340,7 +363,9 @@
       },
       "omit": [
         "/iraRmdMode",
-        "/iraFundingOrder"
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     },
     {
@@ -366,7 +391,9 @@
       },
       "omit": [
         "/iraRmdMode",
-        "/iraFundingOrder"
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     },
     {
@@ -384,7 +411,9 @@
       },
       "omit": [
         "/iraRmdMode",
-        "/iraFundingOrder"
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     },
     {
@@ -450,7 +479,65 @@
         "/rows/1/withQcd/endingBalance/amount": "260000.00",
         "/rows/2/withQcd/taxableRmd/amount": "10000.00",
         "/rows/2/withQcd/endingBalance/amount": "255000.00"
-      }
+      },
+      "omit": [
+        "/deferFirstRmd",
+        "/actualDistributions"
+      ]
+    },
+    {
+      "id": "first-year-april-deferral-double-rmd",
+      "changes": {
+        "/qcdElections": [],
+        "/deferFirstRmd": true
+      },
+      "expected": {
+        "/status": "complete",
+        "/rows/0/baseline/grossRmd/amount": "0.00",
+        "/rows/0/baseline/endingBalance/amount": "265000.00",
+        "/rows/1/baseline/priorDecemberBalance/amount": "265000.00",
+        "/rows/1/baseline/grossRmd/amount": "20392.16",
+        "/rows/1/baseline/endingBalance/amount": "244607.84",
+        "/totals/baseline/grossRmd/amount": "20392.16"
+      },
+      "omit": [
+        "/iraRmdMode",
+        "/iraFundingOrder",
+        "/actualDistributions"
+      ]
+    },
+    {
+      "id": "shortfall-excise-penalty-25-and-10",
+      "changes": {
+        "/years": 1,
+        "/actualDistributions": [
+          {
+            "accountId": "ira",
+            "calendarYear": 2026,
+            "amount": {
+              "currency": "USD",
+              "amount": "6000.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/rows/0/baseline/shortfall/actualDistribution/amount": "6000.00",
+        "/rows/0/baseline/shortfall/shortfall/amount": "4000.00",
+        "/rows/0/baseline/shortfall/standardPenalty25/amount": "1000.00",
+        "/rows/0/baseline/shortfall/timelyCorrectedPenalty/amount": "400.00",
+        "/rows/0/withQcd/shortfall/shortfall/amount": "0.00",
+        "/rows/0/withQcd/shortfall/standardPenalty25/amount": "0.00",
+        "/rows/0/withQcd/shortfall/timelyCorrectedPenalty/amount": "0.00",
+        "/totals/baseline/shortfall/standardPenalty25/amount": "1000.00",
+        "/totals/baseline/shortfall/timelyCorrectedPenalty/amount": "400.00"
+      },
+      "omit": [
+        "/iraRmdMode",
+        "/iraFundingOrder",
+        "/deferFirstRmd"
+      ]
     }
   ]
 }

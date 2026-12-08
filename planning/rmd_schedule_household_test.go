@@ -857,15 +857,15 @@ func TestCompareRMDScheduleHouseholdAC3UnsupportedGuardrails(t *testing.T) {
 			wantDone: true,
 		},
 		{
-			name: "first_year_april_deferral deduplicated across two IRAs",
+			name: "deferFirstRmd true on saved IRAs is complete",
 			setup: func(p *planning.Plan) {
 				p.HouseholdRMD.Accounts[0].DeferFirstRMD = rmdBoolPtr(true)
 				second := p.HouseholdRMD.Accounts[0]
 				second.ID = rmdStrPtr("ira-2")
 				p.HouseholdRMD.Accounts = append(p.HouseholdRMD.Accounts, second)
 			},
-			years:     1,
-			wantCodes: []string{"first_year_april_deferral"},
+			years:    2,
+			wantDone: true,
 		},
 		{
 			name: "beneficiary_change when throughYear < lastCalendarYear",
