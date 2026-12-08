@@ -1109,6 +1109,8 @@ func TestOpportunityBriefCLIOperationParityAndErrors(t *testing.T) {
 		{`{"asOf":"2026-06-15","unknownField":1}`, "invalid_input", ""},
 		{`{"asOf":"2026-06-15","rothConversion":{"scenario":"missing","sourceId":"traditional","destinationId":"roth","month":1}}`, "not_found", "/rothConversion/scenario"},
 		{`{"asOf":"2026-06-15","debtPayoff":{"extraMonthlyPayment":{"currency":"USD","amount":"100.00"},"savedLoans":[{"loanId":"missing-loan","apr":0.08,"minPayment":{"currency":"USD","amount":"200.00"}}]}}`, "not_found", "/debtPayoff/savedLoans/0/loanId"},
+		{`{"asOf":"2026-06-15","rmd":{"scenarioId":"missing-rmd"}}`, "not_found", "/rmd/scenarioId"},
+		{`{"asOf":"2026-06-15","rmd":{"accountIds":["missing-ira"],"ownerBirthDate":"1953-01-02"}}`, "not_found", "/rmd/accountIds/0"},
 	}
 	for _, tc := range errorCases {
 		out, callErr := c.call(tc.body, "--json", "ops", "household-opportunity-brief")
@@ -1122,6 +1124,42 @@ func TestOpportunityBriefCLIOperationParityAndErrors(t *testing.T) {
 		if tc.pointer != "" && e.Error.Pointer != tc.pointer {
 			t.Fatalf("body %s: pointer = %q, want %q (out=%s)", tc.body, e.Error.Pointer, tc.pointer, out)
 		}
+	}
+
+	// Verify positive RMD/QCD CLI parity with direct CompareRMDSchedule.
+	c.must(`{"account":{"id":"brief-ira","name":"Brief IRA","kind":"traditional-ira","owners":["Juniper"],"institution":"Example","asOf":"2025-12-31","balance":{"status":"known","value":{"currency":"USD","amount":"265010.07"}}}}`, "--json", "ops", "save-investment-account")
+	rmdDirectJSON := operationResult(t, c, `{"accountIds":["brief-ira"],"ownerBirthDate":"1953-01-02","firstCalendarYear":2026,"years":1}`, "ops", "compare-rmd-schedule")
+	var rmdDirect planning.RMDScheduleResult
+	if err := json.Unmarshal(rmdDirectJSON, &rmdDirect); err != nil {
+		t.Fatal(err)
+	}
+	rmdBriefJSON := operationResult(t, c, `{"asOf":"2026-06-15","rmd":{"accountIds":["brief-ira"],"ownerBirthDate":"1953-01-02"}}`, "ops", "household-opportunity-brief")
+	var rmdBrief planning.OpportunityBriefResult
+	if err := json.Unmarshal(rmdBriefJSON, &rmdBrief); err != nil {
+		t.Fatal(err)
+	}
+	foundRMDItem := false
+	for _, item := range rmdBrief.Opportunities {
+		if item.Section == "rmd_qcd" && item.PriorityRank == 2 && item.PriorityTier == "statutory_deadline" {
+			val, ok := item.Metric.Value.Value()
+			if !ok || val != rmdDirect.Rows[0].WithQCD.GrossRMD {
+				t.Fatalf("CLI brief rmd metric = (%s, %v), want %s", val, ok, rmdDirect.Rows[0].WithQCD.GrossRMD)
+			}
+			foundRMDItem = true
+		}
+	}
+	if !foundRMDItem {
+		t.Fatalf("CLI brief missing rank-2 rmd_qcd item: %+v", rmdBrief.Opportunities)
+	}
+	// Refresh stateBefore after adding brief-ira so the read-only immutability check below stays exact.
+	hMid, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stateBefore, err = hMid.StateSummary(ctx)
+	hMid.Close()
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	// Verify store remained completely unchanged after successful and failed calls.
