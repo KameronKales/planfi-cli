@@ -144,6 +144,7 @@ brokerage
   preview-brokerage-statement Preview taxable USD brokerage OFX/QFX or CSV rows, IRC section 1012 tax-lot relief, position reconciliation, and exclusions.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
   screen-tax-loss-harvesting  Screen active taxable brokerage lots for gross unrealized losses and 30-day lookback purchases.
+  evaluate-tax-loss-harvesting  Compute cent-exact federal tax-loss harvesting netting, MFS/single cap, carryforward, and NIIT savings.
   archive-investment-account  Archive an investment account at its observed revision.
   save-investment-account     Save a dated statement, optional native-currency valuation and USD holdings.
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.

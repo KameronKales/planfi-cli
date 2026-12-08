@@ -1,0 +1,198 @@
+{
+  "id": "tax-loss-harvesting-netting-and-carryforward-2026",
+  "kind": "statute",
+  "edition": "2026 federal tax (2026.7) and IRC §§ 1222, 1211(b), 1212(b), 1411, 1091",
+  "scope": "Cent-exact federal tax-loss harvesting evaluation: IRC §1222 4-step ST/LT netting, IRC §1211(b) ordinary-income loss cap ($3,000 single/MFJ/HOH vs $1,500 married_separate), IRC §1212(b) ST-before-LT carryforward consumption, progressive 2026 brackets, IRC §1411 3.8% NIIT, and share-level IRC §1091/Rev. Rul. 2008-5 wash-sale disallowance.",
+  "authority": [
+    "26 U.S.C. §1222 (short-term and long-term capital gain and loss netting), https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section1222",
+    "26 U.S.C. §1211(b) ($3,000 ordinary-income capital loss limit; $1,500 married filing separately), https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section1211",
+    "26 U.S.C. §1212(b) (capital loss carryforward retaining ST/LT character, consuming ST before LT), https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section1212",
+    "26 U.S.C. §1411 (3.8% Net Investment Income Tax; $200k single/HOH, $250k MFJ, $125k MFS), https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section1411",
+    "26 U.S.C. §1091 and Rev. Rul. 2008-5 (wash-sale taxable deferral with basis step-up vs IRA permanent disallowance without basis step-up)"
+  ],
+  "assumptions": "2026 federal standard deduction and progressive brackets (IRS Rev. Proc. 2025-32; MFS = MFJ/2 per IRC §1(j)(2)(D)); state tax and itemized deductions excluded and fail closed via requiredTaxTreatments.",
+  "units": "Nominal USD in exact integer cents; share quantities exact to 6 decimal places.",
+  "derivation": "MFS ($130k ordinary, $10k NII, $5k ST loss): std ded $16,100 -> $113,900 taxable (24% bracket); IRC §1211(b) cap $1,500 -> $360 ord tax saved + $3,500 ST CF; AGI drops $130k -> $128.5k over $125k MFS NIIT threshold -> 3.8% * $1,500 = $57 NIIT saved -> $417 total saved. Single bracket-crossing ($123k ordinary, $2k ST + $4k LT loss): $106,900 taxable crosses $105,700 22%/24% boundary ($1,200 @ 24% = $288 + $1,800 @ 22% = $396 = $684 saved), ST consumed first ($0 ST CF, $3,000 LT CF). Partial wash sale (40/100 shares on $1k LT loss): taxable_deferral adds $400 basisAdjustment, ira_permanent_disallowance adds $0 basisAdjustment; $1,200 combined allowed LT loss offsets $5k LTCG at 15% -> $180 saved.",
+  "command": [
+    "ops",
+    "evaluate-tax-loss-harvesting"
+  ],
+  "input": {
+    "taxYear": 2026,
+    "filingStatus": "married_separate",
+    "ordinaryIncome": {
+      "currency": "USD",
+      "amount": "130000.00"
+    },
+    "realizedShortTermGains": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "realizedLongTermGains": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "otherNetInvestmentIncome": {
+      "currency": "USD",
+      "amount": "10000.00"
+    },
+    "lots": [
+      {
+        "id": "lot-st",
+        "symbol": "VTI",
+        "term": "short",
+        "costBasis": {
+          "currency": "USD",
+          "amount": "15000.00"
+        },
+        "marketValue": {
+          "currency": "USD",
+          "amount": "10000.00"
+        }
+      }
+    ],
+    "requiredTaxTreatments": []
+  },
+  "cases": [
+    {
+      "id": "mfs-1500-cap-and-partial-niit",
+      "omit": [
+        "/requiredTaxTreatments"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/ordinaryLossDeductionCap/amount": "1500.00",
+        "/withHarvest/ordinaryIncomeDeduction/amount": "1500.00",
+        "/withHarvest/shortTermCarryforward/amount": "3500.00",
+        "/withHarvest/longTermCarryforward/amount": "0.00",
+        "/taxSavings/ordinaryIncomeTaxSaved/amount": "360.00",
+        "/taxSavings/niitTaxSaved/amount": "57.00",
+        "/taxSavings/totalFederalTaxSaved/amount": "417.00"
+      }
+    },
+    {
+      "id": "single-3000-bracket-crossing-and-st-before-lt-carryforward",
+      "omit": [
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/filingStatus": "single",
+        "/ordinaryIncome/amount": "123000.00",
+        "/otherNetInvestmentIncome/amount": "0.00",
+        "/lots": [
+          {
+            "id": "st-1",
+            "symbol": "AAA",
+            "term": "short",
+            "costBasis": {
+              "currency": "USD",
+              "amount": "5000.00"
+            },
+            "marketValue": {
+              "currency": "USD",
+              "amount": "3000.00"
+            }
+          },
+          {
+            "id": "lt-1",
+            "symbol": "BBB",
+            "term": "long",
+            "costBasis": {
+              "currency": "USD",
+              "amount": "9000.00"
+            },
+            "marketValue": {
+              "currency": "USD",
+              "amount": "5000.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/ordinaryLossDeductionCap/amount": "3000.00",
+        "/withHarvest/ordinaryIncomeDeduction/amount": "3000.00",
+        "/withHarvest/shortTermCarryforward/amount": "0.00",
+        "/withHarvest/longTermCarryforward/amount": "3000.00",
+        "/taxSavings/ordinaryIncomeTaxSaved/amount": "684.00",
+        "/taxSavings/totalFederalTaxSaved/amount": "684.00"
+      }
+    },
+    {
+      "id": "share-level-wash-taxable-vs-ira-and-ltcg-offset",
+      "omit": [
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/filingStatus": "single",
+        "/ordinaryIncome/amount": "100000.00",
+        "/realizedLongTermGains/amount": "5000.00",
+        "/otherNetInvestmentIncome/amount": "0.00",
+        "/lots": [
+          {
+            "id": "tax-wash",
+            "symbol": "VTI",
+            "term": "long",
+            "shares": 100,
+            "costBasis": {
+              "currency": "USD",
+              "amount": "11000.00"
+            },
+            "marketValue": {
+              "currency": "USD",
+              "amount": "10000.00"
+            },
+            "washSaleReplacement": {
+              "accountKind": "taxable",
+              "shares": 40
+            }
+          },
+          {
+            "id": "ira-wash",
+            "symbol": "VXUS",
+            "term": "long",
+            "shares": 100,
+            "costBasis": {
+              "currency": "USD",
+              "amount": "11000.00"
+            },
+            "marketValue": {
+              "currency": "USD",
+              "amount": "10000.00"
+            },
+            "washSaleReplacement": {
+              "accountKind": "ira",
+              "shares": 40
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/lots/0/washSaleTreatment": "taxable_deferral",
+        "/lots/0/basisAdjustment/amount": "400.00",
+        "/lots/0/allowedLoss/amount": "600.00",
+        "/lots/1/washSaleTreatment": "ira_permanent_disallowance",
+        "/lots/1/basisAdjustment/amount": "0.00",
+        "/lots/1/allowedLoss/amount": "600.00",
+        "/allowedLongTermLoss/amount": "1200.00",
+        "/totalBasisAdjustment/amount": "400.00",
+        "/taxSavings/longTermCapitalGainsTaxSaved/amount": "180.00"
+      }
+    },
+    {
+      "id": "unsupported-state-tax-exclusion",
+      "changes": {
+        "/requiredTaxTreatments": [
+          "state_tax"
+        ]
+      },
+      "expected": {
+        "/status": "unsupported",
+        "/issues/0/code": "state_tax",
+        "/issues/0/pointer": "/requiredTaxTreatments/0"
+      }
+    }
+  ]
+}

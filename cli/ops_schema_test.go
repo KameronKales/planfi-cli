@@ -1018,6 +1018,7 @@ func TestOperationContracts(t *testing.T) {
 	run("list-quotes", examples["list-quotes"])
 	run("save-quotes", object{"items": []object{{"symbol": "DEMO", "price": object{"currency": "USD", "amount": "40.00"}, "asOf": "2026-02-06T21:00:00Z", "source": "synthetic"}}})
 	run("screen-tax-loss-harvesting", object{"asOf": "2026-02-06"})
+	run("evaluate-tax-loss-harvesting", examples["evaluate-tax-loss-harvesting"])
 	tempRule := run("save-merchant-rule", object{"id": "temp-rule", "payeeContains": "Temp", "category": "misc"}).(object)
 	run("delete-merchant-rule", object{"id": "temp-rule", "revision": tempRule["revision"]})
 	tempTarget := run("save-category-spending-target", object{"month": "2026-08", "category": "misc", "target": usd}).(object)
