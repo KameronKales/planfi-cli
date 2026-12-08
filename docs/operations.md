@@ -213,7 +213,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 
 | Operation | Request fields | Go call | Result |
 | --- | --- | --- | --- |
-| `bill-variance` | `month` (optional `asOf`) | `h.BillVariance(ctx, planning.BillVarianceRequest{…})` | `BillVarianceReport` comparing scheduled bills against matched bank postings |
+| `bill-variance` | `month` (optional `asOf`, `dateWindowDays`) | `h.BillVariance(ctx, planning.BillVarianceRequest{…})` | `BillVarianceReport` with `evidenceStatus`, `bankPostingCount`, `latestPostingDate`, totals, and `items` (including `matchedFitIds`) |
 | `budget-calendar` | `month`, `reserveFloor` (optional `throughMonth`) | `h.CashCalendar(ctx, planning.CashCalendarPeriod{…})` | Daily cash calendar including saved cards, transfers, overrides and reconciliations |
 | `budget-month` | `month` | `h.MonthlyBudget(ctx, month)` | Calendar flows, opening, closing, closing source, covered interval and optional reconciliation |
 | `budget-records` | `{}` | `h.BudgetRecords(ctx)` | Opening cash and schedules with their current write revisions |

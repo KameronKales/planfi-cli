@@ -489,7 +489,7 @@ func briefCashCalendar(ctx context.Context, p budget.Plan, month, throughMonth s
 }
 
 func briefBillVariance(ctx context.Context, p budget.Plan, month, asOf string) (OpportunitySectionSummary, []opportunityWork, error) {
-	report, err := billVarianceWithPlan(ctx, p, month, asOf)
+	report, err := billVarianceWithPlan(ctx, p, month, asOf, true, defaultBillVarianceWindowDays)
 	if err != nil {
 		return OpportunitySectionSummary{}, nil, err
 	}
@@ -513,14 +513,7 @@ func briefBillVariance(ctx context.Context, p budget.Plan, month, asOf string) (
 			break
 		}
 	}
-	hasBankPostings := false
-	for _, bp := range p.BankPostings {
-		if !bp.Deleted && strings.HasPrefix(bp.Date, month+"-") && bp.Date <= asOf {
-			hasBankPostings = true
-			break
-		}
-	}
-	if hasDueBill && !hasBankPostings {
+	if hasDueBill && report.EvidenceStatus == "no_bank_postings" {
 		sec.Status = "insufficient_input"
 		sec.Diagnostics = []OpportunityDiagnostic{{
 			Code:    "no_bank_postings_for_month",

@@ -341,6 +341,9 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 	if name == "compare-mortgage-refinance" {
 		refinanceContractSchema(root, request)
 	}
+	if name == "bill-variance" {
+		billVarianceContractSchema(root, request)
+	}
 	if request {
 		switch name {
 		case "replay-forecast":

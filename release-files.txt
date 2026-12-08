@@ -62,6 +62,7 @@ cli/inventory_test.go
 cli/operation_examples.json
 cli/ops.go
 cli/ops_bank.go
+cli/ops_bill_variance_schema.go
 cli/ops_brokerage.go
 cli/ops_budget.go
 cli/ops_claiming_schema.go
@@ -464,6 +465,7 @@ planning/retirement_earnings.go
 planning/backtest_and_calculators.go
 planning/backtest_and_calculators_test.go
 planning/bill_variance.go
+planning/bill_variance_split_test.go
 planning/bill_variance_test.go
 planning/budget_cash.go
 planning/cash_accounts.go
