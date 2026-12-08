@@ -189,7 +189,10 @@ func EvaluateTaxLossHarvesting(ctx context.Context, req EvaluateTaxLossHarvestin
 	if req.AsOf != "" {
 		return EvaluateTaxLossHarvestingResult{}, contractjson.At("asOf", errors.New("household-backed asOf screening requires a Household; use (*Household).EvaluateTaxLossHarvesting"))
 	}
-	return evaluateTLHCore(ctx, req, nil, "", "")
+	if err := validateEvaluateTLHRequest(req); err != nil {
+		return EvaluateTaxLossHarvestingResult{}, err
+	}
+	return evaluateTLHCore(ctx, req, nil)
 }
 
 // EvaluateTaxLossHarvesting computes cent-exact federal TLH benefit from either
@@ -199,18 +202,26 @@ func (h *Household) EvaluateTaxLossHarvesting(ctx context.Context, req EvaluateT
 	if err := ctx.Err(); err != nil {
 		return EvaluateTaxLossHarvestingResult{}, err
 	}
+	if err := validateEvaluateTLHRequest(req); err != nil {
+		return EvaluateTaxLossHarvestingResult{}, err
+	}
 	if req.AsOf == "" {
-		return evaluateTLHCore(ctx, req, nil, "", "")
+		return evaluateTLHCore(ctx, req, nil)
 	}
 	if len(req.Lots) > 0 {
 		return EvaluateTaxLossHarvestingResult{}, contractjson.Invalid(errors.New("supply either asOf or inline lots, not both"))
 	}
-	asOfTime, err := time.Parse(time.DateOnly, req.AsOf)
+	lookbackFrom, forwardThrough, err := screenAsOfDates(req.AsOf)
 	if err != nil {
-		return EvaluateTaxLossHarvestingResult{}, contractjson.At("asOf", errors.New("use YYYY-MM-DD format"))
+		return EvaluateTaxLossHarvestingResult{}, err
 	}
-	lookbackFrom := asOfTime.AddDate(0, 0, -30).Format(time.DateOnly)
-	forwardThrough := asOfTime.AddDate(0, 0, 30).Format(time.DateOnly)
+	asOfTime, _ := time.Parse(time.DateOnly, req.AsOf)
+	if asOfTime.Year() != req.TaxYear {
+		return EvaluateTaxLossHarvestingResult{}, contractjson.At("asOf", fmt.Errorf("asOf year %d must match taxYear %d", asOfTime.Year(), req.TaxYear))
+	}
+	if unsupported, hasUnsupported := tlhUnsupportedResult(req, "", ""); hasUnsupported {
+		return unsupported, nil
+	}
 
 	screened, err := transaction(ctx, h.db.View, func(tx household.Reader) (ScreenTaxLossHarvestingResult, error) {
 		return screenTaxLossHarvestingTx(ctx, tx, req.AsOf, lookbackFrom, forwardThrough)
@@ -218,7 +229,7 @@ func (h *Household) EvaluateTaxLossHarvesting(ctx context.Context, req EvaluateT
 	if err != nil {
 		return EvaluateTaxLossHarvestingResult{}, err
 	}
-	return evaluateTLHCore(ctx, req, screened.Candidates, screened.ValuationStatus, screened.PurchaseCoverage)
+	return evaluateTLHCore(ctx, req, &screened)
 }
 
 func computeProportionalDisallowed(grossLossCents int64, lotShares, replShares ShareQuantity) int64 {
@@ -289,9 +300,15 @@ func computeTLHPath(
 
 	agi := max(int64(0), ordinaryIncomeCents+taxableST+taxableLT-ordDed)
 	taxableOrd := max(int64(0), ordinaryIncomeCents+taxableST-ordDed-params.StandardDeductionCents)
+	// Under Form 1040 QDCGTW, any standard deduction exceeding ordinary+ST income
+	// reduces taxable LTCG before applying the stacked 0%/15%/20% LTCG brackets.
+	totalTaxable := max(int64(0), agi-params.StandardDeductionCents)
+	taxableLTForBrackets := max(int64(0), totalTaxable-taxableOrd)
 	ordTax := specialist.ComputeProgressiveOrdinaryTaxCents(taxableOrd, params.OrdinaryBrackets)
-	ltcgTax := specialist.ComputeStackedLTCGTaxCents(taxableOrd, taxableLT, params.LTCG0TopCents, params.LTCG15TopCents)
-	nii := max(int64(0), otherNIICents+taxableST+taxableLT)
+	ltcgTax := specialist.ComputeStackedLTCGTaxCents(taxableOrd, taxableLTForBrackets, params.LTCG0TopCents, params.LTCG15TopCents)
+	// Under Treas. Reg. §1.1411-4(f)(4)(ii) (Form 8960), capital losses allowed
+	// against ordinary income under IRC §1211(b) reduce Net Investment Income.
+	nii := max(int64(0), otherNIICents+taxableST+taxableLT-ordDed)
 	niitTax := specialist.ComputeNIITCents(agi, nii, params.NIITThresholdCents, params.NIITRateBps)
 
 	return TLHNettingPath{
@@ -307,48 +324,40 @@ func computeTLHPath(
 	}
 }
 
-func evaluateTLHCore(
-	ctx context.Context,
-	req EvaluateTaxLossHarvestingRequest,
-	householdCandidates []TaxLossHarvestingCandidate,
-	valuationStatus, purchaseCoverage string,
-) (EvaluateTaxLossHarvestingResult, error) {
-	if err := ctx.Err(); err != nil {
-		return EvaluateTaxLossHarvestingResult{}, err
-	}
+func validateEvaluateTLHRequest(req EvaluateTaxLossHarvestingRequest) error {
 	if req.TaxYear < 1900 || req.TaxYear > 2200 {
-		return EvaluateTaxLossHarvestingResult{}, contractjson.At("taxYear", errors.New("taxYear must be an integer from 1900 to 2200"))
+		return contractjson.At("taxYear", errors.New("taxYear must be an integer from 1900 to 2200"))
 	}
 	switch req.FilingStatus {
 	case "single", "married_joint", "head_of_household", "married_separate":
 	default:
-		return EvaluateTaxLossHarvestingResult{}, contractjson.At("filingStatus", errors.New("filingStatus must be single, married_joint, head_of_household, or married_separate"))
+		return contractjson.At("filingStatus", errors.New("filingStatus must be single, married_joint, head_of_household, or married_separate"))
 	}
 	if req.OrdinaryIncome.Cents() < 0 {
-		return EvaluateTaxLossHarvestingResult{}, contractjson.At("ordinaryIncome", errors.New("ordinaryIncome must be nonnegative"))
+		return contractjson.At("ordinaryIncome", errors.New("ordinaryIncome must be nonnegative"))
 	}
 	if req.RealizedShortTermGains.Cents() < 0 {
-		return EvaluateTaxLossHarvestingResult{}, contractjson.At("realizedShortTermGains", errors.New("realizedShortTermGains must be nonnegative"))
+		return contractjson.At("realizedShortTermGains", errors.New("realizedShortTermGains must be nonnegative"))
 	}
 	if req.RealizedLongTermGains.Cents() < 0 {
-		return EvaluateTaxLossHarvestingResult{}, contractjson.At("realizedLongTermGains", errors.New("realizedLongTermGains must be nonnegative"))
+		return contractjson.At("realizedLongTermGains", errors.New("realizedLongTermGains must be nonnegative"))
 	}
 	if req.PriorShortTermLossCarryforward.Cents() < 0 {
-		return EvaluateTaxLossHarvestingResult{}, contractjson.At("priorShortTermLossCarryforward", errors.New("priorShortTermLossCarryforward must be nonnegative"))
+		return contractjson.At("priorShortTermLossCarryforward", errors.New("priorShortTermLossCarryforward must be nonnegative"))
 	}
 	if req.PriorLongTermLossCarryforward.Cents() < 0 {
-		return EvaluateTaxLossHarvestingResult{}, contractjson.At("priorLongTermLossCarryforward", errors.New("priorLongTermLossCarryforward must be nonnegative"))
+		return contractjson.At("priorLongTermLossCarryforward", errors.New("priorLongTermLossCarryforward must be nonnegative"))
 	}
 	if req.OtherNetInvestmentIncome.Cents() < 0 {
-		return EvaluateTaxLossHarvestingResult{}, contractjson.At("otherNetInvestmentIncome", errors.New("otherNetInvestmentIncome must be nonnegative"))
+		return contractjson.At("otherNetInvestmentIncome", errors.New("otherNetInvestmentIncome must be nonnegative"))
 	}
 	seenReq := map[string]bool{}
 	for i, code := range req.RequiredTaxTreatments {
 		if _, ok := tlhEvalExclusionMessages[code]; !ok {
-			return EvaluateTaxLossHarvestingResult{}, contractjson.At("requiredTaxTreatments", contractjson.At(strconv.Itoa(i), fmt.Errorf("unknown required tax treatment %q", code)))
+			return contractjson.At("requiredTaxTreatments", contractjson.At(strconv.Itoa(i), fmt.Errorf("unknown required tax treatment %q", code)))
 		}
 		if seenReq[code] {
-			return EvaluateTaxLossHarvestingResult{}, contractjson.At("requiredTaxTreatments", contractjson.At(strconv.Itoa(i), fmt.Errorf("duplicate required tax treatment %q", code)))
+			return contractjson.At("requiredTaxTreatments", contractjson.At(strconv.Itoa(i), fmt.Errorf("duplicate required tax treatment %q", code)))
 		}
 		seenReq[code] = true
 	}
@@ -356,51 +365,42 @@ func evaluateTLHCore(
 	// Validate inline lots if provided.
 	for i, lot := range req.Lots {
 		if strings.TrimSpace(lot.ID) == "" {
-			return EvaluateTaxLossHarvestingResult{}, contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("id", errors.New("lot id must be nonblank"))))
+			return contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("id", errors.New("lot id must be nonblank"))))
 		}
 		if strings.TrimSpace(lot.Symbol) == "" {
-			return EvaluateTaxLossHarvestingResult{}, contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("symbol", errors.New("lot symbol must be nonblank"))))
+			return contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("symbol", errors.New("lot symbol must be nonblank"))))
 		}
 		if lot.Term != "short" && lot.Term != "long" {
-			return EvaluateTaxLossHarvestingResult{}, contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("term", errors.New("lot term must be short or long"))))
+			return contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("term", errors.New("lot term must be short or long"))))
 		}
 		if lot.CostBasis.Cents() < 0 {
-			return EvaluateTaxLossHarvestingResult{}, contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("costBasis", errors.New("costBasis must be nonnegative"))))
+			return contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("costBasis", errors.New("costBasis must be nonnegative"))))
 		}
 		if lot.MarketValue.Cents() < 0 {
-			return EvaluateTaxLossHarvestingResult{}, contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("marketValue", errors.New("marketValue must be nonnegative"))))
+			return contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("marketValue", errors.New("marketValue must be nonnegative"))))
 		}
 		if lot.Shares != nil && lot.Shares.units().Sign() <= 0 {
-			return EvaluateTaxLossHarvestingResult{}, contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("shares", errors.New("shares must be positive"))))
+			return contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("shares", errors.New("shares must be positive"))))
 		}
 		if lot.WashSaleReplacement != nil {
 			ak := lot.WashSaleReplacement.AccountKind
 			if ak != "taxable" && ak != "ira" {
-				return EvaluateTaxLossHarvestingResult{}, contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("washSaleReplacement", contractjson.At("accountKind", errors.New("accountKind must be taxable or ira")))))
+				return contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("washSaleReplacement", contractjson.At("accountKind", errors.New("accountKind must be taxable or ira")))))
 			}
 			if lot.WashSaleReplacement.Shares != nil {
 				if lot.WashSaleReplacement.Shares.units().Sign() <= 0 {
-					return EvaluateTaxLossHarvestingResult{}, contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("washSaleReplacement", contractjson.At("shares", errors.New("replacement shares must be positive")))))
+					return contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("washSaleReplacement", contractjson.At("shares", errors.New("replacement shares must be positive")))))
 				}
 				if lot.Shares == nil {
-					return EvaluateTaxLossHarvestingResult{}, contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("shares", errors.New("supply lot shares when washSaleReplacement.shares is specified"))))
+					return contractjson.At("lots", contractjson.At(strconv.Itoa(i), contractjson.At("shares", errors.New("supply lot shares when washSaleReplacement.shares is specified"))))
 				}
 			}
 		}
 	}
+	return nil
+}
 
-	rulesInfo := specialist.TaxRulesInfo()
-	base := EvaluateTaxLossHarvestingResult{
-		TaxYear:                   req.TaxYear,
-		FilingStatus:              req.FilingStatus,
-		RulesVersion:              rulesInfo.RulesVersion,
-		Exclusions:                append([]string(nil), tlhEvalExclusions...),
-		Issues:                    []TLHEvaluationIssue{},
-		Lots:                      []TLHEvaluatedLot{},
-		HouseholdValuationStatus:  valuationStatus,
-		HouseholdPurchaseCoverage: purchaseCoverage,
-	}
-
+func tlhUnsupportedResult(req EvaluateTaxLossHarvestingRequest, valuationStatus, purchaseCoverage string) (EvaluateTaxLossHarvestingResult, bool) {
 	var unsupported []TLHEvaluationIssue
 	if req.TaxYear != tlhEvalSupportedYear {
 		unsupported = append(unsupported, TLHEvaluationIssue{
@@ -416,10 +416,78 @@ func evaluateTLHCore(
 			Message: tlhEvalExclusionMessages[code],
 		})
 	}
-	if len(unsupported) > 0 {
-		base.Status = "unsupported"
-		base.Issues = unsupported
-		return base, nil
+	if len(unsupported) == 0 {
+		return EvaluateTaxLossHarvestingResult{}, false
+	}
+	rulesInfo := specialist.TaxRulesInfo()
+	return EvaluateTaxLossHarvestingResult{
+		Status:                    "unsupported",
+		TaxYear:                   req.TaxYear,
+		FilingStatus:              req.FilingStatus,
+		RulesVersion:              rulesInfo.RulesVersion,
+		Exclusions:                append([]string(nil), tlhEvalExclusions...),
+		Issues:                    unsupported,
+		Lots:                      []TLHEvaluatedLot{},
+		HouseholdValuationStatus:  valuationStatus,
+		HouseholdPurchaseCoverage: purchaseCoverage,
+	}, true
+}
+
+func formatTLHScreenDiagnosticMessage(d TaxLossHarvestingDiagnostic) string {
+	var parts []string
+	if d.Scope != "" {
+		parts = append(parts, d.Scope)
+	}
+	if d.Code != "" {
+		parts = append(parts, d.Code)
+	}
+	if d.AccountID != "" {
+		parts = append(parts, "account="+d.AccountID)
+	}
+	if d.LotID != "" {
+		parts = append(parts, "lot="+d.LotID)
+	}
+	if d.Symbol != "" {
+		parts = append(parts, "symbol="+d.Symbol)
+	}
+	if len(parts) == 0 {
+		return "household tax-loss harvesting screening is incomplete"
+	}
+	return "household screening diagnostic: " + strings.Join(parts, " ")
+}
+
+func evaluateTLHCore(
+	ctx context.Context,
+	req EvaluateTaxLossHarvestingRequest,
+	screened *ScreenTaxLossHarvestingResult,
+) (EvaluateTaxLossHarvestingResult, error) {
+	if err := ctx.Err(); err != nil {
+		return EvaluateTaxLossHarvestingResult{}, err
+	}
+
+	valuationStatus := ""
+	purchaseCoverage := ""
+	var householdCandidates []TaxLossHarvestingCandidate
+	if screened != nil {
+		valuationStatus = screened.ValuationStatus
+		purchaseCoverage = screened.PurchaseCoverage
+		householdCandidates = screened.Candidates
+	}
+
+	if unsupported, hasUnsupported := tlhUnsupportedResult(req, valuationStatus, purchaseCoverage); hasUnsupported {
+		return unsupported, nil
+	}
+
+	rulesInfo := specialist.TaxRulesInfo()
+	base := EvaluateTaxLossHarvestingResult{
+		TaxYear:                   req.TaxYear,
+		FilingStatus:              req.FilingStatus,
+		RulesVersion:              rulesInfo.RulesVersion,
+		Exclusions:                append([]string(nil), tlhEvalExclusions...),
+		Issues:                    []TLHEvaluationIssue{},
+		Lots:                      []TLHEvaluatedLot{},
+		HouseholdValuationStatus:  valuationStatus,
+		HouseholdPurchaseCoverage: purchaseCoverage,
 	}
 
 	params, err := specialist.LoadFederalTLHTaxParams2026(req.FilingStatus)
@@ -427,6 +495,27 @@ func evaluateTLHCore(
 		return EvaluateTaxLossHarvestingResult{}, err
 	}
 	base.OrdinaryLossDeductionCap = USDFromCents(params.CapitalLossCapCents)
+
+	if req.AsOf != "" && valuationStatus != "complete" {
+		issues := make([]TLHEvaluationIssue, 0, len(screened.Issues))
+		for _, d := range screened.Issues {
+			issues = append(issues, TLHEvaluationIssue{
+				Code:    d.Code,
+				Pointer: "/asOf",
+				Message: formatTLHScreenDiagnosticMessage(d),
+			})
+		}
+		if len(issues) == 0 {
+			issues = append(issues, TLHEvaluationIssue{
+				Code:    "incomplete_valuation",
+				Pointer: "/asOf",
+				Message: fmt.Sprintf("household valuation status is %q; complete valuation is required to evaluate tax-loss harvesting", valuationStatus),
+			})
+		}
+		base.Status = "incomplete"
+		base.Issues = issues
+		return base, nil
+	}
 
 	var (
 		grossTotal, disallowedTotal, allowedST, allowedLT, basisAdjTotal int64
@@ -448,12 +537,14 @@ func evaluateTLHCore(
 					treatment = "ira_permanent_disallowance"
 					break
 				}
-				if c.PotentialTreatment == "taxable_deferral" {
+				if c.PotentialTreatment == "review_required" {
+					treatment = "review_required"
+				} else if c.PotentialTreatment == "taxable_deferral" && treatment == "none" {
 					treatment = "taxable_deferral"
 				}
 			}
 			switch treatment {
-			case "ira_permanent_disallowance":
+			case "ira_permanent_disallowance", "review_required":
 				disallowed = gross
 				basisAdj = 0
 			case "taxable_deferral":

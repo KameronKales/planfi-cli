@@ -190,6 +190,119 @@ func TestEvaluateTaxLossHarvestingHouseholdBacked(t *testing.T) {
 				res.HouseholdValuationStatus != "complete" {
 				t.Fatalf("unexpected household TLH result: %+v %+v %+v", res, res.WithHarvest, res.TaxSavings)
 			}
+
+			// Reject asOf year != taxYear with /asOf pointer.
+			if _, err := h.EvaluateTaxLossHarvesting(ctx, planning.EvaluateTaxLossHarvestingRequest{
+				TaxYear:        2026,
+				FilingStatus:   "single",
+				OrdinaryIncome: planning.USDFromCents(10000000),
+				AsOf:           "2025-12-01",
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for asOf year mismatch, got %v", err)
+			}
+
+			// Incomplete household valuation (no same-day quote on 2026-12-02) fails closed with status "incomplete".
+			incompRes, err := h.EvaluateTaxLossHarvesting(ctx, planning.EvaluateTaxLossHarvestingRequest{
+				TaxYear:        2026,
+				FilingStatus:   "single",
+				OrdinaryIncome: planning.USDFromCents(10000000),
+				AsOf:           "2026-12-02",
+			})
+			if err != nil {
+				t.Fatalf("unexpected error for incomplete valuation: %v", err)
+			}
+			if incompRes.Status != "incomplete" || incompRes.Baseline != nil || incompRes.WithHarvest != nil || incompRes.TaxSavings != nil || len(incompRes.Issues) == 0 {
+				t.Fatalf("expected fail-closed incomplete result, got %+v", incompRes)
+			}
+
+			// Spousal/401(k) purchase within 30 days produces review_required conflict -> conservatively disallowed (never "none").
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID: "spouse-taxable", Name: "Spouse Taxable", Kind: "brokerage", Institution: "Example",
+					Owners: []string{"Rowan"}, AsOf: "2026-12-01",
+					Balance: planning.KnownBalance(planning.USDFromCents(800000)),
+					Holdings: []planning.InvestmentHolding{{
+						Name: "DEMO Shares", Symbol: "DEMO", AssetClass: "us_equity",
+						Value: planning.USDFromCents(800000), CostBasis: func() *planning.USD { u := planning.USDFromCents(800000); return &u }(),
+						Term: "short",
+						Lot:  &planning.BrokerageLot{ID: "demo-sp-1", Acquired: "2026-11-20", Shares: 100},
+					}},
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			revRes, err := h.EvaluateTaxLossHarvesting(ctx, planning.EvaluateTaxLossHarvestingRequest{
+				TaxYear:        2026,
+				FilingStatus:   "single",
+				OrdinaryIncome: planning.USDFromCents(10000000),
+				AsOf:           "2026-12-01",
+			})
+			if err != nil || revRes.Status != "complete" || len(revRes.Lots) != 1 {
+				t.Fatalf("expected complete result with 1 lot, got %+v (%v)", revRes, err)
+			}
+			if revRes.Lots[0].WashSaleTreatment != "review_required" ||
+				revRes.Lots[0].DisallowedLoss.Cents() != 200000 ||
+				revRes.Lots[0].AllowedLoss.Cents() != 0 ||
+				revRes.Lots[0].BasisAdjustment.Cents() != 0 ||
+				revRes.TaxSavings.TotalFederalTaxSaved.Cents() != 0 {
+				t.Fatalf("expected review_required conservative disallowance, got lot=%+v savings=%+v", revRes.Lots[0], revRes.TaxSavings)
+			}
 		})
+	}
+}
+
+func TestEvaluateTaxLossHarvestingNIITAndUnusedStandardDeduction(t *testing.T) {
+	ctx := t.Context()
+
+	// 1. Treas. Reg. §1.1411-4(f)(4)(ii) (Form 8960): ordinary-income capital loss deduction ($3,000)
+	// reduces Net Investment Income when otherNII < (MAGI - threshold).
+	// Single, $250k ordinary, $10k other NII, $3k ST loss:
+	// Baseline: AGI $250k, excess over $200k = $50k, NII = $10k -> NIIT = 3.8% * $10k = $380.00.
+	// With harvest: AGI $247k, excess = $47k, NII = $10k - $3k = $7k -> NIIT = 3.8% * $7k = $266.00.
+	// NIIT saved = $114.00.
+	niitRes, err := planning.EvaluateTaxLossHarvesting(ctx, planning.EvaluateTaxLossHarvestingRequest{
+		TaxYear:                  2026,
+		FilingStatus:             "single",
+		OrdinaryIncome:           planning.USDFromCents(25000000),
+		OtherNetInvestmentIncome: planning.USDFromCents(1000000),
+		Lots: []planning.TLHEvaluationLot{{
+			ID: "st-1", Symbol: "DEMO", Term: "short",
+			CostBasis:   planning.USDFromCents(1300000),
+			MarketValue: planning.USDFromCents(1000000),
+		}},
+	})
+	if err != nil || niitRes.Status != "complete" {
+		t.Fatalf("NIIT eval failed: %+v (%v)", niitRes, err)
+	}
+	if niitRes.Baseline.NIITTax.Cents() != 38000 ||
+		niitRes.WithHarvest.NIITTax.Cents() != 26600 ||
+		niitRes.TaxSavings.NIITTaxSaved.Cents() != 11400 {
+		t.Fatalf("unexpected NIIT savings: baseline=%+v withHarvest=%+v savings=%+v",
+			niitRes.Baseline, niitRes.WithHarvest, niitRes.TaxSavings)
+	}
+
+	// 2. Form 1040 QDCGTW: unused standard deduction reduces taxable LTCG before 0%/15%/20% brackets.
+	// Single, $10k ordinary, $100k LTCG, 2026 std ded $16,100 ($6,100 unused against ordinary).
+	// Baseline: total taxable = $110,000 - $16,100 = $93,900 all LTCG.
+	// First $49,450 at 0%, remaining $44,450 at 15% = $6,667.50 (NOT $7,582.50).
+	qdcRes, err := planning.EvaluateTaxLossHarvesting(ctx, planning.EvaluateTaxLossHarvestingRequest{
+		TaxYear:               2026,
+		FilingStatus:          "single",
+		OrdinaryIncome:        planning.USDFromCents(1000000),
+		RealizedLongTermGains: planning.USDFromCents(10000000),
+		Lots: []planning.TLHEvaluationLot{{
+			ID: "lt-1", Symbol: "DEMO", Term: "long",
+			CostBasis:   planning.USDFromCents(2000000),
+			MarketValue: planning.USDFromCents(1000000),
+		}},
+	})
+	if err != nil || qdcRes.Status != "complete" {
+		t.Fatalf("QDCGTW eval failed: %+v (%v)", qdcRes, err)
+	}
+	if qdcRes.Baseline.LongTermCapitalGainsTax.Cents() != 666750 ||
+		qdcRes.WithHarvest.LongTermCapitalGainsTax.Cents() != 516750 ||
+		qdcRes.TaxSavings.LongTermCapitalGainsTaxSaved.Cents() != 150000 {
+		t.Fatalf("unexpected QDCGTW LTCG tax: baseline=%+v withHarvest=%+v savings=%+v",
+			qdcRes.Baseline, qdcRes.WithHarvest, qdcRes.TaxSavings)
 	}
 }
