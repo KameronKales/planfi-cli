@@ -368,11 +368,32 @@ func TestCompareRMDScheduleWireHousehold(t *testing.T) {
 		{"empty accountIds", `{"accountIds":[],"ownerBirthDate":"1953-01-02","firstCalendarYear":2026,"years":1}`, "invalid_input", "/accountIds"},
 		{"includeSavedQcds without scenarioId", `{"accountIds":["ira-main"],"ownerBirthDate":"1953-01-02","firstCalendarYear":2026,"years":1,"includeSavedQcds":true}`, "invalid_input", "/includeSavedQcds"},
 		{"combined 2026 QCD cap breach", `{"scenarioId":"retire-qcd","firstCalendarYear":2026,"years":1,"includeSavedQcds":true,"qcdElections":[{"accountId":"traditional","date":"2026-02-01","amount":{"currency":"USD","amount":"107000.01"},"qualification":"direct_eligible_charity_no_offset"}]}`, "invalid_input", "/qcdElections/0/amount"},
+		{"workplace_pretax in iraFundingOrder", `{"ownerBirthDate":"1953-01-02","firstCalendarYear":2026,"years":1,"iraRmdMode":"aggregate","iraFundingOrder":["w401k"],"accounts":[{"id":"ira-1","type":"traditional_ira","priorDecemberBalance":{"currency":"USD","amount":"265000.00"}},{"id":"w401k","type":"workplace_pretax","priorDecemberBalance":{"currency":"USD","amount":"265000.00"}}]}`, "invalid_input", "/iraFundingOrder/0"},
+		{"iraFundingOrder without aggregate mode", `{"ownerBirthDate":"1953-01-02","firstCalendarYear":2026,"years":1,"iraFundingOrder":["ira-1"],"accounts":[{"id":"ira-1","type":"traditional_ira","priorDecemberBalance":{"currency":"USD","amount":"265000.00"}}]}`, "invalid_input", "/iraFundingOrder"},
 	} {
 		out, err := c.call(tc.body, "--db", db, "--json", "ops", name)
 		var e envelope
 		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || len(e.Result) != 0 || e.Error == nil || e.Error.Code != tc.code || e.Error.Pointer != tc.pointer {
 			t.Errorf("%s: want %s at %s, got %s (%v)", tc.name, tc.code, tc.pointer, out, err)
 		}
+	}
+
+	// Verify aggregate Traditional IRA RMD + strict 401(k) non-aggregation over CLI wire.
+	aggOut := c.must(`{
+		"ownerBirthDate":"1953-01-02",
+		"firstCalendarYear":2026,
+		"years":1,
+		"iraRmdMode":"aggregate",
+		"iraFundingOrder":["ira-2","ira-1"],
+		"accounts":[
+			{"id":"ira-1","type":"traditional_ira","priorDecemberBalance":{"currency":"USD","amount":"265000.00"}},
+			{"id":"ira-2","type":"traditional_ira","priorDecemberBalance":{"currency":"USD","amount":"265000.00"}},
+			{"id":"w401k","type":"workplace_pretax","priorDecemberBalance":{"currency":"USD","amount":"265000.00"}}
+		],
+		"qcdElections":[{"accountId":"ira-1","date":"2026-03-01","amount":{"currency":"USD","amount":"15000.00"},"qualification":"direct_eligible_charity_no_offset"}]
+	}`, "--json", "ops", name)
+	if !strings.Contains(aggOut, `"appliedQcd":{"currency":"USD","amount":"15000.00"}`) ||
+		!strings.Contains(aggOut, `"taxableRmd":{"currency":"USD","amount":"15000.00"}`) {
+		t.Fatalf("unexpected aggregate CLI output: %s", aggOut)
 	}
 }
