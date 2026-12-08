@@ -1,19 +1,19 @@
 {
   "id": "compare-healthcare-bridge-2026",
   "kind": "statute",
-  "edition": "2026 federal tax (2026.7) and IRC §36B ACA Marketplace / COBRA bridge rules",
+  "edition": "2026 federal tax (2026.7) and IRC \u00a736B ACA Marketplace / COBRA bridge rules",
   "scope": "Side-by-side comparison of pre-65 ACA Marketplace immediate coverage versus COBRA-first then ACA bridges, pre-reconciliation monthly cash sufficiency, 2026 enacted vs. explicit opt-in frozen 2026 multi-year projection rules, regional HHS Federal Poverty Level (FPL) guidelines (contiguous 48/DC, AK, HI), Form 8962 monthly installment rounding, and incremental ordinary-income MAGI sensitivity across the 100%/133%/400% FPL discontinuities.",
   "authority": [
-    "26 U.S.C. §36B(b)(3)(A) (Premium Tax Credit applicable percentage and statutory 400% FPL cliff), https://uscode.house.gov/us/usc/t26/subtitleA-chapter1-subchapterA-partIV-subpartC.html",
+    "26 U.S.C. \u00a736B(b)(3)(A) (Premium Tax Credit applicable percentage and statutory 400% FPL cliff), https://uscode.house.gov/us/usc/t26/subtitleA-chapter1-subchapterA-partIV-subpartC.html",
     "IRS Rev. Proc. 2025-25 (2026 ACA applicable percentage table post-ARPA/IRA sunset), https://www.irs.gov/irb/2025-32_IRB",
     "2025 HHS Poverty Guidelines (90 FR 5917, Jan 17, 2025; governing 2026 ACA coverage for contiguous 48/DC, AK, and HI), https://www.govinfo.gov/content/pkg/FR-2025-01-17/pdf/2025-01218.pdf",
     "IRS Form 8962 Worksheet 2 (test <100% and >400% FPL before flooring FPL percentage; monthly credit capping), https://www.irs.gov/forms-pubs/about-form-8962",
     "IRS Rev. Proc. 2025-32 (2026 federal standard deductions and ordinary income tax brackets), https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
-    "29 U.S.C. §1162 (COBRA continuation duration and Medicare Part B non-creditable coverage cutoff)"
+    "29 U.S.C. \u00a71162 (COBRA continuation duration and Medicare Part B non-creditable coverage cutoff)"
   ],
   "assumptions": "Monthly gross premiums billed without advance PTC credits; December reconciliation posts full-year federal ordinary tax (standard deduction only) and ACA federal credit; COBRA quoted verbatim; 2027+ years require explicit futureRulesPolicy=\"freeze_2026\" election with exact rational ACA premium compounding.",
   "units": "Nominal USD in exact integer cents; applicable percentages, inflation, and marginal effective rates in integer basis points (100 bps = 1%); YYYY-MM bridge boundaries.",
-  "derivation": "F1 (Single CA size 1, 2026 12m, $62,600 MAGI = 400% FPL, $1,221.30/mo SLCSP & enrollment, $100k cash): 996 bps -> $6,234.96 net ($8,420.64 credit), $5,332.00 tax, $88,433.04 ending cash; +$1.00 crosses 400% cliff -> $0.00 credit, $14,655.60 net, $5,332.12 tax. F2 (24m 2026-01..2028-01 freeze_2026, $45k, 18m COBRA $800/mo, $25k cash): 287% FPL (956 bps), aca_immediate net $8,604.00 (endingCash $9,956.00, lowestCash $4,043.70 in 2027-11) beats cobra_first $16,551.00 (endingCash $2,009.00, lowestCash $1,273.50 in 2027-11) by $7,947.00; flipping income to $70k flips winner to cobra_first by $7,583.40. F3 ($45k 2026): -$5k -> 2932 bps (-$1,466.00), +$1k -> 3030 bps (+$303.00), +$5k -> 2556 bps (+$1,278.00), +$17,600.01 crosses 400% cliff (+$10,353.60 dNet). F4 ($100k 2026 / $45k 2027, 500 bps inflation): 2027 monthly $1,282.37, aca_immediate 2027 net invariant at $4,302.00, cobra_first wins by $2,406.60. F5: AK MFJ size 2 FPL $26,430 (400% = $105,720.00 -> $20,670.29 credit, $8,326.40 tax; +$0.01 -> $0 credit); 133% step $20,814.49 (210 bps, $437.10) vs $20,814.50 (314 bps, $653.58); 100% floor $15,649.99 ($0 credit) vs $15,650.00 ($14,326.95 credit); enrollment $500 < SLCSP caps credit at $6,000.00. F6: $12k cash dips to -$1,434.30 in 2026-11 despite +$433.04 ending cash; 6m partial year truncates 18m COBRA to 6m with unsettled credit $4,210.32 and tax $5,332.00.",
+  "derivation": "F1 (Single CA size 1, 2026 12m, $62,600 MAGI = 400% FPL, $1,221.30/mo SLCSP & enrollment, $100k cash): 996 bps -> $6,234.96 net ($8,420.64 credit), $5,332.00 tax, $88,433.04 ending cash; +$1.00 crosses 400% cliff -> $0.00 credit, $14,655.60 net, $5,332.12 tax. F2 (24m 2026-01..2028-01 freeze_2026, $45k, 18m COBRA $800/mo, $25k cash): 287% FPL (956 bps), aca_immediate net $8,604.00 (endingCash $9,956.00, lowestCash $4,043.70 in 2027-11) beats cobra_first $16,551.00 (endingCash $2,009.00, lowestCash $1,273.50 in 2027-11) by $7,947.00; flipping income to $70k flips winner to cobra_first by $7,583.40. F3 ($45k 2026): -$5k -> 2932 bps (-$1,466.00), +$1k -> 3030 bps (+$303.00), +$5k -> 2556 bps (+$1,278.00), +$17,600.01 crosses 400% cliff (+$10,353.60 dNet). F4 ($100k 2026 / $45k 2027, 500 bps inflation): 2027 monthly $1,282.37, aca_immediate 2027 net invariant at $4,302.00, cobra_first wins by $2,406.60. F5: AK MFJ size 2 FPL $26,430 (400% = $105,720.00 -> $20,670.29 credit, $8,326.40 tax; +$0.01 -> $0 credit); 133% step $20,814.49 (210 bps, $437.10) vs $20,814.50 (314 bps, $653.58); 100% floor $15,649.99 ($0 credit) vs $15,650.00 ($14,326.95 credit); enrollment $500 < SLCSP caps credit at $6,000.00. F6: $12k cash dips to -$1,434.30 in 2026-11 despite +$433.04 ending cash; 6m partial year truncates 18m COBRA to 6m with unsettled credit $4,210.32 and tax $5,332.00. Split-age MFJ CA size 2 ($21,150 FPL, $63,450 = 300% FPL, 996 bps, $6,319.62/yr contrib): mid-year July transition ($2,200/mo Jan-Jun + $1,100/mo Jul-Dec -> $19,800 gross, $13,480.38 credit, $6,319.62 net; 9m COBRA $1,800/$900 -> $13,500 COBRA + $3,300 ACA gross); full-year 2027 transition ($1,000 + 5% = $1,050/mo -> $12,600 gross, $21,150 FPL unchanged, $6,280.38 credit, $6,319.62 net).",
   "command": [
     "ops",
     "compare-healthcare-bridge"
@@ -86,14 +86,16 @@
       }
     ],
     "futureRulesPolicy": "freeze_2026",
-    "requiredTreatments": []
+    "requiredTreatments": [],
+    "spouseTransition": {}
   },
   "cases": [
     {
       "id": "f1-2026-forecast-parity-and-400-cliff",
       "omit": [
         "/cobra",
-        "/futureRulesPolicy"
+        "/futureRulesPolicy",
+        "/spouseTransition"
       ],
       "changes": {
         "/medicareStartMonth": "2027-01",
@@ -163,7 +165,10 @@
         "/magiSensitivity/points/3/crosses400FplCliff": false,
         "/magiSensitivity/points/4/crosses400FplCliff": true,
         "/magiSensitivity/points/4/deltaAcaNetPremium/amount": "10353.60"
-      }
+      },
+      "omit": [
+        "/spouseTransition"
+      ]
     },
     {
       "id": "f2-adjacent-flip-at-70k-cobra-wins",
@@ -177,7 +182,10 @@
         "/comparison/cobraFirstMinusAca/amount": "-7583.40",
         "/strategies/0/totalFederalIncomeTax/amount": "13140.00",
         "/strategies/1/totalFederalIncomeTax/amount": "13140.00"
-      }
+      },
+      "omit": [
+        "/spouseTransition"
+      ]
     },
     {
       "id": "f4-per-year-income-overrides-and-5pct-inflation-invariant",
@@ -211,14 +219,18 @@
         "/strategies/1/years/1/acaNetPremium/amount": "2151.00",
         "/comparison/lowerNetPremiumStrategy": "cobra_first",
         "/comparison/netPremiumSavings/amount": "2406.60"
-      }
+      },
+      "omit": [
+        "/spouseTransition"
+      ]
     },
     {
       "id": "f5a-alaska-mfj-size2-400-fpl-cliff",
       "omit": [
         "/cobra",
         "/cashFlow",
-        "/futureRulesPolicy"
+        "/futureRulesPolicy",
+        "/spouseTransition"
       ],
       "changes": {
         "/medicareStartMonth": "2027-01",
@@ -250,7 +262,8 @@
       "omit": [
         "/cobra",
         "/cashFlow",
-        "/futureRulesPolicy"
+        "/futureRulesPolicy",
+        "/spouseTransition"
       ],
       "changes": {
         "/medicareStartMonth": "2027-01",
@@ -275,7 +288,8 @@
       "omit": [
         "/cobra",
         "/cashFlow",
-        "/futureRulesPolicy"
+        "/futureRulesPolicy",
+        "/spouseTransition"
       ],
       "changes": {
         "/medicareStartMonth": "2027-01",
@@ -300,7 +314,8 @@
       "omit": [
         "/cobra",
         "/cashFlow",
-        "/futureRulesPolicy"
+        "/futureRulesPolicy",
+        "/spouseTransition"
       ],
       "changes": {
         "/medicareStartMonth": "2027-01",
@@ -323,7 +338,8 @@
       "id": "f6a-mid-year-pre-reconciliation-cash-dip",
       "omit": [
         "/cobra",
-        "/futureRulesPolicy"
+        "/futureRulesPolicy",
+        "/spouseTransition"
       ],
       "changes": {
         "/medicareStartMonth": "2027-01",
@@ -349,7 +365,8 @@
     {
       "id": "f6b-partial-year-cobra-truncation-and-unsettled-tax",
       "omit": [
-        "/futureRulesPolicy"
+        "/futureRulesPolicy",
+        "/spouseTransition"
       ],
       "changes": {
         "/medicareStartMonth": "2026-07",
@@ -380,7 +397,8 @@
     {
       "id": "ac6-missing-future-rules-policy-insufficient-input",
       "omit": [
-        "/futureRulesPolicy"
+        "/futureRulesPolicy",
+        "/spouseTransition"
       ],
       "changes": {},
       "missing_input": "2027+ bridge requires explicit futureRulesPolicy=\"freeze_2026\" election",
@@ -404,7 +422,10 @@
         "/issues/0/pointer": "/requiredTreatments/0",
         "/issues/1/code": "state_aca_subsidy",
         "/issues/1/pointer": "/requiredTreatments/1"
-      }
+      },
+      "omit": [
+        "/spouseTransition"
+      ]
     },
     {
       "id": "ac6-unsupported-married-separate",
@@ -415,6 +436,117 @@
         "/status": "unsupported",
         "/issues/0/code": "unsupported_filing_status",
         "/issues/0/pointer": "/filingStatus"
+      },
+      "omit": [
+        "/spouseTransition"
+      ]
+    },
+    {
+      "id": "ac6-split-age-mid-year-july-transition",
+      "omit": [
+        "/cashFlow",
+        "/futureRulesPolicy"
+      ],
+      "changes": {
+        "/medicareStartMonth": "2027-01",
+        "/householdSize": 2,
+        "/filingStatus": "married_joint",
+        "/ordinaryIncome/amount": "63450.00",
+        "/marketplace/monthlyEnrollmentPremium/amount": "2200.00",
+        "/marketplace/monthlyBenchmarkPremium/amount": "2200.00",
+        "/cobra/monthlyPremium/amount": "1800.00",
+        "/cobra/months": 9,
+        "/spouseTransition": {
+          "firstMedicareStartMonth": "2026-07",
+          "postTransitionMarketplace": {
+            "monthlyEnrollmentPremium": {
+              "currency": "USD",
+              "amount": "1100.00"
+            },
+            "monthlyBenchmarkPremium": {
+              "currency": "USD",
+              "amount": "1100.00"
+            },
+            "eligibility": "eligible_federal_coverage",
+            "annualPremiumInflationBps": 0
+          },
+          "postTransitionCobra": {
+            "monthlyPremium": {
+              "currency": "USD",
+              "amount": "900.00"
+            }
+          }
+        },
+        "/magiDeltas": [
+          {
+            "currency": "USD",
+            "amount": "1000.00"
+          }
+        ],
+        "/requiredTreatments": [
+          "couple_split_age_medicare"
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/bridgeMonths": 12,
+        "/strategies/0/years/0/federalPovertyLine/amount": "21150.00",
+        "/strategies/0/totalAcaGrossPremium/amount": "19800.00",
+        "/strategies/0/totalAcaFederalCredit/amount": "13480.38",
+        "/strategies/0/totalAcaNetPremium/amount": "6319.62",
+        "/strategies/1/totalCobraPremium/amount": "13500.00",
+        "/strategies/1/totalAcaGrossPremium/amount": "3300.00",
+        "/magiSensitivity/cliff400Fpl/netPremiumOverCliff/amount": "19800.00",
+        "/magiSensitivity/cliff400Fpl/cliffSubsidyLoss/amount": "11373.84"
+      }
+    },
+    {
+      "id": "ac6-split-age-full-year-2027-transition",
+      "omit": [
+        "/cobra",
+        "/cashFlow"
+      ],
+      "changes": {
+        "/medicareStartMonth": "2028-01",
+        "/householdSize": 2,
+        "/filingStatus": "married_joint",
+        "/ordinaryIncome/amount": "63450.00",
+        "/marketplace/monthlyEnrollmentPremium/amount": "2200.00",
+        "/marketplace/monthlyBenchmarkPremium/amount": "2200.00",
+        "/spouseTransition": {
+          "firstMedicareStartMonth": "2027-01",
+          "postTransitionMarketplace": {
+            "monthlyEnrollmentPremium": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "monthlyBenchmarkPremium": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "eligibility": "eligible_federal_coverage",
+            "annualPremiumInflationBps": 500
+          }
+        },
+        "/magiDeltas": [
+          {
+            "currency": "USD",
+            "amount": "1000.00"
+          }
+        ],
+        "/requiredTreatments": [
+          "couple_split_age_medicare"
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/bridgeMonths": 24,
+        "/strategies/0/years/0/acaGrossPremium/amount": "26400.00",
+        "/strategies/0/years/0/acaFederalCredit/amount": "20080.38",
+        "/strategies/0/years/1/federalPovertyLine/amount": "21150.00",
+        "/strategies/0/years/1/acaGrossPremium/amount": "12600.00",
+        "/strategies/0/years/1/acaFederalCredit/amount": "6280.38",
+        "/strategies/0/years/1/acaNetPremium/amount": "6319.62"
       }
     }
   ]

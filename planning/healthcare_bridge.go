@@ -65,22 +65,23 @@ var healthcareBridgeExclusionMessages = map[string]string{
 // Callers may pass standalone inline values or read saved household scenario
 // defaults via Scenario with (*Household).CompareHealthcareBridge.
 type HealthcareBridgeRequest struct {
-	Scenario           string                         `json:"scenario,omitempty"`
-	CoverageStartMonth string                         `json:"coverageStartMonth,omitempty"`
-	MedicareStartMonth string                         `json:"medicareStartMonth,omitempty"`
-	State              string                         `json:"state,omitempty"`
-	HouseholdSize      *int                           `json:"householdSize,omitempty"`
-	FilingStatus       string                         `json:"filingStatus,omitempty"`
-	OrdinaryIncome     *USD                           `json:"ordinaryIncome,omitempty"`
-	AdditionalMagi     *USD                           `json:"additionalMagi,omitempty"`
-	AnnualIncome       []HealthcareBridgeAnnualIncome `json:"annualIncome,omitempty"`
-	Marketplace        *HealthcareBridgeMarketplace   `json:"marketplace,omitempty"`
-	Cobra              *HealthcareBridgeCobra         `json:"cobra,omitempty"`
-	CashFlow           *HealthcareBridgeCashFlow      `json:"cashFlow,omitempty"`
-	SensitivityYear    *int                           `json:"sensitivityYear,omitempty"`
-	MagiDeltas         []USD                          `json:"magiDeltas,omitempty"`
-	FutureRulesPolicy  string                         `json:"futureRulesPolicy,omitempty"`
-	RequiredTreatments []string                       `json:"requiredTreatments,omitempty"`
+	Scenario           string                            `json:"scenario,omitempty"`
+	CoverageStartMonth string                            `json:"coverageStartMonth,omitempty"`
+	MedicareStartMonth string                            `json:"medicareStartMonth,omitempty"`
+	State              string                            `json:"state,omitempty"`
+	HouseholdSize      *int                              `json:"householdSize,omitempty"`
+	FilingStatus       string                            `json:"filingStatus,omitempty"`
+	OrdinaryIncome     *USD                              `json:"ordinaryIncome,omitempty"`
+	AdditionalMagi     *USD                              `json:"additionalMagi,omitempty"`
+	AnnualIncome       []HealthcareBridgeAnnualIncome    `json:"annualIncome,omitempty"`
+	Marketplace        *HealthcareBridgeMarketplace      `json:"marketplace,omitempty"`
+	Cobra              *HealthcareBridgeCobra            `json:"cobra,omitempty"`
+	SpouseTransition   *HealthcareBridgeSpouseTransition `json:"spouseTransition,omitempty"`
+	CashFlow           *HealthcareBridgeCashFlow         `json:"cashFlow,omitempty"`
+	SensitivityYear    *int                              `json:"sensitivityYear,omitempty"`
+	MagiDeltas         []USD                             `json:"magiDeltas,omitempty"`
+	FutureRulesPolicy  string                            `json:"futureRulesPolicy,omitempty"`
+	RequiredTreatments []string                          `json:"requiredTreatments,omitempty"`
 }
 
 // HealthcareBridgeAnnualIncome overrides ordinaryIncome (and optionally
@@ -105,6 +106,61 @@ type HealthcareBridgeMarketplace struct {
 type HealthcareBridgeCobra struct {
 	MonthlyPremium USD `json:"monthlyPremium"`
 	Months         int `json:"months"`
+}
+
+// HealthcareBridgePostTransitionCobra holds the quoted single-spouse monthly
+// COBRA premium applied verbatim from firstMedicareStartMonth onward.
+type HealthcareBridgePostTransitionCobra struct {
+	MonthlyPremium USD `json:"monthlyPremium"`
+}
+
+// HealthcareBridgeSpouseTransition models a split-age married_joint couple
+// where the older spouse transitions to Medicare at FirstMedicareStartMonth
+// while the younger spouse remains on ACA/COBRA with unchanged tax-household
+// FPL size (IRC §36B(d)(1)).
+type HealthcareBridgeSpouseTransition struct {
+	FirstMedicareStartMonth   string                               `json:"firstMedicareStartMonth"`
+	PostTransitionMarketplace *HealthcareBridgeMarketplace         `json:"postTransitionMarketplace"`
+	PostTransitionCobra       *HealthcareBridgePostTransitionCobra `json:"postTransitionCobra,omitempty"`
+}
+
+// UnmarshalJSON strictly decodes HealthcareBridgePostTransitionCobra.
+func (c *HealthcareBridgePostTransitionCobra) UnmarshalJSON(raw []byte) error {
+	var wire struct {
+		MonthlyPremium USD `json:"monthlyPremium"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+	*c = HealthcareBridgePostTransitionCobra{
+		MonthlyPremium: wire.MonthlyPremium,
+	}
+	return nil
+}
+
+// UnmarshalJSON strictly decodes HealthcareBridgeSpouseTransition.
+func (s *HealthcareBridgeSpouseTransition) UnmarshalJSON(raw []byte) error {
+	var wire struct {
+		FirstMedicareStartMonth   *string                              `json:"firstMedicareStartMonth"`
+		PostTransitionMarketplace *HealthcareBridgeMarketplace         `json:"postTransitionMarketplace"`
+		PostTransitionCobra       *HealthcareBridgePostTransitionCobra `json:"postTransitionCobra,omitempty"`
+	}
+	if err := contractjson.Object(raw, &wire); err != nil {
+		return err
+	}
+	firstMed := ""
+	if wire.FirstMedicareStartMonth != nil {
+		if strings.TrimSpace(*wire.FirstMedicareStartMonth) == "" {
+			return contractjson.At("firstMedicareStartMonth", errors.New("firstMedicareStartMonth must be YYYY-MM"))
+		}
+		firstMed = *wire.FirstMedicareStartMonth
+	}
+	*s = HealthcareBridgeSpouseTransition{
+		FirstMedicareStartMonth:   firstMed,
+		PostTransitionMarketplace: wire.PostTransitionMarketplace,
+		PostTransitionCobra:       wire.PostTransitionCobra,
+	}
+	return nil
 }
 
 // HealthcareBridgeCashFlow supplies optional cash-sufficiency inputs for the
@@ -193,22 +249,23 @@ func (c *HealthcareBridgeCashFlow) UnmarshalJSON(raw []byte) error {
 // RFC 6901 JSON pointers.
 func (r *HealthcareBridgeRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		Scenario           *string                        `json:"scenario,omitempty"`
-		CoverageStartMonth *string                        `json:"coverageStartMonth,omitempty"`
-		MedicareStartMonth *string                        `json:"medicareStartMonth,omitempty"`
-		State              *string                        `json:"state,omitempty"`
-		HouseholdSize      *int                           `json:"householdSize,omitempty"`
-		FilingStatus       *string                        `json:"filingStatus,omitempty"`
-		OrdinaryIncome     *USD                           `json:"ordinaryIncome,omitempty"`
-		AdditionalMagi     *USD                           `json:"additionalMagi,omitempty"`
-		AnnualIncome       []HealthcareBridgeAnnualIncome `json:"annualIncome,omitempty"`
-		Marketplace        *HealthcareBridgeMarketplace   `json:"marketplace,omitempty"`
-		Cobra              *HealthcareBridgeCobra         `json:"cobra,omitempty"`
-		CashFlow           *HealthcareBridgeCashFlow      `json:"cashFlow,omitempty"`
-		SensitivityYear    *int                           `json:"sensitivityYear,omitempty"`
-		MagiDeltas         []USD                          `json:"magiDeltas,omitempty"`
-		FutureRulesPolicy  *string                        `json:"futureRulesPolicy,omitempty"`
-		RequiredTreatments []string                       `json:"requiredTreatments,omitempty"`
+		Scenario           *string                           `json:"scenario,omitempty"`
+		CoverageStartMonth *string                           `json:"coverageStartMonth,omitempty"`
+		MedicareStartMonth *string                           `json:"medicareStartMonth,omitempty"`
+		State              *string                           `json:"state,omitempty"`
+		HouseholdSize      *int                              `json:"householdSize,omitempty"`
+		FilingStatus       *string                           `json:"filingStatus,omitempty"`
+		OrdinaryIncome     *USD                              `json:"ordinaryIncome,omitempty"`
+		AdditionalMagi     *USD                              `json:"additionalMagi,omitempty"`
+		AnnualIncome       []HealthcareBridgeAnnualIncome    `json:"annualIncome,omitempty"`
+		Marketplace        *HealthcareBridgeMarketplace      `json:"marketplace,omitempty"`
+		Cobra              *HealthcareBridgeCobra            `json:"cobra,omitempty"`
+		SpouseTransition   *HealthcareBridgeSpouseTransition `json:"spouseTransition,omitempty"`
+		CashFlow           *HealthcareBridgeCashFlow         `json:"cashFlow,omitempty"`
+		SensitivityYear    *int                              `json:"sensitivityYear,omitempty"`
+		MagiDeltas         []USD                             `json:"magiDeltas,omitempty"`
+		FutureRulesPolicy  *string                           `json:"futureRulesPolicy,omitempty"`
+		RequiredTreatments []string                          `json:"requiredTreatments,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -258,6 +315,7 @@ func (r *HealthcareBridgeRequest) UnmarshalJSON(raw []byte) error {
 		AnnualIncome:       wire.AnnualIncome,
 		Marketplace:        wire.Marketplace,
 		Cobra:              wire.Cobra,
+		SpouseTransition:   wire.SpouseTransition,
 		CashFlow:           wire.CashFlow,
 		SensitivityYear:    wire.SensitivityYear,
 		MagiDeltas:         wire.MagiDeltas,
@@ -847,6 +905,7 @@ type validatedHealthcareBridge struct {
 	annualOverrides             map[int]hbYearIncome
 	marketplace                 HealthcareBridgeMarketplace
 	cobra                       *HealthcareBridgeCobra
+	spouseTransition            *validatedSpouseTransition
 	cashFlow                    *HealthcareBridgeCashFlow
 	sensitivityYear             int
 	magiDeltaCents              []int64
@@ -857,6 +916,20 @@ type validatedHealthcareBridge struct {
 type hbYearIncome struct {
 	ordinaryCents   int64
 	additionalCents int64
+}
+
+type validatedSpouseTransition struct {
+	firstMedicareYear  int
+	firstMedicareMonth int
+	marketplace        HealthcareBridgeMarketplace
+	cobraMonthlyCents  *int64
+}
+
+type acaMonthQuote struct {
+	month       int
+	enrollCents int64
+	benchCents  int64
+	eligible    bool
 }
 
 func validateHealthcareBridge(req HealthcareBridgeRequest) (validatedHealthcareBridge, error) {
@@ -979,6 +1052,53 @@ func validateHealthcareBridge(req HealthcareBridgeRequest) (validatedHealthcareB
 		v.cobra = &cp
 	}
 
+	if req.SpouseTransition != nil {
+		if v.filingStatus != "married_joint" {
+			return v, contractjson.At("spouseTransition", errors.New("spouseTransition is only supported for married_joint filingStatus"))
+		}
+		fmy, fmm, ok := parseHealthcareBridgeMonth(req.SpouseTransition.FirstMedicareStartMonth)
+		if !ok {
+			return v, contractjson.At("spouseTransition", contractjson.At("firstMedicareStartMonth", errors.New("firstMedicareStartMonth must be YYYY-MM with year 1900..2199 and month 01..12")))
+		}
+		preMonths := (fmy-sy)*12 + (fmm - sm)
+		postMonths := (my-fmy)*12 + (mm - fmm)
+		if preMonths < 1 || postMonths < 1 {
+			return v, contractjson.At("spouseTransition", contractjson.At("firstMedicareStartMonth", errors.New("firstMedicareStartMonth must be strictly after coverageStartMonth and strictly before medicareStartMonth")))
+		}
+		pm := req.SpouseTransition.PostTransitionMarketplace
+		if pm == nil {
+			return v, contractjson.At("spouseTransition", contractjson.At("postTransitionMarketplace", errors.New("postTransitionMarketplace is required")))
+		}
+		if pm.MonthlyEnrollmentPremium.Cents() < 0 {
+			return v, contractjson.At("spouseTransition", contractjson.At("postTransitionMarketplace", contractjson.At("monthlyEnrollmentPremium", errors.New("monthlyEnrollmentPremium must be nonnegative"))))
+		}
+		if pm.MonthlyBenchmarkPremium.Cents() < 0 {
+			return v, contractjson.At("spouseTransition", contractjson.At("postTransitionMarketplace", contractjson.At("monthlyBenchmarkPremium", errors.New("monthlyBenchmarkPremium must be nonnegative"))))
+		}
+		if pm.Eligibility != "eligible_federal_coverage" && pm.Eligibility != "no_federal_credit" {
+			return v, contractjson.At("spouseTransition", contractjson.At("postTransitionMarketplace", contractjson.At("eligibility", errors.New("eligibility must be eligible_federal_coverage or no_federal_credit"))))
+		}
+		if pm.AnnualPremiumInflationBps < 0 || pm.AnnualPremiumInflationBps > healthcareBridgeMaxInflationBps {
+			return v, contractjson.At("spouseTransition", contractjson.At("postTransitionMarketplace", contractjson.At("annualPremiumInflationBps", fmt.Errorf("annualPremiumInflationBps must be between 0 and %d", healthcareBridgeMaxInflationBps))))
+		}
+		st := &validatedSpouseTransition{
+			firstMedicareYear:  fmy,
+			firstMedicareMonth: fmm,
+			marketplace:        *pm,
+		}
+		if req.SpouseTransition.PostTransitionCobra != nil {
+			if v.cobra == nil {
+				return v, contractjson.At("spouseTransition", contractjson.At("postTransitionCobra", errors.New("postTransitionCobra requires cobra")))
+			}
+			if req.SpouseTransition.PostTransitionCobra.MonthlyPremium.Cents() < 0 {
+				return v, contractjson.At("spouseTransition", contractjson.At("postTransitionCobra", contractjson.At("monthlyPremium", errors.New("monthlyPremium must be nonnegative"))))
+			}
+			c := req.SpouseTransition.PostTransitionCobra.MonthlyPremium.Cents()
+			st.cobraMonthlyCents = &c
+		}
+		v.spouseTransition = st
+	}
+
 	if req.CashFlow != nil {
 		if req.CashFlow.OpeningCash.Cents() < 0 {
 			return v, contractjson.At("cashFlow", contractjson.At("openingCash", errors.New("openingCash must be nonnegative")))
@@ -1075,13 +1195,21 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 		return HealthcareBridgeResult{}, err
 	}
 
+	exclusions := make([]string, 0, len(healthcareBridgeExclusions))
+	for _, ex := range healthcareBridgeExclusions {
+		if ex == "couple_split_age_medicare" && v.spouseTransition != nil {
+			continue
+		}
+		exclusions = append(exclusions, ex)
+	}
+
 	baseResult := HealthcareBridgeResult{
 		RulesVersion:       specialist.TaxRulesInfo().RulesVersion,
 		BridgeMonths:       v.bridgeMonths,
 		CoverageStartMonth: req.CoverageStartMonth,
 		MedicareStartMonth: req.MedicareStartMonth,
 		Assumptions:        []string{},
-		Exclusions:         append([]string(nil), healthcareBridgeExclusions...),
+		Exclusions:         exclusions,
 		Warnings:           []HealthcareBridgeWarning{},
 		Issues:             []HealthcareBridgeIssue{},
 		Strategies:         []HealthcareBridgeStrategy{},
@@ -1104,6 +1232,9 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 		})
 	}
 	for i, tok := range v.requiredTreatments {
+		if tok == "couple_split_age_medicare" && v.spouseTransition != nil {
+			continue
+		}
 		unsupported = append(unsupported, HealthcareBridgeIssue{
 			Code:    tok,
 			Pointer: fmt.Sprintf("/requiredTreatments/%d", i),
@@ -1141,24 +1272,40 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 	if v.lastBridgeYear > healthcareBridgeEnactedYear && v.futureRulesPolicy == "freeze_2026" {
 		assumptions = append(assumptions, "future_rules_frozen_2026")
 	}
+	if v.spouseTransition != nil {
+		assumptions = append(assumptions, "split_age_couple_medicare_transition")
+	}
 	baseResult.Assumptions = assumptions
 
 	fplCents := specialist.MarketplacePovertyLineCents(v.state, v.householdSize)
 
+	isPostTransition := func(year, month int) bool {
+		if v.spouseTransition == nil {
+			return false
+		}
+		return year > v.spouseTransition.firstMedicareYear ||
+			(year == v.spouseTransition.firstMedicareYear && month >= v.spouseTransition.firstMedicareMonth)
+	}
+
 	// Precompute per-year bridge month lists, inflated monthly ACA premiums, and tax.
 	type yearSchedule struct {
-		year             int
-		ruleBasis        string
-		months           []int // calendar months 1..12 in bridge
-		ordinaryCents    int64
-		additionalCents  int64
-		magiCents        int64
-		fplPercentWhole  int
-		rateBps          *int
-		enrollMonthCents int64
-		benchMonthCents  int64
-		federalTaxCents  int64
-		below100Inelig   bool
+		year                 int
+		ruleBasis            string
+		months               []int // calendar months 1..12 in bridge
+		ordinaryCents        int64
+		additionalCents      int64
+		magiCents            int64
+		fplPercentWhole      int
+		statRateBps          *int
+		rateBps              *int
+		enrollMonthCents     int64
+		benchMonthCents      int64
+		preEligible          bool
+		postEnrollMonthCents int64
+		postBenchMonthCents  int64
+		postEligible         bool
+		federalTaxCents      int64
+		below100Inelig       bool
 	}
 	yearIndex := make(map[int]int)
 	var schedules []yearSchedule
@@ -1174,10 +1321,10 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 				return HealthcareBridgeResult{}, err
 			}
 			fplWhole, rateBps, eligible := specialist.MarketplaceContributionRateBps(magiCents, fplCents)
-			var ratePtr *int
-			if v.marketplace.Eligibility == "eligible_federal_coverage" && eligible {
+			var statRatePtr *int
+			if eligible {
 				r := rateBps
-				ratePtr = &r
+				statRatePtr = &r
 			}
 			enrollY, err := inflatedMonthlyPremiumCents(v.marketplace.MonthlyEnrollmentPremium.Cents(), v.marketplace.AnnualPremiumInflationBps, y)
 			if err != nil {
@@ -1186,6 +1333,19 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 			benchY, err := inflatedMonthlyPremiumCents(v.marketplace.MonthlyBenchmarkPremium.Cents(), v.marketplace.AnnualPremiumInflationBps, y)
 			if err != nil {
 				return HealthcareBridgeResult{}, err
+			}
+			preElig := v.marketplace.Eligibility == "eligible_federal_coverage"
+			postEnrollY, postBenchY, postElig := enrollY, benchY, preElig
+			if v.spouseTransition != nil {
+				postEnrollY, err = inflatedMonthlyPremiumCents(v.spouseTransition.marketplace.MonthlyEnrollmentPremium.Cents(), v.spouseTransition.marketplace.AnnualPremiumInflationBps, y)
+				if err != nil {
+					return HealthcareBridgeResult{}, err
+				}
+				postBenchY, err = inflatedMonthlyPremiumCents(v.spouseTransition.marketplace.MonthlyBenchmarkPremium.Cents(), v.spouseTransition.marketplace.AnnualPremiumInflationBps, y)
+				if err != nil {
+					return HealthcareBridgeResult{}, err
+				}
+				postElig = v.spouseTransition.marketplace.Eligibility == "eligible_federal_coverage"
 			}
 			taxCents, err := specialist.FederalOrdinaryTax2026Cents(inc.ordinaryCents, v.filingStatus)
 			if err != nil {
@@ -1196,20 +1356,55 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 				basis = "frozen_2026_schedule"
 			}
 			schedules = append(schedules, yearSchedule{
-				year:             y,
-				ruleBasis:        basis,
-				ordinaryCents:    inc.ordinaryCents,
-				additionalCents:  inc.additionalCents,
-				magiCents:        magiCents,
-				fplPercentWhole:  fplWhole,
-				rateBps:          ratePtr,
-				enrollMonthCents: enrollY,
-				benchMonthCents:  benchY,
-				federalTaxCents:  taxCents,
-				below100Inelig:   v.marketplace.Eligibility == "eligible_federal_coverage" && magiCents < fplCents,
+				year:                 y,
+				ruleBasis:            basis,
+				ordinaryCents:        inc.ordinaryCents,
+				additionalCents:      inc.additionalCents,
+				magiCents:            magiCents,
+				fplPercentWhole:      fplWhole,
+				statRateBps:          statRatePtr,
+				enrollMonthCents:     enrollY,
+				benchMonthCents:      benchY,
+				preEligible:          preElig,
+				postEnrollMonthCents: postEnrollY,
+				postBenchMonthCents:  postBenchY,
+				postEligible:         postElig,
+				federalTaxCents:      taxCents,
 			})
 		}
 		schedules[idx].months = append(schedules[idx].months, m)
+	}
+
+	monthAcaQuote := func(ys yearSchedule, calMonth int) acaMonthQuote {
+		if isPostTransition(ys.year, calMonth) {
+			return acaMonthQuote{
+				month:       calMonth,
+				enrollCents: ys.postEnrollMonthCents,
+				benchCents:  ys.postBenchMonthCents,
+				eligible:    ys.postEligible,
+			}
+		}
+		return acaMonthQuote{
+			month:       calMonth,
+			enrollCents: ys.enrollMonthCents,
+			benchCents:  ys.benchMonthCents,
+			eligible:    ys.preEligible,
+		}
+	}
+
+	for i := range schedules {
+		anyElig := false
+		for _, m := range schedules[i].months {
+			if monthAcaQuote(schedules[i], m).eligible {
+				anyElig = true
+				break
+			}
+		}
+		if anyElig && schedules[i].statRateBps != nil {
+			r := *schedules[i].statRateBps
+			schedules[i].rateBps = &r
+		}
+		schedules[i].below100Inelig = anyElig && schedules[i].magiCents < fplCents
 	}
 
 	var warnings []HealthcareBridgeWarning
@@ -1245,6 +1440,12 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 		if v.cobra != nil {
 			cobraMonthCents = v.cobra.MonthlyPremium.Cents()
 		}
+		cobraCentsForMonth := func(year, month int) int64 {
+			if isPostTransition(year, month) && v.spouseTransition.cobraMonthlyCents != nil {
+				return *v.spouseTransition.cobraMonthlyCents
+			}
+			return cobraMonthCents
+		}
 		cobraRemaining := cobraLimit
 
 		// Track per-year credit and gross-premium per bridge month for cash flow.
@@ -1255,16 +1456,34 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 		var totCobra, totAcaGross, totAcaCredit, totAcaNet, totTax int64
 		for _, ys := range schedules {
 			var cobraM, acaM int
-			var acaMonthsList []int
+			var cobraPrem, acaGross, acaBench int64
+			var acaQuotes []acaMonthQuote
+			anyAcaEligible := false
 			for _, calMonth := range ys.months {
 				if cobraRemaining > 0 {
 					cobraM++
 					cobraRemaining--
-					monthGrossPremium = append(monthGrossPremium, cobraMonthCents)
+					cCents := cobraCentsForMonth(ys.year, calMonth)
+					var err error
+					if cobraPrem, err = hbAdd(cobraPrem, cCents); err != nil {
+						return strat, err
+					}
+					monthGrossPremium = append(monthGrossPremium, cCents)
 				} else {
 					acaM++
-					acaMonthsList = append(acaMonthsList, calMonth)
-					monthGrossPremium = append(monthGrossPremium, ys.enrollMonthCents)
+					q := monthAcaQuote(ys, calMonth)
+					if q.eligible {
+						anyAcaEligible = true
+					}
+					var err error
+					if acaGross, err = hbAdd(acaGross, q.enrollCents); err != nil {
+						return strat, err
+					}
+					if acaBench, err = hbAdd(acaBench, q.benchCents); err != nil {
+						return strat, err
+					}
+					acaQuotes = append(acaQuotes, q)
+					monthGrossPremium = append(monthGrossPremium, q.enrollCents)
 				}
 			}
 			if cobraM > 0 && acaM > 0 {
@@ -1276,7 +1495,7 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 					Message:  fmt.Sprintf("Calendar year %d splits %d COBRA months and %d ACA months; under IRC §36B, full calendar-year MAGI governs ACA credit eligibility for the %d ACA months.", ys.year, cobraM, acaM, acaM),
 				})
 			}
-			if acaM > 0 && ys.below100Inelig {
+			if acaM > 0 && anyAcaEligible && ys.magiCents < fplCents {
 				yr := ys.year
 				warnings = append(warnings, HealthcareBridgeWarning{
 					Code:     "below_100_fpl_no_federal_credit",
@@ -1286,19 +1505,7 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 				})
 			}
 
-			cobraPrem, err := hbMul(int64(cobraM), cobraMonthCents)
-			if err != nil {
-				return strat, err
-			}
-			acaGross, err := hbMul(int64(acaM), ys.enrollMonthCents)
-			if err != nil {
-				return strat, err
-			}
-			acaBench, err := hbMul(int64(acaM), ys.benchMonthCents)
-			if err != nil {
-				return strat, err
-			}
-			acaCredit, err := computeAcaCreditCents(ys.magiCents, ys.rateBps, ys.enrollMonthCents, ys.benchMonthCents, acaMonthsList)
+			acaCredit, err := computeAcaCreditMonthsCents(ys.magiCents, ys.statRateBps, acaQuotes)
 			if err != nil {
 				return strat, err
 			}
@@ -1482,11 +1689,21 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 
 	// MAGI sensitivity on sensitivityYear using aca_immediate's ACA coverage window.
 	sensYS := schedules[yearIndex[v.sensitivityYear]]
-	sensAcaGross, err := hbMul(int64(len(sensYS.months)), sensYS.enrollMonthCents)
-	if err != nil {
-		return HealthcareBridgeResult{}, err
+	sensQuotes := make([]acaMonthQuote, 0, len(sensYS.months))
+	var sensAcaGross int64
+	anySensEligible := false
+	for _, m := range sensYS.months {
+		q := monthAcaQuote(sensYS, m)
+		if q.eligible {
+			anySensEligible = true
+		}
+		var err error
+		if sensAcaGross, err = hbAdd(sensAcaGross, q.enrollCents); err != nil {
+			return HealthcareBridgeResult{}, err
+		}
+		sensQuotes = append(sensQuotes, q)
 	}
-	baseAcaCredit, err := computeAcaCreditCents(sensYS.magiCents, sensYS.rateBps, sensYS.enrollMonthCents, sensYS.benchMonthCents, sensYS.months)
+	baseAcaCredit, err := computeAcaCreditMonthsCents(sensYS.magiCents, sensYS.statRateBps, sensQuotes)
 	if err != nil {
 		return HealthcareBridgeResult{}, err
 	}
@@ -1528,9 +1745,9 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 	}
 
 	var cliffSummary *HealthcareBridgeCliff
-	if v.marketplace.Eligibility == "eligible_federal_coverage" {
+	if anySensEligible {
 		cliffRateBps, _ := specialist.MarketplaceThresholdRateBps(400)
-		cliffCredit, err := computeAcaCreditCents(fourFplCents, &cliffRateBps, sensYS.enrollMonthCents, sensYS.benchMonthCents, sensYS.months)
+		cliffCredit, err := computeAcaCreditMonthsCents(fourFplCents, &cliffRateBps, sensQuotes)
 		if err != nil {
 			return HealthcareBridgeResult{}, err
 		}
@@ -1562,8 +1779,13 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 			return HealthcareBridgeResult{}, err
 		}
 		ptWhole, ptRate, ptEligible := specialist.MarketplaceContributionRateBps(ptMagi, fplCents)
+		var ptStatRatePtr *int
+		if ptEligible {
+			r := ptRate
+			ptStatRatePtr = &r
+		}
 		var ptRatePtr *int
-		if v.marketplace.Eligibility == "eligible_federal_coverage" && ptEligible {
+		if anySensEligible && ptEligible {
 			r := ptRate
 			ptRatePtr = &r
 		}
@@ -1571,7 +1793,7 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 		if err != nil {
 			return HealthcareBridgeResult{}, err
 		}
-		ptCredit, err := computeAcaCreditCents(ptMagi, ptRatePtr, sensYS.enrollMonthCents, sensYS.benchMonthCents, sensYS.months)
+		ptCredit, err := computeAcaCreditMonthsCents(ptMagi, ptStatRatePtr, sensQuotes)
 		if err != nil {
 			return HealthcareBridgeResult{}, err
 		}
@@ -1605,9 +1827,9 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 			return HealthcareBridgeResult{}, err
 		}
 
-		cross100 := v.marketplace.Eligibility == "eligible_federal_coverage" &&
+		cross100 := anySensEligible &&
 			((sensYS.magiCents < fplCents && ptMagi >= fplCents) || (sensYS.magiCents >= fplCents && ptMagi < fplCents))
-		cross400 := v.marketplace.Eligibility == "eligible_federal_coverage" &&
+		cross400 := anySensEligible &&
 			((sensYS.magiCents <= fourFplCents && ptMagi > fourFplCents) || (sensYS.magiCents > fourFplCents && ptMagi <= fourFplCents))
 
 		points = append(points, HealthcareBridgeSensitivityPoint{
@@ -1658,20 +1880,23 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 	return baseResult, nil
 }
 
-func computeAcaCreditCents(magiCents int64, rateBps *int, enrollMonthCents, benchMonthCents int64, acaMonths []int) (int64, error) {
-	if rateBps == nil || len(acaMonths) == 0 {
+func computeAcaCreditMonthsCents(magiCents int64, rateBps *int, quotes []acaMonthQuote) (int64, error) {
+	if rateBps == nil || len(quotes) == 0 {
 		return 0, nil
 	}
 	annualReq := specialist.AnnualRequiredContributionCents(magiCents, *rateBps)
 	var total int64
-	for _, m := range acaMonths {
-		contrib := specialist.InstallmentCents(annualReq, m)
-		credit := benchMonthCents - contrib
+	for _, q := range quotes {
+		if !q.eligible {
+			continue
+		}
+		contrib := specialist.InstallmentCents(annualReq, q.month)
+		credit := q.benchCents - contrib
 		if credit < 0 {
 			credit = 0
 		}
-		if credit > enrollMonthCents {
-			credit = enrollMonthCents
+		if credit > q.enrollCents {
+			credit = q.enrollCents
 		}
 		var err error
 		total, err = hbAdd(total, credit)

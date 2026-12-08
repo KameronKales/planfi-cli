@@ -400,6 +400,32 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-healthcare-bridge"].result.Validate(hbInsufficient); err == nil {
 		t.Fatal("schema accepted insufficient_input compare-healthcare-bridge result without issues")
 	}
+	hbSplitAgeReq := object{
+		"coverageStartMonth": "2026-01",
+		"medicareStartMonth": "2027-01",
+		"state":              "CA",
+		"householdSize":      2,
+		"filingStatus":       "married_joint",
+		"ordinaryIncome":     object{"currency": "USD", "amount": "63450.00"},
+		"marketplace": object{
+			"monthlyEnrollmentPremium": object{"currency": "USD", "amount": "2200.00"},
+			"monthlyBenchmarkPremium":  object{"currency": "USD", "amount": "2200.00"},
+			"eligibility":              "eligible_federal_coverage",
+		},
+		"spouseTransition": object{
+			"firstMedicareStartMonth": "2026-07",
+			"postTransitionMarketplace": object{
+				"monthlyEnrollmentPremium": object{"currency": "USD", "amount": "1100.00"},
+				"monthlyBenchmarkPremium":  object{"currency": "USD", "amount": "1100.00"},
+				"eligibility":              "eligible_federal_coverage",
+			},
+		},
+		"requiredTreatments": []any{"couple_split_age_medicare"},
+	}
+	hbSplitAge := run("compare-healthcare-bridge", hbSplitAgeReq).(object)
+	if hbSplitAge["status"] != "complete" {
+		t.Fatalf("expected complete split-age compare-healthcare-bridge result, got %+v", hbSplitAge)
+	}
 	var hsaReqNullBE, hsaReqMissing, hsaReqUnsupported object
 	if err := json.Unmarshal(examples["compare-hsa-strategy"].(json.RawMessage), &hsaReqNullBE); err != nil {
 		t.Fatal(err)

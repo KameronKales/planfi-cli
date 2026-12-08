@@ -998,3 +998,183 @@ func TestCompareHealthcareBridgeTieHawaiiDedupAndAdditionalMagi(t *testing.T) {
 		t.Fatalf("dedup/sort points = %+v", res.MagiSensitivity.Points)
 	}
 }
+
+func TestCompareHealthcareBridgeSplitAgeCoupleTransition(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Mid-year July transition (2026-01..2027-01, firstMedicareStartMonth=2026-07):
+	// MFJ CA householdSize=2 -> 2026 FPL = $21,150.00.
+	// MAGI = $63,450.00 (exact 300% FPL -> 996 bps -> annual required contribution $6,319.62).
+	// Pre-transition (Jan-Jun, 6m): $2,200.00/mo enroll & bench; COBRA $1,800.00/mo.
+	// Post-transition (Jul-Dec, 6m): $1,100.00/mo enroll & bench; COBRA $900.00/mo (9m total COBRA).
+	// aca_immediate: gross = 6*$2,200 + 6*$1,100 = $19,800.00; credit = $19,800.00 - $6,319.62 = $13,480.38; net = $6,319.62.
+	// cobra_first (9m): 6*$1,800 + 3*$900 = $13,500.00 COBRA; 3m ACA (Oct-Dec) gross = 3*$1,100 = $3,300.00.
+	// Required treatments ["couple_split_age_medicare"] is satisfied (status == "complete").
+	midReq := planning.HealthcareBridgeRequest{
+		CoverageStartMonth: "2026-01",
+		MedicareStartMonth: "2027-01",
+		State:              "CA",
+		HouseholdSize:      new(2),
+		FilingStatus:       "married_joint",
+		OrdinaryIncome:     new(hbMustParseUSD(t, "63450.00")),
+		Marketplace: &planning.HealthcareBridgeMarketplace{
+			MonthlyEnrollmentPremium: hbMustParseUSD(t, "2200.00"),
+			MonthlyBenchmarkPremium:  hbMustParseUSD(t, "2200.00"),
+			Eligibility:              "eligible_federal_coverage",
+		},
+		Cobra: &planning.HealthcareBridgeCobra{
+			MonthlyPremium: hbMustParseUSD(t, "1800.00"),
+			Months:         9,
+		},
+		SpouseTransition: &planning.HealthcareBridgeSpouseTransition{
+			FirstMedicareStartMonth: "2026-07",
+			PostTransitionMarketplace: &planning.HealthcareBridgeMarketplace{
+				MonthlyEnrollmentPremium: hbMustParseUSD(t, "1100.00"),
+				MonthlyBenchmarkPremium:  hbMustParseUSD(t, "1100.00"),
+				Eligibility:              "eligible_federal_coverage",
+			},
+			PostTransitionCobra: &planning.HealthcareBridgePostTransitionCobra{
+				MonthlyPremium: hbMustParseUSD(t, "900.00"),
+			},
+		},
+		RequiredTreatments: []string{"couple_split_age_medicare"},
+	}
+	midRes, err := planning.CompareHealthcareBridge(ctx, midReq)
+	if err != nil {
+		t.Fatalf("mid-year split-age err: %v", err)
+	}
+	if midRes.Status != "complete" || len(midRes.Issues) != 0 {
+		t.Fatalf("mid-year split-age status=%q issues=%+v", midRes.Status, midRes.Issues)
+	}
+	for _, ex := range midRes.Exclusions {
+		if ex == "couple_split_age_medicare" {
+			t.Fatalf("expected couple_split_age_medicare omitted from exclusions, got %v", midRes.Exclusions)
+		}
+	}
+	hasAssumption := false
+	for _, a := range midRes.Assumptions {
+		if a == "split_age_couple_medicare_transition" {
+			hasAssumption = true
+		}
+	}
+	if !hasAssumption {
+		t.Fatalf("missing split_age_couple_medicare_transition assumption: %v", midRes.Assumptions)
+	}
+	acaMid, cobraMid := midRes.Strategies[0], midRes.Strategies[1]
+	hbAssertUSD(t, "mid-year FPL", acaMid.Years[0].FederalPovertyLine, "21150.00")
+	hbAssertUSD(t, "mid-year ACA gross", acaMid.TotalAcaGrossPremium, "19800.00")
+	hbAssertUSD(t, "mid-year ACA credit", acaMid.TotalAcaFederalCredit, "13480.38")
+	hbAssertUSD(t, "mid-year ACA net", acaMid.TotalAcaNetPremium, "6319.62")
+	hbAssertUSD(t, "mid-year COBRA total", cobraMid.TotalCobraPremium, "13500.00")
+	hbAssertUSD(t, "mid-year COBRA-first ACA gross", cobraMid.TotalAcaGrossPremium, "3300.00")
+	hbAssertUSD(t, "mid-year cliff over-cliff", midRes.MagiSensitivity.Cliff400Fpl.NetPremiumOverCliff, "19800.00")
+	hbAssertUSD(t, "mid-year cliff subsidy loss", midRes.MagiSensitivity.Cliff400Fpl.CliffSubsidyLoss, "11373.84")
+
+	// 2. Multi-year full-year post-transition (2026-01..2028-01, firstMedicareStartMonth=2027-01, freeze_2026):
+	// 2026 (both on ACA): $2,200/mo -> $26,400 gross, credit $20,080.38, net $6,319.62.
+	// 2027 (younger spouse only, $1,000 base + 5% inflation = $1,050/mo): $12,600 gross,
+	// 2-person FPL stays $21,150.00 (300%, 996 bps), credit $6,280.38, net $6,319.62.
+	fullReq := planning.HealthcareBridgeRequest{
+		CoverageStartMonth: "2026-01",
+		MedicareStartMonth: "2028-01",
+		State:              "CA",
+		HouseholdSize:      new(2),
+		FilingStatus:       "married_joint",
+		OrdinaryIncome:     new(hbMustParseUSD(t, "63450.00")),
+		Marketplace: &planning.HealthcareBridgeMarketplace{
+			MonthlyEnrollmentPremium: hbMustParseUSD(t, "2200.00"),
+			MonthlyBenchmarkPremium:  hbMustParseUSD(t, "2200.00"),
+			Eligibility:              "eligible_federal_coverage",
+		},
+		SpouseTransition: &planning.HealthcareBridgeSpouseTransition{
+			FirstMedicareStartMonth: "2027-01",
+			PostTransitionMarketplace: &planning.HealthcareBridgeMarketplace{
+				MonthlyEnrollmentPremium:  hbMustParseUSD(t, "1000.00"),
+				MonthlyBenchmarkPremium:   hbMustParseUSD(t, "1000.00"),
+				Eligibility:               "eligible_federal_coverage",
+				AnnualPremiumInflationBps: 500,
+			},
+		},
+		FutureRulesPolicy:  "freeze_2026",
+		RequiredTreatments: []string{"couple_split_age_medicare"},
+	}
+	fullRes, err := planning.CompareHealthcareBridge(ctx, fullReq)
+	if err != nil || fullRes.Status != "complete" {
+		t.Fatalf("full-year split-age failed: %+v (%v)", fullRes, err)
+	}
+	y26, y27 := fullRes.Strategies[0].Years[0], fullRes.Strategies[0].Years[1]
+	hbAssertUSD(t, "2026 gross", y26.AcaGrossPremium, "26400.00")
+	hbAssertUSD(t, "2026 credit", y26.AcaFederalCredit, "20080.38")
+	hbAssertUSD(t, "2027 FPL unchanged", y27.FederalPovertyLine, "21150.00")
+	hbAssertUSD(t, "2027 gross", y27.AcaGrossPremium, "12600.00")
+	hbAssertUSD(t, "2027 credit", y27.AcaFederalCredit, "6280.38")
+	hbAssertUSD(t, "2027 net", y27.AcaNetPremium, "6319.62")
+
+	// 3. Invalid pointer checks.
+	invalidCases := []struct {
+		name    string
+		mutate  func(r *planning.HealthcareBridgeRequest)
+		pointer string
+	}{
+		{
+			name: "single with spouseTransition",
+			mutate: func(r *planning.HealthcareBridgeRequest) {
+				r.FilingStatus = "single"
+				r.HouseholdSize = new(1)
+			},
+			pointer: "/spouseTransition",
+		},
+		{
+			name: "firstMedicareStartMonth == coverageStartMonth",
+			mutate: func(r *planning.HealthcareBridgeRequest) {
+				r.SpouseTransition.FirstMedicareStartMonth = "2026-01"
+			},
+			pointer: "/spouseTransition/firstMedicareStartMonth",
+		},
+		{
+			name: "firstMedicareStartMonth == medicareStartMonth",
+			mutate: func(r *planning.HealthcareBridgeRequest) {
+				r.SpouseTransition.FirstMedicareStartMonth = "2027-01"
+			},
+			pointer: "/spouseTransition/firstMedicareStartMonth",
+		},
+		{
+			name: "missing postTransitionMarketplace",
+			mutate: func(r *planning.HealthcareBridgeRequest) {
+				r.SpouseTransition.PostTransitionMarketplace = nil
+			},
+			pointer: "/spouseTransition/postTransitionMarketplace",
+		},
+		{
+			name: "postTransitionCobra without cobra",
+			mutate: func(r *planning.HealthcareBridgeRequest) {
+				r.Cobra = nil
+			},
+			pointer: "/spouseTransition/postTransitionCobra",
+		},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := midReq
+			stCopy := *midReq.SpouseTransition
+			if midReq.SpouseTransition.PostTransitionMarketplace != nil {
+				mpCopy := *midReq.SpouseTransition.PostTransitionMarketplace
+				stCopy.PostTransitionMarketplace = &mpCopy
+			}
+			if midReq.SpouseTransition.PostTransitionCobra != nil {
+				cCopy := *midReq.SpouseTransition.PostTransitionCobra
+				stCopy.PostTransitionCobra = &cCopy
+			}
+			req.SpouseTransition = &stCopy
+			tc.mutate(&req)
+			_, err := planning.CompareHealthcareBridge(ctx, req)
+			if !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("err = %v, want ErrInvalidInput", err)
+			}
+			ptr, ok := planning.InputPointer(err)
+			if !ok || ptr != tc.pointer {
+				t.Fatalf("pointer = %q (ok=%v), want %q (err=%v)", ptr, ok, tc.pointer, err)
+			}
+		})
+	}
+}
