@@ -30,6 +30,7 @@ type BrokerageStatementRequest struct {
 	Revision        int64                              `json:"revision"`
 	Statement       string                             `json:"statement"`
 	CSVMapping      *BrokerageCSVMapping               `json:"csvMapping,omitempty"`
+	CSVPreset       string                             `json:"csvPreset,omitempty"`
 	LotReliefPolicy string                             `json:"lotReliefPolicy,omitempty"`
 	LotSelections   map[string][]BrokerageLotSelection `json:"lotSelections,omitempty"`
 	RowReferences   map[string]CSVReferenceChoice      `json:"rowReferences,omitempty"`
@@ -99,7 +100,7 @@ type BrokerageLotRelief struct {
 type BrokerageStatementRow struct {
 	CSVLine         int                  `json:"csvLine,omitempty"`
 	ActivityID      string               `json:"activityId"`
-	Date            string               `json:"date"`
+	Date            string               `json:"date,omitempty"`
 	Kind            string               `json:"kind"`
 	Symbol          string               `json:"symbol,omitempty"`
 	Shares          *ShareQuantity       `json:"shares,omitempty"`
@@ -117,6 +118,7 @@ type BrokerageStatementRow struct {
 type BrokerageStatementResult struct {
 	Account        string                  `json:"account"`
 	Revision       int64                   `json:"revision"`
+	CSVPreset      string                  `json:"csvPreset,omitempty"`
 	Ready          bool                    `json:"ready"`
 	Rows           []BrokerageStatementRow `json:"rows"`
 	AppliedCount   int                     `json:"appliedCount"`
@@ -139,6 +141,7 @@ type parsedBrokerageRow struct {
 	hasAmount         bool
 	costBasis         USD
 	hasCostBasis      bool
+	marketValue       *USD
 	taxCharacter      string
 	acquisitionType   BrokerageAcquisitionType
 	unsupportedReason string
@@ -297,7 +300,8 @@ func detectBrokerageExclusion(symbol, action, desc, washRaw, basisRaw, taxCharRa
 	basisLower := strings.ToLower(strings.TrimSpace(basisRaw))
 	taxLower := strings.ToLower(strings.TrimSpace(taxCharRaw))
 
-	if moneyMarketSweepSymbols[symUpper] ||
+	symClean := strings.TrimRight(symUpper, "*")
+	if moneyMarketSweepSymbols[symUpper] || moneyMarketSweepSymbols[symClean] ||
 		strings.Contains(descLower, "spaxx") || strings.Contains(descLower, "vmfxx") || strings.Contains(descLower, "swvxx") ||
 		strings.Contains(actionLower, "spaxx") || strings.Contains(actionLower, "vmfxx") || strings.Contains(actionLower, "swvxx") {
 		return "money-market sweep fund (SPAXX/VMFXX/SWVXX) is excluded in v1; v1 supports taxable USD US-equity lots and settled USD cash only"
@@ -1092,7 +1096,9 @@ func applyBrokerageOpeningLot(current InvestmentAccountDetail, r parsedBrokerage
 		return current, fmt.Errorf("duplicate lot %q", activityID)
 	}
 	val := r.costBasis
-	if r.hasPrice {
+	if r.marketValue != nil {
+		val = *r.marketValue
+	} else if r.hasPrice {
 		val, err = shareValue(r.shares, r.price)
 		if err != nil {
 			return current, err
@@ -1147,8 +1153,16 @@ func validateBrokerageStatementRequest(q BrokerageStatementRequest) (string, err
 	if strings.TrimSpace(q.Statement) == "" {
 		return "", contractjson.At("statement", errors.New("supply a brokerage statement payload"))
 	}
-	if q.CSVMapping == nil {
-		return "", contractjson.At("csvMapping", errors.New("csvMapping is required for brokerage CSV statements"))
+	if q.CSVPreset != "" && q.CSVMapping != nil {
+		return "", contractjson.At("csvPreset", errors.New("csvPreset and csvMapping are mutually exclusive"))
+	}
+	if q.CSVPreset == "" && q.CSVMapping == nil {
+		return "", contractjson.At("csvMapping", errors.New("supply csvMapping or csvPreset for brokerage CSV statements"))
+	}
+	if q.CSVPreset != "" {
+		if _, _, err := validateBrokeragePresetOption(q.CSVPreset); err != nil {
+			return "", err
+		}
 	}
 	policy := q.LotReliefPolicy
 	if policy == "" {
@@ -1198,9 +1212,23 @@ func reviewBrokerageStatement(tx household.Reader, q BrokerageStatementRequest) 
 	if err != nil {
 		return BrokerageStatementResult{}, nil, nil, err
 	}
-	parsedRows, err := parseBrokerageCSV(q.Statement, *q.CSVMapping)
-	if err != nil {
-		return BrokerageStatementResult{}, nil, nil, err
+	var (
+		parsedRows     []parsedBrokerageRow
+		resolvedPreset string
+		fileDigest     string
+	)
+	if q.CSVPreset != "" {
+		resolvedPreset, parsedRows, err = parseBrokerageCSVPreset(q.Statement, q.CSVPreset)
+		if err != nil {
+			return BrokerageStatementResult{}, nil, nil, err
+		}
+		fileDigest = csvReviewDigest([]any{"brokerage-csv-preset-reference-v1", q.Account, resolvedPreset, q.Statement})
+	} else {
+		parsedRows, err = parseBrokerageCSV(q.Statement, *q.CSVMapping)
+		if err != nil {
+			return BrokerageStatementResult{}, nil, nil, err
+		}
+		fileDigest = csvReviewDigest([]any{"brokerage-csv-reference-v1", q.Account, *q.CSVMapping, q.Statement})
 	}
 
 	current, err := readInvestmentAccount(tx, q.Account)
@@ -1228,18 +1256,20 @@ func reviewBrokerageStatement(tx household.Reader, q BrokerageStatementRequest) 
 		return BrokerageStatementResult{}, nil, nil, err
 	}
 	histIdx := buildBrokerageHistoryIndex(history)
+	if resolvedPreset != "" {
+		flagOverlappingPresetRows(parsedRows, histIdx)
+	}
 	savedRefs, err := loadBrokerageCSVRefs(tx, q.Account)
 	if err != nil {
 		return BrokerageStatementResult{}, nil, nil, err
 	}
 
-	fileDigest := csvReviewDigest([]any{"brokerage-csv-reference-v1", q.Account, *q.CSVMapping, q.Statement})
-
 	result := BrokerageStatementResult{
-		Account:  q.Account,
-		Revision: current.Revision,
-		Ready:    true,
-		Rows:     make([]BrokerageStatementRow, len(parsedRows)),
+		Account:   q.Account,
+		Revision:  current.Revision,
+		CSVPreset: resolvedPreset,
+		Ready:     true,
+		Rows:      make([]BrokerageStatementRow, len(parsedRows)),
 	}
 
 	// Pass 1: Resolve row identities (including no-silent-collision review for ID-less CSV rows).

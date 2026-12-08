@@ -917,36 +917,9 @@
   },
   "preview-brokerage-statement": {
     "account": "stmt-broker",
-    "csvMapping": {
-      "actionColumn": "Action",
-      "amountColumn": "Amount",
-      "amountFormat": "currency",
-      "commissionColumn": "Commission",
-      "costBasisColumn": "CostBasis",
-      "currency": "USD",
-      "dateColumn": "Date",
-      "dateFormat": "YYYY-MM-DD",
-      "priceColumn": "Price",
-      "referenceColumn": "Ref",
-      "sharesColumn": "Shares",
-      "symbolColumn": "Symbol",
-      "taxCharacterColumn": "TaxChar"
-    },
-    "lotReliefPolicy": "spec_id",
-    "lotSelections": {
-      "sell-1": [
-        {
-          "lotId": "lot-open-1",
-          "shares": 10
-        },
-        {
-          "lotId": "buy-1",
-          "shares": 2
-        }
-      ]
-    },
+    "csvPreset": "auto",
     "revision": 1,
-    "statement": "Date,Action,Symbol,Shares,Price,Commission,Amount,CostBasis,TaxChar,Ref\n2024-06-15,opening_lot,VTI,10,$200.00,$0.00,,\"$2,000.00\",,lot-open-1\n2026-01-10,buy,VTI,5.5,$240.10,$1.07,\"($1,321.62)\",,,buy-1\n2026-02-01,dividend,VTI,,,,$42.15,,qualified,div-1\n2026-02-15,drip,VTI,0.25,$250.00,$0.00,$62.50,,qualified,drip-1\n2026-02-28,interest,,,,,$10.07,,,int-1\n2026-03-10,sell,VTI,12,$260.00,$1.20,\"$3,118.80\",,,sell-1\n"
+    "statement": "Brokerage Account History\n\nRun Date,Action,Symbol,Description,Type,Quantity,Price ($),Commission ($),Fees ($),Accrued Interest ($),Amount ($)\n02/28/2026,INTEREST EARNED,,CORE CASH SWEEP,Cash,,,,,$0.00,$10.07\n02/01/2026,DIVIDEND RECEIVED VANGUARD TOTAL STOCK MKT ETF (VTI) (Cash),VTI,VANGUARD TOTAL STOCK MKT ETF,Cash,,,,,,$42.15\n01/10/2026,YOU BOUGHT VANGUARD TOTAL STOCK MKT ETF (VTI) (Cash),VTI,VANGUARD TOTAL STOCK MKT ETF,Cash,5.5,$240.10,$1.00,$0.07,,\"-$1,321.62\"\n\n\"Date downloaded 03/15/2026\"\n"
   },
   "project-account-cash": {
     "accounts": [
