@@ -1,6 +1,7 @@
 package planning
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -45,12 +46,56 @@ func hashDomain(tx household.Reader, collections ...string) (DomainState, error)
 			for _, part := range row.Parts {
 				fmt.Fprintf(sum, "%d:%s\x00", len(part), part)
 			}
-			fmt.Fprintf(sum, "%d:", len(row.Value))
-			sum.Write(row.Value)
+			val := canonicalJSON(row.Value)
+			fmt.Fprintf(sum, "%d:", len(val))
+			sum.Write(val)
 			sum.Write([]byte{'\n'})
 		}
 	}
 	return DomainState{Count: count, Digest: hex.EncodeToString(sum.Sum(nil))}, nil
+}
+
+// canonicalJSON normalizes JSON object key ordering and omits null object fields
+// so equivalent storage records produce identical digests across memory, SQLite,
+// PostgreSQL, and storage.Copy. Non-JSON payloads are returned unchanged.
+func canonicalJSON(raw []byte) []byte {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return raw
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); err == nil {
+		return raw
+	}
+	v = stripNullObjectFields(v)
+	out, err := json.Marshal(v)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
+func stripNullObjectFields(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		cleaned := make(map[string]any, len(x))
+		for k, val := range x {
+			if val == nil {
+				continue
+			}
+			cleaned[k] = stripNullObjectFields(val)
+		}
+		return cleaned
+	case []any:
+		for i, item := range x {
+			x[i] = stripNullObjectFields(item)
+		}
+		return x
+	default:
+		return v
+	}
 }
 
 // StateSummary reads deterministic revision and content markers across all household
