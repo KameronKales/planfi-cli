@@ -1300,6 +1300,33 @@
   "screen-tax-loss-harvesting": {
     "asOf": "2026-12-01"
   },
+  "evaluate-tax-loss-harvesting": {
+    "taxYear": 2026,
+    "filingStatus": "married_separate",
+    "ordinaryIncome": {
+      "currency": "USD",
+      "amount": "130000.00"
+    },
+    "otherNetInvestmentIncome": {
+      "currency": "USD",
+      "amount": "10000.00"
+    },
+    "lots": [
+      {
+        "id": "lot-1",
+        "symbol": "VTI",
+        "term": "short",
+        "costBasis": {
+          "currency": "USD",
+          "amount": "15000.00"
+        },
+        "marketValue": {
+          "currency": "USD",
+          "amount": "10000.00"
+        }
+      }
+    ]
+  },
   "security-report": {
     "accountIds": [
       "synthetic-joint"
