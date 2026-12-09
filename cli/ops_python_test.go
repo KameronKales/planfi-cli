@@ -126,6 +126,19 @@ func TestOperationPython(t *testing.T) {
 					t.Fatalf("save-real-estate-property: missing %q\n%s", want, text)
 				}
 			}
+		case "compare-inherited-ira":
+			for _, want := range []string{
+				`accountId: NotRequired[Never]`,
+				`priorDecemberBalance: NotRequired[Never]`,
+				`status: Literal["complete"]`,
+				`status: Literal["unsupported"]`,
+				`ruleSummary: NotRequired[Never]`,
+				`strategy: Literal["minimum_only", "level_10_year", "lump_sum_year_10"]`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("compare-inherited-ira: missing %q\n%s", want, text)
+				}
+			}
 		case "project-real-estate":
 			for _, want := range []string{
 				`propertyId: NotRequired[Never]`,

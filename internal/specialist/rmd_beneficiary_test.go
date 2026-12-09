@@ -54,3 +54,47 @@ func TestRMDLifetimeDivisorTenthsMatchesDetermineRMD(t *testing.T) {
 		}
 	}
 }
+
+func TestRMDSingleLifeDivisorTenths(t *testing.T) {
+	// Spot-check IRS Pub. 590-B Appendix B Table I (26 CFR §1.401(a)(9)-9(b)) anchors.
+	anchors := map[int]int64{
+		0:   846,
+		15:  699,
+		16:  690,
+		21:  641,
+		30:  553,
+		50:  362,
+		55:  316,
+		56:  306,
+		57:  298,
+		70:  188,
+		71:  180,
+		72:  172,
+		73:  164,
+		75:  148,
+		85:  81,
+		95:  40,
+		119: 11,
+		120: 10,
+	}
+	for age := 0; age <= 120; age++ {
+		table, tenths, ok := RMDSingleLifeDivisorTenths(age)
+		if !ok || table != "I" || tenths < 10 {
+			t.Fatalf("age %d: got (%q, %d, %v)", age, table, tenths, ok)
+		}
+		if want, exists := anchors[age]; exists && tenths != want {
+			t.Fatalf("age %d: got %d tenths, want %d", age, tenths, want)
+		}
+		if age > 0 {
+			_, prev, _ := RMDSingleLifeDivisorTenths(age - 1)
+			if tenths > prev {
+				t.Fatalf("Table I not non-increasing at age %d: %d > %d", age, tenths, prev)
+			}
+		}
+	}
+	for _, badAge := range []int{-1, 121} {
+		if _, _, ok := RMDSingleLifeDivisorTenths(badAge); ok {
+			t.Fatalf("expected out-of-range failure for age %d", badAge)
+		}
+	}
+}

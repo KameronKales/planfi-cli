@@ -70,6 +70,7 @@ cli/ops_currency.go
 cli/ops_envelopes.go
 cli/ops_equity_schema.go
 cli/ops_forecast.go
+cli/ops_inherited_ira_schema.go
 cli/ops_loans.go
 cli/ops_opportunity_brief_schema.go
 cli/ops_python.go
@@ -111,6 +112,7 @@ cmd/planfi/benefit_accounts_test.go
 cmd/planfi/medicare_lookback_test.go
 cmd/planfi/workplace_state_test.go
 cmd/planfi/household_rmd_test.go
+cmd/planfi/inherited_ira_test.go
 cmd/planfi/rmd_beneficiary_test.go
 cmd/planfi/rmd_schedule_test.go
 cmd/planfi/withdrawal_order_test.go
@@ -945,6 +947,8 @@ planning/rmd_schedule.go
 planning/rmd_schedule_household.go
 planning/rmd_schedule_household_test.go
 planning/rmd_schedule_test.go
+planning/inherited_ira.go
+planning/inherited_ira_test.go
 examples/social-security-claiming/base-plan.json
 examples/social-security-claiming/replay.py
 sdk/python/planfi_client.py
@@ -972,6 +976,7 @@ examples/financial-cases/groups/compare-roth-conversions-ltcg-niit-2026.json
 examples/financial-cases/groups/compare-roth-conversions-nonlinear-2026.json
 docs/walkthroughs/compare-roth-conversions.md
 examples/financial-cases/groups/equity-comp-2026.json
+examples/financial-cases/groups/inherited-ira-schedule.json
 examples/financial-cases/groups/mortgage-refinance-comparison.json
 examples/financial-cases/groups/real-estate-2026.json
 examples/financial-cases/groups/rmd-qcd-schedule-comparison.json

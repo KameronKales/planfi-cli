@@ -58,6 +58,19 @@ func dispatchForecastOp(ctx context.Context, path, op, source string, raw []byte
 		}
 		res, err := planning.CompareRetirementStrategy(ctx, q)
 		return res, err, true
+	case "compare-inherited-ira":
+		var q planning.InheritedIRARequest
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, contractjson.Invalid(err), true
+		}
+		if q.AccountID != "" {
+			res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) {
+				return h.CompareInheritedIRA(ctx, q)
+			})
+			return res, err, true
+		}
+		res, err := planning.CompareInheritedIRA(ctx, q)
+		return res, err, true
 	case "compare-rmd-schedule":
 		var q planning.RMDScheduleRequest
 		if err := json.Unmarshal(raw, &q); err != nil {

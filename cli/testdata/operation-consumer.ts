@@ -145,6 +145,35 @@ if (rmdResponse.ok) {
   }
 }
 
+import type { Request as InheritedIRARequest, Response as InheritedIRAResponse } from './compare-inherited-ira';
+const inheritedIRARequest: InheritedIRARequest = {
+  accountType: 'traditional',
+  priorDecemberBalance: { currency: 'USD', amount: '316000.00' },
+  annualReturnBps: 0,
+  ownerBirthDate: '1952-06-15',
+  ownerDeathDate: '2026-04-01',
+  beneficiaryBirthDate: '1972-06-15',
+  beneficiaryClass: 'non_edb',
+};
+void inheritedIRARequest;
+declare const inheritedIRAResponse: InheritedIRAResponse;
+if (inheritedIRAResponse.ok) {
+  if (inheritedIRAResponse.result.status === 'complete') {
+    const rbd: boolean = inheritedIRAResponse.result.ruleSummary.ownerReachedRbd;
+    const strat: 'minimum_only' | 'level_10_year' | 'lump_sum_year_10' = inheritedIRAResponse.result.schedules[0].strategy;
+    const wd: string = inheritedIRAResponse.result.schedules[0].rows[0].withdrawal.amount;
+    void rbd;
+    void strat;
+    void wd;
+  } else {
+    const code: string = inheritedIRAResponse.result.unsupportedElections[0].code;
+    // @ts-expect-error unsupported inherited IRA results omit ruleSummary
+    const missingSummary: boolean = inheritedIRAResponse.result.ruleSummary.ownerReachedRbd;
+    void code;
+    void missingSummary;
+  }
+}
+
 import type { Request as DebtPayoffRequest, Response as DebtPayoffResponse } from './compare-debt-payoff';
 const debtPayoffRequest: DebtPayoffRequest = {
   asOf: '2026-01-31',

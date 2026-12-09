@@ -313,6 +313,23 @@ EOF
 
 On the bundled sample (owner born `1953-01-02`, `$265,000.00` traditional IRA, `0` bps return, `$4,000.00` QCD on `2026-01-01`), 2026 uses Table `III` divisor `26.5` (`$10,000.00` gross RMD, `$4,000.00` applied QCD, `$6,000.00` taxable RMD, `$255,000.00` closing balance) and 2027 uses divisor `25.5` (`$10,000.00` gross RMD, `$245,000.00` closing balance), totaling `$20,000.00` baseline taxable RMD versus `$16,000.00` with the QCD. On the saved-household example above, `ira-main` (`$265,010.07`) produces `$10,000.38` gross RMD (`$5,990.31` taxable after the `$4,010.07` QCD) and `old-401k` (`$100,010.07` less `$15,000.00` exempt designated Roth = `$85,010.07` pretax) produces `$3,207.93` gross and taxable RMD in 2026. [Statutory rules and timing assumptions](invest-retirement-tax.md#compare-annual-rmds-with-and-without-charitable-distributions)
 
+## Compare inherited IRA 10-year and EDB distribution schedules
+
+Run `planfi ops sample compare-inherited-ira | planfi --json ops compare-inherited-ira` or call `planning.CompareInheritedIRA(ctx, req)` for standalone inline inputs without opening or creating `--db`. To resolve an active saved household `traditional-ira` or `roth-ira` statement balance on the exact prior December 31 (`(firstCalendarYear-1)-12-31`), call `(*planning.Household).CompareInheritedIRA(ctx, req)` or pass `accountId` with `--db FILE` / `PLANFI_DB`.
+
+Supply either inline `accountType` (`traditional` or `roth`) + nonnegative `priorDecemberBalance` (`USD`), OR saved `accountId` (mutually exclusive with `priorDecemberBalance`), along with `ownerBirthDate`, `ownerDeathDate`, `beneficiaryClass` (`non_edb`, `surviving_spouse`, `disabled`, `chronically_ill`, `not_more_than_10_years_younger`, `minor_child`, `trust`, or `estate`), `beneficiaryBirthDate` (required for individual beneficiary classes), optional `annualReturnBps` (`-10000`..`10000`, default `0`), optional `firstCalendarYear` (defaults to `deathYear + 1`), optional `years` (`1`..`50`), and optional `specialCircumstances[]`.
+
+Each complete response returns `status: "complete"`, `ruleSummary` (RBD determination, `annualRmdsRequired`, `recalculatesDivisor`, `firstRmdYear`, `majorityYear`, `mandatoryEmptyYear`, `tenYearDeadlineYear`), three `schedules[]` in fixed order (`minimum_only`, `level_10_year`, `lump_sum_year_10`) with exact integer-cent `USD` cash flows and IRS Pub. 590-B Table I divisors, and `unsupportedElections: []`. Pre-2020 deaths (`pre_2020_death`), trusts (`trust_beneficiary`), estates (`estate_beneficiary`), and declared `specialCircumstances[]` exit `0` with `ok: true`, `status: "unsupported"`, `schedules: []`, omitted `ruleSummary`, and structured `unsupportedElections[]`.
+
+```sh
+planfi ops sample compare-inherited-ira | planfi --json ops compare-inherited-ira
+planfi --json ops schema -example compare-inherited-ira
+planfi ops typescript compare-inherited-ira
+planfi ops python compare-inherited-ira
+```
+
+On the bundled sample (`$316,000.00` Traditional IRA, `0` bps, owner born `1952-06-15`, died `2026-04-01` on RBD, `non_edb` beneficiary born `1972-06-15`), `minimum_only` and `lump_sum_year_10` take exact `$10,000.00` non-recalculated Table I RMDs (`31.6`–`23.6`) in years 1–9 (`2027`–`2035`) and empty `$226,000.00` in year 10 (`2036`), while `level_10_year` withdraws `$31,600.00` per year. [Inherited IRA statutory rules](invest-retirement-tax.md#compare-inherited-ira-10-year-and-edb-distribution-schedules)
+
 ## Compare Roth conversion headroom and cliff-capped candidates
 
 Run `planfi ops sample compare-roth-conversions | planfi --json ops compare-roth-conversions` or call `planning.CompareRothConversions(ctx, req)` for an inline `plan` without opening a household store, or pass `"scenario": "baseline"` with `--db FILE` / `h.CompareRothConversions(ctx, req)` to evaluate a saved household scenario (including linked Budget cash). Supply either a conversion-free 2026 `plan` or a saved `scenario` ID (not both), same-owner traditional `sourceId` and Roth `destinationId`, conversion `month` (`1`–`12`), optional `amounts` (0–16 nonnegative USD values), optional `preferentialIncome` (nonnegative USD decision-year LTCG and qualified dividends stacked under 2026 Schedule D 0%/15%/20% thresholds: `$49,450`/`$545,500` single, `$98,900`/`$613,700` MFJ), optional `netInvestmentIncome` (nonnegative USD IRC §1411 NII evaluated at 3.8% above `$200,000` single / `$250,000` MFJ AGI/MAGI), and optional `requiredTaxTreatments` (`state_tax`, `preferential_gains`, `niit`, `itemized_deductions`, `irmaa_appeal`).

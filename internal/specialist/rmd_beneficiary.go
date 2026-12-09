@@ -32,6 +32,17 @@ func RMDLifetimeDivisorTenths(ownerAge int, soleSpouse bool, spouseAge int) (tab
 	return "III", int64(math.Round(number(v) * 10)), true
 }
 
+// RMDSingleLifeDivisorTenths returns the IRS Pub. 590-B Table I (Single Life
+// Expectancy, 26 CFR §1.401(a)(9)-9(b)) distribution period in exact tenths of a
+// year for an attained age in 0..120.
+func RMDSingleLifeDivisorTenths(age int) (table string, divisorTenths int64, ok bool) {
+	if age < 0 || age > 120 {
+		return "", 0, false
+	}
+	v := readProperty(inherited_ira_SINGLE_LIFE_TABLE, strconv.Itoa(age))
+	return "I", int64(math.Round(number(v) * 10)), true
+}
+
 // The ages attained on birthdays in the distribution year determine both
 // eligibility and the table entry. The return filing status is independent.
 func (ctx *evaluation) determineRMD(age, year int, beneficiary value) rmdDetermination {

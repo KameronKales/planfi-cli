@@ -43,6 +43,7 @@ forecast
   compare-529-funding       Project 529 college funding and compare a SECURE 2.0 Roth rollover against liquidation.
   compare-healthcare-bridge Compare pre-65 ACA Marketplace vs. COBRA-first bridges and MAGI subsidy sensitivity, inline or from a saved scenario.
   compare-hsa-strategy      Compare paying medical expenses from an HSA now vs. investing and deferring reimbursement.
+  compare-inherited-ira     Compare inherited Traditional/Roth IRA minimum_only, level_10_year, and lump_sum_year_10 schedules under Treas. Reg. §1.401(a)(9)-5.
   compare-plans     Compare two supplied plans, including historical decision analysis.
   compare-retirement-strategy  Compare multi-year retirement drawdown strategies, Roth conversion ladders, RMDs, Social Security taxation, and IRMAA/ACA cliffs, inline or from a saved scenario.
   compare-rmd-schedule  Compare annual RMDs with and without dated Qualified Charitable Distributions, inline or from saved household accounts/scenarios.
