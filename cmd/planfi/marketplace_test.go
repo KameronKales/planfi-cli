@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
 
+	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -175,5 +177,110 @@ func TestMarketplaceSurvivorOnlyBenefitMAGI(t *testing.T) {
 	}
 	if a := rows[12].MarketplacePremiums.Annual; a.MAGI.Cents() != 9140100 {
 		t.Fatalf("expected $62,600 ordinary + $1 conversion + 12 × $2,400 survivor benefit, got %+v", a)
+	}
+}
+
+func TestMarketplaceMultiYearFreeze2026ParityAndRejection(t *testing.T) {
+	ctx := t.Context()
+
+	// 1. Omitting futureRulesPolicy for 2027+ coverage continues to be rejected.
+	pRej := marketplacePlan(t)
+	pRej.HouseholdRMD.Conversions = nil
+	pRej.HouseholdRMD.OtherOrdinaryIncome = planning.USDFromCents(4500000)
+	pRej.HouseholdRMD.MarketplaceCoverage.StartMonth = "2026-01"
+	pRej.HouseholdRMD.MarketplaceCoverage.EndMonth = "2027-12"
+	if _, err := planning.Forecast(ctx, pRej, 24); err == nil {
+		t.Fatal("expected Forecast to reject 2027+ marketplaceCoverage when futureRulesPolicy is omitted")
+	}
+
+	// 2. Opt-in futureRulesPolicy: "freeze_2026" across 24 months (both 0 bps and 500 bps inflation)
+	// reconciles December 2026 and December 2027 to the exact cent against CompareHealthcareBridge.
+	for _, inflBps := range []int{0, 500} {
+		t.Run(fmt.Sprintf("inflation_%dbps", inflBps), func(t *testing.T) {
+			p := marketplacePlan(t)
+			p.HouseholdRMD.Conversions = nil
+			p.HouseholdRMD.OtherOrdinaryIncome = planning.USDFromCents(4500000)
+			mc := p.HouseholdRMD.MarketplaceCoverage
+			mc.StartMonth = "2026-01"
+			mc.EndMonth = "2027-12"
+			pol := planning.HouseholdRMDMarketplaceCoverageFutureRulesPolicyKindFreeze2026
+			mc.FutureRulesPolicy = &pol
+			if inflBps > 0 {
+				v := planning.Integer(inflBps)
+				mc.AnnualPremiumInflationBps = &v
+			}
+
+			rows, err := planning.Forecast(ctx, p, 24)
+			if err != nil {
+				t.Fatalf("24-month freeze_2026 Forecast failed: %v", err)
+			}
+			if len(rows) != 25 {
+				t.Fatalf("expected 25 rows (0..24), got %d", len(rows))
+			}
+
+			// Compare directly against CompareHealthcareBridge (aca_immediate).
+			sz := 1
+			ord := planning.USDFromCents(4500000)
+			hbRes, err := planning.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{
+				CoverageStartMonth: "2026-01",
+				MedicareStartMonth: "2028-01",
+				State:              "CA",
+				HouseholdSize:      &sz,
+				FilingStatus:       "single",
+				OrdinaryIncome:     &ord,
+				Marketplace: &planning.HealthcareBridgeMarketplace{
+					MonthlyEnrollmentPremium:  planning.USDFromCents(122130),
+					MonthlyBenchmarkPremium:   planning.USDFromCents(122130),
+					Eligibility:               "eligible_federal_coverage",
+					AnnualPremiumInflationBps: inflBps,
+				},
+				FutureRulesPolicy: "freeze_2026",
+			})
+			if err != nil || hbRes.Status != "complete" || len(hbRes.Strategies) != 1 || len(hbRes.Strategies[0].Years) != 2 {
+				t.Fatalf("CompareHealthcareBridge failed: %+v (%v)", hbRes, err)
+			}
+
+			for idx, monthIdx := range []int{12, 24} {
+				mp := rows[monthIdx].MarketplacePremiums
+				if mp == nil || mp.Annual == nil {
+					t.Fatalf("month %d missing marketplacePremiums.annual", monthIdx)
+				}
+				a := mp.Annual
+				want := hbRes.Strategies[0].Years[idx]
+				if a.Year != want.Year ||
+					a.CoveredMonths != want.AcaMonths ||
+					a.MAGI.Cents() != want.Magi.Cents() ||
+					a.GrossPremium.Cents() != want.AcaGrossPremium.Cents() ||
+					a.BenchmarkPremium.Cents() != want.AcaBenchmarkPremium.Cents() ||
+					a.FederalCredit.Cents() != want.AcaFederalCredit.Cents() ||
+					a.NetPremium.Cents() != want.AcaNetPremium.Cents() ||
+					a.FederalIncomeTax.Cents() != want.FederalIncomeTax.Cents() {
+					t.Fatalf("year %d parity mismatch:\nforecast: %+v\nbridge:   %+v", want.Year, a, want)
+				}
+			}
+
+			// 3. Verify saved scenario forwards futureRulesPolicy & annualPremiumInflationBps into (*Household).CompareHealthcareBridge.
+			if inflBps == 500 {
+				t.Run("saved_scenario", func(t *testing.T) {
+					h, err := planning.WithStore(memory.New())
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer h.Close()
+					if _, err := h.CreateScenario(ctx, "multi-aca", p); err != nil {
+						t.Fatal(err)
+					}
+					savedHB, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{
+						Scenario: "multi-aca",
+					})
+					if err != nil || savedHB.Status != "complete" || len(savedHB.Strategies) != 1 || len(savedHB.Strategies[0].Years) != 2 {
+						t.Fatalf("saved scenario CompareHealthcareBridge failed: %+v (%v)", savedHB, err)
+					}
+					if savedHB.Strategies[0].TotalNetPremium.Cents() != hbRes.Strategies[0].TotalNetPremium.Cents() {
+						t.Fatalf("saved scenario totalNetPremium = %s, want %s", savedHB.Strategies[0].TotalNetPremium, hbRes.Strategies[0].TotalNetPremium)
+					}
+				})
+			}
+		})
 	}
 }

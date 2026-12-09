@@ -1,6 +1,9 @@
 package specialist
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 // Premiums are billed monthly, without advance credits. December reconciles
 // the federal credit after the full year's actual taxable flows are known.
@@ -17,59 +20,118 @@ type marketplaceAnnual struct {
 
 type marketplacePolicy struct {
 	start, end, medicare, treatment, eligibility string
+	futureRulesPolicy                            string
+	inflationBps                                 int
 	line, benchmark, enrollment, additional      float64
+	fplCents, benchmarkCents, enrollmentCents    int64
 }
 
 func newMarketplacePolicy(cfg value) *marketplacePolicy {
 	if nullish(cfg) {
 		return nil
 	}
+	state := text(get(cfg, "state"))
+	size := int(number(get(cfg, "householdSize")))
+	bench := number(get(cfg, "monthlyBenchmarkPremium"))
+	enroll := number(get(cfg, "monthlyEnrollmentPremium"))
 	p := &marketplacePolicy{
-		start: text(get(cfg, "startMonth")), end: text(get(cfg, "endMonth")),
-		treatment: text(get(cfg, "premiumTreatment")), eligibility: text(get(cfg, "eligibility")),
-		line:      marketplacePovertyLine(text(get(cfg, "state")), int(number(get(cfg, "householdSize")))),
-		benchmark: number(get(cfg, "monthlyBenchmarkPremium")), enrollment: number(get(cfg, "monthlyEnrollmentPremium")),
-		additional: number(get(cfg, "additionalAnnualMagi")),
+		start:           text(get(cfg, "startMonth")),
+		end:             text(get(cfg, "endMonth")),
+		treatment:       text(get(cfg, "premiumTreatment")),
+		eligibility:     text(get(cfg, "eligibility")),
+		line:            marketplacePovertyLine(state, size),
+		benchmark:       bench,
+		enrollment:      enroll,
+		additional:      number(get(cfg, "additionalAnnualMagi")),
+		fplCents:        MarketplacePovertyLineCents(state, size),
+		benchmarkCents:  int64(math.Round(bench * 100)),
+		enrollmentCents: int64(math.Round(enroll * 100)),
 	}
 	if v := get(cfg, "medicareStartMonth"); !nullish(v) {
 		p.medicare = text(v)
 	}
+	if v := get(cfg, "futureRulesPolicy"); !nullish(v) {
+		p.futureRulesPolicy = text(v)
+	}
+	if v := get(cfg, "annualPremiumInflationBps"); !nullish(v) {
+		p.inflationBps = int(math.Round(number(v)))
+	}
 	return p
 }
 
-func (p *marketplacePolicy) covered(month int) bool {
-	date := fmt.Sprintf("2026-%02d", month)
+func (p *marketplacePolicy) covered(year, month int) bool {
+	if p == nil || year < 2026 || (year > 2026 && p.futureRulesPolicy != "freeze_2026") {
+		return false
+	}
+	date := fmt.Sprintf("%04d-%02d", year, month)
 	return date >= p.start && date <= p.end && (p.medicare == "" || date < p.medicare)
 }
 
+func (p *marketplacePolicy) hasCoveredMonthsInYear(year int) bool {
+	if p == nil || year < 2026 || (year > 2026 && p.futureRulesPolicy != "freeze_2026") {
+		return false
+	}
+	for m := 1; m <= 12; m++ {
+		if p.covered(year, m) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *marketplacePolicy) monthlyPremiumsCents(year int) (enrollCents, benchCents int64) {
+	enrollCents, err := InflatedMonthlyPremiumCents(p.enrollmentCents, p.inflationBps, year)
+	if err != nil {
+		enrollCents = p.enrollmentCents
+	}
+	benchCents, err = InflatedMonthlyPremiumCents(p.benchmarkCents, p.inflationBps, year)
+	if err != nil {
+		benchCents = p.benchmarkCents
+	}
+	return enrollCents, benchCents
+}
+
 func (p *marketplacePolicy) bill(year, month int) marketplaceMonth {
-	if p == nil || year != 2026 || !p.covered(month) {
+	if p == nil || !p.covered(year, month) {
 		return marketplaceMonth{}
 	}
-	r := marketplaceMonth{covered: true, gross: p.enrollment}
+	enrollCents, _ := p.monthlyPremiumsCents(year)
+	enroll := float64(enrollCents) / 100
+	r := marketplaceMonth{covered: true, gross: enroll}
 	if p.treatment == "charge_gross" {
-		r.due = p.enrollment
+		r.due = enroll
 	}
 	return r
 }
 
-func (p *marketplacePolicy) settle(r *marketplaceMonth, income, federalTax float64) {
-	a := &marketplaceAnnual{year: 2026, magi: quotedCents(income + p.additional), tax: quotedCents(federalTax)}
-	rate := marketplaceContributionRate(a.magi / p.line * 100)
+func (p *marketplacePolicy) settle(r *marketplaceMonth, year int, income, federalTax float64) {
+	magi := quotedCents(income + p.additional)
+	magiCents := int64(math.Round(magi * 100))
+	enrollCents, benchCents := p.monthlyPremiumsCents(year)
+	_, rateBps, eligible := MarketplaceContributionRateBps(magiCents, p.fplCents)
+	var annualReqCents int64
+	if eligible {
+		annualReqCents = AnnualRequiredContributionCents(magiCents, rateBps)
+	}
+	a := &marketplaceAnnual{year: year, magi: magi, tax: quotedCents(federalTax)}
+	var creditCents int64
 	for m := 1; m <= 12; m++ {
-		if !p.covered(m) {
+		if !p.covered(year, m) {
 			continue
 		}
 		a.months++
-		if p.eligibility == "eligible_federal_coverage" && !nullish(rate) {
-			contribution := installment(quotedCents(a.magi*number(rate)), m)
-			a.credit += min(p.enrollment, max(0, p.benchmark-contribution))
+		if p.eligibility == "eligible_federal_coverage" && eligible {
+			contribCents := InstallmentCents(annualReqCents, m)
+			creditCents += min(enrollCents, max(int64(0), benchCents-contribCents))
 		}
 	}
-	a.credit = quotedCents(a.credit)
-	a.gross = quotedCents(float64(a.months) * p.enrollment)
-	a.benchmark = quotedCents(float64(a.months) * p.benchmark)
-	a.net = quotedCents(a.gross - a.credit)
+	grossCents := int64(a.months) * enrollCents
+	totalBenchCents := int64(a.months) * benchCents
+	netCents := grossCents - creditCents
+	a.credit = float64(creditCents) / 100
+	a.gross = float64(grossCents) / 100
+	a.benchmark = float64(totalBenchCents) / 100
+	a.net = float64(netCents) / 100
 	r.annual = a
 	if p.treatment != "net_in_spending" {
 		r.credit = a.credit

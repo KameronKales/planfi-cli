@@ -540,8 +540,8 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 		if capture := ctx.RothCapture; capture != nil && m == 12 {
 			capture.captureYearOnePostReconcile(rows[capture.Month].deposit)
 		}
-		if marketplace != nil && year == 2026 && month == 12 {
-			marketplace.settle(&row.marketplace, grossOrdinary+distributedYTD+ssYear.gross+ssYear.exemptInterest, tax(distributedYTD))
+		if marketplace != nil && month == 12 && (year == 2026 || marketplace.hasCoveredMonthsInYear(year)) {
+			marketplace.settle(&row.marketplace, year, grossOrdinary+distributedYTD+ssYear.gross+ssYear.exemptInterest, tax(distributedYTD))
 		}
 		if month == 12 && (medicare != nil || gifts.years[year]) {
 			_, taxableSocial := ssYear.taxable(grossOrdinary+distributedYTD, status)

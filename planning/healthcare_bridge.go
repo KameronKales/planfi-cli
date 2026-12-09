@@ -613,12 +613,19 @@ func resolveHealthcareBridgeRequestFromPlan(req HealthcareBridgeRequest, plan Pl
 			resolved.AdditionalMagi = &add
 		}
 		if resolved.Marketplace == nil {
+			inflBps := 0
+			if mc.AnnualPremiumInflationBps != nil {
+				inflBps = int(*mc.AnnualPremiumInflationBps)
+			}
 			resolved.Marketplace = &HealthcareBridgeMarketplace{
 				MonthlyEnrollmentPremium:  mc.MonthlyEnrollmentPremium,
 				MonthlyBenchmarkPremium:   mc.MonthlyBenchmarkPremium,
 				Eligibility:               string(mc.Eligibility),
-				AnnualPremiumInflationBps: 0,
+				AnnualPremiumInflationBps: inflBps,
 			}
+		}
+		if resolved.FutureRulesPolicy == "" && mc.FutureRulesPolicy != nil {
+			resolved.FutureRulesPolicy = string(*mc.FutureRulesPolicy)
 		}
 	}
 
@@ -1930,16 +1937,7 @@ func computeAcaCreditMonthsCents(magiCents int64, rateBps *int, quotes []acaMont
 }
 
 func inflatedMonthlyPremiumCents(baseCents int64, inflationBps, year int) (int64, error) {
-	if year <= healthcareBridgeEnactedYear || inflationBps == 0 || baseCents == 0 {
-		return baseCents, nil
-	}
-	exp := year - healthcareBridgeEnactedYear
-	step := big.NewRat(int64(10000+inflationBps), 10000)
-	acc := big.NewRat(baseCents, 1)
-	for range exp {
-		acc.Mul(acc, step)
-	}
-	return roundDivHalfAwayBig(acc.Num(), acc.Denom())
+	return specialist.InflatedMonthlyPremiumCents(baseCents, inflationBps, year)
 }
 
 func marginalRateBps(deltaCostCents, deltaMagiCents int64) (int64, error) {

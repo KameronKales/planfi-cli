@@ -75,6 +75,37 @@ func InstallmentCents(annualCents int64, month int) int64 {
 	return cur - prev
 }
 
+// InflatedMonthlyPremiumCents compounds a 2026-base monthly ACA premium in exact
+// rational arithmetic at inflationBps per calendar year past 2026, rounded
+// half away from zero to the nearest cent.
+func InflatedMonthlyPremiumCents(baseCents int64, inflationBps, year int) (int64, error) {
+	if year <= 2026 || inflationBps == 0 || baseCents == 0 {
+		return baseCents, nil
+	}
+	exp := year - 2026
+	step := big.NewRat(int64(10000+inflationBps), 10000)
+	acc := big.NewRat(baseCents, 1)
+	for range exp {
+		acc.Mul(acc, step)
+	}
+	num := acc.Num()
+	den := acc.Denom()
+	neg := (num.Sign() < 0) != (den.Sign() < 0)
+	absNum := new(big.Int).Abs(num)
+	absDen := new(big.Int).Abs(den)
+	q, r := new(big.Int).QuoRem(absNum, absDen, new(big.Int))
+	if new(big.Int).Mul(r, bigTwo).Cmp(absDen) >= 0 {
+		q.Add(q, big.NewInt(1))
+	}
+	if neg {
+		q.Neg(q)
+	}
+	if !q.IsInt64() {
+		return 0, fmt.Errorf("inflated premium exceeds int64 cents")
+	}
+	return q.Int64(), nil
+}
+
 // FederalOrdinaryTax2026Cents computes 2026 federal ordinary income tax
 // (IRS Rev. Proc. 2025-32 standard deduction + brackets) in exact integer cents
 // using the embedded 2026 tax tables without duplicating bracket data.

@@ -259,7 +259,7 @@ func (e *RothConversionEvaluator) MarketplaceThreshold() (applicable bool, ceili
 	}
 	covered := 0
 	for m := 1; m <= 12; m++ {
-		if p.covered(m) {
+		if p.covered(e.capture.firstYear, m) {
 			covered++
 		}
 	}
