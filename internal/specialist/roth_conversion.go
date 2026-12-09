@@ -413,13 +413,7 @@ func (e *RothConversionEvaluator) MarketplaceThreshold() (applicable bool, ceili
 	if p == nil || p.eligibility != "eligible_federal_coverage" {
 		return false, 0
 	}
-	covered := 0
-	for m := 1; m <= 12; m++ {
-		if p.covered(m) {
-			covered++
-		}
-	}
-	if covered == 0 {
+	if !p.hasCoveredMonthsInYear(e.capture.firstYear) {
 		return false, 0
 	}
 	return true, quotedCents(4 * p.line)

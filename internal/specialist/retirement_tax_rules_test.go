@@ -624,7 +624,7 @@ func TestRetirementTaxRules2026ParityWithExistingEngine(t *testing.T) {
 			t.Fatal(err)
 		}
 		var mm marketplaceMonth
-		mp.settle(&mm, float64(magiCents)/100, 0)
+		mp.settle(&mm, 2026, float64(magiCents)/100, 0)
 		wantCreditCents := int64(math.Round(mm.annual.credit * 100))
 		wantNetCents := int64(math.Round(mm.annual.net * 100))
 		if got.AnnualCreditCents != wantCreditCents || got.AnnualNetPremiumCents != wantNetCents {

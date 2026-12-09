@@ -925,6 +925,7 @@ householdRmd.marketplaceCoverage.householdSize	number
 householdRmd.marketplaceCoverage.monthlyBenchmarkPremium	usd
 householdRmd.marketplaceCoverage.monthlyEnrollmentPremium	usd
 householdRmd.marketplaceCoverage.additionalAnnualMagi	usd
+householdRmd.marketplaceCoverage.annualPremiumInflationBps	number
 budgetExpenseSchedule.bills[].occurrences[].amount	usd
 householdRmd.accounts[].beneficiary.throughYear	number
 rmd.beneficiary.throughYear	number

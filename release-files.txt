@@ -997,6 +997,7 @@ cmd/planfi/healthcare_bridge_test.go
 examples/compare-healthcare-bridge.json
 examples/financial-cases/groups/compare-healthcare-bridge.json
 examples/financial-cases/groups/household-opportunity-brief.json
+examples/financial-cases/groups/marketplace-multiyear-freeze-2026.json
 examples/financial-cases/groups/vanguard-holdings-opening-basis.json
 internal/specialist/healthcare_bridge.go
 internal/specialist/healthcare_bridge_test.go

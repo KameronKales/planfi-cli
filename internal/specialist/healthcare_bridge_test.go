@@ -98,6 +98,42 @@ func TestHealthcareBridgeStatutoryHelpers(t *testing.T) {
 	}
 }
 
+func TestInflatedMonthlyPremiumCents(t *testing.T) {
+	cases := []struct {
+		base int64
+		bps  int
+		year int
+		want int64
+	}{
+		{122130, 500, 2026, 122130}, // Base year unchanged
+		{122130, 500, 2025, 122130}, // Prior year unchanged
+		{122130, 0, 2028, 122130},   // 0 bps unchanged
+		{0, 500, 2028, 0},           // $0 unchanged
+		// 122130 * 10500 / 10000 = 128236.5 -> half away from zero = 128237
+		{122130, 500, 2027, 128237},
+		// Exact rational compounding: 122130 * 10500^2 / 10000^2 = 134648.325 -> 134648
+		// (differs from sequential year-by-year rounding 128237 * 1.05 = 134648.85 -> 134649)
+		{122130, 500, 2028, 134648},
+		{100000, 700, 2027, 107000},
+		{100000, 700, 2028, 114490},
+	}
+	for _, tc := range cases {
+		got, err := InflatedMonthlyPremiumCents(tc.base, tc.bps, tc.year)
+		if err != nil {
+			t.Fatalf("InflatedMonthlyPremiumCents(%d, %d, %d): %v", tc.base, tc.bps, tc.year, err)
+		}
+		if got != tc.want {
+			t.Fatalf("InflatedMonthlyPremiumCents(%d, %d, %d) = %d, want %d", tc.base, tc.bps, tc.year, got, tc.want)
+		}
+	}
+	if _, err := InflatedMonthlyPremiumCents(-1, 500, 2027); err == nil {
+		t.Fatal("expected error for negative baseCents")
+	}
+	if _, err := InflatedMonthlyPremiumCents(100000, -1, 2027); err == nil {
+		t.Fatal("expected error for negative inflationBps")
+	}
+}
+
 func TestLegacyHealthcareCalculatorOptimalStrategyAgreement(t *testing.T) {
 	baseInput := func() map[string]any {
 		return map[string]any{

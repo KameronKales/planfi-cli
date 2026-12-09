@@ -122,9 +122,37 @@ func FederalOrdinaryTax2026Cents(ordinaryIncomeCents int64, filingStatus string)
 	return roundDivHalfAwayInt64(totalTenThousandths, bigTenThousand), nil
 }
 
+// InflatedMonthlyPremiumCents compounds a 2026-base monthly premium in exact
+// integer cents to the target calendar year using exact big.Int rational
+// compounding: roundHalfAwayFromZero(baseCents * (10000 + inflationBps)^(year - 2026) / 10000^(year - 2026)).
+func InflatedMonthlyPremiumCents(baseCents int64, inflationBps, year int) (int64, error) {
+	if baseCents < 0 {
+		return 0, fmt.Errorf("monthly premium must be nonnegative: %d", baseCents)
+	}
+	if inflationBps < 0 {
+		return 0, fmt.Errorf("annualPremiumInflationBps must be nonnegative: %d", inflationBps)
+	}
+	if year <= 2026 || inflationBps == 0 || baseCents == 0 {
+		return baseCents, nil
+	}
+	exp := big.NewInt(int64(year - 2026))
+	numPow := new(big.Int).Exp(big.NewInt(int64(10000+inflationBps)), exp, nil)
+	denPow := new(big.Int).Exp(bigTenThousand, exp, nil)
+	num := new(big.Int).Mul(big.NewInt(baseCents), numPow)
+	return roundDivHalfAwayCheckedInt64(num, denPow)
+}
+
 func roundDivHalfAwayInt64(num, den *big.Int) int64 {
+	v, err := roundDivHalfAwayCheckedInt64(num, den)
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+func roundDivHalfAwayCheckedInt64(num, den *big.Int) (int64, error) {
 	if den.Sign() == 0 {
-		panic("division by zero")
+		return 0, fmt.Errorf("division by zero")
 	}
 	neg := (num.Sign() < 0) != (den.Sign() < 0)
 	absNum := new(big.Int).Abs(num)
@@ -137,5 +165,8 @@ func roundDivHalfAwayInt64(num, den *big.Int) int64 {
 	if neg {
 		q.Neg(q)
 	}
-	return q.Int64()
+	if !q.IsInt64() {
+		return 0, fmt.Errorf("healthcare bridge calculation overflowed int64")
+	}
+	return q.Int64(), nil
 }

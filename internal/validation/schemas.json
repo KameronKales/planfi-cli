@@ -1027,7 +1027,7 @@
 {"kind":"optional","inner":114},
 {"kind":"enum","values":["charge_gross","gross_in_spending","net_in_spending"]},
 {"kind":"enum","values":["eligible_federal_coverage","no_federal_credit"]},
-{"kind":"object","fields":[["startMonth",114],["endMonth",114],["medicareStartMonth",1025],["householdSize",440],["state",114],["monthlyBenchmarkPremium",12],["monthlyEnrollmentPremium",12],["additionalAnnualMagi",7],["eligibility",1027],["premiumTreatment",1026]]},
+{"kind":"object","fields":[["startMonth",114],["endMonth",114],["medicareStartMonth",1025],["householdSize",440],["state",114],["monthlyBenchmarkPremium",12],["monthlyEnrollmentPremium",12],["additionalAnnualMagi",7],["eligibility",1027],["premiumTreatment",1026],["futureRulesPolicy",1111],["annualPremiumInflationBps",1113]]},
 {"kind":"optional","inner":1028},
 {"kind":"object","fields":[["entryId",80],["fromDate",80],["throughDate",80]]},
 {"kind":"object","fields":[["date",80],["amount",12]]},
@@ -1108,4 +1108,8 @@
 {"kind":"optional","inner":1105},
 {"kind":"enum","values":["us_hpa_standard_fixed_at_origination"]},
 {"kind":"object","fields":[["coverage",1107],["originalValue",0],["monthlyPremium",12],["firstUnbilledAfterApproval",6]]},
-{"kind":"optional","inner":1108}]}
+{"kind":"optional","inner":1108},
+{"kind":"enum","values":["freeze_2026"]},
+{"kind":"optional","inner":1110},
+{"kind":"number","checks":[{"kind":"number_format"},{"kind":"greater_than","value":0,"inclusive":true},{"kind":"less_than","value":2500,"inclusive":true}]},
+{"kind":"optional","inner":1112}]}
