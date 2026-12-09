@@ -128,14 +128,39 @@ const rmdRequest: RMDScheduleRequest = {
     },
   ],
 };
+const dualRmdRequest: RMDScheduleRequest = {
+  owners: [
+    { id: 'spouse-a', birthDate: '1953-01-02' },
+    { id: 'spouse-b', birthDate: '1960-01-01' },
+  ],
+  firstCalendarYear: 2026,
+  years: 1,
+  accounts: [
+    {
+      id: 'ira-a',
+      ownerId: 'spouse-a',
+      type: 'traditional_ira',
+      priorDecemberBalance: { currency: 'USD', amount: '265000.00' },
+    },
+    {
+      id: 'ira-b',
+      ownerId: 'spouse-b',
+      type: 'traditional_ira',
+      priorDecemberBalance: { currency: 'USD', amount: '246000.00' },
+    },
+  ],
+};
 void rmdRequest;
+void dualRmdRequest;
 declare const rmdResponse: RMDScheduleResponse;
 if (rmdResponse.ok) {
   if (rmdResponse.result.status === 'complete') {
     const taxable: string = rmdResponse.result.totals.withQcd.taxableRmd.amount;
     const divisor: number | undefined = rmdResponse.result.rows[0].divisor;
+    const ownerId: string | undefined = rmdResponse.result.rows[0].ownerId;
     void taxable;
     void divisor;
+    void ownerId;
   } else {
     const code: string = rmdResponse.result.unsupportedElections[0].code;
     // @ts-expect-error unsupported RMD schedule comparisons omit totals

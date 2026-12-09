@@ -251,6 +251,36 @@ func TestOperationContracts(t *testing.T) {
 	}
 	run("compare-rmd-schedule", examples["compare-rmd-schedule"])
 	run("compare-rmd-schedule", object{
+		"owners": []any{
+			object{"id": "spouse-a", "birthDate": "1953-01-02"},
+			object{"id": "spouse-b", "birthDate": "1960-01-01"},
+		},
+		"firstCalendarYear": 2026,
+		"years":             1,
+		"accounts": []any{
+			object{
+				"id":                   "ira-a",
+				"ownerId":              "spouse-a",
+				"type":                 "traditional_ira",
+				"priorDecemberBalance": object{"currency": "USD", "amount": "265000.00"},
+			},
+			object{
+				"id":                   "ira-b",
+				"ownerId":              "spouse-b",
+				"type":                 "traditional_ira",
+				"priorDecemberBalance": object{"currency": "USD", "amount": "246000.00"},
+			},
+		},
+		"qcdElections": []any{
+			object{
+				"accountId":     "ira-a",
+				"date":          "2026-03-01",
+				"amount":        object{"currency": "USD", "amount": "4000.00"},
+				"qualification": "direct_eligible_charity_no_offset",
+			},
+		},
+	})
+	run("compare-rmd-schedule", object{
 		"ownerBirthDate":    "1953-01-02",
 		"firstCalendarYear": 2026,
 		"years":             2,
@@ -335,6 +365,8 @@ func TestOperationContracts(t *testing.T) {
 		{"scenarioId": "retire", "firstCalendarYear": 2026, "years": 2},
 		{"scenarioId": "retire", "ownerId": "Juniper", "includeSavedQcds": false, "firstCalendarYear": 2026, "years": 1},
 		{"ownerBirthDate": "1953-01-02", "firstCalendarYear": 2026, "years": 2, "accountIds": []any{"ira-main"}},
+		{"owners": []any{object{"id": "Juniper", "birthDate": "1953-01-02"}, object{"id": "Rowan", "birthDate": "1960-01-01"}}, "firstCalendarYear": 2026, "years": 2, "accountIds": []any{"ira-juniper", "ira-rowan"}},
+		{"owners": []any{object{"id": "Juniper", "birthDate": "1953-01-02"}, object{"id": "Rowan", "birthDate": "1960-01-01"}}, "firstCalendarYear": 2026, "years": 1, "accounts": []any{object{"id": "ira-j", "ownerId": "Juniper", "type": "traditional_ira", "priorDecemberBalance": object{"currency": "USD", "amount": "1000.00"}}}},
 		{"scenarioId": "retire", "accountIds": []any{"ira-main"}, "firstCalendarYear": 2026, "years": 1, "accounts": []any{object{"id": "extra-ira", "type": "traditional_ira", "priorDecemberBalance": object{"currency": "USD", "amount": "1000.00"}}}},
 	} {
 		if err := contracts["compare-rmd-schedule"].request.Validate(validRMDReq); err != nil {
@@ -350,6 +382,9 @@ func TestOperationContracts(t *testing.T) {
 		{"ownerBirthDate": "1953-01-02", "firstCalendarYear": 2026, "years": 1, "accounts": []any{}},
 		{"scenarioId": "", "firstCalendarYear": 2026, "years": 1},
 		{"ownerBirthDate": "1953-01-02", "firstCalendarYear": 2026, "years": 1, "accountIds": []any{"ira-main", "ira-main"}},
+		{"owners": []any{}, "firstCalendarYear": 2026, "years": 1, "accounts": []any{object{"id": "ira", "type": "traditional_ira", "priorDecemberBalance": object{"currency": "USD", "amount": "1000.00"}}}},
+		{"ownerBirthDate": "1953-01-02", "owners": []any{object{"id": "Juniper", "birthDate": "1953-01-02"}}, "firstCalendarYear": 2026, "years": 1, "accounts": []any{object{"id": "ira", "ownerId": "Juniper", "type": "traditional_ira", "priorDecemberBalance": object{"currency": "USD", "amount": "1000.00"}}}},
+		{"scenarioId": "retire", "ownerId": "Juniper", "owners": []any{object{"id": "Juniper", "birthDate": "1953-01-02"}}, "firstCalendarYear": 2026, "years": 1},
 	} {
 		if err := contracts["compare-rmd-schedule"].request.Validate(badRMDReq); err == nil {
 			t.Fatalf("schema accepted invalid RMD schedule request: %+v", badRMDReq)

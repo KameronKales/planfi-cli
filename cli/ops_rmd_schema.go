@@ -20,6 +20,11 @@ func rmdScheduleContractSchema(root schema, request bool) {
 			"items":       schema{"type": "string", "minLength": 1, "pattern": `\S`},
 		}
 		fields["ownerBirthDate"] = schema{"type": "string", "format": "date"}
+		owners := fields["owners"].(schema)
+		owners["minItems"] = 1
+		ownerProps := owners["items"].(schema)["properties"].(schema)
+		ownerProps["id"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+		ownerProps["birthDate"] = schema{"type": "string", "format": "date"}
 		fields["firstCalendarYear"] = schema{"type": "integer", "minimum": 2026}
 		fields["years"] = schema{"type": "integer", "minimum": 1, "maximum": 50}
 		fields["includeSavedQcds"] = schema{"type": "boolean"}
@@ -42,6 +47,7 @@ func rmdScheduleContractSchema(root schema, request bool) {
 		accounts["minItems"] = 1
 		acctProps := accounts["items"].(schema)["properties"].(schema)
 		acctProps["id"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+		acctProps["ownerId"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
 		acctProps["type"] = schema{"type": "string", "enum": []string{"traditional_ira", "workplace_pretax"}}
 		balProps := acctProps["priorDecemberBalance"].(schema)["properties"].(schema)
 		balProps["amount"] = schema{"type": "string", "pattern": `^((0|[1-9][0-9]*)(\.[0-9]{1,2})?|-0(\.0{1,2})?)$`}
@@ -59,9 +65,12 @@ func rmdScheduleContractSchema(root schema, request bool) {
 
 		fields["specialCircumstances"].(schema)["items"] = schema{"type": "string", "enum": specialCodes}
 		root["anyOf"] = []schema{
-			{"required": []string{"scenarioId"}},
-			{"required": []string{"ownerBirthDate", "accounts"}},
-			{"required": []string{"ownerBirthDate", "accountIds"}},
+			{"required": []string{"scenarioId"}, "properties": schema{"owners": false}},
+			{"required": []string{"scenarioId", "owners"}, "properties": schema{"ownerBirthDate": false, "ownerId": false}},
+			{"required": []string{"ownerBirthDate", "accounts"}, "properties": schema{"owners": false}},
+			{"required": []string{"ownerBirthDate", "accountIds"}, "properties": schema{"owners": false}},
+			{"required": []string{"owners", "accounts"}, "properties": schema{"ownerBirthDate": false, "ownerId": false}},
+			{"required": []string{"owners", "accountIds"}, "properties": schema{"ownerBirthDate": false, "ownerId": false}},
 		}
 		root["dependentRequired"] = schema{
 			"includeSavedQcds": []string{"scenarioId"},
@@ -72,6 +81,7 @@ func rmdScheduleContractSchema(root schema, request bool) {
 	row := fields["rows"].(schema)["items"].(schema)
 	rowProps := row["properties"].(schema)
 	rowProps["calendarYear"] = schema{"type": "integer", "minimum": 2026}
+	rowProps["ownerId"] = schema{"type": "string", "minLength": 1}
 	rowProps["ownerAge"] = schema{"type": "integer", "minimum": 0, "maximum": 120}
 	rowProps["accountId"] = schema{"type": "string", "minLength": 1}
 	rowProps["table"] = schema{"type": "string", "enum": []string{"II", "III"}}
