@@ -1,0 +1,404 @@
+{
+  "id": "equity-comp-2026",
+  "kind": "statute",
+  "edition": "2026 federal tax (2026.7), OBBBA Pub. L. 119-21 §70107, IRC §§55-56, 83(a), 421(b), 422(a)(1), 423(a)/(c), 1411, and Treas. Reg. §§31.3402(g)-1, 1.421-2(b)(1)",
+  "scope": "Exact integer-cent 2026 federal tax and cash-flow projections for RSU supplemental withholding gaps, ISO 2026 OBBBA AMT (50% exemption phaseout and 28% tier), and fractional-share ESPP IRC §423 qualifying versus disqualifying dispositions on both gains and losses.",
+  "authority": [
+    "26 U.S.C. §83(a) and Treas. Reg. §31.3402(g)-1 / IRS Pub. 15 (RSU ordinary income at vesting and 22%/37% statutory supplemental federal withholding)",
+    "26 U.S.C. §§55-56, §422, Pub. L. 119-21 §70107, and IRS Rev. Proc. 2025-32 §2.11 (2026 OBBBA AMT $90,100 single / $140,200 MFJ exemption, 50% phaseout at $500,000 / $1,000,000 AMTI, $244,500 26%/28% breakpoint, standard deduction addback)",
+    "26 U.S.C. §423(a)/(c), §421(b), Treas. Reg. §1.421-2(b)(1), §1.423-2(k), and IRS Pub. 525 (ESPP qualifying vs. disqualifying dispositions including full purchase spread recognition on disqualifying losses)",
+    "26 U.S.C. §1411 (3.8% Net Investment Income Tax above $200,000 single / $250,000 MFJ MAGI; W-2 compensation increases MAGI but is excluded from NII)"
+  ],
+  "assumptions": "2026 federal standard deduction ($16,100 single), enacted 2026 ordinary/LTCG brackets and OBBBA AMT parameters (rulesVersion 2026.7). State tax, FICA payroll tax, itemized deductions, Form 8801 MTC carryforward, ISO disqualifying dispositions, §83(b), §1202 QSBS, and §1211(b) capital-loss limits are explicitly excluded and fail closed via requiredTaxTreatments.",
+  "units": "Nominal USD in exact integer cents; share quantities exact to 6 decimal places; per-share prices as exact decimal UnitPrice.",
+  "derivation": "F1a (RSU 250 sh @ $210.03, single, $180k base): gross $52,507.50 crosses 24%/32% at $201,775 ($21,775@24% + $30,732.50@32% = $15,060.40 tax); 22% statutory withholding = $11,551.65 -> $3,508.75 gap, $37,447.10 net after tax. F2b-single (ISO 4,000 sh, $10 strike, $85 FMV, single, $250k base): $300,000 spread + $16,100 std ded addback -> $566,100 AMTI; 50% phaseout above $500k trims $90,100 exemption by $33,050 to $57,050 -> $509,050 excess ($244,500@26% + $264,550@28% = $137,644 TMT) vs $56,456 regular tax -> $81,188 AMT, $121,188 outlay. F3a/F3b/F3c (ESPP 117.647059 sh, $100 offer, $120 purchase FMV, $85 price, 15% lookback, $10,000 cost): 2026-05-02 qualifying @ $140 ($16,470.59) caps ordinary income at 15% offering discount $1,764.71 ($423.53 ord + $705.88 LTCG + $97.68 NIIT = $1,227.09 tax); 2026-05-01 disqualifying @ $140 recognizes $4,117.65 purchase spread ($988.24 ord + $352.94 LTCG + $89.41 NIIT = $1,430.59 tax); at $75 ($8,823.53 loss), 2026-05-01 disqualifying still recognizes $4,117.65 ordinary income ($988.24 tax, -$5,294.12 capital loss) whereas 2026-05-02 qualifying recognizes $0.00 ordinary income ($0.00 tax, -$1,176.47 capital loss).",
+  "command": [
+    "ops",
+    "project-equity-comp"
+  ],
+  "input": {
+    "grant": {
+      "id": "rsu-acme-2025",
+      "kind": "rsu",
+      "symbol": "ACME",
+      "owner": "Alex",
+      "employer": "Acme Corp",
+      "grantDate": "2025-02-15",
+      "totalShares": 1000,
+      "vestingSchedule": [
+        {
+          "id": "t1",
+          "vestDate": "2026-02-15",
+          "shares": 250
+        },
+        {
+          "id": "t2",
+          "vestDate": "2027-02-15",
+          "shares": 250
+        }
+      ]
+    },
+    "taxContext": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "baselineOrdinaryTaxableIncome": {
+        "currency": "USD",
+        "amount": "180000.00"
+      },
+      "priorSupplementalWages": {
+        "currency": "USD",
+        "amount": "0.00"
+      }
+    },
+    "event": {
+      "kind": "rsu_vest",
+      "trancheIds": [
+        "t1"
+      ],
+      "vestFmv": {
+        "currency": "USD",
+        "amount": "210.03"
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "F1a",
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/rulesVersion": "2026.7",
+        "/grantKind": "rsu",
+        "/eventKind": "rsu_vest",
+        "/rsuVest/grossVestValue/amount": "52507.50",
+        "/rsuVest/ordinaryIncome/amount": "52507.50",
+        "/rsuVest/federalOrdinaryTax/amount": "15060.40",
+        "/rsuVest/withholdingMethod": "statutory_supplemental",
+        "/rsuVest/federalWithheld/amount": "11551.65",
+        "/rsuVest/withholdingGap/amount": "3508.75",
+        "/rsuVest/netValueAfterWithheld/amount": "40955.85",
+        "/rsuVest/netAfterTaxValue/amount": "37447.10"
+      }
+    },
+    {
+      "id": "F2b-single",
+      "changes": {
+        "/grant": {
+          "id": "iso-acme-2024",
+          "kind": "iso",
+          "symbol": "ACME",
+          "owner": "Alex",
+          "grantDate": "2024-03-01",
+          "totalShares": 4000,
+          "strikePrice": {
+            "currency": "USD",
+            "amount": "10.00"
+          },
+          "expirationDate": "2034-03-01"
+        },
+        "/taxContext": {
+          "taxYear": 2026,
+          "filingStatus": "single",
+          "baselineOrdinaryTaxableIncome": {
+            "currency": "USD",
+            "amount": "250000.00"
+          }
+        },
+        "/event": {
+          "kind": "iso_exercise_hold",
+          "shares": 4000,
+          "exerciseDate": "2026-04-01",
+          "exerciseFmv": {
+            "currency": "USD",
+            "amount": "85.00"
+          }
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/rulesVersion": "2026.7",
+        "/grantKind": "iso",
+        "/eventKind": "iso_exercise_hold",
+        "/isoExerciseHold/exerciseCost/amount": "40000.00",
+        "/isoExerciseHold/exerciseValue/amount": "340000.00",
+        "/isoExerciseHold/amtPreferenceSpread/amount": "300000.00",
+        "/isoExerciseHold/standardDeductionAddback/amount": "16100.00",
+        "/isoExerciseHold/amti/amount": "566100.00",
+        "/isoExerciseHold/amtExemption/amount": "57050.00",
+        "/isoExerciseHold/amtTaxableExcess/amount": "509050.00",
+        "/isoExerciseHold/tentativeMinimumTax/amount": "137644.00",
+        "/isoExerciseHold/regularTax/amount": "56456.00",
+        "/isoExerciseHold/baselineAmt/amount": "0.00",
+        "/isoExerciseHold/amtOwed/amount": "81188.00",
+        "/isoExerciseHold/incrementalAmt/amount": "81188.00",
+        "/isoExerciseHold/totalCashOutlay/amount": "121188.00"
+      }
+    },
+    {
+      "id": "F3a",
+      "changes": {
+        "/grant": {
+          "id": "espp-acme-2024h1",
+          "kind": "espp",
+          "symbol": "ACME",
+          "owner": "Alex",
+          "grantDate": "2024-05-01",
+          "totalShares": 117.647059,
+          "purchaseDate": "2024-11-01",
+          "offeringFmv": {
+            "currency": "USD",
+            "amount": "100.00"
+          },
+          "purchaseFmv": {
+            "currency": "USD",
+            "amount": "120.00"
+          },
+          "purchasePrice": {
+            "currency": "USD",
+            "amount": "85.00"
+          },
+          "discountBps": 1500,
+          "lookback": true
+        },
+        "/taxContext": {
+          "taxYear": 2026,
+          "filingStatus": "single",
+          "baselineOrdinaryTaxableIncome": {
+            "currency": "USD",
+            "amount": "180000.00"
+          },
+          "baselineMagi": {
+            "currency": "USD",
+            "amount": "196100.00"
+          }
+        },
+        "/event": {
+          "kind": "espp_sale",
+          "saleDate": "2026-05-02",
+          "saleFmv": {
+            "currency": "USD",
+            "amount": "140.00"
+          }
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/rulesVersion": "2026.7",
+        "/grantKind": "espp",
+        "/eventKind": "espp_sale",
+        "/esppSale/disposition": "qualifying",
+        "/esppSale/capitalGainTerm": "long_term",
+        "/esppSale/grossProceeds/amount": "16470.59",
+        "/esppSale/totalPurchaseCost/amount": "10000.00",
+        "/esppSale/statutoryOfferingDiscount/amount": "1764.71",
+        "/esppSale/ordinaryIncome/amount": "1764.71",
+        "/esppSale/adjustedCostBasis/amount": "11764.71",
+        "/esppSale/capitalGain/amount": "4705.88",
+        "/esppSale/federalOrdinaryTax/amount": "423.53",
+        "/esppSale/federalCapitalGainsTax/amount": "705.88",
+        "/esppSale/niitTax/amount": "97.68",
+        "/esppSale/totalFederalTax/amount": "1227.09",
+        "/esppSale/netSaleProceeds/amount": "15243.50"
+      }
+    },
+    {
+      "id": "F3b",
+      "changes": {
+        "/grant": {
+          "id": "espp-acme-2024h1",
+          "kind": "espp",
+          "symbol": "ACME",
+          "owner": "Alex",
+          "grantDate": "2024-05-01",
+          "totalShares": 117.647059,
+          "purchaseDate": "2024-11-01",
+          "offeringFmv": {
+            "currency": "USD",
+            "amount": "100.00"
+          },
+          "purchaseFmv": {
+            "currency": "USD",
+            "amount": "120.00"
+          },
+          "purchasePrice": {
+            "currency": "USD",
+            "amount": "85.00"
+          },
+          "discountBps": 1500,
+          "lookback": true
+        },
+        "/taxContext": {
+          "taxYear": 2026,
+          "filingStatus": "single",
+          "baselineOrdinaryTaxableIncome": {
+            "currency": "USD",
+            "amount": "180000.00"
+          },
+          "baselineMagi": {
+            "currency": "USD",
+            "amount": "196100.00"
+          }
+        },
+        "/event": {
+          "kind": "espp_sale",
+          "saleDate": "2026-05-01",
+          "saleFmv": {
+            "currency": "USD",
+            "amount": "140.00"
+          }
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/rulesVersion": "2026.7",
+        "/grantKind": "espp",
+        "/eventKind": "espp_sale",
+        "/esppSale/disposition": "disqualifying",
+        "/esppSale/capitalGainTerm": "long_term",
+        "/esppSale/grossProceeds/amount": "16470.59",
+        "/esppSale/totalPurchaseCost/amount": "10000.00",
+        "/esppSale/statutoryOfferingDiscount/amount": "1764.71",
+        "/esppSale/ordinaryIncome/amount": "4117.65",
+        "/esppSale/adjustedCostBasis/amount": "14117.65",
+        "/esppSale/capitalGain/amount": "2352.94",
+        "/esppSale/federalOrdinaryTax/amount": "988.24",
+        "/esppSale/federalCapitalGainsTax/amount": "352.94",
+        "/esppSale/niitTax/amount": "89.41",
+        "/esppSale/totalFederalTax/amount": "1430.59",
+        "/esppSale/netSaleProceeds/amount": "15040.00"
+      }
+    },
+    {
+      "id": "F3c-disq",
+      "changes": {
+        "/grant": {
+          "id": "espp-acme-2024h1",
+          "kind": "espp",
+          "symbol": "ACME",
+          "owner": "Alex",
+          "grantDate": "2024-05-01",
+          "totalShares": 117.647059,
+          "purchaseDate": "2024-11-01",
+          "offeringFmv": {
+            "currency": "USD",
+            "amount": "100.00"
+          },
+          "purchaseFmv": {
+            "currency": "USD",
+            "amount": "120.00"
+          },
+          "purchasePrice": {
+            "currency": "USD",
+            "amount": "85.00"
+          },
+          "discountBps": 1500,
+          "lookback": true
+        },
+        "/taxContext": {
+          "taxYear": 2026,
+          "filingStatus": "single",
+          "baselineOrdinaryTaxableIncome": {
+            "currency": "USD",
+            "amount": "180000.00"
+          },
+          "baselineMagi": {
+            "currency": "USD",
+            "amount": "196100.00"
+          }
+        },
+        "/event": {
+          "kind": "espp_sale",
+          "saleDate": "2026-05-01",
+          "saleFmv": {
+            "currency": "USD",
+            "amount": "75.00"
+          }
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/rulesVersion": "2026.7",
+        "/grantKind": "espp",
+        "/eventKind": "espp_sale",
+        "/esppSale/disposition": "disqualifying",
+        "/esppSale/capitalGainTerm": "long_term",
+        "/esppSale/grossProceeds/amount": "8823.53",
+        "/esppSale/totalPurchaseCost/amount": "10000.00",
+        "/esppSale/ordinaryIncome/amount": "4117.65",
+        "/esppSale/adjustedCostBasis/amount": "14117.65",
+        "/esppSale/capitalGain/amount": "-5294.12",
+        "/esppSale/federalOrdinaryTax/amount": "988.24",
+        "/esppSale/federalCapitalGainsTax/amount": "0.00",
+        "/esppSale/niitTax/amount": "0.00",
+        "/esppSale/totalFederalTax/amount": "988.24",
+        "/esppSale/netSaleProceeds/amount": "7835.29"
+      }
+    },
+    {
+      "id": "F3c-qual",
+      "changes": {
+        "/grant": {
+          "id": "espp-acme-2024h1",
+          "kind": "espp",
+          "symbol": "ACME",
+          "owner": "Alex",
+          "grantDate": "2024-05-01",
+          "totalShares": 117.647059,
+          "purchaseDate": "2024-11-01",
+          "offeringFmv": {
+            "currency": "USD",
+            "amount": "100.00"
+          },
+          "purchaseFmv": {
+            "currency": "USD",
+            "amount": "120.00"
+          },
+          "purchasePrice": {
+            "currency": "USD",
+            "amount": "85.00"
+          },
+          "discountBps": 1500,
+          "lookback": true
+        },
+        "/taxContext": {
+          "taxYear": 2026,
+          "filingStatus": "single",
+          "baselineOrdinaryTaxableIncome": {
+            "currency": "USD",
+            "amount": "180000.00"
+          },
+          "baselineMagi": {
+            "currency": "USD",
+            "amount": "196100.00"
+          }
+        },
+        "/event": {
+          "kind": "espp_sale",
+          "saleDate": "2026-05-02",
+          "saleFmv": {
+            "currency": "USD",
+            "amount": "75.00"
+          }
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/rulesVersion": "2026.7",
+        "/grantKind": "espp",
+        "/eventKind": "espp_sale",
+        "/esppSale/disposition": "qualifying",
+        "/esppSale/capitalGainTerm": "long_term",
+        "/esppSale/grossProceeds/amount": "8823.53",
+        "/esppSale/totalPurchaseCost/amount": "10000.00",
+        "/esppSale/ordinaryIncome/amount": "0.00",
+        "/esppSale/adjustedCostBasis/amount": "10000.00",
+        "/esppSale/capitalGain/amount": "-1176.47",
+        "/esppSale/federalOrdinaryTax/amount": "0.00",
+        "/esppSale/federalCapitalGainsTax/amount": "0.00",
+        "/esppSale/niitTax/amount": "0.00",
+        "/esppSale/totalFederalTax/amount": "0.00",
+        "/esppSale/netSaleProceeds/amount": "8823.53"
+      }
+    }
+  ]
+}

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/planning"
@@ -52,6 +53,17 @@ func dispatchBrokerageOp(ctx context.Context, path, op string, raw []byte) (any,
 			return nil, err, true
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ArchiveEquityGrant(ctx, q.ID, q.Revision) })
+		return res, err, true
+	case "project-equity-comp":
+		var q planning.EquityCompProjectionRequest
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, contractjson.Invalid(err), true
+		}
+		if q.GrantID != "" && q.Grant == nil {
+			res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ProjectEquityComp(ctx, q) })
+			return res, err, true
+		}
+		res, err := planning.ProjectEquityComp(ctx, q)
 		return res, err, true
 	case "list-investment-accounts":
 		var q planning.InvestmentAccountFilter

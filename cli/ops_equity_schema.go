@@ -133,3 +133,250 @@ func equityGrantContractSchema(root schema, name string, request bool) {
 		fields["revision"] = schema{"type": "integer", "minimum": 1}
 	}
 }
+
+func projectEquityCompContractSchema(root schema, request bool) {
+	fields := root["properties"].(schema)
+	exclusions := []string{
+		"amt_credit_carryforward",
+		"capital_loss_deduction_limit",
+		"fica_payroll_tax",
+		"iso_disqualifying_disposition",
+		"itemized_deductions",
+		"qsbs_section_1202",
+		"section_83b_election",
+		"state_tax",
+	}
+	filingStatuses := []string{"single", "married_joint", "head_of_household", "married_separate"}
+	eventKinds := []string{"rsu_vest", "iso_exercise_hold", "iso_qualifying_sale", "espp_sale"}
+	nonNegativeUSD := func() schema {
+		return schema{"allOf": []schema{
+			planwire.USDSchema(),
+			{"properties": schema{"amount": schema{"type": "string", "pattern": `^([^-]|-0(\.0{1,2})?$)`}}},
+		}}
+	}
+
+	if request {
+		fields["grantId"] = schema{"type": "string", "pattern": equityGrantSlugPattern}
+		fields["grant"] = equityGrantObjectSchema(false)
+
+		tcProps := fields["taxContext"].(schema)["properties"].(schema)
+		tcProps["taxYear"] = schema{"type": "integer", "minimum": 1900, "maximum": 2200}
+		tcProps["filingStatus"] = schema{"type": "string", "enum": filingStatuses}
+		tcProps["baselineOrdinaryTaxableIncome"] = nonNegativeUSD()
+		tcProps["baselineMagi"] = nonNegativeUSD()
+		tcProps["priorSupplementalWages"] = nonNegativeUSD()
+		tcProps["withholdingRateBps"] = schema{"type": "integer", "minimum": 0, "maximum": 10000}
+
+		ev := fields["event"].(schema)
+		evProps := ev["properties"].(schema)
+		evProps["kind"] = schema{"type": "string", "enum": eventKinds}
+		evProps["trancheIds"] = schema{
+			"type":        "array",
+			"minItems":    1,
+			"uniqueItems": true,
+			"items":       schema{"type": "string", "pattern": equityGrantSlugPattern},
+		}
+		evProps["shares"] = positiveShareQuantitySchema()
+		evProps["vestFmv"] = positiveUnitPriceSchema()
+		evProps["exerciseDate"] = schema{"type": "string", "format": "date"}
+		evProps["exerciseFmv"] = positiveUnitPriceSchema()
+		evProps["saleDate"] = schema{"type": "string", "format": "date"}
+		evProps["saleFmv"] = positiveUnitPriceSchema()
+		ev["oneOf"] = []schema{
+			{
+				"properties": schema{
+					"kind":         schema{"const": "rsu_vest"},
+					"shares":       false,
+					"exerciseDate": false,
+					"exerciseFmv":  false,
+					"saleDate":     false,
+					"saleFmv":      false,
+				},
+				"required": []string{"kind", "vestFmv", "trancheIds"},
+			},
+			{
+				"properties": schema{
+					"kind":         schema{"const": "rsu_vest"},
+					"trancheIds":   false,
+					"exerciseDate": false,
+					"exerciseFmv":  false,
+					"saleDate":     false,
+					"saleFmv":      false,
+				},
+				"required": []string{"kind", "vestFmv", "shares"},
+			},
+			{
+				"properties": schema{
+					"kind":         schema{"const": "rsu_vest"},
+					"trancheIds":   false,
+					"shares":       false,
+					"exerciseDate": false,
+					"exerciseFmv":  false,
+					"saleDate":     false,
+					"saleFmv":      false,
+				},
+				"required": []string{"kind", "vestFmv"},
+			},
+			{
+				"properties": schema{
+					"kind":       schema{"const": "iso_exercise_hold"},
+					"trancheIds": false,
+					"vestFmv":    false,
+					"saleDate":   false,
+					"saleFmv":    false,
+				},
+				"required": []string{"kind", "shares", "exerciseDate", "exerciseFmv"},
+			},
+			{
+				"properties": schema{
+					"kind":       schema{"const": "iso_qualifying_sale"},
+					"trancheIds": false,
+					"vestFmv":    false,
+				},
+				"required": []string{"kind", "shares", "exerciseDate", "saleDate", "saleFmv"},
+			},
+			{
+				"properties": schema{
+					"kind":         schema{"const": "espp_sale"},
+					"trancheIds":   false,
+					"vestFmv":      false,
+					"exerciseDate": false,
+					"exerciseFmv":  false,
+				},
+				"required": []string{"kind", "saleDate", "saleFmv"},
+			},
+		}
+
+		fields["requiredTaxTreatments"] = schema{
+			"type":        "array",
+			"uniqueItems": true,
+			"items":       schema{"type": "string", "enum": exclusions},
+		}
+
+		root["oneOf"] = []schema{
+			{
+				"required":   []string{"grantId", "taxContext", "event"},
+				"properties": schema{"grant": false},
+			},
+			{
+				"required":   []string{"grant", "taxContext", "event"},
+				"properties": schema{"grantId": false},
+			},
+		}
+		return
+	}
+
+	fields["status"] = schema{"type": "string", "enum": []string{"complete", "unsupported", "insufficient_input"}}
+	fields["rulesVersion"] = schema{"type": "string", "minLength": 1}
+	fields["taxYear"] = schema{"type": "integer", "minimum": 1900, "maximum": 2200}
+	fields["filingStatus"] = schema{"type": "string", "enum": filingStatuses}
+	fields["grantId"] = schema{"type": "string", "pattern": equityGrantSlugPattern}
+	fields["grantRevision"] = schema{"type": "integer", "minimum": 1}
+	fields["grantKind"] = schema{"type": "string", "enum": []string{"rsu", "iso", "espp"}}
+	fields["eventKind"] = schema{"type": "string", "enum": eventKinds}
+	fields["exclusions"] = schema{
+		"type":        "array",
+		"minItems":    1,
+		"uniqueItems": true,
+		"items":       schema{"type": "string", "enum": exclusions},
+	}
+
+	issueProps := fields["issues"].(schema)["items"].(schema)["properties"].(schema)
+	issueProps["code"] = schema{"type": "string", "minLength": 1}
+	issueProps["pointer"] = schema{"type": "string", "pattern": `^/`}
+	issueProps["message"] = schema{"type": "string", "minLength": 1}
+
+	rsuProps := fields["rsuVest"].(schema)["properties"].(schema)
+	rsuProps["shares"] = positiveShareQuantitySchema()
+	rsuProps["vestFmv"] = positiveUnitPriceSchema()
+	rsuTranches := rsuProps["tranches"].(schema)
+	rsuTranches["minItems"] = 1
+	rsuTrancheProps := rsuTranches["items"].(schema)["properties"].(schema)
+	rsuTrancheProps["trancheId"] = schema{"type": "string", "pattern": equityGrantSlugPattern}
+	rsuTrancheProps["vestDate"] = schema{"type": "string", "format": "date"}
+	rsuTrancheProps["shares"] = positiveShareQuantitySchema()
+	rsuProps["withholdingMethod"] = schema{"type": "string", "enum": []string{"statutory_supplemental", "caller_override"}}
+
+	isoHoldProps := fields["isoExerciseHold"].(schema)["properties"].(schema)
+	isoHoldProps["exerciseDate"] = schema{"type": "string", "format": "date"}
+	isoHoldProps["shares"] = positiveShareQuantitySchema()
+	isoHoldProps["strikePrice"] = positiveUnitPriceSchema()
+	isoHoldProps["exerciseFmv"] = positiveUnitPriceSchema()
+
+	isoSaleProps := fields["isoQualifyingSale"].(schema)["properties"].(schema)
+	isoSaleProps["exerciseDate"] = schema{"type": "string", "format": "date"}
+	isoSaleProps["saleDate"] = schema{"type": "string", "format": "date"}
+	isoSaleProps["shares"] = positiveShareQuantitySchema()
+	isoSaleProps["strikePrice"] = positiveUnitPriceSchema()
+	isoSaleProps["saleFmv"] = positiveUnitPriceSchema()
+
+	esppProps := fields["esppSale"].(schema)["properties"].(schema)
+	esppProps["offeringDate"] = schema{"type": "string", "format": "date"}
+	esppProps["purchaseDate"] = schema{"type": "string", "format": "date"}
+	esppProps["saleDate"] = schema{"type": "string", "format": "date"}
+	esppProps["shares"] = positiveShareQuantitySchema()
+	esppProps["disposition"] = schema{"type": "string", "enum": []string{"qualifying", "disqualifying"}}
+	esppProps["capitalGainTerm"] = schema{"type": "string", "enum": []string{"long_term", "short_term"}}
+
+	root["oneOf"] = []schema{
+		{
+			"properties": schema{
+				"status":            schema{"const": "complete"},
+				"grantKind":         schema{"const": "rsu"},
+				"eventKind":         schema{"const": "rsu_vest"},
+				"issues":            schema{"type": "array", "maxItems": 0},
+				"isoExerciseHold":   false,
+				"isoQualifyingSale": false,
+				"esppSale":          false,
+			},
+			"required": []string{"status", "grantKind", "eventKind", "issues", "rsuVest"},
+		},
+		{
+			"properties": schema{
+				"status":            schema{"const": "complete"},
+				"grantKind":         schema{"const": "iso"},
+				"eventKind":         schema{"const": "iso_exercise_hold"},
+				"issues":            schema{"type": "array", "maxItems": 0},
+				"rsuVest":           false,
+				"isoQualifyingSale": false,
+				"esppSale":          false,
+			},
+			"required": []string{"status", "grantKind", "eventKind", "issues", "isoExerciseHold"},
+		},
+		{
+			"properties": schema{
+				"status":          schema{"const": "complete"},
+				"grantKind":       schema{"const": "iso"},
+				"eventKind":       schema{"const": "iso_qualifying_sale"},
+				"issues":          schema{"type": "array", "maxItems": 0},
+				"rsuVest":         false,
+				"isoExerciseHold": false,
+				"esppSale":        false,
+			},
+			"required": []string{"status", "grantKind", "eventKind", "issues", "isoQualifyingSale"},
+		},
+		{
+			"properties": schema{
+				"status":            schema{"const": "complete"},
+				"grantKind":         schema{"const": "espp"},
+				"eventKind":         schema{"const": "espp_sale"},
+				"issues":            schema{"type": "array", "maxItems": 0},
+				"rsuVest":           false,
+				"isoExerciseHold":   false,
+				"isoQualifyingSale": false,
+			},
+			"required": []string{"status", "grantKind", "eventKind", "issues", "esppSale"},
+		},
+		{
+			"properties": schema{
+				"status":            schema{"enum": []string{"unsupported", "insufficient_input"}},
+				"issues":            schema{"type": "array", "minItems": 1},
+				"rsuVest":           false,
+				"isoExerciseHold":   false,
+				"isoQualifyingSale": false,
+				"esppSale":          false,
+			},
+			"required": []string{"status", "issues"},
+		},
+	}
+}

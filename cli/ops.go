@@ -148,6 +148,7 @@ brokerage
   post-brokerage-split        Apply a forward or reverse split to all lots of one brokerage security.
   post-brokerage-trade        Record one executed taxable brokerage purchase or specific-lot sale.
   preview-brokerage-statement Preview taxable USD brokerage OFX/QFX or CSV rows, IRC section 1012 tax-lot relief, position reconciliation, and exclusions.
+  project-equity-comp         Project exact-cent 2026 federal tax and cash-flow impacts for RSU vests, ISO OBBBA AMT / qualifying sales, and ESPP §423 dispositions, inline or from a saved grant.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
   save-equity-grant           Create or update a saved RSU, ISO, or ESPP equity grant at its observed revision.
   save-investment-account     Save a dated statement, optional native-currency valuation and USD holdings.

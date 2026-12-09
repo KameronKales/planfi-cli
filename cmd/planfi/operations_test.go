@@ -354,6 +354,8 @@ func TestTypedOperationsWire(t *testing.T) {
 		{"save-equity-grant", `{"grant":{"id":"bad-espp","kind":"espp","symbol":"ACME","owner":"Alex","grantDate":"2024-05-01","totalShares":10,"purchaseDate":"2024-11-01","offeringFmv":{"currency":"USD","amount":"100.00"},"purchaseFmv":{"currency":"USD","amount":"120.00"},"purchasePrice":{"currency":"USD","amount":"125.00"},"discountBps":1500,"lookback":true}}`},
 		{"save-equity-grant", `{"grant":{"id":"bad-arch","kind":"rsu","symbol":"ACME","owner":"Alex","grantDate":"2025-02-15","totalShares":100,"archived":true,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":100}]}}`},
 		{"list-equity-grants", `{"kind":"unknown"}`},
+		{"project-equity-comp", `{"grantId":"rsu-wire","grant":{"id":"rsu-wire","kind":"rsu","symbol":"ACME","owner":"Alex","grantDate":"2025-02-15","totalShares":250,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":250}]},"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"event":{"kind":"rsu_vest","trancheIds":["t1"],"vestFmv":{"currency":"USD","amount":"210.03"}}}`},
+		{"project-equity-comp", `{"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"event":{"kind":"rsu_vest","vestFmv":{"currency":"USD","amount":"210.03"}}}`},
 	} {
 		out, err := c.call(tc.body, "--json", "--db", db, "ops", tc.op)
 		var e envelope
@@ -378,6 +380,11 @@ func TestTypedOperationsWire(t *testing.T) {
 	fetchedGrant := call("get-equity-grant", `{"id":"rsu-wire"}`)
 	if string(fetchedGrant) != string(updatedGrant) {
 		t.Fatalf("get-equity-grant mismatch: got=%s want=%s", fetchedGrant, updatedGrant)
+	}
+	projRaw := call("project-equity-comp", `{"grantId":"rsu-wire","taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"event":{"kind":"rsu_vest","trancheIds":["t1"],"vestFmv":{"currency":"USD","amount":"210.03"}}}`)
+	var projRes planning.EquityCompProjectionResult
+	if err := json.Unmarshal(projRaw, &projRes); err != nil || projRes.Status != "complete" || projRes.GrantRevision == nil || *projRes.GrantRevision != 2 || projRes.RSUVest == nil || projRes.RSUVest.WithholdingGap.Cents() != 350875 {
+		t.Fatalf("unexpected project-equity-comp wire result: %s (%v)", projRaw, err)
 	}
 	archivedGrant := call("archive-equity-grant", `{"id":"rsu-wire","revision":2}`)
 	if field[int64](t, archivedGrant, "revision") != 3 {
@@ -1782,6 +1789,519 @@ func TestCompareRetirementStrategyCLI(t *testing.T) {
 					t.Fatalf("%s: got pointer %q, want %q (out=%s)", tc.name, e.Error.Pointer, tc.wantPointer, out)
 				}
 			})
+		}
+	})
+}
+
+func TestEquityCompProjectionCLI(t *testing.T) {
+	ctx := t.Context()
+	mustPrice := func(s string) *planning.UnitPrice {
+		t.Helper()
+		p, err := planning.ParseUnitPrice(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &p
+	}
+	mustShares := func(s string) *planning.ShareQuantity {
+		t.Helper()
+		var q planning.ShareQuantity
+		if err := json.Unmarshal([]byte(s), &q); err != nil {
+			t.Fatal(err)
+		}
+		return &q
+	}
+	usdPtr := func(cents int64) *planning.USD {
+		v := planning.USDFromCents(cents)
+		return &v
+	}
+	intPtr := func(v int) *int { return &v }
+	boolPtr := func(v bool) *bool { return &v }
+	mustMarshal := func(v any) string {
+		t.Helper()
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	assertJSONEqual := func(t *testing.T, label string, want, got []byte) {
+		t.Helper()
+		var w, g any
+		if err := json.Unmarshal(want, &w); err != nil {
+			t.Fatalf("%s want unmarshal: %v", label, err)
+		}
+		if err := json.Unmarshal(got, &g); err != nil {
+			t.Fatalf("%s got unmarshal: %v", label, err)
+		}
+		if !reflect.DeepEqual(w, g) {
+			t.Fatalf("%s mismatch:\nwant: %s\ngot:  %s", label, want, got)
+		}
+	}
+
+	rsuGrant := planning.EquityGrant{
+		ID:          "rsu-acme-2025",
+		Kind:        "rsu",
+		Symbol:      "ACME",
+		Owner:       "Alex",
+		Employer:    "Acme Corp",
+		GrantDate:   "2025-02-15",
+		TotalShares: *mustShares("1000"),
+		VestingSchedule: []planning.EquityVestTranche{
+			{ID: "t1", VestDate: "2026-02-15", Shares: *mustShares("250")},
+			{ID: "t2", VestDate: "2027-02-15", Shares: *mustShares("250")},
+		},
+	}
+	isoGrant := planning.EquityGrant{
+		ID:             "iso-acme-2024",
+		Kind:           "iso",
+		Symbol:         "ACME",
+		Owner:          "Alex",
+		GrantDate:      "2024-03-01",
+		TotalShares:    *mustShares("4000"),
+		StrikePrice:    mustPrice("10.00"),
+		ExpirationDate: "2034-03-01",
+	}
+	esppGrant := planning.EquityGrant{
+		ID:            "espp-acme-2024h1",
+		Kind:          "espp",
+		Symbol:        "ACME",
+		Owner:         "Alex",
+		GrantDate:     "2024-05-01",
+		TotalShares:   *mustShares("117.647059"),
+		PurchaseDate:  "2024-11-01",
+		OfferingFMV:   mustPrice("100.00"),
+		PurchaseFMV:   mustPrice("120.00"),
+		PurchasePrice: mustPrice("85.00"),
+		DiscountBps:   intPtr(1500),
+		Lookback:      boolPtr(true),
+	}
+
+	t.Run("inline_no_db_and_go_parity", func(t *testing.T) {
+		c := isolatedCLI(t)
+		unopenedDB := filepath.Join(t.TempDir(), "never-opened.sqlite")
+		multiTrancheRSU := rsuGrant
+		multiTrancheRSU.ID = "rsu-multi-2026"
+		multiTrancheRSU.VestingSchedule = []planning.EquityVestTranche{
+			{ID: "q1", VestDate: "2026-02-15", Shares: *mustShares("100")},
+			{ID: "q3", VestDate: "2026-08-15", Shares: *mustShares("150")},
+			{ID: "next", VestDate: "2027-02-15", Shares: *mustShares("250")},
+		}
+
+		cases := []struct {
+			name  string
+			req   planning.EquityCompProjectionRequest
+			check func(t *testing.T, res planning.EquityCompProjectionResult)
+		}{
+			{
+				name: "F1a_under_withheld",
+				req: planning.EquityCompProjectionRequest{
+					Grant: &rsuGrant,
+					TaxContext: planning.EquityCompTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(18000000),
+						PriorSupplementalWages:        usdPtr(0),
+					},
+					Event: planning.EquityCompEvent{
+						Kind:       "rsu_vest",
+						TrancheIDs: []string{"t1"},
+						VestFMV:    mustPrice("210.03"),
+					},
+				},
+				check: func(t *testing.T, res planning.EquityCompProjectionResult) {
+					if res.Status != "complete" || res.GrantRevision != nil || res.RSUVest == nil {
+						t.Fatalf("unexpected F1a result: %+v", res)
+					}
+					if res.RSUVest.WithholdingGap.Cents() != 350875 || res.RSUVest.NetAfterTaxValue.Cents() != 3744710 {
+						t.Fatalf("F1a mismatch: %+v", res.RSUVest)
+					}
+				},
+			},
+			{
+				name: "F1b_million_cliff",
+				req: planning.EquityCompProjectionRequest{
+					Grant: &rsuGrant,
+					TaxContext: planning.EquityCompTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(98000000),
+						PriorSupplementalWages:        usdPtr(98000000),
+					},
+					Event: planning.EquityCompEvent{
+						Kind:       "rsu_vest",
+						TrancheIDs: []string{"t1"},
+						VestFMV:    mustPrice("210.03"),
+					},
+				},
+				check: func(t *testing.T, res planning.EquityCompProjectionResult) {
+					if res.RSUVest == nil || res.RSUVest.WithholdingGap.Cents() != 300000 {
+						t.Fatalf("F1b mismatch: %+v", res)
+					}
+				},
+			},
+			{
+				name: "F1c_over_withheld_negative_gap",
+				req: planning.EquityCompProjectionRequest{
+					Grant: &rsuGrant,
+					TaxContext: planning.EquityCompTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(3000000),
+						PriorSupplementalWages:        usdPtr(0),
+					},
+					Event: planning.EquityCompEvent{
+						Kind:       "rsu_vest",
+						TrancheIDs: []string{"t1"},
+						VestFMV:    mustPrice("40.00"),
+					},
+				},
+				check: func(t *testing.T, res planning.EquityCompProjectionResult) {
+					if res.RSUVest == nil || res.RSUVest.WithholdingGap.Cents() != -100000 {
+						t.Fatalf("F1c mismatch: %+v", res)
+					}
+				},
+			},
+			{
+				name: "rsu_custom_override_and_default_multi_tranche",
+				req: planning.EquityCompProjectionRequest{
+					Grant: &multiTrancheRSU,
+					TaxContext: planning.EquityCompTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(18000000),
+						WithholdingRateBps:            intPtr(3000),
+					},
+					Event: planning.EquityCompEvent{
+						Kind:    "rsu_vest",
+						VestFMV: mustPrice("210.03"),
+					},
+				},
+				check: func(t *testing.T, res planning.EquityCompProjectionResult) {
+					if res.RSUVest == nil || res.RSUVest.WithholdingMethod != "caller_override" || len(res.RSUVest.Tranches) != 2 {
+						t.Fatalf("multi-tranche override mismatch: %+v", res)
+					}
+				},
+			},
+			{
+				name: "F2b_single_obbba_amt",
+				req: planning.EquityCompProjectionRequest{
+					Grant: &isoGrant,
+					TaxContext: planning.EquityCompTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(25000000),
+					},
+					Event: planning.EquityCompEvent{
+						Kind:         "iso_exercise_hold",
+						Shares:       mustShares("4000"),
+						ExerciseDate: "2026-04-01",
+						ExerciseFMV:  mustPrice("85.00"),
+					},
+				},
+				check: func(t *testing.T, res planning.EquityCompProjectionResult) {
+					if res.ISOExerciseHold == nil || res.ISOExerciseHold.AMTOwed.Cents() != 8118800 || res.ISOExerciseHold.TotalCashOutlay.Cents() != 12118800 {
+						t.Fatalf("F2b-single mismatch: %+v", res)
+					}
+				},
+			},
+			{
+				name: "F3a_espp_qualifying_profit",
+				req: planning.EquityCompProjectionRequest{
+					Grant: &esppGrant,
+					TaxContext: planning.EquityCompTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(18000000),
+						BaselineMAGI:                  usdPtr(19610000),
+					},
+					Event: planning.EquityCompEvent{
+						Kind:     "espp_sale",
+						SaleDate: "2026-05-02",
+						SaleFMV:  mustPrice("140.00"),
+					},
+				},
+				check: func(t *testing.T, res planning.EquityCompProjectionResult) {
+					if res.ESPPSale == nil || res.ESPPSale.TotalFederalTax.Cents() != 122709 || res.ESPPSale.Disposition != "qualifying" {
+						t.Fatalf("F3a mismatch: %+v", res)
+					}
+				},
+			},
+			{
+				name: "F3c_disq_and_qual_loss_no_magi_required",
+				req: planning.EquityCompProjectionRequest{
+					Grant: &esppGrant,
+					TaxContext: planning.EquityCompTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(18000000),
+					},
+					Event: planning.EquityCompEvent{
+						Kind:     "espp_sale",
+						SaleDate: "2026-05-01",
+						SaleFMV:  mustPrice("75.00"),
+					},
+				},
+				check: func(t *testing.T, res planning.EquityCompProjectionResult) {
+					if res.ESPPSale == nil || res.ESPPSale.OrdinaryIncome.Cents() != 411765 || res.ESPPSale.TotalFederalTax.Cents() != 98824 {
+						t.Fatalf("F3c-disq mismatch: %+v", res)
+					}
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				goRes, err := planning.ProjectEquityComp(ctx, tc.req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				goJSON, err := json.Marshal(goRes)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Pass --db pointing at a non-existent path; inline mode must NOT create or open it.
+				out, err := c.call(mustMarshal(tc.req), "--json", "--db", unopenedDB, "ops", "project-equity-comp")
+				if err != nil {
+					t.Fatalf("cli error: %v out=%s", err, out)
+				}
+				var e envelope
+				if err := json.Unmarshal([]byte(out), &e); err != nil || !e.OK || e.APIVersion != 1 {
+					t.Fatalf("bad envelope: %s (%v)", out, err)
+				}
+				assertJSONEqual(t, tc.name, goJSON, e.Result)
+				var cliRes planning.EquityCompProjectionResult
+				if err := json.Unmarshal(e.Result, &cliRes); err != nil {
+					t.Fatal(err)
+				}
+				tc.check(t, cliRes)
+			})
+		}
+
+		if _, err := os.Stat(unopenedDB); !os.IsNotExist(err) {
+			t.Fatalf("inline project-equity-comp created or touched DB file %s: %v", unopenedDB, err)
+		}
+	})
+
+	t.Run("saved_grant_go_parity_inline_parity_and_zero_mutation", func(t *testing.T) {
+		c := isolatedCLI(t)
+		db := filepath.Join(t.TempDir(), "equity.sqlite")
+		callDB := func(op, body string) json.RawMessage {
+			t.Helper()
+			out, err := c.call(body, "--json", "--db", db, "ops", op)
+			if err != nil {
+				t.Fatalf("%s failed: %v out=%s", op, err, out)
+			}
+			var e envelope
+			if err := json.Unmarshal([]byte(out), &e); err != nil || !e.OK {
+				t.Fatalf("%s bad envelope: %s (%v)", op, out, err)
+			}
+			return e.Result
+		}
+
+		for _, g := range []planning.EquityGrant{rsuGrant, isoGrant, esppGrant} {
+			callDB("save-equity-grant", mustMarshal(planning.SaveEquityGrantRequest{Grant: g}))
+		}
+		stateBefore := callDB("household-state", `{}`)
+		rsuBefore := callDB("get-equity-grant", `{"id":"rsu-acme-2025"}`)
+
+		h, err := planning.Open(ctx, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+
+		savedReqs := []struct {
+			name   string
+			saved  planning.EquityCompProjectionRequest
+			inline planning.EquityCompProjectionRequest
+		}{
+			{
+				name: "saved_rsu_f1a",
+				saved: planning.EquityCompProjectionRequest{
+					GrantID: "rsu-acme-2025",
+					TaxContext: planning.EquityCompTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(18000000),
+						PriorSupplementalWages:        usdPtr(0),
+					},
+					Event: planning.EquityCompEvent{
+						Kind:       "rsu_vest",
+						TrancheIDs: []string{"t1"},
+						VestFMV:    mustPrice("210.03"),
+					},
+				},
+				inline: planning.EquityCompProjectionRequest{
+					Grant: &rsuGrant,
+					TaxContext: planning.EquityCompTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(18000000),
+						PriorSupplementalWages:        usdPtr(0),
+					},
+					Event: planning.EquityCompEvent{
+						Kind:       "rsu_vest",
+						TrancheIDs: []string{"t1"},
+						VestFMV:    mustPrice("210.03"),
+					},
+				},
+			},
+			{
+				name: "saved_iso_f2b_single",
+				saved: planning.EquityCompProjectionRequest{
+					GrantID: "iso-acme-2024",
+					TaxContext: planning.EquityCompTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(25000000),
+					},
+					Event: planning.EquityCompEvent{
+						Kind:         "iso_exercise_hold",
+						Shares:       mustShares("4000"),
+						ExerciseDate: "2026-04-01",
+						ExerciseFMV:  mustPrice("85.00"),
+					},
+				},
+				inline: planning.EquityCompProjectionRequest{
+					Grant: &isoGrant,
+					TaxContext: planning.EquityCompTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(25000000),
+					},
+					Event: planning.EquityCompEvent{
+						Kind:         "iso_exercise_hold",
+						Shares:       mustShares("4000"),
+						ExerciseDate: "2026-04-01",
+						ExerciseFMV:  mustPrice("85.00"),
+					},
+				},
+			},
+			{
+				name: "saved_espp_f3a",
+				saved: planning.EquityCompProjectionRequest{
+					GrantID: "espp-acme-2024h1",
+					TaxContext: planning.EquityCompTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(18000000),
+						BaselineMAGI:                  usdPtr(19610000),
+					},
+					Event: planning.EquityCompEvent{
+						Kind:     "espp_sale",
+						SaleDate: "2026-05-02",
+						SaleFMV:  mustPrice("140.00"),
+					},
+				},
+				inline: planning.EquityCompProjectionRequest{
+					Grant: &esppGrant,
+					TaxContext: planning.EquityCompTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(18000000),
+						BaselineMAGI:                  usdPtr(19610000),
+					},
+					Event: planning.EquityCompEvent{
+						Kind:     "espp_sale",
+						SaleDate: "2026-05-02",
+						SaleFMV:  mustPrice("140.00"),
+					},
+				},
+			},
+		}
+
+		for _, tc := range savedReqs {
+			goSaved, err := h.ProjectEquityComp(ctx, tc.saved)
+			if err != nil {
+				t.Fatalf("%s go saved: %v", tc.name, err)
+			}
+			goSavedJSON, err := json.Marshal(goSaved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cliSaved := callDB("project-equity-comp", mustMarshal(tc.saved))
+			assertJSONEqual(t, tc.name+"/go-vs-cli", goSavedJSON, cliSaved)
+
+			// Verify inline vs saved parity (identical except GrantRevision).
+			cliInline := callDB("project-equity-comp", mustMarshal(tc.inline))
+			var parsedSaved, parsedInline planning.EquityCompProjectionResult
+			if err := json.Unmarshal(cliSaved, &parsedSaved); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(cliInline, &parsedInline); err != nil {
+				t.Fatal(err)
+			}
+			if parsedSaved.GrantRevision == nil || *parsedSaved.GrantRevision != 1 || parsedInline.GrantRevision != nil {
+				t.Fatalf("%s revision mismatch: saved=%v inline=%v", tc.name, parsedSaved.GrantRevision, parsedInline.GrantRevision)
+			}
+			parsedSaved.GrantRevision = nil
+			if !reflect.DeepEqual(parsedSaved, parsedInline) {
+				t.Fatalf("%s inline vs saved mismatch:\nsaved:  %+v\ninline: %+v", tc.name, parsedSaved, parsedInline)
+			}
+		}
+
+		// Verify zero mutations to grant revision or household-state after repeated reads.
+		stateAfter := callDB("household-state", `{}`)
+		rsuAfter := callDB("get-equity-grant", `{"id":"rsu-acme-2025"}`)
+		if string(stateBefore) != string(stateAfter) {
+			t.Fatalf("household-state mutated by project-equity-comp:\nbefore: %s\nafter:  %s", stateBefore, stateAfter)
+		}
+		if string(rsuBefore) != string(rsuAfter) {
+			t.Fatalf("equity grant mutated by project-equity-comp:\nbefore: %s\nafter:  %s", rsuBefore, rsuAfter)
+		}
+
+		// Missing saved grant returns not_found.
+		out, err := c.call(`{"grantId":"missing-grant","taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"event":{"kind":"rsu_vest","vestFmv":{"currency":"USD","amount":"210.03"}}}`, "--json", "--db", db, "ops", "project-equity-comp")
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "not_found" {
+			t.Fatalf("expected not_found for missing grantId, got err=%v out=%s", err, out)
+		}
+	})
+
+	t.Run("fail_closed_and_invalid_inputs", func(t *testing.T) {
+		c := isolatedCLI(t)
+		unopenedDB := filepath.Join(t.TempDir(), "invalid-never-opened.sqlite")
+		errorCases := []struct {
+			name        string
+			body        string
+			wantPointer string
+		}{
+			{
+				name:        "both_grantId_and_grant",
+				body:        `{"grantId":"rsu-acme-2025","grant":` + mustMarshal(rsuGrant) + `,"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"event":{"kind":"rsu_vest","trancheIds":["t1"],"vestFmv":{"currency":"USD","amount":"210.03"}}}`,
+				wantPointer: "/grantId",
+			},
+			{
+				name:        "neither_grantId_nor_grant",
+				body:        `{"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"event":{"kind":"rsu_vest","vestFmv":{"currency":"USD","amount":"210.03"}}}`,
+				wantPointer: "/grant",
+			},
+			{
+				name:        "empty_grantId",
+				body:        `{"grantId":"","taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"event":{"kind":"rsu_vest","vestFmv":{"currency":"USD","amount":"210.03"}}}`,
+				wantPointer: "/grantId",
+			},
+			{
+				name:        "unknown_field",
+				body:        `{"grant":` + mustMarshal(rsuGrant) + `,"unexpectedField":true,"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"event":{"kind":"rsu_vest","trancheIds":["t1"],"vestFmv":{"currency":"USD","amount":"210.03"}}}`,
+				wantPointer: "/unexpectedField",
+			},
+		}
+		for _, tc := range errorCases {
+			t.Run(tc.name, func(t *testing.T) {
+				out, err := c.call(tc.body, "--json", "--db", unopenedDB, "ops", "project-equity-comp")
+				var e envelope
+				if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || len(e.Result) != 0 {
+					t.Fatalf("%s: expected invalid_input envelope, err=%v out=%s", tc.name, err, out)
+				}
+				if e.Error.Code != "invalid_input" || e.Error.Pointer != tc.wantPointer {
+					t.Fatalf("%s: got code=%q pointer=%q, want invalid_input %q (out=%s)", tc.name, e.Error.Code, e.Error.Pointer, tc.wantPointer, out)
+				}
+			})
+		}
+		if _, err := os.Stat(unopenedDB); !os.IsNotExist(err) {
+			t.Fatalf("invalid inline requests opened DB %s: %v", unopenedDB, err)
 		}
 	})
 }

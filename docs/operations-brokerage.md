@@ -104,6 +104,68 @@ For CSV exports without a native confirmation ID column (including built-in inst
 
 See the synthetic worked fixtures [examples/brokerage-statement.json](../examples/brokerage-statement.json) (mapped CSV), [examples/brokerage-csv-presets.json](../examples/brokerage-csv-presets.json) (Fidelity, Vanguard multi-section Holdings + Transactions, and Schwab presets), and [examples/brokerage-ofx-statement.json](../examples/brokerage-ofx-statement.json) (OFX 1.02 SGML and overlapping OFX 2.20 XML with `securityAliases` and `INVPOSLIST` reconciliation): starting from `$10,000.00` settled cash, importing an opening lot (`10` sh `VTI` @ `$200.00`, acquired `2024-06-15`), buy (`5.5` sh @ `$240.10` + `$1.07` commission = `$1,321.62`), qualified dividend (`$42.15`), DRIP (`0.25` sh @ `$250.00` = `$62.50`), sweep interest (`$10.07`), and `12`-share sale at `$260.00` (`$1.20` commission, `$3,118.80` net proceeds) under `spec_id` or `fifo` relieving `10` sh from the opening lot (`$2,000.00` basis, `$599.00` long-term gain) and `2` sh from the January buy (`$480.59` basis, `$39.21` short-term gain) closes settled cash at `$11,849.40` with `3.5` sh (`$841.03` basis) remaining in the January lot and `0.25` sh (`$62.50` basis) in the DRIP lot. In [examples/brokerage-ofx-statement.json](../examples/brokerage-ofx-statement.json), adding `BUYMF` (`2` sh `VTSAX` @ `$125.00`, CUSIP `921908109` resolved via `securityAliases`) and `SELLMF` (`1` sh @ `$130.00`, `$5.00` short-term gain) closes OFX 1.02 settled cash at `$11,729.40` (and `$11,741.74` after the overlapping OFX 2.20 XML statement adds `$12.34` March interest with zero duplicates) while reconciling `INVPOSLIST` (`3.75` sh `VTI`, `1` sh `VTSAX`) as `matched`.
 
+## Equity compensation grants and 2026 tax projections
+
+Use `save-equity-grant`, `get-equity-grant`, `list-equity-grants`, `archive-equity-grant`, and `project-equity-comp` (`domain: "brokerage"`) to persist RSU, ISO, and ESPP grants with optimistic revision locking and project exact integer-cent 2026 federal tax and cash-flow impacts (`rulesVersion: "2026.7"`).
+
+| Operation | Go method | Access | Input |
+| --- | --- | --- | --- |
+| `save-equity-grant` | `h.SaveEquityGrant(ctx, req)` | `write` | `{"grant":{...},"revision":0}` (omit `revision` to create at revision `1`; archived grants are immutable) |
+| `get-equity-grant` | `h.GetEquityGrant(ctx, id)` | `read` | `{"id":"rsu-acme-2025"}` (returns archived grants as well) |
+| `list-equity-grants` | `h.ListEquityGrants(ctx, filter)` | `read` | Optional `owner`, `symbol`, `kind` (`rsu`, `iso`, `espp`), `includeArchived` (default `false`); sorted by ascending `grant.id` |
+| `archive-equity-grant` | `h.ArchiveEquityGrant(ctx, id, rev)` | `write` | `{"id":"rsu-acme-2025","revision":1}` |
+| `project-equity-comp` | `planning.ProjectEquityComp(ctx, req)` / `h.ProjectEquityComp(ctx, req)` | `read` | Mutually exclusive `grantId` (saved via `--db`) or inline `grant`, plus `taxContext`, `event`, and optional `requiredTaxTreatments` |
+
+### Runnable synthetic CLI and Go workflow
+
+Run an inline RSU vesting projection immediately offline without opening a household database:
+
+```sh
+planfi ops sample project-equity-comp | planfi --json ops project-equity-comp
+```
+
+For the bundled synthetic grant (`rsu-acme-2025`, `250` shares vesting on `2026-02-15` at `$210.03` FMV for a `single` filer with `$180,000.00` baseline ordinary taxable income and `$0.00` prior supplemental wages), `project-equity-comp` returns `status: "complete"`, `grossVestValue: $52,507.50`, `federalOrdinaryTax: $15,060.40` (crossing 24% into 32%), `federalWithheld: $11,551.65` (22% statutory supplemental withholding), `withholdingGap: $3,508.75`, and `netAfterTaxValue: $37,447.10`.
+
+To save a grant and project against the stored record without mutating its revision or `household-state`:
+
+```sh
+tmpdb="$(mktemp -u)/household.sqlite"
+planfi ops sample save-equity-grant | planfi --db "$tmpdb" --json ops save-equity-grant
+planfi --db "$tmpdb" --json ops project-equity-comp <<'EOF'
+{
+  "grantId": "rsu-acme-2025",
+  "taxContext": {
+    "taxYear": 2026,
+    "filingStatus": "single",
+    "baselineOrdinaryTaxableIncome": {"currency": "USD", "amount": "180000.00"},
+    "priorSupplementalWages": {"currency": "USD", "amount": "0.00"}
+  },
+  "event": {
+    "kind": "rsu_vest",
+    "trancheIds": ["t1"],
+    "vestFmv": {"currency": "USD", "amount": "210.03"}
+  }
+}
+EOF
+```
+
+In Go, call `planning.ProjectEquityComp(ctx, req)` for an inline `Grant` (no datastore required) or open a household with `planning.Open` / `planning.WithStore`, call `h.SaveEquityGrant(ctx, saveReq)`, and call `h.ProjectEquityComp(ctx, req)` with `GrantID` set. Saved-grant results match inline results to the cent, adding `grantRevision`.
+
+Supported 2026 events (`event.kind`):
+- **`rsu_vest` (`IRC §83(a)`, `Treas. Reg. §31.3402(g)-1`):** Projects ordinary income, progressive 2026 federal tax, statutory `22%`/`37%` supplemental withholding across the `$1,000,000.00` cumulative cliff (or caller `withholdingRateBps` override), signed `withholdingGap`, and net after-tax value. Omitting both `trancheIds` and `shares` selects all tranches vesting in `taxYear`.
+- **`iso_exercise_hold` (`IRC §§55–56`, `Pub. L. 119-21 §70107`):** Projects 2026 OBBBA AMT exposure (`$90,100` single / `$140,200` MFJ exemption with 50% phaseout at `$500,000` / `$1,000,000` AMTI, `$244,500` 26%/28% breakpoint, and standard deduction addback). For `4,000` shares at `$10.00` strike and `$85.00` exercise FMV (`single`, `$250,000.00` baseline ordinary taxable income), `amtExemption` phases down to `$57,050.00`, `amtOwed` is `$81,188.00`, and `totalCashOutlay` is `$121,188.00`.
+- **`iso_qualifying_sale` (`IRC §422(a)(1)`, `IRC §1411`):** Projects LTCG and 3.8% NIIT when `saleDate` is strictly after both the 2-year grant anniversary and 1-year exercise anniversary (Rev. Rul. 66-5 calendar rule). Selling on or before either anniversary returns `status: "unsupported"` (`iso_disqualifying_disposition`).
+- **`espp_sale` (`IRC §423(a)/(c)`, `IRC §421(b)`, `Treas. Reg. §1.421-2(b)(1)`):** Supports fractional `ShareQuantity` (up to 6 decimal places, e.g., `117.647059` shares). Qualifying sales cap ordinary income at the statutory offering discount (`$0.00` ordinary income on a loss); disqualifying sales recognize the full purchase-date spread as ordinary income even on a loss (`$988.24` tax on a `$75.00` disqualifying sale vs. `$0.00` tax one day later on a qualifying sale for the worked `espp-acme-2024h1` lot).
+
+### Explicit exclusions and fail-closed boundaries
+
+Every `project-equity-comp` response emits the sorted `exclusions` array:
+`amt_credit_carryforward`, `capital_loss_deduction_limit`, `fica_payroll_tax`, `iso_disqualifying_disposition`, `itemized_deductions`, `qsbs_section_1202`, `section_83b_election`, and `state_tax`.
+
+- Supplying any excluded code in `requiredTaxTreatments`, passing `taxYear != 2026`, passing `filingStatus: "married_separate"`, or selling an ISO on/before its qualifying anniversary returns `ok: true` with `status: "unsupported"`, populated `issues[]`, and all numeric projection payloads omitted.
+- Omitting `taxContext.baselineMagi` when a sale produces `capitalGain > 0` (so 3.8% NIIT cannot be determined) or requesting default `rsu_vest` tranche selection when zero tranches vest in `taxYear` returns `ok: true` with `status: "insufficient_input"` and exact RFC 6901 `issues[].pointer` values (`/taxContext/baselineMagi`, `/event`). When `capitalGain <= 0`, `niitTax` is `$0.00` and `baselineMagi` is not required.
+- Inspect schemas and client declarations offline with `planfi --json ops schema -compact project-equity-comp`, `planfi ops typescript project-equity-comp`, and `planfi ops python project-equity-comp`.
+
 ## Portfolio benchmark
 
 Pass an optional `benchmark` to `ops portfolio-performance` or `Household.PortfolioPerformance`. For a saved account named `brokerage`, with closing statements on both dates, send this document on stdin or as a JSON filename.

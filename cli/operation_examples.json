@@ -1252,6 +1252,51 @@
     "id": "rsu-acme-2025",
     "revision": 1
   },
+  "project-equity-comp": {
+    "grant": {
+      "id": "rsu-acme-2025",
+      "kind": "rsu",
+      "symbol": "ACME",
+      "owner": "Alex",
+      "employer": "Acme Corp",
+      "grantDate": "2025-02-15",
+      "totalShares": 1000,
+      "vestingSchedule": [
+        {
+          "id": "t1",
+          "vestDate": "2026-02-15",
+          "shares": 250
+        },
+        {
+          "id": "t2",
+          "vestDate": "2027-02-15",
+          "shares": 250
+        }
+      ]
+    },
+    "taxContext": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "baselineOrdinaryTaxableIncome": {
+        "currency": "USD",
+        "amount": "180000.00"
+      },
+      "priorSupplementalWages": {
+        "currency": "USD",
+        "amount": "0.00"
+      }
+    },
+    "event": {
+      "kind": "rsu_vest",
+      "trancheIds": [
+        "t1"
+      ],
+      "vestFmv": {
+        "currency": "USD",
+        "amount": "210.03"
+      }
+    }
+  },
   "archive-lender-loan": {
     "id": "auto",
     "revision": "rev-1"
