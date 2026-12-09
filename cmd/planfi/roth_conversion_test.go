@@ -383,3 +383,145 @@ func TestCompareRothConversionsLTCGAndNIITWire(t *testing.T) {
 		t.Fatalf("expected invalid_input at /preferentialIncome, got %s (%v)", badOut, err)
 	}
 }
+
+func TestCompareRothConversionsBenefitsAndQCDWire(t *testing.T) {
+	c := isolatedCLI(t)
+	const name = "compare-roth-conversions"
+	sample := c.must("", "ops", "sample", name)
+
+	// 1. CLI JSON with fixed federal householdBenefits (former 401(k) RMD) + Jan 1 QCD:
+	// verify Go/CLI parity and exact ops forecast replay parity.
+	var reqMap map[string]any
+	if err := json.Unmarshal([]byte(sample), &reqMap); err != nil {
+		t.Fatal(err)
+	}
+	plan := reqMap["plan"].(map[string]any)
+	plan["age"] = 75
+	plan["retirementAge"] = 65
+	plan["desiredAnnualSpend"] = map[string]any{"currency": "USD", "amount": "50000.00"}
+	plan["cash"].(map[string]any)["initialValue"] = map[string]any{"currency": "USD", "amount": "25000.00"}
+	rmd := plan["householdRmd"].(map[string]any)
+	rmd["otherOrdinaryIncome"] = map[string]any{"currency": "USD", "amount": "50000.00"}
+	rmd["seniorDeductions"] = map[string]any{"taxpayerBirthDates": []string{"1951-01-02"}}
+	rmd["incomeTaxFunding"] = map[string]any{
+		"incomeBasis":              "gross",
+		"annualFederalWithholding": map[string]any{"currency": "USD", "amount": "0.00"},
+	}
+	acc0 := rmd["accounts"].([]any)[0].(map[string]any)
+	acc0["birthYear"] = 1951
+	acc0["priorDecemberBalance"] = map[string]any{"currency": "USD", "amount": "246000.00"} // $10,000 RMD
+	rmd["qualifiedCharitableDistributions"] = []any{
+		map[string]any{
+			"id":             "qcd-1",
+			"sourceId":       "traditional",
+			"ownerId":        "Juniper",
+			"ownerBirthDate": "1951-01-02",
+			"date":           "2026-01-01",
+			"recipient":      "Example Charity",
+			"amount":         map[string]any{"currency": "USD", "amount": "6000.00"},
+			"qualification":  "direct_eligible_charity_no_offset",
+		},
+	}
+	plan["householdBenefits"] = map[string]any{
+		"firstCalendarYear": 2026,
+		"accounts": []any{
+			map[string]any{
+				"id":             "former-401k",
+				"ownerId":        "Juniper",
+				"kind":           "401k",
+				"employer":       "OldCo",
+				"birthDate":      "1951-01-02",
+				"openingBalance": map[string]any{"currency": "USD", "amount": "246000.00"}, // $10,000 Month-12 RMD
+				"annualReturn":   0,
+				"employment":     "former",
+			},
+		},
+	}
+	reqBytes, _ := json.Marshal(reqMap)
+
+	rawCLI := c.must(string(reqBytes), "--json", "ops", name)
+	var env struct {
+		OK     bool                                    `json:"ok"`
+		Result planning.RothConversionComparisonResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(rawCLI), &env); err != nil || !env.OK || env.Result.Status != "complete" {
+		t.Fatalf("unexpected benefits+QCD CLI output: %s (%v)", rawCLI, err)
+	}
+	var goReq planning.RothConversionComparisonRequest
+	if err := json.Unmarshal(reqBytes, &goReq); err != nil {
+		t.Fatal(err)
+	}
+	goRes, err := planning.CompareRothConversions(t.Context(), goReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(goRes, env.Result) {
+		t.Fatalf("Go/CLI benefits+QCD parity mismatch:\nGo:  %+v\nCLI: %+v", goRes, env.Result)
+	}
+	// $50k ordinary + $4k remaining IRA RMD (after $6k QCD) + $10k 401(k) RMD = $64k MAGI;
+	// deductions = $24,150 -> $39,850 baseline taxable -> $10,550.00 12% headroom to $50,400.
+	if len(env.Result.Thresholds) == 0 || env.Result.Thresholds[0].Status != "at_threshold" ||
+		env.Result.Thresholds[0].BaselineIncome.String() != "39850.00" ||
+		env.Result.Thresholds[0].MaxConversion.String() != "10550.00" {
+		t.Fatalf("unexpected CLI benefits+QCD threshold: %+v", env.Result.Thresholds)
+	}
+
+	// Verify exact ops forecast CLI replay parity at the $10,550.00 conversion ceiling.
+	rmd["conversions"] = []any{
+		map[string]any{
+			"sourceId":         "traditional",
+			"destinationId":    "roth",
+			"year":             2026,
+			"month":            1,
+			"amount":           map[string]any{"currency": "USD", "amount": "10550.00"},
+			"taxPaymentSource": "cash",
+		},
+	}
+	forecastReq, _ := json.Marshal(map[string]any{"plan": plan, "months": 12})
+	forecastOut := c.must(string(forecastReq), "--json", "ops", "forecast")
+	var forecastEnv struct {
+		OK     bool                    `json:"ok"`
+		Result []planning.MonthBalance `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(forecastOut), &forecastEnv); err != nil || !forecastEnv.OK || len(forecastEnv.Result) != 13 {
+		t.Fatalf("unexpected ops forecast replay output: %s (%v)", forecastOut, err)
+	}
+	var replayTaxCents int64
+	for m := 1; m <= 12; m++ {
+		if forecastEnv.Result[m].RMD != nil && forecastEnv.Result[m].RMD.IncomeTax != nil {
+			replayTaxCents += forecastEnv.Result[m].RMD.IncomeTax.TotalLiability.Cents()
+		}
+	}
+	var found bool
+	for _, cand := range env.Result.Candidates {
+		if cand.Amount.String() == "10550.00" {
+			found = true
+			if cand.FederalIncomeTax.Cents() != replayTaxCents || *cand.CashAtMonth12 != forecastEnv.Result[12].Cash {
+				t.Fatalf("CLI ops forecast replay mismatch: cand=(tax=%s cash12=%s) forecast=(tax=%s cash12=%s)",
+					cand.FederalIncomeTax, cand.CashAtMonth12, planning.USDFromCents(replayTaxCents), forecastEnv.Result[12].Cash)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing $10,550.00 candidate in CLI result: %+v", env.Result.Candidates)
+	}
+
+	// 2. householdBenefits.stateTax != nil fails closed as ok: true, status: "unsupported" (state_tax).
+	delete(rmd, "conversions")
+	plan["householdBenefits"].(map[string]any)["stateTax"] = map[string]any{
+		"openingState":         "MA",
+		"privatePretax401kIds": []string{"former-401k"},
+		"assumptions":          "zero_basis_exemptions_used_below_surtax",
+	}
+	stateReqBytes, _ := json.Marshal(reqMap)
+	stateOut := c.must(string(stateReqBytes), "--json", "ops", name)
+	var stateEnv struct {
+		OK     bool                                    `json:"ok"`
+		Result planning.RothConversionComparisonResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(stateOut), &stateEnv); err != nil || !stateEnv.OK ||
+		stateEnv.Result.Status != "unsupported" || len(stateEnv.Result.Issues) != 1 ||
+		stateEnv.Result.Issues[0].Code != "state_tax" || stateEnv.Result.Issues[0].Pointer != "/plan/householdBenefits/stateTax" {
+		t.Fatalf("expected fail-closed unsupported state_tax over CLI JSON, got %s (%v)", stateOut, err)
+	}
+}

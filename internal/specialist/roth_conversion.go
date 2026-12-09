@@ -13,30 +13,34 @@ import (
 type RothConversionCapture struct {
 	SourceID                 string
 	Month                    int
+	CashAnnualReturn         float64
 	HasPreferentialIncome    bool
 	PreferentialIncomeCents  int64
 	HasNetInvestmentIncome   bool
 	NetInvestmentIncomeCents int64
 
-	firstYear            int
-	taxModel             annualOrdinaryTaxModel
-	baseTax              float64
-	inputs               []value
-	owners               []string
-	openingBasis         map[string]float64
-	srcIdx               int
-	srcOwner             string
-	rmdBlocked           bool
-	maxSourceCents       int64
-	preReconcileRows     []iraMonth
-	baselineBenefits     []benefitMonth
-	baselineMonthDeposit float64
-	marketplace          *marketplacePolicy
-	medicare             *medicareLookback
-	availableCashAtMonth float64
-	capturedWindow       bool
-	capturedYear         bool
-	capturedCash         bool
+	firstYear                 int
+	taxModel                  annualOrdinaryTaxModel
+	baseTax                   float64
+	inputs                    []value
+	owners                    []string
+	openingBasis              map[string]float64
+	srcIdx                    int
+	srcOwner                  string
+	rmdBlocked                bool
+	maxSourceCents            int64
+	preReconcileRows          []iraMonth
+	baselineBenefits          []benefitMonth
+	baselineDeposits          []float64
+	baselineBenefitTaxes      []float64
+	baselineBenefitCashChange []float64
+	marketplace               *marketplacePolicy
+	medicare                  *medicareLookback
+	availableCashByMonth      []float64
+	availableCashAtMonth      float64
+	capturedWindow            bool
+	capturedYear              bool
+	capturedCash              bool
 }
 
 // RothProbe holds the shared evaluator's exact outputs for one gross cent amount.
@@ -130,11 +134,37 @@ func (c *RothConversionCapture) captureYearOnePreReconcile(
 	c.capturedYear = true
 }
 
-func (c *RothConversionCapture) captureYearOnePostReconcile(deposit float64) {
-	c.baselineMonthDeposit = deposit
+func (c *RothConversionCapture) captureYearOnePostReconcile(yearRows []iraMonth, benefits []benefitMonth) {
+	c.baselineDeposits = make([]float64, len(yearRows))
+	for i, row := range yearRows {
+		c.baselineDeposits[i] = row.deposit
+	}
+	if len(benefits) > 0 {
+		limit := min(len(benefits), 13)
+		c.baselineBenefitTaxes = make([]float64, limit)
+		for m := 1; m < limit; m++ {
+			var sum float64
+			for _, acc := range benefits[m].accounts {
+				sum = quotedCents(sum + acc.tax)
+			}
+			c.baselineBenefitTaxes[m] = sum
+		}
+		c.baselineBenefitCashChange = make([]float64, len(benefits))
+		for m := 1; m < len(benefits); m++ {
+			c.baselineBenefitCashChange[m] = benefits[m].cashChange
+		}
+	}
 }
 
 func (c *RothConversionCapture) captureAvailableCash(month int, available float64) {
+	if month >= 0 {
+		if len(c.availableCashByMonth) <= month {
+			grown := make([]float64, month+1)
+			copy(grown, c.availableCashByMonth)
+			c.availableCashByMonth = grown
+		}
+		c.availableCashByMonth[month] = available
+	}
 	if month == c.Month {
 		c.availableCashAtMonth = available
 		c.capturedCash = true
@@ -180,8 +210,12 @@ func (e *RothConversionEvaluator) RMDBlocked() bool { return e.capture.rmdBlocke
 func (e *RothConversionEvaluator) MaxSourceCents() int64 { return e.capture.maxSourceCents }
 
 // NeedsCashReplayVerification reports whether a same-month RMD combined with
-// nonzero owner basis could shift same-month RMD deposit rounding by one cent.
+// nonzero owner basis, or an active householdBenefits schedule, requires
+// verifying the exact cash boundary against the ordinary forecast replay.
 func (e *RothConversionEvaluator) NeedsCashReplayVerification() bool {
+	if len(e.capture.baselineBenefits) > 0 {
+		return true
+	}
 	if e.capture.openingBasis[e.capture.srcOwner] <= 0 {
 		return false
 	}
@@ -227,6 +261,7 @@ func (e *RothConversionEvaluator) computeProbe(cents int64) RothProbe {
 	reconcileIRABasis(yearRows, c.inputs, c.owners, basis)
 
 	var distributedYTD, taxYTD float64
+	monthBenefitTaxes := make([]float64, len(yearRows))
 	for idx := range yearRows {
 		flow := &yearRows[idx]
 		gross := flow.gross + flow.voluntary
@@ -244,17 +279,20 @@ func (e *RothConversionEvaluator) computeProbe(cents int64) RothProbe {
 		taxYTD = newTaxYTD
 		flow.deposit = quotedCents(gross - flow.tax + flow.conversionTax)
 		if idx+1 < len(c.baselineBenefits) {
+			var benefitTax float64
 			for j := range c.baselineBenefits[idx+1].accounts {
 				distributedYTD += c.baselineBenefits[idx+1].accounts[j].taxable
-				taxYTD = quotedCents(c.taxModel.federalTax(e.eval, distributedYTD) - c.baseTax)
+				total := quotedCents(c.taxModel.federalTax(e.eval, distributedYTD) - c.baseTax)
+				benefitTax = quotedCents(benefitTax + quotedCents(total-taxYTD))
+				taxYTD = total
 			}
+			monthBenefitTaxes[idx] = benefitTax
 		}
 	}
 
 	netBeforeFloor, ssTaxable := c.taxModel.netOrdinaryBeforeFloor(distributedYTD)
 	ordinaryTaxableBase := math.Max(0, netBeforeFloor)
 	conversionTax := yearRows[c.Month-1].conversionTax
-	deltaDeposit := yearRows[c.Month-1].deposit - c.baselineMonthDeposit
 
 	var prefTaxCents, deltaPrefTaxCents int64
 	if c.HasPreferentialIncome {
@@ -289,7 +327,48 @@ func (e *RothConversionEvaluator) computeProbe(cents int64) RothProbe {
 	if deltaPrefTaxCents != 0 || deltaNiitTaxCents != 0 {
 		totalConversionTax = quotedCents(conversionTax + float64(deltaPrefTaxCents+deltaNiitTaxCents)/100)
 	}
-	cashSufficient := totalConversionTax <= 0 || (c.availableCashAtMonth+deltaDeposit+1e-8 >= totalConversionTax)
+	cashGrowth := math.Pow(1+c.CashAnnualReturn, 1.0/12)
+	hasBenefits := len(c.baselineBenefits) > 0
+	cashSufficient := true
+	var cumDeltaCash float64
+	horizon := len(c.availableCashByMonth) - 1
+	if horizon < c.Month {
+		horizon = c.Month
+	}
+	for m := 1; m <= horizon; m++ {
+		if m > 1 {
+			cumDeltaCash *= cashGrowth
+		}
+		if m <= len(yearRows) && m <= len(c.baselineDeposits) {
+			cumDeltaCash += yearRows[m-1].deposit - c.baselineDeposits[m-1]
+		}
+		var deltaBenefitCash float64
+		if hasBenefits && m < len(c.baselineBenefitTaxes) {
+			deltaBenefitCash = quotedCents(c.baselineBenefitTaxes[m] - monthBenefitTaxes[m-1])
+			cumDeltaCash += deltaBenefitCash
+		}
+		avail := c.availableCashAtMonth + cumDeltaCash
+		if m < len(c.availableCashByMonth) {
+			avail = c.availableCashByMonth[m] + cumDeltaCash
+		}
+		if hasBenefits && m < len(c.baselineBenefitCashChange) {
+			netBenefitFlow := quotedCents(c.baselineBenefitCashChange[m] + deltaBenefitCash)
+			if netBenefitFlow < -1e-8 && avail < -1e-8 {
+				cashSufficient = false
+				break
+			}
+		}
+		if m == c.Month {
+			if totalConversionTax > 0 && avail+1e-8 < totalConversionTax {
+				cashSufficient = false
+				break
+			}
+			cumDeltaCash -= totalConversionTax
+			if !hasBenefits {
+				break
+			}
+		}
+	}
 
 	probe := RothProbe{
 		GrossCents:                cents,

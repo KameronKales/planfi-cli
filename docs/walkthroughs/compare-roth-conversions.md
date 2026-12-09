@@ -250,7 +250,14 @@ JSON
 
 At `$195,000.00` MAGI with `$20,000.00` NII, converting `$10,000.00` raises `niitMagi` to `$205,000.00`, triggering exact `deltaNiitTax: "190.00"` (`3.8% × $5,000.00`) on top of `$2,400.00` 24% ordinary tax (`deltaFederalIncomeTax: "2590.00"`, `cashAtMonth12: "0.00"`). Lowering opening cash to `$2,500.00` tightens cash-limited headroom from `$10,416.68` down to `$9,676.27` (`deltaNiitTax: "177.70"`, `deltaFederalIncomeTax: "2500.00"`) and classifies `$10,000.00` as `cash_limited`.
 
-## 5. Inspect the JSON Schema and client types
+## 5. Combine federal `householdBenefits` and fixed 2026 QCDs
+
+Saved or inline 2026 scenarios containing conversion-independent federal `householdBenefits` (fixed 401(k)/HSA contributions, qualified HSA withdrawals, or taxable workplace 401(k) RMDs without `stateTax`) and fixed decision-year `householdRmd.qualifiedCharitableDistributions` work directly in `compare-roth-conversions` with exact `ops forecast` replay parity:
+
+- **Fixed 401(k)/HSA schedules:** Later-month employee benefit transfers tighten `cash_limited` headroom so scheduled contributions stay funded, and taxable workplace 401(k) RMDs stack into ordinary taxable income, senior phaseout, and incremental federal tax (`$50,000` ordinary + `$5,000` IRA RMD + `$10,000` Month-12 former 401(k) RMD yields `$9,550.00` 12% headroom; converting `$20,000.00` produces `$3,577.00` delta tax including `+$1,132.00` higher tax on the Month-12 401(k) RMD). Setting `householdBenefits.stateTax` continues to fail closed with `status: "unsupported"` (`code: "state_tax"`, pointer `/plan/householdBenefits/stateTax`).
+- **Fixed 2026 QCDs:** A January 1 `$6,000.00` QCD against a `$10,000.00` age-75 IRA RMD (`$95,000.00` ordinary income, Medicare IRMAA lookback) reduces baseline taxable RMD to `$4,000.00` and baseline IRMAA MAGI from `$105,000.00` to `$99,000.00`, raising 2028 IRMAA headroom from `$7,000.00` to `$13,000.00` (`$0.00` surcharge at `$13,000.00` vs `$1,189.20` at `$13,000.01`). With `deferFirstRmd: true`, a partial `$6,000.00` QCD against a `$10,000.00` RMD remains `rmd_blocked`, while a full `$10,000.00` QCD satisfies the RMD first and unlocks conversions.
+
+## 6. Inspect the JSON Schema and client types
 
 ```sh
 ./planfi --json ops schema -compact compare-roth-conversions
