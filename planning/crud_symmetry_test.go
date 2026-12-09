@@ -448,6 +448,65 @@ NEWFILEUID:NONE
 			if err != nil || !afterGrant.Grant.Archived || afterGrant.Revision != archivedGrant.Revision {
 				t.Fatalf("archived equity grant mutated unexpectedly: %+v %v", afterGrant, err)
 			}
+
+			// 7. Archive real estate property (hidden by default, visible with IncludeArchived, immutable after archive).
+			emptyProps, err := h.ListRealEstateProperties(ctx, planning.RealEstatePropertyFilter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rawEmptyProps, err := json.Marshal(emptyProps); err != nil || string(rawEmptyProps) != "[]" {
+				t.Fatalf("expected empty ListRealEstateProperties to marshal as [], got %s (%v)", string(rawEmptyProps), err)
+			}
+			savedProp, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+				Property: planning.RealEstateProperty{
+					ID:                        "home-symmetry",
+					Name:                      "Symmetry Residence",
+					Kind:                      "primary_residence",
+					Owner:                     "Alex",
+					PurchaseDate:              "2019-06-01",
+					PurchasePrice:             planning.USDFromCents(40000000),
+					ClosingCosts:              planning.USDFromCents(1000000),
+					PrimaryResidenceStartDate: "2019-06-01",
+					PrimaryResidenceEndDate:   "2026-07-15",
+				},
+			})
+			if err != nil || savedProp.Revision != 1 {
+				t.Fatalf("save real estate property failed: %+v %v", savedProp, err)
+			}
+			if _, err := h.ArchiveRealEstateProperty(ctx, "home-symmetry", savedProp.Revision+9); !errors.Is(err, planning.ErrRevisionConflict) {
+				t.Fatalf("expected revision conflict archiving property, got %v", err)
+			}
+			archivedProp, err := h.ArchiveRealEstateProperty(ctx, "home-symmetry", savedProp.Revision)
+			if err != nil || !archivedProp.Property.Archived || archivedProp.Revision != savedProp.Revision+1 {
+				t.Fatalf("archive real estate property failed: %+v %v", archivedProp, err)
+			}
+			activeProps, err := h.ListRealEstateProperties(ctx, planning.RealEstatePropertyFilter{})
+			if err != nil || len(activeProps) != 0 {
+				t.Fatalf("expected archived real estate property hidden by default, got %+v %v", activeProps, err)
+			}
+			allProps, err := h.ListRealEstateProperties(ctx, planning.RealEstatePropertyFilter{IncludeArchived: true})
+			if err != nil || len(allProps) != 1 || !allProps[0].Property.Archived {
+				t.Fatalf("expected archived real estate property with IncludeArchived, got %+v %v", allProps, err)
+			}
+			if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+				Revision: archivedProp.Revision + 9,
+				Property: savedProp.Property,
+			}); !errors.Is(err, planning.ErrRevisionConflict) {
+				t.Fatalf("expected ErrRevisionConflict on stale save to archived property, got %v", err)
+			}
+			if _, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+				Revision: archivedProp.Revision,
+				Property: savedProp.Property,
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput mutating archived property, got %v", err)
+			}
+			if _, err := h.ArchiveRealEstateProperty(ctx, "home-symmetry", archivedProp.Revision); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput double-archiving property, got %v", err)
+			}
+			afterProp, err := h.GetRealEstateProperty(ctx, "home-symmetry")
+			if err != nil || !afterProp.Property.Archived || afterProp.Revision != archivedProp.Revision {
+				t.Fatalf("archived real estate property mutated unexpectedly: %+v %v", afterProp, err)
+			}
 		})
 	}
 }

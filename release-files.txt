@@ -75,6 +75,7 @@ cli/ops_opportunity_brief_schema.go
 cli/ops_python.go
 cli/ops_python_test.go
 cli/ops_quotes.go
+cli/ops_real_estate_schema.go
 cli/ops_retirement_strategy_schema.go
 cli/ops_rmd_schema.go
 cli/ops_roth_schema.go
@@ -438,6 +439,7 @@ internal/storage/007.sql
 internal/storage/008.sql
 internal/storage/009.sql
 internal/storage/010.sql
+internal/storage/011.sql
 internal/storage/db.go
 internal/storage/db_test.go
 internal/storage/private_unix.go
@@ -523,6 +525,8 @@ planning/investment_target_test.go
 planning/model.go
 planning/model_gen.go
 planning/model_test.go
+planning/real_estate.go
+planning/real_estate_test.go
 planning/ofx.go
 planning/bank_csv.go
 planning/bank_csv_presets.go

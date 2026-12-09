@@ -147,6 +147,8 @@ func TestHouseholdBackends(t *testing.T) {
 			stateSummary := operationResult(t, c, `{}`, "ops", "household-state")
 			operationResult(t, c, `{"grant":{"id":"copy-rsu","kind":"rsu","symbol":"ACME","owner":"Juniper","grantDate":"2025-02-15","totalShares":100,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":100}]}}`, "ops", "save-equity-grant")
 			savedGrants := operationResult(t, c, `{"includeArchived":true}`, "ops", "list-equity-grants")
+			operationResult(t, c, `{"property":{"id":"copy-home","name":"Copy Residence","kind":"primary_residence","owner":"Juniper","purchaseDate":"2019-06-01","purchasePrice":{"currency":"USD","amount":"400000.00"},"closingCosts":{"currency":"USD","amount":"10000.00"},"primaryResidenceStartDate":"2019-06-01","primaryResidenceEndDate":"2026-07-15"}}`, "ops", "save-real-estate-property")
+			savedProperties := operationResult(t, c, `{"includeArchived":true}`, "ops", "list-real-estate-properties")
 			check := func(c cliTest) {
 				t.Helper()
 				for _, pair := range [][2]json.RawMessage{
@@ -157,6 +159,7 @@ func TestHouseholdBackends(t *testing.T) {
 					{history, operationResult(t, c, `{"month":"2024-02","after_sequence":0}`, "budget", "forecast-history", "-")},
 					{stateSummary, operationResult(t, c, `{}`, "ops", "household-state")},
 					{savedGrants, operationResult(t, c, `{"includeArchived":true}`, "ops", "list-equity-grants")},
+					{savedProperties, operationResult(t, c, `{"includeArchived":true}`, "ops", "list-real-estate-properties")},
 				} {
 					var want, got any
 					if json.Unmarshal(pair[0], &want) != nil || json.Unmarshal(pair[1], &got) != nil || !reflect.DeepEqual(want, got) {
@@ -195,6 +198,7 @@ func TestHouseholdBackends(t *testing.T) {
 			checkHSAStrategyBackendParity(t, c, h)
 			checkSavedSpendingPathsBackendParity(t, c, h)
 			checkEquityGrantBackendParity(t, c, h)
+			checkRealEstatePropertyBackendParity(t, c, h)
 
 		})
 	}
@@ -1202,6 +1206,167 @@ func checkEquityGrantBackendParity(t *testing.T, c cliTest, h *planning.Househol
 		var env envelope
 		if json.Unmarshal([]byte(out), &env) != nil || env.Error == nil || env.Error.Code != "invalid_input" {
 			t.Fatalf("expected invalid_input editing archived grant, got %s", out)
+		}
+	}
+}
+
+func checkRealEstatePropertyBackendParity(t *testing.T, c cliTest, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+
+	// Create an active LenderLoan and an archived LenderLoan to verify referential checks across all backends.
+	activeLoan, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+		ID:        "re-backend-loan",
+		Date:      "2021-03-01",
+		Principal: planning.USDFromCents(40000000),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archLoan, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+		ID:        "re-backend-archived-loan",
+		Date:      "2021-03-01",
+		Principal: planning.USDFromCents(30000000),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ArchiveLenderLoan(ctx, archLoan.ID, archLoan.Revision); err != nil {
+		t.Fatal(err)
+	}
+
+	// Missing lenderLoanId returns not_found; archived lenderLoanId returns invalid_input at /property/lenderLoanId.
+	if out, err := c.call(`{"property":{"id":"backend-bad-loan","name":"Bad Loan","kind":"rental","owner":"Sam","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"landValue":{"currency":"USD","amount":"100000.00"},"inServiceDate":"2021-03-01","lenderLoanId":"does-not-exist"}}`, "--json", "ops", "save-real-estate-property"); err == nil {
+		t.Fatalf("expected not_found on missing lenderLoanId, got %s", out)
+	} else {
+		var env envelope
+		if json.Unmarshal([]byte(out), &env) != nil || env.Error == nil || env.Error.Code != "not_found" {
+			t.Fatalf("expected not_found on missing lenderLoanId, got %s", out)
+		}
+	}
+	if out, err := c.call(`{"property":{"id":"backend-arch-loan","name":"Archived Loan","kind":"rental","owner":"Sam","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"landValue":{"currency":"USD","amount":"100000.00"},"inServiceDate":"2021-03-01","lenderLoanId":"re-backend-archived-loan"}}`, "--json", "ops", "save-real-estate-property"); err == nil {
+		t.Fatalf("expected invalid_input on archived lenderLoanId, got %s", out)
+	} else {
+		var env envelope
+		if json.Unmarshal([]byte(out), &env) != nil || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != "/property/lenderLoanId" {
+			t.Fatalf("expected invalid_input at /property/lenderLoanId, got %s", out)
+		}
+	}
+
+	// Create primary property via Go API (rev 1) and update via CLI (rev 1 -> 2).
+	primaryRev1, err := h.SaveRealEstateProperty(ctx, planning.SaveRealEstatePropertyRequest{
+		Property: planning.RealEstateProperty{
+			ID:                        "backend-z-primary",
+			Name:                      "  Oak Residence  ",
+			Kind:                      "primary_residence",
+			Owner:                     "Alex",
+			PurchaseDate:              "2019-06-01",
+			PurchasePrice:             planning.USDFromCents(40000000),
+			ClosingCosts:              planning.USDFromCents(1000000),
+			CapitalImprovements:       planning.USDFromCents(4000000),
+			PrimaryResidenceStartDate: "2019-06-01",
+			PrimaryResidenceEndDate:   "2026-07-15",
+		},
+	})
+	if err != nil || primaryRev1.Revision != 1 || primaryRev1.Property.Name != "Oak Residence" {
+		t.Fatalf("backend SaveRealEstateProperty primary failed: %+v (%v)", primaryRev1, err)
+	}
+
+	// Create linked rental via CLI (rev 1) and verify CLI/Go parity.
+	rentalJSON := operationResult(t, c, `{
+		"property":{
+			"id":"backend-a-rental",
+			"name":"Maple Duplex",
+			"kind":"rental",
+			"owner":"Sam",
+			"purchaseDate":"2021-03-01",
+			"purchasePrice":{"currency":"USD","amount":"500000.00"},
+			"closingCosts":{"currency":"USD","amount":"15000.00"},
+			"landValue":{"currency":"USD","amount":"100000.00"},
+			"inServiceDate":"2021-03-01",
+			"lenderLoanId":"`+activeLoan.ID+`"
+		}
+	}`, "ops", "save-real-estate-property")
+	var rentalCLI planning.RealEstatePropertyRecord
+	if err := json.Unmarshal(rentalJSON, &rentalCLI); err != nil {
+		t.Fatal(err)
+	}
+	rentalGo, err := h.GetRealEstateProperty(ctx, "backend-a-rental")
+	if err != nil || !reflect.DeepEqual(rentalCLI, rentalGo) || rentalGo.Property.LenderLoanID != activeLoan.ID {
+		t.Fatalf("backend rental CLI/Go parity failed: cli=%+v go=%+v err=%v", rentalCLI, rentalGo, err)
+	}
+
+	// Update primary 1 -> 2 via CLI.
+	primaryRev2JSON := operationResult(t, c, `{
+		"revision":1,
+		"property":{
+			"id":"backend-z-primary",
+			"name":"Oak Residence Updated",
+			"kind":"primary_residence",
+			"owner":"Alex",
+			"purchaseDate":"2019-06-01",
+			"purchasePrice":{"currency":"USD","amount":"400000.00"},
+			"closingCosts":{"currency":"USD","amount":"10000.00"},
+			"capitalImprovements":{"currency":"USD","amount":"45000.00"},
+			"primaryResidenceStartDate":"2019-06-01",
+			"primaryResidenceEndDate":"2026-07-15"
+		}
+	}`, "ops", "save-real-estate-property")
+	var primaryRev2 planning.RealEstatePropertyRecord
+	if err := json.Unmarshal(primaryRev2JSON, &primaryRev2); err != nil || primaryRev2.Revision != 2 || primaryRev2.Property.Name != "Oak Residence Updated" {
+		t.Fatalf("backend update primary 1->2 failed: %+v (%v)", primaryRev2, err)
+	}
+
+	// Duplicate create (revision:0) and stale update (revision:1) both fail with revision_conflict.
+	for _, body := range []string{
+		`{"property":{"id":"backend-z-primary","name":"Oak","kind":"primary_residence","owner":"Alex","purchaseDate":"2019-06-01","purchasePrice":{"currency":"USD","amount":"400000.00"},"primaryResidenceStartDate":"2019-06-01","primaryResidenceEndDate":"2026-07-15"}}`,
+		`{"revision":1,"property":{"id":"backend-z-primary","name":"Oak","kind":"primary_residence","owner":"Alex","purchaseDate":"2019-06-01","purchasePrice":{"currency":"USD","amount":"400000.00"},"primaryResidenceStartDate":"2019-06-01","primaryResidenceEndDate":"2026-07-15"}}`,
+	} {
+		out, err := c.call(body, "--json", "ops", "save-real-estate-property")
+		var env envelope
+		if err == nil || json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "revision_conflict" {
+			t.Fatalf("expected revision_conflict for %s, got %s (%v)", body, out, err)
+		}
+	}
+
+	// Missing ID returns not_found.
+	if out, err := c.call(`{"id":"does-not-exist"}`, "--json", "ops", "get-real-estate-property"); err == nil {
+		t.Fatalf("expected error on missing property: %s", out)
+	} else {
+		var env envelope
+		if json.Unmarshal([]byte(out), &env) != nil || env.Error == nil || env.Error.Code != "not_found" {
+			t.Fatalf("expected not_found, got %s", out)
+		}
+	}
+
+	// Archive primary 2 -> 3 via CLI, verify hidden by default, sorted ascending, and immutable on save.
+	archivedJSON := operationResult(t, c, `{"id":"backend-z-primary","revision":2}`, "ops", "archive-real-estate-property")
+	var archived planning.RealEstatePropertyRecord
+	if err := json.Unmarshal(archivedJSON, &archived); err != nil || archived.Revision != 3 || !archived.Property.Archived {
+		t.Fatalf("backend archive primary 2->3 failed: %+v (%v)", archived, err)
+	}
+	activeJSON := operationResult(t, c, `{}`, "ops", "list-real-estate-properties")
+	var active []planning.RealEstatePropertyRecord
+	if err := json.Unmarshal(activeJSON, &active); err != nil {
+		t.Fatal(err)
+	}
+	if len(active) != 2 || active[0].Property.ID != "backend-a-rental" || active[1].Property.ID != "copy-home" {
+		t.Fatalf("expected deterministic active list [backend-a-rental, copy-home], got %+v", active)
+	}
+	allJSON := operationResult(t, c, `{"includeArchived":true}`, "ops", "list-real-estate-properties")
+	var all []planning.RealEstatePropertyRecord
+	if err := json.Unmarshal(allJSON, &all); err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 || all[0].Property.ID != "backend-a-rental" || all[1].Property.ID != "backend-z-primary" || !all[1].Property.Archived || all[2].Property.ID != "copy-home" {
+		t.Fatalf("expected sorted includeArchived list, got %+v", all)
+	}
+	if out, err := c.call(`{"revision":3,"property":{"id":"backend-z-primary","name":"Oak","kind":"primary_residence","owner":"Alex","purchaseDate":"2019-06-01","purchasePrice":{"currency":"USD","amount":"400000.00"},"primaryResidenceStartDate":"2019-06-01","primaryResidenceEndDate":"2026-07-15"}}`, "--json", "ops", "save-real-estate-property"); err == nil {
+		t.Fatalf("expected invalid_input editing archived property, got %s", out)
+	} else {
+		var env envelope
+		if json.Unmarshal([]byte(out), &env) != nil || env.Error == nil || env.Error.Code != "invalid_input" {
+			t.Fatalf("expected invalid_input editing archived property, got %s", out)
 		}
 	}
 }
