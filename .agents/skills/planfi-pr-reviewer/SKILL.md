@@ -7,6 +7,19 @@ description: Perform an independent, adversarial pre-merge review of a PlanFi pu
 
 Act as an independent gatekeeper—not the author of the PR. Read the linked GitHub issue, the full PR diff, the Changeset, and the PR's test evidence. Never approve on trust alone; verify risky claims directly against the branch code and tests.
 
+## Context loading & verification efficiency
+
+Load context in this priority order before expanding further:
+
+1. The linked issue specification and numbered acceptance criteria.
+2. Parent capability criteria relevant to the slice (when reviewing a `type:slice` PR).
+3. The exact PR diff (`gh pr diff`).
+4. Changed files and their directly related dependencies.
+5. Relevant tests and independent reference calculations.
+6. Previous review findings on the PR, if applicable.
+
+Avoid broad unrelated repository traversal or redundant full-repo test runs when targeted package tests, conformance cases, and green CI evidence suffice. Always expand your investigation when you suspect a cross-cutting correctness, schema, storage, or financial defect—never skip checking a suspected defect to save tokens.
+
 ## Review checklist
 
 | Area | What to verify | Common failure modes to catch |
