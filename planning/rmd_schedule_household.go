@@ -46,6 +46,12 @@ func compareRMDScheduleWithTx(ctx context.Context, tx household.Reader, q RMDSch
 	if q.ScenarioID == "" && len(q.AccountIDs) == 0 && q.OwnerID != "" {
 		return empty, contractjson.At("ownerId", errors.New("ownerId requires scenarioId or accountIds"))
 	}
+	if len(q.Owners) > 0 && q.OwnerBirthDate != "" {
+		return empty, contractjson.At("owners", errors.New("owners cannot be combined with ownerBirthDate"))
+	}
+	if len(q.Owners) > 0 && q.OwnerID != "" {
+		return empty, contractjson.At("ownerId", errors.New("ownerId cannot be combined with owners"))
+	}
 	if q.ScenarioID != "" {
 		if err := validScenarioID(q.ScenarioID); err != nil {
 			return empty, contractjson.At("scenarioId", err)
@@ -61,8 +67,17 @@ func compareRMDScheduleWithTx(ctx context.Context, tx household.Reader, q RMDSch
 		return empty, contractjson.At("years", errors.New("years must be an integer from 1 to 50"))
 	}
 
-	var callerBirth time.Time
-	if q.OwnerBirthDate != "" {
+	var (
+		callerBirth    time.Time
+		declaredOwners []rmdResolvedOwner
+	)
+	if len(q.Owners) > 0 {
+		var err error
+		declaredOwners, err = parseDeclaredRMDOwners(q.Owners)
+		if err != nil {
+			return empty, err
+		}
+	} else if q.OwnerBirthDate != "" {
 		var ok bool
 		callerBirth, ok = parseGregorianDate(q.OwnerBirthDate)
 		if !ok {
@@ -83,7 +98,7 @@ func compareRMDScheduleWithTx(ctx context.Context, tx household.Reader, q RMDSch
 		seenAccountIDs[id] = struct{}{}
 	}
 
-	resolvedInput, err := resolveHouseholdRMDSchedule(tx, q, callerBirth)
+	resolvedInput, err := resolveHouseholdRMDSchedule(tx, q, callerBirth, declaredOwners)
 	if err != nil {
 		return empty, err
 	}
@@ -99,10 +114,15 @@ type rmdSavedInventoryAccount struct {
 	reqIdx            int
 }
 
-func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, callerBirth time.Time) (rmdScheduleResolvedInput, error) {
+func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, callerBirth time.Time, declaredOwners []rmdResolvedOwner) (rmdScheduleResolvedInput, error) {
 	var empty rmdScheduleResolvedInput
 	lastCalendarYear := q.FirstCalendarYear + q.Years - 1
 	priorDec31 := fmt.Sprintf("%04d-12-31", q.FirstCalendarYear-1)
+
+	declaredByID := make(map[string]rmdResolvedOwner, len(declaredOwners))
+	for _, o := range declaredOwners {
+		declaredByID[o.id] = o
+	}
 
 	var (
 		plan        Plan
@@ -123,7 +143,8 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 		hasScenario = true
 	}
 
-	resolvedOwner := ""
+	allowMultiOwnerInv := q.OwnerID == "" && q.OwnerBirthDate == "" && (len(declaredOwners) > 0 || hasScenario)
+	firstInvOwner := ""
 	savedInv := make([]rmdSavedInventoryAccount, 0, len(q.AccountIDs))
 	for i, id := range q.AccountIDs {
 		current, err := readInvestmentAccount(tx, id)
@@ -147,10 +168,17 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 		if q.OwnerID != "" && acctOwner != q.OwnerID {
 			return empty, rmdField("accountIds", i, "", fmt.Sprintf("investment account %q belongs to owner %q, not %q", id, acctOwner, q.OwnerID))
 		}
-		if resolvedOwner != "" && acctOwner != resolvedOwner {
-			return empty, rmdField("accountIds", i, "", fmt.Sprintf("investment account %q belongs to owner %q, which conflicts with owner %q", id, acctOwner, resolvedOwner))
+		if !allowMultiOwnerInv {
+			if firstInvOwner != "" && acctOwner != firstInvOwner {
+				return empty, rmdField("accountIds", i, "", fmt.Sprintf("investment account %q belongs to owner %q, which conflicts with owner %q", id, acctOwner, firstInvOwner))
+			}
+			firstInvOwner = acctOwner
 		}
-		resolvedOwner = acctOwner
+		if len(declaredOwners) > 0 {
+			if _, ok := declaredByID[acctOwner]; !ok {
+				return empty, rmdField("accountIds", i, "", fmt.Sprintf("investment account %q belongs to owner %q, which is not listed in owners", id, acctOwner))
+			}
+		}
 
 		history, err := readValuations(tx, id)
 		if err != nil {
@@ -187,9 +215,18 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 
 	var (
 		resolvedAccounts    []rmdResolvedAccount
+		resolvedOwnerOrder  []string
+		resolvedOwnerSeen   = make(map[string]bool)
 		scenarioUnsupported []RMDScheduleUnsupportedElection
 		seenScenarioCode    = make(map[string]bool)
 	)
+	addResolvedOwner := func(ownerID string) {
+		if resolvedOwnerSeen[ownerID] {
+			return
+		}
+		resolvedOwnerSeen[ownerID] = true
+		resolvedOwnerOrder = append(resolvedOwnerOrder, ownerID)
+	}
 	addScenarioUnsupported := func(code string) {
 		if seenScenarioCode[code] {
 			return
@@ -256,6 +293,7 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 
 				acct := rmdResolvedAccount{
 					id:                inv.id,
+					ownerID:           inv.owner,
 					acctType:          inv.rmdType,
 					hasBalance:        true,
 					priorBalanceCents: inv.priorBalanceCents,
@@ -263,6 +301,7 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 					errorPointer:      fmt.Sprintf("/accountIds/%d", inv.reqIdx),
 					spousePointer:     "/scenarioId",
 				}
+				addResolvedOwner(inv.owner)
 				switch {
 				case hasIRA:
 					if inv.invKind != "traditional-ira" {
@@ -341,17 +380,34 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 				if len(selected) == 0 {
 					return empty, contractjson.At("ownerId", fmt.Errorf("scenario %q contains no eligible retirement accounts for owner %q", q.ScenarioID, q.OwnerID))
 				}
-				resolvedOwner = q.OwnerID
+				addResolvedOwner(q.OwnerID)
 			} else {
-				owners := make(map[string]struct{})
+				var scenOwners []string
+				seenScenOwner := make(map[string]bool)
+				hasBlankOwner := false
 				for _, e := range all {
-					owners[e.ownerID] = struct{}{}
+					if strings.TrimSpace(e.ownerID) == "" {
+						hasBlankOwner = true
+					}
+					if !seenScenOwner[e.ownerID] {
+						seenScenOwner[e.ownerID] = true
+						scenOwners = append(scenOwners, e.ownerID)
+					}
 				}
-				if len(owners) > 1 {
-					return empty, contractjson.At("scenarioId", fmt.Errorf("scenario %q contains eligible retirement accounts for multiple owners; specify ownerId or accountIds", q.ScenarioID))
+				if len(scenOwners) > 1 {
+					if q.OwnerBirthDate != "" {
+						return empty, contractjson.At("ownerBirthDate", errors.New("ownerBirthDate cannot be used with a multi-owner scenario; supply owners or ownerId"))
+					}
+					if hasBlankOwner {
+						return empty, contractjson.At("scenarioId", fmt.Errorf("scenario %q contains an eligible retirement account without an ownerId alongside multiple owners", q.ScenarioID))
+					}
+				} else if len(declaredOwners) > 0 && hasBlankOwner {
+					return empty, contractjson.At("scenarioId", fmt.Errorf("scenario %q contains an eligible retirement account without an ownerId; specify ownerBirthDate or set ownerId on scenario accounts", q.ScenarioID))
 				}
 				selected = all
-				resolvedOwner = all[0].ownerID
+				for _, oid := range scenOwners {
+					addResolvedOwner(oid)
+				}
 			}
 
 			usedRMD := false
@@ -392,6 +448,7 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 					}
 					resolvedAccounts = append(resolvedAccounts, rmdResolvedAccount{
 						id:                  id,
+						ownerID:             e.ownerID,
 						acctType:            RMDAccountTraditionalIRA,
 						hasBalance:          true,
 						priorBalanceCents:   e.ira.PriorDecemberBalance.cents,
@@ -426,6 +483,7 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 					applyScenario401kGuardrails(e.ba, addScenarioUnsupported)
 					resolvedAccounts = append(resolvedAccounts, rmdResolvedAccount{
 						id:                id,
+						ownerID:           e.ownerID,
 						acctType:          RMDAccountWorkplacePretax,
 						hasBalance:        true,
 						priorBalanceCents: pretaxCents,
@@ -439,8 +497,10 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 	} else {
 		// accountIds only (no scenarioId)
 		for _, inv := range savedInv {
+			addResolvedOwner(inv.owner)
 			resolvedAccounts = append(resolvedAccounts, rmdResolvedAccount{
 				id:                inv.id,
+				ownerID:           inv.owner,
 				acctType:          inv.rmdType,
 				hasBalance:        true,
 				priorBalanceCents: inv.priorBalanceCents,
@@ -450,40 +510,126 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 		}
 	}
 
-	// Resolve owner birth date.
-	ownerBirth := callerBirth
-	ownerBirthPointer := "/ownerBirthDate"
-	if hasScenario {
-		var err error
-		ownerBirth, ownerBirthPointer, err = resolveScenarioOwnerBirthDate(plan, resolvedOwner, q.OwnerBirthDate, callerBirth)
-		if err != nil {
-			return empty, err
+	// Resolve owner birth dates and inline accounts.
+	var (
+		finalOwners []rmdResolvedOwner
+		emitOwnerID bool
+	)
+	if len(declaredOwners) == 0 && len(resolvedOwnerOrder) == 1 {
+		singleOwnerID := resolvedOwnerOrder[0]
+		ownerBirth := callerBirth
+		ownerBirthPointer := "/ownerBirthDate"
+		if hasScenario {
+			var err error
+			ownerBirth, ownerBirthPointer, err = resolveScenarioOwnerBirthDate(plan, singleOwnerID, q.OwnerBirthDate, callerBirth, "/ownerBirthDate", "/ownerBirthDate")
+			if err != nil {
+				return empty, err
+			}
+		}
+		finalOwners = []rmdResolvedOwner{{
+			id:           singleOwnerID,
+			birth:        ownerBirth,
+			birthStr:     q.OwnerBirthDate,
+			birthPointer: ownerBirthPointer,
+		}}
+		for j, a := range q.Accounts {
+			ownerID := a.OwnerID
+			if ownerID == "" {
+				ownerID = singleOwnerID
+			}
+			ra := rmdResolvedAccount{
+				id:                  a.ID,
+				ownerID:             ownerID,
+				acctType:            a.Type,
+				annualReturnBps:     a.AnnualReturnBps,
+				soleSpouseBirthDate: a.SoleSpouseBirthDate,
+				deferFirstRmd:       a.DeferFirstRMD,
+				inlineIdx:           j,
+			}
+			if a.PriorDecemberBalance != nil {
+				ra.hasBalance = true
+				ra.priorBalanceCents = a.PriorDecemberBalance.cents
+			}
+			resolvedAccounts = append(resolvedAccounts, ra)
+		}
+	} else {
+		emitOwnerID = true
+		var ownerUnion []string
+		seenUnion := make(map[string]bool, len(declaredOwners)+len(resolvedOwnerOrder))
+		for _, o := range declaredOwners {
+			if !seenUnion[o.id] {
+				seenUnion[o.id] = true
+				ownerUnion = append(ownerUnion, o.id)
+			}
+		}
+		for _, oid := range resolvedOwnerOrder {
+			if !seenUnion[oid] {
+				seenUnion[oid] = true
+				ownerUnion = append(ownerUnion, oid)
+			}
+		}
+		finalOwners = make([]rmdResolvedOwner, 0, len(ownerUnion))
+		for _, oid := range ownerUnion {
+			decl, hasDecl := declaredByID[oid]
+			if hasScenario {
+				var (
+					dob     time.Time
+					dobPtr  string
+					err     error
+					dobStr  string
+					callPtr string
+				)
+				if hasDecl {
+					dobStr = decl.birthStr
+					dob = decl.birth
+					callPtr = decl.birthPointer
+				}
+				dob, dobPtr, err = resolveScenarioOwnerBirthDate(plan, oid, dobStr, dob, callPtr, "/owners")
+				if err != nil {
+					return empty, err
+				}
+				finalOwners = append(finalOwners, rmdResolvedOwner{
+					id:           oid,
+					birth:        dob,
+					birthStr:     dobStr,
+					birthPointer: dobPtr,
+				})
+			} else {
+				finalOwners = append(finalOwners, decl)
+			}
+		}
+		for j, a := range q.Accounts {
+			ownerID := a.OwnerID
+			if len(finalOwners) == 1 && ownerID == "" {
+				ownerID = finalOwners[0].id
+			}
+			ra := rmdResolvedAccount{
+				id:                  a.ID,
+				ownerID:             ownerID,
+				acctType:            a.Type,
+				annualReturnBps:     a.AnnualReturnBps,
+				soleSpouseBirthDate: a.SoleSpouseBirthDate,
+				deferFirstRmd:       a.DeferFirstRMD,
+				inlineIdx:           j,
+			}
+			if a.PriorDecemberBalance != nil {
+				ra.hasBalance = true
+				ra.priorBalanceCents = a.PriorDecemberBalance.cents
+			}
+			resolvedAccounts = append(resolvedAccounts, ra)
 		}
 	}
 
-	// Append inline accounts after saved accounts.
-	for j, a := range q.Accounts {
-		ra := rmdResolvedAccount{
-			id:                  a.ID,
-			acctType:            a.Type,
-			annualReturnBps:     a.AnnualReturnBps,
-			soleSpouseBirthDate: a.SoleSpouseBirthDate,
-			deferFirstRmd:       a.DeferFirstRMD,
-			inlineIdx:           j,
-		}
-		if a.PriorDecemberBalance != nil {
-			ra.hasBalance = true
-			ra.priorBalanceCents = a.PriorDecemberBalance.cents
-		}
-		resolvedAccounts = append(resolvedAccounts, ra)
-	}
-
-	// Build set of resolved traditional_ira account IDs for saved QCD filtering.
-	resolvedTraditionalIRA := make(map[string]bool, len(resolvedAccounts))
+	// Build map of resolved traditional_ira account ID -> owner for saved QCD filtering.
+	resolvedTraditionalIRAOwner := make(map[string]string, len(resolvedAccounts))
 	for _, a := range resolvedAccounts {
 		if a.acctType == RMDAccountTraditionalIRA {
-			resolvedTraditionalIRA[a.id] = true
+			resolvedTraditionalIRAOwner[a.id] = a.ownerID
 		}
+	}
+	resolvedOwnerSet := make(map[string]bool, len(finalOwners))
+	for _, o := range finalOwners {
+		resolvedOwnerSet[o.id] = true
 	}
 
 	// Resolve QCD elections according to includeSavedQcds truth table.
@@ -495,11 +641,15 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 		}
 		if loadSaved && plan.HouseholdRMD != nil {
 			for _, qcd := range plan.HouseholdRMD.QualifiedCharitableDistributions {
-				if qcd.OwnerID != resolvedOwner {
+				if !resolvedOwnerSet[qcd.OwnerID] {
 					continue
 				}
-				if !resolvedTraditionalIRA[qcd.SourceID] {
+				acctOwner, ok := resolvedTraditionalIRAOwner[qcd.SourceID]
+				if !ok {
 					continue
+				}
+				if acctOwner != qcd.OwnerID {
+					return empty, contractjson.At("scenarioId", fmt.Errorf("saved QCD %q owner %q conflicts with account %q owner %q", qcd.ID, qcd.OwnerID, qcd.SourceID, acctOwner))
 				}
 				transferDate, ok := parseGregorianDate(qcd.Date)
 				if !ok {
@@ -537,8 +687,8 @@ func resolveHouseholdRMDSchedule(tx household.Reader, q RMDScheduleRequest, call
 	}
 
 	return rmdScheduleResolvedInput{
-		ownerBirth:           ownerBirth,
-		ownerBirthPointer:    ownerBirthPointer,
+		owners:               finalOwners,
+		emitOwnerID:          emitOwnerID,
 		firstCalendarYear:    q.FirstCalendarYear,
 		years:                q.Years,
 		accounts:             resolvedAccounts,
@@ -603,7 +753,7 @@ func applyScenario401kGuardrails(ba BenefitAccount, addUnsupported func(string))
 	}
 }
 
-func resolveScenarioOwnerBirthDate(plan Plan, ownerID, callerDOBStr string, callerDOB time.Time) (time.Time, string, error) {
+func resolveScenarioOwnerBirthDate(plan Plan, ownerID, callerDOBStr string, callerDOB time.Time, callerPointer, missingPointer string) (time.Time, string, error) {
 	var (
 		hasIRABirthYear bool
 		iraBirthYear    int
@@ -711,13 +861,17 @@ func resolveScenarioOwnerBirthDate(plan Plan, ownerID, callerDOBStr string, call
 	}
 
 	if callerDOBStr != "" {
+		ptr := callerPointer
+		if ptr == "" {
+			ptr = "/ownerBirthDate"
+		}
 		if hasIRABirthYear && callerDOB.Year() != iraBirthYear {
-			return time.Time{}, "", contractjson.At("ownerBirthDate", fmt.Errorf("ownerBirthDate year %d disagrees with scenario birthYear %d", callerDOB.Year(), iraBirthYear))
+			return time.Time{}, "", rmdInvalidAt(ptr, fmt.Sprintf("owner birth date year %d disagrees with scenario birthYear %d for owner %q", callerDOB.Year(), iraBirthYear, ownerID))
 		}
 		if explicitDOBStr != "" && callerDOBStr != explicitDOBStr {
-			return time.Time{}, "", contractjson.At("ownerBirthDate", fmt.Errorf("ownerBirthDate %s disagrees with scenario birth date %s", callerDOBStr, explicitDOBStr))
+			return time.Time{}, "", rmdInvalidAt(ptr, fmt.Sprintf("owner birth date %s disagrees with scenario birth date %s for owner %q", callerDOBStr, explicitDOBStr, ownerID))
 		}
-		return callerDOB, "/ownerBirthDate", nil
+		return callerDOB, ptr, nil
 	}
 
 	if explicitDOBStr != "" {
@@ -725,6 +879,12 @@ func resolveScenarioOwnerBirthDate(plan Plan, ownerID, callerDOBStr string, call
 	}
 	if fallbackDOBStr != "" {
 		return fallbackDOB, "/scenarioId", nil
+	}
+	if missingPointer == "" {
+		missingPointer = "/ownerBirthDate"
+	}
+	if missingPointer == "/owners" {
+		return time.Time{}, "", rmdInvalidAt("/owners", fmt.Sprintf("owners is required when the scenario does not store an unambiguous exact YYYY-MM-DD birth date for owner %q", ownerID))
 	}
 	return time.Time{}, "", contractjson.At("ownerBirthDate", errors.New("ownerBirthDate is required when the scenario does not store an exact YYYY-MM-DD birth date for this owner"))
 }

@@ -32,13 +32,27 @@ const (
 	RMDIRAModeAggregate = "aggregate"
 )
 
+// RMDScheduleOwner identifies one living original account owner in a
+// multi-owner (e.g., married household) RMD/QCD schedule request.
+type RMDScheduleOwner struct {
+	ID        string `json:"id"`
+	BirthDate string `json:"birthDate"`
+}
+
+func (o *RMDScheduleOwner) UnmarshalJSON(raw []byte) error {
+	type wire RMDScheduleOwner
+	return contractjson.Object(raw, (*wire)(o))
+}
+
 // RMDScheduleRequest compares multi-year required minimum distributions with and
-// without dated Qualified Charitable Distributions for one living original owner.
+// without dated Qualified Charitable Distributions for one or more living
+// original owners.
 type RMDScheduleRequest struct {
 	ScenarioID           string                          `json:"scenarioId,omitempty"`
 	OwnerID              string                          `json:"ownerId,omitempty"`
 	AccountIDs           []string                        `json:"accountIds,omitempty"`
 	OwnerBirthDate       string                          `json:"ownerBirthDate,omitempty"`
+	Owners               []RMDScheduleOwner              `json:"owners,omitempty"`
 	FirstCalendarYear    int                             `json:"firstCalendarYear"`
 	Years                int                             `json:"years"`
 	Accounts             []RMDScheduleAccount            `json:"accounts,omitempty"`
@@ -51,10 +65,11 @@ type RMDScheduleRequest struct {
 	SpecialCircumstances []string                        `json:"specialCircumstances,omitempty"`
 }
 
-// RMDScheduleAccount describes one fully pretax retirement account owned by the
+// RMDScheduleAccount describes one fully pretax retirement account owned by one
 // living original owner. Each account funds its own RMD in the distribution year.
 type RMDScheduleAccount struct {
 	ID                   string `json:"id"`
+	OwnerID              string `json:"ownerId,omitempty"`
 	Type                 string `json:"type"`
 	PriorDecemberBalance *USD   `json:"priorDecemberBalance"`
 	AnnualReturnBps      int    `json:"annualReturnBps,omitempty"`
@@ -89,6 +104,7 @@ func (q *RMDScheduleRequest) UnmarshalJSON(raw []byte) error {
 		OwnerID              *string                         `json:"ownerId,omitempty"`
 		AccountIDs           []string                        `json:"accountIds,omitempty"`
 		OwnerBirthDate       *string                         `json:"ownerBirthDate,omitempty"`
+		Owners               []RMDScheduleOwner              `json:"owners,omitempty"`
 		FirstCalendarYear    int                             `json:"firstCalendarYear"`
 		Years                int                             `json:"years"`
 		Accounts             []RMDScheduleAccount            `json:"accounts,omitempty"`
@@ -113,6 +129,9 @@ func (q *RMDScheduleRequest) UnmarshalJSON(raw []byte) error {
 	if w.OwnerBirthDate != nil && *w.OwnerBirthDate == "" {
 		return contractjson.At("ownerBirthDate", errors.New("expected Gregorian date YYYY-MM-DD"))
 	}
+	if w.Owners != nil && len(w.Owners) == 0 {
+		return contractjson.At("owners", errors.New("supply at least one owner"))
+	}
 	if w.AccountIDs != nil && len(w.AccountIDs) == 0 {
 		return contractjson.At("accountIds", errors.New("supply at least one saved account id"))
 	}
@@ -127,6 +146,7 @@ func (q *RMDScheduleRequest) UnmarshalJSON(raw []byte) error {
 	}
 	out := RMDScheduleRequest{
 		AccountIDs:           w.AccountIDs,
+		Owners:               w.Owners,
 		FirstCalendarYear:    w.FirstCalendarYear,
 		Years:                w.Years,
 		Accounts:             w.Accounts,
@@ -156,6 +176,7 @@ func (q *RMDScheduleRequest) UnmarshalJSON(raw []byte) error {
 func (a *RMDScheduleAccount) UnmarshalJSON(raw []byte) error {
 	type wire struct {
 		ID                   string  `json:"id"`
+		OwnerID              *string `json:"ownerId,omitempty"`
 		Type                 string  `json:"type"`
 		PriorDecemberBalance *USD    `json:"priorDecemberBalance"`
 		AnnualReturnBps      int     `json:"annualReturnBps,omitempty"`
@@ -166,6 +187,9 @@ func (a *RMDScheduleAccount) UnmarshalJSON(raw []byte) error {
 	if err := contractjson.Object(raw, &w); err != nil {
 		return err
 	}
+	if w.OwnerID != nil && !inventoryLabel(*w.OwnerID) {
+		return contractjson.At("ownerId", errors.New("supply a nonempty ownerId without surrounding whitespace or control characters"))
+	}
 	if w.SoleSpouseBirthDate != nil && *w.SoleSpouseBirthDate == "" {
 		return contractjson.At("soleSpouseBirthDate", errors.New("expected Gregorian date YYYY-MM-DD"))
 	}
@@ -175,6 +199,9 @@ func (a *RMDScheduleAccount) UnmarshalJSON(raw []byte) error {
 		PriorDecemberBalance: w.PriorDecemberBalance,
 		AnnualReturnBps:      w.AnnualReturnBps,
 		DeferFirstRMD:        w.DeferFirstRMD,
+	}
+	if w.OwnerID != nil {
+		a.OwnerID = *w.OwnerID
 	}
 	if w.SoleSpouseBirthDate != nil {
 		a.SoleSpouseBirthDate = *w.SoleSpouseBirthDate
@@ -200,6 +227,7 @@ type RMDScheduleResult struct {
 // RMDScheduleRow reports one calendar year for one account under both paths.
 type RMDScheduleRow struct {
 	CalendarYear int                   `json:"calendarYear"`
+	OwnerID      string                `json:"ownerId,omitempty"`
 	OwnerAge     int                   `json:"ownerAge"`
 	AccountID    string                `json:"accountId"`
 	Table        string                `json:"table,omitempty"`
@@ -373,8 +401,41 @@ func rmdNotFoundAt(pointer string, cause error) error {
 	}
 }
 
+type rmdResolvedOwner struct {
+	id           string
+	birth        time.Time
+	birthStr     string
+	birthPointer string
+}
+
+func parseDeclaredRMDOwners(owners []RMDScheduleOwner) ([]rmdResolvedOwner, error) {
+	out := make([]rmdResolvedOwner, len(owners))
+	seen := make(map[string]struct{}, len(owners))
+	for i, o := range owners {
+		if !inventoryLabel(o.ID) {
+			return nil, rmdField("owners", i, "id", "supply a nonempty owner id without surrounding whitespace or control characters")
+		}
+		if _, dup := seen[o.ID]; dup {
+			return nil, rmdField("owners", i, "id", "duplicate owner id")
+		}
+		seen[o.ID] = struct{}{}
+		birth, ok := parseGregorianDate(o.BirthDate)
+		if !ok {
+			return nil, rmdField("owners", i, "birthDate", "expected Gregorian date YYYY-MM-DD")
+		}
+		out[i] = rmdResolvedOwner{
+			id:           o.ID,
+			birth:        birth,
+			birthStr:     o.BirthDate,
+			birthPointer: fmt.Sprintf("/owners/%d/birthDate", i),
+		}
+	}
+	return out, nil
+}
+
 type rmdResolvedAccount struct {
 	id                  string
+	ownerID             string
 	acctType            string
 	hasBalance          bool
 	priorBalanceCents   int64
@@ -421,8 +482,8 @@ func (g rmdResolvedQCD) pointerFor(field string) string {
 }
 
 type rmdScheduleResolvedInput struct {
-	ownerBirth           time.Time
-	ownerBirthPointer    string
+	owners               []rmdResolvedOwner
+	emitOwnerID          bool
 	firstCalendarYear    int
 	years                int
 	accounts             []rmdResolvedAccount
@@ -435,8 +496,17 @@ type rmdScheduleResolvedInput struct {
 	scenarioUnsupported  []RMDScheduleUnsupportedElection
 }
 
+type rmdParsedOwner struct {
+	id        string
+	birth     time.Time
+	birthYear int
+	startAge  int
+	age70Half time.Time
+}
+
 type rmdParsedAccount struct {
 	id              string
+	ownerIdx        int
 	acctType        string
 	annualReturnBps int
 	hasSoleSpouse   bool
@@ -456,9 +526,10 @@ type rmdParsedGift struct {
 	source      rmdResolvedQCD
 }
 
-// CompareRMDSchedule projects a standalone multi-year RMD schedule for one living
-// original owner, comparing baseline RMDs against dated Qualified Charitable
-// Distributions under IRS Pub. 590-B lifetime tables and the 2026 QCD rule edition.
+// CompareRMDSchedule projects a standalone multi-year RMD schedule for one or
+// more living original owners, comparing baseline RMDs against dated Qualified
+// Charitable Distributions under IRS Pub. 590-B lifetime tables and the 2026
+// per-owner QCD rule edition.
 func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDScheduleResult, error) {
 	var empty RMDScheduleResult
 	if err := ctx.Err(); err != nil {
@@ -477,9 +548,31 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 		return empty, contractjson.At("includeSavedQcds", errors.New("includeSavedQcds requires scenarioId with a household"))
 	}
 
-	ownerBirth, ok := parseGregorianDate(req.OwnerBirthDate)
-	if !ok {
-		return empty, contractjson.At("ownerBirthDate", errors.New("expected Gregorian date YYYY-MM-DD"))
+	var (
+		resolvedOwners []rmdResolvedOwner
+		emitOwnerID    bool
+	)
+	if len(req.Owners) > 0 {
+		if req.OwnerBirthDate != "" {
+			return empty, contractjson.At("owners", errors.New("owners cannot be combined with ownerBirthDate"))
+		}
+		var err error
+		resolvedOwners, err = parseDeclaredRMDOwners(req.Owners)
+		if err != nil {
+			return empty, err
+		}
+		emitOwnerID = true
+	} else {
+		ownerBirth, ok := parseGregorianDate(req.OwnerBirthDate)
+		if !ok {
+			return empty, contractjson.At("ownerBirthDate", errors.New("expected Gregorian date YYYY-MM-DD"))
+		}
+		resolvedOwners = []rmdResolvedOwner{{
+			id:           "",
+			birth:        ownerBirth,
+			birthStr:     req.OwnerBirthDate,
+			birthPointer: "/ownerBirthDate",
+		}}
 	}
 	if req.FirstCalendarYear < 2026 {
 		return empty, contractjson.At("firstCalendarYear", errors.New("firstCalendarYear must be 2026 or later"))
@@ -495,11 +588,15 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 	for i, a := range req.Accounts {
 		ra := rmdResolvedAccount{
 			id:                  a.ID,
+			ownerID:             a.OwnerID,
 			acctType:            a.Type,
 			annualReturnBps:     a.AnnualReturnBps,
 			soleSpouseBirthDate: a.SoleSpouseBirthDate,
 			deferFirstRmd:       a.DeferFirstRMD,
 			inlineIdx:           i,
+		}
+		if len(req.Owners) == 1 && ra.ownerID == "" {
+			ra.ownerID = req.Owners[0].ID
 		}
 		if a.PriorDecemberBalance != nil {
 			ra.hasBalance = true
@@ -524,8 +621,8 @@ func CompareRMDSchedule(ctx context.Context, req RMDScheduleRequest) (RMDSchedul
 	}
 
 	return evaluateRMDSchedule(ctx, rmdScheduleResolvedInput{
-		ownerBirth:           ownerBirth,
-		ownerBirthPointer:    "/ownerBirthDate",
+		owners:               resolvedOwners,
+		emitOwnerID:          emitOwnerID,
 		firstCalendarYear:    req.FirstCalendarYear,
 		years:                req.Years,
 		accounts:             resolvedAccounts,
@@ -550,17 +647,32 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 	if in.years < 1 || in.years > 50 {
 		return empty, contractjson.At("years", errors.New("years must be an integer from 1 to 50"))
 	}
-	firstAge := int64(in.firstCalendarYear) - int64(in.ownerBirth.Year())
-	if firstAge < 0 || firstAge > 120 {
-		ptr := in.ownerBirthPointer
-		if ptr == "" {
-			ptr = "/ownerBirthDate"
-		}
-		return empty, rmdInvalidAt(ptr, "owner attained age must be between 0 and 120 throughout the projection horizon")
+	if len(in.owners) == 0 {
+		return empty, contractjson.At("ownerBirthDate", errors.New("expected Gregorian date YYYY-MM-DD"))
 	}
-	lastAge := firstAge + int64(in.years) - 1
-	if lastAge > 120 {
-		return empty, contractjson.At("years", errors.New("owner attained age must remain at most 120 throughout the projection horizon"))
+	parsedOwners := make([]rmdParsedOwner, len(in.owners))
+	ownerIndex := make(map[string]int, len(in.owners))
+	for i, o := range in.owners {
+		firstAge := int64(in.firstCalendarYear) - int64(o.birth.Year())
+		if firstAge < 0 || firstAge > 120 {
+			ptr := o.birthPointer
+			if ptr == "" {
+				ptr = "/ownerBirthDate"
+			}
+			return empty, rmdInvalidAt(ptr, "owner attained age must be between 0 and 120 throughout the projection horizon")
+		}
+		lastAge := firstAge + int64(in.years) - 1
+		if lastAge > 120 {
+			return empty, contractjson.At("years", errors.New("owner attained age must remain at most 120 throughout the projection horizon"))
+		}
+		ownerIndex[o.id] = i
+		parsedOwners[i] = rmdParsedOwner{
+			id:        o.id,
+			birth:     o.birth,
+			birthYear: o.birth.Year(),
+			startAge:  retirement.RMDStartAge(float64(o.birth.Year())),
+			age70Half: retirement.Age70AndHalf(o.birth),
+		}
 	}
 	lastCalendarYear := in.firstCalendarYear + in.years - 1
 
@@ -575,6 +687,16 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 		}
 		if _, dup := accountIndex[a.id]; dup {
 			return empty, a.errAt("id", "duplicate account id")
+		}
+		ownerIdx, ownerOK := ownerIndex[a.ownerID]
+		if !ownerOK {
+			if len(in.owners) == 1 && !in.emitOwnerID && a.ownerID != "" {
+				return empty, a.errAt("ownerId", "account ownerId requires owners to be declared")
+			}
+			if len(in.owners) > 1 && strings.TrimSpace(a.ownerID) == "" {
+				return empty, a.errAt("ownerId", "ownerId is required when multiple owners are present")
+			}
+			return empty, a.errAt("ownerId", "account ownerId must match a declared owner")
 		}
 		if a.acctType != RMDAccountTraditionalIRA && a.acctType != RMDAccountWorkplacePretax {
 			return empty, a.errAt("type", "account type must be traditional_ira or workplace_pretax")
@@ -594,6 +716,7 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 		}
 		parsed := rmdParsedAccount{
 			id:              a.id,
+			ownerIdx:        ownerIdx,
 			acctType:        a.acctType,
 			annualReturnBps: a.annualReturnBps,
 			deferFirstRmd:   deferFirst,
@@ -625,11 +748,12 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 	if iraMode != RMDIRAModePerAccount && iraMode != RMDIRAModeAggregate {
 		return empty, contractjson.At("iraRmdMode", errors.New("iraRmdMode must be per_account or aggregate"))
 	}
-	var iraOrder []int
+	var iraOrderByOwner [][]int
 	if len(in.iraFundingOrder) > 0 && iraMode != RMDIRAModeAggregate {
 		return empty, contractjson.At("iraFundingOrder", errors.New("iraFundingOrder requires iraRmdMode \"aggregate\""))
 	}
 	if iraMode == RMDIRAModeAggregate {
+		var iraOrder []int
 		seenOrder := make(map[int]bool, len(in.iraFundingOrder))
 		for k, id := range in.iraFundingOrder {
 			if strings.TrimSpace(id) == "" {
@@ -653,6 +777,12 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 				iraOrder = append(iraOrder, i)
 			}
 		}
+		// Partition Traditional IRA aggregation strictly per owner under 26 CFR §1.408-8 Q&A-9.
+		iraOrderByOwner = make([][]int, len(parsedOwners))
+		for _, idx := range iraOrder {
+			oIdx := accounts[idx].ownerIdx
+			iraOrderByOwner[oIdx] = append(iraOrderByOwner[oIdx], idx)
+		}
 	}
 
 	unsupported := []RMDScheduleUnsupportedElection{}
@@ -669,9 +799,8 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 	}
 	unsupported = append(unsupported, in.scenarioUnsupported...)
 
-	age70Half := retirement.Age70AndHalf(in.ownerBirth)
 	const maxQCD2026Cents = int64(retirement.QCDLimit2026) * 100
-	var qcdTotal2026 int64
+	qcdTotal2026ByOwner := make([]int64, len(parsedOwners))
 	giftsByYear := make(map[int][]rmdParsedGift)
 	firstUnsupportedYear := lastCalendarYear + 1
 	if len(unsupported) > 0 {
@@ -686,6 +815,7 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 		if accounts[acctIdx].acctType != RMDAccountTraditionalIRA {
 			return empty, g.errAt("accountId", "QCD elections are eligible only from a traditional_ira account")
 		}
+		oIdx := accounts[acctIdx].ownerIdx
 		transferDate, ok := parseGregorianDate(g.date)
 		if !ok {
 			return empty, g.errAt("date", "expected Gregorian date YYYY-MM-DD")
@@ -693,7 +823,7 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 		if transferDate.Year() < in.firstCalendarYear || transferDate.Year() > lastCalendarYear {
 			return empty, g.errAt("date", "QCD transfer date must fall within the projection horizon")
 		}
-		if transferDate.Before(age70Half) {
+		if transferDate.Before(parsedOwners[oIdx].age70Half) {
 			return empty, g.errAt("date", "the owner must have reached age 70½ on the transfer date")
 		}
 		if !g.hasAmount || g.amountCents <= 0 {
@@ -703,10 +833,10 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 			return empty, g.errAt("qualification", "qualification must be direct_eligible_charity_no_offset")
 		}
 		if transferDate.Year() == 2026 {
-			if g.amountCents > maxQCD2026Cents-qcdTotal2026 {
+			if g.amountCents > maxQCD2026Cents-qcdTotal2026ByOwner[oIdx] {
 				return empty, g.errAt("amount", "total 2026 QCD elections exceed the $111,000.00 annual per-owner limit")
 			}
-			qcdTotal2026 += g.amountCents
+			qcdTotal2026ByOwner[oIdx] += g.amountCents
 		} else {
 			firstUnsupportedYear = min(firstUnsupportedYear, transferDate.Year())
 			if g.inlineIdx >= 0 || !seenSavedQCDYearUnsupported {
@@ -760,7 +890,6 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 		}
 	}
 
-	startAge := retirement.RMDStartAge(float64(in.ownerBirth.Year()))
 	rows := make([]RMDScheduleRow, 0, in.years*len(accounts))
 
 	type pathAccum struct {
@@ -791,7 +920,6 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 			return empty, err
 		}
 		year := in.firstCalendarYear + y
-		ownerAge := year - in.ownerBirth.Year()
 		isFinalYear := y == in.years-1
 
 		// Gifts precede settlement and growth. Even in the first unsupported
@@ -829,8 +957,10 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 
 		for i := range accounts {
 			a := &accounts[i]
+			owner := parsedOwners[a.ownerIdx]
+			ownerAge := year - owner.birthYear
 			var divisorTenths int64
-			if ownerAge >= startAge {
+			if ownerAge >= owner.startAge {
 				spouseAge := 0
 				if a.hasSoleSpouse {
 					spouseAge = year - a.spouseBirthYear
@@ -848,7 +978,7 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 			if divisorTenths > 0 {
 				yearBase := roundDivTenths(basePriors[i], divisorTenths)
 				yearQCD := roundDivTenths(qcdPriors[i], divisorTenths)
-				if a.deferFirstRmd && ownerAge == startAge {
+				if a.deferFirstRmd && ownerAge == owner.startAge {
 					// IRC §401(a)(9)(C)(i) & Notice 2007-7 Q&A-42: April 1 RBD deferral shifts
 					// any unsatisfied Year-1 RMD into Year 2 while leaving the Dec 31 Year-1
 					// balance unreduced by deferred distributions. In per_account mode, any
@@ -924,84 +1054,91 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 				a.withQCDBalance = qcdEnd
 			}
 
-			// Traditional IRAs aggregate RMD and QCD offset under 26 CFR §1.408-8 Q&A-9 & IRC §408(d)(8).
-			var aggBaseGross, aggQCDGross int64
-			for _, idx := range iraOrder {
-				var ok bool
-				aggBaseGross, ok = addCheckedInt64(aggBaseGross, baseGrosses[idx])
-				if !ok {
-					return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
+			// Traditional IRAs aggregate RMD and QCD offset strictly per owner under 26 CFR §1.408-8 Q&A-9 & IRC §408(d)(8).
+			for oIdx, ownerIRAOrder := range iraOrderByOwner {
+				if len(ownerIRAOrder) == 0 {
+					continue
 				}
-				aggQCDGross, ok = addCheckedInt64(aggQCDGross, qcdGrosses[idx])
-				if !ok {
-					return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
+				owner := parsedOwners[oIdx]
+				ownerAge := year - owner.birthYear
+				var aggBaseGross, aggQCDGross int64
+				for _, idx := range ownerIRAOrder {
+					var ok bool
+					aggBaseGross, ok = addCheckedInt64(aggBaseGross, baseGrosses[idx])
+					if !ok {
+						return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
+					}
+					aggQCDGross, ok = addCheckedInt64(aggQCDGross, qcdGrosses[idx])
+					if !ok {
+						return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
+					}
 				}
-			}
-			remBase := aggBaseGross
-			for _, idx := range iraOrder {
-				draw := min(remBase, basePriors[idx])
-				baseTaxables[idx] = draw
-				remBase -= draw
-				baseEnd, ok := roundApplyBps(basePriors[idx]-draw, accounts[idx].annualReturnBps)
-				if !ok {
-					return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
+				remBase := aggBaseGross
+				for _, idx := range ownerIRAOrder {
+					draw := min(remBase, basePriors[idx])
+					baseTaxables[idx] = draw
+					remBase -= draw
+					baseEnd, ok := roundApplyBps(basePriors[idx]-draw, accounts[idx].annualReturnBps)
+					if !ok {
+						return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
+					}
+					baseEnds[idx] = baseEnd
+					accounts[idx].baselineBalance = baseEnd
 				}
-				baseEnds[idx] = baseEnd
-				accounts[idx].baselineBalance = baseEnd
-			}
 
-			remAggGross := aggQCDGross
-			for _, idx := range iraOrder {
-				if paid[idx] > 0 {
-					applied := min(paid[idx], remAggGross)
-					appliedQCDs[idx] = applied
-					excessQCDs[idx] = paid[idx] - applied
-					remAggGross -= applied
-				}
-			}
-			// In Year 1 (ownerAge == startAge), any remaining aggregate Traditional IRA QCDs
-			// satisfy deferred Year-1 Traditional IRA RMDs first under Notice 2007-7 Q&A-42,
-			// reducing the deferred carryover to Year 2 without creating taxable Year-1 draws.
-			if ownerAge == startAge {
-				var totalDefQCD int64
-				for _, idx := range iraOrder {
-					totalDefQCD += accounts[idx].deferredQCDRMD
-				}
-				remDef := totalDefQCD
-				var satisfiedDef int64
-				for _, idx := range iraOrder {
-					if excessQCDs[idx] > 0 && remDef > 0 {
-						applyDef := min(excessQCDs[idx], remDef)
-						appliedQCDs[idx] += applyDef
-						excessQCDs[idx] -= applyDef
-						remDef -= applyDef
-						satisfiedDef += applyDef
+				remAggGross := aggQCDGross
+				for _, idx := range ownerIRAOrder {
+					if paid[idx] > 0 {
+						applied := min(paid[idx], remAggGross)
+						appliedQCDs[idx] = applied
+						excessQCDs[idx] = paid[idx] - applied
+						remAggGross -= applied
 					}
 				}
-				for _, idx := range iraOrder {
-					if satisfiedDef == 0 {
-						break
+				// In Year 1 (ownerAge == owner.startAge), any remaining aggregate Traditional IRA QCDs
+				// satisfy deferred Year-1 Traditional IRA RMDs first under Notice 2007-7 Q&A-42,
+				// reducing the deferred carryover to Year 2 without creating taxable Year-1 draws.
+				if ownerAge == owner.startAge {
+					var totalDefQCD int64
+					for _, idx := range ownerIRAOrder {
+						totalDefQCD += accounts[idx].deferredQCDRMD
 					}
-					if accounts[idx].deferredQCDRMD > 0 {
-						take := min(accounts[idx].deferredQCDRMD, satisfiedDef)
-						accounts[idx].deferredQCDRMD -= take
-						qcdGrosses[idx] += take
-						satisfiedDef -= take
+					remDef := totalDefQCD
+					var satisfiedDef int64
+					for _, idx := range ownerIRAOrder {
+						if excessQCDs[idx] > 0 && remDef > 0 {
+							applyDef := min(excessQCDs[idx], remDef)
+							appliedQCDs[idx] += applyDef
+							excessQCDs[idx] -= applyDef
+							remDef -= applyDef
+							satisfiedDef += applyDef
+						}
+					}
+					for _, idx := range ownerIRAOrder {
+						if satisfiedDef == 0 {
+							break
+						}
+						if accounts[idx].deferredQCDRMD > 0 {
+							take := min(accounts[idx].deferredQCDRMD, satisfiedDef)
+							accounts[idx].deferredQCDRMD -= take
+							qcdGrosses[idx] += take
+							satisfiedDef -= take
+						}
 					}
 				}
-			}
-			remTaxable := remAggGross
-			for _, idx := range iraOrder {
-				avail := qcdPriors[idx] - paid[idx]
-				draw := min(remTaxable, avail)
-				taxableRMDs[idx] = draw
-				remTaxable -= draw
-				qcdEnd, ok := roundApplyBps(avail-draw, accounts[idx].annualReturnBps)
-				if !ok {
-					return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
+				remTaxable := remAggGross
+				for _, idx := range ownerIRAOrder {
+					avail := qcdPriors[idx] - paid[idx]
+					draw := min(remTaxable, avail)
+					taxableRMDs[idx] = draw
+					remTaxable -= draw
+					qcdEnd, ok := roundApplyBps(avail-draw, accounts[idx].annualReturnBps)
+					if !ok {
+						return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected balance exceeds signed 64-bit cents")
+					}
+					qcdEnds[idx] = qcdEnd
+					accounts[idx].withQCDBalance = qcdEnd
 				}
-				qcdEnds[idx] = qcdEnd
-				accounts[idx].withQCDBalance = qcdEnd
 			}
 		}
 
@@ -1009,94 +1146,99 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 		qcdShortfalls := make([]*RMDScheduleShortfallPenalty, len(accounts))
 
 		// In aggregate mode, Traditional IRA actual distributions are evaluated at the
-		// aggregate Traditional IRA pool level (26 CFR §1.408-8 Q&A-9), while
+		// per-owner aggregate Traditional IRA pool level (26 CFR §1.408-8 Q&A-9), while
 		// workplace_pretax accounts remain strictly isolated per-account (26 CFR §1.401(a)(9)-8).
-		if iraMode == RMDIRAModeAggregate && len(iraOrder) > 0 {
-			hasAnyIRAActual := false
-			var aggActualCash, aggReqBase, aggReqQCD int64
-			for _, idx := range iraOrder {
-				if c, ok := actualDistMap[actualDistKey{accountIdx: idx, year: year}]; ok {
-					hasAnyIRAActual = true
+		if iraMode == RMDIRAModeAggregate {
+			for _, ownerIRAOrder := range iraOrderByOwner {
+				if len(ownerIRAOrder) == 0 {
+					continue
+				}
+				hasAnyIRAActual := false
+				var aggActualCash, aggReqBase, aggReqQCD int64
+				for _, idx := range ownerIRAOrder {
+					if c, ok := actualDistMap[actualDistKey{accountIdx: idx, year: year}]; ok {
+						hasAnyIRAActual = true
+						var addOK bool
+						aggActualCash, addOK = addCheckedInt64(aggActualCash, c)
+						if !addOK {
+							return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
+						}
+					}
 					var addOK bool
-					aggActualCash, addOK = addCheckedInt64(aggActualCash, c)
+					aggReqBase, addOK = addCheckedInt64(aggReqBase, baseTaxables[idx])
+					if !addOK {
+						return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
+					}
+					aggReqQCD, addOK = addCheckedInt64(aggReqQCD, taxableRMDs[idx])
 					if !addOK {
 						return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
 					}
 				}
-				var addOK bool
-				aggReqBase, addOK = addCheckedInt64(aggReqBase, baseTaxables[idx])
-				if !addOK {
-					return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
-				}
-				aggReqQCD, addOK = addCheckedInt64(aggReqQCD, taxableRMDs[idx])
-				if !addOK {
-					return empty, accounts[idx].source.errAt("priorDecemberBalance", "projected total exceeds signed 64-bit cents")
-				}
-			}
-			if hasAnyIRAActual {
-				aggBaseGap := max(int64(0), aggReqBase-aggActualCash)
-				aggBaseStd, ok := roundPercentBps(aggBaseGap, standardPenaltyBps)
-				if !ok {
-					return empty, accounts[iraOrder[0]].source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
-				}
-				aggBaseTimely, ok := roundPercentBps(aggBaseGap, timelyPenaltyBps)
-				if !ok {
-					return empty, accounts[iraOrder[0]].source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
-				}
-				aggQCDGap := max(int64(0), aggReqQCD-aggActualCash)
-				aggQCDStd, ok := roundPercentBps(aggQCDGap, standardPenaltyBps)
-				if !ok {
-					return empty, accounts[iraOrder[0]].source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
-				}
-				aggQCDTimely, ok := roundPercentBps(aggQCDGap, timelyPenaltyBps)
-				if !ok {
-					return empty, accounts[iraOrder[0]].source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
-				}
-				for k, idx := range iraOrder {
-					actualCash := actualDistMap[actualDistKey{accountIdx: idx, year: year}]
-					var bGap, bStd, bTimely, qGap, qStd, qTimely int64
-					if k == 0 {
-						bGap, bStd, bTimely = aggBaseGap, aggBaseStd, aggBaseTimely
-						qGap, qStd, qTimely = aggQCDGap, aggQCDStd, aggQCDTimely
+				if hasAnyIRAActual {
+					aggBaseGap := max(int64(0), aggReqBase-aggActualCash)
+					aggBaseStd, ok := roundPercentBps(aggBaseGap, standardPenaltyBps)
+					if !ok {
+						return empty, accounts[ownerIRAOrder[0]].source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
 					}
-					baseShortfalls[idx] = &RMDScheduleShortfallPenalty{
-						ActualDistribution:     USDFromCents(actualCash),
-						Shortfall:              USDFromCents(bGap),
-						StandardPenalty25:      USDFromCents(bStd),
-						TimelyCorrectedPenalty: USDFromCents(bTimely),
+					aggBaseTimely, ok := roundPercentBps(aggBaseGap, timelyPenaltyBps)
+					if !ok {
+						return empty, accounts[ownerIRAOrder[0]].source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
 					}
-					qcdShortfalls[idx] = &RMDScheduleShortfallPenalty{
-						ActualDistribution:     USDFromCents(actualCash),
-						Shortfall:              USDFromCents(qGap),
-						StandardPenalty25:      USDFromCents(qStd),
-						TimelyCorrectedPenalty: USDFromCents(qTimely),
+					aggQCDGap := max(int64(0), aggReqQCD-aggActualCash)
+					aggQCDStd, ok := roundPercentBps(aggQCDGap, standardPenaltyBps)
+					if !ok {
+						return empty, accounts[ownerIRAOrder[0]].source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
 					}
-				}
-				baseTot.hasShortfall = true
-				if err := addTotal(&baseTot.actualDist, aggActualCash, iraOrder[0]); err != nil {
-					return empty, err
-				}
-				if err := addTotal(&baseTot.shortfall, aggBaseGap, iraOrder[0]); err != nil {
-					return empty, err
-				}
-				if err := addTotal(&baseTot.standardPen, aggBaseStd, iraOrder[0]); err != nil {
-					return empty, err
-				}
-				if err := addTotal(&baseTot.timelyPen, aggBaseTimely, iraOrder[0]); err != nil {
-					return empty, err
-				}
-				qcdTot.hasShortfall = true
-				if err := addTotal(&qcdTot.actualDist, aggActualCash, iraOrder[0]); err != nil {
-					return empty, err
-				}
-				if err := addTotal(&qcdTot.shortfall, aggQCDGap, iraOrder[0]); err != nil {
-					return empty, err
-				}
-				if err := addTotal(&qcdTot.standardPen, aggQCDStd, iraOrder[0]); err != nil {
-					return empty, err
-				}
-				if err := addTotal(&qcdTot.timelyPen, aggQCDTimely, iraOrder[0]); err != nil {
-					return empty, err
+					aggQCDTimely, ok := roundPercentBps(aggQCDGap, timelyPenaltyBps)
+					if !ok {
+						return empty, accounts[ownerIRAOrder[0]].source.errAt("priorDecemberBalance", "projected penalty exceeds signed 64-bit cents")
+					}
+					for k, idx := range ownerIRAOrder {
+						actualCash := actualDistMap[actualDistKey{accountIdx: idx, year: year}]
+						var bGap, bStd, bTimely, qGap, qStd, qTimely int64
+						if k == 0 {
+							bGap, bStd, bTimely = aggBaseGap, aggBaseStd, aggBaseTimely
+							qGap, qStd, qTimely = aggQCDGap, aggQCDStd, aggQCDTimely
+						}
+						baseShortfalls[idx] = &RMDScheduleShortfallPenalty{
+							ActualDistribution:     USDFromCents(actualCash),
+							Shortfall:              USDFromCents(bGap),
+							StandardPenalty25:      USDFromCents(bStd),
+							TimelyCorrectedPenalty: USDFromCents(bTimely),
+						}
+						qcdShortfalls[idx] = &RMDScheduleShortfallPenalty{
+							ActualDistribution:     USDFromCents(actualCash),
+							Shortfall:              USDFromCents(qGap),
+							StandardPenalty25:      USDFromCents(qStd),
+							TimelyCorrectedPenalty: USDFromCents(qTimely),
+						}
+					}
+					baseTot.hasShortfall = true
+					if err := addTotal(&baseTot.actualDist, aggActualCash, ownerIRAOrder[0]); err != nil {
+						return empty, err
+					}
+					if err := addTotal(&baseTot.shortfall, aggBaseGap, ownerIRAOrder[0]); err != nil {
+						return empty, err
+					}
+					if err := addTotal(&baseTot.standardPen, aggBaseStd, ownerIRAOrder[0]); err != nil {
+						return empty, err
+					}
+					if err := addTotal(&baseTot.timelyPen, aggBaseTimely, ownerIRAOrder[0]); err != nil {
+						return empty, err
+					}
+					qcdTot.hasShortfall = true
+					if err := addTotal(&qcdTot.actualDist, aggActualCash, ownerIRAOrder[0]); err != nil {
+						return empty, err
+					}
+					if err := addTotal(&qcdTot.shortfall, aggQCDGap, ownerIRAOrder[0]); err != nil {
+						return empty, err
+					}
+					if err := addTotal(&qcdTot.standardPen, aggQCDStd, ownerIRAOrder[0]); err != nil {
+						return empty, err
+					}
+					if err := addTotal(&qcdTot.timelyPen, aggQCDTimely, ownerIRAOrder[0]); err != nil {
+						return empty, err
+					}
 				}
 			}
 		}
@@ -1165,9 +1307,14 @@ func evaluateRMDSchedule(ctx context.Context, in rmdScheduleResolvedInput) (RMDS
 				}
 			}
 
+			var rowOwnerID string
+			if in.emitOwnerID {
+				rowOwnerID = parsedOwners[a.ownerIdx].id
+			}
 			rows = append(rows, RMDScheduleRow{
 				CalendarYear: year,
-				OwnerAge:     ownerAge,
+				OwnerID:      rowOwnerID,
+				OwnerAge:     year - parsedOwners[a.ownerIdx].birthYear,
 				AccountID:    a.id,
 				Table:        tables[i],
 				Divisor:      divisors[i],

@@ -1081,6 +1081,36 @@ func TestCompareRMDScheduleHouseholdAC4ErrorsAndPointers(t *testing.T) {
 	if _, err := h.CreateScenario(ctx, "unnamed-ira", unnamed); err != nil {
 		t.Fatal(err)
 	}
+	// Multi-owner scenario with an account missing ownerId (ambiguous owner mapping)
+	multiMissingOwner := baseRMDTestPlan(t)
+	multiMissingOwner.HouseholdRMD = &planning.HouseholdRMD{
+		FirstCalendarYear:   2026,
+		FilingStatus:        planning.FilingStatusMarriedJoint,
+		OtherOrdinaryIncome: *rmdUSD(t, "0.00"),
+		Accounts: []planning.HouseholdIRA{
+			{ID: rmdStrPtr("j-1"), OwnerID: rmdStrPtr("Juniper"), BirthYear: 1953, PriorDecemberBalance: *rmdUSD(t, "100000.00"), AnnualReturn: 0},
+			{ID: rmdStrPtr("r-unowned"), BirthYear: 1952, PriorDecemberBalance: *rmdUSD(t, "100000.00"), AnnualReturn: 0},
+		},
+		SeniorDeductions: &planning.SeniorDeductions{TaxpayerBirthDates: []string{"1953-01-02", "1952-06-01"}},
+	}
+	if _, err := h.CreateScenario(ctx, "multi-missing-owner", multiMissingOwner); err != nil {
+		t.Fatal(err)
+	}
+	// Multi-owner scenario with same birthYear in SeniorDeductions (ambiguous DOB mapping)
+	multiSameYear := baseRMDTestPlan(t)
+	multiSameYear.HouseholdRMD = &planning.HouseholdRMD{
+		FirstCalendarYear:   2026,
+		FilingStatus:        planning.FilingStatusMarriedJoint,
+		OtherOrdinaryIncome: *rmdUSD(t, "0.00"),
+		Accounts: []planning.HouseholdIRA{
+			{ID: rmdStrPtr("j-1"), OwnerID: rmdStrPtr("Juniper"), BirthYear: 1953, PriorDecemberBalance: *rmdUSD(t, "100000.00"), AnnualReturn: 0},
+			{ID: rmdStrPtr("r-1"), OwnerID: rmdStrPtr("Rowan"), BirthYear: 1953, PriorDecemberBalance: *rmdUSD(t, "100000.00"), AnnualReturn: 0},
+		},
+		SeniorDeductions: &planning.SeniorDeductions{TaxpayerBirthDates: []string{"1953-01-02", "1953-08-15"}},
+	}
+	if _, err := h.CreateScenario(ctx, "multi-same-year", multiSameYear); err != nil {
+		t.Fatal(err)
+	}
 	// Multi-owner scenario
 	multi := baseRMDTestPlan(t)
 	multi.HouseholdRMD = &planning.HouseholdRMD{
@@ -1312,10 +1342,61 @@ func TestCompareRMDScheduleHouseholdAC4ErrorsAndPointers(t *testing.T) {
 			wantPointer: "/firstCalendarYear",
 		},
 		{
-			name:        "multi-owner scenario without ownerId",
-			req:         planning.RMDScheduleRequest{ScenarioID: "multi-owner", FirstCalendarYear: 2026, Years: 1},
+			name:        "multi-owner scenario with ambiguous missing ownerId",
+			req:         planning.RMDScheduleRequest{ScenarioID: "multi-missing-owner", FirstCalendarYear: 2026, Years: 1},
 			wantErr:     planning.ErrInvalidInput,
 			wantPointer: "/scenarioId",
+		},
+		{
+			name:        "multi-owner scenario with ambiguous same-birthYear DOBs",
+			req:         planning.RMDScheduleRequest{ScenarioID: "multi-same-year", FirstCalendarYear: 2026, Years: 1},
+			wantErr:     planning.ErrInvalidInput,
+			wantPointer: "/owners",
+		},
+		{
+			name:        "multi-owner scenario with ownerBirthDate",
+			req:         planning.RMDScheduleRequest{ScenarioID: "multi-owner", OwnerBirthDate: "1953-01-02", FirstCalendarYear: 2026, Years: 1},
+			wantErr:     planning.ErrInvalidInput,
+			wantPointer: "/ownerBirthDate",
+		},
+		{
+			name:        "owners combined with ownerId",
+			req:         planning.RMDScheduleRequest{ScenarioID: "multi-owner", OwnerID: "Juniper", Owners: []planning.RMDScheduleOwner{{ID: "Juniper", BirthDate: "1953-01-02"}}, FirstCalendarYear: 2026, Years: 1},
+			wantErr:     planning.ErrInvalidInput,
+			wantPointer: "/ownerId",
+		},
+		{
+			name:        "owners combined with ownerBirthDate",
+			req:         planning.RMDScheduleRequest{AccountIDs: []string{"ira-juniper"}, OwnerBirthDate: "1953-01-02", Owners: []planning.RMDScheduleOwner{{ID: "Juniper", BirthDate: "1953-01-02"}}, FirstCalendarYear: 2026, Years: 1},
+			wantErr:     planning.ErrInvalidInput,
+			wantPointer: "/owners",
+		},
+		{
+			name:        "accountIds owner not listed in owners",
+			req:         planning.RMDScheduleRequest{AccountIDs: []string{"ira-juniper", "ira-rowan"}, Owners: []planning.RMDScheduleOwner{{ID: "Juniper", BirthDate: "1953-01-02"}}, FirstCalendarYear: 2026, Years: 1},
+			wantErr:     planning.ErrInvalidInput,
+			wantPointer: "/accountIds/1",
+		},
+		{
+			name: "hybrid multi-owner scenario with inline account missing ownerId",
+			req: planning.RMDScheduleRequest{
+				ScenarioID:        "multi-owner",
+				FirstCalendarYear: 2026,
+				Years:             1,
+				Accounts: []planning.RMDScheduleAccount{{
+					ID:                   "extra-ira",
+					Type:                 planning.RMDAccountTraditionalIRA,
+					PriorDecemberBalance: rmdUSD(t, "10000.00"),
+				}},
+			},
+			wantErr:     planning.ErrInvalidInput,
+			wantPointer: "/accounts/0/ownerId",
+		},
+		{
+			name:        "scenario owners birthDate disagrees with scenario birthYear",
+			req:         planning.RMDScheduleRequest{ScenarioID: "multi-owner", Owners: []planning.RMDScheduleOwner{{ID: "Juniper", BirthDate: "1954-01-02"}, {ID: "Rowan", BirthDate: "1952-06-01"}}, FirstCalendarYear: 2026, Years: 1},
+			wantErr:     planning.ErrInvalidInput,
+			wantPointer: "/owners/0/birthDate",
 		},
 		{
 			name:        "zero eligible retirement accounts in scenario",
@@ -1426,6 +1507,8 @@ func TestCompareRMDScheduleHouseholdAC4ErrorsAndPointers(t *testing.T) {
 		{"empty ownerBirthDate", `{"ownerBirthDate":"","firstCalendarYear":2026,"years":1}`, "/ownerBirthDate"},
 		{"empty accountIds", `{"accountIds":[],"ownerBirthDate":"1953-01-02","firstCalendarYear":2026,"years":1}`, "/accountIds"},
 		{"empty accounts", `{"accounts":[],"ownerBirthDate":"1953-01-02","firstCalendarYear":2026,"years":1}`, "/accounts"},
+		{"empty owners", `{"owners":[],"firstCalendarYear":2026,"years":1}`, "/owners"},
+		{"empty account ownerId", `{"owners":[{"id":"Juniper","birthDate":"1953-01-02"}],"firstCalendarYear":2026,"years":1,"accounts":[{"id":"ira","ownerId":"","type":"traditional_ira","priorDecemberBalance":{"currency":"USD","amount":"100.00"}}]}`, "/accounts/0/ownerId"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var q planning.RMDScheduleRequest
@@ -1453,5 +1536,210 @@ func TestCompareRMDScheduleHouseholdAC4ErrorsAndPointers(t *testing.T) {
 		Years:             1,
 	}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("want context.Canceled, got %v", err)
+	}
+}
+
+func TestCompareRMDScheduleHouseholdDualSpouse(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			h := openRMDScheduleTestHousehold(t, backend)
+
+			// 1. Saved multi-owner scenario without ownerId:
+			// Juniper (1953-01-02, start age 73) & Rowan (1952-06-15, start age 73) each with $111,000.00 2026 QCDs ($222,000.00 combined).
+			couplePlan := baseRMDTestPlan(t)
+			couplePlan.HouseholdRMD = &planning.HouseholdRMD{
+				FirstCalendarYear:   2026,
+				FilingStatus:        planning.FilingStatusMarriedJoint,
+				OtherOrdinaryIncome: *rmdUSD(t, "0.00"),
+				Accounts: []planning.HouseholdIRA{
+					{ID: rmdStrPtr("j-ira"), OwnerID: rmdStrPtr("Juniper"), BirthYear: 1953, PriorDecemberBalance: *rmdUSD(t, "2650000.00"), AnnualReturn: 0},
+					{ID: rmdStrPtr("r-ira"), OwnerID: rmdStrPtr("Rowan"), BirthYear: 1952, PriorDecemberBalance: *rmdUSD(t, "2550000.00"), AnnualReturn: 0},
+				},
+				QualifiedCharitableDistributions: []planning.QualifiedCharitableDistribution{
+					{
+						ID:             "qcd-j",
+						SourceID:       "j-ira",
+						OwnerID:        "Juniper",
+						OwnerBirthDate: "1953-01-02",
+						Date:           "2026-03-01",
+						Recipient:      "Civic Library",
+						Amount:         *rmdUSD(t, "111000.00"),
+						Qualification:  planning.QCDQualificationDirectNoOffset,
+					},
+					{
+						ID:             "qcd-r",
+						SourceID:       "r-ira",
+						OwnerID:        "Rowan",
+						OwnerBirthDate: "1952-06-15",
+						Date:           "2026-03-01",
+						Recipient:      "Civic Food Bank",
+						Amount:         *rmdUSD(t, "111000.00"),
+						Qualification:  planning.QCDQualificationDirectNoOffset,
+					},
+				},
+			}
+			if _, err := h.CreateScenario(ctx, "couple-222k", couplePlan); err != nil {
+				t.Fatal(err)
+			}
+
+			gotSaved, err := h.CompareRMDSchedule(ctx, planning.RMDScheduleRequest{
+				ScenarioID:        "couple-222k",
+				FirstCalendarYear: 2026,
+				Years:             1,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantInline, err := planning.CompareRMDSchedule(ctx, planning.RMDScheduleRequest{
+				Owners: []planning.RMDScheduleOwner{
+					{ID: "Juniper", BirthDate: "1953-01-02"},
+					{ID: "Rowan", BirthDate: "1952-06-15"},
+				},
+				FirstCalendarYear: 2026,
+				Years:             1,
+				Accounts: []planning.RMDScheduleAccount{
+					{ID: "j-ira", OwnerID: "Juniper", Type: planning.RMDAccountTraditionalIRA, PriorDecemberBalance: rmdUSD(t, "2650000.00")},
+					{ID: "r-ira", OwnerID: "Rowan", Type: planning.RMDAccountTraditionalIRA, PriorDecemberBalance: rmdUSD(t, "2550000.00")},
+				},
+				QCDElections: []planning.RMDScheduleQCDElection{
+					{AccountID: "j-ira", Date: "2026-03-01", Amount: rmdUSD(t, "111000.00"), Qualification: planning.QCDQualificationDirectNoOffset},
+					{AccountID: "r-ira", Date: "2026-03-01", Amount: rmdUSD(t, "111000.00"), Qualification: planning.QCDQualificationDirectNoOffset},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(gotSaved, wantInline) {
+				t.Fatalf("saved multi-owner scenario parity mismatch:\ngot=%+v\nwant=%+v", gotSaved, wantInline)
+			}
+			if gotSaved.Totals.WithQCD.PaidToCharity != *rmdUSD(t, "222000.00") ||
+				gotSaved.Totals.WithQCD.AppliedQCD != *rmdUSD(t, "200000.00") ||
+				gotSaved.Totals.WithQCD.TaxableRMD != *rmdUSD(t, "0.00") {
+				t.Fatalf("unexpected combined $222k totals: %+v", gotSaved.Totals)
+			}
+
+			// Adding $0.01 inline QCD to Rowan on top of saved $111,000.00 rejects at /qcdElections/0/amount.
+			_, err = h.CompareRMDSchedule(ctx, planning.RMDScheduleRequest{
+				ScenarioID:        "couple-222k",
+				FirstCalendarYear: 2026,
+				Years:             1,
+				IncludeSavedQCDs:  rmdBoolPtr(true),
+				QCDElections: []planning.RMDScheduleQCDElection{{
+					AccountID:     "r-ira",
+					Date:          "2026-04-01",
+					Amount:        rmdUSD(t, "0.01"),
+					Qualification: planning.QCDQualificationDirectNoOffset,
+				}},
+			})
+			if !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected invalid_input for Rowan $111,000.01, got %v", err)
+			}
+			if ptr, ok := planning.InputPointer(err); !ok || ptr != "/qcdElections/0/amount" {
+				t.Fatalf("want pointer /qcdElections/0/amount, got %q (%v)", ptr, err)
+			}
+
+			// 2. Saved multi-owner scenario with mixed 1959 (start 73) & 1960 (start 75) cohorts resolved via SeniorDeductions.
+			cohortPlan := baseRMDTestPlan(t)
+			cohortPlan.HouseholdRMD = &planning.HouseholdRMD{
+				FirstCalendarYear:   2032,
+				FilingStatus:        planning.FilingStatusMarriedJoint,
+				OtherOrdinaryIncome: *rmdUSD(t, "0.00"),
+				Accounts: []planning.HouseholdIRA{
+					{ID: rmdStrPtr("j-1959"), OwnerID: rmdStrPtr("Juniper"), BirthYear: 1959, PriorDecemberBalance: *rmdUSD(t, "265000.00"), AnnualReturn: 0},
+					{ID: rmdStrPtr("r-1960"), OwnerID: rmdStrPtr("Rowan"), BirthYear: 1960, PriorDecemberBalance: *rmdUSD(t, "246000.00"), AnnualReturn: 0},
+				},
+				SeniorDeductions: &planning.SeniorDeductions{
+					TaxpayerBirthDates: []string{"1959-12-31", "1960-01-01"},
+				},
+			}
+			if _, err := h.CreateScenario(ctx, "couple-cohorts", cohortPlan); err != nil {
+				t.Fatal(err)
+			}
+			cohortRes, err := h.CompareRMDSchedule(ctx, planning.RMDScheduleRequest{
+				ScenarioID:        "couple-cohorts",
+				FirstCalendarYear: 2032,
+				Years:             4,
+			})
+			if err != nil || cohortRes.Status != "complete" || len(cohortRes.Rows) != 8 {
+				t.Fatalf("saved cohort scenario failed: %+v (%v)", cohortRes, err)
+			}
+			if cohortRes.Rows[0].OwnerID != "Juniper" || cohortRes.Rows[0].OwnerAge != 73 || cohortRes.Rows[0].Baseline.GrossRMD != *rmdUSD(t, "10000.00") ||
+				cohortRes.Rows[1].OwnerID != "Rowan" || cohortRes.Rows[1].OwnerAge != 72 || cohortRes.Rows[1].Baseline.GrossRMD != *rmdUSD(t, "0.00") ||
+				cohortRes.Rows[7].OwnerID != "Rowan" || cohortRes.Rows[7].OwnerAge != 75 || cohortRes.Rows[7].Baseline.GrossRMD != *rmdUSD(t, "10000.00") ||
+				cohortRes.Totals.Baseline.GrossRMD != *rmdUSD(t, "49876.68") {
+				t.Fatalf("unexpected saved cohort result: rows=%+v totals=%+v", cohortRes.Rows, cohortRes.Totals)
+			}
+
+			// 3. Multi-owner saved accountIds with owners[] (non-round $265,010.07 & $200,010.07).
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:          "inv-j-ira",
+					Name:        "Juniper IRA",
+					Owners:      []string{"Juniper"},
+					Institution: "Example Custodian",
+					Kind:        "traditional-ira",
+					AsOf:        "2025-12-31",
+					Balance:     planning.KnownBalance(*rmdUSD(t, "265010.07")),
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:          "inv-r-401k",
+					Name:        "Rowan 401(k)",
+					Owners:      []string{"Rowan"},
+					Institution: "Example Plan",
+					Kind:        "401k",
+					AsOf:        "2025-12-31",
+					Balance:     planning.KnownBalance(*rmdUSD(t, "200010.07")),
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			invRes, err := h.CompareRMDSchedule(ctx, planning.RMDScheduleRequest{
+				AccountIDs: []string{"inv-j-ira", "inv-r-401k"},
+				Owners: []planning.RMDScheduleOwner{
+					{ID: "Juniper", BirthDate: "1953-01-02"},
+					{ID: "Rowan", BirthDate: "1960-01-01"},
+				},
+				FirstCalendarYear: 2026,
+				Years:             1,
+				QCDElections: []planning.RMDScheduleQCDElection{{
+					AccountID:     "inv-j-ira",
+					Date:          "2026-04-01",
+					Amount:        rmdUSD(t, "4010.07"),
+					Qualification: planning.QCDQualificationDirectNoOffset,
+				}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			invWant, err := planning.CompareRMDSchedule(ctx, planning.RMDScheduleRequest{
+				Owners: []planning.RMDScheduleOwner{
+					{ID: "Juniper", BirthDate: "1953-01-02"},
+					{ID: "Rowan", BirthDate: "1960-01-01"},
+				},
+				FirstCalendarYear: 2026,
+				Years:             1,
+				Accounts: []planning.RMDScheduleAccount{
+					{ID: "inv-j-ira", OwnerID: "Juniper", Type: planning.RMDAccountTraditionalIRA, PriorDecemberBalance: rmdUSD(t, "265010.07")},
+					{ID: "inv-r-401k", OwnerID: "Rowan", Type: planning.RMDAccountWorkplacePretax, PriorDecemberBalance: rmdUSD(t, "200010.07")},
+				},
+				QCDElections: []planning.RMDScheduleQCDElection{{
+					AccountID:     "inv-j-ira",
+					Date:          "2026-04-01",
+					Amount:        rmdUSD(t, "4010.07"),
+					Qualification: planning.QCDQualificationDirectNoOffset,
+				}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(invRes, invWant) {
+				t.Fatalf("multi-owner accountIds parity mismatch:\ngot=%+v\nwant=%+v", invRes, invWant)
+			}
+		})
 	}
 }

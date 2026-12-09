@@ -1,18 +1,18 @@
 {
   "id": "rmd-qcd-schedule-comparison",
   "kind": "statute",
-  "edition": "IRS Pub. 590-B lifetime tables (26 CFR 1.401(a)(9)-9, effective 2022), SECURE 2.0 start ages (73 for 1951\u20131959 under Treasury proposed clarification, 75 for 1960+), and IRC \u00a7408(d)(8) 2026 QCD exclusion ($111,000 per owner, IRS Notice 2025-67).",
-  "scope": "Living original owner, fully pretax traditional IRA and former-employer workplace plans, per-account self-funded RMDs, year-end RMD settlement, and 2026 direct charitable transfers.",
+  "edition": "IRS Pub. 590-B lifetime tables (26 CFR 1.401(a)(9)-9, effective 2022), SECURE 2.0 start ages (73 for 1951–1959 under Treasury proposed clarification, 75 for 1960+), and IRC §408(d)(8) 2026 QCD exclusion ($111,000 per owner, IRS Notice 2025-67).",
+  "scope": "Living original owner(s) (single-owner or dual-spouse household), fully pretax traditional IRA and former-employer workplace plans, per-account or per-owner aggregate IRA RMDs, year-end RMD settlement, and 2026 direct charitable transfers.",
   "authority": [
     "26 CFR 1.401(a)(9)-2(b)(2) required beginning date, https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol6/xhtml/CFR-2025-title26-vol6-sec1-401a9-2.html",
     "Treasury proposed regulation for 1959 birth cohort (89 FR 58644), https://www.govinfo.gov/content/pkg/FR-2024-07-19/pdf/2024-14543.pdf",
     "IRS Pub. 590-B Appendix B Tables II and III and Qualified Charitable Distributions, https://www.irs.gov/publications/p590b",
     "IRS Notice 2025-67, p. 5 (2026 $111,000 per-owner QCD limit), https://www.irs.gov/pub/irs-drop/n-25-67.pdf",
-    "IRC \u00a74974(a) and \u00a74974(e) RMD shortfall excise tax (25% standard, 10% timely corrected), https://www.law.cornell.edu/uscode/text/26/4974"
+    "IRC §4974(a) and §4974(e) RMD shortfall excise tax (25% standard, 10% timely corrected), https://www.law.cornell.edu/uscode/text/26/4974"
   ],
   "assumptions": "Synthetic living original owner born 1953-01-02 with $265,000.00 fully pretax traditional IRA, 0 bps annual return, and optional 2026-01-01 $4,000.00 direct QCD. Each account funds its own RMD in the distribution year; annual growth applies once to residual balance after charitable gifts and taxable RMD.",
   "units": "USD cents formatted with two decimals; IRS divisors in published tenths; annual return in integer basis points; half-away-from-zero cent rounding.",
-  "derivation": "Age 73 Table III divisor 26.5: $265,000.00 / 26.5 = $10,000.00 gross RMD; $4,000.00 QCD applies $4,000.00 leaving $6,000.00 taxable and $255,000.00 close; 2027 age 74 divisor 25.5 gives $255,000.00 / 25.5 = $10,000.00 and $245,000.00 close. With $12,000.00 QCD, 2026 excess is $2,000.00, taxable is $0.00, close is $253,000.00, and 2027 gross is round($253,000.00 / 25.5) = $9,921.57 closing at $243,078.43. At age 75 with $283,000.00, sole spouse aged 60/64/65 gives Table II 28.3 ($10,000.00), Table II 25.3 ($11,185.77), and Table III 24.6 ($11,504.07). DOB 1955-08-31 turns 70\u00bd on 2026-02-28 (month-end clamp); $100.00 QCD before RMD age leaves $0.00 gross/applied/taxable, $100.00 excess, $900.00 close. Traditional IRA aggregation (26 CFR 1.408-8 Q&A-9 & 1.401(a)(9)-8): two $265,000 Traditional IRAs at age 73 (divisor 26.5 -> $10,000 each = $20,000 aggregate IRA RMD) with a $15,000 QCD from ira-1 apply $15,000 to aggregate IRA RMD ($5,000 remaining taxable IRA RMD), while a $265,000 workplace_pretax 401(k) stays isolated with its full $10,000 taxable RMD (total taxable RMD $15,000). First-year April 1 deferral (IRC \u00a7401(a)(9)(C)(i)): age 73 $265,000.00 at 0 bps defers $10,000.00 to 2027 (2026 gross $0.00, close $265,000.00); 2027 age 74 divisor 25.5 yields round($265,000/25.5) = $10,392.16 + $10,000.00 deferred = $20,392.16 gross RMD (close $244,607.84). IRC \u00a74974 shortfall: $6,000.00 actual cash against $10,000.00 baseline RMD leaves $4,000.00 shortfall ($1,000.00 at 25%, $400.00 at 10%); with $4,000.00 QCD, $6,000.00 cash + $4,000.00 QCD = $10,000.00 ($0.00 shortfall, $0.00 penalty).",
+  "derivation": "Age 73 Table III divisor 26.5: $265,000.00 / 26.5 = $10,000.00 gross RMD; $4,000.00 QCD applies $4,000.00 leaving $6,000.00 taxable and $255,000.00 close; 2027 age 74 divisor 25.5 gives $255,000.00 / 25.5 = $10,000.00 and $245,000.00 close. With $12,000.00 QCD, 2026 excess is $2,000.00, taxable is $0.00, close is $253,000.00, and 2027 gross is round($253,000.00 / 25.5) = $9,921.57 closing at $243,078.43. At age 75 with $283,000.00, sole spouse aged 60/64/65 gives Table II 28.3 ($10,000.00), Table II 25.3 ($11,185.77), and Table III 24.6 ($11,504.07). DOB 1955-08-31 turns 70½ on 2026-02-28 (month-end clamp); $100.00 QCD before RMD age leaves $0.00 gross/applied/taxable, $100.00 excess, $900.00 close. Traditional IRA aggregation (26 CFR 1.408-8 Q&A-9 & 1.401(a)(9)-8): two $265,000 Traditional IRAs at age 73 (divisor 26.5 -> $10,000 each = $20,000 aggregate IRA RMD) with a $15,000 QCD from ira-1 apply $15,000 to aggregate IRA RMD ($5,000 remaining taxable IRA RMD), while a $265,000 workplace_pretax 401(k) stays isolated with its full $10,000 taxable RMD (total taxable RMD $15,000). First-year April 1 deferral (IRC §401(a)(9)(C)(i)): age 73 $265,000.00 at 0 bps defers $10,000.00 to 2027 (2026 gross $0.00, close $265,000.00); 2027 age 74 divisor 25.5 yields round($265,000/25.5) = $10,392.16 + $10,000.00 deferred = $20,392.16 gross RMD (close $244,607.84). IRC §4974 shortfall: $6,000.00 actual cash against $10,000.00 baseline RMD leaves $4,000.00 shortfall ($1,000.00 at 25%, $400.00 at 10%); with $4,000.00 QCD, $6,000.00 cash + $4,000.00 QCD = $10,000.00 ($0.00 shortfall, $0.00 penalty). Dual-spouse mixed cohorts: spouse-a (born 1959-12-31, start age 73, $265,000.00 IRA, 0 bps) and spouse-b (born 1960-01-01, start age 75, $246,000.00 IRA, 0 bps) over 2032-2035 yield spouse-a RMDs of $10,000.00 (2032 age 73, 26.5), $10,000.00 (2033 age 74, 25.5), $9,959.35 (2034 age 75, 24.6), and $9,917.33 (2035 age 76, 23.7, close $225,123.32), while spouse-b owes $0.00 in 2032-2034 (ages 72-74) and $10,000.00 in 2035 (age 75, 24.6, close $236,000.00), totaling $49,876.68 gross/taxable RMD and $461,123.32 ending balance. Dual-spouse independent 2026 QCD caps (IRS Notice 2025-67): spouse-a (1953-01-02, $2,650,000.00 -> $100,000.00 RMD) and spouse-b (1952-06-15, $2,550,000.00 -> $100,000.00 RMD) each take $111,000.00 QCDs ($222,000.00 combined paidToCharity, $200,000.00 appliedQcd, $22,000.00 excessQcd, $0.00 taxableRmd, $4,978,000.00 ending balance).",
   "command": [
     "ops",
     "compare-rmd-schedule"
@@ -47,7 +47,8 @@
     "iraRmdMode": "per_account",
     "iraFundingOrder": [],
     "deferFirstRmd": false,
-    "actualDistributions": []
+    "actualDistributions": [],
+    "owners": []
   },
   "cases": [
     {
@@ -76,7 +77,8 @@
         "/iraRmdMode",
         "/iraFundingOrder",
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -102,7 +104,8 @@
         "/iraRmdMode",
         "/iraFundingOrder",
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -124,7 +127,8 @@
         "/iraRmdMode",
         "/iraFundingOrder",
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -142,7 +146,8 @@
         "/iraRmdMode",
         "/iraFundingOrder",
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -173,7 +178,8 @@
         "/iraRmdMode",
         "/iraFundingOrder",
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -204,7 +210,8 @@
         "/iraRmdMode",
         "/iraFundingOrder",
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -235,7 +242,8 @@
         "/iraRmdMode",
         "/iraFundingOrder",
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -260,7 +268,8 @@
         "/iraRmdMode",
         "/iraFundingOrder",
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -285,7 +294,8 @@
         "/iraRmdMode",
         "/iraFundingOrder",
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -327,7 +337,8 @@
         "/iraRmdMode",
         "/iraFundingOrder",
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -365,7 +376,8 @@
         "/iraRmdMode",
         "/iraFundingOrder",
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -393,7 +405,8 @@
         "/iraRmdMode",
         "/iraFundingOrder",
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -413,7 +426,8 @@
         "/iraRmdMode",
         "/iraFundingOrder",
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -482,7 +496,8 @@
       },
       "omit": [
         "/deferFirstRmd",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -503,7 +518,8 @@
       "omit": [
         "/iraRmdMode",
         "/iraFundingOrder",
-        "/actualDistributions"
+        "/actualDistributions",
+        "/owners"
       ]
     },
     {
@@ -536,7 +552,164 @@
       "omit": [
         "/iraRmdMode",
         "/iraFundingOrder",
-        "/deferFirstRmd"
+        "/deferFirstRmd",
+        "/owners"
+      ]
+    },
+    {
+      "id": "dual-spouse-mixed-1959-1960-cohorts",
+      "changes": {
+        "/owners": [
+          {
+            "id": "spouse-a",
+            "birthDate": "1959-12-31"
+          },
+          {
+            "id": "spouse-b",
+            "birthDate": "1960-01-01"
+          }
+        ],
+        "/firstCalendarYear": 2032,
+        "/years": 4,
+        "/accounts": [
+          {
+            "id": "ira-a",
+            "ownerId": "spouse-a",
+            "type": "traditional_ira",
+            "priorDecemberBalance": {
+              "currency": "USD",
+              "amount": "265000.00"
+            },
+            "annualReturnBps": 0
+          },
+          {
+            "id": "ira-b",
+            "ownerId": "spouse-b",
+            "type": "traditional_ira",
+            "priorDecemberBalance": {
+              "currency": "USD",
+              "amount": "246000.00"
+            },
+            "annualReturnBps": 0
+          }
+        ],
+        "/qcdElections": []
+      },
+      "expected": {
+        "/status": "complete",
+        "/rows/0/ownerId": "spouse-a",
+        "/rows/0/ownerAge": 73,
+        "/rows/0/table": "III",
+        "/rows/0/divisor": 26.5,
+        "/rows/0/baseline/grossRmd/amount": "10000.00",
+        "/rows/1/ownerId": "spouse-b",
+        "/rows/1/ownerAge": 72,
+        "/rows/1/baseline/grossRmd/amount": "0.00",
+        "/rows/3/ownerId": "spouse-b",
+        "/rows/3/ownerAge": 73,
+        "/rows/3/baseline/grossRmd/amount": "0.00",
+        "/rows/6/ownerId": "spouse-a",
+        "/rows/6/ownerAge": 76,
+        "/rows/6/baseline/grossRmd/amount": "9917.33",
+        "/rows/6/baseline/endingBalance/amount": "225123.32",
+        "/rows/7/ownerId": "spouse-b",
+        "/rows/7/ownerAge": 75,
+        "/rows/7/table": "III",
+        "/rows/7/divisor": 24.6,
+        "/rows/7/baseline/grossRmd/amount": "10000.00",
+        "/rows/7/baseline/endingBalance/amount": "236000.00",
+        "/totals/baseline/grossRmd/amount": "49876.68",
+        "/totals/baseline/taxableRmd/amount": "49876.68",
+        "/totals/baseline/endingBalance/amount": "461123.32"
+      },
+      "omit": [
+        "/ownerBirthDate",
+        "/iraRmdMode",
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
+      ]
+    },
+    {
+      "id": "dual-spouse-independent-111k-qcd-caps",
+      "changes": {
+        "/owners": [
+          {
+            "id": "spouse-a",
+            "birthDate": "1953-01-02"
+          },
+          {
+            "id": "spouse-b",
+            "birthDate": "1952-06-15"
+          }
+        ],
+        "/years": 1,
+        "/accounts": [
+          {
+            "id": "ira-a",
+            "ownerId": "spouse-a",
+            "type": "traditional_ira",
+            "priorDecemberBalance": {
+              "currency": "USD",
+              "amount": "2650000.00"
+            },
+            "annualReturnBps": 0
+          },
+          {
+            "id": "ira-b",
+            "ownerId": "spouse-b",
+            "type": "traditional_ira",
+            "priorDecemberBalance": {
+              "currency": "USD",
+              "amount": "2550000.00"
+            },
+            "annualReturnBps": 0
+          }
+        ],
+        "/qcdElections": [
+          {
+            "accountId": "ira-a",
+            "date": "2026-03-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "111000.00"
+            },
+            "qualification": "direct_eligible_charity_no_offset"
+          },
+          {
+            "accountId": "ira-b",
+            "date": "2026-03-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "111000.00"
+            },
+            "qualification": "direct_eligible_charity_no_offset"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/rows/0/ownerId": "spouse-a",
+        "/rows/0/withQcd/appliedQcd/amount": "100000.00",
+        "/rows/0/withQcd/excessQcd/amount": "11000.00",
+        "/rows/0/withQcd/taxableRmd/amount": "0.00",
+        "/rows/1/ownerId": "spouse-b",
+        "/rows/1/withQcd/appliedQcd/amount": "100000.00",
+        "/rows/1/withQcd/excessQcd/amount": "11000.00",
+        "/rows/1/withQcd/taxableRmd/amount": "0.00",
+        "/totals/baseline/grossRmd/amount": "200000.00",
+        "/totals/withQcd/paidToCharity/amount": "222000.00",
+        "/totals/withQcd/appliedQcd/amount": "200000.00",
+        "/totals/withQcd/excessQcd/amount": "22000.00",
+        "/totals/withQcd/taxableRmd/amount": "0.00",
+        "/totals/withQcd/endingBalance/amount": "4978000.00"
+      },
+      "omit": [
+        "/ownerBirthDate",
+        "/iraRmdMode",
+        "/iraFundingOrder",
+        "/deferFirstRmd",
+        "/actualDistributions"
       ]
     }
   ]

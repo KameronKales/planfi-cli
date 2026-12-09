@@ -1,6 +1,7 @@
 package planning
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -949,5 +950,289 @@ func TestCompareRMDScheduleDeferralAndShortfallPenalties(t *testing.T) {
 	}
 	if got, ok := roundPercentBps(5, 1000); !ok || got != 1 { // $0.05 * 10% = $0.005 -> $0.01
 		t.Fatalf("roundPercentBps(5, 1000) = %d (%v), want 1", got, ok)
+	}
+}
+
+func TestCompareRMDScheduleDualSpouse(t *testing.T) {
+	ctx := t.Context()
+
+	// 1. Single-owner JSON stays 100% unchanged (no ownerId emitted).
+	singleRes, err := CompareRMDSchedule(ctx, sampleRMDScheduleRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	singleRaw, err := json.Marshal(singleRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(singleRaw, []byte(`"ownerId"`)) {
+		t.Fatalf("single-owner result must omit ownerId: %s", singleRaw)
+	}
+
+	// 2. Mixed 1959 (start age 73) & 1960 (start age 75) cohorts over 2032-2035.
+	mixedRes, err := CompareRMDSchedule(ctx, RMDScheduleRequest{
+		Owners: []RMDScheduleOwner{
+			{ID: "spouse-a", BirthDate: "1959-12-31"},
+			{ID: "spouse-b", BirthDate: "1960-01-01"},
+		},
+		FirstCalendarYear: 2032,
+		Years:             4,
+		Accounts: []RMDScheduleAccount{
+			{ID: "ira-a", OwnerID: "spouse-a", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(26500000)},
+			{ID: "ira-b", OwnerID: "spouse-b", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(24600000)},
+		},
+	})
+	if err != nil || mixedRes.Status != "complete" || len(mixedRes.Rows) != 8 {
+		t.Fatalf("mixed 1959/1960 dual-spouse failed: %+v (%v)", mixedRes, err)
+	}
+	// 2032: spouse-a age 73 -> $10,000.00; spouse-b age 72 -> $0.00 (no table/divisor).
+	if r := mixedRes.Rows[0]; r.CalendarYear != 2032 || r.OwnerID != "spouse-a" || r.OwnerAge != 73 || r.Table != "III" || r.Divisor == nil || *r.Divisor != 26.5 || r.Baseline.GrossRMD.Cents() != 1000000 {
+		t.Fatalf("unexpected 2032 spouse-a row: %+v", r)
+	}
+	if r := mixedRes.Rows[1]; r.CalendarYear != 2032 || r.OwnerID != "spouse-b" || r.OwnerAge != 72 || r.Table != "" || r.Divisor != nil || r.Baseline.GrossRMD.Cents() != 0 {
+		t.Fatalf("unexpected 2032 spouse-b row: %+v", r)
+	}
+	// 2033: spouse-b age 73 still below start age 75.
+	if r := mixedRes.Rows[3]; r.CalendarYear != 2033 || r.OwnerID != "spouse-b" || r.OwnerAge != 73 || r.Table != "" || r.Divisor != nil || r.Baseline.GrossRMD.Cents() != 0 {
+		t.Fatalf("unexpected 2033 spouse-b row: %+v", r)
+	}
+	// 2035: spouse-a age 76 ($9,917.33, close $225,123.32) and spouse-b age 75 ($10,000.00, close $236,000.00).
+	if r := mixedRes.Rows[6]; r.CalendarYear != 2035 || r.OwnerID != "spouse-a" || r.OwnerAge != 76 || r.Baseline.GrossRMD.Cents() != 991733 || r.Baseline.EndingBalance.Cents() != 22512332 {
+		t.Fatalf("unexpected 2035 spouse-a row: %+v", r)
+	}
+	if r := mixedRes.Rows[7]; r.CalendarYear != 2035 || r.OwnerID != "spouse-b" || r.OwnerAge != 75 || r.Table != "III" || r.Divisor == nil || *r.Divisor != 24.6 || r.Baseline.GrossRMD.Cents() != 1000000 || r.Baseline.EndingBalance.Cents() != 23600000 {
+		t.Fatalf("unexpected 2035 spouse-b row: %+v", r)
+	}
+	if mixedRes.Totals.Baseline.GrossRMD.Cents() != 4987668 ||
+		mixedRes.Totals.Baseline.TaxableRMD.Cents() != 4987668 ||
+		mixedRes.Totals.Baseline.EndingBalance.Cents() != 46112332 {
+		t.Fatalf("unexpected mixed cohort combined totals: %+v", mixedRes.Totals.Baseline)
+	}
+
+	// 3. Independent $111,000.00 2026 QCD caps ($222,000.00 combined) vs $111,000.01 rejection per spouse.
+	capReq := RMDScheduleRequest{
+		Owners: []RMDScheduleOwner{
+			{ID: "spouse-a", BirthDate: "1953-01-02"},
+			{ID: "spouse-b", BirthDate: "1952-06-15"},
+		},
+		FirstCalendarYear: 2026,
+		Years:             1,
+		Accounts: []RMDScheduleAccount{
+			{ID: "ira-a", OwnerID: "spouse-a", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(265000000)},
+			{ID: "ira-b", OwnerID: "spouse-b", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(255000000)},
+		},
+		QCDElections: []RMDScheduleQCDElection{
+			{AccountID: "ira-a", Date: "2026-03-01", Amount: usdPtr(11100000), Qualification: QCDQualificationDirectNoOffset},
+			{AccountID: "ira-b", Date: "2026-03-01", Amount: usdPtr(11100000), Qualification: QCDQualificationDirectNoOffset},
+		},
+	}
+	capRes, err := CompareRMDSchedule(ctx, capReq)
+	if err != nil || capRes.Status != "complete" {
+		t.Fatalf("dual $111k QCD cap failed: %+v (%v)", capRes, err)
+	}
+	if capRes.Totals.Baseline.GrossRMD.Cents() != 20000000 ||
+		capRes.Totals.WithQCD.PaidToCharity.Cents() != 22200000 ||
+		capRes.Totals.WithQCD.AppliedQCD.Cents() != 20000000 ||
+		capRes.Totals.WithQCD.ExcessQCD.Cents() != 2200000 ||
+		capRes.Totals.WithQCD.TaxableRMD.Cents() != 0 ||
+		capRes.Totals.WithQCD.EndingBalance.Cents() != 497800000 {
+		t.Fatalf("unexpected $222k combined totals: %+v", capRes.Totals)
+	}
+
+	// Spouse A $111,000.01 rejected even with $0 for Spouse B.
+	capOverA := capReq
+	capOverA.QCDElections = []RMDScheduleQCDElection{
+		{AccountID: "ira-a", Date: "2026-03-01", Amount: usdPtr(11100001), Qualification: QCDQualificationDirectNoOffset},
+	}
+	if _, err := CompareRMDSchedule(ctx, capOverA); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected invalid_input for spouse-a $111,000.01, got %v", err)
+	} else if ptr, ok := InputPointer(err); !ok || ptr != "/qcdElections/0/amount" {
+		t.Fatalf("want pointer /qcdElections/0/amount, got %q (%v)", ptr, err)
+	}
+
+	// Spouse B $111,000.01 rejected when Spouse A is at $111,000.00.
+	capOverB := capReq
+	capOverB.QCDElections = []RMDScheduleQCDElection{
+		{AccountID: "ira-a", Date: "2026-03-01", Amount: usdPtr(11100000), Qualification: QCDQualificationDirectNoOffset},
+		{AccountID: "ira-b", Date: "2026-03-01", Amount: usdPtr(11100001), Qualification: QCDQualificationDirectNoOffset},
+	}
+	if _, err := CompareRMDSchedule(ctx, capOverB); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected invalid_input for spouse-b $111,000.01, got %v", err)
+	} else if ptr, ok := InputPointer(err); !ok || ptr != "/qcdElections/1/amount" {
+		t.Fatalf("want pointer /qcdElections/1/amount, got %q (%v)", ptr, err)
+	}
+
+	// Per-owner age-70.5 check: spouse-a (1953) eligible, spouse-b (1960) rejected at /qcdElections/1/date.
+	pre70HalfReq := RMDScheduleRequest{
+		Owners: []RMDScheduleOwner{
+			{ID: "spouse-a", BirthDate: "1953-01-02"},
+			{ID: "spouse-b", BirthDate: "1960-01-01"},
+		},
+		FirstCalendarYear: 2026,
+		Years:             1,
+		Accounts: []RMDScheduleAccount{
+			{ID: "ira-a", OwnerID: "spouse-a", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(26501007)},
+			{ID: "ira-b", OwnerID: "spouse-b", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(20001007)},
+		},
+		QCDElections: []RMDScheduleQCDElection{
+			{AccountID: "ira-a", Date: "2026-04-01", Amount: usdPtr(401007), Qualification: QCDQualificationDirectNoOffset},
+		},
+	}
+	pre70Res, err := CompareRMDSchedule(ctx, pre70HalfReq)
+	if err != nil || pre70Res.Status != "complete" {
+		t.Fatalf("mixed 1953/1960 2026 QCD failed: %+v (%v)", pre70Res, err)
+	}
+	if pre70Res.Totals.Baseline.GrossRMD.Cents() != 1000038 ||
+		pre70Res.Totals.WithQCD.TaxableRMD.Cents() != 599031 ||
+		pre70Res.Totals.WithQCD.EndingBalance.Cents() != 45501976 {
+		t.Fatalf("unexpected mixed 1953/1960 totals: %+v", pre70Res.Totals)
+	}
+	pre70HalfReq.QCDElections = append(pre70HalfReq.QCDElections, RMDScheduleQCDElection{
+		AccountID: "ira-b", Date: "2026-04-01", Amount: usdPtr(10000), Qualification: QCDQualificationDirectNoOffset,
+	})
+	if _, err := CompareRMDSchedule(ctx, pre70HalfReq); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected invalid_input for pre-70.5 spouse-b QCD, got %v", err)
+	} else if ptr, ok := InputPointer(err); !ok || ptr != "/qcdElections/1/date" {
+		t.Fatalf("want pointer /qcdElections/1/date, got %q (%v)", ptr, err)
+	}
+
+	// 4. Per-owner Traditional IRA aggregation isolation under 26 CFR §1.408-8 Q&A-9:
+	// spouse-a's $25,000 QCD covers spouse-a's $20,000 aggregate IRA RMD ($5,000 excess)
+	// and must NOT offset spouse-b's $10,000 IRA RMD.
+	aggIsoRes, err := CompareRMDSchedule(ctx, RMDScheduleRequest{
+		Owners: []RMDScheduleOwner{
+			{ID: "spouse-a", BirthDate: "1953-01-02"},
+			{ID: "spouse-b", BirthDate: "1953-01-02"},
+		},
+		FirstCalendarYear: 2026,
+		Years:             1,
+		IRARMDMode:        RMDIRAModeAggregate,
+		Accounts: []RMDScheduleAccount{
+			{ID: "ira-a1", OwnerID: "spouse-a", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(26500000)},
+			{ID: "ira-a2", OwnerID: "spouse-a", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(26500000)},
+			{ID: "ira-b1", OwnerID: "spouse-b", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(26500000)},
+		},
+		QCDElections: []RMDScheduleQCDElection{
+			{AccountID: "ira-a1", Date: "2026-03-01", Amount: usdPtr(2500000), Qualification: QCDQualificationDirectNoOffset},
+		},
+		ActualDistributions: []RMDScheduleActualDistribution{
+			{AccountID: "ira-a1", CalendarYear: 2026, Amount: usdPtr(2000000)},
+		},
+	})
+	if err != nil || aggIsoRes.Status != "complete" {
+		t.Fatalf("per-owner aggregate isolation failed: %+v (%v)", aggIsoRes, err)
+	}
+	if aggIsoRes.Rows[0].WithQCD.AppliedQCD.Cents() != 2000000 ||
+		aggIsoRes.Rows[0].WithQCD.ExcessQCD.Cents() != 500000 ||
+		aggIsoRes.Rows[1].WithQCD.TaxableRMD.Cents() != 0 ||
+		aggIsoRes.Rows[2].WithQCD.TaxableRMD.Cents() != 1000000 ||
+		aggIsoRes.Rows[2].Baseline.Shortfall != nil ||
+		aggIsoRes.Totals.WithQCD.AppliedQCD.Cents() != 2000000 ||
+		aggIsoRes.Totals.WithQCD.ExcessQCD.Cents() != 500000 ||
+		aggIsoRes.Totals.WithQCD.TaxableRMD.Cents() != 1000000 {
+		t.Fatalf("aggregate mode leaked across spouses: rows=%+v totals=%+v", aggIsoRes.Rows, aggIsoRes.Totals)
+	}
+
+	// 5. Ambiguous and invalid owner-to-account mappings fail with exact RFC 6901 pointers.
+	for _, tc := range []struct {
+		name    string
+		req     RMDScheduleRequest
+		pointer string
+	}{
+		{
+			name: "owners combined with ownerBirthDate",
+			req: RMDScheduleRequest{
+				OwnerBirthDate:    "1953-01-02",
+				Owners:            []RMDScheduleOwner{{ID: "spouse-a", BirthDate: "1953-01-02"}},
+				FirstCalendarYear: 2026,
+				Years:             1,
+				Accounts:          []RMDScheduleAccount{{ID: "ira-a", OwnerID: "spouse-a", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(1000000)}},
+			},
+			pointer: "/owners",
+		},
+		{
+			name: "duplicate owner id",
+			req: RMDScheduleRequest{
+				Owners: []RMDScheduleOwner{
+					{ID: "spouse-a", BirthDate: "1953-01-02"},
+					{ID: "spouse-a", BirthDate: "1954-01-02"},
+				},
+				FirstCalendarYear: 2026,
+				Years:             1,
+				Accounts:          []RMDScheduleAccount{{ID: "ira-a", OwnerID: "spouse-a", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(1000000)}},
+			},
+			pointer: "/owners/1/id",
+		},
+		{
+			name: "blank owner id",
+			req: RMDScheduleRequest{
+				Owners:            []RMDScheduleOwner{{ID: " ", BirthDate: "1953-01-02"}},
+				FirstCalendarYear: 2026,
+				Years:             1,
+				Accounts:          []RMDScheduleAccount{{ID: "ira-a", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(1000000)}},
+			},
+			pointer: "/owners/0/id",
+		},
+		{
+			name: "bad owner birthDate",
+			req: RMDScheduleRequest{
+				Owners:            []RMDScheduleOwner{{ID: "spouse-a", BirthDate: "1953-02-30"}},
+				FirstCalendarYear: 2026,
+				Years:             1,
+				Accounts:          []RMDScheduleAccount{{ID: "ira-a", OwnerID: "spouse-a", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(1000000)}},
+			},
+			pointer: "/owners/0/birthDate",
+		},
+		{
+			name: "ambiguous missing account ownerId with multiple owners",
+			req: RMDScheduleRequest{
+				Owners: []RMDScheduleOwner{
+					{ID: "spouse-a", BirthDate: "1953-01-02"},
+					{ID: "spouse-b", BirthDate: "1960-01-01"},
+				},
+				FirstCalendarYear: 2026,
+				Years:             1,
+				Accounts: []RMDScheduleAccount{
+					{ID: "ira-a", OwnerID: "spouse-a", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(1000000)},
+					{ID: "ira-b", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(1000000)},
+				},
+			},
+			pointer: "/accounts/1/ownerId",
+		},
+		{
+			name: "unknown account ownerId",
+			req: RMDScheduleRequest{
+				Owners: []RMDScheduleOwner{
+					{ID: "spouse-a", BirthDate: "1953-01-02"},
+					{ID: "spouse-b", BirthDate: "1960-01-01"},
+				},
+				FirstCalendarYear: 2026,
+				Years:             1,
+				Accounts: []RMDScheduleAccount{
+					{ID: "ira-a", OwnerID: "spouse-c", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(1000000)},
+				},
+			},
+			pointer: "/accounts/0/ownerId",
+		},
+		{
+			name: "single-owner ownerBirthDate with account ownerId",
+			req: RMDScheduleRequest{
+				OwnerBirthDate:    "1953-01-02",
+				FirstCalendarYear: 2026,
+				Years:             1,
+				Accounts: []RMDScheduleAccount{
+					{ID: "ira-a", OwnerID: "spouse-a", Type: RMDAccountTraditionalIRA, PriorDecemberBalance: usdPtr(1000000)},
+				},
+			},
+			pointer: "/accounts/0/ownerId",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := CompareRMDSchedule(ctx, tc.req); !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("got %v, want ErrInvalidInput", err)
+			} else if ptr, ok := InputPointer(err); !ok || ptr != tc.pointer {
+				t.Fatalf("got pointer %q, want %q (%v)", ptr, tc.pointer, err)
+			}
+		})
 	}
 }

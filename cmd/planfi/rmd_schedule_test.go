@@ -229,11 +229,11 @@ func TestCompareRMDScheduleWire(t *testing.T) {
 
 	// TypeScript and Python generation work without opening DB.
 	tsOut := c.must("", "--db", db, "ops", "typescript", name)
-	if !strings.Contains(tsOut, "export type Request =") || !strings.Contains(tsOut, `"qcd_year_unsupported"`) || !strings.Contains(tsOut, "scenarioId") {
+	if !strings.Contains(tsOut, "export type Request =") || !strings.Contains(tsOut, `"qcd_year_unsupported"`) || !strings.Contains(tsOut, "scenarioId") || !strings.Contains(tsOut, "owners") {
 		t.Fatalf("unexpected TypeScript output: %s", tsOut)
 	}
 	pyOut := c.must("", "--db", db, "ops", "python", name)
-	if !strings.Contains(pyOut, "scenarioId") || !strings.Contains(pyOut, "accountIds") || !strings.Contains(pyOut, "includeSavedQcds") {
+	if !strings.Contains(pyOut, "scenarioId") || !strings.Contains(pyOut, "accountIds") || !strings.Contains(pyOut, "includeSavedQcds") || !strings.Contains(pyOut, "owners") {
 		t.Fatalf("unexpected Python output: %s", pyOut)
 	}
 	if _, err := os.Stat(db); !os.IsNotExist(err) {
@@ -395,5 +395,89 @@ func TestCompareRMDScheduleWireHousehold(t *testing.T) {
 	if !strings.Contains(aggOut, `"appliedQcd":{"currency":"USD","amount":"15000.00"}`) ||
 		!strings.Contains(aggOut, `"taxableRmd":{"currency":"USD","amount":"15000.00"}`) {
 		t.Fatalf("unexpected aggregate CLI output: %s", aggOut)
+	}
+
+	// Verify dual-spouse inline (standalone, no DB opened) and saved multi-owner scenarioId without ownerId over CLI wire.
+	dualInlineReq := `{
+		"owners":[
+			{"id":"Juniper","birthDate":"1953-01-02"},
+			{"id":"Rowan","birthDate":"1952-06-15"}
+		],
+		"firstCalendarYear":2026,
+		"years":1,
+		"accounts":[
+			{"id":"j-ira","ownerId":"Juniper","type":"traditional_ira","priorDecemberBalance":{"currency":"USD","amount":"2650000.00"}},
+			{"id":"r-ira","ownerId":"Rowan","type":"traditional_ira","priorDecemberBalance":{"currency":"USD","amount":"2550000.00"}}
+		],
+		"qcdElections":[
+			{"accountId":"j-ira","date":"2026-03-01","amount":{"currency":"USD","amount":"111000.00"},"qualification":"direct_eligible_charity_no_offset"},
+			{"accountId":"r-ira","date":"2026-03-01","amount":{"currency":"USD","amount":"111000.00"},"qualification":"direct_eligible_charity_no_offset"}
+		]
+	}`
+	unusedDB := filepath.Join(c.dir, "dual-unused.sqlite")
+	dualInlineOut := c.must(dualInlineReq, "--db", unusedDB, "--json", "ops", name)
+	if _, err := os.Stat(unusedDB); !os.IsNotExist(err) {
+		t.Fatalf("inline dual-spouse operation created database: %v", err)
+	}
+	if !strings.Contains(dualInlineOut, `"ownerId":"Juniper"`) ||
+		!strings.Contains(dualInlineOut, `"ownerId":"Rowan"`) ||
+		!strings.Contains(dualInlineOut, `"paidToCharity":{"currency":"USD","amount":"222000.00"}`) {
+		t.Fatalf("unexpected dual-spouse inline CLI output: %s", dualInlineOut)
+	}
+
+	// Create matching saved multi-owner scenario and verify scenarioId without ownerId matches inline byte-for-byte.
+	couplePlanRaw, err := os.ReadFile(filepath.Join("..", "..", "examples", "plan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var couplePlan map[string]any
+	if err := json.Unmarshal(couplePlanRaw, &couplePlan); err != nil {
+		t.Fatal(err)
+	}
+	couplePlan["householdRmd"] = map[string]any{
+		"firstCalendarYear":   2026,
+		"filingStatus":        "married_joint",
+		"otherOrdinaryIncome": map[string]any{"currency": "USD", "amount": "0.00"},
+		"accounts": []any{
+			map[string]any{"id": "j-ira", "ownerId": "Juniper", "birthYear": 1953, "priorDecemberBalance": map[string]any{"currency": "USD", "amount": "2650000.00"}, "annualReturn": 0},
+			map[string]any{"id": "r-ira", "ownerId": "Rowan", "birthYear": 1952, "priorDecemberBalance": map[string]any{"currency": "USD", "amount": "2550000.00"}, "annualReturn": 0},
+		},
+		"qualifiedCharitableDistributions": []any{
+			map[string]any{"id": "qcd-j", "sourceId": "j-ira", "ownerId": "Juniper", "ownerBirthDate": "1953-01-02", "date": "2026-03-01", "recipient": "Civic Library", "amount": map[string]any{"currency": "USD", "amount": "111000.00"}, "qualification": "direct_eligible_charity_no_offset"},
+			map[string]any{"id": "qcd-r", "sourceId": "r-ira", "ownerId": "Rowan", "ownerBirthDate": "1952-06-15", "date": "2026-03-01", "recipient": "Civic Food Bank", "amount": map[string]any{"currency": "USD", "amount": "111000.00"}, "qualification": "direct_eligible_charity_no_offset"},
+		},
+	}
+	createCoupleReq, err := json.Marshal(map[string]any{"scenario": "couple-rmd", "plan": couplePlan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.must(string(createCoupleReq), "--db", db, "--json", "ops", "create-scenario")
+	dualSavedOut := c.must(`{"scenarioId":"couple-rmd","firstCalendarYear":2026,"years":1}`, "--db", db, "--json", "ops", name)
+	if dualSavedOut != dualInlineOut {
+		t.Fatalf("saved dual-spouse scenario CLI output differs from inline:\nsaved=%s\ninline=%s", dualSavedOut, dualInlineOut)
+	}
+
+	// Dual-spouse negative wire fixtures: per-owner $111,000.01 rejection and ambiguous ownerId mapping.
+	for _, tc := range []struct {
+		name    string
+		body    string
+		pointer string
+	}{
+		{
+			name:    "second spouse exceeds $111,000.00 cap by 1 cent",
+			body:    strings.Replace(dualInlineReq, `{"accountId":"r-ira","date":"2026-03-01","amount":{"currency":"USD","amount":"111000.00"}`, `{"accountId":"r-ira","date":"2026-03-01","amount":{"currency":"USD","amount":"111000.01"}`, 1),
+			pointer: "/qcdElections/1/amount",
+		},
+		{
+			name:    "ambiguous missing account ownerId in dual-spouse request",
+			body:    `{"owners":[{"id":"Juniper","birthDate":"1953-01-02"},{"id":"Rowan","birthDate":"1960-01-01"}],"firstCalendarYear":2026,"years":1,"accounts":[{"id":"j-ira","ownerId":"Juniper","type":"traditional_ira","priorDecemberBalance":{"currency":"USD","amount":"265000.00"}},{"id":"r-ira","type":"traditional_ira","priorDecemberBalance":{"currency":"USD","amount":"246000.00"}}]}`,
+			pointer: "/accounts/1/ownerId",
+		},
+	} {
+		out, err := c.call(tc.body, "--db", unusedDB, "--json", "ops", name)
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || len(e.Result) != 0 || e.Error == nil || e.Error.Code != "invalid_input" || e.Error.Pointer != tc.pointer {
+			t.Errorf("%s: want invalid_input at %s, got %s (%v)", tc.name, tc.pointer, out, err)
+		}
 	}
 }
