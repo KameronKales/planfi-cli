@@ -11,6 +11,7 @@ import (
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/planning"
 )
@@ -1340,4 +1341,385 @@ func TestScreenTaxLossHarvestingControlsA7(t *testing.T) {
 			t.Fatalf("expected empty result on overflow, got %+v", res)
 		}
 	})
+}
+
+func TestScreenTaxLossHarvestingExternalPurchases(t *testing.T) {
+	ctx := t.Context()
+	usd := planning.USDFromCents
+	dec1 := time.Date(2026, 12, 1, 21, 0, 0, 0, time.UTC)
+
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	basis := usd(250000)
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "taxable-alex", Name: "Taxable Alex", Owners: []string{"Alex"}, Institution: "Ex", Kind: "brokerage", AsOf: "2026-12-01",
+			Balance: planning.KnownBalance(usd(230000)),
+			Holdings: []planning.InvestmentHolding{
+				{Name: "VTI", Symbol: "VTI", AssetClass: "us_equity", Value: usd(230000), CostBasis: &basis, Lot: &planning.BrokerageLot{ID: "lot-vti", Acquired: "2025-06-01", Shares: 10}},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{
+		{Symbol: "VTI", Price: mustUnitPrice(t, "230.00"), AsOf: dec1, Source: "feed"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Backward-compatible parity: omitting both optional fields and passing empty slices produce byte-identical JSON.
+	v1Res, err := h.ScreenTaxLossHarvesting(ctx, planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyRes, err := h.ScreenTaxLossHarvesting(ctx, planning.ScreenTaxLossHarvestingRequest{
+		AsOf:                   "2026-12-01",
+		ExternalPurchases:      []planning.TaxLossHarvestingExternalPurchase{},
+		EquivalentSymbolGroups: [][]string{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1Raw, _ := json.Marshal(v1Res)
+	emptyRaw, _ := json.Marshal(emptyRes)
+	if string(v1Raw) != string(emptyRaw) {
+		t.Fatalf("empty slices differed from omitted fields:\nomitted: %s\nempty:   %s", v1Raw, emptyRaw)
+	}
+	if v1Res.PurchaseCoverage != "saved_same_symbol_only" || len(v1Res.Candidates) != 1 || len(v1Res.Candidates[0].Conflicts) != 0 {
+		t.Fatalf("unexpected v1 baseline: %+v", v1Res)
+	}
+
+	// External same-owner IRA (case-insensitive owner), same-owner brokerage, same-owner 401k,
+	// spouse IRA/brokerage, joint brokerage, plus window boundary controls (-31d, -30d, 0d, +1d).
+	res, err := h.ScreenTaxLossHarvesting(ctx, planning.ScreenTaxLossHarvestingRequest{
+		AsOf: "2026-12-01",
+		ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{
+			{AccountID: "out-before", AccountKind: "roth-ira", Owners: []string{"Alex"}, Symbol: "VTI", Date: "2026-10-31"},
+			{AccountID: "ext-trad-ira", AccountKind: "traditional-ira", Owners: []string{"alex"}, Symbol: "vti", Date: "2026-11-01", EventID: "ira-1"},
+			{AccountID: "ext-roth-ira", AccountKind: "roth-ira", Owners: []string{"Alex"}, Symbol: "VTI", Date: "2026-11-15"},
+			{AccountID: "ext-broker", AccountKind: "brokerage", Owners: []string{"Alex"}, Symbol: "VTI", Date: "2026-11-18"},
+			{AccountID: "ext-401k", AccountKind: "401k", Owners: []string{"Alex"}, Symbol: "VTI", Date: "2026-11-19"},
+			{AccountID: "spouse-roth", AccountKind: "roth-ira", Owners: []string{"Jordan"}, Symbol: "VTI", Date: "2026-11-22"},
+			{AccountID: "joint-ext", AccountKind: "brokerage", Owners: []string{"Alex", "Jordan"}, Symbol: "VTI", Date: "2026-12-01"},
+			{AccountID: "out-after", AccountKind: "roth-ira", Owners: []string{"Alex"}, Symbol: "VTI", Date: "2026-12-02"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.PurchaseCoverage != "saved_and_external_same_symbol" {
+		t.Fatalf("expected purchaseCoverage saved_and_external_same_symbol, got %q", res.PurchaseCoverage)
+	}
+	if len(res.Candidates) != 1 {
+		t.Fatalf("expected 1 candidate, got %d", len(res.Candidates))
+	}
+	got := res.Candidates[0]
+	if got.LookbackClearsOn != "2027-01-01" {
+		t.Fatalf("expected lookbackClearsOn 2027-01-01, got %q", got.LookbackClearsOn)
+	}
+	want := []planning.TaxLossHarvestingConflict{
+		{AccountID: "ext-trad-ira", AccountKind: "traditional-ira", Date: "2026-11-01", Source: "external", PotentialTreatment: "ira_permanent_disallowance", EventID: "ira-1"},
+		{AccountID: "ext-roth-ira", AccountKind: "roth-ira", Date: "2026-11-15", Source: "external", PotentialTreatment: "ira_permanent_disallowance"},
+		{AccountID: "ext-broker", AccountKind: "brokerage", Date: "2026-11-18", Source: "external", PotentialTreatment: "taxable_deferral"},
+		{AccountID: "ext-401k", AccountKind: "401k", Date: "2026-11-19", Source: "external", PotentialTreatment: "review_required"},
+		{AccountID: "spouse-roth", AccountKind: "roth-ira", Date: "2026-11-22", Source: "external", PotentialTreatment: "review_required"},
+		{AccountID: "joint-ext", AccountKind: "brokerage", Date: "2026-12-01", Source: "external", PotentialTreatment: "review_required"},
+	}
+	if !slices.Equal(got.Conflicts, want) {
+		t.Fatalf("conflicts mismatch:\ngot:  %+v\nwant: %+v", got.Conflicts, want)
+	}
+}
+
+func TestScreenTaxLossHarvestingEquivalentSymbolGroups(t *testing.T) {
+	ctx := t.Context()
+	usd := planning.USDFromCents
+	dec1 := time.Date(2026, 12, 1, 21, 0, 0, 0, time.UTC)
+
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// Taxable brokerage holds VTI bought within the 30-day lookback window (2026-11-20)
+	// plus an unrelated QQQ loss lot.
+	vtiBasis := usd(250000)
+	qqqBasis := usd(50000)
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "taxable-alex", Name: "Taxable Alex", Owners: []string{"Alex"}, Institution: "Ex", Kind: "brokerage", AsOf: "2026-12-01",
+			Balance: planning.KnownBalance(usd(270000)),
+			Holdings: []planning.InvestmentHolding{
+				{Name: "VTI", Symbol: "VTI", AssetClass: "us_equity", Value: usd(230000), CostBasis: &vtiBasis, RecentPurchaseDates: []string{"2026-11-20"}, Lot: &planning.BrokerageLot{ID: "lot-vti", Acquired: "2026-11-20", Shares: 10}},
+				{Name: "QQQ", Symbol: "QQQ", AssetClass: "us_equity", Value: usd(40000), CostBasis: &qqqBasis, Lot: &planning.BrokerageLot{ID: "lot-qqq", Acquired: "2025-01-10", Shares: 1}},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Saved Roth IRA bought VTSAX on 2026-11-18.
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "roth-alex", Name: "Roth Alex", Owners: []string{"Alex"}, Institution: "Ex IRA", Kind: "roth-ira", AsOf: "2026-12-01",
+			Balance: planning.KnownBalance(usd(100000)),
+			Holdings: []planning.InvestmentHolding{
+				{Name: "VTSAX", Symbol: "VTSAX", AssetClass: "us_equity", Value: usd(100000), RecentPurchaseDates: []string{"2026-11-18"}},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{
+		{Symbol: "VTI", Price: mustUnitPrice(t, "230.00"), AsOf: dec1, Source: "feed"},
+		{Symbol: "QQQ", Price: mustUnitPrice(t, "400.00"), AsOf: dec1, Source: "feed"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Without equivalentSymbolGroups: lot-vti self-excludes its own Nov 20 VTI acquisition
+	// and does not match VTSAX.
+	baseRes, err := h.ScreenTaxLossHarvesting(ctx, planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if baseRes.PurchaseCoverage != "saved_same_symbol_only" || len(baseRes.Candidates) != 2 {
+		t.Fatalf("unexpected base result: %+v", baseRes)
+	}
+	for _, c := range baseRes.Candidates {
+		if len(c.Conflicts) != 0 {
+			t.Fatalf("expected 0 conflicts without equivalent groups for %s, got %+v", c.LotID, c.Conflicts)
+		}
+	}
+
+	// With equivalentSymbolGroups [["vti", "vtsax"]] (case-insensitive):
+	// lot-vti flags saved VTSAX IRA purchase while preserving self-lot exclusion for VTI; QQQ stays clean.
+	eqRes, err := h.ScreenTaxLossHarvesting(ctx, planning.ScreenTaxLossHarvestingRequest{
+		AsOf:                   "2026-12-01",
+		EquivalentSymbolGroups: [][]string{{"vti", "vtsax"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if eqRes.PurchaseCoverage != "saved_with_equivalent_groups" {
+		t.Fatalf("expected saved_with_equivalent_groups, got %q", eqRes.PurchaseCoverage)
+	}
+	var lotQQQ, lotVTI planning.TaxLossHarvestingCandidate
+	for _, c := range eqRes.Candidates {
+		switch c.LotID {
+		case "lot-qqq":
+			lotQQQ = c
+		case "lot-vti":
+			lotVTI = c
+		}
+	}
+	if len(lotQQQ.Conflicts) != 0 {
+		t.Fatalf("unrelated QQQ should have no conflicts, got %+v", lotQQQ.Conflicts)
+	}
+	wantVTI := []planning.TaxLossHarvestingConflict{
+		{AccountID: "roth-alex", AccountKind: "roth-ira", Date: "2026-11-18", Source: "reported_date", PotentialTreatment: "ira_permanent_disallowance", Symbol: "VTSAX"},
+	}
+	if !slices.Equal(lotVTI.Conflicts, wantVTI) || lotVTI.LookbackClearsOn != "2026-12-19" {
+		t.Fatalf("unexpected VTI conflicts=%+v clears=%q", lotVTI.Conflicts, lotVTI.LookbackClearsOn)
+	}
+
+	// Combine equivalentSymbolGroups with externalPurchases (same-owner IRA + spouse brokerage buying VTSAX on same day 2026-11-20).
+	comboRes, err := h.ScreenTaxLossHarvesting(ctx, planning.ScreenTaxLossHarvestingRequest{
+		AsOf:                   "2026-12-01",
+		EquivalentSymbolGroups: [][]string{{"VTI", "VTSAX"}},
+		ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{
+			{AccountID: "ext-spouse-broker", AccountKind: "brokerage", Owners: []string{"Jordan"}, Symbol: "VTSAX", Date: "2026-11-20"},
+			{AccountID: "ext-alex-ira", AccountKind: "traditional-ira", Owners: []string{"Alex"}, Symbol: "VTSAX", Date: "2026-11-25", EventID: "ext-vtsax"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if comboRes.PurchaseCoverage != "saved_and_external_with_equivalent_groups" {
+		t.Fatalf("expected saved_and_external_with_equivalent_groups, got %q", comboRes.PurchaseCoverage)
+	}
+	for _, c := range comboRes.Candidates {
+		if c.LotID != "lot-vti" {
+			continue
+		}
+		wantCombo := []planning.TaxLossHarvestingConflict{
+			{AccountID: "roth-alex", AccountKind: "roth-ira", Date: "2026-11-18", Source: "reported_date", PotentialTreatment: "ira_permanent_disallowance", Symbol: "VTSAX"},
+			{AccountID: "ext-spouse-broker", AccountKind: "brokerage", Date: "2026-11-20", Source: "external", PotentialTreatment: "review_required", Symbol: "VTSAX"},
+			{AccountID: "ext-alex-ira", AccountKind: "traditional-ira", Date: "2026-11-25", Source: "external", PotentialTreatment: "ira_permanent_disallowance", EventID: "ext-vtsax", Symbol: "VTSAX"},
+		}
+		if !slices.Equal(c.Conflicts, wantCombo) || c.LookbackClearsOn != "2026-12-26" {
+			t.Fatalf("unexpected combined conflicts=%+v clears=%q", c.Conflicts, c.LookbackClearsOn)
+		}
+	}
+
+	// Self-lot exclusion control: a standalone household with only a recent VTI lot and
+	// equivalentSymbolGroups [["VTI", "VTSAX"]] has zero conflicts and no ambiguous_acquisition.
+	h2, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h2.Close()
+	if _, err := h2.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "taxable-only", Name: "Taxable Only", Owners: []string{"Alex"}, Institution: "Ex", Kind: "brokerage", AsOf: "2026-12-01",
+			Balance: planning.KnownBalance(usd(230000)),
+			Holdings: []planning.InvestmentHolding{
+				{Name: "VTI", Symbol: "VTI", AssetClass: "us_equity", Value: usd(230000), CostBasis: &vtiBasis, RecentPurchaseDates: []string{"2026-11-20"}, Lot: &planning.BrokerageLot{ID: "lot-vti", Acquired: "2026-11-20", Shares: 10}},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h2.SaveQuotes(ctx, []planning.QuoteObservation{
+		{Symbol: "VTI", Price: mustUnitPrice(t, "230.00"), AsOf: dec1, Source: "feed"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cleanRes, err := h2.ScreenTaxLossHarvesting(ctx, planning.ScreenTaxLossHarvestingRequest{
+		AsOf:                   "2026-12-01",
+		EquivalentSymbolGroups: [][]string{{"VTI", "VTSAX"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cleanRes.Candidates) != 1 || len(cleanRes.Candidates[0].Conflicts) != 0 || len(cleanRes.Issues) != 0 {
+		t.Fatalf("expected clean self-excluded VTI lot, got %+v", cleanRes)
+	}
+}
+
+func TestScreenTaxLossHarvestingExternalAndEquivalentValidation(t *testing.T) {
+	ctx := t.Context()
+	h, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	validExt := planning.TaxLossHarvestingExternalPurchase{
+		AccountID: "ext-ira", AccountKind: "roth-ira", Owners: []string{"Alex"}, Symbol: "VTI", Date: "2026-11-15",
+	}
+
+	reqCases := []struct {
+		name    string
+		req     planning.ScreenTaxLossHarvestingRequest
+		pointer string
+	}{
+		{
+			name:    "blank_account_id",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{{AccountID: "", AccountKind: "roth-ira", Owners: []string{"Alex"}, Symbol: "VTI", Date: "2026-11-15"}}},
+			pointer: "/externalPurchases/0/accountId",
+		},
+		{
+			name:    "padded_account_id",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{{AccountID: " ext-ira ", AccountKind: "roth-ira", Owners: []string{"Alex"}, Symbol: "VTI", Date: "2026-11-15"}}},
+			pointer: "/externalPurchases/0/accountId",
+		},
+		{
+			name:    "invalid_account_kind",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{{AccountID: "ext-ira", AccountKind: "ira", Owners: []string{"Alex"}, Symbol: "VTI", Date: "2026-11-15"}}},
+			pointer: "/externalPurchases/0/accountKind",
+		},
+		{
+			name:    "empty_owners",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{{AccountID: "ext-ira", AccountKind: "roth-ira", Owners: []string{}, Symbol: "VTI", Date: "2026-11-15"}}},
+			pointer: "/externalPurchases/0/owners",
+		},
+		{
+			name:    "joint_owners_on_ira",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{{AccountID: "ext-ira", AccountKind: "roth-ira", Owners: []string{"Alex", "Jordan"}, Symbol: "VTI", Date: "2026-11-15"}}},
+			pointer: "/externalPurchases/0/owners",
+		},
+		{
+			name:    "blank_owner_name",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{{AccountID: "ext-broker", AccountKind: "brokerage", Owners: []string{"Alex", " "}, Symbol: "VTI", Date: "2026-11-15"}}},
+			pointer: "/externalPurchases/0/owners/1",
+		},
+		{
+			name:    "duplicate_owner_name",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{{AccountID: "ext-broker", AccountKind: "brokerage", Owners: []string{"Alex", "alex"}, Symbol: "VTI", Date: "2026-11-15"}}},
+			pointer: "/externalPurchases/0/owners/1",
+		},
+		{
+			name:    "invalid_symbol",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{validExt, {AccountID: "ext-2", AccountKind: "brokerage", Owners: []string{"Alex"}, Symbol: "BAD/TICKER", Date: "2026-11-15"}}},
+			pointer: "/externalPurchases/1/symbol",
+		},
+		{
+			name:    "invalid_date",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{{AccountID: "ext-ira", AccountKind: "roth-ira", Owners: []string{"Alex"}, Symbol: "VTI", Date: "2026-02-30"}}},
+			pointer: "/externalPurchases/0/date",
+		},
+		{
+			name:    "invalid_event_id",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{{AccountID: "ext-ira", AccountKind: "roth-ira", Owners: []string{"Alex"}, Symbol: "VTI", Date: "2026-11-15", EventID: " bad "}}},
+			pointer: "/externalPurchases/0/eventId",
+		},
+		{
+			name:    "singleton_equiv_group",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", EquivalentSymbolGroups: [][]string{{"VTI"}}},
+			pointer: "/equivalentSymbolGroups/0",
+		},
+		{
+			name:    "empty_equiv_group",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", EquivalentSymbolGroups: [][]string{{}}},
+			pointer: "/equivalentSymbolGroups/0",
+		},
+		{
+			name:    "invalid_symbol_in_equiv_group",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", EquivalentSymbolGroups: [][]string{{"VTI", "BAD/SYM"}}},
+			pointer: "/equivalentSymbolGroups/0/1",
+		},
+		{
+			name:    "duplicate_symbol_in_equiv_group",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", EquivalentSymbolGroups: [][]string{{"VTI", "vti"}}},
+			pointer: "/equivalentSymbolGroups/0/1",
+		},
+		{
+			name:    "overlapping_equiv_groups",
+			req:     planning.ScreenTaxLossHarvestingRequest{AsOf: "2026-12-01", EquivalentSymbolGroups: [][]string{{"VTI", "VTSAX"}, {"vtsax", "ITOT"}}},
+			pointer: "/equivalentSymbolGroups/1/0",
+		},
+	}
+
+	for _, tc := range reqCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := h.ScreenTaxLossHarvesting(ctx, tc.req)
+			if err == nil {
+				t.Fatalf("expected validation error for %s", tc.name)
+			}
+			ptr, ok := contractjson.Pointer(err)
+			if !ok || ptr != tc.pointer {
+				t.Fatalf("expected pointer %q, got %q (ok=%v, err=%v)", tc.pointer, ptr, ok, err)
+			}
+		})
+	}
+
+	// JSON wire decoding checks (null optional arrays, unknown nested fields, missing required fields).
+	jsonCases := []struct {
+		name    string
+		raw     string
+		pointer string
+	}{
+		{name: "null_external_purchases", raw: `{"asOf":"2026-12-01","externalPurchases":null}`, pointer: "/externalPurchases"},
+		{name: "null_equiv_groups", raw: `{"asOf":"2026-12-01","equivalentSymbolGroups":null}`, pointer: "/equivalentSymbolGroups"},
+		{name: "unknown_external_field", raw: `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"e1","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-11-15","extra":1}]}`, pointer: "/externalPurchases/0/extra"},
+		{name: "missing_external_date", raw: `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"e1","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI"}]}`, pointer: "/externalPurchases/0/date"},
+	}
+	for _, tc := range jsonCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var q planning.ScreenTaxLossHarvestingRequest
+			err := json.Unmarshal([]byte(tc.raw), &q)
+			if err == nil {
+				t.Fatalf("expected unmarshal error for %s", tc.raw)
+			}
+			ptr, ok := contractjson.Pointer(err)
+			if !ok || ptr != tc.pointer {
+				t.Fatalf("expected pointer %q, got %q (ok=%v, err=%v)", tc.pointer, ptr, ok, err)
+			}
+		})
+	}
 }

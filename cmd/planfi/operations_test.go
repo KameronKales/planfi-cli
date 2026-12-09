@@ -1132,6 +1132,138 @@ func TestScreenTaxLossHarvestingCLIAndParityA7(t *testing.T) {
 	}
 }
 
+func TestScreenTaxLossHarvestingExternalAndEquivalentsCLI(t *testing.T) {
+	ctx := t.Context()
+	usd := planning.USDFromCents
+	price230, err := planning.ParseUnitPrice("230.00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoteTime := time.Date(2026, 12, 1, 21, 0, 0, 0, time.UTC)
+
+	seed := func(t *testing.T, h *planning.Household) {
+		t.Helper()
+		basis := usd(250000)
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "taxable-alex", Name: "Taxable Alex", Owners: []string{"Alex"}, Institution: "Example Brokerage", Kind: "brokerage", AsOf: "2026-12-01",
+				Balance: planning.KnownBalance(usd(230000)),
+				Holdings: []planning.InvestmentHolding{
+					{Name: "VTI", Symbol: "VTI", AssetClass: "us_equity", Value: usd(230000), CostBasis: &basis, RecentPurchaseDates: []string{"2026-11-20"}, Lot: &planning.BrokerageLot{ID: "lot-vti", Acquired: "2026-11-20", Shares: 10}},
+				},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "roth-alex", Name: "Roth Alex", Owners: []string{"Alex"}, Institution: "Example IRA", Kind: "roth-ira", AsOf: "2026-12-01",
+				Balance: planning.KnownBalance(usd(100000)),
+				Holdings: []planning.InvestmentHolding{
+					{Name: "VTSAX", Symbol: "VTSAX", AssetClass: "us_equity", Value: usd(100000), RecentPurchaseDates: []string{"2026-11-18"}},
+				},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{
+			{Symbol: "VTI", Price: price230, AsOf: quoteTime, Source: "example-feed"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	memH, err := planning.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer memH.Close()
+	seed(t, memH)
+
+	c := isolatedCLI(t)
+	dbPath := filepath.Join(c.dir, "household.sqlite")
+	sqlH, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, sqlH)
+	if err := sqlH.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	req := planning.ScreenTaxLossHarvestingRequest{
+		AsOf:                   "2026-12-01",
+		EquivalentSymbolGroups: [][]string{{"VTI", "VTSAX"}},
+		ExternalPurchases: []planning.TaxLossHarvestingExternalPurchase{
+			{AccountID: "ext-alex-ira", AccountKind: "traditional-ira", Owners: []string{"Alex"}, Symbol: "VTI", Date: "2026-11-15", EventID: "ira-1"},
+			{AccountID: "spouse-roth", AccountKind: "roth-ira", Owners: []string{"Jordan"}, Symbol: "VTSAX", Date: "2026-11-22"},
+		},
+	}
+	goRes, err := memH.ScreenTaxLossHarvesting(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goJSON, err := json.Marshal(goRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqBytes, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliRes1 := operationResult(t, c, string(reqBytes), "ops", "screen-tax-loss-harvesting")
+	cliRes2 := operationResult(t, c, string(reqBytes), "ops", "screen-tax-loss-harvesting")
+	if string(cliRes1) != string(cliRes2) {
+		t.Fatalf("non-deterministic CLI result:\n1: %s\n2: %s", cliRes1, cliRes2)
+	}
+	var gotGo, gotCLI any
+	if err := json.Unmarshal(goJSON, &gotGo); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(cliRes1, &gotCLI); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotGo, gotCLI) {
+		t.Fatalf("Go memory vs CLI SQLite mismatch:\nGo:  %s\nCLI: %s", goJSON, cliRes1)
+	}
+	if goRes.PurchaseCoverage != "saved_and_external_with_equivalent_groups" || len(goRes.Candidates) != 1 || len(goRes.Candidates[0].Conflicts) != 3 {
+		t.Fatalf("unexpected combined result: %+v", goRes)
+	}
+
+	// Verify CLI returns invalid_input with exact RFC 6901 pointers.
+	for _, tc := range []struct {
+		body    string
+		pointer string
+	}{
+		{
+			body:    `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"ext-1","accountKind":"bogus","owners":["Alex"],"symbol":"VTI","date":"2026-11-15"}]}`,
+			pointer: "/externalPurchases/0/accountKind",
+		},
+		{
+			body:    `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"ext-1","accountKind":"roth-ira","owners":["Alex"],"symbol":"VTI","date":"2026-02-30"}]}`,
+			pointer: "/externalPurchases/0/date",
+		},
+		{
+			body:    `{"asOf":"2026-12-01","externalPurchases":[{"accountId":"ext-1","accountKind":"brokerage","owners":["Alex","alex"],"symbol":"VTI","date":"2026-11-15"}]}`,
+			pointer: "/externalPurchases/0/owners/1",
+		},
+		{
+			body:    `{"asOf":"2026-12-01","equivalentSymbolGroups":[["VTI"]]}`,
+			pointer: "/equivalentSymbolGroups/0",
+		},
+		{
+			body:    `{"asOf":"2026-12-01","equivalentSymbolGroups":[["VTI","VTSAX"],["VTSAX","ITOT"]]}`,
+			pointer: "/equivalentSymbolGroups/1/0",
+		},
+	} {
+		out, callErr := c.call(tc.body, "--json", "ops", "screen-tax-loss-harvesting")
+		var e envelope
+		if callErr == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "invalid_input" || e.Error.Pointer != tc.pointer {
+			t.Fatalf("body %s: expected invalid_input at %s, got err=%v out=%s", tc.body, tc.pointer, callErr, out)
+		}
+	}
+}
+
 func TestOpportunityBriefCLIOperationParityAndErrors(t *testing.T) {
 	c := isolatedCLI(t)
 	dbPath := filepath.Join(c.dir, "household.sqlite")

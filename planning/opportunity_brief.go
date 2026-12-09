@@ -1214,7 +1214,7 @@ func briefBillVariance(ctx context.Context, p budget.Plan, month, asOf string) (
 }
 
 func briefTaxLossHarvesting(ctx context.Context, tx household.Reader, asOf, lookbackFrom, forwardThrough string) (OpportunitySectionSummary, []opportunityWork, error) {
-	res, err := screenTaxLossHarvestingTx(ctx, tx, asOf, lookbackFrom, forwardThrough)
+	res, err := screenTaxLossHarvestingTx(ctx, tx, asOf, lookbackFrom, forwardThrough, tlhScreenOptions{})
 	if err != nil {
 		return OpportunitySectionSummary{}, nil, err
 	}

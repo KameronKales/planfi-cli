@@ -266,7 +266,27 @@ func runBrokerageOperationContracts(h *contractHarness) {
 
 	h.run("save-quotes", object{"items": []object{{"symbol": "DEMO", "price": object{"currency": "USD", "amount": "40.00"}, "asOf": "2026-02-06T21:00:00Z", "source": "synthetic"}}})
 	h.run("screen-tax-loss-harvesting", object{"asOf": "2026-02-06"})
-	for _, bad := range []object{{}, {"asOf": "2026-12-01", "extra": true}} {
+	h.run("screen-tax-loss-harvesting", object{
+		"asOf": "2026-02-06",
+		"externalPurchases": []object{
+			{
+				"accountId":   "ext-ira",
+				"accountKind": "roth-ira",
+				"owners":      []string{"Finch"},
+				"symbol":      "DEMOEQ",
+				"date":        "2026-02-01",
+				"eventId":     "ext-buy-1",
+			},
+		},
+		"equivalentSymbolGroups": [][]string{{"DEMO", "DEMOEQ"}},
+	})
+	for _, bad := range []object{
+		{},
+		{"asOf": "2026-12-01", "extra": true},
+		{"asOf": "2026-12-01", "externalPurchases": []object{{"accountId": "ext-ira", "accountKind": "unknown-kind", "owners": []string{"Alex"}, "symbol": "VTI", "date": "2026-11-20"}}},
+		{"asOf": "2026-12-01", "externalPurchases": []object{{"accountId": "ext-ira", "accountKind": "roth-ira", "owners": []string{"Alex"}, "symbol": "VTI", "date": "2026-11-20", "eventId": ""}}},
+		{"asOf": "2026-12-01", "equivalentSymbolGroups": [][]string{{"VTI"}}},
+	} {
 		if err := h.validateRequest("screen-tax-loss-harvesting", bad); err == nil {
 			t.Fatalf("screen-tax-loss-harvesting schema accepted malformed request %+v", bad)
 		}

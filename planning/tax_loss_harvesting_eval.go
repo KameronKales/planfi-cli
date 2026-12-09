@@ -249,7 +249,7 @@ func (h *Household) EvaluateTaxLossHarvesting(ctx context.Context, req EvaluateT
 		hasTaxProj bool
 	}
 	snap, err := transaction(ctx, h.db.View, func(tx household.Reader) (tlhSnapshot, error) {
-		screened, err := screenTaxLossHarvestingTx(ctx, tx, req.AsOf, lookbackFrom, forwardThrough)
+		screened, err := screenTaxLossHarvestingTx(ctx, tx, req.AsOf, lookbackFrom, forwardThrough, tlhScreenOptions{})
 		if err != nil {
 			return tlhSnapshot{}, err
 		}
