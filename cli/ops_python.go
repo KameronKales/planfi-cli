@@ -64,6 +64,38 @@ type pyEmitter struct {
 	decls               []string
 	usedNames           map[string]bool
 	definedNames        map[string]bool
+	sharedDefs          map[string]bool
+}
+
+var reservedBundledPyNames = map[string]bool{
+	"Json":              true,
+	"NonNullJson":       true,
+	"USD":               true,
+	"CurrencyAmount":    true,
+	"ErrorDetail":       true,
+	"SuccessResponse":   true,
+	"ErrorResponse":     true,
+	"OperationResponse": true,
+	"OperationSpec":     true,
+	"OperationMap":      true,
+	"OperationName":     true,
+	"TRequest":          true,
+	"TResult":           true,
+	"Generic":           true,
+	"Literal":           true,
+	"Never":             true,
+	"NotRequired":       true,
+	"TypeAlias":         true,
+	"TypedDict":         true,
+	"TypeVar":           true,
+}
+
+func newBundledPyEmitter(sharedDefs map[string]bool) *pyEmitter {
+	return &pyEmitter{
+		usedNames:    maps.Clone(reservedBundledPyNames),
+		definedNames: map[string]bool{"Json": true, "NonNullJson": true, "USD": true, "CurrencyAmount": true},
+		sharedDefs:   sharedDefs,
+	}
 }
 
 func newPyEmitter() *pyEmitter {
@@ -161,6 +193,216 @@ func operationPython(name string, out io.Writer) error {
 	return err
 }
 
+func operationsPython(domain string, out io.Writer) error {
+	var selected []operationDefinition
+	for _, op := range operationDefinitions {
+		if domain != "" && op.Domain != domain {
+			continue
+		}
+		selected = append(selected, op)
+	}
+	slices.SortFunc(selected, func(a, b operationDefinition) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+
+	type decodedOp struct {
+		name    string
+		prefix  string
+		request tsSchema
+		result  tsSchema
+	}
+
+	seenPrefixes := make(map[string]string, len(selected))
+	emittedOpTypes := make(map[string]bool, len(selected)*2)
+	ops := make([]decodedOp, 0, len(selected))
+
+	defCanonical := make(map[string]string)
+	defConflict := make(map[string]bool)
+	defSample := make(map[string]*tsSchema)
+	canonicalRef := func(key string) string { return "#/$defs/" + key }
+
+	for _, op := range selected {
+		prefix := operationTypePrefix(op.Name)
+		if prefix == "" {
+			return fmt.Errorf("operation %q produced an empty Python type prefix", op.Name)
+		}
+		if prev, exists := seenPrefixes[prefix]; exists {
+			return fmt.Errorf("Python type prefix collision %q between operations %q and %q", prefix, prev, op.Name)
+		}
+		seenPrefixes[prefix] = op.Name
+		for _, suffix := range []string{"Request", "Result"} {
+			typeName := prefix + suffix
+			if reservedBundledPyNames[typeName] {
+				return fmt.Errorf("operation %q Python type %q collides with reserved identifier", op.Name, typeName)
+			}
+			emittedOpTypes[typeName] = true
+		}
+
+		contract, err := describeOperation(op.Name, false)
+		if err != nil {
+			return err
+		}
+		reqRoot, err := decodeTSSchema(contract.Request)
+		if err != nil {
+			return err
+		}
+		resRoot, err := decodeTSSchema(contract.Result)
+		if err != nil {
+			return err
+		}
+		for _, root := range []*tsSchema{&reqRoot, &resRoot} {
+			for _, key := range slices.Sorted(maps.Keys(root.Defs)) {
+				body, err := root.Defs[key].typeString(canonicalRef)
+				if err != nil {
+					return err
+				}
+				if prev, exists := defCanonical[key]; !exists {
+					defCanonical[key] = body
+					defSample[key] = root.Defs[key]
+				} else if prev != body {
+					defConflict[key] = true
+				}
+			}
+		}
+		ops = append(ops, decodedOp{
+			name:    op.Name,
+			prefix:  prefix,
+			request: reqRoot,
+			result:  resRoot,
+		})
+	}
+
+	sharedDefs := make(map[string]bool)
+	for key := range defCanonical {
+		if defConflict[key] || reservedBundledPyNames[key] || emittedOpTypes[key] || pythonKeywords[key] {
+			continue
+		}
+		sharedDefs[key] = true
+	}
+	for changed := true; changed; {
+		changed = false
+		for key := range sharedDefs {
+			refs := make(map[string]bool)
+			collectTSSchemaRefs(defSample[key], refs)
+			for refKey := range refs {
+				if !sharedDefs[refKey] {
+					delete(sharedDefs, key)
+					changed = true
+					break
+				}
+			}
+		}
+	}
+
+	e := newBundledPyEmitter(sharedDefs)
+	sortedShared := slices.Sorted(maps.Keys(sharedDefs))
+	for _, key := range sortedShared {
+		e.usedNames[key] = true
+	}
+	for _, op := range ops {
+		e.usedNames[op.prefix+"Request"] = true
+		e.usedNames[op.prefix+"Result"] = true
+		for _, part := range []struct {
+			name string
+			root *tsSchema
+		}{{"Request", &op.request}, {"Result", &op.result}} {
+			partPrefix := op.prefix + part.name
+			for _, key := range slices.Sorted(maps.Keys(part.root.Defs)) {
+				if sharedDefs[key] {
+					continue
+				}
+				e.usedNames[partPrefix+key] = true
+			}
+		}
+	}
+
+	for _, key := range sortedShared {
+		if err := e.emitNamed(defSample[key], "", key); err != nil {
+			return err
+		}
+	}
+	for _, op := range ops {
+		for _, part := range []struct {
+			name string
+			root *tsSchema
+		}{{"Request", &op.request}, {"Result", &op.result}} {
+			partPrefix := op.prefix + part.name
+			for _, key := range slices.Sorted(maps.Keys(part.root.Defs)) {
+				if sharedDefs[key] {
+					continue
+				}
+				target := partPrefix + key
+				if err := e.emitNamed(part.root.Defs[key], partPrefix, target); err != nil {
+					return err
+				}
+			}
+			if err := e.emitNamed(part.root, partPrefix, partPrefix); err != nil {
+				return err
+			}
+		}
+	}
+
+	var file strings.Builder
+	if domain == "" {
+		file.WriteString("# PlanFi operations (all). Generated from the installed CLI.\n")
+	} else {
+		fmt.Fprintf(&file, "# PlanFi operations (domain: %s). Generated from the installed CLI.\n", domain)
+	}
+	file.WriteString("from __future__ import annotations\n\n")
+	file.WriteString("from typing import Generic, Literal, Never, NotRequired, TypeAlias, TypedDict, TypeVar\n\n")
+	file.WriteString("Json: TypeAlias = None | bool | int | float | str | list[\"Json\"] | dict[str, \"Json\"]\n")
+	file.WriteString("NonNullJson: TypeAlias = bool | int | float | str | list[\"Json\"] | dict[str, \"Json\"]\n")
+	file.WriteString("TRequest = TypeVar(\"TRequest\")\n")
+	file.WriteString("TResult = TypeVar(\"TResult\")\n")
+	if e.needsUSD {
+		file.WriteString("\n\nclass USD(TypedDict):\n    currency: Literal[\"USD\"]\n    amount: str\n")
+	}
+	if e.needsCurrencyAmount {
+		file.WriteString("\n\nclass CurrencyAmount(TypedDict):\n    currency: str\n    amount: str\n")
+	}
+	for _, decl := range e.decls {
+		file.WriteString("\n\n")
+		file.WriteString(decl)
+		file.WriteString("\n")
+	}
+	file.WriteString("\n\nclass ErrorDetail(TypedDict):\n")
+	file.WriteString("    code: str\n")
+	file.WriteString("    message: str\n")
+	file.WriteString("    path: NotRequired[str]\n")
+	file.WriteString("    pointer: NotRequired[str]\n")
+	file.WriteString("    source: NotRequired[str]\n")
+	file.WriteString("    line: NotRequired[int]\n")
+	file.WriteString("    column: NotRequired[int]\n\n\n")
+	file.WriteString("class SuccessResponse(TypedDict, Generic[TResult]):\n")
+	file.WriteString("    apiVersion: Literal[1]\n")
+	file.WriteString("    ok: Literal[True]\n")
+	file.WriteString("    result: TResult\n\n\n")
+	file.WriteString("class ErrorResponse(TypedDict):\n")
+	file.WriteString("    apiVersion: Literal[1]\n")
+	file.WriteString("    ok: Literal[False]\n")
+	file.WriteString("    error: ErrorDetail\n\n\n")
+	file.WriteString("OperationResponse: TypeAlias = SuccessResponse[TResult] | ErrorResponse\n\n\n")
+	file.WriteString("class OperationSpec(TypedDict, Generic[TRequest, TResult]):\n")
+	file.WriteString("    request: TRequest\n")
+	file.WriteString("    result: TResult\n\n\n")
+	file.WriteString("OperationMap = TypedDict(\"OperationMap\", {\n")
+	for _, op := range ops {
+		fmt.Fprintf(&file, "    %s: OperationSpec[%sRequest, %sResult],\n", strconv.Quote(op.name), op.prefix, op.prefix)
+	}
+	file.WriteString("}, total=True)\n\n\n")
+	if len(ops) == 0 {
+		file.WriteString("OperationName: TypeAlias = Never\n")
+	} else {
+		opNames := make([]string, len(ops))
+		for i, op := range ops {
+			opNames[i] = strconv.Quote(op.name)
+		}
+		fmt.Fprintf(&file, "OperationName: TypeAlias = Literal[%s]\n", strings.Join(opNames, ", "))
+	}
+	_, err := io.WriteString(out, file.String())
+	return err
+}
+
 func (e *pyEmitter) uniqueName(hint string) string {
 	base := pyPascal(hint)
 	if base == "" || pythonKeywords[base] {
@@ -241,6 +483,9 @@ func (e *pyEmitter) typeExpr(s *tsSchema, prefix, hint string) (string, error) {
 	}
 	if s.Ref != "" {
 		if key, ok := strings.CutPrefix(s.Ref, "#/$defs/"); ok {
+			if e.sharedDefs[key] {
+				return key, nil
+			}
 			return prefix + key, nil
 		}
 		return "", fmt.Errorf("unsupported Python schema reference %q", s.Ref)

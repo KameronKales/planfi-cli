@@ -289,15 +289,25 @@ func TestOperationPython(t *testing.T) {
 		t.Fatal("direct ops python opened or created a household database", err)
 	}
 
-	// AC-3: Error handling in --json mode.
-	for _, tail := range [][]string{{}, {"typo"}, {"budget-month", "extra"}} {
+	// AC-4: Error handling in --json mode.
+	for _, tail := range [][]string{
+		{},
+		{"typo"},
+		{"budget-month", "extra"},
+		{"-all", "-domain", "forecast"},
+		{"-all", "forecast"},
+		{"-domain", "forecast", "forecast"},
+		{"-domain", ""},
+		{"-domain", "bogus"},
+		{"-unknown-flag"},
+	} {
 		res, err := command(t, cli.Config{}, db, "", append([]string{"ops", "python"}, tail...)...)
 		if err == nil || res.Error == nil || res.Error.Code != "invalid_input" {
 			t.Fatalf("ops python %v: got res=%+v err=%v", tail, res, err)
 		}
 	}
 
-	// AC-3: Help commands.
+	// AC-4: Help commands.
 	for _, helpArgs := range [][]string{
 		{"help", "ops", "python"},
 		{"ops", "help", "python"},
@@ -309,10 +319,133 @@ func TestOperationPython(t *testing.T) {
 		if err := (cli.Config{}).Run(t.Context(), helpArgs, nil, &out); err != nil {
 			t.Fatalf("help %v failed: %v", helpArgs, err)
 		}
-		if !strings.Contains(out.String(), "python NAME") {
-			t.Fatalf("help %v missing 'python NAME': %s", helpArgs, out.String())
+		if !strings.Contains(out.String(), "python NAME | -all | -domain DOMAIN") {
+			t.Fatalf("help %v missing 'python NAME | -all | -domain DOMAIN': %s", helpArgs, out.String())
 		}
 	}
+
+	// AC-1: Bundled -all mode.
+	t.Run("bundled-all", func(t *testing.T) {
+		var first, again bytes.Buffer
+		args := []string{"--db", db, "ops", "python", "-all"}
+		for _, buf := range []*bytes.Buffer{&first, &again} {
+			if err := (cli.Config{}).Run(t.Context(), args, nil, buf); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !bytes.Equal(first.Bytes(), again.Bytes()) {
+			t.Fatal("expected byte-for-byte deterministic -all output")
+		}
+		text := first.String()
+		if !strings.HasPrefix(text, "# PlanFi operations (all). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected -all header: %q", text[:min(120, len(text))])
+		}
+		for _, want := range []string{
+			"from __future__ import annotations",
+			"from typing import Generic, Literal, Never, NotRequired, TypeAlias, TypedDict, TypeVar",
+			`TRequest = TypeVar("TRequest")`,
+			`TResult = TypeVar("TResult")`,
+			"class USD(TypedDict):",
+			"class CurrencyAmount(TypedDict):",
+			"class ErrorDetail(TypedDict):",
+			"class SuccessResponse(TypedDict, Generic[TResult]):",
+			"class ErrorResponse(TypedDict):",
+			"OperationResponse: TypeAlias = SuccessResponse[TResult] | ErrorResponse",
+			"class OperationSpec(TypedDict, Generic[TRequest, TResult]):",
+			`OperationMap = TypedDict("OperationMap", {`,
+			"OperationName: TypeAlias = Literal[",
+		} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("-all output missing %q", want)
+			}
+		}
+		if count := strings.Count(text, "class Plan(TypedDict):"); count != 1 {
+			t.Fatalf("expected deduplicated class Plan(TypedDict): once, got %d", count)
+		}
+		if count := strings.Count(text, "class USD(TypedDict):"); count != 1 {
+			t.Fatalf("expected deduplicated class USD(TypedDict): once, got %d", count)
+		}
+		if count := strings.Count(text, "class CurrencyAmount(TypedDict):"); count != 1 {
+			t.Fatalf("expected deduplicated class CurrencyAmount(TypedDict): once, got %d", count)
+		}
+		if strings.Contains(text, "ForecastRequestPlan") {
+			t.Fatal("expected shared Plan to be deduplicated instead of ForecastRequestPlan")
+		}
+		for _, op := range catalog {
+			entry := `    "` + op.Name + `": OperationSpec[`
+			if !strings.Contains(text, entry) {
+				t.Fatalf("-all OperationMap missing entry for %s", op.Name)
+			}
+			if !strings.Contains(text, `"`+op.Name+`"`) {
+				t.Fatalf("-all OperationName missing %s", op.Name)
+			}
+		}
+		var jsonText string
+		raw := mustCommand(t, cli.Config{}, db, "", "ops", "python", "-all")
+		if err := json.Unmarshal(raw, &jsonText); err != nil {
+			t.Fatal(err)
+		}
+		if jsonText != strings.TrimSuffix(text, "\n") {
+			t.Fatal("--json ops python -all should wrap the exact trimmed raw text")
+		}
+		if _, err := os.Stat(db); !os.IsNotExist(err) {
+			t.Fatal("ops python -all opened or created a household database", err)
+		}
+	})
+
+	// AC-2: Bundled -domain mode.
+	t.Run("bundled-domains", func(t *testing.T) {
+		var forecastCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "forecast"), &forecastCatalog); err != nil {
+			t.Fatal(err)
+		}
+		var forecastOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "python", "-domain", "forecast"}, nil, &forecastOut); err != nil {
+			t.Fatal(err)
+		}
+		forecastText := forecastOut.String()
+		if !strings.HasPrefix(forecastText, "# PlanFi operations (domain: forecast). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected forecast domain header: %q", forecastText[:min(120, len(forecastText))])
+		}
+		if count := strings.Count(forecastText, "class Plan(TypedDict):"); count != 1 {
+			t.Fatalf("expected forecast domain bundle to emit Plan once, got %d", count)
+		}
+		for _, op := range forecastCatalog {
+			if !strings.Contains(forecastText, `    "`+op.Name+`": OperationSpec[`) {
+				t.Fatalf("forecast bundle missing %s", op.Name)
+			}
+		}
+		if strings.Contains(forecastText, `"budget-records"`) {
+			t.Fatal("forecast bundle should not include budget-records")
+		}
+
+		var quotesCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", "ops", "catalog", "-domain", "quotes"), &quotesCatalog); err != nil {
+			t.Fatal(err)
+		}
+		var quotesOut bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), []string{"--db", db, "ops", "python", "-domain", "quotes"}, nil, &quotesOut); err != nil {
+			t.Fatal(err)
+		}
+		quotesText := quotesOut.String()
+		if !strings.HasPrefix(quotesText, "# PlanFi operations (domain: quotes). Generated from the installed CLI.\n") {
+			t.Fatalf("unexpected quotes domain header: %q", quotesText[:min(120, len(quotesText))])
+		}
+		if containsTopLevelSymbol(quotesText, "Plan") {
+			t.Fatal("quotes domain bundle must not emit unused Plan type")
+		}
+		if containsTopLevelSymbol(quotesText, "CurrencyAmount") {
+			t.Fatal("quotes domain bundle must not emit unused CurrencyAmount type")
+		}
+		for _, op := range quotesCatalog {
+			if !strings.Contains(quotesText, `    "`+op.Name+`": OperationSpec[`) {
+				t.Fatalf("quotes bundle missing %s", op.Name)
+			}
+		}
+		if _, err := os.Stat(db); !os.IsNotExist(err) {
+			t.Fatal("ops python -domain opened or created a household database", err)
+		}
+	})
 }
 
 func containsTopLevelSymbol(src, name string) bool {
@@ -348,9 +481,51 @@ func TestPythonSyntaxAndRuntime(t *testing.T) {
 		}
 	}
 
+	// Also emit bundled outputs (-all, -domain forecast, -domain quotes) and expected catalog JSON.
+	bundleDir := t.TempDir()
+	bundles := []struct {
+		file    string
+		args    []string
+		catArgs []string
+	}{
+		{"all.py", []string{"--db", db, "ops", "python", "-all"}, []string{"ops", "catalog"}},
+		{"forecast.py", []string{"--db", db, "ops", "python", "-domain", "forecast"}, []string{"ops", "catalog", "-domain", "forecast"}},
+		{"quotes.py", []string{"--db", db, "ops", "python", "-domain", "quotes"}, []string{"ops", "catalog", "-domain", "quotes"}},
+	}
+	expectedOps := make(map[string][]string, len(bundles))
+	for _, b := range bundles {
+		var buf bytes.Buffer
+		if err := (cli.Config{}).Run(t.Context(), b.args, nil, &buf); err != nil {
+			t.Fatalf("%s: %v", b.file, err)
+		}
+		if err := os.WriteFile(filepath.Join(bundleDir, b.file), buf.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var subCatalog []struct{ Name string }
+		if err := json.Unmarshal(mustCommand(t, cli.Config{}, db, "", b.catArgs...), &subCatalog); err != nil {
+			t.Fatal(err)
+		}
+		names := make([]string, len(subCatalog))
+		for i, op := range subCatalog {
+			names[i] = op.Name
+		}
+		expectedOps[b.file] = names
+	}
+	expectedJSON, err := json.Marshal(expectedOps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectedPath := filepath.Join(bundleDir, "expected.json")
+	if err := os.WriteFile(expectedPath, expectedJSON, 0600); err != nil {
+		t.Fatal(err)
+	}
+
 	script := `
-import ast, pathlib, sys
+import ast, json, pathlib, sys, typing
 root = pathlib.Path(sys.argv[1])
+bundle_root = pathlib.Path(sys.argv[2])
+expected_ops = json.loads((bundle_root / "expected.json").read_text(encoding="utf-8"))
+
 files = sorted(root.glob("*.py"))
 assert files, "no generated python files"
 for path in files:
@@ -362,7 +537,6 @@ for path in files:
         assert sym in ns, f"{path.name}: missing {sym}"
 
 # Spot-check TypedDict runtime keys and NotRequired hints.
-import typing
 soc = {}
 exec(compile((root / "set-opening-cash.py").read_text(encoding="utf-8"), "set-opening-cash.py", "exec"), soc)
 assert soc["USD"].__required_keys__ == frozenset({"currency", "amount"}), soc["USD"].__required_keys__
@@ -374,8 +548,47 @@ assert typing.get_origin(hints["amount"]) is None and hints["amount"] is soc["US
 hcr = {}
 exec(compile((root / "household-currency-report.py").read_text(encoding="utf-8"), "household-currency-report.py", "exec"), hcr)
 assert hcr["CurrencyAmount"].__required_keys__ == frozenset({"currency", "amount"})
+
+# Validate bundled -all, -domain forecast, and -domain quotes modules.
+for bundle_name, ops_list in expected_ops.items():
+    path = bundle_root / bundle_name
+    src = path.read_text(encoding="utf-8")
+    tree = ast.parse(src, filename=bundle_name)
+    seen = set()
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            assert node.name not in seen, f"{bundle_name}: duplicate top-level symbol {node.name}"
+            seen.add(node.name)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            assert node.target.id not in seen, f"{bundle_name}: duplicate top-level symbol {node.target.id}"
+            seen.add(node.target.id)
+        elif isinstance(node, ast.Assign):
+            for tgt in node.targets:
+                if isinstance(tgt, ast.Name):
+                    assert tgt.id not in seen, f"{bundle_name}: duplicate top-level symbol {tgt.id}"
+                    seen.add(tgt.id)
+    ns = {}
+    exec(compile(src, bundle_name, "exec"), ns)
+    for sym in ("ErrorDetail", "SuccessResponse", "ErrorResponse", "OperationResponse", "OperationSpec", "OperationMap", "OperationName"):
+        assert sym in ns, f"{bundle_name}: missing {sym}"
+    op_hints = typing.get_type_hints(ns["OperationMap"], globalns=ns, localns=ns, include_extras=True)
+    assert set(op_hints.keys()) == set(ops_list), (bundle_name, set(op_hints.keys()) ^ set(ops_list))
+    assert ns["OperationMap"].__required_keys__ == frozenset(ops_list), bundle_name
+    assert set(typing.get_args(ns["OperationName"])) == set(ops_list), bundle_name
+    if "USD" in ns:
+        assert ns["USD"].__required_keys__ == frozenset({"currency", "amount"}), bundle_name
+        assert ns["USD"].__optional_keys__ == frozenset(), bundle_name
+    if "CurrencyAmount" in ns:
+        assert ns["CurrencyAmount"].__required_keys__ == frozenset({"currency", "amount"}), bundle_name
+        assert ns["CurrencyAmount"].__optional_keys__ == frozenset(), bundle_name
+    if bundle_name == "all.py":
+        assert "Plan" in ns and "USD" in ns and "CurrencyAmount" in ns, bundle_name
+    elif bundle_name == "forecast.py":
+        assert "Plan" in ns and "USD" in ns, bundle_name
+    elif bundle_name == "quotes.py":
+        assert "Plan" not in ns and "CurrencyAmount" not in ns, bundle_name
 `
-	if out, err := exec.CommandContext(t.Context(), python, "-c", script, dir).CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(t.Context(), python, "-c", script, dir, bundleDir).CombinedOutput(); err != nil {
 		t.Fatalf("python3 validation failed:\n%s\n%v", string(out), err)
 	}
 	if _, err := os.Stat(db); !os.IsNotExist(err) {

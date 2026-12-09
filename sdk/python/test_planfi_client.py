@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import typing
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from planfi_client import (
@@ -105,6 +106,48 @@ def main() -> None:
             if "CurrencyAmount" in ns:
                 assert ns["CurrencyAmount"].__required_keys__ == CurrencyAmount.__required_keys__, op_name  # type: ignore[attr-defined]
                 assert ns["CurrencyAmount"].__optional_keys__ == CurrencyAmount.__optional_keys__, op_name  # type: ignore[attr-defined]
+
+        # 4b. Generate bundled Python TypedDict declarations via `-all` and `-domain quotes`.
+        full_catalog = {op["name"] for op in client.catalog()}
+        quotes_catalog = {op["name"] for op in client.catalog(domain="quotes")}
+        for label, extra_args, expected_names in [
+            ("all.py", ["-all"], full_catalog),
+            ("quotes.py", ["-domain", "quotes"], quotes_catalog),
+        ]:
+            proc = subprocess.run(
+                [str(binary), "--db", str(unused_db), "ops", "python", *extra_args],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True,
+            )
+            src = proc.stdout
+            ast.parse(src, filename=label)
+            ns = {}
+            exec(compile(src, label, "exec"), ns)
+            assert {
+                "ErrorDetail",
+                "SuccessResponse",
+                "ErrorResponse",
+                "OperationResponse",
+                "OperationSpec",
+                "OperationMap",
+                "OperationName",
+            }.issubset(ns), label
+            op_hints = typing.get_type_hints(ns["OperationMap"], globalns=ns, localns=ns, include_extras=True)
+            assert set(op_hints.keys()) == expected_names, (label, set(op_hints.keys()) ^ expected_names)
+            assert ns["OperationMap"].__required_keys__ == frozenset(expected_names), label  # type: ignore[attr-defined]
+            assert set(typing.get_args(ns["OperationName"])) == expected_names, label
+            if "USD" in ns:
+                assert ns["USD"].__required_keys__ == USD.__required_keys__, label  # type: ignore[attr-defined]
+                assert ns["USD"].__optional_keys__ == USD.__optional_keys__, label  # type: ignore[attr-defined]
+            if "CurrencyAmount" in ns:
+                assert ns["CurrencyAmount"].__required_keys__ == CurrencyAmount.__required_keys__, label  # type: ignore[attr-defined]
+                assert ns["CurrencyAmount"].__optional_keys__ == CurrencyAmount.__optional_keys__, label  # type: ignore[attr-defined]
+            if label == "all.py":
+                assert {"Plan", "USD", "CurrencyAmount"}.issubset(ns), label
+            else:
+                assert "Plan" not in ns and "CurrencyAmount" not in ns, label
         assert not unused_db.exists(), "ops python must not create household database"
 
         print("PASS Python SDK end-to-end integration")
