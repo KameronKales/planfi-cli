@@ -52,7 +52,7 @@ forecast
                     For early Roth IRA spending, supply householdRmd.rothContributionBasis and withdrawalOrder.
                     Use documented exceptions for an eligible owner, calendar month, Form 5329 code and qualified amount.
                     For a younger sole spouse, supply beneficiary on each householdRmd.accounts entry.
-                    For 2026 federal Marketplace premiums, supply householdRmd.marketplaceCoverage and incomeTaxFunding.
+                    For 2026+ federal Marketplace premiums, supply householdRmd.marketplaceCoverage (with futureRulesPolicy: "freeze_2026" for 2027+) and incomeTaxFunding.
                     For a worker receiving Social Security in 2026, supply householdRmd.retirementEarningsTest and incomeTaxFunding.socialSecurityTax.
                     For Medicare income-related premiums, supply householdRmd.medicareSurcharges.
                     For part-year MA/FL private 401(k) payments, supply householdBenefits.stateTax.

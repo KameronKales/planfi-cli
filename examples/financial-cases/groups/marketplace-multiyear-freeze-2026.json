@@ -1,0 +1,160 @@
+{
+  "id": "marketplace-multiyear-freeze-2026",
+  "kind": "model_assumption",
+  "edition": "US federal tax 2026 / 2026.7 (frozen 2026 ACA rules elected for 2027+)",
+  "scope": "US federal, multi-year 2026-2027 ACA Marketplace coverage in ops forecast with explicit futureRulesPolicy freeze_2026 and optional annualPremiumInflationBps",
+  "authority": [
+    "https://www.irs.gov/irb/2025-32_IRB (Rev. Proc. 2025-25 applicable percentages)",
+    "https://www.govinfo.gov/content/pkg/FR-2025-01-17/pdf/2025-01218.pdf (2025 HHS poverty guidelines)",
+    "https://www.irs.gov/forms-pubs/about-form-8962 (Form 8962 monthly reconciliation)"
+  ],
+  "assumptions": "$100,000 opening cash, $62,600 gross ordinary income and non-premium spending, no withholding, single CA age 60, 24 months (2026-01 through 2027-12) at $1,221.30 2026-base enrollment and benchmark premiums, futureRulesPolicy freeze_2026, no advance credits, zero returns.",
+  "units": "USD to cents. Monthly premiums compound via exact big.Int rational half-away-from-zero from 2026 base; December reconciles each covered year.",
+  "derivation": "At 0 bps inflation, both 2026 and 2027 bill $1,221.30/mo ($14,655.60/yr) and credit $8,420.64/yr at 400% FPL ($62,600 MAGI, 9.96% applicable rate), leaving $76,866.08 ending cash after 24 months. At 500 bps inflation, 2027 monthly premium is roundHalfAway(122130 * 10500 / 10000) = $1,282.37/mo ($15,388.44/yr); at $62,600 MAGI credit rises to $9,153.48 so net stays $6,234.96. Pushing 2027 ordinary income to $62,601 via annualTaxAssumptions crosses the 400% FPL cliff in 2027 only: 2026 retains $8,420.64 credit while 2027 credit drops to $0.00, 2027 net rises to $15,388.44, 2027 federal tax rises to $5,332.12, and 24-month ending cash drops to $67,713.48.",
+  "command": [
+    "ops",
+    "forecast"
+  ],
+  "input": {
+    "plan": {
+      "age": 60,
+      "retirementAge": 60,
+      "years": 3,
+      "lifeExpectancy": 90,
+      "desiredAnnualSpend": {
+        "currency": "USD",
+        "amount": "62600.00"
+      },
+      "safeWithdrawalRate": 0.04,
+      "inflationRate": 0,
+      "stocks": {
+        "initialValue": {
+          "currency": "USD",
+          "amount": "0"
+        },
+        "monthlyContribution": {
+          "currency": "USD",
+          "amount": "0"
+        },
+        "annualAppreciationRate": 0
+      },
+      "cash": {
+        "initialValue": {
+          "currency": "USD",
+          "amount": "100000.00"
+        },
+        "monthlyContribution": {
+          "currency": "USD",
+          "amount": "0"
+        },
+        "annualAppreciationRate": 0
+      },
+      "householdRmd": {
+        "firstCalendarYear": 2026,
+        "filingStatus": "single",
+        "otherOrdinaryIncome": {
+          "currency": "USD",
+          "amount": "62600.00"
+        },
+        "accounts": [],
+        "annualTaxAssumptions": [],
+        "seniorDeductions": {
+          "taxpayerBirthDates": [
+            "1966-01-02"
+          ]
+        },
+        "incomeTaxFunding": {
+          "incomeBasis": "gross",
+          "annualFederalWithholding": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        },
+        "marketplaceCoverage": {
+          "startMonth": "2026-01",
+          "endMonth": "2027-12",
+          "householdSize": 1,
+          "state": "CA",
+          "monthlyEnrollmentPremium": {
+            "currency": "USD",
+            "amount": "1221.30"
+          },
+          "monthlyBenchmarkPremium": {
+            "currency": "USD",
+            "amount": "1221.30"
+          },
+          "additionalAnnualMagi": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "eligibility": "eligible_federal_coverage",
+          "premiumTreatment": "charge_gross",
+          "futureRulesPolicy": "freeze_2026",
+          "annualPremiumInflationBps": 0
+        }
+      }
+    },
+    "months": 24
+  },
+  "cases": [
+    {
+      "id": "24m-freeze-2026-0bps",
+      "changes": {},
+      "expected": {
+        "/12/cash/amount": "88433.04",
+        "/12/marketplacePremiums/annual/year": 2026,
+        "/12/marketplacePremiums/annual/grossPremium/amount": "14655.60",
+        "/12/marketplacePremiums/annual/federalCredit/amount": "8420.64",
+        "/12/marketplacePremiums/annual/netPremium/amount": "6234.96",
+        "/24/cash/amount": "76866.08",
+        "/24/marketplacePremiums/annual/year": 2027,
+        "/24/marketplacePremiums/annual/grossPremium/amount": "14655.60",
+        "/24/marketplacePremiums/annual/federalCredit/amount": "8420.64",
+        "/24/marketplacePremiums/annual/netPremium/amount": "6234.96",
+        "/24/marketplacePremiums/annual/federalIncomeTax/amount": "5332.00"
+      }
+    },
+    {
+      "id": "24m-freeze-2026-500bps",
+      "changes": {
+        "/plan/householdRmd/marketplaceCoverage/annualPremiumInflationBps": 500
+      },
+      "expected": {
+        "/12/marketplacePremiums/annual/grossPremium/amount": "14655.60",
+        "/12/marketplacePremiums/annual/federalCredit/amount": "8420.64",
+        "/13/marketplacePremiums/grossPremium/amount": "1282.37",
+        "/24/cash/amount": "76866.08",
+        "/24/marketplacePremiums/annual/year": 2027,
+        "/24/marketplacePremiums/annual/grossPremium/amount": "15388.44",
+        "/24/marketplacePremiums/annual/benchmarkPremium/amount": "15388.44",
+        "/24/marketplacePremiums/annual/federalCredit/amount": "9153.48",
+        "/24/marketplacePremiums/annual/netPremium/amount": "6234.96"
+      }
+    },
+    {
+      "id": "24m-freeze-2026-500bps-2027-cliff",
+      "changes": {
+        "/plan/householdRmd/marketplaceCoverage/annualPremiumInflationBps": 500,
+        "/plan/householdRmd/annualTaxAssumptions": [
+          {
+            "year": 2027,
+            "otherOrdinaryIncome": {
+              "currency": "USD",
+              "amount": "62601.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/12/marketplacePremiums/annual/federalCredit/amount": "8420.64",
+        "/24/cash/amount": "67713.48",
+        "/24/marketplacePremiums/annual/year": 2027,
+        "/24/marketplacePremiums/annual/magi/amount": "62601.00",
+        "/24/marketplacePremiums/annual/grossPremium/amount": "15388.44",
+        "/24/marketplacePremiums/annual/federalCredit/amount": "0.00",
+        "/24/marketplacePremiums/annual/netPremium/amount": "15388.44",
+        "/24/marketplacePremiums/annual/federalIncomeTax/amount": "5332.12"
+      }
+    }
+  ]
+}

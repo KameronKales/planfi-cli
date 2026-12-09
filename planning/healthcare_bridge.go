@@ -612,12 +612,19 @@ func resolveHealthcareBridgeRequestFromPlan(req HealthcareBridgeRequest, plan Pl
 			add := mc.AdditionalAnnualMAGI
 			resolved.AdditionalMagi = &add
 		}
+		if resolved.FutureRulesPolicy == "" && mc.FutureRulesPolicy != nil && strings.TrimSpace(string(*mc.FutureRulesPolicy)) != "" {
+			resolved.FutureRulesPolicy = strings.TrimSpace(string(*mc.FutureRulesPolicy))
+		}
 		if resolved.Marketplace == nil {
+			inflBps := 0
+			if mc.AnnualPremiumInflationBps != nil {
+				inflBps = int(*mc.AnnualPremiumInflationBps)
+			}
 			resolved.Marketplace = &HealthcareBridgeMarketplace{
 				MonthlyEnrollmentPremium:  mc.MonthlyEnrollmentPremium,
 				MonthlyBenchmarkPremium:   mc.MonthlyBenchmarkPremium,
 				Eligibility:               string(mc.Eligibility),
-				AnnualPremiumInflationBps: 0,
+				AnnualPremiumInflationBps: inflBps,
 			}
 		}
 	}
@@ -1348,22 +1355,22 @@ func evaluateHealthcareBridgeWithContext(ctx context.Context, req HealthcareBrid
 				r := rateBps
 				statRatePtr = &r
 			}
-			enrollY, err := inflatedMonthlyPremiumCents(v.marketplace.MonthlyEnrollmentPremium.Cents(), v.marketplace.AnnualPremiumInflationBps, y)
+			enrollY, err := specialist.InflatedMonthlyPremiumCents(v.marketplace.MonthlyEnrollmentPremium.Cents(), v.marketplace.AnnualPremiumInflationBps, y)
 			if err != nil {
 				return HealthcareBridgeResult{}, err
 			}
-			benchY, err := inflatedMonthlyPremiumCents(v.marketplace.MonthlyBenchmarkPremium.Cents(), v.marketplace.AnnualPremiumInflationBps, y)
+			benchY, err := specialist.InflatedMonthlyPremiumCents(v.marketplace.MonthlyBenchmarkPremium.Cents(), v.marketplace.AnnualPremiumInflationBps, y)
 			if err != nil {
 				return HealthcareBridgeResult{}, err
 			}
 			preElig := v.marketplace.Eligibility == "eligible_federal_coverage"
 			postEnrollY, postBenchY, postElig := enrollY, benchY, preElig
 			if v.spouseTransition != nil {
-				postEnrollY, err = inflatedMonthlyPremiumCents(v.spouseTransition.marketplace.MonthlyEnrollmentPremium.Cents(), v.spouseTransition.marketplace.AnnualPremiumInflationBps, y)
+				postEnrollY, err = specialist.InflatedMonthlyPremiumCents(v.spouseTransition.marketplace.MonthlyEnrollmentPremium.Cents(), v.spouseTransition.marketplace.AnnualPremiumInflationBps, y)
 				if err != nil {
 					return HealthcareBridgeResult{}, err
 				}
-				postBenchY, err = inflatedMonthlyPremiumCents(v.spouseTransition.marketplace.MonthlyBenchmarkPremium.Cents(), v.spouseTransition.marketplace.AnnualPremiumInflationBps, y)
+				postBenchY, err = specialist.InflatedMonthlyPremiumCents(v.spouseTransition.marketplace.MonthlyBenchmarkPremium.Cents(), v.spouseTransition.marketplace.AnnualPremiumInflationBps, y)
 				if err != nil {
 					return HealthcareBridgeResult{}, err
 				}
@@ -1927,19 +1934,6 @@ func computeAcaCreditMonthsCents(magiCents int64, rateBps *int, quotes []acaMont
 		}
 	}
 	return total, nil
-}
-
-func inflatedMonthlyPremiumCents(baseCents int64, inflationBps, year int) (int64, error) {
-	if year <= healthcareBridgeEnactedYear || inflationBps == 0 || baseCents == 0 {
-		return baseCents, nil
-	}
-	exp := year - healthcareBridgeEnactedYear
-	step := big.NewRat(int64(10000+inflationBps), 10000)
-	acc := big.NewRat(baseCents, 1)
-	for range exp {
-		acc.Mul(acc, step)
-	}
-	return roundDivHalfAwayBig(acc.Num(), acc.Denom())
 }
 
 func marginalRateBps(deltaCostCents, deltaMagiCents int64) (int64, error) {

@@ -1178,3 +1178,162 @@ func TestCompareHealthcareBridgeSplitAgeCoupleTransition(t *testing.T) {
 		})
 	}
 }
+
+func TestCompareHealthcareBridgeMultiYearForecastParityAndForwarding(t *testing.T) {
+	ctx := context.Background()
+
+	loadBasePlan := func() planning.Plan {
+		t.Helper()
+		rawPlan, err := os.ReadFile(filepath.Join("..", "examples", "marketplace-household.json"))
+		if err != nil {
+			t.Fatalf("read marketplace-household.json: %v", err)
+		}
+		var wrapped struct {
+			Plan planning.Plan `json:"plan"`
+		}
+		if err := json.Unmarshal(rawPlan, &wrapped); err != nil {
+			t.Fatalf("unmarshal marketplace-household.json: %v", err)
+		}
+		wrapped.Plan.HouseholdRMD.Conversions = nil
+		return wrapped.Plan
+	}
+
+	freeze := planning.HouseholdRMDMarketplaceCoverageFutureRulesPolicyKindFreeze2026
+
+	for _, tc := range []struct {
+		name           string
+		endMonth       string
+		months         int
+		inflationBps   *planning.Integer
+		want2027Gross  string
+		want2027Credit string
+		want2027Net    string
+		want2028Gross  string
+		wantEndingCash string
+	}{
+		{
+			name:           "24m_0bps",
+			endMonth:       "2027-12",
+			months:         24,
+			inflationBps:   new(planning.Integer(0)),
+			want2027Gross:  "14655.60",
+			want2027Credit: "8420.64",
+			want2027Net:    "6234.96",
+			wantEndingCash: "76866.08",
+		},
+		{
+			name:           "24m_500bps",
+			endMonth:       "2027-12",
+			months:         24,
+			inflationBps:   new(planning.Integer(500)),
+			want2027Gross:  "15388.44", // 12 * $1,282.37 (half-away-from-zero of 122130 * 1.05 = 128236.5)
+			want2027Credit: "9153.48",
+			want2027Net:    "6234.96",
+			wantEndingCash: "76866.08",
+		},
+		{
+			name:           "36m_500bps",
+			endMonth:       "2028-12",
+			months:         36,
+			inflationBps:   new(planning.Integer(500)),
+			want2027Gross:  "15388.44",
+			want2027Credit: "9153.48",
+			want2027Net:    "6234.96",
+			want2028Gross:  "16157.76", // 12 * $1,346.48 (exact rational 122130 * 1.05^2 = 134648.325)
+			wantEndingCash: "65299.12",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := loadBasePlan()
+			p.HouseholdRMD.MarketplaceCoverage.EndMonth = tc.endMonth
+			p.HouseholdRMD.MarketplaceCoverage.FutureRulesPolicy = &freeze
+			p.HouseholdRMD.MarketplaceCoverage.AnnualPremiumInflationBps = tc.inflationBps
+
+			// Run planning.Forecast directly.
+			rows, err := planning.Forecast(ctx, p, tc.months)
+			if err != nil {
+				t.Fatalf("Forecast(%s): %v", tc.name, err)
+			}
+
+			// Save into an in-memory household to test saved-forecast and saved-scenario forwarding.
+			h, err := planning.WithStore(memory.New())
+			if err != nil {
+				t.Fatalf("WithStore: %v", err)
+			}
+			defer h.Close()
+			if _, err := h.CreateScenario(ctx, "multiyear", p); err != nil {
+				t.Fatalf("CreateScenario: %v", err)
+			}
+			savedRows, err := h.Forecast(ctx, "multiyear", tc.months)
+			if err != nil {
+				t.Fatalf("h.Forecast: %v", err)
+			}
+			for i := range rows {
+				if !rows[i].Equal(savedRows[i]) {
+					t.Fatalf("Forecast vs saved-forecast mismatch at month %d", i)
+				}
+			}
+
+			// Call CompareHealthcareBridge with ONLY scenario (proving FutureRulesPolicy and AnnualPremiumInflationBps forwarding).
+			res, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{
+				Scenario: "multiyear",
+			})
+			if err != nil {
+				t.Fatalf("CompareHealthcareBridge(%s): %v", tc.name, err)
+			}
+			if res.Status != "complete" {
+				t.Fatalf("status = %q, issues = %+v, want complete", res.Status, res.Issues)
+			}
+			if res.BridgeMonths != tc.months {
+				t.Fatalf("bridgeMonths = %d, want %d", res.BridgeMonths, tc.months)
+			}
+			aca := res.Strategies[0]
+			if len(aca.Years) != tc.months/12 {
+				t.Fatalf("years len = %d, want %d", len(aca.Years), tc.months/12)
+			}
+
+			// Check exact cent parity on every December reconciliation row.
+			for yIdx, yr := range aca.Years {
+				decMonth := (yIdx + 1) * 12
+				dec := rows[decMonth]
+				if dec.MarketplacePremiums == nil || dec.MarketplacePremiums.Annual == nil {
+					t.Fatalf("month %d missing marketplacePremiums.annual", decMonth)
+				}
+				ann := dec.MarketplacePremiums.Annual
+				if ann.Year != yr.Year || ann.CoveredMonths != yr.AcaMonths {
+					t.Fatalf("year %d meta mismatch: forecast=(%d, %d) bridge=(%d, %d)", yr.Year, ann.Year, ann.CoveredMonths, yr.Year, yr.AcaMonths)
+				}
+				if ann.MAGI != yr.Magi || ann.GrossPremium != yr.AcaGrossPremium || ann.BenchmarkPremium != yr.AcaBenchmarkPremium || ann.FederalCredit != yr.AcaFederalCredit || ann.NetPremium != yr.AcaNetPremium || ann.FederalIncomeTax != yr.FederalIncomeTax {
+					t.Fatalf("year %d December reconciliation mismatch:\nforecast=%+v\nbridge=%+v", yr.Year, ann, yr)
+				}
+			}
+			hbAssertUSD(t, "2027 gross", aca.Years[1].AcaGrossPremium, tc.want2027Gross)
+			hbAssertUSD(t, "2027 credit", aca.Years[1].AcaFederalCredit, tc.want2027Credit)
+			hbAssertUSD(t, "2027 net", aca.Years[1].AcaNetPremium, tc.want2027Net)
+			if tc.want2028Gross != "" {
+				hbAssertUSD(t, "2028 gross", aca.Years[2].AcaGrossPremium, tc.want2028Gross)
+			}
+			hbAssertUSD(t, "ending cash", aca.CashSummary.EndingCash, tc.wantEndingCash)
+			if aca.CashSummary.EndingCash != rows[tc.months].Cash {
+				t.Fatalf("ending cash mismatch: bridge=%s forecast=%s", aca.CashSummary.EndingCash, rows[tc.months].Cash)
+			}
+
+			// Verify inline Marketplace override takes precedence over saved AnnualPremiumInflationBps.
+			if tc.inflationBps != nil && *tc.inflationBps > 0 {
+				overRes, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{
+					Scenario: "multiyear",
+					Marketplace: &planning.HealthcareBridgeMarketplace{
+						MonthlyEnrollmentPremium:  hbMustParseUSD(t, "1221.30"),
+						MonthlyBenchmarkPremium:   hbMustParseUSD(t, "1221.30"),
+						Eligibility:               "eligible_federal_coverage",
+						AnnualPremiumInflationBps: 0,
+					},
+				})
+				if err != nil || overRes.Status != "complete" {
+					t.Fatalf("inline override failed: %+v (%v)", overRes, err)
+				}
+				hbAssertUSD(t, "inline override 2027 gross", overRes.Strategies[0].Years[1].AcaGrossPremium, "14655.60")
+			}
+		})
+	}
+}

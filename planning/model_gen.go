@@ -1423,6 +1423,12 @@ const (
 	HouseholdRMDMarketplaceCoverageEligibilityKindNoFederalCredit         HouseholdRMDMarketplaceCoverageEligibilityKind = "no_federal_credit"
 )
 
+type HouseholdRMDMarketplaceCoverageFutureRulesPolicyKind string
+
+const (
+	HouseholdRMDMarketplaceCoverageFutureRulesPolicyKindFreeze2026 HouseholdRMDMarketplaceCoverageFutureRulesPolicyKind = "freeze_2026"
+)
+
 type HouseholdRMDMarketplaceCoveragePremiumTreatmentKind string
 
 const (
@@ -1724,16 +1730,18 @@ const (
 )
 
 type MarketplaceCoverage struct {
-	StartMonth               string                                              `json:"startMonth"`
-	EndMonth                 string                                              `json:"endMonth"`
-	MedicareStartMonth       *string                                             `json:"medicareStartMonth,omitempty"`
-	HouseholdSize            float64                                             `json:"householdSize"`
-	State                    string                                              `json:"state"`
-	MonthlyBenchmarkPremium  USD                                                 `json:"monthlyBenchmarkPremium"`
-	MonthlyEnrollmentPremium USD                                                 `json:"monthlyEnrollmentPremium"`
-	AdditionalAnnualMAGI     USD                                                 `json:"additionalAnnualMagi"`
-	Eligibility              HouseholdRMDMarketplaceCoverageEligibilityKind      `json:"eligibility"`
-	PremiumTreatment         HouseholdRMDMarketplaceCoveragePremiumTreatmentKind `json:"premiumTreatment"`
+	StartMonth                string                                                `json:"startMonth"`
+	EndMonth                  string                                                `json:"endMonth"`
+	MedicareStartMonth        *string                                               `json:"medicareStartMonth,omitempty"`
+	HouseholdSize             float64                                               `json:"householdSize"`
+	State                     string                                                `json:"state"`
+	MonthlyBenchmarkPremium   USD                                                   `json:"monthlyBenchmarkPremium"`
+	MonthlyEnrollmentPremium  USD                                                   `json:"monthlyEnrollmentPremium"`
+	AdditionalAnnualMAGI      USD                                                   `json:"additionalAnnualMagi"`
+	Eligibility               HouseholdRMDMarketplaceCoverageEligibilityKind        `json:"eligibility"`
+	PremiumTreatment          HouseholdRMDMarketplaceCoveragePremiumTreatmentKind   `json:"premiumTreatment"`
+	FutureRulesPolicy         *HouseholdRMDMarketplaceCoverageFutureRulesPolicyKind `json:"futureRulesPolicy,omitempty"`
+	AnnualPremiumInflationBps *Integer                                              `json:"annualPremiumInflationBps,omitempty"`
 }
 
 type MedicareAdditionalIncome struct {
