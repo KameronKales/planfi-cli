@@ -526,6 +526,8 @@ planning/model.go
 planning/model_gen.go
 planning/model_test.go
 planning/real_estate.go
+planning/real_estate_projection.go
+planning/real_estate_projection_test.go
 planning/real_estate_test.go
 planning/ofx.go
 planning/bank_csv.go
