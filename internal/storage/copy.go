@@ -20,6 +20,7 @@ var collections = []collection{
 	{"quote", "quote", 1}, {"original", "browser_backup", 1}, {"receipt", "import_receipt", 1},
 	{"start", "history_start", 0}, {"budget", "plan", 0}, {"history", "plan_history", 0},
 	{"reference", "reference_data", 3}, {"dataset", "review_dataset", 4}, {"review", "household_review", 4},
+	{"equitygrant", "equity_grant", 10},
 	{"currency", "household_currency_record", 9},
 	{"inventory", "investment_account", 7}, {"valuation", "investment_valuation", 8}, {"investflow", "investment_flow", 8},
 	{"transfer", "account_transfer", 5}, {"statement", "brokerage_statement", 5},

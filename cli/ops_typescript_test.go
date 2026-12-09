@@ -44,6 +44,19 @@ func TestOperationTypescript(t *testing.T) {
 			if !strings.Contains(text, "type RequestPlan = ") || !strings.Contains(text, `"plan": RequestPlan`) {
 				t.Fatal("missing named plan")
 			}
+		case "save-equity-grant":
+			for _, want := range []string{
+				`"kind": "rsu"`,
+				`"kind": "iso"`,
+				`"kind": "espp"`,
+				`"archived"?: false`,
+				`"strikePrice"?: never`,
+				`"vestingSchedule"?: never`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-equity-grant: missing %q\n%s", want, text)
+				}
+			}
 		case "compare-retirement-strategy":
 			for _, want := range []string{
 				`"scenario"?: never`,

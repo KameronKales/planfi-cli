@@ -393,6 +393,61 @@ NEWFILEUID:NONE
 			if err != nil || !ofxReg.Loan.Archived || ofxReg.RemainingDebt.Cents() != 475000 || len(ofxReg.Payments) != 1 {
 				t.Fatalf("archived ofx-loan mutated after rejected bank corrections: %+v %v", ofxReg, err)
 			}
+
+			// 6. Archive equity grant (hidden by default, visible with IncludeArchived, immutable after archive).
+			emptyGrants, err := h.ListEquityGrants(ctx, planning.EquityGrantFilter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rawEmptyGrants, err := json.Marshal(emptyGrants); err != nil || string(rawEmptyGrants) != "[]" {
+				t.Fatalf("expected empty ListEquityGrants to marshal as [], got %s (%v)", string(rawEmptyGrants), err)
+			}
+			savedGrant, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+				Grant: planning.EquityGrant{
+					ID: "rsu-symmetry", Kind: "rsu", Symbol: "ACME", Owner: "Alex",
+					GrantDate: "2025-02-15", TotalShares: planning.WholeShares(500),
+					VestingSchedule: []planning.EquityVestTranche{
+						{ID: "t1", VestDate: "2026-02-15", Shares: planning.WholeShares(500)},
+					},
+				},
+			})
+			if err != nil || savedGrant.Revision != 1 {
+				t.Fatalf("save equity grant failed: %+v %v", savedGrant, err)
+			}
+			if _, err := h.ArchiveEquityGrant(ctx, "rsu-symmetry", savedGrant.Revision+9); !errors.Is(err, planning.ErrRevisionConflict) {
+				t.Fatalf("expected revision conflict archiving grant, got %v", err)
+			}
+			archivedGrant, err := h.ArchiveEquityGrant(ctx, "rsu-symmetry", savedGrant.Revision)
+			if err != nil || !archivedGrant.Grant.Archived || archivedGrant.Revision != savedGrant.Revision+1 {
+				t.Fatalf("archive equity grant failed: %+v %v", archivedGrant, err)
+			}
+			activeGrants, err := h.ListEquityGrants(ctx, planning.EquityGrantFilter{})
+			if err != nil || len(activeGrants) != 0 {
+				t.Fatalf("expected archived equity grant hidden by default, got %+v %v", activeGrants, err)
+			}
+			allGrants, err := h.ListEquityGrants(ctx, planning.EquityGrantFilter{IncludeArchived: true})
+			if err != nil || len(allGrants) != 1 || !allGrants[0].Grant.Archived {
+				t.Fatalf("expected archived equity grant with IncludeArchived, got %+v %v", allGrants, err)
+			}
+			if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+				Revision: archivedGrant.Revision + 9,
+				Grant:    savedGrant.Grant,
+			}); !errors.Is(err, planning.ErrRevisionConflict) {
+				t.Fatalf("expected ErrRevisionConflict on stale save to archived grant, got %v", err)
+			}
+			if _, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+				Revision: archivedGrant.Revision,
+				Grant:    savedGrant.Grant,
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput mutating archived grant, got %v", err)
+			}
+			if _, err := h.ArchiveEquityGrant(ctx, "rsu-symmetry", archivedGrant.Revision); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput double-archiving grant, got %v", err)
+			}
+			afterGrant, err := h.GetEquityGrant(ctx, "rsu-symmetry")
+			if err != nil || !afterGrant.Grant.Archived || afterGrant.Revision != archivedGrant.Revision {
+				t.Fatalf("archived equity grant mutated unexpectedly: %+v %v", afterGrant, err)
+			}
 		})
 	}
 }

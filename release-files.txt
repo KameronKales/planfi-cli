@@ -68,6 +68,7 @@ cli/ops_budget.go
 cli/ops_claiming_schema.go
 cli/ops_currency.go
 cli/ops_envelopes.go
+cli/ops_equity_schema.go
 cli/ops_forecast.go
 cli/ops_loans.go
 cli/ops_opportunity_brief_schema.go
@@ -436,6 +437,7 @@ internal/storage/copy.go
 internal/storage/007.sql
 internal/storage/008.sql
 internal/storage/009.sql
+internal/storage/010.sql
 internal/storage/db.go
 internal/storage/db_test.go
 internal/storage/private_unix.go
@@ -486,6 +488,8 @@ planning/cash_calendar_test.go
 planning/decision.go
 planning_decisions_test.go
 planning/doc.go
+planning/equity_grant.go
+planning/equity_grant_test.go
 planning/example_test.go
 planning/forecast.go
 planning/medicare.go
