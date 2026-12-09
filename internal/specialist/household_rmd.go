@@ -543,7 +543,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 			}
 		}
 		if capture := ctx.RothCapture; capture != nil && m == 12 {
-			capture.captureYearOnePostReconcile(rows[capture.Month].deposit)
+			capture.captureYearOnePostReconcile(rows[1:13], benefits)
 		}
 		if marketplace != nil && year == 2026 && month == 12 {
 			marketplace.settle(&row.marketplace, grossOrdinary+distributedYTD+ssYear.gross+ssYear.exemptInterest, tax(distributedYTD))

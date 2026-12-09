@@ -640,8 +640,9 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 		return empty, err
 	}
 	capture := &specialist.RothConversionCapture{
-		SourceID: req.SourceID,
-		Month:    req.Month,
+		SourceID:         req.SourceID,
+		Month:            req.Month,
+		CashAnnualReturn: req.Plan.Cash.AnnualAppreciationRate,
 	}
 	if req.PreferentialIncome != nil {
 		capture.HasPreferentialIncome = true
@@ -691,7 +692,8 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return nil, false, err
 			}
-			if strings.Contains(err.Error(), "householdRmd.conversions: insufficient cash") {
+			if strings.Contains(err.Error(), "householdRmd.conversions: insufficient cash") ||
+				strings.Contains(err.Error(), "householdBenefits: insufficient cash") {
 				return nil, false, nil
 			}
 			return nil, false, err
@@ -719,31 +721,64 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 			}
 			maxExecutableCents = lo
 		}
-		// In the rare case of a same-month RMD combined with nonzero owner basis,
-		// verify the exact cash boundary against the ordinary forecast replay.
-		if eval.NeedsCashReplayVerification() && maxExecutableCents < maxSourceCents {
-			for maxExecutableCents > 0 {
-				_, ok, err := replayCandidate(maxExecutableCents)
-				if err != nil {
-					return empty, err
-				}
-				if ok {
-					break
-				}
-				maxExecutableCents--
+		// Verify the exact cash boundary against the ordinary forecast replay
+		// when same-month nonzero-basis RMDs or householdBenefits transfers
+		// could shift available cash across the projection horizon.
+		if eval.NeedsCashReplayVerification() && maxExecutableCents > 0 {
+			_, ok, err := replayCandidate(maxExecutableCents)
+			if err != nil {
+				return empty, err
 			}
-			for maxExecutableCents < maxSourceCents {
-				if !eval.Probe(maxExecutableCents + 1).CashSufficient {
-					break
+			if !ok {
+				lo, hi := int64(0), maxExecutableCents
+				for lo+1 < hi {
+					if err := ctx.Err(); err != nil {
+						return empty, err
+					}
+					mid := lo + (hi-lo)/2
+					_, midOK, err := replayCandidate(mid)
+					if err != nil {
+						return empty, err
+					}
+					if midOK {
+						lo = mid
+					} else {
+						hi = mid
+					}
 				}
-				_, ok, err := replayCandidate(maxExecutableCents + 1)
-				if err != nil {
-					return empty, err
+				maxExecutableCents = lo
+			} else if maxExecutableCents < maxSourceCents {
+				pNext := eval.Probe(maxExecutableCents + 1)
+				if pNext.CashSufficient || (pNext.DeltaPreferentialTaxCents+pNext.DeltaNIITTaxCents == 0) {
+					_, nextOK, err := replayCandidate(maxExecutableCents + 1)
+					if err != nil {
+						return empty, err
+					}
+					if nextOK {
+						lo, hi := maxExecutableCents+1, maxSourceCents
+						for lo < hi {
+							if err := ctx.Err(); err != nil {
+								return empty, err
+							}
+							mid := lo + (hi-lo+1)/2
+							pMid := eval.Probe(mid)
+							if pMid.DeltaPreferentialTaxCents+pMid.DeltaNIITTaxCents > 0 && !pMid.CashSufficient {
+								hi = mid - 1
+								continue
+							}
+							_, midOK, err := replayCandidate(mid)
+							if err != nil {
+								return empty, err
+							}
+							if midOK {
+								lo = mid
+							} else {
+								hi = mid - 1
+							}
+						}
+						maxExecutableCents = lo
+					}
 				}
-				if !ok {
-					break
-				}
-				maxExecutableCents++
 			}
 		}
 	}
@@ -1102,30 +1137,12 @@ func checkUnsupportedRothElections(plan Plan, incomeYear int) []RothConversionIs
 			Message: "Overlapping voluntary traditional IRA withdrawal schedules in the decision year are not supported by compare-roth-conversions.",
 		})
 	}
-	yearPrefix := fmt.Sprintf("%04d-", incomeYear)
-	for i, q := range rmd.QualifiedCharitableDistributions {
-		if strings.HasPrefix(q.Date, yearPrefix) {
-			issues = append(issues, RothConversionIssue{
-				Code:    "unsupported_qcd",
-				Pointer: fmt.Sprintf("/plan/householdRmd/qualifiedCharitableDistributions/%d", i),
-				Message: "Overlapping qualified charitable distributions in the decision year are not supported by compare-roth-conversions.",
-			})
-		}
-	}
-	if plan.HouseholdBenefits != nil {
-		if plan.HouseholdBenefits.StateTax != nil {
-			issues = append(issues, RothConversionIssue{
-				Code:    "state_tax",
-				Pointer: "/plan/householdBenefits/stateTax",
-				Message: rothExclusionMessages["state_tax"],
-			})
-		} else {
-			issues = append(issues, RothConversionIssue{
-				Code:    "unsupported_household_benefits",
-				Pointer: "/plan/householdBenefits",
-				Message: "Workplace retirement and HSA benefit schedules (householdBenefits) are not supported by compare-roth-conversions.",
-			})
-		}
+	if plan.HouseholdBenefits != nil && plan.HouseholdBenefits.StateTax != nil {
+		issues = append(issues, RothConversionIssue{
+			Code:    "state_tax",
+			Pointer: "/plan/householdBenefits/stateTax",
+			Message: rothExclusionMessages["state_tax"],
+		})
 	}
 	if plan.MultiStatePartYearTax != nil {
 		issues = append(issues, RothConversionIssue{

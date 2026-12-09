@@ -1,0 +1,445 @@
+{
+  "id": "compare-roth-conversions-benefits-qcd-2026",
+  "kind": "statute",
+  "edition": "2026 federal tax (2026.7), IRS Rev. Proc. 2025-32, Pub. L. 119-21 §70103, IRC §408(d)(8) ($111,000 2026 QCD exclusion), IRC §401(a)(9) Uniform Lifetime Table III, and frozen CMS 2027 IRMAA 2-year lookback",
+  "scope": "2026 compare-roth-conversions compatibility with conversion-independent federal householdBenefits (401(k)/HSA contributions, taxable 401(k) RMD stacking, later-month benefit transfer cash limits), fixed decision-year QCDs (taxable RMD and MAGI reduction, RMD-first conversion limits), and fail-closed householdBenefits.stateTax rejection.",
+  "authority": [
+    "IRS Rev. Proc. 2025-32, §4.01 (2026 federal ordinary tax brackets and standard/aged deductions), https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+    "Pub. L. 119-21, §70103 (2025-2028 enhanced $6,000 senior deduction with 6% MAGI phaseout above $75,000 single), https://www.congress.gov/bill/119th-congress/house-bill/1/text",
+    "26 U.S.C. §408(d)(8) and IRS Notice 2025-67 (2026 $111,000 Qualified Charitable Distribution exclusion from gross income and RMD offset at age 70½+), https://www.irs.gov/pub/irs-drop/n-25-67.pdf",
+    "26 CFR §1.408-8 and 26 CFR §1.401(a)(9)-5 (first-dollars-out RMD-before-conversion rule and Uniform Lifetime Table III divisors: 26.5 at age 73, 24.6 at age 75), https://www.ecfr.gov/current/title-26/chapter-I/subchapter-A/part-1/section-1.408-8",
+    "CMS 2027 Medicare Part B/D IRMAA schedule frozen for 2028 two-year lookback ($112,000.00 single tier 1 ceiling; $1,189.20 annual tier 2 surcharge), https://www.cms.gov/newsroom/fact-sheets"
+  ],
+  "assumptions": "Synthetic 2026 single households with zero investment returns, explicit $0.00 nondeductible IRA basis, January conversions paid from cash, and gross income basis.",
+  "units": "Nominal USD to cents; half-away-from-zero cent rounding matching ops forecast replay.",
+  "derivation": "Case 1 (federal 401(k) RMD stacking): age 75 single (divisor 24.6), $50,000 ordinary + $5,000 IRA RMD ($123,000/24.6) + $10,000 Month-12 former 401(k) RMD ($246,000/24.6) = $65,000 MAGI; deductions $16,100+$2,050+$6,000 = $24,150 -> $40,850 baseline taxable ($4,654 tax). Exact 12% ceiling ($50,400) headroom is $9,550.00 ($5,800 tax, +$1,146). Converting $20,000 pushes MAGI to $85,000 ($10,000 into 6% senior phaseout -> -$600 deduction -> $61,450 taxable, $8,231 tax, +$3,577 delta including +$1,132 extra tax on Month-12 401(k) RMD; Month-12 cash $31,769). Case 2 (tight cash preserving Month-6 401(k) transfer): age 60 single, $50,000 ordinary ($3,820 withheld, $46,180 spend), $3,500 opening cash, Month-1 -$900 401(k)/HSA employee deposits, Month-3 +$100 qualified HSA withdrawal, Month-6 -$1,500 401(k) employee deposit -> $1,200 cash slack after Month 6; at 12%, $10,000.04 tax rounds to $1,200.00 ($0.00 cash left) while $10,000.05 rounds to $1,200.01 (cash_limited). Case 3 (Jan 1 $6,000 QCD + IRMAA): age 75 single, $95,000 ordinary + $10,000 IRA RMD ($246,000/24.6) reduced by $6,000 Jan 1 QCD to $4,000 taxable RMD -> $99,000 baseline IRMAA MAGI (down from $105,000), raising IRMAA headroom to $112,000 from $7,000 to $13,000.00 ($0.00 surcharge vs $1,189.20 at $13,000.01) and 22% senior-phaseout headroom to ($105,700-$76,290)/1.06 = $27,745.28. Cases 4-5 (RMD-first conversion limits): age 73 single with deferFirstRmd=true ($265,000/26.5 = $10,000 RMD due April 1, 2027); partial $6,000 Jan 15 QCD leaves $4,000 unpaid -> rmd_blocked ($0.00 maxConversion), whereas full $10,000 Jan 15 QCD satisfies RMD first -> unlocks $19,550.00 12% headroom. Case 6 (fail-closed state tax): setting householdBenefits.stateTax returns status: unsupported with code state_tax at /plan/householdBenefits/stateTax.",
+  "command": [
+    "ops",
+    "compare-roth-conversions"
+  ],
+  "input": {
+    "plan": {
+      "age": 75,
+      "retirementAge": 65,
+      "years": 3,
+      "lifeExpectancy": 90,
+      "desiredAnnualSpend": {
+        "currency": "USD",
+        "amount": "50000.00"
+      },
+      "safeWithdrawalRate": 0.04,
+      "inflationRate": 0,
+      "stocks": {
+        "initialValue": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "monthlyContribution": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "annualAppreciationRate": 0
+      },
+      "cash": {
+        "initialValue": {
+          "currency": "USD",
+          "amount": "25000.00"
+        },
+        "monthlyContribution": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "annualAppreciationRate": 0
+      },
+      "householdRmd": {
+        "firstCalendarYear": 2026,
+        "filingStatus": "single",
+        "otherOrdinaryIncome": {
+          "currency": "USD",
+          "amount": "50000.00"
+        },
+        "accounts": [
+          {
+            "id": "traditional",
+            "ownerId": "Juniper",
+            "birthYear": 1951,
+            "deferFirstRmd": false,
+            "annualReturn": 0,
+            "priorDecemberBalance": {
+              "currency": "USD",
+              "amount": "123000.00"
+            },
+            "openingNondeductibleBasis": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        ],
+        "rothAccounts": [
+          {
+            "id": "roth",
+            "ownerId": "Juniper",
+            "openingBalance": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualReturn": 0
+          }
+        ],
+        "qualifiedCharitableDistributions": [
+          {
+            "id": "qcd-jan1",
+            "sourceId": "traditional",
+            "ownerId": "Juniper",
+            "ownerBirthDate": "1951-01-02",
+            "date": "2026-01-01",
+            "recipient": "Example Community Food Bank",
+            "amount": {
+              "currency": "USD",
+              "amount": "6000.00"
+            },
+            "qualification": "direct_eligible_charity_no_offset"
+          }
+        ],
+        "medicareSurcharges": {
+          "futureTable": "freeze_2027",
+          "people": [
+            {
+              "personId": "Juniper",
+              "partB": {
+                "startMonth": "2026-01",
+                "endMonth": "2028-12"
+              },
+              "partD": {
+                "startMonth": "2026-01",
+                "endMonth": "2028-12"
+              }
+            }
+          ],
+          "historicalIncome": [
+            {
+              "incomeYear": 2024,
+              "filingStatus": "single",
+              "magi": {
+                "currency": "USD",
+                "amount": "95000.00"
+              }
+            },
+            {
+              "incomeYear": 2025,
+              "filingStatus": "single",
+              "magi": {
+                "currency": "USD",
+                "amount": "95000.00"
+              }
+            }
+          ]
+        },
+        "seniorDeductions": {
+          "taxpayerBirthDates": [
+            "1951-01-02"
+          ]
+        },
+        "incomeTaxFunding": {
+          "incomeBasis": "gross",
+          "annualFederalWithholding": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        }
+      },
+      "householdBenefits": {
+        "firstCalendarYear": 2026,
+        "accounts": [
+          {
+            "id": "former-401k",
+            "ownerId": "Juniper",
+            "kind": "401k",
+            "employer": "OldCo",
+            "birthDate": "1951-01-02",
+            "openingBalance": {
+              "currency": "USD",
+              "amount": "246000.00"
+            },
+            "annualReturn": 0,
+            "employment": "former"
+          }
+        ],
+        "stateTax": {
+          "openingState": "MA",
+          "privatePretax401kIds": [
+            "former-401k"
+          ],
+          "assumptions": "zero_basis_exemptions_used_below_surtax"
+        }
+      }
+    },
+    "sourceId": "traditional",
+    "destinationId": "roth",
+    "month": 1,
+    "amounts": [
+      {
+        "currency": "USD",
+        "amount": "20000.00"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "federal-benefits-401k-rmd-stacking",
+      "omit": [
+        "/plan/householdRmd/qualifiedCharitableDistributions",
+        "/plan/householdRmd/medicareSurcharges",
+        "/plan/householdBenefits/stateTax"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/thresholds/0/status": "at_threshold",
+        "/thresholds/0/baselineIncome/amount": "40850.00",
+        "/thresholds/0/incomeCeiling/amount": "50400.00",
+        "/thresholds/0/maxConversion/amount": "9550.00",
+        "/candidates/0/federalIncomeTax/amount": "4654.00",
+        "/candidates/0/cashAtMonth12/amount": "35346.00",
+        "/candidates/1/amount/amount": "9550.00",
+        "/candidates/1/federalIncomeTax/amount": "5800.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "1146.00",
+        "/candidates/1/cashAtMonth12/amount": "34200.00",
+        "/candidates/2/amount/amount": "20000.00",
+        "/candidates/2/ordinaryTaxableIncome/amount": "61450.00",
+        "/candidates/2/federalIncomeTax/amount": "8231.00",
+        "/candidates/2/deltaFederalIncomeTax/amount": "3577.00",
+        "/candidates/2/cashAtMonth12/amount": "31769.00"
+      }
+    },
+    {
+      "id": "federal-benefits-401k-hsa-tight-cash",
+      "omit": [
+        "/plan/householdRmd/qualifiedCharitableDistributions",
+        "/plan/householdRmd/medicareSurcharges",
+        "/plan/householdBenefits/stateTax"
+      ],
+      "changes": {
+        "/plan/age": 60,
+        "/plan/retirementAge": 60,
+        "/plan/desiredAnnualSpend/amount": "46180.00",
+        "/plan/cash/initialValue/amount": "3500.00",
+        "/plan/householdRmd/accounts/0/birthYear": 1966,
+        "/plan/householdRmd/accounts/0/priorDecemberBalance/amount": "100000.00",
+        "/plan/householdRmd/seniorDeductions/taxpayerBirthDates/0": "1966-01-02",
+        "/plan/householdRmd/incomeTaxFunding/annualFederalWithholding/amount": "3820.00",
+        "/plan/householdBenefits/accounts": [
+          {
+            "id": "work-401k",
+            "ownerId": "Juniper",
+            "kind": "401k",
+            "employer": "Acme",
+            "birthDate": "1966-01-02",
+            "openingBalance": {
+              "currency": "USD",
+              "amount": "40000.00"
+            },
+            "annualReturn": 0,
+            "employment": "current",
+            "compensation": {
+              "currency": "USD",
+              "amount": "50000.00"
+            },
+            "events": [
+              {
+                "year": 2026,
+                "month": 1,
+                "employee": {
+                  "currency": "USD",
+                  "amount": "500.00"
+                },
+                "employer": {
+                  "currency": "USD",
+                  "amount": "250.00"
+                }
+              },
+              {
+                "year": 2026,
+                "month": 6,
+                "employee": {
+                  "currency": "USD",
+                  "amount": "1500.00"
+                },
+                "employer": {
+                  "currency": "USD",
+                  "amount": "750.00"
+                }
+              }
+            ]
+          },
+          {
+            "id": "work-hsa",
+            "ownerId": "Juniper",
+            "kind": "hsa",
+            "birthDate": "1966-01-02",
+            "openingBalance": {
+              "currency": "USD",
+              "amount": "5000.00"
+            },
+            "annualReturn": 0,
+            "hsaCoverage": "self",
+            "eligibleMonths": 12,
+            "events": [
+              {
+                "year": 2026,
+                "month": 1,
+                "employee": {
+                  "currency": "USD",
+                  "amount": "400.00"
+                },
+                "employer": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              },
+              {
+                "year": 2026,
+                "month": 3,
+                "qualifiedWithdrawal": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                }
+              }
+            ]
+          }
+        ],
+        "/amounts": [
+          {
+            "currency": "USD",
+            "amount": "10000.05"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/thresholds/0/status": "cash_limited",
+        "/thresholds/0/maxConversion/amount": "10000.04",
+        "/candidates/1/amount/amount": "10000.04",
+        "/candidates/1/status": "evaluated",
+        "/candidates/1/deltaFederalIncomeTax/amount": "1200.00",
+        "/candidates/1/cashAtMonth12/amount": "0.00",
+        "/candidates/2/amount/amount": "10000.05",
+        "/candidates/2/status": "cash_limited"
+      }
+    },
+    {
+      "id": "qcd-jan1-reduces-rmd-and-irmaa-magi",
+      "omit": [
+        "/plan/householdBenefits"
+      ],
+      "changes": {
+        "/plan/desiredAnnualSpend/amount": "95000.00",
+        "/plan/cash/initialValue/amount": "50000.00",
+        "/plan/householdRmd/otherOrdinaryIncome/amount": "95000.00",
+        "/plan/householdRmd/accounts/0/priorDecemberBalance/amount": "246000.00",
+        "/amounts": [
+          {
+            "currency": "USD",
+            "amount": "13000.01"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/months": 36,
+        "/thresholds/0/baselineIncome/amount": "76290.00",
+        "/thresholds/0/maxConversion/amount": "27745.28",
+        "/thresholds/2/status": "at_threshold",
+        "/thresholds/2/baselineIncome/amount": "99000.00",
+        "/thresholds/2/incomeCeiling/amount": "112000.00",
+        "/thresholds/2/maxConversion/amount": "13000.00",
+        "/candidates/1/amount/amount": "13000.00",
+        "/candidates/1/irmaaMagi/amount": "112000.00",
+        "/candidates/1/irmaaSurcharge/amount": "0.00",
+        "/candidates/2/amount/amount": "13000.01",
+        "/candidates/2/irmaaMagi/amount": "112000.01",
+        "/candidates/2/irmaaSurcharge/amount": "1189.20"
+      }
+    },
+    {
+      "id": "qcd-defer-first-rmd-partial-blocked",
+      "omit": [
+        "/plan/householdBenefits",
+        "/plan/householdRmd/medicareSurcharges"
+      ],
+      "changes": {
+        "/plan/age": 73,
+        "/plan/desiredAnnualSpend/amount": "55000.00",
+        "/plan/householdRmd/otherOrdinaryIncome/amount": "55000.00",
+        "/plan/householdRmd/accounts/0/birthYear": 1953,
+        "/plan/householdRmd/accounts/0/priorDecemberBalance/amount": "265000.00",
+        "/plan/householdRmd/accounts/0/deferFirstRmd": true,
+        "/plan/householdRmd/seniorDeductions/taxpayerBirthDates/0": "1953-01-02",
+        "/plan/householdRmd/qualifiedCharitableDistributions/0/id": "qcd-partial",
+        "/plan/householdRmd/qualifiedCharitableDistributions/0/ownerBirthDate": "1953-01-02",
+        "/plan/householdRmd/qualifiedCharitableDistributions/0/date": "2026-01-15",
+        "/plan/householdRmd/qualifiedCharitableDistributions/0/recipient": "Example Library",
+        "/plan/householdRmd/qualifiedCharitableDistributions/0/amount/amount": "6000.00",
+        "/amounts": [
+          {
+            "currency": "USD",
+            "amount": "1000.00"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/thresholds/0/status": "rmd_blocked",
+        "/thresholds/0/maxConversion/amount": "0.00",
+        "/candidates/1/amount/amount": "1000.00",
+        "/candidates/1/status": "rmd_blocked"
+      }
+    },
+    {
+      "id": "qcd-defer-first-rmd-full-unlocked",
+      "omit": [
+        "/plan/householdBenefits",
+        "/plan/householdRmd/medicareSurcharges"
+      ],
+      "changes": {
+        "/plan/age": 73,
+        "/plan/desiredAnnualSpend/amount": "55000.00",
+        "/plan/householdRmd/otherOrdinaryIncome/amount": "55000.00",
+        "/plan/householdRmd/accounts/0/birthYear": 1953,
+        "/plan/householdRmd/accounts/0/priorDecemberBalance/amount": "265000.00",
+        "/plan/householdRmd/accounts/0/deferFirstRmd": true,
+        "/plan/householdRmd/seniorDeductions/taxpayerBirthDates/0": "1953-01-02",
+        "/plan/householdRmd/qualifiedCharitableDistributions/0/id": "qcd-full",
+        "/plan/householdRmd/qualifiedCharitableDistributions/0/ownerBirthDate": "1953-01-02",
+        "/plan/householdRmd/qualifiedCharitableDistributions/0/date": "2026-01-15",
+        "/plan/householdRmd/qualifiedCharitableDistributions/0/recipient": "Example Library",
+        "/plan/householdRmd/qualifiedCharitableDistributions/0/amount/amount": "10000.00",
+        "/amounts": []
+      },
+      "expected": {
+        "/status": "complete",
+        "/thresholds/0/status": "at_threshold",
+        "/thresholds/0/baselineIncome/amount": "30850.00",
+        "/thresholds/0/maxConversion/amount": "19550.00",
+        "/candidates/1/amount/amount": "19550.00",
+        "/candidates/1/federalIncomeTax/amount": "5800.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "2346.00"
+      }
+    },
+    {
+      "id": "household-benefits-state-tax-unsupported",
+      "omit": [
+        "/plan/householdRmd/qualifiedCharitableDistributions",
+        "/plan/householdRmd/medicareSurcharges"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "unsupported",
+        "/issues/0/code": "state_tax",
+        "/issues/0/pointer": "/plan/householdBenefits/stateTax",
+        "/thresholds": [],
+        "/candidates": []
+      }
+    }
+  ]
+}

@@ -1946,3 +1946,461 @@ func TestCompareRothConversionsLTCGStackingAndNIIT(t *testing.T) {
 		t.Fatalf("expected pointer /netInvestmentIncome, got %q (ok=%v)", ptr, ok)
 	}
 }
+
+func TestCompareRothConversionsBenefitsAndQCD(t *testing.T) {
+	ctx := t.Context()
+	strPtr := func(s string) *string { return &s }
+	usdPtr := func(s string) *planning.USD { v := usd(t, s); return &v }
+	intPtr := func(n int) *planning.Integer { v := planning.Integer(n); return &v }
+	floatPtr := func(f float64) *float64 { return &f }
+	boolPtr := func(b bool) *bool { return &b }
+	empCurrent := planning.HouseholdBenefitsAccountsEmploymentKindCurrent
+	empFormer := planning.HouseholdBenefitsAccountsEmploymentKindFormer
+	hsaSelf := planning.HouseholdBenefitsAccountsHSACoverageKindSelf
+
+	// 1. Fixed 2026 householdBenefits (401(k) + HSA contribution schedules, no stateTax):
+	// exact cent parity against ops forecast replay, plus later-month benefit cash tightening.
+	planContrib := loadExamplePlan(t, "baseline-income-tax.json")
+	planContrib.Age = floatPtr(60)
+	planContrib.RetirementAge = floatPtr(60)
+	planContrib.DesiredAnnualSpend = usdPtr("46180.00")
+	planContrib.Cash.InitialValue = usd(t, "5000.00")
+	planContrib.HouseholdRMD.Conversions = nil
+	planContrib.HouseholdRMD.OtherOrdinaryIncome = usd(t, "50000.00")
+	planContrib.HouseholdRMD.Accounts[0].BirthYear = 1966
+	planContrib.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{
+		TaxpayerBirthDates: []string{"1966-01-02"},
+	}
+	planContrib.HouseholdRMD.IncomeTaxFunding = &planning.IncomeTaxFunding{
+		IncomeBasis:              planning.IncomeBasisGross,
+		AnnualFederalWithholding: usd(t, "3820.00"),
+	}
+	planContrib.HouseholdBenefits = &planning.HouseholdBenefits{
+		FirstCalendarYear: 2026,
+		Accounts: []planning.BenefitAccount{
+			{
+				ID:             "work-401k",
+				OwnerID:        "Juniper",
+				Kind:           planning.HouseholdBenefitsAccountsKindKind401K,
+				Employer:       strPtr("Acme"),
+				BirthDate:      "1966-01-02",
+				OpeningBalance: usd(t, "40000.00"),
+				AnnualReturn:   0,
+				Employment:     &empCurrent,
+				Compensation:   usdPtr("50000.00"),
+				Events: []planning.BenefitAccountEvent{
+					{Year: 2026, Month: 1, Employee: usdPtr("500.00"), Employer: usdPtr("250.00")},
+					{Year: 2026, Month: 6, Employee: usdPtr("1500.00"), Employer: usdPtr("750.00")},
+				},
+			},
+			{
+				ID:             "work-hsa",
+				OwnerID:        "Juniper",
+				Kind:           planning.HouseholdBenefitsAccountsKindKindHSA,
+				BirthDate:      "1966-01-02",
+				OpeningBalance: usd(t, "5000.00"),
+				AnnualReturn:   0,
+				HSACoverage:    &hsaSelf,
+				EligibleMonths: intPtr(12),
+				Events: []planning.BenefitAccountEvent{
+					{Year: 2026, Month: 1, Employee: usdPtr("400.00"), Employer: usdPtr("100.00")},
+					{Year: 2026, Month: 3, QualifiedWithdrawal: usdPtr("100.00")},
+				},
+			},
+		},
+	}
+
+	resContrib, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan:          planContrib,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "16500.01")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resContrib.Status != "complete" || len(resContrib.Issues) != 0 {
+		t.Fatalf("expected complete result for federal householdBenefits, got %+v", resContrib)
+	}
+	ordContrib := findThreshold(t, resContrib, "ordinary_bracket")
+	if ordContrib.Status != "at_threshold" || *ordContrib.BaselineIncome != usd(t, "33900.00") || *ordContrib.IncomeCeiling != usd(t, "50400.00") || *ordContrib.MaxConversion != usd(t, "16500.00") {
+		t.Fatalf("unexpected householdBenefits ordinary_bracket threshold: %+v", ordContrib)
+	}
+	c16500 := findCandidate(t, resContrib, "16500.00")
+	if *c16500.OrdinaryTaxableIncome != usd(t, "50400.00") || *c16500.FederalIncomeTax != usd(t, "5800.00") || *c16500.DeltaFederalIncomeTax != usd(t, "1980.00") || *c16500.CashAtMonth12 != usd(t, "720.00") {
+		t.Fatalf("unexpected $16,500.00 householdBenefits candidate: %+v", c16500)
+	}
+	for _, cand := range resContrib.Candidates {
+		if cand.Status != "evaluated" {
+			continue
+		}
+		fedTax, rows := replayAnnualFederalTax(t, planContrib, "traditional", "roth", 1, cand.Amount, 12)
+		if *cand.FederalIncomeTax != fedTax || *cand.CashAtMonth12 != rows[12].Cash {
+			t.Fatalf("replay mismatch at %s: cand=(tax=%s cash12=%s) forecast=(tax=%s cash12=%s)",
+				cand.Amount, cand.FederalIncomeTax, cand.CashAtMonth12, fedTax, rows[12].Cash)
+		}
+	}
+
+	// Tight opening cash ($3,500): Month 6 employee 401(k) transfer (-$1,500) caps Month 1
+	// conversion tax at $1,200.00 -> exact $10,000.04 cash_limited ceiling; $10,000.05 fails.
+	planContribTight := planContrib
+	planContribTight.Cash.InitialValue = usd(t, "3500.00")
+	resContribTight, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan:          planContribTight,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "10000.05")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordTight := findThreshold(t, resContribTight, "ordinary_bracket")
+	if ordTight.Status != "cash_limited" || *ordTight.MaxConversion != usd(t, "10000.04") {
+		t.Fatalf("expected cash_limited at $10,000.04 preserving Month 6 401(k) transfer, got %+v", ordTight)
+	}
+	cMaxTight := findCandidate(t, resContribTight, "10000.04")
+	if cMaxTight.Status != "evaluated" || *cMaxTight.DeltaFederalIncomeTax != usd(t, "1200.00") || *cMaxTight.CashAtMonth12 != usd(t, "0.00") {
+		t.Fatalf("unexpected $10,000.04 tight candidate: %+v", cMaxTight)
+	}
+	cOverTight := findCandidate(t, resContribTight, "10000.05")
+	if cOverTight.Status != "cash_limited" {
+		t.Fatalf("expected $10,000.05 to be cash_limited, got %+v", cOverTight)
+	}
+	fedTight, rowsTight := replayAnnualFederalTax(t, planContribTight, "traditional", "roth", 1, usd(t, "10000.04"), 12)
+	if *cMaxTight.FederalIncomeTax != fedTight || *cMaxTight.CashAtMonth12 != rowsTight[12].Cash {
+		t.Fatalf("tight replay mismatch: cand=(%s, %s) forecast=(%s, %s)", cMaxTight.FederalIncomeTax, cMaxTight.CashAtMonth12, fedTight, rowsTight[12].Cash)
+	}
+
+	// 2. Taxable former 401(k) RMD in Month 12 stacks with Month 1 Roth conversion across
+	// both the 12% bracket ceiling and the 22% + 6% OBBBA senior phaseout hump.
+	plan401kRMD := loadExamplePlan(t, "baseline-income-tax.json")
+	plan401kRMD.Age = floatPtr(75)
+	plan401kRMD.RetirementAge = floatPtr(65)
+	plan401kRMD.DesiredAnnualSpend = usdPtr("50000.00")
+	plan401kRMD.Cash.InitialValue = usd(t, "25000.00")
+	plan401kRMD.HouseholdRMD.Conversions = nil
+	plan401kRMD.HouseholdRMD.OtherOrdinaryIncome = usd(t, "50000.00")
+	plan401kRMD.HouseholdRMD.Accounts[0].BirthYear = 1951
+	plan401kRMD.HouseholdRMD.Accounts[0].PriorDecemberBalance = usd(t, "123000.00") // /24.6 = $5,000.00 RMD
+	plan401kRMD.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{
+		TaxpayerBirthDates: []string{"1951-01-02"},
+	}
+	plan401kRMD.HouseholdRMD.IncomeTaxFunding = &planning.IncomeTaxFunding{
+		IncomeBasis:              planning.IncomeBasisGross,
+		AnnualFederalWithholding: usd(t, "0.00"),
+	}
+	plan401kRMD.HouseholdBenefits = &planning.HouseholdBenefits{
+		FirstCalendarYear: 2026,
+		Accounts: []planning.BenefitAccount{
+			{
+				ID:             "former-401k",
+				OwnerID:        "Juniper",
+				Kind:           planning.HouseholdBenefitsAccountsKindKind401K,
+				Employer:       strPtr("OldCo"),
+				BirthDate:      "1951-01-02",
+				OpeningBalance: usd(t, "246000.00"), // /24.6 = $10,000.00 Month-12 401(k) RMD
+				AnnualReturn:   0,
+				Employment:     &empFormer,
+			},
+		},
+	}
+
+	res401kRMD, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan:          plan401kRMD,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "20000.00")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res401kRMD.Status != "complete" {
+		t.Fatalf("expected complete 401(k) RMD result, got %+v", res401kRMD)
+	}
+	ord401k := findThreshold(t, res401kRMD, "ordinary_bracket")
+	if ord401k.Status != "at_threshold" || *ord401k.BaselineIncome != usd(t, "40850.00") || *ord401k.IncomeCeiling != usd(t, "50400.00") || *ord401k.MaxConversion != usd(t, "9550.00") {
+		t.Fatalf("unexpected 401(k) RMD bracket threshold: %+v", ord401k)
+	}
+	c20k := findCandidate(t, res401kRMD, "20000.00")
+	// $20k conversion pushes Month-12 $10k 401(k) RMD into 22% + 6% senior phaseout (+$1,132.00 extra tax on 401k RMD + $2,445.00 conversion tax = $3,577.00).
+	if *c20k.OrdinaryTaxableIncome != usd(t, "61450.00") || *c20k.FederalIncomeTax != usd(t, "8231.00") || *c20k.DeltaFederalIncomeTax != usd(t, "3577.00") || *c20k.CashAtMonth12 != usd(t, "31769.00") {
+		t.Fatalf("unexpected $20,000.00 stacked 401(k) RMD candidate: %+v", c20k)
+	}
+	for _, cand := range res401kRMD.Candidates {
+		fedTax, rows := replayAnnualFederalTax(t, plan401kRMD, "traditional", "roth", 1, cand.Amount, 12)
+		if *cand.FederalIncomeTax != fedTax || *cand.CashAtMonth12 != rows[12].Cash {
+			t.Fatalf("401(k) RMD replay mismatch at %s: cand=(%s, %s) forecast=(%s, %s)",
+				cand.Amount, cand.FederalIncomeTax, cand.CashAtMonth12, fedTax, rows[12].Cash)
+		}
+	}
+
+	// 3. householdBenefits.stateTax != nil MUST continue to fail closed as status: "unsupported" (state_tax).
+	planStateTax := plan401kRMD
+	hbState := *plan401kRMD.HouseholdBenefits
+	hbState.StateTax = &planning.WorkplaceStateTaxElection{
+		OpeningState:         planning.WorkplaceResidenceStateMA,
+		PrivatePretax401KIds: []string{"former-401k"},
+		Assumptions:          planning.HouseholdBenefitsStateTaxAssumptionsKindZeroBasisExemptionsUsedBelowSurtax,
+	}
+	planStateTax.HouseholdBenefits = &hbState
+	resStateTax, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan:          planStateTax,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resStateTax.Status != "unsupported" || len(resStateTax.Issues) != 1 || resStateTax.Issues[0].Code != "state_tax" || resStateTax.Issues[0].Pointer != "/plan/householdBenefits/stateTax" || len(resStateTax.Thresholds) != 0 || len(resStateTax.Candidates) != 0 {
+		t.Fatalf("expected fail-closed unsupported state_tax for householdBenefits.stateTax, got %+v", resStateTax)
+	}
+
+	// 4. Fixed decision-year QCD reduces baseline taxable RMD and Medicare IRMAA MAGI
+	// identically to ops forecast replay (partial Jan 1 QCD vs no QCD vs Jan 2 post-RMD QCD).
+	planQCD := loadExamplePlan(t, "medicare-premium-lookback.json")
+	planQCD.Age = floatPtr(75)
+	planQCD.RetirementAge = floatPtr(65)
+	planQCD.DesiredAnnualSpend = usdPtr("95000.00")
+	planQCD.Cash.InitialValue = usd(t, "50000.00")
+	planQCD.HouseholdRMD.Conversions = nil
+	planQCD.HouseholdRMD.OtherOrdinaryIncome = usd(t, "95000.00")
+	planQCD.HouseholdRMD.Accounts[0].BirthYear = 1951
+	planQCD.HouseholdRMD.Accounts[0].PriorDecemberBalance = usd(t, "246000.00") // /24.6 = $10,000.00 RMD
+	planQCD.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{
+		TaxpayerBirthDates: []string{"1951-01-02"},
+	}
+	planQCD.HouseholdRMD.IncomeTaxFunding = &planning.IncomeTaxFunding{
+		IncomeBasis:              planning.IncomeBasisGross,
+		AnnualFederalWithholding: usd(t, "0.00"),
+	}
+	planQCD.HouseholdRMD.MedicareSurcharges.HistoricalIncome = []planning.MedicareHistoricalIncome{
+		{IncomeYear: 2024, FilingStatus: planning.FilingStatusSingle, MAGI: usd(t, "95000.00")},
+		{IncomeYear: 2025, FilingStatus: planning.FilingStatusSingle, MAGI: usd(t, "95000.00")},
+	}
+
+	// Baseline without QCD: $10k taxable RMD -> $105k MAGI -> $7k IRMAA headroom.
+	resNoQCD, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan: planQCD, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	irmaaNoQCD := findThreshold(t, resNoQCD, "medicare_irmaa")
+	if *irmaaNoQCD.BaselineIncome != usd(t, "105000.00") || *irmaaNoQCD.MaxConversion != usd(t, "7000.00") {
+		t.Fatalf("unexpected no-QCD IRMAA threshold: %+v", irmaaNoQCD)
+	}
+
+	// With $6,000 Jan 1 QCD: taxable RMD drops to $4,000, MAGI drops $105k -> $99k,
+	// IRMAA headroom rises $7k -> $13k, 22% senior-phaseout headroom = $27,745.28.
+	planQCDJan1 := planQCD
+	rmdJan1 := *planQCD.HouseholdRMD
+	rmdJan1.QualifiedCharitableDistributions = []planning.QualifiedCharitableDistribution{
+		{
+			ID:             "qcd-jan1",
+			SourceID:       "traditional",
+			OwnerID:        "Juniper",
+			OwnerBirthDate: "1951-01-02",
+			Date:           "2026-01-01",
+			Recipient:      "Example Community Food Bank",
+			Amount:         usd(t, "6000.00"),
+			Qualification:  planning.HouseholdRMDQualifiedCharitableDistributionsQualificationKindDirectEligibleCharityNoOffset,
+		},
+	}
+	planQCDJan1.HouseholdRMD = &rmdJan1
+	resQCDJan1, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan:          planQCDJan1,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "13000.01")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resQCDJan1.Status != "complete" || resQCDJan1.Months != 36 {
+		t.Fatalf("expected complete 36-month QCD result, got %+v", resQCDJan1)
+	}
+	irmaaQCD := findThreshold(t, resQCDJan1, "medicare_irmaa")
+	if irmaaQCD.Status != "at_threshold" || *irmaaQCD.BaselineIncome != usd(t, "99000.00") || *irmaaQCD.IncomeCeiling != usd(t, "112000.00") || *irmaaQCD.MaxConversion != usd(t, "13000.00") {
+		t.Fatalf("unexpected Jan 1 QCD IRMAA threshold: %+v", irmaaQCD)
+	}
+	ordQCD := findThreshold(t, resQCDJan1, "ordinary_bracket")
+	if ordQCD.Status != "at_threshold" || *ordQCD.BaselineIncome != usd(t, "76290.00") || *ordQCD.IncomeCeiling != usd(t, "105700.00") || *ordQCD.MaxConversion != usd(t, "27745.28") {
+		t.Fatalf("unexpected Jan 1 QCD ordinary_bracket threshold: %+v", ordQCD)
+	}
+	cSafeQCD := findCandidate(t, resQCDJan1, "13000.00")
+	cOverQCD := findCandidate(t, resQCDJan1, "13000.01")
+	if *cSafeQCD.IRMAAMAGI != usd(t, "112000.00") || *cSafeQCD.IRMAASurcharge != usd(t, "0.00") ||
+		*cOverQCD.IRMAAMAGI != usd(t, "112000.01") || *cOverQCD.IRMAASurcharge != usd(t, "1189.20") {
+		t.Fatalf("unexpected QCD IRMAA cliff candidates: safe=%+v over=%+v", cSafeQCD, cOverQCD)
+	}
+	for _, cand := range resQCDJan1.Candidates {
+		fedTax, rows := replayAnnualFederalTax(t, planQCDJan1, "traditional", "roth", 1, cand.Amount, 36)
+		if *cand.FederalIncomeTax != fedTax || *cand.CashAtMonth12 != rows[12].Cash || *cand.CashAtHorizon != rows[36].Cash {
+			t.Fatalf("Jan 1 QCD replay mismatch at %s: cand=(tax=%s cash12=%s cash36=%s) forecast=(tax=%s cash12=%s cash36=%s)",
+				cand.Amount, cand.FederalIncomeTax, cand.CashAtMonth12, cand.CashAtHorizon, fedTax, rows[12].Cash, rows[36].Cash)
+		}
+		if rows[12].RMD == nil || rows[12].RMD.QualifiedCharitableYearMAGI == nil || *rows[12].RMD.QualifiedCharitableYearMAGI != *cand.IRMAAMAGI {
+			t.Fatalf("Jan 1 QCD QualifiedCharitableYearMAGI mismatch at %s: forecast=%+v cand=%s", cand.Amount, rows[12].RMD, cand.IRMAAMAGI)
+		}
+	}
+
+	// Jan 2 QCD (after Jan 1 scheduled RMD) does NOT reduce taxable RMD ($105k MAGI preserved).
+	planQCDJan2 := planQCD
+	rmdJan2 := *planQCD.HouseholdRMD
+	rmdJan2.QualifiedCharitableDistributions = []planning.QualifiedCharitableDistribution{
+		{
+			ID:             "qcd-jan2",
+			SourceID:       "traditional",
+			OwnerID:        "Juniper",
+			OwnerBirthDate: "1951-01-02",
+			Date:           "2026-01-02",
+			Recipient:      "Example Community Food Bank",
+			Amount:         usd(t, "6000.00"),
+			Qualification:  planning.HouseholdRMDQualifiedCharitableDistributionsQualificationKindDirectEligibleCharityNoOffset,
+		},
+	}
+	planQCDJan2.HouseholdRMD = &rmdJan2
+	resQCDJan2, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan: planQCDJan2, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	irmaaJan2 := findThreshold(t, resQCDJan2, "medicare_irmaa")
+	if *irmaaJan2.BaselineIncome != usd(t, "105000.00") || *irmaaJan2.MaxConversion != usd(t, "7000.00") {
+		t.Fatalf("expected Jan 2 post-RMD QCD to keep $105,000 MAGI and $7,000 IRMAA headroom, got %+v", irmaaJan2)
+	}
+
+	// 5. RMD-first conversion limits with deferFirstRmd=true:
+	// Partial Jan 15 QCD ($6k of $10k RMD) stays rmd_blocked; full Jan 15 QCD ($10k) unlocks Month 1;
+	// full June 15 QCD ($10k) blocks Month 1 and unlocks Month 6.
+	planDefer := loadExamplePlan(t, "baseline-income-tax.json")
+	planDefer.Age = floatPtr(73)
+	planDefer.RetirementAge = floatPtr(65)
+	planDefer.DesiredAnnualSpend = usdPtr("55000.00")
+	planDefer.Cash.InitialValue = usd(t, "25000.00")
+	planDefer.HouseholdRMD.Conversions = nil
+	planDefer.HouseholdRMD.OtherOrdinaryIncome = usd(t, "55000.00")
+	planDefer.HouseholdRMD.Accounts[0].BirthYear = 1953
+	planDefer.HouseholdRMD.Accounts[0].PriorDecemberBalance = usd(t, "265000.00") // /26.5 = $10,000.00 RMD
+	planDefer.HouseholdRMD.Accounts[0].DeferFirstRMD = boolPtr(true)
+	planDefer.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{
+		TaxpayerBirthDates: []string{"1953-01-02"},
+	}
+
+	withDeferQCD := func(date, amount string) planning.Plan {
+		cp := planDefer
+		rmdCopy := *planDefer.HouseholdRMD
+		rmdCopy.QualifiedCharitableDistributions = []planning.QualifiedCharitableDistribution{
+			{
+				ID:             "qcd-defer",
+				SourceID:       "traditional",
+				OwnerID:        "Juniper",
+				OwnerBirthDate: "1953-01-02",
+				Date:           date,
+				Recipient:      "Example Library",
+				Amount:         usd(t, amount),
+				Qualification:  planning.HouseholdRMDQualifiedCharitableDistributionsQualificationKindDirectEligibleCharityNoOffset,
+			},
+		}
+		cp.HouseholdRMD = &rmdCopy
+		return cp
+	}
+
+	// 5a. Partial $6k QCD on 2026-01-15 leaves $4k unpaid RMD -> Month 1 stays rmd_blocked.
+	resPartialDefer, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan:          withDeferQCD("2026-01-15", "6000.00"),
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "1000.00")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordPartial := findThreshold(t, resPartialDefer, "ordinary_bracket")
+	cPartial1k := findCandidate(t, resPartialDefer, "1000.00")
+	if ordPartial.Status != "rmd_blocked" || *ordPartial.MaxConversion != usd(t, "0.00") || cPartial1k.Status != "rmd_blocked" {
+		t.Fatalf("expected partial QCD to remain rmd_blocked, got threshold=%+v cand=%+v", ordPartial, cPartial1k)
+	}
+
+	// 5b. Full $10k QCD on 2026-01-15 satisfies RMD first -> Month 1 unlocks ($19,550.00 12% headroom).
+	planFullJan := withDeferQCD("2026-01-15", "10000.00")
+	resFullJan, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan:          planFullJan,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordFullJan := findThreshold(t, resFullJan, "ordinary_bracket")
+	if ordFullJan.Status != "at_threshold" || *ordFullJan.BaselineIncome != usd(t, "30850.00") || *ordFullJan.MaxConversion != usd(t, "19550.00") {
+		t.Fatalf("expected full Jan 15 QCD to unlock $19,550.00 headroom, got %+v", ordFullJan)
+	}
+	cFullJan := findCandidate(t, resFullJan, "19550.00")
+	fedFullJan, rowsFullJan := replayAnnualFederalTax(t, planFullJan, "traditional", "roth", 1, usd(t, "19550.00"), 12)
+	if *cFullJan.FederalIncomeTax != fedFullJan || *cFullJan.CashAtMonth12 != rowsFullJan[12].Cash {
+		t.Fatalf("full Jan 15 QCD replay mismatch: cand=(%s, %s) forecast=(%s, %s)", cFullJan.FederalIncomeTax, cFullJan.CashAtMonth12, fedFullJan, rowsFullJan[12].Cash)
+	}
+
+	// 5c. Full $10k QCD on 2026-06-15 blocks Month 1 (RMD not yet paid) and unlocks Month 6.
+	planFullJune := withDeferQCD("2026-06-15", "10000.00")
+	resJuneM1, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan: planFullJune, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if th := findThreshold(t, resJuneM1, "ordinary_bracket"); th.Status != "rmd_blocked" {
+		t.Fatalf("expected Month 1 before June QCD to be rmd_blocked, got %+v", th)
+	}
+	resJuneM6, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan: planFullJune, SourceID: "traditional", DestinationID: "roth", Month: 6,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if th := findThreshold(t, resJuneM6, "ordinary_bracket"); th.Status != "at_threshold" || *th.MaxConversion != usd(t, "19550.00") {
+		t.Fatalf("expected Month 6 after June 15 QCD to unlock $19,550.00 headroom, got %+v", th)
+	}
+
+	// 6. Saved household scenario combining federal householdBenefits + fixed decision-year QCD
+	// matches inline CompareRothConversions identically.
+	planCombined := planQCDJan1
+	planCombined.HouseholdBenefits = plan401kRMD.HouseholdBenefits
+	h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "benefits-qcd.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if _, err := h.CreateScenario(ctx, "retired-benefits-qcd", planCombined); err != nil {
+		t.Fatal(err)
+	}
+	inlineComb, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan: planCombined, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	savedComb, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario: "retired-benefits-qcd", SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(savedComb, inlineComb) {
+		t.Fatalf("saved vs inline benefits+QCD mismatch:\nsaved:  %+v\ninline: %+v", savedComb, inlineComb)
+	}
+	// Combined: $95k ordinary + $4k remaining IRA RMD (after $6k QCD) + $10k 401(k) RMD = $109k IRMAA MAGI -> $3,000.00 IRMAA headroom!
+	irmaaComb := findThreshold(t, savedComb, "medicare_irmaa")
+	if irmaaComb.Status != "at_threshold" || *irmaaComb.BaselineIncome != usd(t, "109000.00") || *irmaaComb.MaxConversion != usd(t, "3000.00") {
+		t.Fatalf("unexpected combined benefits+QCD IRMAA threshold: %+v", irmaaComb)
+	}
+}
