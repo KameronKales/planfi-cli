@@ -199,6 +199,7 @@ func TestHouseholdBackends(t *testing.T) {
 			checkSavedSpendingPathsBackendParity(t, c, h)
 			checkEquityGrantBackendParity(t, c, h)
 			checkRealEstatePropertyBackendParity(t, c, h)
+			checkCompareRothConversionsBackendParity(t, c, h)
 
 		})
 	}
@@ -1367,6 +1368,154 @@ func checkRealEstatePropertyBackendParity(t *testing.T, c cliTest, h *planning.H
 		var env envelope
 		if json.Unmarshal([]byte(out), &env) != nil || env.Error == nil || env.Error.Code != "invalid_input" {
 			t.Fatalf("expected invalid_input editing archived property, got %s", out)
+		}
+	}
+}
+
+func checkCompareRothConversionsBackendParity(t *testing.T, c cliTest, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+
+	rawFixture, err := os.ReadFile(filepath.Join("..", "..", "examples", "baseline-income-tax.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wrap struct {
+		Plan planning.Plan `json:"plan"`
+	}
+	if err := json.Unmarshal(rawFixture, &wrap); err != nil {
+		t.Fatal(err)
+	}
+	plan := wrap.Plan
+	plan.HouseholdRMD.Conversions = nil
+	tradID := "backend-roth-trad"
+	rothID := "backend-roth-ira"
+	plan.HouseholdRMD.Accounts[0].ID = &tradID
+	plan.HouseholdRMD.RothAccounts[0].ID = rothID
+
+	if _, err := h.CreateScenario(ctx, "backend-roth-scen", plan); err != nil {
+		t.Fatal(err)
+	}
+	tradBal := planning.USDFromCents(1234567)
+	rothBal := planning.USDFromCents(2543210)
+	tradAcct, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: tradID, Name: "Backend Traditional IRA", Kind: "traditional-ira", Institution: "Cedar",
+			Owners: []string{"Juniper"}, AsOf: "2025-12-31", Balance: planning.KnownBalance(tradBal),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rothAcct, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: rothID, Name: "Backend Roth IRA", Kind: "roth-ira", Institution: "Cedar",
+			Owners: []string{"Juniper"}, AsOf: "2025-12-31", Balance: planning.KnownBalance(rothBal),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var inlineWrap struct {
+		Plan planning.Plan `json:"plan"`
+	}
+	if err := json.Unmarshal(rawFixture, &inlineWrap); err != nil {
+		t.Fatal(err)
+	}
+	inlinePlan := inlineWrap.Plan
+	inlinePlan.HouseholdRMD.Conversions = nil
+	inlinePlan.HouseholdRMD.Accounts[0].ID = &tradID
+	inlinePlan.HouseholdRMD.Accounts[0].PriorDecemberBalance = tradBal
+	inlinePlan.HouseholdRMD.RothAccounts[0].ID = rothID
+	inlinePlan.HouseholdRMD.RothAccounts[0].OpeningBalance = rothBal
+
+	inlineRes, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan: inlinePlan, SourceID: tradID, DestinationID: rothID, Month: 1,
+	})
+	if err != nil || inlineRes.Status != "complete" {
+		t.Fatalf("inline CompareRothConversions failed: %+v (%v)", inlineRes, err)
+	}
+	goRes, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario:          "backend-roth-scen",
+		AccountIDs:        []string{tradID, rothID},
+		ExpectedRevisions: map[string]int64{tradID: tradAcct.Revision, rothID: rothAcct.Revision},
+		SourceID:          tradID,
+		DestinationID:     rothID,
+		Month:             1,
+	})
+	if err != nil {
+		t.Fatalf("backend Household.CompareRothConversions failed: %v", err)
+	}
+	if !reflect.DeepEqual(goRes, inlineRes) {
+		t.Fatalf("backend CompareRothConversions Go/inline mismatch:\ngo=%+v\ninline=%+v", goRes, inlineRes)
+	}
+
+	cliRaw := operationResult(t, c, `{
+		"scenario":"backend-roth-scen",
+		"accountIds":["backend-roth-trad","backend-roth-ira"],
+		"expectedRevisions":{"backend-roth-trad":1,"backend-roth-ira":1},
+		"sourceId":"backend-roth-trad",
+		"destinationId":"backend-roth-ira",
+		"month":1
+	}`, "ops", "compare-roth-conversions")
+	var cliRes planning.RothConversionComparisonResult
+	if err := json.Unmarshal(cliRaw, &cliRes); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cliRes, goRes) {
+		t.Fatalf("backend compare-roth-conversions CLI/Go mismatch:\ncli=%+v\ngo=%+v", cliRes, goRes)
+	}
+	if len(goRes.Thresholds) == 0 || goRes.Thresholds[0].Status != "source_limited" ||
+		goRes.Thresholds[0].MaxConversion == nil || goRes.Thresholds[0].MaxConversion.Cents() != 1234567 {
+		t.Fatalf("unexpected overlaid threshold: %+v", goRes.Thresholds)
+	}
+
+	// Stored scenario remains unmutated after overlay.
+	stored, err := h.GetScenario(ctx, "backend-roth-scen")
+	if err != nil || stored.Plan.HouseholdRMD.Accounts[0].PriorDecemberBalance.Cents() != 10000000 ||
+		stored.Plan.HouseholdRMD.RothAccounts[0].OpeningBalance.Cents() != 0 {
+		t.Fatalf("backend stored scenario mutated: %+v (%v)", stored, err)
+	}
+
+	// Stale expectedRevisions fails with ErrRevisionConflict (Go) and revision_conflict + pointer (CLI).
+	if _, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario:          "backend-roth-scen",
+		AccountIDs:        []string{tradID, rothID},
+		ExpectedRevisions: map[string]int64{tradID: tradAcct.Revision + 1, rothID: rothAcct.Revision},
+		SourceID:          tradID,
+		DestinationID:     rothID,
+		Month:             1,
+	}); !errors.Is(err, planning.ErrRevisionConflict) {
+		t.Fatalf("expected ErrRevisionConflict on stale expectedRevisions, got %v", err)
+	}
+	if out, err := c.call(`{
+		"scenario":"backend-roth-scen",
+		"accountIds":["backend-roth-trad","backend-roth-ira"],
+		"expectedRevisions":{"backend-roth-trad":2,"backend-roth-ira":1},
+		"sourceId":"backend-roth-trad",
+		"destinationId":"backend-roth-ira",
+		"month":1
+	}`, "--json", "ops", "compare-roth-conversions"); err == nil {
+		t.Fatalf("expected revision_conflict on stale expectedRevisions, got %s", out)
+	} else {
+		var env envelope
+		if json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "revision_conflict" || env.Error.Pointer != "/expectedRevisions/backend-roth-trad" {
+			t.Fatalf("expected revision_conflict at /expectedRevisions/backend-roth-trad, got %s", out)
+		}
+	}
+
+	// accountIds / expectedRevisions without scenario return invalid_input with exact pointer.
+	for _, tc := range []struct {
+		body, pointer string
+	}{
+		{`{"accountIds":["backend-roth-trad"],"sourceId":"backend-roth-trad","destinationId":"backend-roth-ira","month":1}`, "/accountIds"},
+		{`{"expectedRevisions":{"backend-roth-trad":1},"sourceId":"backend-roth-trad","destinationId":"backend-roth-ira","month":1}`, "/expectedRevisions"},
+	} {
+		out, err := c.call(tc.body, "--json", "ops", "compare-roth-conversions")
+		var env envelope
+		if err == nil || json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != tc.pointer {
+			t.Fatalf("expected invalid_input at %s, got %s (%v)", tc.pointer, out, err)
 		}
 	}
 }

@@ -186,6 +186,27 @@ func TestCompareRothConversionsWire(t *testing.T) {
 		t.Fatalf("expected invalid_input at /plan/householdRmd/conversions/0, got %s (%v)", out, err)
 	}
 
+	// Reject accountIds / expectedRevisions without scenario (must not open DB).
+	for _, tc := range []struct {
+		field   string
+		val     any
+		pointer string
+	}{
+		{"accountIds", []string{"traditional"}, "/accountIds"},
+		{"expectedRevisions", map[string]int64{"traditional": 1}, "/expectedRevisions"},
+	} {
+		var badMap map[string]any
+		if err := json.Unmarshal([]byte(sample), &badMap); err != nil {
+			t.Fatal(err)
+		}
+		badMap[tc.field] = tc.val
+		rawBad, _ := json.Marshal(badMap)
+		badOut, err := c.call(string(rawBad), "--db", db, "--json", "ops", name)
+		var badEnv envelope
+		if err == nil || json.Unmarshal([]byte(badOut), &badEnv) != nil || badEnv.OK || badEnv.Error == nil || badEnv.Error.Code != "invalid_input" || badEnv.Error.Pointer != tc.pointer {
+			t.Fatalf("expected invalid_input at %s for inline plan + %s, got %s (%v)", tc.pointer, tc.field, badOut, err)
+		}
+	}
 	if _, err := os.Stat(db); !os.IsNotExist(err) {
 		t.Fatalf("read-only operation created database during error checks: %v", err)
 	}
@@ -209,6 +230,55 @@ func TestCompareRothConversionsWire(t *testing.T) {
 	inlineOut := c.must(sample, "--json", "ops", name)
 	if savedOut != inlineOut {
 		t.Fatalf("saved scenario CLI output differs from inline:\nsaved:  %s\ninline: %s", savedOut, inlineOut)
+	}
+
+	// Saved Traditional/Roth IRA statements overlay balances via accountIds + expectedRevisions
+	// without mutating stored state, and stale expectedRevisions returns revision_conflict.
+	c.must(`{"account":{"id":"traditional","name":"Juniper Traditional IRA","kind":"traditional-ira","institution":"Cedar","owners":["Juniper"],"asOf":"2025-12-31","balance":{"status":"known","value":{"currency":"USD","amount":"12345.67"}}}}`, "--db", db, "--json", "ops", "save-investment-account")
+	c.must(`{"account":{"id":"roth","name":"Juniper Roth IRA","kind":"roth-ira","institution":"Cedar","owners":["Juniper"],"asOf":"2025-12-31","balance":{"status":"known","value":{"currency":"USD","amount":"25432.10"}}}}`, "--db", db, "--json", "ops", "save-investment-account")
+
+	overlayCLIReq, _ := json.Marshal(map[string]any{
+		"scenario":          "baseline",
+		"accountIds":        []string{"traditional", "roth"},
+		"expectedRevisions": map[string]int64{"traditional": 1, "roth": 1},
+		"sourceId":          sampleMap["sourceId"],
+		"destinationId":     sampleMap["destinationId"],
+		"month":             sampleMap["month"],
+	})
+	overlayCLIOut := c.must(string(overlayCLIReq), "--db", db, "--json", "ops", name)
+
+	var inlineOverlayMap map[string]any
+	if err := json.Unmarshal([]byte(sample), &inlineOverlayMap); err != nil {
+		t.Fatal(err)
+	}
+	delete(inlineOverlayMap, "amounts")
+	inlineOverlayRMD := inlineOverlayMap["plan"].(map[string]any)["householdRmd"].(map[string]any)
+	inlineOverlayRMD["accounts"].([]any)[0].(map[string]any)["priorDecemberBalance"] = map[string]any{"currency": "USD", "amount": "12345.67"}
+	inlineOverlayRMD["rothAccounts"].([]any)[0].(map[string]any)["openingBalance"] = map[string]any{"currency": "USD", "amount": "25432.10"}
+	inlineOverlayBytes, _ := json.Marshal(inlineOverlayMap)
+	inlineOverlayOut := c.must(string(inlineOverlayBytes), "--json", "ops", name)
+	if overlayCLIOut != inlineOverlayOut {
+		t.Fatalf("CLI accountIds overlay differs from equivalent inline plan:\nsaved:  %s\ninline: %s", overlayCLIOut, inlineOverlayOut)
+	}
+
+	// Stored scenario remains unchanged after accountIds overlay.
+	if afterOut := c.must(string(savedReq), "--db", db, "--json", "ops", name); afterOut != inlineOut {
+		t.Fatalf("saved scenario mutated after accountIds overlay:\nafter:  %s\ninline: %s", afterOut, inlineOut)
+	}
+
+	// Stale expectedRevisions fails with revision_conflict and exact JSON pointer.
+	staleCLIReq, _ := json.Marshal(map[string]any{
+		"scenario":          "baseline",
+		"accountIds":        []string{"traditional", "roth"},
+		"expectedRevisions": map[string]int64{"traditional": 99, "roth": 1},
+		"sourceId":          sampleMap["sourceId"],
+		"destinationId":     sampleMap["destinationId"],
+		"month":             sampleMap["month"],
+	})
+	staleOut, err := c.call(string(staleCLIReq), "--db", db, "--json", "ops", name)
+	var staleEnv envelope
+	if err == nil || json.Unmarshal([]byte(staleOut), &staleEnv) != nil || staleEnv.OK || staleEnv.Error == nil || staleEnv.Error.Code != "revision_conflict" || staleEnv.Error.Pointer != "/expectedRevisions/traditional" {
+		t.Fatalf("expected revision_conflict at /expectedRevisions/traditional, got %s (%v)", staleOut, err)
 	}
 
 	// Reject both scenario and plan at /scenario.

@@ -920,6 +920,240 @@ func TestHouseholdCompareRothConversions(t *testing.T) {
 		t.Fatalf("expected round-tripped scenario baseline, got %+v", roundTripped)
 	}
 
+	// Saved-account overlay via accountIds + expectedRevisions in one snapshot
+	// matches an equivalent inline plan without mutating stored state.
+	tradRev1, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "traditional", Name: "Juniper Traditional IRA", Kind: "traditional-ira", Institution: "Cedar",
+			Owners: []string{"Juniper"}, AsOf: "2025-12-31", Balance: planning.KnownBalance(usd(t, "12345.67")),
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveInvestmentAccount traditional: %v", err)
+	}
+	rothRev1, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "roth", Name: "Juniper Roth IRA", Kind: "roth-ira", Institution: "Cedar",
+			Owners: []string{"Juniper"}, AsOf: "2025-12-31", Balance: planning.KnownBalance(usd(t, "25432.10")),
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveInvestmentAccount roth: %v", err)
+	}
+
+	overlayPlan := loadExamplePlan(t, "baseline-income-tax.json")
+	overlayPlan.HouseholdRMD.Conversions = nil
+	overlayPlan.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{TaxpayerBirthDates: []string{"1961-01-02"}}
+	overlayPlan.HouseholdRMD.Accounts[0].PriorDecemberBalance = usd(t, "12345.67")
+	overlayPlan.HouseholdRMD.RothAccounts[0].OpeningBalance = usd(t, "25432.10")
+	inlineOverlayRes, err := planning.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Plan: overlayPlan, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil || inlineOverlayRes.Status != "complete" {
+		t.Fatalf("inline overlay CompareRothConversions failed: %+v (%v)", inlineOverlayRes, err)
+	}
+	savedOverlayRes, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario:          "baseline",
+		AccountIDs:        []string{"traditional", "roth"},
+		ExpectedRevisions: map[string]int64{"traditional": tradRev1.Revision, "roth": rothRev1.Revision},
+		SourceID:          "traditional",
+		DestinationID:     "roth",
+		Month:             1,
+	})
+	if err != nil {
+		t.Fatalf("Household.CompareRothConversions with accountIds failed: %v", err)
+	}
+	inlineOverlayJSON, _ := json.Marshal(inlineOverlayRes)
+	savedOverlayJSON, _ := json.Marshal(savedOverlayRes)
+	if string(savedOverlayJSON) != string(inlineOverlayJSON) {
+		t.Fatalf("accountIds overlay differs from equivalent inline plan:\nsaved:  %s\ninline: %s", savedOverlayJSON, inlineOverlayJSON)
+	}
+	overlayOrd := findThreshold(t, savedOverlayRes, "ordinary_bracket")
+	if overlayOrd.Status != "source_limited" || overlayOrd.MaxConversion == nil || overlayOrd.MaxConversion.Cents() != 1234567 {
+		t.Fatalf("expected source_limited at $12,345.67, got %+v", overlayOrd)
+	}
+	// Independently derived tax at $12,345.67 conversion (all in 12% bracket):
+	// baseline tax $3,454.00 + round(0.12 * $12,345.67 = $1,481.4804) = $4,935.48; month-12 cash $5,064.52.
+	overlayCand := findCandidate(t, savedOverlayRes, "12345.67")
+	if overlayCand.FederalIncomeTax == nil || overlayCand.FederalIncomeTax.Cents() != 493548 ||
+		overlayCand.DeltaFederalIncomeTax == nil || overlayCand.DeltaFederalIncomeTax.Cents() != 148148 ||
+		overlayCand.CashAtMonth12 == nil || overlayCand.CashAtMonth12.Cents() != 506452 {
+		t.Fatalf("unexpected overlaid candidate amounts: %+v", overlayCand)
+	}
+	// Stored scenario remains unmutated after overlay.
+	storedScen, err := h.GetScenario(ctx, "baseline")
+	if err != nil || storedScen.Plan.HouseholdRMD.Accounts[0].PriorDecemberBalance.Cents() != 10000000 ||
+		storedScen.Plan.HouseholdRMD.RothAccounts[0].OpeningBalance.Cents() != 0 {
+		t.Fatalf("stored scenario mutated by overlay: %+v (%v)", storedScen, err)
+	}
+
+	// JSON Marshal -> Unmarshal round-trip preserves scenario + accountIds + expectedRevisions.
+	overlayWireReq := planning.RothConversionComparisonRequest{
+		Scenario:          "baseline",
+		AccountIDs:        []string{"traditional", "roth"},
+		ExpectedRevisions: map[string]int64{"traditional": tradRev1.Revision, "roth": rothRev1.Revision},
+		SourceID:          "traditional",
+		DestinationID:     "roth",
+		Month:             1,
+	}
+	overlayWireBytes, err := json.Marshal(overlayWireReq)
+	if err != nil {
+		t.Fatalf("Marshal overlay request: %v", err)
+	}
+	var overlayRoundTripped planning.RothConversionComparisonRequest
+	if err := json.Unmarshal(overlayWireBytes, &overlayRoundTripped); err != nil {
+		t.Fatalf("Unmarshal overlay request (%s): %v", overlayWireBytes, err)
+	}
+	if overlayRoundTripped.Scenario != "baseline" || len(overlayRoundTripped.AccountIDs) != 2 ||
+		overlayRoundTripped.ExpectedRevisions["traditional"] != tradRev1.Revision {
+		t.Fatalf("unexpected round-tripped overlay request: %+v", overlayRoundTripped)
+	}
+
+	// Advance traditional IRA to revision 2 and verify stale expectedRevisions returns ErrRevisionConflict.
+	tradRev2, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Revision: tradRev1.Revision,
+		Account: planning.InvestmentAccount{
+			ID: "traditional", Name: "Juniper Traditional IRA", Kind: "traditional-ira", Institution: "Cedar",
+			Owners: []string{"Juniper"}, AsOf: "2025-12-31", Balance: planning.KnownBalance(usd(t, "14321.09")),
+		},
+	})
+	if err != nil || tradRev2.Revision != 2 {
+		t.Fatalf("SaveInvestmentAccount rev2: %+v (%v)", tradRev2, err)
+	}
+	_, err = h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario:          "baseline",
+		AccountIDs:        []string{"traditional", "roth"},
+		ExpectedRevisions: map[string]int64{"traditional": tradRev1.Revision, "roth": rothRev1.Revision},
+		SourceID:          "traditional",
+		DestinationID:     "roth",
+		Month:             1,
+	})
+	if !errors.Is(err, planning.ErrRevisionConflict) || errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrRevisionConflict (not ErrInvalidInput) for stale expectedRevisions, got %v", err)
+	}
+	if ptr, ok := planning.InputPointer(err); !ok || ptr != "/expectedRevisions/traditional" {
+		t.Fatalf("expected pointer /expectedRevisions/traditional, got %q (ok=%v, err=%v)", ptr, ok, err)
+	}
+	freshOverlayRes, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+		Scenario:          "baseline",
+		AccountIDs:        []string{"traditional", "roth"},
+		ExpectedRevisions: map[string]int64{"traditional": tradRev2.Revision, "roth": rothRev1.Revision},
+		SourceID:          "traditional",
+		DestinationID:     "roth",
+		Month:             1,
+	})
+	if err != nil {
+		t.Fatalf("fresh expectedRevisions failed: %v", err)
+	}
+	if th := findThreshold(t, freshOverlayRes, "ordinary_bracket"); th.MaxConversion == nil || th.MaxConversion.Cents() != 1432109 {
+		t.Fatalf("expected updated balance $14,321.09, got %+v", th)
+	}
+
+	// Reject accountIds / expectedRevisions without scenario (Go API and JSON) with exact pointers.
+	for _, tc := range []struct {
+		name    string
+		req     planning.RothConversionComparisonRequest
+		pointer string
+	}{
+		{
+			name:    "plan + accountIds",
+			req:     planning.RothConversionComparisonRequest{Plan: plan, AccountIDs: []string{"traditional"}, SourceID: "traditional", DestinationID: "roth", Month: 1},
+			pointer: "/accountIds",
+		},
+		{
+			name:    "plan + expectedRevisions",
+			req:     planning.RothConversionComparisonRequest{Plan: plan, ExpectedRevisions: map[string]int64{"traditional": 1}, SourceID: "traditional", DestinationID: "roth", Month: 1},
+			pointer: "/expectedRevisions",
+		},
+		{
+			name:    "scenario + empty accountIds",
+			req:     planning.RothConversionComparisonRequest{Scenario: "baseline", AccountIDs: []string{}, SourceID: "traditional", DestinationID: "roth", Month: 1},
+			pointer: "/accountIds",
+		},
+		{
+			name:    "scenario + blank accountId",
+			req:     planning.RothConversionComparisonRequest{Scenario: "baseline", AccountIDs: []string{"   "}, SourceID: "traditional", DestinationID: "roth", Month: 1},
+			pointer: "/accountIds/0",
+		},
+		{
+			name:    "scenario + duplicate accountIds",
+			req:     planning.RothConversionComparisonRequest{Scenario: "baseline", AccountIDs: []string{"traditional", "traditional"}, SourceID: "traditional", DestinationID: "roth", Month: 1},
+			pointer: "/accountIds/1",
+		},
+		{
+			name:    "scenario + expectedRevisions without accountIds",
+			req:     planning.RothConversionComparisonRequest{Scenario: "baseline", ExpectedRevisions: map[string]int64{"traditional": 2}, SourceID: "traditional", DestinationID: "roth", Month: 1},
+			pointer: "/expectedRevisions",
+		},
+		{
+			name:    "scenario + unselected expectedRevisions key",
+			req:     planning.RothConversionComparisonRequest{Scenario: "baseline", AccountIDs: []string{"traditional"}, ExpectedRevisions: map[string]int64{"roth": 1}, SourceID: "traditional", DestinationID: "roth", Month: 1},
+			pointer: "/expectedRevisions",
+		},
+	} {
+		if _, err := h.CompareRothConversions(ctx, tc.req); !errors.Is(err, planning.ErrInvalidInput) {
+			t.Errorf("%s: expected ErrInvalidInput on Household.CompareRothConversions, got %v", tc.name, err)
+		} else if ptr, ok := planning.InputPointer(err); !ok || ptr != tc.pointer {
+			t.Errorf("%s: expected pointer %s, got %q (ok=%v, err=%v)", tc.name, tc.pointer, ptr, ok, err)
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		req     planning.RothConversionComparisonRequest
+		pointer string
+	}{
+		{
+			name:    "standalone plan + accountIds",
+			req:     planning.RothConversionComparisonRequest{Plan: plan, AccountIDs: []string{"traditional"}, SourceID: "traditional", DestinationID: "roth", Month: 1},
+			pointer: "/accountIds",
+		},
+		{
+			name:    "standalone plan + expectedRevisions",
+			req:     planning.RothConversionComparisonRequest{Plan: plan, ExpectedRevisions: map[string]int64{"traditional": 1}, SourceID: "traditional", DestinationID: "roth", Month: 1},
+			pointer: "/expectedRevisions",
+		},
+	} {
+		if _, err := planning.CompareRothConversions(ctx, tc.req); !errors.Is(err, planning.ErrInvalidInput) {
+			t.Errorf("%s: expected ErrInvalidInput, got %v", tc.name, err)
+		} else if ptr, ok := planning.InputPointer(err); !ok || ptr != tc.pointer {
+			t.Errorf("%s: expected pointer %s, got %q (ok=%v, err=%v)", tc.name, tc.pointer, ptr, ok, err)
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		raw     string
+		pointer string
+	}{
+		{
+			name:    "JSON accountIds without scenario",
+			raw:     `{"accountIds":["traditional"],"sourceId":"traditional","destinationId":"roth","month":1}`,
+			pointer: "/accountIds",
+		},
+		{
+			name:    "JSON expectedRevisions without scenario",
+			raw:     `{"expectedRevisions":{"traditional":1},"sourceId":"traditional","destinationId":"roth","month":1}`,
+			pointer: "/expectedRevisions",
+		},
+		{
+			name:    "JSON scenario + empty accountIds",
+			raw:     `{"scenario":"baseline","accountIds":[],"sourceId":"traditional","destinationId":"roth","month":1}`,
+			pointer: "/accountIds",
+		},
+		{
+			name:    "JSON scenario + expectedRevisions without accountIds",
+			raw:     `{"scenario":"baseline","expectedRevisions":{"traditional":1},"sourceId":"traditional","destinationId":"roth","month":1}`,
+			pointer: "/expectedRevisions",
+		},
+	} {
+		var dst planning.RothConversionComparisonRequest
+		err := json.Unmarshal([]byte(tc.raw), &dst)
+		if !errors.Is(err, planning.ErrInvalidInput) {
+			t.Errorf("%s: expected ErrInvalidInput, got %v", tc.name, err)
+		} else if ptr, ok := planning.InputPointer(err); !ok || ptr != tc.pointer {
+			t.Errorf("%s: expected pointer %s, got %q (ok=%v, err=%v)", tc.name, tc.pointer, ptr, ok, err)
+		}
+	}
+
 	// Linked Budget cash (non-round $1,234.56) overrides stored plan cash and tightens cash-limited headroom.
 	if _, err := h.SetOpeningCash(ctx, "2026-01-01", usd(t, "1234.56"), ""); err != nil {
 		t.Fatalf("SetOpeningCash: %v", err)

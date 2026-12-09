@@ -533,21 +533,46 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-roth-conversions"].result.Validate(rothComplete); err == nil {
 		t.Fatal("schema accepted complete compare-roth-conversions result with issues")
 	}
-	// Validate scenario-only request and oneOf exclusivity (reject both or neither).
+	// Validate scenario-only request, saved accountIds/expectedRevisions, and exclusivity rules.
 	rothScenReq := object{"scenario": "baseline", "sourceId": "traditional", "destinationId": "roth", "month": 1}
 	if err := contracts["compare-roth-conversions"].request.Validate(rothScenReq); err != nil {
 		t.Fatalf("schema rejected valid scenario-only compare-roth-conversions request: %v", err)
 	}
-	var rothBothReq object
-	if err := json.Unmarshal(examples["compare-roth-conversions"].(json.RawMessage), &rothBothReq); err != nil {
-		t.Fatal(err)
+	rothScenAcctReq := object{
+		"scenario":          "baseline",
+		"accountIds":        []any{"traditional", "roth"},
+		"expectedRevisions": object{"traditional": 1, "roth": 2},
+		"sourceId":          "traditional",
+		"destinationId":     "roth",
+		"month":             1,
+	}
+	if err := contracts["compare-roth-conversions"].request.Validate(rothScenAcctReq); err != nil {
+		t.Fatalf("schema rejected valid scenario+accountIds+expectedRevisions compare-roth-conversions request: %v", err)
+	}
+	var rothBothReq, rothPlanAccts, rothPlanRevs object
+	for _, dst := range []*object{&rothBothReq, &rothPlanAccts, &rothPlanRevs} {
+		if err := json.Unmarshal(examples["compare-roth-conversions"].(json.RawMessage), dst); err != nil {
+			t.Fatal(err)
+		}
 	}
 	rothBothReq["scenario"] = "baseline"
-	if err := contracts["compare-roth-conversions"].request.Validate(rothBothReq); err == nil {
-		t.Fatal("schema accepted compare-roth-conversions request with both scenario and plan")
-	}
-	if err := contracts["compare-roth-conversions"].request.Validate(object{"sourceId": "traditional", "destinationId": "roth", "month": 1}); err == nil {
-		t.Fatal("schema accepted compare-roth-conversions request with neither scenario nor plan")
+	rothPlanAccts["accountIds"] = []any{"traditional"}
+	rothPlanRevs["expectedRevisions"] = object{"traditional": 1}
+	for _, bad := range []struct {
+		name string
+		req  object
+	}{
+		{"both scenario and plan", rothBothReq},
+		{"neither scenario nor plan", object{"sourceId": "traditional", "destinationId": "roth", "month": 1}},
+		{"plan with accountIds", rothPlanAccts},
+		{"plan with expectedRevisions", rothPlanRevs},
+		{"scenario with expectedRevisions without accountIds", object{"scenario": "baseline", "expectedRevisions": object{"traditional": 1}, "sourceId": "traditional", "destinationId": "roth", "month": 1}},
+		{"scenario with empty accountIds", object{"scenario": "baseline", "accountIds": []any{}, "sourceId": "traditional", "destinationId": "roth", "month": 1}},
+		{"scenario with duplicate accountIds", object{"scenario": "baseline", "accountIds": []any{"traditional", "traditional"}, "sourceId": "traditional", "destinationId": "roth", "month": 1}},
+	} {
+		if err := contracts["compare-roth-conversions"].request.Validate(bad.req); err == nil {
+			t.Fatalf("schema accepted invalid compare-roth-conversions request (%s)", bad.name)
+		}
 	}
 	rsComplete := run("compare-retirement-strategy", examples["compare-retirement-strategy"]).(object)
 	// A horizon starting in the last supported opening year can extend past it.

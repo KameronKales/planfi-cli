@@ -307,7 +307,10 @@ func applyInventorySelection(ctx context.Context, tx household.Reader, p *Plan, 
 			return nil, staleForecastSource(fmt.Sprintf("investment account %q", id))
 		}
 		if rev, ok := q.ExpectedRevisions[id]; ok && rev != detail.Revision {
-			return nil, contractjson.At("expectedRevisions", fmt.Errorf("account %q has revision %d; review its current statement", id, detail.Revision))
+			return nil, &locatedError{
+				pointer: "/expectedRevisions/" + contractjson.Escape(id),
+				cause:   fmt.Errorf("%w: account %q has revision %d; review its current statement", ErrRevisionConflict, id, detail.Revision),
+			}
 		}
 		a := detail.Account
 		amount, known := a.Balance.Value()

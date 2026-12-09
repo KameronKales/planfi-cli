@@ -12,15 +12,39 @@ func rothConversionContractSchema(root schema, request bool) {
 		{"properties": schema{"amount": schema{"pattern": `^([^-]|-0(\.0{1,2})?$)`}}},
 	}}
 	if request {
-		fields["scenario"] = schema{"type": "string", "minLength": 1}
+		fields["scenario"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+		fields["accountIds"] = schema{
+			"type":        "array",
+			"minItems":    1,
+			"uniqueItems": true,
+			"items":       schema{"type": "string", "minLength": 1, "pattern": `\S`},
+		}
+		fields["expectedRevisions"] = schema{
+			"type":                 "object",
+			"additionalProperties": schema{"type": "integer"},
+		}
 		fields["sourceId"] = schema{"type": "string", "minLength": 1}
 		fields["destinationId"] = schema{"type": "string", "minLength": 1}
 		fields["month"] = schema{"type": "integer", "minimum": 1, "maximum": 12}
 		fields["amounts"] = schema{"type": "array", "maxItems": 16, "items": nonnegativeUSD}
 		fields["requiredTaxTreatments"] = schema{"type": "array", "items": schema{"type": "string", "enum": exclusions}}
 		root["oneOf"] = []schema{
-			{"required": []string{"plan"}, "properties": schema{"scenario": false}},
-			{"required": []string{"scenario"}, "properties": schema{"plan": false}},
+			{
+				"required": []string{"plan"},
+				"properties": schema{
+					"scenario":          false,
+					"accountIds":        false,
+					"expectedRevisions": false,
+				},
+			},
+			{
+				"required":   []string{"scenario"},
+				"properties": schema{"plan": false},
+			},
+		}
+		root["dependentRequired"] = schema{
+			"accountIds":        []string{"scenario"},
+			"expectedRevisions": []string{"scenario", "accountIds"},
 		}
 		return
 	}
