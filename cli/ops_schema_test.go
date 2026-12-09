@@ -1511,6 +1511,104 @@ func TestOperationContracts(t *testing.T) {
 	if !foundTempLoan {
 		t.Fatal("archived loan missing from list-lender-loans with includeArchived", allLoans)
 	}
+	rentalLoan := run("save-lender-loan", object{"id": "maple-mortgage", "date": "2021-03-01", "principal": object{"currency": "USD", "amount": "400000.00"}}).(object)
+	primaryProp := run("save-real-estate-property", examples["save-real-estate-property"]).(object)
+	run("save-real-estate-property", object{
+		"property": object{
+			"id":            "rental-maple-duplex",
+			"name":          "Maple Duplex",
+			"kind":          "rental",
+			"owner":         "Sam",
+			"purchaseDate":  "2021-03-01",
+			"purchasePrice": object{"currency": "USD", "amount": "500000.00"},
+			"closingCosts":  object{"currency": "USD", "amount": "15000.00"},
+			"landValue":     object{"currency": "USD", "amount": "100000.00"},
+			"inServiceDate": "2021-03-01",
+			"lenderLoanId":  rentalLoan["id"],
+		},
+	})
+	run("save-real-estate-property", object{
+		"property": object{
+			"id":                        "converted-birch-bungalow",
+			"name":                      "Birch Bungalow",
+			"kind":                      "converted_residence",
+			"owner":                     "Alex",
+			"purchaseDate":              "2020-01-15",
+			"purchasePrice":             object{"currency": "USD", "amount": "400000.00"},
+			"landValue":                 object{"currency": "USD", "amount": "80000.00"},
+			"inServiceDate":             "2024-01-15",
+			"primaryResidenceStartDate": "2020-01-15",
+			"primaryResidenceEndDate":   "2024-01-15",
+		},
+	})
+	run("get-real-estate-property", object{"id": "home-oak-ave"})
+	run("list-real-estate-properties", object{"kind": "primary_residence"})
+	archivedProp := run("archive-real-estate-property", object{"id": "home-oak-ave", "revision": primaryProp["revision"]}).(object)
+	if archivedProp["property"].(object)["archived"] != true {
+		t.Fatal("archived real estate property missing archived marker", archivedProp)
+	}
+	activeProps := run("list-real-estate-properties", object{}).([]any)
+	for _, entry := range activeProps {
+		if entry.(object)["property"].(object)["id"] == "home-oak-ave" {
+			t.Fatal("archived real estate property should be hidden by default", activeProps)
+		}
+	}
+	allProps := run("list-real-estate-properties", object{"includeArchived": true}).([]any)
+	foundArchivedProp := false
+	for _, entry := range allProps {
+		prop := entry.(object)["property"].(object)
+		if prop["id"] == "home-oak-ave" && prop["archived"] == true {
+			foundArchivedProp = true
+			break
+		}
+	}
+	if !foundArchivedProp {
+		t.Fatal("archived real estate property missing from list-real-estate-properties with includeArchived", allProps)
+	}
+	if err := contracts["save-real-estate-property"].request.Validate(object{
+		"property": object{
+			"id":                        "bad-primary",
+			"name":                      "Bad Primary",
+			"kind":                      "primary_residence",
+			"owner":                     "Alex",
+			"purchaseDate":              "2020-01-01",
+			"purchasePrice":             object{"currency": "USD", "amount": "400000.00"},
+			"inServiceDate":             "2021-01-01",
+			"primaryResidenceStartDate": "2020-01-01",
+			"primaryResidenceEndDate":   "2026-01-01",
+		},
+	}); err == nil {
+		t.Fatal("schema accepted inServiceDate on primary_residence property")
+	}
+	if err := contracts["save-real-estate-property"].request.Validate(object{
+		"property": object{
+			"id":                        "bad-archived",
+			"name":                      "Bad Archived",
+			"kind":                      "primary_residence",
+			"owner":                     "Alex",
+			"purchaseDate":              "2020-01-01",
+			"purchasePrice":             object{"currency": "USD", "amount": "400000.00"},
+			"primaryResidenceStartDate": "2020-01-01",
+			"primaryResidenceEndDate":   "2026-01-01",
+			"archived":                  true,
+		},
+	}); err == nil {
+		t.Fatal("schema accepted archived: true on save-real-estate-property")
+	}
+	if err := contracts["save-real-estate-property"].request.Validate(object{
+		"property": object{
+			"id":                        "bad-rental",
+			"name":                      "Bad Rental",
+			"kind":                      "rental",
+			"owner":                     "Sam",
+			"purchaseDate":              "2021-03-01",
+			"purchasePrice":             object{"currency": "USD", "amount": "500000.00"},
+			"inServiceDate":             "2021-03-01",
+			"primaryResidenceStartDate": "2021-03-01",
+		},
+	}); err == nil {
+		t.Fatal("schema accepted primaryResidenceStartDate on rental property")
+	}
 	tempBill := run("save-entry", object{"entry": object{"id": "temp-bill", "name": "Temp Bill", "kind": "expense", "frequency": "monthly", "startDate": "2026-01-15", "amount": usd}}).(object)
 	run("set-bill-override", object{"id": "temp-bill", "month": "2026-01", "amount": object{"currency": "USD", "amount": "120.00"}, "revision": tempBill["revision"]})
 	manual := run("save-manual-posting", object{"id": "manual-1", "destination": "checking", "date": "2026-01-08", "payee": "Corner Market", "amount": object{"currency": "USD", "amount": "-42.15"}, "category": "groceries"}).(object)

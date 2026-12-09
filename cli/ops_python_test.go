@@ -112,6 +112,20 @@ func TestOperationPython(t *testing.T) {
 			if strings.Contains(text, " & ") {
 				t.Fatalf("post-brokerage-interest: unexpected '&' intersection in Python output")
 			}
+		case "save-real-estate-property":
+			for _, want := range []string{
+				`kind: Literal["primary_residence"]`,
+				`kind: Literal["rental"]`,
+				`kind: Literal["converted_residence"]`,
+				`archived: NotRequired[Literal[False]]`,
+				`inServiceDate: NotRequired[Never]`,
+				`primaryResidenceStartDate: NotRequired[Never]`,
+				`primaryResidenceEndDate: NotRequired[Never]`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-real-estate-property: missing %q\n%s", want, text)
+				}
+			}
 		case "save-equity-grant":
 			for _, want := range []string{
 				`kind: Literal["rsu"]`,

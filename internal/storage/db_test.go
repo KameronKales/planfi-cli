@@ -55,7 +55,7 @@ func TestUpgradeLegacyThenVersionOne(t *testing.T) {
 		t.Fatal(revision, seq, who, since, rows, err)
 	}
 	// Simulate a database created by the first migration, then reopen it.
-	if _, err = db.Exec("DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
+	if _, err = db.Exec("DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -104,7 +104,7 @@ func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('default','Saved',4,'opening');
  INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('default','years','10');
- DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
+ DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,15 +302,15 @@ func TestEquityGrantUpgradeKeepsV9Records(t *testing.T) {
 		t.Fatalf("expected unmutated v9 after InspectRecords, got %+v (%v)", receipt, err)
 	}
 
-	// Opening upgrades transparently to v10 preserving all existing records.
+	// Opening upgrades transparently to the latest schema version preserving all existing records.
 	db, err = Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 10 {
-		t.Fatalf("expected user_version=10, got %d (%v)", version, err)
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != Version {
+		t.Fatalf("expected user_version=%d, got %d (%v)", Version, version, err)
 	}
 	var planRev, scenName, acctJSON, curDoc string
 	var grantCount int
@@ -340,5 +340,100 @@ func TestEquityGrantUpgradeKeepsV9Records(t *testing.T) {
 	}
 	if _, err = db.Exec(`INSERT INTO equity_grant(id, revision, grant_json) VALUES('g1', 1, '{"id":"g1"}')`); err != nil {
 		t.Fatalf("expected valid equity_grant insert to succeed: %v", err)
+	}
+}
+
+func TestRealEstatePropertyUpgradeKeepsV10Records(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "v10.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations[:10] {
+		if _, err = db.Exec(migration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = db.Exec(fmt.Sprintf("PRAGMA application_id=%d; PRAGMA user_version=10;", applicationID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`
+		INSERT INTO plan VALUES('@balance','v10-rev','{"as_of":"2026-01-01","cash_cents":54321}');
+		INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('base','Base Plan',2,'opening');
+		INSERT INTO investment_account VALUES('acct-1',1,'{"id":"acct-1"}');
+		INSERT INTO household_currency_record VALUES('setting','reporting','{"currency":"USD"}');
+		INSERT INTO equity_grant VALUES('rsu-1',2,'{"id":"rsu-1","kind":"rsu"}');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Read-only InspectRecords on a v10 database must not mutate or upgrade it.
+	if err = InspectRecords(ctx, path, func(r Reader, v int) error {
+		if v != 10 {
+			t.Fatalf("expected v10 during read-only inspection, got %d", v)
+		}
+		rows, err := ScenarioHeaders(r, false)
+		if err != nil {
+			return err
+		}
+		if len(rows) != 1 || rows[0].ID != "base" || rows[0].Revision != 2 {
+			t.Fatalf("unexpected v10 scenarios: %+v", rows)
+		}
+		grantRow, err := r.Get(K("equitygrant", "rsu-1"))
+		if err != nil || len(grantRow) == 0 {
+			return fmt.Errorf("expected preserved equity_grant during v10 inspection: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if receipt, err := Verify(ctx, path); err != nil || receipt.SchemaVersion != 10 || receipt.Records["equity_grant"] != 1 {
+		t.Fatalf("expected unmutated v10 after InspectRecords, got %+v (%v)", receipt, err)
+	}
+
+	// Opening upgrades transparently to v11 preserving all existing records including equity_grant.
+	db, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var version int
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != Version {
+		t.Fatalf("expected user_version=%d, got %d (%v)", Version, version, err)
+	}
+	var planRev, scenName, acctJSON, curDoc, grantJSON string
+	var grantRev, propCount int
+	if err = db.QueryRow(`
+		SELECT
+			(SELECT revision FROM plan WHERE id='@balance'),
+			(SELECT name FROM scenario WHERE id='base'),
+			(SELECT account_json FROM investment_account WHERE id='acct-1'),
+			(SELECT document FROM household_currency_record WHERE kind='setting' AND id='reporting'),
+			(SELECT revision FROM equity_grant WHERE id='rsu-1'),
+			(SELECT grant_json FROM equity_grant WHERE id='rsu-1'),
+			(SELECT count(*) FROM real_estate_property)
+	`).Scan(&planRev, &scenName, &acctJSON, &curDoc, &grantRev, &grantJSON, &propCount); err != nil {
+		t.Fatal(err)
+	}
+	if planRev != "v10-rev" || scenName != "Base Plan" || acctJSON != `{"id":"acct-1"}` || curDoc != `{"currency":"USD"}` || grantRev != 2 || grantJSON != `{"id":"rsu-1","kind":"rsu"}` || propCount != 0 {
+		t.Fatalf("preserved records mismatch: plan=%q scen=%q acct=%q cur=%q grant=(%d,%q) props=%d", planRev, scenName, acctJSON, curDoc, grantRev, grantJSON, propCount)
+	}
+
+	// Verify STRICT and CHECK constraints on real_estate_property.
+	if _, err = db.Exec(`INSERT INTO real_estate_property(id, revision, property_json) VALUES('p1', 0, '{}')`); err == nil {
+		t.Fatal("expected CHECK (revision > 0) violation")
+	}
+	if _, err = db.Exec(`INSERT INTO real_estate_property(id, revision, property_json) VALUES('p1', 1, 'not-json')`); err == nil {
+		t.Fatal("expected CHECK (json_valid(property_json)) violation")
+	}
+	if _, err = db.Exec(`INSERT INTO real_estate_property(id, revision, property_json) VALUES('p1', 'not-int', '{}')`); err == nil {
+		t.Fatal("expected STRICT type violation for revision")
+	}
+	if _, err = db.Exec(`INSERT INTO real_estate_property(id, revision, property_json) VALUES('p1', 1, '{"id":"p1"}')`); err != nil {
+		t.Fatalf("expected valid real_estate_property insert to succeed: %v", err)
 	}
 }

@@ -130,6 +130,10 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.EquityGrantFilter, []planning.EquityGrantRecord]("brokerage", "list-equity-grants", "List saved household equity grants sorted by ascending ID, hiding archived grants by default.", "read"),
 	operation[archiveAccountRequest, planning.EquityGrantRecord]("brokerage", "archive-equity-grant", "Archive a saved household equity grant at its observed revision.", "write"),
 	operation[planning.EquityCompProjectionRequest, planning.EquityCompProjectionResult]("brokerage", "project-equity-comp", "Project exact-cent 2026 federal tax and cash-flow impacts for RSU vests, ISO OBBBA AMT or qualifying sales, and ESPP IRC §423 dispositions from an inline or saved equity grant.", "read"),
+	operation[planning.SaveRealEstatePropertyRequest, planning.RealEstatePropertyRecord]("loans", "save-real-estate-property", "Create or update a saved primary, rental, or converted real estate property with optimistic revision locking and optional LenderLoan validation.", "write"),
+	operation[realEstatePropertyIDRequest, planning.RealEstatePropertyRecord]("loans", "get-real-estate-property", "Read one saved household real estate property by stable ID, including archived properties.", "read"),
+	operation[planning.RealEstatePropertyFilter, []planning.RealEstatePropertyRecord]("loans", "list-real-estate-properties", "List saved household real estate properties sorted by ascending ID, hiding archived properties by default.", "read"),
+	operation[archiveAccountRequest, planning.RealEstatePropertyRecord]("loans", "archive-real-estate-property", "Archive a saved household real estate property at its observed revision.", "write"),
 	operation[planning.RMDScheduleRequest, planning.RMDScheduleResult]("forecast", "compare-rmd-schedule", "Compare annual RMDs with and without dated Qualified Charitable Distributions using inline accounts or saved household accounts and scenarios.", "read"),
 	operation[planning.SocialSecurityClaimingRequest, planning.SocialSecurityClaimingResult]("forecast", "compare-social-security-claiming", "Compare married workers’ lifetime Social Security benefits, survivor income and discounted payments by claiming date using inline spouses or a saved scenario.", "read"),
 	operation[planning.SeededSpendingRequest, planning.SeededSpendingResult]("forecast", "simulate-spending-paths", "Sample repeatable paired monthly real returns and measure unpaid retirement spending.", "none"),
@@ -359,6 +363,8 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 		equityGrantContractSchema(root, name, request)
 	case "project-equity-comp":
 		projectEquityCompContractSchema(root, request)
+	case "save-real-estate-property", "get-real-estate-property", "list-real-estate-properties", "archive-real-estate-property":
+		realEstateContractSchema(root, name, request)
 	}
 	if request {
 		switch name {

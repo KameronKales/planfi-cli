@@ -356,6 +356,11 @@ func TestTypedOperationsWire(t *testing.T) {
 		{"list-equity-grants", `{"kind":"unknown"}`},
 		{"project-equity-comp", `{"grantId":"rsu-wire","grant":{"id":"rsu-wire","kind":"rsu","symbol":"ACME","owner":"Alex","grantDate":"2025-02-15","totalShares":250,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":250}]},"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"event":{"kind":"rsu_vest","trancheIds":["t1"],"vestFmv":{"currency":"USD","amount":"210.03"}}}`},
 		{"project-equity-comp", `{"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"event":{"kind":"rsu_vest","vestFmv":{"currency":"USD","amount":"210.03"}}}`},
+		{"save-real-estate-property", `{"property":{"id":"bad-primary","name":"Oak","kind":"primary_residence","owner":"Alex","purchaseDate":"2020-01-01","purchasePrice":{"currency":"USD","amount":"400000.00"},"inServiceDate":"2021-01-01","primaryResidenceStartDate":"2020-01-01","primaryResidenceEndDate":"2026-01-01"}}`},
+		{"save-real-estate-property", `{"property":{"id":"bad-rental","name":"Maple","kind":"rental","owner":"Sam","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"landValue":{"currency":"USD","amount":"500000.00"},"inServiceDate":"2021-03-01"}}`},
+		{"save-real-estate-property", `{"property":{"id":"bad-arch-prop","name":"Oak","kind":"primary_residence","owner":"Alex","purchaseDate":"2020-01-01","purchasePrice":{"currency":"USD","amount":"400000.00"},"primaryResidenceStartDate":"2020-01-01","primaryResidenceEndDate":"2026-01-01","archived":true}}`},
+		{"save-real-estate-property", `{"property":{"id":"bad-missing-loan","name":"Maple","kind":"rental","owner":"Sam","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"landValue":{"currency":"USD","amount":"100000.00"},"inServiceDate":"2021-03-01","lenderLoanId":"missing-loan"}}`},
+		{"list-real-estate-properties", `{"kind":"unknown"}`},
 	} {
 		out, err := c.call(tc.body, "--json", "--db", db, "ops", tc.op)
 		var e envelope
@@ -396,6 +401,46 @@ func TestTypedOperationsWire(t *testing.T) {
 	var inclAfterArchive []planning.EquityGrantRecord
 	if err := json.Unmarshal(call("list-equity-grants", `{"includeArchived":true}`), &inclAfterArchive); err != nil || len(inclAfterArchive) != 1 || !inclAfterArchive[0].Grant.Archived {
 		t.Fatalf("expected archived grant with includeArchived, got %+v (%v)", inclAfterArchive, err)
+	}
+
+	// Verify saved real estate property CRUD + LenderLoan linkage over CLI JSON wire (zero prior writes survived invalid cases).
+	if emptyProps := string(call("list-real-estate-properties", `{}`)); emptyProps != "[]" {
+		t.Fatalf("expected empty real estate properties list [], got %s", emptyProps)
+	}
+	wireLoan := call("save-lender-loan", `{"id":"wire-mortgage","date":"2021-03-01","principal":{"currency":"USD","amount":"400000.00"}}`)
+	wireLoanRev := field[string](t, wireLoan, "revision")
+	savedProp := call("save-real-estate-property", `{"property":{"id":"rental-wire","name":"  Maple Duplex  ","kind":"rental","owner":"  Sam  ","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"closingCosts":{"currency":"USD","amount":"15000.00"},"landValue":{"currency":"USD","amount":"100000.00"},"inServiceDate":"2021-03-01","lenderLoanId":"wire-mortgage"}}`)
+	if field[int64](t, savedProp, "revision") != 1 {
+		t.Fatalf("expected rev 1: %s", savedProp)
+	}
+	updatedProp := call("save-real-estate-property", `{"revision":1,"property":{"id":"rental-wire","name":"Maple Duplex","kind":"rental","owner":"Sam","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"closingCosts":{"currency":"USD","amount":"15000.00"},"landValue":{"currency":"USD","amount":"100000.00"},"capitalImprovements":{"currency":"USD","amount":"25000.00"},"inServiceDate":"2021-03-01","lenderLoanId":"wire-mortgage"}}`)
+	if field[int64](t, updatedProp, "revision") != 2 {
+		t.Fatalf("expected rev 2: %s", updatedProp)
+	}
+	fetchedProp := call("get-real-estate-property", `{"id":"rental-wire"}`)
+	if string(fetchedProp) != string(updatedProp) {
+		t.Fatalf("get-real-estate-property mismatch: got=%s want=%s", fetchedProp, updatedProp)
+	}
+	// Archiving the linked loan causes a save with that lenderLoanId to return invalid_input at /property/lenderLoanId.
+	call("archive-lender-loan", `{"id":"wire-mortgage","revision":"`+wireLoanRev+`"}`)
+	if out, err := c.call(`{"revision":2,"property":{"id":"rental-wire","name":"Maple Duplex","kind":"rental","owner":"Sam","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"landValue":{"currency":"USD","amount":"100000.00"},"inServiceDate":"2021-03-01","lenderLoanId":"wire-mortgage"}}`, "--json", "--db", db, "ops", "save-real-estate-property"); err == nil {
+		t.Fatalf("expected invalid_input linking archived loan, got %s", out)
+	} else {
+		var env envelope
+		if json.Unmarshal([]byte(out), &env) != nil || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != "/property/lenderLoanId" {
+			t.Fatalf("expected invalid_input at /property/lenderLoanId, got %s", out)
+		}
+	}
+	archivedProp := call("archive-real-estate-property", `{"id":"rental-wire","revision":2}`)
+	if field[int64](t, archivedProp, "revision") != 3 {
+		t.Fatalf("expected rev 3 after archive: %s", archivedProp)
+	}
+	if activeProps := string(call("list-real-estate-properties", `{}`)); activeProps != "[]" {
+		t.Fatalf("expected archived property hidden by default, got %s", activeProps)
+	}
+	var inclProps []planning.RealEstatePropertyRecord
+	if err := json.Unmarshal(call("list-real-estate-properties", `{"includeArchived":true}`), &inclProps); err != nil || len(inclProps) != 1 || !inclProps[0].Property.Archived {
+		t.Fatalf("expected archived property with includeArchived, got %+v (%v)", inclProps, err)
 	}
 }
 

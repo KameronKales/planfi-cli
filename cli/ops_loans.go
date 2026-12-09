@@ -8,8 +8,40 @@ import (
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
+type realEstatePropertyIDRequest struct {
+	ID string `json:"id"`
+}
+
 func dispatchLoanOp(ctx context.Context, path, op string, raw []byte) (any, error, bool) {
 	switch op {
+	case "save-real-estate-property":
+		var q planning.SaveRealEstatePropertyRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveRealEstateProperty(ctx, q) })
+		return res, err, true
+	case "get-real-estate-property":
+		var q realEstatePropertyIDRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.GetRealEstateProperty(ctx, q.ID) })
+		return res, err, true
+	case "list-real-estate-properties":
+		var q planning.RealEstatePropertyFilter
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ListRealEstateProperties(ctx, q) })
+		return res, err, true
+	case "archive-real-estate-property":
+		var q archiveAccountRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ArchiveRealEstateProperty(ctx, q.ID, q.Revision) })
+		return res, err, true
 	case "compare-mortgage-refinance":
 		var q planning.MortgageRefinanceRequest
 		if err := json.Unmarshal(raw, &q); err != nil {

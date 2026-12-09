@@ -163,14 +163,18 @@ quotes
 
 loans
   archive-lender-loan  Archive a lender loan at its observed revision.
+  archive-real-estate-property  Archive a saved household real estate property at its observed revision.
   compare-debt-payoff  Compare minimums-only, avalanche and snowball payoff schedules on selected loans.
   compare-mortgage-refinance  Compare keeping a mortgage against a refinance offer across break-even, horizon and payoff dates.
+  get-real-estate-property  Read one saved household real estate property by stable ID.
   list-lender-loans  List saved lender loans, hiding archived loans by default.
+  list-real-estate-properties  List saved household real estate properties, hiding archived properties by default.
   loan-register  Inspect dated payments, outstanding principal and cash less this loan.
   record-escrow-disbursement  Record a tax or insurance payment from restricted escrow.
   record-loan-payment  Apply reviewed principal and interest to an existing bank debit.
   reimbursement-claims  Review outstanding claims by date and payer.
   save-lender-loan  Save a dated opening principal for a lender loan.
+  save-real-estate-property  Create or update a saved primary, rental, or converted real estate property at its observed revision.
   save-reimbursement-claim  Record a purchase claim, repayment or write-off.
 
 currency

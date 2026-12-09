@@ -1304,6 +1304,44 @@
   "list-lender-loans": {
     "includeArchived": false
   },
+  "save-real-estate-property": {
+    "property": {
+      "id": "home-oak-ave",
+      "name": "Oak Avenue Residence",
+      "kind": "primary_residence",
+      "owner": "Alex",
+      "purchaseDate": "2019-06-01",
+      "purchasePrice": {
+        "currency": "USD",
+        "amount": "400000.00"
+      },
+      "closingCosts": {
+        "currency": "USD",
+        "amount": "10000.00"
+      },
+      "landValue": {
+        "currency": "USD",
+        "amount": "80000.00"
+      },
+      "capitalImprovements": {
+        "currency": "USD",
+        "amount": "40000.00"
+      },
+      "primaryResidenceStartDate": "2019-06-01",
+      "primaryResidenceEndDate": "2026-07-15"
+    }
+  },
+  "get-real-estate-property": {
+    "id": "home-oak-ave"
+  },
+  "list-real-estate-properties": {
+    "kind": "primary_residence",
+    "includeArchived": false
+  },
+  "archive-real-estate-property": {
+    "id": "home-oak-ave",
+    "revision": 1
+  },
   "set-bill-override": {
     "id": "electric",
     "month": "2026-01",
