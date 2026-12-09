@@ -14,6 +14,7 @@ import (
 	"time"
 
 	engine "github.com/KameronKales/planfi-cli"
+	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
 	"github.com/KameronKales/planfi-cli/internal/invest"
 	"github.com/KameronKales/planfi-cli/internal/planwire"
@@ -24,13 +25,15 @@ import (
 // IRA conversion candidates for the decision tax year without mutating stored
 // household state.
 type RothConversionComparisonRequest struct {
-	Scenario              string   `json:"scenario,omitempty"`
-	Plan                  Plan     `json:"plan,omitzero"`
-	SourceID              string   `json:"sourceId"`
-	DestinationID         string   `json:"destinationId"`
-	Month                 int      `json:"month"`
-	Amounts               []USD    `json:"amounts,omitempty"`
-	RequiredTaxTreatments []string `json:"requiredTaxTreatments,omitempty"`
+	Scenario              string           `json:"scenario,omitempty"`
+	AccountIDs            []string         `json:"accountIds,omitempty"`
+	ExpectedRevisions     map[string]int64 `json:"expectedRevisions,omitempty"`
+	Plan                  Plan             `json:"plan,omitzero"`
+	SourceID              string           `json:"sourceId"`
+	DestinationID         string           `json:"destinationId"`
+	Month                 int              `json:"month"`
+	Amounts               []USD            `json:"amounts,omitempty"`
+	RequiredTaxTreatments []string         `json:"requiredTaxTreatments,omitempty"`
 	hasPlan               bool
 }
 
@@ -40,6 +43,8 @@ type RothConversionComparisonRequest struct {
 func (r *RothConversionComparisonRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
 		Scenario              *string          `json:"scenario,omitempty"`
+		AccountIDs            []string         `json:"accountIds,omitempty"`
+		ExpectedRevisions     map[string]int64 `json:"expectedRevisions,omitempty"`
 		Plan                  *json.RawMessage `json:"plan,omitempty"`
 		SourceID              string           `json:"sourceId"`
 		DestinationID         string           `json:"destinationId"`
@@ -58,8 +63,17 @@ func (r *RothConversionComparisonRequest) UnmarshalJSON(raw []byte) error {
 	if hasScenario && hasPlan {
 		return contractjson.At("scenario", errors.New("supply either scenario or plan, not both"))
 	}
+	if !hasScenario && wire.AccountIDs != nil {
+		return contractjson.At("accountIds", errors.New("accountIds requires a saved scenario"))
+	}
+	if !hasScenario && wire.ExpectedRevisions != nil {
+		return contractjson.At("expectedRevisions", errors.New("expectedRevisions requires a saved scenario"))
+	}
 	if !hasScenario && !hasPlan {
 		return contractjson.At("plan", errors.New("supply either plan or scenario"))
+	}
+	if err := validateRothInventorySelection(wire.AccountIDs, wire.ExpectedRevisions); err != nil {
+		return err
 	}
 	var decoded Plan
 	if hasPlan {
@@ -79,6 +93,8 @@ func (r *RothConversionComparisonRequest) UnmarshalJSON(raw []byte) error {
 	}
 	*r = RothConversionComparisonRequest{
 		Scenario:              scenario,
+		AccountIDs:            wire.AccountIDs,
+		ExpectedRevisions:     wire.ExpectedRevisions,
 		Plan:                  decoded,
 		SourceID:              wire.SourceID,
 		DestinationID:         wire.DestinationID,
@@ -86,6 +102,23 @@ func (r *RothConversionComparisonRequest) UnmarshalJSON(raw []byte) error {
 		Amounts:               wire.Amounts,
 		RequiredTaxTreatments: wire.RequiredTaxTreatments,
 		hasPlan:               hasPlan,
+	}
+	return nil
+}
+
+func validateRothInventorySelection(accountIDs []string, expectedRevisions map[string]int64) error {
+	if accountIDs != nil {
+		if len(accountIDs) == 0 {
+			return contractjson.At("accountIds", errors.New("accountIds must contain at least one account ID"))
+		}
+		for i, id := range accountIDs {
+			if strings.TrimSpace(id) == "" {
+				return contractjson.At("accountIds", contractjson.At(strconv.Itoa(i), errors.New("account ID must be nonblank")))
+			}
+		}
+	}
+	if expectedRevisions != nil && len(accountIDs) == 0 {
+		return contractjson.At("expectedRevisions", errors.New("expectedRevisions requires accountIds"))
 	}
 	return nil
 }
@@ -193,28 +226,60 @@ func rothHasModeledSocialSecurity(plan Plan) bool {
 }
 
 // CompareRothConversions resolves an optional saved household scenario (including
-// effective linked Budget cash) and evaluates single-year Roth conversion candidates
+// effective linked Budget cash and optional dated investment account overlays)
+// in one read-only snapshot and evaluates single-year Roth conversion candidates
 // without mutating stored household state.
 func (h *Household) CompareRothConversions(ctx context.Context, req RothConversionComparisonRequest) (RothConversionComparisonResult, error) {
 	var empty RothConversionComparisonResult
 	if err := ctx.Err(); err != nil {
 		return empty, err
 	}
-	if req.Scenario != "" {
-		if req.hasPlan || !reflect.ValueOf(req.Plan).IsZero() {
-			return empty, contractjson.At("scenario", errors.New("supply either scenario or plan, not both"))
+	if req.Scenario == "" {
+		if req.AccountIDs != nil {
+			return empty, contractjson.At("accountIds", errors.New("accountIds requires a saved scenario"))
 		}
-		if err := validScenarioID(req.Scenario); err != nil {
-			return empty, contractjson.At("scenario", err)
+		if req.ExpectedRevisions != nil {
+			return empty, contractjson.At("expectedRevisions", errors.New("expectedRevisions requires a saved scenario"))
 		}
-		plan, err := h.ExtractScenario(ctx, req.Scenario)
-		if err != nil {
-			return empty, err
-		}
-		req.Scenario = ""
-		req.Plan = plan
-		req.hasPlan = true
+		return CompareRothConversions(ctx, req)
 	}
+	if req.hasPlan || !reflect.ValueOf(req.Plan).IsZero() {
+		return empty, contractjson.At("scenario", errors.New("supply either scenario or plan, not both"))
+	}
+	if err := validScenarioID(req.Scenario); err != nil {
+		return empty, contractjson.At("scenario", err)
+	}
+	if err := validateRothInventorySelection(req.AccountIDs, req.ExpectedRevisions); err != nil {
+		return empty, err
+	}
+	plan, err := transaction(ctx, h.db.View, func(tx household.Reader) (Plan, error) {
+		s, err := invest.EffectiveScenario(tx, req.Scenario, time.Now().UTC())
+		if err != nil {
+			return Plan{}, err
+		}
+		plan, err := decodeStoredPlan(s.Input)
+		if err != nil {
+			return Plan{}, err
+		}
+		if len(req.AccountIDs) > 0 || len(req.ExpectedRevisions) > 0 {
+			if _, err := applyInventorySelection(ctx, tx, &plan, InventoryForecastRequest{
+				Scenario:          req.Scenario,
+				AccountIDs:        req.AccountIDs,
+				ExpectedRevisions: req.ExpectedRevisions,
+			}); err != nil {
+				return Plan{}, err
+			}
+		}
+		return plan, nil
+	})
+	if err != nil {
+		return empty, err
+	}
+	req.Scenario = ""
+	req.AccountIDs = nil
+	req.ExpectedRevisions = nil
+	req.Plan = plan
+	req.hasPlan = true
 	return CompareRothConversions(ctx, req)
 }
 
@@ -228,6 +293,12 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 	}
 	if req.Scenario != "" {
 		return empty, contractjson.At("scenario", errors.New("saved scenario requires a Household; use Household.CompareRothConversions"))
+	}
+	if req.AccountIDs != nil {
+		return empty, contractjson.At("accountIds", errors.New("accountIds requires a saved scenario"))
+	}
+	if req.ExpectedRevisions != nil {
+		return empty, contractjson.At("expectedRevisions", errors.New("expectedRevisions requires a saved scenario"))
 	}
 	if strings.TrimSpace(req.SourceID) == "" {
 		return empty, contractjson.At("sourceId", errors.New("supply a nonblank traditional IRA sourceId"))

@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add optional saved `accountIds` statement overlays and `expectedRevisions` staleness guards to `compare-roth-conversions` (`planning.RothConversionComparisonRequest` / `(*planning.Household).CompareRothConversions` and `planfi --json ops compare-roth-conversions`), reading the saved scenario, effective linked Budget cash, and selected dated Traditional/Roth IRA statements in one read-only household snapshot without mutating stored state, and verify parity across memory, SQLite, and PostgreSQL stores. Also align stale `expectedRevisions` in `applyInventorySelection` to return `ErrRevisionConflict` (`revision_conflict` with RFC 6901 pointer `/expectedRevisions/<id>`).
+
+Calculation impact: Existing inline `compare-roth-conversions`, saved-scenario-only `compare-roth-conversions`, `ops forecast`, and Budget calculations are unchanged. When callers opt in with `scenario` + `accountIds`, overlaid `2025-12-31` Traditional and Roth IRA statement balances produce byte-for-byte identical results to an equivalent inline `plan`: for example, overlaying a `$12,345.67` Traditional IRA statement and `$25,432.10` Roth IRA statement on the 2026 single age-65 baseline (`$55,000` ordinary income, `$10,000` cash) caps `ordinary_bracket` conversion headroom as `source_limited` at `$12,345.67` (`+$1,481.48` delta tax, `$4,935.48` total federal tax, `$5,064.52` month-12 cash) while leaving the stored `$100,000.00` scenario balance unchanged.
