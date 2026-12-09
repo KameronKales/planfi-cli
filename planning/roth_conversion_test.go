@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/planning"
@@ -1578,5 +1579,370 @@ func TestCompareRothConversionsMidYearAndYearEndReplay(t *testing.T) {
 					tc.month, c.Amount, *c.FederalIncomeTax, *c.CashAtMonth12, fedTax, rows[12].Cash)
 			}
 		}
+	}
+}
+
+func makeRothAge60Plan(t *testing.T, status planning.FilingStatus, ordinary, withholding, spend, cash, ira, basis string) planning.Plan {
+	t.Helper()
+	plan := loadExamplePlan(t, "baseline-income-tax.json")
+	age60 := 60.0
+	plan.Age = &age60
+	plan.RetirementAge = &age60
+	spendUSD := usd(t, spend)
+	plan.DesiredAnnualSpend = &spendUSD
+	plan.Cash.InitialValue = usd(t, cash)
+	plan.Cash.AnnualAppreciationRate = 0
+	plan.HouseholdRMD.Conversions = nil
+	plan.HouseholdRMD.FilingStatus = status
+	plan.HouseholdRMD.OtherOrdinaryIncome = usd(t, ordinary)
+	plan.HouseholdRMD.IncomeTaxFunding.AnnualFederalWithholding = usd(t, withholding)
+	birthDates := []string{"1966-01-02"}
+	if status == planning.FilingStatusMarriedJoint {
+		birthDates = []string{"1966-01-02", "1966-06-15"}
+	}
+	plan.HouseholdRMD.SeniorDeductions.TaxpayerBirthDates = birthDates
+	plan.HouseholdRMD.Accounts[0].BirthYear = 1966
+	plan.HouseholdRMD.Accounts[0].PriorDecemberBalance = usd(t, ira)
+	b := usd(t, basis)
+	plan.HouseholdRMD.Accounts[0].OpeningNondeductibleBasis = &b
+	return plan
+}
+
+func TestCompareRothConversionsLTCGStackingAndNIIT(t *testing.T) {
+	// 1. Omitting preferentialIncome and netInvestmentIncome produces byte-identical
+	// v1 exclusions and omits all new breakdown fields from marshaled JSON.
+	basePlan := loadExamplePlan(t, "baseline-income-tax.json")
+	basePlan.HouseholdRMD.Conversions = nil
+	v1Res, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: basePlan, SourceID: "traditional", DestinationID: "roth", Month: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantV1Exclusions := []string{"state_tax", "preferential_gains", "niit", "itemized_deductions", "irmaa_appeal"}
+	if !slices.Equal(v1Res.Exclusions, wantV1Exclusions) {
+		t.Fatalf("v1 exclusions = %v, want %v", v1Res.Exclusions, wantV1Exclusions)
+	}
+	rawV1, err := json.Marshal(v1Res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"preferentialTax", "deltaPreferentialTax", "niitMagi", "niitTax", "deltaNiitTax"} {
+		if strings.Contains(string(rawV1), forbidden) {
+			t.Fatalf("omitted opt-in fields leaked %q into v1 JSON: %s", forbidden, rawV1)
+		}
+	}
+
+	// 2a. Single filer age 60 ($16,100 std ded), $40,000 ordinary taxable ($56,100 gross)
+	// + $20,000 LTCG converting $10,000:
+	// 2026 Schedule D single 0% LTCG top is $49,450 (Rev. Proc. 2025-32), so $9,450 shifts
+	// 0% -> 15% (+$1,417.50 LTCG tax) on top of +$1,200.00 12% ordinary tax (+$2,617.50 total).
+	plan40k := makeRothAge60Plan(t, planning.FilingStatusSingle, "56100.00", "4552.00", "51548.00", "10000.00", "100000.00", "0.00")
+	ltcg20k := usd(t, "20000.00")
+	res40k, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:                  plan40k,
+		SourceID:              "traditional",
+		DestinationID:         "roth",
+		Month:                 1,
+		Amounts:               []planning.USD{usd(t, "10000.00")},
+		PreferentialIncome:    &ltcg20k,
+		RequiredTaxTreatments: []string{"preferential_gains"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res40k.Status != "complete" {
+		t.Fatalf("expected complete when preferential_gains satisfied by opt-in, got %+v", res40k)
+	}
+	if !slices.Equal(res40k.Exclusions, []string{"state_tax", "niit", "itemized_deductions", "irmaa_appeal"}) {
+		t.Fatalf("unexpected exclusions with preferentialIncome: %v", res40k.Exclusions)
+	}
+	c40k0 := findCandidate(t, res40k, "0.00")
+	c40k10 := findCandidate(t, res40k, "10000.00")
+	if *c40k0.OrdinaryTaxableIncome != usd(t, "40000.00") || *c40k0.PreferentialTax != usd(t, "1582.50") ||
+		*c40k0.DeltaPreferentialTax != usd(t, "0.00") || *c40k0.FederalIncomeTax != usd(t, "6134.50") {
+		t.Fatalf("unexpected $40k LTCG baseline candidate: %+v", c40k0)
+	}
+	if *c40k10.OrdinaryTaxableIncome != usd(t, "50000.00") || *c40k10.PreferentialTax != usd(t, "3000.00") ||
+		*c40k10.DeltaPreferentialTax != usd(t, "1417.50") || *c40k10.FederalIncomeTax != usd(t, "8752.00") ||
+		*c40k10.DeltaFederalIncomeTax != usd(t, "2617.50") || *c40k10.CashAtMonth12 != usd(t, "7382.50") {
+		t.Fatalf("unexpected $40k + $10k LTCG candidate: %+v", c40k10)
+	}
+	if c40k10.NIITMAGI != nil || c40k10.NIITTax != nil || c40k10.DeltaNIITTax != nil {
+		t.Fatalf("NIIT fields should be omitted when netInvestmentIncome is nil: %+v", c40k10)
+	}
+
+	// 2b. Single filer age 60, $39,450 ordinary taxable ($55,550 gross) + $20,000 LTCG
+	// converting $10,000: all $10,000 shifts 0% -> 15% ($39,450 -> $49,450) for exact
+	// +$1,500.00 incremental LTCG tax on top of +$1,200.00 12% ordinary tax (+$2,700.00 total).
+	plan39450 := makeRothAge60Plan(t, planning.FilingStatusSingle, "55550.00", "4486.00", "51064.00", "10000.00", "100000.00", "0.00")
+	res39450, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:               plan39450,
+		SourceID:           "traditional",
+		DestinationID:      "roth",
+		Month:              1,
+		Amounts:            []planning.USD{usd(t, "10000.00")},
+		PreferentialIncome: &ltcg20k,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c39450Base := findCandidate(t, res39450, "0.00")
+	c39450Conv := findCandidate(t, res39450, "10000.00")
+	if *c39450Base.PreferentialTax != usd(t, "1500.00") || *c39450Conv.PreferentialTax != usd(t, "3000.00") ||
+		*c39450Conv.DeltaPreferentialTax != usd(t, "1500.00") || *c39450Conv.DeltaFederalIncomeTax != usd(t, "2700.00") ||
+		*c39450Conv.CashAtMonth12 != usd(t, "7300.00") {
+		t.Fatalf("unexpected exact +$1,500.00 LTCG shift candidate: base=%+v conv=%+v", c39450Base, c39450Conv)
+	}
+
+	// 2c. Single filer crossing 15% -> 20% LTCG threshold ($545,500 single):
+	// $540,000 ordinary taxable + $20,000 LTCG converting $10,000 pushes $5,500 from 15% to 20% (+$275.00).
+	plan540k := makeRothAge60Plan(t, planning.FilingStatusSingle, "556100.00", "160000.00", "396100.00", "50000.00", "100000.00", "0.00")
+	res540k, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:               plan540k,
+		SourceID:           "traditional",
+		DestinationID:      "roth",
+		Month:              1,
+		Amounts:            []planning.USD{usd(t, "10000.00")},
+		PreferentialIncome: &ltcg20k,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c540kBase := findCandidate(t, res540k, "0.00")
+	c540kConv := findCandidate(t, res540k, "10000.00")
+	if *c540kBase.PreferentialTax != usd(t, "3725.00") || *c540kConv.PreferentialTax != usd(t, "4000.00") ||
+		*c540kConv.DeltaPreferentialTax != usd(t, "275.00") {
+		t.Fatalf("unexpected 15%%->20%% LTCG candidate: base=%+v conv=%+v", c540kBase, c540kConv)
+	}
+
+	// 2d. Standard deduction spillover (IRS QDCGT Worksheet):
+	// Single age 65 ($24,150 total ded), $10,000 ordinary income, $60,000 LTCG:
+	// Baseline taxable = $45,850 ($0 ord, $45,850 LTCG @ 0% = $0.00).
+	// Converting $10,000 consumes $10,000 of deduction -> $55,850 LTCG -> $6,400 @ 15% = $960.00 LTCG tax!
+	planSpill := loadExamplePlan(t, "baseline-income-tax.json")
+	planSpill.HouseholdRMD.Conversions = nil
+	planSpill.HouseholdRMD.OtherOrdinaryIncome = usd(t, "10000.00")
+	spendSpill := usd(t, "10000.00")
+	planSpill.DesiredAnnualSpend = &spendSpill
+	planSpill.Cash.InitialValue = usd(t, "10000.00")
+	ltcg60k := usd(t, "60000.00")
+	resSpill, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:               planSpill,
+		SourceID:           "traditional",
+		DestinationID:      "roth",
+		Month:              1,
+		Amounts:            []planning.USD{usd(t, "10000.00")},
+		PreferentialIncome: &ltcg60k,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cSpillBase := findCandidate(t, resSpill, "0.00")
+	cSpillConv := findCandidate(t, resSpill, "10000.00")
+	if *cSpillBase.OrdinaryTaxableIncome != usd(t, "0.00") || *cSpillBase.PreferentialTax != usd(t, "0.00") ||
+		*cSpillConv.OrdinaryTaxableIncome != usd(t, "0.00") || *cSpillConv.PreferentialTax != usd(t, "960.00") ||
+		*cSpillConv.DeltaPreferentialTax != usd(t, "960.00") || *cSpillConv.DeltaFederalIncomeTax != usd(t, "960.00") {
+		t.Fatalf("unexpected deduction spillover LTCG candidate: base=%+v conv=%+v", cSpillBase, cSpillConv)
+	}
+
+	// 3a. Single filer at $195,000 MAGI with $20,000 NII converting $10,000:
+	// Triggers exact +$190.00 3.8% NIIT (3.8% * ($205,000 - $200,000)) on top of +$2,400.00 24% ordinary tax.
+	// With $2,500.00 available cash, NIIT tightens cash-limited headroom from $10,416.66 down to $9,676.27,
+	// making the $10,000.00 candidate cash_limited.
+	planNIIT := makeRothAge60Plan(t, planning.FilingStatusSingle, "195000.00", "35534.00", "159466.00", "2500.00", "100000.00", "0.00")
+	resNoNIIT, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          planNIIT,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "10000.00")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordNoNIIT := findThreshold(t, resNoNIIT, "ordinary_bracket")
+	// round(10416.68 * 0.24) = $2,500.00; round(10416.69 * 0.24) = $2,500.01.
+	if ordNoNIIT.Status != "cash_limited" || *ordNoNIIT.MaxConversion != usd(t, "10416.68") {
+		t.Fatalf("without NIIT expected cash_limited $10,416.68, got %+v", ordNoNIIT)
+	}
+	cNoNIIT10k := findCandidate(t, resNoNIIT, "10000.00")
+	if cNoNIIT10k.Status != "evaluated" || *cNoNIIT10k.DeltaFederalIncomeTax != usd(t, "2400.00") {
+		t.Fatalf("without NIIT expected $10k evaluated at $2,400.00 delta tax, got %+v", cNoNIIT10k)
+	}
+
+	nii20k := usd(t, "20000.00")
+	resWithNIITTight, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:                  planNIIT,
+		SourceID:              "traditional",
+		DestinationID:         "roth",
+		Month:                 1,
+		Amounts:               []planning.USD{usd(t, "10000.00")},
+		NetInvestmentIncome:   &nii20k,
+		RequiredTaxTreatments: []string{"niit"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resWithNIITTight.Status != "complete" {
+		t.Fatalf("expected complete when niit satisfied by opt-in, got %+v", resWithNIITTight)
+	}
+	if !slices.Equal(resWithNIITTight.Exclusions, []string{"state_tax", "preferential_gains", "itemized_deductions", "irmaa_appeal"}) {
+		t.Fatalf("unexpected exclusions with netInvestmentIncome: %v", resWithNIITTight.Exclusions)
+	}
+	ordTight := findThreshold(t, resWithNIITTight, "ordinary_bracket")
+	if ordTight.Status != "cash_limited" || *ordTight.MaxConversion != usd(t, "9676.27") {
+		t.Fatalf("with NIIT expected tightened cash_limited $9,676.27, got %+v", ordTight)
+	}
+	cTightCap := findCandidate(t, resWithNIITTight, "9676.27")
+	if cTightCap.Status != "evaluated" || *cTightCap.DeltaNIITTax != usd(t, "177.70") ||
+		*cTightCap.DeltaFederalIncomeTax != usd(t, "2500.00") || *cTightCap.CashAtMonth12 != usd(t, "0.00") {
+		t.Fatalf("unexpected tightened NIIT cap candidate: %+v", cTightCap)
+	}
+	cTight10k := findCandidate(t, resWithNIITTight, "10000.00")
+	if cTight10k.Status != "cash_limited" || cTight10k.NIITMAGI != nil || cTight10k.NIITTax != nil || cTight10k.DeltaNIITTax != nil {
+		t.Fatalf("expected $10k candidate to be cash_limited with nil NIIT fields, got %+v", cTight10k)
+	}
+
+	// With $2,590.00 cash, $10,000.00 is exactly executable and triggers +$190.00 NIIT ($2,590.00 total delta tax).
+	planNIITFunded := makeRothAge60Plan(t, planning.FilingStatusSingle, "195000.00", "35534.00", "159466.00", "2590.00", "100000.00", "0.00")
+	resNIITFunded, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:                planNIITFunded,
+		SourceID:            "traditional",
+		DestinationID:       "roth",
+		Month:               1,
+		Amounts:             []planning.USD{usd(t, "10000.00")},
+		NetInvestmentIncome: &nii20k,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cNIITBase := findCandidate(t, resNIITFunded, "0.00")
+	cNIIT10k := findCandidate(t, resNIITFunded, "10000.00")
+	if *cNIITBase.NIITMAGI != usd(t, "195000.00") || *cNIITBase.NIITTax != usd(t, "0.00") || *cNIITBase.DeltaNIITTax != usd(t, "0.00") {
+		t.Fatalf("unexpected NIIT baseline candidate: %+v", cNIITBase)
+	}
+	if cNIIT10k.Status != "evaluated" || *cNIIT10k.NIITMAGI != usd(t, "205000.00") ||
+		*cNIIT10k.NIITTax != usd(t, "190.00") || *cNIIT10k.DeltaNIITTax != usd(t, "190.00") ||
+		*cNIIT10k.DeltaFederalIncomeTax != usd(t, "2590.00") || *cNIIT10k.CashAtMonth12 != usd(t, "0.00") {
+		t.Fatalf("unexpected funded NIIT $10k candidate: %+v", cNIIT10k)
+	}
+
+	// 3b. Combined preferentialIncome + netInvestmentIncome ($175,000 ordinary + $20,000 LTCG + $20,000 NII)
+	// => MAGI = $195,000 (no double-counting of NII), converting $10,000 => MAGI $205,000 => +$190.00 NIIT.
+	planCombined := makeRothAge60Plan(t, planning.FilingStatusSingle, "175000.00", "30734.00", "144266.00", "10000.00", "100000.00", "0.00")
+	resCombined, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:                  planCombined,
+		SourceID:              "traditional",
+		DestinationID:         "roth",
+		Month:                 1,
+		Amounts:               []planning.USD{usd(t, "10000.00")},
+		PreferentialIncome:    &ltcg20k,
+		NetInvestmentIncome:   &nii20k,
+		RequiredTaxTreatments: []string{"preferential_gains", "niit"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resCombined.Status != "complete" || !slices.Equal(resCombined.Exclusions, []string{"state_tax", "itemized_deductions", "irmaa_appeal"}) {
+		t.Fatalf("unexpected combined status/exclusions: %+v", resCombined)
+	}
+	cComb10k := findCandidate(t, resCombined, "10000.00")
+	if *cComb10k.NIITMAGI != usd(t, "205000.00") || *cComb10k.DeltaNIITTax != usd(t, "190.00") ||
+		*cComb10k.PreferentialTax != usd(t, "3000.00") || *cComb10k.DeltaPreferentialTax != usd(t, "0.00") ||
+		*cComb10k.DeltaFederalIncomeTax != usd(t, "2590.00") {
+		t.Fatalf("unexpected combined LTCG+NIIT candidate: %+v", cComb10k)
+	}
+
+	// 3c. Form 8606 pro-rata basis (20% exempt on $100k IRA) + NIIT:
+	// $10,000 gross conversion adds only $8,000 to AGI/MAGI ($195,000 -> $203,000 -> $3,000 * 3.8% = $114.00 NIIT).
+	planBasisNIIT := makeRothAge60Plan(t, planning.FilingStatusSingle, "195000.00", "35534.00", "159466.00", "10000.00", "100000.00", "20000.00")
+	resBasisNIIT, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:                planBasisNIIT,
+		SourceID:            "traditional",
+		DestinationID:       "roth",
+		Month:               1,
+		Amounts:             []planning.USD{usd(t, "10000.00")},
+		NetInvestmentIncome: &nii20k,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cBasis10k := findCandidate(t, resBasisNIIT, "10000.00")
+	if *cBasis10k.NIITMAGI != usd(t, "203000.00") || *cBasis10k.DeltaNIITTax != usd(t, "114.00") {
+		t.Fatalf("unexpected Form 8606 + NIIT candidate: %+v", cBasis10k)
+	}
+
+	// 3d. MFJ 2026 thresholds ($98,900 0% LTCG top, $250,000 NIIT threshold).
+	planMFJLTCG := makeRothAge60Plan(t, planning.FilingStatusMarriedJoint, "121100.00", "10172.00", "110928.00", "10000.00", "100000.00", "0.00")
+	resMFJLTCG, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:               planMFJLTCG,
+		SourceID:           "traditional",
+		DestinationID:      "roth",
+		Month:              1,
+		Amounts:            []planning.USD{usd(t, "10000.00")},
+		PreferentialIncome: &ltcg20k,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cMFJLTCG := findCandidate(t, resMFJLTCG, "10000.00")
+	if *cMFJLTCG.DeltaPreferentialTax != usd(t, "1500.00") || *cMFJLTCG.DeltaFederalIncomeTax != usd(t, "2700.00") {
+		t.Fatalf("unexpected MFJ LTCG candidate: %+v", cMFJLTCG)
+	}
+
+	planMFJNIIT := makeRothAge60Plan(t, planning.FilingStatusMarriedJoint, "245000.00", "37000.00", "208000.00", "10000.00", "100000.00", "0.00")
+	resMFJNIIT, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:                planMFJNIIT,
+		SourceID:            "traditional",
+		DestinationID:       "roth",
+		Month:               1,
+		Amounts:             []planning.USD{usd(t, "10000.00")},
+		NetInvestmentIncome: &nii20k,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cMFJNIIT := findCandidate(t, resMFJNIIT, "10000.00")
+	if *cMFJNIIT.NIITMAGI != usd(t, "255000.00") || *cMFJNIIT.DeltaNIITTax != usd(t, "190.00") {
+		t.Fatalf("unexpected MFJ NIIT candidate: %+v", cMFJNIIT)
+	}
+
+	// 4. Explicit $0.00 opt-in keeps zero observable and removes exclusions; negative inputs fail with invalid_input.
+	zeroUSD := usd(t, "0.00")
+	resZeroOptIn, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:                basePlan,
+		SourceID:            "traditional",
+		DestinationID:       "roth",
+		Month:               1,
+		PreferentialIncome:  &zeroUSD,
+		NetInvestmentIncome: &zeroUSD,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(resZeroOptIn.Exclusions, []string{"state_tax", "itemized_deductions", "irmaa_appeal"}) {
+		t.Fatalf("zero opt-in exclusions = %v", resZeroOptIn.Exclusions)
+	}
+	cZero0 := findCandidate(t, resZeroOptIn, "0.00")
+	if cZero0.PreferentialTax == nil || *cZero0.PreferentialTax != zeroUSD ||
+		cZero0.NIITTax == nil || *cZero0.NIITTax != zeroUSD {
+		t.Fatalf("expected observable $0.00 preferential/NIIT fields on zero opt-in: %+v", cZero0)
+	}
+
+	negUSD := planning.USDFromCents(-1)
+	if _, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: basePlan, SourceID: "traditional", DestinationID: "roth", Month: 1, PreferentialIncome: &negUSD,
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput at /preferentialIncome, got %v", err)
+	} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/preferentialIncome" {
+		t.Fatalf("expected pointer /preferentialIncome, got %q (ok=%v)", ptr, ok)
+	}
+	if _, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: basePlan, SourceID: "traditional", DestinationID: "roth", Month: 1, NetInvestmentIncome: &negUSD,
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput at /netInvestmentIncome, got %v", err)
+	} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/netInvestmentIncome" {
+		t.Fatalf("expected pointer /netInvestmentIncome, got %q (ok=%v)", ptr, ok)
 	}
 }

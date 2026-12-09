@@ -185,7 +185,72 @@ JSON
 
 Overlaying the dated `2025-12-31` statements caps the conversion at the saved traditional IRA balance (`status: "source_limited"`, `maxConversion: "12345.67"`, `federalIncomeTax: "4935.48"`, `deltaFederalIncomeTax: "1481.48"`, `cashAtMonth12: "5064.52"`) without mutating the stored scenario. Passing an outdated revision in `expectedRevisions` fails fast with `revision_conflict` and pointer `/expectedRevisions/<accountId>`.
 
-## 4. Inspect the JSON Schema and client types
+## 4. Opt in to 2026 LTCG stacking and 3.8% NIIT interaction
+
+Pass optional `preferentialIncome` (realized LTCG and qualified dividends stacked above ordinary taxable income using 2026 Schedule D thresholds: `$49,450`/`$545,500` single, `$98,900`/`$613,700` MFJ) and/or `netInvestmentIncome` (IRC §1411 3.8% NIIT above `$200,000` single / `$250,000` MFJ AGI/MAGI):
+
+```sh
+./planfi --json ops compare-roth-conversions - <<'JSON'
+{
+  "plan": {
+    "age": 60,
+    "retirementAge": 60,
+    "years": 3,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {"currency": "USD", "amount": "159466.00"},
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {"currency": "USD", "amount": "0.00"},
+      "monthlyContribution": {"currency": "USD", "amount": "0.00"},
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {"currency": "USD", "amount": "2590.00"},
+      "monthlyContribution": {"currency": "USD", "amount": "0.00"},
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "single",
+      "otherOrdinaryIncome": {"currency": "USD", "amount": "195000.00"},
+      "accounts": [
+        {
+          "id": "traditional",
+          "ownerId": "Juniper",
+          "birthYear": 1966,
+          "annualReturn": 0,
+          "priorDecemberBalance": {"currency": "USD", "amount": "100000.00"},
+          "openingNondeductibleBasis": {"currency": "USD", "amount": "0.00"}
+        }
+      ],
+      "rothAccounts": [
+        {
+          "id": "roth",
+          "ownerId": "Juniper",
+          "openingBalance": {"currency": "USD", "amount": "0.00"},
+          "annualReturn": 0
+        }
+      ],
+      "seniorDeductions": {"taxpayerBirthDates": ["1966-01-02"]},
+      "incomeTaxFunding": {
+        "incomeBasis": "gross",
+        "annualFederalWithholding": {"currency": "USD", "amount": "35534.00"}
+      }
+    }
+  },
+  "sourceId": "traditional",
+  "destinationId": "roth",
+  "month": 1,
+  "amounts": [{"currency": "USD", "amount": "10000.00"}],
+  "netInvestmentIncome": {"currency": "USD", "amount": "20000.00"}
+}
+JSON
+```
+
+At `$195,000.00` MAGI with `$20,000.00` NII, converting `$10,000.00` raises `niitMagi` to `$205,000.00`, triggering exact `deltaNiitTax: "190.00"` (`3.8% × $5,000.00`) on top of `$2,400.00` 24% ordinary tax (`deltaFederalIncomeTax: "2590.00"`, `cashAtMonth12: "0.00"`). Lowering opening cash to `$2,500.00` tightens cash-limited headroom from `$10,416.68` down to `$9,676.27` (`deltaNiitTax: "177.70"`, `deltaFederalIncomeTax: "2500.00"`) and classifies `$10,000.00` as `cash_limited`.
+
+## 5. Inspect the JSON Schema and client types
 
 ```sh
 ./planfi --json ops schema -compact compare-roth-conversions

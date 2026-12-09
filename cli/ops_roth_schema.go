@@ -27,6 +27,8 @@ func rothConversionContractSchema(root schema, request bool) {
 		fields["destinationId"] = schema{"type": "string", "minLength": 1}
 		fields["month"] = schema{"type": "integer", "minimum": 1, "maximum": 12}
 		fields["amounts"] = schema{"type": "array", "maxItems": 16, "items": nonnegativeUSD}
+		fields["preferentialIncome"] = nonnegativeUSD
+		fields["netInvestmentIncome"] = nonnegativeUSD
 		fields["requiredTaxTreatments"] = schema{"type": "array", "items": schema{"type": "string", "enum": exclusions}}
 		root["oneOf"] = []schema{
 			{
@@ -102,6 +104,11 @@ func rothConversionContractSchema(root schema, request bool) {
 		}},
 	}
 	candFields["status"] = schema{"type": "string", "enum": []string{"evaluated", "source_limited", "cash_limited", "rmd_blocked"}}
+	candFields["preferentialTax"] = nonnegativeUSD
+	candFields["deltaPreferentialTax"] = nonnegativeUSD
+	candFields["niitMagi"] = nonnegativeUSD
+	candFields["niitTax"] = nonnegativeUSD
+	candFields["deltaNiitTax"] = nonnegativeUSD
 	candidate["oneOf"] = []schema{
 		{
 			"properties": schema{"status": schema{"const": "evaluated"}},
@@ -113,6 +120,11 @@ func rothConversionContractSchema(root schema, request bool) {
 				"ordinaryTaxableIncome": false,
 				"federalIncomeTax":      false,
 				"deltaFederalIncomeTax": false,
+				"preferentialTax":       false,
+				"deltaPreferentialTax":  false,
+				"niitMagi":              false,
+				"niitTax":               false,
+				"deltaNiitTax":          false,
 				"cashAtMonth12":         false,
 				"cashAtHorizon":         false,
 				"marketplaceMagi":       false,

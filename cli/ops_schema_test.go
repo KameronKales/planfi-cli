@@ -539,18 +539,52 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatalf("schema rejected valid scenario-only compare-roth-conversions request: %v", err)
 	}
 	rothScenAcctReq := object{
-		"scenario":          "baseline",
-		"accountIds":        []any{"traditional", "roth"},
-		"expectedRevisions": object{"traditional": 1, "roth": 2},
-		"sourceId":          "traditional",
-		"destinationId":     "roth",
-		"month":             1,
+		"scenario":            "baseline",
+		"accountIds":          []any{"traditional", "roth"},
+		"expectedRevisions":   object{"traditional": 1, "roth": 2},
+		"sourceId":            "traditional",
+		"destinationId":       "roth",
+		"month":               1,
+		"preferentialIncome":  object{"currency": "USD", "amount": "20000.00"},
+		"netInvestmentIncome": object{"currency": "USD", "amount": "20000.00"},
 	}
 	if err := contracts["compare-roth-conversions"].request.Validate(rothScenAcctReq); err != nil {
-		t.Fatalf("schema rejected valid scenario+accountIds+expectedRevisions compare-roth-conversions request: %v", err)
+		t.Fatalf("schema rejected valid scenario+accountIds+expectedRevisions+LTCG/NIIT compare-roth-conversions request: %v", err)
 	}
-	var rothBothReq, rothPlanAccts, rothPlanRevs object
-	for _, dst := range []*object{&rothBothReq, &rothPlanAccts, &rothPlanRevs} {
+	var rothOptInReq object
+	if err := json.Unmarshal(examples["compare-roth-conversions"].(json.RawMessage), &rothOptInReq); err != nil {
+		t.Fatal(err)
+	}
+	rothOptInReq["preferentialIncome"] = object{"currency": "USD", "amount": "20000.00"}
+	rothOptInReq["netInvestmentIncome"] = object{"currency": "USD", "amount": "20000.00"}
+	rothOptInRes := run("compare-roth-conversions", rothOptInReq).(object)
+	if rothOptInRes["status"] != "complete" {
+		t.Fatalf("unexpected opt-in compare-roth-conversions status: %v", rothOptInRes["status"])
+	}
+	if err := contracts["compare-roth-conversions"].result.Validate(rothOptInRes); err != nil {
+		t.Fatalf("schema rejected opt-in LTCG/NIIT compare-roth-conversions result: %v", err)
+	}
+	badUnexec := object{
+		"amount":       object{"currency": "USD", "amount": "10000.00"},
+		"reasons":      []any{"caller"},
+		"status":       "cash_limited",
+		"deltaNiitTax": object{"currency": "USD", "amount": "190.00"},
+	}
+	rothBadUnexec := object{
+		"status":       rothOptInRes["status"],
+		"incomeYear":   rothOptInRes["incomeYear"],
+		"months":       rothOptInRes["months"],
+		"rulesVersion": rothOptInRes["rulesVersion"],
+		"issues":       []any{},
+		"exclusions":   rothOptInRes["exclusions"],
+		"thresholds":   rothOptInRes["thresholds"],
+		"candidates":   []any{badUnexec},
+	}
+	if err := contracts["compare-roth-conversions"].result.Validate(rothBadUnexec); err == nil {
+		t.Fatal("schema accepted cash_limited compare-roth-conversions candidate with deltaNiitTax")
+	}
+	var rothBothReq, rothPlanAccts, rothPlanRevs, rothNegPref, rothNegNIIT object
+	for _, dst := range []*object{&rothBothReq, &rothPlanAccts, &rothPlanRevs, &rothNegPref, &rothNegNIIT} {
 		if err := json.Unmarshal(examples["compare-roth-conversions"].(json.RawMessage), dst); err != nil {
 			t.Fatal(err)
 		}
@@ -558,6 +592,8 @@ func TestOperationContracts(t *testing.T) {
 	rothBothReq["scenario"] = "baseline"
 	rothPlanAccts["accountIds"] = []any{"traditional"}
 	rothPlanRevs["expectedRevisions"] = object{"traditional": 1}
+	rothNegPref["preferentialIncome"] = object{"currency": "USD", "amount": "-0.01"}
+	rothNegNIIT["netInvestmentIncome"] = object{"currency": "USD", "amount": "-0.01"}
 	for _, bad := range []struct {
 		name string
 		req  object
@@ -569,6 +605,8 @@ func TestOperationContracts(t *testing.T) {
 		{"scenario with expectedRevisions without accountIds", object{"scenario": "baseline", "expectedRevisions": object{"traditional": 1}, "sourceId": "traditional", "destinationId": "roth", "month": 1}},
 		{"scenario with empty accountIds", object{"scenario": "baseline", "accountIds": []any{}, "sourceId": "traditional", "destinationId": "roth", "month": 1}},
 		{"scenario with duplicate accountIds", object{"scenario": "baseline", "accountIds": []any{"traditional", "traditional"}, "sourceId": "traditional", "destinationId": "roth", "month": 1}},
+		{"negative preferentialIncome", rothNegPref},
+		{"negative netInvestmentIncome", rothNegNIIT},
 	} {
 		if err := contracts["compare-roth-conversions"].request.Validate(bad.req); err == nil {
 			t.Fatalf("schema accepted invalid compare-roth-conversions request (%s)", bad.name)
