@@ -369,3 +369,72 @@ if (eqResponse.ok) {
     void code;
   }
 }
+
+import type { Request as ProjectRealEstateRequest, Response as ProjectRealEstateResponse } from './project-real-estate';
+const reInline: ProjectRealEstateRequest = {
+  property: {
+    id: 'home-oak-ave',
+    name: 'Oak Avenue Residence',
+    kind: 'primary_residence',
+    owner: 'Alex',
+    purchaseDate: '2019-06-01',
+    purchasePrice: { currency: 'USD', amount: '400000.00' },
+    closingCosts: { currency: 'USD', amount: '10000.00' },
+    landValue: { currency: 'USD', amount: '80000.00' },
+    capitalImprovements: { currency: 'USD', amount: '40000.00' },
+    primaryResidenceStartDate: '2019-06-01',
+    primaryResidenceEndDate: '2026-07-15',
+  },
+  loanPayoffBalance: { currency: 'USD', amount: '220000.00' },
+  taxContext: {
+    taxYear: 2026,
+    filingStatus: 'single',
+    baselineOrdinaryTaxableIncome: { currency: 'USD', amount: '150000.00' },
+    baselineMagi: { currency: 'USD', amount: '166100.00' },
+  },
+  sale: {
+    saleDate: '2026-07-15',
+    grossSaleProceeds: { currency: 'USD', amount: '850000.00' },
+    sellingCosts: { currency: 'USD', amount: '50000.00' },
+  },
+};
+const reSaved: ProjectRealEstateRequest = {
+  propertyId: 'rental-maple-duplex',
+  taxContext: {
+    taxYear: 2026,
+    filingStatus: 'single',
+    baselineOrdinaryTaxableIncome: { currency: 'USD', amount: '180000.00' },
+    baselineMagi: { currency: 'USD', amount: '196100.00' },
+  },
+  sale: {
+    saleDate: '2026-06-15',
+    grossSaleProceeds: { currency: 'USD', amount: '620000.00' },
+    sellingCosts: { currency: 'USD', amount: '37200.00' },
+  },
+};
+// @ts-expect-error propertyId and property are mutually exclusive
+const reBoth: ProjectRealEstateRequest = { ...reInline, propertyId: reSaved.propertyId };
+// @ts-expect-error either propertyId or property is required
+const reNeither: ProjectRealEstateRequest = {
+  taxContext: reSaved.taxContext,
+  sale: reSaved.sale,
+};
+void reInline;
+void reSaved;
+void reBoth;
+void reNeither;
+declare const reResponse: ProjectRealEstateResponse;
+if (reResponse.ok) {
+  const res = reResponse.result;
+  if (res.status === 'complete') {
+    const net: string = res.projection.netSaleProceeds.amount;
+    const term: 'long_term' | 'short_term' = res.projection.capitalGainTerm;
+    const eligible: boolean = res.projection.section121Eligible;
+    void net;
+    void term;
+    void eligible;
+  } else {
+    const code: string = res.issues[0].code;
+    void code;
+  }
+}

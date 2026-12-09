@@ -1,0 +1,358 @@
+{
+  "id": "real-estate-2026",
+  "kind": "statute",
+  "edition": "2026 federal tax (2026.7), IRC §§1(h)(1)(E), 121(a)/(b)/(d)(6), 168(c)/(d)(2), 1250, 1411, IRS Pub. 527 mid-month MACRS convention, and Rev. Rul. 66-5",
+  "scope": "Exact integer-cent 2026 federal tax and net sale proceeds projections for primary-residence IRC §121 exclusions (single $250,000, MFJ $500,000, and 2-of-5-year ownership/use cutoff), residential rental 27.5-year MACRS mid-month depreciation and unrecaptured §1250 recapture (25% cap) with live LenderLoan payoff, and converted-residence §121(d)(6) depreciation recapture carveout.",
+  "authority": [
+    "26 U.S.C. §121(a)-(b) and §121(d)(6) (principal residence 2-of-5-year ownership and use exclusion caps of $250,000 single / $500,000 MFJ and non-excludability of post-May 6, 1997 depreciation)",
+    "26 U.S.C. §168(c), §168(d)(2) and IRS Publication 527 (27.5-year / 330-month residential rental MACRS straight-line recovery and mid-month convention)",
+    "26 U.S.C. §1(h)(1)(E) and §1250 (unrecaptured section 1250 gain taxed at ordinary marginal brackets capped at 25%, stacked before net capital gain)",
+    "26 U.S.C. §1411 (3.8% Net Investment Income Tax above $200,000 single / $250,000 MFJ MAGI applied to net taxable real estate gain after section 121 exclusion)"
+  ],
+  "assumptions": "2026 enacted federal ordinary and LTCG brackets (rulesVersion 2026.7; single 24% top $201,775, 15% LTCG top $545,500, NIIT threshold $200,000 single / $250,000 MFJ). Closing costs on rental/converted properties are allocated pro rata between building and land by purchasePrice. State tax, itemized deductions, IRC §1031 exchanges, §469 passive-loss carryforwards, commercial 39-year MACRS, cost segregation, §121(b)(5) pre-residence nonqualified-use proration, §121(c) partial exclusions, and §1211(b) capital-loss limits are explicitly excluded and fail closed.",
+  "units": "Nominal USD in exact integer cents; calendar dates YYYY-MM-DD; integer mid-month MACRS months.",
+  "derivation": "R1a-single (home-oak-ave, bought 2019-06-01 $400k + $10k closing + $40k impr = $450k basis, sold 2026-07-15 $850k - $50k selling = $800k realized, $350k gain, $220k payoff): §121 excludes $250k -> $100k LTCG @ 15% = $15,000.00; MAGI $166,100 + $100k = $266,100 -> 3.8% * $66,100 = $2,511.80 NIIT; total tax $17,511.80, net proceeds $562,488.20. R1b-mfj: $500k cap excludes all $350k gain -> $0.00 tax/NIIT, $580,000.00 net proceeds. R1a-2of5-fail (owned 2024-07-16..2026-07-15, 1 day short of 2yr): $0 exclusion -> $350k LTCG @ 15% = $52,500.00 + 3.8% * $316,100 = $12,011.80 NIIT -> $64,511.80 tax, $735,488.20 net proceeds (no payoff). R2 (saved rental-maple-duplex linked to maple-mortgage $400k less $50k 2025-12-01 principal = $350k live payoff; $500k purchase, $100k land, $15k closing -> $12k building closing, $412k depreciable basis, 63 mid-month MACRS mos 2021-03..2026-06): accumDepr = round($412k*63/330) = $78,654.55; adjBasis $436,345.45; sale $620k - $37.2k = $582.8k -> $146,454.55 gain ($78,654.55 u1250 + $67,800 LTCG); recapture above $180k = $21,775@24% + $56,879.55@25% = $19,445.89; LTCG $67,800@15% = $10,170.00; NIIT 3.8% * ($196,100 + $146,454.55 - $200k) = $5,417.07; total tax $35,032.96, net proceeds $197,767.04. R3 (converted-birch-bungalow, lived 2020-01-15..2024-01-15, rented 2024-01-15..2026-07-15 = 30 mos; $400k purchase, $80k land -> $320k depreciable basis): accumDepr = round($320k*30/330) = $29,090.91; adjBasis $370,909.09; sale $600k - $30k -> $199,090.91 gain; §121(d)(6) leaves $29,090.91 u1250 taxable and excludes $170,000.00 appreciation; recapture above $180k = $21,775@24% + $7,315.91@25% = $7,054.98; NIIT 3.8% * ($196,100 + $29,090.91 - $200k) = $957.25; total tax $8,012.23, net proceeds $561,987.77.",
+  "command": [
+    "ops",
+    "project-real-estate"
+  ],
+  "setup": [
+    {
+      "operation": "set-opening-cash",
+      "input": {
+        "date": "2021-03-01",
+        "amount": {
+          "currency": "USD",
+          "amount": "200000.00"
+        }
+      }
+    },
+    {
+      "operation": "save-lender-loan",
+      "input": {
+        "id": "maple-mortgage",
+        "date": "2021-03-01",
+        "principal": {
+          "currency": "USD",
+          "amount": "400000.00"
+        }
+      }
+    },
+    {
+      "operation": "save-manual-posting",
+      "input": {
+        "id": "maple-pay-2025",
+        "destination": "checking",
+        "date": "2025-12-01",
+        "payee": "Maple Lender",
+        "amount": {
+          "currency": "USD",
+          "amount": "-65000.00"
+        }
+      }
+    },
+    {
+      "operation": "record-loan-payment",
+      "fromPrevious": {
+        "fitId": "/fitId",
+        "revision": "/revision"
+      },
+      "input": {
+        "loanId": "maple-mortgage",
+        "destination": "checking",
+        "principal": {
+          "currency": "USD",
+          "amount": "50000.00"
+        },
+        "interest": {
+          "currency": "USD",
+          "amount": "15000.00"
+        }
+      }
+    },
+    {
+      "operation": "save-real-estate-property",
+      "input": {
+        "property": {
+          "id": "rental-maple-duplex",
+          "name": "Maple Duplex",
+          "kind": "rental",
+          "owner": "Sam",
+          "purchaseDate": "2021-03-01",
+          "purchasePrice": {
+            "currency": "USD",
+            "amount": "500000.00"
+          },
+          "closingCosts": {
+            "currency": "USD",
+            "amount": "15000.00"
+          },
+          "landValue": {
+            "currency": "USD",
+            "amount": "100000.00"
+          },
+          "inServiceDate": "2021-03-01",
+          "lenderLoanId": "maple-mortgage"
+        }
+      }
+    }
+  ],
+  "input": {
+    "propertyId": "rental-maple-duplex",
+    "property": {
+      "id": "home-oak-ave",
+      "name": "Oak Avenue Residence",
+      "kind": "primary_residence",
+      "owner": "Alex",
+      "purchaseDate": "2019-06-01",
+      "purchasePrice": {
+        "currency": "USD",
+        "amount": "400000.00"
+      },
+      "closingCosts": {
+        "currency": "USD",
+        "amount": "10000.00"
+      },
+      "landValue": {
+        "currency": "USD",
+        "amount": "80000.00"
+      },
+      "capitalImprovements": {
+        "currency": "USD",
+        "amount": "40000.00"
+      },
+      "primaryResidenceStartDate": "2019-06-01",
+      "primaryResidenceEndDate": "2026-07-15"
+    },
+    "loanPayoffBalance": {
+      "currency": "USD",
+      "amount": "220000.00"
+    },
+    "taxContext": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "baselineOrdinaryTaxableIncome": {
+        "currency": "USD",
+        "amount": "150000.00"
+      },
+      "baselineMagi": {
+        "currency": "USD",
+        "amount": "166100.00"
+      }
+    },
+    "sale": {
+      "saleDate": "2026-07-15",
+      "grossSaleProceeds": {
+        "currency": "USD",
+        "amount": "850000.00"
+      },
+      "sellingCosts": {
+        "currency": "USD",
+        "amount": "50000.00"
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "R1a-single",
+      "omit": [
+        "/propertyId"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/rulesVersion": "2026.7",
+        "/propertyId": "home-oak-ave",
+        "/propertyKind": "primary_residence",
+        "/projection/totalBasis/amount": "450000.00",
+        "/projection/adjustedBasis/amount": "450000.00",
+        "/projection/realizedGain/amount": "350000.00",
+        "/projection/section121Eligible": true,
+        "/projection/section121ExclusionCap/amount": "250000.00",
+        "/projection/section121Exclusion/amount": "250000.00",
+        "/projection/unrecaptured1250Gain/amount": "0.00",
+        "/projection/taxableCapitalGain/amount": "100000.00",
+        "/projection/capitalGainTerm": "long_term",
+        "/projection/recaptureTax/amount": "0.00",
+        "/projection/federalCapitalGainsTax/amount": "15000.00",
+        "/projection/niitTax/amount": "2511.80",
+        "/projection/totalFederalTax/amount": "17511.80",
+        "/projection/linkedLoanPayoff/amount": "220000.00",
+        "/projection/netSaleProceeds/amount": "562488.20"
+      }
+    },
+    {
+      "id": "R1b-mfj",
+      "omit": [
+        "/propertyId"
+      ],
+      "changes": {
+        "/taxContext/filingStatus": "married_joint",
+        "/taxContext/baselineMagi": {
+          "currency": "USD",
+          "amount": "182200.00"
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/rulesVersion": "2026.7",
+        "/propertyId": "home-oak-ave",
+        "/propertyKind": "primary_residence",
+        "/projection/realizedGain/amount": "350000.00",
+        "/projection/section121Eligible": true,
+        "/projection/section121ExclusionCap/amount": "500000.00",
+        "/projection/section121Exclusion/amount": "350000.00",
+        "/projection/taxableCapitalGain/amount": "0.00",
+        "/projection/federalCapitalGainsTax/amount": "0.00",
+        "/projection/niitTax/amount": "0.00",
+        "/projection/totalFederalTax/amount": "0.00",
+        "/projection/linkedLoanPayoff/amount": "220000.00",
+        "/projection/netSaleProceeds/amount": "580000.00"
+      }
+    },
+    {
+      "id": "R1a-2of5-fail",
+      "omit": [
+        "/propertyId",
+        "/loanPayoffBalance"
+      ],
+      "changes": {
+        "/property/purchaseDate": "2024-07-16",
+        "/property/primaryResidenceStartDate": "2024-07-16"
+      },
+      "expected": {
+        "/status": "complete",
+        "/rulesVersion": "2026.7",
+        "/propertyKind": "primary_residence",
+        "/projection/section121Eligible": false,
+        "/projection/section121ExclusionCap/amount": "0.00",
+        "/projection/section121Exclusion/amount": "0.00",
+        "/projection/taxableCapitalGain/amount": "350000.00",
+        "/projection/federalCapitalGainsTax/amount": "52500.00",
+        "/projection/niitTax/amount": "12011.80",
+        "/projection/totalFederalTax/amount": "64511.80",
+        "/projection/netSaleProceeds/amount": "735488.20"
+      }
+    },
+    {
+      "id": "R2",
+      "omit": [
+        "/property",
+        "/loanPayoffBalance"
+      ],
+      "changes": {
+        "/taxContext/baselineOrdinaryTaxableIncome": {
+          "currency": "USD",
+          "amount": "180000.00"
+        },
+        "/taxContext/baselineMagi": {
+          "currency": "USD",
+          "amount": "196100.00"
+        },
+        "/sale/saleDate": "2026-06-15",
+        "/sale/grossSaleProceeds": {
+          "currency": "USD",
+          "amount": "620000.00"
+        },
+        "/sale/sellingCosts": {
+          "currency": "USD",
+          "amount": "37200.00"
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/rulesVersion": "2026.7",
+        "/propertyId": "rental-maple-duplex",
+        "/propertyRevision": 1,
+        "/propertyKind": "rental",
+        "/lenderLoanId": "maple-mortgage",
+        "/projection/totalBasis/amount": "515000.00",
+        "/projection/buildingClosingCosts/amount": "12000.00",
+        "/projection/depreciableBasis/amount": "412000.00",
+        "/projection/depreciationMonths": 63,
+        "/projection/accumulatedDepreciation/amount": "78654.55",
+        "/projection/adjustedBasis/amount": "436345.45",
+        "/projection/realizedGain/amount": "146454.55",
+        "/projection/section121Eligible": false,
+        "/projection/section121Exclusion/amount": "0.00",
+        "/projection/unrecaptured1250Gain/amount": "78654.55",
+        "/projection/taxableCapitalGain/amount": "67800.00",
+        "/projection/capitalGainTerm": "long_term",
+        "/projection/recaptureTax/amount": "19445.89",
+        "/projection/federalCapitalGainsTax/amount": "10170.00",
+        "/projection/niitTax/amount": "5417.07",
+        "/projection/totalFederalTax/amount": "35032.96",
+        "/projection/linkedLoanPayoff/amount": "350000.00",
+        "/projection/netSaleProceeds/amount": "197767.04"
+      }
+    },
+    {
+      "id": "R3",
+      "omit": [
+        "/propertyId",
+        "/loanPayoffBalance"
+      ],
+      "changes": {
+        "/property": {
+          "id": "converted-birch-bungalow",
+          "name": "Birch Bungalow",
+          "kind": "converted_residence",
+          "owner": "Alex",
+          "purchaseDate": "2020-01-15",
+          "purchasePrice": {
+            "currency": "USD",
+            "amount": "400000.00"
+          },
+          "landValue": {
+            "currency": "USD",
+            "amount": "80000.00"
+          },
+          "inServiceDate": "2024-01-15",
+          "primaryResidenceStartDate": "2020-01-15",
+          "primaryResidenceEndDate": "2024-01-15"
+        },
+        "/taxContext/baselineOrdinaryTaxableIncome": {
+          "currency": "USD",
+          "amount": "180000.00"
+        },
+        "/taxContext/baselineMagi": {
+          "currency": "USD",
+          "amount": "196100.00"
+        },
+        "/sale/saleDate": "2026-07-15",
+        "/sale/grossSaleProceeds": {
+          "currency": "USD",
+          "amount": "600000.00"
+        },
+        "/sale/sellingCosts": {
+          "currency": "USD",
+          "amount": "30000.00"
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/rulesVersion": "2026.7",
+        "/propertyId": "converted-birch-bungalow",
+        "/propertyKind": "converted_residence",
+        "/projection/totalBasis/amount": "400000.00",
+        "/projection/depreciableBasis/amount": "320000.00",
+        "/projection/depreciationMonths": 30,
+        "/projection/accumulatedDepreciation/amount": "29090.91",
+        "/projection/adjustedBasis/amount": "370909.09",
+        "/projection/realizedGain/amount": "199090.91",
+        "/projection/section121Eligible": true,
+        "/projection/section121ExclusionCap/amount": "250000.00",
+        "/projection/section121Exclusion/amount": "170000.00",
+        "/projection/unrecaptured1250Gain/amount": "29090.91",
+        "/projection/taxableCapitalGain/amount": "0.00",
+        "/projection/capitalGainTerm": "long_term",
+        "/projection/recaptureTax/amount": "7054.98",
+        "/projection/federalCapitalGainsTax/amount": "0.00",
+        "/projection/niitTax/amount": "957.25",
+        "/projection/totalFederalTax/amount": "8012.23",
+        "/projection/linkedLoanPayoff/amount": "0.00",
+        "/projection/netSaleProceeds/amount": "561987.77"
+      }
+    }
+  ]
+}

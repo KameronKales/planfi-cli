@@ -134,6 +134,7 @@ var operationDefinitions = []operationDefinition{
 	operation[realEstatePropertyIDRequest, planning.RealEstatePropertyRecord]("loans", "get-real-estate-property", "Read one saved household real estate property by stable ID, including archived properties.", "read"),
 	operation[planning.RealEstatePropertyFilter, []planning.RealEstatePropertyRecord]("loans", "list-real-estate-properties", "List saved household real estate properties sorted by ascending ID, hiding archived properties by default.", "read"),
 	operation[archiveAccountRequest, planning.RealEstatePropertyRecord]("loans", "archive-real-estate-property", "Archive a saved household real estate property at its observed revision.", "write"),
+	operation[planning.RealEstateProjectionRequest, planning.RealEstateProjectionResult]("loans", "project-real-estate", "Project exact-cent 2026 federal tax and net sale proceeds for primary residence IRC §121, 27.5-year residential rental MACRS and §1250 recapture, converted residences, and live linked LenderLoan payoff from an inline or saved property.", "read"),
 	operation[planning.RMDScheduleRequest, planning.RMDScheduleResult]("forecast", "compare-rmd-schedule", "Compare annual RMDs with and without dated Qualified Charitable Distributions using inline accounts or saved household accounts and scenarios.", "read"),
 	operation[planning.SocialSecurityClaimingRequest, planning.SocialSecurityClaimingResult]("forecast", "compare-social-security-claiming", "Compare married workers’ lifetime Social Security benefits, survivor income and discounted payments by claiming date using inline spouses or a saved scenario.", "read"),
 	operation[planning.SeededSpendingRequest, planning.SeededSpendingResult]("forecast", "simulate-spending-paths", "Sample repeatable paired monthly real returns and measure unpaid retirement spending.", "none"),
@@ -365,6 +366,8 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 		projectEquityCompContractSchema(root, request)
 	case "save-real-estate-property", "get-real-estate-property", "list-real-estate-properties", "archive-real-estate-property":
 		realEstateContractSchema(root, name, request)
+	case "project-real-estate":
+		projectRealEstateContractSchema(root, request)
 	}
 	if request {
 		switch name {

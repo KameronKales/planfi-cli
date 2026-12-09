@@ -1342,6 +1342,60 @@
     "id": "home-oak-ave",
     "revision": 1
   },
+  "project-real-estate": {
+    "property": {
+      "id": "home-oak-ave",
+      "name": "Oak Avenue Residence",
+      "kind": "primary_residence",
+      "owner": "Alex",
+      "purchaseDate": "2019-06-01",
+      "purchasePrice": {
+        "currency": "USD",
+        "amount": "400000.00"
+      },
+      "closingCosts": {
+        "currency": "USD",
+        "amount": "10000.00"
+      },
+      "landValue": {
+        "currency": "USD",
+        "amount": "80000.00"
+      },
+      "capitalImprovements": {
+        "currency": "USD",
+        "amount": "40000.00"
+      },
+      "primaryResidenceStartDate": "2019-06-01",
+      "primaryResidenceEndDate": "2026-07-15"
+    },
+    "loanPayoffBalance": {
+      "currency": "USD",
+      "amount": "220000.00"
+    },
+    "taxContext": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "baselineOrdinaryTaxableIncome": {
+        "currency": "USD",
+        "amount": "150000.00"
+      },
+      "baselineMagi": {
+        "currency": "USD",
+        "amount": "166100.00"
+      }
+    },
+    "sale": {
+      "saleDate": "2026-07-15",
+      "grossSaleProceeds": {
+        "currency": "USD",
+        "amount": "850000.00"
+      },
+      "sellingCosts": {
+        "currency": "USD",
+        "amount": "50000.00"
+      }
+    }
+  },
   "set-bill-override": {
     "id": "electric",
     "month": "2026-01",
