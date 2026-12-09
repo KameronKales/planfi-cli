@@ -1175,3 +1175,408 @@ func TestHouseholdCompareRothConversions(t *testing.T) {
 		t.Fatalf("expected linked $1,234.56 Budget cash to tighten conversion headroom (cash_limited), got linked=%+v inline=%+v", linkedOrd, inlineOrd)
 	}
 }
+
+func TestCompareRothConversionsDualSpouseMFJMultiOwnerBasisIsolation(t *testing.T) {
+	// MFJ household with two age-65 spouses inside the 12% combined enhanced
+	// senior deduction phaseout ($150,000-$250,000) and 2028 frozen CMS 2027
+	// Medicare IRMAA tier-1 ceiling ($224,000.00).
+	//
+	// Independent derivation:
+	//   Baseline income: $160,000.00.
+	//   MFJ 2026 deduction: $32,200 std + 2*$1,650 aged ($3,300)
+	//     + 2*($6,000 - 0.06*($160,000 - $150,000)) ($10,800) = $46,300.00.
+	//   Baseline taxable: $160,000 - $46,300 = $113,700.00 (22% ceiling $211,400.00).
+	//   Baseline federal tax: $2,480 + $9,120 + 0.22*$12,900 = $14,438.00.
+	//   Remaining taxable room: $211,400 - $113,700 = $97,700.00.
+	//   Inside the 12% MFJ phaseout, each $1 of taxable conversion adds $1.12 to
+	//   taxable base -> max taxable conversion = floor($97,700 / 1.12) = $87,232.14.
+	//   Joint IRMAA headroom to $224,000.00 = $64,000.00 taxable conversion;
+	//   crossing triggers 2 spouses * 12 mo * ($83.70 + $15.40) = $2,378.40 in 2028.
+	//
+	// Per-owner Form 8606 basis isolation (IRC §408(d)(2)):
+	//   - Juniper owns two traditional IRAs totaling $200,000 ($120k + $80k) with
+	//     $40,000.00 opening basis (20% nontaxable / 80% taxable):
+	//       * Ordinary bracket cap: $109,040.18 gross (exempt round(0.20*$109,040.18)
+	//         = $21,808.04 -> $87,232.14 taxable; $109,040.19 yields $87,232.15 taxable
+	//         and crosses $211,400.00).
+	//       * IRMAA cap: $80,000.00 gross ($16,000.00 exempt -> $64,000.00 taxable,
+	//         joint MAGI $224,000.00, surcharge $0.00; $80,000.01 -> $2,378.40).
+	//   - Oak owns one traditional IRA of $150,000 with $0.00 opening basis (100% taxable):
+	//       * Ordinary bracket cap: $87,232.14 gross ($87,232.15 crosses $211,400.00).
+	//       * IRMAA cap: $64,000.00 gross ($64,000.01 -> $2,378.40).
+	ac1 := loadExamplePlan(t, "baseline-income-tax.json")
+	plan := loadExamplePlan(t, "medicare-premium-lookback.json")
+	plan.HouseholdRMD.Conversions = nil
+	plan.HouseholdRMD.FilingStatus = planning.FilingStatusMarriedJoint
+	income160k := usd(t, "160000.00")
+	plan.DesiredAnnualSpend = &income160k
+	plan.HouseholdRMD.OtherOrdinaryIncome = income160k
+	plan.Cash.InitialValue = usd(t, "150000.00")
+	plan.HouseholdRMD.IncomeTaxFunding = ac1.HouseholdRMD.IncomeTaxFunding
+	plan.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{
+		TaxpayerBirthDates: []string{"1961-01-02", "1961-03-04"},
+	}
+
+	juniperOwner := "Juniper"
+	juniperID1 := "juniper-trad-1"
+	juniperID2 := "juniper-trad-2"
+	oakOwner := "Oak"
+	oakID := "oak-trad"
+	fortyK := usd(t, "40000.00")
+	zeroUSD := usd(t, "0.00")
+
+	plan.HouseholdRMD.Accounts = []planning.HouseholdIRA{
+		{
+			ID:                        &juniperID1,
+			OwnerID:                   &juniperOwner,
+			BirthYear:                 1961,
+			AnnualReturn:              0,
+			PriorDecemberBalance:      usd(t, "120000.00"),
+			OpeningNondeductibleBasis: &fortyK,
+		},
+		{
+			ID:                   &juniperID2,
+			OwnerID:              &juniperOwner,
+			BirthYear:            1961,
+			AnnualReturn:         0,
+			PriorDecemberBalance: usd(t, "80000.00"),
+		},
+		{
+			ID:                        &oakID,
+			OwnerID:                   &oakOwner,
+			BirthYear:                 1961,
+			AnnualReturn:              0,
+			PriorDecemberBalance:      usd(t, "150000.00"),
+			OpeningNondeductibleBasis: &zeroUSD,
+		},
+	}
+	plan.HouseholdRMD.RothAccounts = []planning.HouseholdRothIRA{
+		{ID: "juniper-roth", OwnerID: "Juniper", OpeningBalance: zeroUSD, AnnualReturn: 0},
+		{ID: "oak-roth", OwnerID: "Oak", OpeningBalance: zeroUSD, AnnualReturn: 0},
+	}
+	plan.HouseholdRMD.MedicareSurcharges.HistoricalIncome = []planning.MedicareHistoricalIncome{
+		{IncomeYear: 2024, MAGI: income160k, FilingStatus: planning.FilingStatusMarriedJoint},
+		{IncomeYear: 2025, MAGI: income160k, FilingStatus: planning.FilingStatusMarriedJoint},
+	}
+	plan.HouseholdRMD.MedicareSurcharges.People = []planning.MedicareBeneficiary{
+		{
+			PersonID: "Juniper",
+			PartB:    &planning.MedicareCoverageMonths{StartMonth: "2026-01", EndMonth: "2028-12"},
+			PartD:    &planning.MedicareCoverageMonths{StartMonth: "2026-01", EndMonth: "2028-12"},
+		},
+		{
+			PersonID: "Oak",
+			PartB:    &planning.MedicareCoverageMonths{StartMonth: "2026-01", EndMonth: "2028-12"},
+			PartD:    &planning.MedicareCoverageMonths{StartMonth: "2026-01", EndMonth: "2028-12"},
+		},
+	}
+
+	// 1. Juniper converts using her isolated 20% basis pool across two traditional IRAs.
+	resJuniper, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          plan,
+		SourceID:      "juniper-trad-1",
+		DestinationID: "juniper-roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "80000.01"), usd(t, "109040.19")},
+	})
+	if err != nil || resJuniper.Status != "complete" {
+		t.Fatalf("Juniper dual-spouse conversion failed: %+v (%v)", resJuniper, err)
+	}
+	jOrd := findThreshold(t, resJuniper, "ordinary_bracket")
+	if jOrd.Status != "at_threshold" || *jOrd.BaselineIncome != usd(t, "113700.00") || *jOrd.IncomeCeiling != usd(t, "211400.00") || *jOrd.MaxConversion != usd(t, "109040.18") {
+		t.Fatalf("Juniper ordinary threshold mismatch: %+v", jOrd)
+	}
+	jIRMAA := findThreshold(t, resJuniper, "medicare_irmaa")
+	if jIRMAA.Status != "at_threshold" || jIRMAA.PremiumYear != 2028 || *jIRMAA.IncomeCeiling != usd(t, "224000.00") || *jIRMAA.MaxConversion != usd(t, "80000.00") {
+		t.Fatalf("Juniper IRMAA threshold mismatch: %+v", jIRMAA)
+	}
+	jSafeIRMAA := findCandidate(t, resJuniper, "80000.00")
+	jOverIRMAA := findCandidate(t, resJuniper, "80000.01")
+	if *jSafeIRMAA.IRMAAMAGI != usd(t, "224000.00") || *jSafeIRMAA.IRMAASurcharge != usd(t, "0.00") ||
+		*jOverIRMAA.IRMAAMAGI != usd(t, "224000.01") || *jOverIRMAA.IRMAASurcharge != usd(t, "2378.40") {
+		t.Fatalf("Juniper IRMAA boundary mismatch: safe=%+v over=%+v", jSafeIRMAA, jOverIRMAA)
+	}
+	jOrdCap := findCandidate(t, resJuniper, "109040.18")
+	jOrdOver := findCandidate(t, resJuniper, "109040.19")
+	if *jOrdCap.OrdinaryTaxableIncome != usd(t, "211400.00") || *jOrdCap.FederalIncomeTax != usd(t, "35932.00") ||
+		*jOrdCap.DeltaFederalIncomeTax != usd(t, "21494.00") || *jOrdOver.OrdinaryTaxableIncome != usd(t, "211400.01") {
+		t.Fatalf("Juniper bracket boundary mismatch: cap=%+v over=%+v", jOrdCap, jOrdOver)
+	}
+	for _, c := range resJuniper.Candidates {
+		fedTax, rows := replayAnnualFederalTax(t, plan, "juniper-trad-1", "juniper-roth", 1, c.Amount, 36)
+		if *c.FederalIncomeTax != fedTax || *c.CashAtMonth12 != rows[12].Cash || *c.CashAtHorizon != rows[36].Cash {
+			t.Fatalf("Juniper replay mismatch at %s: got tax=%s m12=%s m36=%s, replay tax=%s m12=%s m36=%s",
+				c.Amount, *c.FederalIncomeTax, *c.CashAtMonth12, *c.CashAtHorizon, fedTax, rows[12].Cash, rows[36].Cash)
+		}
+	}
+
+	// 2. Oak converts using his isolated 0% basis pool; joint MAGI/tax/IRMAA still couple identically.
+	resOak, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          plan,
+		SourceID:      "oak-trad",
+		DestinationID: "oak-roth",
+		Month:         1,
+		Amounts:       []planning.USD{usd(t, "64000.01"), usd(t, "87232.15")},
+	})
+	if err != nil || resOak.Status != "complete" {
+		t.Fatalf("Oak dual-spouse conversion failed: %+v (%v)", resOak, err)
+	}
+	oOrd := findThreshold(t, resOak, "ordinary_bracket")
+	if oOrd.Status != "at_threshold" || *oOrd.BaselineIncome != usd(t, "113700.00") || *oOrd.IncomeCeiling != usd(t, "211400.00") || *oOrd.MaxConversion != usd(t, "87232.14") {
+		t.Fatalf("Oak ordinary threshold mismatch: %+v", oOrd)
+	}
+	oIRMAA := findThreshold(t, resOak, "medicare_irmaa")
+	if oIRMAA.Status != "at_threshold" || *oIRMAA.IncomeCeiling != usd(t, "224000.00") || *oIRMAA.MaxConversion != usd(t, "64000.00") {
+		t.Fatalf("Oak IRMAA threshold mismatch: %+v", oIRMAA)
+	}
+	oSafeIRMAA := findCandidate(t, resOak, "64000.00")
+	oOverIRMAA := findCandidate(t, resOak, "64000.01")
+	if *oSafeIRMAA.IRMAAMAGI != usd(t, "224000.00") || *oSafeIRMAA.IRMAASurcharge != usd(t, "0.00") ||
+		*oOverIRMAA.IRMAAMAGI != usd(t, "224000.01") || *oOverIRMAA.IRMAASurcharge != usd(t, "2378.40") {
+		t.Fatalf("Oak IRMAA boundary mismatch: safe=%+v over=%+v", oSafeIRMAA, oOverIRMAA)
+	}
+	oOrdCap := findCandidate(t, resOak, "87232.14")
+	oOrdOver := findCandidate(t, resOak, "87232.15")
+	if *oOrdCap.OrdinaryTaxableIncome != usd(t, "211400.00") || *oOrdCap.FederalIncomeTax != usd(t, "35932.00") ||
+		*oOrdCap.DeltaFederalIncomeTax != usd(t, "21494.00") || *oOrdOver.OrdinaryTaxableIncome != usd(t, "211400.01") {
+		t.Fatalf("Oak bracket boundary mismatch: cap=%+v over=%+v", oOrdCap, oOrdOver)
+	}
+	for _, c := range resOak.Candidates {
+		fedTax, rows := replayAnnualFederalTax(t, plan, "oak-trad", "oak-roth", 1, c.Amount, 36)
+		if *c.FederalIncomeTax != fedTax || *c.CashAtMonth12 != rows[12].Cash || *c.CashAtHorizon != rows[36].Cash {
+			t.Fatalf("Oak replay mismatch at %s: got tax=%s m12=%s m36=%s, replay tax=%s m12=%s m36=%s",
+				c.Amount, *c.FederalIncomeTax, *c.CashAtMonth12, *c.CashAtHorizon, fedTax, rows[12].Cash, rows[36].Cash)
+		}
+	}
+
+	// 3. Cross-spouse conversion (Juniper IRA -> Oak Roth) must fail closed.
+	if _, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          plan,
+		SourceID:      "juniper-trad-1",
+		DestinationID: "oak-roth",
+		Month:         1,
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for cross-spouse conversion, got %v", err)
+	} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/destinationId" {
+		t.Fatalf("expected pointer /destinationId for cross-spouse conversion, got %q (ok=%v)", ptr, ok)
+	}
+
+	// 4. Missing basis on Oak alone must still return insufficient_input pointing to Oak's account.
+	missingOak := plan
+	rmdMissing := *plan.HouseholdRMD
+	accsMissing := slices.Clone(rmdMissing.Accounts)
+	accsMissing[2].OpeningNondeductibleBasis = nil
+	rmdMissing.Accounts = accsMissing
+	missingOak.HouseholdRMD = &rmdMissing
+	resMissing, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          missingOak,
+		SourceID:      "juniper-trad-1",
+		DestinationID: "juniper-roth",
+		Month:         1,
+	})
+	if err != nil || resMissing.Status != "insufficient_input" || len(resMissing.Issues) != 1 || resMissing.Issues[0].Pointer != "/plan/householdRmd/accounts/2/openingNondeductibleBasis" {
+		t.Fatalf("expected insufficient_input for Oak's missing basis, got %+v (%v)", resMissing, err)
+	}
+}
+
+func TestCompareRothConversionsMidYearAndYearEndReplay(t *testing.T) {
+	// 1. Nonzero cash growth + nonzero IRA growth: compare month 6 vs month 12.
+	// With $10,000.00 cash earning 6% APR, converting in month 6 pays conversion
+	// tax 6 months earlier than month 12, reducing month-12 ending cash by lost
+	// cash interest; every candidate must match planning.Forecast to the exact cent.
+	for _, month := range []int{6, 12} {
+		plan := loadExamplePlan(t, "baseline-income-tax.json")
+		plan.HouseholdRMD.Conversions = nil
+		plan.Cash.AnnualAppreciationRate = 0.06
+		plan.HouseholdRMD.Accounts[0].AnnualReturn = 0.06
+
+		res, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+			Plan:          plan,
+			SourceID:      "traditional",
+			DestinationID: "roth",
+			Month:         month,
+			Amounts:       []planning.USD{usd(t, "10000.00"), usd(t, "19550.01"), usd(t, "19551.00")},
+		})
+		if err != nil || res.Status != "complete" {
+			t.Fatalf("month %d conversion failed: %+v (%v)", month, res, err)
+		}
+		ord := findThreshold(t, res, "ordinary_bracket")
+		if ord.Status != "at_threshold" || *ord.MaxConversion != usd(t, "19550.00") {
+			t.Fatalf("month %d ordinary threshold mismatch: %+v", month, ord)
+		}
+		for _, c := range res.Candidates {
+			fedTax, rows := replayAnnualFederalTax(t, plan, "traditional", "roth", month, c.Amount, 12)
+			if *c.FederalIncomeTax != fedTax || *c.CashAtMonth12 != rows[12].Cash || *c.CashAtHorizon != rows[12].Cash {
+				t.Fatalf("month %d replay mismatch at %s: got tax=%s m12=%s, replay tax=%s m12=%s",
+					month, c.Amount, *c.FederalIncomeTax, *c.CashAtMonth12, fedTax, rows[12].Cash)
+			}
+			// Confirm conversion tax settled in the selected conversion month.
+			if c.Amount.Cents() > 0 && (rows[month].RMD == nil || rows[month].RMD.IncomeTax == nil || rows[month].RMD.IncomeTax.TotalLiability.Cents() <= 0) {
+				t.Fatalf("month %d expected positive tax liability in conversion month for %s", month, c.Amount)
+			}
+		}
+	}
+
+	// Verify month 12 preserves strictly more ending cash than month 6 when cash earns interest.
+	growthPlan := loadExamplePlan(t, "baseline-income-tax.json")
+	growthPlan.HouseholdRMD.Conversions = nil
+	growthPlan.Cash.AnnualAppreciationRate = 0.06
+	resM6, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: growthPlan, SourceID: "traditional", DestinationID: "roth", Month: 6,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resM12, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: growthPlan, SourceID: "traditional", DestinationID: "roth", Month: 12,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cM6 := findCandidate(t, resM6, "19550.00")
+	cM12 := findCandidate(t, resM12, "19550.00")
+	if cM12.CashAtMonth12.Cents() <= cM6.CashAtMonth12.Cents() {
+		t.Fatalf("expected month 12 conversion cash (%s) > month 6 conversion cash (%s) under 6%% cash return",
+			*cM12.CashAtMonth12, *cM6.CashAtMonth12)
+	}
+
+	// 2. Small growing IRA ($10,000 opening, 12% annual return): convertible
+	// source balance grows between month 6 and month 12 and matches forecast replay.
+	smallGrow := loadExamplePlan(t, "baseline-income-tax.json")
+	smallGrow.HouseholdRMD.Conversions = nil
+	smallGrow.HouseholdRMD.Accounts[0].PriorDecemberBalance = usd(t, "10000.00")
+	smallGrow.HouseholdRMD.Accounts[0].AnnualReturn = 0.12
+	resSmallM6, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: smallGrow, SourceID: "traditional", DestinationID: "roth", Month: 6,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resSmallM12, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: smallGrow, SourceID: "traditional", DestinationID: "roth", Month: 12,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordSmallM6 := findThreshold(t, resSmallM6, "ordinary_bracket")
+	ordSmallM12 := findThreshold(t, resSmallM12, "ordinary_bracket")
+	if ordSmallM6.Status != "source_limited" || ordSmallM12.Status != "source_limited" {
+		t.Fatalf("expected source_limited on small growing IRA: m6=%+v m12=%+v", ordSmallM6, ordSmallM12)
+	}
+	if ordSmallM6.MaxConversion.Cents() <= 1000000 || ordSmallM12.MaxConversion.Cents() <= ordSmallM6.MaxConversion.Cents() {
+		t.Fatalf("expected growing source cap m12 (%s) > m6 (%s) > $10,000.00", *ordSmallM12.MaxConversion, *ordSmallM6.MaxConversion)
+	}
+	for _, tc := range []struct {
+		month int
+		res   planning.RothConversionComparisonResult
+	}{{6, resSmallM6}, {12, resSmallM12}} {
+		for _, c := range tc.res.Candidates {
+			fedTax, rows := replayAnnualFederalTax(t, smallGrow, "traditional", "roth", tc.month, c.Amount, 12)
+			if *c.FederalIncomeTax != fedTax || *c.CashAtMonth12 != rows[12].Cash {
+				t.Fatalf("small growing IRA month %d replay mismatch at %s: got tax=%s cash=%s, replay tax=%s cash=%s",
+					tc.month, c.Amount, *c.FederalIncomeTax, *c.CashAtMonth12, fedTax, rows[12].Cash)
+			}
+		}
+	}
+
+	// 3. Form 8606 pro-rata basis ($20,000 on $100,000 IRA) at month 6 and month 12
+	// matches forecast replay to the exact cent.
+	basisPlan := loadExamplePlan(t, "baseline-income-tax.json")
+	basisPlan.HouseholdRMD.Conversions = nil
+	twentyK := usd(t, "20000.00")
+	basisPlan.HouseholdRMD.Accounts[0].OpeningNondeductibleBasis = &twentyK
+	for _, month := range []int{6, 12} {
+		resBasis, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+			Plan:          basisPlan,
+			SourceID:      "traditional",
+			DestinationID: "roth",
+			Month:         month,
+			Amounts:       []planning.USD{usd(t, "24437.51")},
+		})
+		if err != nil || resBasis.Status != "complete" {
+			t.Fatalf("basis month %d failed: %+v (%v)", month, resBasis, err)
+		}
+		ordBasis := findThreshold(t, resBasis, "ordinary_bracket")
+		if ordBasis.Status != "at_threshold" || *ordBasis.MaxConversion != usd(t, "24437.50") {
+			t.Fatalf("basis month %d threshold mismatch: %+v", month, ordBasis)
+		}
+		for _, c := range resBasis.Candidates {
+			fedTax, rows := replayAnnualFederalTax(t, basisPlan, "traditional", "roth", month, c.Amount, 12)
+			if *c.FederalIncomeTax != fedTax || *c.CashAtMonth12 != rows[12].Cash {
+				t.Fatalf("basis month %d replay mismatch at %s: got tax=%s cash=%s, replay tax=%s cash=%s",
+					month, c.Amount, *c.FederalIncomeTax, *c.CashAtMonth12, fedTax, rows[12].Cash)
+			}
+		}
+	}
+
+	// 4. Cash-limited mid-year vs year-end conversions:
+	// (a) With $546.00 opening cash (0% return) and $55,000 income/spend, available
+	// conversion-date cash in month 12 is exactly $546.00. Inside the 12% bracket:
+	// 0.12 * $4,550.04 = $546.0048 -> rounds to $546.00 (executable), while
+	// 0.12 * $4,550.05 = $546.006 -> $546.01 (> $546.00 -> cash_limited).
+	tightCash := loadExamplePlan(t, "baseline-income-tax.json")
+	tightCash.HouseholdRMD.Conversions = nil
+	tightCash.Cash.InitialValue = usd(t, "546.00")
+	resTight12, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan:          tightCash,
+		SourceID:      "traditional",
+		DestinationID: "roth",
+		Month:         12,
+		Amounts:       []planning.USD{usd(t, "4550.05")},
+	})
+	if err != nil || resTight12.Status != "complete" {
+		t.Fatalf("tight cash month 12 failed: %+v (%v)", resTight12, err)
+	}
+	ordTight12 := findThreshold(t, resTight12, "ordinary_bracket")
+	if ordTight12.Status != "cash_limited" || ordTight12.MaxConversion == nil || *ordTight12.MaxConversion != usd(t, "4550.04") {
+		t.Fatalf("tight cash month 12 threshold mismatch: %+v", ordTight12)
+	}
+	cTightCap := findCandidate(t, resTight12, "4550.04")
+	cTightOver := findCandidate(t, resTight12, "4550.05")
+	if cTightCap.Status != "evaluated" || *cTightCap.CashAtMonth12 != usd(t, "0.00") || *cTightCap.DeltaFederalIncomeTax != usd(t, "546.00") ||
+		cTightOver.Status != "cash_limited" || cTightOver.FederalIncomeTax != nil {
+		t.Fatalf("tight cash month 12 candidates mismatch: cap=%+v over=%+v", cTightCap, cTightOver)
+	}
+	fedTaxTight, rowsTight := replayAnnualFederalTax(t, tightCash, "traditional", "roth", 12, usd(t, "4550.04"), 12)
+	if *cTightCap.FederalIncomeTax != fedTaxTight || *cTightCap.CashAtMonth12 != rowsTight[12].Cash {
+		t.Fatalf("tight cash month 12 replay mismatch: got tax=%s cash=%s, replay tax=%s cash=%s",
+			*cTightCap.FederalIncomeTax, *cTightCap.CashAtMonth12, fedTaxTight, rowsTight[12].Cash)
+	}
+
+	// (b) With $1,000.00 cash growing at 6% APR, month 12 has more cash available
+	// for conversion tax than month 6; both cash_limited maxima match forecast replay.
+	growCash := loadExamplePlan(t, "baseline-income-tax.json")
+	growCash.HouseholdRMD.Conversions = nil
+	growCash.Cash.InitialValue = usd(t, "1000.00")
+	growCash.Cash.AnnualAppreciationRate = 0.06
+	resCashM6, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: growCash, SourceID: "traditional", DestinationID: "roth", Month: 6,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resCashM12, err := planning.CompareRothConversions(t.Context(), planning.RothConversionComparisonRequest{
+		Plan: growCash, SourceID: "traditional", DestinationID: "roth", Month: 12,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordCashM6 := findThreshold(t, resCashM6, "ordinary_bracket")
+	ordCashM12 := findThreshold(t, resCashM12, "ordinary_bracket")
+	if ordCashM6.Status != "cash_limited" || ordCashM12.Status != "cash_limited" ||
+		ordCashM12.MaxConversion.Cents() <= ordCashM6.MaxConversion.Cents() {
+		t.Fatalf("expected cash_limited m12 (%+v) > m6 (%+v)", ordCashM12, ordCashM6)
+	}
+	for _, tc := range []struct {
+		month int
+		res   planning.RothConversionComparisonResult
+	}{{6, resCashM6}, {12, resCashM12}} {
+		for _, c := range tc.res.Candidates {
+			fedTax, rows := replayAnnualFederalTax(t, growCash, "traditional", "roth", tc.month, c.Amount, 12)
+			if *c.FederalIncomeTax != fedTax || *c.CashAtMonth12 != rows[12].Cash {
+				t.Fatalf("growing cash month %d replay mismatch at %s: got tax=%s cash=%s, replay tax=%s cash=%s",
+					tc.month, c.Amount, *c.FederalIncomeTax, *c.CashAtMonth12, fedTax, rows[12].Cash)
+			}
+		}
+	}
+}

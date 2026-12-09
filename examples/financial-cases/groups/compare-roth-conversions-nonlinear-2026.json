@@ -1,0 +1,367 @@
+{
+  "id": "compare-roth-conversions-nonlinear-2026",
+  "kind": "statute",
+  "edition": "2026 federal tax (2026.7), Pub. L. 119-21 §70103 enhanced senior deduction, IRC §86 Social Security taxability, Form 8606 pro-rata basis, and frozen CMS 2027 Medicare IRMAA (2028 premium year)",
+  "scope": "2026 single and MFJ traditional IRA to Roth IRA conversion headroom across non-linear taxable-income slopes and 2-year Medicare IRMAA lookback ceilings.",
+  "authority": [
+    "IRS Rev. Proc. 2025-32, §§4.01 and 4.14 (2026 federal ordinary brackets and standard/aged deductions), https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+    "Pub. L. 119-21, §70103 ($6,000 per eligible senior deduction phasing out at 6% above $75,000 single / $150,000 MFJ MAGI), https://www.govinfo.gov/content/pkg/PLAW-119publ21/pdf/PLAW-119publ21.pdf",
+    "26 U.S.C. §86 and IRS Publication 915, Worksheet 1 (50%/85% Social Security provisional-income taxability), https://www.irs.gov/publications/p915",
+    "26 U.S.C. §408(d)(2) and IRS Form 8606, Parts I-II (owner-wide pro-rata nondeductible IRA basis recovery), https://www.irs.gov/instructions/i8606",
+    "CMS 2027 Medicare Parts B and D IRMAA tables (frozen_CMS_2027 election for 2028 premium year; $112,000 single tier-1 ceiling; $83.70 Part B + $15.40 Part D monthly surcharge), https://www.cms.gov/newsroom/fact-sheets/2027-medicare-parts-b-premiums-deductibles"
+  ],
+  "assumptions": "Synthetic 2026 single and MFJ households age 65, zero investment returns, explicit owner nondeductible IRA basis, cash tax settlement in January, no withholding, and explicit freeze_2027 election for 2028 Medicare IRMAA lookback.",
+  "units": "Nominal USD to cents; integer-cent headroom against exact inclusive ceilings.",
+  "derivation": "Single 6% senior phaseout ($80k single 65): baseline ded $16,100 + $2,050 + $5,700 = $23,850, taxable $56,150, tax $7,065.00; 22% ceiling $105,700 leaves $49,550 taxable room / 1.06 = $46,745.28 max conversion (tax $17,966.00, delta $10,901.00; +1c crosses to $105,700.01; +$1 adds $0.25 at 25.44%). MFJ 12% two-senior phaseout ($160k MFJ, two age-65): baseline ded $32,200 + $3,300 + $10,800 = $46,300, taxable $113,700, tax $14,438.00; 22% ceiling $211,400 leaves $97,700 / 1.12 = $87,232.14 max conversion (tax $35,932.00, delta $21,494.00; +1c crosses to $211,400.01; +$1 adds $0.27 at 26.88%). IRC §86 SS torpedo ($21k ordinary + $24k SS, single 65): baseline PI $33,000 -> $4,000 taxable SS, taxable $850, tax $85.00; 10% ceiling $12,400 requires AGI $36,550 -> $24,650 + 1.85*C = $36,550 -> C = $6,432.43 ($9,117.57 taxable SS, tax $1,240.00, delta $1,155.00; +1c crosses to $12,400.01; +$1 adds $0.22 at 22.2%). Form 8606 pro-rata ($55k single 65, $20k basis on $100k IRA = 20% exempt / 80% taxable): 12% ceiling $50,400 leaves $19,550 taxable room / 0.80 = $24,437.50 gross conversion (recovers $4,887.50 basis, tax $5,800.00, delta $2,346.00; +1c crosses to $50,400.01; +$1 adds $0.18 at 17.6%). Medicare IRMAA 2-year lookback ($100k single 65, freeze_2027): 36-month horizon prices 2028 tier-1 ceiling $112,000 -> $12,000.00 max conversion ($0.00 surcharge, month-36 cash $10,866.20); +1c ($12,000.01) triggers 12*($83.70+$15.40) = $1,189.20 surcharge and drops month-36 cash to $9,677.00.",
+  "command": [
+    "ops",
+    "compare-roth-conversions"
+  ],
+  "input": {
+    "plan": {
+      "age": 65,
+      "retirementAge": 65,
+      "years": 3,
+      "lifeExpectancy": 90,
+      "desiredAnnualSpend": {
+        "currency": "USD",
+        "amount": "80000.00"
+      },
+      "safeWithdrawalRate": 0.04,
+      "inflationRate": 0,
+      "stocks": {
+        "initialValue": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "monthlyContribution": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "annualAppreciationRate": 0
+      },
+      "cash": {
+        "initialValue": {
+          "currency": "USD",
+          "amount": "50000.00"
+        },
+        "monthlyContribution": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "annualAppreciationRate": 0
+      },
+      "householdRmd": {
+        "firstCalendarYear": 2026,
+        "filingStatus": "single",
+        "otherOrdinaryIncome": {
+          "currency": "USD",
+          "amount": "80000.00"
+        },
+        "accounts": [
+          {
+            "birthYear": 1961,
+            "annualReturn": 0,
+            "priorDecemberBalance": {
+              "currency": "USD",
+              "amount": "100000.00"
+            },
+            "ownerId": "Juniper",
+            "id": "traditional",
+            "openingNondeductibleBasis": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        ],
+        "rothAccounts": [
+          {
+            "id": "roth",
+            "ownerId": "Juniper",
+            "openingBalance": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualReturn": 0
+          }
+        ],
+        "seniorDeductions": {
+          "taxpayerBirthDates": [
+            "1961-01-02"
+          ]
+        },
+        "incomeTaxFunding": {
+          "incomeBasis": "gross",
+          "annualFederalWithholding": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "socialSecurityTax": {
+            "annualTaxExemptInterest": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "withholdingRate": 0
+          }
+        },
+        "medicareSurcharges": {
+          "historicalIncome": [
+            {
+              "incomeYear": 2024,
+              "magi": {
+                "currency": "USD",
+                "amount": "109001.00"
+              },
+              "filingStatus": "single"
+            },
+            {
+              "incomeYear": 2025,
+              "magi": {
+                "currency": "USD",
+                "amount": "109000.00"
+              },
+              "filingStatus": "single"
+            }
+          ],
+          "people": [
+            {
+              "personId": "Juniper",
+              "partB": {
+                "startMonth": "2026-01",
+                "endMonth": "2028-12"
+              },
+              "partD": {
+                "startMonth": "2026-01",
+                "endMonth": "2028-12"
+              }
+            },
+            {
+              "personId": "Oak"
+            }
+          ],
+          "futureTable": "freeze_2027"
+        }
+      },
+      "socialSecurity": [
+        {
+          "name": "Retired worker",
+          "startAge": 65,
+          "monthlyAmount": {
+            "currency": "USD",
+            "amount": "2000.00"
+          }
+        }
+      ]
+    },
+    "sourceId": "traditional",
+    "destinationId": "roth",
+    "month": 1,
+    "amounts": []
+  },
+  "cases": [
+    {
+      "id": "single-senior-phaseout-6pct",
+      "omit": [
+        "/plan/socialSecurity",
+        "/plan/householdRmd/incomeTaxFunding/socialSecurityTax",
+        "/plan/householdRmd/medicareSurcharges"
+      ],
+      "changes": {
+        "/amounts": [
+          {
+            "currency": "USD",
+            "amount": "46745.29"
+          },
+          {
+            "currency": "USD",
+            "amount": "46746.28"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/incomeYear": 2026,
+        "/months": 12,
+        "/thresholds/0/kind": "ordinary_bracket",
+        "/thresholds/0/status": "at_threshold",
+        "/thresholds/0/baselineIncome/amount": "56150.00",
+        "/thresholds/0/incomeCeiling/amount": "105700.00",
+        "/thresholds/0/maxConversion/amount": "46745.28",
+        "/candidates/1/amount/amount": "46745.28",
+        "/candidates/1/ordinaryTaxableIncome/amount": "105700.00",
+        "/candidates/1/federalIncomeTax/amount": "17966.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "10901.00",
+        "/candidates/2/amount/amount": "46745.29",
+        "/candidates/2/ordinaryTaxableIncome/amount": "105700.01",
+        "/candidates/2/federalIncomeTax/amount": "17966.00",
+        "/candidates/3/amount/amount": "46746.28",
+        "/candidates/3/federalIncomeTax/amount": "17966.25"
+      }
+    },
+    {
+      "id": "mfj-two-senior-phaseout-12pct",
+      "omit": [
+        "/plan/socialSecurity",
+        "/plan/householdRmd/incomeTaxFunding/socialSecurityTax",
+        "/plan/householdRmd/medicareSurcharges"
+      ],
+      "changes": {
+        "/plan/desiredAnnualSpend/amount": "160000.00",
+        "/plan/cash/initialValue/amount": "100000.00",
+        "/plan/householdRmd/filingStatus": "married_joint",
+        "/plan/householdRmd/otherOrdinaryIncome/amount": "160000.00",
+        "/plan/householdRmd/seniorDeductions/taxpayerBirthDates": [
+          "1961-01-02",
+          "1961-03-04"
+        ],
+        "/amounts": [
+          {
+            "currency": "USD",
+            "amount": "87232.15"
+          },
+          {
+            "currency": "USD",
+            "amount": "87233.14"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/incomeYear": 2026,
+        "/months": 12,
+        "/thresholds/0/kind": "ordinary_bracket",
+        "/thresholds/0/status": "at_threshold",
+        "/thresholds/0/baselineIncome/amount": "113700.00",
+        "/thresholds/0/incomeCeiling/amount": "211400.00",
+        "/thresholds/0/maxConversion/amount": "87232.14",
+        "/candidates/1/amount/amount": "87232.14",
+        "/candidates/1/ordinaryTaxableIncome/amount": "211400.00",
+        "/candidates/1/federalIncomeTax/amount": "35932.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "21494.00",
+        "/candidates/2/amount/amount": "87232.15",
+        "/candidates/2/ordinaryTaxableIncome/amount": "211400.01",
+        "/candidates/3/amount/amount": "87233.14",
+        "/candidates/3/federalIncomeTax/amount": "35932.27"
+      }
+    },
+    {
+      "id": "social-security-tax-torpedo",
+      "omit": [
+        "/plan/householdRmd/medicareSurcharges"
+      ],
+      "changes": {
+        "/plan/desiredAnnualSpend/amount": "45000.00",
+        "/plan/cash/initialValue/amount": "10000.00",
+        "/plan/householdRmd/otherOrdinaryIncome/amount": "21000.00",
+        "/amounts": [
+          {
+            "currency": "USD",
+            "amount": "6432.44"
+          },
+          {
+            "currency": "USD",
+            "amount": "6433.43"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/incomeYear": 2026,
+        "/months": 12,
+        "/thresholds/0/kind": "ordinary_bracket",
+        "/thresholds/0/status": "at_threshold",
+        "/thresholds/0/baselineIncome/amount": "850.00",
+        "/thresholds/0/incomeCeiling/amount": "12400.00",
+        "/thresholds/0/maxConversion/amount": "6432.43",
+        "/candidates/1/amount/amount": "6432.43",
+        "/candidates/1/ordinaryTaxableIncome/amount": "12400.00",
+        "/candidates/1/federalIncomeTax/amount": "1240.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "1155.00",
+        "/candidates/2/amount/amount": "6432.44",
+        "/candidates/2/ordinaryTaxableIncome/amount": "12400.01",
+        "/candidates/3/amount/amount": "6433.43",
+        "/candidates/3/federalIncomeTax/amount": "1240.22"
+      }
+    },
+    {
+      "id": "form-8606-pro-rata-basis",
+      "omit": [
+        "/plan/socialSecurity",
+        "/plan/householdRmd/incomeTaxFunding/socialSecurityTax",
+        "/plan/householdRmd/medicareSurcharges"
+      ],
+      "changes": {
+        "/plan/desiredAnnualSpend/amount": "55000.00",
+        "/plan/cash/initialValue/amount": "10000.00",
+        "/plan/householdRmd/otherOrdinaryIncome/amount": "55000.00",
+        "/plan/householdRmd/accounts/0/openingNondeductibleBasis/amount": "20000.00",
+        "/amounts": [
+          {
+            "currency": "USD",
+            "amount": "24437.51"
+          },
+          {
+            "currency": "USD",
+            "amount": "24438.50"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/incomeYear": 2026,
+        "/months": 12,
+        "/thresholds/0/kind": "ordinary_bracket",
+        "/thresholds/0/status": "at_threshold",
+        "/thresholds/0/baselineIncome/amount": "30850.00",
+        "/thresholds/0/incomeCeiling/amount": "50400.00",
+        "/thresholds/0/maxConversion/amount": "24437.50",
+        "/candidates/1/amount/amount": "24437.50",
+        "/candidates/1/ordinaryTaxableIncome/amount": "50400.00",
+        "/candidates/1/federalIncomeTax/amount": "5800.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "2346.00",
+        "/candidates/1/cashAtMonth12/amount": "4200.00",
+        "/candidates/2/amount/amount": "24437.51",
+        "/candidates/2/ordinaryTaxableIncome/amount": "50400.01",
+        "/candidates/3/amount/amount": "24438.50",
+        "/candidates/3/federalIncomeTax/amount": "5800.18"
+      }
+    },
+    {
+      "id": "medicare-irmaa-2yr-lookback",
+      "omit": [
+        "/plan/socialSecurity",
+        "/plan/householdRmd/incomeTaxFunding/socialSecurityTax"
+      ],
+      "changes": {
+        "/plan/desiredAnnualSpend/amount": "100000.00",
+        "/plan/householdRmd/otherOrdinaryIncome/amount": "100000.00",
+        "/amounts": [
+          {
+            "currency": "USD",
+            "amount": "12000.01"
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/incomeYear": 2026,
+        "/months": 36,
+        "/thresholds/2/kind": "medicare_irmaa",
+        "/thresholds/2/status": "at_threshold",
+        "/thresholds/2/premiumYear": 2028,
+        "/thresholds/2/tableEdition": "frozen_CMS_2027",
+        "/thresholds/2/baselineIncome/amount": "100000.00",
+        "/thresholds/2/incomeCeiling/amount": "112000.00",
+        "/thresholds/2/maxConversion/amount": "12000.00",
+        "/candidates/1/amount/amount": "12000.00",
+        "/candidates/1/irmaaMagi/amount": "112000.00",
+        "/candidates/1/irmaaSurcharge/amount": "0.00",
+        "/candidates/1/cashAtHorizon/amount": "10866.20",
+        "/candidates/2/amount/amount": "12000.01",
+        "/candidates/2/irmaaMagi/amount": "112000.01",
+        "/candidates/2/irmaaSurcharge/amount": "1189.20",
+        "/candidates/2/cashAtHorizon/amount": "9677.00"
+      }
+    }
+  ]
+}
