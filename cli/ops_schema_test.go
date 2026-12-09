@@ -549,6 +549,106 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-roth-conversions"].request.Validate(object{"sourceId": "traditional", "destinationId": "roth", "month": 1}); err == nil {
 		t.Fatal("schema accepted compare-roth-conversions request with neither scenario nor plan")
 	}
+	rsComplete := run("compare-retirement-strategy", examples["compare-retirement-strategy"]).(object)
+	// A horizon starting in the last supported opening year can extend past it.
+	rsLate := run("compare-retirement-strategy", object{
+		"firstCalendarYear": 2199, "years": 2,
+		"household": object{
+			"filingStatus": "single", "taxpayerBirthDates": []string{"2139-01-02"},
+			"baseAnnualSpending": object{"currency": "USD", "amount": "0.00"},
+			"pretaxAccounts": []object{{
+				"id": "ira", "birthYear": 2139, "soleSpouseBirthYear": 2200,
+				"priorDecemberBalance": object{"currency": "USD", "amount": "10000.00"},
+			}},
+		},
+		"strategies": []object{{
+			"id": "baseline", "withdrawalOrder": "taxable_first",
+			"rothConversion": object{"startYear": 2200, "endYear": 2200, "maxAnnualConversion": usd},
+		}},
+	}).(object)
+	if rsLate["status"] != "complete" {
+		t.Fatalf("expected complete retirement strategy across 2199–2200: %v", rsLate)
+	}
+	var rsReqMissingMagi, rsReqUnsupportedTreat, rsReqUnsupportedFiling, rsReqUnsupportedWithhold object
+	for _, dst := range []*object{&rsReqMissingMagi, &rsReqUnsupportedTreat, &rsReqUnsupportedFiling, &rsReqUnsupportedWithhold} {
+		if err := json.Unmarshal(examples["compare-retirement-strategy"].(json.RawMessage), dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	delete(rsReqMissingMagi, "priorMagi")
+	rsInsufficient := run("compare-retirement-strategy", rsReqMissingMagi).(object)
+	rsReqUnsupportedTreat["requiredTaxTreatments"] = []any{"state_tax"}
+	rsUnsupportedTreat := run("compare-retirement-strategy", rsReqUnsupportedTreat).(object)
+	rsReqUnsupportedFiling["household"].(object)["filingStatus"] = "married_separate"
+	rsUnsupportedFiling := run("compare-retirement-strategy", rsReqUnsupportedFiling).(object)
+	rsReqUnsupportedWithhold["household"].(object)["pretaxAccounts"].([]any)[0].(object)["birthYear"] = 1968
+	rsReqUnsupportedWithhold["strategies"].([]any)[1].(object)["rothConversion"].(object)["conversionTaxSource"] = "withhold"
+	rsUnsupportedWithhold := run("compare-retirement-strategy", rsReqUnsupportedWithhold).(object)
+	if rsComplete["status"] != "complete" || rsInsufficient["status"] != "insufficient_input" ||
+		rsUnsupportedTreat["status"] != "unsupported" || rsUnsupportedFiling["status"] != "unsupported" ||
+		rsUnsupportedWithhold["status"] != "unsupported" {
+		t.Fatalf("unexpected compare-retirement-strategy statuses: %v / %v / %v / %v / %v",
+			rsComplete["status"], rsInsufficient["status"], rsUnsupportedTreat["status"],
+			rsUnsupportedFiling["status"], rsUnsupportedWithhold["status"])
+	}
+	// Validate scenario-only request and oneOf exclusivity (reject both or neither, unknown fields, negative amounts).
+	rsScenReq := object{
+		"scenario": "retire-base",
+		"strategies": []any{
+			object{"id": "baseline", "withdrawalOrder": "taxable_first"},
+		},
+	}
+	if err := contracts["compare-retirement-strategy"].request.Validate(rsScenReq); err != nil {
+		t.Fatalf("schema rejected valid scenario-only compare-retirement-strategy request: %v", err)
+	}
+	var rsBothReq object
+	if err := json.Unmarshal(examples["compare-retirement-strategy"].(json.RawMessage), &rsBothReq); err != nil {
+		t.Fatal(err)
+	}
+	rsBothReq["scenario"] = "retire-base"
+	if err := contracts["compare-retirement-strategy"].request.Validate(rsBothReq); err == nil {
+		t.Fatal("schema accepted compare-retirement-strategy request with both scenario and household")
+	}
+	if err := contracts["compare-retirement-strategy"].request.Validate(object{
+		"firstCalendarYear": 2026,
+		"years":             10,
+		"strategies":        []any{object{"id": "baseline", "withdrawalOrder": "taxable_first"}},
+	}); err == nil {
+		t.Fatal("schema accepted compare-retirement-strategy request with neither scenario nor household")
+	}
+	rsScenUnknown := object{
+		"scenario":     "retire-base",
+		"unknownField": true,
+		"strategies":   []any{object{"id": "baseline", "withdrawalOrder": "taxable_first"}},
+	}
+	if err := contracts["compare-retirement-strategy"].request.Validate(rsScenUnknown); err == nil {
+		t.Fatal("schema accepted compare-retirement-strategy request with unknown field")
+	}
+	// Negative result contract assertions.
+	rsCompleteBad := object{}
+	for k, v := range rsComplete {
+		rsCompleteBad[k] = v
+	}
+	rsCompleteBad["issues"] = rsInsufficient["issues"]
+	if err := contracts["compare-retirement-strategy"].result.Validate(rsCompleteBad); err == nil {
+		t.Fatal("schema accepted complete compare-retirement-strategy result with issues")
+	}
+	rsUnsupportedBad := object{}
+	for k, v := range rsUnsupportedTreat {
+		rsUnsupportedBad[k] = v
+	}
+	rsUnsupportedBad["strategies"] = []any{rsComplete["strategies"].([]any)[0]}
+	if err := contracts["compare-retirement-strategy"].result.Validate(rsUnsupportedBad); err == nil {
+		t.Fatal("schema accepted unsupported compare-retirement-strategy result with strategies")
+	}
+	rsInsufficientBad := object{}
+	for k, v := range rsInsufficient {
+		rsInsufficientBad[k] = v
+	}
+	rsInsufficientBad["issues"] = []any{}
+	if err := contracts["compare-retirement-strategy"].result.Validate(rsInsufficientBad); err == nil {
+		t.Fatal("schema accepted insufficient_input compare-retirement-strategy result without issues")
+	}
 	run("compare-social-security-claiming", examples["compare-social-security-claiming"])
 	if err := contracts["compare-social-security-claiming"].request.Validate(object{"scenario": "baseline"}); err != nil {
 		t.Fatalf("schema rejected valid scenario-only compare-social-security-claiming request: %v", err)

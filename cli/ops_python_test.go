@@ -140,6 +140,19 @@ func TestOperationPython(t *testing.T) {
 					t.Fatalf("compare-roth-conversions: missing %q", want)
 				}
 			}
+		case "compare-retirement-strategy":
+			for _, want := range []string{
+				"scenario: NotRequired[Never]",
+				"household: NotRequired[Never]",
+				`status: Literal["complete"]`,
+				`status: Literal["insufficient_input", "unsupported"]`,
+				`withdrawalOrder: Literal["taxable_first", "pretax_first", "pro_rata"]`,
+				`rothConversionCapReason: Literal["none", "bracket", "irmaa", "aca", "annual_cap", "affordability", "pretax_exhausted"]`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("compare-retirement-strategy: missing %q", want)
+				}
+			}
 		case "compare-mortgage-refinance":
 			for _, want := range []string{
 				"loanId: str",
@@ -296,5 +309,48 @@ assert hcr["CurrencyAmount"].__required_keys__ == frozenset({"currency", "amount
 	}
 	if _, err := os.Stat(db); !os.IsNotExist(err) {
 		t.Fatal("ops python opened or created a household database", err)
+	}
+}
+
+func TestOpsPythonCompareRetirementStrategy(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "unopened.sqlite")
+	var text string
+	raw := mustCommand(t, cli.Config{}, db, "", "ops", "python", "compare-retirement-strategy")
+	if err := json.Unmarshal(raw, &text); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"# PlanFi operation compare-retirement-strategy. Generated from the installed CLI.",
+		"scenario: NotRequired[Never]",
+		"household: NotRequired[Never]",
+		`status: Literal["complete"]`,
+		`status: Literal["insufficient_input", "unsupported"]`,
+		"Response: TypeAlias = SuccessResponse | ErrorResponse",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("compare-retirement-strategy python missing %q", want)
+		}
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatal("ops python opened household database", err)
+	}
+	if python, err := exec.LookPath("python3"); err == nil {
+		if err := exec.CommandContext(t.Context(), python, "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)").Run(); err == nil {
+			target := filepath.Join(t.TempDir(), "compare_retirement_strategy.py")
+			if err := os.WriteFile(target, []byte(text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			check := `import ast, pathlib, sys
+src = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+ast.parse(src, filename="compare_retirement_strategy.py")
+ns = {}
+exec(compile(src, "compare_retirement_strategy.py", "exec"), ns)
+for sym in ("Request", "Result", "Response", "USD"):
+    assert sym in ns, sym
+`
+			if out, err := exec.CommandContext(t.Context(), python, "-c", check, target).CombinedOutput(); err != nil {
+				t.Fatalf("python3 check failed:\n%s\n%v", out, err)
+			}
+		}
 	}
 }

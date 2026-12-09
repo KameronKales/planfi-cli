@@ -60,6 +60,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.HealthcareBridgeRequest, planning.HealthcareBridgeResult]("forecast", "compare-healthcare-bridge", "Compare pre-65 ACA Marketplace versus COBRA-first healthcare bridges, pre-reconciliation cash sufficiency, and MAGI subsidy cliff and phase-out surtax sensitivity, inline or from a saved household scenario.", "read"),
 	operation[planning.HSAStrategyComparisonRequest, planning.HSAStrategyComparisonResult]("forecast", "compare-hsa-strategy", "Compare paying qualified medical expenses from an HSA today versus paying out-of-pocket and investing the HSA for deferred reimbursement, inline or from a saved household.", "read"),
 	operation[comparePlansRequest, planning.DecisionComparison]("forecast", "compare-plans", "Compare two supplied plans and their historical retirement outcomes.", "none"),
+	operation[planning.RetirementStrategyRequest, planning.RetirementStrategyResult]("forecast", "compare-retirement-strategy", "Compare multi-year tax-aware retirement drawdown strategies, withdrawal ordering, Roth conversion ladders, RMDs, Social Security taxation, and IRMAA/ACA cliffs, inline or from a saved household scenario.", "read"),
 	operation[planning.RothConversionComparisonRequest, planning.RothConversionComparisonResult]("forecast", "compare-roth-conversions", "Compare single-year Roth conversion candidates against federal ordinary brackets, Marketplace 400% FPL cliff and Medicare IRMAA tiers.", "read"),
 	operation[compareScenariosRequest, planning.ForecastComparison]("scenarios", "compare-scenarios", "Compare two saved scenarios over the same horizon.", "read"),
 	operation[scenarioRequest, scenarioRevisionRequest]("scenarios", "create-scenario", "Create an investment scenario with a canonical plan.", "write"),
@@ -326,6 +327,9 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 	}
 	if name == "compare-social-security-claiming" {
 		claimingContractSchema(root, request)
+	}
+	if name == "compare-retirement-strategy" {
+		retirementStrategyContractSchema(root, request)
 	}
 	if name == "compare-rmd-schedule" {
 		rmdScheduleContractSchema(root, request)

@@ -258,3 +258,46 @@ if (refinanceResponse.ok) {
     void noRefi;
   }
 }
+
+import type { Request as RetirementStrategyRequest, Response as RetirementStrategyResponse } from './compare-retirement-strategy';
+const rsInline: RetirementStrategyRequest = {
+  firstCalendarYear: 2026,
+  years: 1,
+  household: {
+    filingStatus: 'single',
+    taxpayerBirthDates: ['1958-06-15'],
+    baseAnnualSpending: { currency: 'USD', amount: '60000.00' },
+  },
+  strategies: [{ id: 'baseline', withdrawalOrder: 'taxable_first' }],
+};
+const rsSaved: RetirementStrategyRequest = {
+  scenario: 'retire-base',
+  strategies: [{ id: 'baseline', withdrawalOrder: 'taxable_first' }],
+};
+// @ts-expect-error scenario and household are mutually exclusive
+const rsBoth: RetirementStrategyRequest = { ...rsInline, scenario: rsSaved.scenario };
+// @ts-expect-error either scenario or household is required
+const rsNeither: RetirementStrategyRequest = {
+  firstCalendarYear: 2026,
+  years: 1,
+  strategies: [{ id: 'baseline', withdrawalOrder: 'taxable_first' }],
+};
+void rsInline;
+void rsSaved;
+void rsBoth;
+void rsNeither;
+declare const rsResponse: RetirementStrategyResponse;
+if (rsResponse.ok) {
+  const res = rsResponse.result;
+  if (res.status === 'complete') {
+    const firstYear: number = res.firstCalendarYear;
+    const afterTax: string = res.strategies[0].summary.endingAfterTaxWealth.amount;
+    const basis: 'statutory' | 'projected_indexed' = res.strategies[0].years[0].taxRuleBasis.federalBrackets;
+    void firstYear;
+    void afterTax;
+    void basis;
+  } else {
+    const issueCode: string = res.issues[0].code;
+    void issueCode;
+  }
+}

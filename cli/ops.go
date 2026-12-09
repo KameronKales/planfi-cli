@@ -44,6 +44,7 @@ forecast
   compare-healthcare-bridge Compare pre-65 ACA Marketplace vs. COBRA-first bridges and MAGI subsidy sensitivity, inline or from a saved scenario.
   compare-hsa-strategy      Compare paying medical expenses from an HSA now vs. investing and deferring reimbursement.
   compare-plans     Compare two supplied plans, including historical decision analysis.
+  compare-retirement-strategy  Compare multi-year retirement drawdown strategies, Roth conversion ladders, RMDs, Social Security taxation, and IRMAA/ACA cliffs, inline or from a saved scenario.
   compare-rmd-schedule  Compare annual RMDs with and without dated Qualified Charitable Distributions, inline or from saved household accounts/scenarios.
   compare-roth-conversions  Compare single-year Roth conversion headroom and cliff-capped candidates.
   compare-social-security-claiming   Compare claiming dates for two married workers, inline or from a saved scenario.

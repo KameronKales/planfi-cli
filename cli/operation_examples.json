@@ -377,6 +377,126 @@
     },
     "scenario": "choices"
   },
+  "compare-retirement-strategy": {
+    "firstCalendarYear": 2026,
+    "years": 20,
+    "inflationBps": 250,
+    "irmaaIndexing": "projected_indexed",
+    "priorMagi": [
+      {
+        "incomeYear": 2024,
+        "magi": {
+          "currency": "USD",
+          "amount": "100000.00"
+        }
+      },
+      {
+        "incomeYear": 2025,
+        "magi": {
+          "currency": "USD",
+          "amount": "100000.00"
+        }
+      }
+    ],
+    "terminalTaxRates": {
+      "pretaxRateBps": 2200,
+      "taxableGainRateBps": 0
+    },
+    "household": {
+      "filingStatus": "married_joint",
+      "taxpayerBirthDates": [
+        "1961-01-15",
+        "1961-01-15"
+      ],
+      "baseAnnualSpending": {
+        "currency": "USD",
+        "amount": "80000.00"
+      },
+      "taxable": {
+        "currency": "USD",
+        "amount": "300000.00"
+      },
+      "taxableBasis": {
+        "currency": "USD",
+        "amount": "210000.00"
+      },
+      "taxableReturnBps": 600,
+      "pretaxAccounts": [
+        {
+          "id": "spouse_a_ira",
+          "birthYear": 1961,
+          "priorDecemberBalance": {
+            "currency": "USD",
+            "amount": "600000.00"
+          },
+          "annualReturnBps": 600
+        },
+        {
+          "id": "spouse_b_ira",
+          "birthYear": 1961,
+          "priorDecemberBalance": {
+            "currency": "USD",
+            "amount": "600000.00"
+          },
+          "annualReturnBps": 600
+        }
+      ],
+      "roth": {
+        "currency": "USD",
+        "amount": "100000.00"
+      },
+      "rothReturnBps": 600,
+      "socialSecurity": [
+        {
+          "id": "household_ss",
+          "annualBenefit": {
+            "currency": "USD",
+            "amount": "60000.00"
+          },
+          "startYear": 2031,
+          "startMonth": 1
+        }
+      ],
+      "medicare": {
+        "enrollees": [
+          {
+            "personId": "spouse_a",
+            "startYear": 2026
+          },
+          {
+            "personId": "spouse_b",
+            "startYear": 2026
+          }
+        ]
+      }
+    },
+    "strategies": [
+      {
+        "id": "baseline",
+        "name": "Taxable-first (no conversions)",
+        "withdrawalOrder": "taxable_first"
+      },
+      {
+        "id": "roth_22_irmaa_safe",
+        "name": "Taxable-first + 22% Roth ladder (IRMAA Tier 1 cap)",
+        "withdrawalOrder": "taxable_first",
+        "rothConversion": {
+          "targetBracketRateBps": 2200,
+          "avoidIrmaaTier": 1,
+          "conversionTaxSource": "outside"
+        }
+      },
+      {
+        "id": "roth_24_unguarded",
+        "name": "Taxable-first + 24% Roth ladder (unguarded)",
+        "withdrawalOrder": "taxable_first",
+        "rothConversion": {
+          "targetBracketRateBps": 2400,
+          "conversionTaxSource": "outside"
+        }
+      }
+    ]
+  },
   "compare-rmd-schedule": {
     "ownerBirthDate": "1953-01-02",
     "firstCalendarYear": 2026,

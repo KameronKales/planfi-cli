@@ -44,6 +44,18 @@ func TestOperationTypescript(t *testing.T) {
 			if !strings.Contains(text, "type RequestPlan = ") || !strings.Contains(text, `"plan": RequestPlan`) {
 				t.Fatal("missing named plan")
 			}
+		case "compare-retirement-strategy":
+			for _, want := range []string{
+				`"scenario"?: never`,
+				`"household"?: never`,
+				`"status": "complete"`,
+				`"status": ("insufficient_input" | "unsupported")`,
+				`"rothConversionCapReason": ("none" | "bracket" | "irmaa" | "aca" | "annual_cap" | "affordability" | "pretax_exhausted")`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("compare-retirement-strategy: missing %q\n%s", want, text)
+				}
+			}
 		}
 	}
 	if _, err := os.Stat(db); !os.IsNotExist(err) {
@@ -201,7 +213,7 @@ func TestTypeScriptCompiler(t *testing.T) {
 		t.Skip("TypeScript compiler unavailable")
 	}
 	dir := t.TempDir()
-	for _, name := range []string{"set-opening-cash", "budget-records", "use-budget-cash", "forecast", "post-brokerage-interest", "household-currency-report", "currency-security-report", "compare-social-security-claiming", "compare-rmd-schedule", "compare-debt-payoff", "compare-mortgage-refinance", "compare-hsa-strategy", "compare-healthcare-bridge"} {
+	for _, name := range []string{"set-opening-cash", "budget-records", "use-budget-cash", "forecast", "post-brokerage-interest", "household-currency-report", "currency-security-report", "compare-social-security-claiming", "compare-rmd-schedule", "compare-debt-payoff", "compare-mortgage-refinance", "compare-hsa-strategy", "compare-healthcare-bridge", "compare-retirement-strategy"} {
 		var output bytes.Buffer
 		err := (cli.Config{}).Run(t.Context(), []string{"ops", "typescript", name}, nil, &output)
 		if err != nil {
@@ -276,5 +288,32 @@ declare module "node:util" {
 	}
 	if output, err := exec.CommandContext(t.Context(), compiler, "--strict", "--noEmit", "--target", "ES2022", "--module", "ESNext", "--moduleResolution", "bundler", filepath.Join(dir, "node-stubs.d.ts"), bundledTarget).CombinedOutput(); err != nil {
 		t.Fatalf("tsc (bundled): %s: %v", output, err)
+	}
+}
+
+func TestOpsTypeScriptCompareRetirementStrategy(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "unopened.sqlite")
+	var text string
+	raw := mustCommand(t, cli.Config{}, db, "", "ops", "typescript", "compare-retirement-strategy")
+	if err := json.Unmarshal(raw, &text); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"// PlanFi operation compare-retirement-strategy",
+		"export type Request =",
+		"export type Result =",
+		"export type Response =",
+		`"scenario"?: never`,
+		`"household"?: never`,
+		`"status": "complete"`,
+		`"status": ("insufficient_input" | "unsupported")`,
+		`"withdrawalOrder": ("taxable_first" | "pretax_first" | "pro_rata")`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("compare-retirement-strategy typescript missing %q", want)
+		}
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatal("ops typescript opened household database", err)
 	}
 }
