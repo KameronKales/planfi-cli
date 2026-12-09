@@ -374,3 +374,62 @@ planfi --json ops compare-healthcare-bridge examples/compare-healthcare-bridge.j
 ```
 
 On [compare-healthcare-bridge.json](../examples/compare-healthcare-bridge.json) (single California household, 24-month bridge `2026-01`..`2028-01` under `freeze_2026`, `$45,000.00` ordinary income, `$1,221.30/mo` SLCSP and enrollment, `$800.00/mo` 18-month COBRA, `$25,000.00` opening cash), `aca_immediate` totals `$8,604.00` net premium (`$9,956.00` ending cash, `$4,043.70` lowest cash in `2027-11`) versus `$16,551.00` for `cobra_first` (`$2,009.00` ending cash, `$1,273.50` lowest cash in `2027-11`), saving `$7,947.00` with `aca_immediate`. An extra `+$1,000.00` of ordinary income at `$45,000.00` incurs `3030` bps combined (`1200` bps federal tax + `1830` bps ACA phase-out surtax, `+$303.00`), while raising baseline income to `$70,000.00` (`>400%` FPL) flips the lower-cost strategy to `cobra_first` by `$7,583.40`. [Marketplace coverage rules](invest-retirement-tax.md#model-federal-marketplace-premium-credits-in-2026)
+
+## Read a unified household opportunity brief
+
+Run `planfi --db FILE --json ops household-opportunity-brief` (or call `(*planning.Household).OpportunityBrief(ctx, req)`) to evaluate saved household state inside a single read-only snapshot transaction (`householdAccess: "read"`). Supply Gregorian `asOf` (`YYYY-MM-DD`, 1900–2199) plus optional domain inputs (`cashCalendar`, `rothConversion`, `debtPayoff`, `mortgageRefinance`, `rmd`, `socialSecurity`, `education529`, `hsaStrategy`, and `healthcareBridge`). Live text runs of `planfi review` also render a concise `Household opportunities (as of YYYY-MM-DD)` summary unless `-no-brief` is passed.
+
+The response returns `snapshotDigest` (matching `ops household-state` at the same transaction snapshot), 11 canonical `sections[]` in fixed order (`cash_calendar`, `bill_variance`, `tax_loss_harvesting`, `roth_conversion`, `debt_payoff`, `mortgage_refinance`, `rmd_qcd`, `social_security`, `education_529`, `hsa_strategy`, `healthcare_bridge`), and urgency-ranked `opportunities[]`. PlanFi composes each underlying engine calculator directly without duplicating formulas and never sums non-commensurable dollar metrics (such as a single-day overdraft gap, gross unrealized tax loss, and multi-year nominal interest savings) into a synthetic grand total.
+
+Each section reports explicit completeness (`ready`, `incomplete`, `insufficient_input`, `unsupported`, or `not_applicable`), structured `diagnostics[]`, and a domain-native `headlineMetric` when defined:
+
+- **Liquidity risk (`priorityRank: 1`, `cash_calendar` and `healthcare_bridge` shortfalls):** Closing balances strictly below `$0.00` (`cash_overdraft`) rank ahead of earlier non-overdraft reserve-floor breaches; an exact `$0.00` closing balance is not an overdraft and emits zero breaches under the default `$0.00` reserve floor. Opening cash that starts mid-month reports `status: "incomplete"` (`partial_calendar_coverage`) with an `unknown` `lowest_projected_cash` headline while still surfacing breaches inside the covered sub-window.
+- **Statutory deadlines (`priorityRank: 2`, `rmd_qcd`):** Current-year RMD obligations rank ahead of routine cash-flow variance and tax optimization, with exact cent parity to `ops compare-rmd-schedule` and explicit `qcd_offset_applied` / `fully_satisfied_by_qcd` caveats.
+- **Cash-flow variance (`priorityRank: 3`, `bill_variance`):** Past-due scheduled bills (`bill_missing_past_due`) rank ahead of changed-amount postings (`bill_amount_changed`). When due bills exist in the month but zero bank postings have been imported, PlanFi reports `status: "insufficient_input"` (`no_bank_postings_for_month`) and emits zero items instead of false-positive past-due alerts.
+- **Tax optimization (`priorityRank: 4`, `roth_conversion`, `tax_loss_harvesting`, `social_security`, `education_529`, `hsa_strategy`, `healthcare_bridge`):** Roth conversion headroom caps at the tightest applicable threshold (including the 2026 400% FPL Marketplace cliff, or falling back to the ordinary bracket with `marketplace_400_fpl_already_above` when baseline income already exceeds the cliff) and ranks ahead of taxable loss lots. Within tax-loss harvesting, conflict-free lots rank ahead of larger lots carrying a 30-day same-symbol wash-sale conflict (`ira_permanent_disallowance_risk`), and stale quotes flip `tax_loss_harvesting` to `incomplete` with an `unknown` gross loss.
+- **Debt optimization (`priorityRank: 5`, `debt_payoff`, `mortgage_refinance`):** Mortgage refinance opportunities are gated on positive nominal net-worth savings (`AtHorizon.NetWorthSavings > $0.00`): a term-extension offer with positive monthly cash-flow savings but negative horizon net-worth savings keeps `status: "ready"` with the signed negative `headlineMetric` and emits zero opportunity items.
+
+Unsupported elections or missing optional inputs stay isolated to their own section with `ok: true` and structured diagnostics, while malformed inputs or missing referenced IDs exit `1` with `invalid_input` or `not_found` and an RFC 6901 `error.pointer` (such as `/asOf`, `/rothConversion/scenario`, or `/mortgageRefinance/loanId`).
+
+```sh
+# Inspect the contract schema:
+planfi --json ops schema -compact household-opportunity-brief
+
+# Seed a synthetic household in a temporary database and read a multi-domain brief:
+rm -f /tmp/planfi-brief-demo.sqlite
+planfi --db /tmp/planfi-brief-demo.sqlite --json ops set-opening-cash <<'EOF'
+{"date":"2026-06-01","amount":{"currency":"USD","amount":"100.00"}}
+EOF
+planfi --db /tmp/planfi-brief-demo.sqlite --json ops save-entry <<'EOF'
+{"entry":{"id":"coffee-sub","name":"Coffee Club","kind":"expense","frequency":"once","startDate":"2026-06-05","amount":{"currency":"USD","amount":"10.00"}}}
+EOF
+planfi --db /tmp/planfi-brief-demo.sqlite --json ops save-entry <<'EOF'
+{"entry":{"id":"gym","name":"Gym","kind":"expense","frequency":"once","startDate":"2026-06-10","amount":{"currency":"USD","amount":"49.99"}}}
+EOF
+planfi --db /tmp/planfi-brief-demo.sqlite --json ops save-entry <<'EOF'
+{"entry":{"id":"tax-draft","name":"Tax Draft","kind":"expense","frequency":"once","startDate":"2026-06-20","amount":{"currency":"USD","amount":"140.00"}}}
+EOF
+planfi --db /tmp/planfi-brief-demo.sqlite --json ops import-bank-statement <<'EOF'
+{"bankId":"demo-bank","accountId":"checking-1","destination":"checking","csvMapping":{"accountType":"deposit","currency":"USD","dateFormat":"YYYY-MM-DD","dateColumn":"Date","payeeColumn":"Payee","referenceColumn":"Ref","amountColumn":"Amount"},"statement":"Date,Payee,Ref,Amount\n2026-06-05,Coffee Club,fit-coffee,-10.00\n"}
+EOF
+planfi --db /tmp/planfi-brief-demo.sqlite --json ops save-investment-account <<'EOF'
+{"account":{"id":"juniper-ira","name":"Juniper Traditional IRA","owners":["Juniper"],"institution":"Example Custodian","kind":"traditional-ira","asOf":"2025-12-31","balance":{"status":"known","value":{"currency":"USD","amount":"265000.00"}}}}
+EOF
+planfi --db /tmp/planfi-brief-demo.sqlite --json ops save-investment-account <<'EOF'
+{"account":{"id":"taxable-main","name":"Taxable Main","owners":["Alex"],"institution":"Example Brokerage","kind":"brokerage","asOf":"2026-06-15","balance":{"status":"known","value":{"currency":"USD","amount":"5000.00"}},"holdings":[{"name":"VTI","symbol":"VTI","assetClass":"us_equity","value":{"currency":"USD","amount":"2000.00"},"costBasis":{"currency":"USD","amount":"2500.00"},"lot":{"id":"lot-clean","acquired":"2024-01-10","shares":10}},{"name":"QQQ","symbol":"QQQ","assetClass":"us_equity","value":{"currency":"USD","amount":"3000.00"},"costBasis":{"currency":"USD","amount":"4000.00"},"lot":{"id":"lot-wash","acquired":"2024-02-10","shares":10}}]}}
+EOF
+planfi --db /tmp/planfi-brief-demo.sqlite --json ops save-investment-account <<'EOF'
+{"account":{"id":"trad-ira","name":"Alex Traditional IRA","owners":["Alex"],"institution":"Example IRA","kind":"traditional-ira","asOf":"2026-06-15","balance":{"status":"known","value":{"currency":"USD","amount":"3000.00"}},"holdings":[{"name":"QQQ","symbol":"QQQ","assetClass":"us_equity","value":{"currency":"USD","amount":"3000.00"},"recentPurchaseDates":["2026-06-01"]}]}}
+EOF
+planfi --db /tmp/planfi-brief-demo.sqlite --json ops save-quotes <<'EOF'
+{"items":[{"symbol":"VTI","price":{"currency":"USD","amount":"200.00"},"asOf":"2026-06-15T20:00:00Z","source":"synthetic-feed"},{"symbol":"QQQ","price":{"currency":"USD","amount":"300.00"},"asOf":"2026-06-15T20:00:00Z","source":"synthetic-feed"}]}
+EOF
+planfi --db /tmp/planfi-brief-demo.sqlite --json ops save-lender-loan <<'EOF'
+{"id":"home-mortgage","date":"2026-01-01","principal":{"currency":"USD","amount":"300000.00"}}
+EOF
+planfi --db /tmp/planfi-brief-demo.sqlite --json ops household-opportunity-brief <<'EOF'
+{"asOf":"2026-06-15","rmd":{"accountIds":["juniper-ira"],"ownerBirthDate":"1953-01-02"},"debtPayoff":{"extraMonthlyPayment":{"currency":"USD","amount":"400.00"},"inlineLoans":[{"id":"card-high","balance":{"currency":"USD","amount":"15000.00"},"apr":0.24,"minPayment":{"currency":"USD","amount":"350.00"}},{"id":"auto-low","balance":{"currency":"USD","amount":"10000.00"},"apr":0.05,"minPayment":{"currency":"USD","amount":"250.00"}}]},"mortgageRefinance":{"loanId":"home-mortgage","currentAnnualRate":0.06,"currentRemainingMonths":240,"newAnnualRate":0.0595,"newTermMonths":360,"closingCostMode":"upfront_cash","closingCosts":{"currency":"USD","amount":"8000.00"},"currentPMI":{"monthly":{"currency":"USD","amount":"0.00"},"months":0},"newPMI":{"monthly":{"currency":"USD","amount":"0.00"},"months":0},"horizonMonths":36}}
+EOF
+```
+
+On this synthetic household, `opportunities[]` returns six urgency-ranked items: (1) `cash_calendar:breach:2026-06-20` (`$99.99` overdraft gap, rank 1), (2) `rmd_qcd:rmd:2026:juniper-ira` (`$10,000.00` RMD due `2026-12-31`, rank 2), (3) `bill_variance:missing:gym:2026-06-10` (`$49.99` past-due bill, rank 3), (4) `tax_loss_harvesting:lot:taxable-main:lot-clean` (`$500.00` clean `VTI` loss, rank 4) ahead of (5) `tax_loss_harvesting:lot:taxable-main:lot-wash` (`$1,000.00` `QQQ` loss flagged with `ira_permanent_disallowance_risk`, rank 4), and (6) `debt_payoff:avalanche` (`$15,171.06` lifetime nominal interest savings, rank 5). Meanwhile `mortgage_refinance` reports `status: "ready"`, `opportunityCount: 0`, and `headlineMetric: -$8,719.06` because extending the loan from 240 to 360 months at `5.95%` with `$8,000.00` upfront costs lowers monthly payments yet reduces 36-month net worth. [Household review summary](review.md#read-the-result)
