@@ -1296,6 +1296,7 @@ examples/financial-cases/groups/tax-loss-harvesting-external-and-equivalents.jso
 examples/financial-cases/groups/saved-spending-paths.json
 examples/financial-cases/groups/dynamic-spending-stress.json
 examples/financial-cases/groups/tax-loss-harvesting-netting-and-carryforward.json
+examples/financial-cases/groups/tax-loss-harvesting-tacked-holding-period.json
 examples/financial-cases/groups/tax-loss-harvesting-wash-sale-screen.json
 cli/ops_529_schema.go
 cmd/planfi/education_529_test.go

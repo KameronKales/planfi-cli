@@ -1,10 +1,14 @@
 package planning
 
 import (
+	"encoding/json"
+	"errors"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 )
 
 func TestSpecificLotRoundingAndLimits(t *testing.T) {
@@ -75,5 +79,328 @@ func TestFractionalTransfersConservePreviouslyRoundedCent(t *testing.T) {
 		if err != nil || r.Movement.TransferValue.Cents() != int64(1-i) || r.Movement.AllocatedBasis.Cents() != int64(1-i) {
 			t.Fatal(r, err)
 		}
+	}
+}
+
+func TestBrokerageLotHoldingTermBoundaries(t *testing.T) {
+	cases := []struct {
+		name string
+		lot  BrokerageLot
+		asOf string
+		want string
+	}{
+		{
+			name: "tacked-replacement-long",
+			lot:  BrokerageLot{ID: "repl", Acquired: "2026-11-15", HoldingPeriodStart: "2025-06-01", Shares: 10},
+			asOf: "2026-12-01",
+			want: "long",
+		},
+		{
+			name: "untacked-control-short",
+			lot:  BrokerageLot{ID: "fresh", Acquired: "2026-11-15", Shares: 10},
+			asOf: "2026-12-01",
+			want: "short",
+		},
+		{
+			name: "tacked-exact-one-year-anniversary-short",
+			lot:  BrokerageLot{ID: "anniv", Acquired: "2026-11-15", HoldingPeriodStart: "2025-12-01", Shares: 10},
+			asOf: "2026-12-01",
+			want: "short",
+		},
+		{
+			name: "tacked-day-after-anniversary-long",
+			lot:  BrokerageLot{ID: "anniv-plus-1", Acquired: "2026-11-15", HoldingPeriodStart: "2025-12-01", Shares: 10},
+			asOf: "2026-12-02",
+			want: "long",
+		},
+		{
+			name: "tacked-leap-day-before-anniversary-short",
+			lot:  BrokerageLot{ID: "leap-short", Acquired: "2025-02-01", HoldingPeriodStart: "2024-02-29", Shares: 10},
+			asOf: "2025-02-28",
+			want: "short",
+		},
+		{
+			name: "tacked-leap-day-after-anniversary-long",
+			lot:  BrokerageLot{ID: "leap-long", Acquired: "2025-02-01", HoldingPeriodStart: "2024-02-29", Shares: 10},
+			asOf: "2025-03-01",
+			want: "long",
+		},
+		{
+			name: "tacked-equals-acquired-short",
+			lot:  BrokerageLot{ID: "same-short", Acquired: "2025-12-01", HoldingPeriodStart: "2025-12-01", Shares: 10},
+			asOf: "2026-12-01",
+			want: "short",
+		},
+		{
+			name: "tacked-equals-acquired-long",
+			lot:  BrokerageLot{ID: "same-long", Acquired: "2025-12-01", HoldingPeriodStart: "2025-12-01", Shares: 10},
+			asOf: "2026-12-02",
+			want: "long",
+		},
+		{
+			name: "inherited-always-long",
+			lot:  BrokerageLot{ID: "estate", Acquired: "2026-11-15", AcquisitionType: BrokerageInherited, Shares: 10},
+			asOf: "2026-12-01",
+			want: "long",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.lot.holdingTerm(tc.asOf); got != tc.want {
+				t.Fatalf("holdingTerm(%s) = %q, want %q", tc.asOf, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBrokerageLotTackedJSONAndValidation(t *testing.T) {
+	ctx := t.Context()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// Ordinary lot omits new optional fields on wire (100% backward-compatible).
+	plain := BrokerageLot{ID: "plain", Acquired: "2026-11-15", Shares: 5}
+	rawPlain, err := json.Marshal(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawPlain), "holdingPeriodStart") || strings.Contains(string(rawPlain), "washSaleBasisAdjustment") {
+		t.Fatalf("ordinary lot serialized optional wash-sale fields: %s", rawPlain)
+	}
+
+	// Zero washSaleBasisAdjustment stays observable when explicitly provided.
+	zero := USDFromCents(0)
+	tacked := BrokerageLot{ID: "repl", Acquired: "2026-11-15", HoldingPeriodStart: "2025-06-01", WashSaleBasisAdjustment: &zero, Shares: 5}
+	rawTacked, err := json.Marshal(tacked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded BrokerageLot
+	if err := json.Unmarshal(rawTacked, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !decoded.equal(tacked) || decoded.WashSaleBasisAdjustment == nil || decoded.WashSaleBasisAdjustment.Cents() != 0 {
+		t.Fatalf("round-trip mismatch: got %+v, want %+v", decoded, tacked)
+	}
+
+	// Explicit empty string or null holdingPeriodStart fails JSON unmarshal with exact pointer.
+	for _, raw := range []string{
+		`{"id":"x","acquired":"2026-11-15","holdingPeriodStart":"","shares":1}`,
+		`{"id":"x","acquired":"2026-11-15","holdingPeriodStart":null,"shares":1}`,
+	} {
+		var bad BrokerageLot
+		err := json.Unmarshal([]byte(raw), &bad)
+		if !errors.Is(err, contractjson.ErrInvalidInput) {
+			t.Fatalf("%s: expected ErrInvalidInput, got %v", raw, err)
+		}
+		if ptr, ok := contractjson.Pointer(err); !ok || ptr != "/holdingPeriodStart" {
+			t.Fatalf("%s: expected pointer /holdingPeriodStart, got %q (%v)", raw, ptr, err)
+		}
+	}
+
+	usd := USDFromCents
+	makeAccount := func(lot *BrokerageLot, basis USD) InvestmentAccount {
+		return InvestmentAccount{
+			ID: "broker", Name: "Broker", Kind: "brokerage", Institution: "Example",
+			Owners: []string{"Alex"}, AsOf: "2026-12-01", Balance: KnownBalance(usd(85000)),
+			Holdings: []InvestmentHolding{{
+				Name: "DEMO", Symbol: "DEMO", AssetClass: "us_equity",
+				Value: usd(85000), CostBasis: &basis, Lot: lot,
+			}},
+		}
+	}
+
+	negAdj := usd(-100)
+	overAdj := usd(100001)
+	invalidCases := []struct {
+		name    string
+		lot     *BrokerageLot
+		basis   USD
+		pointer string
+	}{
+		{
+			name:    "holdingPeriodStart-after-acquired",
+			lot:     &BrokerageLot{ID: "bad-after", Acquired: "2026-11-15", HoldingPeriodStart: "2026-11-16", Shares: 10},
+			basis:   usd(100000),
+			pointer: "/account/holdings/0/lot/holdingPeriodStart",
+		},
+		{
+			name:    "holdingPeriodStart-non-leap-feb-29",
+			lot:     &BrokerageLot{ID: "bad-feb29", Acquired: "2026-11-15", HoldingPeriodStart: "2025-02-29", Shares: 10},
+			basis:   usd(100000),
+			pointer: "/account/holdings/0/lot/holdingPeriodStart",
+		},
+		{
+			name:    "holdingPeriodStart-malformed-month",
+			lot:     &BrokerageLot{ID: "bad-month", Acquired: "2026-11-15", HoldingPeriodStart: "2025-13-01", Shares: 10},
+			basis:   usd(100000),
+			pointer: "/account/holdings/0/lot/holdingPeriodStart",
+		},
+		{
+			name:    "holdingPeriodStart-unpadded",
+			lot:     &BrokerageLot{ID: "bad-pad", Acquired: "2026-11-15", HoldingPeriodStart: "2025-6-1", Shares: 10},
+			basis:   usd(100000),
+			pointer: "/account/holdings/0/lot/holdingPeriodStart",
+		},
+		{
+			name:    "holdingPeriodStart-text",
+			lot:     &BrokerageLot{ID: "bad-text", Acquired: "2026-11-15", HoldingPeriodStart: "not-a-date", Shares: 10},
+			basis:   usd(100000),
+			pointer: "/account/holdings/0/lot/holdingPeriodStart",
+		},
+		{
+			name:    "washSaleBasisAdjustment-negative",
+			lot:     &BrokerageLot{ID: "bad-neg", Acquired: "2026-11-15", HoldingPeriodStart: "2025-06-01", WashSaleBasisAdjustment: &negAdj, Shares: 10},
+			basis:   usd(100000),
+			pointer: "/account/holdings/0/lot/washSaleBasisAdjustment",
+		},
+		{
+			name:    "washSaleBasisAdjustment-exceeds-costBasis",
+			lot:     &BrokerageLot{ID: "bad-over", Acquired: "2026-11-15", HoldingPeriodStart: "2025-06-01", WashSaleBasisAdjustment: &overAdj, Shares: 10},
+			basis:   usd(100000),
+			pointer: "/account/holdings/0/lot/washSaleBasisAdjustment",
+		},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: makeAccount(tc.lot, tc.basis)})
+			if !errors.Is(err, contractjson.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+			if ptr, ok := contractjson.Pointer(err); !ok || ptr != tc.pointer {
+				t.Fatalf("expected pointer %q, got %q (err: %v)", tc.pointer, ptr, err)
+			}
+		})
+	}
+}
+
+func TestTackedReplacementLotPartialSaleSplitTransferAndReconcile(t *testing.T) {
+	ctx := t.Context()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	usd := USDFromCents
+	basis := usd(100007)
+	washAdj := usd(20003)
+	account := InvestmentAccount{
+		ID: "primary", Name: "Primary", Kind: "brokerage", Institution: "Example",
+		Owners: []string{"Alex"}, AsOf: "2026-12-01", Balance: KnownBalance(usd(90000)),
+		Holdings: []InvestmentHolding{
+			{Name: "Cash", AssetClass: "cash", Value: usd(5000)},
+			{
+				Name: "DEMO", Symbol: "DEMO", AssetClass: "us_equity",
+				Value: usd(85000), CostBasis: &basis,
+				Lot: &BrokerageLot{
+					ID:                      "repl-1",
+					Acquired:                "2026-11-15",
+					HoldingPeriodStart:      "2025-06-01",
+					WashSaleBasisAdjustment: &washAdj,
+					Shares:                  10,
+				},
+			},
+		},
+	}
+	saved, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{Account: account})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Account.Holdings[1].Term != "long" {
+		t.Fatalf("expected derived long term on save, got %q", saved.Account.Holdings[1].Term)
+	}
+
+	// 2:1 split keeps holdingPeriodStart and total washSaleBasisAdjustment intact.
+	split, err := h.PostBrokerageSplit(ctx, PostBrokerageSplitRequest{
+		Account: "primary", Revision: saved.Revision,
+		Split: BrokerageSplit{ID: "split-1", Date: "2026-12-01", Symbol: "DEMO", NewShares: 2, OldShares: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	splitLot := split.Account.Holdings[1].Lot
+	if splitLot.Shares != 20 || splitLot.HoldingPeriodStart != "2025-06-01" || splitLot.WashSaleBasisAdjustment == nil || splitLot.WashSaleBasisAdjustment.Cents() != 20003 {
+		t.Fatalf("unexpected post-split lot: %+v", splitLot)
+	}
+
+	// Partial sale of 5 of 20 shares allocates basis and washSaleBasisAdjustment pro-rata.
+	sold, err := h.PostBrokerageTrade(ctx, PostBrokerageTradeRequest{
+		Account: "primary", Revision: split.Revision,
+		Trade: BrokerageTrade{ID: "sell-1", Date: "2026-12-02", Side: "sell", Symbol: "DEMO", LotID: "repl-1", Shares: 5, Price: usd(4250)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex := sold.Execution
+	if ex.Term != "long" || ex.Acquired != "2026-11-15" || ex.HoldingPeriodStart != "2025-06-01" || ex.AllocatedBasis.Cents() != 25002 || ex.RealizedGain.Cents() != -3752 {
+		t.Fatalf("unexpected execution: %+v", ex)
+	}
+	rem := sold.Account.Holdings[1]
+	if rem.CostBasis.Cents() != 75005 || rem.Lot.HoldingPeriodStart != "2025-06-01" || rem.Lot.WashSaleBasisAdjustment == nil || rem.Lot.WashSaleBasisAdjustment.Cents() != 15002 {
+		t.Fatalf("unexpected remaining lot after partial sale: basis=%v lot=%+v", rem.CostBasis, rem.Lot)
+	}
+
+	// Statement reconciliation rejects silently dropping holdingPeriodStart or washSaleBasisAdjustment.
+	badStmt := SaveInvestmentAccountRequest{Account: sold.Account, Revision: sold.Revision, ReconcileTrades: true}
+	badStmt.Account.AsOf = "2026-12-03"
+	badStmt.Account.Holdings = append([]InvestmentHolding(nil), sold.Account.Holdings...)
+	droppedStart := *rem.Lot
+	droppedStart.HoldingPeriodStart = ""
+	badStmt.Account.Holdings[1].Lot = &droppedStart
+	if _, err := h.SaveInvestmentAccount(ctx, badStmt); err == nil {
+		t.Fatal("reconciliation silently dropped holdingPeriodStart")
+	}
+	droppedAdj := *rem.Lot
+	droppedAdj.WashSaleBasisAdjustment = nil
+	badStmt.Account.Holdings[1].Lot = &droppedAdj
+	if _, err := h.SaveInvestmentAccount(ctx, badStmt); err == nil {
+		t.Fatal("reconciliation silently dropped washSaleBasisAdjustment")
+	}
+
+	// Reconciliation succeeds when tacked metadata is preserved (even with a distinct *USD pointer).
+	goodStmt := SaveInvestmentAccountRequest{Account: sold.Account, Revision: sold.Revision, ReconcileTrades: true}
+	goodStmt.Account.AsOf = "2026-12-03"
+	goodStmt.Account.Holdings = append([]InvestmentHolding(nil), sold.Account.Holdings...)
+	clonedLot := *rem.Lot
+	freshAdj := usd(15002)
+	clonedLot.WashSaleBasisAdjustment = &freshAdj
+	goodStmt.Account.Holdings[1].Lot = &clonedLot
+	reconciled, err := h.SaveInvestmentAccount(ctx, goodStmt)
+	if err != nil {
+		t.Fatalf("reconciliation failed with matching tacked lot: %v", err)
+	}
+
+	// Partial in-kind transfer of 5 of 15 shares preserves holdingPeriodStart and conserves washSaleBasisAdjustment.
+	receiver, err := h.SaveInvestmentAccount(ctx, SaveInvestmentAccountRequest{
+		Account: InvestmentAccount{
+			ID: "secondary", Name: "Secondary", Kind: "brokerage", Institution: "Other",
+			Owners: []string{"Alex"}, AsOf: "2026-12-03", Balance: KnownBalance(usd(0)),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := h.TransferBrokerageLot(ctx, BrokerageLotTransferRequest{
+		ID: "xfer-1", Date: "2026-12-04", FromAccount: "primary", ToAccount: "secondary",
+		FromRevision: reconciled.Revision, ToRevision: receiver.Revision,
+		LotID: "repl-1", Shares: WholeShares(5), Price: usd(4250),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.Movement.HoldingPeriodStart != "2025-06-01" || moved.Movement.AllocatedBasis.Cents() != 25002 {
+		t.Fatalf("unexpected movement: %+v", moved.Movement)
+	}
+	srcLot := moved.FromAccount.Account.Holdings[1]
+	dstLot := moved.ToAccount.Account.Holdings[1]
+	if srcLot.Term != "long" || dstLot.Term != "long" ||
+		srcLot.Lot.HoldingPeriodStart != "2025-06-01" || dstLot.Lot.HoldingPeriodStart != "2025-06-01" ||
+		srcLot.Lot.WashSaleBasisAdjustment == nil || dstLot.Lot.WashSaleBasisAdjustment == nil ||
+		dstLot.Lot.WashSaleBasisAdjustment.Cents() != 5001 || srcLot.Lot.WashSaleBasisAdjustment.Cents() != 10001 {
+		t.Fatalf("transfer did not conserve tacked lot attributes: src=%+v dst=%+v", srcLot.Lot, dstLot.Lot)
 	}
 }

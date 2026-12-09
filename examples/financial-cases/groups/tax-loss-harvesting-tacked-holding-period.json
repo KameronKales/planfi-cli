@@ -1,0 +1,351 @@
+{
+  "groups": [
+    {
+      "id": "tax-loss-harvesting-tacked-holding-period-screen",
+      "kind": "statute",
+      "edition": "2026 U.S. federal rules (IRC §1091(d), IRC §1222, IRC §1223(3))",
+      "scope": "IRC §1223(3) tacked holdingPeriodStart and IRC §1091(d) washSaleBasisAdjustment on saved BrokerageLot in screen-tax-loss-harvesting, including exact 1-year boundary and untacked control.",
+      "authority": [
+        "26 USC §1223(3) (Tacked holding period for wash-sale replacement shares), https://uscode.house.gov/us/usc/119-118/t26/s1223/",
+        "26 USC §1091(d) (Unadjusted basis increased by disallowed wash-sale loss), https://uscode.house.gov/us/usc/119-118/t26/s1091/",
+        "IRS Publication 550, Wash Sales and Holding Period, https://www.irs.gov/publications/p550"
+      ],
+      "assumptions": "Single owner Alex holds three 10-share lots acquired 2026-11-15 with $1,000.00 adjusted tax basis ($800.00 purchase + $200.00 disallowed wash-sale loss where applicable) and $85.00 same-day quote on 2026-12-01 ($850.00 market value, -$150.00 unrealized loss each): repl-long (DEMO, holdingPeriodStart 2025-06-01, washSaleBasisAdjustment $200.00), repl-anniv (BETA, holdingPeriodStart 2025-12-01 exact 1-year anniversary, washSaleBasisAdjustment $200.00), and fresh-short (OTHER, no holdingPeriodStart).",
+      "units": "USD to cents, whole shares, calendar dates YYYY-MM-DD.",
+      "derivation": "On 2026-12-01, repl-long has tacked holding period > 1 year (2025-06-01 -> 2026-12-01) so term is long; repl-anniv sits on the exact 1-year anniversary of 2025-12-01 so term is short under IRC §1222; fresh-short (acquired 2026-11-15) is short. Each lot has -$150.00 unrealized loss; total grossLoss = $450.00 with zero self-lot wash conflicts.",
+      "command": [
+        "ops",
+        "screen-tax-loss-harvesting"
+      ],
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "taxable-wash",
+              "name": "Taxable Wash",
+              "owners": [
+                "Alex"
+              ],
+              "institution": "Example",
+              "kind": "brokerage",
+              "asOf": "2026-12-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "2550.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "DEMO",
+                  "symbol": "DEMO",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "850.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "repl-long",
+                    "acquired": "2026-11-15",
+                    "holdingPeriodStart": "2025-06-01",
+                    "washSaleBasisAdjustment": {
+                      "currency": "USD",
+                      "amount": "200.00"
+                    },
+                    "shares": 10
+                  }
+                },
+                {
+                  "name": "BETA",
+                  "symbol": "BETA",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "850.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "repl-anniv",
+                    "acquired": "2026-11-15",
+                    "holdingPeriodStart": "2025-12-01",
+                    "washSaleBasisAdjustment": {
+                      "currency": "USD",
+                      "amount": "200.00"
+                    },
+                    "shares": 10
+                  }
+                },
+                {
+                  "name": "OTHER",
+                  "symbol": "OTHER",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "850.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "fresh-short",
+                    "acquired": "2026-11-15",
+                    "shares": 10
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-quotes",
+          "input": {
+            "items": [
+              {
+                "symbol": "DEMO",
+                "price": {
+                  "currency": "USD",
+                  "amount": "85.00"
+                },
+                "asOf": "2026-12-01T21:00:00Z",
+                "source": "synthetic-feed"
+              },
+              {
+                "symbol": "BETA",
+                "price": {
+                  "currency": "USD",
+                  "amount": "85.00"
+                },
+                "asOf": "2026-12-01T21:00:00Z",
+                "source": "synthetic-feed"
+              },
+              {
+                "symbol": "OTHER",
+                "price": {
+                  "currency": "USD",
+                  "amount": "85.00"
+                },
+                "asOf": "2026-12-01T21:00:00Z",
+                "source": "synthetic-feed"
+              }
+            ]
+          }
+        }
+      ],
+      "input": {
+        "asOf": "2026-12-01"
+      },
+      "cases": [
+        {
+          "id": "tacked-long-vs-anniversary-and-untacked-short",
+          "changes": {},
+          "expected": {
+            "/valuationStatus": "complete",
+            "/grossLoss": {
+              "status": "known",
+              "value": {
+                "currency": "USD",
+                "amount": "450.00"
+              }
+            },
+            "/candidates/0/lotId": "fresh-short",
+            "/candidates/0/acquired": "2026-11-15",
+            "/candidates/0/term": "short",
+            "/candidates/0/unrealizedGainLoss/amount": "-150.00",
+            "/candidates/1/lotId": "repl-anniv",
+            "/candidates/1/acquired": "2026-11-15",
+            "/candidates/1/term": "short",
+            "/candidates/1/unrealizedGainLoss/amount": "-150.00",
+            "/candidates/2/lotId": "repl-long",
+            "/candidates/2/acquired": "2026-11-15",
+            "/candidates/2/term": "long",
+            "/candidates/2/costBasis/amount": "1000.00",
+            "/candidates/2/unrealizedGainLoss/amount": "-150.00"
+          }
+        }
+      ]
+    },
+    {
+      "id": "tax-loss-harvesting-tacked-holding-period-sale",
+      "kind": "statute",
+      "edition": "2026 U.S. federal rules (IRC §1091(d), IRC §1222, IRC §1223(3))",
+      "scope": "Realized specific-lot sale of a wash-sale replacement lot in post-brokerage-trade preserves IRC §1223(3) tacked long-term character, actual acquisition date, holdingPeriodStart provenance, and adjusted basis.",
+      "authority": [
+        "26 USC §1223(3) (Tacked holding period for wash-sale replacement shares), https://uscode.house.gov/us/usc/119-118/t26/s1223/",
+        "26 USC §1091(d) (Adjusted basis of wash-sale replacement shares), https://uscode.house.gov/us/usc/119-118/t26/s1091/"
+      ],
+      "assumptions": "Taxable brokerage holds $100.00 cash plus 10 shares of DEMO acquired 2026-11-15 with $1,000.00 adjusted basis ($200.00 washSaleBasisAdjustment) and holdingPeriodStart 2025-06-01, plus an otherwise identical untacked 10-share control lot of OTHER acquired 2026-11-15 with $1,000.00 basis. Both are sold on 2026-12-01 at $85.00/share with $0.00 commission.",
+      "units": "USD to cents, whole shares, calendar dates YYYY-MM-DD.",
+      "derivation": "Proceeds = 10 * $85.00 = $850.00; allocatedBasis = $1,000.00; realizedGain = -$150.00. The tacked lot classifies as long-term with acquired=2026-11-15 and holdingPeriodStart=2025-06-01; the untacked control lot classifies as short-term.",
+      "command": [
+        "ops",
+        "post-brokerage-trade"
+      ],
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "tacked-acct",
+              "name": "Tacked Sale Account",
+              "owners": [
+                "Alex"
+              ],
+              "institution": "Example",
+              "kind": "brokerage",
+              "asOf": "2026-12-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "950.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  }
+                },
+                {
+                  "name": "DEMO",
+                  "symbol": "DEMO",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "850.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "repl-1",
+                    "acquired": "2026-11-15",
+                    "holdingPeriodStart": "2025-06-01",
+                    "washSaleBasisAdjustment": {
+                      "currency": "USD",
+                      "amount": "200.00"
+                    },
+                    "shares": 10
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "untacked-acct",
+              "name": "Untacked Sale Account",
+              "owners": [
+                "Alex"
+              ],
+              "institution": "Example",
+              "kind": "brokerage",
+              "asOf": "2026-12-01",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "950.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "Cash",
+                  "assetClass": "cash",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "100.00"
+                  }
+                },
+                {
+                  "name": "DEMO",
+                  "symbol": "DEMO",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "850.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "1000.00"
+                  },
+                  "lot": {
+                    "id": "repl-1",
+                    "acquired": "2026-11-15",
+                    "shares": 10
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "input": {
+        "account": "tacked-acct",
+        "revision": 1,
+        "trade": {
+          "id": "sell-1",
+          "date": "2026-12-01",
+          "side": "sell",
+          "symbol": "DEMO",
+          "lotId": "repl-1",
+          "shares": 10,
+          "price": {
+            "currency": "USD",
+            "amount": "85.00"
+          },
+          "commission": {
+            "currency": "USD",
+            "amount": "0.00"
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "tacked-replacement-long-term-sale",
+          "changes": {
+            "/account": "tacked-acct"
+          },
+          "expected": {
+            "/execution/acquired": "2026-11-15",
+            "/execution/holdingPeriodStart": "2025-06-01",
+            "/execution/term": "long",
+            "/execution/allocatedBasis/amount": "1000.00",
+            "/execution/realizedGain/amount": "-150.00",
+            "/execution/cashChange/amount": "850.00"
+          }
+        },
+        {
+          "id": "untacked-control-short-term-sale",
+          "changes": {
+            "/account": "untacked-acct"
+          },
+          "expected": {
+            "/execution/acquired": "2026-11-15",
+            "/execution/term": "short",
+            "/execution/allocatedBasis/amount": "1000.00",
+            "/execution/realizedGain/amount": "-150.00",
+            "/execution/cashChange/amount": "850.00"
+          }
+        }
+      ]
+    }
+  ]
+}

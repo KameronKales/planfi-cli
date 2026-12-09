@@ -152,21 +152,50 @@ func (r *BrokerageReinvestment) SetQuantity(q ShareQuantity) {
 // JSON has one numeric shares field. The Go structs retain their existing
 // integer field so applications can still construct whole-share postings.
 type wireBrokerageLot struct {
-	AcquisitionType BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
-	ID              string                   `json:"id"`
-	Acquired        string                   `json:"acquired"`
-	Shares          ShareQuantity            `json:"shares"`
+	AcquisitionType         BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
+	ID                      string                   `json:"id"`
+	Acquired                string                   `json:"acquired"`
+	HoldingPeriodStart      string                   `json:"holdingPeriodStart,omitempty"`
+	WashSaleBasisAdjustment *USD                     `json:"washSaleBasisAdjustment,omitempty"`
+	Shares                  ShareQuantity            `json:"shares"`
 }
 
 func (l BrokerageLot) MarshalJSON() ([]byte, error) {
-	return json.Marshal(wireBrokerageLot{ID: l.ID, Acquired: l.Acquired, Shares: l.Quantity(), AcquisitionType: l.AcquisitionType})
+	return json.Marshal(wireBrokerageLot{
+		ID:                      l.ID,
+		Acquired:                l.Acquired,
+		HoldingPeriodStart:      l.HoldingPeriodStart,
+		WashSaleBasisAdjustment: l.WashSaleBasisAdjustment,
+		Shares:                  l.Quantity(),
+		AcquisitionType:         l.AcquisitionType,
+	})
 }
 func (l *BrokerageLot) UnmarshalJSON(raw []byte) error {
-	var w wireBrokerageLot
+	var w struct {
+		AcquisitionType         BrokerageAcquisitionType `json:"acquisitionType,omitempty"`
+		ID                      string                   `json:"id"`
+		Acquired                string                   `json:"acquired"`
+		HoldingPeriodStart      *string                  `json:"holdingPeriodStart,omitempty"`
+		WashSaleBasisAdjustment *USD                     `json:"washSaleBasisAdjustment,omitempty"`
+		Shares                  ShareQuantity            `json:"shares"`
+	}
 	if err := contractjson.Object(raw, &w); err != nil {
 		return err
 	}
-	*l = BrokerageLot{ID: w.ID, Acquired: w.Acquired, AcquisitionType: w.AcquisitionType}
+	holdingStart := ""
+	if w.HoldingPeriodStart != nil {
+		if *w.HoldingPeriodStart == "" {
+			return contractjson.At("holdingPeriodStart", errors.New("date must use YYYY-MM-DD format"))
+		}
+		holdingStart = *w.HoldingPeriodStart
+	}
+	*l = BrokerageLot{
+		ID:                      w.ID,
+		Acquired:                w.Acquired,
+		HoldingPeriodStart:      holdingStart,
+		AcquisitionType:         w.AcquisitionType,
+		WashSaleBasisAdjustment: w.WashSaleBasisAdjustment,
+	}
 	l.SetQuantity(w.Shares)
 	return nil
 }

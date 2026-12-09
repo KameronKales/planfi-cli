@@ -566,8 +566,14 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "integer", "minimum": 1}
 	case (owner == reflect.TypeFor[planning.BrokerageLot]() || owner == reflect.TypeFor[planning.BrokerageExecution]() || owner == reflect.TypeFor[planning.BrokerageLotMovement]()) && key == "acquisitionType":
 		return schema{"type": "string", "enum": []string{"purchase", "inherited"}, "description": "Inherited stock uses the supplied section 1014 basis and long-term character. Omit for an ordinary dated purchase."}
+	case (owner == reflect.TypeFor[planning.BrokerageLot]() || owner == reflect.TypeFor[planning.BrokerageExecution]() || owner == reflect.TypeFor[planning.BrokerageLotMovement]()) && key == "holdingPeriodStart":
+		return schema{"type": "string", "format": "date", "description": "Optional IRC section 1223(3) tacked holding-period start date (YYYY-MM-DD, on or before acquired) for a wash-sale replacement lot."}
+	case owner == reflect.TypeFor[planning.BrokerageLot]() && key == "washSaleBasisAdjustment":
+		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}, "description": "Optional nonnegative IRC section 1091(d) disallowed wash-sale loss basis adjustment already included in the holding's total adjusted costBasis."}
+	case owner == reflect.TypeFor[planning.BrokerageLot]() && key == "acquired":
+		return schema{"type": "string", "format": "date", "description": "Actual trade acquisition date of the lot (YYYY-MM-DD)."}
 	case owner == reflect.TypeFor[planning.BrokerageExecution]() && key == "term":
-		return schema{"type": "string", "enum": []string{"short", "long"}, "description": "Sale character for this specific lot. Eligible inherited stock is long-term."}
+		return schema{"type": "string", "enum": []string{"short", "long"}, "description": "Sale character for this specific lot. Eligible inherited stock is long-term; wash-sale replacement lots use holdingPeriodStart when set."}
 	case owner == reflect.TypeFor[planning.BrokerageExecution]() && key == "acquired":
 		return schema{"type": "string", "format": "date", "description": "Actual acquisition date of the disposed lot."}
 	case owner == reflect.TypeFor[planning.BrokerageSplit]() && key == "date":

@@ -29,13 +29,14 @@ type BrokerageLotTransferRequest struct {
 // BrokerageLotMovement is carried in both valuation histories. The receiving
 // lot gets the transfer ID and retains the original symbol and acquisition date.
 type BrokerageLotMovement struct {
-	Transfer         BrokerageLotTransferRequest `json:"transfer"`
-	DestinationLotID string                      `json:"destinationLotId"`
-	Symbol           string                      `json:"symbol"`
-	Acquired         string                      `json:"acquired"`
-	AcquisitionType  BrokerageAcquisitionType    `json:"acquisitionType,omitempty"`
-	TransferValue    USD                         `json:"transferValue"`
-	AllocatedBasis   USD                         `json:"allocatedBasis"`
+	Transfer           BrokerageLotTransferRequest `json:"transfer"`
+	DestinationLotID   string                      `json:"destinationLotId"`
+	Symbol             string                      `json:"symbol"`
+	Acquired           string                      `json:"acquired"`
+	HoldingPeriodStart string                      `json:"holdingPeriodStart,omitempty"`
+	AcquisitionType    BrokerageAcquisitionType    `json:"acquisitionType,omitempty"`
+	TransferValue      USD                         `json:"transferValue"`
+	AllocatedBasis     USD                         `json:"allocatedBasis"`
 }
 
 // BrokerageLotTransferResult records the two revisions committed together.
@@ -248,11 +249,15 @@ func moveBrokerageLot(q BrokerageLotTransferRequest, from, to InvestmentAccountD
 		}
 	}
 	basis := soldBasis(*holding.CostBasis, q.Shares, full)
-	movement := BrokerageLotMovement{Transfer: q, DestinationLotID: q.ID, Symbol: holding.Symbol, Acquired: holding.Lot.Acquired, AcquisitionType: holding.Lot.AcquisitionType, TransferValue: value, AllocatedBasis: basis}
+	movement := BrokerageLotMovement{Transfer: q, DestinationLotID: q.ID, Symbol: holding.Symbol, Acquired: holding.Lot.Acquired, HoldingPeriodStart: holding.Lot.HoldingPeriodStart, AcquisitionType: holding.Lot.AcquisitionType, TransferValue: value, AllocatedBasis: basis}
 	destination := holding
 	delivered := *holding.Lot
 	delivered.ID = q.ID
 	delivered.SetQuantity(q.Shares)
+	if holding.Lot.WashSaleBasisAdjustment != nil {
+		movedAdj := soldBasis(*holding.Lot.WashSaleBasisAdjustment, q.Shares, full)
+		delivered.WashSaleBasisAdjustment = &movedAdj
+	}
 	destination.Lot = &delivered
 	destination.CostBasis = &basis
 	destination.Value = value
@@ -269,6 +274,10 @@ func moveBrokerageLot(q BrokerageLotTransferRequest, from, to InvestmentAccountD
 		h := &a.Holdings[i]
 		remainder := *holding.Lot
 		remainder.SetQuantity(full.remaining(q.Shares))
+		if holding.Lot.WashSaleBasisAdjustment != nil {
+			remAdj := USDFromCents(holding.Lot.WashSaleBasisAdjustment.cents - delivered.WashSaleBasisAdjustment.cents)
+			remainder.WashSaleBasisAdjustment = &remAdj
+		}
 		h.Lot = &remainder
 		h.CostBasis = new(USDFromCents(holding.CostBasis.cents - basis.cents))
 		h.Value = USDFromCents(fullValue.cents - value.cents)
@@ -295,7 +304,7 @@ func retainsTransferMark(history []InvestmentAccountDetail, holding InvestmentHo
 			return false
 		}
 		return slices.ContainsFunc(d.Account.Holdings, func(prior InvestmentHolding) bool {
-			return prior.Lot != nil && *prior.Lot == *holding.Lot && prior.Value == holding.Value && prior.Symbol == holding.Symbol
+			return prior.Lot != nil && prior.Lot.equal(*holding.Lot) && prior.Value == holding.Value && prior.Symbol == holding.Symbol
 		})
 	}
 	return false

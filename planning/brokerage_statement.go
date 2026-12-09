@@ -1679,7 +1679,7 @@ func checkBrokerageHistoryDuplicate(histIdx brokerageHistoryIndex, r parsedBroke
 		if orig, ok := histIdx.openingLots[activityID]; ok {
 			expectedLot := BrokerageLot{ID: activityID, Acquired: r.date, AcquisitionType: r.acquisitionType}
 			expectedLot.SetQuantity(r.shares)
-			if orig.Symbol == r.symbol && orig.Lot.normalizedPurchase() == expectedLot.normalizedPurchase() && orig.CostBasis != nil && *orig.CostBasis == r.costBasis {
+			if orig.Symbol == r.symbol && orig.Lot.normalizedPurchase().equal(expectedLot.normalizedPurchase()) && orig.CostBasis != nil && *orig.CostBasis == r.costBasis {
 				return "duplicate", nil, ""
 			}
 			return "conflict", nil, "this opening lot ID already has different terms"
