@@ -1,0 +1,194 @@
+# Compare 2026 Roth conversion headroom and cliff-capped candidates
+
+Use `planfi --json ops compare-roth-conversions` (or `planning.CompareRothConversions` / `(*planning.Household).CompareRothConversions` in Go) to find the exact largest 2026 same-owner traditional IRA to Roth IRA conversion that stays within each active federal ordinary bracket, ACA Marketplace 400% FPL cliff, and 2-year lookback Medicare IRMAA tier.
+
+Inline `plan` requests run completely offline without opening or creating a household database. Pass `--db FILE` with `"scenario"` (and optional `"accountIds"` and `"expectedRevisions"`) to evaluate a saved household scenario and dated retirement account statements in one read-only snapshot (`householdAccess: "read"`).
+
+## 1. Run the bundled 2026 baseline offline
+
+```sh
+./planfi ops sample compare-roth-conversions | ./planfi --json ops compare-roth-conversions
+```
+
+For a single age-65 filer with `$55,000.00` ordinary income, `$24,150.00` total deduction (`$16,100` standard + `$2,050` aged + `$6,000` enhanced senior), and `$30,850.00` baseline taxable income:
+
+- Exact 12% bracket headroom: `$19,550.00` (`ordinaryTaxableIncome: "50400.00"`, `federalIncomeTax: "5800.00"`, `deltaFederalIncomeTax: "2346.00"`, `cashAtMonth12: "4200.00"`)
+- One cent higher (`$19,550.01`) crosses into the 22% bracket (`ordinaryTaxableIncome: "50400.01"`) while reported tax rounds to `$5,800.00`; `$19,551.00` raises tax to `$5,800.22`
+
+## 2. Check a non-linear 6% senior deduction phaseout boundary
+
+Inside the `$75,000`–`$175,000` single enhanced senior deduction phaseout window (Pub. L. 119-21 §70103), each converted dollar adds `$1.06` to taxable income. Naive arithmetic (`$105,700 - $56,150 = $49,550.00`) overshoots into the 24% bracket; PlanFi solves the exact `$46,745.28` ceiling:
+
+```sh
+./planfi --json ops compare-roth-conversions - <<'JSON'
+{
+  "plan": {
+    "age": 65,
+    "retirementAge": 65,
+    "years": 3,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {"currency": "USD", "amount": "80000.00"},
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {"currency": "USD", "amount": "0.00"},
+      "monthlyContribution": {"currency": "USD", "amount": "0.00"},
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {"currency": "USD", "amount": "50000.00"},
+      "monthlyContribution": {"currency": "USD", "amount": "0.00"},
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "single",
+      "otherOrdinaryIncome": {"currency": "USD", "amount": "80000.00"},
+      "accounts": [
+        {
+          "id": "traditional",
+          "ownerId": "Juniper",
+          "birthYear": 1961,
+          "annualReturn": 0,
+          "priorDecemberBalance": {"currency": "USD", "amount": "100000.00"},
+          "openingNondeductibleBasis": {"currency": "USD", "amount": "0.00"}
+        }
+      ],
+      "rothAccounts": [
+        {
+          "id": "roth",
+          "ownerId": "Juniper",
+          "openingBalance": {"currency": "USD", "amount": "0.00"},
+          "annualReturn": 0
+        }
+      ],
+      "seniorDeductions": {"taxpayerBirthDates": ["1961-01-02"]},
+      "incomeTaxFunding": {
+        "incomeBasis": "gross",
+        "annualFederalWithholding": {"currency": "USD", "amount": "0.00"}
+      }
+    }
+  },
+  "sourceId": "traditional",
+  "destinationId": "roth",
+  "month": 1,
+  "amounts": [
+    {"currency": "USD", "amount": "46745.29"},
+    {"currency": "USD", "amount": "46746.28"}
+  ]
+}
+JSON
+```
+
+At `$46,745.28`, `ordinaryTaxableIncome` is `$105,700.00` (`federalIncomeTax: "17966.00"`, `deltaFederalIncomeTax: "10901.00"`). One cent more (`$46,745.29`) crosses to `$105,700.01`, and `$46,746.28` (`+$1.00`) raises tax by `$0.25` (25.44% effective marginal rate).
+
+## 3. Compare from a saved household scenario and dated IRA statements
+
+Use a disposable temporary database so you never touch a real household file:
+
+```sh
+work="$(mktemp -d)"
+db="$work/household.sqlite"
+
+./planfi --db "$db" --json ops create-scenario - <<'JSON'
+{
+  "scenario": "baseline",
+  "plan": {
+    "age": 65,
+    "retirementAge": 65,
+    "years": 3,
+    "lifeExpectancy": 90,
+    "desiredAnnualSpend": {"currency": "USD", "amount": "55000.00"},
+    "safeWithdrawalRate": 0.04,
+    "inflationRate": 0,
+    "stocks": {
+      "initialValue": {"currency": "USD", "amount": "0.00"},
+      "monthlyContribution": {"currency": "USD", "amount": "0.00"},
+      "annualAppreciationRate": 0
+    },
+    "cash": {
+      "initialValue": {"currency": "USD", "amount": "10000.00"},
+      "monthlyContribution": {"currency": "USD", "amount": "0.00"},
+      "annualAppreciationRate": 0
+    },
+    "householdRmd": {
+      "firstCalendarYear": 2026,
+      "filingStatus": "single",
+      "otherOrdinaryIncome": {"currency": "USD", "amount": "55000.00"},
+      "accounts": [
+        {
+          "id": "traditional",
+          "ownerId": "Juniper",
+          "birthYear": 1961,
+          "annualReturn": 0,
+          "priorDecemberBalance": {"currency": "USD", "amount": "100000.00"},
+          "openingNondeductibleBasis": {"currency": "USD", "amount": "0.00"}
+        }
+      ],
+      "rothAccounts": [
+        {
+          "id": "roth",
+          "ownerId": "Juniper",
+          "openingBalance": {"currency": "USD", "amount": "0.00"},
+          "annualReturn": 0
+        }
+      ],
+      "seniorDeductions": {"taxpayerBirthDates": ["1961-01-02"]},
+      "incomeTaxFunding": {
+        "incomeBasis": "gross",
+        "annualFederalWithholding": {"currency": "USD", "amount": "0.00"}
+      }
+    }
+  }
+}
+JSON
+
+./planfi --db "$db" --json ops save-investment-account - <<'JSON'
+{
+  "account": {
+    "id": "traditional",
+    "name": "Juniper Traditional IRA",
+    "owners": ["Juniper"],
+    "institution": "Cedar",
+    "kind": "traditional-ira",
+    "asOf": "2025-12-31",
+    "balance": {"status": "known", "value": {"currency": "USD", "amount": "12345.67"}}
+  }
+}
+JSON
+
+./planfi --db "$db" --json ops save-investment-account - <<'JSON'
+{
+  "account": {
+    "id": "roth",
+    "name": "Juniper Roth IRA",
+    "owners": ["Juniper"],
+    "institution": "Cedar",
+    "kind": "roth-ira",
+    "asOf": "2025-12-31",
+    "balance": {"status": "known", "value": {"currency": "USD", "amount": "25432.10"}}
+  }
+}
+JSON
+
+./planfi --db "$db" --json ops compare-roth-conversions - <<'JSON'
+{
+  "scenario": "baseline",
+  "accountIds": ["traditional", "roth"],
+  "expectedRevisions": {"traditional": 1, "roth": 1},
+  "sourceId": "traditional",
+  "destinationId": "roth",
+  "month": 1
+}
+JSON
+```
+
+Overlaying the dated `2025-12-31` statements caps the conversion at the saved traditional IRA balance (`status: "source_limited"`, `maxConversion: "12345.67"`, `federalIncomeTax: "4935.48"`, `deltaFederalIncomeTax: "1481.48"`, `cashAtMonth12: "5064.52"`) without mutating the stored scenario. Passing an outdated revision in `expectedRevisions` fails fast with `revision_conflict` and pointer `/expectedRevisions/<accountId>`.
+
+## 4. Inspect the JSON Schema and client types
+
+```sh
+./planfi --json ops schema -compact compare-roth-conversions
+./planfi ops typescript compare-roth-conversions
+./planfi ops python compare-roth-conversions
+```

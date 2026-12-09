@@ -328,7 +328,7 @@ planfi --json ops schema -compact compare-roth-conversions
 planfi ops sample compare-roth-conversions | planfi --json ops compare-roth-conversions
 ```
 
-On the bundled sample (single age 65, `$55,000` ordinary income, `$24,150` total deduction, `$30,850` baseline taxable income), exact 12% bracket headroom is `$19,550.00` (annual federal tax rises from `$3,454.00` to `$5,800.00`; month-12 cash `$4,200.00`). One more cent (`$19,550.01`) crosses into the 22% bracket while reported tax rounds to `$5,800.00`; `$19,551.00` raises tax to `$5,800.22`. [Roth conversion headroom rules and boundaries](invest-roth-workplace.md#compare-roth-conversion-headroom-for-tax-year-2026)
+On the bundled sample (single age 65, `$55,000` ordinary income, `$24,150` total deduction, `$30,850` baseline taxable income), exact 12% bracket headroom is `$19,550.00` (annual federal tax rises from `$3,454.00` to `$5,800.00`; month-12 cash `$4,200.00`). One more cent (`$19,550.01`) crosses into the 22% bracket while reported tax rounds to `$5,800.00`; `$19,551.00` raises tax to `$5,800.22`. [Roth conversion CLI walkthrough](walkthroughs/compare-roth-conversions.md) · [Roth conversion headroom rules and boundaries](invest-roth-workplace.md#compare-roth-conversion-headroom-for-tax-year-2026)
 
 ## Compare 529 college funding, SECURE 2.0 Roth rollover, and liquidation
 
