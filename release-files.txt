@@ -488,6 +488,8 @@ planning/cash_calendar_test.go
 planning/decision.go
 planning_decisions_test.go
 planning/doc.go
+planning/equity_comp_projection.go
+planning/equity_comp_projection_test.go
 planning/equity_grant.go
 planning/equity_grant_test.go
 planning/example_test.go
