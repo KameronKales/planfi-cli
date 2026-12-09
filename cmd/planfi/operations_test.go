@@ -350,6 +350,10 @@ func TestTypedOperationsWire(t *testing.T) {
 		{"set-opening-cash", `{"date":"2024-02-01","amount":` + usd("0.00") + `,"revision":"stale"}`},
 		{"budget-month", `{"month":"2024-02","Month":"2025-01"}`}, {"budget-month", `{"month":"2024-02"} {}`},
 		{"forecast", `{"months":2,"plan":{}}`}, {"review", `{"scenario":"","asOf":"2024-02-29"}`},
+		{"save-equity-grant", `{"grant":{"id":"bad-rsu","kind":"rsu","symbol":"ACME","owner":"Alex","grantDate":"2025-02-15","totalShares":100,"strikePrice":{"currency":"USD","amount":"10.00"},"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":100}]}}`},
+		{"save-equity-grant", `{"grant":{"id":"bad-espp","kind":"espp","symbol":"ACME","owner":"Alex","grantDate":"2024-05-01","totalShares":10,"purchaseDate":"2024-11-01","offeringFmv":{"currency":"USD","amount":"100.00"},"purchaseFmv":{"currency":"USD","amount":"120.00"},"purchasePrice":{"currency":"USD","amount":"125.00"},"discountBps":1500,"lookback":true}}`},
+		{"save-equity-grant", `{"grant":{"id":"bad-arch","kind":"rsu","symbol":"ACME","owner":"Alex","grantDate":"2025-02-15","totalShares":100,"archived":true,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":100}]}}`},
+		{"list-equity-grants", `{"kind":"unknown"}`},
 	} {
 		out, err := c.call(tc.body, "--json", "--db", db, "ops", tc.op)
 		var e envelope
@@ -358,6 +362,34 @@ func TestTypedOperationsWire(t *testing.T) {
 		}
 	}
 	mustMoney(field[json.RawMessage](t, month(), "closing"), "value", "1100.07")
+
+	// Verify saved equity grant CRUD round-trip over CLI JSON wire (zero prior writes survived invalid cases).
+	if emptyGrants := string(call("list-equity-grants", `{}`)); emptyGrants != "[]" {
+		t.Fatalf("expected empty equity grants list [], got %s", emptyGrants)
+	}
+	savedGrant := call("save-equity-grant", `{"grant":{"id":"rsu-wire","kind":"rsu","symbol":"acme","owner":"Alex","grantDate":"2025-02-15","totalShares":250,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":250}]}}`)
+	if field[int64](t, savedGrant, "revision") != 1 {
+		t.Fatalf("expected rev 1: %s", savedGrant)
+	}
+	updatedGrant := call("save-equity-grant", `{"revision":1,"grant":{"id":"rsu-wire","kind":"rsu","symbol":"ACME","owner":"Alex","employer":"Acme Corp","grantDate":"2025-02-15","totalShares":250,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":250}]}}`)
+	if field[int64](t, updatedGrant, "revision") != 2 {
+		t.Fatalf("expected rev 2: %s", updatedGrant)
+	}
+	fetchedGrant := call("get-equity-grant", `{"id":"rsu-wire"}`)
+	if string(fetchedGrant) != string(updatedGrant) {
+		t.Fatalf("get-equity-grant mismatch: got=%s want=%s", fetchedGrant, updatedGrant)
+	}
+	archivedGrant := call("archive-equity-grant", `{"id":"rsu-wire","revision":2}`)
+	if field[int64](t, archivedGrant, "revision") != 3 {
+		t.Fatalf("expected rev 3 after archive: %s", archivedGrant)
+	}
+	if activeAfterArchive := string(call("list-equity-grants", `{}`)); activeAfterArchive != "[]" {
+		t.Fatalf("expected archived grant hidden by default, got %s", activeAfterArchive)
+	}
+	var inclAfterArchive []planning.EquityGrantRecord
+	if err := json.Unmarshal(call("list-equity-grants", `{"includeArchived":true}`), &inclAfterArchive); err != nil || len(inclAfterArchive) != 1 || !inclAfterArchive[0].Grant.Archived {
+		t.Fatalf("expected archived grant with includeArchived, got %+v (%v)", inclAfterArchive, err)
+	}
 }
 
 func TestInvestmentDemoUsesPackagedForecastRequest(t *testing.T) {

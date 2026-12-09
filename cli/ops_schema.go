@@ -125,6 +125,10 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.InvestmentAccountFilter, planning.InvestmentInventory]("brokerage", "list-investment-accounts", "List matching account balances by institution, optionally as of a historical close.", "read"),
 	operation[planning.SaveInvestmentAccountRequest, planning.InvestmentAccountDetail]("brokerage", "save-investment-account", "Save a dated account, optional USD holdings and a sourced native-currency valuation.", "write"),
 	operation[archiveAccountRequest, planning.InvestmentAccountDetail]("brokerage", "archive-investment-account", "Archive an investment account at its observed revision while retaining historical valuations.", "write"),
+	operation[planning.SaveEquityGrantRequest, planning.EquityGrantRecord]("brokerage", "save-equity-grant", "Create or update a saved RSU, ISO, or ESPP household equity grant with optimistic revision locking.", "write"),
+	operation[equityGrantIDRequest, planning.EquityGrantRecord]("brokerage", "get-equity-grant", "Read one saved household equity grant by stable ID, including archived grants.", "read"),
+	operation[planning.EquityGrantFilter, []planning.EquityGrantRecord]("brokerage", "list-equity-grants", "List saved household equity grants sorted by ascending ID, hiding archived grants by default.", "read"),
+	operation[archiveAccountRequest, planning.EquityGrantRecord]("brokerage", "archive-equity-grant", "Archive a saved household equity grant at its observed revision.", "write"),
 	operation[planning.RMDScheduleRequest, planning.RMDScheduleResult]("forecast", "compare-rmd-schedule", "Compare annual RMDs with and without dated Qualified Charitable Distributions using inline accounts or saved household accounts and scenarios.", "read"),
 	operation[planning.SocialSecurityClaimingRequest, planning.SocialSecurityClaimingResult]("forecast", "compare-social-security-claiming", "Compare married workers’ lifetime Social Security benefits, survivor income and discounted payments by claiming date using inline spouses or a saved scenario.", "read"),
 	operation[planning.SeededSpendingRequest, planning.SeededSpendingResult]("forecast", "simulate-spending-paths", "Sample repeatable paired monthly real returns and measure unpaid retirement spending.", "none"),
@@ -348,6 +352,10 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 	}
 	if name == "bill-variance" {
 		billVarianceContractSchema(root, request)
+	}
+	switch name {
+	case "save-equity-grant", "get-equity-grant", "list-equity-grants", "archive-equity-grant":
+		equityGrantContractSchema(root, name, request)
 	}
 	if request {
 		switch name {

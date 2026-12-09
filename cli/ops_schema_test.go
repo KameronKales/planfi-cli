@@ -1257,6 +1257,109 @@ func TestOperationContracts(t *testing.T) {
 	}
 	tempLoan := run("save-lender-loan", object{"id": "temp-loan", "date": "2026-01-01", "principal": usd}).(object)
 	run("archive-lender-loan", object{"id": "temp-loan", "revision": tempLoan["revision"]})
+	rsuGrant := run("save-equity-grant", examples["save-equity-grant"]).(object)
+	run("save-equity-grant", object{
+		"grant": object{
+			"id":             "iso-acme-2024",
+			"kind":           "iso",
+			"symbol":         "ACME",
+			"owner":          "Alex",
+			"grantDate":      "2024-03-01",
+			"totalShares":    4000,
+			"strikePrice":    object{"currency": "USD", "amount": "10.00"},
+			"expirationDate": "2034-03-01",
+		},
+	})
+	run("save-equity-grant", object{
+		"grant": object{
+			"id":            "espp-acme-2024h1",
+			"kind":          "espp",
+			"symbol":        "ACME",
+			"owner":         "Alex",
+			"grantDate":     "2024-05-01",
+			"totalShares":   117.647059,
+			"purchaseDate":  "2024-11-01",
+			"offeringFmv":   object{"currency": "USD", "amount": "100.00"},
+			"purchaseFmv":   object{"currency": "USD", "amount": "120.00"},
+			"purchasePrice": object{"currency": "USD", "amount": "85.00"},
+			"discountBps":   1500,
+			"lookback":      true,
+		},
+	})
+	run("get-equity-grant", object{"id": "rsu-acme-2025"})
+	run("list-equity-grants", object{"kind": "rsu"})
+	archivedGrant := run("archive-equity-grant", object{"id": "rsu-acme-2025", "revision": rsuGrant["revision"]}).(object)
+	if archivedGrant["grant"].(object)["archived"] != true {
+		t.Fatal("archived equity grant missing archived marker", archivedGrant)
+	}
+	activeGrants := run("list-equity-grants", object{}).([]any)
+	for _, entry := range activeGrants {
+		if entry.(object)["grant"].(object)["id"] == "rsu-acme-2025" {
+			t.Fatal("archived equity grant should be hidden by default", activeGrants)
+		}
+	}
+	allGrants := run("list-equity-grants", object{"includeArchived": true}).([]any)
+	foundArchivedGrant := false
+	for _, entry := range allGrants {
+		grant := entry.(object)["grant"].(object)
+		if grant["id"] == "rsu-acme-2025" && grant["archived"] == true {
+			foundArchivedGrant = true
+			break
+		}
+	}
+	if !foundArchivedGrant {
+		t.Fatal("archived equity grant missing from list-equity-grants with includeArchived", allGrants)
+	}
+	if err := contracts["save-equity-grant"].request.Validate(object{
+		"grant": object{
+			"id":          "bad-rsu",
+			"kind":        "rsu",
+			"symbol":      "ACME",
+			"owner":       "Alex",
+			"grantDate":   "2025-02-15",
+			"totalShares": 100,
+			"strikePrice": object{"currency": "USD", "amount": "10.00"},
+			"vestingSchedule": []object{
+				{"id": "t1", "vestDate": "2026-02-15", "shares": 100},
+			},
+		},
+	}); err == nil {
+		t.Fatal("schema accepted strikePrice on RSU grant")
+	}
+	if err := contracts["save-equity-grant"].request.Validate(object{
+		"grant": object{
+			"id":          "bad-archived",
+			"kind":        "rsu",
+			"symbol":      "ACME",
+			"owner":       "Alex",
+			"grantDate":   "2025-02-15",
+			"totalShares": 100,
+			"archived":    true,
+			"vestingSchedule": []object{
+				{"id": "t1", "vestDate": "2026-02-15", "shares": 100},
+			},
+		},
+	}); err == nil {
+		t.Fatal("schema accepted archived:true on save-equity-grant request")
+	}
+	if err := contracts["save-equity-grant"].request.Validate(object{
+		"grant": object{
+			"id":            "bad-espp",
+			"kind":          "espp",
+			"symbol":        "ACME",
+			"owner":         "Alex",
+			"grantDate":     "2024-05-01",
+			"totalShares":   100,
+			"purchaseDate":  "2024-11-01",
+			"offeringFmv":   object{"currency": "USD", "amount": "100.00"},
+			"purchaseFmv":   object{"currency": "USD", "amount": "120.00"},
+			"purchasePrice": object{"currency": "USD", "amount": "85.00"},
+			"discountBps":   1501,
+			"lookback":      true,
+		},
+	}); err == nil {
+		t.Fatal("schema accepted discountBps > 1500 on ESPP grant")
+	}
 	activeLoans := run("list-lender-loans", object{}).([]any)
 	for _, entry := range activeLoans {
 		if entry.(object)["id"] == "temp-loan" {

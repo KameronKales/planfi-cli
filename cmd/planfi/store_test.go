@@ -145,6 +145,8 @@ func TestHouseholdBackends(t *testing.T) {
 			prices := operationResult(t, c, "", "data", "quotes")
 			ledger := operationResult(t, c, "", "invest", "transfer", "-plan", "base", "-list")
 			stateSummary := operationResult(t, c, `{}`, "ops", "household-state")
+			operationResult(t, c, `{"grant":{"id":"copy-rsu","kind":"rsu","symbol":"ACME","owner":"Juniper","grantDate":"2025-02-15","totalShares":100,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":100}]}}`, "ops", "save-equity-grant")
+			savedGrants := operationResult(t, c, `{"includeArchived":true}`, "ops", "list-equity-grants")
 			check := func(c cliTest) {
 				t.Helper()
 				for _, pair := range [][2]json.RawMessage{
@@ -154,6 +156,7 @@ func TestHouseholdBackends(t *testing.T) {
 					{overview, operationResult(t, c, `{"month":"2024-02"}`, "ops", "budget-month")},
 					{history, operationResult(t, c, `{"month":"2024-02","after_sequence":0}`, "budget", "forecast-history", "-")},
 					{stateSummary, operationResult(t, c, `{}`, "ops", "household-state")},
+					{savedGrants, operationResult(t, c, `{"includeArchived":true}`, "ops", "list-equity-grants")},
 				} {
 					var want, got any
 					if json.Unmarshal(pair[0], &want) != nil || json.Unmarshal(pair[1], &got) != nil || !reflect.DeepEqual(want, got) {
@@ -191,6 +194,7 @@ func TestHouseholdBackends(t *testing.T) {
 			checkArchiveImmutabilityAndListLoansParity(t, c, h)
 			checkHSAStrategyBackendParity(t, c, h)
 			checkSavedSpendingPathsBackendParity(t, c, h)
+			checkEquityGrantBackendParity(t, c, h)
 
 		})
 	}
@@ -1078,5 +1082,126 @@ func checkSavedSpendingPathsBackendParity(t *testing.T, c cliTest, h *planning.H
 	}
 	if goRes.StartingBalance.Cents() != 12500000 || goRes.MonthlyWithdrawal.Cents() != 200000 || len(goRes.Sources) != 1 {
 		t.Fatalf("unexpected backend saved-spending-paths result: %+v", goRes)
+	}
+}
+
+func checkEquityGrantBackendParity(t *testing.T, c cliTest, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+
+	// Create RSU via Go API (rev 1) and update via CLI (rev 1 -> 2).
+	rsuRev1, err := h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{
+		Grant: planning.EquityGrant{
+			ID: "backend-z-rsu", Kind: "rsu", Symbol: "acme", Owner: "Alex", Employer: "Acme Corp",
+			GrantDate: "2025-02-15", TotalShares: planning.WholeShares(500),
+			VestingSchedule: []planning.EquityVestTranche{
+				{ID: "t1", VestDate: "2026-02-15", Shares: planning.WholeShares(250)},
+				{ID: "t2", VestDate: "2027-02-15", Shares: planning.WholeShares(250)},
+			},
+		},
+	})
+	if err != nil || rsuRev1.Revision != 1 || rsuRev1.Grant.Symbol != "ACME" {
+		t.Fatalf("backend SaveEquityGrant RSU failed: %+v (%v)", rsuRev1, err)
+	}
+
+	// Create ESPP with fractional shares via CLI (rev 1).
+	esppJSON := operationResult(t, c, `{
+		"grant":{
+			"id":"backend-a-espp",
+			"kind":"espp",
+			"symbol":"beta",
+			"owner":"Sam",
+			"grantDate":"2024-05-01",
+			"totalShares":117.647059,
+			"purchaseDate":"2024-11-01",
+			"offeringFmv":{"currency":"USD","amount":"100.00"},
+			"purchaseFmv":{"currency":"USD","amount":"120.00"},
+			"purchasePrice":{"currency":"USD","amount":"85.00"},
+			"discountBps":1500,
+			"lookback":true
+		}
+	}`, "ops", "save-equity-grant")
+	var esppCLI planning.EquityGrantRecord
+	if err := json.Unmarshal(esppJSON, &esppCLI); err != nil {
+		t.Fatal(err)
+	}
+	esppGo, err := h.GetEquityGrant(ctx, "backend-a-espp")
+	if err != nil || !reflect.DeepEqual(esppCLI, esppGo) || esppGo.Grant.TotalShares.String() != "117.647059" {
+		t.Fatalf("backend ESPP CLI/Go parity failed: cli=%+v go=%+v err=%v", esppCLI, esppGo, err)
+	}
+
+	// Update RSU 1 -> 2 via CLI.
+	rsuRev2JSON := operationResult(t, c, `{
+		"revision":1,
+		"grant":{
+			"id":"backend-z-rsu",
+			"kind":"rsu",
+			"symbol":"ACME",
+			"owner":"Alex",
+			"employer":"Acme Holdings",
+			"grantDate":"2025-02-15",
+			"totalShares":500,
+			"vestingSchedule":[
+				{"id":"t1","vestDate":"2026-02-15","shares":250},
+				{"id":"t2","vestDate":"2027-02-15","shares":250}
+			]
+		}
+	}`, "ops", "save-equity-grant")
+	var rsuRev2 planning.EquityGrantRecord
+	if err := json.Unmarshal(rsuRev2JSON, &rsuRev2); err != nil || rsuRev2.Revision != 2 || rsuRev2.Grant.Employer != "Acme Holdings" {
+		t.Fatalf("backend update RSU 1->2 failed: %+v (%v)", rsuRev2, err)
+	}
+
+	// Duplicate create (revision:0) and stale update (revision:1) both fail with revision_conflict.
+	for _, body := range []string{
+		`{"grant":{"id":"backend-z-rsu","kind":"rsu","symbol":"ACME","owner":"Alex","grantDate":"2025-02-15","totalShares":500,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":500}]}}`,
+		`{"revision":1,"grant":{"id":"backend-z-rsu","kind":"rsu","symbol":"ACME","owner":"Alex","grantDate":"2025-02-15","totalShares":500,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":500}]}}`,
+	} {
+		out, err := c.call(body, "--json", "ops", "save-equity-grant")
+		var env envelope
+		if err == nil || json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "revision_conflict" {
+			t.Fatalf("expected revision_conflict for %s, got %s (%v)", body, out, err)
+		}
+	}
+
+	// Missing ID returns not_found.
+	if out, err := c.call(`{"id":"does-not-exist"}`, "--json", "ops", "get-equity-grant"); err == nil {
+		t.Fatalf("expected error on missing grant: %s", out)
+	} else {
+		var env envelope
+		if json.Unmarshal([]byte(out), &env) != nil || env.Error == nil || env.Error.Code != "not_found" {
+			t.Fatalf("expected not_found, got %s", out)
+		}
+	}
+
+	// Archive RSU 2 -> 3 via CLI, verify hidden by default and immutable on save.
+	archivedJSON := operationResult(t, c, `{"id":"backend-z-rsu","revision":2}`, "ops", "archive-equity-grant")
+	var archived planning.EquityGrantRecord
+	if err := json.Unmarshal(archivedJSON, &archived); err != nil || archived.Revision != 3 || !archived.Grant.Archived {
+		t.Fatalf("backend archive RSU 2->3 failed: %+v (%v)", archived, err)
+	}
+	activeJSON := operationResult(t, c, `{}`, "ops", "list-equity-grants")
+	var active []planning.EquityGrantRecord
+	if err := json.Unmarshal(activeJSON, &active); err != nil {
+		t.Fatal(err)
+	}
+	if len(active) != 2 || active[0].Grant.ID != "backend-a-espp" || active[1].Grant.ID != "copy-rsu" {
+		t.Fatalf("expected deterministic active list [backend-a-espp, copy-rsu], got %+v", active)
+	}
+	allJSON := operationResult(t, c, `{"includeArchived":true}`, "ops", "list-equity-grants")
+	var all []planning.EquityGrantRecord
+	if err := json.Unmarshal(allJSON, &all); err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 || all[0].Grant.ID != "backend-a-espp" || all[1].Grant.ID != "backend-z-rsu" || !all[1].Grant.Archived || all[2].Grant.ID != "copy-rsu" {
+		t.Fatalf("expected sorted includeArchived list, got %+v", all)
+	}
+	if out, err := c.call(`{"revision":3,"grant":{"id":"backend-z-rsu","kind":"rsu","symbol":"ACME","owner":"Alex","grantDate":"2025-02-15","totalShares":500,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":500}]}}`, "--json", "ops", "save-equity-grant"); err == nil {
+		t.Fatalf("expected invalid_input editing archived grant, got %s", out)
+	} else {
+		var env envelope
+		if json.Unmarshal([]byte(out), &env) != nil || env.Error == nil || env.Error.Code != "invalid_input" {
+			t.Fatalf("expected invalid_input editing archived grant, got %s", out)
+		}
 	}
 }

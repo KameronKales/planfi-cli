@@ -1218,6 +1218,40 @@
     "id": "brokerage",
     "revision": 1
   },
+  "save-equity-grant": {
+    "grant": {
+      "id": "rsu-acme-2025",
+      "kind": "rsu",
+      "symbol": "ACME",
+      "owner": "Alex",
+      "employer": "Acme Corp",
+      "grantDate": "2025-02-15",
+      "totalShares": 1000,
+      "vestingSchedule": [
+        {
+          "id": "t1",
+          "vestDate": "2026-02-15",
+          "shares": 250
+        },
+        {
+          "id": "t2",
+          "vestDate": "2027-02-15",
+          "shares": 250
+        }
+      ]
+    }
+  },
+  "get-equity-grant": {
+    "id": "rsu-acme-2025"
+  },
+  "list-equity-grants": {
+    "kind": "rsu",
+    "includeArchived": false
+  },
+  "archive-equity-grant": {
+    "id": "rsu-acme-2025",
+    "revision": 1
+  },
   "archive-lender-loan": {
     "id": "auto",
     "revision": "rev-1"

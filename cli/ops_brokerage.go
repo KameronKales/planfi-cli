@@ -12,6 +12,10 @@ type archiveAccountRequest struct {
 	Revision int64  `json:"revision"`
 }
 
+type equityGrantIDRequest struct {
+	ID string `json:"id"`
+}
+
 func dispatchBrokerageOp(ctx context.Context, path, op string, raw []byte) (any, error, bool) {
 	switch op {
 	case "archive-investment-account":
@@ -20,6 +24,34 @@ func dispatchBrokerageOp(ctx context.Context, path, op string, raw []byte) (any,
 			return nil, err, true
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ArchiveInvestmentAccount(ctx, q.ID, q.Revision) })
+		return res, err, true
+	case "save-equity-grant":
+		var q planning.SaveEquityGrantRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveEquityGrant(ctx, q) })
+		return res, err, true
+	case "get-equity-grant":
+		var q equityGrantIDRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.GetEquityGrant(ctx, q.ID) })
+		return res, err, true
+	case "list-equity-grants":
+		var q planning.EquityGrantFilter
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ListEquityGrants(ctx, q) })
+		return res, err, true
+	case "archive-equity-grant":
+		var q archiveAccountRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ArchiveEquityGrant(ctx, q.ID, q.Revision) })
 		return res, err, true
 	case "list-investment-accounts":
 		var q planning.InvestmentAccountFilter
