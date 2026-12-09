@@ -57,6 +57,23 @@ func TestOperationTypescript(t *testing.T) {
 					t.Fatalf("save-equity-grant: missing %q\n%s", want, text)
 				}
 			}
+		case "project-equity-comp":
+			for _, want := range []string{
+				`"grantId"?: never`,
+				`"grant"?: never`,
+				`"status": "complete"`,
+				`"status": ("unsupported" | "insufficient_input")`,
+				`"eventKind": "rsu_vest"`,
+				`"eventKind": "iso_exercise_hold"`,
+				`"eventKind": "iso_qualifying_sale"`,
+				`"eventKind": "espp_sale"`,
+				`"withholdingMethod": ("statutory_supplemental" | "caller_override")`,
+				`"disposition": ("qualifying" | "disqualifying")`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("project-equity-comp: missing %q\n%s", want, text)
+				}
+			}
 		case "compare-retirement-strategy":
 			for _, want := range []string{
 				`"scenario"?: never`,
@@ -226,7 +243,7 @@ func TestTypeScriptCompiler(t *testing.T) {
 		t.Skip("TypeScript compiler unavailable")
 	}
 	dir := t.TempDir()
-	for _, name := range []string{"set-opening-cash", "budget-records", "use-budget-cash", "forecast", "post-brokerage-interest", "household-currency-report", "currency-security-report", "compare-social-security-claiming", "compare-rmd-schedule", "compare-debt-payoff", "compare-mortgage-refinance", "compare-hsa-strategy", "compare-healthcare-bridge", "compare-retirement-strategy"} {
+	for _, name := range []string{"set-opening-cash", "budget-records", "use-budget-cash", "forecast", "post-brokerage-interest", "household-currency-report", "currency-security-report", "compare-social-security-claiming", "compare-rmd-schedule", "compare-debt-payoff", "compare-mortgage-refinance", "compare-hsa-strategy", "compare-healthcare-bridge", "compare-retirement-strategy", "project-equity-comp"} {
 		var output bytes.Buffer
 		err := (cli.Config{}).Run(t.Context(), []string{"ops", "typescript", name}, nil, &output)
 		if err != nil {

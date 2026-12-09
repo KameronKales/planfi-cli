@@ -287,6 +287,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `archive-investment-account` | `id`, `revision` | `h.ArchiveInvestmentAccount(ctx, id, revision)` | `InvestmentAccountDetail` with `archived: true` and updated `revision` |
 | `get-equity-grant` | `id` | `h.GetEquityGrant(ctx, id)` | `EquityGrantRecord` including `grant` and `revision` |
 | `list-equity-grants` | Optional `owner`, `symbol`, `kind`, `includeArchived` | `h.ListEquityGrants(ctx, planning.EquityGrantFilter{…})` | Array of `EquityGrantRecord` sorted by ascending `grant.id` |
+| `project-equity-comp` | `grantId` or inline `grant`, `taxContext`, `event` (optional `requiredTaxTreatments`) | `planning.ProjectEquityComp(ctx, q)` or `h.ProjectEquityComp(ctx, q)` | `EquityCompProjectionResult` with `status`, `rulesVersion`, `issues`, `exclusions`, and kind-specific `rsuVest`, `isoExerciseHold`, `isoQualifyingSale`, or `esppSale` |
 | `save-equity-grant` | `grant` (optional `revision`) | `h.SaveEquityGrant(ctx, planning.SaveEquityGrantRequest{…})` | `EquityGrantRecord` including normalized `grant` and `revision` |
 | `save-investment-account` | `account` (optional `nativeStatement`, `reconcileTrades`, `revision`) | `h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{…})` | `InvestmentAccountDetail` including `account`, `revision`, `itemizedValue` |
 | `save-investment-flow` | `id`, `date`, `amount` (optional `fromAccount`, `kind`, `toAccount`) | `h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{…})` | `InvestmentFlow` with `id`, `date`, `amount` |

@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Expose read-only `ops project-equity-comp` CLI operation (`domain: "brokerage"`, `householdAccess: "read"`), Draft 2020-12 JSON Schema (`cli/ops_equity_schema.go`), TypeScript and Python SDK client declarations, bundled F1a sample in `cli/operation_examples.json`, `equity-comp-2026` conformance suite (`examples/financial-cases/groups/equity-comp-2026.json`), and offline documentation (`docs/operations.md`, `docs/operations-brokerage.md`). Routes saved `grantId` requests through `(*planning.Household).ProjectEquityComp` via `--db` and inline `grant` requests directly through `planning.ProjectEquityComp` without opening a household database (slice 3 of #454 / #478).
+
+Calculation impact: Purely additive CLI, JSON Schema, SDK codegen, conformance, and documentation surface for the exact integer-cent 2026 equity compensation projection engine (`planning.ProjectEquityComp` / `(*planning.Household).ProjectEquityComp`); zero changes to any existing forecast, budget, brokerage, or tax calculation formulas. Verified via `equity-comp-2026` conformance fixtures (`F1a` `$3,508.75` RSU withholding gap, `F2b-single` `$81,188.00` ISO 2026 OBBBA AMT, `F3a` `$1,227.09` qualifying ESPP profit, `F3b` `$1,430.59` disqualifying ESPP profit, `F3c-disq` `$988.24` disqualifying ESPP loss tax, `F3c-qual` `$0.00` qualifying ESPP loss tax) plus negative-control perturbation checks and Go/CLI JSON parity tests with zero store mutations.

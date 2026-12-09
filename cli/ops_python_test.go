@@ -125,6 +125,23 @@ func TestOperationPython(t *testing.T) {
 					t.Fatalf("save-equity-grant: missing %q\n%s", want, text)
 				}
 			}
+		case "project-equity-comp":
+			for _, want := range []string{
+				`grantId: NotRequired[Never]`,
+				`grant: NotRequired[Never]`,
+				`status: Literal["complete"]`,
+				`status: Literal["unsupported", "insufficient_input"]`,
+				`eventKind: Literal["rsu_vest"]`,
+				`eventKind: Literal["iso_exercise_hold"]`,
+				`eventKind: Literal["iso_qualifying_sale"]`,
+				`eventKind: Literal["espp_sale"]`,
+				`withholdingMethod: Literal["statutory_supplemental", "caller_override"]`,
+				`disposition: Literal["qualifying", "disqualifying"]`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("project-equity-comp: missing %q\n%s", want, text)
+				}
+			}
 		case "compare-debt-payoff":
 			for _, want := range []string{
 				`status: Literal["paid_off"]`,

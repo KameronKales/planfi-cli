@@ -1288,6 +1288,139 @@ func TestOperationContracts(t *testing.T) {
 	})
 	run("get-equity-grant", object{"id": "rsu-acme-2025"})
 	run("list-equity-grants", object{"kind": "rsu"})
+	run("project-equity-comp", examples["project-equity-comp"])
+	run("project-equity-comp", object{
+		"grantId": "rsu-acme-2025",
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "single",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "180000.00"},
+			"priorSupplementalWages":        object{"currency": "USD", "amount": "0.00"},
+		},
+		"event": object{
+			"kind":       "rsu_vest",
+			"trancheIds": []string{"t1"},
+			"vestFmv":    object{"currency": "USD", "amount": "210.03"},
+		},
+	})
+	run("project-equity-comp", object{
+		"grantId": "iso-acme-2024",
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "single",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "250000.00"},
+		},
+		"event": object{
+			"kind":         "iso_exercise_hold",
+			"shares":       4000,
+			"exerciseDate": "2026-04-01",
+			"exerciseFmv":  object{"currency": "USD", "amount": "85.00"},
+		},
+	})
+	run("project-equity-comp", object{
+		"grantId": "iso-acme-2024",
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "single",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "150000.00"},
+			"baselineMagi":                  object{"currency": "USD", "amount": "166100.00"},
+		},
+		"event": object{
+			"kind":         "iso_qualifying_sale",
+			"shares":       1000,
+			"exerciseDate": "2025-03-01",
+			"saleDate":     "2026-03-02",
+			"saleFmv":      object{"currency": "USD", "amount": "100.00"},
+		},
+	})
+	run("project-equity-comp", object{
+		"grantId": "espp-acme-2024h1",
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "single",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "180000.00"},
+			"baselineMagi":                  object{"currency": "USD", "amount": "196100.00"},
+		},
+		"event": object{
+			"kind":     "espp_sale",
+			"saleDate": "2026-05-02",
+			"saleFmv":  object{"currency": "USD", "amount": "140.00"},
+		},
+	})
+	// Fail-closed unsupported and insufficient_input responses validate against result schema.
+	run("project-equity-comp", object{
+		"grantId": "rsu-acme-2025",
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "single",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "180000.00"},
+		},
+		"event": object{
+			"kind":       "rsu_vest",
+			"trancheIds": []string{"t1"},
+			"vestFmv":    object{"currency": "USD", "amount": "210.03"},
+		},
+		"requiredTaxTreatments": []string{"state_tax"},
+	})
+	run("project-equity-comp", object{
+		"grantId": "espp-acme-2024h1",
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "single",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "180000.00"},
+		},
+		"event": object{
+			"kind":     "espp_sale",
+			"saleDate": "2026-05-02",
+			"saleFmv":  object{"currency": "USD", "amount": "140.00"},
+		},
+	})
+	if err := contracts["project-equity-comp"].request.Validate(object{
+		"grantId": "rsu-acme-2025",
+		"grant":   rsuGrant["grant"],
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "single",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "180000.00"},
+		},
+		"event": object{
+			"kind":       "rsu_vest",
+			"trancheIds": []string{"t1"},
+			"vestFmv":    object{"currency": "USD", "amount": "210.03"},
+		},
+	}); err == nil {
+		t.Fatal("schema accepted both grantId and grant on project-equity-comp request")
+	}
+	if err := contracts["project-equity-comp"].request.Validate(object{
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "single",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "180000.00"},
+		},
+		"event": object{
+			"kind":       "rsu_vest",
+			"trancheIds": []string{"t1"},
+			"vestFmv":    object{"currency": "USD", "amount": "210.03"},
+		},
+	}); err == nil {
+		t.Fatal("schema accepted project-equity-comp request without grantId or grant")
+	}
+	if err := contracts["project-equity-comp"].request.Validate(object{
+		"grantId": "rsu-acme-2025",
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "single",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "180000.00"},
+		},
+		"event": object{
+			"kind":       "rsu_vest",
+			"trancheIds": []string{"t1"},
+			"shares":     250,
+			"vestFmv":    object{"currency": "USD", "amount": "210.03"},
+		},
+	}); err == nil {
+		t.Fatal("schema accepted both trancheIds and shares on rsu_vest event")
+	}
 	archivedGrant := run("archive-equity-grant", object{"id": "rsu-acme-2025", "revision": rsuGrant["revision"]}).(object)
 	if archivedGrant["grant"].(object)["archived"] != true {
 		t.Fatal("archived equity grant missing archived marker", archivedGrant)

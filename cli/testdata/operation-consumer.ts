@@ -301,3 +301,71 @@ if (rsResponse.ok) {
     void issueCode;
   }
 }
+
+import type { Request as ProjectEquityCompRequest, Response as ProjectEquityCompResponse } from './project-equity-comp';
+const eqInline: ProjectEquityCompRequest = {
+  grant: {
+    id: 'rsu-acme-2025',
+    kind: 'rsu',
+    symbol: 'ACME',
+    owner: 'Alex',
+    grantDate: '2025-02-15',
+    totalShares: 1000,
+    vestingSchedule: [{ id: 't1', vestDate: '2026-02-15', shares: 250 }],
+  },
+  taxContext: {
+    taxYear: 2026,
+    filingStatus: 'single',
+    baselineOrdinaryTaxableIncome: { currency: 'USD', amount: '180000.00' },
+  },
+  event: {
+    kind: 'rsu_vest',
+    trancheIds: ['t1'],
+    vestFmv: { currency: 'USD', amount: '210.03' },
+  },
+};
+const eqSaved: ProjectEquityCompRequest = {
+  grantId: 'rsu-acme-2025',
+  taxContext: {
+    taxYear: 2026,
+    filingStatus: 'single',
+    baselineOrdinaryTaxableIncome: { currency: 'USD', amount: '180000.00' },
+  },
+  event: {
+    kind: 'rsu_vest',
+    vestFmv: { currency: 'USD', amount: '210.03' },
+  },
+};
+// @ts-expect-error grantId and grant are mutually exclusive
+const eqBoth: ProjectEquityCompRequest = { ...eqInline, grantId: eqSaved.grantId };
+// @ts-expect-error either grantId or grant is required
+const eqNeither: ProjectEquityCompRequest = {
+  taxContext: eqSaved.taxContext,
+  event: eqSaved.event,
+};
+void eqInline;
+void eqSaved;
+void eqBoth;
+void eqNeither;
+declare const eqResponse: ProjectEquityCompResponse;
+if (eqResponse.ok) {
+  const res = eqResponse.result;
+  if (res.status === 'complete') {
+    if (res.eventKind === 'rsu_vest') {
+      const gap: string = res.rsuVest.withholdingGap.amount;
+      void gap;
+    } else if (res.eventKind === 'iso_exercise_hold') {
+      const amt: string = res.isoExerciseHold.amtOwed.amount;
+      void amt;
+    } else if (res.eventKind === 'iso_qualifying_sale') {
+      const net: string = res.isoQualifyingSale.netSaleProceeds.amount;
+      void net;
+    } else {
+      const disp: 'qualifying' | 'disqualifying' = res.esppSale.disposition;
+      void disp;
+    }
+  } else {
+    const code: string = res.issues[0].code;
+    void code;
+  }
+}
