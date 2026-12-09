@@ -1,0 +1,1307 @@
+{
+  "groups": [
+    {
+      "id": "household-opportunity-brief-cash-boundary",
+      "kind": "household_policy",
+      "edition": "PlanFi daily cash calendar and reserve-floor policy (2026)",
+      "scope": "Verify ops household-opportunity-brief distinguishes a -$0.01 cash overdraft from an exact $0.00 reserve boundary under both a $500.00 reserve floor and the default $0.00 floor, while guarding bill_variance against false positives when no bank statements exist.",
+      "authority": [
+        "PlanFi Opportunity Brief specification (#450 / #482 / #486): liquidity_risk priorityRank 1 ranks overdrafts (< $0.00) ahead of non-overdraft reserve breaches and treats $0.00 closing cash as non-overdraft",
+        "docs/operations-forecasts.md#read-a-unified-household-opportunity-brief"
+      ],
+      "assumptions": "Opening cash $1,000.00 on 2026-06-01. June posts -$800.00 (Jun 5), +$1,000.00 (Jun 10), -$1,200.01 (Jun 20), and +$500.00 (Jun 25). July posts +$500.01 (Jul 1, restoring $1,000.00), -$800.00 (Jul 5), +$1,000.00 (Jul 10), -$1,200.00 (Jul 20), and +$500.00 (Jul 25). Zero bank statements are imported.",
+      "units": "Nominal USD in integer cents; Gregorian YYYY-MM-DD dates.",
+      "derivation": "June daily closes: Jun 1 $1,000.00 -> Jun 5 $200.00 (peakGap $300.00 below $500.00 floor; recovers Jun 10 at $1,200.00) -> Jun 20 -$0.01 (overdraft; peakGap $500.01 below $500.00 floor or $0.01 below $0.00 floor) -> Jun 25 $499.99 (recovers $0.00 floor but stays below $500.00 through Jun 30). July daily closes: Jul 1 $499.99 + $500.01 = $1,000.00 -> Jul 5 $200.00 (peakGap $300.00) -> Jul 10 $1,200.00 -> Jul 20 $0.00 (not overdraft; peakGap $500.00 below $500.00 floor, $0.00 breach below $0.00 floor) -> Jul 25 $500.00 (recovers). Under $500.00 floor, June ranks overdraft Jun 20 ahead of earlier Jun 5; July ranks earlier Jul 5 ahead of non-overdraft Jul 20. Under default $0.00 floor, June emits 1 overdraft ($0.01) while July emits 0 breaches with Known($0.00).",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-06-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "1000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "rent-jun",
+              "name": "June Rent",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-06-05",
+              "amount": {
+                "currency": "USD",
+                "amount": "800.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "pay-jun",
+              "name": "June Paycheck",
+              "kind": "income",
+              "frequency": "once",
+              "startDate": "2026-06-10",
+              "amount": {
+                "currency": "USD",
+                "amount": "1000.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "tax-jun",
+              "name": "June Quarterly Tax",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-06-20",
+              "amount": {
+                "currency": "USD",
+                "amount": "1200.01"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "refund-jun",
+              "name": "June Refund",
+              "kind": "income",
+              "frequency": "once",
+              "startDate": "2026-06-25",
+              "amount": {
+                "currency": "USD",
+                "amount": "500.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "topup-jul",
+              "name": "July Opening Deposit",
+              "kind": "income",
+              "frequency": "once",
+              "startDate": "2026-07-01",
+              "amount": {
+                "currency": "USD",
+                "amount": "500.01"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "rent-jul",
+              "name": "July Rent",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-07-05",
+              "amount": {
+                "currency": "USD",
+                "amount": "800.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "pay-jul",
+              "name": "July Paycheck",
+              "kind": "income",
+              "frequency": "once",
+              "startDate": "2026-07-10",
+              "amount": {
+                "currency": "USD",
+                "amount": "1000.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "tax-jul",
+              "name": "July Quarterly Tax",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-07-20",
+              "amount": {
+                "currency": "USD",
+                "amount": "1200.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "refund-jul",
+              "name": "July Refund",
+              "kind": "income",
+              "frequency": "once",
+              "startDate": "2026-07-25",
+              "amount": {
+                "currency": "USD",
+                "amount": "500.00"
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "household-opportunity-brief"
+      ],
+      "input": {
+        "asOf": "2026-06-15",
+        "cashCalendar": {
+          "throughMonth": "2026-06",
+          "reserveFloor": {
+            "currency": "USD",
+            "amount": "500.00"
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "overdraft-beats-earlier-reserve-breach",
+          "changes": {},
+          "expected": {
+            "/sections/0/section": "cash_calendar",
+            "/sections/0/status": "ready",
+            "/sections/0/opportunityCount": 2,
+            "/sections/0/headlineMetric": {
+              "kind": "lowest_projected_cash",
+              "value": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "-0.01"
+                }
+              }
+            },
+            "/sections/1/section": "bill_variance",
+            "/sections/1/status": "insufficient_input",
+            "/sections/1/opportunityCount": 0,
+            "/sections/1/diagnostics/0/code": "no_bank_postings_for_month",
+            "/opportunities/0/id": "cash_calendar:breach:2026-06-20",
+            "/opportunities/0/priorityTier": "liquidity_risk",
+            "/opportunities/0/priorityRank": 1,
+            "/opportunities/0/metric/value/value/amount": "500.01",
+            "/opportunities/0/caveats": [
+              "cash_overdraft",
+              "unrecovered_in_horizon"
+            ],
+            "/opportunities/1/id": "cash_calendar:breach:2026-06-05",
+            "/opportunities/1/priorityRank": 1,
+            "/opportunities/1/metric/value/value/amount": "300.00",
+            "/opportunities/1/caveats": []
+          }
+        },
+        {
+          "id": "overdraft-default-zero-floor",
+          "omit": [
+            "/cashCalendar"
+          ],
+          "changes": {},
+          "expected": {
+            "/sections/0/status": "ready",
+            "/sections/0/opportunityCount": 1,
+            "/sections/0/headlineMetric/value/value/amount": "-0.01",
+            "/opportunities/0/id": "cash_calendar:breach:2026-06-20",
+            "/opportunities/0/metric/value/value/amount": "0.01",
+            "/opportunities/0/caveats": [
+              "cash_overdraft"
+            ]
+          }
+        },
+        {
+          "id": "exact-zero-not-overdraft-500-floor",
+          "changes": {
+            "/asOf": "2026-07-15",
+            "/cashCalendar/throughMonth": "2026-07"
+          },
+          "expected": {
+            "/sections/0/status": "ready",
+            "/sections/0/opportunityCount": 2,
+            "/sections/0/headlineMetric/value/value/amount": "0.00",
+            "/opportunities/0/id": "cash_calendar:breach:2026-07-05",
+            "/opportunities/0/metric/value/value/amount": "300.00",
+            "/opportunities/0/caveats": [],
+            "/opportunities/1/id": "cash_calendar:breach:2026-07-20",
+            "/opportunities/1/metric/value/value/amount": "500.00",
+            "/opportunities/1/caveats": []
+          }
+        },
+        {
+          "id": "exact-zero-default-zero-floor",
+          "omit": [
+            "/cashCalendar"
+          ],
+          "changes": {
+            "/asOf": "2026-07-15"
+          },
+          "expected": {
+            "/sections/0/status": "ready",
+            "/sections/0/opportunityCount": 0,
+            "/sections/0/headlineMetric": {
+              "kind": "lowest_projected_cash",
+              "value": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                }
+              }
+            },
+            "/opportunities": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-opportunity-brief-completeness-guards",
+      "kind": "household_policy",
+      "edition": "PlanFi explicit completeness and false-positive guard policy (2026)",
+      "scope": "Verify partial calendar coverage marks cash_calendar incomplete with an unknown lowest_projected_cash headline while still surfacing breaches inside the covered sub-window, and verify due bills with zero imported bank postings mark bill_variance insufficient_input instead of emitting false-positive missing_past_due items.",
+      "authority": [
+        "PlanFi Opportunity Brief specification (#450 / #482 / #486): explicit unknown vs zero completeness and zero-bank-postings false-positive guard",
+        "docs/operations-forecasts.md#read-a-unified-household-opportunity-brief"
+      ],
+      "assumptions": "Opening cash $100.00 starts mid-month on 2026-06-10. Scheduled bills are $1,250.37 on 2026-06-05 (before opening cash) and $150.00 on 2026-06-12 (inside covered window). Zero bank statements are imported.",
+      "units": "Nominal USD in integer cents; Gregorian YYYY-MM-DD dates.",
+      "derivation": "In 2026-06, opening cash covers 2026-06-10..2026-06-30 (strict subset of 2026-06-01..2026-06-30), so cash_calendar is incomplete (partial_calendar_coverage) with headlineMetric unknown, while the covered Jun 12 $150.00 expense drops cash from $100.00 to -$50.00 (peakGap $50.00). Both bills are due <= 2026-06-15, yet zero bank postings exist in 2026-06, so bill_variance reports insufficient_input (no_bank_postings_for_month) and 0 items. In 2026-05, no opening cash and no scheduled bills exist (missing_opening_cash and no_scheduled_bills).",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-06-10",
+            "amount": {
+              "currency": "USD",
+              "amount": "100.00"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "rent-due",
+              "name": "Rent",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-06-05",
+              "amount": {
+                "currency": "USD",
+                "amount": "1250.37"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "emergency-repair",
+              "name": "Emergency Repair",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-06-12",
+              "amount": {
+                "currency": "USD",
+                "amount": "150.00"
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "household-opportunity-brief"
+      ],
+      "input": {
+        "asOf": "2026-06-15"
+      },
+      "cases": [
+        {
+          "id": "partial-calendar-coverage-and-bill-false-positive-guard",
+          "missing_input": "Opening cash starts mid-month on 2026-06-10 (partial calendar coverage) and 2026-06 has zero imported bank postings.",
+          "changes": {},
+          "expected": {
+            "/sections/0/section": "cash_calendar",
+            "/sections/0/status": "incomplete",
+            "/sections/0/opportunityCount": 1,
+            "/sections/0/diagnostics/0/code": "partial_calendar_coverage",
+            "/sections/0/headlineMetric": {
+              "kind": "lowest_projected_cash",
+              "value": {
+                "status": "unknown"
+              }
+            },
+            "/sections/1/section": "bill_variance",
+            "/sections/1/status": "insufficient_input",
+            "/sections/1/opportunityCount": 0,
+            "/sections/1/diagnostics/0/code": "no_bank_postings_for_month",
+            "/opportunities": [
+              {
+                "id": "cash_calendar:breach:2026-06-12",
+                "section": "cash_calendar",
+                "kind": "cash_reserve_breach",
+                "priorityTier": "liquidity_risk",
+                "priorityRank": 1,
+                "date": "2026-06-12",
+                "metric": {
+                  "kind": "reserve_peak_gap",
+                  "value": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "50.00"
+                    }
+                  }
+                },
+                "caveats": [
+                  "cash_overdraft",
+                  "unrecovered_in_horizon"
+                ],
+                "detailOp": "budget-calendar"
+              }
+            ]
+          }
+        },
+        {
+          "id": "missing-opening-cash-prior-month",
+          "missing_input": "No opening cash observation exists on or before 2026-05-31.",
+          "changes": {
+            "/asOf": "2026-05-15"
+          },
+          "expected": {
+            "/sections/0/section": "cash_calendar",
+            "/sections/0/status": "insufficient_input",
+            "/sections/0/opportunityCount": 0,
+            "/sections/0/diagnostics/0/code": "missing_opening_cash",
+            "/sections/1/section": "bill_variance",
+            "/sections/1/status": "not_applicable",
+            "/sections/1/opportunityCount": 0,
+            "/sections/1/diagnostics/0/code": "no_scheduled_bills",
+            "/opportunities": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-opportunity-brief-tlh-wash-priority",
+      "kind": "statute",
+      "edition": "2026 U.S. federal wash-sale rules (IRC §1091, Rev. Rul. 2008-5)",
+      "scope": "Verify ops household-opportunity-brief ranks a clean taxable loss lot ahead of a larger taxable loss lot carrying a same-owner IRA 30-day wash-sale conflict, and marks valuation incomplete with unknown gross loss when quotes become stale on the next day.",
+      "authority": [
+        "26 USC §1091 (Loss from wash sales of stock or securities), https://uscode.house.gov/us/usc/119-118/t26/s1091/",
+        "IRS Rev. Rul. 2008-5 (IRA replacement purchase permanently disallows loss without IRA basis increase), https://www.irs.gov/pub/irs-drop/rr-08-05.pdf",
+        "IRS Publication 550 (Wash Sales), https://www.irs.gov/publications/p550"
+      ],
+      "assumptions": "Single owner Alex holds two taxable brokerage lots dated 2026-06-15: 10 shares VTI (basis $2,500.00, quote $200.00 -> $500.00 clean loss) and 10 shares QQQ (basis $4,000.00, quote $300.00 -> $1,000.00 loss), plus a same-owner traditional-ira holding QQQ with a 2026-06-01 purchase (14 days prior). Same-day UTC quotes exist on 2026-06-15.",
+      "units": "Nominal USD in integer cents; exact share quantities; Gregorian YYYY-MM-DD dates.",
+      "derivation": "VTI gross loss = $2,500.00 - 10 * $200.00 = $500.00 (0 wash conflicts). QQQ gross loss = $4,000.00 - 10 * $300.00 = $1,000.00 (1 same-owner IRA purchase within 30 days -> wash_sale_lookback_conflict + ira_permanent_disallowance_risk). Total grossLoss = $1,500.00. Within priorityRank 4, conflict-free lot-clean ($500.00) ranks ahead of conflicted lot-wash ($1,000.00). On 2026-06-16, the 2026-06-15 quotes and statements are stale/older, flipping tax_loss_harvesting to incomplete with unknown gross loss and 0 candidates.",
+      "setup": [
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "taxable-main",
+              "name": "Taxable Main",
+              "owners": [
+                "Alex"
+              ],
+              "institution": "Example Brokerage",
+              "kind": "brokerage",
+              "asOf": "2026-06-15",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "5000.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "VTI",
+                  "symbol": "VTI",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "2000.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "2500.00"
+                  },
+                  "lot": {
+                    "id": "lot-clean",
+                    "acquired": "2024-01-10",
+                    "shares": 10
+                  }
+                },
+                {
+                  "name": "QQQ",
+                  "symbol": "QQQ",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "3000.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "4000.00"
+                  },
+                  "lot": {
+                    "id": "lot-wash",
+                    "acquired": "2024-02-10",
+                    "shares": 10
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "trad-ira",
+              "name": "Traditional IRA",
+              "owners": [
+                "Alex"
+              ],
+              "institution": "Example IRA",
+              "kind": "traditional-ira",
+              "asOf": "2026-06-15",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "3000.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "QQQ",
+                  "symbol": "QQQ",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "3000.00"
+                  },
+                  "recentPurchaseDates": [
+                    "2026-06-01"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-quotes",
+          "input": {
+            "items": [
+              {
+                "symbol": "VTI",
+                "price": {
+                  "currency": "USD",
+                  "amount": "200.00"
+                },
+                "asOf": "2026-06-15T20:00:00Z",
+                "source": "synthetic-feed"
+              },
+              {
+                "symbol": "QQQ",
+                "price": {
+                  "currency": "USD",
+                  "amount": "300.00"
+                },
+                "asOf": "2026-06-15T20:00:00Z",
+                "source": "synthetic-feed"
+              }
+            ]
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "household-opportunity-brief"
+      ],
+      "input": {
+        "asOf": "2026-06-15"
+      },
+      "cases": [
+        {
+          "id": "clean-lot-ranks-ahead-of-larger-ira-wash-lot",
+          "changes": {},
+          "expected": {
+            "/sections/2/section": "tax_loss_harvesting",
+            "/sections/2/status": "ready",
+            "/sections/2/opportunityCount": 2,
+            "/sections/2/headlineMetric": {
+              "kind": "gross_unrealized_loss",
+              "value": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "1500.00"
+                }
+              }
+            },
+            "/opportunities/0/id": "tax_loss_harvesting:lot:taxable-main:lot-clean",
+            "/opportunities/0/priorityTier": "tax_optimization",
+            "/opportunities/0/priorityRank": 4,
+            "/opportunities/0/metric/value/value/amount": "500.00",
+            "/opportunities/0/caveats": [
+              "gross_loss_not_after_tax_savings",
+              "saved_same_symbol_lookback_only"
+            ],
+            "/opportunities/1/id": "tax_loss_harvesting:lot:taxable-main:lot-wash",
+            "/opportunities/1/priorityRank": 4,
+            "/opportunities/1/metric/value/value/amount": "1000.00",
+            "/opportunities/1/caveats": [
+              "gross_loss_not_after_tax_savings",
+              "saved_same_symbol_lookback_only",
+              "wash_sale_lookback_conflict",
+              "ira_permanent_disallowance_risk"
+            ]
+          }
+        },
+        {
+          "id": "next-day-stale-quotes-withhold-gross-loss",
+          "missing_input": "Statements and quotes dated 2026-06-15 are stale on 2026-06-16.",
+          "changes": {
+            "/asOf": "2026-06-16"
+          },
+          "expected": {
+            "/sections/2/section": "tax_loss_harvesting",
+            "/sections/2/status": "incomplete",
+            "/sections/2/opportunityCount": 0,
+            "/sections/2/headlineMetric": {
+              "kind": "gross_unrealized_loss",
+              "value": {
+                "status": "unknown"
+              }
+            },
+            "/opportunities": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "household-opportunity-brief-cross-domain-ranking-and-gates",
+      "kind": "statute",
+      "edition": "2026 U.S. federal tax (2026.7), 2025 HHS poverty guidelines, IRS Pub. 590-B Table III",
+      "scope": "Verify cross-domain urgency ordering (ranks 1 -> 2 -> 3 -> 4 [Roth before TLH] -> 5), exact ACA 400% FPL cliff Roth headroom ($2,600.00) and already-above fallback ($51,800.00), negative-net-worth mortgage refinance gating vs positive-net-worth emission, and section-level unsupported isolation.",
+      "authority": [
+        "IRS Rev. Proc. 2025-32 (2026 federal ordinary brackets and $16,100 single standard deduction; 22% top $105,700), https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+        "IRS Rev. Proc. 2025-25 and 2025 HHS poverty guidelines (400% FPL = 4 x $15,650 = $62,600 for 1 person in CA), https://www.govinfo.gov/content/pkg/FR-2025-01-17/pdf/2025-01218.pdf",
+        "IRS Publication 590-B Appendix B Table III (age 73 divisor 26.5), https://www.irs.gov/publications/p590b",
+        "PlanFi Opportunity Brief specification (#450 / #482 / #486)"
+      ],
+      "assumptions": "Opening cash $100.00 on 2026-06-01 with scheduled bills $10.00 (Jun 5, matched by checking CSV), $49.99 (Jun 10, unpaid past due), and $140.00 (Jun 20, overdraft -$99.99). Saved Traditional IRA $265,000.00 on 2025-12-31 for owner born 1953-01-02 (age 73). Taxable VTI lot has $5,000.00 clean loss. Saved ACA Marketplace scenarios have $60,000.00 (aca-roth) and $70,000.00 (aca-above) ordinary income. Saved mortgage principal $300,000.00 at 6.00% (240m remaining). Inline debt payoff has $15,000 @ 24% (min $350) + $10,000 @ 5% (min $250) with $400 extra/mo.",
+      "units": "Nominal USD in integer cents; Gregorian YYYY-MM-DD dates; monthly amortization with cent half-up rounding.",
+      "derivation": "Rank 1 overdraft: $100.00 - $10.00 - $49.99 - $140.00 = -$99.99 (peakGap $99.99 on 2026-06-20). Rank 2 RMD: $265,000.00 / 26.5 = $10,000.00 due 2026-12-31. Rank 3 past-due bill: Gym $49.99 on 2026-06-10. Rank 4 bucket 0 Roth: 400% FPL $62,600.00 - $60,000.00 = $2,600.00 (at $70,000.00 already above cliff, falls back to 22% bracket top $105,700.00 + $16,100.00 deduction - $70,000.00 = $51,800.00 with marketplace_400_fpl_already_above). Rank 4 bucket 1 TLH: $15,000.00 basis - $10,000.00 value = $5,000.00 (ranks behind $2,600.00 Roth headroom). Rank 5 debt avalanche: $20,355.87 baseline interest - $5,184.81 avalanche interest = $15,171.06 saved (68 months). Mortgage refi at 5.95% / 360m / $8,000 upfront over 36m saves +$4,969.72 cash flow but -$8,719.06 net worth -> gated out (0 items, ready, signed -$8,719.06 headline). At 4.50% / 360m / $3,000 upfront over 60m, net-worth savings are +$15,979.39 (with net_worth_reverses_after_horizon because 360m total outlay $550,221.60 exceeds 240m outlay $515,829.60) -> emitted at rank 5 ahead of $15,171.06 debt avalanche.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-06-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "100.00"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "coffee-sub",
+              "name": "Coffee Club",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-06-05",
+              "amount": {
+                "currency": "USD",
+                "amount": "10.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "gym",
+              "name": "Gym",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-06-10",
+              "amount": {
+                "currency": "USD",
+                "amount": "49.99"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "big-bill",
+              "name": "Tax Draft",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-06-20",
+              "amount": {
+                "currency": "USD",
+                "amount": "140.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "bank-1",
+            "accountId": "acct-1",
+            "destination": "checking",
+            "csvMapping": {
+              "accountType": "deposit",
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Payee",
+              "referenceColumn": "Ref",
+              "amountColumn": "Amount"
+            },
+            "statement": "Date,Payee,Ref,Amount\n2026-06-05,Coffee Club,fit-coffee,-10.00\n"
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "juniper-ira",
+              "name": "Juniper Traditional IRA",
+              "owners": [
+                "Juniper"
+              ],
+              "institution": "Example Custodian",
+              "kind": "traditional-ira",
+              "asOf": "2025-12-31",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "265000.00"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-investment-account",
+          "input": {
+            "account": {
+              "id": "taxable-main",
+              "name": "Taxable Main",
+              "owners": [
+                "Alex"
+              ],
+              "institution": "Example Brokerage",
+              "kind": "brokerage",
+              "asOf": "2026-06-15",
+              "balance": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "10000.00"
+                }
+              },
+              "holdings": [
+                {
+                  "name": "VTI",
+                  "symbol": "VTI",
+                  "assetClass": "us_equity",
+                  "value": {
+                    "currency": "USD",
+                    "amount": "10000.00"
+                  },
+                  "costBasis": {
+                    "currency": "USD",
+                    "amount": "15000.00"
+                  },
+                  "lot": {
+                    "id": "lot-5k",
+                    "acquired": "2024-01-15",
+                    "shares": 100
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "operation": "save-quotes",
+          "input": {
+            "items": [
+              {
+                "symbol": "VTI",
+                "price": {
+                  "currency": "USD",
+                  "amount": "100.00"
+                },
+                "asOf": "2026-06-15T20:00:00Z",
+                "source": "synthetic-feed"
+              }
+            ]
+          }
+        },
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "aca-roth",
+            "plan": {
+              "age": 60,
+              "retirementAge": 60,
+              "years": 3,
+              "lifeExpectancy": 90,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "60000.00"
+              },
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0,
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "100000.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "householdRmd": {
+                "firstCalendarYear": 2026,
+                "filingStatus": "single",
+                "otherOrdinaryIncome": {
+                  "currency": "USD",
+                  "amount": "60000.00"
+                },
+                "accounts": [
+                  {
+                    "birthYear": 1966,
+                    "annualReturn": 0,
+                    "priorDecemberBalance": {
+                      "currency": "USD",
+                      "amount": "100000.00"
+                    },
+                    "ownerId": "Juniper",
+                    "id": "traditional",
+                    "openingNondeductibleBasis": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    }
+                  }
+                ],
+                "rothAccounts": [
+                  {
+                    "id": "roth",
+                    "ownerId": "Juniper",
+                    "openingBalance": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "annualReturn": 0
+                  }
+                ],
+                "seniorDeductions": {
+                  "taxpayerBirthDates": [
+                    "1966-01-02"
+                  ]
+                },
+                "incomeTaxFunding": {
+                  "incomeBasis": "gross",
+                  "annualFederalWithholding": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                },
+                "marketplaceCoverage": {
+                  "startMonth": "2026-01",
+                  "endMonth": "2026-12",
+                  "householdSize": 1,
+                  "state": "CA",
+                  "monthlyEnrollmentPremium": {
+                    "currency": "USD",
+                    "amount": "1221.30"
+                  },
+                  "monthlyBenchmarkPremium": {
+                    "currency": "USD",
+                    "amount": "1221.30"
+                  },
+                  "additionalAnnualMagi": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "eligibility": "eligible_federal_coverage",
+                  "premiumTreatment": "charge_gross"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "create-scenario",
+          "input": {
+            "scenario": "aca-above",
+            "plan": {
+              "age": 60,
+              "retirementAge": 60,
+              "years": 3,
+              "lifeExpectancy": 90,
+              "desiredAnnualSpend": {
+                "currency": "USD",
+                "amount": "70000.00"
+              },
+              "safeWithdrawalRate": 0.04,
+              "inflationRate": 0,
+              "stocks": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "cash": {
+                "initialValue": {
+                  "currency": "USD",
+                  "amount": "100000.00"
+                },
+                "monthlyContribution": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "annualAppreciationRate": 0
+              },
+              "householdRmd": {
+                "firstCalendarYear": 2026,
+                "filingStatus": "single",
+                "otherOrdinaryIncome": {
+                  "currency": "USD",
+                  "amount": "70000.00"
+                },
+                "accounts": [
+                  {
+                    "birthYear": 1966,
+                    "annualReturn": 0,
+                    "priorDecemberBalance": {
+                      "currency": "USD",
+                      "amount": "100000.00"
+                    },
+                    "ownerId": "Juniper",
+                    "id": "traditional",
+                    "openingNondeductibleBasis": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    }
+                  }
+                ],
+                "rothAccounts": [
+                  {
+                    "id": "roth",
+                    "ownerId": "Juniper",
+                    "openingBalance": {
+                      "currency": "USD",
+                      "amount": "0.00"
+                    },
+                    "annualReturn": 0
+                  }
+                ],
+                "seniorDeductions": {
+                  "taxpayerBirthDates": [
+                    "1966-01-02"
+                  ]
+                },
+                "incomeTaxFunding": {
+                  "incomeBasis": "gross",
+                  "annualFederalWithholding": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  }
+                },
+                "marketplaceCoverage": {
+                  "startMonth": "2026-01",
+                  "endMonth": "2026-12",
+                  "householdSize": 1,
+                  "state": "CA",
+                  "monthlyEnrollmentPremium": {
+                    "currency": "USD",
+                    "amount": "1221.30"
+                  },
+                  "monthlyBenchmarkPremium": {
+                    "currency": "USD",
+                    "amount": "1221.30"
+                  },
+                  "additionalAnnualMagi": {
+                    "currency": "USD",
+                    "amount": "0.00"
+                  },
+                  "eligibility": "eligible_federal_coverage",
+                  "premiumTreatment": "charge_gross"
+                }
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-lender-loan",
+          "input": {
+            "id": "home-mortgage",
+            "date": "2026-01-01",
+            "principal": {
+              "currency": "USD",
+              "amount": "300000.00"
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "household-opportunity-brief"
+      ],
+      "input": {
+        "asOf": "2026-06-15",
+        "rothConversion": {
+          "scenario": "aca-roth",
+          "sourceId": "traditional",
+          "destinationId": "roth",
+          "month": 1
+        },
+        "debtPayoff": {
+          "extraMonthlyPayment": {
+            "currency": "USD",
+            "amount": "400.00"
+          },
+          "inlineLoans": [
+            {
+              "id": "card-high",
+              "balance": {
+                "currency": "USD",
+                "amount": "15000.00"
+              },
+              "apr": 0.24,
+              "minPayment": {
+                "currency": "USD",
+                "amount": "350.00"
+              }
+            },
+            {
+              "id": "auto-low",
+              "balance": {
+                "currency": "USD",
+                "amount": "10000.00"
+              },
+              "apr": 0.05,
+              "minPayment": {
+                "currency": "USD",
+                "amount": "250.00"
+              }
+            }
+          ]
+        },
+        "mortgageRefinance": {
+          "loanId": "home-mortgage",
+          "currentAnnualRate": 0.06,
+          "currentRemainingMonths": 240,
+          "newAnnualRate": 0.0595,
+          "newTermMonths": 360,
+          "closingCostMode": "upfront_cash",
+          "closingCosts": {
+            "currency": "USD",
+            "amount": "8000.00"
+          },
+          "currentPMI": {
+            "monthly": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "months": 0
+          },
+          "newPMI": {
+            "monthly": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "months": 0
+          },
+          "horizonMonths": 36,
+          "specialCircumstances": []
+        },
+        "rmd": {
+          "accountIds": [
+            "juniper-ira"
+          ],
+          "ownerBirthDate": "1953-01-02",
+          "specialCircumstances": []
+        }
+      },
+      "cases": [
+        {
+          "id": "cross-domain-urgency-aca-cliff-and-negative-refi-gate",
+          "changes": {},
+          "expected": {
+            "/sections/0/section": "cash_calendar",
+            "/sections/0/status": "ready",
+            "/sections/1/section": "bill_variance",
+            "/sections/1/status": "ready",
+            "/sections/2/section": "tax_loss_harvesting",
+            "/sections/2/status": "ready",
+            "/sections/3/section": "roth_conversion",
+            "/sections/3/status": "ready",
+            "/sections/3/headlineMetric/value/value/amount": "2600.00",
+            "/sections/4/section": "debt_payoff",
+            "/sections/4/status": "ready",
+            "/sections/4/headlineMetric/value/value/amount": "15171.06",
+            "/sections/5/section": "mortgage_refinance",
+            "/sections/5/status": "ready",
+            "/sections/5/opportunityCount": 0,
+            "/sections/5/headlineMetric": {
+              "kind": "horizon_net_worth_savings_nominal",
+              "value": {
+                "status": "known",
+                "value": {
+                  "currency": "USD",
+                  "amount": "-8719.06"
+                }
+              }
+            },
+            "/sections/6/section": "rmd_qcd",
+            "/sections/6/status": "ready",
+            "/sections/6/headlineMetric/value/value/amount": "10000.00",
+            "/sections/7/section": "social_security",
+            "/sections/7/status": "insufficient_input",
+            "/sections/8/section": "education_529",
+            "/sections/8/status": "insufficient_input",
+            "/sections/9/section": "hsa_strategy",
+            "/sections/9/status": "insufficient_input",
+            "/sections/10/section": "healthcare_bridge",
+            "/sections/10/status": "insufficient_input",
+            "/opportunities": [
+              {
+                "id": "cash_calendar:breach:2026-06-20",
+                "section": "cash_calendar",
+                "priorityTier": "liquidity_risk",
+                "priorityRank": 1,
+                "metric": {
+                  "kind": "reserve_peak_gap",
+                  "value": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "99.99"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "rmd_qcd:rmd:2026:juniper-ira",
+                "section": "rmd_qcd",
+                "priorityTier": "statutory_deadline",
+                "priorityRank": 2,
+                "date": "2026-12-31",
+                "metric": {
+                  "kind": "required_minimum_distribution",
+                  "value": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "10000.00"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "bill_variance:missing:gym:2026-06-10",
+                "section": "bill_variance",
+                "priorityTier": "cash_flow_variance",
+                "priorityRank": 3,
+                "metric": {
+                  "kind": "scheduled_bill_amount",
+                  "value": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "49.99"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "roth_conversion:headroom:2026:traditional:roth",
+                "section": "roth_conversion",
+                "priorityTier": "tax_optimization",
+                "priorityRank": 4,
+                "metric": {
+                  "kind": "gross_conversion_headroom",
+                  "value": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "2600.00"
+                    }
+                  }
+                },
+                "caveats": [
+                  "excludes_state_tax_niit_preferential_gains_itemized"
+                ]
+              },
+              {
+                "id": "tax_loss_harvesting:lot:taxable-main:lot-5k",
+                "section": "tax_loss_harvesting",
+                "priorityTier": "tax_optimization",
+                "priorityRank": 4,
+                "metric": {
+                  "kind": "gross_unrealized_loss",
+                  "value": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "5000.00"
+                    }
+                  }
+                }
+              },
+              {
+                "id": "debt_payoff:avalanche",
+                "section": "debt_payoff",
+                "priorityTier": "debt_optimization",
+                "priorityRank": 5,
+                "metric": {
+                  "kind": "lifetime_interest_savings_nominal",
+                  "value": {
+                    "status": "known",
+                    "value": {
+                      "currency": "USD",
+                      "amount": "15171.06"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "positive-net-worth-refi-emits-at-rank-5",
+          "changes": {
+            "/mortgageRefinance/newAnnualRate": 0.045,
+            "/mortgageRefinance/closingCosts/amount": "3000.00",
+            "/mortgageRefinance/horizonMonths": 60
+          },
+          "expected": {
+            "/sections/5/status": "ready",
+            "/sections/5/opportunityCount": 1,
+            "/sections/5/headlineMetric/value/value/amount": "15979.39",
+            "/opportunities/5/id": "mortgage_refinance:home-mortgage",
+            "/opportunities/5/priorityTier": "debt_optimization",
+            "/opportunities/5/priorityRank": 5,
+            "/opportunities/5/metric/value/value/amount": "15979.39",
+            "/opportunities/5/caveats": [
+              "nominal_pre_tax_excludes_opportunity_cost",
+              "net_worth_reverses_after_horizon"
+            ],
+            "/opportunities/6/id": "debt_payoff:avalanche",
+            "/opportunities/6/metric/value/value/amount": "15171.06"
+          }
+        },
+        {
+          "id": "aca-already-above-falls-back-to-ordinary-bracket",
+          "changes": {
+            "/rothConversion/scenario": "aca-above"
+          },
+          "expected": {
+            "/sections/3/status": "ready",
+            "/sections/3/opportunityCount": 1,
+            "/sections/3/headlineMetric/value/value/amount": "51800.00",
+            "/opportunities/3/id": "roth_conversion:headroom:2026:traditional:roth",
+            "/opportunities/3/metric/value/value/amount": "51800.00",
+            "/opportunities/3/caveats": [
+              "excludes_state_tax_niit_preferential_gains_itemized",
+              "marketplace_400_fpl_already_above"
+            ]
+          }
+        },
+        {
+          "id": "unsupported-refi-and-rmd-isolate-to-their-sections",
+          "changes": {
+            "/mortgageRefinance/specialCircumstances": [
+              "cash_out"
+            ],
+            "/rmd/specialCircumstances": [
+              "first_year_april_deferral"
+            ]
+          },
+          "expected": {
+            "/sections/0/status": "ready",
+            "/sections/1/status": "ready",
+            "/sections/2/status": "ready",
+            "/sections/3/status": "ready",
+            "/sections/4/status": "ready",
+            "/sections/5/status": "unsupported",
+            "/sections/5/opportunityCount": 0,
+            "/sections/5/diagnostics/0/code": "cash_out",
+            "/sections/6/status": "unsupported",
+            "/sections/6/opportunityCount": 0,
+            "/sections/6/diagnostics/0/code": "first_year_april_deferral",
+            "/opportunities/0/id": "cash_calendar:breach:2026-06-20",
+            "/opportunities/1/id": "bill_variance:missing:gym:2026-06-10",
+            "/opportunities/2/id": "roth_conversion:headroom:2026:traditional:roth",
+            "/opportunities/3/id": "tax_loss_harvesting:lot:taxable-main:lot-5k",
+            "/opportunities/4/id": "debt_payoff:avalanche"
+          }
+        }
+      ]
+    }
+  ]
+}
