@@ -198,6 +198,57 @@ func TestOperationContracts(t *testing.T) {
 		run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{object{"id": "bill", "name": "Bill", "amount": usd, "kind": "expense", "frequency": frequency, "startDate": "2024-02-29", "nextWeekday": true}}})
 	}
 	run("simulate-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "180.00"}, "withdrawals": []any{object{"currency": "USD", "amount": "90.00"}}, "pathCount": 1, "seed": 0})
+	inhComplete := run("compare-inherited-ira", examples["compare-inherited-ira"]).(object)
+	run("compare-inherited-ira", object{
+		"accountType":          "roth",
+		"priorDecemberBalance": object{"currency": "USD", "amount": "100000.00"},
+		"ownerBirthDate":       "1955-06-15",
+		"ownerDeathDate":       "2025-07-01",
+		"beneficiaryBirthDate": "1985-06-15",
+		"beneficiaryClass":     "non_edb",
+	})
+	run("compare-inherited-ira", object{
+		"accountType":          "traditional",
+		"priorDecemberBalance": object{"currency": "USD", "amount": "69000.00"},
+		"ownerBirthDate":       "1975-06-15",
+		"ownerDeathDate":       "2025-07-01",
+		"beneficiaryBirthDate": "2010-06-15",
+		"beneficiaryClass":     "minor_child",
+	})
+	inhUnsupported := run("compare-inherited-ira", object{
+		"accountType":          "traditional",
+		"priorDecemberBalance": object{"currency": "USD", "amount": "100000.00"},
+		"ownerBirthDate":       "1945-06-15",
+		"ownerDeathDate":       "2019-12-31",
+		"beneficiaryClass":     "trust",
+	}).(object)
+	inhUnsupported["ruleSummary"] = inhComplete["ruleSummary"]
+	if err := contracts["compare-inherited-ira"].result.Validate(inhUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported inherited IRA result with ruleSummary")
+	}
+	delete(inhUnsupported, "ruleSummary")
+	inhUnsupported["schedules"] = inhComplete["schedules"]
+	if err := contracts["compare-inherited-ira"].result.Validate(inhUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported inherited IRA result with schedules")
+	}
+	inhUnsupported["schedules"] = []any{}
+	inhUnsupported["unsupportedElections"] = []any{}
+	if err := contracts["compare-inherited-ira"].result.Validate(inhUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported inherited IRA result with empty unsupportedElections")
+	}
+	delete(inhComplete, "ruleSummary")
+	if err := contracts["compare-inherited-ira"].result.Validate(inhComplete); err == nil {
+		t.Fatal("schema accepted complete inherited IRA result without ruleSummary")
+	}
+	for _, badInhReq := range []object{
+		{"ownerBirthDate": "1952-06-15", "ownerDeathDate": "2026-04-01", "beneficiaryClass": "non_edb"},
+		{"accountId": "traditional", "priorDecemberBalance": object{"currency": "USD", "amount": "100.00"}, "ownerBirthDate": "1952-06-15", "ownerDeathDate": "2026-04-01", "beneficiaryClass": "non_edb"},
+		{"accountType": "traditional", "priorDecemberBalance": object{"currency": "USD", "amount": "-1.00"}, "ownerBirthDate": "1952-06-15", "ownerDeathDate": "2026-04-01", "beneficiaryClass": "non_edb"},
+	} {
+		if err := contracts["compare-inherited-ira"].request.Validate(badInhReq); err == nil {
+			t.Fatalf("schema accepted invalid inherited IRA request: %+v", badInhReq)
+		}
+	}
 	run("compare-rmd-schedule", examples["compare-rmd-schedule"])
 	run("compare-rmd-schedule", object{
 		"ownerBirthDate":    "1953-01-02",
@@ -951,6 +1002,7 @@ func TestOperationContracts(t *testing.T) {
 	run("compare-rmd-schedule", object{"scenarioId": "rmd-qcd-saved", "firstCalendarYear": 2026, "years": 1})
 	run("compare-rmd-schedule", object{"accountIds": []string{"traditional"}, "ownerBirthDate": "1953-01-02", "firstCalendarYear": 2026, "years": 1})
 	run("compare-rmd-schedule", object{"scenarioId": "rmd-qcd-saved", "accountIds": []string{"traditional"}, "firstCalendarYear": 2026, "years": 1, "includeSavedQcds": true})
+	run("compare-inherited-ira", object{"accountId": "traditional", "ownerBirthDate": "1950-06-15", "ownerDeathDate": "2025-07-01", "beneficiaryBirthDate": "1971-06-15", "beneficiaryClass": "surviving_spouse"})
 	debtIncomplete := run("compare-debt-payoff", object{
 		"asOf":                "2026-01-31",
 		"extraMonthlyPayment": object{"currency": "USD", "amount": "1.00"},

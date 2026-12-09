@@ -59,6 +59,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.Education529ComparisonRequest, planning.Education529ComparisonResult]("forecast", "compare-529-funding", "Project 529 education funding and compare a SECURE 2.0 Roth IRA rollover against a full non-qualified liquidation, inline or from a saved household 529 account.", "read"),
 	operation[planning.HealthcareBridgeRequest, planning.HealthcareBridgeResult]("forecast", "compare-healthcare-bridge", "Compare pre-65 ACA Marketplace versus COBRA-first healthcare bridges, pre-reconciliation cash sufficiency, and MAGI subsidy cliff and phase-out surtax sensitivity, inline or from a saved household scenario.", "read"),
 	operation[planning.HSAStrategyComparisonRequest, planning.HSAStrategyComparisonResult]("forecast", "compare-hsa-strategy", "Compare paying qualified medical expenses from an HSA today versus paying out-of-pocket and investing the HSA for deferred reimbursement, inline or from a saved household.", "read"),
+	operation[planning.InheritedIRARequest, planning.InheritedIRAResult]("forecast", "compare-inherited-ira", "Compare inherited Traditional and Roth IRA minimum_only, level_10_year, and lump_sum_year_10 distribution schedules under final Treas. Reg. §1.401(a)(9)-5, inline or from a saved household IRA.", "read"),
 	operation[comparePlansRequest, planning.DecisionComparison]("forecast", "compare-plans", "Compare two supplied plans and their historical retirement outcomes.", "none"),
 	operation[planning.RetirementStrategyRequest, planning.RetirementStrategyResult]("forecast", "compare-retirement-strategy", "Compare multi-year tax-aware retirement drawdown strategies, withdrawal ordering, Roth conversion ladders, RMDs, Social Security taxation, and IRMAA/ACA cliffs, inline or from a saved household scenario.", "read"),
 	operation[planning.RothConversionComparisonRequest, planning.RothConversionComparisonResult]("forecast", "compare-roth-conversions", "Compare single-year Roth conversion candidates against federal ordinary brackets, Marketplace 400% FPL cliff and Medicare IRMAA tiers.", "read"),
@@ -340,6 +341,9 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 	}
 	if name == "compare-retirement-strategy" {
 		retirementStrategyContractSchema(root, request)
+	}
+	if name == "compare-inherited-ira" {
+		inheritedIRAContractSchema(root, request)
 	}
 	if name == "compare-rmd-schedule" {
 		rmdScheduleContractSchema(root, request)

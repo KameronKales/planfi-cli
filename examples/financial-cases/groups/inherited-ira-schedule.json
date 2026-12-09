@@ -1,0 +1,333 @@
+{
+  "id": "inherited-ira-schedule",
+  "kind": "statute",
+  "edition": "Final Treas. Reg. §1.401(a)(9)-5 (TD 10001, 89 FR 58886, effective 2025+), IRS Pub. 590-B Appendix B Table I (26 CFR §1.401(a)(9)-9(b)), SECURE Act IRC §401(a)(9)(H), SECURE 2.0 RMD applicable ages (73/75), and IRC §408A(c)(4) Roth IRA RBD exemption.",
+  "scope": "Individual beneficiaries of post-2019 inherited Traditional and Roth IRAs comparing minimum_only, level_10_year, and lump_sum_year_10 schedules in exact USD cents; trusts, estates, and pre-2020 deaths return status unsupported.",
+  "authority": [
+    "26 CFR §1.401(a)(9)-5 (TD 10001, 89 FR 58886, July 19, 2024), https://www.govinfo.gov/content/pkg/FR-2024-07-19/pdf/2024-14542.pdf",
+    "26 CFR §1.401(a)(9)-4(e) Eligible Designated Beneficiaries (minor child age 21 majority, <=10 years younger), https://www.govinfo.gov/content/pkg/FR-2024-07-19/pdf/2024-14542.pdf",
+    "IRS Pub. 590-B Appendix B Table I (Single Life Expectancy), https://www.irs.gov/publications/p590b",
+    "IRC §408A(c)(4) Roth IRA exemption from lifetime required minimum distributions, https://www.law.cornell.edu/uscode/text/26/408A"
+  ],
+  "assumptions": "Synthetic inherited IRA account with prior December 31 balance and integer basis-point annual return compounded once prior to year-end distribution. Statutory RMD divides prior December 31 balance by Table I divisor in exact tenths with half-away-from-zero cent rounding. Fully pretax Traditional IRA withdrawals are 100% ordinary taxable; qualified inherited Roth IRA withdrawals are $0.00 taxable.",
+  "units": "USD cents formatted with two decimals; IRS Table I divisors in published tenths; annual return in integer basis points; half-away-from-zero cent rounding.",
+  "derivation": "Owner born 1952-06-15 reaches age 73 in 2025 -> RBD is 2026-04-01. Death on 2026-04-01 (on RBD) for non_edb born 1972-06-15 (age 55 in 2027, Table I = 31.6) with $316,000.00 at 0 bps produces non-recalculated divisors 31.6..23.6 ($10,000.00/yr in years 1-9) and $226,000.00 terminal empty in year 10; level_10_year withdraws $31,600.00/yr. Death on 2026-03-31 (pre-RBD) requires $0.00 RMD in years 1-9 and $316,000.00 in year 10; at $100,000.07 and 500 bps, exact rational compounding yields lump_sum_year_10 year-10 payout $162,889.57 and level_10_year year-1 $10,500.01 / year-2 $11,025.01 / total $132,067.95. Roth IRA ignores owner RBD ($0.00 annual RMDs, $0.00 taxable). Surviving spouse (age 55 in 2026, Table I 31.6) recalculates annually (age 57 in 2028 = 29.8 -> round($296,000 / 29.8) = $9,932.89 vs non-recalculated 29.6 = $10,000.00) and delays pre-RBD RMDs until owner's applicable age year (owner born 1960-05-10 -> 2035, spouse age 73 Table I 16.4 -> round($100,000 / 16.4) = $6,097.56). Adult non-spouse EDBs (disabled, chronically_ill, not_more_than_10_years_younger born 1970-06-15 for owner 1960-06-15) stretch non-recalculated Table I (age 56 = 30.6 on $306,000 -> $10,000/yr, $186,000.00 after 12 years). Minor child born 2010-06-15 (age 16 in 2026, Table I 69.0, $69,000 at 0 bps) reaches majority in 2031. Minimum and lump sum pay $1,000/yr for 15 years and the remaining $54,000 in 2041. Level pays $69,000 / 16 = $4,312.50 each year from 2026 through 2041. Trust, estate, and pre-2020 death return status unsupported.",
+  "command": [
+    "ops",
+    "compare-inherited-ira"
+  ],
+  "input": {
+    "accountType": "traditional",
+    "priorDecemberBalance": {
+      "currency": "USD",
+      "amount": "316000.00"
+    },
+    "annualReturnBps": 0,
+    "ownerBirthDate": "1952-06-15",
+    "ownerDeathDate": "2026-04-01",
+    "beneficiaryBirthDate": "1972-06-15",
+    "beneficiaryClass": "non_edb",
+    "years": 10
+  },
+  "cases": [
+    {
+      "id": "non-edb-on-rbd-boundary-traditional",
+      "changes": {},
+      "omit": [
+        "/years"
+      ],
+      "expected": {
+        "/status": "complete",
+        "/ruleSummary/ownerReachedRbd": true,
+        "/ruleSummary/requiredBeginningDate": "2026-04-01",
+        "/ruleSummary/annualRmdsRequired": true,
+        "/ruleSummary/recalculatesDivisor": false,
+        "/ruleSummary/firstRmdYear": 2027,
+        "/ruleSummary/mandatoryEmptyYear": 2036,
+        "/schedules/0/strategy": "minimum_only",
+        "/schedules/0/rows/0/table": "I",
+        "/schedules/0/rows/0/divisor": 31.6,
+        "/schedules/0/rows/0/requiredRmd/amount": "10000.00",
+        "/schedules/0/rows/2/divisor": 29.6,
+        "/schedules/0/rows/2/requiredRmd/amount": "10000.00",
+        "/schedules/0/rows/9/isTerminalYear": true,
+        "/schedules/0/rows/9/withdrawal/amount": "226000.00",
+        "/schedules/0/totals/totalWithdrawn/amount": "316000.00",
+        "/schedules/0/totals/finalEndingBalance/amount": "0.00",
+        "/schedules/1/strategy": "level_10_year",
+        "/schedules/1/rows/0/withdrawal/amount": "31600.00",
+        "/schedules/1/totals/finalEndingBalance/amount": "0.00",
+        "/schedules/2/strategy": "lump_sum_year_10",
+        "/schedules/2/rows/9/withdrawal/amount": "226000.00"
+      }
+    },
+    {
+      "id": "non-edb-pre-rbd-boundary-traditional",
+      "changes": {
+        "/ownerDeathDate": "2026-03-31"
+      },
+      "omit": [
+        "/years"
+      ],
+      "expected": {
+        "/status": "complete",
+        "/ruleSummary/ownerReachedRbd": false,
+        "/ruleSummary/requiredBeginningDate": "2026-04-01",
+        "/ruleSummary/annualRmdsRequired": false,
+        "/ruleSummary/mandatoryEmptyYear": 2036,
+        "/schedules/0/rows/0/requiredRmd/amount": "0.00",
+        "/schedules/0/rows/0/withdrawal/amount": "0.00",
+        "/schedules/0/rows/8/withdrawal/amount": "0.00",
+        "/schedules/0/rows/9/isTerminalYear": true,
+        "/schedules/0/rows/9/withdrawal/amount": "316000.00",
+        "/schedules/1/rows/0/withdrawal/amount": "31600.00",
+        "/schedules/2/rows/9/withdrawal/amount": "316000.00"
+      }
+    },
+    {
+      "id": "non-edb-pre-rbd-500bps-non-round",
+      "changes": {
+        "/ownerDeathDate": "2026-03-31",
+        "/priorDecemberBalance": {
+          "currency": "USD",
+          "amount": "100000.07"
+        },
+        "/annualReturnBps": 500
+      },
+      "omit": [
+        "/years"
+      ],
+      "expected": {
+        "/status": "complete",
+        "/schedules/0/rows/0/endingBalance/amount": "105000.07",
+        "/schedules/0/rows/9/withdrawal/amount": "162889.57",
+        "/schedules/0/totals/totalWithdrawn/amount": "162889.57",
+        "/schedules/1/rows/0/withdrawal/amount": "10500.01",
+        "/schedules/1/rows/1/withdrawal/amount": "11025.01",
+        "/schedules/1/rows/9/withdrawal/amount": "16288.95",
+        "/schedules/1/totals/totalWithdrawn/amount": "132067.95",
+        "/schedules/1/totals/finalEndingBalance/amount": "0.00",
+        "/schedules/2/totals/totalWithdrawn/amount": "162889.57"
+      }
+    },
+    {
+      "id": "non-edb-roth-ignores-owner-rbd",
+      "changes": {
+        "/accountType": "roth"
+      },
+      "omit": [
+        "/years"
+      ],
+      "expected": {
+        "/status": "complete",
+        "/ruleSummary/accountType": "roth",
+        "/ruleSummary/ownerReachedRbd": false,
+        "/ruleSummary/annualRmdsRequired": false,
+        "/schedules/0/rows/0/requiredRmd/amount": "0.00",
+        "/schedules/0/rows/9/withdrawal/amount": "316000.00",
+        "/schedules/0/totals/totalTaxableDistribution/amount": "0.00",
+        "/schedules/1/totals/totalTaxableDistribution/amount": "0.00",
+        "/schedules/2/totals/totalTaxableDistribution/amount": "0.00"
+      }
+    },
+    {
+      "id": "surviving-spouse-recalculated-table-i",
+      "changes": {
+        "/ownerBirthDate": "1950-06-15",
+        "/ownerDeathDate": "2025-07-01",
+        "/beneficiaryBirthDate": "1971-06-15",
+        "/beneficiaryClass": "surviving_spouse",
+        "/years": 12
+      },
+      "expected": {
+        "/status": "complete",
+        "/ruleSummary/isEdb": true,
+        "/ruleSummary/recalculatesDivisor": true,
+        "/schedules/0/rows/0/divisor": 31.6,
+        "/schedules/0/rows/0/requiredRmd/amount": "10000.00",
+        "/schedules/0/rows/2/divisor": 29.8,
+        "/schedules/0/rows/2/requiredRmd/amount": "9932.89",
+        "/schedules/0/rows/9/isTerminalYear": false,
+        "/schedules/1/rows/9/endingBalance/amount": "0.00",
+        "/schedules/2/rows/9/endingBalance/amount": "0.00"
+      }
+    },
+    {
+      "id": "surviving-spouse-pre-rbd-delay",
+      "changes": {
+        "/priorDecemberBalance": {
+          "currency": "USD",
+          "amount": "100000.00"
+        },
+        "/ownerBirthDate": "1960-05-10",
+        "/ownerDeathDate": "2025-07-01",
+        "/beneficiaryBirthDate": "1962-05-10",
+        "/beneficiaryClass": "surviving_spouse",
+        "/years": 11
+      },
+      "expected": {
+        "/status": "complete",
+        "/ruleSummary/ownerReachedRbd": false,
+        "/ruleSummary/firstRmdYear": 2035,
+        "/schedules/0/rows/0/requiredRmd/amount": "0.00",
+        "/schedules/0/rows/8/requiredRmd/amount": "0.00",
+        "/schedules/0/rows/9/calendarYear": 2035,
+        "/schedules/0/rows/9/divisor": 16.4,
+        "/schedules/0/rows/9/requiredRmd/amount": "6097.56"
+      }
+    },
+    {
+      "id": "edb-disabled-non-recalculated-stretch",
+      "changes": {
+        "/priorDecemberBalance": {
+          "currency": "USD",
+          "amount": "306000.00"
+        },
+        "/ownerBirthDate": "1960-06-15",
+        "/ownerDeathDate": "2025-07-01",
+        "/beneficiaryBirthDate": "1970-06-15",
+        "/beneficiaryClass": "disabled",
+        "/years": 12
+      },
+      "expected": {
+        "/status": "complete",
+        "/ruleSummary/isEdb": true,
+        "/ruleSummary/recalculatesDivisor": false,
+        "/schedules/0/rows/0/divisor": 30.6,
+        "/schedules/0/rows/11/divisor": 19.6,
+        "/schedules/0/totals/totalWithdrawn/amount": "120000.00",
+        "/schedules/0/totals/finalEndingBalance/amount": "186000.00"
+      }
+    },
+    {
+      "id": "edb-chronically-ill-non-recalculated-stretch",
+      "changes": {
+        "/priorDecemberBalance": {
+          "currency": "USD",
+          "amount": "306000.00"
+        },
+        "/ownerBirthDate": "1960-06-15",
+        "/ownerDeathDate": "2025-07-01",
+        "/beneficiaryBirthDate": "1970-06-15",
+        "/beneficiaryClass": "chronically_ill",
+        "/years": 12
+      },
+      "expected": {
+        "/status": "complete",
+        "/ruleSummary/isEdb": true,
+        "/schedules/0/totals/totalWithdrawn/amount": "120000.00",
+        "/schedules/0/totals/finalEndingBalance/amount": "186000.00"
+      }
+    },
+    {
+      "id": "edb-not-more-than-10-years-younger-boundary",
+      "changes": {
+        "/priorDecemberBalance": {
+          "currency": "USD",
+          "amount": "306000.00"
+        },
+        "/ownerBirthDate": "1960-06-15",
+        "/ownerDeathDate": "2025-07-01",
+        "/beneficiaryBirthDate": "1970-06-15",
+        "/beneficiaryClass": "not_more_than_10_years_younger",
+        "/years": 12
+      },
+      "expected": {
+        "/status": "complete",
+        "/ruleSummary/isEdb": true,
+        "/schedules/0/totals/totalWithdrawn/amount": "120000.00",
+        "/schedules/0/totals/finalEndingBalance/amount": "186000.00"
+      }
+    },
+    {
+      "id": "edb-minor-child-age-21-majority-age-31-deadline",
+      "changes": {
+        "/priorDecemberBalance": {
+          "currency": "USD",
+          "amount": "69000.00"
+        },
+        "/ownerBirthDate": "1975-06-15",
+        "/ownerDeathDate": "2025-07-01",
+        "/beneficiaryBirthDate": "2010-06-15",
+        "/beneficiaryClass": "minor_child"
+      },
+      "omit": [
+        "/years"
+      ],
+      "expected": {
+        "/status": "complete",
+        "/ruleSummary/isEdb": true,
+        "/ruleSummary/majorityYear": 2031,
+        "/ruleSummary/mandatoryEmptyYear": 2041,
+        "/ruleSummary/tenYearDeadlineYear": 2041,
+        "/schedules/0/rows/0/divisor": 69,
+        "/schedules/0/rows/0/requiredRmd/amount": "1000.00",
+        "/schedules/0/rows/14/calendarYear": 2040,
+        "/schedules/0/rows/14/requiredRmd/amount": "1000.00",
+        "/schedules/0/rows/15/calendarYear": 2041,
+        "/schedules/0/rows/15/beneficiaryAge": 31,
+        "/schedules/0/rows/15/isTerminalYear": true,
+        "/schedules/0/rows/15/withdrawal/amount": "54000.00",
+        "/schedules/0/totals/finalEndingBalance/amount": "0.00",
+        "/schedules/1/rows/0/withdrawal/amount": "4312.50",
+        "/schedules/1/rows/9/endingBalance/amount": "25875.00",
+        "/schedules/1/rows/15/calendarYear": 2041,
+        "/schedules/1/rows/15/withdrawal/amount": "4312.50",
+        "/schedules/1/rows/15/endingBalance/amount": "0.00",
+        "/schedules/2/rows/9/withdrawal/amount": "1000.00",
+        "/schedules/2/rows/14/endingBalance/amount": "54000.00",
+        "/schedules/2/rows/15/calendarYear": 2041,
+        "/schedules/2/rows/15/withdrawal/amount": "54000.00",
+        "/schedules/2/rows/15/endingBalance/amount": "0.00"
+      }
+    },
+    {
+      "id": "unsupported-trust-beneficiary",
+      "changes": {
+        "/beneficiaryClass": "trust"
+      },
+      "omit": [
+        "/beneficiaryBirthDate",
+        "/years"
+      ],
+      "expected": {
+        "/status": "unsupported",
+        "/schedules": [],
+        "/unsupportedElections/0/code": "trust_beneficiary",
+        "/unsupportedElections/0/pointer": "/beneficiaryClass"
+      }
+    },
+    {
+      "id": "unsupported-estate-beneficiary",
+      "changes": {
+        "/beneficiaryClass": "estate"
+      },
+      "omit": [
+        "/beneficiaryBirthDate",
+        "/years"
+      ],
+      "expected": {
+        "/status": "unsupported",
+        "/schedules": [],
+        "/unsupportedElections/0/code": "estate_beneficiary",
+        "/unsupportedElections/0/pointer": "/beneficiaryClass"
+      }
+    },
+    {
+      "id": "unsupported-pre-2020-death",
+      "changes": {
+        "/ownerBirthDate": "1945-06-15",
+        "/ownerDeathDate": "2019-12-31"
+      },
+      "omit": [
+        "/years"
+      ],
+      "expected": {
+        "/status": "unsupported",
+        "/schedules": [],
+        "/unsupportedElections/0/code": "pre_2020_death",
+        "/unsupportedElections/0/pointer": "/ownerDeathDate"
+      }
+    }
+  ]
+}

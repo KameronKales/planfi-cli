@@ -497,6 +497,18 @@
       }
     ]
   },
+  "compare-inherited-ira": {
+    "accountType": "traditional",
+    "priorDecemberBalance": {
+      "currency": "USD",
+      "amount": "316000.00"
+    },
+    "annualReturnBps": 0,
+    "ownerBirthDate": "1952-06-15",
+    "ownerDeathDate": "2026-04-01",
+    "beneficiaryBirthDate": "1972-06-15",
+    "beneficiaryClass": "non_edb"
+  },
   "compare-rmd-schedule": {
     "ownerBirthDate": "1953-01-02",
     "firstCalendarYear": 2026,

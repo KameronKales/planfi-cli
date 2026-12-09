@@ -782,6 +782,37 @@ func checkRMDScheduleBackendParity(t *testing.T, c cliTest, h *planning.Househol
 	if !reflect.DeepEqual(gotCLI, wantInline) {
 		t.Fatalf("backend CLI JSON mismatch:\ngot=%+v\nwant=%+v", gotCLI, wantInline)
 	}
+
+	// Verify CompareInheritedIRA saved-account parity across backends and CLI JSON.
+	inhInline, err := planning.CompareInheritedIRA(ctx, planning.InheritedIRARequest{
+		AccountType:          planning.InheritedIRAAccountTraditional,
+		PriorDecemberBalance: &bal,
+		OwnerBirthDate:       "1950-06-15",
+		OwnerDeathDate:       "2025-07-01",
+		BeneficiaryBirthDate: "1971-06-15",
+		BeneficiaryClass:     planning.InheritedBeneficiaryNonEDB,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inhSaved, err := h.CompareInheritedIRA(ctx, planning.InheritedIRARequest{
+		AccountID:            "rmd-ira",
+		OwnerBirthDate:       "1950-06-15",
+		OwnerDeathDate:       "2025-07-01",
+		BeneficiaryBirthDate: "1971-06-15",
+		BeneficiaryClass:     planning.InheritedBeneficiaryNonEDB,
+	})
+	if err != nil || !reflect.DeepEqual(inhSaved, inhInline) {
+		t.Fatalf("backend CompareInheritedIRA mismatch: err=%v got=%+v want=%+v", err, inhSaved, inhInline)
+	}
+	inhCLIJSON := operationResult(t, c, `{"accountId":"rmd-ira","ownerBirthDate":"1950-06-15","ownerDeathDate":"2025-07-01","beneficiaryBirthDate":"1971-06-15","beneficiaryClass":"non_edb"}`, "ops", "compare-inherited-ira")
+	var inhCLI planning.InheritedIRAResult
+	if err := json.Unmarshal(inhCLIJSON, &inhCLI); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(inhCLI, inhInline) {
+		t.Fatalf("backend CompareInheritedIRA CLI JSON mismatch:\ngot=%+v\nwant=%+v", inhCLI, inhInline)
+	}
 }
 
 func checkManualPostingAndBillOverrideParity(t *testing.T, c cliTest, h *planning.Household) {
