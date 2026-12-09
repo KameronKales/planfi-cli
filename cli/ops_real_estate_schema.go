@@ -104,3 +104,115 @@ func realEstateContractSchema(root schema, name string, request bool) {
 		fields["revision"] = schema{"type": "integer", "minimum": 1}
 	}
 }
+
+func projectRealEstateContractSchema(root schema, request bool) {
+	fields := root["properties"].(schema)
+	exclusions := []string{
+		"capital_loss_deduction_limit",
+		"commercial_39yr_macrs",
+		"cost_segregation",
+		"itemized_deductions",
+		"passive_loss_469",
+		"section_1031_exchange",
+		"section_121_nonqualified_use",
+		"section_121_partial_exclusion",
+		"state_tax",
+	}
+	filingStatuses := []string{"single", "married_joint", "head_of_household", "married_separate"}
+	propertyKinds := []string{"primary_residence", "rental", "converted_residence"}
+
+	if request {
+		fields["propertyId"] = schema{"type": "string", "pattern": realEstateSlugPattern}
+		fields["property"] = realEstatePropertyObjectSchema(false)
+		fields["loanPayoffBalance"] = nonNegativeUSDSchema()
+
+		tcProps := fields["taxContext"].(schema)["properties"].(schema)
+		tcProps["taxYear"] = schema{"type": "integer", "minimum": 1900, "maximum": 2200}
+		tcProps["filingStatus"] = schema{"type": "string", "enum": filingStatuses}
+		tcProps["baselineOrdinaryTaxableIncome"] = nonNegativeUSDSchema()
+		tcProps["baselineMagi"] = nonNegativeUSDSchema()
+
+		saleProps := fields["sale"].(schema)["properties"].(schema)
+		saleProps["saleDate"] = schema{"type": "string", "format": "date"}
+		saleProps["grossSaleProceeds"] = positiveUSDSchema()
+		saleProps["sellingCosts"] = nonNegativeUSDSchema()
+
+		fields["requiredTaxTreatments"] = schema{
+			"type":        "array",
+			"uniqueItems": true,
+			"items":       schema{"type": "string", "enum": exclusions},
+		}
+
+		root["oneOf"] = []schema{
+			{
+				"required":   []string{"propertyId", "taxContext", "sale"},
+				"properties": schema{"property": false},
+			},
+			{
+				"required":   []string{"property", "taxContext", "sale"},
+				"properties": schema{"propertyId": false},
+			},
+		}
+		return
+	}
+
+	fields["status"] = schema{"type": "string", "enum": []string{"complete", "unsupported", "insufficient_input"}}
+	fields["rulesVersion"] = schema{"type": "string", "minLength": 1}
+	fields["taxYear"] = schema{"type": "integer", "minimum": 1900, "maximum": 2200}
+	fields["filingStatus"] = schema{"type": "string", "enum": filingStatuses}
+	fields["propertyId"] = schema{"type": "string", "pattern": realEstateSlugPattern}
+	fields["propertyRevision"] = schema{"type": "integer", "minimum": 1}
+	fields["propertyKind"] = schema{"type": "string", "enum": propertyKinds}
+	fields["lenderLoanId"] = schema{"type": "string", "pattern": lenderLoanSlugPattern}
+	fields["exclusions"] = schema{
+		"type":        "array",
+		"minItems":    1,
+		"uniqueItems": true,
+		"items":       schema{"type": "string", "enum": exclusions},
+	}
+
+	issueProps := fields["issues"].(schema)["items"].(schema)["properties"].(schema)
+	issueProps["code"] = schema{"type": "string", "minLength": 1}
+	issueProps["pointer"] = schema{"type": "string", "pattern": `^/`}
+	issueProps["message"] = schema{"type": "string", "minLength": 1}
+
+	projProps := fields["projection"].(schema)["properties"].(schema)
+	projProps["saleDate"] = schema{"type": "string", "format": "date"}
+	projProps["grossSaleProceeds"] = positiveUSDSchema()
+	projProps["sellingCosts"] = nonNegativeUSDSchema()
+	projProps["totalBasis"] = positiveUSDSchema()
+	projProps["buildingClosingCosts"] = nonNegativeUSDSchema()
+	projProps["depreciableBasis"] = nonNegativeUSDSchema()
+	projProps["depreciationMonths"] = schema{"type": "integer", "minimum": 0}
+	projProps["accumulatedDepreciation"] = nonNegativeUSDSchema()
+	projProps["adjustedBasis"] = nonNegativeUSDSchema()
+	projProps["section121Eligible"] = schema{"type": "boolean"}
+	projProps["section121ExclusionCap"] = nonNegativeUSDSchema()
+	projProps["section121Exclusion"] = nonNegativeUSDSchema()
+	projProps["unrecaptured1250Gain"] = nonNegativeUSDSchema()
+	projProps["taxableCapitalGain"] = nonNegativeUSDSchema()
+	projProps["capitalGainTerm"] = schema{"type": "string", "enum": []string{"long_term", "short_term"}}
+	projProps["recaptureTax"] = nonNegativeUSDSchema()
+	projProps["federalCapitalGainsTax"] = nonNegativeUSDSchema()
+	projProps["niitTax"] = nonNegativeUSDSchema()
+	projProps["totalFederalTax"] = nonNegativeUSDSchema()
+	projProps["linkedLoanPayoff"] = nonNegativeUSDSchema()
+
+	root["oneOf"] = []schema{
+		{
+			"properties": schema{
+				"status": schema{"const": "complete"},
+				"issues": schema{"type": "array", "maxItems": 0},
+			},
+			"required": []string{"status", "issues", "projection"},
+		},
+		{
+			"properties": schema{
+				"status":     schema{"enum": []string{"unsupported", "insufficient_input"}},
+				"issues":     schema{"type": "array", "minItems": 1},
+				"projection": false,
+			},
+			"required": []string{"status", "issues"},
+		},
+	}
+}

@@ -170,6 +170,7 @@ loans
   list-lender-loans  List saved lender loans, hiding archived loans by default.
   list-real-estate-properties  List saved household real estate properties, hiding archived properties by default.
   loan-register  Inspect dated payments, outstanding principal and cash less this loan.
+  project-real-estate  Project exact-cent 2026 federal tax and net sale proceeds (IRC §121, 27.5-year MACRS, §1250 recapture, NIIT, and live LenderLoan payoff), inline or from a saved property.
   record-escrow-disbursement  Record a tax or insurance payment from restricted escrow.
   record-loan-payment  Apply reviewed principal and interest to an existing bank debit.
   reimbursement-claims  Review outstanding claims by date and payer.

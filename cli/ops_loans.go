@@ -42,6 +42,17 @@ func dispatchLoanOp(ctx context.Context, path, op string, raw []byte) (any, erro
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ArchiveRealEstateProperty(ctx, q.ID, q.Revision) })
 		return res, err, true
+	case "project-real-estate":
+		var q planning.RealEstateProjectionRequest
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, contractjson.Invalid(err), true
+		}
+		if q.PropertyID != "" && q.Property == nil {
+			res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ProjectRealEstate(ctx, q) })
+			return res, err, true
+		}
+		res, err := planning.ProjectRealEstate(ctx, q)
+		return res, err, true
 	case "compare-mortgage-refinance":
 		var q planning.MortgageRefinanceRequest
 		if err := json.Unmarshal(raw, &q); err != nil {

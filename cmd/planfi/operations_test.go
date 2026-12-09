@@ -361,6 +361,8 @@ func TestTypedOperationsWire(t *testing.T) {
 		{"save-real-estate-property", `{"property":{"id":"bad-arch-prop","name":"Oak","kind":"primary_residence","owner":"Alex","purchaseDate":"2020-01-01","purchasePrice":{"currency":"USD","amount":"400000.00"},"primaryResidenceStartDate":"2020-01-01","primaryResidenceEndDate":"2026-01-01","archived":true}}`},
 		{"save-real-estate-property", `{"property":{"id":"bad-missing-loan","name":"Maple","kind":"rental","owner":"Sam","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"landValue":{"currency":"USD","amount":"100000.00"},"inServiceDate":"2021-03-01","lenderLoanId":"missing-loan"}}`},
 		{"list-real-estate-properties", `{"kind":"unknown"}`},
+		{"project-real-estate", `{"propertyId":"rental-wire","property":{"id":"rental-wire","name":"Maple","kind":"rental","owner":"Sam","purchaseDate":"2021-03-01","purchasePrice":{"currency":"USD","amount":"500000.00"},"landValue":{"currency":"USD","amount":"100000.00"},"inServiceDate":"2021-03-01"},"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"sale":{"saleDate":"2026-06-15","grossSaleProceeds":{"currency":"USD","amount":"620000.00"}}}`},
+		{"project-real-estate", `{"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"sale":{"saleDate":"2026-06-15","grossSaleProceeds":{"currency":"USD","amount":"620000.00"}}}`},
 	} {
 		out, err := c.call(tc.body, "--json", "--db", db, "ops", tc.op)
 		var e envelope
@@ -420,6 +422,11 @@ func TestTypedOperationsWire(t *testing.T) {
 	fetchedProp := call("get-real-estate-property", `{"id":"rental-wire"}`)
 	if string(fetchedProp) != string(updatedProp) {
 		t.Fatalf("get-real-estate-property mismatch: got=%s want=%s", fetchedProp, updatedProp)
+	}
+	reProjRaw := call("project-real-estate", `{"propertyId":"rental-wire","taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"},"baselineMagi":{"currency":"USD","amount":"196100.00"}},"sale":{"saleDate":"2026-06-15","grossSaleProceeds":{"currency":"USD","amount":"620000.00"},"sellingCosts":{"currency":"USD","amount":"37200.00"}}}`)
+	var reProjRes planning.RealEstateProjectionResult
+	if err := json.Unmarshal(reProjRaw, &reProjRes); err != nil || reProjRes.Status != "complete" || reProjRes.PropertyRevision == nil || *reProjRes.PropertyRevision != 2 || reProjRes.LenderLoanID != "wire-mortgage" || reProjRes.Projection == nil || reProjRes.Projection.LinkedLoanPayoff.Cents() != 40000000 {
+		t.Fatalf("unexpected project-real-estate wire result: %s (%v)", reProjRaw, err)
 	}
 	// Archiving the linked loan causes a save with that lenderLoanId to return invalid_input at /property/lenderLoanId.
 	call("archive-lender-loan", `{"id":"wire-mortgage","revision":"`+wireLoanRev+`"}`)
@@ -2336,6 +2343,458 @@ func TestEquityCompProjectionCLI(t *testing.T) {
 		for _, tc := range errorCases {
 			t.Run(tc.name, func(t *testing.T) {
 				out, err := c.call(tc.body, "--json", "--db", unopenedDB, "ops", "project-equity-comp")
+				var e envelope
+				if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || len(e.Result) != 0 {
+					t.Fatalf("%s: expected invalid_input envelope, err=%v out=%s", tc.name, err, out)
+				}
+				if e.Error.Code != "invalid_input" || e.Error.Pointer != tc.wantPointer {
+					t.Fatalf("%s: got code=%q pointer=%q, want invalid_input %q (out=%s)", tc.name, e.Error.Code, e.Error.Pointer, tc.wantPointer, out)
+				}
+			})
+		}
+		if _, err := os.Stat(unopenedDB); !os.IsNotExist(err) {
+			t.Fatalf("invalid inline requests opened DB %s: %v", unopenedDB, err)
+		}
+	})
+}
+
+func TestRealEstateProjectionCLI(t *testing.T) {
+	ctx := t.Context()
+	usdPtr := func(cents int64) *planning.USD {
+		v := planning.USDFromCents(cents)
+		return &v
+	}
+	mustMarshal := func(v any) string {
+		t.Helper()
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	assertJSONEqual := func(t *testing.T, label string, want, got []byte) {
+		t.Helper()
+		var w, g any
+		if err := json.Unmarshal(want, &w); err != nil {
+			t.Fatalf("%s want unmarshal: %v", label, err)
+		}
+		if err := json.Unmarshal(got, &g); err != nil {
+			t.Fatalf("%s got unmarshal: %v", label, err)
+		}
+		if !reflect.DeepEqual(w, g) {
+			t.Fatalf("%s mismatch:\nwant: %s\ngot:  %s", label, want, got)
+		}
+	}
+
+	primaryProp := planning.RealEstateProperty{
+		ID:                        "home-oak-ave",
+		Name:                      "Oak Avenue Residence",
+		Kind:                      "primary_residence",
+		Owner:                     "Alex",
+		PurchaseDate:              "2019-06-01",
+		PurchasePrice:             planning.USDFromCents(40000000),
+		ClosingCosts:              planning.USDFromCents(1000000),
+		LandValue:                 planning.USDFromCents(8000000),
+		CapitalImprovements:       planning.USDFromCents(4000000),
+		PrimaryResidenceStartDate: "2019-06-01",
+		PrimaryResidenceEndDate:   "2026-07-15",
+	}
+	rentalProp := func(loanID string) planning.RealEstateProperty {
+		return planning.RealEstateProperty{
+			ID:            "rental-maple-duplex",
+			Name:          "Maple Duplex",
+			Kind:          "rental",
+			Owner:         "Sam",
+			PurchaseDate:  "2021-03-01",
+			PurchasePrice: planning.USDFromCents(50000000),
+			ClosingCosts:  planning.USDFromCents(1500000),
+			LandValue:     planning.USDFromCents(10000000),
+			InServiceDate: "2021-03-01",
+			LenderLoanID:  loanID,
+		}
+	}
+	convertedProp := planning.RealEstateProperty{
+		ID:                        "converted-birch-bungalow",
+		Name:                      "Birch Bungalow",
+		Kind:                      "converted_residence",
+		Owner:                     "Alex",
+		PurchaseDate:              "2020-01-15",
+		PurchasePrice:             planning.USDFromCents(40000000),
+		LandValue:                 planning.USDFromCents(8000000),
+		InServiceDate:             "2024-01-15",
+		PrimaryResidenceStartDate: "2020-01-15",
+		PrimaryResidenceEndDate:   "2024-01-15",
+	}
+
+	t.Run("inline_no_db_and_go_parity", func(t *testing.T) {
+		c := isolatedCLI(t)
+		unopenedDB := filepath.Join(t.TempDir(), "never-opened.sqlite")
+		inlineRental := rentalProp("")
+
+		cases := []struct {
+			name  string
+			req   planning.RealEstateProjectionRequest
+			check func(t *testing.T, res planning.RealEstateProjectionResult)
+		}{
+			{
+				name: "R1a_single",
+				req: planning.RealEstateProjectionRequest{
+					Property:          &primaryProp,
+					LoanPayoffBalance: usdPtr(22000000),
+					TaxContext: planning.RealEstateTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(15000000),
+						BaselineMAGI:                  usdPtr(16610000),
+					},
+					Sale: planning.RealEstateSaleEvent{
+						SaleDate:          "2026-07-15",
+						GrossSaleProceeds: planning.USDFromCents(85000000),
+						SellingCosts:      planning.USDFromCents(5000000),
+					},
+				},
+				check: func(t *testing.T, res planning.RealEstateProjectionResult) {
+					if res.Status != "complete" || res.PropertyRevision != nil || res.Projection == nil {
+						t.Fatalf("unexpected R1a result: %+v", res)
+					}
+					p := res.Projection
+					if p.Section121Exclusion.Cents() != 25000000 || p.TaxableCapitalGain.Cents() != 10000000 ||
+						p.FederalCapitalGainsTax.Cents() != 1500000 || p.NIITTax.Cents() != 251180 ||
+						p.TotalFederalTax.Cents() != 1751180 || p.NetSaleProceeds.Cents() != 56248820 {
+						t.Fatalf("R1a projection mismatch: %+v", p)
+					}
+				},
+			},
+			{
+				name: "R1b_mfj_omitted_magi",
+				req: planning.RealEstateProjectionRequest{
+					Property:          &primaryProp,
+					LoanPayoffBalance: usdPtr(22000000),
+					TaxContext: planning.RealEstateTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "married_joint",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(15000000),
+					},
+					Sale: planning.RealEstateSaleEvent{
+						SaleDate:          "2026-07-15",
+						GrossSaleProceeds: planning.USDFromCents(85000000),
+						SellingCosts:      planning.USDFromCents(5000000),
+					},
+				},
+				check: func(t *testing.T, res planning.RealEstateProjectionResult) {
+					if res.Status != "complete" || res.Projection == nil {
+						t.Fatalf("unexpected R1b result: %+v", res)
+					}
+					p := res.Projection
+					if p.Section121Exclusion.Cents() != 35000000 || p.TaxableCapitalGain.Cents() != 0 ||
+						p.NIITTax.Cents() != 0 || p.TotalFederalTax.Cents() != 0 || p.NetSaleProceeds.Cents() != 58000000 {
+						t.Fatalf("R1b projection mismatch: %+v", p)
+					}
+				},
+			},
+			{
+				name: "R2_rental_inline",
+				req: planning.RealEstateProjectionRequest{
+					Property:          &inlineRental,
+					LoanPayoffBalance: usdPtr(35000000),
+					TaxContext: planning.RealEstateTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(18000000),
+						BaselineMAGI:                  usdPtr(19610000),
+					},
+					Sale: planning.RealEstateSaleEvent{
+						SaleDate:          "2026-06-15",
+						GrossSaleProceeds: planning.USDFromCents(62000000),
+						SellingCosts:      planning.USDFromCents(3720000),
+					},
+				},
+				check: func(t *testing.T, res planning.RealEstateProjectionResult) {
+					if res.Status != "complete" || res.Projection == nil {
+						t.Fatalf("unexpected R2 result: %+v", res)
+					}
+					p := res.Projection
+					if p.DepreciationMonths != 63 || p.AccumulatedDepreciation.Cents() != 7865455 ||
+						p.RecaptureTax.Cents() != 1944589 || p.FederalCapitalGainsTax.Cents() != 1017000 ||
+						p.NIITTax.Cents() != 541707 || p.TotalFederalTax.Cents() != 3503296 ||
+						p.NetSaleProceeds.Cents() != 19776704 {
+						t.Fatalf("R2 projection mismatch: %+v", p)
+					}
+				},
+			},
+			{
+				name: "R3_converted_residence",
+				req: planning.RealEstateProjectionRequest{
+					Property: &convertedProp,
+					TaxContext: planning.RealEstateTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(18000000),
+						BaselineMAGI:                  usdPtr(19610000),
+					},
+					Sale: planning.RealEstateSaleEvent{
+						SaleDate:          "2026-07-15",
+						GrossSaleProceeds: planning.USDFromCents(60000000),
+						SellingCosts:      planning.USDFromCents(3000000),
+					},
+				},
+				check: func(t *testing.T, res planning.RealEstateProjectionResult) {
+					if res.Status != "complete" || res.Projection == nil {
+						t.Fatalf("unexpected R3 result: %+v", res)
+					}
+					p := res.Projection
+					if p.DepreciationMonths != 30 || p.Unrecaptured1250Gain.Cents() != 2909091 ||
+						p.Section121Exclusion.Cents() != 17000000 || p.TaxableCapitalGain.Cents() != 0 ||
+						p.RecaptureTax.Cents() != 705498 || p.NIITTax.Cents() != 95725 ||
+						p.TotalFederalTax.Cents() != 801223 || p.NetSaleProceeds.Cents() != 56198777 {
+						t.Fatalf("R3 projection mismatch: %+v", p)
+					}
+				},
+			},
+			{
+				name: "unsupported_nonqualified_use",
+				req: planning.RealEstateProjectionRequest{
+					Property: &planning.RealEstateProperty{
+						ID:                        "converted-nq",
+						Name:                      "Converted NQ",
+						Kind:                      "converted_residence",
+						Owner:                     "Alex",
+						PurchaseDate:              "2020-01-15",
+						PurchasePrice:             planning.USDFromCents(40000000),
+						LandValue:                 planning.USDFromCents(8000000),
+						InServiceDate:             "2020-01-15",
+						PrimaryResidenceStartDate: "2023-01-15",
+						PrimaryResidenceEndDate:   "2026-07-15",
+					},
+					TaxContext: planning.RealEstateTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(15000000),
+						BaselineMAGI:                  usdPtr(16610000),
+					},
+					Sale: planning.RealEstateSaleEvent{
+						SaleDate:          "2026-07-15",
+						GrossSaleProceeds: planning.USDFromCents(60000000),
+					},
+				},
+				check: func(t *testing.T, res planning.RealEstateProjectionResult) {
+					if res.Status != "unsupported" || res.Projection != nil || len(res.Issues) != 1 ||
+						res.Issues[0].Code != "section_121_nonqualified_use" || res.Issues[0].Pointer != "/property/inServiceDate" {
+						t.Fatalf("unexpected nonqualified-use result: %+v", res)
+					}
+				},
+			},
+			{
+				name: "insufficient_input_missing_magi",
+				req: planning.RealEstateProjectionRequest{
+					Property: &primaryProp,
+					TaxContext: planning.RealEstateTaxContext{
+						TaxYear:                       2026,
+						FilingStatus:                  "single",
+						BaselineOrdinaryTaxableIncome: planning.USDFromCents(15000000),
+					},
+					Sale: planning.RealEstateSaleEvent{
+						SaleDate:          "2026-07-15",
+						GrossSaleProceeds: planning.USDFromCents(85000000),
+						SellingCosts:      planning.USDFromCents(5000000),
+					},
+				},
+				check: func(t *testing.T, res planning.RealEstateProjectionResult) {
+					if res.Status != "insufficient_input" || res.Projection != nil || len(res.Issues) != 1 ||
+						res.Issues[0].Code != "missing_baseline_magi" || res.Issues[0].Pointer != "/taxContext/baselineMagi" {
+						t.Fatalf("unexpected insufficient_input result: %+v", res)
+					}
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				goRes, err := planning.ProjectRealEstate(ctx, tc.req)
+				if err != nil {
+					t.Fatalf("Go ProjectRealEstate failed: %v", err)
+				}
+				goJSON, err := json.Marshal(goRes)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Pass --db pointing to a nonexistent file to prove inline path never opens any DB.
+				out, err := c.call(mustMarshal(tc.req), "--json", "--db", unopenedDB, "ops", "project-real-estate")
+				if err != nil {
+					t.Fatalf("CLI project-real-estate failed: %v\n%s", err, out)
+				}
+				var e envelope
+				if err := json.Unmarshal([]byte(out), &e); err != nil || !e.OK || e.APIVersion != 1 {
+					t.Fatalf("unexpected CLI envelope: %s (%v)", out, err)
+				}
+				assertJSONEqual(t, tc.name+" Go vs CLI", goJSON, e.Result)
+				var cliRes planning.RealEstateProjectionResult
+				if err := json.Unmarshal(e.Result, &cliRes); err != nil {
+					t.Fatal(err)
+				}
+				tc.check(t, cliRes)
+				if cliRes.Status != "complete" {
+					var rawMap map[string]any
+					if err := json.Unmarshal(e.Result, &rawMap); err != nil {
+						t.Fatal(err)
+					}
+					if _, exists := rawMap["projection"]; exists {
+						t.Fatalf("%s non-complete JSON must omit projection: %s", tc.name, e.Result)
+					}
+				}
+			})
+		}
+		if _, err := os.Stat(unopenedDB); !os.IsNotExist(err) {
+			t.Fatalf("inline project-real-estate unexpectedly created DB %s: %v", unopenedDB, err)
+		}
+	})
+
+	t.Run("saved_db_live_lender_loan_updates_and_zero_mutations", func(t *testing.T) {
+		c := isolatedCLI(t)
+		db := filepath.Join(t.TempDir(), "real-estate.sqlite")
+		call := func(op, body string) json.RawMessage {
+			t.Helper()
+			out, err := c.call(body, "--json", "--db", db, "ops", op)
+			if err != nil {
+				t.Fatalf("%s failed: %v\n%s", op, err, out)
+			}
+			var e envelope
+			if err := json.Unmarshal([]byte(out), &e); err != nil || !e.OK || e.APIVersion != 1 {
+				t.Fatalf("%s unexpected envelope: %s (%v)", op, out, err)
+			}
+			return e.Result
+		}
+
+		// Seed household with opening cash, $400k LenderLoan, a $50k pre-sale principal payment,
+		// a $10k post-sale payment (must not affect 2026-06-15 payoff), and linked rental property.
+		call("set-opening-cash", `{"date":"2021-03-01","amount":{"currency":"USD","amount":"200000.00"}}`)
+		call("save-lender-loan", `{"id":"maple-mortgage","date":"2021-03-01","principal":{"currency":"USD","amount":"400000.00"}}`)
+		pay1 := call("save-manual-posting", `{"id":"maple-pay-2025","destination":"checking","date":"2025-12-01","payee":"Maple Lender","amount":{"currency":"USD","amount":"-65000.00"}}`)
+		call("record-loan-payment", `{"loanId":"maple-mortgage","destination":"checking","fitId":"`+field[string](t, pay1, "fitId")+`","revision":"`+field[string](t, pay1, "revision")+`","principal":{"currency":"USD","amount":"50000.00"},"interest":{"currency":"USD","amount":"15000.00"}}`)
+		payAfter := call("save-manual-posting", `{"id":"maple-pay-after-sale","destination":"checking","date":"2026-07-01","payee":"Maple Lender","amount":{"currency":"USD","amount":"-12000.00"}}`)
+		call("record-loan-payment", `{"loanId":"maple-mortgage","destination":"checking","fitId":"`+field[string](t, payAfter, "fitId")+`","revision":"`+field[string](t, payAfter, "revision")+`","principal":{"currency":"USD","amount":"10000.00"},"interest":{"currency":"USD","amount":"2000.00"}}`)
+		call("save-real-estate-property", mustMarshal(planning.SaveRealEstatePropertyRequest{Property: rentalProp("maple-mortgage")}))
+
+		stateBefore := call("household-state", `{}`)
+		propBefore := call("get-real-estate-property", `{"id":"rental-maple-duplex"}`)
+
+		req := planning.RealEstateProjectionRequest{
+			PropertyID: "rental-maple-duplex",
+			TaxContext: planning.RealEstateTaxContext{
+				TaxYear:                       2026,
+				FilingStatus:                  "single",
+				BaselineOrdinaryTaxableIncome: planning.USDFromCents(18000000),
+				BaselineMAGI:                  usdPtr(19610000),
+			},
+			Sale: planning.RealEstateSaleEvent{
+				SaleDate:          "2026-06-15",
+				GrossSaleProceeds: planning.USDFromCents(62000000),
+				SellingCosts:      planning.USDFromCents(3720000),
+			},
+		}
+		cliRaw := call("project-real-estate", mustMarshal(req))
+
+		h, err := planning.Open(ctx, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		goRes, err := h.ProjectRealEstate(ctx, req)
+		if err != nil {
+			_ = h.Close()
+			t.Fatalf("Household.ProjectRealEstate failed: %v", err)
+		}
+		_ = h.Close()
+		goJSON, err := json.Marshal(goRes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertJSONEqual(t, "saved R2 Go vs CLI", goJSON, cliRaw)
+		if goRes.PropertyRevision == nil || *goRes.PropertyRevision != 1 || goRes.LenderLoanID != "maple-mortgage" ||
+			goRes.Projection == nil || goRes.Projection.LinkedLoanPayoff.Cents() != 35000000 ||
+			goRes.Projection.NetSaleProceeds.Cents() != 19776704 {
+			t.Fatalf("unexpected saved R2 result: %+v", goRes)
+		}
+
+		// Verify zero store mutations after read-only projections.
+		stateAfter := call("household-state", `{}`)
+		propAfter := call("get-real-estate-property", `{"id":"rental-maple-duplex"}`)
+		assertJSONEqual(t, "household-state unchanged", stateBefore, stateAfter)
+		assertJSONEqual(t, "property unchanged", propBefore, propAfter)
+
+		// Record another pre-sale $25,000 principal payment and verify live payoff drops to $325,000.00.
+		pay2 := call("save-manual-posting", `{"id":"maple-pay-2026-05","destination":"checking","date":"2026-05-01","payee":"Maple Lender","amount":{"currency":"USD","amount":"-28000.00"}}`)
+		call("record-loan-payment", `{"loanId":"maple-mortgage","destination":"checking","fitId":"`+field[string](t, pay2, "fitId")+`","revision":"`+field[string](t, pay2, "revision")+`","principal":{"currency":"USD","amount":"25000.00"},"interest":{"currency":"USD","amount":"3000.00"}}`)
+		updatedRaw := call("project-real-estate", mustMarshal(req))
+		var updatedRes planning.RealEstateProjectionResult
+		if err := json.Unmarshal(updatedRaw, &updatedRes); err != nil {
+			t.Fatal(err)
+		}
+		if updatedRes.Projection == nil || updatedRes.Projection.LinkedLoanPayoff.Cents() != 32500000 ||
+			updatedRes.Projection.NetSaleProceeds.Cents() != 22276704 {
+			t.Fatalf("expected live payoff $325,000.00 and net proceeds $222,767.04 after payment, got %+v", updatedRes.Projection)
+		}
+
+		// Missing saved propertyId returns not_found.
+		out, err := c.call(`{"propertyId":"missing-prop","taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"150000.00"}},"sale":{"saleDate":"2026-07-15","grossSaleProceeds":{"currency":"USD","amount":"500000.00"}}}`, "--json", "--db", db, "ops", "project-real-estate")
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "not_found" {
+			t.Fatalf("expected not_found for missing propertyId, got err=%v out=%s", err, out)
+		}
+	})
+
+	t.Run("fail_closed_and_invalid_inputs", func(t *testing.T) {
+		c := isolatedCLI(t)
+		unopenedDB := filepath.Join(t.TempDir(), "invalid-never-opened.sqlite")
+		errorCases := []struct {
+			name        string
+			body        string
+			wantPointer string
+			passDB      bool
+		}{
+			{
+				name:        "both_propertyId_and_property",
+				body:        `{"propertyId":"home-oak-ave","property":` + mustMarshal(primaryProp) + `,"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"150000.00"}},"sale":{"saleDate":"2026-07-15","grossSaleProceeds":{"currency":"USD","amount":"850000.00"}}}`,
+				wantPointer: "/propertyId",
+				passDB:      true,
+			},
+			{
+				name:        "neither_propertyId_nor_property",
+				body:        `{"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"150000.00"}},"sale":{"saleDate":"2026-07-15","grossSaleProceeds":{"currency":"USD","amount":"850000.00"}}}`,
+				wantPointer: "/property",
+				passDB:      true,
+			},
+			{
+				name:        "empty_propertyId",
+				body:        `{"propertyId":"","taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"150000.00"}},"sale":{"saleDate":"2026-07-15","grossSaleProceeds":{"currency":"USD","amount":"850000.00"}}}`,
+				wantPointer: "/propertyId",
+				passDB:      true,
+			},
+			{
+				name:        "unknown_field",
+				body:        `{"property":` + mustMarshal(primaryProp) + `,"unexpectedField":true,"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"150000.00"}},"sale":{"saleDate":"2026-07-15","grossSaleProceeds":{"currency":"USD","amount":"850000.00"}}}`,
+				wantPointer: "/unexpectedField",
+				passDB:      true,
+			},
+			{
+				name:        "inline_lenderLoanId_rejected_no_db",
+				body:        `{"property":` + mustMarshal(rentalProp("maple-mortgage")) + `,"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"sale":{"saleDate":"2026-06-15","grossSaleProceeds":{"currency":"USD","amount":"620000.00"}}}`,
+				wantPointer: "/property/lenderLoanId",
+				passDB:      true,
+			},
+			{
+				name:        "loanPayoffBalance_and_lenderLoanId_conflict",
+				body:        `{"property":` + mustMarshal(rentalProp("maple-mortgage")) + `,"loanPayoffBalance":{"currency":"USD","amount":"350000.00"},"taxContext":{"taxYear":2026,"filingStatus":"single","baselineOrdinaryTaxableIncome":{"currency":"USD","amount":"180000.00"}},"sale":{"saleDate":"2026-06-15","grossSaleProceeds":{"currency":"USD","amount":"620000.00"}}}`,
+				wantPointer: "/loanPayoffBalance",
+				passDB:      true,
+			},
+		}
+		for _, tc := range errorCases {
+			t.Run(tc.name, func(t *testing.T) {
+				args := []string{"--json", "ops", "project-real-estate"}
+				if tc.passDB {
+					args = []string{"--json", "--db", unopenedDB, "ops", "project-real-estate"}
+				}
+				out, err := c.call(tc.body, args...)
 				var e envelope
 				if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || len(e.Result) != 0 {
 					t.Fatalf("%s: expected invalid_input envelope, err=%v out=%s", tc.name, err, out)

@@ -1543,6 +1543,82 @@ func TestOperationContracts(t *testing.T) {
 	})
 	run("get-real-estate-property", object{"id": "home-oak-ave"})
 	run("list-real-estate-properties", object{"kind": "primary_residence"})
+	run("project-real-estate", examples["project-real-estate"])
+	run("project-real-estate", object{
+		"propertyId":        "home-oak-ave",
+		"loanPayoffBalance": object{"currency": "USD", "amount": "220000.00"},
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "single",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "150000.00"},
+			"baselineMagi":                  object{"currency": "USD", "amount": "166100.00"},
+		},
+		"sale": object{
+			"saleDate":          "2026-07-15",
+			"grossSaleProceeds": object{"currency": "USD", "amount": "850000.00"},
+			"sellingCosts":      object{"currency": "USD", "amount": "50000.00"},
+		},
+	})
+	run("project-real-estate", object{
+		"propertyId": "rental-maple-duplex",
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "single",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "180000.00"},
+			"baselineMagi":                  object{"currency": "USD", "amount": "196100.00"},
+		},
+		"sale": object{
+			"saleDate":          "2026-06-15",
+			"grossSaleProceeds": object{"currency": "USD", "amount": "620000.00"},
+			"sellingCosts":      object{"currency": "USD", "amount": "37200.00"},
+		},
+	})
+	run("project-real-estate", object{
+		"propertyId": "converted-birch-bungalow",
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "single",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "180000.00"},
+			"baselineMagi":                  object{"currency": "USD", "amount": "196100.00"},
+		},
+		"sale": object{
+			"saleDate":          "2026-07-15",
+			"grossSaleProceeds": object{"currency": "USD", "amount": "600000.00"},
+			"sellingCosts":      object{"currency": "USD", "amount": "30000.00"},
+		},
+	})
+	reUnsupported := run("project-real-estate", object{
+		"propertyId": "home-oak-ave",
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "married_separate",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "150000.00"},
+		},
+		"sale": object{
+			"saleDate":          "2026-07-15",
+			"grossSaleProceeds": object{"currency": "USD", "amount": "850000.00"},
+		},
+		"requiredTaxTreatments": []string{"state_tax"},
+	}).(object)
+	if reUnsupported["status"] != "unsupported" {
+		t.Fatalf("expected unsupported project-real-estate status, got %v", reUnsupported)
+	}
+	reInsufficient := run("project-real-estate", object{
+		"propertyId": "home-oak-ave",
+		"taxContext": object{
+			"taxYear":                       2026,
+			"filingStatus":                  "single",
+			"baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "150000.00"},
+		},
+		"sale": object{
+			"saleDate":          "2026-07-15",
+			"grossSaleProceeds": object{"currency": "USD", "amount": "850000.00"},
+			"sellingCosts":      object{"currency": "USD", "amount": "50000.00"},
+		},
+	}).(object)
+	if reInsufficient["status"] != "insufficient_input" {
+		t.Fatalf("expected insufficient_input project-real-estate status, got %v", reInsufficient)
+	}
 	archivedProp := run("archive-real-estate-property", object{"id": "home-oak-ave", "revision": primaryProp["revision"]}).(object)
 	if archivedProp["property"].(object)["archived"] != true {
 		t.Fatal("archived real estate property missing archived marker", archivedProp)
@@ -1608,6 +1684,36 @@ func TestOperationContracts(t *testing.T) {
 		},
 	}); err == nil {
 		t.Fatal("schema accepted primaryResidenceStartDate on rental property")
+	}
+	for _, badProjectRE := range []object{
+		{
+			"propertyId": "home-oak-ave",
+			"property":   primaryProp["property"],
+			"taxContext": object{"taxYear": 2026, "filingStatus": "single", "baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "150000.00"}},
+			"sale":       object{"saleDate": "2026-07-15", "grossSaleProceeds": object{"currency": "USD", "amount": "850000.00"}},
+		},
+		{
+			"taxContext": object{"taxYear": 2026, "filingStatus": "single", "baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "150000.00"}},
+			"sale":       object{"saleDate": "2026-07-15", "grossSaleProceeds": object{"currency": "USD", "amount": "850000.00"}},
+		},
+		{
+			"propertyId":        "home-oak-ave",
+			"loanPayoffBalance": object{"currency": "USD", "amount": "-1.00"},
+			"taxContext":        object{"taxYear": 2026, "filingStatus": "single", "baselineOrdinaryTaxableIncome": object{"currency": "USD", "amount": "150000.00"}},
+			"sale":              object{"saleDate": "2026-07-15", "grossSaleProceeds": object{"currency": "USD", "amount": "850000.00"}},
+		},
+	} {
+		if err := contracts["project-real-estate"].request.Validate(badProjectRE); err == nil {
+			t.Fatalf("schema accepted invalid project-real-estate request %v", badProjectRE)
+		}
+	}
+	badREUnsupported := object{}
+	for k, v := range reUnsupported {
+		badREUnsupported[k] = v
+	}
+	badREUnsupported["projection"] = object{"saleDate": "2026-07-15"}
+	if err := contracts["project-real-estate"].result.Validate(badREUnsupported); err == nil {
+		t.Fatal("schema accepted projection payload on unsupported project-real-estate result")
 	}
 	tempBill := run("save-entry", object{"entry": object{"id": "temp-bill", "name": "Temp Bill", "kind": "expense", "frequency": "monthly", "startDate": "2026-01-15", "amount": usd}}).(object)
 	run("set-bill-override", object{"id": "temp-bill", "month": "2026-01", "amount": object{"currency": "USD", "amount": "120.00"}, "revision": tempBill["revision"]})

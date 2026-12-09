@@ -200,3 +200,75 @@ Use `compare-debt-payoff` to compare minimums-only baseline, avalanche, and snow
 Run `planfi ops sample compare-mortgage-refinance | planfi --json ops compare-mortgage-refinance` for a standalone inline comparison (without opening a household store), or replace `currentBalance` with `loanId` and pass `--db` to read a saved active lender loan's remaining principal through `asOf` in one `View` transaction. In Go, call `planning.CompareMortgageRefinance(ctx, req)` for inline requests or `(*planning.Household).CompareMortgageRefinance(ctx, req)` for either source.
 
 Supply fixed nominal annual note rates in `[0, 1]` on the `0.000001` grid, integer terms `1`–`600`, `horizonMonths` `0`–`600`, `closingCostMode` (`upfront_cash` or `rolled_in`), exact USD `closingCosts`, optional `discountPoints`, optional `currentMonthlyPI`, and explicit PMI quotes (`currentPMI`, `newPMI`). Results always include `asOf`, `closingCostMode`, `status`, and `recordedPrincipal` (`known` for a saved loan, `unknown` for an inline balance). Non-complete statuses (`no_outstanding_balance`, `unsupported` with sorted `reasons[]`, and `insufficient_input` with `missing[]` for omitted PMI quotes) exit `0` with `ok: true` and withhold comparative savings. Complete results report `keep` and `refinance` totals, nullable `cashFlowBreakEvenMonth`, `netWorthBreakEvenMonth`, and `netWorthReversalMonth` (scanning months 1 through full payoff independently of `horizonMonths`), and `atHorizon`, `atOldPayoff`, and `atFullPayoff` snapshots. See [Compare a mortgage refinance](lender-loans.md#compare-a-mortgage-refinance) for the worked horizon-reversal and PMI-recovery examples.
+
+## Real estate properties and 2026 tax projection
+
+Use `save-real-estate-property`, `get-real-estate-property`, `list-real-estate-properties`, and `archive-real-estate-property` (under the `loans` domain) to manage revision-checked `primary_residence`, `rental`, and `converted_residence` properties in a household database, optionally linked to an active `LenderLoan` via `lenderLoanId`. Run `project-real-estate` (read-only) to project exact integer-cent 2026 federal tax and net sale proceeds (`rulesVersion: "2026.7"`).
+
+Run the bundled primary-residence sample standalone without opening a household database:
+
+```sh
+planfi ops sample project-real-estate | planfi --json ops project-real-estate
+```
+
+Or save a rental property linked to a `LenderLoan` and project its sale against the live loan payoff balance as of `saleDate` (zero mutations to the household):
+
+```sh
+planfi --db /tmp/re.sqlite --json ops set-opening-cash <<'EOF'
+{"date":"2021-03-01","amount":{"currency":"USD","amount":"200000.00"}}
+EOF
+
+planfi --db /tmp/re.sqlite --json ops save-lender-loan <<'EOF'
+{"id":"maple-mortgage","date":"2021-03-01","principal":{"currency":"USD","amount":"400000.00"}}
+EOF
+
+planfi --db /tmp/re.sqlite --json ops save-real-estate-property <<'EOF'
+{
+  "property": {
+    "id": "rental-maple-duplex",
+    "name": "Maple Duplex",
+    "kind": "rental",
+    "owner": "Sam",
+    "purchaseDate": "2021-03-01",
+    "purchasePrice": {"currency": "USD", "amount": "500000.00"},
+    "closingCosts": {"currency": "USD", "amount": "15000.00"},
+    "landValue": {"currency": "USD", "amount": "100000.00"},
+    "inServiceDate": "2021-03-01",
+    "lenderLoanId": "maple-mortgage"
+  }
+}
+EOF
+
+planfi --db /tmp/re.sqlite --json ops project-real-estate <<'EOF'
+{
+  "propertyId": "rental-maple-duplex",
+  "taxContext": {
+    "taxYear": 2026,
+    "filingStatus": "single",
+    "baselineOrdinaryTaxableIncome": {"currency": "USD", "amount": "180000.00"},
+    "baselineMagi": {"currency": "USD", "amount": "196100.00"}
+  },
+  "sale": {
+    "saleDate": "2026-06-15",
+    "grossSaleProceeds": {"currency": "USD", "amount": "620000.00"},
+    "sellingCosts": {"currency": "USD", "amount": "37200.00"}
+  }
+}
+EOF
+```
+
+In Go, call `planning.ProjectRealEstate(ctx, req)` for an inline `Property` without `LenderLoanID` (no datastore required), or open a household with `planning.Open` / `planning.WithStore`, call `h.SaveRealEstateProperty(ctx, saveReq)`, and call `h.ProjectRealEstate(ctx, req)` with `PropertyID` set (or an inline `Property` carrying `LenderLoanID` via the Go API). In the CLI, `propertyId` opens the `--db` household via `(*planning.Household).ProjectRealEstate`, while inline `property` calls standalone `planning.ProjectRealEstate` without opening any datastore. Saved-property results match inline results to the cent, adding `propertyRevision` and resolving any linked `LenderLoan` remaining principal as of `saleDate` inside a single read-only `View` transaction.
+
+Supported 2026 property kinds (`property.kind`):
+- **`primary_residence` (`IRC §121(a)–(b)`, `IRC §1411`):** Evaluates the 2-of-5-year ownership and primary-residence use test using exact Rev. Rul. 66-5 calendar anniversaries (`$250,000.00` cap for `single` / `head_of_household`, `$500,000.00` for `married_joint`). For the bundled `home-oak-ave` sample (`$450,000.00` basis, `$850,000.00` sale, `$50,000.00` selling costs, `$220,000.00` payoff, `single` at `$150,000.00` ordinary / `$166,100.00` MAGI), `section121Exclusion` is `$250,000.00`, `federalCapitalGainsTax` is `$15,000.00`, `niitTax` is `$2,511.80`, `totalFederalTax` is `$17,511.80`, and `netSaleProceeds` is `$562,488.20` (`$0.00` tax and `$580,000.00` net proceeds for `married_joint`).
+- **`rental` (`IRC §168(c)/(d)(2)`, `IRS Pub. 527`, `IRC §1(h)(1)(E)`, `IRC §1250`):** Allocates closing costs pro rata to the building (`buildingPrice / purchasePrice`), computes 27.5-year (`330`-month) residential MACRS mid-month depreciation (`0` months if placed in service and sold in the same calendar year), caps unrecaptured §1250 recapture at `25%` stacked above `baselineOrdinaryTaxableIncome`, stacks remaining capital gain above ordinary + §1250 gain, and computes 3.8% NIIT. With `$50,000.00` of pre-sale principal paid on `maple-mortgage` (`$350,000.00` live payoff on `2026-06-15`), `rental-maple-duplex` produces `63` depreciation months, `$78,654.55` accumulated depreciation, `$19,445.89` recapture tax, `$10,170.00` LTCG tax, `$5,417.07` NIIT (`$35,032.96` total federal tax), and `$197,767.04` net sale proceeds.
+- **`converted_residence` (`IRC §121(d)(6)`):** Models primary-residence occupancy followed by residential rental conversion (`inServiceDate >= primaryResidenceEndDate`). Post-conversion depreciation remains non-excludable unrecaptured §1250 gain while remaining appreciation qualifies for the §121 exclusion when the 2-of-5-year test is met (`converted-birch-bungalow`: `30` months, `$29,090.91` unrecaptured §1250 gain, `$170,000.00` §121 exclusion, `$7,054.98` recapture tax, `$957.25` NIIT, `$8,012.23` total federal tax, `$561,987.77` net sale proceeds).
+
+### Explicit real estate exclusions and fail-closed boundaries
+
+Every `project-real-estate` response emits the sorted `exclusions` array:
+`capital_loss_deduction_limit`, `commercial_39yr_macrs`, `cost_segregation`, `itemized_deductions`, `passive_loss_469`, `section_1031_exchange`, `section_121_nonqualified_use`, `section_121_partial_exclusion`, and `state_tax`.
+
+- Supplying any excluded code in `requiredTaxTreatments`, passing `taxYear != 2026`, passing `filingStatus: "married_separate"`, or projecting a `converted_residence` with rental `inServiceDate` preceding `primaryResidenceEndDate` (pre-residence nonqualified use under `IRC §121(b)(5)`) returns `ok: true` with `status: "unsupported"`, populated `issues[]`, and `projection` omitted.
+- Omitting `taxContext.baselineMagi` when total taxable gain (`unrecaptured1250Gain + taxableCapitalGain`) is positive returns `ok: true` with `status: "insufficient_input"` and `issues[0].pointer = "/taxContext/baselineMagi"`. When total taxable gain is `$0.00` (for example full MFJ §121 exclusion or a loss sale), `niitTax` is `$0.00` and `baselineMagi` is not required.
+- Inspect schemas and client declarations offline with `planfi --json ops schema -compact project-real-estate`, `planfi ops typescript project-real-estate`, and `planfi ops python project-real-estate`.

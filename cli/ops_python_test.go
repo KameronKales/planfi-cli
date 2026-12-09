@@ -126,6 +126,20 @@ func TestOperationPython(t *testing.T) {
 					t.Fatalf("save-real-estate-property: missing %q\n%s", want, text)
 				}
 			}
+		case "project-real-estate":
+			for _, want := range []string{
+				`propertyId: NotRequired[Never]`,
+				`property: NotRequired[Never]`,
+				`status: Literal["complete"]`,
+				`status: Literal["unsupported", "insufficient_input"]`,
+				`projection: NotRequired[Never]`,
+				`propertyKind: Literal["primary_residence", "rental", "converted_residence"]`,
+				`capitalGainTerm: Literal["long_term", "short_term"]`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("project-real-estate: missing %q\n%s", want, text)
+				}
+			}
 		case "save-equity-grant":
 			for _, want := range []string{
 				`kind: Literal["rsu"]`,
