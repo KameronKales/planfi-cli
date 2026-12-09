@@ -330,11 +330,10 @@ func evaluateInheritedIRA(ctx context.Context, req InheritedIRARequest, accountT
 
 	deathYear := ownerDeath.Year()
 	firstDistYear := deathYear + 1
-	tenYearDeadline := deathYear + 10
 	firstYear := req.FirstCalendarYear
 	if firstYear == 0 {
 		firstYear = firstDistYear
-	} else if firstYear < firstDistYear || firstYear > tenYearDeadline {
+	} else if firstYear < firstDistYear || firstYear > deathYear+10 {
 		return empty, contractjson.At("firstCalendarYear", errors.New("firstCalendarYear must fall within years 1 through 10 after ownerDeathDate"))
 	}
 	if req.Years < 0 || req.Years > 50 {
@@ -395,10 +394,10 @@ func evaluateInheritedIRA(ctx context.Context, req InheritedIRARequest, accountT
 	}
 	var majorityYearPtr *int
 	var mandatoryEmptyYearPtr *int
+	tenYearDeadline := deathYear + 10
 	switch req.BeneficiaryClass {
 	case InheritedBeneficiaryNonEDB:
-		d := tenYearDeadline
-		mandatoryEmptyYearPtr = &d
+		mandatoryEmptyYearPtr = &tenYearDeadline
 	case InheritedBeneficiaryMinorChild:
 		age21 := addCalendarYears(benBirth, 21)
 		if !ownerDeath.Before(age21) {
@@ -406,17 +405,13 @@ func evaluateInheritedIRA(ctx context.Context, req InheritedIRARequest, accountT
 		}
 		maj := benBirth.Year() + 21
 		majorityYearPtr = &maj
-		d := maj + 10
-		mandatoryEmptyYearPtr = &d
+		tenYearDeadline = maj + 10
+		mandatoryEmptyYearPtr = &tenYearDeadline
 	}
 
 	years := req.Years
 	if years == 0 {
-		if mandatoryEmptyYearPtr != nil && req.BeneficiaryClass == InheritedBeneficiaryMinorChild {
-			years = min(50, *mandatoryEmptyYearPtr-firstYear+1)
-		} else {
-			years = tenYearDeadline - firstYear + 1
-		}
+		years = tenYearDeadline - firstYear + 1
 	}
 	firstBenAge := firstYear - benBirth.Year()
 	lastBenAge := firstBenAge + years - 1

@@ -328,6 +328,8 @@ planfi ops typescript compare-inherited-ira
 planfi ops python compare-inherited-ira
 ```
 
+For a minor child, both payout strategies target the year the child turns 31. For example, a child who inherits $69,000 in 2025 and turns 21 in 2031 has until 2041. At zero growth, `level_10_year` pays $4,312.50 each year from 2026 through 2041. With a starting Table I divisor of 69, `lump_sum_year_10` pays $1,000 each year through 2040 and the remaining $54,000 in 2041. For other eligible designated beneficiaries on a life-expectancy schedule, choosing to empty the account by the tenth year after the owner's death is voluntary. Both strategies still pay any required annual distribution.
+
 On the bundled sample (`$316,000.00` Traditional IRA, `0` bps, owner born `1952-06-15`, died `2026-04-01` on RBD, `non_edb` beneficiary born `1972-06-15`), `minimum_only` and `lump_sum_year_10` take exact `$10,000.00` non-recalculated Table I RMDs (`31.6`–`23.6`) in years 1–9 (`2027`–`2035`) and empty `$226,000.00` in year 10 (`2036`), while `level_10_year` withdraws `$31,600.00` per year. [Inherited IRA statutory rules](invest-retirement-tax.md#compare-inherited-ira-10-year-and-edb-distribution-schedules)
 
 ## Compare Roth conversion headroom and cliff-capped candidates

@@ -440,6 +440,31 @@ func TestCompareInheritedIRAAllEDBCategories(t *testing.T) {
 			last.RequiredRMD.Cents() != 5400000 || last.Withdrawal.Cents() != 5400000 || last.EndingBalance.Cents() != 0 {
 			t.Fatalf("minor_child terminal age-31 row mismatch: %+v", last)
 		}
+
+		// At zero return, $69,000 / 16 is $4,312.50 every year. The lump
+		// sum pays only the $1,000 RMD for 15 years, leaving $54,000.
+		for _, tc := range []struct {
+			strategy      string
+			annual, final int64
+		}{
+			{planning.InheritedScheduleLevel10Year, 431_250, 431_250},
+			{planning.InheritedScheduleLumpSumYear10, 100_000, 5_400_000},
+		} {
+			rows := findSchedule(t, res, tc.strategy).Rows
+			if len(rows) != 16 {
+				t.Fatalf("%s: want 16 rows, got %d", tc.strategy, len(rows))
+			}
+			for i, row := range rows {
+				want := tc.annual
+				if i == 15 {
+					want = tc.final
+				}
+				balance := 6_900_000 - int64(i)*tc.annual - want
+				if row.CalendarYear != 2026+i || row.Withdrawal.Cents() != want || row.EndingBalance.Cents() != balance || row.IsTerminalYear != (i == 15) {
+					t.Fatalf("%s year %d: want withdrawal %d and ending balance %d cents, got %+v", tc.strategy, 2026+i, want, balance, row)
+				}
+			}
+		}
 	})
 }
 
