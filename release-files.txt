@@ -966,6 +966,7 @@ planning/mortgage_refinance_test.go
 examples/financial-cases/groups/compare-debt-payoff-strategies.json
 examples/financial-cases/groups/compare-retirement-strategy.json
 examples/financial-cases/groups/compare-roth-conversions-aca-cliff-2026.json
+examples/financial-cases/groups/compare-roth-conversions-ltcg-niit-2026.json
 examples/financial-cases/groups/compare-roth-conversions-nonlinear-2026.json
 docs/walkthroughs/compare-roth-conversions.md
 examples/financial-cases/groups/equity-comp-2026.json

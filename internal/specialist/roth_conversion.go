@@ -11,8 +11,12 @@ import (
 // standard forecast so CompareRothConversions can search gross cent ceilings
 // with the same tax, basis, Marketplace and Medicare rules as householdIRAs.
 type RothConversionCapture struct {
-	SourceID string
-	Month    int
+	SourceID                 string
+	Month                    int
+	HasPreferentialIncome    bool
+	PreferentialIncomeCents  int64
+	HasNetInvestmentIncome   bool
+	NetInvestmentIncomeCents int64
 
 	firstYear            int
 	taxModel             annualOrdinaryTaxModel
@@ -37,20 +41,31 @@ type RothConversionCapture struct {
 
 // RothProbe holds the shared evaluator's exact outputs for one gross cent amount.
 type RothProbe struct {
-	GrossCents          int64
-	OrdinaryTaxableBase float64
-	ConversionTax       float64
-	CashSufficient      bool
-	MarketplaceMAGI     float64
-	IRMAAMAGI           float64
+	GrossCents                int64
+	OrdinaryTaxableBase       float64
+	ConversionTax             float64
+	PreferentialTaxCents      int64
+	DeltaPreferentialTaxCents int64
+	NIITMAGICents             int64
+	NIITTaxCents              int64
+	DeltaNIITTaxCents         int64
+	CashSufficient            bool
+	MarketplaceMAGI           float64
+	IRMAAMAGI                 float64
 }
 
 // RothConversionEvaluator searches and verifies single-year conversion amounts
 // against the captured baseline state.
 type RothConversionEvaluator struct {
-	capture *RothConversionCapture
-	eval    *evaluation
-	probes  map[int64]RothProbe
+	capture              *RothConversionCapture
+	eval                 *evaluation
+	probes               map[int64]RothProbe
+	ltcg0TopCents        int64
+	ltcg15TopCents       int64
+	niitThresholdCents   int64
+	niitRateBps          int64
+	baselinePrefTaxCents int64
+	baselineNiitTaxCents int64
 }
 
 func (c *RothConversionCapture) captureConversionWindow(accounts []iraAccount, inputs []value) {
@@ -132,11 +147,28 @@ func (c *RothConversionCapture) Evaluator() (*RothConversionEvaluator, error) {
 	if !c.capturedWindow || !c.capturedYear || !c.capturedCash || c.srcIdx < 0 {
 		return nil, fmt.Errorf("incomplete Roth conversion baseline capture for %q in month %d", c.SourceID, c.Month)
 	}
-	return &RothConversionEvaluator{
+	e := &RothConversionEvaluator{
 		capture: c,
 		eval:    newEvaluation(withMarket(MarketData{})),
 		probes:  make(map[int64]RothProbe, 64),
-	}, nil
+	}
+	if c.HasPreferentialIncome || c.HasNetInvestmentIncome {
+		params, err := LoadFederalTLHTaxParams2026(text(c.taxModel.status))
+		if err != nil {
+			return nil, fmt.Errorf("load 2026 LTCG/NIIT parameters: %w", err)
+		}
+		e.ltcg0TopCents = params.LTCG0TopCents
+		e.ltcg15TopCents = params.LTCG15TopCents
+		e.niitThresholdCents = params.NIITThresholdCents
+		e.niitRateBps = params.NIITRateBps
+		p0 := e.computeProbe(0)
+		e.baselinePrefTaxCents = p0.PreferentialTaxCents
+		e.baselineNiitTaxCents = p0.NIITTaxCents
+		p0.DeltaPreferentialTaxCents = 0
+		p0.DeltaNIITTaxCents = 0
+		e.probes[0] = p0
+	}
+	return e, nil
 }
 
 // RMDBlocked reports whether an unpaid RMD obligation blocks conversions from
@@ -158,11 +190,18 @@ func (e *RothConversionEvaluator) NeedsCashReplayVerification() bool {
 
 // Probe evaluates one gross conversion amount (in integer cents) using the
 // exact same annual basis, Social Security, senior deduction, federal tax,
-// Marketplace MAGI, and IRMAA MAGI formulas as householdIRAs.
+// optional Schedule D LTCG stacking, optional 3.8% NIIT, Marketplace MAGI, and
+// IRMAA MAGI formulas as householdIRAs.
 func (e *RothConversionEvaluator) Probe(cents int64) RothProbe {
 	if cached, ok := e.probes[cents]; ok {
 		return cached
 	}
+	probe := e.computeProbe(cents)
+	e.probes[cents] = probe
+	return probe
+}
+
+func (e *RothConversionEvaluator) computeProbe(cents int64) RothProbe {
 	c := e.capture
 	grossDollars := float64(cents) / 100
 	yearRows := make([]iraMonth, len(c.preReconcileRows))
@@ -212,25 +251,63 @@ func (e *RothConversionEvaluator) Probe(cents int64) RothProbe {
 		}
 	}
 
-	ordinaryTaxableBase := c.taxModel.taxableIncome(distributedYTD)
+	netBeforeFloor, ssTaxable := c.taxModel.netOrdinaryBeforeFloor(distributedYTD)
+	ordinaryTaxableBase := math.Max(0, netBeforeFloor)
 	conversionTax := yearRows[c.Month-1].conversionTax
 	deltaDeposit := yearRows[c.Month-1].deposit - c.baselineMonthDeposit
-	cashSufficient := conversionTax <= 0 || (c.availableCashAtMonth+deltaDeposit+1e-8 >= conversionTax)
+
+	var prefTaxCents, deltaPrefTaxCents int64
+	if c.HasPreferentialIncome {
+		ordTaxableCents := int64(math.Round(ordinaryTaxableBase * 100))
+		var unusedDeductionCents int64
+		if netBeforeFloor < 0 {
+			unusedDeductionCents = int64(math.Round((-netBeforeFloor) * 100))
+		}
+		taxablePrefCents := max(int64(0), c.PreferentialIncomeCents-unusedDeductionCents)
+		prefTaxCents = ComputeStackedLTCGTaxCents(ordTaxableCents, taxablePrefCents, e.ltcg0TopCents, e.ltcg15TopCents)
+		if cents > 0 {
+			deltaPrefTaxCents = prefTaxCents - e.baselinePrefTaxCents
+		}
+	}
+
+	var niitMagiCents, niitTaxCents, deltaNiitTaxCents int64
+	if c.HasNetInvestmentIncome {
+		// IRC §1411(d) MAGI equals AGI (gross ordinary + taxable IRA/benefit
+		// distributions + taxable Social Security + preferential LTCG/qualified
+		// dividends; tax-exempt interest is excluded).
+		niitMagiCents = max(int64(0), int64(math.Round((c.taxModel.grossOrdinary+distributedYTD+ssTaxable)*100)))
+		if c.HasPreferentialIncome {
+			niitMagiCents += c.PreferentialIncomeCents
+		}
+		niitTaxCents = ComputeNIITCents(niitMagiCents, c.NetInvestmentIncomeCents, e.niitThresholdCents, e.niitRateBps)
+		if cents > 0 {
+			deltaNiitTaxCents = niitTaxCents - e.baselineNiitTaxCents
+		}
+	}
+
+	totalConversionTax := conversionTax
+	if deltaPrefTaxCents != 0 || deltaNiitTaxCents != 0 {
+		totalConversionTax = quotedCents(conversionTax + float64(deltaPrefTaxCents+deltaNiitTaxCents)/100)
+	}
+	cashSufficient := totalConversionTax <= 0 || (c.availableCashAtMonth+deltaDeposit+1e-8 >= totalConversionTax)
 
 	probe := RothProbe{
-		GrossCents:          cents,
-		OrdinaryTaxableBase: ordinaryTaxableBase,
-		ConversionTax:       conversionTax,
-		CashSufficient:      cashSufficient,
+		GrossCents:                cents,
+		OrdinaryTaxableBase:       ordinaryTaxableBase,
+		ConversionTax:             conversionTax,
+		PreferentialTaxCents:      prefTaxCents,
+		DeltaPreferentialTaxCents: deltaPrefTaxCents,
+		NIITMAGICents:             niitMagiCents,
+		NIITTaxCents:              niitTaxCents,
+		DeltaNIITTaxCents:         deltaNiitTaxCents,
+		CashSufficient:            cashSufficient,
 	}
 	if c.marketplace != nil {
 		probe.MarketplaceMAGI = quotedCents(c.taxModel.grossOrdinary + distributedYTD + c.taxModel.ssYear.gross + c.taxModel.ssYear.exemptInterest + c.marketplace.additional)
 	}
 	if c.medicare != nil {
-		_, taxableSocial := c.taxModel.ssYear.taxable(c.taxModel.grossOrdinary+distributedYTD, c.taxModel.status)
-		probe.IRMAAMAGI = quotedCents(c.taxModel.grossOrdinary + c.taxModel.ssYear.exemptInterest + taxableSocial + distributedYTD + c.medicare.additional[c.firstYear])
+		probe.IRMAAMAGI = quotedCents(c.taxModel.grossOrdinary + c.taxModel.ssYear.exemptInterest + ssTaxable + distributedYTD + c.medicare.additional[c.firstYear])
 	}
-	e.probes[cents] = probe
 	return probe
 }
 

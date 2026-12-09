@@ -307,3 +307,79 @@ func TestCompareRothConversionsWire(t *testing.T) {
 		t.Fatalf("expected linked $1,234.56 Budget cash to yield cash_limited threshold via CLI, got %s (%v)", linkedOut, err)
 	}
 }
+
+func TestCompareRothConversionsLTCGAndNIITWire(t *testing.T) {
+	c := isolatedCLI(t)
+	const name = "compare-roth-conversions"
+	sample := c.must("", "ops", "sample", name)
+
+	var reqMap map[string]any
+	if err := json.Unmarshal([]byte(sample), &reqMap); err != nil {
+		t.Fatal(err)
+	}
+	plan := reqMap["plan"].(map[string]any)
+	plan["age"] = 60
+	plan["retirementAge"] = 60
+	plan["desiredAnnualSpend"] = map[string]any{"currency": "USD", "amount": "159466.00"}
+	plan["cash"].(map[string]any)["initialValue"] = map[string]any{"currency": "USD", "amount": "2590.00"}
+	rmd := plan["householdRmd"].(map[string]any)
+	rmd["otherOrdinaryIncome"] = map[string]any{"currency": "USD", "amount": "195000.00"}
+	rmd["seniorDeductions"] = map[string]any{"taxpayerBirthDates": []string{"1966-01-02"}}
+	rmd["incomeTaxFunding"] = map[string]any{
+		"incomeBasis":              "gross",
+		"annualFederalWithholding": map[string]any{"currency": "USD", "amount": "35534.00"},
+	}
+	rmd["accounts"].([]any)[0].(map[string]any)["birthYear"] = 1966
+	reqMap["amounts"] = []any{map[string]any{"currency": "USD", "amount": "10000.00"}}
+	reqMap["netInvestmentIncome"] = map[string]any{"currency": "USD", "amount": "20000.00"}
+	reqBytes, _ := json.Marshal(reqMap)
+
+	rawCLI := c.must(string(reqBytes), "--json", "ops", name)
+	var env struct {
+		OK     bool                                    `json:"ok"`
+		Result planning.RothConversionComparisonResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(rawCLI), &env); err != nil || !env.OK {
+		t.Fatalf("unexpected NIIT CLI output: %s (%v)", rawCLI, err)
+	}
+	var goReq planning.RothConversionComparisonRequest
+	if err := json.Unmarshal(reqBytes, &goReq); err != nil {
+		t.Fatal(err)
+	}
+	goRes, err := planning.CompareRothConversions(t.Context(), goReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(goRes, env.Result) {
+		t.Fatalf("Go/CLI NIIT parity mismatch:\nGo:  %+v\nCLI: %+v", goRes, env.Result)
+	}
+	var found bool
+	for _, cand := range env.Result.Candidates {
+		if cand.Amount.String() == "10000.00" {
+			found = true
+			if cand.Status != "evaluated" || cand.DeltaNIITTax == nil || cand.DeltaNIITTax.String() != "190.00" ||
+				cand.DeltaFederalIncomeTax == nil || cand.DeltaFederalIncomeTax.String() != "2590.00" {
+				t.Fatalf("unexpected CLI $10k NIIT candidate: %+v", cand)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing $10,000.00 candidate in CLI NIIT result: %+v", env.Result.Candidates)
+	}
+
+	// Negative preferentialIncome exits 1 with invalid_input at /preferentialIncome.
+	reqMap["preferentialIncome"] = map[string]any{"currency": "USD", "amount": "-1.00"}
+	badBytes, _ := json.Marshal(reqMap)
+	badOut, err := c.call(string(badBytes), "--json", "ops", name)
+	var errEnv struct {
+		OK    bool `json:"ok"`
+		Error *struct {
+			Code    string `json:"code"`
+			Pointer string `json:"pointer"`
+		} `json:"error"`
+	}
+	if err == nil || json.Unmarshal([]byte(badOut), &errEnv) != nil || errEnv.OK || errEnv.Error == nil ||
+		errEnv.Error.Code != "invalid_input" || errEnv.Error.Pointer != "/preferentialIncome" {
+		t.Fatalf("expected invalid_input at /preferentialIncome, got %s (%v)", badOut, err)
+	}
+}

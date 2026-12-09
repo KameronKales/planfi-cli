@@ -1,0 +1,335 @@
+{
+  "id": "compare-roth-conversions-ltcg-niit-2026",
+  "kind": "statute",
+  "edition": "2026 federal tax (2026.7), Schedule D 0%/15%/20% preferential LTCG/qualified-dividend thresholds (IRS Rev. Proc. 2025-32), and IRC §1411 3.8% Net Investment Income Tax",
+  "scope": "2026 single and MFJ traditional IRA to Roth IRA conversion stacking interactions with opt-in preferential capital gains/qualified dividends and 3.8% NIIT, including backward-compatible v1 omissions and NIIT-tightened cash-limited headroom.",
+  "authority": [
+    "IRS Rev. Proc. 2025-32, §§4.01 and 4.14 (2026 federal ordinary brackets, standard deduction, and 0%/15%/20% LTCG thresholds: $49,450/$545,500 single; $98,900/$613,700 MFJ), https://www.irs.gov/pub/irs-drop/rp-25-32.pdf",
+    "26 U.S.C. §1(h) and IRS Form 1040 Qualified Dividends and Capital Gain Tax Worksheet (preferential stacking on top of ordinary taxable income), https://www.irs.gov/instructions/i1040gi",
+    "26 U.S.C. §1411(a)-(d) and IRS Form 8960 (3.8% NIIT on min(NII, max(0, MAGI - $200,000 single / $250,000 MFJ)); retirement distributions excluded from NII but included in MAGI), https://www.irs.gov/instructions/i8960"
+  ],
+  "assumptions": "Synthetic 2026 single and MFJ households age 60, zero investment returns, explicit $0.00 nondeductible IRA basis, January conversion paid from cash, gross income basis with exact baseline withholding.",
+  "units": "Nominal USD to cents; exact integer-cent big.Int half-away-from-zero rounding for Schedule D LTCG stacking and IRC §1411 3.8% NIIT.",
+  "derivation": "Omitted v1 baseline ($56,100 single gross, $16,100 std ded -> $40,000 ordinary taxable): $10,000 conversion adds $1,200.00 12% ordinary tax and keeps all 5 v1 exclusions. Single LTCG 0%->15% at $40,000 ordinary taxable + $20,000 LTCG: 2026 single 0% LTCG top is $49,450, so baseline LTCG tax is $9,450@0% + $10,550@15% = $1,582.50; converting $10,000 pushes ordinary taxable to $50,000 and all $20,000 LTCG to 15% ($3,000.00), yielding +$1,417.50 incremental LTCG tax (+$2,617.50 total). At $39,450 ordinary taxable ($55,550 gross) + $20,000 LTCG, all $10,000 shifts LTCG from 0% to 15% ($39,450->$49,450) for exact +$1,500.00 incremental LTCG tax (+$2,700.00 total). At $540,000 ordinary taxable ($556,100 gross) + $20,000 LTCG, converting $10,000 crosses the $545,500 15%/20% LTCG threshold, shifting $5,500 by +5% (+$275.00 LTCG tax). Single NIIT at $195,000 MAGI + $20,000 NII converting $10,000 raises MAGI to $205,000 ($5,000 above $200,000), triggering 3.8% * $5,000 = +$190.00 NIIT on top of +$2,400.00 24% ordinary tax (+$2,590.00 total); with $2,500 cash, NIIT tightens cash-limited headroom from $10,416.68 to $9,676.27 ($2,322.30 ordinary + $177.70 NIIT = $2,500.00) and renders $10,000 cash_limited. Combined $175,000 ordinary + $20,000 LTCG + $20,000 NII produces $195,000 MAGI without double-counting NII (+$190.00 NIIT on $10,000 conversion). MFJ $225,000 ordinary + $20,000 LTCG + $20,000 NII ($245,000 MAGI) converting $10,000 crosses $250,000 by $5,000 for +$190.00 NIIT (+$2,390.00 total with 22% ordinary tax).",
+  "command": [
+    "ops",
+    "compare-roth-conversions"
+  ],
+  "input": {
+    "plan": {
+      "age": 60,
+      "retirementAge": 60,
+      "years": 3,
+      "lifeExpectancy": 90,
+      "desiredAnnualSpend": {
+        "currency": "USD",
+        "amount": "51548.00"
+      },
+      "safeWithdrawalRate": 0.04,
+      "inflationRate": 0,
+      "stocks": {
+        "initialValue": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "monthlyContribution": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "annualAppreciationRate": 0
+      },
+      "cash": {
+        "initialValue": {
+          "currency": "USD",
+          "amount": "10000.00"
+        },
+        "monthlyContribution": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "annualAppreciationRate": 0
+      },
+      "householdRmd": {
+        "firstCalendarYear": 2026,
+        "filingStatus": "single",
+        "otherOrdinaryIncome": {
+          "currency": "USD",
+          "amount": "56100.00"
+        },
+        "accounts": [
+          {
+            "id": "traditional",
+            "ownerId": "Juniper",
+            "birthYear": 1966,
+            "annualReturn": 0,
+            "priorDecemberBalance": {
+              "currency": "USD",
+              "amount": "100000.00"
+            },
+            "openingNondeductibleBasis": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          }
+        ],
+        "rothAccounts": [
+          {
+            "id": "roth",
+            "ownerId": "Juniper",
+            "openingBalance": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "annualReturn": 0
+          }
+        ],
+        "seniorDeductions": {
+          "taxpayerBirthDates": [
+            "1966-01-02"
+          ]
+        },
+        "incomeTaxFunding": {
+          "incomeBasis": "gross",
+          "annualFederalWithholding": {
+            "currency": "USD",
+            "amount": "4552.00"
+          }
+        }
+      }
+    },
+    "sourceId": "traditional",
+    "destinationId": "roth",
+    "month": 1,
+    "amounts": [
+      {
+        "currency": "USD",
+        "amount": "10000.00"
+      }
+    ],
+    "preferentialIncome": {
+      "currency": "USD",
+      "amount": "20000.00"
+    },
+    "netInvestmentIncome": {
+      "currency": "USD",
+      "amount": "20000.00"
+    },
+    "requiredTaxTreatments": []
+  },
+  "cases": [
+    {
+      "id": "omitted-v1-compat",
+      "omit": [
+        "/preferentialIncome",
+        "/netInvestmentIncome",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/exclusions": [
+          "state_tax",
+          "preferential_gains",
+          "niit",
+          "itemized_deductions",
+          "irmaa_appeal"
+        ],
+        "/candidates/1/amount/amount": "10000.00",
+        "/candidates/1/ordinaryTaxableIncome/amount": "50000.00",
+        "/candidates/1/federalIncomeTax/amount": "5752.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "1200.00",
+        "/candidates/1/cashAtMonth12/amount": "8800.00"
+      }
+    },
+    {
+      "id": "single-ltcg-0-to-15-at-40k",
+      "omit": [
+        "/netInvestmentIncome"
+      ],
+      "changes": {
+        "/requiredTaxTreatments": [
+          "preferential_gains"
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/exclusions": [
+          "state_tax",
+          "niit",
+          "itemized_deductions",
+          "irmaa_appeal"
+        ],
+        "/candidates/0/ordinaryTaxableIncome/amount": "40000.00",
+        "/candidates/0/preferentialTax/amount": "1582.50",
+        "/candidates/0/deltaPreferentialTax/amount": "0.00",
+        "/candidates/0/federalIncomeTax/amount": "6134.50",
+        "/candidates/1/amount/amount": "10000.00",
+        "/candidates/1/ordinaryTaxableIncome/amount": "50000.00",
+        "/candidates/1/preferentialTax/amount": "3000.00",
+        "/candidates/1/deltaPreferentialTax/amount": "1417.50",
+        "/candidates/1/federalIncomeTax/amount": "8752.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "2617.50",
+        "/candidates/1/cashAtMonth12/amount": "7382.50"
+      }
+    },
+    {
+      "id": "single-ltcg-0-to-15-exact-1500",
+      "omit": [
+        "/netInvestmentIncome",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/plan/householdRmd/otherOrdinaryIncome/amount": "55550.00",
+        "/plan/householdRmd/incomeTaxFunding/annualFederalWithholding/amount": "4486.00",
+        "/plan/desiredAnnualSpend/amount": "51064.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/candidates/0/ordinaryTaxableIncome/amount": "39450.00",
+        "/candidates/0/preferentialTax/amount": "1500.00",
+        "/candidates/1/amount/amount": "10000.00",
+        "/candidates/1/ordinaryTaxableIncome/amount": "49450.00",
+        "/candidates/1/preferentialTax/amount": "3000.00",
+        "/candidates/1/deltaPreferentialTax/amount": "1500.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "2700.00",
+        "/candidates/1/cashAtMonth12/amount": "7300.00"
+      }
+    },
+    {
+      "id": "single-ltcg-15-to-20",
+      "omit": [
+        "/netInvestmentIncome",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/plan/householdRmd/otherOrdinaryIncome/amount": "556100.00",
+        "/plan/householdRmd/incomeTaxFunding/annualFederalWithholding/amount": "160000.00",
+        "/plan/desiredAnnualSpend/amount": "396100.00",
+        "/plan/cash/initialValue/amount": "50000.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/candidates/0/ordinaryTaxableIncome/amount": "540000.00",
+        "/candidates/0/preferentialTax/amount": "3725.00",
+        "/candidates/1/amount/amount": "10000.00",
+        "/candidates/1/ordinaryTaxableIncome/amount": "550000.00",
+        "/candidates/1/preferentialTax/amount": "4000.00",
+        "/candidates/1/deltaPreferentialTax/amount": "275.00"
+      }
+    },
+    {
+      "id": "single-niit-195k-magi-funded",
+      "omit": [
+        "/preferentialIncome"
+      ],
+      "changes": {
+        "/plan/householdRmd/otherOrdinaryIncome/amount": "195000.00",
+        "/plan/householdRmd/incomeTaxFunding/annualFederalWithholding/amount": "35534.00",
+        "/plan/desiredAnnualSpend/amount": "159466.00",
+        "/plan/cash/initialValue/amount": "2590.00",
+        "/requiredTaxTreatments": [
+          "niit"
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/exclusions": [
+          "state_tax",
+          "preferential_gains",
+          "itemized_deductions",
+          "irmaa_appeal"
+        ],
+        "/candidates/0/niitMagi/amount": "195000.00",
+        "/candidates/0/niitTax/amount": "0.00",
+        "/candidates/0/deltaNiitTax/amount": "0.00",
+        "/candidates/1/amount/amount": "10000.00",
+        "/candidates/1/status": "evaluated",
+        "/candidates/1/niitMagi/amount": "205000.00",
+        "/candidates/1/niitTax/amount": "190.00",
+        "/candidates/1/deltaNiitTax/amount": "190.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "2590.00",
+        "/candidates/1/cashAtMonth12/amount": "0.00"
+      }
+    },
+    {
+      "id": "single-niit-cash-limited-headroom",
+      "omit": [
+        "/preferentialIncome",
+        "/requiredTaxTreatments"
+      ],
+      "changes": {
+        "/plan/householdRmd/otherOrdinaryIncome/amount": "195000.00",
+        "/plan/householdRmd/incomeTaxFunding/annualFederalWithholding/amount": "35534.00",
+        "/plan/desiredAnnualSpend/amount": "159466.00",
+        "/plan/cash/initialValue/amount": "2500.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/thresholds/0/status": "cash_limited",
+        "/thresholds/0/maxConversion/amount": "9676.27",
+        "/candidates/1/amount/amount": "9676.27",
+        "/candidates/1/status": "evaluated",
+        "/candidates/1/deltaNiitTax/amount": "177.70",
+        "/candidates/1/deltaFederalIncomeTax/amount": "2500.00",
+        "/candidates/1/cashAtMonth12/amount": "0.00",
+        "/candidates/2/amount/amount": "10000.00",
+        "/candidates/2/status": "cash_limited"
+      }
+    },
+    {
+      "id": "single-combined-ltcg-and-niit",
+      "changes": {
+        "/plan/householdRmd/otherOrdinaryIncome/amount": "175000.00",
+        "/plan/householdRmd/incomeTaxFunding/annualFederalWithholding/amount": "30734.00",
+        "/plan/desiredAnnualSpend/amount": "144266.00",
+        "/requiredTaxTreatments": [
+          "preferential_gains",
+          "niit"
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/exclusions": [
+          "state_tax",
+          "itemized_deductions",
+          "irmaa_appeal"
+        ],
+        "/candidates/0/niitMagi/amount": "195000.00",
+        "/candidates/0/preferentialTax/amount": "3000.00",
+        "/candidates/0/niitTax/amount": "0.00",
+        "/candidates/1/amount/amount": "10000.00",
+        "/candidates/1/niitMagi/amount": "205000.00",
+        "/candidates/1/deltaPreferentialTax/amount": "0.00",
+        "/candidates/1/deltaNiitTax/amount": "190.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "2590.00"
+      }
+    },
+    {
+      "id": "mfj-ltcg-and-niit-2026",
+      "changes": {
+        "/plan/householdRmd/filingStatus": "married_joint",
+        "/plan/householdRmd/seniorDeductions/taxpayerBirthDates": [
+          "1966-01-02",
+          "1966-06-15"
+        ],
+        "/plan/householdRmd/otherOrdinaryIncome/amount": "225000.00",
+        "/plan/householdRmd/incomeTaxFunding/annualFederalWithholding/amount": "32334.00",
+        "/plan/desiredAnnualSpend/amount": "192666.00",
+        "/requiredTaxTreatments": [
+          "preferential_gains",
+          "niit"
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/candidates/0/niitMagi/amount": "245000.00",
+        "/candidates/0/niitTax/amount": "0.00",
+        "/candidates/1/amount/amount": "10000.00",
+        "/candidates/1/niitMagi/amount": "255000.00",
+        "/candidates/1/deltaPreferentialTax/amount": "0.00",
+        "/candidates/1/deltaNiitTax/amount": "190.00",
+        "/candidates/1/deltaFederalIncomeTax/amount": "2390.00"
+      }
+    }
+  ]
+}

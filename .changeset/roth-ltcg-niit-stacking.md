@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add opt-in `preferentialIncome` (Schedule D 0%/15%/20% LTCG and qualified-dividend stacking) and `netInvestmentIncome` (IRC §1411 3.8% Net Investment Income Tax) inputs to `compare-roth-conversions` (`planning.RothConversionComparisonRequest` and `planfi --json ops compare-roth-conversions`), reporting `preferentialTax`, `deltaPreferentialTax`, `niitMagi`, `niitTax`, and `deltaNiitTax` on evaluated candidates, tightening cash-limited headroom and cash projections for incremental LTCG/NIIT tax, and removing the corresponding codes from `exclusions[]` (and satisfying matching `requiredTaxTreatments[]` assertions) when opted in.
+
+Calculation impact: Omitting `preferentialIncome` and `netInvestmentIncome` produces byte-identical output and `exclusions[]` to prior v1 behavior. When callers opt in under 2026 rules (`tax-rules-2026.json`, IRS Rev. Proc. 2025-32 and IRC §1411), a single filer with `$39,450.00` ordinary taxable income and `$20,000.00` LTCG converting `$10,000.00` computes exact `+$1,500.00` incremental LTCG tax (`0%` → `15%`, on top of `+$1,200.00` ordinary tax; at `$40,000.00` ordinary taxable income, `$9,450.00` shifts above the `$49,450` single `0%` threshold for `+$1,417.50`), and a single filer at `$195,000.00` MAGI with `$20,000.00` NII converting `$10,000.00` triggers exact `+$190.00` 3.8% NIIT (`$2,590.00` total delta tax) and tightens cash-limited headroom with `$2,500.00` cash from `$10,416.68` down to `$9,676.27`.

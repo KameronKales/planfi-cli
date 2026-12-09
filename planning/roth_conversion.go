@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"sort"
@@ -33,6 +34,8 @@ type RothConversionComparisonRequest struct {
 	DestinationID         string           `json:"destinationId"`
 	Month                 int              `json:"month"`
 	Amounts               []USD            `json:"amounts,omitempty"`
+	PreferentialIncome    *USD             `json:"preferentialIncome,omitempty"`
+	NetInvestmentIncome   *USD             `json:"netInvestmentIncome,omitempty"`
 	RequiredTaxTreatments []string         `json:"requiredTaxTreatments,omitempty"`
 	hasPlan               bool
 }
@@ -50,6 +53,8 @@ func (r *RothConversionComparisonRequest) UnmarshalJSON(raw []byte) error {
 		DestinationID         string           `json:"destinationId"`
 		Month                 int              `json:"month"`
 		Amounts               []USD            `json:"amounts,omitempty"`
+		PreferentialIncome    *USD             `json:"preferentialIncome,omitempty"`
+		NetInvestmentIncome   *USD             `json:"netInvestmentIncome,omitempty"`
 		RequiredTaxTreatments []string         `json:"requiredTaxTreatments,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
@@ -100,6 +105,8 @@ func (r *RothConversionComparisonRequest) UnmarshalJSON(raw []byte) error {
 		DestinationID:         wire.DestinationID,
 		Month:                 wire.Month,
 		Amounts:               wire.Amounts,
+		PreferentialIncome:    wire.PreferentialIncome,
+		NetInvestmentIncome:   wire.NetInvestmentIncome,
 		RequiredTaxTreatments: wire.RequiredTaxTreatments,
 		hasPlan:               hasPlan,
 	}
@@ -165,6 +172,11 @@ type RothConversionCandidate struct {
 	OrdinaryTaxableIncome *USD     `json:"ordinaryTaxableIncome,omitempty"`
 	FederalIncomeTax      *USD     `json:"federalIncomeTax,omitempty"`
 	DeltaFederalIncomeTax *USD     `json:"deltaFederalIncomeTax,omitempty"`
+	PreferentialTax       *USD     `json:"preferentialTax,omitempty"`
+	DeltaPreferentialTax  *USD     `json:"deltaPreferentialTax,omitempty"`
+	NIITMAGI              *USD     `json:"niitMagi,omitempty"`
+	NIITTax               *USD     `json:"niitTax,omitempty"`
+	DeltaNIITTax          *USD     `json:"deltaNiitTax,omitempty"`
 	CashAtMonth12         *USD     `json:"cashAtMonth12,omitempty"`
 	CashAtHorizon         *USD     `json:"cashAtHorizon,omitempty"`
 	MarketplaceMAGI       *USD     `json:"marketplaceMagi,omitempty"`
@@ -317,6 +329,12 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 			return empty, contractjson.At("amounts", contractjson.At(strconv.Itoa(i), errors.New("conversion amount must be nonnegative")))
 		}
 	}
+	if req.PreferentialIncome != nil && req.PreferentialIncome.Cents() < 0 {
+		return empty, contractjson.At("preferentialIncome", errors.New("preferentialIncome must be nonnegative"))
+	}
+	if req.NetInvestmentIncome != nil && req.NetInvestmentIncome.Cents() < 0 {
+		return empty, contractjson.At("netInvestmentIncome", errors.New("netInvestmentIncome must be nonnegative"))
+	}
 	for i, treatment := range req.RequiredTaxTreatments {
 		if _, ok := rothExclusionMessages[treatment]; !ok {
 			return empty, contractjson.At("requiredTaxTreatments", contractjson.At(strconv.Itoa(i), fmt.Errorf("unknown required tax treatment %q", treatment)))
@@ -373,13 +391,23 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 	if rmd.MedicareSurcharges != nil {
 		months = 36
 	}
+	exclusions := make([]string, 0, len(rothExclusions))
+	for _, ex := range rothExclusions {
+		if ex == "preferential_gains" && req.PreferentialIncome != nil {
+			continue
+		}
+		if ex == "niit" && req.NetInvestmentIncome != nil {
+			continue
+		}
+		exclusions = append(exclusions, ex)
+	}
 	rulesVersion := specialist.TaxRulesInfo().RulesVersion
 	baseResult := RothConversionComparisonResult{
 		IncomeYear:   incomeYear,
 		Months:       months,
 		RulesVersion: rulesVersion,
 		Issues:       []RothConversionIssue{},
-		Exclusions:   slices.Clone(rothExclusions),
+		Exclusions:   exclusions,
 		Thresholds:   []RothConversionThreshold{},
 		Candidates:   []RothConversionCandidate{},
 	}
@@ -429,6 +457,12 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 
 	// Caller-flagged required tax treatments.
 	for i, treatment := range req.RequiredTaxTreatments {
+		if treatment == "preferential_gains" && req.PreferentialIncome != nil {
+			continue
+		}
+		if treatment == "niit" && req.NetInvestmentIncome != nil {
+			continue
+		}
 		unsupportedIssues = append(unsupportedIssues, RothConversionIssue{
 			Code:    treatment,
 			Pointer: fmt.Sprintf("/requiredTaxTreatments/%d", i),
@@ -609,6 +643,14 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 		SourceID: req.SourceID,
 		Month:    req.Month,
 	}
+	if req.PreferentialIncome != nil {
+		capture.HasPreferentialIncome = true
+		capture.PreferentialIncomeCents = req.PreferentialIncome.Cents()
+	}
+	if req.NetInvestmentIncome != nil {
+		capture.HasNetInvestmentIncome = true
+		capture.NetInvestmentIncomeCents = req.NetInvestmentIncome.Cents()
+	}
 	report, err := engine.ProjectContextWithRothCapture(ctx, planwire.Projection{Numeric: rawBaseline, Reported: rawBaseline}, months, history, capture)
 	if err != nil {
 		return empty, err
@@ -691,6 +733,9 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 				maxExecutableCents--
 			}
 			for maxExecutableCents < maxSourceCents {
+				if !eval.Probe(maxExecutableCents + 1).CashSufficient {
+					break
+				}
 				_, ok, err := replayCandidate(maxExecutableCents + 1)
 				if err != nil {
 					return empty, err
@@ -951,6 +996,12 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 				fedTaxCents += rows[m].RMD.IncomeTax.TotalLiability.Cents()
 			}
 		}
+		if req.PreferentialIncome != nil {
+			fedTaxCents += probe.PreferentialTaxCents
+		}
+		if req.NetInvestmentIncome != nil {
+			fedTaxCents += probe.NIITTaxCents
+		}
 		if cents == 0 {
 			baselineFedTaxCents = fedTaxCents
 		}
@@ -958,6 +1009,10 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 		deltaTaxUSD := USDFromCents(fedTaxCents - baselineFedTaxCents)
 		cash12 := rows[12].Cash
 		cashHorizon := rows[months].Cash
+		if extraTaxCents := probe.DeltaPreferentialTaxCents + probe.DeltaNIITTaxCents; extraTaxCents > 0 {
+			cash12 = adjustCashForConversionTax(cash12, extraTaxCents, req.Plan.Cash.AnnualAppreciationRate, 12-req.Month)
+			cashHorizon = adjustCashForConversionTax(cashHorizon, extraTaxCents, req.Plan.Cash.AnnualAppreciationRate, months-req.Month)
+		}
 
 		cand := RothConversionCandidate{
 			Amount:                USDFromCents(cents),
@@ -968,6 +1023,20 @@ func CompareRothConversions(ctx context.Context, req RothConversionComparisonReq
 			DeltaFederalIncomeTax: &deltaTaxUSD,
 			CashAtMonth12:         &cash12,
 			CashAtHorizon:         &cashHorizon,
+		}
+		if req.PreferentialIncome != nil {
+			prefTaxUSD := USDFromCents(probe.PreferentialTaxCents)
+			deltaPrefTaxUSD := USDFromCents(probe.DeltaPreferentialTaxCents)
+			cand.PreferentialTax = &prefTaxUSD
+			cand.DeltaPreferentialTax = &deltaPrefTaxUSD
+		}
+		if req.NetInvestmentIncome != nil {
+			niitMagiUSD := USDFromCents(probe.NIITMAGICents)
+			niitTaxUSD := USDFromCents(probe.NIITTaxCents)
+			deltaNiitTaxUSD := USDFromCents(probe.DeltaNIITTaxCents)
+			cand.NIITMAGI = &niitMagiUSD
+			cand.NIITTax = &niitTaxUSD
+			cand.DeltaNIITTax = &deltaNiitTaxUSD
 		}
 		if acaApplicable && rows[12].MarketplacePremiums != nil && rows[12].MarketplacePremiums.Annual != nil {
 			ann := rows[12].MarketplacePremiums.Annual
@@ -1191,6 +1260,14 @@ func checkUnsupportedRothElections(plan Plan, incomeYear int) []RothConversionIs
 		})
 	}
 	return issues
+}
+
+func adjustCashForConversionTax(cash USD, extraTaxCents int64, annualRate float64, elapsedMonths int) USD {
+	impact := extraTaxCents
+	if annualRate != 0 && elapsedMonths > 0 {
+		impact = int64(math.Round(float64(extraTaxCents) * math.Pow(1+annualRate, float64(elapsedMonths)/12)))
+	}
+	return USDFromCents(max(int64(0), cash.Cents()-impact))
 }
 
 func clonePlanWithConversion(plan Plan, conversion HouseholdRothConversion) Plan {

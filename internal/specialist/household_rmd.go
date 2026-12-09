@@ -140,10 +140,15 @@ type annualOrdinaryTaxModel struct {
 	ssYear        socialSecurityTaxYear
 }
 
-func (m annualOrdinaryTaxModel) taxableIncome(distributions float64) float64 {
-	_, ssTaxable := m.ssYear.taxable(m.grossOrdinary+distributions, m.status)
+func (m annualOrdinaryTaxModel) netOrdinaryBeforeFloor(distributions float64) (netBeforeFloor float64, ssTaxable float64) {
+	_, ssTaxable = m.ssYear.taxable(m.grossOrdinary+distributions, m.status)
 	added := distributions + ssTaxable
-	return math.Max(0, m.ordinary+added-m.policy.deduction(added))
+	return m.ordinary + added - m.policy.deduction(added), ssTaxable
+}
+
+func (m annualOrdinaryTaxModel) taxableIncome(distributions float64) float64 {
+	netBeforeFloor, _ := m.netOrdinaryBeforeFloor(distributions)
+	return math.Max(0, netBeforeFloor)
 }
 
 func (m annualOrdinaryTaxModel) federalTax(ctx *evaluation, distributions float64) float64 {
