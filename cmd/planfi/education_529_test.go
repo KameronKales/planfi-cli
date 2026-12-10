@@ -247,6 +247,18 @@ func TestCompare529FundingWire(t *testing.T) {
 			wantCode:    "invalid_input",
 			wantPointer: "/accountId",
 		},
+		{
+			name:        "out-of-range-schedule-years",
+			body:        `{"asOf":"2026-07-01","openingBalance":{"currency":"USD","amount":"1000.00"},"years":[],"rollover":{"scheduleYears":11}}`,
+			wantCode:    "invalid_input",
+			wantPointer: "/rollover/scheduleYears",
+		},
+		{
+			name:        "negative-penalty-waiver",
+			body:        `{"asOf":"2026-07-01","openingBalance":{"currency":"USD","amount":"1000.00"},"years":[],"liquidationPenaltyWaiverAmount":{"currency":"USD","amount":"-1.00"}}`,
+			wantCode:    "invalid_input",
+			wantPointer: "/liquidationPenaltyWaiverAmount",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := c.call(tc.body, "--db", savedDB, "--json", "ops", name)
@@ -298,5 +310,53 @@ func TestCompare529FundingWire(t *testing.T) {
 		!reflect.DeepEqual(sharedEnv.Result.Account.SiblingBeneficiaryAccountIDs, []string{"edu-alex-b"}) ||
 		!strings.Contains(sharedEnv.Result.Account.SharedBeneficiaryWarning, "$35,000.00") {
 		t.Fatalf("unexpected shared-beneficiary CLI provenance: %+v", sharedEnv.Result.Account)
+	}
+
+	// Multi-year $50k hybrid rollover ($35k) + liquidation ($15k) with $5k scholarship waiver CLI/Go parity.
+	hybridBody := `{
+  "asOf": "2026-07-01",
+  "openingBalance": {"currency": "USD", "amount": "50000.00"},
+  "openingBasis": {"currency": "USD", "amount": "30000.00"},
+  "years": [],
+  "ordinaryFederalRateBps": 2200,
+  "liquidationPenaltyWaiverAmount": {"currency": "USD", "amount": "5000.00"},
+  "hybridLiquidation": true,
+  "rollover": {
+    "accountOpenedOn": "2011-07-01",
+    "sameBeneficiarySinceOpening": true,
+    "beneficiaryAgeAtYearEnd": 25,
+    "seasonedBalance": {"currency": "USD", "amount": "50000.00"},
+    "beneficiaryCompensation": {"currency": "USD", "amount": "10000.00"},
+    "traditionalContributionsThisYear": {"currency": "USD", "amount": "0.00"},
+    "rothContributionsThisYear": {"currency": "USD", "amount": "0.00"},
+    "priorRolloversThisYear": {"currency": "USD", "amount": "0.00"},
+    "priorLifetimeRollovers": {"currency": "USD", "amount": "0.00"},
+    "scheduleYears": 5
+  }
+}`
+	hybridRaw := c.must(hybridBody, "--db", db, "--json", "ops", name)
+	var hybridEnv struct {
+		OK     bool                                  `json:"ok"`
+		Result planning.Education529ComparisonResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(hybridRaw), &hybridEnv); err != nil || !hybridEnv.OK {
+		t.Fatalf("hybrid CLI call failed: %s (%v)", hybridRaw, err)
+	}
+	var hybridGoReq planning.Education529ComparisonRequest
+	if err := json.Unmarshal([]byte(hybridBody), &hybridGoReq); err != nil {
+		t.Fatal(err)
+	}
+	hybridGoRes, err := planning.Compare529Funding(t.Context(), hybridGoReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(hybridGoRes, hybridEnv.Result) {
+		t.Fatalf("hybrid Go/CLI parity mismatch:\nGo:  %+v\nCLI: %+v", hybridGoRes, hybridEnv.Result)
+	}
+	if len(hybridEnv.Result.Rollover.Schedule) != 5 || hybridEnv.Result.HybridLiquidation == nil {
+		t.Fatalf("unexpected hybrid CLI result: %+v", hybridEnv.Result)
+	}
+	if v, ok := hybridEnv.Result.HybridLiquidation.TotalAfterTaxValue.Value(); !ok || v.Cents() != 4828000 {
+		t.Fatalf("hybrid totalAfterTaxValue = %+v, want $48,280.00", hybridEnv.Result.HybridLiquidation.TotalAfterTaxValue)
 	}
 }

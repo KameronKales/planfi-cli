@@ -147,4 +147,30 @@ test ! -e "$work/unused.sqlite"
   }
 }
 JSON
+
+# Multi-year $50,000 leftover ($35,000 5-year rollover + $15,000 hybrid liquidation) with a $5,000 scholarship 10% penalty waiver:
+./planfi --db "$work/unused.sqlite" --json ops compare-529-funding - <<'JSON'
+{
+  "asOf": "2026-07-01",
+  "openingBalance": {"currency": "USD", "amount": "50000.00"},
+  "openingBasis": {"currency": "USD", "amount": "30000.00"},
+  "years": [],
+  "ordinaryFederalRateBps": 2200,
+  "liquidationPenaltyWaiverAmount": {"currency": "USD", "amount": "5000.00"},
+  "hybridLiquidation": true,
+  "rollover": {
+    "accountOpenedOn": "2011-07-01",
+    "sameBeneficiarySinceOpening": true,
+    "beneficiaryAgeAtYearEnd": 25,
+    "seasonedBalance": {"currency": "USD", "amount": "50000.00"},
+    "beneficiaryCompensation": {"currency": "USD", "amount": "10000.00"},
+    "traditionalContributionsThisYear": {"currency": "USD", "amount": "0.00"},
+    "rothContributionsThisYear": {"currency": "USD", "amount": "0.00"},
+    "priorRolloversThisYear": {"currency": "USD", "amount": "0.00"},
+    "priorLifetimeRollovers": {"currency": "USD", "amount": "0.00"},
+    "scheduleYears": 5
+  }
+}
+JSON
+test ! -e "$work/unused.sqlite"
 ```

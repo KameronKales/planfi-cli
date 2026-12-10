@@ -34,6 +34,7 @@ func education529ContractSchema(root schema, request bool) {
 		fields["annualReturnBps"] = schema{"type": "integer", "minimum": -10000, "maximum": 10000}
 		fields["tuitionInflationBps"] = schema{"type": "integer", "minimum": -10000, "maximum": 10000}
 		fields["ordinaryFederalRateBps"] = schema{"type": "integer", "minimum": 0, "maximum": 10000}
+		fields["liquidationPenaltyWaiverAmount"] = nonNegativeUSD()
 		fields["requiredTreatments"] = schema{
 			"type":  "array",
 			"items": schema{"type": "string", "enum": exclusions},
@@ -53,6 +54,7 @@ func education529ContractSchema(root schema, request bool) {
 		rollover["rothContributionsThisYear"] = nonNegativeUSD()
 		rollover["priorRolloversThisYear"] = nonNegativeUSD()
 		rollover["priorLifetimeRollovers"] = nonNegativeUSD()
+		rollover["scheduleYears"] = schema{"type": "integer", "minimum": 1, "maximum": 10}
 
 		root["allOf"] = []schema{
 			{
@@ -125,10 +127,24 @@ func education529ContractSchema(root schema, request bool) {
 
 	rollover := fields["rollover"].(schema)["properties"].(schema)
 	rollover["status"] = schema{"type": "string", "enum": statuses}
+	rolloverSchedule := rollover["schedule"].(schema)
+	rolloverSchedule["minItems"] = 1
+	rolloverSchedule["maxItems"] = 10
+	scheduleItem := rolloverSchedule["items"].(schema)["properties"].(schema)
+	scheduleItem["date"] = isoDate()
+	scheduleItem["taxYear"] = schema{"type": "integer"}
+	scheduleItem["limitBasis"] = schema{"type": "string", "enum": []string{"statutory", "projected_flat"}}
+	scheduleItem["transferable"] = nonNegativeUSD()
+	scheduleItem["cumulativeTransferred"] = nonNegativeUSD()
+	scheduleItem["remaining529"] = nonNegativeUSD()
 
 	liquidation := fields["liquidation"].(schema)["properties"].(schema)
 	liquidation["status"] = schema{"type": "string", "enum": statuses}
 	liquidation["gross"] = nonNegativeUSD()
+	liquidation["penaltyWaiverApplied"] = nonNegativeUSD()
+
+	hybrid := fields["hybridLiquidation"].(schema)["properties"].(schema)
+	hybrid["status"] = schema{"type": "string", "enum": statuses}
 
 	root["oneOf"] = []schema{
 		{

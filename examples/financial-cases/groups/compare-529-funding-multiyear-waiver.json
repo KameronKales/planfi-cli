@@ -1,0 +1,212 @@
+{
+  "id": "compare-529-funding-multiyear-waiver-2026",
+  "kind": "statute",
+  "edition": "2026 federal tax (2026.7) and SECURE 2.0 529-to-Roth IRA rules",
+  "scope": "Multi-year SECURE 2.0 529-to-Roth IRA rollover schedules (1..10 years with statutory 2026 and projected_flat 2027+ annual IRA limits), hybrid rollover plus non-qualified remainder liquidation, and IRC §529(c)(6) scholarship 10% additional-tax penalty waivers.",
+  "authority": [
+    "26 U.S.C. §529(c)(3), (6) and §530(d)(4)(B)(iii) (pro-rata earnings allocation, 10% additional tax, scholarship 10% penalty waiver retaining ordinary federal income tax on earnings, and SECURE 2.0 §529(c)(3)(E) $35,000 lifetime 529-to-Roth rollover cap), https://uscode.house.gov/us/usc/t26/subtitleA-chapter1-subchapterF-partVIII.html",
+    "IRS Notice 2025-67 (2026 IRA contribution limit $7,500 and age 50+ catch-up $1,100), https://www.irs.gov/irb/2025-49_IRB"
+  ],
+  "assumptions": "Single 529 account with unchanged beneficiary, explicit provider-confirmed seasonedBalance on the decision date, 2026 IRA limits applied statutorily in 2026 and projected flat for 2027+ slots with constant beneficiary compensation and zero competing future IRA contributions, and federal-only non-qualified taxes with proportional IRC §529(c)(6) scholarship penalty waivers.",
+  "units": "Nominal USD in exact integer cents; rates in integer basis points (100 bps = 1%); ISO calendar dates (YYYY-MM-DD).",
+  "derivation": "On a July 1, 2026 mature 529 opened July 1, 2011 (age 25, $10,000.00 compensation, $0 prior rollovers): (1) $30,000.00 seasoned balance over 4 years transfers 4 x $7,500.00 = $30,000.00 ($5,000.00 lifetime cap remaining); (2) $35,000.00 seasoned balance over 5 years transfers 4 x $7,500.00 + $5,000.00 = $35,000.00 ($0.00 lifetime cap remaining); (3) $50,000.00 leftover ($30,000.00 basis, 40% earnings) with hybridLiquidation transfers $35,000.00 and liquidates the $15,000.00 remainder ($6,000.00 pro-rata earnings, $1,320.00 ordinary tax at 22%, $600.00 10% penalty, $13,080.00 net cash, $48,080.00 combined after-tax value vs. $43,600.00 full liquidation); (4) adding a $5,000.00 scholarship waiver reduces the hybrid remainder penalty to $400.00 ($2,000.00 waived earnings, $1,320.00 ordinary tax retained, $13,280.00 net cash, $48,280.00 combined); (5) on $7,800.00 leftover ($5,850.00 basis, $1,950.00 earnings, 22% ordinary rate), a $3,900.00 partial scholarship waiver halves the 10% penalty from $195.00 to $97.50 ($7,273.50 net cash) while a $10,000.00 full scholarship waiver eliminates the penalty ($0.00) while retaining $429.00 ordinary tax ($7,371.00 net cash).",
+  "command": [
+    "ops",
+    "compare-529-funding"
+  ],
+  "input": {
+    "asOf": "2026-07-01",
+    "openingBalance": {
+      "currency": "USD",
+      "amount": "50000.00"
+    },
+    "openingBasis": {
+      "currency": "USD",
+      "amount": "30000.00"
+    },
+    "years": [],
+    "ordinaryFederalRateBps": 2200,
+    "liquidationPenaltyWaiverAmount": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "hybridLiquidation": true,
+    "rollover": {
+      "accountOpenedOn": "2011-07-01",
+      "sameBeneficiarySinceOpening": true,
+      "beneficiaryAgeAtYearEnd": 25,
+      "seasonedBalance": {
+        "currency": "USD",
+        "amount": "50000.00"
+      },
+      "beneficiaryCompensation": {
+        "currency": "USD",
+        "amount": "10000.00"
+      },
+      "traditionalContributionsThisYear": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "rothContributionsThisYear": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "priorRolloversThisYear": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "priorLifetimeRollovers": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "scheduleYears": 5
+    },
+    "requiredTreatments": []
+  },
+  "cases": [
+    {
+      "id": "hybrid-50k-leftover-35k-rollover-plus-15k-liquidation",
+      "omit": [
+        "/liquidationPenaltyWaiverAmount"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/rollover/status": "complete",
+        "/rollover/transferable/value/amount": "35000.00",
+        "/rollover/retained529/value/amount": "15000.00",
+        "/rollover/schedule/0/taxYear": 2026,
+        "/rollover/schedule/0/limitBasis": "statutory",
+        "/rollover/schedule/0/transferable/amount": "7500.00",
+        "/rollover/schedule/4/taxYear": 2030,
+        "/rollover/schedule/4/limitBasis": "projected_flat",
+        "/rollover/schedule/4/transferable/amount": "5000.00",
+        "/rollover/schedule/4/cumulativeTransferred/amount": "35000.00",
+        "/rollover/schedule/4/remainingLifetimeCap/value/amount": "0.00",
+        "/rollover/schedule/4/remaining529/amount": "15000.00",
+        "/liquidation/netCash/value/amount": "43600.00",
+        "/hybridLiquidation/status": "complete",
+        "/hybridLiquidation/rolloverTransferred/value/amount": "35000.00",
+        "/hybridLiquidation/gross/value/amount": "15000.00",
+        "/hybridLiquidation/taxableEarnings/value/amount": "6000.00",
+        "/hybridLiquidation/ordinaryFederalTax/value/amount": "1320.00",
+        "/hybridLiquidation/additionalFederalTax/value/amount": "600.00",
+        "/hybridLiquidation/netCash/value/amount": "13080.00",
+        "/hybridLiquidation/totalAfterTaxValue/value/amount": "48080.00"
+      }
+    },
+    {
+      "id": "multi-year-30k-4-year-rollover-schedule",
+      "omit": [
+        "/liquidationPenaltyWaiverAmount",
+        "/hybridLiquidation"
+      ],
+      "changes": {
+        "/openingBalance/amount": "30000.00",
+        "/openingBasis/amount": "18000.00",
+        "/rollover/seasonedBalance/amount": "30000.00",
+        "/rollover/scheduleYears": 4
+      },
+      "expected": {
+        "/status": "complete",
+        "/rollover/transferable/value/amount": "30000.00",
+        "/rollover/retained529/value/amount": "0.00",
+        "/rollover/schedule/0/limitBasis": "statutory",
+        "/rollover/schedule/0/transferable/amount": "7500.00",
+        "/rollover/schedule/1/limitBasis": "projected_flat",
+        "/rollover/schedule/3/taxYear": 2029,
+        "/rollover/schedule/3/limitBasis": "projected_flat",
+        "/rollover/schedule/3/cumulativeTransferred/amount": "30000.00",
+        "/rollover/schedule/3/remainingLifetimeCap/value/amount": "5000.00",
+        "/rollover/schedule/3/remaining529/amount": "0.00"
+      }
+    },
+    {
+      "id": "multi-year-35k-5-year-lifetime-cap-exhaustion",
+      "omit": [
+        "/liquidationPenaltyWaiverAmount",
+        "/hybridLiquidation"
+      ],
+      "changes": {
+        "/openingBalance/amount": "35000.00",
+        "/openingBasis/amount": "20000.00",
+        "/rollover/seasonedBalance/amount": "35000.00",
+        "/rollover/scheduleYears": 5
+      },
+      "expected": {
+        "/status": "complete",
+        "/rollover/transferable/value/amount": "35000.00",
+        "/rollover/retained529/value/amount": "0.00",
+        "/rollover/schedule/0/limitBasis": "statutory",
+        "/rollover/schedule/4/taxYear": 2030,
+        "/rollover/schedule/4/limitBasis": "projected_flat",
+        "/rollover/schedule/4/transferable/amount": "5000.00",
+        "/rollover/schedule/4/cumulativeTransferred/amount": "35000.00",
+        "/rollover/schedule/4/remainingLifetimeCap/value/amount": "0.00",
+        "/rollover/schedule/4/remaining529/amount": "0.00"
+      }
+    },
+    {
+      "id": "hybrid-50k-with-partial-scholarship-waiver",
+      "changes": {
+        "/liquidationPenaltyWaiverAmount/amount": "5000.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/hybridLiquidation/status": "complete",
+        "/hybridLiquidation/penaltyWaiverApplied/value/amount": "5000.00",
+        "/hybridLiquidation/penaltyWaivedEarnings/value/amount": "2000.00",
+        "/hybridLiquidation/ordinaryFederalTax/value/amount": "1320.00",
+        "/hybridLiquidation/additionalFederalTax/value/amount": "400.00",
+        "/hybridLiquidation/netCash/value/amount": "13280.00",
+        "/hybridLiquidation/totalAfterTaxValue/value/amount": "48280.00"
+      }
+    },
+    {
+      "id": "scholarship-penalty-waiver-partial-retains-ordinary-tax",
+      "omit": [
+        "/hybridLiquidation",
+        "/rollover/scheduleYears"
+      ],
+      "changes": {
+        "/openingBalance/amount": "7800.00",
+        "/openingBasis/amount": "5850.00",
+        "/rollover/seasonedBalance/amount": "6000.00",
+        "/liquidationPenaltyWaiverAmount/amount": "3900.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/liquidation/status": "complete",
+        "/liquidation/taxableEarnings/value/amount": "1950.00",
+        "/liquidation/penaltyWaiverApplied/amount": "3900.00",
+        "/liquidation/penaltyWaivedEarnings/value/amount": "975.00",
+        "/liquidation/ordinaryFederalTax/value/amount": "429.00",
+        "/liquidation/additionalFederalTax/value/amount": "97.50",
+        "/liquidation/netCash/value/amount": "7273.50"
+      }
+    },
+    {
+      "id": "scholarship-penalty-waiver-full-eliminates-10pct-penalty-only",
+      "omit": [
+        "/hybridLiquidation",
+        "/rollover/scheduleYears"
+      ],
+      "changes": {
+        "/openingBalance/amount": "7800.00",
+        "/openingBasis/amount": "5850.00",
+        "/rollover/seasonedBalance/amount": "6000.00",
+        "/liquidationPenaltyWaiverAmount/amount": "10000.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/liquidation/status": "complete",
+        "/liquidation/taxableEarnings/value/amount": "1950.00",
+        "/liquidation/penaltyWaiverApplied/amount": "7800.00",
+        "/liquidation/penaltyWaivedEarnings/value/amount": "1950.00",
+        "/liquidation/ordinaryFederalTax/value/amount": "429.00",
+        "/liquidation/additionalFederalTax/value/amount": "0.00",
+        "/liquidation/netCash/value/amount": "7371.00"
+      }
+    }
+  ]
+}
