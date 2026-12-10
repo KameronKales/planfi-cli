@@ -347,7 +347,7 @@ func TestOperationPython(t *testing.T) {
 			`TResult = TypeVar("TResult")`,
 			"class USD(TypedDict):",
 			"class CurrencyAmount(TypedDict):",
-			"class ErrorDetail(TypedDict):",
+			`ErrorDetail = TypedDict("ErrorDetail", {`,
 			"class SuccessResponse(TypedDict, Generic[TResult]):",
 			"class ErrorResponse(TypedDict):",
 			"OperationResponse: TypeAlias = SuccessResponse[TResult] | ErrorResponse",
@@ -359,8 +359,8 @@ func TestOperationPython(t *testing.T) {
 				t.Fatalf("-all output missing %q", want)
 			}
 		}
-		if count := strings.Count(text, "class Plan(TypedDict):"); count != 1 {
-			t.Fatalf("expected deduplicated class Plan(TypedDict): once, got %d", count)
+		if count := strings.Count(text, `Plan = TypedDict("Plan", {`); count != 1 {
+			t.Fatalf("expected deduplicated Plan once, got %d", count)
 		}
 		if count := strings.Count(text, "class USD(TypedDict):"); count != 1 {
 			t.Fatalf("expected deduplicated class USD(TypedDict): once, got %d", count)
@@ -407,7 +407,7 @@ func TestOperationPython(t *testing.T) {
 		if !strings.HasPrefix(forecastText, "# PlanFi operations (domain: forecast). Generated from the installed CLI.\n") {
 			t.Fatalf("unexpected forecast domain header: %q", forecastText[:min(120, len(forecastText))])
 		}
-		if count := strings.Count(forecastText, "class Plan(TypedDict):"); count != 1 {
+		if count := strings.Count(forecastText, `Plan = TypedDict("Plan", {`); count != 1 {
 			t.Fatalf("expected forecast domain bundle to emit Plan once, got %d", count)
 		}
 		for _, op := range forecastCatalog {
@@ -571,6 +571,18 @@ for bundle_name, ops_list in expected_ops.items():
     exec(compile(src, bundle_name, "exec"), ns)
     for sym in ("ErrorDetail", "SuccessResponse", "ErrorResponse", "OperationResponse", "OperationSpec", "OperationMap", "OperationName"):
         assert sym in ns, f"{bundle_name}: missing {sym}"
+    assert ns["ErrorDetail"].__required_keys__ == frozenset({"code", "message"}), bundle_name
+    assert ns["ErrorDetail"].__optional_keys__ == frozenset({"path", "pointer", "source", "line", "column"}), bundle_name
+    if "list-quotes" in ops_list:
+        assert ns["ListQuotesRequest"].__optional_keys__ == frozenset({"symbols"}), bundle_name
+        assert ns["ListQuotesRequest"].__required_keys__ == frozenset(), bundle_name
+    for sym_name, sym_obj in ns.items():
+        if typing.is_typeddict(sym_obj):
+            td_hints = typing.get_type_hints(sym_obj, globalns=ns, localns=ns, include_extras=True)
+            expected_opt = frozenset(k for k, h in td_hints.items() if typing.get_origin(h) is typing.NotRequired)
+            expected_req = frozenset(td_hints.keys()) - expected_opt
+            assert sym_obj.__optional_keys__ == expected_opt, (bundle_name, sym_name, sym_obj.__optional_keys__, expected_opt)
+            assert sym_obj.__required_keys__ == expected_req, (bundle_name, sym_name, sym_obj.__required_keys__, expected_req)
     op_hints = typing.get_type_hints(ns["OperationMap"], globalns=ns, localns=ns, include_extras=True)
     assert set(op_hints.keys()) == set(ops_list), (bundle_name, set(op_hints.keys()) ^ set(ops_list))
     assert ns["OperationMap"].__required_keys__ == frozenset(ops_list), bundle_name

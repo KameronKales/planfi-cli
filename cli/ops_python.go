@@ -59,6 +59,7 @@ var pythonPrimitiveTypes = map[string]string{
 }
 
 type pyEmitter struct {
+	bundled             bool
 	needsUSD            bool
 	needsCurrencyAmount bool
 	decls               []string
@@ -92,6 +93,7 @@ var reservedBundledPyNames = map[string]bool{
 
 func newBundledPyEmitter(sharedDefs map[string]bool) *pyEmitter {
 	return &pyEmitter{
+		bundled:      true,
 		usedNames:    maps.Clone(reservedBundledPyNames),
 		definedNames: map[string]bool{"Json": true, "NonNullJson": true, "USD": true, "CurrencyAmount": true},
 		sharedDefs:   sharedDefs,
@@ -225,6 +227,9 @@ func operationsPython(domain string, out io.Writer) error {
 		prefix := operationTypePrefix(op.Name)
 		if prefix == "" {
 			return fmt.Errorf("operation %q produced an empty Python type prefix", op.Name)
+		}
+		if reservedBundledPyNames[prefix] {
+			return fmt.Errorf("operation %q Python type prefix %q collides with reserved identifier", op.Name, prefix)
 		}
 		if prev, exists := seenPrefixes[prefix]; exists {
 			return fmt.Errorf("Python type prefix collision %q between operations %q and %q", prefix, prev, op.Name)
@@ -365,14 +370,20 @@ func operationsPython(domain string, out io.Writer) error {
 		file.WriteString(decl)
 		file.WriteString("\n")
 	}
-	file.WriteString("\n\nclass ErrorDetail(TypedDict):\n")
-	file.WriteString("    code: str\n")
-	file.WriteString("    message: str\n")
-	file.WriteString("    path: NotRequired[str]\n")
-	file.WriteString("    pointer: NotRequired[str]\n")
-	file.WriteString("    source: NotRequired[str]\n")
-	file.WriteString("    line: NotRequired[int]\n")
-	file.WriteString("    column: NotRequired[int]\n\n\n")
+	file.WriteString(`
+
+ErrorDetail = TypedDict("ErrorDetail", {
+    "code": str,
+    "message": str,
+    "path": NotRequired[str],
+    "pointer": NotRequired[str],
+    "source": NotRequired[str],
+    "line": NotRequired[int],
+    "column": NotRequired[int],
+}, total=True)
+
+
+`)
 	file.WriteString("class SuccessResponse(TypedDict, Generic[TResult]):\n")
 	file.WriteString("    apiVersion: Literal[1]\n")
 	file.WriteString("    ok: Literal[True]\n")
@@ -663,7 +674,8 @@ func (e *pyEmitter) buildTypedDict(s *tsSchema, prefix, name string) (string, er
 
 	useFunctional := false
 	for _, f := range fields {
-		if !isValidPyIdentifier(f.key) {
+		// Class annotations are postponed, so TypedDict cannot inspect NotRequired.
+		if !isValidPyIdentifier(f.key) || (e.bundled && !f.required) {
 			useFunctional = true
 			break
 		}

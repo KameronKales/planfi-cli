@@ -134,6 +134,10 @@ def main() -> None:
                 "OperationMap",
                 "OperationName",
             }.issubset(ns), label
+            assert ns["ErrorDetail"].__required_keys__ == frozenset({"code", "message"}), label  # type: ignore[attr-defined]
+            assert ns["ErrorDetail"].__optional_keys__ == frozenset({"path", "pointer", "source", "line", "column"}), label  # type: ignore[attr-defined]
+            assert ns["ListQuotesRequest"].__optional_keys__ == frozenset({"symbols"}), label  # type: ignore[attr-defined]
+            assert ns["ListQuotesRequest"].__required_keys__ == frozenset(), label  # type: ignore[attr-defined]
             op_hints = typing.get_type_hints(ns["OperationMap"], globalns=ns, localns=ns, include_extras=True)
             assert set(op_hints.keys()) == expected_names, (label, set(op_hints.keys()) ^ expected_names)
             assert ns["OperationMap"].__required_keys__ == frozenset(expected_names), label  # type: ignore[attr-defined]
