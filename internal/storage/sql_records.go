@@ -25,6 +25,7 @@ func table(name, keys, values, blobs string) relation {
 }
 
 var relations = map[string]relation{
+	"v1/hsareceipt":  table("hsa_receipt", "id", "revision receipt_json", ""),
 	"v1/realestate":  table("real_estate_property", "id", "revision property_json", ""),
 	"v1/equitygrant": table("equity_grant", "id", "revision grant_json", ""),
 	"v1/currency":    table("household_currency_record", "kind id", "document", ""),

@@ -133,6 +133,7 @@ envelopes
 
 brokerage
   archive-equity-grant        Archive a saved household equity grant at its observed revision.
+  archive-hsa-receipt         Archive a saved household HSA qualified medical expense receipt at its observed revision.
   archive-investment-account  Archive an investment account at its observed revision.
   currency-security-report    Compare dated gains in household currency; use --html for a private offline file.
   evaluate-tax-loss-harvesting  Compute cent-exact federal tax-loss harvesting netting, MFS/single cap, carryforward, and NIIT savings.
@@ -142,6 +143,7 @@ brokerage
   import-brokerage-statement  Atomically batch-import reviewed taxable USD brokerage activities from OFX/QFX, built-in CSV presets, or mapped CSV.
   investment-valuations       Read retained statement revisions and corrections for one named account.
   list-equity-grants          List saved household equity grants, hiding archived grants by default.
+  list-hsa-receipts           List saved household HSA qualified medical expense receipts, hiding archived receipts by default.
   list-investment-accounts    List household accounts and balances by custodian, optionally as of a date.
   portfolio-performance       Measure actual returns, benchmark comparisons and optional per-security gains.
   post-brokerage-dividend     Post a cash dividend and optional linked reinvestment.
@@ -152,6 +154,7 @@ brokerage
   project-equity-comp         Project exact-cent 2026 federal tax and cash-flow impacts for RSU vests, ISO OBBBA AMT / qualifying sales, and ESPP §423 dispositions, inline or from a saved grant.
   rebalance-with-accounts     Preview rebalancing trades using named account holdings.
   save-equity-grant           Create or update a saved RSU, ISO, or ESPP equity grant at its observed revision.
+  save-hsa-receipt            Create or update a saved HSA qualified medical expense receipt with IRC §223(d)(2) establishment-date validation.
   save-investment-account     Save a dated statement, optional native-currency valuation and USD holdings.
   save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
   screen-tax-loss-harvesting  Screen active taxable brokerage lots for gross unrealized losses and 30-day lookback purchases.

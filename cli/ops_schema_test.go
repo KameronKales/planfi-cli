@@ -589,6 +589,17 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-hsa-strategy"].request.Validate(hsaSavedAcctReq); err != nil {
 		t.Fatalf("schema rejected valid saved hsaAccountId compare-hsa-strategy request: %v", err)
 	}
+	// Saved hsaAccountId request omitting existingUnreimbursedReceipts must also validate (auto-sums shoebox).
+	var hsaSavedAcctOmitReceipts object
+	if err := json.Unmarshal(examples["compare-hsa-strategy"].(json.RawMessage), &hsaSavedAcctOmitReceipts); err != nil {
+		t.Fatal(err)
+	}
+	delete(hsaSavedAcctOmitReceipts, "openingHsaBalance")
+	delete(hsaSavedAcctOmitReceipts, "existingUnreimbursedReceipts")
+	hsaSavedAcctOmitReceipts["hsaAccountId"] = "main-hsa"
+	if err := contracts["compare-hsa-strategy"].request.Validate(hsaSavedAcctOmitReceipts); err != nil {
+		t.Fatalf("schema rejected saved hsaAccountId compare-hsa-strategy request omitting existingUnreimbursedReceipts: %v", err)
+	}
 	hsaSavedAcctReq["openingHsaBalance"] = object{"currency": "USD", "amount": "10000.00"}
 	if err := contracts["compare-hsa-strategy"].request.Validate(hsaSavedAcctReq); err == nil {
 		t.Fatal("schema accepted compare-hsa-strategy request with both hsaAccountId and openingHsaBalance without scenario")
@@ -1985,6 +1996,62 @@ func TestOperationContracts(t *testing.T) {
 	}
 	if !foundArchivedProp {
 		t.Fatal("archived real estate property missing from list-real-estate-properties with includeArchived", allProps)
+	}
+	// HSA QME receipt shoebox CRUD contracts (save-hsa-receipt, list-hsa-receipts, archive-hsa-receipt).
+	run("save-investment-account", object{
+		"account": object{
+			"id":          "main-hsa",
+			"name":        "Main HSA",
+			"owners":      []any{"Alex"},
+			"institution": "Fidelity",
+			"kind":        "hsa",
+			"openedOn":    "2020-01-01",
+			"asOf":        "2026-01-01",
+			"balance":     object{"status": "known", "value": object{"currency": "USD", "amount": "10000.00"}},
+		},
+	})
+	savedHSAReceipt := run("save-hsa-receipt", examples["save-hsa-receipt"]).(object)
+	if savedHSAReceipt["unreimbursedAmount"].(object)["amount"] != "1000.00" {
+		t.Fatalf("unexpected saved HSA receipt unreimbursedAmount: %+v", savedHSAReceipt)
+	}
+	listedHSAReceipts := run("list-hsa-receipts", examples["list-hsa-receipts"]).([]any)
+	if len(listedHSAReceipts) != 1 {
+		t.Fatalf("expected 1 active unreimbursed HSA receipt, got %+v", listedHSAReceipts)
+	}
+	archivedHSAReceipt := run("archive-hsa-receipt", object{"id": "dental-2026-01", "revision": savedHSAReceipt["revision"]}).(object)
+	if archivedHSAReceipt["receipt"].(object)["archived"] != true {
+		t.Fatalf("expected archived HSA receipt, got %+v", archivedHSAReceipt)
+	}
+	activeHSAReceipts := run("list-hsa-receipts", object{"hsaAccountId": "main-hsa"}).([]any)
+	if len(activeHSAReceipts) != 0 {
+		t.Fatalf("expected archived HSA receipt hidden by default, got %+v", activeHSAReceipts)
+	}
+	allHSAReceipts := run("list-hsa-receipts", object{"hsaAccountId": "main-hsa", "includeArchived": true}).([]any)
+	if len(allHSAReceipts) != 1 || allHSAReceipts[0].(object)["receipt"].(object)["archived"] != true {
+		t.Fatalf("expected archived HSA receipt with includeArchived, got %+v", allHSAReceipts)
+	}
+	if err := contracts["save-hsa-receipt"].request.Validate(object{
+		"receipt": object{
+			"id":           "bad-arch-rx",
+			"hsaAccountId": "main-hsa",
+			"serviceDate":  "2026-01-15",
+			"provider":     "Clinic",
+			"amount":       object{"currency": "USD", "amount": "100.00"},
+			"archived":     true,
+		},
+	}); err == nil {
+		t.Fatal("schema accepted archived: true on save-hsa-receipt")
+	}
+	if err := contracts["save-hsa-receipt"].request.Validate(object{
+		"receipt": object{
+			"id":           "bad-zero-rx",
+			"hsaAccountId": "main-hsa",
+			"serviceDate":  "2026-01-15",
+			"provider":     "Clinic",
+			"amount":       object{"currency": "USD", "amount": "0.00"},
+		},
+	}); err == nil {
+		t.Fatal("schema accepted zero amount on save-hsa-receipt")
 	}
 	if err := contracts["save-real-estate-property"].request.Validate(object{
 		"property": object{

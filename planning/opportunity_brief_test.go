@@ -1426,7 +1426,7 @@ func TestOpportunityBriefHSAAndHealthcareBridge(t *testing.T) {
 				HorizonYears:                   10,
 				State:                          "TX",
 				Coverage:                       "self_only",
-				ExistingUnreimbursedReceipts:   usd(t, "0.00"),
+				ExistingUnreimbursedReceipts:   uPtr("0.00"),
 				AnnualEmployerContribution:     uPtr("0.00"),
 				AnnualEmployeeContribution:     uPtr("0.00"),
 				AnnualQualifiedMedicalExpenses: uPtr("2000.00"),

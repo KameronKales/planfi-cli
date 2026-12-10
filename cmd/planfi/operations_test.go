@@ -449,6 +449,52 @@ func TestTypedOperationsWire(t *testing.T) {
 	if err := json.Unmarshal(call("list-real-estate-properties", `{"includeArchived":true}`), &inclProps); err != nil || len(inclProps) != 1 || !inclProps[0].Property.Archived {
 		t.Fatalf("expected archived property with includeArchived, got %+v (%v)", inclProps, err)
 	}
+
+	// Verify saved HSA QME receipt shoebox CRUD and CompareHSAStrategy auto-sum / $0.00 override over CLI JSON wire.
+	if emptyRx := string(call("list-hsa-receipts", `{}`)); emptyRx != "[]" {
+		t.Fatalf("expected empty HSA receipts list [], got %s", emptyRx)
+	}
+	call("save-investment-account", `{"account":{"id":"wire-hsa","name":"Wire HSA","owners":["Alex"],"institution":"Fidelity","kind":"hsa","openedOn":"2020-06-01","asOf":"2026-01-01","balance":{"status":"known","value":{"currency":"USD","amount":"20000.00"}}}}`)
+	if out, err := c.call(`{"receipt":{"id":"rx-pre-open","hsaAccountId":"wire-hsa","serviceDate":"2020-05-31","provider":"Clinic","amount":{"currency":"USD","amount":"100.00"}}}`, "--json", "--db", db, "ops", "save-hsa-receipt"); err == nil {
+		t.Fatalf("expected invalid_input for serviceDate < openedOn, got %s", out)
+	} else {
+		var env envelope
+		if json.Unmarshal([]byte(out), &env) != nil || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != "/receipt/serviceDate" {
+			t.Fatalf("expected invalid_input at /receipt/serviceDate, got %s", out)
+		}
+	}
+	rx1 := call("save-hsa-receipt", `{"receipt":{"id":"rx-wire-1","hsaAccountId":"wire-hsa","serviceDate":"2020-06-01","provider":"  Dental Care  ","amount":{"currency":"USD","amount":"1500.00"},"reimbursedAmount":{"currency":"USD","amount":"250.00"},"reimbursedOn":"2020-07-01"}}`)
+	if field[int64](t, rx1, "revision") != 1 {
+		t.Fatalf("expected rev 1: %s", rx1)
+	}
+	rx2 := call("save-hsa-receipt", `{"receipt":{"id":"rx-wire-2","hsaAccountId":"wire-hsa","serviceDate":"2022-01-15","provider":"Vision Clinic","amount":{"currency":"USD","amount":"500.55"}}}`)
+	if field[int64](t, rx2, "revision") != 1 {
+		t.Fatalf("expected rev 1: %s", rx2)
+	}
+	// CompareHSAStrategy with hsaAccountId and omitted existingUnreimbursedReceipts auto-sums $1,250.00 + $500.55 = $1,750.55.
+	autoRaw := call("compare-hsa-strategy", `{"hsaAccountId":"wire-hsa","startYear":2026,"ownerAge":60,"horizonYears":5,"annualEmployerContribution":{"currency":"USD","amount":"0.00"},"annualEmployeeContribution":{"currency":"USD","amount":"0.00"},"annualQualifiedMedicalExpenses":{"currency":"USD","amount":"2000.00"},"hsaAnnualReturn":0.07,"alternativeAnnualReturn":0.07,"alternativeAnnualYieldRate":0.02,"alternativeYieldTaxKind":"qualified_dividend","currentOrdinaryMarginalRate":0.22,"longTermCapitalGainsRate":0.15,"horizonOrdinaryMarginalRate":0.22,"terminalWithdrawalKind":"shoebox_then_nonqualified"}`)
+	var autoRes planning.HSAStrategyComparisonResult
+	if err := json.Unmarshal(autoRaw, &autoRes); err != nil || autoRes.Status != "complete" || autoRes.InvestAndDefer == nil || autoRes.InvestAndDefer.UnreimbursedReceipts.Cents() != 1175055 {
+		t.Fatalf("unexpected auto-sum compare-hsa-strategy wire result: %s (%v)", autoRaw, err)
+	}
+	// Explicit $0.00 override takes precedence over the saved ledger.
+	zeroRaw := call("compare-hsa-strategy", `{"hsaAccountId":"wire-hsa","startYear":2026,"ownerAge":60,"horizonYears":5,"existingUnreimbursedReceipts":{"currency":"USD","amount":"0.00"},"annualEmployerContribution":{"currency":"USD","amount":"0.00"},"annualEmployeeContribution":{"currency":"USD","amount":"0.00"},"annualQualifiedMedicalExpenses":{"currency":"USD","amount":"2000.00"},"hsaAnnualReturn":0.07,"alternativeAnnualReturn":0.07,"alternativeAnnualYieldRate":0.02,"alternativeYieldTaxKind":"qualified_dividend","currentOrdinaryMarginalRate":0.22,"longTermCapitalGainsRate":0.15,"horizonOrdinaryMarginalRate":0.22,"terminalWithdrawalKind":"shoebox_then_nonqualified"}`)
+	var zeroRes planning.HSAStrategyComparisonResult
+	if err := json.Unmarshal(zeroRaw, &zeroRes); err != nil || zeroRes.Status != "complete" || zeroRes.InvestAndDefer == nil || zeroRes.InvestAndDefer.UnreimbursedReceipts.Cents() != 1000000 {
+		t.Fatalf("unexpected $0.00 override compare-hsa-strategy wire result: %s (%v)", zeroRaw, err)
+	}
+	archivedRx := call("archive-hsa-receipt", `{"id":"rx-wire-2","revision":1}`)
+	if field[int64](t, archivedRx, "revision") != 2 {
+		t.Fatalf("expected rev 2 after archive: %s", archivedRx)
+	}
+	var activeRx []planning.HSAReceiptRecord
+	if err := json.Unmarshal(call("list-hsa-receipts", `{"hsaAccountId":"wire-hsa"}`), &activeRx); err != nil || len(activeRx) != 1 || activeRx[0].Receipt.ID != "rx-wire-1" {
+		t.Fatalf("expected only rx-wire-1 active, got %+v (%v)", activeRx, err)
+	}
+	var allRx []planning.HSAReceiptRecord
+	if err := json.Unmarshal(call("list-hsa-receipts", `{"hsaAccountId":"wire-hsa","includeArchived":true}`), &allRx); err != nil || len(allRx) != 2 || !allRx[1].Receipt.Archived {
+		t.Fatalf("expected both receipts with includeArchived, got %+v (%v)", allRx, err)
+	}
 }
 
 func TestInvestmentDemoUsesPackagedForecastRequest(t *testing.T) {

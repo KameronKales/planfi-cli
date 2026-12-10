@@ -1753,5 +1753,32 @@
       "months": 0
     },
     "horizonMonths": 60
+  },
+  "save-hsa-receipt": {
+    "receipt": {
+      "id": "dental-2026-01",
+      "hsaAccountId": "main-hsa",
+      "serviceDate": "2026-01-15",
+      "provider": "Example Dental Clinic",
+      "description": "Qualified orthodontic care",
+      "amount": {
+        "currency": "USD",
+        "amount": "1200.00"
+      },
+      "reimbursedAmount": {
+        "currency": "USD",
+        "amount": "200.00"
+      },
+      "reimbursedOn": "2026-02-01"
+    }
+  },
+  "list-hsa-receipts": {
+    "hsaAccountId": "main-hsa",
+    "unreimbursedOnly": true,
+    "includeArchived": false
+  },
+  "archive-hsa-receipt": {
+    "id": "dental-2026-01",
+    "revision": 1
   }
 }

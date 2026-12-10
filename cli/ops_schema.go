@@ -126,6 +126,9 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.InvestmentAccountFilter, planning.InvestmentInventory]("brokerage", "list-investment-accounts", "List matching account balances by institution, optionally as of a historical close.", "read"),
 	operation[planning.SaveInvestmentAccountRequest, planning.InvestmentAccountDetail]("brokerage", "save-investment-account", "Save a dated account, optional USD holdings and a sourced native-currency valuation.", "write"),
 	operation[archiveAccountRequest, planning.InvestmentAccountDetail]("brokerage", "archive-investment-account", "Archive an investment account at its observed revision while retaining historical valuations.", "write"),
+	operation[planning.SaveHSAReceiptRequest, planning.HSAReceiptRecord]("brokerage", "save-hsa-receipt", "Create or update a saved HSA qualified medical expense receipt with IRC §223(d)(2) establishment-date validation and optimistic revision locking.", "write"),
+	operation[planning.HSAReceiptFilter, []planning.HSAReceiptRecord]("brokerage", "list-hsa-receipts", "List saved household HSA qualified medical expense receipts sorted by ascending ID, hiding archived receipts by default.", "read"),
+	operation[archiveAccountRequest, planning.HSAReceiptRecord]("brokerage", "archive-hsa-receipt", "Archive a saved household HSA qualified medical expense receipt at its observed revision.", "write"),
 	operation[planning.SaveEquityGrantRequest, planning.EquityGrantRecord]("brokerage", "save-equity-grant", "Create or update a saved RSU, ISO, or ESPP household equity grant with optimistic revision locking.", "write"),
 	operation[equityGrantIDRequest, planning.EquityGrantRecord]("brokerage", "get-equity-grant", "Read one saved household equity grant by stable ID, including archived grants.", "read"),
 	operation[planning.EquityGrantFilter, []planning.EquityGrantRecord]("brokerage", "list-equity-grants", "List saved household equity grants sorted by ascending ID, hiding archived grants by default.", "read"),
@@ -364,6 +367,8 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 		billVarianceContractSchema(root, request)
 	}
 	switch name {
+	case "save-hsa-receipt", "list-hsa-receipts", "archive-hsa-receipt":
+		hsaReceiptContractSchema(root, name, request)
 	case "save-equity-grant", "get-equity-grant", "list-equity-grants", "archive-equity-grant":
 		equityGrantContractSchema(root, name, request)
 	case "project-equity-comp":

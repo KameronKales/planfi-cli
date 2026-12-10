@@ -443,6 +443,7 @@ internal/storage/008.sql
 internal/storage/009.sql
 internal/storage/010.sql
 internal/storage/011.sql
+internal/storage/012.sql
 internal/storage/db.go
 internal/storage/db_test.go
 internal/storage/private_unix.go
@@ -1003,6 +1004,8 @@ cmd/planfi/hsa_strategy_test.go
 docs/walkthroughs/compare-hsa-strategy.md
 examples/financial-cases/groups/compare-hsa-last-month-medicare.json
 examples/financial-cases/groups/compare-hsa-strategy.json
+planning/hsa_receipts.go
+planning/hsa_receipts_test.go
 planning/hsa_strategy.go
 planning/hsa_strategy_test.go
 cli/ops_healthcare_bridge_schema.go
