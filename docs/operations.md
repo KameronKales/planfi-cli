@@ -155,13 +155,15 @@ Run `planfi ops typescript NAME` to export one operation's request, result and J
 
 ## Generate Python operation declarations
 
-Run `planfi ops python NAME` to emit dependency-free Python 3.11+ `TypedDict` declarations for `Request`, `Result`, and `Response` directly from the installed CLI without opening a household database:
+Run `planfi ops python NAME` to emit dependency-free Python 3.11+ `TypedDict` declarations for `Request`, `Result`, and `Response` directly from the installed CLI without opening a household database, or run `planfi ops python -all` / `planfi ops python -domain DOMAIN` to emit a bundled module with an `OperationMap` covering all operations or one domain:
 
 ```sh
 planfi ops python set-opening-cash > set_opening_cash.py
+planfi ops python -domain quotes > planfi_quotes.py
+planfi ops python -all > planfi_ops.py
 ```
 
-The emitted `USD` and `CurrencyAmount` types match the bundled thin client in [sdk/python/planfi_client.py](../sdk/python/planfi_client.py). Use `planfi --json ops python NAME` to wrap the generated source text in the standard `apiVersion: 1` envelope.
+The emitted `USD` and `CurrencyAmount` types match the bundled thin client in [sdk/python/planfi_client.py](../sdk/python/planfi_client.py). Use `planfi --json ops python NAME` (or `-all` / `-domain DOMAIN`) to wrap the generated source text in the standard `apiVersion: 1` envelope.
 
 ## Compare multi-year retirement drawdown strategies
 
