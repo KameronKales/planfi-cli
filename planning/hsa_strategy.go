@@ -18,13 +18,15 @@ import (
 )
 
 const (
-	hsaStrategySupportedYear  = 2026
-	hsaRateMillionthsScale    = 1_000_000
-	hsaMaxPayrollFICAMillion  = 76_500  // 0.0765
-	hsaMaxMedicalGrowthMill   = 250_000 // 0.25
-	hsaPre65PenaltyMillionths = 200_000 // 20% IRC §223(f)(4)
-	hsaDefaultMedicareAge     = 65
-	hsaCatchUpAge             = 55
+	hsaStrategySupportedYear          = 2026
+	hsaRateMillionthsScale            = 1_000_000
+	hsaMaxPayrollFICAMillion          = 76_500  // 0.0765
+	hsaMaxMedicalGrowthMill           = 250_000 // 0.25
+	hsaPre65PenaltyMillionths         = 200_000 // 20% IRC §223(f)(4)
+	hsaTestingPeriodPenaltyMillionths = 100_000 // 10% IRC §223(b)(8)(B)(i)(II)
+	hsaMedicareRetroLookbackMonths    = 6       // 42 C.F.R. §406.6(d)
+	hsaDefaultMedicareAge             = 65
+	hsaCatchUpAge                     = 55
 )
 
 var (
@@ -46,8 +48,8 @@ var hsaStrategyExclusionMessages = map[string]string{
 	"state_tax":                     "State and local income or capital-gains taxes are excluded from compare-hsa-strategy.",
 	"niit":                          "Net Investment Income Tax (3.8% NIIT, IRC §1411) is excluded from compare-hsa-strategy.",
 	"spousal_hsa_allocation":        "Split spousal family HSA contribution caps and separate spouse catch-up contributions are excluded from compare-hsa-strategy.",
-	"last_month_rule":               "The IRC §223(b)(8) last-month full-contribution rule and 12-month testing period are excluded; compare-hsa-strategy uses monthly proration.",
-	"medicare_retroactive_lookback": "Automatic 6-month retroactive Medicare Part A lookback is excluded; supply firstYearEligibleMonths or adjust medicareEnrollmentAge explicitly.",
+	"last_month_rule":               "The IRC §223(b)(8) last-month full-contribution rule and 12-month testing period are excluded unless lastMonthRule is supplied; compare-hsa-strategy defaults to monthly proration.",
+	"medicare_retroactive_lookback": "Automatic 6-month retroactive Medicare Part A lookback is excluded unless medicarePartAEffectiveMonth is supplied; otherwise supply firstYearEligibleMonths or adjust medicareEnrollmentAge explicitly.",
 	"contribution_limit_indexing":   "Future-year statutory HSA limit inflation indexing is excluded; annual caps remain pinned to the reviewed 2026 IRS edition.",
 	"itemized_medical_deduction":    "IRC §213 itemized medical expense deductions above 7.5% of AGI are excluded from compare-hsa-strategy.",
 }
@@ -66,32 +68,49 @@ var hsaValidUSStates = map[string]bool{
 	"WY": true,
 }
 
+// HSALastMonthRuleInput opts into the IRC §223(b)(8) last-month
+// full-contribution rule and 12-month testing period (December 1 of Year 1
+// through December 31 of Year 2).
+type HSALastMonthRuleInput struct {
+	EligibleDec1           bool `json:"eligibleDec1"`
+	SatisfiesTestingPeriod bool `json:"satisfiesTestingPeriod"`
+}
+
+func (l *HSALastMonthRuleInput) UnmarshalJSON(raw []byte) error {
+	type wire HSALastMonthRuleInput
+	return contractjson.Object(raw, (*wire)(l))
+}
+
 // HSAStrategySpouseInput supplies the second spouse's HSA parameters under
 // family HDHP coverage so Form 8889 joint family limit splitting and separate
 // age-55+ catch-up contributions are enforced per spouse's own HSA.
 type HSAStrategySpouseInput struct {
-	OwnerAge                   int      `json:"ownerAge"`
-	FirstYearEligibleMonths    *int     `json:"firstYearEligibleMonths,omitempty"`
-	MedicareEnrollmentAge      *int     `json:"medicareEnrollmentAge,omitempty"`
-	OpeningHSABalance          *USD     `json:"openingHsaBalance,omitempty"`
-	AnnualEmployerContribution *USD     `json:"annualEmployerContribution,omitempty"`
-	AnnualEmployeeContribution *USD     `json:"annualEmployeeContribution,omitempty"`
-	ContributionChannel        string   `json:"contributionChannel,omitempty"`
-	PayrollFICARate            *float64 `json:"payrollFicaRate,omitempty"` // allow-float64: payroll FICA tax rate fraction in [0, 0.0765] on the 0.000001 grid
-	PrimaryFamilyLimitShare    *USD     `json:"primaryFamilyLimitShare,omitempty"`
+	OwnerAge                    int                    `json:"ownerAge"`
+	FirstYearEligibleMonths     *int                   `json:"firstYearEligibleMonths,omitempty"`
+	MedicareEnrollmentAge       *int                   `json:"medicareEnrollmentAge,omitempty"`
+	MedicarePartAEffectiveMonth *int                   `json:"medicarePartAEffectiveMonth,omitempty"`
+	LastMonthRule               *HSALastMonthRuleInput `json:"lastMonthRule,omitempty"`
+	OpeningHSABalance           *USD                   `json:"openingHsaBalance,omitempty"`
+	AnnualEmployerContribution  *USD                   `json:"annualEmployerContribution,omitempty"`
+	AnnualEmployeeContribution  *USD                   `json:"annualEmployeeContribution,omitempty"`
+	ContributionChannel         string                 `json:"contributionChannel,omitempty"`
+	PayrollFICARate             *float64               `json:"payrollFicaRate,omitempty"` // allow-float64: payroll FICA tax rate fraction in [0, 0.0765] on the 0.000001 grid
+	PrimaryFamilyLimitShare     *USD                   `json:"primaryFamilyLimitShare,omitempty"`
 }
 
 func (s *HSAStrategySpouseInput) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		OwnerAge                   int          `json:"ownerAge"`
-		FirstYearEligibleMonths    *int         `json:"firstYearEligibleMonths,omitempty"`
-		MedicareEnrollmentAge      *int         `json:"medicareEnrollmentAge,omitempty"`
-		OpeningHSABalance          *USD         `json:"openingHsaBalance,omitempty"`
-		AnnualEmployerContribution *USD         `json:"annualEmployerContribution,omitempty"`
-		AnnualEmployeeContribution *USD         `json:"annualEmployeeContribution,omitempty"`
-		ContributionChannel        *string      `json:"contributionChannel,omitempty"`
-		PayrollFICARate            *wireHSARate `json:"payrollFicaRate,omitempty"`
-		PrimaryFamilyLimitShare    *USD         `json:"primaryFamilyLimitShare,omitempty"`
+		OwnerAge                    int                    `json:"ownerAge"`
+		FirstYearEligibleMonths     *int                   `json:"firstYearEligibleMonths,omitempty"`
+		MedicareEnrollmentAge       *int                   `json:"medicareEnrollmentAge,omitempty"`
+		MedicarePartAEffectiveMonth *int                   `json:"medicarePartAEffectiveMonth,omitempty"`
+		LastMonthRule               *HSALastMonthRuleInput `json:"lastMonthRule,omitempty"`
+		OpeningHSABalance           *USD                   `json:"openingHsaBalance,omitempty"`
+		AnnualEmployerContribution  *USD                   `json:"annualEmployerContribution,omitempty"`
+		AnnualEmployeeContribution  *USD                   `json:"annualEmployeeContribution,omitempty"`
+		ContributionChannel         *string                `json:"contributionChannel,omitempty"`
+		PayrollFICARate             *wireHSARate           `json:"payrollFicaRate,omitempty"`
+		PrimaryFamilyLimitShare     *USD                   `json:"primaryFamilyLimitShare,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -109,15 +128,17 @@ func (s *HSAStrategySpouseInput) UnmarshalJSON(raw []byte) error {
 		fica = &f
 	}
 	*s = HSAStrategySpouseInput{
-		OwnerAge:                   wire.OwnerAge,
-		FirstYearEligibleMonths:    wire.FirstYearEligibleMonths,
-		MedicareEnrollmentAge:      wire.MedicareEnrollmentAge,
-		OpeningHSABalance:          wire.OpeningHSABalance,
-		AnnualEmployerContribution: wire.AnnualEmployerContribution,
-		AnnualEmployeeContribution: wire.AnnualEmployeeContribution,
-		ContributionChannel:        channel,
-		PayrollFICARate:            fica,
-		PrimaryFamilyLimitShare:    wire.PrimaryFamilyLimitShare,
+		OwnerAge:                    wire.OwnerAge,
+		FirstYearEligibleMonths:     wire.FirstYearEligibleMonths,
+		MedicareEnrollmentAge:       wire.MedicareEnrollmentAge,
+		MedicarePartAEffectiveMonth: wire.MedicarePartAEffectiveMonth,
+		LastMonthRule:               wire.LastMonthRule,
+		OpeningHSABalance:           wire.OpeningHSABalance,
+		AnnualEmployerContribution:  wire.AnnualEmployerContribution,
+		AnnualEmployeeContribution:  wire.AnnualEmployeeContribution,
+		ContributionChannel:         channel,
+		PayrollFICARate:             fica,
+		PrimaryFamilyLimitShare:     wire.PrimaryFamilyLimitShare,
 	}
 	return nil
 }
@@ -137,6 +158,8 @@ type HSAStrategyComparisonRequest struct {
 	Coverage                       string                  `json:"coverage,omitempty"`
 	FirstYearEligibleMonths        *int                    `json:"firstYearEligibleMonths,omitempty"`
 	MedicareEnrollmentAge          *int                    `json:"medicareEnrollmentAge,omitempty"`
+	MedicarePartAEffectiveMonth    *int                    `json:"medicarePartAEffectiveMonth,omitempty"`
+	LastMonthRule                  *HSALastMonthRuleInput  `json:"lastMonthRule,omitempty"`
 	OpeningHSABalance              *USD                    `json:"openingHsaBalance,omitempty"`
 	ExistingUnreimbursedReceipts   USD                     `json:"existingUnreimbursedReceipts"`
 	AnnualEmployerContribution     *USD                    `json:"annualEmployerContribution,omitempty"`
@@ -182,6 +205,8 @@ func (r *HSAStrategyComparisonRequest) UnmarshalJSON(raw []byte) error {
 		Coverage                       *string                 `json:"coverage,omitempty"`
 		FirstYearEligibleMonths        *int                    `json:"firstYearEligibleMonths,omitempty"`
 		MedicareEnrollmentAge          *int                    `json:"medicareEnrollmentAge,omitempty"`
+		MedicarePartAEffectiveMonth    *int                    `json:"medicarePartAEffectiveMonth,omitempty"`
+		LastMonthRule                  *HSALastMonthRuleInput  `json:"lastMonthRule,omitempty"`
 		OpeningHSABalance              *USD                    `json:"openingHsaBalance,omitempty"`
 		ExistingUnreimbursedReceipts   USD                     `json:"existingUnreimbursedReceipts"`
 		AnnualEmployerContribution     *USD                    `json:"annualEmployerContribution,omitempty"`
@@ -250,6 +275,8 @@ func (r *HSAStrategyComparisonRequest) UnmarshalJSON(raw []byte) error {
 		Coverage:                       coverage,
 		FirstYearEligibleMonths:        wire.FirstYearEligibleMonths,
 		MedicareEnrollmentAge:          wire.MedicareEnrollmentAge,
+		MedicarePartAEffectiveMonth:    wire.MedicarePartAEffectiveMonth,
+		LastMonthRule:                  wire.LastMonthRule,
 		OpeningHSABalance:              wire.OpeningHSABalance,
 		ExistingUnreimbursedReceipts:   wire.ExistingUnreimbursedReceipts,
 		AnnualEmployerContribution:     wire.AnnualEmployerContribution,
@@ -283,12 +310,15 @@ type HSAStrategyIssue struct {
 // HSAContributionSummary aggregates allowed statutory HSA contributions,
 // capped excess contributions, and upfront federal income and FICA tax savings.
 type HSAContributionSummary struct {
-	TotalAllowedEmployer  USD `json:"totalAllowedEmployer"`
-	TotalAllowedEmployee  USD `json:"totalAllowedEmployee"`
-	TotalCappedExcess     USD `json:"totalCappedExcess"`
-	FederalIncomeTaxSaved USD `json:"federalIncomeTaxSaved"`
-	PayrollFICATaxSaved   USD `json:"payrollFicaTaxSaved"`
-	TotalUpfrontTaxSaved  USD `json:"totalUpfrontTaxSaved"`
+	TotalAllowedEmployer   USD  `json:"totalAllowedEmployer"`
+	TotalAllowedEmployee   USD  `json:"totalAllowedEmployee"`
+	TotalCappedExcess      USD  `json:"totalCappedExcess"`
+	FederalIncomeTaxSaved  USD  `json:"federalIncomeTaxSaved"`
+	PayrollFICATaxSaved    USD  `json:"payrollFicaTaxSaved"`
+	TotalUpfrontTaxSaved   USD  `json:"totalUpfrontTaxSaved"`
+	TestingPeriodRecapture *USD `json:"testingPeriodRecapture,omitempty"`
+	TestingPeriodIncomeTax *USD `json:"testingPeriodIncomeTax,omitempty"`
+	TestingPeriodPenalty   *USD `json:"testingPeriodPenalty,omitempty"`
 }
 
 // HSAStrategyOutcome reports terminal balances, cumulative taxable yield drag,
@@ -319,6 +349,9 @@ type HSAStrategyYearRow struct {
 	AllowedEmployerContribution  USD     `json:"allowedEmployerContribution"`
 	AllowedEmployeeContribution  USD     `json:"allowedEmployeeContribution"`
 	ExcessContributionCapped     USD     `json:"excessContributionCapped"`
+	TestingPeriodRecapture       *USD    `json:"testingPeriodRecapture,omitempty"`
+	TestingPeriodIncomeTax       *USD    `json:"testingPeriodIncomeTax,omitempty"`
+	TestingPeriodPenalty         *USD    `json:"testingPeriodPenalty,omitempty"`
 	SpendNowHSADraw              USD     `json:"spendNowHsaDraw"`
 	SpendNowOutOfPocketSpillover USD     `json:"spendNowOutOfPocketSpillover"`
 	SpendNowHSABalance           USD     `json:"spendNowHsaBalance"`
@@ -891,6 +924,9 @@ func resolveHSARequestFromPlan(req HSAStrategyComparisonRequest, plan Plan) (HSA
 type validatedHSAStrategySpouse struct {
 	ownerAge                     int
 	medicareEnrollmentAge        int
+	medicarePartAEffectiveMonth  *int
+	medicareRetroStartMonthIdx   *int
+	lastMonthRule                *HSALastMonthRuleInput
 	firstYearEligibleMonths      *int
 	openingHSACents              int64
 	annualEmployerCents          int64
@@ -903,34 +939,162 @@ type validatedHSAStrategySpouse struct {
 }
 
 type validatedHSAStrategy struct {
-	startYear               int
-	ownerAge                int
-	horizonYears            int
-	medicareEnrollmentAge   int
-	state                   string
-	coverage                string
-	firstYearEligibleMonths *int
-	openingHSACents         int64
-	existingReceiptsCents   int64
-	annualEmployerCents     int64
-	annualEmployeeCents     int64
-	contributionChannel     string
-	hasPayrollFICA          bool
-	payrollFICAMillionths   int64
-	annualQMECents          int64
-	qmeGrowthMillionths     int64
-	hsaReturnMillionths     int64
-	altReturnMillionths     int64
-	altYieldMillionths      int64
-	altYieldTaxKind         string
-	currOrdMillionths       int64
-	ltcgMillionths          int64
-	hasHorizonOrd           bool
-	horizonOrdMillionths    int64
-	terminalWithdrawalKind  string
-	requiredTaxTreatments   []string
-	unknownSavedBalance     bool
-	spouse                  *validatedHSAStrategySpouse
+	startYear                   int
+	ownerAge                    int
+	horizonYears                int
+	medicareEnrollmentAge       int
+	medicarePartAEffectiveMonth *int
+	medicareRetroStartMonthIdx  *int
+	lastMonthRule               *HSALastMonthRuleInput
+	state                       string
+	coverage                    string
+	firstYearEligibleMonths     *int
+	openingHSACents             int64
+	existingReceiptsCents       int64
+	annualEmployerCents         int64
+	annualEmployeeCents         int64
+	contributionChannel         string
+	hasPayrollFICA              bool
+	payrollFICAMillionths       int64
+	annualQMECents              int64
+	qmeGrowthMillionths         int64
+	hsaReturnMillionths         int64
+	altReturnMillionths         int64
+	altYieldMillionths          int64
+	altYieldTaxKind             string
+	currOrdMillionths           int64
+	ltcgMillionths              int64
+	hasHorizonOrd               bool
+	horizonOrdMillionths        int64
+	terminalWithdrawalKind      string
+	requiredTaxTreatments       []string
+	unknownSavedBalance         bool
+	spouse                      *validatedHSAStrategySpouse
+}
+
+// hsaMedicareRetroStartMonthIdx computes the 1-based month index (January of
+// startYear = 1) when Medicare Part A coverage starts retroactively under
+// 42 C.F.R. §406.6(d): up to 6 months before medicarePartAEffectiveMonth,
+// clamped at the age-65 month (January of the calendar year owner turns 65).
+func hsaMedicareRetroStartMonthIdx(ownerAge, medicareEnrollmentAge, effectiveMonth int) int {
+	enrollMonthIdx := (medicareEnrollmentAge-ownerAge)*12 + effectiveMonth
+	age65MonthIdx := (hsaDefaultMedicareAge-ownerAge)*12 + 1
+	return max(enrollMonthIdx-hsaMedicareRetroLookbackMonths, age65MonthIdx)
+}
+
+// hsaYearEligibleMonthsWithLookback returns the pre-Medicare eligible month
+// count (0..12) in 1-based simulation year t given retroStartMonthIdx.
+func hsaYearEligibleMonthsWithLookback(t, retroStartMonthIdx int) int {
+	yearStartIdx := (t-1)*12 + 1
+	yearEndIdx := t * 12
+	if retroStartMonthIdx <= yearStartIdx {
+		return 0
+	}
+	if retroStartMonthIdx > yearEndIdx {
+		return 12
+	}
+	return retroStartMonthIdx - yearStartIdx
+}
+
+func hsaYearRegularEligMonths(t, age, medicareAge int, firstYearMonths, retroStartIdx *int) int {
+	if retroStartIdx != nil {
+		medElig := hsaYearEligibleMonthsWithLookback(t, *retroStartIdx)
+		if t == 1 && firstYearMonths != nil {
+			return min(*firstYearMonths, medElig)
+		}
+		return medElig
+	}
+	if t == 1 && firstYearMonths != nil {
+		return *firstYearMonths
+	}
+	if age < medicareAge {
+		return 12
+	}
+	return 0
+}
+
+// computeDualSpouseLimits evaluates Form 8889 lines 3, 6, and 7 in 24ths of
+// cents matching internal/specialist/spousal_hsa.go.
+func computeDualSpouseLimits(age1, age2, elig1, elig2 int, familyLimitCents, catchUpCents int64, hasPrimaryShare bool, primaryShareCents int64) (limit1, limit2, sharedCents int64) {
+	var personal1, personal2, shared int64
+	for month := 1; month <= 12; month++ {
+		e1 := month <= elig1
+		e2 := month <= elig2
+		joint := e1 && e2
+		if joint {
+			shared += 2 * familyLimitCents
+		}
+		if e1 {
+			if age1 >= hsaCatchUpAge {
+				personal1 += 2 * catchUpCents
+			}
+			if !joint {
+				personal1 += 2 * familyLimitCents
+			}
+		}
+		if e2 {
+			if age2 >= hsaCatchUpAge {
+				personal2 += 2 * catchUpCents
+			}
+			if !joint {
+				personal2 += 2 * familyLimitCents
+			}
+		}
+	}
+	sharedCents = shared / 24
+	first := shared / 2
+	if hasPrimaryShare {
+		first = min(primaryShareCents, sharedCents) * 24
+	}
+	limit1 = (personal1 + first) / 24
+	limit2 = (personal2 + shared - first) / 24
+	return limit1, limit2, sharedCents
+}
+
+func validateHSAMedicareAndLastMonth(ownerAge, medicareAge, horizonYears int, firstYearMonths, partAEffectiveMonth *int, lastMonthRule *HSALastMonthRuleInput) (retroStartIdx *int, lmCopy *HSALastMonthRuleInput, err error) {
+	if partAEffectiveMonth != nil {
+		m := *partAEffectiveMonth
+		if m < 1 || m > 12 {
+			return nil, nil, contractjson.At("medicarePartAEffectiveMonth", errors.New("medicarePartAEffectiveMonth must be an integer from 1 to 12"))
+		}
+		idx := hsaMedicareRetroStartMonthIdx(ownerAge, medicareAge, m)
+		retroStartIdx = &idx
+		medEligYear1 := hsaYearEligibleMonthsWithLookback(1, idx)
+		if firstYearMonths != nil && *firstYearMonths > medEligYear1 {
+			return nil, nil, contractjson.At("firstYearEligibleMonths", fmt.Errorf("firstYearEligibleMonths (%d) exceeds %d eligible pre-Medicare months after 6-month retroactive Part A lookback", *firstYearMonths, medEligYear1))
+		}
+	}
+	if lastMonthRule != nil {
+		cp := *lastMonthRule
+		lmCopy = &cp
+		if cp.EligibleDec1 {
+			var onMedicareDec1 bool
+			if retroStartIdx != nil {
+				onMedicareDec1 = *retroStartIdx <= 12
+			} else {
+				onMedicareDec1 = ownerAge >= medicareAge
+			}
+			if onMedicareDec1 {
+				return nil, nil, contractjson.At("lastMonthRule", contractjson.At("eligibleDec1", errors.New("eligibleDec1 cannot be true when Medicare coverage begins on or before December of Year 1")))
+			}
+			if firstYearMonths != nil && *firstYearMonths == 0 {
+				return nil, nil, contractjson.At("lastMonthRule", contractjson.At("eligibleDec1", errors.New("eligibleDec1 cannot be true when firstYearEligibleMonths is 0")))
+			}
+			var medEligYear2 int
+			if retroStartIdx != nil {
+				medEligYear2 = hsaYearEligibleMonthsWithLookback(2, *retroStartIdx)
+			} else if ownerAge+1 < medicareAge {
+				medEligYear2 = 12
+			}
+			if cp.SatisfiesTestingPeriod && medEligYear2 < 12 {
+				return nil, nil, contractjson.At("lastMonthRule", contractjson.At("satisfiesTestingPeriod", errors.New("satisfiesTestingPeriod cannot be true when Medicare coverage begins before the end of the Year 2 testing period")))
+			}
+			if !cp.SatisfiesTestingPeriod && horizonYears < 2 {
+				return nil, nil, contractjson.At("horizonYears", errors.New("horizonYears must be at least 2 when lastMonthRule.satisfiesTestingPeriod is false because IRC §223(b)(8)(B) recapture occurs in Year 2"))
+			}
+		}
+	}
+	return retroStartIdx, lmCopy, nil
 }
 
 func hsaRateToMillionths(val float64, maxMillionths int64, rangeDesc string) (int64, error) {
@@ -1005,6 +1169,17 @@ func validateHSAStrategyRequest(req HSAStrategyComparisonRequest, unknownSavedBa
 		v.firstYearEligibleMonths = &m
 	}
 
+	if req.MedicarePartAEffectiveMonth != nil {
+		m := *req.MedicarePartAEffectiveMonth
+		v.medicarePartAEffectiveMonth = &m
+	}
+	retroIdx, lmRule, err := validateHSAMedicareAndLastMonth(v.ownerAge, v.medicareEnrollmentAge, v.horizonYears, v.firstYearEligibleMonths, v.medicarePartAEffectiveMonth, req.LastMonthRule)
+	if err != nil {
+		return v, err
+	}
+	v.medicareRetroStartMonthIdx = retroIdx
+	v.lastMonthRule = lmRule
+
 	if req.OpeningHSABalance == nil {
 		return v, contractjson.At("openingHsaBalance", errors.New("missing required field \"openingHsaBalance\""))
 	}
@@ -1072,7 +1247,6 @@ func validateHSAStrategyRequest(req HSAStrategyComparisonRequest, unknownSavedBa
 	if req.HSAAnnualReturn == nil {
 		return v, contractjson.At("hsaAnnualReturn", errors.New("missing required field \"hsaAnnualReturn\""))
 	}
-	var err error
 	v.hsaReturnMillionths, err = hsaRateToMillionths(*req.HSAAnnualReturn, hsaRateMillionthsScale, "[0, 1]")
 	if err != nil {
 		return v, contractjson.At("hsaAnnualReturn", err)
@@ -1166,6 +1340,19 @@ func validateHSAStrategyRequest(req HSAStrategyComparisonRequest, unknownSavedBa
 			}
 			vs.firstYearEligibleMonths = &m
 		}
+		if sp.MedicarePartAEffectiveMonth != nil {
+			m := *sp.MedicarePartAEffectiveMonth
+			vs.medicarePartAEffectiveMonth = &m
+		}
+		spRetroIdx, spLMRule, err := validateHSAMedicareAndLastMonth(vs.ownerAge, vs.medicareEnrollmentAge, v.horizonYears, vs.firstYearEligibleMonths, vs.medicarePartAEffectiveMonth, sp.LastMonthRule)
+		if err != nil {
+			if ptr, ok := contractjson.Pointer(err); ok && ptr == "/horizonYears" {
+				return v, err
+			}
+			return v, contractjson.At("spouse", err)
+		}
+		vs.medicareRetroStartMonthIdx = spRetroIdx
+		vs.lastMonthRule = spLMRule
 		if sp.OpeningHSABalance != nil {
 			if sp.OpeningHSABalance.Cents() < 0 {
 				return v, contractjson.At("spouse", contractjson.At("openingHsaBalance", errors.New("openingHsaBalance must be nonnegative")))
@@ -1328,17 +1515,20 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 	}
 
 	rulesInfo := specialist.TaxRulesInfo()
-	var exclusions []string
-	if v.spouse == nil {
-		exclusions = append([]string(nil), hsaStrategyExclusions...)
-	} else {
-		exclusions = make([]string, 0, len(hsaStrategyExclusions)-1)
-		for _, code := range hsaStrategyExclusions {
-			if code == "spousal_hsa_allocation" {
-				continue
-			}
-			exclusions = append(exclusions, code)
+	hasLastMonthRule := v.lastMonthRule != nil || (v.spouse != nil && v.spouse.lastMonthRule != nil)
+	hasMedicareLookback := v.medicarePartAEffectiveMonth != nil || (v.spouse != nil && v.spouse.medicarePartAEffectiveMonth != nil)
+	exclusions := make([]string, 0, len(hsaStrategyExclusions))
+	for _, code := range hsaStrategyExclusions {
+		if code == "spousal_hsa_allocation" && v.spouse != nil {
+			continue
 		}
+		if code == "last_month_rule" && hasLastMonthRule {
+			continue
+		}
+		if code == "medicare_retroactive_lookback" && hasMedicareLookback {
+			continue
+		}
+		exclusions = append(exclusions, code)
 	}
 	base := HSAStrategyComparisonResult{
 		StartYear:              v.startYear,
@@ -1371,6 +1561,12 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 	}
 	for i, code := range v.requiredTaxTreatments {
 		if v.spouse != nil && code == "spousal_hsa_allocation" {
+			continue
+		}
+		if hasLastMonthRule && code == "last_month_rule" {
+			continue
+		}
+		if hasMedicareLookback && code == "medicare_retroactive_lookback" {
 			continue
 		}
 		unsupported = append(unsupported, HSAStrategyIssue{
@@ -1450,6 +1646,20 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 			Message: "supply horizonOrdinaryMarginalRate when terminalWithdrawalKind is shoebox_then_nonqualified",
 		})
 	}
+	if v.lastMonthRule != nil && v.lastMonthRule.EligibleDec1 && !v.lastMonthRule.SatisfiesTestingPeriod && v.firstYearEligibleMonths == nil {
+		insufficient = append(insufficient, HSAStrategyIssue{
+			Code:    "missing_first_year_eligible_months",
+			Pointer: "/firstYearEligibleMonths",
+			Message: "supply firstYearEligibleMonths to compute IRC §223(b)(8)(B) testing-period recapture when lastMonthRule.satisfiesTestingPeriod is false",
+		})
+	}
+	if v.spouse != nil && v.spouse.lastMonthRule != nil && v.spouse.lastMonthRule.EligibleDec1 && !v.spouse.lastMonthRule.SatisfiesTestingPeriod && v.spouse.firstYearEligibleMonths == nil {
+		insufficient = append(insufficient, HSAStrategyIssue{
+			Code:    "missing_first_year_eligible_months",
+			Pointer: "/spouse/firstYearEligibleMonths",
+			Message: "supply spouse.firstYearEligibleMonths to compute IRC §223(b)(8)(B) testing-period recapture when spouse.lastMonthRule.satisfiesTestingPeriod is false",
+		})
+	}
 	if len(insufficient) > 0 {
 		base.Status = "insufficient_input"
 		base.Issues = insufficient
@@ -1476,18 +1686,22 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 	cumYieldTaxCents := int64(0)
 
 	var (
-		totalQMECents     int64
-		totalAllowedEmp   int64
-		totalAllowedEE    int64
-		totalCappedExcess int64
-		totalIncTaxSaved  int64
-		totalFICASaved    int64
-		curQMECents       int64
-		breakEvenYear     *int
-		lastSideLtcgCents int64
-		lastSpendVal      hsaTerminalValuation
-		lastDeferVal      hsaTerminalValuation
-		lastSpendSideAT   int64
+		totalQMECents         int64
+		totalAllowedEmp       int64
+		totalAllowedEE        int64
+		totalCappedExcess     int64
+		totalIncTaxSaved      int64
+		totalFICASaved        int64
+		year2RecaptureCents   int64
+		totalRecaptureCents   int64
+		totalRecaptureIncTax  int64
+		totalRecapturePenalty int64
+		curQMECents           int64
+		breakEvenYear         *int
+		lastSideLtcgCents     int64
+		lastSpendVal          hsaTerminalValuation
+		lastDeferVal          hsaTerminalValuation
+		lastSpendSideAT       int64
 	)
 
 	rAppMillionths := v.altReturnMillionths - v.altYieldMillionths
@@ -1525,13 +1739,10 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 		}
 
 		// 2. Eligible months & statutory limit
-		var eligMonths int
-		if t == 1 && v.firstYearEligibleMonths != nil {
-			eligMonths = *v.firstYearEligibleMonths
-		} else if age < v.medicareEnrollmentAge {
+		regularEligMonths := hsaYearRegularEligMonths(t, age, v.medicareEnrollmentAge, v.firstYearEligibleMonths, v.medicareRetroStartMonthIdx)
+		eligMonths := regularEligMonths
+		if t == 1 && v.lastMonthRule != nil && v.lastMonthRule.EligibleDec1 {
 			eligMonths = 12
-		} else {
-			eligMonths = 0
 		}
 
 		var statLimitObs Balance
@@ -1539,53 +1750,18 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 		var allowedEmp, allowedEE, plannedTotal, ficaSaved int64
 		if v.spouse != nil {
 			spouseAge := v.spouse.ownerAge + t - 1
-			var spouseEligMonths int
-			if t == 1 && v.spouse.firstYearEligibleMonths != nil {
-				spouseEligMonths = *v.spouse.firstYearEligibleMonths
-			} else if spouseAge < v.spouse.medicareEnrollmentAge {
+			spouseRegularEligMonths := hsaYearRegularEligMonths(t, spouseAge, v.spouse.medicareEnrollmentAge, v.spouse.firstYearEligibleMonths, v.spouse.medicareRetroStartMonthIdx)
+			spouseEligMonths := spouseRegularEligMonths
+			if t == 1 && v.spouse.lastMonthRule != nil && v.spouse.lastMonthRule.EligibleDec1 {
 				spouseEligMonths = 12
-			} else {
-				spouseEligMonths = 0
 			}
 
-			var limit1, limit2 int64
+			var limit1, limit2, sharedCents int64
 			if v.coverage != "" {
-				// Form 8889 lines 3, 6, 7 in 24ths of cents matching internal/specialist/spousal_hsa.go.
-				var personal1, personal2, shared int64
-				for month := 1; month <= 12; month++ {
-					e1 := month <= eligMonths
-					e2 := month <= spouseEligMonths
-					joint := e1 && e2
-					if joint {
-						shared += 2 * familyLimitCents
-					}
-					if e1 {
-						if age >= hsaCatchUpAge {
-							personal1 += 2 * catchUpCents
-						}
-						if !joint {
-							personal1 += 2 * familyLimitCents
-						}
-					}
-					if e2 {
-						if spouseAge >= hsaCatchUpAge {
-							personal2 += 2 * catchUpCents
-						}
-						if !joint {
-							personal2 += 2 * familyLimitCents
-						}
-					}
+				limit1, limit2, sharedCents = computeDualSpouseLimits(age, spouseAge, eligMonths, spouseEligMonths, familyLimitCents, catchUpCents, v.spouse.hasPrimaryFamilyLimitShare, v.spouse.primaryFamilyLimitShareCents)
+				if v.spouse.hasPrimaryFamilyLimitShare && t == 1 && v.spouse.primaryFamilyLimitShareCents > sharedCents {
+					return HSAStrategyComparisonResult{}, contractjson.At("spouse", contractjson.At("primaryFamilyLimitShare", fmt.Errorf("primaryFamilyLimitShare exceeds the $%.2f jointly allocable family limit for %d", float64(sharedCents)/100, calYear)))
 				}
-				sharedCents := shared / 24
-				first := shared / 2
-				if v.spouse.hasPrimaryFamilyLimitShare {
-					if t == 1 && v.spouse.primaryFamilyLimitShareCents > sharedCents {
-						return HSAStrategyComparisonResult{}, contractjson.At("spouse", contractjson.At("primaryFamilyLimitShare", fmt.Errorf("primaryFamilyLimitShare exceeds the $%.2f jointly allocable family limit for %d", float64(sharedCents)/100, calYear)))
-					}
-					first = min(v.spouse.primaryFamilyLimitShareCents, sharedCents) * 24
-				}
-				limit1 = (personal1 + first) / 24
-				limit2 = (personal2 + shared - first) / 24
 				limitCents = limit1 + limit2
 				statLimitObs = KnownBalance(USDFromCents(limitCents))
 			}
@@ -1596,6 +1772,15 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 				allowedEE1 = min(v.annualEmployeeCents, limit1-allowedEmp1)
 				allowedEmp2 = min(v.spouse.annualEmployerCents, limit2)
 				allowedEE2 = min(v.spouse.annualEmployeeCents, limit2-allowedEmp2)
+				if t == 1 {
+					regLimit1, regLimit2, _ := computeDualSpouseLimits(age, spouseAge, regularEligMonths, spouseRegularEligMonths, familyLimitCents, catchUpCents, v.spouse.hasPrimaryFamilyLimitShare, v.spouse.primaryFamilyLimitShareCents)
+					if v.lastMonthRule != nil && v.lastMonthRule.EligibleDec1 && !v.lastMonthRule.SatisfiesTestingPeriod {
+						year2RecaptureCents += max(int64(0), (allowedEmp1+allowedEE1)-regLimit1)
+					}
+					if v.spouse.lastMonthRule != nil && v.spouse.lastMonthRule.EligibleDec1 && !v.spouse.lastMonthRule.SatisfiesTestingPeriod {
+						year2RecaptureCents += max(int64(0), (allowedEmp2+allowedEE2)-regLimit2)
+					}
+				}
 			}
 			allowedEmp = allowedEmp1 + allowedEmp2
 			allowedEE = allowedEE1 + allowedEE2
@@ -1630,8 +1815,9 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 				return HSAStrategyComparisonResult{}, err
 			}
 		} else {
+			var baseLimit int64
 			if v.coverage != "" {
-				baseLimit := selfOnlyLimitCents
+				baseLimit = selfOnlyLimitCents
 				if v.coverage == "family" {
 					baseLimit = familyLimitCents
 				}
@@ -1646,6 +1832,10 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 			if v.coverage != "" {
 				allowedEmp = min(v.annualEmployerCents, limitCents)
 				allowedEE = min(v.annualEmployeeCents, limitCents-allowedEmp)
+				if t == 1 && v.lastMonthRule != nil && v.lastMonthRule.EligibleDec1 && !v.lastMonthRule.SatisfiesTestingPeriod {
+					regularLimitCents := (baseLimit * int64(regularEligMonths)) / 12
+					year2RecaptureCents = max(int64(0), (allowedEmp+allowedEE)-regularLimitCents)
+				}
 			}
 			plannedTotal, err = addCentsChecked(v.annualEmployerCents, v.annualEmployeeCents)
 			if err != nil {
@@ -1657,6 +1847,27 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 					return HSAStrategyComparisonResult{}, err
 				}
 			}
+		}
+
+		var rowRecapture, rowRecaptureTax, rowRecapturePenalty *USD
+		if t == 2 && hasLastMonthRule {
+			recapIncTax, err := roundHalfUpRate(year2RecaptureCents, v.currOrdMillionths)
+			if err != nil {
+				return HSAStrategyComparisonResult{}, err
+			}
+			recapPen, err := roundHalfUpRate(year2RecaptureCents, hsaTestingPeriodPenaltyMillionths)
+			if err != nil {
+				return HSAStrategyComparisonResult{}, err
+			}
+			totalRecaptureCents = year2RecaptureCents
+			totalRecaptureIncTax = recapIncTax
+			totalRecapturePenalty = recapPen
+			rUSD := USDFromCents(year2RecaptureCents)
+			tUSD := USDFromCents(recapIncTax)
+			pUSD := USDFromCents(recapPen)
+			rowRecapture = &rUSD
+			rowRecaptureTax = &tUSD
+			rowRecapturePenalty = &pUSD
 		}
 		allowedTotal := allowedEmp + allowedEE
 		excessCapped := plannedTotal - allowedTotal
@@ -1812,6 +2023,9 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 			AllowedEmployerContribution:  USDFromCents(allowedEmp),
 			AllowedEmployeeContribution:  USDFromCents(allowedEE),
 			ExcessContributionCapped:     USDFromCents(excessCapped),
+			TestingPeriodRecapture:       rowRecapture,
+			TestingPeriodIncomeTax:       rowRecaptureTax,
+			TestingPeriodPenalty:         rowRecapturePenalty,
 			SpendNowHSADraw:              USDFromCents(draw),
 			SpendNowOutOfPocketSpillover: USDFromCents(oopSpillover),
 			SpendNowHSABalance:           USDFromCents(spendHSACents),
@@ -1884,6 +2098,14 @@ func evaluateHSAStrategy(ctx context.Context, req HSAStrategyComparisonRequest, 
 		FederalIncomeTaxSaved: USDFromCents(totalIncTaxSaved),
 		PayrollFICATaxSaved:   USDFromCents(totalFICASaved),
 		TotalUpfrontTaxSaved:  USDFromCents(totalUpfrontSaved),
+	}
+	if hasLastMonthRule {
+		rUSD := USDFromCents(totalRecaptureCents)
+		tUSD := USDFromCents(totalRecaptureIncTax)
+		pUSD := USDFromCents(totalRecapturePenalty)
+		base.Contributions.TestingPeriodRecapture = &rUSD
+		base.Contributions.TestingPeriodIncomeTax = &tUSD
+		base.Contributions.TestingPeriodPenalty = &pUSD
 	}
 	base.SpendNow = &HSAStrategyOutcome{
 		HSAClosingBalance:         USDFromCents(spendHSACents),

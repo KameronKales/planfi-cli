@@ -583,6 +583,45 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-hsa-strategy"].request.Validate(object{"horizonYears": 10}); err == nil {
 		t.Fatal("schema accepted incomplete inline compare-hsa-strategy request")
 	}
+	// Validate opt-in lastMonthRule and medicarePartAEffectiveMonth live results and schema bounds.
+	var hsaLastMonthReq, hsaLookbackReq object
+	if err := json.Unmarshal(examples["compare-hsa-strategy"].(json.RawMessage), &hsaLastMonthReq); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(examples["compare-hsa-strategy"].(json.RawMessage), &hsaLookbackReq); err != nil {
+		t.Fatal(err)
+	}
+	hsaLastMonthReq["horizonYears"] = 2
+	hsaLastMonthReq["coverage"] = "self_only"
+	hsaLastMonthReq["firstYearEligibleMonths"] = 1
+	hsaLastMonthReq["annualEmployeeContribution"] = object{"currency": "USD", "amount": "4400.00"}
+	hsaLastMonthReq["contributionChannel"] = "direct_form_8889"
+	hsaLastMonthReq["lastMonthRule"] = object{"eligibleDec1": true, "satisfiesTestingPeriod": false}
+	hsaLastMonthReq["requiredTaxTreatments"] = []string{"last_month_rule"}
+	hsaLastMonthRes := run("compare-hsa-strategy", hsaLastMonthReq).(object)
+	if hsaLastMonthRes["status"] != "complete" {
+		t.Fatalf("expected complete lastMonthRule compare-hsa-strategy result, got %+v", hsaLastMonthRes)
+	}
+	hsaLookbackReq["ownerAge"] = 66
+	hsaLookbackReq["horizonYears"] = 2
+	hsaLookbackReq["coverage"] = "self_only"
+	hsaLookbackReq["medicareEnrollmentAge"] = 66
+	hsaLookbackReq["medicarePartAEffectiveMonth"] = 10
+	hsaLookbackReq["annualEmployeeContribution"] = object{"currency": "USD", "amount": "5400.00"}
+	hsaLookbackReq["contributionChannel"] = "direct_form_8889"
+	hsaLookbackReq["requiredTaxTreatments"] = []string{"medicare_retroactive_lookback"}
+	hsaLookbackRes := run("compare-hsa-strategy", hsaLookbackReq).(object)
+	if hsaLookbackRes["status"] != "complete" {
+		t.Fatalf("expected complete medicarePartAEffectiveMonth compare-hsa-strategy result, got %+v", hsaLookbackRes)
+	}
+	hsaLastMonthReq["lastMonthRule"] = object{"eligibleDec1": true}
+	if err := contracts["compare-hsa-strategy"].request.Validate(hsaLastMonthReq); err == nil {
+		t.Fatal("schema accepted lastMonthRule missing satisfiesTestingPeriod")
+	}
+	hsaLookbackReq["medicarePartAEffectiveMonth"] = 13
+	if err := contracts["compare-hsa-strategy"].request.Validate(hsaLookbackReq); err == nil {
+		t.Fatal("schema accepted out-of-range medicarePartAEffectiveMonth 13")
+	}
 	// Negative result contract assertions.
 	hsaComplete["issues"] = hsaInsufficient["issues"]
 	if err := contracts["compare-hsa-strategy"].result.Validate(hsaComplete); err == nil {

@@ -1,0 +1,226 @@
+{
+  "id": "compare-hsa-last-month-medicare-2026",
+  "kind": "statute",
+  "edition": "2026 federal tax (2026.7), IRC §223(b)(8) last-month rule, and 42 C.F.R. §406.6(d) Medicare Part A lookback",
+  "scope": "Opt-in IRC §223(b)(8) last-month full-contribution rule and 12-month testing period (Dec-1 eligibility pass vs. Year 2 recapture income + 10% IRC §223(b)(8)(B)(i)(II) penalty + missing firstYearEligibleMonths insufficient_input) and delayed Medicare Part A 6-month retroactive lookback (age-66 same-year lookback, age-65->66 cross-year lookback, and age-64->65 clamping at age-65 month) in compare-hsa-strategy.",
+  "authority": [
+    "26 U.S.C. §223(b)(8)(A)-(B) (HSA last-month full-contribution rule, 12-month testing period, Year 2 gross income recapture, and 10% additional tax), https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section223",
+    "42 U.S.C. §426(a) and 42 C.F.R. §406.6(d) (Medicare Part A retroactive entitlement up to 6 months before application, clamped no earlier than age-65 eligibility month)",
+    "IRS Rev. Proc. 2025-19, §2.01 (2026 HSA self-only $4,400 and family $8,750 limits; $1,000 age-55+ catch-up), https://www.irs.gov/pub/irs-drop/rp-25-19.pdf",
+    "IRS Publication 969 and Form 8889 Part III (Lines 18-19 last-month rule testing-period failure recapture and Medicare enrollment proration), https://www.irs.gov/publications/p969"
+  ],
+  "assumptions": "Single HSA owner pinned to 2026 IRS statutory caps ($4,400 self-only, +$1,000 age 55+ catch-up), beginning-of-year deposits and QME funding, full-year integer-cent half-up compounding, and federal-only ordinary marginal and 10% additional tax on testing-period recapture paid out-of-pocket in Year 2 while recaptured funds remain invested inside the HSA.",
+  "units": "Nominal USD in exact integer cents; annual rates on the 0.000001 decimal grid; calendar months 1..12; integer owner ages.",
+  "derivation": "AC8a (Dec 1 HDHP enrollee, firstYearEligibleMonths=1, lastMonthRule={eligibleDec1:true, satisfiesTestingPeriod:true}, self_only $4,400, $1,000 emp + $3,400 ee, $1,000/yr QME, 24% ord, 7.65% FICA, 2 yrs): Year 1 statutoryLimit jumps from floor($4,400*1/12)=$366.66 to full $4,400.00; Year 2 testingPeriodRecapture=$0.00, incomeTax=$0.00, penalty=$0.00; Year 2 spendNow=$9,713.15 vs investAndDefer=$9,745.56 -> netAdvantage=+$32.41. AC8b (same input with satisfiesTestingPeriod:false): Year 2 recapture=max(0, $4,400.00 - $366.66)=$4,033.34; incomeTax=roundHalfUp($4,033.34*0.24)=$968.00; 10% penalty=roundHalfUp($4,033.34*0.10)=$403.33; netAdvantage remains +$32.41 because recapture is common to both strategies. AC8c (age 66 delaying Medicare Part A to October month 10, self_only+catch-up $5,400, $0 opening, $5,400 planned ee, $2,000 QME, 22% ord, direct Form 8889): 6-month lookback starts April (10-6=4), leaving Jan-Mar (3 months) -> Year 1 limit=floor($5,400*3/12)=$1,350.00, federalIncomeTaxSaved=$297.00, Year 2 limit=$0.00, netAdvantage=+$29.59. AC8d (age 65 delaying Part A to April month 4 of age-66 year): lookback reaches Oct of age-65 year -> 9 months in Year 1 ($4,050.00) and 0 in Year 2 ($0.00), netAdvantage=+$64.83. AC8e (age 64 enrolling April month 4 of age-65 year): raw lookback (Oct age 64) clamps at age-65 month (Jan age 65), preserving all 12 months in Year 1 ($5,400.00) and 0 in Year 2 ($0.00), netAdvantage=+$64.83. AC8f (satisfiesTestingPeriod:false with omitted firstYearEligibleMonths): fails closed with status='insufficient_input' at /firstYearEligibleMonths.",
+  "command": [
+    "ops",
+    "compare-hsa-strategy"
+  ],
+  "input": {
+    "startYear": 2026,
+    "ownerAge": 40,
+    "horizonYears": 2,
+    "coverage": "self_only",
+    "firstYearEligibleMonths": 1,
+    "medicareEnrollmentAge": 65,
+    "medicarePartAEffectiveMonth": 10,
+    "lastMonthRule": {
+      "eligibleDec1": true,
+      "satisfiesTestingPeriod": true
+    },
+    "openingHsaBalance": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "existingUnreimbursedReceipts": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "annualEmployerContribution": {
+      "currency": "USD",
+      "amount": "1000.00"
+    },
+    "annualEmployeeContribution": {
+      "currency": "USD",
+      "amount": "3400.00"
+    },
+    "contributionChannel": "payroll_section_125",
+    "payrollFicaRate": 0.0765,
+    "annualQualifiedMedicalExpenses": {
+      "currency": "USD",
+      "amount": "1000.00"
+    },
+    "hsaAnnualReturn": 0.07,
+    "alternativeAnnualReturn": 0.07,
+    "alternativeAnnualYieldRate": 0.02,
+    "alternativeYieldTaxKind": "qualified_dividend",
+    "currentOrdinaryMarginalRate": 0.24,
+    "longTermCapitalGainsRate": 0.15,
+    "terminalWithdrawalKind": "qualified_medical",
+    "requiredTaxTreatments": []
+  },
+  "cases": [
+    {
+      "id": "ac8a-last-month-rule-dec1-testing-period-pass",
+      "omit": [
+        "/medicarePartAEffectiveMonth"
+      ],
+      "changes": {
+        "/requiredTaxTreatments": [
+          "last_month_rule"
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/years/0/statutoryLimit/value/amount": "4400.00",
+        "/years/0/allowedEmployerContribution/amount": "1000.00",
+        "/years/0/allowedEmployeeContribution/amount": "3400.00",
+        "/years/0/excessContributionCapped/amount": "0.00",
+        "/years/1/testingPeriodRecapture/amount": "0.00",
+        "/years/1/testingPeriodIncomeTax/amount": "0.00",
+        "/years/1/testingPeriodPenalty/amount": "0.00",
+        "/contributions/testingPeriodRecapture/amount": "0.00",
+        "/contributions/testingPeriodIncomeTax/amount": "0.00",
+        "/contributions/testingPeriodPenalty/amount": "0.00",
+        "/spendNow/terminalAfterTaxWealth/amount": "9713.15",
+        "/investAndDefer/terminalAfterTaxWealth/amount": "9745.56",
+        "/netAdvantage/amount": "32.41"
+      }
+    },
+    {
+      "id": "ac8b-last-month-rule-dec1-testing-period-fail-recapture",
+      "omit": [
+        "/medicarePartAEffectiveMonth"
+      ],
+      "changes": {
+        "/lastMonthRule/satisfiesTestingPeriod": false,
+        "/requiredTaxTreatments": [
+          "last_month_rule"
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/years/0/statutoryLimit/value/amount": "4400.00",
+        "/years/0/allowedEmployeeContribution/amount": "3400.00",
+        "/years/1/testingPeriodRecapture/amount": "4033.34",
+        "/years/1/testingPeriodIncomeTax/amount": "968.00",
+        "/years/1/testingPeriodPenalty/amount": "403.33",
+        "/contributions/testingPeriodRecapture/amount": "4033.34",
+        "/contributions/testingPeriodIncomeTax/amount": "968.00",
+        "/contributions/testingPeriodPenalty/amount": "403.33",
+        "/netAdvantage/amount": "32.41"
+      }
+    },
+    {
+      "id": "ac8c-age-66-delayed-medicare-part-a-6month-lookback",
+      "omit": [
+        "/firstYearEligibleMonths",
+        "/lastMonthRule",
+        "/payrollFicaRate"
+      ],
+      "changes": {
+        "/ownerAge": 66,
+        "/medicareEnrollmentAge": 66,
+        "/medicarePartAEffectiveMonth": 10,
+        "/annualEmployerContribution/amount": "0.00",
+        "/annualEmployeeContribution/amount": "5400.00",
+        "/contributionChannel": "direct_form_8889",
+        "/annualQualifiedMedicalExpenses/amount": "2000.00",
+        "/currentOrdinaryMarginalRate": 0.22,
+        "/requiredTaxTreatments": [
+          "medicare_retroactive_lookback"
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/years/0/statutoryLimit/value/amount": "1350.00",
+        "/years/0/allowedEmployeeContribution/amount": "1350.00",
+        "/years/0/excessContributionCapped/amount": "4050.00",
+        "/years/1/statutoryLimit/value/amount": "0.00",
+        "/contributions/totalAllowedEmployee/amount": "1350.00",
+        "/contributions/totalCappedExcess/amount": "9450.00",
+        "/contributions/federalIncomeTaxSaved/amount": "297.00",
+        "/spendNow/terminalAfterTaxWealth/amount": "1516.03",
+        "/investAndDefer/terminalAfterTaxWealth/amount": "1545.62",
+        "/netAdvantage/amount": "29.59"
+      }
+    },
+    {
+      "id": "ac8d-age-65-to-66-cross-year-part-a-lookback",
+      "omit": [
+        "/firstYearEligibleMonths",
+        "/lastMonthRule",
+        "/payrollFicaRate"
+      ],
+      "changes": {
+        "/ownerAge": 65,
+        "/medicareEnrollmentAge": 66,
+        "/medicarePartAEffectiveMonth": 4,
+        "/annualEmployerContribution/amount": "0.00",
+        "/annualEmployeeContribution/amount": "5400.00",
+        "/contributionChannel": "direct_form_8889",
+        "/annualQualifiedMedicalExpenses/amount": "2000.00",
+        "/currentOrdinaryMarginalRate": 0.22,
+        "/requiredTaxTreatments": [
+          "medicare_retroactive_lookback"
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/years/0/statutoryLimit/value/amount": "4050.00",
+        "/years/0/allowedEmployeeContribution/amount": "4050.00",
+        "/years/1/statutoryLimit/value/amount": "0.00",
+        "/contributions/federalIncomeTaxSaved/amount": "891.00",
+        "/netAdvantage/amount": "64.83"
+      }
+    },
+    {
+      "id": "ac8e-age-64-to-65-part-a-lookback-clamped-at-age-65",
+      "omit": [
+        "/firstYearEligibleMonths",
+        "/lastMonthRule",
+        "/payrollFicaRate"
+      ],
+      "changes": {
+        "/ownerAge": 64,
+        "/medicareEnrollmentAge": 65,
+        "/medicarePartAEffectiveMonth": 4,
+        "/annualEmployerContribution/amount": "0.00",
+        "/annualEmployeeContribution/amount": "5400.00",
+        "/contributionChannel": "direct_form_8889",
+        "/annualQualifiedMedicalExpenses/amount": "2000.00",
+        "/currentOrdinaryMarginalRate": 0.22,
+        "/requiredTaxTreatments": [
+          "medicare_retroactive_lookback"
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/years/0/statutoryLimit/value/amount": "5400.00",
+        "/years/0/allowedEmployeeContribution/amount": "5400.00",
+        "/years/1/statutoryLimit/value/amount": "0.00",
+        "/contributions/federalIncomeTaxSaved/amount": "1188.00",
+        "/netAdvantage/amount": "64.83"
+      }
+    },
+    {
+      "id": "ac8f-last-month-rule-fail-missing-first-year-months-insufficient",
+      "omit": [
+        "/firstYearEligibleMonths",
+        "/medicarePartAEffectiveMonth"
+      ],
+      "changes": {
+        "/lastMonthRule/satisfiesTestingPeriod": false,
+        "/requiredTaxTreatments": [
+          "last_month_rule"
+        ]
+      },
+      "missing_input": "lastMonthRule.satisfiesTestingPeriod is false while firstYearEligibleMonths is omitted",
+      "expected": {
+        "/status": "insufficient_input",
+        "/issues/0/code": "missing_first_year_eligible_months",
+        "/issues/0/pointer": "/firstYearEligibleMonths"
+      }
+    }
+  ]
+}

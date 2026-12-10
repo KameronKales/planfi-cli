@@ -40,12 +40,25 @@ func hsaStrategyContractSchema(root schema, request bool) {
 	fields["terminalWithdrawalKind"] = schema{"type": "string", "enum": []string{"qualified_medical", "shoebox_then_nonqualified"}}
 
 	if request {
+		lastMonthRule := func() schema {
+			return schema{
+				"type":                 "object",
+				"additionalProperties": false,
+				"required":             []string{"eligibleDec1", "satisfiesTestingPeriod"},
+				"properties": schema{
+					"eligibleDec1":           schema{"type": "boolean"},
+					"satisfiesTestingPeriod": schema{"type": "boolean"},
+				},
+			}
+		}
 		fields["scenario"] = schema{"type": "string", "minLength": 1}
 		fields["hsaAccountId"] = schema{"type": "string", "minLength": 1}
 		fields["ownerAge"] = schema{"type": "integer", "minimum": 18, "maximum": 100}
 		fields["state"] = schema{"type": "string", "enum": usStates}
 		fields["coverage"] = schema{"type": "string", "enum": []string{"self_only", "family"}}
 		fields["firstYearEligibleMonths"] = schema{"type": "integer", "minimum": 0, "maximum": 12}
+		fields["medicarePartAEffectiveMonth"] = schema{"type": "integer", "minimum": 1, "maximum": 12}
+		fields["lastMonthRule"] = lastMonthRule()
 		fields["openingHsaBalance"] = nonNegativeUSD()
 		fields["existingUnreimbursedReceipts"] = nonNegativeUSD()
 		fields["annualEmployerContribution"] = nonNegativeUSD()
@@ -71,15 +84,17 @@ func hsaStrategyContractSchema(root schema, request bool) {
 			"additionalProperties": false,
 			"required":             []string{"ownerAge"},
 			"properties": schema{
-				"ownerAge":                   schema{"type": "integer", "minimum": 18, "maximum": 100},
-				"firstYearEligibleMonths":    schema{"type": "integer", "minimum": 0, "maximum": 12},
-				"medicareEnrollmentAge":      schema{"type": "integer", "minimum": 65, "maximum": 100},
-				"openingHsaBalance":          nonNegativeUSD(),
-				"annualEmployerContribution": nonNegativeUSD(),
-				"annualEmployeeContribution": nonNegativeUSD(),
-				"contributionChannel":        schema{"type": "string", "enum": []string{"payroll_section_125", "direct_form_8889"}},
-				"payrollFicaRate":            rate(0.0765, "Spouse payroll FICA tax rate fraction in [0, 0.0765] on the 0.000001 grid."),
-				"primaryFamilyLimitShare":    nonNegativeUSD(),
+				"ownerAge":                    schema{"type": "integer", "minimum": 18, "maximum": 100},
+				"firstYearEligibleMonths":     schema{"type": "integer", "minimum": 0, "maximum": 12},
+				"medicareEnrollmentAge":       schema{"type": "integer", "minimum": 65, "maximum": 100},
+				"medicarePartAEffectiveMonth": schema{"type": "integer", "minimum": 1, "maximum": 12},
+				"lastMonthRule":               lastMonthRule(),
+				"openingHsaBalance":           nonNegativeUSD(),
+				"annualEmployerContribution":  nonNegativeUSD(),
+				"annualEmployeeContribution":  nonNegativeUSD(),
+				"contributionChannel":         schema{"type": "string", "enum": []string{"payroll_section_125", "direct_form_8889"}},
+				"payrollFicaRate":             rate(0.0765, "Spouse payroll FICA tax rate fraction in [0, 0.0765] on the 0.000001 grid."),
+				"primaryFamilyLimitShare":     nonNegativeUSD(),
 			},
 		}
 
@@ -148,7 +163,7 @@ func hsaStrategyContractSchema(root schema, request bool) {
 	fields["rulesVersion"] = schema{"type": "string", "minLength": 1}
 	fields["exclusions"] = schema{
 		"type":        "array",
-		"minItems":    len(exclusions) - 1,
+		"minItems":    len(exclusions) - 3,
 		"maxItems":    len(exclusions),
 		"uniqueItems": true,
 		"items":       schema{"type": "string", "enum": exclusions},

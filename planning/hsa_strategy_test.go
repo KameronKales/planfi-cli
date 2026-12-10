@@ -1132,3 +1132,307 @@ func TestCompareHSAStrategyDualSpouseForm8889AndSavedScenarios(t *testing.T) {
 		t.Fatalf("expected /coverage pointer, got %q", ptr)
 	}
 }
+
+func TestCompareHSAStrategyLastMonthRuleAndTestingPeriod(t *testing.T) {
+	ctx := context.Background()
+	baseReq := func() planning.HSAStrategyComparisonRequest {
+		return planning.HSAStrategyComparisonRequest{
+			StartYear:                      new(2026),
+			OwnerAge:                       new(40),
+			HorizonYears:                   2,
+			Coverage:                       "self_only",
+			FirstYearEligibleMonths:        new(1),
+			OpeningHSABalance:              ptrHSAUSD(t, "0.00"),
+			ExistingUnreimbursedReceipts:   mustHSAUSD(t, "0.00"),
+			AnnualEmployerContribution:     ptrHSAUSD(t, "1000.00"),
+			AnnualEmployeeContribution:     ptrHSAUSD(t, "3400.00"),
+			ContributionChannel:            "payroll_section_125",
+			PayrollFICARate:                new(0.0765),
+			AnnualQualifiedMedicalExpenses: ptrHSAUSD(t, "1000.00"),
+			HSAAnnualReturn:                new(0.07),
+			AlternativeAnnualReturn:        0.07,
+			AlternativeAnnualYieldRate:     0.02,
+			AlternativeYieldTaxKind:        "qualified_dividend",
+			CurrentOrdinaryMarginalRate:    new(0.24),
+			LongTermCapitalGainsRate:       0.15,
+			TerminalWithdrawalKind:         "qualified_medical",
+		}
+	}
+
+	// 1. Omitted lastMonthRule preserves monthly proration and omits testingPeriod* JSON keys byte-for-byte.
+	regularRes, err := planning.CompareHSAStrategy(ctx, baseReq())
+	if err != nil {
+		t.Fatalf("regular monthly proration failed: %v", err)
+	}
+	assertHSABalanceKnown(t, "regular.yr1.statutoryLimit", regularRes.Years[0].StatutoryLimit, "366.66")
+	assertHSAUSD(t, "regular.yr1.allowedEmployer", regularRes.Years[0].AllowedEmployerContribution, "366.66")
+	assertHSAUSD(t, "regular.yr1.allowedEmployee", regularRes.Years[0].AllowedEmployeeContribution, "0.00")
+	assertHSAUSD(t, "regular.yr1.excessCapped", regularRes.Years[0].ExcessContributionCapped, "4033.34")
+	if regularRes.Contributions.TestingPeriodRecapture != nil || regularRes.Years[1].TestingPeriodRecapture != nil {
+		t.Fatalf("expected nil testing-period fields when lastMonthRule is omitted")
+	}
+	rawRegular, err := json.Marshal(regularRes)
+	if err != nil {
+		t.Fatalf("marshal regular: %v", err)
+	}
+	if json.Valid(rawRegular) && (containsSubstring(string(rawRegular), "testingPeriodRecapture") || containsSubstring(string(rawRegular), "testingPeriodPenalty")) {
+		t.Fatalf("omitted lastMonthRule emitted testingPeriod fields: %s", string(rawRegular))
+	}
+
+	// 2. Dec-1 last-month rule passing the 12-month testing period grants full 12/12 Year 1 limit and zero recapture.
+	passReq := baseReq()
+	passReq.LastMonthRule = &planning.HSALastMonthRuleInput{EligibleDec1: true, SatisfiesTestingPeriod: true}
+	passReq.RequiredTaxTreatments = []string{"last_month_rule"}
+	passRes, err := planning.CompareHSAStrategy(ctx, passReq)
+	if err != nil || passRes.Status != "complete" {
+		t.Fatalf("last-month pass failed: %+v (%v)", passRes, err)
+	}
+	for _, ex := range passRes.Exclusions {
+		if ex == "last_month_rule" {
+			t.Fatalf("expected last_month_rule removed from exclusions: %v", passRes.Exclusions)
+		}
+	}
+	assertHSABalanceKnown(t, "pass.yr1.statutoryLimit", passRes.Years[0].StatutoryLimit, "4400.00")
+	assertHSAUSD(t, "pass.yr1.allowedEmployer", passRes.Years[0].AllowedEmployerContribution, "1000.00")
+	assertHSAUSD(t, "pass.yr1.allowedEmployee", passRes.Years[0].AllowedEmployeeContribution, "3400.00")
+	assertHSAUSD(t, "pass.yr1.excessCapped", passRes.Years[0].ExcessContributionCapped, "0.00")
+	assertHSAPtrUSD(t, "pass.contributions.recapture", passRes.Contributions.TestingPeriodRecapture, "0.00")
+	assertHSAPtrUSD(t, "pass.contributions.incomeTax", passRes.Contributions.TestingPeriodIncomeTax, "0.00")
+	assertHSAPtrUSD(t, "pass.contributions.penalty", passRes.Contributions.TestingPeriodPenalty, "0.00")
+	if passRes.Years[0].TestingPeriodRecapture != nil {
+		t.Fatalf("expected nil testingPeriodRecapture on Year 1 row")
+	}
+	assertHSAPtrUSD(t, "pass.yr2.recapture", passRes.Years[1].TestingPeriodRecapture, "0.00")
+	assertHSAPtrUSD(t, "pass.netAdvantage", passRes.NetAdvantage, "32.41")
+
+	// 3. Dec-1 last-month rule failing the testing period computes Year 2 recapture income + ordinary tax + 10% IRC §223(b)(8)(B)(i) penalty.
+	failReq := baseReq()
+	failReq.LastMonthRule = &planning.HSALastMonthRuleInput{EligibleDec1: true, SatisfiesTestingPeriod: false}
+	failReq.RequiredTaxTreatments = []string{"last_month_rule"}
+	failRes, err := planning.CompareHSAStrategy(ctx, failReq)
+	if err != nil || failRes.Status != "complete" {
+		t.Fatalf("last-month fail failed: %+v (%v)", failRes, err)
+	}
+	assertHSABalanceKnown(t, "fail.yr1.statutoryLimit", failRes.Years[0].StatutoryLimit, "4400.00")
+	assertHSAPtrUSD(t, "fail.contributions.recapture", failRes.Contributions.TestingPeriodRecapture, "4033.34")
+	assertHSAPtrUSD(t, "fail.contributions.incomeTax", failRes.Contributions.TestingPeriodIncomeTax, "968.00")
+	assertHSAPtrUSD(t, "fail.contributions.penalty", failRes.Contributions.TestingPeriodPenalty, "403.33")
+	assertHSAPtrUSD(t, "fail.yr2.recapture", failRes.Years[1].TestingPeriodRecapture, "4033.34")
+	assertHSAPtrUSD(t, "fail.yr2.incomeTax", failRes.Years[1].TestingPeriodIncomeTax, "968.00")
+	assertHSAPtrUSD(t, "fail.yr2.penalty", failRes.Years[1].TestingPeriodPenalty, "403.33")
+	assertHSAPtrUSD(t, "fail.netAdvantage", failRes.NetAdvantage, "32.41")
+
+	// 4. Partial Year 1 contribution below full cap recaptures only actual contribution above prorated limit; <= prorated limit recaptures $0.00.
+	partialReq := failReq
+	partialReq.AnnualEmployerContribution = ptrHSAUSD(t, "0.00")
+	partialReq.AnnualEmployeeContribution = ptrHSAUSD(t, "2000.00")
+	partialRes, err := planning.CompareHSAStrategy(ctx, partialReq)
+	if err != nil || partialRes.Status != "complete" {
+		t.Fatalf("partial fail failed: %+v (%v)", partialRes, err)
+	}
+	assertHSAPtrUSD(t, "partial.recapture", partialRes.Contributions.TestingPeriodRecapture, "1633.34")
+	assertHSAPtrUSD(t, "partial.incomeTax", partialRes.Contributions.TestingPeriodIncomeTax, "392.00")
+	assertHSAPtrUSD(t, "partial.penalty", partialRes.Contributions.TestingPeriodPenalty, "163.33")
+
+	belowProratedReq := failReq
+	belowProratedReq.AnnualEmployerContribution = ptrHSAUSD(t, "0.00")
+	belowProratedReq.AnnualEmployeeContribution = ptrHSAUSD(t, "300.00")
+	belowRes, err := planning.CompareHSAStrategy(ctx, belowProratedReq)
+	if err != nil || belowRes.Status != "complete" {
+		t.Fatalf("below-prorated fail failed: %+v (%v)", belowRes, err)
+	}
+	assertHSAPtrUSD(t, "below.recapture", belowRes.Contributions.TestingPeriodRecapture, "0.00")
+	assertHSAPtrUSD(t, "below.penalty", belowRes.Contributions.TestingPeriodPenalty, "0.00")
+
+	// 5. eligibleDec1: false uses regular monthly proration and incurs zero recapture.
+	notDec1Req := baseReq()
+	notDec1Req.LastMonthRule = &planning.HSALastMonthRuleInput{EligibleDec1: false, SatisfiesTestingPeriod: false}
+	notDec1Res, err := planning.CompareHSAStrategy(ctx, notDec1Req)
+	if err != nil || notDec1Res.Status != "complete" {
+		t.Fatalf("eligibleDec1=false failed: %+v (%v)", notDec1Res, err)
+	}
+	assertHSABalanceKnown(t, "notDec1.yr1.statutoryLimit", notDec1Res.Years[0].StatutoryLimit, "366.66")
+	assertHSAPtrUSD(t, "notDec1.recapture", notDec1Res.Contributions.TestingPeriodRecapture, "0.00")
+
+	// 6. Fail-closed boundaries: missing firstYearEligibleMonths on failure -> insufficient_input;
+	// horizonYears < 2 on failure, Medicare in Year 1/2, or firstYearEligibleMonths=0 -> ErrInvalidInput.
+	missingMonthsReq := failReq
+	missingMonthsReq.FirstYearEligibleMonths = nil
+	missingRes, err := planning.CompareHSAStrategy(ctx, missingMonthsReq)
+	if err != nil || missingRes.Status != "insufficient_input" || len(missingRes.Issues) != 1 || missingRes.Issues[0].Pointer != "/firstYearEligibleMonths" {
+		t.Fatalf("expected insufficient_input at /firstYearEligibleMonths, got %+v (%v)", missingRes, err)
+	}
+
+	shortHorReq := failReq
+	shortHorReq.HorizonYears = 1
+	if _, err := planning.CompareHSAStrategy(ctx, shortHorReq); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for horizonYears=1 with satisfiesTestingPeriod=false, got %v", err)
+	} else if ptr, _ := planning.InputPointer(err); ptr != "/horizonYears" {
+		t.Fatalf("expected /horizonYears pointer, got %q", ptr)
+	}
+
+	medYear1Req := passReq
+	medYear1Req.OwnerAge = new(65)
+	if _, err := planning.CompareHSAStrategy(ctx, medYear1Req); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for eligibleDec1=true on Medicare in Year 1, got %v", err)
+	} else if ptr, _ := planning.InputPointer(err); ptr != "/lastMonthRule/eligibleDec1" {
+		t.Fatalf("expected /lastMonthRule/eligibleDec1 pointer, got %q", ptr)
+	}
+
+	medYear2Req := passReq
+	medYear2Req.OwnerAge = new(64)
+	if _, err := planning.CompareHSAStrategy(ctx, medYear2Req); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for satisfiesTestingPeriod=true when Medicare begins in Year 2, got %v", err)
+	} else if ptr, _ := planning.InputPointer(err); ptr != "/lastMonthRule/satisfiesTestingPeriod" {
+		t.Fatalf("expected /lastMonthRule/satisfiesTestingPeriod pointer, got %q", ptr)
+	}
+
+	zeroMonthReq := passReq
+	zeroMonthReq.FirstYearEligibleMonths = new(0)
+	if _, err := planning.CompareHSAStrategy(ctx, zeroMonthReq); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for eligibleDec1=true with firstYearEligibleMonths=0, got %v", err)
+	} else if ptr, _ := planning.InputPointer(err); ptr != "/lastMonthRule/eligibleDec1" {
+		t.Fatalf("expected /lastMonthRule/eligibleDec1 pointer, got %q", ptr)
+	}
+
+	// JSON strict decoding rejects missing satisfiesTestingPeriod.
+	var badWire planning.HSAStrategyComparisonRequest
+	if err := json.Unmarshal([]byte(`{"lastMonthRule":{"eligibleDec1":true}}`), &badWire); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for incomplete lastMonthRule JSON, got %v", err)
+	}
+}
+
+func TestCompareHSAStrategyMedicarePartALookback(t *testing.T) {
+	ctx := context.Background()
+	baseReq := func(ownerAge, medicareAge, partAMonth int) planning.HSAStrategyComparisonRequest {
+		return planning.HSAStrategyComparisonRequest{
+			StartYear:                      new(2026),
+			OwnerAge:                       new(ownerAge),
+			HorizonYears:                   2,
+			Coverage:                       "self_only",
+			MedicareEnrollmentAge:          new(medicareAge),
+			MedicarePartAEffectiveMonth:    new(partAMonth),
+			OpeningHSABalance:              ptrHSAUSD(t, "0.00"),
+			ExistingUnreimbursedReceipts:   mustHSAUSD(t, "0.00"),
+			AnnualEmployerContribution:     ptrHSAUSD(t, "0.00"),
+			AnnualEmployeeContribution:     ptrHSAUSD(t, "5400.00"),
+			ContributionChannel:            "direct_form_8889",
+			AnnualQualifiedMedicalExpenses: ptrHSAUSD(t, "2000.00"),
+			HSAAnnualReturn:                new(0.07),
+			AlternativeAnnualReturn:        0.07,
+			AlternativeAnnualYieldRate:     0.02,
+			AlternativeYieldTaxKind:        "qualified_dividend",
+			CurrentOrdinaryMarginalRate:    new(0.22),
+			LongTermCapitalGainsRate:       0.15,
+			TerminalWithdrawalKind:         "qualified_medical",
+			RequiredTaxTreatments:          []string{"medicare_retroactive_lookback"},
+		}
+	}
+
+	// 1. Age 66 delayed Part A effective October (10): 6-month lookback -> April (4), leaving Jan-Mar = 3 months ($1,350.00).
+	resOct, err := planning.CompareHSAStrategy(ctx, baseReq(66, 66, 10))
+	if err != nil || resOct.Status != "complete" {
+		t.Fatalf("age 66 Oct lookback failed: %+v (%v)", resOct, err)
+	}
+	for _, ex := range resOct.Exclusions {
+		if ex == "medicare_retroactive_lookback" {
+			t.Fatalf("expected medicare_retroactive_lookback removed from exclusions: %v", resOct.Exclusions)
+		}
+	}
+	assertHSABalanceKnown(t, "oct.yr1.statutoryLimit", resOct.Years[0].StatutoryLimit, "1350.00")
+	assertHSAUSD(t, "oct.yr1.allowedEmployee", resOct.Years[0].AllowedEmployeeContribution, "1350.00")
+	assertHSAUSD(t, "oct.yr1.excessCapped", resOct.Years[0].ExcessContributionCapped, "4050.00")
+	assertHSABalanceKnown(t, "oct.yr2.statutoryLimit", resOct.Years[1].StatutoryLimit, "0.00")
+	assertHSAUSD(t, "oct.contributions.totalAllowedEmployee", resOct.Contributions.TotalAllowedEmployee, "1350.00")
+	assertHSAUSD(t, "oct.contributions.federalIncomeTaxSaved", resOct.Contributions.FederalIncomeTaxSaved, "297.00")
+	assertHSAPtrUSD(t, "oct.netAdvantage", resOct.NetAdvantage, "29.59")
+
+	// 2. Age 65 -> 66 delayed Part A effective April (4) of age-66 year: cross-year lookback to Oct of age-65 year -> 9 months ($4,050.00) in Year 1, 0 in Year 2.
+	resCross, err := planning.CompareHSAStrategy(ctx, baseReq(65, 66, 4))
+	if err != nil || resCross.Status != "complete" {
+		t.Fatalf("age 65->66 cross-year lookback failed: %+v (%v)", resCross, err)
+	}
+	assertHSABalanceKnown(t, "cross.yr1.statutoryLimit", resCross.Years[0].StatutoryLimit, "4050.00")
+	assertHSABalanceKnown(t, "cross.yr2.statutoryLimit", resCross.Years[1].StatutoryLimit, "0.00")
+	assertHSAPtrUSD(t, "cross.netAdvantage", resCross.NetAdvantage, "64.83")
+
+	// 3. Age 64 -> 65 Part A effective April (4) of age-65 year: 6-month lookback clamped at age-65 month (Jan of age-65 year) -> Year 1 (age 64) keeps full 12 months ($5,400.00), Year 2 = $0.00.
+	resClamped, err := planning.CompareHSAStrategy(ctx, baseReq(64, 65, 4))
+	if err != nil || resClamped.Status != "complete" {
+		t.Fatalf("age 64->65 clamped lookback failed: %+v (%v)", resClamped, err)
+	}
+	assertHSABalanceKnown(t, "clamped.yr1.statutoryLimit", resClamped.Years[0].StatutoryLimit, "5400.00")
+	assertHSABalanceKnown(t, "clamped.yr2.statutoryLimit", resClamped.Years[1].StatutoryLimit, "0.00")
+	assertHSAPtrUSD(t, "clamped.netAdvantage", resClamped.NetAdvantage, "64.83")
+
+	// 4. Boundary months at age 66: July (7) -> 0 months; August (8) -> 1 month ($450.00).
+	resJul, err := planning.CompareHSAStrategy(ctx, baseReq(66, 66, 7))
+	if err != nil || resJul.Status != "complete" {
+		t.Fatalf("age 66 Jul lookback failed: %+v (%v)", resJul, err)
+	}
+	assertHSABalanceKnown(t, "jul.yr1.statutoryLimit", resJul.Years[0].StatutoryLimit, "0.00")
+	resAug, err := planning.CompareHSAStrategy(ctx, baseReq(66, 66, 8))
+	if err != nil || resAug.Status != "complete" {
+		t.Fatalf("age 66 Aug lookback failed: %+v (%v)", resAug, err)
+	}
+	assertHSABalanceKnown(t, "aug.yr1.statutoryLimit", resAug.Years[0].StatutoryLimit, "450.00")
+
+	// 5. Dual-spouse combined lastMonthRule + medicarePartAEffectiveMonth satisfies all 3 optional exclusions.
+	dualReq := baseReq(66, 66, 10)
+	dualReq.Coverage = "family"
+	dualReq.RequiredTaxTreatments = []string{"spousal_hsa_allocation", "last_month_rule", "medicare_retroactive_lookback"}
+	dualReq.Spouse = &planning.HSAStrategySpouseInput{
+		OwnerAge:                   55,
+		FirstYearEligibleMonths:    new(1),
+		LastMonthRule:              &planning.HSALastMonthRuleInput{EligibleDec1: true, SatisfiesTestingPeriod: false},
+		AnnualEmployeeContribution: ptrHSAUSD(t, "9750.00"),
+		ContributionChannel:        "direct_form_8889",
+	}
+	dualRes, err := planning.CompareHSAStrategy(ctx, dualReq)
+	if err != nil || dualRes.Status != "complete" {
+		t.Fatalf("dual spouse combined failed: %+v (%v)", dualRes, err)
+	}
+	if len(dualRes.Exclusions) != 4 {
+		t.Fatalf("expected 4 remaining exclusions when all 3 opt-ins are active, got %v", dualRes.Exclusions)
+	}
+	// Primary has 3 joint family months ($2,187.50/2 + $250 catchup = $1,343.75); spouse has 12 months ($8,750 - $1,093.75 + $1,000 = $8,656.25); combined = $10,000.00.
+	assertHSABalanceKnown(t, "dual.yr1.statutoryLimit", dualRes.Years[0].StatutoryLimit, "10000.00")
+
+	// 6. Cross-year lookback entering Year 2 rejects lastMonthRule.satisfiesTestingPeriod=true.
+	crossLM := baseReq(64, 66, 4)
+	crossLM.HorizonYears = 3
+	crossLM.FirstYearEligibleMonths = new(1)
+	crossLM.LastMonthRule = &planning.HSALastMonthRuleInput{EligibleDec1: true, SatisfiesTestingPeriod: true}
+	if _, err := planning.CompareHSAStrategy(ctx, crossLM); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput when Year 3 Part A lookback reaches into Year 2 testing period, got %v", err)
+	} else if ptr, _ := planning.InputPointer(err); ptr != "/lastMonthRule/satisfiesTestingPeriod" {
+		t.Fatalf("expected /lastMonthRule/satisfiesTestingPeriod pointer, got %q", ptr)
+	}
+
+	// 7. Invalid medicarePartAEffectiveMonth bounds and firstYearEligibleMonths > lookback months.
+	badMonth := baseReq(66, 66, 13)
+	if _, err := planning.CompareHSAStrategy(ctx, badMonth); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for medicarePartAEffectiveMonth=13, got %v", err)
+	} else if ptr, _ := planning.InputPointer(err); ptr != "/medicarePartAEffectiveMonth" {
+		t.Fatalf("expected /medicarePartAEffectiveMonth pointer, got %q", ptr)
+	}
+
+	overMonths := baseReq(66, 66, 10)
+	overMonths.FirstYearEligibleMonths = new(4)
+	if _, err := planning.CompareHSAStrategy(ctx, overMonths); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for firstYearEligibleMonths exceeding lookback months, got %v", err)
+	} else if ptr, _ := planning.InputPointer(err); ptr != "/firstYearEligibleMonths" {
+		t.Fatalf("expected /firstYearEligibleMonths pointer, got %q", ptr)
+	}
+}
+
+func containsSubstring(s, sub string) bool {
+	return len(sub) == 0 || (len(s) >= len(sub) && func() bool {
+		for i := 0; i <= len(s)-len(sub); i++ {
+			if s[i:i+len(sub)] == sub {
+				return true
+			}
+		}
+		return false
+	}())
+}
