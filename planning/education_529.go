@@ -36,18 +36,19 @@ const (
 // cash liquidation, with optional hybrid rollover+liquidation and IRC §529(c)(6)
 // scholarship 10% penalty waiver.
 type Education529ComparisonRequest struct {
-	AccountID                      string                     `json:"accountId,omitempty"`
-	AsOf                           string                     `json:"asOf,omitempty"`
-	OpeningBalance                 *USD                       `json:"openingBalance,omitempty"`
-	OpeningBasis                   *USD                       `json:"openingBasis,omitempty"`
-	AnnualReturnBps                *int                       `json:"annualReturnBps,omitempty"`
-	TuitionInflationBps            *int                       `json:"tuitionInflationBps,omitempty"`
-	Years                          []Education529YearInput    `json:"years"`
-	OrdinaryFederalRateBps         *int                       `json:"ordinaryFederalRateBps,omitempty"`
-	LiquidationPenaltyWaiverAmount *USD                       `json:"liquidationPenaltyWaiverAmount,omitempty"`
-	HybridLiquidation              bool                       `json:"hybridLiquidation,omitempty"`
-	Rollover                       *Education529RolloverInput `json:"rollover,omitempty"`
-	RequiredTreatments             []string                   `json:"requiredTreatments,omitempty"`
+	AccountID                          string                     `json:"accountId,omitempty"`
+	AsOf                               string                     `json:"asOf,omitempty"`
+	OpeningBalance                     *USD                       `json:"openingBalance,omitempty"`
+	OpeningBasis                       *USD                       `json:"openingBasis,omitempty"`
+	AnnualReturnBps                    *int                       `json:"annualReturnBps,omitempty"`
+	TuitionInflationBps                *int                       `json:"tuitionInflationBps,omitempty"`
+	PriorLifetimeStudentLoanRepayments *USD                       `json:"priorLifetimeStudentLoanRepayments,omitempty"`
+	Years                              []Education529YearInput    `json:"years"`
+	OrdinaryFederalRateBps             *int                       `json:"ordinaryFederalRateBps,omitempty"`
+	LiquidationPenaltyWaiverAmount     *USD                       `json:"liquidationPenaltyWaiverAmount,omitempty"`
+	HybridLiquidation                  bool                       `json:"hybridLiquidation,omitempty"`
+	Rollover                           *Education529RolloverInput `json:"rollover,omitempty"`
+	RequiredTreatments                 []string                   `json:"requiredTreatments,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes the request object, rejecting unknown fields,
@@ -55,18 +56,19 @@ type Education529ComparisonRequest struct {
 // accountId or asOf values with RFC 6901 pointers.
 func (r *Education529ComparisonRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		AccountID                      *string                    `json:"accountId,omitempty"`
-		AsOf                           *string                    `json:"asOf,omitempty"`
-		OpeningBalance                 *USD                       `json:"openingBalance,omitempty"`
-		OpeningBasis                   *USD                       `json:"openingBasis,omitempty"`
-		AnnualReturnBps                *int                       `json:"annualReturnBps,omitempty"`
-		TuitionInflationBps            *int                       `json:"tuitionInflationBps,omitempty"`
-		Years                          []Education529YearInput    `json:"years"`
-		OrdinaryFederalRateBps         *int                       `json:"ordinaryFederalRateBps,omitempty"`
-		LiquidationPenaltyWaiverAmount *USD                       `json:"liquidationPenaltyWaiverAmount,omitempty"`
-		HybridLiquidation              bool                       `json:"hybridLiquidation,omitempty"`
-		Rollover                       *Education529RolloverInput `json:"rollover,omitempty"`
-		RequiredTreatments             []string                   `json:"requiredTreatments,omitempty"`
+		AccountID                          *string                    `json:"accountId,omitempty"`
+		AsOf                               *string                    `json:"asOf,omitempty"`
+		OpeningBalance                     *USD                       `json:"openingBalance,omitempty"`
+		OpeningBasis                       *USD                       `json:"openingBasis,omitempty"`
+		AnnualReturnBps                    *int                       `json:"annualReturnBps,omitempty"`
+		TuitionInflationBps                *int                       `json:"tuitionInflationBps,omitempty"`
+		PriorLifetimeStudentLoanRepayments *USD                       `json:"priorLifetimeStudentLoanRepayments,omitempty"`
+		Years                              []Education529YearInput    `json:"years"`
+		OrdinaryFederalRateBps             *int                       `json:"ordinaryFederalRateBps,omitempty"`
+		LiquidationPenaltyWaiverAmount     *USD                       `json:"liquidationPenaltyWaiverAmount,omitempty"`
+		HybridLiquidation                  bool                       `json:"hybridLiquidation,omitempty"`
+		Rollover                           *Education529RolloverInput `json:"rollover,omitempty"`
+		RequiredTreatments                 []string                   `json:"requiredTreatments,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -86,27 +88,33 @@ func (r *Education529ComparisonRequest) UnmarshalJSON(raw []byte) error {
 		asOf = *wire.AsOf
 	}
 	*r = Education529ComparisonRequest{
-		AccountID:                      accountID,
-		AsOf:                           asOf,
-		OpeningBalance:                 wire.OpeningBalance,
-		OpeningBasis:                   wire.OpeningBasis,
-		AnnualReturnBps:                wire.AnnualReturnBps,
-		TuitionInflationBps:            wire.TuitionInflationBps,
-		Years:                          wire.Years,
-		OrdinaryFederalRateBps:         wire.OrdinaryFederalRateBps,
-		LiquidationPenaltyWaiverAmount: wire.LiquidationPenaltyWaiverAmount,
-		HybridLiquidation:              wire.HybridLiquidation,
-		Rollover:                       wire.Rollover,
-		RequiredTreatments:             wire.RequiredTreatments,
+		AccountID:                          accountID,
+		AsOf:                               asOf,
+		OpeningBalance:                     wire.OpeningBalance,
+		OpeningBasis:                       wire.OpeningBasis,
+		AnnualReturnBps:                    wire.AnnualReturnBps,
+		TuitionInflationBps:                wire.TuitionInflationBps,
+		PriorLifetimeStudentLoanRepayments: wire.PriorLifetimeStudentLoanRepayments,
+		Years:                              wire.Years,
+		OrdinaryFederalRateBps:             wire.OrdinaryFederalRateBps,
+		LiquidationPenaltyWaiverAmount:     wire.LiquidationPenaltyWaiverAmount,
+		HybridLiquidation:                  wire.HybridLiquidation,
+		Rollover:                           wire.Rollover,
+		RequiredTreatments:                 wire.RequiredTreatments,
 	}
 	return nil
 }
 
-// Education529YearInput specifies one annual step of nominal 529 contribution
-// and qualified education expense stated in asOf-date prices.
+// Education529YearInput specifies one annual step of nominal 529 contribution,
+// higher-education qualified expense stated in asOf-date prices, optional K-12
+// expense stated in asOf-date prices (subject to the IRC §529(c)(7) annual cap),
+// and optional nominal student-loan repayment (subject to the IRC §529(c)(9)
+// $10,000 per-beneficiary lifetime cap).
 type Education529YearInput struct {
-	Contribution                 USD `json:"contribution"`
-	QualifiedExpenseAtAsOfPrices USD `json:"qualifiedExpenseAtAsOfPrices"`
+	Contribution                 USD  `json:"contribution"`
+	QualifiedExpenseAtAsOfPrices USD  `json:"qualifiedExpenseAtAsOfPrices"`
+	K12ExpenseAtAsOfPrices       *USD `json:"k12ExpenseAtAsOfPrices,omitempty"`
+	StudentLoanRepayment         *USD `json:"studentLoanRepayment,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes one schedule entry.
@@ -202,12 +210,29 @@ type Education529ComparisonResult struct {
 	TotalExpense      USD                                  `json:"totalExpense"`
 	TotalFunded       USD                                  `json:"totalFunded"`
 	TotalShortfall    USD                                  `json:"totalShortfall"`
+	CapSummary        *Education529CapSummary              `json:"capSummary,omitempty"`
 	LeftoverBalance   USD                                  `json:"leftoverBalance"`
 	LeftoverBasis     Balance                              `json:"leftoverBasis"`
 	LeftoverEarnings  Balance                              `json:"leftoverEarnings"`
 	Rollover          Education529RolloverResult           `json:"rollover"`
 	Liquidation       Education529LiquidationResult        `json:"liquidation"`
 	HybridLiquidation *Education529HybridLiquidationResult `json:"hybridLiquidation,omitempty"`
+}
+
+// Education529CapSummary aggregates statutory K-12 annual cap (IRC §529(c)(7))
+// and $10,000 per-beneficiary lifetime student-loan repayment cap (IRC §529(c)(9))
+// tracking across the funding ledger. Omitted when no K-12 or student-loan inputs
+// are supplied.
+type Education529CapSummary struct {
+	TotalK12Expense            USD `json:"totalK12Expense"`
+	TotalK12Qualified          USD `json:"totalK12Qualified"`
+	TotalK12Excess             USD `json:"totalK12Excess"`
+	TotalStudentLoanExpense    USD `json:"totalStudentLoanExpense"`
+	TotalStudentLoanQualified  USD `json:"totalStudentLoanQualified"`
+	TotalStudentLoanExcess     USD `json:"totalStudentLoanExcess"`
+	TotalNonQualifiedExcess    USD `json:"totalNonQualifiedExcess"`
+	PriorStudentLoanRepayments USD `json:"priorStudentLoanRepayments"`
+	RemainingStudentLoanCap    USD `json:"remainingStudentLoanCap"`
 }
 
 // Education529Issue locates a missing evidence field, unsupported tax year,
@@ -220,15 +245,23 @@ type Education529Issue struct {
 
 // Education529YearRow records one completed annual step on the anniversary of asOf.
 type Education529YearRow struct {
-	Date           string  `json:"date"`
-	OpeningBalance USD     `json:"openingBalance"`
-	Growth         USD     `json:"growth"`
-	Contribution   USD     `json:"contribution"`
-	Expense        USD     `json:"expense"`
-	Funded         USD     `json:"funded"`
-	Shortfall      USD     `json:"shortfall"`
-	ClosingBalance USD     `json:"closingBalance"`
-	ClosingBasis   Balance `json:"closingBasis"`
+	Date                    string  `json:"date"`
+	OpeningBalance          USD     `json:"openingBalance"`
+	Growth                  USD     `json:"growth"`
+	Contribution            USD     `json:"contribution"`
+	Expense                 USD     `json:"expense"`
+	Funded                  USD     `json:"funded"`
+	Shortfall               USD     `json:"shortfall"`
+	K12AnnualCap            *USD    `json:"k12AnnualCap,omitempty"`
+	K12Expense              *USD    `json:"k12Expense,omitempty"`
+	K12Qualified            *USD    `json:"k12Qualified,omitempty"`
+	K12Excess               *USD    `json:"k12Excess,omitempty"`
+	StudentLoanExpense      *USD    `json:"studentLoanExpense,omitempty"`
+	StudentLoanQualified    *USD    `json:"studentLoanQualified,omitempty"`
+	StudentLoanExcess       *USD    `json:"studentLoanExcess,omitempty"`
+	RemainingStudentLoanCap *USD    `json:"remainingStudentLoanCap,omitempty"`
+	ClosingBalance          USD     `json:"closingBalance"`
+	ClosingBasis            Balance `json:"closingBasis"`
 }
 
 // Education529RolloverScheduleRow records one annual SECURE 2.0 529-to-Roth
@@ -349,12 +382,28 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 	if req.LiquidationPenaltyWaiverAmount != nil && req.LiquidationPenaltyWaiverAmount.Cents() < 0 {
 		return empty, contractjson.At("liquidationPenaltyWaiverAmount", errors.New("liquidationPenaltyWaiverAmount must be nonnegative"))
 	}
+	var priorStudentLoanCents int64
+	if req.PriorLifetimeStudentLoanRepayments != nil {
+		priorStudentLoanCents = req.PriorLifetimeStudentLoanRepayments.Cents()
+		if priorStudentLoanCents < 0 {
+			return empty, contractjson.At("priorLifetimeStudentLoanRepayments", errors.New("priorLifetimeStudentLoanRepayments must be nonnegative"))
+		}
+		if priorStudentLoanCents > specialist.Education529StudentLoanLifetimeCapCents {
+			return empty, contractjson.At("priorLifetimeStudentLoanRepayments", errors.New("priorLifetimeStudentLoanRepayments cannot exceed $10,000.00"))
+		}
+	}
 	for i, y := range req.Years {
 		if y.Contribution.Cents() < 0 {
 			return empty, contractjson.At("years", contractjson.At(strconv.Itoa(i), contractjson.At("contribution", errors.New("contribution must be nonnegative"))))
 		}
 		if y.QualifiedExpenseAtAsOfPrices.Cents() < 0 {
 			return empty, contractjson.At("years", contractjson.At(strconv.Itoa(i), contractjson.At("qualifiedExpenseAtAsOfPrices", errors.New("qualifiedExpenseAtAsOfPrices must be nonnegative"))))
+		}
+		if y.K12ExpenseAtAsOfPrices != nil && y.K12ExpenseAtAsOfPrices.Cents() < 0 {
+			return empty, contractjson.At("years", contractjson.At(strconv.Itoa(i), contractjson.At("k12ExpenseAtAsOfPrices", errors.New("k12ExpenseAtAsOfPrices must be nonnegative"))))
+		}
+		if y.StudentLoanRepayment != nil && y.StudentLoanRepayment.Cents() < 0 {
+			return empty, contractjson.At("years", contractjson.At(strconv.Itoa(i), contractjson.At("studentLoanRepayment", errors.New("studentLoanRepayment must be nonnegative"))))
 		}
 	}
 	requiredSet := map[string]bool{}
@@ -444,6 +493,10 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 	}
 
 	var totalExpense, totalFunded, totalShortfall int64
+	var totalK12Expense, totalK12Qualified, totalK12Excess int64
+	var totalLoanExpense, totalLoanQualified, totalLoanExcess int64
+	remainingLoanCap := specialist.Education529StudentLoanLifetimeCapCents - priorStudentLoanCents
+	capTrackingUsed := req.PriorLifetimeStudentLoanRepayments != nil
 	decisionTime := asOf
 	for i, y := range req.Years {
 		yearNum := i + 1
@@ -472,11 +525,51 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 			}
 		}
 
-		expense, err := inflateExpense529(y.QualifiedExpenseAtAsOfPrices.Cents(), *req.TuitionInflationBps, yearNum)
+		higherEdExpense, err := inflateExpense529(y.QualifiedExpenseAtAsOfPrices.Cents(), *req.TuitionInflationBps, yearNum)
 		if err != nil {
 			return empty, err
 		}
-		funded := min(available, expense)
+		hasK12 := y.K12ExpenseAtAsOfPrices != nil
+		hasLoan := y.StudentLoanRepayment != nil
+		if hasK12 || hasLoan {
+			capTrackingUsed = true
+		}
+
+		var k12Cap, k12Expense, k12Eligible, k12Excess int64
+		if hasK12 {
+			k12Cap = specialist.Education529K12AnnualCapCents(stepDate.Year())
+			k12Expense, err = inflateExpense529(y.K12ExpenseAtAsOfPrices.Cents(), *req.TuitionInflationBps, yearNum)
+			if err != nil {
+				return empty, err
+			}
+			k12Eligible = min(k12Expense, k12Cap)
+			k12Excess = k12Expense - k12Eligible
+		}
+
+		var loanExpense, loanEligible, loanExcess int64
+		if hasLoan {
+			loanExpense = y.StudentLoanRepayment.Cents()
+			loanEligible = min(loanExpense, remainingLoanCap)
+			loanExcess = loanExpense - loanEligible
+		}
+
+		expense, err := checkedAdd64(higherEdExpense, k12Expense)
+		if err != nil {
+			return empty, err
+		}
+		expense, err = checkedAdd64(expense, loanExpense)
+		if err != nil {
+			return empty, err
+		}
+
+		fundedHigherEd := min(available, higherEdExpense)
+		remAvail := available - fundedHigherEd
+		fundedK12 := min(remAvail, k12Eligible)
+		remAvail -= fundedK12
+		fundedLoan := min(remAvail, loanEligible)
+		remainingLoanCap -= fundedLoan
+
+		funded := fundedHigherEd + fundedK12 + fundedLoan
 		shortfall := expense - funded
 
 		totalExpense, err = checkedAdd64(totalExpense, expense)
@@ -490,6 +583,34 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 		totalShortfall, err = checkedAdd64(totalShortfall, shortfall)
 		if err != nil {
 			return empty, err
+		}
+		if hasK12 {
+			totalK12Expense, err = checkedAdd64(totalK12Expense, k12Expense)
+			if err != nil {
+				return empty, err
+			}
+			totalK12Qualified, err = checkedAdd64(totalK12Qualified, fundedK12)
+			if err != nil {
+				return empty, err
+			}
+			totalK12Excess, err = checkedAdd64(totalK12Excess, k12Excess)
+			if err != nil {
+				return empty, err
+			}
+		}
+		if hasLoan {
+			totalLoanExpense, err = checkedAdd64(totalLoanExpense, loanExpense)
+			if err != nil {
+				return empty, err
+			}
+			totalLoanQualified, err = checkedAdd64(totalLoanQualified, fundedLoan)
+			if err != nil {
+				return empty, err
+			}
+			totalLoanExcess, err = checkedAdd64(totalLoanExcess, loanExcess)
+			if err != nil {
+				return empty, err
+			}
 		}
 
 		closing := available - funded
@@ -527,7 +648,7 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 		}
 
 		balance = closing
-		rows = append(rows, Education529YearRow{
+		row := Education529YearRow{
 			Date:           stepDate.Format(time.DateOnly),
 			OpeningBalance: USDFromCents(opening),
 			Growth:         USDFromCents(growth),
@@ -537,7 +658,39 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 			Shortfall:      USDFromCents(shortfall),
 			ClosingBalance: USDFromCents(closing),
 			ClosingBasis:   closingBasis,
-		})
+		}
+		if hasK12 {
+			row.K12AnnualCap = edu529USD(k12Cap)
+			row.K12Expense = edu529USD(k12Expense)
+			row.K12Qualified = edu529USD(fundedK12)
+			row.K12Excess = edu529USD(k12Excess)
+		}
+		if hasLoan || req.PriorLifetimeStudentLoanRepayments != nil {
+			row.StudentLoanExpense = edu529USD(loanExpense)
+			row.StudentLoanQualified = edu529USD(fundedLoan)
+			row.StudentLoanExcess = edu529USD(loanExcess)
+			row.RemainingStudentLoanCap = edu529USD(remainingLoanCap)
+		}
+		rows = append(rows, row)
+	}
+
+	var capSummary *Education529CapSummary
+	if capTrackingUsed {
+		totalNonQualExcess, err := checkedAdd64(totalK12Excess, totalLoanExcess)
+		if err != nil {
+			return empty, err
+		}
+		capSummary = &Education529CapSummary{
+			TotalK12Expense:            USDFromCents(totalK12Expense),
+			TotalK12Qualified:          USDFromCents(totalK12Qualified),
+			TotalK12Excess:             USDFromCents(totalK12Excess),
+			TotalStudentLoanExpense:    USDFromCents(totalLoanExpense),
+			TotalStudentLoanQualified:  USDFromCents(totalLoanQualified),
+			TotalStudentLoanExcess:     USDFromCents(totalLoanExcess),
+			TotalNonQualifiedExcess:    USDFromCents(totalNonQualExcess),
+			PriorStudentLoanRepayments: USDFromCents(priorStudentLoanCents),
+			RemainingStudentLoanCap:    USDFromCents(remainingLoanCap),
+		}
 	}
 
 	leftoverCents := balance
@@ -925,6 +1078,7 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 		TotalExpense:      USDFromCents(totalExpense),
 		TotalFunded:       USDFromCents(totalFunded),
 		TotalShortfall:    USDFromCents(totalShortfall),
+		CapSummary:        capSummary,
 		LeftoverBalance:   USDFromCents(leftoverCents),
 		LeftoverBasis:     leftoverBasis,
 		LeftoverEarnings:  leftoverEarnings,
@@ -1507,6 +1661,11 @@ func combine529Status(a, b string) string {
 
 func knownUSD(cents int64) Balance {
 	return Balance{value: USDFromCents(cents), known: true}
+}
+
+func edu529USD(cents int64) *USD {
+	v := USDFromCents(cents)
+	return &v
 }
 
 func parseStrictISODate(s string) (time.Time, error) {

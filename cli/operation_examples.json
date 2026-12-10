@@ -940,6 +940,19 @@
     "id": "reserve-car",
     "to": "repairs"
   },
+  "plan-529-superfunding": {
+    "beneficiaryCount": 1,
+    "contributionPerBeneficiary": {
+      "amount": "95000.00",
+      "currency": "USD"
+    },
+    "giftSplitting": false,
+    "otherAnnualGiftsPerBeneficiary": {
+      "amount": "0.00",
+      "currency": "USD"
+    },
+    "taxYear": 2026
+  },
   "portfolio-performance": {
     "accountIds": [
       "synthetic-joint"

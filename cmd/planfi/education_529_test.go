@@ -360,3 +360,99 @@ func TestCompare529FundingWire(t *testing.T) {
 		t.Fatalf("hybrid totalAfterTaxValue = %+v, want $48,280.00", hybridEnv.Result.HybridLiquidation.TotalAfterTaxValue)
 	}
 }
+
+func TestPlan529SuperfundingWire(t *testing.T) {
+	c := isolatedCLI(t)
+	const name = "plan-529-superfunding"
+	db := filepath.Join(c.dir, "unopened.sqlite")
+	examplePath := filepath.Join("..", "..", "examples", "plan-529-superfunding.json")
+
+	rawExample, err := os.ReadFile(examplePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fromFile := c.must("", "--db", db, "--json", "ops", name, examplePath)
+	fromStdin := c.must(string(rawExample), "--db", db, "--json", "ops", name)
+	fromStdinDash := c.must(string(rawExample), "--db", db, "--json", "ops", name, "-")
+	if fromFile != fromStdin || fromFile != fromStdinDash {
+		t.Fatalf("file vs stdin mismatch:\nfile:  %s\nstdin: %s", fromFile, fromStdin)
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatalf("stateless operation created database: %v", err)
+	}
+
+	var env struct {
+		APIVersion int                                     `json:"apiVersion"`
+		OK         bool                                    `json:"ok"`
+		Result     planning.Education529SuperfundingResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(fromFile), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.APIVersion != 1 || !env.OK || env.Result.Status != "complete" || !env.Result.ElectionApplied || !env.Result.Form709Required {
+		t.Fatalf("unexpected CLI envelope: %s", fromFile)
+	}
+
+	var goReq planning.Education529SuperfundingRequest
+	if err := json.Unmarshal(rawExample, &goReq); err != nil {
+		t.Fatal(err)
+	}
+	goRes, err := planning.Plan529Superfunding(t.Context(), goReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(goRes, env.Result) {
+		t.Fatalf("Go/CLI parity mismatch:\nGo:  %+v\nCLI: %+v", goRes, env.Result)
+	}
+
+	// Verify Year 3 death estate inclusion is $38,000.00 on $95,000.00 single 2026 election.
+	if len(env.Result.EstateInclusionSchedule) != 5 || env.Result.EstateInclusionSchedule[2].EstateInclusionPerDonorPerBeneficiary.Cents() != 3800000 {
+		t.Fatalf("unexpected estate inclusion schedule: %+v", env.Result.EstateInclusionSchedule)
+	}
+
+	// Catalog and schema discovery work offline without creating --db.
+	catalogRaw := c.must("", "--db", db, "--json", "ops", "catalog", "-search", name)
+	if !strings.Contains(catalogRaw, `"name":"plan-529-superfunding"`) || !strings.Contains(catalogRaw, `"householdAccess":"none"`) {
+		t.Fatalf("unexpected catalog output: %s", catalogRaw)
+	}
+	fullSchema := c.must("", "--db", db, "--json", "ops", "schema", name)
+	compactSchema := c.must("", "--db", db, "--json", "ops", "schema", "-compact", name)
+	if !strings.Contains(fullSchema, `"requestSchema"`) || !strings.Contains(compactSchema, `urn:planfi:schema:plan-529-superfunding:result`) {
+		t.Fatalf("unexpected schema output:\nfull: %s\ncompact: %s", fullSchema, compactSchema)
+	}
+
+	// Unsupported year returns ok:true with status:unsupported and unsupported_year issue.
+	unsupOut := c.must(`{"taxYear":2027,"contributionPerBeneficiary":{"currency":"USD","amount":"95000.00"}}`, "--db", db, "--json", "ops", name)
+	var unsupEnv struct {
+		OK     bool                                    `json:"ok"`
+		Result planning.Education529SuperfundingResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(unsupOut), &unsupEnv); err != nil || !unsupEnv.OK || unsupEnv.Result.Status != "unsupported" {
+		t.Fatalf("unexpected unsupported year result: %s (%v)", unsupOut, err)
+	}
+
+	// Invalid requests exit non-zero with invalid_input and RFC 6901 pointer.
+	for _, tc := range []struct {
+		name        string
+		body        string
+		wantPointer string
+	}{
+		{"negative-contribution", `{"taxYear":2026,"contributionPerBeneficiary":{"currency":"USD","amount":"-1.00"}}`, "/contributionPerBeneficiary"},
+		{"zero-beneficiaries", `{"taxYear":2026,"beneficiaryCount":0,"contributionPerBeneficiary":{"currency":"USD","amount":"95000.00"}}`, "/beneficiaryCount"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := c.call(tc.body, "--db", db, "--json", "ops", name)
+			if err == nil {
+				t.Fatalf("expected non-zero exit, got nil (stdout=%s)", out)
+			}
+			var e envelope
+			if json.Unmarshal([]byte(out), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "invalid_input" || e.Error.Pointer != tc.wantPointer {
+				t.Fatalf("want invalid_input at %s, got %s (%v)", tc.wantPointer, out, err)
+			}
+		})
+	}
+	if _, err := os.Stat(db); !os.IsNotExist(err) {
+		t.Fatalf("database file created during stateless superfunding CLI tests: %v", err)
+	}
+}

@@ -2594,3 +2594,268 @@ func TestCompare529FundingScholarshipPenaltyWaiver(t *testing.T) {
 		}
 	})
 }
+
+func TestCompare529FundingK12AndStudentLoanCaps(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("k12-2025-10k-and-2026-20k-statutory-cap-boundaries", func(t *testing.T) {
+		// Spanning 2025 ($10,000 TCJA cap) and 2026 ($20,000 OBBBA Pub. L. 119-21 cap)
+		// with 0% return and 0% tuition inflation; decision year 2026.
+		// Opening $50,000 ($40,000 basis, 80% basis / 20% earnings):
+		// - Year 1 (2025-07-01): K-12 $12,000 -> $10,000 qualified, $2,000 excess.
+		//   Closing balance $40,000; pro-rata earnings paid = 10000*10000/50000 = $2,000;
+		//   basis reduced by $8,000 -> closing basis $32,000.
+		// - Year 2 (2026-07-01): K-12 $22,000 -> $20,000 qualified, $2,000 excess.
+		//   Closing balance $20,000; pro-rata earnings paid = 20000*8000/40000 = $4,000;
+		//   basis reduced by $16,000 -> closing basis $16,000.
+		res, err := planning.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+			AsOf:                "2024-07-01",
+			OpeningBalance:      edu529USDPtr(5000000),
+			OpeningBasis:        edu529USDPtr(4000000),
+			AnnualReturnBps:     edu529IntPtr(0),
+			TuitionInflationBps: edu529IntPtr(0),
+			Years: []planning.Education529YearInput{
+				{
+					Contribution:                 planning.USDFromCents(0),
+					QualifiedExpenseAtAsOfPrices: planning.USDFromCents(0),
+					K12ExpenseAtAsOfPrices:       edu529USDPtr(1200000),
+				},
+				{
+					Contribution:                 planning.USDFromCents(0),
+					QualifiedExpenseAtAsOfPrices: planning.USDFromCents(0),
+					K12ExpenseAtAsOfPrices:       edu529USDPtr(2200000),
+				},
+			},
+			OrdinaryFederalRateBps: edu529IntPtr(2200),
+			Rollover:               &planning.Education529RolloverInput{SeasonedBalance: edu529USDPtr(0)},
+		})
+		if err != nil {
+			t.Fatalf("Compare529Funding failed: %v", err)
+		}
+		if res.Status != "complete" || len(res.Rows) != 2 {
+			t.Fatalf("unexpected status/rows: status=%q len=%d issues=%+v", res.Status, len(res.Rows), res.Issues)
+		}
+		// Row 0 (2025): $10,000 cap
+		r0 := res.Rows[0]
+		if r0.Date != "2025-07-01" || r0.K12AnnualCap == nil || r0.K12AnnualCap.Cents() != 1000000 ||
+			r0.K12Expense.Cents() != 1200000 || r0.K12Qualified.Cents() != 1000000 || r0.K12Excess.Cents() != 200000 ||
+			r0.Funded.Cents() != 1000000 || r0.Shortfall.Cents() != 200000 || r0.ClosingBalance.Cents() != 4000000 {
+			t.Fatalf("row 0 mismatch: %+v", r0)
+		}
+		assertKnownUSD(t, "row 0 closingBasis", r0.ClosingBasis, 3200000)
+
+		// Row 1 (2026): $20,000 cap
+		r1 := res.Rows[1]
+		if r1.Date != "2026-07-01" || r1.K12AnnualCap == nil || r1.K12AnnualCap.Cents() != 2000000 ||
+			r1.K12Expense.Cents() != 2200000 || r1.K12Qualified.Cents() != 2000000 || r1.K12Excess.Cents() != 200000 ||
+			r1.Funded.Cents() != 2000000 || r1.Shortfall.Cents() != 200000 || r1.ClosingBalance.Cents() != 2000000 {
+			t.Fatalf("row 1 mismatch: %+v", r1)
+		}
+		assertKnownUSD(t, "row 1 closingBasis", r1.ClosingBasis, 1600000)
+
+		if res.CapSummary == nil {
+			t.Fatal("expected non-nil CapSummary")
+		}
+		if res.CapSummary.TotalK12Expense.Cents() != 3400000 ||
+			res.CapSummary.TotalK12Qualified.Cents() != 3000000 ||
+			res.CapSummary.TotalK12Excess.Cents() != 400000 ||
+			res.CapSummary.TotalNonQualifiedExcess.Cents() != 400000 ||
+			res.CapSummary.RemainingStudentLoanCap.Cents() != 1000000 {
+			t.Fatalf("unexpected CapSummary: %+v", res.CapSummary)
+		}
+		if res.TotalExpense.Cents() != 3400000 || res.TotalFunded.Cents() != 3000000 || res.TotalShortfall.Cents() != 400000 {
+			t.Fatalf("unexpected totals: expense=%s funded=%s shortfall=%s", res.TotalExpense, res.TotalFunded, res.TotalShortfall)
+		}
+		if res.LeftoverBalance.Cents() != 2000000 {
+			t.Fatalf("leftoverBalance = %s, want 20000.00", res.LeftoverBalance)
+		}
+	})
+
+	t.Run("k12-exact-one-cent-boundary-and-inflation", func(t *testing.T) {
+		// 2026 K-12 expense at asOf prices = $19,047.62 with +500 bps inflation:
+		// 1904762 * 10500 / 10000 = 2000000.1 -> rounds to $20,000.00 (exact cap, $0.00 excess).
+		// $19,047.63 * 1.05 = 2000001.15 -> rounds to $20,000.01 ($0.01 excess).
+		for _, tc := range []struct {
+			baseCents   int64
+			wantExpense int64
+			wantQual    int64
+			wantExcess  int64
+		}{
+			{1904762, 2000000, 2000000, 0},
+			{1904763, 2000001, 2000000, 1},
+		} {
+			res, err := planning.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+				AsOf:                "2025-07-01",
+				OpeningBalance:      edu529USDPtr(3000000),
+				OpeningBasis:        edu529USDPtr(3000000),
+				AnnualReturnBps:     edu529IntPtr(0),
+				TuitionInflationBps: edu529IntPtr(500),
+				Years: []planning.Education529YearInput{
+					{
+						Contribution:                 planning.USDFromCents(0),
+						QualifiedExpenseAtAsOfPrices: planning.USDFromCents(0),
+						K12ExpenseAtAsOfPrices:       edu529USDPtr(tc.baseCents),
+					},
+				},
+				OrdinaryFederalRateBps: edu529IntPtr(2200),
+				Rollover:               &planning.Education529RolloverInput{SeasonedBalance: edu529USDPtr(0)},
+			})
+			if err != nil {
+				t.Fatalf("base=%d failed: %v", tc.baseCents, err)
+			}
+			row := res.Rows[0]
+			if row.K12Expense.Cents() != tc.wantExpense || row.K12Qualified.Cents() != tc.wantQual || row.K12Excess.Cents() != tc.wantExcess {
+				t.Fatalf("base=%d got (%d, %d, %d), want (%d, %d, %d)",
+					tc.baseCents, row.K12Expense.Cents(), row.K12Qualified.Cents(), row.K12Excess.Cents(),
+					tc.wantExpense, tc.wantQual, tc.wantExcess)
+			}
+		}
+	})
+
+	t.Run("student-loan-10k-multiyear-exhaustion-nominal-not-inflated", func(t *testing.T) {
+		// Prior lifetime repayments = $2,000.00 -> $8,000.00 remaining cap.
+		// Tuition inflation is +500 bps, which must NOT inflate nominal studentLoanRepayment.
+		// Year 1 (2024): $5,000 -> $5,000 qualified, $0 excess, $3,000 remaining.
+		// Year 2 (2025): $4,500 -> $3,000 qualified, $1,500 excess, $0 remaining.
+		// Year 3 (2026): $1,000 -> $0 qualified, $1,000 excess, $0 remaining.
+		res, err := planning.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+			AsOf:                               "2023-07-01",
+			OpeningBalance:                     edu529USDPtr(2000000),
+			OpeningBasis:                       edu529USDPtr(1500000),
+			AnnualReturnBps:                    edu529IntPtr(0),
+			TuitionInflationBps:                edu529IntPtr(500),
+			PriorLifetimeStudentLoanRepayments: edu529USDPtr(200000),
+			Years: []planning.Education529YearInput{
+				{Contribution: planning.USDFromCents(0), QualifiedExpenseAtAsOfPrices: planning.USDFromCents(0), StudentLoanRepayment: edu529USDPtr(500000)},
+				{Contribution: planning.USDFromCents(0), QualifiedExpenseAtAsOfPrices: planning.USDFromCents(0), StudentLoanRepayment: edu529USDPtr(450000)},
+				{Contribution: planning.USDFromCents(0), QualifiedExpenseAtAsOfPrices: planning.USDFromCents(0), StudentLoanRepayment: edu529USDPtr(100000)},
+			},
+			OrdinaryFederalRateBps: edu529IntPtr(2200),
+			Rollover:               &planning.Education529RolloverInput{SeasonedBalance: edu529USDPtr(0)},
+		})
+		if err != nil {
+			t.Fatalf("Compare529Funding failed: %v", err)
+		}
+		if res.Status != "complete" || len(res.Rows) != 3 {
+			t.Fatalf("unexpected status=%q len=%d issues=%+v", res.Status, len(res.Rows), res.Issues)
+		}
+		want := [][4]int64{
+			{500000, 500000, 0, 300000},
+			{450000, 300000, 150000, 0},
+			{100000, 0, 100000, 0},
+		}
+		for i, w := range want {
+			r := res.Rows[i]
+			if r.StudentLoanExpense.Cents() != w[0] || r.StudentLoanQualified.Cents() != w[1] ||
+				r.StudentLoanExcess.Cents() != w[2] || r.RemainingStudentLoanCap.Cents() != w[3] {
+				t.Fatalf("row %d student loan = (%d,%d,%d,%d), want %v",
+					i, r.StudentLoanExpense.Cents(), r.StudentLoanQualified.Cents(), r.StudentLoanExcess.Cents(), r.RemainingStudentLoanCap.Cents(), w)
+			}
+		}
+		if res.CapSummary == nil ||
+			res.CapSummary.PriorStudentLoanRepayments.Cents() != 200000 ||
+			res.CapSummary.TotalStudentLoanExpense.Cents() != 1050000 ||
+			res.CapSummary.TotalStudentLoanQualified.Cents() != 800000 ||
+			res.CapSummary.TotalStudentLoanExcess.Cents() != 250000 ||
+			res.CapSummary.TotalNonQualifiedExcess.Cents() != 250000 ||
+			res.CapSummary.RemainingStudentLoanCap.Cents() != 0 {
+			t.Fatalf("unexpected CapSummary: %+v", res.CapSummary)
+		}
+		if res.LeftoverBalance.Cents() != 1200000 {
+			t.Fatalf("leftoverBalance = %s, want 12000.00", res.LeftoverBalance)
+		}
+	})
+
+	t.Run("insufficient-balance-does-not-consume-unfunded-student-loan-cap", func(t *testing.T) {
+		// Opening $3,000, Year 1 requests $6,000 loan repayment -> only $3,000 actually funded from 529.
+		// Remaining lifetime cap must be $7,000 (not $4,000), and Year 2 contribution of $7,000 funds $7,000 loan repayment cleanly!
+		res, err := planning.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+			AsOf:                "2024-07-01",
+			OpeningBalance:      edu529USDPtr(300000),
+			OpeningBasis:        edu529USDPtr(300000),
+			AnnualReturnBps:     edu529IntPtr(0),
+			TuitionInflationBps: edu529IntPtr(0),
+			Years: []planning.Education529YearInput{
+				{Contribution: planning.USDFromCents(0), QualifiedExpenseAtAsOfPrices: planning.USDFromCents(0), StudentLoanRepayment: edu529USDPtr(600000)},
+				{Contribution: planning.USDFromCents(700000), QualifiedExpenseAtAsOfPrices: planning.USDFromCents(0), StudentLoanRepayment: edu529USDPtr(700000)},
+			},
+			OrdinaryFederalRateBps: edu529IntPtr(2200),
+			Rollover:               &planning.Education529RolloverInput{SeasonedBalance: edu529USDPtr(0)},
+		})
+		if err != nil {
+			t.Fatalf("Compare529Funding failed: %v", err)
+		}
+		if res.Rows[0].StudentLoanQualified.Cents() != 300000 || res.Rows[0].RemainingStudentLoanCap.Cents() != 700000 || res.Rows[0].Shortfall.Cents() != 300000 {
+			t.Fatalf("row 0 unexpected: %+v", res.Rows[0])
+		}
+		if res.Rows[1].StudentLoanQualified.Cents() != 700000 || res.Rows[1].RemainingStudentLoanCap.Cents() != 0 || res.Rows[1].Shortfall.Cents() != 0 {
+			t.Fatalf("row 1 unexpected: %+v", res.Rows[1])
+		}
+	})
+
+	t.Run("cap-input-validation-errors", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			req         planning.Education529ComparisonRequest
+			wantPointer string
+		}{
+			{
+				name: "negative-prior-student-loan",
+				req: planning.Education529ComparisonRequest{
+					AsOf:                               "2026-07-01",
+					OpeningBalance:                     edu529USDPtr(100000),
+					PriorLifetimeStudentLoanRepayments: edu529USDPtr(-1),
+					Years:                              []planning.Education529YearInput{},
+				},
+				wantPointer: "/priorLifetimeStudentLoanRepayments",
+			},
+			{
+				name: "prior-student-loan-over-10k",
+				req: planning.Education529ComparisonRequest{
+					AsOf:                               "2026-07-01",
+					OpeningBalance:                     edu529USDPtr(100000),
+					PriorLifetimeStudentLoanRepayments: edu529USDPtr(1000001),
+					Years:                              []planning.Education529YearInput{},
+				},
+				wantPointer: "/priorLifetimeStudentLoanRepayments",
+			},
+			{
+				name: "negative-k12",
+				req: planning.Education529ComparisonRequest{
+					AsOf:                "2025-07-01",
+					OpeningBalance:      edu529USDPtr(100000),
+					AnnualReturnBps:     edu529IntPtr(0),
+					TuitionInflationBps: edu529IntPtr(0),
+					Years: []planning.Education529YearInput{
+						{K12ExpenseAtAsOfPrices: edu529USDPtr(-100)},
+					},
+				},
+				wantPointer: "/years/0/k12ExpenseAtAsOfPrices",
+			},
+			{
+				name: "negative-student-loan",
+				req: planning.Education529ComparisonRequest{
+					AsOf:                "2025-07-01",
+					OpeningBalance:      edu529USDPtr(100000),
+					AnnualReturnBps:     edu529IntPtr(0),
+					TuitionInflationBps: edu529IntPtr(0),
+					Years: []planning.Education529YearInput{
+						{StudentLoanRepayment: edu529USDPtr(-100)},
+					},
+				},
+				wantPointer: "/years/0/studentLoanRepayment",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := planning.Compare529Funding(ctx, tc.req)
+				if !errors.Is(err, planning.ErrInvalidInput) {
+					t.Fatalf("expected ErrInvalidInput, got %v", err)
+				}
+				ptr, ok := planning.InputPointer(err)
+				if !ok || ptr != tc.wantPointer {
+					t.Fatalf("pointer = %q (%v), want %q (err=%v)", ptr, ok, tc.wantPointer, err)
+				}
+			})
+		}
+	})
+}

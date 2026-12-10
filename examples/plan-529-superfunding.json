@@ -1,0 +1,13 @@
+{
+  "taxYear": 2026,
+  "giftSplitting": false,
+  "contributionPerBeneficiary": {
+    "currency": "USD",
+    "amount": "95000.00"
+  },
+  "beneficiaryCount": 1,
+  "otherAnnualGiftsPerBeneficiary": {
+    "currency": "USD",
+    "amount": "0.00"
+  }
+}

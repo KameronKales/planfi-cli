@@ -124,3 +124,22 @@ func TestFederalOrdinaryBracketBoundary(t *testing.T) {
 		t.Fatalf("unexpected federal tax: %v", tax)
 	}
 }
+
+func TestEducation529StatutoryCapsAndGiftExclusion(t *testing.T) {
+	if got := Education529K12AnnualCapCents(2025); got != 1000000 {
+		t.Fatalf("2025 K-12 cap: got %d, want 1000000", got)
+	}
+	if got := Education529K12AnnualCapCents(2026); got != 2000000 {
+		t.Fatalf("2026 K-12 cap: got %d, want 2000000", got)
+	}
+	if Education529StudentLoanLifetimeCapCents != 1000000 {
+		t.Fatalf("student loan lifetime cap: got %d, want 1000000", Education529StudentLoanLifetimeCapCents)
+	}
+	excl, ok := AnnualGiftExclusionCents(2026)
+	if !ok || excl != 1900000 {
+		t.Fatalf("2026 annual gift exclusion: got (%d, %v), want (1900000, true)", excl, ok)
+	}
+	if excl, ok := AnnualGiftExclusionCents(2027); ok || excl != 0 {
+		t.Fatalf("2027 annual gift exclusion should be unsupported, got (%d, %v)", excl, ok)
+	}
+}
