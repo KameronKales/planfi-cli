@@ -656,6 +656,14 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "string", "format": "date"}
 	case owner == reflect.TypeFor[planning.SampledHistory]() && key == "months":
 		return schema{"type": "integer", "minimum": 1, "maximum": 12000}
+	case owner == reflect.TypeFor[planning.BacktestRequest]() && key == "safeSpendingFundingShare":
+		return schema{"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Target funded-window share in (0, 1] when includeMaxSafeSpending is true. Defaults to 0.95."}
+	case owner == reflect.TypeFor[planning.BacktestRequest]() && key == "withdrawals":
+		return schema{"type": "array", "minItems": 1, "items": planwire.USDSchema(), "description": "Dated monthly withdrawal schedule in real USD. Mutually exclusive with annualSpending, currentAge, lifeExpectancy, and includeMaxSafeSpending."}
+	case owner == reflect.TypeFor[planning.BacktestSummary]() && (key == "survivalRate" || key == "failureRate"):
+		return schema{"type": "number", "minimum": 0, "maximum": 100}
+	case owner == reflect.TypeFor[planning.BacktestSummary]() && key == "safeSpendingFundingShare":
+		return schema{"type": "number", "exclusiveMinimum": 0, "maximum": 1}
 	case owner == reflect.TypeFor[planning.SeededSpendingRequest]() && key == "pathCount":
 		return schema{"type": "integer", "minimum": 1, "maximum": 10000}
 	case owner == reflect.TypeFor[planning.SeededSpendingRequest]() && key == "blockMonths":

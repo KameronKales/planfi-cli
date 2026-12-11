@@ -1511,7 +1511,46 @@ func TestOperationContracts(t *testing.T) {
 	run("void-manual-posting", object{"id": "bv-sub-mar", "destination": "checking", "revision": bvSub2["revision"]})
 	run("delete-entry", object{"id": "bv-net", "revision": bvBill["revision"]})
 	run("delete-entry", object{"id": "bv-gym", "revision": bvMiss["revision"]})
-	run("backtest", examples["backtest"])
+	btDefault := run("backtest", examples["backtest"]).(object)
+	if _, hasWindows := btDefault["windows"]; hasWindows {
+		t.Fatalf("expected windows omitted when includeWindows is false, got %v", btDefault)
+	}
+	if _, hasSWR := btDefault["maximumSafeAnnualSpending"]; hasSWR {
+		t.Fatalf("expected maximumSafeAnnualSpending omitted when includeMaxSafeSpending is false, got %v", btDefault)
+	}
+	btFull := run("backtest", object{
+		"retirementBalance":        object{"currency": "USD", "amount": "1200.00"},
+		"annualSpending":           object{"currency": "USD", "amount": "1200.00"},
+		"currentAge":               65,
+		"lifeExpectancy":           66,
+		"includeMaxSafeSpending":   true,
+		"safeSpendingFundingShare": 1.0,
+		"includeWindows":           true,
+		"history": object{
+			"source":        "Synthetic flat year",
+			"firstMonth":    "2000-01",
+			"equityReturns": []float64{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		},
+	}).(object)
+	if btFull["maximumSafeAnnualSpending"].(object)["amount"] != "1200.00" || len(btFull["windows"].([]any)) != 1 {
+		t.Fatalf("unexpected full backtest contract result: %v", btFull)
+	}
+	btSchedule := run("backtest", object{
+		"retirementBalance": object{"currency": "USD", "amount": "200.00"},
+		"withdrawals": []object{
+			{"currency": "USD", "amount": "100.00"},
+			{"currency": "USD", "amount": "100.00"},
+		},
+		"includeWindows": true,
+		"history": object{
+			"source":        "Synthetic crash",
+			"firstMonth":    "2000-01",
+			"equityReturns": []float64{0, 0, -0.5},
+		},
+	}).(object)
+	if btSchedule["requestedMonths"].(float64) != 2 || btSchedule["successfulScenarios"].(float64) != 1 || len(btSchedule["windows"].([]any)) != 2 {
+		t.Fatalf("unexpected schedule backtest contract result: %v", btSchedule)
+	}
 	run("calculate", examples["calculate"])
 	id := object{"scenario": "base"}
 	initial := run("create-scenario", object{"scenario": "base", "plan": plan}).(object)
