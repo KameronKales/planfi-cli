@@ -174,8 +174,8 @@ func dispatchForecastOp(ctx context.Context, path, op, source string, raw []byte
 		return res, err, true
 	case "backtest":
 		var q planning.BacktestRequest
-		if err := contractjson.Object(raw, &q); err != nil {
-			return nil, err, true
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, contractjson.Invalid(err), true
 		}
 		res, err := planning.Backtest(ctx, q)
 		return res, err, true
