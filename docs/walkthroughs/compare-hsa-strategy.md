@@ -88,7 +88,78 @@ JSON
 
 The saved HSA account run returns the exact same Year 10 `netAdvantage` (`$1,266.09`) as the inline baseline. Passing `"state": "CA"` or `"NJ"` returns `status: "unsupported"` (`code: "state_hsa_nonconformity"`, `pointer: "/state"`) rather than overstating tax-free growth.
 
-## 4. Inspect the JSON Schema and client types
+## 4. Model the IRC §223(b)(8) last-month rule and testing period
+
+Mid-year HDHP enrollees who are HSA-eligible on December 1 can opt into `lastMonthRule` (`eligibleDec1`, `satisfiesTestingPeriod`) to unlock the full 12-month Year 1 statutory limit instead of regular monthly proration:
+
+```sh
+./planfi --json ops compare-hsa-strategy - <<'JSON'
+{
+  "startYear": 2026,
+  "ownerAge": 40,
+  "horizonYears": 2,
+  "coverage": "self_only",
+  "firstYearEligibleMonths": 1,
+  "lastMonthRule": {
+    "eligibleDec1": true,
+    "satisfiesTestingPeriod": false
+  },
+  "openingHsaBalance": {"currency": "USD", "amount": "0.00"},
+  "existingUnreimbursedReceipts": {"currency": "USD", "amount": "0.00"},
+  "annualEmployerContribution": {"currency": "USD", "amount": "1000.00"},
+  "annualEmployeeContribution": {"currency": "USD", "amount": "3400.00"},
+  "contributionChannel": "payroll_section_125",
+  "payrollFicaRate": 0.0765,
+  "annualQualifiedMedicalExpenses": {"currency": "USD", "amount": "1000.00"},
+  "hsaAnnualReturn": 0.07,
+  "alternativeAnnualReturn": 0.07,
+  "alternativeAnnualYieldRate": 0.02,
+  "alternativeYieldTaxKind": "qualified_dividend",
+  "currentOrdinaryMarginalRate": 0.24,
+  "longTermCapitalGainsRate": 0.15,
+  "terminalWithdrawalKind": "qualified_medical"
+}
+JSON
+```
+
+With `firstYearEligibleMonths: 1`, regular monthly proration caps Year 1 at `$366.66` (`floor($4,400 * 1 / 12)`). Setting `lastMonthRule.eligibleDec1: true` grants the full `$4,400.00` Year 1 cap:
+
+- When `satisfiesTestingPeriod: true`: Year 2 `testingPeriodRecapture`, `testingPeriodIncomeTax`, and `testingPeriodPenalty` are all `$0.00`.
+- When `satisfiesTestingPeriod: false`: Year 2 reports `testingPeriodRecapture: "$4033.34"` (`$4,400.00 - $366.66`), `testingPeriodIncomeTax: "$968.00"` (24% ordinary rate), and `testingPeriodPenalty: "$403.33"` (10% IRC §223(b)(8)(B)(i) additional tax).
+
+## 5. Apply the 6-month retroactive Medicare Part A lookback
+
+Workers delaying Medicare past age 65 can supply `medicarePartAEffectiveMonth` (`1`–`12`, the enrollment month in the `medicareEnrollmentAge` calendar year) to apply the 6-month retroactive Part A lookback clamped at the age-65 month:
+
+```sh
+./planfi --json ops compare-hsa-strategy - <<'JSON'
+{
+  "startYear": 2026,
+  "ownerAge": 66,
+  "horizonYears": 2,
+  "coverage": "self_only",
+  "medicareEnrollmentAge": 66,
+  "medicarePartAEffectiveMonth": 10,
+  "openingHsaBalance": {"currency": "USD", "amount": "0.00"},
+  "existingUnreimbursedReceipts": {"currency": "USD", "amount": "0.00"},
+  "annualEmployerContribution": {"currency": "USD", "amount": "0.00"},
+  "annualEmployeeContribution": {"currency": "USD", "amount": "5400.00"},
+  "contributionChannel": "direct_form_8889",
+  "annualQualifiedMedicalExpenses": {"currency": "USD", "amount": "2000.00"},
+  "hsaAnnualReturn": 0.07,
+  "alternativeAnnualReturn": 0.07,
+  "alternativeAnnualYieldRate": 0.02,
+  "alternativeYieldTaxKind": "qualified_dividend",
+  "currentOrdinaryMarginalRate": 0.22,
+  "longTermCapitalGainsRate": 0.15,
+  "terminalWithdrawalKind": "qualified_medical"
+}
+JSON
+```
+
+Enrolling in October (`10`) at age 66 triggers retroactive Part A coverage starting April (`10 - 6 = 4`), leaving 3 eligible months (Jan–Mar) in Year 1 (`statutoryLimit: "$1350.00"`, `federalIncomeTaxSaved: "$297.00"`) and `$0.00` in Year 2. Enrolling in April (`4`) at age 65 clamps the lookback at the age-65 month so age-64 eligibility stays at all 12 months (`$5,400.00`). Omitting `lastMonthRule` and `medicarePartAEffectiveMonth` preserves regular monthly proration byte-for-byte.
+
+## 6. Inspect the JSON Schema and client types
 
 ```sh
 ./planfi --json ops schema -compact compare-hsa-strategy

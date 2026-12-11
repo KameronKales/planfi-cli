@@ -996,6 +996,7 @@ planning/education_529_test.go
 cli/ops_hsa_schema.go
 cmd/planfi/hsa_strategy_test.go
 docs/walkthroughs/compare-hsa-strategy.md
+examples/financial-cases/groups/compare-hsa-last-month-medicare.json
 examples/financial-cases/groups/compare-hsa-strategy.json
 planning/hsa_strategy.go
 planning/hsa_strategy_test.go
