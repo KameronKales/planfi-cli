@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Persist optional contractual terms (`defaultApr`, `defaultMinPayment`, `originalTermMonths`, `monthlyPI`, and `pmi`) on saved `LenderLoan` records inside the existing `v1/budget` `@lender-loan/` JSON payload (no SQLite migration required), wire default inheritance with explicit request-override precedence into `compare-debt-payoff`, `compare-mortgage-refinance`, and `household-opportunity-brief`, and verify both operations across `memory`, `sqlite`, and `postgres` household stores.
+
+Calculation impact: Existing amortization, interest rounding, payoff-strategy, and refinance break-even formulas are unchanged; equivalence is verified to the cent. On the synthetic `$5,000.00` card (`defaultApr: 0.24`, `defaultMinPayment: $150.00`) paired with an inline `$2,000.00` auto loan (`0.06`, `$100.00`) and `$200.00` extra, omitting `apr` and `minPayment` on the saved loan produces the identical baseline (`$3,434.68`), avalanche (`$1,056.26`), and snowball (`$1,307.37`) interest totals as inline inputs. On a saved `$300,000.00` mortgage (`defaultApr: 0.07`, `originalTermMonths: 264`, `pmi: $180.00 / 36m`), omitting current-loan terms reproduces the exact `$16,582.58` month-60 net-worth savings and break-even/reversal months (`10` / `13` / `252`), while explicit request values (including `0` / `$0.00`) override saved defaults and missing terms still fail with `invalid_input`.

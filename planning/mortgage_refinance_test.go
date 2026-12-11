@@ -31,8 +31,8 @@ func baseInlineRefinanceRequest(t *testing.T) planning.MortgageRefinanceRequest 
 	return planning.MortgageRefinanceRequest{
 		AsOf:                   "2026-01-31",
 		CurrentBalance:         usdPtr(t, "300000.00"),
-		CurrentAnnualRate:      0.07,
-		CurrentRemainingMonths: 264,
+		CurrentAnnualRate:      new(0.07),
+		CurrentRemainingMonths: new(264),
 		NewAnnualRate:          0.0575,
 		NewTermMonths:          360,
 		ClosingCostMode:        "upfront_cash",
@@ -255,8 +255,8 @@ func TestMortgageRefinanceAC2CentTieAndMaturityBoundaries(t *testing.T) {
 	reqZero := planning.MortgageRefinanceRequest{
 		AsOf:                   "2026-01-31",
 		CurrentBalance:         usdPtr(t, "10.07"),
-		CurrentAnnualRate:      0,
-		CurrentRemainingMonths: 2,
+		CurrentAnnualRate:      new(0.0),
+		CurrentRemainingMonths: new(2),
 		NewAnnualRate:          0,
 		NewTermMonths:          2,
 		ClosingCostMode:        "upfront_cash",
@@ -315,8 +315,8 @@ func TestMortgageRefinanceAC2CentTieAndMaturityBoundaries(t *testing.T) {
 	reqHalf := planning.MortgageRefinanceRequest{
 		AsOf:                   "2026-01-31",
 		CurrentBalance:         usdPtr(t, "1.00"),
-		CurrentAnnualRate:      0.06,
-		CurrentRemainingMonths: 1,
+		CurrentAnnualRate:      new(0.06),
+		CurrentRemainingMonths: new(1),
 		NewAnnualRate:          0,
 		NewTermMonths:          1,
 		ClosingCostMode:        "upfront_cash",
@@ -337,8 +337,8 @@ func TestMortgageRefinanceAC2CentTieAndMaturityBoundaries(t *testing.T) {
 	reqOverride := planning.MortgageRefinanceRequest{
 		AsOf:                   "2026-01-31",
 		CurrentBalance:         usdPtr(t, "100.00"),
-		CurrentAnnualRate:      0,
-		CurrentRemainingMonths: 4,
+		CurrentAnnualRate:      new(0.0),
+		CurrentRemainingMonths: new(4),
 		CurrentMonthlyPI:       usdPtr(t, "50.00"),
 		NewAnnualRate:          0,
 		NewTermMonths:          4,
@@ -377,7 +377,7 @@ func TestMortgageRefinanceAC2CentTieAndMaturityBoundaries(t *testing.T) {
 	// Multi-month schedule where ordinary cent payment cannot reduce first-month principal ($0.01 at 0% for 3 months => PMT=$0.00).
 	reqTiny := reqZero
 	reqTiny.CurrentBalance = usdPtr(t, "0.01")
-	reqTiny.CurrentRemainingMonths = 3
+	reqTiny.CurrentRemainingMonths = new(3)
 	reqTiny.NewTermMonths = 3
 	resTiny, err := planning.CompareMortgageRefinance(ctx, reqTiny)
 	if err != nil {
@@ -569,7 +569,7 @@ func TestMortgageRefinanceAC3SavedReadAndStandaloneParity(t *testing.T) {
 		}
 		cedarReq := savedReq
 		cedarReq.LoanID = "cedar"
-		cedarReq.CurrentRemainingMonths = 12
+		cedarReq.CurrentRemainingMonths = new(12)
 		cedarReq.NewTermMonths = 12
 		cedarReq.HorizonMonths = 12
 		cedarRes1, err := h.CompareMortgageRefinance(ctx, cedarReq)
@@ -782,9 +782,11 @@ func TestMortgageRefinanceAC4StatusErrorsOverflowAndCancel(t *testing.T) {
 		{"missing source", func(q *planning.MortgageRefinanceRequest) { q.CurrentBalance = nil }, ""},
 		{"duplicate source", func(q *planning.MortgageRefinanceRequest) { q.LoanID = "birch" }, ""},
 		{"rate off-grid", func(q *planning.MortgageRefinanceRequest) { q.NewAnnualRate = 0.0575001 }, "/newAnnualRate"},
-		{"negative rate", func(q *planning.MortgageRefinanceRequest) { q.CurrentAnnualRate = -0.01 }, "/currentAnnualRate"},
+		{"negative rate", func(q *planning.MortgageRefinanceRequest) { q.CurrentAnnualRate = new(-0.01) }, "/currentAnnualRate"},
+		{"missing inline rate", func(q *planning.MortgageRefinanceRequest) { q.CurrentAnnualRate = nil }, "/currentAnnualRate"},
 		{"negative term", func(q *planning.MortgageRefinanceRequest) { q.NewTermMonths = -12 }, "/newTermMonths"},
-		{"term > 600", func(q *planning.MortgageRefinanceRequest) { q.CurrentRemainingMonths = 601 }, "/currentRemainingMonths"},
+		{"term > 600", func(q *planning.MortgageRefinanceRequest) { q.CurrentRemainingMonths = new(601) }, "/currentRemainingMonths"},
+		{"missing inline term", func(q *planning.MortgageRefinanceRequest) { q.CurrentRemainingMonths = nil }, "/currentRemainingMonths"},
 		{"horizon > 600", func(q *planning.MortgageRefinanceRequest) { q.HorizonMonths = 601 }, "/horizonMonths"},
 		{"unknown mode", func(q *planning.MortgageRefinanceRequest) { q.ClosingCostMode = "financed" }, "/closingCostMode"},
 		{"unknown special circumstance", func(q *planning.MortgageRefinanceRequest) { q.SpecialCircumstances = []string{"heloc"} }, "/specialCircumstances/0"},
@@ -949,8 +951,8 @@ func TestMortgageRefinanceNPVOpportunityCost(t *testing.T) {
 		reqCent := planning.MortgageRefinanceRequest{
 			AsOf:                   "2026-01-31",
 			CurrentBalance:         usdPtr(t, "10.07"),
-			CurrentAnnualRate:      0,
-			CurrentRemainingMonths: 2,
+			CurrentAnnualRate:      new(0.0),
+			CurrentRemainingMonths: new(2),
 			NewAnnualRate:          0,
 			NewTermMonths:          2,
 			ClosingCostMode:        "upfront_cash",
@@ -1135,8 +1137,8 @@ func TestMortgageRefinanceNPVOpportunityCost(t *testing.T) {
 			req := planning.MortgageRefinanceRequest{
 				AsOf:                   "2026-01-31",
 				CurrentBalance:         usdPtr(t, "12.00"),
-				CurrentAnnualRate:      0,
-				CurrentRemainingMonths: 12,
+				CurrentAnnualRate:      new(0.0),
+				CurrentRemainingMonths: new(12),
 				NewAnnualRate:          0,
 				NewTermMonths:          12,
 				ClosingCostMode:        "rolled_in",
@@ -1372,8 +1374,8 @@ func TestMortgageRefinanceCashOutMonthZeroNeutrality(t *testing.T) {
 	reqZeroRate := planning.MortgageRefinanceRequest{
 		AsOf:                   "2026-01-31",
 		CurrentBalance:         usdPtr(t, "100000.00"),
-		CurrentAnnualRate:      0,
-		CurrentRemainingMonths: 100,
+		CurrentAnnualRate:      new(0.0),
+		CurrentRemainingMonths: new(100),
 		NewAnnualRate:          0,
 		NewTermMonths:          100,
 		ClosingCostMode:        "upfront_cash",
@@ -1551,8 +1553,8 @@ func TestMortgageRefinanceLTVBoundaryAndHPA78CrossCheck(t *testing.T) {
 			req := planning.MortgageRefinanceRequest{
 				AsOf:                   "2026-01-31",
 				CurrentBalance:         usdPtr(t, tc.balance),
-				CurrentAnnualRate:      tc.currentRate,
-				CurrentRemainingMonths: tc.termMonths,
+				CurrentAnnualRate:      new(tc.currentRate),
+				CurrentRemainingMonths: new(tc.termMonths),
 				NewAnnualRate:          tc.rate,
 				NewTermMonths:          tc.termMonths,
 				ClosingCostMode:        "upfront_cash",
@@ -2110,8 +2112,8 @@ func TestMortgageRefinanceFederalTaxMIDAndPoints(t *testing.T) {
 	// 5. Explicit JSON null for afterTaxBreakEvenMonth and afterTaxReversalMonth when never reached.
 	neverReq := baseInlineRefinanceRequest(t)
 	neverReq.CurrentBalance = usdPtr(t, "10.07")
-	neverReq.CurrentAnnualRate = 0
-	neverReq.CurrentRemainingMonths = 2
+	neverReq.CurrentAnnualRate = new(0.0)
+	neverReq.CurrentRemainingMonths = new(2)
 	neverReq.NewAnnualRate = 0
 	neverReq.NewTermMonths = 2
 	neverReq.ClosingCosts = usd(t, "0.01")
@@ -2184,6 +2186,238 @@ func TestMortgageRefinanceFederalTaxMIDAndPoints(t *testing.T) {
 			}
 			if ptr, ok := planning.InputPointer(err); !ok || ptr != tc.pointer {
 				t.Fatalf("expected pointer %q, got ok=%v ptr=%q err=%v", tc.pointer, ok, ptr, err)
+			}
+		})
+	}
+}
+
+func TestMortgageRefinanceSavedDefaultsAndOverrides(t *testing.T) {
+	ctx := t.Context()
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var h *planning.Household
+			var err error
+			if backend == "memory" {
+				h, err = planning.WithStore(memory.New())
+			} else {
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "refi-defaults.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// Save mortgage with contractual defaults: 7.00%, 264m, $180.00/36m PMI (P&I derived).
+			savedLoan, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:                 "birch-full",
+				Date:               "2026-01-01",
+				Principal:          usd(t, "300000.00"),
+				DefaultAPR:         new(0.07),
+				OriginalTermMonths: new(264),
+				PMI:                &planning.MortgagePMIQuote{Monthly: usd(t, "180.00"), Months: 36},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if savedLoan.DefaultAPR == nil || *savedLoan.DefaultAPR != 0.07 ||
+				savedLoan.OriginalTermMonths == nil || *savedLoan.OriginalTermMonths != 264 ||
+				savedLoan.PMI == nil || savedLoan.PMI.Monthly.String() != "180.00" || savedLoan.PMI.Months != 36 {
+				t.Fatalf("saved mortgage defaults not echoed: %+v", savedLoan)
+			}
+
+			// 1. Default fallback: omit currentAnnualRate, currentRemainingMonths, and currentPMI.
+			// Must match AC1 Quote 4 (drop $180/mo PMI for 36m).
+			resInherited, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:            "2026-01-31",
+				LoanID:          "birch-full",
+				NewAnnualRate:   0.0575,
+				NewTermMonths:   360,
+				ClosingCostMode: "upfront_cash",
+				ClosingCosts:    usd(t, "5000.00"),
+				DiscountPoints:  usdPtr(t, "1000.00"),
+				NewPMI:          zeroPMI(),
+				HorizonMonths:   60,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resInherited.Status != "complete" ||
+				resInherited.Keep.MonthlyPI.String() != "2230.27" ||
+				resInherited.Keep.TotalPMI.String() != "6480.00" ||
+				resInherited.AtHorizon.NetWorthSavings.String() != "16582.58" ||
+				*resInherited.CashFlowBreakEvenMonth != 10 ||
+				*resInherited.NetWorthBreakEvenMonth != 13 ||
+				*resInherited.NetWorthReversalMonth != 252 {
+				t.Fatalf("inherited refinance defaults mismatch: %+v", resInherited)
+			}
+
+			// 1b. Inherit saved monthlyPI alongside defaultApr, originalTermMonths, and pmi (exact parity with inline currentMonthlyPI).
+			savedWithPI, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:                 "birch-pi",
+				Date:               "2026-01-01",
+				Principal:          usd(t, "100.00"),
+				DefaultAPR:         new(0.0),
+				OriginalTermMonths: new(4),
+				MonthlyPI:          usdPtr(t, "50.00"),
+				PMI:                &planning.MortgagePMIQuote{Monthly: usd(t, "10.00"), Months: 3},
+			})
+			if err != nil || savedWithPI.MonthlyPI == nil || savedWithPI.MonthlyPI.String() != "50.00" {
+				t.Fatalf("saved loan with monthlyPI failed: %+v (%v)", savedWithPI, err)
+			}
+			resInheritedPI, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:            "2026-01-31",
+				LoanID:          "birch-pi",
+				NewAnnualRate:   0,
+				NewTermMonths:   4,
+				ClosingCostMode: "upfront_cash",
+				ClosingCosts:    usd(t, "0.00"),
+				NewPMI:          zeroPMI(),
+				HorizonMonths:   4,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resInheritedPI.Status != "complete" || resInheritedPI.Keep.MonthlyPI.String() != "50.00" || resInheritedPI.Keep.PayoffMonth != 2 || resInheritedPI.Keep.TotalPMI.String() != "20.00" {
+				t.Fatalf("inherited monthlyPI/pmi mismatch: %+v", resInheritedPI)
+			}
+
+			// 2. Request override precedence: override currentPMI to zero ($0/0m) -> matches AC1 Quote 1 (+$10,102.58 at month 60).
+			resOverridePMI, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:            "2026-01-31",
+				LoanID:          "birch-full",
+				NewAnnualRate:   0.0575,
+				NewTermMonths:   360,
+				ClosingCostMode: "upfront_cash",
+				ClosingCosts:    usd(t, "5000.00"),
+				DiscountPoints:  usdPtr(t, "1000.00"),
+				CurrentPMI:      zeroPMI(),
+				NewPMI:          zeroPMI(),
+				HorizonMonths:   60,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resOverridePMI.Status != "complete" ||
+				resOverridePMI.Keep.TotalPMI.Cents() != 0 ||
+				resOverridePMI.AtHorizon.NetWorthSavings.String() != "10102.58" ||
+				*resOverridePMI.CashFlowBreakEvenMonth != 13 ||
+				*resOverridePMI.NetWorthBreakEvenMonth != 21 ||
+				*resOverridePMI.NetWorthReversalMonth != 239 {
+				t.Fatalf("override currentPMI mismatch: %+v", resOverridePMI)
+			}
+
+			// Override currentAnnualRate to 0%, currentRemainingMonths to 4, currentMonthlyPI to $50, currentPMI to $0/0m
+			// on a $100 loan saved with 7% / 360m / $180 PMI.
+			if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:                 "small-override",
+				Date:               "2026-01-01",
+				Principal:          usd(t, "100.00"),
+				DefaultAPR:         new(0.07),
+				OriginalTermMonths: new(360),
+				MonthlyPI:          usdPtr(t, "25.00"),
+				PMI:                &planning.MortgagePMIQuote{Monthly: usd(t, "180.00"), Months: 36},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			resZeroRateOverride, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:                   "2026-01-31",
+				LoanID:                 "small-override",
+				CurrentAnnualRate:      new(0.0),
+				CurrentRemainingMonths: new(4),
+				CurrentMonthlyPI:       usdPtr(t, "50.00"),
+				NewAnnualRate:          0,
+				NewTermMonths:          4,
+				ClosingCostMode:        "upfront_cash",
+				ClosingCosts:           usd(t, "0.00"),
+				CurrentPMI:             zeroPMI(),
+				NewPMI:                 zeroPMI(),
+				HorizonMonths:          4,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resZeroRateOverride.Status != "complete" || resZeroRateOverride.Keep.PayoffMonth != 2 || resZeroRateOverride.Keep.TotalInterest.Cents() != 0 || resZeroRateOverride.Keep.TotalPMI.Cents() != 0 {
+				t.Fatalf("explicit zero rate/PMI override mismatch: %+v", resZeroRateOverride)
+			}
+
+			// Saved PMI (36m) exceeding overridden currentRemainingMonths (24m) returns invalid_input at /currentPMI/months.
+			if _, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:                   "2026-01-31",
+				LoanID:                 "birch-full",
+				CurrentRemainingMonths: new(24),
+				NewAnnualRate:          0.0575,
+				NewTermMonths:          360,
+				ClosingCostMode:        "upfront_cash",
+				ClosingCosts:           usd(t, "5000.00"),
+				NewPMI:                 zeroPMI(),
+				HorizonMonths:          24,
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput when saved PMI exceeds overridden term, got %v", err)
+			} else if ptr, _ := planning.InputPointer(err); ptr != "/currentPMI/months" {
+				t.Fatalf("pointer = %q, want /currentPMI/months", ptr)
+			}
+
+			// 3. Missing-term rejections on bare saved loan.
+			if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:        "bare-mortgage",
+				Date:      "2026-01-01",
+				Principal: usd(t, "200000.00"),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:                   "2026-01-31",
+				LoanID:                 "bare-mortgage",
+				CurrentRemainingMonths: new(240),
+				NewAnnualRate:          0.055,
+				NewTermMonths:          240,
+				ClosingCostMode:        "upfront_cash",
+				ClosingCosts:           usd(t, "4000.00"),
+				CurrentPMI:             zeroPMI(),
+				NewPMI:                 zeroPMI(),
+				HorizonMonths:          60,
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for missing defaultApr/currentAnnualRate, got %v", err)
+			} else if ptr, _ := planning.InputPointer(err); ptr != "/currentAnnualRate" {
+				t.Fatalf("pointer = %q, want /currentAnnualRate", ptr)
+			}
+
+			if _, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:              "2026-01-31",
+				LoanID:            "bare-mortgage",
+				CurrentAnnualRate: new(0.065),
+				NewAnnualRate:     0.055,
+				NewTermMonths:     240,
+				ClosingCostMode:   "upfront_cash",
+				ClosingCosts:      usd(t, "4000.00"),
+				CurrentPMI:        zeroPMI(),
+				NewPMI:            zeroPMI(),
+				HorizonMonths:     60,
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for missing originalTermMonths/currentRemainingMonths, got %v", err)
+			} else if ptr, _ := planning.InputPointer(err); ptr != "/currentRemainingMonths" {
+				t.Fatalf("pointer = %q, want /currentRemainingMonths", ptr)
+			}
+
+			// Missing PMI on both loan and request still returns insufficient_input (not invalid_input).
+			resMissingPMI, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:                   "2026-01-31",
+				LoanID:                 "bare-mortgage",
+				CurrentAnnualRate:      new(0.065),
+				CurrentRemainingMonths: new(240),
+				NewAnnualRate:          0.055,
+				NewTermMonths:          240,
+				ClosingCostMode:        "upfront_cash",
+				ClosingCosts:           usd(t, "4000.00"),
+				NewPMI:                 zeroPMI(),
+				HorizonMonths:          60,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resMissingPMI.Status != "insufficient_input" || !slices.Equal(resMissingPMI.Missing, []string{"/currentPMI"}) {
+				t.Fatalf("expected insufficient_input [/currentPMI], got %+v", resMissingPMI)
 			}
 		})
 	}

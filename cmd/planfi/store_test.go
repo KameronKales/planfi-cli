@@ -214,6 +214,7 @@ func TestHouseholdBackends(t *testing.T) {
 			checkCompareRothConversionsBackendParity(t, c, h)
 			checkCompare529FundingBackendParity(t, c, h)
 			checkCompareDebtVsInvestBackendParity(t, c, h)
+			checkDebtPayoffAndMortgageRefinanceBackendParity(t, c, h)
 
 		})
 	}
@@ -2359,5 +2360,213 @@ func TestSocialSecurityClaimingAcrossStores(t *testing.T) {
 				t.Fatalf("%s stored scenario mutated: rev=%d err=%v", backend, stored.Revision, err)
 			}
 		})
+	}
+}
+
+func checkDebtPayoffAndMortgageRefinanceBackendParity(t *testing.T, c cliTest, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+
+	// 1. Persist optional contractual terms on saved LenderLoan records across memory, SQLite, and PostgreSQL.
+	cardLoan, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+		ID:                "backend-card-high",
+		Date:              "2026-01-01",
+		Principal:         planning.USDFromCents(500007),
+		DefaultAPR:        new(0.24),
+		DefaultMinPayment: new(planning.USDFromCents(15007)),
+	})
+	if err != nil || cardLoan.DefaultAPR == nil || *cardLoan.DefaultAPR != 0.24 || cardLoan.DefaultMinPayment == nil || cardLoan.DefaultMinPayment.Cents() != 15007 {
+		t.Fatalf("backend SaveLenderLoan card defaults failed: %+v (%v)", cardLoan, err)
+	}
+	mortLoan, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+		ID:                 "backend-mortgage",
+		Date:               "2026-01-01",
+		Principal:          planning.USDFromCents(30000007),
+		DefaultAPR:         new(0.07),
+		OriginalTermMonths: new(264),
+		MonthlyPI:          new(planning.USDFromCents(223500)),
+		PMI:                &planning.MortgagePMIQuote{Monthly: planning.USDFromCents(18000), Months: 36},
+	})
+	if err != nil || mortLoan.DefaultAPR == nil || *mortLoan.DefaultAPR != 0.07 ||
+		mortLoan.OriginalTermMonths == nil || *mortLoan.OriginalTermMonths != 264 ||
+		mortLoan.MonthlyPI == nil || mortLoan.MonthlyPI.Cents() != 223500 ||
+		mortLoan.PMI == nil || mortLoan.PMI.Monthly.Cents() != 18000 || mortLoan.PMI.Months != 36 {
+		t.Fatalf("backend SaveLenderLoan mortgage defaults failed: %+v (%v)", mortLoan, err)
+	}
+	if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+		ID:        "backend-bare-loan",
+		Date:      "2026-01-01",
+		Principal: planning.USDFromCents(100000),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify list-lender-loans and loan-register round-trip the persisted contractual terms via CLI JSON.
+	regRaw := operationResult(t, c, `{"loanId":"backend-mortgage","date":"2026-01-31"}`, "ops", "loan-register")
+	var reg planning.LoanRegisterReport
+	if err := json.Unmarshal(regRaw, &reg); err != nil {
+		t.Fatal(err)
+	}
+	if reg.Loan.DefaultAPR == nil || *reg.Loan.DefaultAPR != 0.07 ||
+		reg.Loan.OriginalTermMonths == nil || *reg.Loan.OriginalTermMonths != 264 ||
+		reg.Loan.MonthlyPI == nil || reg.Loan.MonthlyPI.Cents() != 223500 ||
+		reg.Loan.PMI == nil || reg.Loan.PMI.Monthly.Cents() != 18000 || reg.Loan.PMI.Months != 36 {
+		t.Fatalf("backend loan-register dropped contractual terms: %+v", reg.Loan)
+	}
+
+	// 2. CompareDebtPayoff: default inheritance, explicit override precedence, Go/CLI/inline parity, and missing-term rejection.
+	debtInline, err := planning.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+		AsOf:                "2026-01-31",
+		ExtraMonthlyPayment: planning.USDFromCents(20000),
+		InlineLoans: []planning.InlineDebtPayoffLoan{
+			{ID: "backend-card-high", Balance: planning.USDFromCents(500007), APR: 0.24, MinPayment: planning.USDFromCents(15007)},
+			{ID: "backend-auto-inline", Balance: planning.USDFromCents(200000), APR: 0.06, MinPayment: planning.USDFromCents(10000)},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	debtGo, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+		AsOf:                "2026-01-31",
+		ExtraMonthlyPayment: planning.USDFromCents(20000),
+		SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "backend-card-high"}},
+		InlineLoans: []planning.InlineDebtPayoffLoan{
+			{ID: "backend-auto-inline", Balance: planning.USDFromCents(200000), APR: 0.06, MinPayment: planning.USDFromCents(10000)},
+		},
+	})
+	if err != nil || !reflect.DeepEqual(debtGo, debtInline) {
+		t.Fatalf("backend CompareDebtPayoff inherited Go/inline mismatch: err=%v\ngo=%+v\ninline=%+v", err, debtGo, debtInline)
+	}
+	debtCLIRaw := operationResult(t, c, `{
+		"asOf":"2026-01-31",
+		"extraMonthlyPayment":{"currency":"USD","amount":"200.00"},
+		"savedLoans":[{"loanId":"backend-card-high"}],
+		"inlineLoans":[{"id":"backend-auto-inline","balance":{"currency":"USD","amount":"2000.00"},"apr":0.06,"minPayment":{"currency":"USD","amount":"100.00"}}]
+	}`, "ops", "compare-debt-payoff")
+	var debtCLI planning.CompareDebtPayoffReport
+	if err := json.Unmarshal(debtCLIRaw, &debtCLI); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(debtCLI, debtGo) {
+		t.Fatalf("backend compare-debt-payoff CLI/Go mismatch:\ncli=%+v\ngo=%+v", debtCLI, debtGo)
+	}
+
+	// Request override precedence on saved loan (override APR to 0.00 and minPayment to $500.07).
+	debtOverrideGo, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+		AsOf:                "2026-01-31",
+		ExtraMonthlyPayment: planning.USDFromCents(0),
+		SavedLoans: []planning.SavedDebtPayoffSelection{
+			{LoanID: "backend-card-high", APR: new(0.0), MinPayment: new(planning.USDFromCents(500007))},
+		},
+	})
+	if err != nil || debtOverrideGo.Baseline.Status != planning.DebtPayoffPaidOff || *debtOverrideGo.Baseline.MonthsToDebtFree != 1 || debtOverrideGo.Baseline.TotalInterestPaid.Cents() != 0 {
+		t.Fatalf("backend CompareDebtPayoff override failed: %+v (%v)", debtOverrideGo, err)
+	}
+
+	// Missing terms on bare saved loan return invalid_input at exact pointers over CLI JSON.
+	for _, tc := range []struct {
+		body, pointer string
+	}{
+		{`{"asOf":"2026-01-31","extraMonthlyPayment":{"currency":"USD","amount":"0.00"},"savedLoans":[{"loanId":"backend-bare-loan","minPayment":{"currency":"USD","amount":"50.00"}}]}`, "/savedLoans/0/apr"},
+		{`{"asOf":"2026-01-31","extraMonthlyPayment":{"currency":"USD","amount":"0.00"},"savedLoans":[{"loanId":"backend-bare-loan","apr":0.05}]}`, "/savedLoans/0/minPayment"},
+	} {
+		out, err := c.call(tc.body, "--json", "ops", "compare-debt-payoff")
+		var env envelope
+		if err == nil || json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != tc.pointer {
+			t.Fatalf("expected compare-debt-payoff invalid_input at %s, got %s (%v)", tc.pointer, out, err)
+		}
+	}
+
+	// 3. CompareMortgageRefinance: default inheritance, override precedence, Go/CLI/inline parity, and missing-term rejection.
+	zeroPMI := &planning.MortgagePMIQuote{Monthly: planning.USD{}, Months: 0}
+	refiInline, err := planning.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+		AsOf:                   "2026-01-31",
+		CurrentBalance:         new(planning.USDFromCents(30000007)),
+		CurrentAnnualRate:      new(0.07),
+		CurrentRemainingMonths: new(264),
+		CurrentMonthlyPI:       new(planning.USDFromCents(223500)),
+		NewAnnualRate:          0.0575,
+		NewTermMonths:          360,
+		ClosingCostMode:        "upfront_cash",
+		ClosingCosts:           planning.USDFromCents(500000),
+		DiscountPoints:         new(planning.USDFromCents(100000)),
+		CurrentPMI:             &planning.MortgagePMIQuote{Monthly: planning.USDFromCents(18000), Months: 36},
+		NewPMI:                 zeroPMI,
+		HorizonMonths:          60,
+	})
+	if err != nil || refiInline.Status != "complete" {
+		t.Fatalf("inline CompareMortgageRefinance failed: %+v (%v)", refiInline, err)
+	}
+	refiGo, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+		AsOf:            "2026-01-31",
+		LoanID:          "backend-mortgage",
+		NewAnnualRate:   0.0575,
+		NewTermMonths:   360,
+		ClosingCostMode: "upfront_cash",
+		ClosingCosts:    planning.USDFromCents(500000),
+		DiscountPoints:  new(planning.USDFromCents(100000)),
+		NewPMI:          zeroPMI,
+		HorizonMonths:   60,
+	})
+	if err != nil || refiGo.Status != "complete" {
+		t.Fatalf("backend Household.CompareMortgageRefinance failed: %+v (%v)", refiGo, err)
+	}
+	if rec, ok := refiGo.RecordedPrincipal.Value(); !ok || rec.Cents() != 30000007 {
+		t.Fatalf("expected known recordedPrincipal $300,000.07, got %+v", refiGo.RecordedPrincipal)
+	}
+	wantRefiSaved := refiInline
+	wantRefiSaved.RecordedPrincipal = planning.KnownBalance(planning.USDFromCents(30000007))
+	if !reflect.DeepEqual(refiGo, wantRefiSaved) {
+		t.Fatalf("backend CompareMortgageRefinance Go/inline mismatch:\ngo=%+v\nwant=%+v", refiGo, wantRefiSaved)
+	}
+
+	refiCLIRaw := operationResult(t, c, `{
+		"asOf":"2026-01-31",
+		"loanId":"backend-mortgage",
+		"newAnnualRate":0.0575,
+		"newTermMonths":360,
+		"closingCostMode":"upfront_cash",
+		"closingCosts":{"currency":"USD","amount":"5000.00"},
+		"discountPoints":{"currency":"USD","amount":"1000.00"},
+		"newPMI":{"monthly":{"currency":"USD","amount":"0.00"},"months":0},
+		"horizonMonths":60
+	}`, "ops", "compare-mortgage-refinance")
+	var refiCLI planning.MortgageRefinanceResult
+	if err := json.Unmarshal(refiCLIRaw, &refiCLI); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(refiCLI, refiGo) {
+		t.Fatalf("backend compare-mortgage-refinance CLI/Go mismatch:\ncli=%+v\ngo=%+v", refiCLI, refiGo)
+	}
+
+	// Override currentPMI to zero via request takes precedence over saved $180/36m PMI.
+	refiOverride, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+		AsOf:            "2026-01-31",
+		LoanID:          "backend-mortgage",
+		NewAnnualRate:   0.0575,
+		NewTermMonths:   360,
+		ClosingCostMode: "upfront_cash",
+		ClosingCosts:    planning.USDFromCents(500000),
+		DiscountPoints:  new(planning.USDFromCents(100000)),
+		CurrentPMI:      zeroPMI,
+		NewPMI:          zeroPMI,
+		HorizonMonths:   60,
+	})
+	if err != nil || refiOverride.Status != "complete" || refiOverride.Keep.TotalPMI.Cents() != 0 {
+		t.Fatalf("backend CompareMortgageRefinance PMI override failed: %+v (%v)", refiOverride, err)
+	}
+
+	// Missing rate/term on bare saved loan return invalid_input at exact pointers over CLI JSON.
+	for _, tc := range []struct {
+		body, pointer string
+	}{
+		{`{"asOf":"2026-01-31","loanId":"backend-bare-loan","currentRemainingMonths":240,"newAnnualRate":0.055,"newTermMonths":240,"closingCostMode":"upfront_cash","closingCosts":{"currency":"USD","amount":"4000.00"},"currentPMI":{"monthly":{"currency":"USD","amount":"0.00"},"months":0},"newPMI":{"monthly":{"currency":"USD","amount":"0.00"},"months":0},"horizonMonths":60}`, "/currentAnnualRate"},
+		{`{"asOf":"2026-01-31","loanId":"backend-bare-loan","currentAnnualRate":0.065,"newAnnualRate":0.055,"newTermMonths":240,"closingCostMode":"upfront_cash","closingCosts":{"currency":"USD","amount":"4000.00"},"currentPMI":{"monthly":{"currency":"USD","amount":"0.00"},"months":0},"newPMI":{"monthly":{"currency":"USD","amount":"0.00"},"months":0},"horizonMonths":60}`, "/currentRemainingMonths"},
+	} {
+		out, err := c.call(tc.body, "--json", "ops", "compare-mortgage-refinance")
+		var env envelope
+		if err == nil || json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != tc.pointer {
+			t.Fatalf("expected compare-mortgage-refinance invalid_input at %s, got %s (%v)", tc.pointer, out, err)
+		}
 	}
 }

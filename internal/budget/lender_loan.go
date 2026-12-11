@@ -9,13 +9,23 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
+type LoanPMI struct {
+	Monthly int64
+	Months  int
+}
+
 type LenderLoan struct {
-	ID, Date      string
-	EscrowOpened  bool  `json:",omitempty"`
-	OpeningEscrow int64 `json:",omitempty"`
-	Principal     int64
-	Archived      bool   `json:",omitempty"`
-	Revision      string `json:"-"`
+	ID, Date             string
+	EscrowOpened         bool  `json:",omitempty"`
+	OpeningEscrow        int64 `json:",omitempty"`
+	Principal            int64
+	DefaultAPRMillionths *int64   `json:",omitempty"`
+	DefaultMinPayment    *int64   `json:",omitempty"`
+	OriginalTermMonths   *int     `json:",omitempty"`
+	MonthlyPI            *int64   `json:",omitempty"`
+	PMI                  *LoanPMI `json:",omitempty"`
+	Archived             bool     `json:",omitempty"`
+	Revision             string   `json:"-"`
 }
 type LoanPayment struct {
 	Escrow              int64 `json:",omitempty"`

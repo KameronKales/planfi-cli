@@ -2,6 +2,33 @@ package cli
 
 import "github.com/KameronKales/planfi-cli/internal/planwire"
 
+func mortgagePMIQuoteSchema() schema {
+	nonNegativeUSD := schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"type": "string", "pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}}
+	return schema{
+		"type":                 "object",
+		"additionalProperties": false,
+		"required":             []string{"monthly", "months"},
+		"properties": schema{
+			"monthly": nonNegativeUSD,
+			"months":  schema{"type": "integer", "minimum": 0, "maximum": 600},
+		},
+		"oneOf": []schema{
+			{
+				"properties": schema{
+					"monthly": schema{"properties": schema{"amount": schema{"type": "string", "pattern": `^-?0(\.0{1,2})?$`}}},
+					"months":  schema{"const": 0},
+				},
+			},
+			{
+				"properties": schema{
+					"monthly": schema{"properties": schema{"amount": schema{"type": "string", "not": schema{"pattern": `^(-|0(\.0{1,2})?$)`}}}},
+					"months":  schema{"type": "integer", "minimum": 1, "maximum": 600},
+				},
+			},
+		},
+	}
+}
+
 // Match the Go mortgage refinance operation's source exclusivity, note-rate
 // grid, PMI quote bounds, nullable crossing months, and status branches.
 func refinanceContractSchema(root schema, request bool) {
@@ -34,31 +61,6 @@ func refinanceContractSchema(root schema, request bool) {
 		fields["cashOutAmount"] = nonNegativeUSD()
 		fields["appraisedValue"] = positiveUSD()
 		fields["pmiDropRule"] = schema{"type": "string", "enum": []string{"manual", "hpa_78_scheduled"}}
-		pmi := func() schema {
-			return schema{
-				"type":                 "object",
-				"additionalProperties": false,
-				"required":             []string{"monthly", "months"},
-				"properties": schema{
-					"monthly": nonNegativeUSD(),
-					"months":  schema{"type": "integer", "minimum": 0, "maximum": 600},
-				},
-				"oneOf": []schema{
-					{
-						"properties": schema{
-							"monthly": schema{"properties": schema{"amount": schema{"type": "string", "pattern": `^-?0(\.0{1,2})?$`}}},
-							"months":  schema{"const": 0},
-						},
-					},
-					{
-						"properties": schema{
-							"monthly": schema{"properties": schema{"amount": schema{"type": "string", "not": schema{"pattern": `^(-|0(\.0{1,2})?$)`}}}},
-							"months":  schema{"type": "integer", "minimum": 1, "maximum": 600},
-						},
-					},
-				},
-			}
-		}
 		newPMI := func() schema {
 			return schema{
 				"type":                 "object",
@@ -84,7 +86,7 @@ func refinanceContractSchema(root schema, request bool) {
 				},
 			}
 		}
-		fields["currentPMI"] = pmi()
+		fields["currentPMI"] = mortgagePMIQuoteSchema()
 		fields["newPMI"] = newPMI()
 		fields["horizonMonths"] = schema{"type": "integer", "minimum": 0, "maximum": 600}
 		fields["annualOpportunityRate"] = schema{
@@ -123,7 +125,7 @@ func refinanceContractSchema(root schema, request bool) {
 		}
 		root["oneOf"] = []schema{
 			{"required": []string{"loanId"}, "properties": schema{"currentBalance": false}},
-			{"required": []string{"currentBalance"}, "properties": schema{"loanId": false}},
+			{"required": []string{"currentBalance", "currentAnnualRate", "currentRemainingMonths"}, "properties": schema{"loanId": false}},
 		}
 		root["allOf"] = []schema{
 			{
@@ -138,7 +140,7 @@ func refinanceContractSchema(root schema, request bool) {
 					{
 						"properties": schema{
 							"pmiDropRule": schema{"const": "manual"},
-							"newPMI":      pmi(),
+							"newPMI":      mortgagePMIQuoteSchema(),
 						},
 					},
 				},

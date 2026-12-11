@@ -551,6 +551,16 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "boolean", "const": true, "description": "Confirm fully identified endpoint securities and complete intervening activity."}
 	}
 	switch {
+	case owner == reflect.TypeFor[planning.LenderLoan]() && key == "defaultApr":
+		return schema{"type": "number", "minimum": 0, "maximum": 1, "description": "Optional default fixed nominal annual note rate / APR fraction in [0, 1] on the 0.000001 grid."}
+	case owner == reflect.TypeFor[planning.LenderLoan]() && key == "defaultMinPayment":
+		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"type": "string", "pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}, "description": "Optional default nonnegative monthly minimum payment inherited by compare-debt-payoff."}
+	case owner == reflect.TypeFor[planning.LenderLoan]() && key == "originalTermMonths":
+		return schema{"type": "integer", "minimum": 1, "maximum": 600, "description": "Optional contractual term in months (1 through 600), inherited as the default currentRemainingMonths by compare-mortgage-refinance."}
+	case owner == reflect.TypeFor[planning.LenderLoan]() && key == "monthlyPI":
+		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"type": "string", "not": schema{"pattern": `^(-|0(\.0{1,2})?$)`}}}}}, "description": "Optional contractual positive monthly principal-and-interest payment inherited as the default currentMonthlyPI by compare-mortgage-refinance."}
+	case owner == reflect.TypeFor[planning.LenderLoan]() && key == "pmi":
+		return mortgagePMIQuoteSchema()
 	case owner == reflect.TypeFor[planning.InvestmentAccount]() && key == "openedOn":
 		return schema{"type": "string", "format": "date", "description": "Account opening date (YYYY-MM-DD)."}
 	case owner == reflect.TypeFor[planning.InvestmentAccount]() && key == "contributionBasis":

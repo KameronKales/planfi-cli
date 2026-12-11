@@ -76,19 +76,8 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		mr["closingCostMode"] = schema{"type": "string", "enum": []string{"upfront_cash", "rolled_in"}}
 		mr["closingCosts"] = nonNegativeUSD()
 		mr["discountPoints"] = nonNegativeUSD()
-		pmi := func() schema {
-			return schema{
-				"type":                 "object",
-				"additionalProperties": false,
-				"required":             []string{"monthly", "months"},
-				"properties": schema{
-					"monthly": nonNegativeUSD(),
-					"months":  schema{"type": "integer", "minimum": 0, "maximum": 600},
-				},
-			}
-		}
-		mr["currentPMI"] = pmi()
-		mr["newPMI"] = pmi()
+		mr["currentPMI"] = mortgagePMIQuoteSchema()
+		mr["newPMI"] = mortgagePMIQuoteSchema()
 		mr["horizonMonths"] = schema{"type": "integer", "minimum": 0, "maximum": 600}
 		mr["specialCircumstances"] = schema{
 			"type":        "array",
@@ -100,7 +89,7 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		}
 		mrSchema["oneOf"] = []schema{
 			{"required": []string{"loanId"}, "properties": schema{"currentBalance": false}},
-			{"required": []string{"currentBalance"}, "properties": schema{"loanId": false}},
+			{"required": []string{"currentBalance", "currentAnnualRate", "currentRemainingMonths"}, "properties": schema{"loanId": false}},
 		}
 
 		// rmd

@@ -105,7 +105,7 @@ func TestCompareDebtPayoffAC1ReferenceAndParity(t *testing.T) {
 		AsOf:                "2026-01-31",
 		ExtraMonthlyPayment: mustUSD(t, "200.00"),
 		SavedLoans: []planning.SavedDebtPayoffSelection{
-			{LoanID: "card-high", APR: 0.24, MinPayment: mustUSD(t, "150.00")},
+			{LoanID: "card-high", APR: new(0.24), MinPayment: new(mustUSD(t, "150.00"))},
 		},
 		InlineLoans: []planning.InlineDebtPayoffLoan{
 			{ID: "auto-small", Balance: mustUSD(t, "2000.00"), APR: 0.06, MinPayment: mustUSD(t, "100.00")},
@@ -464,7 +464,7 @@ func TestCompareDebtPayoffAC4DatedReadsValidationAndRetries(t *testing.T) {
 			dayBefore, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
 				AsOf:                "2026-01-30",
 				ExtraMonthlyPayment: mustUSD(t, "0.00"),
-				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "term", APR: 0, MinPayment: mustUSD(t, "100.07")}},
+				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "term", APR: new(0.0), MinPayment: new(mustUSD(t, "100.07"))}},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -481,7 +481,7 @@ func TestCompareDebtPayoffAC4DatedReadsValidationAndRetries(t *testing.T) {
 			closeReq := planning.CompareDebtPayoffRequest{
 				AsOf:                "2026-01-31",
 				ExtraMonthlyPayment: mustUSD(t, "0.00"),
-				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "term", APR: 0, MinPayment: mustUSD(t, "100.07")}},
+				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "term", APR: new(0.0), MinPayment: new(mustUSD(t, "100.07"))}},
 			}
 			closeReport, err := h.CompareDebtPayoff(ctx, closeReq)
 			if err != nil {
@@ -519,7 +519,7 @@ func TestCompareDebtPayoffAC4DatedReadsValidationAndRetries(t *testing.T) {
 			if _, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
 				AsOf:                "2025-12-31",
 				ExtraMonthlyPayment: mustUSD(t, "0.00"),
-				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "term", APR: 0, MinPayment: mustUSD(t, "100.07")}},
+				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "term", APR: new(0.0), MinPayment: new(mustUSD(t, "100.07"))}},
 			}); !errors.Is(err, planning.ErrInvalidInput) {
 				t.Fatalf("expected ErrInvalidInput for pre-opening date, got %v", err)
 			}
@@ -528,7 +528,7 @@ func TestCompareDebtPayoffAC4DatedReadsValidationAndRetries(t *testing.T) {
 			if _, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
 				AsOf:                "2026-01-31",
 				ExtraMonthlyPayment: mustUSD(t, "0.00"),
-				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "missing", APR: 0, MinPayment: mustUSD(t, "10.00")}},
+				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "missing", APR: new(0.0), MinPayment: new(mustUSD(t, "10.00"))}},
 			}); !errors.Is(err, household.ErrNotFound) || errors.Is(err, planning.ErrInvalidInput) {
 				t.Fatalf("expected ErrNotFound without ErrInvalidInput, got %v", err)
 			} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/savedLoans/0/loanId" {
@@ -546,7 +546,7 @@ func TestCompareDebtPayoffAC4DatedReadsValidationAndRetries(t *testing.T) {
 			if _, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
 				AsOf:                "2026-01-31",
 				ExtraMonthlyPayment: mustUSD(t, "0.00"),
-				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "old", APR: 0.05, MinPayment: mustUSD(t, "10.00")}},
+				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "old", APR: new(0.05), MinPayment: new(mustUSD(t, "10.00"))}},
 			}); !errors.Is(err, planning.ErrInvalidInput) {
 				t.Fatalf("expected ErrInvalidInput for archived loan, got %v", err)
 			} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/savedLoans/0/loanId" {
@@ -585,7 +585,7 @@ func TestCompareDebtPayoffAC4DatedReadsValidationAndRetries(t *testing.T) {
 			if _, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
 				AsOf:                "2026-01-31",
 				ExtraMonthlyPayment: mustUSD(t, "0.00"),
-				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "done", APR: 0.05, MinPayment: mustUSD(t, "10.00")}},
+				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "done", APR: new(0.05), MinPayment: new(mustUSD(t, "10.00"))}},
 			}); !errors.Is(err, planning.ErrInvalidInput) {
 				t.Fatalf("expected ErrInvalidInput for settled loan, got %v", err)
 			}
@@ -706,7 +706,7 @@ func TestCompareDebtPayoffValidationCancellationAndOverflow(t *testing.T) {
 	defer h.Close()
 	if _, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
 		AsOf:        "2026-01-31",
-		SavedLoans:  []planning.SavedDebtPayoffSelection{{LoanID: "same", APR: 0.05, MinPayment: mustUSD(t, "10.00")}},
+		SavedLoans:  []planning.SavedDebtPayoffSelection{{LoanID: "same", APR: new(0.05), MinPayment: new(mustUSD(t, "10.00"))}},
 		InlineLoans: []planning.InlineDebtPayoffLoan{{ID: "same", Balance: mustUSD(t, "10.00"), APR: 0.05, MinPayment: mustUSD(t, "10.00")}},
 	}); !errors.Is(err, planning.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for cross-list duplicate, got %v", err)
@@ -907,7 +907,7 @@ func TestCompareDebtPayoffCustomOrderLumpSumsAndPromo(t *testing.T) {
 			AsOf:                "2026-01-31",
 			ExtraMonthlyPayment: mustUSD(t, "233.34"),
 			SavedLoans: []planning.SavedDebtPayoffSelection{
-				{LoanID: "promo-card", APR: 0, MinPayment: mustUSD(t, "100.00"), Promo: promo},
+				{LoanID: "promo-card", APR: new(0.0), MinPayment: new(mustUSD(t, "100.00")), Promo: promo},
 			},
 		})
 		if err != nil {
@@ -1080,4 +1080,205 @@ func TestCompareDebtPayoffCustomOrderLumpSumsAndPromo(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestCompareDebtPayoffSavedDefaultsAndOverrides(t *testing.T) {
+	ctx := t.Context()
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var h *planning.Household
+			var err error
+			if backend == "memory" {
+				h, err = planning.WithStore(memory.New())
+			} else {
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "defaults.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// Save card-high with defaultApr & defaultMinPayment and auto-small with 0% / $0.00 observable zero defaults.
+			cardSaved, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:                "card-high",
+				Date:              "2026-01-01",
+				Principal:         mustUSD(t, "5000.00"),
+				DefaultAPR:        new(0.24),
+				DefaultMinPayment: new(mustUSD(t, "150.00")),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cardSaved.DefaultAPR == nil || *cardSaved.DefaultAPR != 0.24 || cardSaved.DefaultMinPayment == nil || cardSaved.DefaultMinPayment.String() != "150.00" {
+				t.Fatalf("saved loan defaults not echoed: %+v", cardSaved)
+			}
+			// Idempotent replay with identical contractual terms returns same revision.
+			cardReplay, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:                "card-high",
+				Date:              "2026-01-01",
+				Principal:         mustUSD(t, "5000.00"),
+				DefaultAPR:        new(0.24),
+				DefaultMinPayment: new(mustUSD(t, "150.00")),
+			})
+			if err != nil || cardReplay.Revision != cardSaved.Revision {
+				t.Fatalf("expected idempotent replay with rev %q, got %+v (%v)", cardSaved.Revision, cardReplay, err)
+			}
+			// Modifying a contractual term without current revision fails with ErrRevisionConflict.
+			if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:                "card-high",
+				Date:              "2026-01-01",
+				Principal:         mustUSD(t, "5000.00"),
+				DefaultAPR:        new(0.22),
+				DefaultMinPayment: new(mustUSD(t, "150.00")),
+			}); !errors.Is(err, planning.ErrRevisionConflict) {
+				t.Fatalf("expected ErrRevisionConflict changing defaultApr without revision, got %v", err)
+			}
+
+			// Save zero-default promo loan ($0.00 minPayment, 0% APR) to confirm zero is observable.
+			promoSaved, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:                "promo-zero",
+				Date:              "2026-01-01",
+				Principal:         mustUSD(t, "100.00"),
+				DefaultAPR:        new(0.0),
+				DefaultMinPayment: new(mustUSD(t, "0.00")),
+			})
+			if err != nil || promoSaved.DefaultAPR == nil || *promoSaved.DefaultAPR != 0 || promoSaved.DefaultMinPayment == nil || promoSaved.DefaultMinPayment.Cents() != 0 {
+				t.Fatalf("zero defaults not preserved: %+v (%v)", promoSaved, err)
+			}
+
+			// 1. Default fallback: omit apr and minPayment on card-high; must match AC1 inline exact numbers.
+			inherited, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+				AsOf:                "2026-01-31",
+				ExtraMonthlyPayment: mustUSD(t, "200.00"),
+				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "card-high"}},
+				InlineLoans: []planning.InlineDebtPayoffLoan{
+					{ID: "auto-small", Balance: mustUSD(t, "2000.00"), APR: 0.06, MinPayment: mustUSD(t, "100.00")},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantInline, err := planning.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+				AsOf:                "2026-01-31",
+				ExtraMonthlyPayment: mustUSD(t, "200.00"),
+				InlineLoans: []planning.InlineDebtPayoffLoan{
+					{ID: "card-high", Balance: mustUSD(t, "5000.00"), APR: 0.24, MinPayment: mustUSD(t, "150.00")},
+					{ID: "auto-small", Balance: mustUSD(t, "2000.00"), APR: 0.06, MinPayment: mustUSD(t, "100.00")},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(inherited, wantInline) {
+				t.Fatalf("inherited defaults mismatch:\n  got:  %+v\n  want: %+v", inherited, wantInline)
+			}
+
+			// 2. Zero saved defaults inherited cleanly without returning missing-term errors.
+			promoRes, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+				AsOf:                "2026-01-31",
+				ExtraMonthlyPayment: mustUSD(t, "50.00"),
+				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "promo-zero"}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if promoRes.Baseline.Status != planning.DebtPayoffInsufficientPayment ||
+				promoRes.Avalanche.Status != planning.DebtPayoffPaidOff ||
+				*promoRes.Avalanche.MonthsToDebtFree != 2 ||
+				promoRes.Avalanche.TotalInterestPaid.Cents() != 0 {
+				t.Fatalf("unexpected zero-default promo result: %+v", promoRes)
+			}
+
+			// 3. Explicit request override precedence (including overriding 24%/$150 with 0%/$0.00 and partial overrides).
+			zeroOverride, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+				AsOf:                "2026-01-31",
+				ExtraMonthlyPayment: mustUSD(t, "1000.00"),
+				SavedLoans: []planning.SavedDebtPayoffSelection{
+					{LoanID: "card-high", APR: new(0.0), MinPayment: new(mustUSD(t, "0.00"))},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if zeroOverride.Baseline.Status != planning.DebtPayoffInsufficientPayment ||
+				zeroOverride.Avalanche.Status != planning.DebtPayoffPaidOff ||
+				*zeroOverride.Avalanche.MonthsToDebtFree != 5 ||
+				zeroOverride.Avalanche.TotalInterestPaid.Cents() != 0 {
+				t.Fatalf("zero override failed to override saved defaults: %+v", zeroOverride)
+			}
+
+			// Partial override: override apr to 0.12 while inheriting defaultMinPayment ($150.00).
+			partialOverride, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+				AsOf:                "2026-01-31",
+				ExtraMonthlyPayment: mustUSD(t, "0.00"),
+				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "card-high", APR: new(0.12)}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantPartial, err := planning.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+				AsOf:                "2026-01-31",
+				ExtraMonthlyPayment: mustUSD(t, "0.00"),
+				InlineLoans:         []planning.InlineDebtPayoffLoan{{ID: "card-high", Balance: mustUSD(t, "5000.00"), APR: 0.12, MinPayment: mustUSD(t, "150.00")}},
+			})
+			if err != nil || !reflect.DeepEqual(partialOverride, wantPartial) {
+				t.Fatalf("partial override mismatch: err=%v got=%+v want=%+v", err, partialOverride, wantPartial)
+			}
+
+			// 4. Missing-term rejection: saved loan without defaultApr or defaultMinPayment returns invalid_input at exact pointers.
+			if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:        "bare-loan",
+				Date:      "2026-01-01",
+				Principal: mustUSD(t, "1000.00"),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+				AsOf:                "2026-01-31",
+				ExtraMonthlyPayment: mustUSD(t, "0.00"),
+				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "bare-loan", MinPayment: new(mustUSD(t, "50.00"))}},
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for missing APR, got %v", err)
+			} else if ptr, _ := planning.InputPointer(err); ptr != "/savedLoans/0/apr" {
+				t.Fatalf("missing APR pointer = %q, want /savedLoans/0/apr", ptr)
+			}
+
+			if _, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+				AsOf:                "2026-01-31",
+				ExtraMonthlyPayment: mustUSD(t, "0.00"),
+				SavedLoans:          []planning.SavedDebtPayoffSelection{{LoanID: "bare-loan", APR: new(0.08)}},
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput for missing minPayment, got %v", err)
+			} else if ptr, _ := planning.InputPointer(err); ptr != "/savedLoans/0/minPayment" {
+				t.Fatalf("missing minPayment pointer = %q, want /savedLoans/0/minPayment", ptr)
+			}
+
+			// 5. Validation errors when saving invalid contractual terms on LenderLoan.
+			badLoans := []struct {
+				name    string
+				loan    planning.LenderLoan
+				pointer string
+			}{
+				{"off-grid defaultApr", planning.LenderLoan{ID: "bad-apr", Date: "2026-01-01", Principal: mustUSD(t, "100.00"), DefaultAPR: new(0.0612501)}, "/defaultApr"},
+				{"negative defaultMinPayment", planning.LenderLoan{ID: "bad-min", Date: "2026-01-01", Principal: mustUSD(t, "100.00"), DefaultMinPayment: new(mustUSD(t, "-1.00"))}, "/defaultMinPayment"},
+				{"zero originalTermMonths", planning.LenderLoan{ID: "bad-term", Date: "2026-01-01", Principal: mustUSD(t, "100.00"), OriginalTermMonths: new(0)}, "/originalTermMonths"},
+				{"term > 600", planning.LenderLoan{ID: "bad-term2", Date: "2026-01-01", Principal: mustUSD(t, "100.00"), OriginalTermMonths: new(601)}, "/originalTermMonths"},
+				{"zero monthlyPI", planning.LenderLoan{ID: "bad-pi", Date: "2026-01-01", Principal: mustUSD(t, "100.00"), MonthlyPI: new(mustUSD(t, "0.00"))}, "/monthlyPI"},
+				{"pmi months > originalTermMonths", planning.LenderLoan{ID: "bad-pmi", Date: "2026-01-01", Principal: mustUSD(t, "100.00"), OriginalTermMonths: new(24), PMI: &planning.MortgagePMIQuote{Monthly: mustUSD(t, "50.00"), Months: 36}}, "/pmi/months"},
+				{"pmi zero amount positive months", planning.LenderLoan{ID: "bad-pmi2", Date: "2026-01-01", Principal: mustUSD(t, "100.00"), PMI: &planning.MortgagePMIQuote{Monthly: mustUSD(t, "0.00"), Months: 12}}, "/pmi"},
+			}
+			for _, tc := range badLoans {
+				t.Run("save-"+tc.name, func(t *testing.T) {
+					_, err := h.SaveLenderLoan(ctx, tc.loan)
+					if !errors.Is(err, planning.ErrInvalidInput) {
+						t.Fatalf("expected ErrInvalidInput, got %v", err)
+					}
+					if ptr, _ := planning.InputPointer(err); ptr != tc.pointer {
+						t.Fatalf("pointer = %q, want %q (err=%v)", ptr, tc.pointer, err)
+					}
+				})
+			}
+		})
+	}
 }

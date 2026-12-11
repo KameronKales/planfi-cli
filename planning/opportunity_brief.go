@@ -81,8 +81,8 @@ func (i *DebtPayoffBriefInput) UnmarshalJSON(raw []byte) error {
 type MortgageRefinanceBriefInput struct {
 	LoanID                 string            `json:"loanId,omitempty"`
 	CurrentBalance         *USD              `json:"currentBalance,omitempty"`
-	CurrentAnnualRate      float64           `json:"currentAnnualRate"` // allow-float64: fixed nominal annual note rate fraction in [0,1] on the 0.000001 grid
-	CurrentRemainingMonths int               `json:"currentRemainingMonths"`
+	CurrentAnnualRate      *float64          `json:"currentAnnualRate,omitempty"` // allow-float64: fixed nominal annual note rate fraction in [0,1] on the 0.000001 grid
+	CurrentRemainingMonths *int              `json:"currentRemainingMonths,omitempty"`
 	CurrentMonthlyPI       *USD              `json:"currentMonthlyPI,omitempty"`
 	NewAnnualRate          float64           `json:"newAnnualRate"` // allow-float64: fixed nominal annual note rate fraction in [0,1] on the 0.000001 grid
 	NewTermMonths          int               `json:"newTermMonths"`
@@ -97,20 +97,20 @@ type MortgageRefinanceBriefInput struct {
 
 func (i *MortgageRefinanceBriefInput) UnmarshalJSON(raw []byte) error {
 	type wire struct {
-		LoanID                 *string           `json:"loanId,omitempty"`
-		CurrentBalance         *USD              `json:"currentBalance,omitempty"`
-		CurrentAnnualRate      float64           `json:"currentAnnualRate"` // allow-float64: fixed nominal annual note rate fraction in [0,1] on the 0.000001 grid
-		CurrentRemainingMonths int               `json:"currentRemainingMonths"`
-		CurrentMonthlyPI       *USD              `json:"currentMonthlyPI,omitempty"`
-		NewAnnualRate          float64           `json:"newAnnualRate"` // allow-float64: fixed nominal annual note rate fraction in [0,1] on the 0.000001 grid
-		NewTermMonths          int               `json:"newTermMonths"`
-		ClosingCostMode        string            `json:"closingCostMode"`
-		ClosingCosts           USD               `json:"closingCosts"`
-		DiscountPoints         *USD              `json:"discountPoints,omitempty"`
-		CurrentPMI             *MortgagePMIQuote `json:"currentPMI,omitempty"`
-		NewPMI                 *MortgagePMIQuote `json:"newPMI,omitempty"`
-		HorizonMonths          int               `json:"horizonMonths"`
-		SpecialCircumstances   []string          `json:"specialCircumstances,omitempty"`
+		LoanID                 *string            `json:"loanId,omitempty"`
+		CurrentBalance         *USD               `json:"currentBalance,omitempty"`
+		CurrentAnnualRate      *wireDebtPayoffAPR `json:"currentAnnualRate,omitempty"`
+		CurrentRemainingMonths *int               `json:"currentRemainingMonths,omitempty"`
+		CurrentMonthlyPI       *USD               `json:"currentMonthlyPI,omitempty"`
+		NewAnnualRate          float64            `json:"newAnnualRate"` // allow-float64: fixed nominal annual note rate fraction in [0,1] on the 0.000001 grid
+		NewTermMonths          int                `json:"newTermMonths"`
+		ClosingCostMode        string             `json:"closingCostMode"`
+		ClosingCosts           USD                `json:"closingCosts"`
+		DiscountPoints         *USD               `json:"discountPoints,omitempty"`
+		CurrentPMI             *MortgagePMIQuote  `json:"currentPMI,omitempty"`
+		NewPMI                 *MortgagePMIQuote  `json:"newPMI,omitempty"`
+		HorizonMonths          int                `json:"horizonMonths"`
+		SpecialCircumstances   []string           `json:"specialCircumstances,omitempty"`
 	}
 	var w wire
 	if err := contractjson.Object(raw, &w); err != nil {
@@ -123,10 +123,15 @@ func (i *MortgageRefinanceBriefInput) UnmarshalJSON(raw []byte) error {
 		}
 		loanID = *w.LoanID
 	}
+	var currentRate *float64
+	if w.CurrentAnnualRate != nil {
+		r := float64(*w.CurrentAnnualRate)
+		currentRate = &r
+	}
 	*i = MortgageRefinanceBriefInput{
 		LoanID:                 loanID,
 		CurrentBalance:         w.CurrentBalance,
-		CurrentAnnualRate:      w.CurrentAnnualRate,
+		CurrentAnnualRate:      currentRate,
 		CurrentRemainingMonths: w.CurrentRemainingMonths,
 		CurrentMonthlyPI:       w.CurrentMonthlyPI,
 		NewAnnualRate:          w.NewAnnualRate,
