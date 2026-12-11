@@ -12,6 +12,7 @@ import (
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/internal/projection"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -1275,4 +1276,455 @@ func TestMortgageRefinanceNPVOpportunityCost(t *testing.T) {
 			runParity(t, h)
 		})
 	})
+}
+
+func TestMortgageRefinanceCashOutMonthZeroNeutrality(t *testing.T) {
+	ctx := context.Background()
+
+	// $50k cash-out with $0 fees: exact month-0 net-worth neutrality ($0.00) and $50,000.00 netCashProceeds.
+	reqZeroFee := baseInlineRefinanceRequest(t)
+	reqZeroFee.ClosingCosts = usd(t, "0.00")
+	reqZeroFee.DiscountPoints = nil
+	reqZeroFee.CashOutAmount = usdPtr(t, "50000.00")
+	reqZeroFee.HorizonMonths = 0
+	resZeroFee, err := planning.CompareMortgageRefinance(ctx, reqZeroFee)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resZeroFee.Status != "complete" {
+		t.Fatalf("expected complete, got %+v", resZeroFee)
+	}
+	if resZeroFee.Refinance.OpeningPrincipal.String() != "350000.00" ||
+		resZeroFee.Refinance.UpfrontCashCost.String() != "0.00" ||
+		resZeroFee.Refinance.MonthlyPI.String() != "2042.50" {
+		t.Fatalf("unexpected cash-out zero-fee refinance summary: %+v", resZeroFee.Refinance)
+	}
+	if resZeroFee.NetCashProceeds == nil || resZeroFee.NetCashProceeds.String() != "50000.00" {
+		t.Fatalf("expected netCashProceeds=50000.00, got %+v", resZeroFee.NetCashProceeds)
+	}
+	if resZeroFee.AtHorizon.CashFlowSavings.String() != "0.00" || resZeroFee.AtHorizon.NetWorthSavings.String() != "0.00" {
+		t.Fatalf("expected month-0 equity neutrality ($0.00), got %+v", resZeroFee.AtHorizon)
+	}
+	if resZeroFee.AtOldPayoff.NetWorthSavings.String() != "-57303.76" || resZeroFee.AtFullPayoff.NetWorthSavings.String() != "-96511.95" {
+		t.Fatalf("unexpected zero-fee cash-out payoff savings: old=%+v full=%+v", resZeroFee.AtOldPayoff, resZeroFee.AtFullPayoff)
+	}
+
+	// $50k cash-out with $6,000 upfront fees: month-0 net worth changes ONLY by -$6,000.00 fees, netCashProceeds=$44,000.00.
+	reqUpfront := baseInlineRefinanceRequest(t)
+	reqUpfront.CashOutAmount = usdPtr(t, "50000.00")
+	reqUpfront.HorizonMonths = 0
+	resUpfront0, err := planning.CompareMortgageRefinance(ctx, reqUpfront)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resUpfront0.NetCashProceeds == nil || resUpfront0.NetCashProceeds.String() != "44000.00" {
+		t.Fatalf("expected netCashProceeds=44000.00, got %+v", resUpfront0.NetCashProceeds)
+	}
+	if resUpfront0.AtHorizon.CashFlowSavings.String() != "-6000.00" || resUpfront0.AtHorizon.NetWorthSavings.String() != "-6000.00" {
+		t.Fatalf("expected month-0 netWorthSavings=-6000.00 (neutral extracted cash), got %+v", resUpfront0.AtHorizon)
+	}
+	reqUpfront.HorizonMonths = 60
+	resUpfront60, err := planning.CompareMortgageRefinance(ctx, reqUpfront)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resUpfront60.CashFlowBreakEvenMonth == nil || *resUpfront60.CashFlowBreakEvenMonth != 32 ||
+		resUpfront60.NetWorthBreakEvenMonth != nil || resUpfront60.NetWorthReversalMonth != nil ||
+		resUpfront60.AtHorizon.CashFlowSavings.String() != "5266.20" ||
+		resUpfront60.AtHorizon.NetWorthSavings.String() != "-3785.70" ||
+		resUpfront60.AtOldPayoff.NetWorthSavings.String() != "-63303.76" ||
+		resUpfront60.AtFullPayoff.NetWorthSavings.String() != "-102511.95" {
+		t.Fatalf("unexpected $50k upfront cash-out m60 result: %+v", resUpfront60)
+	}
+
+	// $50k cash-out with $6,000 rolled-in fees: refiPrincipal=$356,000.00, netCashProceeds=$50,000.00, month-0 NW=-$6,000.00.
+	reqRolled := baseInlineRefinanceRequest(t)
+	reqRolled.ClosingCostMode = "rolled_in"
+	reqRolled.CashOutAmount = usdPtr(t, "50000.00")
+	reqRolled.HorizonMonths = 0
+	resRolled0, err := planning.CompareMortgageRefinance(ctx, reqRolled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resRolled0.Refinance.OpeningPrincipal.String() != "356000.00" ||
+		resRolled0.Refinance.UpfrontCashCost.String() != "0.00" ||
+		resRolled0.Refinance.MonthlyPI.String() != "2077.52" ||
+		resRolled0.NetCashProceeds == nil || resRolled0.NetCashProceeds.String() != "50000.00" ||
+		resRolled0.AtHorizon.CashFlowSavings.String() != "0.00" ||
+		resRolled0.AtHorizon.NetWorthSavings.String() != "-6000.00" {
+		t.Fatalf("unexpected rolled-in $50k cash-out m0 result: %+v", resRolled0)
+	}
+	reqRolled.HorizonMonths = 60
+	resRolled60, err := planning.CompareMortgageRefinance(ctx, reqRolled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resRolled60.CashFlowBreakEvenMonth == nil || *resRolled60.CashFlowBreakEvenMonth != 1 ||
+		resRolled60.NetWorthBreakEvenMonth != nil || resRolled60.NetWorthReversalMonth != nil ||
+		resRolled60.AtHorizon.CashFlowSavings.String() != "9165.00" ||
+		resRolled60.AtHorizon.NetWorthSavings.String() != "-5452.25" ||
+		resRolled60.AtOldPayoff.NetWorthSavings.String() != "-69235.36" ||
+		resRolled60.AtFullPayoff.NetWorthSavings.String() != "-109113.80" {
+		t.Fatalf("unexpected rolled-in $50k cash-out m60 result: %+v", resRolled60)
+	}
+
+	// Zero-interest, zero-fee $50k cash-out is net-worth neutral at month 0, mid-term, and full payoff.
+	reqZeroRate := planning.MortgageRefinanceRequest{
+		AsOf:                   "2026-01-31",
+		CurrentBalance:         usdPtr(t, "100000.00"),
+		CurrentAnnualRate:      0,
+		CurrentRemainingMonths: 100,
+		NewAnnualRate:          0,
+		NewTermMonths:          100,
+		ClosingCostMode:        "upfront_cash",
+		ClosingCosts:           usd(t, "0.00"),
+		CashOutAmount:          usdPtr(t, "50000.00"),
+		CurrentPMI:             zeroPMI(),
+		NewPMI:                 zeroPMI(),
+		HorizonMonths:          50,
+	}
+	resZeroRate, err := planning.CompareMortgageRefinance(ctx, reqZeroRate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resZeroRate.AtHorizon.NetWorthSavings.String() != "0.00" ||
+		resZeroRate.AtOldPayoff.NetWorthSavings.String() != "0.00" ||
+		resZeroRate.AtFullPayoff.NetWorthSavings.String() != "0.00" {
+		t.Fatalf("expected 0%% zero-fee cash-out to be net-worth neutral everywhere, got %+v", resZeroRate)
+	}
+
+	// Cash-out smaller than upfront closing costs produces negative netCashProceeds while preserving -$6,000 month-0 NW.
+	reqSmallCash := baseInlineRefinanceRequest(t)
+	reqSmallCash.CashOutAmount = usdPtr(t, "2000.00")
+	reqSmallCash.HorizonMonths = 0
+	resSmallCash, err := planning.CompareMortgageRefinance(ctx, reqSmallCash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resSmallCash.NetCashProceeds == nil || resSmallCash.NetCashProceeds.String() != "-4000.00" ||
+		resSmallCash.AtHorizon.NetWorthSavings.String() != "-6000.00" {
+		t.Fatalf("unexpected small cash-out result: %+v", resSmallCash)
+	}
+
+	// Explicit $0.00 cashOutAmount matches omitted cashOutAmount byte-for-byte and omits netCashProceeds.
+	baseReq := baseInlineRefinanceRequest(t)
+	baseRes, err := planning.CompareMortgageRefinance(ctx, baseReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseRaw, err := json.Marshal(baseRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zeroCashReq := baseInlineRefinanceRequest(t)
+	zeroCashReq.CashOutAmount = usdPtr(t, "0.00")
+	zeroCashRes, err := planning.CompareMortgageRefinance(ctx, zeroCashReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zeroCashRaw, err := json.Marshal(zeroCashRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(baseRaw) != string(zeroCashRaw) || strings.Contains(string(zeroCashRaw), `"netCashProceeds"`) {
+		t.Fatalf("expected $0.00 cashOutAmount to match omitted output identically:\nbase=%s\nzero=%s", baseRaw, zeroCashRaw)
+	}
+}
+
+func TestMortgageRefinanceLTVBoundaryAndHPA78CrossCheck(t *testing.T) {
+	ctx := context.Background()
+
+	// 80.00% LTV boundary: $320,000.00 / $400,000.00 -> newLtvBps=8000, derivedNewPmiMonths=0, $0.00 PMI.
+	req80 := baseInlineRefinanceRequest(t)
+	req80.CurrentBalance = usdPtr(t, "320000.00")
+	req80.AppraisedValue = usdPtr(t, "400000.00")
+	req80.PMIDropRule = "hpa_78_scheduled"
+	req80.NewPMI = &planning.MortgagePMIQuote{Monthly: usd(t, "180.00")}
+	res80, err := planning.CompareMortgageRefinance(ctx, req80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res80.Status != "complete" || res80.NewLtvBps == nil || *res80.NewLtvBps != 8000 ||
+		res80.DerivedNewPMIMonths == nil || *res80.DerivedNewPMIMonths != 0 ||
+		res80.Refinance.TotalPMI.String() != "0.00" ||
+		res80.AtHorizon.NetWorthSavings.String() != "11176.05" {
+		t.Fatalf("unexpected 80.00%% LTV boundary result: %+v", res80)
+	}
+	// At <= 80.00% LTV with hpa_78_scheduled, omitting newPMI still completes with 0 months PMI.
+	req80Omit := req80
+	req80Omit.NewPMI = nil
+	res80Omit, err := planning.CompareMortgageRefinance(ctx, req80Omit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw80, _ := json.Marshal(res80)
+	raw80Omit, _ := json.Marshal(res80Omit)
+	if string(raw80) != string(raw80Omit) || !strings.Contains(string(raw80Omit), `"derivedNewPmiMonths":0`) {
+		t.Fatalf("expected omitted newPMI at 80.00%% LTV to match explicit quote identically:\nwith=%s\nomit=%s", raw80, raw80Omit)
+	}
+
+	// 80.01% LTV boundary: $320,040.00 / $400,000.00 -> newLtvBps=8001, derivedNewPmiMonths=22, totalPMI=$3,960.00.
+	req8001 := baseInlineRefinanceRequest(t)
+	req8001.CurrentBalance = usdPtr(t, "320040.00")
+	req8001.AppraisedValue = usdPtr(t, "400000.00")
+	req8001.PMIDropRule = "hpa_78_scheduled"
+	req8001.NewPMI = &planning.MortgagePMIQuote{Monthly: usd(t, "180.00")}
+	res8001, err := planning.CompareMortgageRefinance(ctx, req8001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res8001.Status != "complete" || res8001.NewLtvBps == nil || *res8001.NewLtvBps != 8001 ||
+		res8001.DerivedNewPMIMonths == nil || *res8001.DerivedNewPMIMonths != 22 ||
+		res8001.Refinance.TotalPMI.String() != "3960.00" ||
+		*res8001.NetWorthBreakEvenMonth != 33 ||
+		res8001.AtHorizon.NetWorthSavings.String() != "7218.29" {
+		t.Fatalf("unexpected 80.01%% LTV boundary result: %+v", res8001)
+	}
+	// At > 80.00% LTV with hpa_78_scheduled, omitting newPMI returns insufficient_input for /newPMI.
+	req8001Omit := req8001
+	req8001Omit.NewPMI = nil
+	res8001Omit, err := planning.CompareMortgageRefinance(ctx, req8001Omit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res8001Omit.Status != "insufficient_input" || !slices.Equal(res8001Omit.Missing, []string{"/newPMI"}) ||
+		res8001Omit.NewLtvBps != nil || res8001Omit.DerivedNewPMIMonths != nil {
+		t.Fatalf("expected insufficient_input withholding LTV/PMI fields at 80.01%% LTV without newPMI, got %+v", res8001Omit)
+	}
+
+	// Rolled-in fees pushing $320,000.00 + $40.00 = $320,040.00 across 80.00% -> 80.01% triggers HPA PMI.
+	reqRolledCross := baseInlineRefinanceRequest(t)
+	reqRolledCross.CurrentBalance = usdPtr(t, "320000.00")
+	reqRolledCross.ClosingCostMode = "rolled_in"
+	reqRolledCross.ClosingCosts = usd(t, "40.00")
+	reqRolledCross.DiscountPoints = nil
+	reqRolledCross.AppraisedValue = usdPtr(t, "400000.00")
+	reqRolledCross.PMIDropRule = "hpa_78_scheduled"
+	reqRolledCross.NewPMI = &planning.MortgagePMIQuote{Monthly: usd(t, "180.00")}
+	resRolledCross, err := planning.CompareMortgageRefinance(ctx, reqRolledCross)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resRolledCross.NewLtvBps == nil || *resRolledCross.NewLtvBps != 8001 ||
+		resRolledCross.DerivedNewPMIMonths == nil || *resRolledCross.DerivedNewPMIMonths != 22 ||
+		resRolledCross.Refinance.TotalPMI.String() != "3960.00" {
+		t.Fatalf("expected rolled-in fees crossing 80%% to derive 22 PMI months, got %+v", resRolledCross)
+	}
+
+	// Supplying appraisedValue WITHOUT pmiDropRule reports newLtvBps while preserving manual newPMI.
+	reqManualLTV := baseInlineRefinanceRequest(t)
+	reqManualLTV.CurrentBalance = usdPtr(t, "320040.00")
+	reqManualLTV.AppraisedValue = usdPtr(t, "400000.00")
+	reqManualLTV.NewPMI = &planning.MortgagePMIQuote{Monthly: usd(t, "180.00"), Months: 10}
+	resManualLTV, err := planning.CompareMortgageRefinance(ctx, reqManualLTV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resManualLTV.NewLtvBps == nil || *resManualLTV.NewLtvBps != 8001 ||
+		resManualLTV.DerivedNewPMIMonths != nil ||
+		resManualLTV.Refinance.TotalPMI.String() != "1800.00" {
+		t.Fatalf("expected appraisedValue without hpa_78_scheduled to keep manual PMI months, got %+v", resManualLTV)
+	}
+
+	// Direct cross-check against internal/projection/mortgage_insurance.go across standard, boundary, cash-out, and midpoint cases.
+	crossChecks := []struct {
+		name            string
+		balance         string
+		cashOut         string
+		appraised       string
+		currentRate     float64
+		rate            float64
+		termMonths      int
+		monthlyPMI      string
+		wantLtvBps      int
+		wantPMIMonths   int
+		wantEndStatus   string
+		wantTotalPMIStr string
+	}{
+		{"hpa-conformance-81k-100k", "81000.00", "", "100000.00", 0.07, 0.06, 120, "81.00", 8100, 5, "automatic_78", "405.00"},
+		{"hpa-boundary-80.01pct", "320040.00", "", "400000.00", 0.07, 0.0575, 360, "180.00", 8001, 22, "automatic_78", "3960.00"},
+		{"hpa-cashout-50k-87.50pct", "300000.00", "50000.00", "400000.00", 0.07, 0.0575, 360, "180.00", 8750, 84, "automatic_78", "15120.00"},
+		{"hpa-midpoint-97k-100k", "97000.00", "", "100000.00", 0.13, 0.12, 360, "100.00", 9700, 180, "midpoint", "18000.00"},
+	}
+	for _, tc := range crossChecks {
+		t.Run(tc.name, func(t *testing.T) {
+			req := planning.MortgageRefinanceRequest{
+				AsOf:                   "2026-01-31",
+				CurrentBalance:         usdPtr(t, tc.balance),
+				CurrentAnnualRate:      tc.currentRate,
+				CurrentRemainingMonths: tc.termMonths,
+				NewAnnualRate:          tc.rate,
+				NewTermMonths:          tc.termMonths,
+				ClosingCostMode:        "upfront_cash",
+				ClosingCosts:           usd(t, "0.00"),
+				AppraisedValue:         usdPtr(t, tc.appraised),
+				PMIDropRule:            "hpa_78_scheduled",
+				CurrentPMI:             zeroPMI(),
+				NewPMI:                 &planning.MortgagePMIQuote{Monthly: usd(t, tc.monthlyPMI)},
+				HorizonMonths:          12,
+			}
+			if tc.cashOut != "" {
+				req.CashOutAmount = usdPtr(t, tc.cashOut)
+			}
+			res, err := planning.CompareMortgageRefinance(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Status != "complete" || res.NewLtvBps == nil || *res.NewLtvBps != tc.wantLtvBps ||
+				res.DerivedNewPMIMonths == nil || *res.DerivedNewPMIMonths != tc.wantPMIMonths ||
+				res.Refinance.TotalPMI.String() != tc.wantTotalPMIStr {
+				t.Fatalf("refinance HPA result mismatch: got ltv=%v derived=%v totalPMI=%s", res.NewLtvBps, res.DerivedNewPMIMonths, res.Refinance.TotalPMI.String())
+			}
+
+			// Run internal/projection/mortgage_insurance.go on the identical opening principal, rate, term, appraised value, and monthly premium.
+			openingDollars := float64(res.Refinance.OpeningPrincipal.Cents()) / 100.0
+			appraisedDollars := float64(usd(t, tc.appraised).Cents()) / 100.0
+			pmiDollars := float64(usd(t, tc.monthlyPMI).Cents()) / 100.0
+			loan := map[string]any{
+				"principal":          openingDollars,
+				"annualInterestRate": tc.rate,
+				"years":              float64(tc.termMonths) / 12.0,
+				"privateMortgageInsurance": map[string]any{
+					"originalValue":  appraisedDollars,
+					"monthlyPremium": pmiDollars,
+				},
+			}
+			hl := projection.NewHouseholdLoans([]any{map[string]any{"mortgage": loan}}, nil)
+			billedMonths := 0
+			var totalPMICents int64
+			endStatus := ""
+			firstUnbilled := 0
+			for m := 1; m <= tc.termMonths; m++ {
+				hm, err := hl.Month(m, 0, 0, 1_000_000.0, 0, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rec := hm.Insurance[0].(map[string]any)
+				dueCents := int64(math.Round(rec["premiumDue"].(float64) * 100))
+				if dueCents > 0 {
+					billedMonths++
+					totalPMICents += dueCents
+				} else if firstUnbilled == 0 {
+					firstUnbilled = m
+					endStatus = rec["status"].(string)
+					break
+				}
+			}
+			if billedMonths != *res.DerivedNewPMIMonths ||
+				firstUnbilled != *res.DerivedNewPMIMonths+1 ||
+				endStatus != tc.wantEndStatus ||
+				totalPMICents != res.Refinance.TotalPMI.Cents() {
+				t.Fatalf("projection HPA cross-check mismatch: projection(billed=%d firstUnbilled=%d status=%q totalCents=%d) vs refinance(derived=%d totalCents=%d)",
+					billedMonths, firstUnbilled, endStatus, totalPMICents, *res.DerivedNewPMIMonths, res.Refinance.TotalPMI.Cents())
+			}
+		})
+	}
+}
+
+func TestMortgageRefinanceCashOutAndHPAValidationAndCompat(t *testing.T) {
+	ctx := context.Background()
+
+	// Omitted new fields preserve 100% backward compatibility (no new keys in JSON).
+	baseRes, err := planning.CompareMortgageRefinance(ctx, baseInlineRefinanceRequest(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(baseRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"netCashProceeds"`, `"newLtvBps"`, `"derivedNewPmiMonths"`} {
+		if strings.Contains(string(raw), key) {
+			t.Fatalf("omitted-field response unexpectedly emitted %s: %s", key, raw)
+		}
+	}
+
+	// Non-complete statuses withhold netCashProceeds, newLtvBps, and derivedNewPmiMonths.
+	reqUnsup := baseInlineRefinanceRequest(t)
+	reqUnsup.CashOutAmount = usdPtr(t, "50000.00")
+	reqUnsup.AppraisedValue = usdPtr(t, "400000.00")
+	reqUnsup.PMIDropRule = "hpa_78_scheduled"
+	reqUnsup.SpecialCircumstances = []string{"cash_out"}
+	resUnsup, err := planning.CompareMortgageRefinance(ctx, reqUnsup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawUnsup, _ := json.Marshal(resUnsup)
+	if resUnsup.Status != "unsupported" || !slices.Equal(resUnsup.Reasons, []string{"cash_out"}) ||
+		strings.Contains(string(rawUnsup), `"netCashProceeds"`) ||
+		strings.Contains(string(rawUnsup), `"newLtvBps"`) ||
+		strings.Contains(string(rawUnsup), `"derivedNewPmiMonths"`) {
+		t.Fatalf("expected unsupported status to withhold derived fields: %s", rawUnsup)
+	}
+
+	reqZero := reqUnsup
+	reqZero.CurrentBalance = usdPtr(t, "0.00")
+	resZero, err := planning.CompareMortgageRefinance(ctx, reqZero)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawZero, _ := json.Marshal(resZero)
+	if resZero.Status != "no_outstanding_balance" ||
+		strings.Contains(string(rawZero), `"netCashProceeds"`) ||
+		strings.Contains(string(rawZero), `"newLtvBps"`) ||
+		strings.Contains(string(rawZero), `"derivedNewPmiMonths"`) {
+		t.Fatalf("expected no_outstanding_balance to withhold derived fields: %s", rawZero)
+	}
+
+	// Validation boundary checks and RFC 6901 pointers.
+	badInputs := []struct {
+		name    string
+		mutate  func(*planning.MortgageRefinanceRequest)
+		pointer string
+	}{
+		{"negative cashOutAmount", func(q *planning.MortgageRefinanceRequest) { q.CashOutAmount = usdPtr(t, "-0.01") }, "/cashOutAmount"},
+		{"zero appraisedValue", func(q *planning.MortgageRefinanceRequest) { q.AppraisedValue = usdPtr(t, "0.00") }, "/appraisedValue"},
+		{"negative appraisedValue", func(q *planning.MortgageRefinanceRequest) { q.AppraisedValue = usdPtr(t, "-100000.00") }, "/appraisedValue"},
+		{"unknown pmiDropRule", func(q *planning.MortgageRefinanceRequest) { q.PMIDropRule = "ltv_80_auto" }, "/pmiDropRule"},
+		{"hpa_78_scheduled without appraisedValue", func(q *planning.MortgageRefinanceRequest) { q.PMIDropRule = "hpa_78_scheduled" }, "/appraisedValue"},
+		{"hpa_78_scheduled zero monthly positive months", func(q *planning.MortgageRefinanceRequest) {
+			q.AppraisedValue = usdPtr(t, "400000.00")
+			q.PMIDropRule = "hpa_78_scheduled"
+			q.NewPMI = &planning.MortgagePMIQuote{Monthly: usd(t, "0.00"), Months: 12}
+		}, "/newPMI"},
+		{"cashOutAmount overflow", func(q *planning.MortgageRefinanceRequest) {
+			huge := planning.USDFromCents(math.MaxInt64 - 10)
+			q.CashOutAmount = &huge
+		}, ""},
+	}
+	for _, tc := range badInputs {
+		t.Run("validate/"+tc.name, func(t *testing.T) {
+			req := baseInlineRefinanceRequest(t)
+			tc.mutate(&req)
+			_, err := planning.CompareMortgageRefinance(ctx, req)
+			if err == nil {
+				t.Fatalf("expected invalid_input error")
+			}
+			if tc.pointer != "" {
+				if ptr, ok := planning.InputPointer(err); !ok || ptr != tc.pointer {
+					t.Fatalf("expected pointer %q, got ok=%v ptr=%q err=%v", tc.pointer, ok, ptr, err)
+				}
+			}
+		})
+	}
+
+	// JSON unmarshal checks for empty pmiDropRule and omitted months in manual vs HPA mode.
+	var emptyRule planning.MortgageRefinanceRequest
+	err = json.Unmarshal([]byte(`{"asOf":"2026-01-31","currentBalance":{"currency":"USD","amount":"100.00"},"currentAnnualRate":0.05,"currentRemainingMonths":12,"newAnnualRate":0.04,"newTermMonths":12,"closingCostMode":"upfront_cash","closingCosts":{"currency":"USD","amount":"10.00"},"pmiDropRule":"","horizonMonths":12}`), &emptyRule)
+	if err == nil {
+		t.Fatal("expected empty pmiDropRule to fail unmarshal")
+	}
+	if ptr, ok := planning.InputPointer(err); !ok || ptr != "/pmiDropRule" {
+		t.Fatalf("expected /pmiDropRule pointer, got ok=%v ptr=%q err=%v", ok, ptr, err)
+	}
+
+	var manualOmittedMonths planning.MortgageRefinanceRequest
+	if err := json.Unmarshal([]byte(`{"asOf":"2026-01-31","currentBalance":{"currency":"USD","amount":"300000.00"},"currentAnnualRate":0.07,"currentRemainingMonths":264,"newAnnualRate":0.0575,"newTermMonths":360,"closingCostMode":"upfront_cash","closingCosts":{"currency":"USD","amount":"5000.00"},"currentPMI":{"monthly":{"currency":"USD","amount":"0.00"},"months":0},"newPMI":{"monthly":{"currency":"USD","amount":"0.00"}},"horizonMonths":60}`), &manualOmittedMonths); err != nil {
+		t.Fatalf("unexpected unmarshal error: %v", err)
+	}
+	if _, err := planning.CompareMortgageRefinance(ctx, manualOmittedMonths); err == nil {
+		t.Fatal("expected omitted newPMI.months to fail in manual mode")
+	} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/newPMI/months" {
+		t.Fatalf("expected /newPMI/months pointer, got ok=%v ptr=%q err=%v", ok, ptr, err)
+	}
 }

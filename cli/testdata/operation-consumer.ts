@@ -276,6 +276,37 @@ const refinanceSaved: RefinanceRequest = {
   closingCosts: { currency: 'USD', amount: '5000.00' },
   horizonMonths: 60,
 };
+const refinanceCashOutHPA: RefinanceRequest = {
+  asOf: '2026-01-31',
+  currentBalance: { currency: 'USD', amount: '300000.00' },
+  currentAnnualRate: 0.07,
+  currentRemainingMonths: 264,
+  newAnnualRate: 0.0575,
+  newTermMonths: 360,
+  closingCostMode: 'upfront_cash',
+  closingCosts: { currency: 'USD', amount: '5000.00' },
+  cashOutAmount: { currency: 'USD', amount: '50000.00' },
+  appraisedValue: { currency: 'USD', amount: '400000.00' },
+  pmiDropRule: 'hpa_78_scheduled',
+  currentPMI: { monthly: { currency: 'USD', amount: '0.00' }, months: 0 },
+  newPMI: { monthly: { currency: 'USD', amount: '180.00' } },
+  horizonMonths: 60,
+};
+// @ts-expect-error hpa_78_scheduled requires appraisedValue
+const refinanceHPAMissingValue: RefinanceRequest = {
+  asOf: '2026-01-31',
+  currentBalance: { currency: 'USD', amount: '300000.00' },
+  currentAnnualRate: 0.07,
+  currentRemainingMonths: 264,
+  newAnnualRate: 0.0575,
+  newTermMonths: 360,
+  closingCostMode: 'upfront_cash',
+  closingCosts: { currency: 'USD', amount: '5000.00' },
+  pmiDropRule: 'hpa_78_scheduled',
+  horizonMonths: 60,
+};
+void refinanceCashOutHPA;
+void refinanceHPAMissingValue;
 const refinanceBoth: RefinanceRequest = {
   asOf: '2026-01-31',
   loanId: 'birch',
@@ -312,19 +343,28 @@ if (refinanceResponse.ok) {
     const horizonNPV: string | undefined = res.atHorizon.npvSavings?.amount;
     const rev: number | null = res.netWorthReversalMonth;
     const npvRev: number | null | undefined = res.npvReversalMonth;
+    const proceeds: string | undefined = res.netCashProceeds?.amount;
+    const ltvBps: number | undefined = res.newLtvBps;
+    const derivedPmiMonths: number | undefined = res.derivedNewPmiMonths;
     // @ts-expect-error netWorthReversalMonth is nullable when complete
     const nonNullRev: number = res.netWorthReversalMonth;
     void horizonSaving;
     void horizonNPV;
     void rev;
     void npvRev;
+    void proceeds;
+    void ltvBps;
+    void derivedPmiMonths;
     void nonNullRev;
   } else if (res.status === 'insufficient_input') {
     const missingPaths: Array<'/currentPMI' | '/newPMI'> = res.missing;
     // @ts-expect-error insufficient_input withholds savings
     const noHorizon: string = res.atHorizon.netWorthSavings.amount;
+    // @ts-expect-error insufficient_input withholds newLtvBps
+    const noLtv: number | undefined = res.newLtvBps;
     void missingPaths;
     void noHorizon;
+    void noLtv;
   } else if (res.status === 'unsupported') {
     const reasonCodes: string[] = res.reasons;
     // @ts-expect-error unsupported withholds keep totals

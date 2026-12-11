@@ -18,15 +18,33 @@ import (
 
 // MortgagePMIQuote describes an explicit monthly mortgage insurance quote for
 // either zero dollars for zero months, or a positive monthly USD premium for 1
-// through the loan's contractual term.
+// through the loan's contractual term. When pmiDropRule is "hpa_78_scheduled",
+// newPMI may omit months (or pass 0) and PlanFi derives the billed months from
+// appraisedValue.
 type MortgagePMIQuote struct {
-	Monthly USD `json:"monthly"`
-	Months  int `json:"months"`
+	Monthly       USD `json:"monthly"`
+	Months        int `json:"months"`
+	monthsOmitted bool
 }
 
 func (q *MortgagePMIQuote) UnmarshalJSON(raw []byte) error {
-	type wire MortgagePMIQuote
-	return contractjson.Object(raw, (*wire)(q))
+	type wire struct {
+		Monthly USD  `json:"monthly"`
+		Months  *int `json:"months,omitempty"`
+	}
+	var w wire
+	if err := contractjson.Object(raw, &w); err != nil {
+		return err
+	}
+	q.Monthly = w.Monthly
+	if w.Months != nil {
+		q.Months = *w.Months
+		q.monthsOmitted = false
+	} else {
+		q.Months = 0
+		q.monthsOmitted = true
+	}
+	return nil
 }
 
 // MortgageRefinanceRequest compares keeping an existing conventional fixed-rate
@@ -44,6 +62,9 @@ type MortgageRefinanceRequest struct {
 	ClosingCostMode        string            `json:"closingCostMode"`
 	ClosingCosts           USD               `json:"closingCosts"`
 	DiscountPoints         *USD              `json:"discountPoints,omitempty"`
+	CashOutAmount          *USD              `json:"cashOutAmount,omitempty"`
+	AppraisedValue         *USD              `json:"appraisedValue,omitempty"`
+	PMIDropRule            string            `json:"pmiDropRule,omitempty"`
 	CurrentPMI             *MortgagePMIQuote `json:"currentPMI,omitempty"`
 	NewPMI                 *MortgagePMIQuote `json:"newPMI,omitempty"`
 	HorizonMonths          int               `json:"horizonMonths"`
@@ -64,6 +85,9 @@ func (q *MortgageRefinanceRequest) UnmarshalJSON(raw []byte) error {
 		ClosingCostMode        string            `json:"closingCostMode"`
 		ClosingCosts           USD               `json:"closingCosts"`
 		DiscountPoints         *USD              `json:"discountPoints,omitempty"`
+		CashOutAmount          *USD              `json:"cashOutAmount,omitempty"`
+		AppraisedValue         *USD              `json:"appraisedValue,omitempty"`
+		PMIDropRule            *string           `json:"pmiDropRule,omitempty"`
 		CurrentPMI             *MortgagePMIQuote `json:"currentPMI,omitempty"`
 		NewPMI                 *MortgagePMIQuote `json:"newPMI,omitempty"`
 		HorizonMonths          int               `json:"horizonMonths"`
@@ -81,6 +105,13 @@ func (q *MortgageRefinanceRequest) UnmarshalJSON(raw []byte) error {
 		}
 		loanID = *w.LoanID
 	}
+	pmiDropRule := ""
+	if w.PMIDropRule != nil {
+		if *w.PMIDropRule == "" {
+			return contractjson.At("pmiDropRule", errors.New("pmiDropRule must be manual or hpa_78_scheduled"))
+		}
+		pmiDropRule = *w.PMIDropRule
+	}
 	*q = MortgageRefinanceRequest{
 		AsOf:                   w.AsOf,
 		LoanID:                 loanID,
@@ -93,6 +124,9 @@ func (q *MortgageRefinanceRequest) UnmarshalJSON(raw []byte) error {
 		ClosingCostMode:        w.ClosingCostMode,
 		ClosingCosts:           w.ClosingCosts,
 		DiscountPoints:         w.DiscountPoints,
+		CashOutAmount:          w.CashOutAmount,
+		AppraisedValue:         w.AppraisedValue,
+		PMIDropRule:            pmiDropRule,
 		CurrentPMI:             w.CurrentPMI,
 		NewPMI:                 w.NewPMI,
 		HorizonMonths:          w.HorizonMonths,
@@ -137,6 +171,9 @@ type MortgageRefinanceResult struct {
 	RecordedPrincipal      Balance                    `json:"recordedPrincipal"`
 	Reasons                []string                   `json:"reasons,omitempty"`
 	Missing                []string                   `json:"missing,omitempty"`
+	NetCashProceeds        *USD                       `json:"netCashProceeds,omitempty"`
+	NewLtvBps              *int                       `json:"newLtvBps,omitempty"`
+	DerivedNewPMIMonths    *int                       `json:"derivedNewPmiMonths,omitempty"`
 	Keep                   *MortgageRefinanceLoan     `json:"keep,omitempty"`
 	Refinance              *MortgageRefinanceLoan     `json:"refinance,omitempty"`
 	CashFlowBreakEvenMonth *int                       `json:"cashFlowBreakEvenMonth,omitempty"`
@@ -166,6 +203,9 @@ func (r MortgageRefinanceResult) MarshalJSON() ([]byte, error) {
 				ClosingCostMode        string                     `json:"closingCostMode"`
 				Status                 string                     `json:"status"`
 				RecordedPrincipal      Balance                    `json:"recordedPrincipal"`
+				NetCashProceeds        *USD                       `json:"netCashProceeds,omitempty"`
+				NewLtvBps              *int                       `json:"newLtvBps,omitempty"`
+				DerivedNewPMIMonths    *int                       `json:"derivedNewPmiMonths,omitempty"`
 				Keep                   *MortgageRefinanceLoan     `json:"keep"`
 				Refinance              *MortgageRefinanceLoan     `json:"refinance"`
 				CashFlowBreakEvenMonth *int                       `json:"cashFlowBreakEvenMonth"`
@@ -182,6 +222,9 @@ func (r MortgageRefinanceResult) MarshalJSON() ([]byte, error) {
 				ClosingCostMode:        r.ClosingCostMode,
 				Status:                 r.Status,
 				RecordedPrincipal:      r.RecordedPrincipal,
+				NetCashProceeds:        r.NetCashProceeds,
+				NewLtvBps:              r.NewLtvBps,
+				DerivedNewPMIMonths:    r.DerivedNewPMIMonths,
 				Keep:                   r.Keep,
 				Refinance:              r.Refinance,
 				CashFlowBreakEvenMonth: r.CashFlowBreakEvenMonth,
@@ -199,6 +242,9 @@ func (r MortgageRefinanceResult) MarshalJSON() ([]byte, error) {
 			ClosingCostMode        string                     `json:"closingCostMode"`
 			Status                 string                     `json:"status"`
 			RecordedPrincipal      Balance                    `json:"recordedPrincipal"`
+			NetCashProceeds        *USD                       `json:"netCashProceeds,omitempty"`
+			NewLtvBps              *int                       `json:"newLtvBps,omitempty"`
+			DerivedNewPMIMonths    *int                       `json:"derivedNewPmiMonths,omitempty"`
 			Keep                   *MortgageRefinanceLoan     `json:"keep"`
 			Refinance              *MortgageRefinanceLoan     `json:"refinance"`
 			CashFlowBreakEvenMonth *int                       `json:"cashFlowBreakEvenMonth"`
@@ -213,6 +259,9 @@ func (r MortgageRefinanceResult) MarshalJSON() ([]byte, error) {
 			ClosingCostMode:        r.ClosingCostMode,
 			Status:                 r.Status,
 			RecordedPrincipal:      r.RecordedPrincipal,
+			NetCashProceeds:        r.NetCashProceeds,
+			NewLtvBps:              r.NewLtvBps,
+			DerivedNewPMIMonths:    r.DerivedNewPMIMonths,
 			Keep:                   r.Keep,
 			Refinance:              r.Refinance,
 			CashFlowBreakEvenMonth: r.CashFlowBreakEvenMonth,
@@ -309,10 +358,22 @@ func validateMortgageRefinanceRequest(q MortgageRefinanceRequest) (validatedRefi
 	if err != nil {
 		return v, err
 	}
-	if err := validatePMIQuote("currentPMI", q.CurrentPMI, q.CurrentRemainingMonths); err != nil {
+	if q.CashOutAmount != nil && q.CashOutAmount.Cents() < 0 {
+		return v, contractjson.At("cashOutAmount", errors.New("cashOutAmount must be nonnegative"))
+	}
+	if q.AppraisedValue != nil && q.AppraisedValue.Cents() <= 0 {
+		return v, contractjson.At("appraisedValue", errors.New("appraisedValue must be positive"))
+	}
+	if q.PMIDropRule != "" && q.PMIDropRule != "manual" && q.PMIDropRule != "hpa_78_scheduled" {
+		return v, contractjson.At("pmiDropRule", errors.New("pmiDropRule must be manual or hpa_78_scheduled"))
+	}
+	if q.PMIDropRule == "hpa_78_scheduled" && q.AppraisedValue == nil {
+		return v, contractjson.At("appraisedValue", errors.New("appraisedValue is required when pmiDropRule is hpa_78_scheduled"))
+	}
+	if err := validatePMIQuote("currentPMI", q.CurrentPMI, q.CurrentRemainingMonths, false); err != nil {
 		return v, err
 	}
-	if err := validatePMIQuote("newPMI", q.NewPMI, q.NewTermMonths); err != nil {
+	if err := validatePMIQuote("newPMI", q.NewPMI, q.NewTermMonths, q.PMIDropRule == "hpa_78_scheduled"); err != nil {
 		return v, err
 	}
 	if q.HorizonMonths < 0 || q.HorizonMonths > 600 {
@@ -343,15 +404,24 @@ func validateMortgageRefinanceRequest(q MortgageRefinanceRequest) (validatedRefi
 	return v, nil
 }
 
-func validatePMIQuote(field string, quote *MortgagePMIQuote, termMonths int) error {
+func validatePMIQuote(field string, quote *MortgagePMIQuote, termMonths int, allowDerivedMonths bool) error {
 	if quote == nil {
 		return nil
+	}
+	if !allowDerivedMonths && quote.monthsOmitted {
+		return contractjson.At(field, contractjson.At("months", errors.New(`missing required field "months"`)))
 	}
 	if quote.Monthly.Cents() < 0 {
 		return contractjson.At(field, contractjson.At("monthly", errors.New("monthly PMI must be nonnegative")))
 	}
 	if quote.Months < 0 || quote.Months > termMonths {
 		return contractjson.At(field, contractjson.At("months", fmt.Errorf("PMI months must be between 0 and %d", termMonths)))
+	}
+	if allowDerivedMonths {
+		if quote.Monthly.Cents() == 0 && quote.Months > 0 {
+			return contractjson.At(field, errors.New("PMI quote cannot specify positive months with a $0.00 monthly premium"))
+		}
+		return nil
 	}
 	if (quote.Monthly.Cents() == 0) != (quote.Months == 0) {
 		return contractjson.At(field, errors.New("PMI quote must be either $0.00 for 0 months or a positive amount for 1 through the loan term"))
@@ -479,12 +549,34 @@ func compareMortgageRefinance(ctx context.Context, q MortgageRefinanceRequest, v
 		base.Reasons = v.reasons
 		return base, nil
 	}
+	// Determine opening principals and upfront cash costs before evaluating
+	// HPA 80% LTV PMI exemption for insufficient_input checks.
+	cashOut := USD{}
+	if q.CashOutAmount != nil {
+		cashOut = *q.CashOutAmount
+	}
+	refiPrincipal, err := addMoney(principal, cashOut)
+	if err != nil {
+		return MortgageRefinanceResult{}, err
+	}
+	refiUpfront := v.feeTotal
+	if q.ClosingCostMode == "rolled_in" {
+		refiPrincipal, err = addMoney(refiPrincipal, v.feeTotal)
+		if err != nil {
+			return MortgageRefinanceResult{}, err
+		}
+		refiUpfront = USD{}
+	}
+
+	hpaDrop := q.PMIDropRule == "hpa_78_scheduled"
+	hpaExemptAt80 := hpaDrop && ltvAtOrBelowPct(refiPrincipal.Cents(), q.AppraisedValue.Cents(), 80)
+
 	// 3. insufficient_input (missing PMI quotes, current then new)
 	var missing []string
 	if q.CurrentPMI == nil {
 		missing = append(missing, "/currentPMI")
 	}
-	if q.NewPMI == nil {
+	if q.NewPMI == nil && !hpaExemptAt80 {
 		missing = append(missing, "/newPMI")
 	}
 	if len(missing) > 0 {
@@ -493,16 +585,22 @@ func compareMortgageRefinance(ctx context.Context, q MortgageRefinanceRequest, v
 		return base, nil
 	}
 
-	// Determine opening principals and upfront cash costs.
-	refiPrincipal := principal
-	refiUpfront := v.feeTotal
-	if q.ClosingCostMode == "rolled_in" {
-		var err error
-		refiPrincipal, err = addMoney(principal, v.feeTotal)
+	var netCashProceeds *USD
+	if cashOut.Cents() > 0 {
+		proceeds, err := moneyDifference(cashOut, refiUpfront)
 		if err != nil {
 			return MortgageRefinanceResult{}, err
 		}
-		refiUpfront = USD{}
+		netCashProceeds = &proceeds
+	}
+
+	var newLtvBps *int
+	if q.AppraisedValue != nil {
+		ltv, err := computeLtvBps(refiPrincipal.Cents(), q.AppraisedValue.Cents())
+		if err != nil {
+			return MortgageRefinanceResult{}, err
+		}
+		newLtvBps = &ltv
 	}
 
 	keepSched, keepMismatch, err := simulateMortgageSchedule(ctx, principal, v.currentRateMillionths, q.CurrentRemainingMonths, USD{}, *q.CurrentPMI, q.CurrentMonthlyPI)
@@ -514,7 +612,30 @@ func compareMortgageRefinance(ctx context.Context, q MortgageRefinanceRequest, v
 		base.Reasons = []string{"payment_schedule_mismatch"}
 		return base, nil
 	}
-	refiSched, refiMismatch, err := simulateMortgageSchedule(ctx, refiPrincipal, v.newRateMillionths, q.NewTermMonths, refiUpfront, *q.NewPMI, nil)
+
+	var effectiveNewPMI MortgagePMIQuote
+	var derivedNewPMIMonths *int
+	if hpaDrop {
+		derivedMonths, pmiMismatch, err := deriveHPA78PMIMonths(ctx, refiPrincipal, *q.AppraisedValue, v.newRateMillionths, q.NewTermMonths)
+		if err != nil {
+			return MortgageRefinanceResult{}, err
+		}
+		if pmiMismatch {
+			base.Status = "unsupported"
+			base.Reasons = []string{"payment_schedule_mismatch"}
+			return base, nil
+		}
+		derivedNewPMIMonths = &derivedMonths
+		monthly := USD{}
+		if q.NewPMI != nil {
+			monthly = q.NewPMI.Monthly
+		}
+		effectiveNewPMI = MortgagePMIQuote{Monthly: monthly, Months: derivedMonths}
+	} else {
+		effectiveNewPMI = *q.NewPMI
+	}
+
+	refiSched, refiMismatch, err := simulateMortgageSchedule(ctx, refiPrincipal, v.newRateMillionths, q.NewTermMonths, refiUpfront, effectiveNewPMI, nil)
 	if err != nil {
 		return MortgageRefinanceResult{}, err
 	}
@@ -531,7 +652,7 @@ func compareMortgageRefinance(ctx context.Context, q MortgageRefinanceRequest, v
 		if err := ctx.Err(); err != nil {
 			return MortgageRefinanceResult{}, err
 		}
-		snap, err := refinanceSnapshotAt(m, keepSched.points, refiSched.points)
+		snap, err := refinanceSnapshotAt(m, keepSched.points, refiSched.points, cashOut)
 		if err != nil {
 			return MortgageRefinanceResult{}, err
 		}
@@ -548,20 +669,20 @@ func compareMortgageRefinance(ctx context.Context, q MortgageRefinanceRequest, v
 		}
 	}
 
-	atHorizon, err := refinanceSnapshotAt(q.HorizonMonths, keepSched.points, refiSched.points)
+	atHorizon, err := refinanceSnapshotAt(q.HorizonMonths, keepSched.points, refiSched.points, cashOut)
 	if err != nil {
 		return MortgageRefinanceResult{}, err
 	}
-	atOldPayoff, err := refinanceSnapshotAt(keepSched.loan.PayoffMonth, keepSched.points, refiSched.points)
+	atOldPayoff, err := refinanceSnapshotAt(keepSched.loan.PayoffMonth, keepSched.points, refiSched.points, cashOut)
 	if err != nil {
 		return MortgageRefinanceResult{}, err
 	}
-	atFullPayoff, err := refinanceSnapshotAt(fullPayoff, keepSched.points, refiSched.points)
+	atFullPayoff, err := refinanceSnapshotAt(fullPayoff, keepSched.points, refiSched.points, cashOut)
 	if err != nil {
 		return MortgageRefinanceResult{}, err
 	}
 	if v.hasOpportunityRate {
-		npvSeries, err := computeRefinanceNPVSeries(ctx, fullPayoff, v.opportunityRateMillionths, keepSched.points, refiSched.points)
+		npvSeries, err := computeRefinanceNPVSeries(ctx, fullPayoff, v.opportunityRateMillionths, keepSched.points, refiSched.points, cashOut)
 		if err != nil {
 			return MortgageRefinanceResult{}, err
 		}
@@ -589,6 +710,9 @@ func compareMortgageRefinance(ctx context.Context, q MortgageRefinanceRequest, v
 	}
 
 	base.Status = "complete"
+	base.NetCashProceeds = netCashProceeds
+	base.NewLtvBps = newLtvBps
+	base.DerivedNewPMIMonths = derivedNewPMIMonths
 	base.Keep = &keepSched.loan
 	base.Refinance = &refiSched.loan
 	base.CashFlowBreakEvenMonth = cfBE
@@ -726,7 +850,7 @@ func simulateMortgageSchedule(ctx context.Context, opening USD, rateMillionths i
 	return out, false, nil
 }
 
-func refinanceSnapshotAt(month int, keepPoints, refiPoints []ledgerPoint) (MortgageRefinanceSnapshot, error) {
+func refinanceSnapshotAt(month int, keepPoints, refiPoints []ledgerPoint, cashOut USD) (MortgageRefinanceSnapshot, error) {
 	k := keepPoints[min(month, len(keepPoints)-1)]
 	r := refiPoints[min(month, len(refiPoints)-1)]
 
@@ -734,9 +858,12 @@ func refinanceSnapshotAt(month int, keepPoints, refiPoints []ledgerPoint) (Mortg
 	if err != nil {
 		return MortgageRefinanceSnapshot{}, err
 	}
-	// Compute netWorthSavings = (keepOutlay - refiOutlay) + (keepBalance - refiBalance)
+	// Compute netWorthSavings = (keepOutlay - refiOutlay) + cashOut + (keepBalance - refiBalance)
 	// in big.Int to avoid spurious intermediate overflow while enforcing signed 64-bit cents.
+	// Extracted cash-out proceeds are retained as liquid cash, keeping cash-out
+	// equity-neutral at month 0 (reducing month-0 net worth only by fees/points).
 	nwBig := new(big.Int).SetInt64(cf.Cents())
+	nwBig.Add(nwBig, new(big.Int).SetInt64(cashOut.Cents()))
 	nwBig.Add(nwBig, new(big.Int).SetInt64(k.balance.Cents()))
 	nwBig.Sub(nwBig, new(big.Int).SetInt64(r.balance.Cents()))
 	if !nwBig.IsInt64() {
@@ -751,6 +878,77 @@ func refinanceSnapshotAt(month int, keepPoints, refiPoints []ledgerPoint) (Mortg
 		CashFlowSavings:             cf,
 		NetWorthSavings:             USDFromCents(nwBig.Int64()),
 	}, nil
+}
+
+// ltvAtOrBelowPct checks exact principalCents/appraisedValueCents <= pct/100
+// without rounding the percentage, matching internal/projection/mortgage_insurance.go.
+func ltvAtOrBelowPct(principalCents, appraisedValueCents, pct int64) bool {
+	lhs := new(big.Int).Mul(big.NewInt(principalCents), big.NewInt(100))
+	rhs := new(big.Int).Mul(big.NewInt(appraisedValueCents), big.NewInt(pct))
+	return lhs.Cmp(rhs) <= 0
+}
+
+// computeLtvBps computes round_half_up(principalCents * 10000 / appraisedValueCents).
+func computeLtvBps(principalCents, appraisedValueCents int64) (int, error) {
+	num := new(big.Int).Mul(big.NewInt(principalCents), big.NewInt(10000))
+	den := big.NewInt(appraisedValueCents)
+	twoNum := new(big.Int).Lsh(num, 1)
+	twoNum.Add(twoNum, den)
+	twoDen := new(big.Int).Lsh(den, 1)
+	q := new(big.Int).Quo(twoNum, twoDen)
+	if !q.IsInt64() || q.Int64() > math.MaxInt {
+		return 0, contractjson.Invalid(errors.New("calculated LTV basis points exceed supported integer range"))
+	}
+	return int(q.Int64()), nil
+}
+
+// deriveHPA78PMIMonths derives the number of monthly PMI premiums billed under
+// the Homeowners Protection Act (12 USC 4902(b) & (c)): 0 months when opening
+// LTV is at or below 80%, otherwise months billed prior to the first scheduled
+// payment whose post-payment balance reaches <= 78% of appraisedValue or passes
+// the loan amortization midpoint (m > termMonths/2), matching
+// internal/projection/mortgage_insurance.go.
+func deriveHPA78PMIMonths(ctx context.Context, opening, appraisedValue USD, rateMillionths int64, termMonths int) (int, bool, error) {
+	if ltvAtOrBelowPct(opening.Cents(), appraisedValue.Cents(), 80) {
+		return 0, false, nil
+	}
+	monthlyPI, err := deriveMonthlyPI(opening.Cents(), rateMillionths, termMonths)
+	if err != nil {
+		return 0, false, err
+	}
+	balance := opening
+	for m := 1; m <= termMonths; m++ {
+		if err := ctx.Err(); err != nil {
+			return 0, false, err
+		}
+		interest, err := monthlyInterestCents(balance.Cents(), rateMillionths)
+		if err != nil {
+			return 0, false, err
+		}
+		amountOwed, err := addMoney(balance, interest)
+		if err != nil {
+			return 0, false, err
+		}
+		if m == 1 && termMonths > 1 && monthlyPI.Cents() <= interest.Cents() {
+			return 0, true, nil
+		}
+		if m == termMonths || amountOwed.Cents() <= monthlyPI.Cents() {
+			balance = USD{}
+		} else {
+			principalPaid, err := moneyDifference(monthlyPI, interest)
+			if err != nil {
+				return 0, false, err
+			}
+			balance, err = moneyDifference(balance, principalPaid)
+			if err != nil {
+				return 0, false, err
+			}
+		}
+		if ltvAtOrBelowPct(balance.Cents(), appraisedValue.Cents(), 78) || m > termMonths/2 {
+			return m - 1, false, nil
+		}
+	}
+	return termMonths, false, nil
 }
 
 // deriveMonthlyPI computes round_half_up(P * r / (1 - (1 + r)^(-N))) using
@@ -808,19 +1006,20 @@ func gcdInt64(a, b int64) int64 {
 }
 
 // computeRefinanceNPVSeries discounts net monthly cash-flow savings (keep outlay
-// minus refinance outlay) plus the terminal principal payoff difference at each
-// month 0..fullPayoff using 192-bit big.Float effective-annual monthly weights
-// w_t = (1 + r)^(-t/12), rounding each reported month once half-away-from-zero
-// to exact USD cents. When r == 0, every weight is 1 and npvSavings equals
-// netWorthSavings to the exact cent.
-func computeRefinanceNPVSeries(ctx context.Context, fullPayoff int, opportunityRateMillionths int64, keepPoints, refiPoints []ledgerPoint) ([]USD, error) {
+// minus refinance outlay, plus retained month-0 cashOut proceeds) plus the
+// terminal principal payoff difference at each month 0..fullPayoff using
+// 192-bit big.Float effective-annual monthly weights w_t = (1 + r)^(-t/12),
+// rounding each reported month once half-away-from-zero to exact USD cents.
+// When r == 0, every weight is 1 and npvSavings equals netWorthSavings to the
+// exact cent.
+func computeRefinanceNPVSeries(ctx context.Context, fullPayoff int, opportunityRateMillionths int64, keepPoints, refiPoints []ledgerPoint, cashOut USD) ([]USD, error) {
 	npvs := make([]USD, fullPayoff+1)
 	if opportunityRateMillionths == 0 {
 		for m := 0; m <= fullPayoff; m++ {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			snap, err := refinanceSnapshotAt(m, keepPoints, refiPoints)
+			snap, err := refinanceSnapshotAt(m, keepPoints, refiPoints, cashOut)
 			if err != nil {
 				return nil, err
 			}
@@ -845,6 +1044,13 @@ func computeRefinanceNPVSeries(ctx context.Context, fullPayoff int, opportunityR
 		if deltaCF != 0 {
 			term.SetInt64(deltaCF)
 			term.Mul(&term, &weights[m])
+			pvCashFlow.Add(&pvCashFlow, &term)
+		}
+		if m == 0 && cashOut.Cents() != 0 {
+			// Extracted cash-out proceeds arrive at t=0 (weight w_0 = 1), keeping
+			// month-0 NPV equity-neutral and continuous with r=0 netWorthSavings.
+			term.SetInt64(cashOut.Cents())
+			term.Mul(&term, &weights[0])
 			pvCashFlow.Add(&pvCashFlow, &term)
 		}
 		kBal := keepPoints[min(m, len(keepPoints)-1)].balance.Cents()

@@ -982,6 +982,7 @@ examples/financial-cases/groups/compare-roth-conversions-nonlinear-2026.json
 docs/walkthroughs/compare-roth-conversions.md
 examples/financial-cases/groups/equity-comp-2026.json
 examples/financial-cases/groups/inherited-ira-schedule.json
+examples/financial-cases/groups/mortgage-refinance-cashout-hpa-pmi.json
 examples/financial-cases/groups/mortgage-refinance-comparison.json
 examples/financial-cases/groups/mortgage-refinance-npv.json
 examples/financial-cases/groups/real-estate-2026.json
