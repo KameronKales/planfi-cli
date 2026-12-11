@@ -39,6 +39,9 @@ func exportSocialSecurityForecast(workers []claimWorker, originMonth int, period
 		deathOrder = append(deathOrder, last)
 	}
 	for _, i := range deathOrder {
+		if workers[i].death < originMonth {
+			return unavailable
+		}
 		fragment.LifeEvents = append(fragment.LifeEvents, LifeEvent{
 			Type: LifeEventsTypeKindEarnerDeath, EarnerIndex: float64(i),
 			Year:       float64(workers[i].death-originMonth) / 12,
@@ -67,7 +70,7 @@ func exportSocialSecurityForecast(workers []claimWorker, originMonth int, period
 			}
 			householdCents += target
 			if last >= 0 && month == workers[first].death && i == last {
-				if startAge > 120 {
+				if startAge < 0 || startAge > 120 {
 					return unavailable
 				}
 				floor[i] = target

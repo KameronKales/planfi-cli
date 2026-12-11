@@ -443,18 +443,28 @@ func CompareSocialSecurityClaiming(ctx context.Context, req SocialSecurityClaimi
 		return empty, err
 	}
 	origin := workers[0].firstLegal
+	lastDeath := workers[0].death
 	if len(workers) == 2 {
 		origin = min(origin, workers[1].firstLegal)
+		firstDeath := min(workers[0].death, workers[1].death)
+		lastDeath = max(workers[0].death, workers[1].death)
+		if firstDeath < lastDeath && firstDeath < origin {
+			survivor := workers[0]
+			deceased := workers[1]
+			if workers[1].death > firstDeath {
+				survivor = workers[1]
+				deceased = workers[0]
+			}
+			if deceased.pia > 0 && firstDeath >= survivor.ageOrigin+720 {
+				origin = firstDeath
+			}
+		}
 	}
 	out := SocialSecurityClaimingResult{Status: "complete", ValuationMonth: claimMonthName(origin)}
 	// All candidates share the same monthly discount factors.
 	var weights claimingDiscounts
-	if req.AnnualRealDiscountRate > 0 && len(reasons) == 0 {
-		if len(workers) == 1 && workers[0].death > workers[0].firstLegal {
-			weights = newClaimingDiscounts(req.AnnualRealDiscountRate, workers[0].death-origin)
-		} else if len(workers) == 2 && min(workers[0].death, workers[1].death) > max(workers[0].firstLegal, workers[1].firstLegal) {
-			weights = newClaimingDiscounts(req.AnnualRealDiscountRate, max(workers[0].death, workers[1].death)-origin)
-		}
+	if req.AnnualRealDiscountRate > 0 && len(reasons) == 0 && lastDeath > origin {
+		weights = newClaimingDiscounts(req.AnnualRealDiscountRate, lastDeath-origin)
 	}
 	best := 0
 	for i, p := range pairs {

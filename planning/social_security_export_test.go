@@ -100,6 +100,11 @@ func TestSocialSecurityClaimingForecastReplay(t *testing.T) {
 			{"single-worker 67", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"}],"claimPairs":[{"aAgeMonths":804}]}`},
 			{"single-worker 70", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"}],"claimPairs":[{"aAgeMonths":840}]}`},
 			{"single-worker july DRC step", `{"spouses":[{"birthDate":"1964-01-15","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-07"}],"claimPairs":[{"aAgeMonths":822}]}`},
+			{"pre-claim death at 68 before 70 claim", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2032-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2054-01"}],"claimPairs":[{"aAgeMonths":840,"bAgeMonths":744}]}`},
+			{"pre-claim death at 68 with 81-pair grid winner", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2032-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2054-01"}]}`},
+			{"early survivor at age 60 origin", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2024-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2054-01"}],"claimPairs":[{"aAgeMonths":804,"bAgeMonths":804}]}`},
+			{"early survivor at age 60 higher-earner own step", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2024-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2054-01"}],"claimPairs":[{"aAgeMonths":804,"bAgeMonths":804}]}`},
+			{"early survivor at age 63 with RIB-LIM", `{"spouses":[{"birthDate":"1960-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2027-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2054-01"}],"claimPairs":[{"aAgeMonths":744,"bAgeMonths":744}]}`},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				var req SocialSecurityClaimingRequest
@@ -122,8 +127,17 @@ func TestSocialSecurityClaimingForecastReplay(t *testing.T) {
 					t.Fatal(err)
 				}
 				p.Earners, p.SocialSecurity, p.LifeEvents = f.Earners, f.SocialSecurity, f.LifeEvents
+				selected := comparison.Pairs[0]
+				if comparison.BestPair != nil {
+					for _, row := range comparison.Pairs {
+						if row.AAgeMonths == comparison.BestPair.AAgeMonths && row.BAgeMonths == comparison.BestPair.BAgeMonths {
+							selected = row
+							break
+						}
+					}
+				}
 				want := []int64{0}
-				for _, period := range comparison.Pairs[0].Periods {
+				for _, period := range selected.Periods {
 					s, _ := parseClaimMonthForTest(period.StartMonth)
 					e, _ := parseClaimMonthForTest(period.EndMonth)
 					var total int64

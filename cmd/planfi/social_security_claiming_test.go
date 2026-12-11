@@ -230,4 +230,35 @@ func TestSocialSecurityClaimingWire(t *testing.T) {
 		len(singleRes.Result.ForecastInputs.LifeEvents) != 1 {
 		t.Fatalf("unexpected single-worker CLI result: %s", singleOut)
 	}
+
+	// Pre-claim worker death at age 68 with 81-pair default grid completes with valid bestPair and forecastInputs.
+	preClaimOut := c.must(`{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2032-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2054-01"}]}`, "--json", "ops", name)
+	var preClaim struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Status string `json:"status"`
+			Pairs  []struct {
+				A        int                     `json:"aAgeMonths"`
+				B        int                     `json:"bAgeMonths"`
+				Status   string                  `json:"status"`
+				Lifetime struct{ Amount string } `json:"lifetimeBenefits"`
+			} `json:"pairs"`
+			BestPair struct {
+				A int `json:"aAgeMonths"`
+				B int `json:"bAgeMonths"`
+			} `json:"bestPair"`
+			ForecastInputs struct {
+				Status string `json:"status"`
+			} `json:"forecastInputs"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(preClaimOut), &preClaim); err != nil {
+		t.Fatal(err)
+	}
+	if !preClaim.OK || preClaim.Result.Status != "complete" || len(preClaim.Result.Pairs) != 81 ||
+		preClaim.Result.BestPair.A != 816 || preClaim.Result.BestPair.B != 744 ||
+		preClaim.Result.ForecastInputs.Status != "available" ||
+		preClaim.Result.Pairs[8*9+0].Lifetime.Amount != "905760.00" {
+		t.Fatalf("unexpected pre-claim 81-pair grid CLI output: %s", preClaimOut)
+	}
 }
