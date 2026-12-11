@@ -2129,3 +2129,235 @@ func checkHSAReceiptBackendParity(t *testing.T, c cliTest, h *planning.Household
 		t.Fatalf("backend $0.00 override CLI/Go mismatch: cli=%+v go=%+v err=%v", zeroCLI, zeroGo, err)
 	}
 }
+
+func TestSocialSecurityClaimingAcrossStores(t *testing.T) {
+	ctx := t.Context()
+
+	loadClaimingPlan := func(deathYearB float64) planning.Plan {
+		t.Helper()
+		rawFixture, err := os.ReadFile(filepath.Join("..", "..", "examples", "baseline-income-tax.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wrap struct {
+			Plan planning.Plan `json:"plan"`
+		}
+		if err := json.Unmarshal(rawFixture, &wrap); err != nil {
+			t.Fatal(err)
+		}
+		plan := wrap.Plan
+		plan.HouseholdRMD.FirstCalendarYear = 2026
+		plan.HouseholdRMD.FilingStatus = planning.FilingStatusMarriedJoint
+		plan.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{
+			TaxpayerBirthDates: []string{"1964-01-02", "1964-01-02"},
+		}
+		nameA, nameB := "A", "B"
+		age62 := 62.0
+		zero := planning.USDFromCents(0)
+		notWorking := planning.EarnersWorkStatusKindNotWorking
+		plan.Earners = []planning.Earner{
+			{Name: &nameA, Age: age62, RetirementAge: &age62, AnnualSalary: &zero, WorkStatus: &notWorking},
+			{Name: &nameB, Age: age62, RetirementAge: &age62, AnnualSalary: &zero, WorkStatus: &notWorking},
+		}
+		e0, e1 := planning.Integer(0), planning.Integer(1)
+		plan.SocialSecurity = []planning.SocialSecurity{
+			{EarnerIndex: &e0, StartAge: 67, MonthlyAmount: planning.USDFromCents(300000)},
+			{EarnerIndex: &e1, StartAge: 67, MonthlyAmount: planning.USDFromCents(100000)},
+		}
+		plan.LifeEvents = []planning.LifeEvent{
+			{Type: planning.LifeEventsTypeKindEarnerDeath, EarnerIndex: 0, Year: 18},
+			{Type: planning.LifeEventsTypeKindEarnerDeath, EarnerIndex: 1, Year: deathYearB},
+		}
+		return plan
+	}
+
+	pia := func(cents int64) *planning.USD { v := planning.USDFromCents(cents); return &v }
+	goldenSpouses := []planning.SocialSecurityClaimingSpouse{
+		{BirthDate: "1964-01-02", MonthlyPIA: pia(300000), DeathMonth: "2044-01"},
+		{BirthDate: "1964-01-02", MonthlyPIA: pia(100000), DeathMonth: "2055-01"},
+	}
+	shortSpouses := []planning.SocialSecurityClaimingSpouse{
+		{BirthDate: "1964-01-02", MonthlyPIA: pia(300000), DeathMonth: "2044-01"},
+		{BirthDate: "1964-01-02", MonthlyPIA: pia(100000), DeathMonth: "2045-02"},
+	}
+	keyPairs := []planning.SocialSecurityClaimPair{
+		{AAgeMonths: 744, BAgeMonths: 744},
+		{AAgeMonths: 840, BAgeMonths: 744},
+		{AAgeMonths: 840, BAgeMonths: 792},
+	}
+
+	type parityCase struct {
+		name      string
+		inlineReq planning.SocialSecurityClaimingRequest
+		savedReq  planning.SocialSecurityClaimingRequest
+	}
+	cases := []parityCase{
+		{
+			name:      "full-grid-r0",
+			inlineReq: planning.SocialSecurityClaimingRequest{Spouses: goldenSpouses},
+			savedReq:  planning.SocialSecurityClaimingRequest{Scenario: "baseline"},
+		},
+		{
+			name: "discounted-r003",
+			inlineReq: planning.SocialSecurityClaimingRequest{
+				Spouses:                goldenSpouses,
+				ClaimPairs:             keyPairs,
+				AnnualRealDiscountRate: 0.03,
+			},
+			savedReq: planning.SocialSecurityClaimingRequest{
+				Scenario:               "baseline",
+				ClaimPairs:             keyPairs,
+				AnnualRealDiscountRate: 0.03,
+			},
+		},
+		{
+			name: "short-longevity-null-breakeven",
+			inlineReq: planning.SocialSecurityClaimingRequest{
+				Spouses:    shortSpouses,
+				ClaimPairs: []planning.SocialSecurityClaimPair{{AAgeMonths: 840, BAgeMonths: 744}},
+			},
+			savedReq: planning.SocialSecurityClaimingRequest{
+				Scenario:   "short",
+				ClaimPairs: []planning.SocialSecurityClaimPair{{AAgeMonths: 840, BAgeMonths: 744}},
+			},
+		},
+	}
+
+	// Establish canonical inline Go + CLI bytes once so every backend matches both inline and each other byte-for-byte.
+	refCLI := isolatedCLI(t)
+	canonicalGo := make(map[string][]byte, len(cases))
+	canonicalCLI := make(map[string]string, len(cases))
+	for _, tc := range cases {
+		res, err := planning.CompareSocialSecurityClaiming(ctx, tc.inlineReq)
+		if err != nil || res.Status != "complete" {
+			t.Fatalf("%s inline failed: %+v (%v)", tc.name, res, err)
+		}
+		goBytes, err := json.Marshal(res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		canonicalGo[tc.name] = goBytes
+
+		inlineBody, err := json.Marshal(tc.inlineReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		canonicalCLI[tc.name] = refCLI.must(string(inlineBody), "--json", "ops", "compare-social-security-claiming")
+	}
+
+	baselinePlan := loadClaimingPlan(29)
+	shortPlan := loadClaimingPlan(19 + 1.0/12.0) // 2026-01 + 229 months = 2045-02
+	delayedPlan := loadClaimingPlan(29)
+	delayedPlan.SocialSecurity[0].StartAge = 70
+
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			c := isolatedCLI(t)
+			var target string
+			var h *planning.Household
+			var err error
+			switch backend {
+			case "memory":
+				store := memory.New()
+				defer store.Close()
+				var suffix [6]byte
+				rand.Read(suffix[:])
+				scheme := "ssclaim" + hex.EncodeToString(suffix[:])
+				target = scheme + "://household"
+				if err := planning.RegisterStore(scheme, func(context.Context, string) (household.Store, error) { return borrowed{store}, nil }); err != nil {
+					t.Fatal(err)
+				}
+				h, err = planning.WithStore(borrowed{store})
+			case "sqlite":
+				target = filepath.Join(t.TempDir(), "claiming.sqlite")
+				h, err = planning.Open(ctx, target)
+			case "postgres":
+				target = disposablePostgres(t)
+				h, err = planning.Open(ctx, target)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+			t.Setenv("PLANFI_DB", target)
+
+			if _, err := h.CreateScenario(ctx, "baseline", baselinePlan); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.CreateScenario(ctx, "short", shortPlan); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.CreateScenario(ctx, "delayed", delayedPlan); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, tc := range cases {
+				got, err := h.CompareSocialSecurityClaiming(ctx, tc.savedReq)
+				if err != nil {
+					t.Fatalf("%s/%s Go failed: %v", backend, tc.name, err)
+				}
+				gotGoBytes, err := json.Marshal(got)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(gotGoBytes) != string(canonicalGo[tc.name]) {
+					t.Fatalf("%s/%s Go JSON differs from canonical inline:\ngot:  %s\nwant: %s", backend, tc.name, gotGoBytes, canonicalGo[tc.name])
+				}
+
+				savedBody, err := json.Marshal(tc.savedReq)
+				if err != nil {
+					t.Fatal(err)
+				}
+				gotCLI := c.must(string(savedBody), "--json", "ops", "compare-social-security-claiming")
+				if gotCLI != canonicalCLI[tc.name] {
+					t.Fatalf("%s/%s CLI JSON differs from canonical inline:\ngot:  %s\nwant: %s", backend, tc.name, gotCLI, canonicalCLI[tc.name])
+				}
+			}
+
+			// Verify explicit breakeven fields on the discounted and short-longevity cases.
+			disc, err := h.CompareSocialSecurityClaiming(ctx, cases[1].savedReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, want := range []string{"2026-01", "2051-08", "2052-02"} {
+				if disc.Pairs[i].BreakEvenVsEarliestMonth == nil || *disc.Pairs[i].BreakEvenVsEarliestMonth != want {
+					t.Fatalf("%s discounted pair %d breakeven = %v, want %q", backend, i, disc.Pairs[i].BreakEvenVsEarliestMonth, want)
+				}
+			}
+			shortRes, err := h.CompareSocialSecurityClaiming(ctx, cases[2].savedReq)
+			if err != nil || shortRes.Pairs[0].BreakEvenVsEarliestMonth != nil {
+				t.Fatalf("%s short-longevity breakeven = %v (%v), want nil", backend, shortRes.Pairs[0].BreakEvenVsEarliestMonth, err)
+			}
+
+			// Verify missing and invalid saved scenarios behave identically across stores.
+			if _, err := h.CompareSocialSecurityClaiming(ctx, planning.SocialSecurityClaimingRequest{Scenario: "missing"}); !errors.Is(err, planning.ErrScenarioNotFound) {
+				t.Fatalf("%s expected ErrScenarioNotFound, got %v", backend, err)
+			}
+			if out, err := c.call(`{"scenario":"missing"}`, "--json", "ops", "compare-social-security-claiming"); err == nil {
+				t.Fatalf("%s expected CLI error for missing scenario, got %s", backend, out)
+			} else {
+				var env envelope
+				if json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "not_found" || env.Error.Pointer != "/scenario" {
+					t.Fatalf("%s expected not_found at /scenario, got %s", backend, out)
+				}
+			}
+			if _, err := h.CompareSocialSecurityClaiming(ctx, planning.SocialSecurityClaimingRequest{Scenario: "delayed"}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("%s expected ErrInvalidInput for delayed scenario, got %v", backend, err)
+			}
+			if out, err := c.call(`{"scenario":"delayed"}`, "--json", "ops", "compare-social-security-claiming"); err == nil {
+				t.Fatalf("%s expected CLI error for delayed scenario, got %s", backend, out)
+			} else {
+				var env envelope
+				if json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != "/scenario" {
+					t.Fatalf("%s expected invalid_input at /scenario, got %s", backend, out)
+				}
+			}
+
+			// Stored scenario remains unmutated at revision 1 after read-only comparisons.
+			stored, err := h.GetScenario(ctx, "baseline")
+			if err != nil || stored.Revision != 1 {
+				t.Fatalf("%s stored scenario mutated: rev=%d err=%v", backend, stored.Revision, err)
+			}
+		})
+	}
+}

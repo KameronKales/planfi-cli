@@ -2,6 +2,7 @@ package planning
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -101,16 +102,63 @@ type SocialSecurityClaimingResult struct {
 	ForecastInputs *SocialSecurityForecastInputs `json:"forecastInputs,omitempty"`
 }
 type SocialSecurityClaimingRow struct {
-	AAgeMonths       int                            `json:"aAgeMonths"`
-	BAgeMonths       int                            `json:"bAgeMonths,omitempty"`
-	AClaimMonth      string                         `json:"aClaimMonth"`
-	BClaimMonth      string                         `json:"bClaimMonth,omitempty"`
-	Status           string                         `json:"status"`
-	LifetimeBenefits *USD                           `json:"lifetimeBenefits,omitempty"`
-	PresentValue     *USD                           `json:"presentValue,omitempty"`
-	Periods          []SocialSecurityClaimingPeriod `json:"periods,omitempty"`
-	Reasons          []SocialSecurityClaimingReason `json:"reasons,omitempty"`
+	AAgeMonths               int                            `json:"aAgeMonths"`
+	BAgeMonths               int                            `json:"bAgeMonths,omitempty"`
+	AClaimMonth              string                         `json:"aClaimMonth"`
+	BClaimMonth              string                         `json:"bClaimMonth,omitempty"`
+	Status                   string                         `json:"status"`
+	LifetimeBenefits         *USD                           `json:"lifetimeBenefits,omitempty"`
+	PresentValue             *USD                           `json:"presentValue,omitempty"`
+	BreakEvenVsEarliestMonth *string                        `json:"breakEvenVsEarliestMonth,omitempty"`
+	Periods                  []SocialSecurityClaimingPeriod `json:"periods,omitempty"`
+	Reasons                  []SocialSecurityClaimingReason `json:"reasons,omitempty"`
 }
+
+// MarshalJSON ensures complete rows always emit nullable breakEvenVsEarliestMonth
+// (including JSON null) while unsupported rows omit all complete-only fields.
+func (r SocialSecurityClaimingRow) MarshalJSON() ([]byte, error) {
+	if r.Status == "complete" {
+		type completeRowWire struct {
+			AAgeMonths               int                            `json:"aAgeMonths"`
+			BAgeMonths               int                            `json:"bAgeMonths,omitempty"`
+			AClaimMonth              string                         `json:"aClaimMonth"`
+			BClaimMonth              string                         `json:"bClaimMonth,omitempty"`
+			Status                   string                         `json:"status"`
+			LifetimeBenefits         *USD                           `json:"lifetimeBenefits"`
+			PresentValue             *USD                           `json:"presentValue"`
+			BreakEvenVsEarliestMonth *string                        `json:"breakEvenVsEarliestMonth"`
+			Periods                  []SocialSecurityClaimingPeriod `json:"periods"`
+		}
+		return json.Marshal(completeRowWire{
+			AAgeMonths:               r.AAgeMonths,
+			BAgeMonths:               r.BAgeMonths,
+			AClaimMonth:              r.AClaimMonth,
+			BClaimMonth:              r.BClaimMonth,
+			Status:                   r.Status,
+			LifetimeBenefits:         r.LifetimeBenefits,
+			PresentValue:             r.PresentValue,
+			BreakEvenVsEarliestMonth: r.BreakEvenVsEarliestMonth,
+			Periods:                  r.Periods,
+		})
+	}
+	type unsupportedRowWire struct {
+		AAgeMonths  int                            `json:"aAgeMonths"`
+		BAgeMonths  int                            `json:"bAgeMonths,omitempty"`
+		AClaimMonth string                         `json:"aClaimMonth"`
+		BClaimMonth string                         `json:"bClaimMonth,omitempty"`
+		Status      string                         `json:"status"`
+		Reasons     []SocialSecurityClaimingReason `json:"reasons,omitempty"`
+	}
+	return json.Marshal(unsupportedRowWire{
+		AAgeMonths:  r.AAgeMonths,
+		BAgeMonths:  r.BAgeMonths,
+		AClaimMonth: r.AClaimMonth,
+		BClaimMonth: r.BClaimMonth,
+		Status:      r.Status,
+		Reasons:     r.Reasons,
+	})
+}
+
 type SocialSecurityClaimingReason struct {
 	Code    string `json:"code"`
 	Pointer string `json:"pointer"`
@@ -461,17 +509,18 @@ func CompareSocialSecurityClaiming(ctx context.Context, req SocialSecurityClaimi
 		}
 	}
 	out := SocialSecurityClaimingResult{Status: "complete", ValuationMonth: claimMonthName(origin)}
-	// All candidates share the same monthly discount factors.
+	// All candidates share the same monthly discount factors and (62, 62) PV baseline.
 	var weights claimingDiscounts
 	if req.AnnualRealDiscountRate > 0 && len(reasons) == 0 && lastDeath > origin {
 		weights = newClaimingDiscounts(req.AnnualRealDiscountRate, lastDeath-origin)
 	}
+	var baseline claimingBaseline
 	best := 0
 	for i, p := range pairs {
 		if err := ctx.Err(); err != nil {
 			return empty, err
 		}
-		row, err := claimingRow(ctx, p, workers, origin, reasons, weights)
+		row, err := claimingRow(ctx, p, workers, origin, reasons, weights, &baseline)
 		if err != nil {
 			return empty, err
 		}

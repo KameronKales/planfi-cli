@@ -964,7 +964,22 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-retirement-strategy"].result.Validate(rsInsufficientBad); err == nil {
 		t.Fatal("schema accepted insufficient_input compare-retirement-strategy result without issues")
 	}
-	run("compare-social-security-claiming", examples["compare-social-security-claiming"])
+	claimingComplete := run("compare-social-security-claiming", examples["compare-social-security-claiming"]).(object)
+	completeRow := claimingComplete["pairs"].([]any)[0].(object)
+	if completeRow["breakEvenVsEarliestMonth"] != "2045-02" {
+		t.Fatalf("expected breakEvenVsEarliestMonth 2045-02 on sample, got %v", completeRow["breakEvenVsEarliestMonth"])
+	}
+	claimingNullBreakEven := run("compare-social-security-claiming", object{
+		"spouses": []any{
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "3000.00"}, "deathMonth": "2044-01"},
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "1000.00"}, "deathMonth": "2045-02"},
+		},
+		"claimPairs": []any{object{"aAgeMonths": 840, "bAgeMonths": 744}},
+	}).(object)
+	nullRow := claimingNullBreakEven["pairs"].([]any)[0].(object)
+	if v, present := nullRow["breakEvenVsEarliestMonth"]; !present || v != nil {
+		t.Fatalf("expected explicit null breakEvenVsEarliestMonth on short-longevity row, got present=%v val=%v", present, v)
+	}
 	if err := contracts["compare-social-security-claiming"].request.Validate(object{"scenario": "baseline"}); err != nil {
 		t.Fatalf("schema rejected valid scenario-only compare-social-security-claiming request: %v", err)
 	}
@@ -1014,6 +1029,15 @@ func TestOperationContracts(t *testing.T) {
 		},
 		"claimPairs": []any{object{"aAgeMonths": 744, "bAgeMonths": 744}},
 	})
+	delete(completeRow, "breakEvenVsEarliestMonth")
+	if err := contracts["compare-social-security-claiming"].result.Validate(claimingComplete); err == nil {
+		t.Fatal("schema accepted complete claiming row without breakEvenVsEarliestMonth")
+	}
+	claimingUnsupported["pairs"].([]any)[0].(object)["breakEvenVsEarliestMonth"] = nil
+	if err := contracts["compare-social-security-claiming"].result.Validate(claimingUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported claiming row with breakEvenVsEarliestMonth")
+	}
+	delete(claimingUnsupported["pairs"].([]any)[0].(object), "breakEvenVsEarliestMonth")
 	claimingUnsupported["bestPair"] = object{"aAgeMonths": 840, "bAgeMonths": 744}
 	if err := contracts["compare-social-security-claiming"].result.Validate(claimingUnsupported); err == nil {
 		t.Fatal("schema accepted unsupported claiming result with bestPair")

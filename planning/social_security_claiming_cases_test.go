@@ -538,3 +538,116 @@ func TestSocialSecurityClaimingPreClaimAndEarlySurvivor(t *testing.T) {
 		}
 	})
 }
+
+func TestSocialSecurityClaimingBreakEvenVsEarliest(t *testing.T) {
+	wantMonth := func(t *testing.T, label string, got *string, want string) {
+		t.Helper()
+		if got == nil || *got != want {
+			t.Fatalf("%s: breakEvenVsEarliestMonth = %v, want %q", label, got, want)
+		}
+	}
+
+	t.Run("golden 70/62, 70/66, and 62/62 at r=0 and r=0.03", func(t *testing.T) {
+		// Independently derived on golden household (both born 1964-01-02, PIAs $3,000 / $1,000,
+		// deaths 2044-01 / 2055-01, valuationMonth 2026-01):
+		//   r=0:
+		//     62/62: identical to baseline from origin -> 2026-01
+		//     70/62: deficit at 2043-12 is -$17,400; survivor gain +$1,245/mo -> 14th survivor month = 2045-02 (+$30; 2045-01 is -$1,215)
+		//     70/66: deficit at 2043-12 is -$11,856; survivor gain +$1,244/mo -> 10th survivor month = 2044-10 (+$584; 2044-09 is -$660)
+		//   r=0.03 (monthly discounting (1.03)^(-m/12)):
+		//     62/62: 2026-01
+		//     70/62: 2051-08 (m=307, diff +$90.96; 2051-07 is -$493.49)
+		//     70/66: 2052-02 (m=313, diff +$303.45; 2052-01 is -$271.97)
+		for _, tc := range []struct {
+			rate float64
+			a, b int
+			want string
+		}{
+			{0, 744, 744, "2026-01"},
+			{0, 840, 744, "2045-02"},
+			{0, 840, 792, "2044-10"},
+			{0.03, 744, 744, "2026-01"},
+			{0.03, 840, 744, "2051-08"},
+			{0.03, 840, 792, "2052-02"},
+		} {
+			req := claimingHousehold()
+			req.AnnualRealDiscountRate = tc.rate
+			row := onePair(req, tc.a, tc.b)
+			wantMonth(t, strings.Join([]string{row.AClaimMonth, row.BClaimMonth}, "/"), row.BreakEvenVsEarliestMonth, tc.want)
+		}
+	})
+
+	t.Run("short longevity returns null and crosses on exact next death month", func(t *testing.T) {
+		// For 70/62 at r=0, breakeven entitlement month is 2045-02.
+		// Death month is exclusive, so deathMonth 2045-02 ends payments at 2045-01 (-$1,215) -> null,
+		// while deathMonth 2045-03 includes 2045-02 (+$30) -> "2045-02".
+		req := claimingHousehold()
+		req.Spouses[1].DeathMonth = "2045-02"
+		shortRow := onePair(req, 840, 744)
+		if shortRow.Status != "complete" || shortRow.BreakEvenVsEarliestMonth != nil {
+			t.Fatalf("expected complete row with nil breakeven, got %+v", shortRow)
+		}
+		raw, err := json.Marshal(shortRow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), `"breakEvenVsEarliestMonth":null`) {
+			t.Fatalf("expected explicit JSON null for breakEvenVsEarliestMonth, got %s", raw)
+		}
+
+		req.Spouses[1].DeathMonth = "2045-03"
+		justCrosses := onePair(req, 840, 744)
+		wantMonth(t, "death 2045-03", justCrosses.BreakEvenVsEarliestMonth, "2045-02")
+	})
+
+	t.Run("exact zero tie triggers breakeven month", func(t *testing.T) {
+		// Equal $1,000 PIAs (no spousal excess), both born 1964-01-02:
+		// (67, 62) vs (62, 62) at r=0: A forgoes 60 * $700 = $42,000, then gains $300/mo from 2031-01.
+		// 42000 / 300 = 140 months exactly -> month 60 + 139 = 199 = 2042-08 (exact $0.00 diff).
+		req := p.SocialSecurityClaimingRequest{Spouses: []p.SocialSecurityClaimingSpouse{
+			claimingSpouse("1964-01-02", 100000, "2050-01"),
+			claimingSpouse("1964-01-02", 100000, "2050-01"),
+		}}
+		row := onePair(req, 804, 744)
+		wantMonth(t, "exact $0 tie", row.BreakEvenVsEarliestMonth, "2042-08")
+	})
+
+	t.Run("unequal-age younger-spouse delay does not trigger pre-delay parity", func(t *testing.T) {
+		// A born 1964-01-02 (firstLegal 2026-01), B born 1968-01-02 (firstLegal 2030-01).
+		// (62, 67) matches (62, 62) during 2026-01..2029-12, falls behind by $61,500 during 2030-01..2034-12,
+		// recovers only $51,300 during 2035-01..2043-12, and matches survivor payments afterward -> never overtakes (null).
+		req := claimingHousehold()
+		req.Spouses[1].BirthDate = "1968-01-02"
+		row := onePair(req, 744, 804)
+		if row.Status != "complete" || row.BreakEvenVsEarliestMonth != nil {
+			t.Fatalf("expected nil breakeven for never-recovering younger-spouse delay, got %+v", row)
+		}
+
+		// A born 1968-01-02 (dies 2048-01), B born 1964-01-02 (dies 2055-01).
+		// (70, 62) matches (62, 62) during 2026-01..2029-12, falls behind in 2030-01, and overtakes in 2051-02.
+		req2 := p.SocialSecurityClaimingRequest{Spouses: []p.SocialSecurityClaimingSpouse{
+			claimingSpouse("1968-01-02", 300000, "2048-01"),
+			claimingSpouse("1964-01-02", 100000, "2055-01"),
+		}}
+		row2 := onePair(req2, 840, 744)
+		wantMonth(t, "unequal-age 70/62", row2.BreakEvenVsEarliestMonth, "2051-02")
+
+		// Reversing spouse order preserves the exact breakeven month.
+		swapped := p.SocialSecurityClaimingRequest{Spouses: []p.SocialSecurityClaimingSpouse{req2.Spouses[1], req2.Spouses[0]}}
+		row2Swapped := onePair(swapped, 744, 840)
+		wantMonth(t, "unequal-age swapped 62/70", row2Swapped.BreakEvenVsEarliestMonth, "2051-02")
+	})
+
+	t.Run("unsupported row omits breakEvenVsEarliestMonth in JSON", func(t *testing.T) {
+		req := claimingHousehold()
+		req.SpecialCircumstances = []string{"earnings_test"}
+		unsupRow := onePair(req, 840, 744)
+		raw, err := json.Marshal(unsupRow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "breakEvenVsEarliestMonth") {
+			t.Fatalf("unsupported row must omit breakEvenVsEarliestMonth, got %s", raw)
+		}
+	})
+}

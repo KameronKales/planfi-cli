@@ -93,6 +93,18 @@ void claimingRequest;
 void singleClaimingRequest;
 declare const claimingResponse: ClaimingResponse;
 if (claimingResponse.ok) {
+  const firstClaimRow = claimingResponse.result.pairs[0];
+  if (firstClaimRow.status === 'complete') {
+    const breakEven: string | null = firstClaimRow.breakEvenVsEarliestMonth;
+    // @ts-expect-error breakEvenVsEarliestMonth is nullable when complete
+    const nonNullBreakEven: string = firstClaimRow.breakEvenVsEarliestMonth;
+    void breakEven;
+    void nonNullBreakEven;
+  } else {
+    // @ts-expect-error unsupported rows omit breakEvenVsEarliestMonth
+    const unsupportedBreakEven: string | null = firstClaimRow.breakEvenVsEarliestMonth;
+    void unsupportedBreakEven;
+  }
   if (claimingResponse.result.status === 'complete') {
     const aAge: number = claimingResponse.result.bestPair.aAgeMonths;
     if (claimingResponse.result.forecastInputs.status === 'available') {
