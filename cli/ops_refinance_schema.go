@@ -31,6 +31,9 @@ func refinanceContractSchema(root schema, request bool) {
 		fields["currentMonthlyPI"] = positiveUSD()
 		fields["closingCosts"] = nonNegativeUSD()
 		fields["discountPoints"] = nonNegativeUSD()
+		fields["cashOutAmount"] = nonNegativeUSD()
+		fields["appraisedValue"] = positiveUSD()
+		fields["pmiDropRule"] = schema{"type": "string", "enum": []string{"manual", "hpa_78_scheduled"}}
 		pmi := func() schema {
 			return schema{
 				"type":                 "object",
@@ -56,8 +59,33 @@ func refinanceContractSchema(root schema, request bool) {
 				},
 			}
 		}
+		newPMI := func() schema {
+			return schema{
+				"type":                 "object",
+				"additionalProperties": false,
+				"required":             []string{"monthly"},
+				"properties": schema{
+					"monthly": nonNegativeUSD(),
+					"months":  schema{"type": "integer", "minimum": 0, "maximum": 600},
+				},
+				"oneOf": []schema{
+					{
+						"properties": schema{
+							"monthly": schema{"properties": schema{"amount": schema{"type": "string", "pattern": `^-?0(\.0{1,2})?$`}}},
+							"months":  schema{"const": 0},
+						},
+					},
+					{
+						"properties": schema{
+							"monthly": schema{"properties": schema{"amount": schema{"type": "string", "not": schema{"pattern": `^(-|0(\.0{1,2})?$)`}}}},
+							"months":  schema{"type": "integer", "minimum": 0, "maximum": 600},
+						},
+					},
+				},
+			}
+		}
 		fields["currentPMI"] = pmi()
-		fields["newPMI"] = pmi()
+		fields["newPMI"] = newPMI()
 		fields["horizonMonths"] = schema{"type": "integer", "minimum": 0, "maximum": 600}
 		fields["annualOpportunityRate"] = schema{
 			"type":        "number",
@@ -76,6 +104,25 @@ func refinanceContractSchema(root schema, request bool) {
 		root["oneOf"] = []schema{
 			{"required": []string{"loanId"}, "properties": schema{"currentBalance": false}},
 			{"required": []string{"currentBalance"}, "properties": schema{"loanId": false}},
+		}
+		root["allOf"] = []schema{
+			{
+				"oneOf": []schema{
+					{
+						"required": []string{"pmiDropRule", "appraisedValue"},
+						"properties": schema{
+							"pmiDropRule":    schema{"const": "hpa_78_scheduled"},
+							"appraisedValue": positiveUSD(),
+						},
+					},
+					{
+						"properties": schema{
+							"pmiDropRule": schema{"const": "manual"},
+							"newPMI":      pmi(),
+						},
+					},
+				},
+			},
 		}
 		return
 	}
@@ -115,6 +162,9 @@ func refinanceContractSchema(root schema, request bool) {
 			{"type": "null"},
 		}}
 	}
+	fields["netCashProceeds"] = planwire.USDSchema()
+	fields["newLtvBps"] = schema{"type": "integer", "minimum": 0}
+	fields["derivedNewPmiMonths"] = schema{"type": "integer", "minimum": 0, "maximum": 600}
 	fields["cashFlowBreakEvenMonth"] = nullableMonth()
 	fields["netWorthBreakEvenMonth"] = nullableMonth()
 	fields["netWorthReversalMonth"] = nullableMonth()
@@ -127,6 +177,7 @@ func refinanceContractSchema(root schema, request bool) {
 		"atHorizon", "atOldPayoff", "atFullPayoff",
 	}
 	completeOptionalFields := []string{
+		"netCashProceeds", "newLtvBps", "derivedNewPmiMonths",
 		"npvBreakEvenMonth", "npvReversalMonth",
 	}
 	branch := func(status string, required, absent []string) schema {

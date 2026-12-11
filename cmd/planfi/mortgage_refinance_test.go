@@ -334,3 +334,149 @@ func TestMortgageRefinanceWire(t *testing.T) {
 		t.Fatalf("expected invalid_input at /loanId for archived loan, got %s (%v)", archOut, archErr)
 	}
 }
+
+func TestMortgageRefinanceCashOutAndHPA78Wire(t *testing.T) {
+	c := isolatedCLI(t)
+	const name = "compare-mortgage-refinance"
+	nonexistentDB := filepath.Join(c.dir, "never-created", "household.sqlite")
+	sample := c.must("", "ops", "sample", name)
+
+	type extendedEnvelope struct {
+		APIVersion int  `json:"apiVersion"`
+		OK         bool `json:"ok"`
+		Result     struct {
+			Status              string                   `json:"status"`
+			Missing             []string                 `json:"missing"`
+			NetCashProceeds     *struct{ Amount string } `json:"netCashProceeds"`
+			NewLtvBps           *int                     `json:"newLtvBps"`
+			DerivedNewPMIMonths *int                     `json:"derivedNewPmiMonths"`
+			Refinance           *struct {
+				OpeningPrincipal struct{ Amount string } `json:"openingPrincipal"`
+				UpfrontCashCost  struct{ Amount string } `json:"upfrontCashCost"`
+				MonthlyPI        struct{ Amount string } `json:"monthlyPI"`
+				TotalPMI         struct{ Amount string } `json:"totalPMI"`
+			} `json:"refinance"`
+			AtHorizon *struct {
+				Month           int                     `json:"month"`
+				CashFlowSavings struct{ Amount string } `json:"cashFlowSavings"`
+				NetWorthSavings struct{ Amount string } `json:"netWorthSavings"`
+			} `json:"atHorizon"`
+		} `json:"result"`
+	}
+
+	// Backward compatibility: default sample emits none of the new optional keys.
+	sampleOut := c.must(sample, "--db", nonexistentDB, "--json", "ops", name)
+	for _, key := range []string{`"netCashProceeds"`, `"newLtvBps"`, `"derivedNewPmiMonths"`} {
+		if strings.Contains(sampleOut, key) {
+			t.Fatalf("default sample unexpectedly emitted %s: %s", key, sampleOut)
+		}
+	}
+
+	// $50k cash-out + $400k appraisedValue + hpa_78_scheduled over CLI wire (omitting newPMI.months).
+	var qCashOut map[string]any
+	if err := json.Unmarshal([]byte(sample), &qCashOut); err != nil {
+		t.Fatal(err)
+	}
+	qCashOut["cashOutAmount"] = map[string]any{"currency": "USD", "amount": "50000.00"}
+	qCashOut["appraisedValue"] = map[string]any{"currency": "USD", "amount": "400000.00"}
+	qCashOut["pmiDropRule"] = "hpa_78_scheduled"
+	qCashOut["newPMI"] = map[string]any{"monthly": map[string]any{"currency": "USD", "amount": "180.00"}}
+	qCashOut["horizonMonths"] = 0
+	rawCashOut, _ := json.Marshal(qCashOut)
+	outCashOut := c.must(string(rawCashOut), "--db", nonexistentDB, "--json", "ops", name)
+	var envCashOut extendedEnvelope
+	if err := json.Unmarshal([]byte(outCashOut), &envCashOut); err != nil {
+		t.Fatal(err)
+	}
+	if !envCashOut.OK || envCashOut.Result.Status != "complete" ||
+		envCashOut.Result.NetCashProceeds == nil || envCashOut.Result.NetCashProceeds.Amount != "44000.00" ||
+		envCashOut.Result.NewLtvBps == nil || *envCashOut.Result.NewLtvBps != 8750 ||
+		envCashOut.Result.DerivedNewPMIMonths == nil || *envCashOut.Result.DerivedNewPMIMonths != 84 ||
+		envCashOut.Result.Refinance.OpeningPrincipal.Amount != "350000.00" ||
+		envCashOut.Result.Refinance.TotalPMI.Amount != "15120.00" ||
+		envCashOut.Result.AtHorizon.NetWorthSavings.Amount != "-6000.00" {
+		t.Fatalf("unexpected CLI cash-out + HPA response: %s", outCashOut)
+	}
+
+	// 80.00% LTV boundary with hpa_78_scheduled and omitted newPMI -> complete with 0 PMI months.
+	var q80 map[string]any
+	_ = json.Unmarshal([]byte(sample), &q80)
+	q80["currentBalance"] = map[string]any{"currency": "USD", "amount": "320000.00"}
+	q80["appraisedValue"] = map[string]any{"currency": "USD", "amount": "400000.00"}
+	q80["pmiDropRule"] = "hpa_78_scheduled"
+	delete(q80, "newPMI")
+	raw80, _ := json.Marshal(q80)
+	out80 := c.must(string(raw80), "--db", nonexistentDB, "--json", "ops", name)
+	var env80 extendedEnvelope
+	_ = json.Unmarshal([]byte(out80), &env80)
+	if !env80.OK || env80.Result.Status != "complete" ||
+		env80.Result.NewLtvBps == nil || *env80.Result.NewLtvBps != 8000 ||
+		env80.Result.DerivedNewPMIMonths == nil || *env80.Result.DerivedNewPMIMonths != 0 ||
+		env80.Result.Refinance.TotalPMI.Amount != "0.00" {
+		t.Fatalf("unexpected CLI 80.00%% LTV response: %s", out80)
+	}
+
+	// 80.01% LTV boundary with omitted newPMI -> insufficient_input at /newPMI.
+	q80["currentBalance"] = map[string]any{"currency": "USD", "amount": "320040.00"}
+	raw8001, _ := json.Marshal(q80)
+	out8001 := c.must(string(raw8001), "--db", nonexistentDB, "--json", "ops", name)
+	var env8001 extendedEnvelope
+	_ = json.Unmarshal([]byte(out8001), &env8001)
+	if !env8001.OK || env8001.Result.Status != "insufficient_input" || !slices.Equal(env8001.Result.Missing, []string{"/newPMI"}) {
+		t.Fatalf("expected insufficient_input for 80.01%% LTV without newPMI: %s", out8001)
+	}
+
+	// Saved lender loan + cash-out + HPA 78% parity on non-round balance $300,000.07.
+	db := filepath.Join(c.dir, "cashout.sqlite")
+	c.must(`{"id":"cedar","date":"2026-01-01","principal":{"currency":"USD","amount":"300000.07"}}`, "--db", db, "--json", "ops", "save-lender-loan")
+	qSaved := map[string]any{
+		"asOf":                   "2026-01-31",
+		"loanId":                 "cedar",
+		"currentAnnualRate":      0.07,
+		"currentRemainingMonths": 264,
+		"newAnnualRate":          0.0575,
+		"newTermMonths":          360,
+		"closingCostMode":        "rolled_in",
+		"closingCosts":           map[string]any{"currency": "USD", "amount": "5000.00"},
+		"discountPoints":         map[string]any{"currency": "USD", "amount": "1000.00"},
+		"cashOutAmount":          map[string]any{"currency": "USD", "amount": "50000.00"},
+		"appraisedValue":         map[string]any{"currency": "USD", "amount": "400000.00"},
+		"pmiDropRule":            "hpa_78_scheduled",
+		"currentPMI":             map[string]any{"monthly": map[string]any{"currency": "USD", "amount": "0.00"}, "months": 0},
+		"newPMI":                 map[string]any{"monthly": map[string]any{"currency": "USD", "amount": "180.00"}},
+		"horizonMonths":          0,
+	}
+	rawSaved, _ := json.Marshal(qSaved)
+	savedOut := c.must(string(rawSaved), "--db", db, "--json", "ops", name)
+	var envSaved extendedEnvelope
+	_ = json.Unmarshal([]byte(savedOut), &envSaved)
+	if !envSaved.OK || envSaved.Result.Status != "complete" ||
+		envSaved.Result.Refinance.OpeningPrincipal.Amount != "356000.07" ||
+		envSaved.Result.NetCashProceeds == nil || envSaved.Result.NetCashProceeds.Amount != "50000.00" ||
+		envSaved.Result.NewLtvBps == nil || *envSaved.Result.NewLtvBps != 8900 ||
+		envSaved.Result.AtHorizon.NetWorthSavings.Amount != "-6000.00" {
+		t.Fatalf("unexpected saved cash-out + HPA response: %s", savedOut)
+	}
+
+	// Malformed CLI inputs exit 1 with invalid_input and RFC 6901 pointer.
+	baseTrim := strings.TrimSpace(sample)
+	baseOpen := baseTrim[:len(baseTrim)-1]
+	badCLI := []struct {
+		name    string
+		body    string
+		pointer string
+	}{
+		{"negative cashOutAmount", baseOpen + `,"cashOutAmount":{"currency":"USD","amount":"-1.00"}}`, "/cashOutAmount"},
+		{"zero appraisedValue", baseOpen + `,"appraisedValue":{"currency":"USD","amount":"0.00"}}`, "/appraisedValue"},
+		{"hpa without appraisedValue", baseOpen + `,"pmiDropRule":"hpa_78_scheduled"}`, "/appraisedValue"},
+		{"unknown pmiDropRule", baseOpen + `,"pmiDropRule":"auto_80"}`, "/pmiDropRule"},
+		{"empty pmiDropRule", baseOpen + `,"pmiDropRule":""}`, "/pmiDropRule"},
+	}
+	for _, tc := range badCLI {
+		outBad, err := c.call(tc.body, "--db", nonexistentDB, "--json", "ops", name)
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(outBad), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "invalid_input" || e.Error.Pointer != tc.pointer {
+			t.Errorf("%s: want invalid_input at %q, got %s (%v)", tc.name, tc.pointer, outBad, err)
+		}
+	}
+}

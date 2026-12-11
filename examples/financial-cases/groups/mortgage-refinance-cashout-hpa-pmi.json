@@ -1,0 +1,303 @@
+{
+  "id": "mortgage-refinance-cashout-hpa-pmi",
+  "kind": "statute",
+  "edition": "Homeowners Protection Act (12 USC 4902(b)-(c)) scheduled 78% LTV / midpoint PMI termination and PlanFi equity-neutral cash-out refinance model (v1)",
+  "scope": "Conventional fixed-rate USD mortgage cash-out refinancing (month-0 equity neutrality and netCashProceeds), newLtvBps reporting, 80.00% vs 80.01% LTV boundary, and HPA 78% LTV / midpoint scheduled PMI cancellation derived from appraisedValue.",
+  "authority": [
+    "Homeowners Protection Act, 12 USC 4902(b) and (c) (automatic 78% LTV and midpoint PMI termination on original amortization schedule): https://www.law.cornell.edu/uscode/text/12/4902",
+    "CFPB PMI removal rules: https://www.consumerfinance.gov/ask-cfpb/when-can-i-remove-private-mortgage-insurance-pmi-from-my-loan-en-202/"
+  ],
+  "assumptions": "Nominal pre-tax USD; extracted cashOutAmount is retained as liquid cash at month 0 (investment return modeling is out of scope here; use annualOpportunityRate); refiPrincipal = currentBalance + cashOutAmount [+ rolledInFees]; netCashProceeds = cashOutAmount - upfrontCashCost; newLtvBps = round_half_up(refiPrincipal * 10000 / appraisedValue); HPA 80% exemption and 78% termination use exact unrounded integer ratios matching internal/projection/mortgage_insurance.go.",
+  "units": "USD strings in exact whole cents; annual note rates as fractions in [0,1] on the 0.000001 grid; integer basis points (newLtvBps); integer months.",
+  "derivation": "Independently derived via exact rational Python Fraction arithmetic and cross-checked against internal/projection/mortgage_insurance.go: $300k + $50k cash-out with $0 fees has $50,000.00 netCashProceeds and $0.00 month-0 netWorthSavings; with $6k upfront fees, $44,000.00 netCashProceeds and -$6,000.00 month-0 netWorthSavings (m60 -$3,785.70, m264 -$63,303.76, m360 -$102,511.95); rolled-in $6k yields $356k opening principal, $50,000.00 netCashProceeds, and -$6,000.00 month-0 netWorthSavings (m60 -$5,452.25). On $400k appraised value at 5.75% 360m ($180/mo PMI), $320,000.00 (80.00%, newLtvBps=8000) derives 0 PMI months ($0.00 PMI, m60 +$11,176.05), while $320,040.00 (80.01%, newLtvBps=8001) reaches <=$312,000.00 at payment 23 (22 billed months, $3,960.00 PMI, nwBE=33, m60 +$7,218.29). HPA conformance cross-check: $81k/$100k at 6% 120m ($81/mo) reaches $77,997.06 at payment 6 (5 billed months, $405.00 PMI); $97k/$100k at 12% 360m ($100/mo) hits the 12 USC 4902(c) midpoint at payment 181 (180 billed months, $18,000.00 PMI); $300k + $50k cash-out on $400k (87.50%, newLtvBps=8750) hits <=$312k at payment 85 (84 billed months, $15,120.00 PMI, m60 -$14,585.70).",
+  "command": [
+    "ops",
+    "compare-mortgage-refinance"
+  ],
+  "input": {
+    "asOf": "2026-01-31",
+    "currentBalance": {
+      "currency": "USD",
+      "amount": "300000.00"
+    },
+    "currentAnnualRate": 0.07,
+    "currentRemainingMonths": 264,
+    "newAnnualRate": 0.0575,
+    "newTermMonths": 360,
+    "closingCostMode": "upfront_cash",
+    "closingCosts": {
+      "currency": "USD",
+      "amount": "5000.00"
+    },
+    "discountPoints": {
+      "currency": "USD",
+      "amount": "1000.00"
+    },
+    "cashOutAmount": {
+      "currency": "USD",
+      "amount": "50000.00"
+    },
+    "appraisedValue": {
+      "currency": "USD",
+      "amount": "400000.00"
+    },
+    "pmiDropRule": "hpa_78_scheduled",
+    "currentPMI": {
+      "monthly": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "months": 0
+    },
+    "newPMI": {
+      "monthly": {
+        "currency": "USD",
+        "amount": "180.00"
+      }
+    },
+    "horizonMonths": 60
+  },
+  "cases": [
+    {
+      "id": "cash-out-50k-zero-fee-month-0-neutral",
+      "omit": [
+        "/appraisedValue",
+        "/pmiDropRule"
+      ],
+      "changes": {
+        "/closingCosts/amount": "0.00",
+        "/discountPoints/amount": "0.00",
+        "/newPMI": {
+          "monthly": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "months": 0
+        },
+        "/horizonMonths": 0
+      },
+      "expected": {
+        "/status": "complete",
+        "/netCashProceeds/amount": "50000.00",
+        "/refinance/openingPrincipal/amount": "350000.00",
+        "/refinance/upfrontCashCost/amount": "0.00",
+        "/refinance/monthlyPI/amount": "2042.50",
+        "/atHorizon/month": 0,
+        "/atHorizon/cashFlowSavings/amount": "0.00",
+        "/atHorizon/netWorthSavings/amount": "0.00",
+        "/atOldPayoff/netWorthSavings/amount": "-57303.76",
+        "/atFullPayoff/netWorthSavings/amount": "-96511.95"
+      }
+    },
+    {
+      "id": "cash-out-50k-upfront-fees-month-0-and-60",
+      "omit": [
+        "/appraisedValue",
+        "/pmiDropRule"
+      ],
+      "changes": {
+        "/newPMI": {
+          "monthly": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "months": 0
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/netCashProceeds/amount": "44000.00",
+        "/refinance/openingPrincipal/amount": "350000.00",
+        "/refinance/upfrontCashCost/amount": "6000.00",
+        "/cashFlowBreakEvenMonth": 32,
+        "/netWorthBreakEvenMonth": null,
+        "/netWorthReversalMonth": null,
+        "/atHorizon/cashFlowSavings/amount": "5266.20",
+        "/atHorizon/netWorthSavings/amount": "-3785.70",
+        "/atOldPayoff/netWorthSavings/amount": "-63303.76",
+        "/atFullPayoff/netWorthSavings/amount": "-102511.95"
+      }
+    },
+    {
+      "id": "cash-out-50k-rolled-in-month-0-neutral-plus-fees",
+      "omit": [
+        "/appraisedValue",
+        "/pmiDropRule"
+      ],
+      "changes": {
+        "/closingCostMode": "rolled_in",
+        "/newPMI": {
+          "monthly": {
+            "currency": "USD",
+            "amount": "0.00"
+          },
+          "months": 0
+        },
+        "/horizonMonths": 0
+      },
+      "expected": {
+        "/status": "complete",
+        "/netCashProceeds/amount": "50000.00",
+        "/refinance/openingPrincipal/amount": "356000.00",
+        "/refinance/upfrontCashCost/amount": "0.00",
+        "/refinance/monthlyPI/amount": "2077.52",
+        "/cashFlowBreakEvenMonth": 1,
+        "/netWorthBreakEvenMonth": null,
+        "/atHorizon/cashFlowSavings/amount": "0.00",
+        "/atHorizon/netWorthSavings/amount": "-6000.00",
+        "/atOldPayoff/netWorthSavings/amount": "-69235.36",
+        "/atFullPayoff/netWorthSavings/amount": "-109113.80"
+      }
+    },
+    {
+      "id": "ltv-boundary-80-00-pct-zero-pmi-omitted-new-pmi",
+      "omit": [
+        "/cashOutAmount",
+        "/newPMI"
+      ],
+      "changes": {
+        "/currentBalance/amount": "320000.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/newLtvBps": 8000,
+        "/derivedNewPmiMonths": 0,
+        "/refinance/totalPMI/amount": "0.00",
+        "/cashFlowBreakEvenMonth": 12,
+        "/netWorthBreakEvenMonth": 19,
+        "/netWorthReversalMonth": 240,
+        "/atHorizon/netWorthSavings/amount": "11176.05",
+        "/atFullPayoff/netWorthSavings/amount": "-50234.17"
+      }
+    },
+    {
+      "id": "ltv-boundary-80-01-pct-hpa-78-derived",
+      "omit": [
+        "/cashOutAmount"
+      ],
+      "changes": {
+        "/currentBalance/amount": "320040.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/newLtvBps": 8001,
+        "/derivedNewPmiMonths": 22,
+        "/refinance/totalPMI/amount": "3960.00",
+        "/cashFlowBreakEvenMonth": 19,
+        "/netWorthBreakEvenMonth": 33,
+        "/netWorthReversalMonth": 232,
+        "/atHorizon/netWorthSavings/amount": "7218.29",
+        "/atFullPayoff/netWorthSavings/amount": "-54193.29"
+      }
+    },
+    {
+      "id": "ltv-boundary-80-01-pct-missing-new-pmi",
+      "missing_input": "Opening LTV above 80% under pmiDropRule hpa_78_scheduled requires a quoted monthly PMI premium; omitting newPMI returns insufficient_input and withholds LTV and savings.",
+      "omit": [
+        "/cashOutAmount",
+        "/newPMI"
+      ],
+      "changes": {
+        "/currentBalance/amount": "320040.00"
+      },
+      "expected": {
+        "/status": "insufficient_input",
+        "/missing": [
+          "/newPMI"
+        ]
+      }
+    },
+    {
+      "id": "rolled-in-fees-cross-80-pct-ltv-boundary",
+      "omit": [
+        "/cashOutAmount"
+      ],
+      "changes": {
+        "/currentBalance/amount": "320000.00",
+        "/closingCostMode": "rolled_in",
+        "/closingCosts/amount": "40.00",
+        "/discountPoints/amount": "0.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/newLtvBps": 8001,
+        "/derivedNewPmiMonths": 22,
+        "/refinance/openingPrincipal/amount": "320040.00",
+        "/refinance/totalPMI/amount": "3960.00"
+      }
+    },
+    {
+      "id": "hpa-78-projection-crosscheck-81k-100k",
+      "omit": [
+        "/cashOutAmount"
+      ],
+      "changes": {
+        "/currentBalance/amount": "81000.00",
+        "/currentAnnualRate": 0.07,
+        "/currentRemainingMonths": 120,
+        "/newAnnualRate": 0.06,
+        "/newTermMonths": 120,
+        "/closingCosts/amount": "0.00",
+        "/discountPoints/amount": "0.00",
+        "/appraisedValue/amount": "100000.00",
+        "/newPMI/monthly/amount": "81.00",
+        "/horizonMonths": 12
+      },
+      "expected": {
+        "/status": "complete",
+        "/newLtvBps": 8100,
+        "/derivedNewPmiMonths": 5,
+        "/refinance/monthlyPI/amount": "899.27",
+        "/refinance/totalPMI/amount": "405.00",
+        "/cashFlowBreakEvenMonth": 10,
+        "/netWorthBreakEvenMonth": 7,
+        "/netWorthReversalMonth": null,
+        "/atHorizon/netWorthSavings/amount": "387.11",
+        "/atFullPayoff/netWorthSavings/amount": "4540.64"
+      }
+    },
+    {
+      "id": "hpa-midpoint-termination-97k-100k",
+      "omit": [
+        "/cashOutAmount"
+      ],
+      "changes": {
+        "/currentBalance/amount": "97000.00",
+        "/currentAnnualRate": 0.13,
+        "/currentRemainingMonths": 360,
+        "/newAnnualRate": 0.12,
+        "/newTermMonths": 360,
+        "/closingCosts/amount": "0.00",
+        "/discountPoints/amount": "0.00",
+        "/appraisedValue/amount": "100000.00",
+        "/newPMI/monthly/amount": "100.00",
+        "/horizonMonths": 180
+      },
+      "expected": {
+        "/status": "complete",
+        "/newLtvBps": 9700,
+        "/derivedNewPmiMonths": 180,
+        "/refinance/totalPMI/amount": "18000.00",
+        "/atFullPayoff/netWorthSavings/amount": "9094.16"
+      }
+    },
+    {
+      "id": "cash-out-50k-with-hpa-78-pmi",
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/netCashProceeds/amount": "44000.00",
+        "/newLtvBps": 8750,
+        "/derivedNewPmiMonths": 84,
+        "/refinance/openingPrincipal/amount": "350000.00",
+        "/refinance/totalPMI/amount": "15120.00",
+        "/cashFlowBreakEvenMonth": 113,
+        "/netWorthBreakEvenMonth": null,
+        "/atHorizon/cashFlowSavings/amount": "-5533.80",
+        "/atHorizon/netWorthSavings/amount": "-14585.70",
+        "/atOldPayoff/netWorthSavings/amount": "-78423.76",
+        "/atFullPayoff/netWorthSavings/amount": "-117631.95"
+      }
+    }
+  ]
+}
