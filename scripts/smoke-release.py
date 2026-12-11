@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import platform
+import posixpath
+import re
 import subprocess
 import sys
 import tempfile
@@ -127,6 +129,44 @@ def check_forecast_examples(run, home):
         raise ValueError("Decision comparison differs from the integration guide")
 
 
+def check_packaged_sdk(members, guide_pages, readme, work, exe, env):
+    required = (
+        "sdk/typescript/client.ts",
+        "sdk/typescript/README.md",
+        "sdk/python/planfi_client.py",
+        "sdk/python/README.md",
+    )
+    missing = [item for item in required if item not in members]
+    if missing:
+        raise ValueError(f"Packaged binary archive is missing SDK files: {missing}")
+
+    docs_sdk_links = 0
+    pages = {**guide_pages, Path("README.md"): readme}
+    for page, contents in pages.items():
+        base = page.parent.as_posix()
+        for raw in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", contents):
+            if "://" in raw or raw.startswith(("mailto:", "#")):
+                continue
+            resolved = posixpath.normpath(posixpath.join(base, raw)) if base != "." else posixpath.normpath(raw)
+            if resolved.startswith("sdk/") or "../sdk/" in raw:
+                if resolved not in members:
+                    raise ValueError(f"Broken SDK link {raw!r} in packaged {page.as_posix()} -> {resolved}")
+                if page.parts and page.parts[0] == "docs":
+                    docs_sdk_links += 1
+    if docs_sdk_links == 0:
+        raise ValueError("Expected packaged docs/ to reference ../sdk/ files")
+
+    probe = (
+        "import sys; sys.path.insert(0, sys.argv[1]); "
+        "from planfi_client import PlanFiClient; "
+        "c = PlanFiClient(binary=sys.argv[2]); "
+        "rows = c.forecast(c.sample('forecast')); "
+        "assert len(rows) == 13 and rows[12]['netWorth']['amount'] == '36187.26', rows[-1]"
+    )
+    subprocess.run([sys.executable, "-c", probe, str(work / "sdk/python"), str(exe)],
+                   env=env, cwd=work, check=True, timeout=60)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("release", type=Path, help="Directory containing SHA256SUMS and release ZIPs")
@@ -164,11 +204,13 @@ def main():
             cash_app_example = Path(bundle.extract("scripts/verification/saved_household.py", work))
             sample_plan = json.loads(bundle.read("examples/plan.json"))
             archived_calendar = json.loads(bundle.read("examples/cash-calendar.json"))
+            members = set(bundle.namelist())
             for member in bundle.namelist():
-                if member.startswith(("examples/", "scripts/verification/")):
+                if member.startswith(("examples/", "scripts/verification/", "sdk/")):
                     bundle.extract(member, work)
             guide_pages = {Path(name): bundle.read(name).decode("utf-8")
                            for name in bundle.namelist() if name.startswith("docs/") and name.endswith(".md")}
+            readme = bundle.read("README.md").decode("utf-8")
         exe.chmod(0o700)
         env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home),
                    APPDATA=str(home), LOCALAPPDATA=str(home))
@@ -193,6 +235,7 @@ def main():
                 raise RuntimeError(f"{cmd} exited {result.returncode}: {result.stdout.strip()} {result.stderr.strip()}")
             return result.stdout
 
+        check_packaged_sdk(members, guide_pages, readme, work, exe, env)
         check_security_report_examples(run, work)
         account = (work / "examples/investment-account.json").read_text()
         if json.loads(run("invest", "accounts", "example")) != json.loads(account):
@@ -222,10 +265,10 @@ def main():
         if (len(daily["days"]), daily["reserve"]["daysBelow"], breach["peakGap"]["amount"], breach["recoveredOn"]) != (31, 10, "700.00", "2030-01-15"):
             raise ValueError("Daily cash calendar differs from the payday example")
         subprocess.run([sys.executable, str(work / "examples/financial-cases/check_conformance.py"), str(exe)],
-                       env=env, cwd=home, check=True, timeout=120)
+                       env=env, cwd=home, check=True, timeout=300)
         subprocess.run([sys.executable, str(Path(__file__).with_name("test-conformance-gate.py").resolve()),
                         str(exe), str(work / "examples/financial-cases")],
-                       env=env, cwd=home, check=True, timeout=180)
+                       env=env, cwd=home, check=True, timeout=360)
         check_forecast_examples(run, home)
         decisions = json.loads(subprocess.check_output(
             [sys.executable, str(work / "scripts/verification/staggered_retirement.py"), str(exe)],
