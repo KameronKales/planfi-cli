@@ -16,12 +16,14 @@ import (
 const (
 	defaultBillVarianceWindowDays = 5
 	maxBillVarianceWindowDays     = 14
+	maxBillVarianceMonths         = 12
 )
 
 // BillVarianceRequest compares scheduled Budget expense occurrences for a month
-// against matched actual bank postings.
+// or multi-month range (up to 12 months) against matched actual bank postings.
 type BillVarianceRequest struct {
 	Month          string `json:"month"`
+	ThroughMonth   string `json:"throughMonth,omitempty"`
 	AsOf           string `json:"asOf,omitempty"`
 	DateWindowDays *int   `json:"dateWindowDays,omitempty"`
 }
@@ -46,31 +48,83 @@ type BillVarianceItem struct {
 	MatchedDate   string   `json:"matchedDate,omitempty"`
 }
 
-// BillVarianceReport summarizes scheduled vs actual bills for one calendar month.
-type BillVarianceReport struct {
-	Month             string             `json:"month"`
-	AsOf              string             `json:"asOf"`
-	EvidenceStatus    string             `json:"evidenceStatus"`
-	BankPostingCount  int                `json:"bankPostingCount"`
-	LatestPostingDate string             `json:"latestPostingDate,omitempty"`
-	ScheduledTotal    USD                `json:"scheduledTotal"`
-	ActualTotal       USD                `json:"actualTotal"`
-	Items             []BillVarianceItem `json:"items"`
+// UnmatchedRecurringCandidate describes an unscheduled debit merchant appearing
+// across at least two distinct calendar months in the requested range.
+type UnmatchedRecurringCandidate struct {
+	Merchant            string   `json:"merchant"`
+	Occurrences         int      `json:"occurrences"`
+	LatestDate          string   `json:"latestDate"`
+	LatestAmount        USD      `json:"latestAmount"`
+	AverageAmount       USD      `json:"averageAmount"`
+	EstimatedAnnualCost USD      `json:"estimatedAnnualCost"`
+	FITIDs              []string `json:"fitIds"`
 }
 
-// BillVariance compares scheduled Budget expenses in q.Month against actual
-// imported bank postings without mutating the household.
+// BillPriceDrift reports observed multi-month price drift for a matched recurring bill entry.
+type BillPriceDrift struct {
+	EntryID          string `json:"entryId"`
+	Name             string `json:"name"`
+	Category         string `json:"category,omitempty"`
+	Frequency        string `json:"frequency"`
+	Occurrences      int    `json:"occurrences"`
+	FirstDate        string `json:"firstDate"`
+	FirstAmount      USD    `json:"firstAmount"`
+	LatestDate       string `json:"latestDate"`
+	LatestAmount     USD    `json:"latestAmount"`
+	MonthlyDelta     USD    `json:"monthlyDelta"`
+	AnnualizedImpact USD    `json:"annualizedImpact"`
+}
+
+// BillVarianceReport summarizes scheduled vs actual bills over one or more calendar months.
+type BillVarianceReport struct {
+	Month              string                        `json:"month"`
+	ThroughMonth       string                        `json:"throughMonth"`
+	AsOf               string                        `json:"asOf"`
+	EvidenceStatus     string                        `json:"evidenceStatus"`
+	BankPostingCount   int                           `json:"bankPostingCount"`
+	LatestPostingDate  string                        `json:"latestPostingDate,omitempty"`
+	ScheduledTotal     USD                           `json:"scheduledTotal"`
+	ActualTotal        USD                           `json:"actualTotal"`
+	Items              []BillVarianceItem            `json:"items"`
+	UnmatchedRecurring []UnmatchedRecurringCandidate `json:"unmatchedRecurring"`
+	PriceDrift         []BillPriceDrift              `json:"priceDrift"`
+}
+
+func parseBillVarianceMonth(raw, field string) (time.Time, error) {
+	t, err := time.Parse("2006-01", raw)
+	if err != nil || len(raw) != 7 || t.Year() < 1900 || t.Year() > 2199 {
+		return time.Time{}, contractjson.At(field, errors.New("use YYYY-MM format from 1900 through 2199"))
+	}
+	return t, nil
+}
+
+// BillVariance compares scheduled Budget expenses in q.Month (through optional
+// q.ThroughMonth, up to 12 months) against actual imported bank postings without
+// mutating the household.
 func (h *Household) BillVariance(ctx context.Context, q BillVarianceRequest) (BillVarianceReport, error) {
 	var empty BillVarianceReport
-	first, err := time.Parse("2006-01", q.Month)
-	if err != nil || len(q.Month) != 7 {
-		return empty, contractjson.At("month", errors.New("use YYYY-MM format"))
+	first, err := parseBillVarianceMonth(q.Month, "month")
+	if err != nil {
+		return empty, err
 	}
-	monthEnd := first.AddDate(0, 1, -1).Format(time.DateOnly)
-	asOf := monthEnd
+	throughMonth := q.Month
+	last := first
+	if q.ThroughMonth != "" {
+		last, err = parseBillVarianceMonth(q.ThroughMonth, "throughMonth")
+		if err != nil {
+			return empty, err
+		}
+		spanMonths := (last.Year()-first.Year())*12 + int(last.Month()-first.Month()) + 1
+		if last.Before(first) || spanMonths > maxBillVarianceMonths {
+			return empty, contractjson.At("throughMonth", errors.New("throughMonth must be on or after month and cover at most 12 months"))
+		}
+		throughMonth = q.ThroughMonth
+	}
+	rangeEnd := last.AddDate(0, 1, -1).Format(time.DateOnly)
+	asOf := rangeEnd
 	explicitAsOf := false
 	if q.AsOf != "" {
-		if _, err := time.Parse(time.DateOnly, q.AsOf); err != nil {
+		if _, err := time.Parse(time.DateOnly, q.AsOf); err != nil || len(q.AsOf) != 10 {
 			return empty, contractjson.At("asOf", errors.New("use YYYY-MM-DD format"))
 		}
 		asOf = q.AsOf
@@ -88,7 +142,7 @@ func (h *Household) BillVariance(ctx context.Context, q BillVarianceRequest) (Bi
 		if err != nil {
 			return empty, err
 		}
-		return billVarianceWithPlan(ctx, p, q.Month, asOf, explicitAsOf, windowDays)
+		return billVarianceRangeWithPlan(ctx, p, q.Month, throughMonth, asOf, explicitAsOf, windowDays)
 	})
 }
 
@@ -109,25 +163,45 @@ func billDateDiffDays(a, b string) (int, bool) {
 }
 
 func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string, explicitAsOf bool, windowDays int) (BillVarianceReport, error) {
+	return billVarianceRangeWithPlan(ctx, p, month, month, asOf, explicitAsOf, windowDays)
+}
+
+func billVarianceRangeWithPlan(ctx context.Context, p budget.Plan, month, throughMonth, asOf string, explicitAsOf bool, windowDays int) (BillVarianceReport, error) {
 	var empty BillVarianceReport
-	first, err := time.Parse("2006-01", month)
-	if err != nil || len(month) != 7 {
-		return empty, contractjson.At("month", errors.New("use YYYY-MM format"))
+	first, err := parseBillVarianceMonth(month, "month")
+	if err != nil {
+		return empty, err
 	}
-	monthEndTime := first.AddDate(0, 1, -1)
+	if throughMonth == "" {
+		throughMonth = month
+	}
+	last, err := parseBillVarianceMonth(throughMonth, "throughMonth")
+	if err != nil {
+		return empty, err
+	}
+	spanMonths := (last.Year()-first.Year())*12 + int(last.Month()-first.Month()) + 1
+	if last.Before(first) || spanMonths > maxBillVarianceMonths {
+		return empty, contractjson.At("throughMonth", errors.New("throughMonth must be on or after month and cover at most 12 months"))
+	}
+
+	rangeStart := first.Format(time.DateOnly)
+	rangeEndTime := last.AddDate(0, 1, -1)
+	rangeEnd := rangeEndTime.Format(time.DateOnly)
 	minDate := first.AddDate(0, 0, -windowDays).Format(time.DateOnly)
 	maxDate := asOf
 	if !explicitAsOf {
-		maxDate = monthEndTime.AddDate(0, 0, windowDays).Format(time.DateOnly)
+		maxDate = rangeEndTime.AddDate(0, 0, windowDays).Format(time.DateOnly)
 	}
 
-	categories := map[string]string{}
+	categories := make(map[string]string, len(p.Entries))
+	frequencies := make(map[string]string, len(p.Entries))
 	for _, e := range p.Entries {
 		categories[e.ID] = e.Category
+		frequencies[e.ID] = e.Frequency
 	}
 	schedPlan := p
 	schedPlan.BankPostings = nil
-	window, err := budget.ProjectCalendarWindow(ctx, schedPlan, month, month)
+	window, err := budget.ProjectCalendarWindow(ctx, schedPlan, month, throughMonth)
 	if err != nil {
 		return empty, err
 	}
@@ -143,22 +217,23 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 		if bp.Deleted {
 			continue
 		}
-		matchedInMonth := bp.Schedule != "" && strings.HasPrefix(bp.MatchedDate(), month+"-")
-		inMonth := strings.HasPrefix(bp.Date, month+"-")
-		counted := (inMonth || matchedInMonth) && bp.Date <= maxDate
+		matchedDate := bp.MatchedDate()
+		matchedInRange := bp.Schedule != "" && matchedDate >= rangeStart && matchedDate <= rangeEnd
+		inRange := bp.Date >= rangeStart && bp.Date <= rangeEnd
+		counted := (inRange || matchedInRange) && bp.Date <= maxDate
 		if counted {
 			bankPostingCount++
 			if bp.Date > latestPostingDate {
 				latestPostingDate = bp.Date
 			}
 		}
-		if bp.Cents >= 0 || bp.TransferID != "" || bp.NativeTransferID != "" {
+		if bp.Cents >= 0 || bp.TransferID != "" || bp.NativeTransferID != "" || bp.CardPayment {
 			continue
 		}
 		if bp.Date > maxDate {
 			continue
 		}
-		if matchedInMonth || (bp.Date >= minDate && bp.Date <= maxDate) {
+		if matchedInRange || (bp.Date >= minDate && bp.Date <= maxDate) {
 			actuals = append(actuals, actualCandidate{posting: bp, counted: counted})
 		}
 	}
@@ -180,9 +255,12 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 
 	used := make([]bool, len(actuals))
 	report := BillVarianceReport{
-		Month: month,
-		AsOf:  asOf,
-		Items: []BillVarianceItem{},
+		Month:              month,
+		ThroughMonth:       throughMonth,
+		AsOf:               asOf,
+		Items:              []BillVarianceItem{},
+		UnmatchedRecurring: []UnmatchedRecurringCandidate{},
+		PriceDrift:         []BillPriceDrift{},
 	}
 
 	var schedSum, actualSum int64
@@ -288,6 +366,152 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 		report.Items = append(report.Items, item)
 	}
 
+	// Detect unmatched non-transfer recurring debits appearing in >=2 distinct calendar months.
+	type unmatchedGroup struct {
+		key            string
+		merchant       string
+		distinctMonths map[string]struct{}
+		occurrences    int
+		totalCents     int64
+		latestDate     string
+		latestCents    int64
+		fitIDs         []string
+	}
+	unmatchedByKey := map[string]*unmatchedGroup{}
+	for i, cand := range actuals {
+		bp := cand.posting
+		if used[i] || bp.Schedule != "" {
+			continue
+		}
+		if bp.Date < rangeStart || bp.Date > rangeEnd {
+			continue
+		}
+		key, display := normalizeBillMerchant(bp.Name)
+		if key == "" {
+			continue
+		}
+		g := unmatchedByKey[key]
+		if g == nil {
+			g = &unmatchedGroup{
+				key:            key,
+				distinctMonths: map[string]struct{}{},
+			}
+			unmatchedByKey[key] = g
+		}
+		g.merchant = display
+		if len(bp.Date) >= 7 {
+			g.distinctMonths[bp.Date[:7]] = struct{}{}
+		}
+		debitCents := -bp.Cents
+		g.occurrences++
+		g.totalCents += debitCents
+		g.latestDate = bp.Date
+		g.latestCents = debitCents
+		g.fitIDs = append(g.fitIDs, bp.FITID)
+	}
+	for _, g := range unmatchedByKey {
+		if len(g.distinctMonths) < 2 {
+			continue
+		}
+		avgCents := roundDivSigned(g.totalCents, int64(g.occurrences))
+		annualCents := roundDivSigned(g.totalCents*12, int64(len(g.distinctMonths)))
+		report.UnmatchedRecurring = append(report.UnmatchedRecurring, UnmatchedRecurringCandidate{
+			Merchant:            g.merchant,
+			Occurrences:         g.occurrences,
+			LatestDate:          g.latestDate,
+			LatestAmount:        USDFromCents(g.latestCents),
+			AverageAmount:       USDFromCents(avgCents),
+			EstimatedAnnualCost: USDFromCents(annualCents),
+			FITIDs:              g.fitIDs,
+		})
+	}
+	slices.SortFunc(report.UnmatchedRecurring, func(a, b UnmatchedRecurringCandidate) int {
+		if c := cmp.Compare(b.EstimatedAnnualCost.Cents(), a.EstimatedAnnualCost.Cents()); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(strings.ToLower(a.Merchant), strings.ToLower(b.Merchant)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.LatestDate, b.LatestDate)
+	})
+
+	// Compute per-entry price drift for matched recurring bills spanning >=2 distinct months.
+	type driftGroup struct {
+		entryID        string
+		name           string
+		category       string
+		frequency      string
+		distinctMonths map[string]struct{}
+		occurrences    int
+		firstDate      string
+		firstCents     int64
+		latestDate     string
+		latestCents    int64
+	}
+	driftByEntry := map[string]*driftGroup{}
+	for _, it := range report.Items {
+		actual, ok := it.Actual.Value()
+		if !ok {
+			continue
+		}
+		freq := frequencies[it.EntryID]
+		if freq == "once" {
+			continue
+		}
+		g := driftByEntry[it.EntryID]
+		if g == nil {
+			g = &driftGroup{
+				entryID:        it.EntryID,
+				name:           it.Name,
+				category:       it.Category,
+				frequency:      freq,
+				distinctMonths: map[string]struct{}{},
+				firstDate:      it.MatchedDate,
+				firstCents:     actual.Cents(),
+			}
+			driftByEntry[it.EntryID] = g
+		}
+		if len(it.ScheduledDate) >= 7 {
+			g.distinctMonths[it.ScheduledDate[:7]] = struct{}{}
+		}
+		g.occurrences++
+		g.latestDate = it.MatchedDate
+		g.latestCents = actual.Cents()
+	}
+	for _, g := range driftByEntry {
+		if len(g.distinctMonths) < 2 || g.latestCents == g.firstCents {
+			continue
+		}
+		delta := g.latestCents - g.firstCents
+		monthlyDelta, annualImpact := annualizeBillDelta(delta, g.frequency)
+		freq := g.frequency
+		if freq == "" {
+			freq = "monthly"
+		}
+		report.PriceDrift = append(report.PriceDrift, BillPriceDrift{
+			EntryID:          g.entryID,
+			Name:             g.name,
+			Category:         g.category,
+			Frequency:        freq,
+			Occurrences:      g.occurrences,
+			FirstDate:        g.firstDate,
+			FirstAmount:      USDFromCents(g.firstCents),
+			LatestDate:       g.latestDate,
+			LatestAmount:     USDFromCents(g.latestCents),
+			MonthlyDelta:     USDFromCents(monthlyDelta),
+			AnnualizedImpact: USDFromCents(annualImpact),
+		})
+	}
+	slices.SortFunc(report.PriceDrift, func(a, b BillPriceDrift) int {
+		if c := cmp.Compare(absInt64(b.AnnualizedImpact.Cents()), absInt64(a.AnnualizedImpact.Cents())); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(b.AnnualizedImpact.Cents(), a.AnnualizedImpact.Cents()); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.EntryID, b.EntryID)
+	})
+
 	hasMissingAfterLatest := false
 	if latestPostingDate != "" {
 		for _, it := range report.Items {
@@ -312,4 +536,108 @@ func billVarianceWithPlan(ctx context.Context, p budget.Plan, month, asOf string
 	report.ScheduledTotal = USDFromCents(schedSum)
 	report.ActualTotal = USDFromCents(actualSum)
 	return report, nil
+}
+
+func roundDivSigned(num, den int64) int64 {
+	if num >= 0 {
+		return (num + den/2) / den
+	}
+	return -((-num + den/2) / den)
+}
+
+func absInt64(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func annualizeBillDelta(deltaCents int64, frequency string) (monthlyDelta, annualizedImpact int64) {
+	switch frequency {
+	case "weekly":
+		annualizedImpact = deltaCents * 52
+		monthlyDelta = roundDivSigned(annualizedImpact, 12)
+	case "quarterly":
+		annualizedImpact = deltaCents * 4
+		monthlyDelta = roundDivSigned(annualizedImpact, 12)
+	case "annual":
+		annualizedImpact = deltaCents
+		monthlyDelta = roundDivSigned(annualizedImpact, 12)
+	default:
+		monthlyDelta = deltaCents
+		annualizedImpact = deltaCents * 12
+	}
+	return monthlyDelta, annualizedImpact
+}
+
+func normalizeBillMerchant(raw string) (key, display string) {
+	s := strings.Join(strings.Fields(raw), " ")
+	if s == "" {
+		return "", ""
+	}
+	for range 4 {
+		next := stripMerchantTrailingNoise(s)
+		if next == "" || next == s {
+			break
+		}
+		s = next
+	}
+	return strings.ToLower(s), s
+}
+
+func stripMerchantTrailingNoise(s string) string {
+	// Strip trailing "#<ref>" or "*<ref>" suffix when it contains a digit.
+	if idx := strings.LastIndexAny(s, "#*"); idx > 0 {
+		suffix := strings.TrimSpace(s[idx+1:])
+		prefix := strings.TrimRight(strings.TrimSpace(s[:idx]), "-/,:*# ")
+		if prefix != "" && containsASCIIByteDigit(suffix) {
+			return prefix
+		}
+	}
+	// Inspect the last space-delimited token for trailing dates or pure numeric references.
+	if idx := strings.LastIndexByte(s, ' '); idx > 0 {
+		lastTok := s[idx+1:]
+		prefix := strings.TrimRight(strings.TrimSpace(s[:idx]), "-/,:*# ")
+		if prefix != "" && (isMerchantDateToken(lastTok) || (len(lastTok) >= 2 && isAllASCIIDigits(lastTok))) {
+			return prefix
+		}
+	}
+	return s
+}
+
+func containsASCIIByteDigit(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= '0' && s[i] <= '9' {
+			return true
+		}
+	}
+	return false
+}
+
+func isAllASCIIDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isMerchantDateToken(tok string) bool {
+	if len(tok) == 10 && tok[4] == '-' && tok[7] == '-' {
+		return isAllASCIIDigits(tok[0:4]) && isAllASCIIDigits(tok[5:7]) && isAllASCIIDigits(tok[8:10])
+	}
+	if len(tok) == 5 && (tok[2] == '/' || tok[2] == '-') {
+		return isAllASCIIDigits(tok[0:2]) && isAllASCIIDigits(tok[3:5])
+	}
+	if len(tok) == 8 && tok[2] == '/' && tok[5] == '/' {
+		return isAllASCIIDigits(tok[0:2]) && isAllASCIIDigits(tok[3:5]) && isAllASCIIDigits(tok[6:8])
+	}
+	if len(tok) == 10 && tok[2] == '/' && tok[5] == '/' {
+		return isAllASCIIDigits(tok[0:2]) && isAllASCIIDigits(tok[3:5]) && isAllASCIIDigits(tok[6:10])
+	}
+	return false
 }

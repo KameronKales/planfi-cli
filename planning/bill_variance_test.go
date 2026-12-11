@@ -283,3 +283,155 @@ func TestBillVarianceSoleCrossMonthUnlinkedEvidenceStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestBillVarianceMultiMonthCreepUnmatchedRecurringAndParity(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			var h *planning.Household
+			var err error
+			if backend == "memory" {
+				h, err = planning.WithStore(memory.New())
+			} else {
+				requireSQLite(t)
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "bill-var-multi.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			if _, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(1000000), ""); err != nil {
+				t.Fatal(err)
+			}
+
+			// Scheduled recurring bills:
+			// - music-sub: $12.99/mo -> creeps to $15.99 in Mar (+$3.00/mo, +$36.00/yr)
+			// - fiber-net: $80.00/mo -> drops to $65.00 in Mar (-$15.00/mo, -$180.00/yr)
+			// - rent: $1,500.00/mo -> flat across all 3 months (must NOT appear in priceDrift)
+			for _, entry := range []planning.Entry{
+				{ID: "music-sub", Name: "Cloud Music", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-01-05", Category: "entertainment", Amount: planning.USDFromCents(1299)},
+				{ID: "fiber-net", Name: "Fiber Internet", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-01-10", Category: "utilities", Amount: planning.USDFromCents(8000)},
+				{ID: "rent", Name: "Oakwood Rent", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-01-01", Category: "housing", Amount: planning.USDFromCents(150000)},
+			} {
+				if _, err := h.SaveEntry(ctx, entry, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Bank postings across 3 months (2026-01 through 2026-03):
+			// - Matched bills:
+			//   - Cloud Music: $12.99 (Jan), $12.99 (Feb), $15.99 (Mar) -> +$3.00/mo, +$36.00/yr
+			//   - Fiber Internet: $80.00 (Jan), $80.00 (Feb), $65.00 (Mar) -> -$15.00/mo, -$180.00/yr
+			//   - Oakwood Rent: $1,500.00 (Jan, Feb, Mar) -> no drift
+			// - Unscheduled recurring merchant with noisy suffixes:
+			//   - StreamFlix: $14.99 (Jan), $14.99 (Feb), $17.99 (Mar) -> avg $15.99, annual $191.88
+			// - Single-month repeated merchant (2x in Jan only) -> must NOT surface in unmatchedRecurring
+			// - Multi-month income/credit -> must NOT surface in unmatchedRecurring
+			for _, post := range []planning.ManualPostingRequest{
+				{ID: "fit-rent-1", Destination: "checking", Date: "2026-01-01", Payee: "Oakwood Rent", Amount: planning.USDFromCents(-150000)},
+				{ID: "fit-music-1", Destination: "checking", Date: "2026-01-05", Payee: "Cloud Music Autopay", Amount: planning.USDFromCents(-1299)},
+				{ID: "fit-net-1", Destination: "checking", Date: "2026-01-10", Payee: "Fiber Internet", Amount: planning.USDFromCents(-8000)},
+				{ID: "fit-sf-1", Destination: "checking", Date: "2026-01-15", Payee: "STREAMFLIX #1042", Amount: planning.USDFromCents(-1499)},
+				{ID: "fit-coffee-1", Destination: "checking", Date: "2026-01-18", Payee: "Corner Coffee", Amount: planning.USDFromCents(-650)},
+				{ID: "fit-coffee-2", Destination: "checking", Date: "2026-01-25", Payee: "Corner Coffee", Amount: planning.USDFromCents(-650)},
+				{ID: "fit-credit-1", Destination: "checking", Date: "2026-01-20", Payee: "Cashback Credit", Amount: planning.USDFromCents(2500)},
+
+				{ID: "fit-rent-2", Destination: "checking", Date: "2026-02-01", Payee: "Oakwood Rent", Amount: planning.USDFromCents(-150000)},
+				{ID: "fit-music-2", Destination: "checking", Date: "2026-02-05", Payee: "Cloud Music Autopay", Amount: planning.USDFromCents(-1299)},
+				{ID: "fit-net-2", Destination: "checking", Date: "2026-02-10", Payee: "Fiber Internet", Amount: planning.USDFromCents(-8000)},
+				{ID: "fit-sf-2", Destination: "checking", Date: "2026-02-15", Payee: "StreamFlix #2091", Amount: planning.USDFromCents(-1499)},
+				{ID: "fit-credit-2", Destination: "checking", Date: "2026-02-20", Payee: "Cashback Credit", Amount: planning.USDFromCents(2500)},
+
+				{ID: "fit-rent-3", Destination: "checking", Date: "2026-03-01", Payee: "Oakwood Rent", Amount: planning.USDFromCents(-150000)},
+				{ID: "fit-music-3", Destination: "checking", Date: "2026-03-05", Payee: "Cloud Music Autopay", Amount: planning.USDFromCents(-1599)},
+				{ID: "fit-net-3", Destination: "checking", Date: "2026-03-10", Payee: "Fiber Internet", Amount: planning.USDFromCents(-6500)},
+				{ID: "fit-sf-3", Destination: "checking", Date: "2026-03-15", Payee: "StreamFlix 03/15", Amount: planning.USDFromCents(-1799)},
+				{ID: "fit-credit-3", Destination: "checking", Date: "2026-03-20", Payee: "Cashback Credit", Amount: planning.USDFromCents(2500)},
+			} {
+				if _, err := h.SaveManualPosting(ctx, post); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// 1. Single-month backward compatibility: omitting throughMonth == explicit throughMonth==month.
+			singleOmitted, err := h.BillVariance(ctx, planning.BillVarianceRequest{Month: "2026-01"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			singleExplicit, err := h.BillVariance(ctx, planning.BillVarianceRequest{Month: "2026-01", ThroughMonth: "2026-01"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if singleOmitted.Month != "2026-01" || singleOmitted.ThroughMonth != "2026-01" ||
+				len(singleOmitted.Items) != 3 || len(singleOmitted.UnmatchedRecurring) != 0 || len(singleOmitted.PriceDrift) != 0 {
+				t.Fatalf("unexpected single-month report: %+v", singleOmitted)
+			}
+			if singleOmitted.ScheduledTotal != singleExplicit.ScheduledTotal ||
+				singleOmitted.ActualTotal != singleExplicit.ActualTotal ||
+				singleOmitted.EvidenceStatus != singleExplicit.EvidenceStatus ||
+				singleOmitted.BankPostingCount != singleExplicit.BankPostingCount ||
+				len(singleOmitted.Items) != len(singleExplicit.Items) {
+				t.Fatalf("single-month parity mismatch: omitted=%+v explicit=%+v", singleOmitted, singleExplicit)
+			}
+
+			// 2. Multi-month report (2026-01 through 2026-03).
+			multi, err := h.BillVariance(ctx, planning.BillVarianceRequest{Month: "2026-01", ThroughMonth: "2026-03"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if multi.Month != "2026-01" || multi.ThroughMonth != "2026-03" || multi.AsOf != "2026-03-31" {
+				t.Fatalf("unexpected multi-month range metadata: %+v", multi)
+			}
+			if multi.EvidenceStatus != "complete" || len(multi.Items) != 9 {
+				t.Fatalf("expected 9 matched items with complete status, got status=%s items=%d", multi.EvidenceStatus, len(multi.Items))
+			}
+
+			// Verify unmatchedRecurring[]: only StreamFlix (3 distinct months, normalized from #1042/#2091/03/15).
+			if len(multi.UnmatchedRecurring) != 1 {
+				t.Fatalf("expected 1 unmatched recurring merchant, got %+v", multi.UnmatchedRecurring)
+			}
+			sf := multi.UnmatchedRecurring[0]
+			if sf.Merchant != "StreamFlix" || sf.Occurrences != 3 || sf.LatestDate != "2026-03-15" ||
+				sf.LatestAmount.Cents() != 1799 || sf.AverageAmount.Cents() != 1599 ||
+				sf.EstimatedAnnualCost.Cents() != 19188 ||
+				!slices.Equal(sf.FITIDs, []string{"fit-sf-1", "fit-sf-2", "fit-sf-3"}) {
+				t.Fatalf("unexpected StreamFlix unmatchedRecurring entry: %+v", sf)
+			}
+
+			// Verify priceDrift[]: sorted by abs(annualizedImpact) desc -> fiber-net (-$180/yr), then music-sub (+$36/yr).
+			if len(multi.PriceDrift) != 2 {
+				t.Fatalf("expected 2 priceDrift entries (flat rent excluded), got %+v", multi.PriceDrift)
+			}
+			netDrift := multi.PriceDrift[0]
+			if netDrift.EntryID != "fiber-net" || netDrift.Frequency != "monthly" || netDrift.Occurrences != 3 ||
+				netDrift.FirstDate != "2026-01-10" || netDrift.FirstAmount.Cents() != 8000 ||
+				netDrift.LatestDate != "2026-03-10" || netDrift.LatestAmount.Cents() != 6500 ||
+				netDrift.MonthlyDelta.Cents() != -1500 || netDrift.AnnualizedImpact.Cents() != -18000 {
+				t.Fatalf("unexpected fiber-net priceDrift: %+v", netDrift)
+			}
+			musicDrift := multi.PriceDrift[1]
+			if musicDrift.EntryID != "music-sub" || musicDrift.Frequency != "monthly" || musicDrift.Occurrences != 3 ||
+				musicDrift.FirstDate != "2026-01-05" || musicDrift.FirstAmount.Cents() != 1299 ||
+				musicDrift.LatestDate != "2026-03-05" || musicDrift.LatestAmount.Cents() != 1599 ||
+				musicDrift.MonthlyDelta.Cents() != 300 || musicDrift.AnnualizedImpact.Cents() != 3600 {
+				t.Fatalf("unexpected music-sub priceDrift: %+v", musicDrift)
+			}
+
+			// 3. Validation boundaries for throughMonth.
+			for _, bad := range []string{"2025-12", "2027-01", "2026-13", "not-a-month"} {
+				if _, err := h.BillVariance(ctx, planning.BillVarianceRequest{Month: "2026-01", ThroughMonth: bad}); !errors.Is(err, planning.ErrInvalidInput) {
+					t.Fatalf("throughMonth=%q: expected ErrInvalidInput, got %v", bad, err)
+				} else if ptr, _ := planning.InputPointer(err); ptr != "/throughMonth" {
+					t.Fatalf("throughMonth=%q: expected /throughMonth pointer, got %q", bad, ptr)
+				}
+			}
+			// 12-month inclusive span (2026-01 through 2026-12) is allowed.
+			if rep12, err := h.BillVariance(ctx, planning.BillVarianceRequest{Month: "2026-01", ThroughMonth: "2026-12"}); err != nil {
+				t.Fatalf("12-month range should succeed, got %v", err)
+			} else if rep12.ThroughMonth != "2026-12" {
+				t.Fatalf("expected throughMonth=2026-12, got %+v", rep12.ThroughMonth)
+			}
+		})
+	}
+}
