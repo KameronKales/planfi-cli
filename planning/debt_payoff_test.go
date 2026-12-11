@@ -736,3 +736,348 @@ func TestCompareDebtPayoffValidationCancellationAndOverflow(t *testing.T) {
 		})
 	}
 }
+
+func TestCompareDebtPayoffCustomOrderLumpSumsAndPromo(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("customOrder full and partial prefix parity plus omission compatibility", func(t *testing.T) {
+		baseReq := planning.CompareDebtPayoffRequest{
+			AsOf:                "2026-01-31",
+			ExtraMonthlyPayment: mustUSD(t, "200.00"),
+			InlineLoans: []planning.InlineDebtPayoffLoan{
+				{ID: "card-high", Balance: mustUSD(t, "5000.00"), APR: 0.24, MinPayment: mustUSD(t, "150.00")},
+				{ID: "auto-mid", Balance: mustUSD(t, "3000.00"), APR: 0.10, MinPayment: mustUSD(t, "100.00")},
+				{ID: "medical-small", Balance: mustUSD(t, "1000.00"), APR: 0.06, MinPayment: mustUSD(t, "50.00")},
+			},
+		}
+		noCustom, err := planning.CompareDebtPayoff(ctx, baseReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if noCustom.Custom != nil {
+			t.Fatalf("Custom should be nil when customOrder omitted, got %+v", noCustom.Custom)
+		}
+		rawNoCustom, err := json.Marshal(noCustom)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(rawNoCustom), `"custom"`) {
+			t.Fatalf("JSON must omit custom key when customOrder absent: %s", rawNoCustom)
+		}
+
+		fullReq := baseReq
+		fullReq.CustomOrder = []string{"auto-mid", "card-high", "medical-small"}
+		fullRep, err := planning.CompareDebtPayoff(ctx, fullReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fullRep.Custom == nil {
+			t.Fatal("expected non-nil Custom result")
+		}
+		savedInt := "2096.14"
+		savedMo := 34
+		assertPaidOffStrategy(t, "custom", *fullRep.Custom, 22, "2027-11", "1748.92", &savedInt, &savedMo, []planning.DebtPayoffMilestone{
+			{LoanID: "auto-mid", Month: 11, PayoffMonth: "2026-12", InterestPaid: mustUSD(t, "145.75"), MonthlyMinimumFreed: mustUSD(t, "100.00")},
+			{LoanID: "card-high", Month: 22, PayoffMonth: "2027-11", InterestPaid: mustUSD(t, "1546.93"), MonthlyMinimumFreed: mustUSD(t, "150.00")},
+			{LoanID: "medical-small", Month: 22, PayoffMonth: "2027-11", InterestPaid: mustUSD(t, "56.24"), MonthlyMinimumFreed: mustUSD(t, "50.00")},
+		})
+
+		// Partial prefix ["auto-mid"] falls back to avalanche order for unlisted loans (card-high 24% > medical-small 6%).
+		prefixReq := baseReq
+		prefixReq.CustomOrder = []string{"auto-mid"}
+		prefixRep, err := planning.CompareDebtPayoff(ctx, prefixReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(prefixRep.Custom, fullRep.Custom) {
+			t.Fatalf("partial prefix customOrder mismatch:\n  got:  %+v\n  want: %+v", prefixRep.Custom, fullRep.Custom)
+		}
+	})
+
+	t.Run("lumpSumPayments windfall same-month aggregation and negative-amortization rescue", func(t *testing.T) {
+		// Split $2,500.00 into two same-month entries ($1,500.00 + $1,000.00) and verify exact sum parity.
+		single, err := planning.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+			AsOf:                "2026-01-31",
+			ExtraMonthlyPayment: mustUSD(t, "200.00"),
+			LumpSumPayments: []planning.DebtPayoffLumpSum{
+				{Month: "2026-04", Amount: mustUSD(t, "2500.00")},
+			},
+			InlineLoans: []planning.InlineDebtPayoffLoan{
+				{ID: "card-high", Balance: mustUSD(t, "5000.00"), APR: 0.24, MinPayment: mustUSD(t, "150.00")},
+				{ID: "auto-small", Balance: mustUSD(t, "2000.00"), APR: 0.06, MinPayment: mustUSD(t, "100.00")},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		split, err := planning.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+			AsOf:                "2026-01-31",
+			ExtraMonthlyPayment: mustUSD(t, "200.00"),
+			LumpSumPayments: []planning.DebtPayoffLumpSum{
+				{Month: "2026-04", Amount: mustUSD(t, "1500.00")},
+				{Month: "2026-04", Amount: mustUSD(t, "1000.00")},
+			},
+			InlineLoans: []planning.InlineDebtPayoffLoan{
+				{ID: "card-high", Balance: mustUSD(t, "5000.00"), APR: 0.24, MinPayment: mustUSD(t, "150.00")},
+				{ID: "auto-small", Balance: mustUSD(t, "2000.00"), APR: 0.06, MinPayment: mustUSD(t, "100.00")},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(single, split) {
+			t.Fatalf("same-month lumpSumPayments aggregation mismatch:\n  single: %+v\n  split:  %+v", single, split)
+		}
+		avSaved, avMo := "2958.02", 44
+		assertPaidOffStrategy(t, "windfall-avalanche", single.Avalanche, 12, "2027-01", "476.66", &avSaved, &avMo, []planning.DebtPayoffMilestone{
+			{LoanID: "card-high", Month: 9, PayoffMonth: "2026-10", InterestPaid: mustUSD(t, "395.94"), MonthlyMinimumFreed: mustUSD(t, "150.00")},
+			{LoanID: "auto-small", Month: 12, PayoffMonth: "2027-01", InterestPaid: mustUSD(t, "80.72"), MonthlyMinimumFreed: mustUSD(t, "100.00")},
+		})
+		sbSaved, sbMo := "2774.17", 44
+		assertPaidOffStrategy(t, "windfall-snowball", single.Snowball, 12, "2027-01", "660.51", &sbSaved, &sbMo, []planning.DebtPayoffMilestone{
+			{LoanID: "auto-small", Month: 3, PayoffMonth: "2026-04", InterestPaid: mustUSD(t, "25.64"), MonthlyMinimumFreed: mustUSD(t, "100.00")},
+			{LoanID: "card-high", Month: 12, PayoffMonth: "2027-01", InterestPaid: mustUSD(t, "634.87"), MonthlyMinimumFreed: mustUSD(t, "150.00")},
+		})
+
+		// A future lump sum rescues a loan that initially has interest == minPayment ($1.00 == $1.00),
+		// while baseline remains insufficient_payment.
+		rescued, err := planning.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+			AsOf:                "2026-01-31",
+			ExtraMonthlyPayment: mustUSD(t, "0.00"),
+			LumpSumPayments:     []planning.DebtPayoffLumpSum{{Month: "2026-04", Amount: mustUSD(t, "50.00")}},
+			InlineLoans: []planning.InlineDebtPayoffLoan{
+				{ID: "solo", Balance: mustUSD(t, "100.00"), APR: 0.12, MinPayment: mustUSD(t, "1.00")},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertIncompleteStrategy(t, "rescued-baseline", rescued.Baseline, planning.DebtPayoffInsufficientPayment, 0, []string{"solo"}, []planning.DebtPayoffMilestone{})
+		if rescued.Avalanche.Status != planning.DebtPayoffPaidOff || rescued.Avalanche.InterestSavedVsBaseline != nil {
+			t.Fatalf("expected avalanche paid_off with nil savings after lump-sum rescue, got %+v", rescued.Avalanche)
+		}
+
+		// A too-small lump sum in month 1 ($0.49 on $100 @ 12% leaves $99.51 -> $1.00 interest >= $1.00 min)
+		// still detects insufficient_payment once past maxLumpSumMonth (monthsSimulated == 1).
+		stillBlocked, err := planning.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+			AsOf:                "2026-01-31",
+			ExtraMonthlyPayment: mustUSD(t, "0.00"),
+			LumpSumPayments:     []planning.DebtPayoffLumpSum{{Month: "2026-02", Amount: mustUSD(t, "0.49")}},
+			InlineLoans: []planning.InlineDebtPayoffLoan{
+				{ID: "solo", Balance: mustUSD(t, "100.00"), APR: 0.12, MinPayment: mustUSD(t, "1.00")},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertIncompleteStrategy(t, "still-blocked-avalanche", stillBlocked.Avalanche, planning.DebtPayoffInsufficientPayment, 1, []string{"solo"}, []planning.DebtPayoffMilestone{})
+	})
+
+	t.Run("deferred interest paid-before vs 1-cent-left cliff, non-deferred switch, and saved-loan parity", func(t *testing.T) {
+		h, err := planning.WithStore(memory.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+		if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+			ID:        "promo-card",
+			Date:      "2026-01-01",
+			Principal: mustUSD(t, "1000.00"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		promo := &planning.DebtPayoffPromo{
+			PostPromoAPR:     0.24,
+			PromoEndMonth:    "2026-04",
+			DeferredInterest: true,
+		}
+
+		// Paid before cliff ($333.34/mo * 3 >= $1,000.00): $0.00 interest.
+		paidBeforeInline, err := planning.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+			AsOf:                "2026-01-31",
+			ExtraMonthlyPayment: mustUSD(t, "233.34"),
+			InlineLoans: []planning.InlineDebtPayoffLoan{
+				{ID: "promo-card", Balance: mustUSD(t, "1000.00"), APR: 0, MinPayment: mustUSD(t, "100.00"), Promo: promo},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		paidBeforeSaved, err := h.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+			AsOf:                "2026-01-31",
+			ExtraMonthlyPayment: mustUSD(t, "233.34"),
+			SavedLoans: []planning.SavedDebtPayoffSelection{
+				{LoanID: "promo-card", APR: 0, MinPayment: mustUSD(t, "100.00"), Promo: promo},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(paidBeforeInline, paidBeforeSaved) {
+			t.Fatalf("saved vs inline promo parity mismatch:\n  inline: %+v\n  saved:  %+v", paidBeforeInline, paidBeforeSaved)
+		}
+		s0, m0 := "125.63", 9
+		assertPaidOffStrategy(t, "paid-before-cliff", paidBeforeInline.Avalanche, 3, "2026-04", "0.00", &s0, &m0, []planning.DebtPayoffMilestone{
+			{LoanID: "promo-card", Month: 3, PayoffMonth: "2026-04", InterestPaid: mustUSD(t, "0.00"), MonthlyMinimumFreed: mustUSD(t, "100.00")},
+		})
+
+		// One cent left at promoEndMonth ($333.33/mo * 3 = $999.99): capitalizes $40.00 deferred interest -> $40.80 total.
+		oneCentLeft, err := planning.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+			AsOf:                "2026-01-31",
+			ExtraMonthlyPayment: mustUSD(t, "233.33"),
+			InlineLoans: []planning.InlineDebtPayoffLoan{
+				{ID: "promo-card", Balance: mustUSD(t, "1000.00"), APR: 0, MinPayment: mustUSD(t, "100.00"), Promo: promo},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s1, m1 := "84.83", 8
+		assertPaidOffStrategy(t, "one-cent-cliff", oneCentLeft.Avalanche, 4, "2026-05", "40.80", &s1, &m1, []planning.DebtPayoffMilestone{
+			{LoanID: "promo-card", Month: 4, PayoffMonth: "2026-05", InterestPaid: mustUSD(t, "40.80"), MonthlyMinimumFreed: mustUSD(t, "100.00")},
+		})
+
+		// Post-promo APR cliff causing baseline to become insufficient_payment after promoEndMonth (monthsSimulated == 3).
+		cliffInfeasible, err := planning.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+			AsOf:                "2026-01-31",
+			ExtraMonthlyPayment: mustUSD(t, "350.00"),
+			InlineLoans: []planning.InlineDebtPayoffLoan{
+				{ID: "promo-card", Balance: mustUSD(t, "1000.00"), APR: 0, MinPayment: mustUSD(t, "15.00"), Promo: promo},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertIncompleteStrategy(t, "cliff-infeasible-baseline", cliffInfeasible.Baseline, planning.DebtPayoffInsufficientPayment, 3, []string{"promo-card"}, []planning.DebtPayoffMilestone{})
+		if cliffInfeasible.Avalanche.Status != planning.DebtPayoffPaidOff || cliffInfeasible.Avalanche.TotalInterestPaid.String() != "0.00" {
+			t.Fatalf("expected avalanche paid off at $0.00 before cliff, got %+v", cliffInfeasible.Avalanche)
+		}
+
+		// Rate step-down promo (24% -> 6% after 2026-02) rescues baseline when $1.50 min < $2.00 initial interest.
+		stepDown, err := planning.CompareDebtPayoff(ctx, planning.CompareDebtPayoffRequest{
+			AsOf:                "2026-01-31",
+			ExtraMonthlyPayment: mustUSD(t, "0.00"),
+			InlineLoans: []planning.InlineDebtPayoffLoan{
+				{
+					ID: "stepdown", Balance: mustUSD(t, "100.00"), APR: 0.24, MinPayment: mustUSD(t, "1.50"),
+					Promo: &planning.DebtPayoffPromo{PostPromoAPR: 0.06, PromoEndMonth: "2026-02"},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stepDown.Baseline.Status != planning.DebtPayoffPaidOff {
+			t.Fatalf("expected rate step-down to rescue baseline, got %+v", stepDown.Baseline)
+		}
+	})
+
+	t.Run("validation pointers for customOrder, lumpSumPayments and promo", func(t *testing.T) {
+		baseLoan := []planning.InlineDebtPayoffLoan{
+			{ID: "loan-a", Balance: mustUSD(t, "100.00"), APR: 0, MinPayment: mustUSD(t, "10.00")},
+		}
+		badCases := []struct {
+			name, pointer string
+			req           planning.CompareDebtPayoffRequest
+		}{
+			{
+				name: "empty customOrder", pointer: "/customOrder",
+				req: planning.CompareDebtPayoffRequest{AsOf: "2026-01-31", CustomOrder: []string{}, InlineLoans: baseLoan},
+			},
+			{
+				name: "unknown customOrder ID", pointer: "/customOrder/0",
+				req: planning.CompareDebtPayoffRequest{AsOf: "2026-01-31", CustomOrder: []string{"missing"}, InlineLoans: baseLoan},
+			},
+			{
+				name: "duplicate customOrder ID", pointer: "/customOrder/1",
+				req: planning.CompareDebtPayoffRequest{AsOf: "2026-01-31", CustomOrder: []string{"loan-a", "loan-a"}, InlineLoans: baseLoan},
+			},
+			{
+				name: "invalid customOrder ID format", pointer: "/customOrder/0",
+				req: planning.CompareDebtPayoffRequest{AsOf: "2026-01-31", CustomOrder: []string{"BAD_ID"}, InlineLoans: baseLoan},
+			},
+			{
+				name: "lumpSum invalid month format", pointer: "/lumpSumPayments/0/month",
+				req: planning.CompareDebtPayoffRequest{AsOf: "2026-01-31", LumpSumPayments: []planning.DebtPayoffLumpSum{{Month: "2026-13", Amount: mustUSD(t, "10.00")}}, InlineLoans: baseLoan},
+			},
+			{
+				name: "lumpSum month on asOf", pointer: "/lumpSumPayments/0/month",
+				req: planning.CompareDebtPayoffRequest{AsOf: "2026-01-31", LumpSumPayments: []planning.DebtPayoffLumpSum{{Month: "2026-01", Amount: mustUSD(t, "10.00")}}, InlineLoans: baseLoan},
+			},
+			{
+				name: "lumpSum month beyond horizon", pointer: "/lumpSumPayments/0/month",
+				req: planning.CompareDebtPayoffRequest{AsOf: "2026-01-31", LumpSumPayments: []planning.DebtPayoffLumpSum{{Month: "2126-02", Amount: mustUSD(t, "10.00")}}, InlineLoans: baseLoan},
+			},
+			{
+				name: "lumpSum zero amount", pointer: "/lumpSumPayments/0/amount",
+				req: planning.CompareDebtPayoffRequest{AsOf: "2026-01-31", LumpSumPayments: []planning.DebtPayoffLumpSum{{Month: "2026-02", Amount: mustUSD(t, "0.00")}}, InlineLoans: baseLoan},
+			},
+			{
+				name: "promo bad postPromoApr precision", pointer: "/inlineLoans/0/promo/postPromoApr",
+				req: planning.CompareDebtPayoffRequest{AsOf: "2026-01-31", InlineLoans: []planning.InlineDebtPayoffLoan{
+					{ID: "loan-a", Balance: mustUSD(t, "100.00"), APR: 0, MinPayment: mustUSD(t, "10.00"), Promo: &planning.DebtPayoffPromo{PostPromoAPR: 0.1234567, PromoEndMonth: "2026-04"}},
+				}},
+			},
+			{
+				name: "promoEndMonth on asOf", pointer: "/inlineLoans/0/promo/promoEndMonth",
+				req: planning.CompareDebtPayoffRequest{AsOf: "2026-01-31", InlineLoans: []planning.InlineDebtPayoffLoan{
+					{ID: "loan-a", Balance: mustUSD(t, "100.00"), APR: 0, MinPayment: mustUSD(t, "10.00"), Promo: &planning.DebtPayoffPromo{PostPromoAPR: 0.24, PromoEndMonth: "2026-01"}},
+				}},
+			},
+			{
+				name: "promoEndMonth invalid format", pointer: "/inlineLoans/0/promo/promoEndMonth",
+				req: planning.CompareDebtPayoffRequest{AsOf: "2026-01-31", InlineLoans: []planning.InlineDebtPayoffLoan{
+					{ID: "loan-a", Balance: mustUSD(t, "100.00"), APR: 0, MinPayment: mustUSD(t, "10.00"), Promo: &planning.DebtPayoffPromo{PostPromoAPR: 0.24, PromoEndMonth: "2026/04"}},
+				}},
+			},
+			{
+				name: "promoEndMonth beyond horizon", pointer: "/inlineLoans/0/promo/promoEndMonth",
+				req: planning.CompareDebtPayoffRequest{AsOf: "2026-01-31", InlineLoans: []planning.InlineDebtPayoffLoan{
+					{ID: "loan-a", Balance: mustUSD(t, "100.00"), APR: 0, MinPayment: mustUSD(t, "10.00"), Promo: &planning.DebtPayoffPromo{PostPromoAPR: 0.24, PromoEndMonth: "2126-02"}},
+				}},
+			},
+		}
+		for _, tc := range badCases {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := planning.CompareDebtPayoff(ctx, tc.req)
+				if !errors.Is(err, planning.ErrInvalidInput) {
+					t.Fatalf("expected ErrInvalidInput, got %v", err)
+				}
+				if ptr, _ := planning.InputPointer(err); ptr != tc.pointer {
+					t.Fatalf("pointer = %q, want %q (err=%v)", ptr, tc.pointer, err)
+				}
+			})
+		}
+
+		// Wire JSON rejections for missing required fields inside promo and lumpSumPayments.
+		wireBad := []struct{ name, body, pointer string }{
+			{
+				"missing postPromoApr",
+				`{"asOf":"2026-01-31","extraMonthlyPayment":{"currency":"USD","amount":"0.00"},"inlineLoans":[{"id":"a","balance":{"currency":"USD","amount":"100.00"},"apr":0,"minPayment":{"currency":"USD","amount":"10.00"},"promo":{"promoEndMonth":"2026-04"}}]}`,
+				"/inlineLoans/0/promo/postPromoApr",
+			},
+			{
+				"missing lumpSum month",
+				`{"asOf":"2026-01-31","extraMonthlyPayment":{"currency":"USD","amount":"0.00"},"lumpSumPayments":[{"amount":{"currency":"USD","amount":"10.00"}}],"inlineLoans":[{"id":"a","balance":{"currency":"USD","amount":"100.00"},"apr":0,"minPayment":{"currency":"USD","amount":"10.00"}}]}`,
+				"/lumpSumPayments/0/month",
+			},
+			{
+				"sub-millionth postPromoApr",
+				`{"asOf":"2026-01-31","extraMonthlyPayment":{"currency":"USD","amount":"0.00"},"inlineLoans":[{"id":"a","balance":{"currency":"USD","amount":"100.00"},"apr":0,"minPayment":{"currency":"USD","amount":"10.00"},"promo":{"postPromoApr":0.24000000000000000001,"promoEndMonth":"2026-04"}}]}`,
+				"/inlineLoans/0/promo/postPromoApr",
+			},
+		}
+		for _, tc := range wireBad {
+			t.Run("wire-"+tc.name, func(t *testing.T) {
+				var q planning.CompareDebtPayoffRequest
+				err := json.Unmarshal([]byte(tc.body), &q)
+				if !errors.Is(err, planning.ErrInvalidInput) {
+					t.Fatalf("expected ErrInvalidInput, got %v", err)
+				}
+				if ptr, _ := planning.InputPointer(err); ptr != tc.pointer {
+					t.Fatalf("pointer = %q, want %q (err=%v)", ptr, tc.pointer, err)
+				}
+			})
+		}
+	})
+}

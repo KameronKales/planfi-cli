@@ -32,11 +32,15 @@ Run `./planfi guide example mortgage-escrow` to check a $140 debit with $100 pri
 
 ## Compare payoff strategies across loans
 
-Use `ops compare-debt-payoff` (or `h.CompareDebtPayoff` and standalone `planning.CompareDebtPayoff` in Go) to compare **baseline** (contractual minimums only, releasing each retired minimum to the household), **avalanche** (highest APR first), and **snowball** (lowest post-minimum remaining balance first) from the same dated principal balances.
+Use `ops compare-debt-payoff` (or `h.CompareDebtPayoff` and standalone `planning.CompareDebtPayoff` in Go) to compare **baseline** (contractual minimums only, releasing each retired minimum to the household), **avalanche** (highest active APR first), **snowball** (lowest post-minimum remaining balance first), and an optional **custom** priority order from the same dated principal balances.
 
-Each saved selection in `savedLoans` resolves its active `remainingDebt` at the inclusive close of `asOf` in one read transaction, ignoring escrow and requiring no household cash observation. Archived, missing, pre-opening, or already settled saved loans fail the whole comparison cleanly. You may supply `savedLoans`, `inlineLoans`, or both; inline-only calls run without opening a household database. Supply `apr` as a nominal annual fraction from `0` through `1` in `0.000001` increments (for example `0.06125` for 6.125%).
+Each saved selection in `savedLoans` resolves its active `remainingDebt` at the inclusive close of `asOf` in one read transaction, ignoring escrow and requiring no household cash observation. Archived, missing, pre-opening, or already settled saved loans fail the whole comparison cleanly. You may supply `savedLoans`, `inlineLoans`, or both; inline-only calls run without opening a household database. Supply `apr` (and `promo.postPromoApr` when modeling a promotional rate) as a nominal annual fraction from `0` through `1` in `0.000001` increments (for example `0.06125` for 6.125%).
 
-Monthly interest accrues on each active loan’s opening balance using exact integer millionths rounded half-up to the nearest cent, paying interest before principal. Both accelerated strategies fix the monthly principal-and-interest pool at the opening sum of minimums plus `extraMonthlyPayment`, rolling retired minimums forward and breaking ties deterministically (avalanche: descending APR, ascending post-minimum balance, ascending ID; snowball: ascending post-minimum balance, descending APR, ascending ID). When a strategy cannot prove payoff within 1,200 months or is provably unable to retire all loans, it returns `horizon_exceeded` or `insufficient_payment` with `null` lifetime totals and savings instead of issuing a misleading debt-free date.
+Monthly interest accrues on each active loan’s opening balance using exact integer millionths rounded half-up to the nearest cent, paying interest before principal. All accelerated strategies (`avalanche`, `snowball`, and `custom`) fix the monthly principal-and-interest pool at the opening sum of minimums plus `extraMonthlyPayment`, rolling retired minimums forward and breaking ties deterministically (avalanche: descending active APR, ascending post-minimum balance, ascending ID; snowball: ascending post-minimum balance, descending active APR, ascending ID; custom: ascending rank in `customOrder`, then avalanche tie-breakers for any unlisted loans). When a strategy cannot prove payoff within 1,200 months or is provably unable to retire all loans, it returns `horizon_exceeded` or `insufficient_payment` with `null` lifetime totals and savings instead of issuing a misleading debt-free date.
+
+- **Custom payoff priority (`customOrder`):** Supply a non-empty list of distinct selected loan IDs to add a `custom` strategy result to the report. Omit `customOrder` to omit `custom` and preserve the three-strategy v1 wire response. Any selected loans not listed in `customOrder` follow the listed loans in avalanche order.
+- **Dated windfalls (`lumpSumPayments`):** Schedule one or more one-time positive USD payments in future `YYYY-MM` months (`month > asOf` month, within 1,200 months). Entries targeting the same month are summed and added to that month’s active target surplus for accelerated strategies (`avalanche`, `snowball`, `custom`), cascading to the next priority loan if a target retires mid-month. Baseline remains minimums-only and excludes lump-sum windfalls.
+- **Promotional APR and deferred-interest cliffs (`promo`):** Attach `{"postPromoApr": 0.2999, "promoEndMonth": "2026-04", "deferredInterest": true}` to any saved or inline loan. During months through `promoEndMonth`, the loan bills at `apr` (typically `0`). If the closing balance at `promoEndMonth` is `$0.00`, the loan retires with no post-promo interest or deferred penalty. If closing balance is `> $0.00` at `promoEndMonth`, the loan switches to `postPromoApr` for subsequent months; when `deferredInterest: true`, the exact integer-cent sum of monthly deferred interest differentials accrued during the promo period (`max(0, monthlyInterest(openingBalance, postPromoApr) - billedPromoInterest)`) capitalizes onto both the closing principal balance and `totalInterestPaid` at `promoEndMonth`.
 
 ```sh
 book="$(mktemp -d)/household.sqlite"
@@ -57,7 +61,25 @@ planfi --db "$book" --json ops compare-debt-payoff <<'EOF'
 EOF
 ```
 
-On this synthetic pair, baseline pays off in `2030-09` (56 months, `$3,434.68` interest), avalanche pays off in `2027-07` (18 months, `$1,056.26` interest, saving `$2,378.42` and 38 months), and snowball pays off in `2027-08` (19 months, `$1,307.37` interest, saving `$2,127.31` and 37 months). Fees, escrow, variable rates and daily proration are outside this schedule.
+On this synthetic pair, baseline pays off in `2030-09` (56 months, `$3,434.68` interest), avalanche pays off in `2027-07` (18 months, `$1,056.26` interest, saving `$2,378.42` and 38 months), and snowball pays off in `2027-08` (19 months, `$1,307.37` interest, saving `$2,127.31` and 37 months). Adding `"lumpSumPayments":[{"month":"2026-04","amount":{"currency":"USD","amount":"2500.00"}}]` keeps baseline at 56 months (`$3,434.68`) while cutting avalanche to 12 months (`2027-01`, `$476.66` interest) and snowball to 12 months (`2027-01`, `$660.51` interest).
+
+To compare dodging a deferred-interest cliff with `customOrder`, run inline without a database:
+
+```sh
+planfi --json ops compare-debt-payoff <<'EOF'
+{
+  "asOf": "2026-01-31",
+  "extraMonthlyPayment": {"currency": "USD", "amount": "400.00"},
+  "customOrder": ["store-promo", "card-small-high"],
+  "inlineLoans": [
+    {"id": "card-small-high", "balance": {"currency": "USD", "amount": "1000.00"}, "apr": 0.24, "minPayment": {"currency": "USD", "amount": "50.00"}},
+    {"id": "store-promo", "balance": {"currency": "USD", "amount": "1500.00"}, "apr": 0, "minPayment": {"currency": "USD", "amount": "100.00"}, "promo": {"postPromoApr": 0.2999, "promoEndMonth": "2026-04", "deferredInterest": true}}
+  ]
+}
+EOF
+```
+
+Here both avalanche and snowball prioritize `card-small-high` first and trigger the deferred-interest cliff on `store-promo` (`$175.31` total interest in 5 months), while `custom` retires `store-promo` in `2026-04` with `$0.00` interest and finishes both loans in 5 months for `$83.88` total interest (saving `$91.43` versus avalanche and snowball). Fees, escrow, variable index-linked ARM rates and daily proration are outside this schedule.
 
 ## Compare a mortgage refinance
 

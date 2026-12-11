@@ -203,8 +203,16 @@ import type { Request as DebtPayoffRequest, Response as DebtPayoffResponse } fro
 const debtPayoffRequest: DebtPayoffRequest = {
   asOf: '2026-01-31',
   extraMonthlyPayment: { currency: 'USD', amount: '200.00' },
+  customOrder: ['auto-small'],
+  lumpSumPayments: [{ month: '2026-04', amount: { currency: 'USD', amount: '500.00' } }],
   inlineLoans: [
-    { id: 'auto-small', balance: { currency: 'USD', amount: '2000.00' }, apr: 0.06, minPayment: { currency: 'USD', amount: '100.00' } },
+    {
+      id: 'auto-small',
+      balance: { currency: 'USD', amount: '2000.00' },
+      apr: 0,
+      minPayment: { currency: 'USD', amount: '100.00' },
+      promo: { postPromoApr: 0.24, promoEndMonth: '2026-07', deferredInterest: true },
+    },
   ],
 };
 void debtPayoffRequest;
@@ -226,6 +234,11 @@ if (debtPayoffResponse.ok) {
     void nullMonths;
     void nullSaved;
     void badInterest;
+  }
+  const custom = debtPayoffResponse.result.custom;
+  if (custom && custom.status === 'paid_off') {
+    const customMonths: number = custom.monthsToDebtFree;
+    void customMonths;
   }
 }
 

@@ -38,39 +38,63 @@ const (
 	DebtPayoffHorizonExceeded     DebtPayoffStatus = "horizon_exceeded"
 )
 
-// CompareDebtPayoffRequest compares minimums-only, avalanche and snowball payoff
-// schedules across selected saved lender loans, inline loans or both as of AsOf.
+// CompareDebtPayoffRequest compares minimums-only, avalanche, snowball and
+// optional custom-priority payoff schedules across selected saved lender loans,
+// inline loans or both as of AsOf.
 type CompareDebtPayoffRequest struct {
 	AsOf                string                     `json:"asOf"`
 	ExtraMonthlyPayment USD                        `json:"extraMonthlyPayment"`
 	SavedLoans          []SavedDebtPayoffSelection `json:"savedLoans,omitempty"`
 	InlineLoans         []InlineDebtPayoffLoan     `json:"inlineLoans,omitempty"`
+	CustomOrder         []string                   `json:"customOrder,omitempty"`
+	LumpSumPayments     []DebtPayoffLumpSum        `json:"lumpSumPayments,omitempty"`
+}
+
+// DebtPayoffLumpSum schedules a one-time extra payment applied to the active
+// target pool in Month (YYYY-MM) for accelerated payoff strategies.
+type DebtPayoffLumpSum struct {
+	Month  string `json:"month"`
+	Amount USD    `json:"amount"`
+}
+
+// DebtPayoffPromo models a promotional APR period through PromoEndMonth
+// (YYYY-MM) after which the loan switches to PostPromoAPR, optionally
+// capitalizing deferred accrued interest if any balance remains unpaid.
+type DebtPayoffPromo struct {
+	PostPromoAPR     float64 `json:"postPromoApr"` // allow-float64: fixed nominal annual rate fraction in [0,1] at 0.000001 increments
+	PromoEndMonth    string  `json:"promoEndMonth"`
+	DeferredInterest bool    `json:"deferredInterest,omitempty"`
 }
 
 // SavedDebtPayoffSelection references an active saved lender loan and supplies
-// its fixed nominal APR and monthly minimum principal-and-interest payment.
+// its fixed nominal APR, monthly minimum principal-and-interest payment and
+// optional promotional APR schedule.
 type SavedDebtPayoffSelection struct {
-	LoanID     string  `json:"loanId"`
-	APR        float64 `json:"apr"` // allow-float64: fixed nominal annual rate fraction in [0,1] at 0.000001 increments
-	MinPayment USD     `json:"minPayment"`
+	LoanID     string           `json:"loanId"`
+	APR        float64          `json:"apr"` // allow-float64: fixed nominal annual rate fraction in [0,1] at 0.000001 increments
+	MinPayment USD              `json:"minPayment"`
+	Promo      *DebtPayoffPromo `json:"promo,omitempty"`
 }
 
-// InlineDebtPayoffLoan supplies a standalone liability balance and payment terms
-// without reading household storage.
+// InlineDebtPayoffLoan supplies a standalone liability balance, payment terms
+// and optional promotional APR schedule without reading household storage.
 type InlineDebtPayoffLoan struct {
-	ID         string  `json:"id"`
-	Balance    USD     `json:"balance"`
-	APR        float64 `json:"apr"` // allow-float64: fixed nominal annual rate fraction in [0,1] at 0.000001 increments
-	MinPayment USD     `json:"minPayment"`
+	ID         string           `json:"id"`
+	Balance    USD              `json:"balance"`
+	APR        float64          `json:"apr"` // allow-float64: fixed nominal annual rate fraction in [0,1] at 0.000001 increments
+	MinPayment USD              `json:"minPayment"`
+	Promo      *DebtPayoffPromo `json:"promo,omitempty"`
 }
 
 // CompareDebtPayoffReport compares baseline (minimums only), avalanche (highest
-// APR first) and snowball (lowest remaining balance first) from the same balances.
+// APR first), snowball (lowest remaining balance first) and optional custom
+// priority order from the same balances.
 type CompareDebtPayoffReport struct {
-	AsOf      string                   `json:"asOf"`
-	Baseline  DebtPayoffStrategyResult `json:"baseline"`
-	Avalanche DebtPayoffStrategyResult `json:"avalanche"`
-	Snowball  DebtPayoffStrategyResult `json:"snowball"`
+	AsOf      string                    `json:"asOf"`
+	Baseline  DebtPayoffStrategyResult  `json:"baseline"`
+	Avalanche DebtPayoffStrategyResult  `json:"avalanche"`
+	Snowball  DebtPayoffStrategyResult  `json:"snowball"`
+	Custom    *DebtPayoffStrategyResult `json:"custom,omitempty"`
 }
 
 // DebtPayoffStrategyResult reports completion status, lifetime totals, savings
@@ -118,11 +142,39 @@ func (q *CompareDebtPayoffRequest) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+func (l *DebtPayoffLumpSum) UnmarshalJSON(raw []byte) error {
+	type wire DebtPayoffLumpSum
+	var w wire
+	if err := contractjson.Object(raw, &w); err != nil {
+		return err
+	}
+	*l = DebtPayoffLumpSum(w)
+	return nil
+}
+
+func (p *DebtPayoffPromo) UnmarshalJSON(raw []byte) error {
+	var w struct {
+		PostPromoAPR     wireDebtPayoffAPR `json:"postPromoApr"`
+		PromoEndMonth    string            `json:"promoEndMonth"`
+		DeferredInterest bool              `json:"deferredInterest,omitempty"`
+	}
+	if err := contractjson.Object(raw, &w); err != nil {
+		return err
+	}
+	*p = DebtPayoffPromo{
+		PostPromoAPR:     float64(w.PostPromoAPR),
+		PromoEndMonth:    w.PromoEndMonth,
+		DeferredInterest: w.DeferredInterest,
+	}
+	return nil
+}
+
 func (s *SavedDebtPayoffSelection) UnmarshalJSON(raw []byte) error {
 	var w struct {
 		LoanID     string            `json:"loanId"`
 		APR        wireDebtPayoffAPR `json:"apr"`
 		MinPayment USD               `json:"minPayment"`
+		Promo      *DebtPayoffPromo  `json:"promo,omitempty"`
 	}
 	if err := contractjson.Object(raw, &w); err != nil {
 		return err
@@ -131,6 +183,7 @@ func (s *SavedDebtPayoffSelection) UnmarshalJSON(raw []byte) error {
 		LoanID:     w.LoanID,
 		APR:        float64(w.APR),
 		MinPayment: w.MinPayment,
+		Promo:      w.Promo,
 	}
 	return nil
 }
@@ -141,6 +194,7 @@ func (l *InlineDebtPayoffLoan) UnmarshalJSON(raw []byte) error {
 		Balance    USD               `json:"balance"`
 		APR        wireDebtPayoffAPR `json:"apr"`
 		MinPayment USD               `json:"minPayment"`
+		Promo      *DebtPayoffPromo  `json:"promo,omitempty"`
 	}
 	if err := contractjson.Object(raw, &w); err != nil {
 		return err
@@ -150,6 +204,7 @@ func (l *InlineDebtPayoffLoan) UnmarshalJSON(raw []byte) error {
 		Balance:    w.Balance,
 		APR:        float64(w.APR),
 		MinPayment: w.MinPayment,
+		Promo:      w.Promo,
 	}
 	return nil
 }
@@ -203,11 +258,26 @@ func aprToMillionths(apr float64) (int64, error) {
 	return parseAPRMillionths(strconv.FormatFloat(apr, 'f', -1, 64))
 }
 
+type payoffPromoInput struct {
+	enabled                 bool
+	postPromoRateMillionths int64
+	promoEndElapsed         int
+	deferredInterest        bool
+}
+
 type payoffLoanInput struct {
 	id             string
 	balanceCents   int64
 	rateMillionths int64
 	minPayCents    int64
+	promo          payoffPromoInput
+}
+
+type payoffSimulationOptions struct {
+	hasCustom       bool
+	customRank      map[string]int
+	lumpSums        map[int]int64
+	maxLumpSumMonth int
 }
 
 type validatedPayoffInputs struct {
@@ -216,6 +286,65 @@ type validatedPayoffInputs struct {
 	extraCents int64
 	saved      []payoffLoanInput
 	inline     []payoffLoanInput
+	opts       payoffSimulationOptions
+}
+
+func parsePayoffMonth(raw string) (year, month int, ok bool) {
+	if len(raw) != 7 || raw[4] != '-' {
+		return 0, 0, false
+	}
+	for i := 0; i < 7; i++ {
+		if i == 4 {
+			continue
+		}
+		if raw[i] < '0' || raw[i] > '9' {
+			return 0, 0, false
+		}
+	}
+	year, err := strconv.Atoi(raw[:4])
+	if err != nil {
+		return 0, 0, false
+	}
+	month, err = strconv.Atoi(raw[5:7])
+	if err != nil || month < 1 || month > 12 {
+		return 0, 0, false
+	}
+	return year, month, true
+}
+
+func validatePayoffMonthElapsed(raw, fieldName string, asOfYear, asOfMonth int) (int, error) {
+	year, month, ok := parsePayoffMonth(raw)
+	if !ok {
+		return 0, contractjson.At(fieldName, fmt.Errorf("supply %s as YYYY-MM", fieldName))
+	}
+	elapsed := (year-asOfYear)*12 + (month - asOfMonth)
+	if elapsed <= 0 {
+		return 0, contractjson.At(fieldName, fmt.Errorf("%s must be after asOf month", fieldName))
+	}
+	if elapsed > debtPayoffHorizonMonths {
+		return 0, contractjson.At(fieldName, fmt.Errorf("%s must be within %d months after asOf", fieldName, debtPayoffHorizonMonths))
+	}
+	return elapsed, nil
+}
+
+func validateDebtPayoffPromo(promo *DebtPayoffPromo, asOfYear, asOfMonth int) (payoffPromoInput, error) {
+	if promo == nil {
+		return payoffPromoInput{}, nil
+	}
+	postRate, err := aprToMillionths(promo.PostPromoAPR)
+	if err != nil {
+		return payoffPromoInput{}, contractjson.At("postPromoApr", err)
+	}
+	endElapsed, err := validatePayoffMonthElapsed(promo.PromoEndMonth, "promoEndMonth", asOfYear, asOfMonth)
+	if err != nil {
+		return payoffPromoInput{}, err
+	}
+	return payoffPromoInput{
+		enabled:                 true,
+		postPromoRateMillionths: postRate,
+		promoEndElapsed:         endElapsed,
+		deferredInterest:        promo.DeferredInterest,
+	}, nil
 }
 
 func validateCompareDebtPayoffRequest(q CompareDebtPayoffRequest, allowSaved bool) (validatedPayoffInputs, error) {
@@ -252,10 +381,15 @@ func validateCompareDebtPayoffRequest(q CompareDebtPayoffRequest, allowSaved boo
 		if row.MinPayment.Cents() < 0 {
 			return out, atItem("savedLoans", i, contractjson.At("minPayment", errors.New("minPayment must be nonnegative")))
 		}
+		promo, err := validateDebtPayoffPromo(row.Promo, out.asOfYear, out.asOfMonth)
+		if err != nil {
+			return out, atItem("savedLoans", i, contractjson.At("promo", err))
+		}
 		out.saved = append(out.saved, payoffLoanInput{
 			id:             row.LoanID,
 			rateMillionths: rate,
 			minPayCents:    row.MinPayment.Cents(),
+			promo:          promo,
 		})
 	}
 	out.inline = make([]payoffLoanInput, 0, len(q.InlineLoans))
@@ -277,12 +411,58 @@ func validateCompareDebtPayoffRequest(q CompareDebtPayoffRequest, allowSaved boo
 		if row.MinPayment.Cents() < 0 {
 			return out, atItem("inlineLoans", i, contractjson.At("minPayment", errors.New("minPayment must be nonnegative")))
 		}
+		promo, err := validateDebtPayoffPromo(row.Promo, out.asOfYear, out.asOfMonth)
+		if err != nil {
+			return out, atItem("inlineLoans", i, contractjson.At("promo", err))
+		}
 		out.inline = append(out.inline, payoffLoanInput{
 			id:             row.ID,
 			balanceCents:   row.Balance.Cents(),
 			rateMillionths: rate,
 			minPayCents:    row.MinPayment.Cents(),
+			promo:          promo,
 		})
+	}
+	if q.CustomOrder != nil {
+		if len(q.CustomOrder) == 0 {
+			return out, contractjson.At("customOrder", errors.New("customOrder must contain at least one selected loan ID"))
+		}
+		customRank := make(map[string]int, len(q.CustomOrder))
+		for i, id := range q.CustomOrder {
+			if !budget.ValidEnvelopeID(id) {
+				return out, atItem("customOrder", i, errors.New("supply a lowercase loan ID"))
+			}
+			if !seen[id] {
+				return out, atItem("customOrder", i, fmt.Errorf("loan ID %q is not in savedLoans or inlineLoans", id))
+			}
+			if _, dup := customRank[id]; dup {
+				return out, atItem("customOrder", i, fmt.Errorf("duplicate loan ID %q in customOrder", id))
+			}
+			customRank[id] = i
+		}
+		out.opts.hasCustom = true
+		out.opts.customRank = customRank
+	}
+	if len(q.LumpSumPayments) > 0 {
+		lumpSums := make(map[int]int64, len(q.LumpSumPayments))
+		for i, ls := range q.LumpSumPayments {
+			elapsed, err := validatePayoffMonthElapsed(ls.Month, "month", out.asOfYear, out.asOfMonth)
+			if err != nil {
+				return out, atItem("lumpSumPayments", i, err)
+			}
+			if ls.Amount.Cents() <= 0 {
+				return out, atItem("lumpSumPayments", i, contractjson.At("amount", errors.New("amount must be positive")))
+			}
+			sum, err := checkedAddNonnegInt64(lumpSums[elapsed], ls.Amount.Cents())
+			if err != nil {
+				return out, atItem("lumpSumPayments", i, contractjson.At("amount", err))
+			}
+			lumpSums[elapsed] = sum
+			if elapsed > out.opts.maxLumpSumMonth {
+				out.opts.maxLumpSumMonth = elapsed
+			}
+		}
+		out.opts.lumpSums = lumpSums
 	}
 	return out, nil
 }
@@ -297,12 +477,12 @@ func CompareDebtPayoff(ctx context.Context, q CompareDebtPayoffRequest) (Compare
 	if err != nil {
 		return CompareDebtPayoffReport{}, err
 	}
-	return runDebtPayoffComparison(ctx, q.AsOf, in.asOfYear, in.asOfMonth, in.extraCents, in.inline)
+	return runDebtPayoffComparison(ctx, q.AsOf, in.asOfYear, in.asOfMonth, in.extraCents, in.inline, in.opts)
 }
 
 // CompareDebtPayoff resolves selected active saved lender loans at the inclusive
-// close of AsOf in one read transaction and compares baseline, avalanche and
-// snowball schedules across saved and inline loans.
+// close of AsOf in one read transaction and compares baseline, avalanche,
+// snowball and optional custom-priority schedules across saved and inline loans.
 func (h *Household) CompareDebtPayoff(ctx context.Context, q CompareDebtPayoffRequest) (CompareDebtPayoffReport, error) {
 	if err := ctx.Err(); err != nil {
 		return CompareDebtPayoffReport{}, err
@@ -326,7 +506,7 @@ func (h *Household) CompareDebtPayoff(ctx context.Context, q CompareDebtPayoffRe
 		loans = append(loans, resolved...)
 	}
 	loans = append(loans, in.inline...)
-	return runDebtPayoffComparison(ctx, q.AsOf, in.asOfYear, in.asOfMonth, in.extraCents, loans)
+	return runDebtPayoffComparison(ctx, q.AsOf, in.asOfYear, in.asOfMonth, in.extraCents, loans, in.opts)
 }
 
 func resolveSavedDebtPayoffLoans(p budget.Plan, asOf string, saved []payoffLoanInput) ([]payoffLoanInput, error) {
@@ -375,7 +555,7 @@ func compareDebtPayoffWithPlan(ctx context.Context, p budget.Plan, q CompareDebt
 		loans = append(loans, resolved...)
 	}
 	loans = append(loans, in.inline...)
-	return runDebtPayoffComparison(ctx, q.AsOf, in.asOfYear, in.asOfMonth, in.extraCents, loans)
+	return runDebtPayoffComparison(ctx, q.AsOf, in.asOfYear, in.asOfMonth, in.extraCents, loans, in.opts)
 }
 
 type debtPayoffStrategy int
@@ -384,22 +564,23 @@ const (
 	strategyBaseline debtPayoffStrategy = iota
 	strategyAvalanche
 	strategySnowball
+	strategyCustom
 )
 
-func runDebtPayoffComparison(ctx context.Context, asOf string, asOfYear, asOfMonth int, extraCents int64, loans []payoffLoanInput) (CompareDebtPayoffReport, error) {
+func runDebtPayoffComparison(ctx context.Context, asOf string, asOfYear, asOfMonth int, extraCents int64, loans []payoffLoanInput, opts payoffSimulationOptions) (CompareDebtPayoffReport, error) {
 	pool, err := checkedPayoffPool(loans, extraCents)
 	if err != nil {
 		return CompareDebtPayoffReport{}, err
 	}
-	baseline, err := simulateDebtPayoff(ctx, asOfYear, asOfMonth, pool, loans, strategyBaseline)
+	baseline, err := simulateDebtPayoff(ctx, asOfYear, asOfMonth, pool, loans, strategyBaseline, opts)
 	if err != nil {
 		return CompareDebtPayoffReport{}, err
 	}
-	avalanche, err := simulateDebtPayoff(ctx, asOfYear, asOfMonth, pool, loans, strategyAvalanche)
+	avalanche, err := simulateDebtPayoff(ctx, asOfYear, asOfMonth, pool, loans, strategyAvalanche, opts)
 	if err != nil {
 		return CompareDebtPayoffReport{}, err
 	}
-	snowball, err := simulateDebtPayoff(ctx, asOfYear, asOfMonth, pool, loans, strategySnowball)
+	snowball, err := simulateDebtPayoff(ctx, asOfYear, asOfMonth, pool, loans, strategySnowball, opts)
 	if err != nil {
 		return CompareDebtPayoffReport{}, err
 	}
@@ -412,12 +593,23 @@ func runDebtPayoffComparison(ctx context.Context, asOf string, asOfYear, asOfMon
 	if err := populateSavingsVsBaseline(&snowball, baseline); err != nil {
 		return CompareDebtPayoffReport{}, err
 	}
-	return CompareDebtPayoffReport{
+	report := CompareDebtPayoffReport{
 		AsOf:      asOf,
 		Baseline:  baseline,
 		Avalanche: avalanche,
 		Snowball:  snowball,
-	}, nil
+	}
+	if opts.hasCustom {
+		custom, err := simulateDebtPayoff(ctx, asOfYear, asOfMonth, pool, loans, strategyCustom, opts)
+		if err != nil {
+			return CompareDebtPayoffReport{}, err
+		}
+		if err := populateSavingsVsBaseline(&custom, baseline); err != nil {
+			return CompareDebtPayoffReport{}, err
+		}
+		report.Custom = &custom
+	}
+	return report, nil
 }
 
 func populateSavingsVsBaseline(target *DebtPayoffStrategyResult, baseline DebtPayoffStrategyResult) error {
@@ -471,25 +663,41 @@ func payoffCalendarMonth(asOfYear, asOfMonth, elapsed int) string {
 }
 
 type payoffLoanState struct {
-	id              string
-	balance         int64
-	rateMillionths  int64
-	minPay          int64
-	accruedInterest int64
-	interest        int64
-	due             int64
-	cappedMin       int64
-	rem             int64
+	id                      string
+	balance                 int64
+	rateMillionths          int64
+	minPay                  int64
+	hasPromo                bool
+	postPromoRateMillionths int64
+	promoEndElapsed         int
+	deferredInterest        bool
+	deferredAccrued         int64
+	customRank              int
+	accruedInterest         int64
+	interest                int64
+	due                     int64
+	cappedMin               int64
+	rem                     int64
 }
 
-func simulateDebtPayoff(ctx context.Context, asOfYear, asOfMonth int, pool int64, inputs []payoffLoanInput, strategy debtPayoffStrategy) (DebtPayoffStrategyResult, error) {
+func simulateDebtPayoff(ctx context.Context, asOfYear, asOfMonth int, pool int64, inputs []payoffLoanInput, strategy debtPayoffStrategy, opts payoffSimulationOptions) (DebtPayoffStrategyResult, error) {
+	defaultRank := len(opts.customRank)
 	state := make([]payoffLoanState, len(inputs))
 	for i, in := range inputs {
+		rank := defaultRank
+		if r, ok := opts.customRank[in.id]; ok {
+			rank = r
+		}
 		state[i] = payoffLoanState{
-			id:             in.id,
-			balance:        in.balanceCents,
-			rateMillionths: in.rateMillionths,
-			minPay:         in.minPayCents,
+			id:                      in.id,
+			balance:                 in.balanceCents,
+			rateMillionths:          in.rateMillionths,
+			minPay:                  in.minPayCents,
+			hasPromo:                in.promo.enabled,
+			postPromoRateMillionths: in.promo.postPromoRateMillionths,
+			promoEndElapsed:         in.promo.promoEndElapsed,
+			deferredInterest:        in.promo.deferredInterest,
+			customRank:              rank,
 		}
 	}
 	milestones := []DebtPayoffMilestone{}
@@ -533,8 +741,12 @@ func simulateDebtPayoff(ctx context.Context, asOfYear, asOfMonth int, pool int64
 
 		// Compute next month's rounded interest, amount due and capped minimums for proof check and step.
 		var sumCappedMins int64
+		hasFutureRateDrop := false
 		for _, idx := range active {
 			s := &state[idx]
+			if s.hasPromo && s.postPromoRateMillionths < s.rateMillionths {
+				hasFutureRateDrop = true
+			}
 			s.interest = monthlyInterestHalfUp(s.balance, s.rateMillionths)
 			var err error
 			s.due, err = checkedAddNonnegInt64(s.balance, s.interest)
@@ -548,7 +760,8 @@ func simulateDebtPayoff(ctx context.Context, asOfYear, asOfMonth int, pool int64
 			}
 		}
 
-		if hasInfeasibilityProof(state, active, strategy, pool, sumCappedMins) {
+		hasFutureLumpSum := strategy != strategyBaseline && months+1 <= opts.maxLumpSumMonth
+		if !hasFutureLumpSum && !hasFutureRateDrop && hasInfeasibilityProof(state, active, strategy, pool, sumCappedMins) {
 			return DebtPayoffStrategyResult{
 				Status:           DebtPayoffInsufficientPayment,
 				MonthsSimulated:  months,
@@ -574,11 +787,27 @@ func simulateDebtPayoff(ctx context.Context, asOfYear, asOfMonth int, pool int64
 			if err != nil {
 				return DebtPayoffStrategyResult{}, err
 			}
+			if s.hasPromo && s.deferredInterest && months <= s.promoEndElapsed {
+				postInt := monthlyInterestHalfUp(s.balance, s.postPromoRateMillionths)
+				if postInt > s.interest {
+					s.deferredAccrued, err = checkedAddNonnegInt64(s.deferredAccrued, postInt-s.interest)
+					if err != nil {
+						return DebtPayoffStrategyResult{}, err
+					}
+				}
+			}
 			s.rem = s.due - s.cappedMin
 		}
 
 		if strategy != strategyBaseline {
 			surplus := pool - sumCappedMins
+			if lump := opts.lumpSums[months]; lump > 0 {
+				var err error
+				surplus, err = checkedAddNonnegInt64(surplus, lump)
+				if err != nil {
+					return DebtPayoffStrategyResult{}, err
+				}
+			}
 			live = live[:0]
 			for _, idx := range active {
 				if state[idx].rem > 0 {
@@ -587,7 +816,8 @@ func simulateDebtPayoff(ctx context.Context, asOfYear, asOfMonth int, pool int64
 			}
 			slices.SortFunc(live, func(a, b int) int {
 				la, lb := &state[a], &state[b]
-				if strategy == strategyAvalanche {
+				switch strategy {
+				case strategyAvalanche:
 					if c := cmp.Compare(lb.rateMillionths, la.rateMillionths); c != 0 {
 						return c
 					}
@@ -595,14 +825,26 @@ func simulateDebtPayoff(ctx context.Context, asOfYear, asOfMonth int, pool int64
 						return c
 					}
 					return cmp.Compare(la.id, lb.id)
+				case strategyCustom:
+					if c := cmp.Compare(la.customRank, lb.customRank); c != 0 {
+						return c
+					}
+					if c := cmp.Compare(lb.rateMillionths, la.rateMillionths); c != 0 {
+						return c
+					}
+					if c := cmp.Compare(la.rem, lb.rem); c != 0 {
+						return c
+					}
+					return cmp.Compare(la.id, lb.id)
+				default:
+					if c := cmp.Compare(la.rem, lb.rem); c != 0 {
+						return c
+					}
+					if c := cmp.Compare(lb.rateMillionths, la.rateMillionths); c != 0 {
+						return c
+					}
+					return cmp.Compare(la.id, lb.id)
 				}
-				if c := cmp.Compare(la.rem, lb.rem); c != 0 {
-					return c
-				}
-				if c := cmp.Compare(lb.rateMillionths, la.rateMillionths); c != 0 {
-					return c
-				}
-				return cmp.Compare(la.id, lb.id)
 			})
 			for _, idx := range live {
 				if surplus <= 0 {
@@ -616,9 +858,27 @@ func simulateDebtPayoff(ctx context.Context, asOfYear, asOfMonth int, pool int64
 
 		retired = retired[:0]
 		for _, idx := range active {
-			state[idx].balance = state[idx].rem
-			if state[idx].balance == 0 {
+			s := &state[idx]
+			s.balance = s.rem
+			if s.balance == 0 {
 				retired = append(retired, idx)
+				continue
+			}
+			if s.hasPromo && months == s.promoEndElapsed {
+				if s.deferredInterest && s.deferredAccrued > 0 {
+					var err error
+					s.balance, err = checkedAddNonnegInt64(s.balance, s.deferredAccrued)
+					if err != nil {
+						return DebtPayoffStrategyResult{}, err
+					}
+					s.accruedInterest, err = checkedAddNonnegInt64(s.accruedInterest, s.deferredAccrued)
+					if err != nil {
+						return DebtPayoffStrategyResult{}, err
+					}
+					s.deferredAccrued = 0
+				}
+				s.rateMillionths = s.postPromoRateMillionths
+				s.hasPromo = false
 			}
 		}
 		if len(retired) > 0 {

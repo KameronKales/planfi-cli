@@ -2,11 +2,11 @@
   "id": "compare-debt-payoff-strategies",
   "kind": "household_policy",
   "edition": "development",
-  "scope": "Multi-loan debt payoff comparison (baseline minimums-only vs. avalanche vs. snowball) across saved lender loans and inline loans using exact monthly half-up cent rounding, deterministic tie-breakers, and infeasibility proofs.",
-  "authority": "PlanFi issue #428 locked specification and independent decimal monthly amortization ledger",
-  "assumptions": "Month 0 is the inclusive close of asOf; month 1 is the next calendar month; monthly interest accrues on opening principal at rateMillionths/12,000,000 rounded half-up to whole cents; baseline releases retired minimums while avalanche and snowball roll the fixed opening budget forward; 1,200-month maximum horizon.",
+  "scope": "Multi-loan debt payoff comparison (baseline minimums-only vs. avalanche vs. snowball vs. optional custom priority order) across saved lender loans and inline loans with dated lump-sum windfalls, promotional APR expirations, deferred-interest cliffs, exact monthly half-up cent rounding, deterministic tie-breakers, and infeasibility proofs.",
+  "authority": "PlanFi issues #428 and #529 locked specifications and independent decimal monthly amortization ledger",
+  "assumptions": "Month 0 is the inclusive close of asOf; month 1 is the next calendar month; monthly interest accrues on opening principal at rateMillionths/12,000,000 rounded half-up to whole cents; baseline releases retired minimums and ignores extraMonthlyPayment and lumpSumPayments while accelerated strategies (avalanche, snowball, custom) roll the fixed opening budget forward and add dated lumpSumPayments to that month's active target surplus; promo loans switch to postPromoApr after promoEndMonth and, when deferredInterest is true and closing balance > $0.00 at promoEndMonth, capitalize accrued monthly deferred interest differential onto principal and totalInterestPaid; 1,200-month maximum horizon.",
   "units": "USD cents serialized as two-decimal USD objects; nominal annual APR fraction in [0,1] at 0.000001 increments; calendar months in YYYY-MM.",
-  "derivation": "Independent Python decimal monthly amortization ledger: AC1 ($5,000 @ 24% $150 min + $2,000 @ 6% $100 min + $200 extra) retires in 56mo ($3,434.68) baseline, 18mo ($1,056.26, saving $2,378.42 / 38mo) avalanche, and 19mo ($1,307.37, saving $2,127.31 / 37mo) snowball; rescued negative amortization ($100 @ 12% $1 min + $1 extra) leaves baseline infeasible and retires pooled strategies in 70mo ($39.36) with null savings; aggregate-deficit counterexample ($1 @ 60% $1.03 min + $100 @ 12% $0.01 min, $0 extra) retires first loan in mo 2 and portfolio in mo 359 ($272.10); 0% $1 min retires $1,200.00 in mo 1,200 and leaves $0.01 at horizon_exceeded on $1,200.01.",
+  "derivation": "Independent Python decimal monthly amortization ledger: AC1 ($5,000 @ 24% $150 min + $2,000 @ 6% $100 min + $200 extra) retires in 56mo ($3,434.68) baseline, 18mo ($1,056.26, saving $2,378.42 / 38mo) avalanche, and 19mo ($1,307.37, saving $2,127.31 / 37mo) snowball; rescued negative amortization ($100 @ 12% $1 min + $1 extra) leaves baseline infeasible and retires pooled strategies in 70mo ($39.36) with null savings; aggregate-deficit counterexample ($1 @ 60% $1.03 min + $100 @ 12% $0.01 min, $0 extra) retires first loan in mo 2 and portfolio in mo 359 ($272.10); 0% $1 min retires $1,200.00 in mo 1,200 and leaves $0.01 at horizon_exceeded on $1,200.01; custom-order-priority ([auto-mid, card-high, medical-small]) retires in 22mo ($1,748.92) vs avalanche 21mo ($1,372.05) and snowball 22mo ($1,816.79); lump-sum-windfall (+$2,500 in 2026-04 on AC1) leaves baseline at 56mo ($3,434.68) while cutting avalanche to 12mo ($476.66) and snowball to 12mo ($660.51); deferred-interest-paid-before-cliff ($1,000 @ 0%->24% at 2026-04, $333.34/mo) pays $0.00 in 3mo vs deferred-interest-one-cent-cliff ($333.33/mo leaving $0.01 at 2026-04) capitalizing $40.00 deferred interest for $40.80 total in 4mo and non-deferred switch paying $0.00 in 4mo ($61.87 baseline vs $125.63 deferred baseline); custom-order-avoids-deferred-cliff clears $1,500 0%->29.99% deferred store-promo before 2026-04 for $83.88 total interest vs $175.31 under both avalanche and snowball.",
   "command": [
     "ops",
     "compare-debt-payoff"
@@ -30,6 +30,11 @@
       "currency": "USD",
       "amount": "200.00"
     },
+    "customOrder": [
+      "card-high",
+      "auto-small"
+    ],
+    "lumpSumPayments": [],
     "savedLoans": [
       {
         "loanId": "card-high",
@@ -58,6 +63,10 @@
   "cases": [
     {
       "id": "ac1-saved-and-inline",
+      "omit": [
+        "/customOrder",
+        "/lumpSumPayments"
+      ],
       "changes": {},
       "expected": {
         "/asOf": "2026-01-31",
@@ -102,7 +111,9 @@
     {
       "id": "rescued-negative-amortization",
       "omit": [
-        "/savedLoans"
+        "/savedLoans",
+        "/customOrder",
+        "/lumpSumPayments"
       ],
       "changes": {
         "/extraMonthlyPayment": {
@@ -146,7 +157,9 @@
     {
       "id": "aggregate-deficit-counterexample",
       "omit": [
-        "/savedLoans"
+        "/savedLoans",
+        "/customOrder",
+        "/lumpSumPayments"
       ],
       "changes": {
         "/extraMonthlyPayment": {
@@ -200,7 +213,9 @@
     {
       "id": "horizon-exceeded-boundary",
       "omit": [
-        "/savedLoans"
+        "/savedLoans",
+        "/customOrder",
+        "/lumpSumPayments"
       ],
       "changes": {
         "/extraMonthlyPayment": {
@@ -234,6 +249,331 @@
         "/avalanche/monthsSimulated": 1200,
         "/snowball/status": "horizon_exceeded",
         "/snowball/monthsSimulated": 1200
+      }
+    },
+    {
+      "id": "custom-order-priority",
+      "omit": [
+        "/lumpSumPayments"
+      ],
+      "changes": {
+        "/customOrder": [
+          "auto-mid",
+          "card-high",
+          "medical-small"
+        ],
+        "/inlineLoans": [
+          {
+            "id": "auto-mid",
+            "balance": {
+              "currency": "USD",
+              "amount": "3000.00"
+            },
+            "apr": 0.1,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "100.00"
+            }
+          },
+          {
+            "id": "medical-small",
+            "balance": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "apr": 0.06,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "50.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/baseline/status": "paid_off",
+        "/baseline/monthsToDebtFree": 56,
+        "/baseline/totalInterestPaid/amount": "3845.06",
+        "/avalanche/status": "paid_off",
+        "/avalanche/monthsToDebtFree": 21,
+        "/avalanche/totalInterestPaid/amount": "1372.05",
+        "/snowball/status": "paid_off",
+        "/snowball/monthsToDebtFree": 22,
+        "/snowball/totalInterestPaid/amount": "1816.79",
+        "/custom/status": "paid_off",
+        "/custom/monthsToDebtFree": 22,
+        "/custom/debtFreeMonth": "2027-11",
+        "/custom/totalInterestPaid/amount": "1748.92",
+        "/custom/interestSavedVsBaseline/amount": "2096.14",
+        "/custom/monthsSavedVsBaseline": 34,
+        "/custom/milestones/0/loanId": "auto-mid",
+        "/custom/milestones/0/month": 11,
+        "/custom/milestones/0/interestPaid/amount": "145.75",
+        "/custom/milestones/1/loanId": "card-high",
+        "/custom/milestones/1/month": 22,
+        "/custom/milestones/1/interestPaid/amount": "1546.93",
+        "/custom/milestones/2/loanId": "medical-small",
+        "/custom/milestones/2/month": 22,
+        "/custom/milestones/2/interestPaid/amount": "56.24"
+      }
+    },
+    {
+      "id": "lump-sum-windfall",
+      "omit": [
+        "/customOrder"
+      ],
+      "changes": {
+        "/lumpSumPayments": [
+          {
+            "month": "2026-04",
+            "amount": {
+              "currency": "USD",
+              "amount": "2500.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/baseline/status": "paid_off",
+        "/baseline/monthsToDebtFree": 56,
+        "/baseline/totalInterestPaid/amount": "3434.68",
+        "/avalanche/status": "paid_off",
+        "/avalanche/monthsToDebtFree": 12,
+        "/avalanche/debtFreeMonth": "2027-01",
+        "/avalanche/totalInterestPaid/amount": "476.66",
+        "/avalanche/interestSavedVsBaseline/amount": "2958.02",
+        "/avalanche/monthsSavedVsBaseline": 44,
+        "/avalanche/milestones/0/loanId": "card-high",
+        "/avalanche/milestones/0/month": 9,
+        "/avalanche/milestones/0/interestPaid/amount": "395.94",
+        "/avalanche/milestones/1/loanId": "auto-small",
+        "/avalanche/milestones/1/month": 12,
+        "/avalanche/milestones/1/interestPaid/amount": "80.72",
+        "/snowball/status": "paid_off",
+        "/snowball/monthsToDebtFree": 12,
+        "/snowball/debtFreeMonth": "2027-01",
+        "/snowball/totalInterestPaid/amount": "660.51",
+        "/snowball/interestSavedVsBaseline/amount": "2774.17",
+        "/snowball/monthsSavedVsBaseline": 44,
+        "/snowball/milestones/0/loanId": "auto-small",
+        "/snowball/milestones/0/month": 3,
+        "/snowball/milestones/0/interestPaid/amount": "25.64",
+        "/snowball/milestones/1/loanId": "card-high",
+        "/snowball/milestones/1/month": 12,
+        "/snowball/milestones/1/interestPaid/amount": "634.87"
+      }
+    },
+    {
+      "id": "deferred-interest-paid-before-cliff",
+      "omit": [
+        "/savedLoans",
+        "/customOrder",
+        "/lumpSumPayments"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "233.34"
+        },
+        "/inlineLoans": [
+          {
+            "id": "promo-card",
+            "balance": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "apr": 0,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "100.00"
+            },
+            "promo": {
+              "postPromoApr": 0.24,
+              "promoEndMonth": "2026-04",
+              "deferredInterest": true
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/baseline/status": "paid_off",
+        "/baseline/monthsToDebtFree": 12,
+        "/baseline/debtFreeMonth": "2027-01",
+        "/baseline/totalInterestPaid/amount": "125.63",
+        "/avalanche/status": "paid_off",
+        "/avalanche/monthsToDebtFree": 3,
+        "/avalanche/debtFreeMonth": "2026-04",
+        "/avalanche/totalInterestPaid/amount": "0.00",
+        "/avalanche/interestSavedVsBaseline/amount": "125.63",
+        "/avalanche/monthsSavedVsBaseline": 9,
+        "/snowball/status": "paid_off",
+        "/snowball/monthsToDebtFree": 3,
+        "/snowball/totalInterestPaid/amount": "0.00"
+      }
+    },
+    {
+      "id": "deferred-interest-one-cent-cliff",
+      "omit": [
+        "/savedLoans",
+        "/customOrder",
+        "/lumpSumPayments"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "233.33"
+        },
+        "/inlineLoans": [
+          {
+            "id": "promo-card",
+            "balance": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "apr": 0,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "100.00"
+            },
+            "promo": {
+              "postPromoApr": 0.24,
+              "promoEndMonth": "2026-04",
+              "deferredInterest": true
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/baseline/status": "paid_off",
+        "/baseline/monthsToDebtFree": 12,
+        "/baseline/debtFreeMonth": "2027-01",
+        "/baseline/totalInterestPaid/amount": "125.63",
+        "/avalanche/status": "paid_off",
+        "/avalanche/monthsToDebtFree": 4,
+        "/avalanche/debtFreeMonth": "2026-05",
+        "/avalanche/totalInterestPaid/amount": "40.80",
+        "/avalanche/interestSavedVsBaseline/amount": "84.83",
+        "/avalanche/monthsSavedVsBaseline": 8,
+        "/snowball/status": "paid_off",
+        "/snowball/monthsToDebtFree": 4,
+        "/snowball/totalInterestPaid/amount": "40.80"
+      }
+    },
+    {
+      "id": "promo-non-deferred-apr-switch",
+      "omit": [
+        "/savedLoans",
+        "/customOrder",
+        "/lumpSumPayments"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "233.33"
+        },
+        "/inlineLoans": [
+          {
+            "id": "promo-card",
+            "balance": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "apr": 0,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "100.00"
+            },
+            "promo": {
+              "postPromoApr": 0.24,
+              "promoEndMonth": "2026-04",
+              "deferredInterest": false
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/baseline/status": "paid_off",
+        "/baseline/monthsToDebtFree": 11,
+        "/baseline/debtFreeMonth": "2026-12",
+        "/baseline/totalInterestPaid/amount": "61.87",
+        "/avalanche/status": "paid_off",
+        "/avalanche/monthsToDebtFree": 4,
+        "/avalanche/debtFreeMonth": "2026-05",
+        "/avalanche/totalInterestPaid/amount": "0.00",
+        "/avalanche/interestSavedVsBaseline/amount": "61.87",
+        "/avalanche/monthsSavedVsBaseline": 7
+      }
+    },
+    {
+      "id": "custom-order-avoids-deferred-cliff",
+      "omit": [
+        "/savedLoans",
+        "/lumpSumPayments"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "400.00"
+        },
+        "/customOrder": [
+          "store-promo",
+          "card-small-high"
+        ],
+        "/inlineLoans": [
+          {
+            "id": "card-small-high",
+            "balance": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "apr": 0.24,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "50.00"
+            }
+          },
+          {
+            "id": "store-promo",
+            "balance": {
+              "currency": "USD",
+              "amount": "1500.00"
+            },
+            "apr": 0,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "100.00"
+            },
+            "promo": {
+              "postPromoApr": 0.2999,
+              "promoEndMonth": "2026-04",
+              "deferredInterest": true
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/baseline/status": "paid_off",
+        "/baseline/monthsToDebtFree": 26,
+        "/baseline/totalInterestPaid/amount": "688.97",
+        "/avalanche/status": "paid_off",
+        "/avalanche/monthsToDebtFree": 5,
+        "/avalanche/totalInterestPaid/amount": "175.31",
+        "/avalanche/milestones/1/loanId": "store-promo",
+        "/avalanche/milestones/1/interestPaid/amount": "141.28",
+        "/snowball/status": "paid_off",
+        "/snowball/monthsToDebtFree": 5,
+        "/snowball/totalInterestPaid/amount": "175.31",
+        "/custom/status": "paid_off",
+        "/custom/monthsToDebtFree": 5,
+        "/custom/debtFreeMonth": "2026-06",
+        "/custom/totalInterestPaid/amount": "83.88",
+        "/custom/interestSavedVsBaseline/amount": "605.09",
+        "/custom/monthsSavedVsBaseline": 21,
+        "/custom/milestones/0/loanId": "store-promo",
+        "/custom/milestones/0/month": 3,
+        "/custom/milestones/0/interestPaid/amount": "0.00",
+        "/custom/milestones/1/loanId": "card-small-high",
+        "/custom/milestones/1/month": 5,
+        "/custom/milestones/1/interestPaid/amount": "83.88"
       }
     }
   ]

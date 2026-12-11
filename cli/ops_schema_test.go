@@ -1018,6 +1018,19 @@ func TestOperationContracts(t *testing.T) {
 		"savedLoans":          []object{{"loanId": "term-loan", "apr": 0.12, "minPayment": object{"currency": "USD", "amount": "100.00"}}},
 		"inlineLoans":         []object{{"id": "auto-small", "balance": object{"currency": "USD", "amount": "200.00"}, "apr": 0, "minPayment": object{"currency": "USD", "amount": "50.00"}}},
 	})
+	debtCustom := run("compare-debt-payoff", object{
+		"asOf":                "2026-01-31",
+		"extraMonthlyPayment": object{"currency": "USD", "amount": "400.00"},
+		"customOrder":         []string{"store-promo", "card-small-high"},
+		"lumpSumPayments":     []object{{"month": "2026-04", "amount": object{"currency": "USD", "amount": "100.00"}}},
+		"inlineLoans": []object{
+			{"id": "card-small-high", "balance": object{"currency": "USD", "amount": "1000.00"}, "apr": 0.24, "minPayment": object{"currency": "USD", "amount": "50.00"}},
+			{"id": "store-promo", "balance": object{"currency": "USD", "amount": "1500.00"}, "apr": 0, "minPayment": object{"currency": "USD", "amount": "100.00"}, "promo": object{"postPromoApr": 0.2999, "promoEndMonth": "2026-04", "deferredInterest": true}},
+		},
+	}).(object)
+	if _, ok := debtCustom["custom"]; !ok {
+		t.Fatal("compare-debt-payoff with customOrder omitted custom result")
+	}
 	qcdFixture, err := os.ReadFile("../examples/qualified-charitable-distribution.json")
 	if err != nil {
 		t.Fatal(err)
@@ -1060,6 +1073,36 @@ func TestOperationContracts(t *testing.T) {
 	}
 	if err := contracts["compare-debt-payoff"].request.Validate(object{"asOf": "2026-01-31", "extraMonthlyPayment": object{"currency": "USD", "amount": "0.00"}}); err == nil {
 		t.Fatal("schema accepted compare-debt-payoff request without savedLoans or inlineLoans")
+	}
+	if _, ok := debtIncomplete["custom"]; ok {
+		t.Fatal("compare-debt-payoff without customOrder must omit custom field")
+	}
+	if err := contracts["compare-debt-payoff"].request.Validate(object{
+		"asOf":                "2026-01-31",
+		"extraMonthlyPayment": object{"currency": "USD", "amount": "0.00"},
+		"customOrder":         []string{},
+		"inlineLoans":         []object{{"id": "a", "balance": object{"currency": "USD", "amount": "100.00"}, "apr": 0, "minPayment": object{"currency": "USD", "amount": "10.00"}}},
+	}); err == nil {
+		t.Fatal("schema accepted empty customOrder")
+	}
+	if err := contracts["compare-debt-payoff"].request.Validate(object{
+		"asOf":                "2026-01-31",
+		"extraMonthlyPayment": object{"currency": "USD", "amount": "0.00"},
+		"lumpSumPayments":     []object{{"month": "2026-04", "amount": object{"currency": "USD", "amount": "0.00"}}},
+		"inlineLoans":         []object{{"id": "a", "balance": object{"currency": "USD", "amount": "100.00"}, "apr": 0, "minPayment": object{"currency": "USD", "amount": "10.00"}}},
+	}); err == nil {
+		t.Fatal("schema accepted zero lumpSumPayments amount")
+	}
+	if err := contracts["compare-debt-payoff"].request.Validate(object{
+		"asOf":                "2026-01-31",
+		"extraMonthlyPayment": object{"currency": "USD", "amount": "0.00"},
+		"inlineLoans":         []object{{"id": "a", "balance": object{"currency": "USD", "amount": "100.00"}, "apr": 0, "minPayment": object{"currency": "USD", "amount": "10.00"}, "promo": object{"promoEndMonth": "2026-04"}}},
+	}); err == nil {
+		t.Fatal("schema accepted promo without postPromoApr")
+	}
+	debtCustom["custom"].(object)["totalInterestPaid"] = nil
+	if err := contracts["compare-debt-payoff"].result.Validate(debtCustom); err == nil {
+		t.Fatal("schema accepted paid_off custom strategy with null totalInterestPaid")
 	}
 	run("bank-transfers", object{})
 	reconcile := object{"destination": "checking", "date": "2024-01-31", "opening": object{"date": "2024-01-01", "amount": object{"currency": "USD", "amount": "1000.00"}}}

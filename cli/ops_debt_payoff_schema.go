@@ -22,16 +22,30 @@ func debtPayoffContractSchema(root schema, request bool) {
 
 	fields["asOf"] = schema{"type": "string", "format": "date"}
 	if request {
+		promoSchema := func() schema {
+			return objectSchema(schema{
+				"postPromoApr":     apr,
+				"promoEndMonth":    month,
+				"deferredInterest": schema{"type": "boolean"},
+			}, "postPromoApr", "promoEndMonth")
+		}
 		fields["extraMonthlyPayment"] = nonnegUSD()
+		fields["customOrder"] = schema{"type": "array", "minItems": 1, "uniqueItems": true, "items": loanID}
+		fields["lumpSumPayments"] = schema{"type": "array", "items": objectSchema(schema{
+			"month":  month,
+			"amount": positiveUSD(),
+		}, "month", "amount")}
 		saved := fields["savedLoans"].(schema)["items"].(schema)["properties"].(schema)
 		saved["loanId"] = loanID
 		saved["apr"] = apr
 		saved["minPayment"] = nonnegUSD()
+		saved["promo"] = promoSchema()
 		inline := fields["inlineLoans"].(schema)["items"].(schema)["properties"].(schema)
 		inline["id"] = loanID
 		inline["balance"] = positiveUSD()
 		inline["apr"] = apr
 		inline["minPayment"] = nonnegUSD()
+		inline["promo"] = promoSchema()
 		root["anyOf"] = []schema{
 			{"required": []string{"savedLoans"}},
 			{"required": []string{"inlineLoans"}},
@@ -40,7 +54,7 @@ func debtPayoffContractSchema(root schema, request bool) {
 	}
 
 	monthsInt := schema{"type": "integer", "minimum": 1, "maximum": 1200}
-	for _, key := range []string{"baseline", "avalanche", "snowball"} {
+	for _, key := range []string{"baseline", "avalanche", "snowball", "custom"} {
 		strat := fields[key].(schema)
 		sf := strat["properties"].(schema)
 		sf["status"] = schema{"type": "string", "enum": []string{"paid_off", "insufficient_payment", "horizon_exceeded"}}
