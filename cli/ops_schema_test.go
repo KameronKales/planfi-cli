@@ -1263,14 +1263,24 @@ func TestOperationContracts(t *testing.T) {
 	pay := run("save-entry", examples["save-entry"])
 	run("budget-records", empty)
 	run("budget-month", object{"month": "2024-02"})
-	bvBill := run("save-entry", object{"entry": object{"id": "bv-net", "name": "Fiber Net", "kind": "expense", "frequency": "once", "startDate": "2024-02-05", "amount": object{"currency": "USD", "amount": "50.00"}}}).(object)
+	bvBill := run("save-entry", object{"entry": object{"id": "bv-net", "name": "Fiber Net", "kind": "expense", "frequency": "monthly", "startDate": "2024-02-05", "amount": object{"currency": "USD", "amount": "50.00"}}}).(object)
 	bvMiss := run("save-entry", object{"entry": object{"id": "bv-gym", "name": "Local Gym", "kind": "expense", "frequency": "once", "startDate": "2024-02-10", "amount": object{"currency": "USD", "amount": "25.00"}}}).(object)
 	bvPost := run("save-manual-posting", object{"id": "bv-net-pay", "destination": "checking", "date": "2024-02-05", "payee": "Fiber Net Autopay", "amount": object{"currency": "USD", "amount": "-55.00"}}).(object)
+	bvPost2 := run("save-manual-posting", object{"id": "bv-net-pay-mar", "destination": "checking", "date": "2024-03-05", "payee": "Fiber Net Autopay", "amount": object{"currency": "USD", "amount": "-60.00"}}).(object)
+	bvSub1 := run("save-manual-posting", object{"id": "bv-sub-feb", "destination": "checking", "date": "2024-02-12", "payee": "StreamFlix #1001", "amount": object{"currency": "USD", "amount": "-14.99"}}).(object)
+	bvSub2 := run("save-manual-posting", object{"id": "bv-sub-mar", "destination": "checking", "date": "2024-03-12", "payee": "StreamFlix #2002", "amount": object{"currency": "USD", "amount": "-14.99"}}).(object)
 	bvReport := run("bill-variance", object{"month": "2024-02", "asOf": "2024-02-15", "dateWindowDays": 5}).(object)
 	if len(bvReport["items"].([]any)) < 2 {
 		t.Fatalf("expected non-empty bill-variance items, got %v", bvReport)
 	}
+	bvMulti := run("bill-variance", object{"month": "2024-02", "throughMonth": "2024-03", "dateWindowDays": 5}).(object)
+	if len(bvMulti["unmatchedRecurring"].([]any)) != 1 || len(bvMulti["priceDrift"].([]any)) != 1 {
+		t.Fatalf("expected non-empty unmatchedRecurring and priceDrift, got %v", bvMulti)
+	}
 	run("void-manual-posting", object{"id": "bv-net-pay", "destination": "checking", "revision": bvPost["revision"]})
+	run("void-manual-posting", object{"id": "bv-net-pay-mar", "destination": "checking", "revision": bvPost2["revision"]})
+	run("void-manual-posting", object{"id": "bv-sub-feb", "destination": "checking", "revision": bvSub1["revision"]})
+	run("void-manual-posting", object{"id": "bv-sub-mar", "destination": "checking", "revision": bvSub2["revision"]})
 	run("delete-entry", object{"id": "bv-net", "revision": bvBill["revision"]})
 	run("delete-entry", object{"id": "bv-gym", "revision": bvMiss["revision"]})
 	run("backtest", examples["backtest"])
