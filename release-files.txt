@@ -985,6 +985,7 @@ examples/financial-cases/groups/equity-comp-2026.json
 examples/financial-cases/groups/inherited-ira-schedule.json
 examples/financial-cases/groups/mortgage-refinance-cashout-hpa-pmi.json
 examples/financial-cases/groups/mortgage-refinance-comparison.json
+examples/financial-cases/groups/mortgage-refinance-federal-tax.json
 examples/financial-cases/groups/mortgage-refinance-npv.json
 examples/financial-cases/groups/real-estate-2026.json
 examples/financial-cases/groups/rmd-qcd-schedule-comparison.json

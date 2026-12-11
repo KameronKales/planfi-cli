@@ -93,6 +93,26 @@ func refinanceContractSchema(root schema, request bool) {
 			"maximum":     1,
 			"description": "Optional effective annual investment opportunity cost discount rate as a fraction in [0, 1] on the 0.000001 grid.",
 		}
+		fields["federalTax"] = schema{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"marginalRateBps", "itemizing"},
+			"description":          "Optional federal after-tax mortgage interest deduction (IRC §163(h)(3)) and refinance discount-point amortization (IRC §461(g)) settings. acquisitionDebtLimit defaults to $750,000.00; unamortizedOldPoints defaults to $0.00.",
+			"properties": schema{
+				"marginalRateBps": schema{
+					"type":        "integer",
+					"minimum":     0,
+					"maximum":     10000,
+					"description": "Federal marginal ordinary income tax rate in basis points (0 to 10000; e.g., 2400 for 24%, 3500 for 35%).",
+				},
+				"itemizing": schema{
+					"type":        "boolean",
+					"description": "Whether the household itemizes deductions; false produces after-tax savings identical to pre-tax savings.",
+				},
+				"acquisitionDebtLimit": nonNegativeUSD(),
+				"unamortizedOldPoints": nonNegativeUSD(),
+			},
+		}
 		fields["specialCircumstances"] = schema{
 			"type":        "array",
 			"uniqueItems": true,
@@ -170,6 +190,8 @@ func refinanceContractSchema(root schema, request bool) {
 	fields["netWorthReversalMonth"] = nullableMonth()
 	fields["npvBreakEvenMonth"] = nullableMonth()
 	fields["npvReversalMonth"] = nullableMonth()
+	fields["afterTaxBreakEvenMonth"] = nullableMonth()
+	fields["afterTaxReversalMonth"] = nullableMonth()
 
 	completeFields := []string{
 		"keep", "refinance",
@@ -179,6 +201,7 @@ func refinanceContractSchema(root schema, request bool) {
 	completeOptionalFields := []string{
 		"netCashProceeds", "newLtvBps", "derivedNewPmiMonths",
 		"npvBreakEvenMonth", "npvReversalMonth",
+		"afterTaxBreakEvenMonth", "afterTaxReversalMonth",
 	}
 	branch := func(status string, required, absent []string) schema {
 		props := schema{"status": schema{"const": status}}

@@ -480,3 +480,129 @@ func TestMortgageRefinanceCashOutAndHPA78Wire(t *testing.T) {
 		}
 	}
 }
+
+func TestMortgageRefinanceFederalTaxWire(t *testing.T) {
+	c := isolatedCLI(t)
+	const name = "compare-mortgage-refinance"
+	nonexistentDB := filepath.Join(c.dir, "never-created-dir", "household.sqlite")
+	sample := c.must("", "ops", "sample", name)
+
+	// 1. Omitted federalTax omits all after-tax fields.
+	baseOut := c.must(sample, "--db", nonexistentDB, "--json", "ops", name)
+	for _, key := range []string{"afterTaxNetWorthSavings", "afterTaxBreakEvenMonth", "afterTaxReversalMonth"} {
+		if strings.Contains(baseOut, key) {
+			t.Fatalf("omitted federalTax leaked %q: %s", key, baseOut)
+		}
+	}
+
+	type taxEnv struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Status                 string `json:"status"`
+			NetWorthBreakEvenMonth *int   `json:"netWorthBreakEvenMonth"`
+			NetWorthReversalMonth  *int   `json:"netWorthReversalMonth"`
+			AfterTaxBreakEvenMonth *int   `json:"afterTaxBreakEvenMonth"`
+			AfterTaxReversalMonth  *int   `json:"afterTaxReversalMonth"`
+			AtHorizon              *struct {
+				NetWorthSavings         struct{ Amount string }  `json:"netWorthSavings"`
+				AfterTaxNetWorthSavings *struct{ Amount string } `json:"afterTaxNetWorthSavings"`
+			} `json:"atHorizon"`
+			AtOldPayoff *struct {
+				NetWorthSavings         struct{ Amount string }  `json:"netWorthSavings"`
+				AfterTaxNetWorthSavings *struct{ Amount string } `json:"afterTaxNetWorthSavings"`
+			} `json:"atOldPayoff"`
+			AtFullPayoff *struct {
+				NetWorthSavings         struct{ Amount string }  `json:"netWorthSavings"`
+				AfterTaxNetWorthSavings *struct{ Amount string } `json:"afterTaxNetWorthSavings"`
+			} `json:"atFullPayoff"`
+		} `json:"result"`
+	}
+
+	runReq := func(mutate func(map[string]any)) (string, taxEnv) {
+		t.Helper()
+		var m map[string]any
+		if err := json.Unmarshal([]byte(sample), &m); err != nil {
+			t.Fatal(err)
+		}
+		mutate(m)
+		raw, _ := json.Marshal(m)
+		out := c.must(string(raw), "--db", nonexistentDB, "--json", "ops", name)
+		var env taxEnv
+		if err := json.Unmarshal([]byte(out), &env); err != nil {
+			t.Fatal(err)
+		}
+		return out, env
+	}
+
+	// 2. $300k at 24% itemizing.
+	out300, env300 := runReq(func(m map[string]any) {
+		m["federalTax"] = map[string]any{"marginalRateBps": 2400, "itemizing": true}
+	})
+	if !env300.OK || env300.Result.Status != "complete" ||
+		env300.Result.AfterTaxBreakEvenMonth == nil || *env300.Result.AfterTaxBreakEvenMonth != 27 ||
+		env300.Result.AfterTaxReversalMonth == nil || *env300.Result.AfterTaxReversalMonth != 235 ||
+		env300.Result.AtHorizon.AfterTaxNetWorthSavings == nil || env300.Result.AtHorizon.AfterTaxNetWorthSavings.Amount != "6277.96" ||
+		env300.Result.AtFullPayoff.AfterTaxNetWorthSavings.Amount != "-37273.51" {
+		t.Fatalf("unexpected $300k 24%% after-tax output: %s", out300)
+	}
+
+	// 3. $1M at 35% with default $750k cap (75% pro-rated).
+	out1M, env1M := runReq(func(m map[string]any) {
+		m["currentBalance"] = map[string]any{"currency": "USD", "amount": "1000000.00"}
+		m["federalTax"] = map[string]any{"marginalRateBps": 3500, "itemizing": true}
+	})
+	if !env1M.OK || env1M.Result.AfterTaxBreakEvenMonth == nil || *env1M.Result.AfterTaxBreakEvenMonth != 8 ||
+		env1M.Result.AtHorizon.AfterTaxNetWorthSavings == nil || env1M.Result.AtHorizon.AfterTaxNetWorthSavings.Amount != "33643.86" ||
+		env1M.Result.AtFullPayoff.AfterTaxNetWorthSavings.Amount != "-107588.16" {
+		t.Fatalf("unexpected $1M 35%% after-tax output: %s", out1M)
+	}
+
+	// 4. itemizing: false produces after-tax == pre-tax identically.
+	outStd, envStd := runReq(func(m map[string]any) {
+		m["federalTax"] = map[string]any{
+			"marginalRateBps":      3500,
+			"itemizing":            false,
+			"unamortizedOldPoints": map[string]any{"currency": "USD", "amount": "2400.00"},
+		}
+	})
+	if *envStd.Result.AfterTaxBreakEvenMonth != *envStd.Result.NetWorthBreakEvenMonth ||
+		*envStd.Result.AfterTaxReversalMonth != *envStd.Result.NetWorthReversalMonth ||
+		envStd.Result.AtHorizon.AfterTaxNetWorthSavings.Amount != envStd.Result.AtHorizon.NetWorthSavings.Amount ||
+		envStd.Result.AtOldPayoff.AfterTaxNetWorthSavings.Amount != envStd.Result.AtOldPayoff.NetWorthSavings.Amount ||
+		envStd.Result.AtFullPayoff.AfterTaxNetWorthSavings.Amount != envStd.Result.AtFullPayoff.NetWorthSavings.Amount {
+		t.Fatalf("itemizing:false mismatch with pre-tax: %s", outStd)
+	}
+
+	// 5. Shorter 15y term emits explicit null afterTaxReversalMonth.
+	out15, env15 := runReq(func(m map[string]any) {
+		m["newAnnualRate"] = 0.0525
+		m["newTermMonths"] = 180
+		m["federalTax"] = map[string]any{"marginalRateBps": 2400, "itemizing": true}
+	})
+	if !strings.Contains(out15, `"afterTaxReversalMonth":null`) || env15.Result.AfterTaxReversalMonth != nil || *env15.Result.AfterTaxBreakEvenMonth != 18 {
+		t.Fatalf("15y after-tax mismatch: %s", out15)
+	}
+
+	// 6. Malformed federalTax inputs exit 1 with invalid_input and RFC 6901 pointer.
+	badCases := []struct {
+		name    string
+		tax     any
+		pointer string
+	}{
+		{"bps out of range", map[string]any{"marginalRateBps": 10001, "itemizing": true}, "/federalTax/marginalRateBps"},
+		{"negative cap", map[string]any{"marginalRateBps": 2400, "itemizing": true, "acquisitionDebtLimit": map[string]any{"currency": "USD", "amount": "-1.00"}}, "/federalTax/acquisitionDebtLimit"},
+		{"3-decimal old points", map[string]any{"marginalRateBps": 2400, "itemizing": true, "unamortizedOldPoints": map[string]any{"currency": "USD", "amount": "10.001"}}, "/federalTax/unamortizedOldPoints/amount"},
+		{"unknown nested field", map[string]any{"marginalRateBps": 2400, "itemizing": true, "extra": 1}, "/federalTax/extra"},
+	}
+	for _, tc := range badCases {
+		var m map[string]any
+		_ = json.Unmarshal([]byte(sample), &m)
+		m["federalTax"] = tc.tax
+		raw, _ := json.Marshal(m)
+		outBad, err := c.call(string(raw), "--db", nonexistentDB, "--json", "ops", name)
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(outBad), &e) != nil || e.OK || e.Error == nil || e.Error.Code != "invalid_input" || e.Error.Pointer != tc.pointer {
+			t.Errorf("%s: want invalid_input at %q, got %s (%v)", tc.name, tc.pointer, outBad, err)
+		}
+	}
+}
