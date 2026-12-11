@@ -125,4 +125,35 @@ func TestCompareDebtPayoffCLI(t *testing.T) {
 	if avLegacy["total_interest_paid"] != 1056.25 || sbLegacy["total_interest_paid"] != 1307.36 {
 		t.Fatalf("legacy debt-payoff regression: avalanche=%v snowball=%v", avLegacy["total_interest_paid"], sbLegacy["total_interest_paid"])
 	}
+
+	// 5. Custom order + deferred-interest cliff + lump-sum windfall CLI round-trip and v1 omission check.
+	if _, hasCustom := mixedEnv["result"].(map[string]any)["custom"]; hasCustom {
+		t.Fatalf("v1 response without customOrder must omit custom field: %s", mixedBytes)
+	}
+	customReq := `{"asOf":"2026-01-31","extraMonthlyPayment":{"currency":"USD","amount":"400.00"},"customOrder":["store-promo","card-small-high"],"inlineLoans":[{"id":"card-small-high","balance":{"currency":"USD","amount":"1000.00"},"apr":0.24,"minPayment":{"currency":"USD","amount":"50.00"}},{"id":"store-promo","balance":{"currency":"USD","amount":"1500.00"},"apr":0,"minPayment":{"currency":"USD","amount":"100.00"},"promo":{"postPromoApr":0.2999,"promoEndMonth":"2026-04","deferredInterest":true}}]}`
+	customEnv, err := runCLIJSON(t, "", customReq, "ops", "compare-debt-payoff")
+	if err != nil || customEnv["ok"] != true {
+		t.Fatalf("custom CLI failed: %v %+v", err, customEnv)
+	}
+	customBytes, _ := json.Marshal(customEnv["result"])
+	var customRep planning.CompareDebtPayoffReport
+	if err := json.Unmarshal(customBytes, &customRep); err != nil {
+		t.Fatal(err)
+	}
+	if customRep.Custom == nil ||
+		customRep.Avalanche.TotalInterestPaid.String() != "175.31" ||
+		customRep.Snowball.TotalInterestPaid.String() != "175.31" ||
+		customRep.Custom.TotalInterestPaid.String() != "83.88" {
+		t.Fatalf("custom deferred-interest cliff CLI mismatch: %+v", customRep)
+	}
+
+	badCustomReq := `{"asOf":"2026-01-31","extraMonthlyPayment":{"currency":"USD","amount":"100.00"},"customOrder":["unknown-id"],"inlineLoans":[{"id":"a","balance":{"currency":"USD","amount":"100.00"},"apr":0,"minPayment":{"currency":"USD","amount":"10.00"}}]}`
+	badCustomEnv, err := runCLIJSON(t, "", badCustomReq, "ops", "compare-debt-payoff")
+	if err == nil || badCustomEnv["ok"] != false {
+		t.Fatalf("expected error for unknown customOrder ID, got %v %+v", err, badCustomEnv)
+	}
+	badCustomErr := badCustomEnv["error"].(map[string]any)
+	if badCustomErr["code"] != "invalid_input" || badCustomErr["pointer"] != "/customOrder/0" {
+		t.Fatalf("unexpected customOrder error: %+v", badCustomErr)
+	}
 }
