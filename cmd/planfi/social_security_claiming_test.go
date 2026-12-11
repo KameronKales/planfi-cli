@@ -27,9 +27,10 @@ func TestSocialSecurityClaimingWire(t *testing.T) {
 		Result struct {
 			Status string
 			Pairs  []struct {
-				A        int                     `json:"aAgeMonths"`
-				B        int                     `json:"bAgeMonths"`
-				Lifetime struct{ Amount string } `json:"lifetimeBenefits"`
+				A         int                     `json:"aAgeMonths"`
+				B         int                     `json:"bAgeMonths"`
+				Lifetime  struct{ Amount string } `json:"lifetimeBenefits"`
+				BreakEven *string                 `json:"breakEvenVsEarliestMonth"`
 			}
 			BestPair struct {
 				A int `json:"aAgeMonths"`
@@ -48,12 +49,18 @@ func TestSocialSecurityClaimingWire(t *testing.T) {
 		{744, 744}: "1001700.00", {804, 804}: "1098000.00", {840, 744}: "1148640.00",
 		{840, 792}: "1154052.00", {840, 804}: "1153440.00", {840, 840}: "1117440.00",
 	}
+	wantBreakEven := map[[2]int]string{
+		{744, 744}: "2026-01", {840, 744}: "2045-02", {840, 792}: "2044-10",
+	}
 	for i, row := range result.Result.Pairs {
 		if row.A != 744+12*(i/9) || row.B != 744+12*(i%9) {
 			t.Fatalf("pair %d: %d/%d", i, row.A, row.B)
 		}
 		if total, ok := want[[2]int{row.A, row.B}]; ok && total != row.Lifetime.Amount {
 			t.Errorf("%d/%d: lifetime %s, want %s", row.A, row.B, row.Lifetime.Amount, total)
+		}
+		if be, ok := wantBreakEven[[2]int{row.A, row.B}]; ok && (row.BreakEven == nil || *row.BreakEven != be) {
+			t.Errorf("%d/%d: breakEvenVsEarliestMonth %v, want %s", row.A, row.B, row.BreakEven, be)
 		}
 	}
 	base := string(grid[:len(grid)-1])

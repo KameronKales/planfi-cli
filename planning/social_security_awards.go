@@ -114,7 +114,61 @@ func monthlyClaimPayment(i, month int, w []claimWorker, claims []int) (SocialSec
 	return SocialSecurityClaimingPayment{USDFromCents(own * 10), USDFromCents(spouse * 10), USDFromCents(survivor * 10), USDFromCents(total * 10)}, nil
 }
 
-func claimingRow(ctx context.Context, p SocialSecurityClaimPair, w []claimWorker, origin int, global []SocialSecurityClaimingReason, weights claimingDiscounts) (SocialSecurityClaimingRow, error) {
+type claimingBaseline struct {
+	ready bool
+	cents []int64
+	pv    []big.Float
+}
+
+func (b *claimingBaseline) populate(ctx context.Context, w []claimWorker, origin, lastDeath int, weights claimingDiscounts) error {
+	if b.ready {
+		return nil
+	}
+	baseClaims := make([]int, len(w))
+	for i := range w {
+		baseClaims[i] = w[i].firstLegal
+	}
+	months := lastDeath - origin
+	var lifetime int64
+	var pv, discounted big.Float
+	if weights != nil {
+		b.pv = make([]big.Float, months)
+		pv.SetPrec(claimingPVPrecision)
+		discounted.SetPrec(claimingPVPrecision)
+	} else {
+		b.cents = make([]int64, months)
+	}
+	for month := origin; month < lastDeath; month++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		var monthly int64
+		for i := range w {
+			pay, err := monthlyClaimPayment(i, month, w, baseClaims)
+			if err != nil {
+				return err
+			}
+			if pay.Total.cents > math.MaxInt64-lifetime {
+				return contractjson.At("spouses", errors.New("lifetime benefits exceed signed 64-bit cents"))
+			}
+			lifetime += pay.Total.cents
+			monthly += pay.Total.cents
+		}
+		idx := month - origin
+		if weights != nil {
+			discounted.SetInt64(monthly)
+			discounted.Mul(&discounted, &weights[idx])
+			pv.Add(&pv, &discounted)
+			b.pv[idx].SetPrec(claimingPVPrecision).Set(&pv)
+		} else {
+			b.cents[idx] = lifetime
+		}
+	}
+	b.ready = true
+	return nil
+}
+
+func claimingRow(ctx context.Context, p SocialSecurityClaimPair, w []claimWorker, origin int, global []SocialSecurityClaimingReason, weights claimingDiscounts, baseline *claimingBaseline) (SocialSecurityClaimingRow, error) {
 	claims := make([]int, len(w))
 	claims[0] = max(w[0].firstLegal, w[0].ageOrigin+p.AAgeMonths)
 	row := SocialSecurityClaimingRow{AAgeMonths: p.AAgeMonths, AClaimMonth: claimMonthName(claims[0]), Status: "complete"}
@@ -145,11 +199,16 @@ func claimingRow(ctx context.Context, p SocialSecurityClaimPair, w []claimWorker
 		row.Status = "unsupported"
 		return row, nil
 	}
+	if err := baseline.populate(ctx, w, origin, lastDeath, weights); err != nil {
+		return row, err
+	}
 	var prior []SocialSecurityClaimingPayment
 	var lifetime int64
 	var pv, discounted big.Float
 	pv.SetPrec(claimingPVPrecision)
 	discounted.SetPrec(claimingPVPrecision)
+	var fellBehind bool
+	var breakEvenMonth *string
 	for month := origin; month < lastDeath; month++ {
 		if err := ctx.Err(); err != nil {
 			return row, err
@@ -168,10 +227,25 @@ func claimingRow(ctx context.Context, p SocialSecurityClaimPair, w []claimWorker
 			lifetime += pay.Total.cents
 			monthly += pay.Total.cents
 		}
+		idx := month - origin
 		if weights != nil {
 			discounted.SetInt64(monthly)
-			discounted.Mul(&discounted, &weights[month-origin])
+			discounted.Mul(&discounted, &weights[idx])
 			pv.Add(&pv, &discounted)
+		}
+		var cmp int
+		if weights != nil {
+			cmp = pv.Cmp(&baseline.pv[idx])
+		} else if lifetime < baseline.cents[idx] {
+			cmp = -1
+		} else if lifetime > baseline.cents[idx] {
+			cmp = 1
+		}
+		if cmp < 0 {
+			fellBehind = true
+		} else if fellBehind && breakEvenMonth == nil {
+			date := claimMonthName(month)
+			breakEvenMonth = &date
 		}
 		if month == origin || month == firstDeath || !slices.Equal(payments, prior) {
 			date := claimMonthName(month)
@@ -181,6 +255,10 @@ func claimingRow(ctx context.Context, p SocialSecurityClaimPair, w []claimWorker
 			row.Periods = append(row.Periods, SocialSecurityClaimingPeriod{StartMonth: date, Recipients: payments})
 			prior = payments
 		}
+	}
+	if !fellBehind {
+		date := claimMonthName(origin)
+		breakEvenMonth = &date
 	}
 	row.Periods[len(row.Periods)-1].EndMonth = claimMonthName(lastDeath)
 	gross := USDFromCents(lifetime)
@@ -195,6 +273,7 @@ func claimingRow(ctx context.Context, p SocialSecurityClaimPair, w []claimWorker
 	}
 	row.LifetimeBenefits = &gross
 	row.PresentValue = &present
+	row.BreakEvenVsEarliestMonth = breakEvenMonth
 	return row, nil
 }
 

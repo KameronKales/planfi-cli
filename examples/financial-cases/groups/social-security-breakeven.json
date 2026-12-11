@@ -1,0 +1,133 @@
+{
+  "id": "social-security-claiming-breakeven",
+  "kind": "model_assumption",
+  "edition": "PlanFi apiVersion 1",
+  "scope": "Cumulative and discounted present-value longevity breakeven month versus earliest (62, 62) claiming for married workers.",
+  "authority": [
+    "PlanFi capability #519 / slice #522 (AC-5), breakEvenVsEarliestMonth specification",
+    "SSA POMS RS 00615.101, RS 00615.201, RS 00615.301, RS 00615.690"
+  ],
+  "assumptions": "Synthetic married couple born January 2, 1964 (FRA 67), constant-dollar PIAs $3,000.00 and $1,000.00, deaths January 2044 and January 2055 (valuationMonth 2026-01), with 0% and 3% effective annual real discount rates.",
+  "units": "YYYY-MM calendar entitlement month (death month excluded) or null if cumulative PV never overtakes (62, 62) before lastDeath.",
+  "derivation": "At r=0, (62,62) pays $3,125/mo for 216 months then $2,475/mo; (70,62) pays $700/mo for 96 months, $4,920/mo for 120 months (-$17,400 at 2043-12), then $3,720/mo (+$1,245/mo), reaching -$1,215 in 2045-01 and +$30 in 2045-02; (70,66) reaches -$660 in 2044-09 and +$584 in 2044-10. At r=0.03 monthly discounting (1.03)^(-m/12), (70,62) crosses in 2051-08 (+$90.96 vs -$493.49 in 2051-07) and (70,66) crosses in 2052-02 (+$303.45 vs -$271.97 in 2052-01). Shortening B's death to 2045-02 excludes 2045-02 -> null; death 2045-03 includes 2045-02 -> 2045-02. With equal $1,000 PIAs, (67,62) at r=0 forgoes 60*$700=$42,000 and recovers $300/mo for exactly 140 months -> exact $0.00 tie in 2042-08.",
+  "command": [
+    "ops",
+    "compare-social-security-claiming"
+  ],
+  "input": {
+    "spouses": [
+      {
+        "birthDate": "1964-01-02",
+        "monthlyPia": {
+          "currency": "USD",
+          "amount": "3000.00"
+        },
+        "deathMonth": "2044-01"
+      },
+      {
+        "birthDate": "1964-01-02",
+        "monthlyPia": {
+          "currency": "USD",
+          "amount": "1000.00"
+        },
+        "deathMonth": "2055-01"
+      }
+    ],
+    "claimPairs": [
+      {
+        "aAgeMonths": 840,
+        "bAgeMonths": 744
+      }
+    ],
+    "annualRealDiscountRate": 0
+  },
+  "cases": [
+    {
+      "id": "golden-70-62-r0",
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/pairs/0/lifetimeBenefits/amount": "1148640.00",
+        "/pairs/0/breakEvenVsEarliestMonth": "2045-02"
+      }
+    },
+    {
+      "id": "golden-70-66-r0",
+      "changes": {
+        "/claimPairs/0/bAgeMonths": 792
+      },
+      "expected": {
+        "/status": "complete",
+        "/pairs/0/lifetimeBenefits/amount": "1154052.00",
+        "/pairs/0/breakEvenVsEarliestMonth": "2044-10"
+      }
+    },
+    {
+      "id": "golden-62-62-baseline",
+      "changes": {
+        "/claimPairs/0/aAgeMonths": 744,
+        "/claimPairs/0/bAgeMonths": 744
+      },
+      "expected": {
+        "/status": "complete",
+        "/pairs/0/lifetimeBenefits/amount": "1001700.00",
+        "/pairs/0/breakEvenVsEarliestMonth": "2026-01"
+      }
+    },
+    {
+      "id": "golden-70-62-r003",
+      "changes": {
+        "/annualRealDiscountRate": 0.03
+      },
+      "expected": {
+        "/status": "complete",
+        "/pairs/0/breakEvenVsEarliestMonth": "2051-08"
+      }
+    },
+    {
+      "id": "golden-70-66-r003",
+      "changes": {
+        "/claimPairs/0/bAgeMonths": 792,
+        "/annualRealDiscountRate": 0.03
+      },
+      "expected": {
+        "/status": "complete",
+        "/pairs/0/breakEvenVsEarliestMonth": "2052-02"
+      }
+    },
+    {
+      "id": "short-longevity-death-on-breakeven-month-null",
+      "changes": {
+        "/spouses/1/deathMonth": "2045-02"
+      },
+      "expected": {
+        "/status": "complete",
+        "/pairs/0/breakEvenVsEarliestMonth": null
+      }
+    },
+    {
+      "id": "short-longevity-death-month-after-breakeven",
+      "changes": {
+        "/spouses/1/deathMonth": "2045-03"
+      },
+      "expected": {
+        "/status": "complete",
+        "/pairs/0/breakEvenVsEarliestMonth": "2045-02"
+      }
+    },
+    {
+      "id": "exact-zero-tie-breakeven",
+      "changes": {
+        "/spouses/0/monthlyPia/amount": "1000.00",
+        "/spouses/0/deathMonth": "2050-01",
+        "/spouses/1/deathMonth": "2050-01",
+        "/claimPairs/0/aAgeMonths": 804,
+        "/claimPairs/0/bAgeMonths": 744
+      },
+      "expected": {
+        "/status": "complete",
+        "/pairs/0/breakEvenVsEarliestMonth": "2042-08"
+      }
+    }
+  ]
+}

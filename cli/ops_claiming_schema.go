@@ -41,6 +41,7 @@ func claimingContractSchema(root schema, request bool) {
 	pairAges(row)
 	rowFields := row["properties"].(schema)
 	rowFields["aClaimMonth"], rowFields["bClaimMonth"] = month, month
+	rowFields["breakEvenVsEarliestMonth"] = schema{"oneOf": []schema{month, {"type": "null"}}}
 	rowFields["reasons"].(schema)["minItems"] = 1
 	periods := rowFields["periods"].(schema)
 	periods["minItems"] = 1
@@ -48,7 +49,7 @@ func claimingContractSchema(root schema, request bool) {
 	period["startMonth"], period["endMonth"] = month, month
 	recipients := period["recipients"].(schema)
 	recipients["minItems"], recipients["maxItems"] = 1, 2
-	claimingStatusFields(row, "complete", []string{"periods", "lifetimeBenefits", "presentValue"}, "unsupported", []string{"reasons"})
+	claimingStatusFields(row, "complete", []string{"periods", "lifetimeBenefits", "presentValue", "breakEvenVsEarliestMonth"}, "unsupported", []string{"reasons"})
 	claimingStatusFields(root, "complete", []string{"bestPair", "forecastInputs"}, "unsupported", nil)
 	export := fields["forecastInputs"].(schema)
 	exportFields := export["properties"].(schema)
