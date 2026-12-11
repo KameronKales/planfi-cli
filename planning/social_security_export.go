@@ -13,7 +13,7 @@ type SocialSecurityForecastInputs struct {
 	LifeEvents     []LifeEvent      `json:"lifeEvents,omitzero"`
 }
 
-func exportSocialSecurityForecast(workers [2]claimWorker, originMonth int, periods []SocialSecurityClaimingPeriod) *SocialSecurityForecastInputs {
+func exportSocialSecurityForecast(workers []claimWorker, originMonth int, periods []SocialSecurityClaimingPeriod) *SocialSecurityForecastInputs {
 	unavailable := &SocialSecurityForecastInputs{Status: "unavailable", Reason: "schedule_not_representable"}
 	fragment := &SocialSecurityForecastInputs{Status: "available", OriginMonth: claimMonthName(originMonth), SocialSecurity: []SocialSecurity{}}
 	names := [2]string{"A", "B"}
@@ -27,11 +27,18 @@ func exportSocialSecurityForecast(workers [2]claimWorker, originMonth int, perio
 			AnnualSalary: new(USD), WorkStatus: new(EarnersWorkStatusKindNotWorking),
 		})
 	}
-	first, last := 0, 1
-	if workers[1].death < workers[0].death {
-		first, last = 1, 0
+	first, last := 0, -1
+	if len(workers) == 2 {
+		last = 1
+		if workers[1].death < workers[0].death {
+			first, last = 1, 0
+		}
 	}
-	for _, i := range []int{first, last} {
+	deathOrder := []int{first}
+	if last >= 0 {
+		deathOrder = append(deathOrder, last)
+	}
+	for _, i := range deathOrder {
 		fragment.LifeEvents = append(fragment.LifeEvents, LifeEvent{
 			Type: LifeEventsTypeKindEarnerDeath, EarnerIndex: float64(i),
 			Year:       float64(workers[i].death-originMonth) / 12,
@@ -59,7 +66,7 @@ func exportSocialSecurityForecast(workers [2]claimWorker, originMonth int, perio
 				return unavailable
 			}
 			householdCents += target
-			if month == workers[first].death && i == last {
+			if last >= 0 && month == workers[first].death && i == last {
 				if startAge > 120 {
 					return unavailable
 				}

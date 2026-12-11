@@ -164,4 +164,70 @@ func TestSocialSecurityClaimingWire(t *testing.T) {
 	if err == nil || json.Unmarshal([]byte(badJSON), &invalid) != nil || invalid.OK || invalid.Error == nil || invalid.Error.Code != "invalid_input" {
 		t.Fatalf("expected invalid_input for malformed JSON, got %s (%v)", badJSON, err)
 	}
+
+	// One-earner married couple ($3,000 / $0.00) and single-worker CLI wire checks.
+	oneEarnerOut := c.must(`{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"0.00"},"deathMonth":"2055-01"}],"claimPairs":[{"aAgeMonths":744,"bAgeMonths":744},{"aAgeMonths":804,"bAgeMonths":804},{"aAgeMonths":840,"bAgeMonths":744},{"aAgeMonths":840,"bAgeMonths":804}]}`, "--json", "ops", name)
+	var oneEarnerRes struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Status   string `json:"status"`
+			BestPair struct {
+				A int `json:"aAgeMonths"`
+				B int `json:"bAgeMonths"`
+			} `json:"bestPair"`
+			Pairs []struct {
+				A        int                     `json:"aAgeMonths"`
+				B        int                     `json:"bAgeMonths"`
+				Lifetime struct{ Amount string } `json:"lifetimeBenefits"`
+			} `json:"pairs"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(oneEarnerOut), &oneEarnerRes); err != nil {
+		t.Fatal(err)
+	}
+	if !oneEarnerRes.OK || oneEarnerRes.Result.Status != "complete" || len(oneEarnerRes.Result.Pairs) != 4 ||
+		oneEarnerRes.Result.Pairs[0].Lifetime.Amount != "990900.00" ||
+		oneEarnerRes.Result.Pairs[1].Lifetime.Amount != "1098000.00" ||
+		oneEarnerRes.Result.Pairs[2].Lifetime.Amount != "1117440.00" ||
+		oneEarnerRes.Result.Pairs[3].Lifetime.Amount != "1117440.00" ||
+		oneEarnerRes.Result.BestPair.A != 840 || oneEarnerRes.Result.BestPair.B != 744 {
+		t.Fatalf("unexpected one-earner CLI result: %s", oneEarnerOut)
+	}
+
+	// Single worker default 9-age grid omits bAgeMonths/bClaimMonth and exports 1 earner.
+	singleOut := c.must(`{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"}]}`, "--json", "ops", name)
+	if strings.Contains(singleOut, `"bAgeMonths"`) || strings.Contains(singleOut, `"bClaimMonth"`) {
+		t.Fatalf("single-worker CLI output should omit bAgeMonths and bClaimMonth: %s", singleOut)
+	}
+	var singleRes struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Status   string `json:"status"`
+			BestPair struct {
+				A int `json:"aAgeMonths"`
+			} `json:"bestPair"`
+			Pairs []struct {
+				A        int                     `json:"aAgeMonths"`
+				Lifetime struct{ Amount string } `json:"lifetimeBenefits"`
+			} `json:"pairs"`
+			ForecastInputs struct {
+				Status     string `json:"status"`
+				Earners    []any  `json:"earners"`
+				LifeEvents []any  `json:"lifeEvents"`
+			} `json:"forecastInputs"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(singleOut), &singleRes); err != nil {
+		t.Fatal(err)
+	}
+	if !singleRes.OK || singleRes.Result.Status != "complete" || len(singleRes.Result.Pairs) != 9 ||
+		singleRes.Result.BestPair.A != 792 ||
+		singleRes.Result.Pairs[0].Lifetime.Amount != "453600.00" ||
+		singleRes.Result.Pairs[5].Lifetime.Amount != "468000.00" ||
+		singleRes.Result.Pairs[8].Lifetime.Amount != "446400.00" ||
+		singleRes.Result.ForecastInputs.Status != "available" ||
+		len(singleRes.Result.ForecastInputs.Earners) != 1 ||
+		len(singleRes.Result.ForecastInputs.LifeEvents) != 1 {
+		t.Fatalf("unexpected single-worker CLI result: %s", singleOut)
+	}
 }

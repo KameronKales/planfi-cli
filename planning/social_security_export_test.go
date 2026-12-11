@@ -92,6 +92,14 @@ func TestSocialSecurityClaimingForecastReplay(t *testing.T) {
 			{"july DRC step and midyear claim", `{"spouses":[{"birthDate":"1964-01-15","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-07"},{"birthDate":"1964-01-15","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-03"}],"claimPairs":[{"aAgeMonths":822,"bAgeMonths":749}]}`},
 			{"same-month deaths", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2044-01"}],"claimPairs":[{"aAgeMonths":744,"bAgeMonths":744}]}`},
 			{"sub-dollar excess", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1499.90"},"deathMonth":"2055-01"}],"claimPairs":[{"aAgeMonths":804,"bAgeMonths":804}]}`},
+			{"one-earner 62/62", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"0.00"},"deathMonth":"2055-01"}],"claimPairs":[{"aAgeMonths":744,"bAgeMonths":744}]}`},
+			{"one-earner 67/67", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"0.00"},"deathMonth":"2055-01"}],"claimPairs":[{"aAgeMonths":804,"bAgeMonths":804}]}`},
+			{"one-earner 70/62", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"0.00"},"deathMonth":"2055-01"}],"claimPairs":[{"aAgeMonths":840,"bAgeMonths":744}]}`},
+			{"one-earner 70/67", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"0.00"},"deathMonth":"2055-01"}],"claimPairs":[{"aAgeMonths":840,"bAgeMonths":804}]}`},
+			{"single-worker 62", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"}],"claimPairs":[{"aAgeMonths":744}]}`},
+			{"single-worker 67", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"}],"claimPairs":[{"aAgeMonths":804}]}`},
+			{"single-worker 70", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"}],"claimPairs":[{"aAgeMonths":840}]}`},
+			{"single-worker july DRC step", `{"spouses":[{"birthDate":"1964-01-15","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-07"}],"claimPairs":[{"aAgeMonths":822}]}`},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				var req SocialSecurityClaimingRequest
@@ -103,6 +111,12 @@ func TestSocialSecurityClaimingForecastReplay(t *testing.T) {
 					t.Fatalf("comparison %+v err %v", comparison, err)
 				}
 				f := comparison.ForecastInputs
+				if len(f.Earners) != len(req.Spouses) || len(f.LifeEvents) != len(req.Spouses) {
+					t.Fatalf("expected %d earners and lifeEvents, got %d and %d", len(req.Spouses), len(f.Earners), len(f.LifeEvents))
+				}
+				if len(req.Spouses) == 1 && f.LifeEvents[0].Parameters.SSSurvivorElection != nil {
+					t.Fatalf("single-worker export should not include ssSurvivorElection: %+v", f.LifeEvents[0].Parameters.SSSurvivorElection)
+				}
 				var p Plan
 				if err := json.Unmarshal(base, &p); err != nil {
 					t.Fatal(err)
@@ -112,7 +126,10 @@ func TestSocialSecurityClaimingForecastReplay(t *testing.T) {
 				for _, period := range comparison.Pairs[0].Periods {
 					s, _ := parseClaimMonthForTest(period.StartMonth)
 					e, _ := parseClaimMonthForTest(period.EndMonth)
-					total := period.Recipients[0].Total.Cents() + period.Recipients[1].Total.Cents()
+					var total int64
+					for _, recipient := range period.Recipients {
+						total += recipient.Total.Cents()
+					}
 					for range e - s {
 						want = append(want, total)
 					}

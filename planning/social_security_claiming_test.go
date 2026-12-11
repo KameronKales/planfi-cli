@@ -54,6 +54,235 @@ func TestSocialSecurityClaimingGolden(t *testing.T) {
 	}
 }
 
+func TestSocialSecurityClaimingOneEarnerCouple(t *testing.T) {
+	req := claimingHousehold()
+	req.Spouses[1].MonthlyPIA = claimingPIA(0)
+
+	// Full 81-pair grid selects 70/62 ($1,117,440.00; ties with 70/63..70/70, earliest B wins).
+	res := compareClaiming(t, req)
+	if res.Status != "complete" || len(res.Pairs) != 81 || res.ValuationMonth != "2026-01" ||
+		res.BestPair == nil || *res.BestPair != (p.SocialSecurityClaimPair{AAgeMonths: 840, BAgeMonths: 744}) {
+		t.Fatalf("unexpected one-earner grid or winner: status=%s pairs=%d best=%+v", res.Status, len(res.Pairs), res.BestPair)
+	}
+
+	// Hand-verified $3,000 / $0.00 couple cases:
+	// 62/62: 216 × ($2,100 + $975) + 132 × $2,475 = $664,200 + $326,700 = $990,900.
+	// 62/64: 24 × $2,100 + 192 × ($2,100 + $1,125) + 132 × $2,475 = $50,400 + $619,200 + $326,700 = $996,300.
+	// 62/63: 12 × $2,100 + 204 × ($2,100 + $1,050) + 132 × $2,475 = $25,200 + $642,600 + $326,700 = $994,500.
+	// 67/67: 156 × ($3,000 + $1,500) + 132 × $3,000 = $702,000 + $396,000 = $1,098,000.
+	// 70/62: 96 × $0 (gated on A's claim) + 120 × ($3,720 + $1,500) + 132 × $3,720 = $626,400 + $491,040 = $1,117,440.
+	// 70/67: 96 × $0 + 120 × ($3,720 + $1,500) + 132 × $3,720 = $1,117,440.
+	for _, tc := range []struct {
+		a, b                     int
+		spousal, widow, lifetime int64
+	}{
+		{62, 62, 975, 2475, 990900},
+		{62, 63, 1050, 2475, 994500},
+		{62, 64, 1125, 2475, 996300},
+		{67, 67, 1500, 3000, 1098000},
+		{70, 62, 1500, 3720, 1117440},
+		{70, 67, 1500, 3720, 1117440},
+	} {
+		row := res.Pairs[(tc.a-62)*9+tc.b-62]
+		periods := row.Periods
+		livingB := periods[len(periods)-2].Recipients[1]
+		widowB := periods[len(periods)-1].Recipients[1]
+		if livingB.Own.Cents() != 0 || livingB.SpousalExcess.Cents() != tc.spousal*100 || livingB.Total.Cents() != tc.spousal*100 ||
+			widowB.Own.Cents() != 0 || widowB.SpousalExcess.Cents() != 0 || widowB.SurvivorExcess.Cents() != tc.widow*100 || widowB.Total.Cents() != tc.widow*100 ||
+			row.LifetimeBenefits.Cents() != tc.lifetime*100 || *row.PresentValue != *row.LifetimeBenefits {
+			t.Fatalf("%d/%d: got %+v", tc.a, tc.b, row)
+		}
+	}
+
+	// Verify gating on 70/62: B receives $0.00 before A claims in 2034-01.
+	row7062 := res.Pairs[(70-62)*9+(62-62)]
+	if len(row7062.Periods) != 3 || row7062.Periods[0].StartMonth != "2026-01" || row7062.Periods[0].EndMonth != "2034-01" ||
+		row7062.Periods[0].Recipients[0].Total.Cents() != 0 || row7062.Periods[0].Recipients[1].Total.Cents() != 0 ||
+		row7062.Periods[1].StartMonth != "2034-01" {
+		t.Fatalf("70/62 gating period mismatch: %+v", row7062.Periods)
+	}
+
+	// Symmetry when spouse A has $0.00 PIA and spouse B has $3,000.00 PIA.
+	rev := req
+	rev.Spouses = []p.SocialSecurityClaimingSpouse{req.Spouses[1], req.Spouses[0]}
+	rev.ClaimPairs = []p.SocialSecurityClaimPair{{AAgeMonths: 744, BAgeMonths: 840}}
+	revRes := compareClaiming(t, rev)
+	if revRes.Pairs[0].LifetimeBenefits.Cents() != 111744000 ||
+		revRes.Pairs[0].Periods[1].Recipients[0].SpousalExcess.Cents() != 150000 ||
+		revRes.Pairs[0].Periods[2].Recipients[0].SurvivorExcess.Cents() != 372000 {
+		t.Fatalf("reversed one-earner mismatch: %+v", revRes.Pairs[0])
+	}
+
+	// Younger $0-PIA spouse (4 years younger): at 70/62, A claims in 2034-01 when B is 66 (12m early).
+	// Spousal = $1,500 × (1 − 12/144) = $1,375.00.
+	ageGap := req
+	ageGap.Spouses = []p.SocialSecurityClaimingSpouse{req.Spouses[0], {BirthDate: "1968-01-02", MonthlyPIA: claimingPIA(0), DeathMonth: "2055-01"}}
+	ageGap.ClaimPairs = []p.SocialSecurityClaimPair{{AAgeMonths: 840, BAgeMonths: 744}}
+	gapRow := compareClaiming(t, ageGap).Pairs[0]
+	if gapRow.Periods[1].StartMonth != "2034-01" || gapRow.Periods[1].Recipients[1].SpousalExcess.Cents() != 137500 || gapRow.Periods[2].Recipients[1].SurvivorExcess.Cents() != 372000 {
+		t.Fatalf("age-gap one-earner mismatch: %+v", gapRow.Periods)
+	}
+
+	// $0-PIA spouse dies first while insured earner is below survivor FRA: no survivor benefit on $0 record.
+	earlyZeroDeath := p.SocialSecurityClaimingRequest{
+		Spouses: []p.SocialSecurityClaimingSpouse{
+			{BirthDate: "1964-01-02", MonthlyPIA: claimingPIA(300000), DeathMonth: "2044-01"},
+			{BirthDate: "1964-01-02", MonthlyPIA: claimingPIA(0), DeathMonth: "2030-01"},
+		},
+		ClaimPairs: []p.SocialSecurityClaimPair{{AAgeMonths: 744, BAgeMonths: 744}},
+	}
+	earlyRow := compareClaiming(t, earlyZeroDeath).Pairs[0]
+	// 48 months × ($2,100 + $975) + 168 months × $2,100 = $147,600 + $352,800 = $500,400.
+	if earlyRow.Status != "complete" || earlyRow.LifetimeBenefits.Cents() != 50040000 {
+		t.Fatalf("early $0-PIA death mismatch: %+v", earlyRow)
+	}
+
+	// Both $0.00 PIAs still return unsupported with no_own_record.
+	bothZero := req
+	bothZero.Spouses = []p.SocialSecurityClaimingSpouse{
+		{BirthDate: "1964-01-02", MonthlyPIA: claimingPIA(0), DeathMonth: "2044-01"},
+		{BirthDate: "1964-01-02", MonthlyPIA: claimingPIA(0), DeathMonth: "2055-01"},
+	}
+	bothZero.ClaimPairs = []p.SocialSecurityClaimPair{{AAgeMonths: 804, BAgeMonths: 804}}
+	zeroRes := compareClaiming(t, bothZero)
+	if zeroRes.Status != "unsupported" || zeroRes.BestPair != nil || zeroRes.ForecastInputs != nil ||
+		len(zeroRes.Pairs[0].Reasons) != 2 || zeroRes.Pairs[0].Reasons[0].Code != "no_own_record" || zeroRes.Pairs[0].Reasons[1].Code != "no_own_record" {
+		t.Fatalf("expected both-$0 no_own_record, got %+v", zeroRes)
+	}
+}
+
+func TestSocialSecurityClaimingSingleWorker(t *testing.T) {
+	// Single worker born 1964-01-02, PIA $3,000, death 2044-01 (age 80).
+	req := p.SocialSecurityClaimingRequest{
+		Spouses: []p.SocialSecurityClaimingSpouse{
+			{BirthDate: "1964-01-02", MonthlyPIA: claimingPIA(300000), DeathMonth: "2044-01"},
+		},
+	}
+	res := compareClaiming(t, req)
+	if res.Status != "complete" || res.ValuationMonth != "2026-01" || len(res.Pairs) != 9 ||
+		res.BestPair == nil || *res.BestPair != (p.SocialSecurityClaimPair{AAgeMonths: 792}) {
+		t.Fatalf("unexpected single-worker grid or winner: status=%s pairs=%d best=%+v", res.Status, len(res.Pairs), res.BestPair)
+	}
+	// Hand-verified ages 62, 66, 67, 70:
+	// 62: 216 × $2,100 = $453,600
+	// 66: 168 × $2,800 = $470,400 (winner for death at 80)
+	// 67: 156 × $3,000 = $468,000
+	// 70: 120 × $3,720 = $446,400
+	for _, tc := range []struct {
+		age           int
+		monthly, life int64
+		claimMonth    string
+	}{
+		{62, 2100, 453600, "2026-01"},
+		{66, 2800, 470400, "2030-01"},
+		{67, 3000, 468000, "2031-01"},
+		{70, 3720, 446400, "2034-01"},
+	} {
+		row := res.Pairs[tc.age-62]
+		last := row.Periods[len(row.Periods)-1]
+		if row.AAgeMonths != tc.age*12 || row.BAgeMonths != 0 || row.AClaimMonth != tc.claimMonth || row.BClaimMonth != "" ||
+			len(last.Recipients) != 1 || last.Recipients[0].Own.Cents() != tc.monthly*100 ||
+			last.Recipients[0].SpousalExcess.Cents() != 0 || last.Recipients[0].SurvivorExcess.Cents() != 0 ||
+			last.Recipients[0].Total.Cents() != tc.monthly*100 || row.LifetimeBenefits.Cents() != tc.life*100 {
+			t.Fatalf("age %d: %+v", tc.age, row)
+		}
+	}
+
+	// Verify wire JSON omits bAgeMonths and bClaimMonth for single worker.
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"bAgeMonths"`) || strings.Contains(string(raw), `"bClaimMonth"`) {
+		t.Fatalf("single-worker JSON should omit bAgeMonths and bClaimMonth: %s", raw)
+	}
+
+	// Longevity to 91 (2055-01): age 70 wins ($937,440 = 252 × $3,720).
+	longReq := req
+	longReq.Spouses = []p.SocialSecurityClaimingSpouse{{BirthDate: "1964-01-02", MonthlyPIA: claimingPIA(300000), DeathMonth: "2055-01"}}
+	longRes := compareClaiming(t, longReq)
+	if longRes.BestPair == nil || longRes.BestPair.AAgeMonths != 840 || longRes.Pairs[8].LifetimeBenefits.Cents() != 93744000 {
+		t.Fatalf("single-worker longevity 91 mismatch: best=%+v row70=%+v", longRes.BestPair, longRes.Pairs[8])
+	}
+
+	// Short longevity (death at age 68, 2032-01): ages 68-70 complete with $0.00 and age 62 wins ($151,200).
+	shortReq := req
+	shortReq.Spouses = []p.SocialSecurityClaimingSpouse{{BirthDate: "1964-01-02", MonthlyPIA: claimingPIA(300000), DeathMonth: "2032-01"}}
+	shortRes := compareClaiming(t, shortReq)
+	if shortRes.Status != "complete" || shortRes.BestPair == nil || shortRes.BestPair.AAgeMonths != 744 ||
+		shortRes.Pairs[0].LifetimeBenefits.Cents() != 15120000 || shortRes.Pairs[8].LifetimeBenefits.Cents() != 0 {
+		t.Fatalf("single-worker short longevity mismatch: %+v", shortRes)
+	}
+
+	// Death on/before age 62 eligibility returns unsupported with death_before_claim.
+	earlyDeath := req
+	earlyDeath.Spouses = []p.SocialSecurityClaimingSpouse{{BirthDate: "1964-01-02", MonthlyPIA: claimingPIA(300000), DeathMonth: "2026-01"}}
+	earlyRes := compareClaiming(t, earlyDeath)
+	if earlyRes.Status != "unsupported" || earlyRes.BestPair != nil || earlyRes.Pairs[0].Reasons[0].Code != "death_before_claim" {
+		t.Fatalf("expected death_before_claim, got %+v", earlyRes)
+	}
+
+	// Single worker with $0.00 PIA returns unsupported with no_own_record.
+	zeroSingle := req
+	zeroSingle.Spouses = []p.SocialSecurityClaimingSpouse{{BirthDate: "1964-01-02", MonthlyPIA: claimingPIA(0), DeathMonth: "2044-01"}}
+	zeroRes := compareClaiming(t, zeroSingle)
+	if zeroRes.Status != "unsupported" || zeroRes.BestPair != nil || zeroRes.Pairs[0].Reasons[0].Code != "no_own_record" {
+		t.Fatalf("expected single-worker no_own_record, got %+v", zeroRes)
+	}
+}
+
+func TestHouseholdCompareSocialSecurityClaimingOneEarnerAndSingle(t *testing.T) {
+	ctx := t.Context()
+	h, err := p.WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// 1. Saved one-earner married couple ($3,000 / $0.00) matches inline byte-for-byte.
+	oneEarnerPlan := claimingPlan(t)
+	oneEarnerPlan.SocialSecurity[1].MonthlyAmount = p.USDFromCents(0)
+	if _, err := h.CreateScenario(ctx, "one-earner", oneEarnerPlan); err != nil {
+		t.Fatal(err)
+	}
+	inlineOne := claimingHousehold()
+	inlineOne.Spouses[1].MonthlyPIA = claimingPIA(0)
+	inlineOne.ClaimPairs = []p.SocialSecurityClaimPair{{AAgeMonths: 744, BAgeMonths: 744}, {AAgeMonths: 840, BAgeMonths: 744}}
+	wantOne := compareClaiming(t, inlineOne)
+	gotOne, err := h.CompareSocialSecurityClaiming(ctx, p.SocialSecurityClaimingRequest{Scenario: "one-earner", ClaimPairs: inlineOne.ClaimPairs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotOne, wantOne) {
+		t.Fatalf("saved one-earner differs from inline:\ngot:  %+v\nwant: %+v", gotOne, wantOne)
+	}
+
+	// 2. Saved single-worker scenario ($3,000) matches inline byte-for-byte.
+	singlePlan := claimingPlan(t)
+	singlePlan.HouseholdRMD.FilingStatus = p.FilingStatusSingle
+	singlePlan.HouseholdRMD.SeniorDeductions.TaxpayerBirthDates = []string{"1964-01-02"}
+	singlePlan.Earners = singlePlan.Earners[:1]
+	singlePlan.SocialSecurity = singlePlan.SocialSecurity[:1]
+	singlePlan.LifeEvents = singlePlan.LifeEvents[:1]
+	if _, err := h.CreateScenario(ctx, "single-worker", singlePlan); err != nil {
+		t.Fatal(err)
+	}
+	inlineSingle := p.SocialSecurityClaimingRequest{
+		Spouses: []p.SocialSecurityClaimingSpouse{
+			{BirthDate: "1964-01-02", MonthlyPIA: claimingPIA(300000), DeathMonth: "2044-01"},
+		},
+		ClaimPairs: []p.SocialSecurityClaimPair{{AAgeMonths: 744}, {AAgeMonths: 804}, {AAgeMonths: 840}},
+	}
+	wantSingle := compareClaiming(t, inlineSingle)
+	gotSingle, err := h.CompareSocialSecurityClaiming(ctx, p.SocialSecurityClaimingRequest{Scenario: "single-worker", ClaimPairs: inlineSingle.ClaimPairs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(gotSingle, wantSingle) {
+		t.Fatalf("saved single-worker differs from inline:\ngot:  %+v\nwant: %+v", gotSingle, wantSingle)
+	}
+}
+
 func TestHouseholdCompareSocialSecurityClaiming(t *testing.T) {
 	ctx := t.Context()
 	inlineReq := claimingHousehold()

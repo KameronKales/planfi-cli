@@ -83,7 +83,14 @@ const claimingRequest: ClaimingRequest = {
   claimPairs: [{ aAgeMonths: 840, bAgeMonths: 744 }],
   annualRealDiscountRate: 0,
 };
+const singleClaimingRequest: ClaimingRequest = {
+  spouses: [
+    { birthDate: '1964-01-02', monthlyPia: { currency: 'USD', amount: '3000.00' }, deathMonth: '2044-01' },
+  ],
+  claimPairs: [{ aAgeMonths: 804 }],
+};
 void claimingRequest;
+void singleClaimingRequest;
 declare const claimingResponse: ClaimingResponse;
 if (claimingResponse.ok) {
   if (claimingResponse.result.status === 'complete') {

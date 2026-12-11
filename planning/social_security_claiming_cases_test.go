@@ -271,7 +271,10 @@ func TestSocialSecurityClaimingRankingAndIncomplete(t *testing.T) {
 			name, code, pointer string
 			edit                func(*p.SocialSecurityClaimingRequest)
 		}{
-			{"explicit zero PIA", "no_own_record", "/spouses/1/monthlyPia", func(r *p.SocialSecurityClaimingRequest) { r.Spouses[1].MonthlyPIA = claimingPIA(0) }},
+			{"both zero PIAs", "no_own_record", "/spouses/0/monthlyPia", func(r *p.SocialSecurityClaimingRequest) {
+				r.Spouses[0].MonthlyPIA = claimingPIA(0)
+				r.Spouses[1].MonthlyPIA = claimingPIA(0)
+			}},
 			{"pre-deemed cohort", "pre_deemed_filing_cohort", "/spouses/0/birthDate", func(r *p.SocialSecurityClaimingRequest) { r.Spouses[0].BirthDate = "1954-01-01" }},
 			{"restricted application", "restricted_application", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"restricted_application"} }},
 			{"divorced or remarried", "divorced_or_remarried", "/specialCircumstances/0", func(r *p.SocialSecurityClaimingRequest) { r.SpecialCircumstances = []string{"divorced_or_remarried"} }},
@@ -305,6 +308,10 @@ func TestSocialSecurityClaimingRankingAndIncomplete(t *testing.T) {
 			{"death before birth", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"1963-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}]}`, "/spouses/0/deathMonth"},
 			{"death after 120", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2084-02"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}]}`, "/spouses/0/deathMonth"},
 			{"discount above 1", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}],"annualRealDiscountRate":1.01}`, "/annualRealDiscountRate"},
+			{"single worker with bAgeMonths", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"}],"claimPairs":[{"aAgeMonths":804,"bAgeMonths":744}]}`, "/claimPairs/0/bAgeMonths"},
+			{"two spouses missing bAgeMonths", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"}],"claimPairs":[{"aAgeMonths":804}]}`, "/claimPairs/0/bAgeMonths"},
+			{"explicit zero bAgeMonths", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"}],"claimPairs":[{"aAgeMonths":804,"bAgeMonths":0}]}`, "/claimPairs/0/bAgeMonths"},
+			{"three spouses", `{"spouses":[{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"3000.00"},"deathMonth":"2044-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"1000.00"},"deathMonth":"2055-01"},{"birthDate":"1964-01-02","monthlyPia":{"currency":"USD","amount":"500.00"},"deathMonth":"2055-01"}]}`, "/spouses"},
 		} {
 			var req p.SocialSecurityClaimingRequest
 			err := json.Unmarshal([]byte(tc.body), &req)

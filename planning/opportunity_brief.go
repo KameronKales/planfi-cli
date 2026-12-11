@@ -1224,14 +1224,20 @@ func briefSocialSecurity(ctx context.Context, tx household.Reader, in *SocialSec
 	}
 
 	sec.OpportunityCount = 1
+	title := fmt.Sprintf("Optimal Social Security claiming (%dm/%dm)", bestRow.AAgeMonths, bestRow.BAgeMonths)
+	summary := fmt.Sprintf("Claiming at %d/%d months adds %s present value over the earliest evaluated pair (%d/%d months).", bestRow.AAgeMonths, bestRow.BAgeMonths, formatBriefUSD(uplift), earliestRow.AAgeMonths, earliestRow.BAgeMonths)
+	if bestRow.BAgeMonths == 0 {
+		title = fmt.Sprintf("Optimal Social Security claiming (%dm)", bestRow.AAgeMonths)
+		summary = fmt.Sprintf("Claiming at %d months adds %s present value over the earliest evaluated age (%d months).", bestRow.AAgeMonths, formatBriefUSD(uplift), earliestRow.AAgeMonths)
+	}
 	item := OpportunityItem{
 		ID:           "social_security:optimal_claiming",
 		Section:      "social_security",
 		Kind:         "social_security_claiming_uplift",
 		PriorityTier: "tax_optimization",
 		PriorityRank: 4,
-		Title:        fmt.Sprintf("Optimal Social Security claiming (%dm/%dm)", bestRow.AAgeMonths, bestRow.BAgeMonths),
-		Summary:      fmt.Sprintf("Claiming at %d/%d months adds %s present value over the earliest evaluated pair (%d/%d months).", bestRow.AAgeMonths, bestRow.BAgeMonths, formatBriefUSD(uplift), earliestRow.AAgeMonths, earliestRow.BAgeMonths),
+		Title:        title,
+		Summary:      summary,
 		Metric:       *metric,
 		Caveats:      []string{},
 		DetailOp:     "compare-social-security-claiming",

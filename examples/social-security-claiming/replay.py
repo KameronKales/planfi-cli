@@ -57,7 +57,8 @@ def main():
         if actual != wanted:
             sys.exit(f"Forecast month {month} funded {actual}, expected {wanted}. "
                      "This fixture assumes monthly spending exceeds all benefits.")
-    print(f'{winner["aAgeMonths"]}/{winner["bAgeMonths"]} months, '
+    label = f'{winner["aAgeMonths"]}/{winner["bAgeMonths"]}' if "bAgeMonths" in winner else f'{winner["aAgeMonths"]}'
+    print(f'{label} months, '
           f'{fragment["originMonth"]} origin, {len(rows)} rows verified, '
           f'${sum(expected):,.2f} funded.')
 
