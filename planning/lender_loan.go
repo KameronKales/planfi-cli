@@ -15,6 +15,7 @@ import (
 )
 
 // LenderLoan opens a lender principal balance before postings on Date.
+// Optional OriginalTermMonths and PMI.Months are measured from Date.
 type LenderLoan struct {
 	OpeningEscrow      *USD              `json:"openingEscrow,omitempty"`
 	ID                 string            `json:"id"`

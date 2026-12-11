@@ -2422,3 +2422,287 @@ func TestMortgageRefinanceSavedDefaultsAndOverrides(t *testing.T) {
 		})
 	}
 }
+
+func TestMortgageRefinanceSeasonedLoanElapsedDefaults(t *testing.T) {
+	ctx := t.Context()
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var h *planning.Household
+			var err error
+			if backend == "memory" {
+				h, err = planning.WithStore(memory.New())
+			} else {
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "refi-seasoned.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// 1. 360-month mortgage opened 2020-01-01 with $1,995.91 P&I and 36m PMI, evaluated 5 years later (2025-01-01).
+			// Record reviewed principal paydown of $20,000.00 so remaining principal is $280,000.00.
+			if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:                 "seasoned-360",
+				Date:               "2020-01-01",
+				Principal:          usd(t, "300000.00"),
+				DefaultAPR:         new(0.07),
+				OriginalTermMonths: new(360),
+				MonthlyPI:          usdPtr(t, "1995.91"),
+				PMI:                &planning.MortgagePMIQuote{Monthly: usd(t, "180.00"), Months: 36},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			pay1, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+				Destination: "checking",
+				ID:          "seasoned-pay-1",
+				Date:        "2024-12-15",
+				Payee:       "Mortgage Servicer",
+				Amount:      usd(t, "-20000.00"),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.RecordLoanPayment(ctx, planning.RecordLoanPaymentRequest{
+				LoanID:      "seasoned-360",
+				Destination: "checking",
+				FITID:       pay1.FITID,
+				Revision:    pay1.Revision,
+				Principal:   usd(t, "20000.00"),
+				Interest:    usd(t, "0.00"),
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			// Elapsed = 60 months -> remaining term = 300, saved 36m PMI expired (dropped to $0/0m).
+			resSeasoned, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:            "2025-01-01",
+				LoanID:          "seasoned-360",
+				NewAnnualRate:   0.0575,
+				NewTermMonths:   360,
+				ClosingCostMode: "upfront_cash",
+				ClosingCosts:    usd(t, "6000.00"),
+				NewPMI:          zeroPMI(),
+				HorizonMonths:   60,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			inlineSeasoned, err := planning.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:                   "2025-01-01",
+				CurrentBalance:         usdPtr(t, "280000.00"),
+				CurrentAnnualRate:      new(0.07),
+				CurrentRemainingMonths: new(300),
+				CurrentMonthlyPI:       usdPtr(t, "1995.91"),
+				NewAnnualRate:          0.0575,
+				NewTermMonths:          360,
+				ClosingCostMode:        "upfront_cash",
+				ClosingCosts:           usd(t, "6000.00"),
+				CurrentPMI:             zeroPMI(),
+				NewPMI:                 zeroPMI(),
+				HorizonMonths:          60,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resSeasoned.Status != "complete" || resSeasoned.Keep.TotalPMI.Cents() != 0 {
+				t.Fatalf("expected complete seasoned comparison with expired PMI dropped to $0, got %+v", resSeasoned)
+			}
+			wantSeasoned := inlineSeasoned
+			wantSeasoned.RecordedPrincipal = planning.KnownBalance(usd(t, "280000.00"))
+			if *resSeasoned.Keep != *wantSeasoned.Keep || *resSeasoned.Refinance != *wantSeasoned.Refinance ||
+				*resSeasoned.AtHorizon != *wantSeasoned.AtHorizon || *resSeasoned.AtOldPayoff != *wantSeasoned.AtOldPayoff ||
+				*resSeasoned.AtFullPayoff != *wantSeasoned.AtFullPayoff {
+				t.Fatalf("seasoned elapsed-adjusted comparison mismatch vs inline 300m/$0 PMI:\ngot=%+v\nwant=%+v", resSeasoned, wantSeasoned)
+			}
+			assertIntPtr(t, "seasoned cf", resSeasoned.CashFlowBreakEvenMonth, wantSeasoned.CashFlowBreakEvenMonth)
+			assertIntPtr(t, "seasoned nw", resSeasoned.NetWorthBreakEvenMonth, wantSeasoned.NetWorthBreakEvenMonth)
+			assertIntPtr(t, "seasoned rev", resSeasoned.NetWorthReversalMonth, wantSeasoned.NetWorthReversalMonth)
+
+			// Verify unadjusted 360m / 36m PMI would have produced different totals (negative distinction check).
+			inlineUnadjusted, err := planning.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:                   "2025-01-01",
+				CurrentBalance:         usdPtr(t, "280000.00"),
+				CurrentAnnualRate:      new(0.07),
+				CurrentRemainingMonths: new(360),
+				CurrentMonthlyPI:       usdPtr(t, "1995.91"),
+				NewAnnualRate:          0.0575,
+				NewTermMonths:          360,
+				ClosingCostMode:        "upfront_cash",
+				ClosingCosts:           usd(t, "6000.00"),
+				CurrentPMI:             &planning.MortgagePMIQuote{Monthly: usd(t, "180.00"), Months: 36},
+				NewPMI:                 zeroPMI(),
+				HorizonMonths:          60,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resSeasoned.AtHorizon.NetWorthSavings == inlineUnadjusted.AtHorizon.NetWorthSavings {
+				t.Fatalf("expected elapsed-adjusted savings (%s) to differ from unadjusted 360m/36m PMI", resSeasoned.AtHorizon.NetWorthSavings)
+			}
+
+			// 2. Seasoned loan with partially remaining PMI (84m from 2020-01-01 -> 24m remaining at 2025-01-01)
+			// and derived P&I over the remaining 300 months (no monthlyPI stored).
+			if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:                 "seasoned-pmi-partial",
+				Date:               "2020-01-01",
+				Principal:          usd(t, "300000.00"),
+				DefaultAPR:         new(0.07),
+				OriginalTermMonths: new(360),
+				PMI:                &planning.MortgagePMIQuote{Monthly: usd(t, "180.00"), Months: 84},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			pay2, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+				Destination: "checking",
+				ID:          "seasoned-pay-2",
+				Date:        "2024-12-15",
+				Payee:       "Mortgage Servicer",
+				Amount:      usd(t, "-20000.00"),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.RecordLoanPayment(ctx, planning.RecordLoanPaymentRequest{
+				LoanID:      "seasoned-pmi-partial",
+				Destination: "checking",
+				FITID:       pay2.FITID,
+				Revision:    pay2.Revision,
+				Principal:   usd(t, "20000.00"),
+				Interest:    usd(t, "0.00"),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			resPartialPMI, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:            "2025-01-01",
+				LoanID:          "seasoned-pmi-partial",
+				NewAnnualRate:   0.0575,
+				NewTermMonths:   360,
+				ClosingCostMode: "upfront_cash",
+				ClosingCosts:    usd(t, "6000.00"),
+				NewPMI:          zeroPMI(),
+				HorizonMonths:   60,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			inlinePartialPMI, err := planning.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:                   "2025-01-01",
+				CurrentBalance:         usdPtr(t, "280000.00"),
+				CurrentAnnualRate:      new(0.07),
+				CurrentRemainingMonths: new(300),
+				NewAnnualRate:          0.0575,
+				NewTermMonths:          360,
+				ClosingCostMode:        "upfront_cash",
+				ClosingCosts:           usd(t, "6000.00"),
+				CurrentPMI:             &planning.MortgagePMIQuote{Monthly: usd(t, "180.00"), Months: 24},
+				NewPMI:                 zeroPMI(),
+				HorizonMonths:          60,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resPartialPMI.Status != "complete" ||
+				resPartialPMI.Keep.PayoffMonth != 300 ||
+				resPartialPMI.Keep.TotalPMI.String() != "4320.00" ||
+				*resPartialPMI.Keep != *inlinePartialPMI.Keep ||
+				*resPartialPMI.AtHorizon != *inlinePartialPMI.AtHorizon {
+				t.Fatalf("partial seasoned PMI mismatch:\ngot=%+v\nwant=%+v", resPartialPMI, inlinePartialPMI)
+			}
+
+			// Verify household-opportunity-brief inherits the same elapsed-adjusted defaults.
+			brief, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+				AsOf: "2025-01-01",
+				MortgageRefinance: &planning.MortgageRefinanceBriefInput{
+					LoanID:          "seasoned-pmi-partial",
+					NewAnnualRate:   0.0575,
+					NewTermMonths:   360,
+					ClosingCostMode: "upfront_cash",
+					ClosingCosts:    usd(t, "6000.00"),
+					NewPMI:          zeroPMI(),
+					HorizonMonths:   60,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			foundRefi := false
+			for _, item := range brief.Opportunities {
+				if item.Section == "mortgage_refinance" {
+					foundRefi = true
+					val, ok := item.Metric.Value.Value()
+					if !ok || val != resPartialPMI.AtHorizon.NetWorthSavings {
+						t.Fatalf("opportunity-brief seasoned refinance metric = %+v, want %s", item.Metric, resPartialPMI.AtHorizon.NetWorthSavings)
+					}
+				}
+			}
+			if !foundRefi {
+				t.Fatalf("expected mortgage_refinance opportunity item for seasoned loan, got sections=%+v opportunities=%+v", brief.Sections, brief.Opportunities)
+			}
+
+			// 3. Loan at or past original maturity (elapsed >= originalTermMonths) rejects omitted currentRemainingMonths
+			// with invalid_input at /currentRemainingMonths, while explicit currentRemainingMonths override succeeds.
+			if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:                 "seasoned-expired",
+				Date:               "2020-01-01",
+				Principal:          usd(t, "100000.00"),
+				DefaultAPR:         new(0.06),
+				OriginalTermMonths: new(60),
+				PMI:                &planning.MortgagePMIQuote{Monthly: usd(t, "100.00"), Months: 36},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for _, asOf := range []string{"2025-01-01", "2025-06-01"} {
+				if _, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+					AsOf:            asOf,
+					LoanID:          "seasoned-expired",
+					NewAnnualRate:   0.05,
+					NewTermMonths:   60,
+					ClosingCostMode: "upfront_cash",
+					ClosingCosts:    usd(t, "2000.00"),
+					NewPMI:          zeroPMI(),
+					HorizonMonths:   24,
+				}); !errors.Is(err, planning.ErrInvalidInput) {
+					t.Fatalf("asOf=%s: expected ErrInvalidInput when elapsed >= originalTermMonths, got %v", asOf, err)
+				} else if ptr, _ := planning.InputPointer(err); ptr != "/currentRemainingMonths" {
+					t.Fatalf("asOf=%s: pointer = %q, want /currentRemainingMonths", asOf, ptr)
+				}
+			}
+			// Explicit currentRemainingMonths override succeeds even past originalTermMonths, with expired PMI dropped to $0/0m.
+			resOverridePastTerm, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:                   "2025-01-01",
+				LoanID:                 "seasoned-expired",
+				CurrentRemainingMonths: new(24),
+				NewAnnualRate:          0.05,
+				NewTermMonths:          24,
+				ClosingCostMode:        "upfront_cash",
+				ClosingCosts:           usd(t, "1000.00"),
+				NewPMI:                 zeroPMI(),
+				HorizonMonths:          24,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resOverridePastTerm.Status != "complete" || resOverridePastTerm.Keep.PayoffMonth != 24 || resOverridePastTerm.Keep.TotalPMI.Cents() != 0 {
+				t.Fatalf("expected explicit term override past maturity to succeed with dropped PMI, got %+v", resOverridePastTerm)
+			}
+
+			// Explicit currentPMI exceeding derived elapsed-adjusted remaining term (60 - 48 = 12m at 2024-01-01) fails at /currentPMI/months.
+			if _, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+				AsOf:            "2024-01-01",
+				LoanID:          "seasoned-expired",
+				NewAnnualRate:   0.05,
+				NewTermMonths:   24,
+				ClosingCostMode: "upfront_cash",
+				ClosingCosts:    usd(t, "1000.00"),
+				CurrentPMI:      &planning.MortgagePMIQuote{Monthly: usd(t, "100.00"), Months: 18},
+				NewPMI:          zeroPMI(),
+				HorizonMonths:   12,
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput when explicit currentPMI exceeds elapsed-adjusted remaining term, got %v", err)
+			} else if ptr, _ := planning.InputPointer(err); ptr != "/currentPMI/months" {
+				t.Fatalf("pointer = %q, want /currentPMI/months", ptr)
+			}
+		})
+	}
+}

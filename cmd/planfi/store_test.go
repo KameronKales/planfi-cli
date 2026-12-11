@@ -2556,12 +2556,59 @@ func checkDebtPayoffAndMortgageRefinanceBackendParity(t *testing.T, c cliTest, h
 		t.Fatalf("backend CompareMortgageRefinance PMI override failed: %+v (%v)", refiOverride, err)
 	}
 
-	// Missing rate/term on bare saved loan return invalid_input at exact pointers over CLI JSON.
+	// Seasoned mortgage: elapsed calendar months reduce inherited originalTermMonths and pmi.months across all stores.
+	if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+		ID:                 "backend-seasoned-mortgage",
+		Date:               "2020-01-01",
+		Principal:          planning.USDFromCents(28000007),
+		DefaultAPR:         new(0.07),
+		OriginalTermMonths: new(360),
+		PMI:                &planning.MortgagePMIQuote{Monthly: planning.USDFromCents(18000), Months: 84},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	seasonedInline, err := planning.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+		AsOf:                   "2025-01-01",
+		CurrentBalance:         new(planning.USDFromCents(28000007)),
+		CurrentAnnualRate:      new(0.07),
+		CurrentRemainingMonths: new(300),
+		NewAnnualRate:          0.0575,
+		NewTermMonths:          360,
+		ClosingCostMode:        "upfront_cash",
+		ClosingCosts:           planning.USDFromCents(600000),
+		CurrentPMI:             &planning.MortgagePMIQuote{Monthly: planning.USDFromCents(18000), Months: 24},
+		NewPMI:                 zeroPMI,
+		HorizonMonths:          60,
+	})
+	if err != nil || seasonedInline.Status != "complete" {
+		t.Fatalf("inline seasoned CompareMortgageRefinance failed: %+v (%v)", seasonedInline, err)
+	}
+	seasonedGo, err := h.CompareMortgageRefinance(ctx, planning.MortgageRefinanceRequest{
+		AsOf:            "2025-01-01",
+		LoanID:          "backend-seasoned-mortgage",
+		NewAnnualRate:   0.0575,
+		NewTermMonths:   360,
+		ClosingCostMode: "upfront_cash",
+		ClosingCosts:    planning.USDFromCents(600000),
+		NewPMI:          zeroPMI,
+		HorizonMonths:   60,
+	})
+	if err != nil || seasonedGo.Status != "complete" {
+		t.Fatalf("backend seasoned CompareMortgageRefinance failed: %+v (%v)", seasonedGo, err)
+	}
+	wantSeasoned := seasonedInline
+	wantSeasoned.RecordedPrincipal = planning.KnownBalance(planning.USDFromCents(28000007))
+	if !reflect.DeepEqual(seasonedGo, wantSeasoned) {
+		t.Fatalf("backend seasoned CompareMortgageRefinance mismatch:\ngot=%+v\nwant=%+v", seasonedGo, wantSeasoned)
+	}
+
+	// Missing rate/term on bare saved loan and elapsed >= originalTermMonths return invalid_input at exact pointers over CLI JSON.
 	for _, tc := range []struct {
 		body, pointer string
 	}{
 		{`{"asOf":"2026-01-31","loanId":"backend-bare-loan","currentRemainingMonths":240,"newAnnualRate":0.055,"newTermMonths":240,"closingCostMode":"upfront_cash","closingCosts":{"currency":"USD","amount":"4000.00"},"currentPMI":{"monthly":{"currency":"USD","amount":"0.00"},"months":0},"newPMI":{"monthly":{"currency":"USD","amount":"0.00"},"months":0},"horizonMonths":60}`, "/currentAnnualRate"},
 		{`{"asOf":"2026-01-31","loanId":"backend-bare-loan","currentAnnualRate":0.065,"newAnnualRate":0.055,"newTermMonths":240,"closingCostMode":"upfront_cash","closingCosts":{"currency":"USD","amount":"4000.00"},"currentPMI":{"monthly":{"currency":"USD","amount":"0.00"},"months":0},"newPMI":{"monthly":{"currency":"USD","amount":"0.00"},"months":0},"horizonMonths":60}`, "/currentRemainingMonths"},
+		{`{"asOf":"2050-01-01","loanId":"backend-seasoned-mortgage","newAnnualRate":0.0575,"newTermMonths":360,"closingCostMode":"upfront_cash","closingCosts":{"currency":"USD","amount":"6000.00"},"newPMI":{"monthly":{"currency":"USD","amount":"0.00"},"months":0},"horizonMonths":60}`, "/currentRemainingMonths"},
 	} {
 		out, err := c.call(tc.body, "--json", "ops", "compare-mortgage-refinance")
 		var env envelope

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/budget"
@@ -71,8 +72,9 @@ func (f *MortgageRefinanceFederalTax) UnmarshalJSON(raw []byte) error {
 // MortgageRefinanceRequest compares keeping an existing conventional fixed-rate
 // mortgage against a quoted refinance offer through a chosen sale horizon and
 // through both loans' payoffs. When LoanID is supplied, omitted current-loan
-// terms inherit saved defaults from that LenderLoan, with request values taking
-// precedence.
+// terms inherit saved defaults from that LenderLoan (adjusting OriginalTermMonths
+// and PMI.Months for calendar months elapsed from LenderLoan.Date through AsOf),
+// with explicit request values taking precedence.
 type MortgageRefinanceRequest struct {
 	AsOf                   string                       `json:"asOf"`
 	LoanID                 string                       `json:"loanId,omitempty"`
@@ -578,7 +580,7 @@ func (h *Household) CompareMortgageRefinance(ctx context.Context, q MortgageRefi
 	if err != nil {
 		return MortgageRefinanceResult{}, err
 	}
-	v, err = applySavedMortgageDefaults(v, resolved.loan)
+	v, err = applySavedMortgageDefaults(v, resolved.loan, q.AsOf)
 	if err != nil {
 		return MortgageRefinanceResult{}, err
 	}
@@ -600,7 +602,19 @@ func resolveSavedMortgageLoan(p budget.Plan, loanID, asOf string) (USD, budget.L
 	return remaining, l, err
 }
 
-func applySavedMortgageDefaults(v validatedRefinance, l budget.LenderLoan) (validatedRefinance, error) {
+// calendarMonthsBetween counts calendar-month boundaries from fromDate to toDate
+// (both validated YYYY-MM-DD strings with toDate >= fromDate).
+func calendarMonthsBetween(fromDate, toDate string) int {
+	from, err1 := time.Parse(time.DateOnly, fromDate)
+	to, err2 := time.Parse(time.DateOnly, toDate)
+	if err1 != nil || err2 != nil {
+		return 0
+	}
+	return (to.Year()-from.Year())*12 + int(to.Month()) - int(from.Month())
+}
+
+func applySavedMortgageDefaults(v validatedRefinance, l budget.LenderLoan, asOf string) (validatedRefinance, error) {
+	elapsed := calendarMonthsBetween(l.Date, asOf)
 	if !v.hasCurrentRate {
 		if l.DefaultAPRMillionths == nil {
 			return v, contractjson.At("currentAnnualRate", fmt.Errorf("lender loan %q has no saved defaultApr; supply currentAnnualRate or save defaultApr on the loan", l.ID))
@@ -612,7 +626,11 @@ func applySavedMortgageDefaults(v validatedRefinance, l budget.LenderLoan) (vali
 		if l.OriginalTermMonths == nil {
 			return v, contractjson.At("currentRemainingMonths", fmt.Errorf("lender loan %q has no saved originalTermMonths; supply currentRemainingMonths or save originalTermMonths on the loan", l.ID))
 		}
-		v.currentRemainingMonths = *l.OriginalTermMonths
+		remaining := *l.OriginalTermMonths - elapsed
+		if remaining <= 0 {
+			return v, contractjson.At("currentRemainingMonths", fmt.Errorf("lender loan %q originalTermMonths (%d) has no remaining months after %d elapsed months through %s; supply currentRemainingMonths explicitly", l.ID, *l.OriginalTermMonths, elapsed, asOf))
+		}
+		v.currentRemainingMonths = remaining
 		v.hasCurrentRemaining = true
 	}
 	if v.currentMonthlyPI == nil && l.MonthlyPI != nil {
@@ -620,11 +638,16 @@ func applySavedMortgageDefaults(v validatedRefinance, l budget.LenderLoan) (vali
 		v.currentMonthlyPI = &pi
 	}
 	if v.currentPMI == nil && l.PMI != nil {
-		pmi := MortgagePMIQuote{
-			Monthly: USDFromCents(l.PMI.Monthly),
-			Months:  l.PMI.Months,
+		remainingPMI := l.PMI.Months - elapsed
+		if remainingPMI <= 0 || l.PMI.Monthly == 0 {
+			v.currentPMI = &MortgagePMIQuote{}
+		} else {
+			pmi := MortgagePMIQuote{
+				Monthly: USDFromCents(l.PMI.Monthly),
+				Months:  remainingPMI,
+			}
+			v.currentPMI = &pmi
 		}
-		v.currentPMI = &pmi
 	}
 	if err := validatePMIQuote("currentPMI", v.currentPMI, v.currentRemainingMonths, false); err != nil {
 		return v, err
@@ -647,7 +670,7 @@ func compareMortgageRefinanceWithPlan(ctx context.Context, p budget.Plan, q Mort
 	if err != nil {
 		return MortgageRefinanceResult{}, err
 	}
-	v, err = applySavedMortgageDefaults(v, loan)
+	v, err = applySavedMortgageDefaults(v, loan, q.AsOf)
 	if err != nil {
 		return MortgageRefinanceResult{}, err
 	}

@@ -9,9 +9,11 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/storage"
 )
 
+// LoanPMI persists a monthly mortgage insurance premium (in USD cents) and the
+// number of billed PMI months measured from LenderLoan.Date.
 type LoanPMI struct {
 	Monthly int64
-	Months  int
+	Months  int // measured from LenderLoan.Date
 }
 
 type LenderLoan struct {
