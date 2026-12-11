@@ -75,6 +75,7 @@ scenarios
   household-opportunity-brief  Read a snapshot-consistent, urgency-prioritized household opportunity brief across available domains.
   household-state   Read deterministic revision markers across all household domains in one snapshot.
   review            Preview a dated household review.
+  saved-backtest    Run rolling historical backtesting on a saved scenario.
   saved-forecast    Project a saved household scenario.
   saved-forecast-receipt  Forecast a scenario and capture its portable replay inputs.
                     With --json, save the result object as the receipt.
