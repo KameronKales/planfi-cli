@@ -1,0 +1,438 @@
+{
+  "id": "compare-debt-vs-invest",
+  "kind": "household_policy",
+  "edition": "development",
+  "scope": "Pay-debt-first (after-tax avalanche, then invest freed monthly budget) vs minimums-only plus immediate investing of extra cash and freed minimums, evaluated at the common baseline debt-free horizon with flat LTCG tax on terminal unrealized gains and optional per-loan deductible interest tax savings.",
+  "authority": "PlanFi issue #530 specification (parent capability #527) and independent Python Decimal monthly cash-flow ledger",
+  "assumptions": "Month 0 is the inclusive close of asOf; month 1 is the next calendar month; both paths commit the identical monthly budget (opening sum of minimum payments plus extraMonthlyPayment) every month through the baseline debt-free horizon H; investment return compounds monthly on opening balance at expectedAnnualReturnBps/120,000 rounded half-up to whole cents; loan interest accrues monthly on opening principal at rateMillionths/12,000,000 rounded half-up; deductible interest tax savings (round half-up of monthly interest * marginalTaxDeductionRateBps/10,000) and unspent monthly budget are invested at month end (adding to cost basis); pay_debt_first targets active loans in descending effective after-tax APR order (apr * (1 - marginalTaxDeductionRateBps/10,000)), tie-broken by descending nominal APR, ascending post-minimum balance, then ascending loan ID; terminal unrealized gains are taxed at capitalGainsTaxRateBps rounded half-up; state_tax, amt, niit, short_term_gains, and annual_dividend_tax_drag are explicitly excluded; infeasible baselines return insufficient_payment or horizon_exceeded with null comparative fields.",
+  "units": "USD cents serialized as two-decimal USD objects; nominal annual loan APR fraction in [0,1] at 0.000001 increments; basis-point integer rates in [0,10000]; calendar months in YYYY-MM.",
+  "derivation": "Independent Python Decimal monthly ledger: high-APR pair ($5,000 @ 24% $150 min + $2,000 @ 6% $100 min + $200 extra, 700 bps return, 1500 bps LTCG) reaches 56mo horizon (2030-09) with pay_debt_first $18,837.12 vs invest_extra $16,778.54 (delta +$2,058.58); low-APR auto ($10,000 @ 4% $300 min + $250 extra, 800 bps return, 1500 bps LTCG) reaches 36mo with invest_extra winning by $228.56 (delta -$228.56); $25,000 @ 6.5% $500 min + $300 extra at 600 bps return / 1500 bps LTCG favors pay_debt_first (+$398.01) at 0 bps deduction and flips to invest_extra (-$79.00) at 2400 bps deduction; 2-month breakeven loan ($1,000 @ 12% $510 min + $500 extra, 1200 bps return) ties at $0.00 with 0 bps LTCG and favors pay_debt_first by +$0.75 at 1500 bps LTCG; 0 bps return on high-APR pair matches compare-debt-payoff interestSavedVsBaseline ($2,378.42) exactly; mixed deductible/non-deductible loans target 6.0% non-deductible ahead of 6.5% 24%-deductible (4.94% effective) for +$138.40 delta; infeasible baselines return null comparative fields and sorted remainingLoanIds.",
+  "command": [
+    "ops",
+    "compare-debt-vs-invest"
+  ],
+  "setup": [
+    {
+      "operation": "save-lender-loan",
+      "input": {
+        "id": "card-high",
+        "date": "2026-01-01",
+        "principal": {
+          "currency": "USD",
+          "amount": "5000.00"
+        }
+      }
+    }
+  ],
+  "input": {
+    "asOf": "2026-01-31",
+    "extraMonthlyPayment": {
+      "currency": "USD",
+      "amount": "200.00"
+    },
+    "expectedAnnualReturnBps": 700,
+    "capitalGainsTaxRateBps": 1500,
+    "savedLoans": [
+      {
+        "loanId": "card-high",
+        "apr": 0.24,
+        "minPayment": {
+          "currency": "USD",
+          "amount": "150.00"
+        }
+      }
+    ],
+    "inlineLoans": [
+      {
+        "id": "auto-small",
+        "balance": {
+          "currency": "USD",
+          "amount": "2000.00"
+        },
+        "apr": 0.06,
+        "minPayment": {
+          "currency": "USD",
+          "amount": "100.00"
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "high-apr-pay-debt-wins",
+      "changes": {},
+      "expected": {
+        "/asOf": "2026-01-31",
+        "/status": "complete",
+        "/monthlyBudget/amount": "450.00",
+        "/horizonMonths": 56,
+        "/horizonMonth": "2030-09",
+        "/winner": "pay_debt_first",
+        "/netWorthDelta/amount": "2058.58",
+        "/payDebtFirst/monthsToDebtFree": 18,
+        "/payDebtFirst/debtFreeMonth": "2027-07",
+        "/payDebtFirst/totalInterestPaid/amount": "1056.26",
+        "/payDebtFirst/totalInvested/amount": "17143.74",
+        "/payDebtFirst/endingInvestmentGross/amount": "19135.95",
+        "/payDebtFirst/endingUnrealizedGain/amount": "1992.21",
+        "/payDebtFirst/capitalGainsTax/amount": "298.83",
+        "/payDebtFirst/endingInvestmentAfterTax/amount": "18837.12",
+        "/payDebtFirst/endingNetWorth/amount": "18837.12",
+        "/investExtra/monthsToDebtFree": 56,
+        "/investExtra/debtFreeMonth": "2030-09",
+        "/investExtra/totalInterestPaid/amount": "3434.68",
+        "/investExtra/totalInvested/amount": "14765.32",
+        "/investExtra/endingInvestmentGross/amount": "17133.82",
+        "/investExtra/endingUnrealizedGain/amount": "2368.50",
+        "/investExtra/capitalGainsTax/amount": "355.28",
+        "/investExtra/endingInvestmentAfterTax/amount": "16778.54",
+        "/investExtra/endingNetWorth/amount": "16778.54",
+        "/remainingLoanIds": [],
+        "/exclusions": [
+          "state_tax",
+          "amt",
+          "niit",
+          "short_term_gains",
+          "annual_dividend_tax_drag"
+        ]
+      }
+    },
+    {
+      "id": "low-apr-invest-extra-wins",
+      "omit": [
+        "/savedLoans"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "250.00"
+        },
+        "/expectedAnnualReturnBps": 800,
+        "/capitalGainsTaxRateBps": 1500,
+        "/inlineLoans": [
+          {
+            "id": "auto-low",
+            "balance": {
+              "currency": "USD",
+              "amount": "10000.00"
+            },
+            "apr": 0.04,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "300.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/horizonMonths": 36,
+        "/horizonMonth": "2029-01",
+        "/winner": "invest_extra",
+        "/netWorthDelta/amount": "-228.56",
+        "/payDebtFirst/monthsToDebtFree": 19,
+        "/payDebtFirst/endingNetWorth/amount": "9917.01",
+        "/investExtra/monthsToDebtFree": 36,
+        "/investExtra/endingNetWorth/amount": "10145.57"
+      }
+    },
+    {
+      "id": "non-deductible-mortgage-pay-debt-wins",
+      "omit": [
+        "/savedLoans"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "300.00"
+        },
+        "/expectedAnnualReturnBps": 600,
+        "/capitalGainsTaxRateBps": 1500,
+        "/inlineLoans": [
+          {
+            "id": "mortgage",
+            "balance": {
+              "currency": "USD",
+              "amount": "25000.00"
+            },
+            "apr": 0.065,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "marginalTaxDeductionRateBps": 0
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/horizonMonths": 59,
+        "/winner": "pay_debt_first",
+        "/netWorthDelta/amount": "398.01",
+        "/payDebtFirst/totalInterestTaxSavings/amount": "0.00",
+        "/payDebtFirst/endingNetWorth/amount": "20767.28",
+        "/investExtra/totalInterestTaxSavings/amount": "0.00",
+        "/investExtra/endingNetWorth/amount": "20369.27"
+      }
+    },
+    {
+      "id": "deductible-mortgage-flips-to-invest-wins",
+      "omit": [
+        "/savedLoans"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "300.00"
+        },
+        "/expectedAnnualReturnBps": 600,
+        "/capitalGainsTaxRateBps": 1500,
+        "/inlineLoans": [
+          {
+            "id": "mortgage",
+            "balance": {
+              "currency": "USD",
+              "amount": "25000.00"
+            },
+            "apr": 0.065,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "500.00"
+            },
+            "marginalTaxDeductionRateBps": 2400
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/horizonMonths": 59,
+        "/winner": "invest_extra",
+        "/netWorthDelta/amount": "-79.00",
+        "/payDebtFirst/totalInterestTaxSavings/amount": "591.45",
+        "/payDebtFirst/netInterestCost/amount": "1872.91",
+        "/payDebtFirst/endingNetWorth/amount": "21491.11",
+        "/investExtra/totalInterestTaxSavings/amount": "1016.35",
+        "/investExtra/netInterestCost/amount": "3218.52",
+        "/investExtra/endingNetWorth/amount": "21570.11"
+      }
+    },
+    {
+      "id": "breakeven-zero-ltcg-tie",
+      "omit": [
+        "/savedLoans"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "500.00"
+        },
+        "/expectedAnnualReturnBps": 1200,
+        "/capitalGainsTaxRateBps": 0,
+        "/inlineLoans": [
+          {
+            "id": "bridge",
+            "balance": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "apr": 0.12,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "510.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/horizonMonths": 2,
+        "/winner": "tie",
+        "/netWorthDelta/amount": "0.00",
+        "/payDebtFirst/endingNetWorth/amount": "1010.00",
+        "/investExtra/endingNetWorth/amount": "1010.00"
+      }
+    },
+    {
+      "id": "breakeven-15pct-ltcg-pay-debt-wins",
+      "omit": [
+        "/savedLoans"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "500.00"
+        },
+        "/expectedAnnualReturnBps": 1200,
+        "/capitalGainsTaxRateBps": 1500,
+        "/inlineLoans": [
+          {
+            "id": "bridge",
+            "balance": {
+              "currency": "USD",
+              "amount": "1000.00"
+            },
+            "apr": 0.12,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "510.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/horizonMonths": 2,
+        "/winner": "pay_debt_first",
+        "/netWorthDelta/amount": "0.75",
+        "/investExtra/capitalGainsTax/amount": "0.75",
+        "/investExtra/endingNetWorth/amount": "1009.25"
+      }
+    },
+    {
+      "id": "zero-return-equals-net-interest-saved",
+      "changes": {
+        "/expectedAnnualReturnBps": 0
+      },
+      "expected": {
+        "/status": "complete",
+        "/winner": "pay_debt_first",
+        "/netWorthDelta/amount": "2378.42",
+        "/payDebtFirst/endingUnrealizedGain/amount": "0.00",
+        "/investExtra/capitalGainsTax/amount": "0.00"
+      }
+    },
+    {
+      "id": "after-tax-avalanche-target-order",
+      "omit": [
+        "/savedLoans"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "400.00"
+        },
+        "/expectedAnnualReturnBps": 550,
+        "/capitalGainsTaxRateBps": 1500,
+        "/inlineLoans": [
+          {
+            "id": "mortgage-ded",
+            "balance": {
+              "currency": "USD",
+              "amount": "10000.00"
+            },
+            "apr": 0.065,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "300.00"
+            },
+            "marginalTaxDeductionRateBps": 2400
+          },
+          {
+            "id": "auto-nonded",
+            "balance": {
+              "currency": "USD",
+              "amount": "10000.00"
+            },
+            "apr": 0.06,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "300.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/horizonMonths": 37,
+        "/winner": "pay_debt_first",
+        "/netWorthDelta/amount": "138.40",
+        "/payDebtFirst/monthsToDebtFree": 22,
+        "/payDebtFirst/netInterestCost/amount": "1000.52",
+        "/payDebtFirst/endingNetWorth/amount": "16487.70",
+        "/investExtra/endingNetWorth/amount": "16349.30"
+      }
+    },
+    {
+      "id": "infeasible-baseline-insufficient-payment",
+      "omit": [
+        "/savedLoans"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "1.00"
+        },
+        "/inlineLoans": [
+          {
+            "id": "solo",
+            "balance": {
+              "currency": "USD",
+              "amount": "100.00"
+            },
+            "apr": 0.12,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "1.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "insufficient_payment",
+        "/monthsSimulated": 0,
+        "/horizonMonths": null,
+        "/horizonMonth": null,
+        "/winner": null,
+        "/netWorthDelta": null,
+        "/payDebtFirst": null,
+        "/investExtra": null,
+        "/remainingLoanIds": [
+          "solo"
+        ],
+        "/exclusions": [
+          "state_tax",
+          "amt",
+          "niit",
+          "short_term_gains",
+          "annual_dividend_tax_drag"
+        ]
+      }
+    },
+    {
+      "id": "infeasible-baseline-horizon-exceeded",
+      "omit": [
+        "/savedLoans"
+      ],
+      "changes": {
+        "/extraMonthlyPayment": {
+          "currency": "USD",
+          "amount": "0.00"
+        },
+        "/inlineLoans": [
+          {
+            "id": "over",
+            "balance": {
+              "currency": "USD",
+              "amount": "1200.01"
+            },
+            "apr": 0,
+            "minPayment": {
+              "currency": "USD",
+              "amount": "1.00"
+            }
+          }
+        ]
+      },
+      "expected": {
+        "/status": "horizon_exceeded",
+        "/monthsSimulated": 1200,
+        "/horizonMonths": null,
+        "/winner": null,
+        "/netWorthDelta": null,
+        "/remainingLoanIds": [
+          "over"
+        ]
+      }
+    }
+  ]
+}

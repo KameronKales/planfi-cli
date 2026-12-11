@@ -208,6 +208,20 @@ func TestOperationPython(t *testing.T) {
 					t.Fatalf("compare-debt-payoff: missing %q", want)
 				}
 			}
+		case "compare-debt-vs-invest":
+			for _, want := range []string{
+				`status: Literal["complete"]`,
+				`winner: Literal["pay_debt_first", "invest_extra", "tie"]`,
+				"netWorthDelta: USD",
+				`status: Literal["insufficient_payment", "horizon_exceeded"]`,
+				"horizonMonths: None",
+				"winner: None",
+				"netWorthDelta: None",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("compare-debt-vs-invest: missing %q\n%s", want, text)
+				}
+			}
 		case "compare-roth-conversions":
 			for _, want := range []string{
 				`status: Literal["evaluated"]`,

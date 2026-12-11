@@ -170,6 +170,7 @@ loans
   archive-lender-loan  Archive a lender loan at its observed revision.
   archive-real-estate-property  Archive a saved household real estate property at its observed revision.
   compare-debt-payoff  Compare minimums-only, avalanche and snowball payoff schedules on selected loans.
+  compare-debt-vs-invest  Compare paying extra cash toward debt first vs investing extra cash with LTCG tax and deductible interest.
   compare-mortgage-refinance  Compare keeping a mortgage against a refinance offer across break-even, horizon and payoff dates.
   get-real-estate-property  Read one saved household real estate property by stable ID.
   list-lender-loans  List saved lender loans, hiding archived loans by default.

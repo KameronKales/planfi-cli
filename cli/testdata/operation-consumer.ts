@@ -249,6 +249,48 @@ if (debtPayoffResponse.ok) {
   }
 }
 
+import type { Request as DebtVsInvestRequest, Response as DebtVsInvestResponse } from './compare-debt-vs-invest';
+const debtVsInvestRequest: DebtVsInvestRequest = {
+  asOf: '2026-01-31',
+  extraMonthlyPayment: { currency: 'USD', amount: '200.00' },
+  expectedAnnualReturnBps: 700,
+  capitalGainsTaxRateBps: 1500,
+  inlineLoans: [
+    {
+      id: 'mortgage',
+      balance: { currency: 'USD', amount: '25000.00' },
+      apr: 0.065,
+      minPayment: { currency: 'USD', amount: '500.00' },
+      marginalTaxDeductionRateBps: 2400,
+    },
+  ],
+};
+void debtVsInvestRequest;
+declare const debtVsInvestResponse: DebtVsInvestResponse;
+if (debtVsInvestResponse.ok) {
+  const res = debtVsInvestResponse.result;
+  if (res.status === 'complete') {
+    const horizon: number = res.horizonMonths;
+    const winner: 'pay_debt_first' | 'invest_extra' | 'tie' = res.winner;
+    const delta: string = res.netWorthDelta.amount;
+    const payNW: string = res.payDebtFirst.endingNetWorth.amount;
+    const invNW: string = res.investExtra.endingNetWorth.amount;
+    void horizon;
+    void winner;
+    void delta;
+    void payNW;
+    void invNW;
+  } else {
+    const nullHorizon: null = res.horizonMonths;
+    const nullDelta: null = res.netWorthDelta;
+    // @ts-expect-error incomplete debt-vs-invest results have null netWorthDelta
+    const badDelta: string = res.netWorthDelta.amount;
+    void nullHorizon;
+    void nullDelta;
+    void badDelta;
+  }
+}
+
 import type { Request as RefinanceRequest, Response as RefinanceResponse } from './compare-mortgage-refinance';
 const refinanceInline: RefinanceRequest = {
   asOf: '2026-01-31',

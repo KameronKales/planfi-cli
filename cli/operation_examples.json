@@ -182,6 +182,39 @@
       }
     ]
   },
+  "compare-debt-vs-invest": {
+    "asOf": "2026-01-31",
+    "capitalGainsTaxRateBps": 1500,
+    "expectedAnnualReturnBps": 700,
+    "extraMonthlyPayment": {
+      "amount": "200.00",
+      "currency": "USD"
+    },
+    "inlineLoans": [
+      {
+        "apr": 0.06,
+        "balance": {
+          "amount": "2000.00",
+          "currency": "USD"
+        },
+        "id": "auto-small",
+        "minPayment": {
+          "amount": "100.00",
+          "currency": "USD"
+        }
+      }
+    ],
+    "savedLoans": [
+      {
+        "apr": 0.24,
+        "loanId": "card-high",
+        "minPayment": {
+          "amount": "150.00",
+          "currency": "USD"
+        }
+      }
+    ]
+  },
   "compare-healthcare-bridge": {
     "additionalMagi": {
       "amount": "0.00",

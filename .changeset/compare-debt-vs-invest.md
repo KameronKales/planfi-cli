@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add `planfi --json ops compare-debt-vs-invest`, `(*planning.Household).CompareDebtVsInvest`, and standalone `planning.CompareDebtVsInvest` to compare paying extra cash toward debt first (after-tax avalanche, then investing the freed monthly budget) against paying minimums and investing extra cash immediately at the baseline debt-free horizon in exact integer cents, with LTCG tax (`capitalGainsTaxRateBps`), optional per-loan deductible debt interest (`marginalTaxDeductionRateBps`), explicit `exclusions` (`state_tax`, `amt`, `niit`, `short_term_gains`, `annual_dividend_tax_drag`), and honest `insufficient_payment` / `horizon_exceeded` baseline handling.
+
+Calculation impact: This is an additive read-only operation; existing plans, forecasts, `compare-debt-payoff` schedules, loan registers, and receipts are unchanged. On a synthetic $5,000.00 saved card at 24% APR ($150.00 minimum) and $2,000.00 inline auto loan at 6% APR ($100.00 minimum) with $200.00 monthly extra, 700 bps expected annual return, and 1500 bps LTCG tax as of 2026-01-31, `pay_debt_first` finishes the 56-month baseline horizon (`2030-09`) at `$18,837.12` after-tax net worth vs `$16,778.54` for `invest_extra` (`netWorthDelta: +$2,058.58`). On a $25,000.00 loan at 6.5% APR ($500.00 minimum, $300.00 extra) at 600 bps return and 1500 bps LTCG tax, setting `marginalTaxDeductionRateBps: 2400` flips the winner at month 59 from `pay_debt_first` (`+$398.01`) to `invest_extra` (`-$79.00`).

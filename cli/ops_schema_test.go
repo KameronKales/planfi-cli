@@ -1362,6 +1362,44 @@ func TestOperationContracts(t *testing.T) {
 	if _, ok := debtCustom["custom"]; !ok {
 		t.Fatal("compare-debt-payoff with customOrder omitted custom result")
 	}
+	dviComplete := run("compare-debt-vs-invest", object{
+		"asOf":                    "2024-01-31",
+		"extraMonthlyPayment":     object{"currency": "USD", "amount": "50.00"},
+		"expectedAnnualReturnBps": 700,
+		"capitalGainsTaxRateBps":  1500,
+		"savedLoans":              []object{{"loanId": "term-loan", "apr": 0.12, "minPayment": object{"currency": "USD", "amount": "100.00"}, "marginalTaxDeductionRateBps": 2400}},
+		"inlineLoans":             []object{{"id": "auto-small", "balance": object{"currency": "USD", "amount": "200.00"}, "apr": 0, "minPayment": object{"currency": "USD", "amount": "50.00"}}},
+	}).(object)
+	dviIncomplete := run("compare-debt-vs-invest", object{
+		"asOf":                    "2026-01-31",
+		"extraMonthlyPayment":     object{"currency": "USD", "amount": "1.00"},
+		"expectedAnnualReturnBps": 700,
+		"capitalGainsTaxRateBps":  1500,
+		"inlineLoans":             []object{{"id": "solo", "balance": object{"currency": "USD", "amount": "100.00"}, "apr": 0.12, "minPayment": object{"currency": "USD", "amount": "1.00"}}},
+	}).(object)
+	run("compare-debt-vs-invest", object{
+		"asOf":                    "2026-01-31",
+		"extraMonthlyPayment":     object{"currency": "USD", "amount": "0.00"},
+		"expectedAnnualReturnBps": 700,
+		"capitalGainsTaxRateBps":  1500,
+		"inlineLoans":             []object{{"id": "over", "balance": object{"currency": "USD", "amount": "1200.01"}, "apr": 0, "minPayment": object{"currency": "USD", "amount": "1.00"}}},
+	})
+	dviIncomplete["netWorthDelta"] = object{"currency": "USD", "amount": "0.00"}
+	if err := contracts["compare-debt-vs-invest"].result.Validate(dviIncomplete); err == nil {
+		t.Fatal("schema accepted insufficient_payment compare-debt-vs-invest with non-null netWorthDelta")
+	}
+	dviComplete["winner"] = nil
+	if err := contracts["compare-debt-vs-invest"].result.Validate(dviComplete); err == nil {
+		t.Fatal("schema accepted complete compare-debt-vs-invest with null winner")
+	}
+	if err := contracts["compare-debt-vs-invest"].request.Validate(object{
+		"asOf":                    "2026-01-31",
+		"extraMonthlyPayment":     object{"currency": "USD", "amount": "0.00"},
+		"expectedAnnualReturnBps": 700,
+		"capitalGainsTaxRateBps":  1500,
+	}); err == nil {
+		t.Fatal("schema accepted compare-debt-vs-invest request without savedLoans or inlineLoans")
+	}
 	qcdFixture, err := os.ReadFile("../examples/qualified-charitable-distribution.json")
 	if err != nil {
 		t.Fatal(err)
@@ -2365,7 +2403,7 @@ func TestCompactOperationSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	type contract struct{ RequestSchema, ResultSchema jsonschema.Schema }
-	for _, name := range []string{"forecast", "create-scenario", "get-scenario", "extract-scenario", "saved-forecast-receipt", "replay-forecast", "compare-plans", "validate-forecast", "forecast-summary", "compare-debt-payoff"} {
+	for _, name := range []string{"forecast", "create-scenario", "get-scenario", "extract-scenario", "saved-forecast-receipt", "replay-forecast", "compare-plans", "validate-forecast", "forecast-summary", "compare-debt-payoff", "compare-debt-vs-invest"} {
 		t.Run(name, func(t *testing.T) {
 			var full, compact contract
 			fullRaw := mustCommand(t, cfg, "", "", "ops", "schema", name)
