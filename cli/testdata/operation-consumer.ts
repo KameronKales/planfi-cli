@@ -361,7 +361,7 @@ if (refinanceResponse.ok) {
     // @ts-expect-error insufficient_input withholds savings
     const noHorizon: string = res.atHorizon.netWorthSavings.amount;
     // @ts-expect-error insufficient_input withholds newLtvBps
-    const noLtv: number | undefined = res.newLtvBps;
+    const noLtv: number = res.newLtvBps;
     void missingPaths;
     void noHorizon;
     void noLtv;
