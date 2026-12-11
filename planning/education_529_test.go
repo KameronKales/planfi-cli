@@ -755,7 +755,7 @@ func TestInventory529AccountValidation(t *testing.T) {
 		t.Run(backend, func(t *testing.T) {
 			h := openEdu529TestHousehold(t, backend)
 
-			// Valid 529 account with openedOn and contributionBasis (including loss position and $0.00 basis).
+			// Valid 529 account with openedOn, contributionBasis (including loss position), and beneficiary.
 			saved, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
 				Account: planning.InvestmentAccount{
 					ID:                "edu-529",
@@ -767,6 +767,7 @@ func TestInventory529AccountValidation(t *testing.T) {
 					AsOf:              "2025-07-01",
 					Balance:           planning.KnownBalance(planning.USDFromCents(8000)),
 					ContributionBasis: edu529USDPtr(10000), // loss position allowed
+					Beneficiary:       "Alex",
 				},
 			})
 			if err != nil {
@@ -777,9 +778,24 @@ func TestInventory529AccountValidation(t *testing.T) {
 				t.Fatalf("read 529 failed: %v", err)
 			}
 			if got.Account.Kind != "529" || got.Account.OpenedOn != "2011-07-01" ||
+				got.Account.Beneficiary != "Alex" ||
 				got.Account.ContributionBasis == nil || got.Account.ContributionBasis.Cents() != 10000 ||
 				got.Revision != saved.Revision {
 				t.Fatalf("round-trip mismatch: %+v", got)
+			}
+
+			// Undated 529 account stub with beneficiary is valid without asOf.
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:          "edu-undated-ben",
+					Name:        "Undated Beneficiary 529",
+					Owners:      []string{"Finch"},
+					Institution: "Birch State 529",
+					Kind:        "529",
+					Beneficiary: "Blair",
+				},
+			}); err != nil {
+				t.Fatalf("save undated beneficiary 529 failed: %v", err)
 			}
 
 			// Confirmed $0.00 basis is valid.
@@ -880,6 +896,78 @@ func TestInventory529AccountValidation(t *testing.T) {
 						ContributionBasis: edu529USDPtr(50),
 					},
 					wantPointer: "/account/asOf",
+				},
+				{
+					name: "beneficiary-on-brokerage",
+					account: planning.InvestmentAccount{
+						ID:          "bad-ben-brokerage",
+						Name:        "Brokerage With Beneficiary",
+						Owners:      []string{"Finch"},
+						Institution: "Birch",
+						Kind:        "brokerage",
+						Beneficiary: "Alex",
+					},
+					wantPointer: "/account/beneficiary",
+				},
+				{
+					name: "beneficiary-on-hsa",
+					account: planning.InvestmentAccount{
+						ID:          "bad-ben-hsa",
+						Name:        "HSA With Beneficiary",
+						Owners:      []string{"Finch"},
+						Institution: "Birch",
+						Kind:        "hsa",
+						Beneficiary: "Alex",
+					},
+					wantPointer: "/account/beneficiary",
+				},
+				{
+					name: "beneficiary-on-traditional-ira",
+					account: planning.InvestmentAccount{
+						ID:          "bad-ben-ira",
+						Name:        "IRA With Beneficiary",
+						Owners:      []string{"Finch"},
+						Institution: "Birch",
+						Kind:        "traditional-ira",
+						Beneficiary: "Alex",
+					},
+					wantPointer: "/account/beneficiary",
+				},
+				{
+					name: "beneficiary-whitespace-only",
+					account: planning.InvestmentAccount{
+						ID:          "bad-ben-ws",
+						Name:        "Whitespace Beneficiary 529",
+						Owners:      []string{"Finch"},
+						Institution: "Birch",
+						Kind:        "529",
+						Beneficiary: "   ",
+					},
+					wantPointer: "/account/beneficiary",
+				},
+				{
+					name: "beneficiary-surrounding-whitespace",
+					account: planning.InvestmentAccount{
+						ID:          "bad-ben-pad",
+						Name:        "Padded Beneficiary 529",
+						Owners:      []string{"Finch"},
+						Institution: "Birch",
+						Kind:        "529",
+						Beneficiary: " Alex",
+					},
+					wantPointer: "/account/beneficiary",
+				},
+				{
+					name: "beneficiary-control-char",
+					account: planning.InvestmentAccount{
+						ID:          "bad-ben-ctrl",
+						Name:        "Control Beneficiary 529",
+						Owners:      []string{"Finch"},
+						Institution: "Birch",
+						Kind:        "529",
+						Beneficiary: "Alex\n",
+					},
+					wantPointer: "/account/beneficiary",
 				},
 			}
 			for _, tc := range invalidCases {
@@ -1805,6 +1893,209 @@ func TestHouseholdCompare529FundingErrors(t *testing.T) {
 			ptr, ok := planning.InputPointer(err)
 			if !ok || ptr != wireTC.wantPointer {
 				t.Fatalf("pointer = %q (%v), want %q (err=%v)", ptr, ok, wireTC.wantPointer, err)
+			}
+		})
+	}
+}
+
+func TestHouseholdCompare529FundingBeneficiarySiblings(t *testing.T) {
+	ctx := context.Background()
+	inlineReq := loadCase2Request(t)
+	inlineRes, err := planning.Compare529Funding(ctx, inlineReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	newSavedReq := func(accountID string) planning.Education529ComparisonRequest {
+		rCopy := *inlineReq.Rollover
+		rCopy.AccountOpenedOn = ""
+		return planning.Education529ComparisonRequest{
+			AccountID:              accountID,
+			AnnualReturnBps:        inlineReq.AnnualReturnBps,
+			TuitionInflationBps:    inlineReq.TuitionInflationBps,
+			Years:                  inlineReq.Years,
+			OrdinaryFederalRateBps: inlineReq.OrdinaryFederalRateBps,
+			Rollover:               &rCopy,
+		}
+	}
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			h := openEdu529TestHousehold(t, backend)
+
+			// Seed a 2-beneficiary household (Alex and Blair) plus an untagged 529.
+			for _, acct := range []planning.InvestmentAccount{
+				{
+					ID:                "edu-alex-1",
+					Name:              "Alex Primary 529",
+					Owners:            []string{"Finch"},
+					Institution:       "Birch State 529",
+					Kind:              "529",
+					Beneficiary:       "Alex",
+					OpenedOn:          "2011-07-01",
+					AsOf:              "2025-07-01",
+					Balance:           planning.KnownBalance(planning.USDFromCents(1000000)),
+					ContributionBasis: edu529USDPtr(800000),
+				},
+				{
+					ID:                "edu-blair-1",
+					Name:              "Blair College 529",
+					Owners:            []string{"Finch"},
+					Institution:       "Birch State 529",
+					Kind:              "529",
+					Beneficiary:       "Blair",
+					OpenedOn:          "2011-07-01",
+					AsOf:              "2025-07-01",
+					Balance:           planning.KnownBalance(planning.USDFromCents(1000000)),
+					ContributionBasis: edu529USDPtr(800000),
+				},
+				{
+					ID:                "edu-untagged",
+					Name:              "Untagged 529",
+					Owners:            []string{"Finch"},
+					Institution:       "Birch State 529",
+					Kind:              "529",
+					OpenedOn:          "2011-07-01",
+					AsOf:              "2025-07-01",
+					Balance:           planning.KnownBalance(planning.USDFromCents(1000000)),
+					ContributionBasis: edu529USDPtr(800000),
+				},
+			} {
+				if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: acct}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Distinct beneficiaries emit beneficiary provenance with no sibling warning.
+			alexSolo, err := h.Compare529Funding(ctx, newSavedReq("edu-alex-1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if alexSolo.Status != "complete" || alexSolo.Account == nil ||
+				alexSolo.Account.Beneficiary != "Alex" ||
+				len(alexSolo.Account.SiblingBeneficiaryAccountIDs) != 0 ||
+				alexSolo.Account.SharedBeneficiaryWarning != "" {
+				t.Fatalf("unexpected 2-beneficiary Alex provenance: %+v", alexSolo.Account)
+			}
+			alexWithoutAcct := alexSolo
+			alexWithoutAcct.Account = nil
+			if !reflect.DeepEqual(alexWithoutAcct, inlineRes) {
+				t.Fatalf("2-beneficiary Alex calculation mismatch:\ngot:  %+v\nwant: %+v", alexWithoutAcct, inlineRes)
+			}
+
+			blairSolo, err := h.Compare529Funding(ctx, newSavedReq("edu-blair-1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if blairSolo.Account == nil || blairSolo.Account.Beneficiary != "Blair" ||
+				len(blairSolo.Account.SiblingBeneficiaryAccountIDs) != 0 ||
+				blairSolo.Account.SharedBeneficiaryWarning != "" {
+				t.Fatalf("unexpected 2-beneficiary Blair provenance: %+v", blairSolo.Account)
+			}
+
+			untaggedRes, err := h.Compare529Funding(ctx, newSavedReq("edu-untagged"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if untaggedRes.Account == nil || untaggedRes.Account.Beneficiary != "" ||
+				len(untaggedRes.Account.SiblingBeneficiaryAccountIDs) != 0 ||
+				untaggedRes.Account.SharedBeneficiaryWarning != "" {
+				t.Fatalf("unexpected untagged provenance: %+v", untaggedRes.Account)
+			}
+
+			// Add two sibling 529 accounts sharing Alex (case-insensitive) plus an archived sibling.
+			for _, acct := range []planning.InvestmentAccount{
+				{
+					ID:          "edu-alex-3",
+					Name:        "Alex Secondary 529",
+					Owners:      []string{"River"},
+					Institution: "Cedar 529",
+					Kind:        "529",
+					Beneficiary: "Alex",
+					AsOf:        "2025-08-01",
+					Balance:     planning.KnownBalance(planning.USDFromCents(500000)),
+				},
+				{
+					ID:          "edu-alex-2",
+					Name:        "Alex Grandparent 529",
+					Owners:      []string{"Finch"},
+					Institution: "Oak 529",
+					Kind:        "529",
+					Beneficiary: "alex", // case-insensitive match
+				},
+			} {
+				if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: acct}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			archDetail, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID:          "edu-alex-archived",
+					Name:        "Archived Alex 529",
+					Owners:      []string{"Finch"},
+					Institution: "Birch",
+					Kind:        "529",
+					Beneficiary: "Alex",
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.ArchiveInvestmentAccount(ctx, "edu-alex-archived", archDetail.Revision); err != nil {
+				t.Fatal(err)
+			}
+
+			// Querying edu-alex-1 detects both active siblings in sorted order and surfaces the $35,000 cap warning.
+			alexShared, err := h.Compare529Funding(ctx, newSavedReq("edu-alex-1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if alexShared.Status != "complete" || len(alexShared.Issues) != 0 {
+				t.Fatalf("shared-beneficiary provenance must preserve complete status: status=%s issues=%+v", alexShared.Status, alexShared.Issues)
+			}
+			wantSiblings := []string{"edu-alex-2", "edu-alex-3"}
+			if alexShared.Account == nil || alexShared.Account.Beneficiary != "Alex" ||
+				!reflect.DeepEqual(alexShared.Account.SiblingBeneficiaryAccountIDs, wantSiblings) {
+				t.Fatalf("siblingBeneficiaryAccountIds = %+v, want %v", alexShared.Account, wantSiblings)
+			}
+			for _, substr := range []string{"Alex", "edu-alex-2", "edu-alex-3", "$35,000.00", "priorLifetimeRollovers"} {
+				if !strings.Contains(alexShared.Account.SharedBeneficiaryWarning, substr) {
+					t.Fatalf("sharedBeneficiaryWarning missing %q: %q", substr, alexShared.Account.SharedBeneficiaryWarning)
+				}
+			}
+
+			// Accounting for $30,000.00 prior lifetime rollovers from a sibling caps remaining transfer at $5,000.00.
+			cappedReq := newSavedReq("edu-alex-1")
+			cappedReq.Rollover.PriorLifetimeRollovers = edu529USDPtr(3000000)
+			cappedRes, err := h.Compare529Funding(ctx, cappedReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cappedRes.Status != "complete" {
+				t.Fatalf("capped status = %s, issues=%+v", cappedRes.Status, cappedRes.Issues)
+			}
+			assertKnownUSD(t, "capped transferable", cappedRes.Rollover.Transferable, 500000)
+			assertKnownUSD(t, "capped retained529", cappedRes.Rollover.Retained529, 280000)
+			if !reflect.DeepEqual(cappedRes.Account.SiblingBeneficiaryAccountIDs, wantSiblings) {
+				t.Fatalf("capped siblings = %v, want %v", cappedRes.Account.SiblingBeneficiaryAccountIDs, wantSiblings)
+			}
+
+			// Blair remains unaffected by Alex's sibling accounts.
+			blairAfter, err := h.Compare529Funding(ctx, newSavedReq("edu-blair-1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(blairAfter.Account.SiblingBeneficiaryAccountIDs) != 0 || blairAfter.Account.SharedBeneficiaryWarning != "" {
+				t.Fatalf("Blair unexpectedly flagged as shared: %+v", blairAfter.Account)
+			}
+
+			// Inventory search finds active accounts by beneficiary label.
+			inv, err := h.InvestmentAccounts(ctx, planning.InvestmentAccountFilter{Kind: "529", Search: "alex"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(inv.Accounts) != 3 {
+				t.Fatalf("expected 3 active Alex 529 accounts, got %d", len(inv.Accounts))
 			}
 		})
 	}

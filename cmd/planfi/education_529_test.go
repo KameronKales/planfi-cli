@@ -259,4 +259,44 @@ func TestCompare529FundingWire(t *testing.T) {
 			}
 		})
 	}
+
+	// Saved 529 beneficiary tagging and shared-beneficiary sibling rollover-cap warning via CLI.
+	c.must("", "--db", savedDB, "invest", "accounts", "add", "edu-alex-a",
+		"--name", "Alex Birch 529",
+		"--owner", "Finch",
+		"--custodian", "Birch State 529",
+		"--kind", "529",
+		"--beneficiary", "Alex",
+		"--opened-on", "2011-07-01",
+		"--balance", "10000.00",
+		"--as-of", "2025-07-01",
+		"--contribution-basis", "8000.00",
+	)
+	c.must("", "--db", savedDB, "invest", "accounts", "add", "edu-alex-b",
+		"--name", "Alex Cedar 529",
+		"--owner", "River",
+		"--custodian", "Cedar State 529",
+		"--kind", "529",
+		"--beneficiary", "alex",
+		"--opened-on", "2014-01-01",
+		"--balance", "5000.00",
+		"--as-of", "2025-07-01",
+		"--contribution-basis", "4000.00",
+	)
+	savedReqMap["accountId"] = "edu-alex-a"
+	sharedBytes, _ := json.Marshal(savedReqMap)
+	sharedOut := c.must(string(sharedBytes), "--db", savedDB, "--json", "ops", name)
+	var sharedEnv struct {
+		OK     bool                                  `json:"ok"`
+		Result planning.Education529ComparisonResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(sharedOut), &sharedEnv); err != nil || !sharedEnv.OK {
+		t.Fatalf("shared-beneficiary CLI call failed: %s (%v)", sharedOut, err)
+	}
+	if sharedEnv.Result.Status != "complete" || sharedEnv.Result.Account == nil ||
+		sharedEnv.Result.Account.Beneficiary != "Alex" ||
+		!reflect.DeepEqual(sharedEnv.Result.Account.SiblingBeneficiaryAccountIDs, []string{"edu-alex-b"}) ||
+		!strings.Contains(sharedEnv.Result.Account.SharedBeneficiaryWarning, "$35,000.00") {
+		t.Fatalf("unexpected shared-beneficiary CLI provenance: %+v", sharedEnv.Result.Account)
+	}
 }

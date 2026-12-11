@@ -333,6 +333,7 @@ func TestInvestmentAccount529CLIAddAndShow(t *testing.T) {
 		"--owner", "Finch",
 		"--custodian", "Birch State 529",
 		"--kind", "529",
+		"--beneficiary", "Alex",
 		"--opened-on", "2011-07-01",
 		"--balance", "10000.00",
 		"--as-of", "2025-07-01",
@@ -341,7 +342,7 @@ func TestInvestmentAccount529CLIAddAndShow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("invest accounts add 529 failed: %v", err)
 	}
-	for _, want := range []string{"College 529 (edu-529)", "529", "Opened: 2011-07-01", "Balance: $10000.00 as of 2025-07-01", "Contribution basis: $8000.00"} {
+	for _, want := range []string{"College 529 (edu-529)", "529", "Beneficiary: Alex", "Opened: 2011-07-01", "Balance: $10000.00 as of 2025-07-01", "Contribution basis: $8000.00"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("add output missing %q:\n%s", want, out.String())
 		}
@@ -351,10 +352,18 @@ func TestInvestmentAccount529CLIAddAndShow(t *testing.T) {
 	if err := cfg.Run(t.Context(), []string{"invest", "-db", db, "accounts", "show", "edu-529"}, nil, &out); err != nil {
 		t.Fatalf("invest accounts show 529 failed: %v", err)
 	}
-	for _, want := range []string{"Opened: 2011-07-01", "Contribution basis: $8000.00"} {
+	for _, want := range []string{"Beneficiary: Alex", "Opened: 2011-07-01", "Contribution basis: $8000.00"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("show output missing %q:\n%s", want, out.String())
 		}
+	}
+
+	out.Reset()
+	if err := cfg.Run(t.Context(), []string{"invest", "-db", db, "accounts", "help"}, nil, &out); err != nil {
+		t.Fatalf("invest accounts help failed: %v", err)
+	}
+	if !strings.Contains(out.String(), "--beneficiary NAME") {
+		t.Fatalf("help output missing --beneficiary flag:\n%s", out.String())
 	}
 
 	var detail planning.InvestmentAccountDetail
@@ -362,8 +371,23 @@ func TestInvestmentAccount529CLIAddAndShow(t *testing.T) {
 	if err := json.Unmarshal(raw, &detail); err != nil {
 		t.Fatal(err)
 	}
-	if detail.Account.Kind != "529" || detail.Account.OpenedOn != "2011-07-01" ||
+	if detail.Account.Kind != "529" || detail.Account.Beneficiary != "Alex" ||
+		detail.Account.OpenedOn != "2011-07-01" ||
 		detail.Account.ContributionBasis == nil || detail.Account.ContributionBasis.Cents() != 800000 {
 		t.Fatalf("unexpected 529 detail: %+v", detail)
+	}
+
+	// Non-529 kinds reject --beneficiary with invalid_input at /account/beneficiary.
+	for _, kind := range []string{"brokerage", "hsa"} {
+		resp, err := command(t, cfg, db, "", "invest", "accounts", "add", "bad-"+kind,
+			"--name", "Bad "+kind,
+			"--owner", "Finch",
+			"--custodian", "Birch",
+			"--kind", kind,
+			"--beneficiary", "Alex",
+		)
+		if err == nil || resp.Error == nil || resp.Error.Code != "invalid_input" || resp.Error.Pointer != "/account/beneficiary" {
+			t.Fatalf("kind %s with --beneficiary: got resp=%+v err=%v, want invalid_input at /account/beneficiary", kind, resp.Error, err)
+		}
 	}
 }

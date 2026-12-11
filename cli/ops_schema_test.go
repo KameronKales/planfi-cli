@@ -442,14 +442,17 @@ func TestOperationContracts(t *testing.T) {
 	}
 	eduWithAccount := run("compare-529-funding", examples["compare-529-funding"]).(object)
 	eduWithAccount["account"] = object{
-		"accountId":       "edu-529",
-		"revision":        1,
-		"asOf":            "2025-07-01",
-		"statementAsOf":   "2025-07-01",
-		"balanceSource":   "account",
-		"basisSource":     "statement",
-		"openedOnSource":  "account",
-		"basisAnchorDate": "2025-07-01",
+		"accountId":                    "edu-529",
+		"revision":                     1,
+		"asOf":                         "2025-07-01",
+		"statementAsOf":                "2025-07-01",
+		"balanceSource":                "account",
+		"basisSource":                  "statement",
+		"openedOnSource":               "account",
+		"basisAnchorDate":              "2025-07-01",
+		"beneficiary":                  "Alex",
+		"siblingBeneficiaryAccountIds": []any{"edu-529-b"},
+		"sharedBeneficiaryWarning":     "Beneficiary \"Alex\" is shared with sibling 529 account(s) [edu-529-b].",
 	}
 	if err := contracts["compare-529-funding"].result.Validate(eduWithAccount); err != nil {
 		t.Fatalf("schema rejected valid compare-529-funding result with account provenance: %v", err)
@@ -459,11 +462,33 @@ func TestOperationContracts(t *testing.T) {
 		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "invalid", "basisSource": "statement", "openedOnSource": "account"},
 		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "inferred", "openedOnSource": "account"},
 		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "guessed"},
+		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "account", "beneficiary": "   "},
+		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "account", "siblingBeneficiaryAccountIds": []any{}},
+		{"accountId": "edu-529", "revision": 1, "asOf": "2025-07-01", "balanceSource": "account", "basisSource": "statement", "openedOnSource": "account", "sharedBeneficiaryWarning": ""},
 	} {
 		eduWithAccount["account"] = badAcct
 		if err := contracts["compare-529-funding"].result.Validate(eduWithAccount); err == nil {
 			t.Fatalf("schema accepted invalid compare-529-funding account provenance: %+v", badAcct)
 		}
+	}
+	save529Req := object{
+		"account": object{
+			"id":          "edu-schema-529",
+			"name":        "Schema 529",
+			"owners":      []string{"Finch"},
+			"institution": "Birch State 529",
+			"kind":        "529",
+			"beneficiary": "Alex",
+			"asOf":        "2025-07-01",
+			"balance":     object{"status": "known", "value": object{"currency": "USD", "amount": "10000.00"}},
+		},
+	}
+	if err := contracts["save-investment-account"].request.Validate(save529Req); err != nil {
+		t.Fatalf("schema rejected valid 529 save-investment-account request with beneficiary: %v", err)
+	}
+	save529Req["account"].(object)["beneficiary"] = "   "
+	if err := contracts["save-investment-account"].request.Validate(save529Req); err == nil {
+		t.Fatal("schema accepted whitespace-only beneficiary on save-investment-account")
 	}
 	hsaComplete := run("compare-hsa-strategy", examples["compare-hsa-strategy"]).(object)
 	hbComplete := run("compare-healthcare-bridge", examples["compare-healthcare-bridge"]).(object)

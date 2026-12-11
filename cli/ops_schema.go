@@ -541,6 +541,8 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "string", "format": "date", "description": "Account opening date (YYYY-MM-DD)."}
 	case owner == reflect.TypeFor[planning.InvestmentAccount]() && key == "contributionBasis":
 		return schema{"allOf": []schema{planwire.USDSchema(), {"properties": schema{"amount": schema{"pattern": `^([^-]|-0(\.0{1,2})?$)`}}}}, "description": "Custodian-confirmed cumulative 529 contribution basis on asOf."}
+	case owner == reflect.TypeFor[planning.InvestmentAccount]() && key == "beneficiary":
+		return schema{"type": "string", "minLength": 1, "pattern": `\S`, "description": "Designated 529 beneficiary label (kind \"529\" only)."}
 	case owner == reflect.TypeFor[planning.PortfolioPerformanceRequest]() && key == "securityAttribution":
 		return schema{"type": "string", "enum": []string{"", "complete-records"}, "description": "Use complete-records when both statements identify every security and all intervening activity is recorded. Omit or pass an empty string for the aggregate report."}
 	case owner == reflect.TypeFor[planning.PortfolioBenchmark]() && key == "basis":
