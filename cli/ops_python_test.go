@@ -277,6 +277,13 @@ func TestOperationPython(t *testing.T) {
 			for _, want := range []string{
 				"accountRevisions: dict[str, int]",
 				"scenarioRevisions: dict[str, int]",
+				"budgetCursor: int",
+				"reportingCurrency: str",
+				"latestQuoteAsOf: NotRequired[str]",
+				"bank: ",
+				"envelopes: ",
+				"loans: ",
+				"reviews: ",
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("household-state: missing %q", want)

@@ -1771,7 +1771,15 @@ func TestOperationContracts(t *testing.T) {
 	run("extract-scenario", id)
 	run("list-scenarios", empty)
 	link := run("use-budget-cash", object{"scenario": "base", "action": "link", "month": "2024-02", "revision": initial["revision"]}).(object)
-	run("household-state", object{})
+	stateRes := run("household-state", object{}).(object)
+	for _, key := range []string{"digest", "budget", "budgetCursor", "bank", "envelopes", "loans", "scenarios", "scenarioRevisions", "accounts", "accountRevisions", "quotes", "currency", "reportingCurrency", "reference", "reviews"} {
+		if _, ok := stateRes[key]; !ok {
+			t.Fatalf("household-state missing expected key %q in %+v", key, stateRes)
+		}
+	}
+	if _, ok := stateRes["latestQuoteAsOf"]; ok {
+		t.Fatalf("household-state unexpectedly set latestQuoteAsOf before any quotes were saved: %+v", stateRes["latestQuoteAsOf"])
+	}
 	briefRes := run("household-opportunity-brief", examples["household-opportunity-brief"]).(object)
 	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 11 {
 		t.Fatalf("expected 11 opportunity brief sections, got %+v", briefRes)
@@ -1872,6 +1880,10 @@ func TestOperationContracts(t *testing.T) {
 	run("save-quotes", examples["save-quotes"])
 	run("list-quotes", examples["list-quotes"])
 	run("save-quotes", object{"items": []object{{"symbol": "DEMO", "price": object{"currency": "USD", "amount": "40.00"}, "asOf": "2026-02-06T21:00:00Z", "source": "synthetic"}}})
+	stateWithQuotes := run("household-state", object{}).(object)
+	if got, ok := stateWithQuotes["latestQuoteAsOf"].(string); !ok || got == "" {
+		t.Fatalf("household-state missing latestQuoteAsOf after save-quotes: %+v", stateWithQuotes)
+	}
 	run("screen-tax-loss-harvesting", object{"asOf": "2026-02-06"})
 	run("evaluate-tax-loss-harvesting", examples["evaluate-tax-loss-harvesting"])
 	tempRule := run("save-merchant-rule", object{"id": "temp-rule", "payeeContains": "Temp", "category": "misc"}).(object)

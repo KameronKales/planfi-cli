@@ -12,6 +12,42 @@ import (
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
+func domainStates(s planning.HouseholdState) map[string]planning.DomainState {
+	return map[string]planning.DomainState{
+		"budget":    s.Budget,
+		"bank":      s.Bank,
+		"envelopes": s.Envelopes,
+		"loans":     s.Loans,
+		"scenarios": s.Scenarios,
+		"accounts":  s.Accounts,
+		"quotes":    s.Quotes,
+		"currency":  s.Currency,
+		"reference": s.Reference,
+		"reviews":   s.Reviews,
+	}
+}
+
+func assertOnlyDomainChanged(t *testing.T, changed string, before, after planning.HouseholdState) {
+	t.Helper()
+	if after.Digest == before.Digest {
+		t.Fatalf("%s mutation did not advance overall Digest", changed)
+	}
+	b := domainStates(before)
+	a := domainStates(after)
+	for name, beforeDomain := range b {
+		afterDomain := a[name]
+		if name == changed {
+			if afterDomain.Digest == beforeDomain.Digest {
+				t.Fatalf("expected %s domain digest to advance: before=%+v after=%+v", name, beforeDomain, afterDomain)
+			}
+			continue
+		}
+		if afterDomain != beforeDomain {
+			t.Fatalf("unrelated domain %q changed after %s mutation: before=%+v after=%+v", name, changed, beforeDomain, afterDomain)
+		}
+	}
+}
+
 func TestHouseholdStateSummaryIsolatesDomainChanges(t *testing.T) {
 	for _, backend := range []string{"memory", "sqlite"} {
 		t.Run(backend, func(t *testing.T) {
@@ -29,46 +65,271 @@ func TestHouseholdStateSummaryIsolatesDomainChanges(t *testing.T) {
 			}
 			defer h.Close()
 
-			empty, err := h.StateSummary(ctx)
+			state, err := h.StateSummary(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if empty.Digest == "" || empty.Budget.Count != 0 || empty.Scenarios.Count != 0 || empty.Quotes.Count != 0 {
-				t.Fatalf("unexpected empty state: %+v", empty)
+			if state.Digest == "" || state.BudgetCursor != 0 || state.ReportingCurrency != "USD" || state.LatestQuoteAsOf != nil {
+				t.Fatalf("unexpected empty state metadata: %+v", state)
+			}
+			for name, ds := range domainStates(state) {
+				if ds.Count != 0 || ds.Digest == "" {
+					t.Fatalf("unexpected empty domain %s: %+v", name, ds)
+				}
 			}
 
-			// Mutate Budget only.
-			if _, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(100000), ""); err != nil {
+			// 1. Mutate Budget (@cash and scheduled entry).
+			if _, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(500000), ""); err != nil {
 				t.Fatal(err)
 			}
-			afterBudget, err := h.StateSummary(ctx)
+			next, err := h.StateSummary(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if afterBudget.Budget.Digest == empty.Budget.Digest || afterBudget.Digest == empty.Digest {
-				t.Fatalf("expected budget and overall digests to advance")
+			assertOnlyDomainChanged(t, "budget", state, next)
+			if next.Budget.Count != 1 || next.BudgetCursor != 1 {
+				t.Fatalf("unexpected budget state after opening cash: count=%d cursor=%d", next.Budget.Count, next.BudgetCursor)
 			}
-			if afterBudget.Scenarios.Digest != empty.Scenarios.Digest || afterBudget.Quotes.Digest != empty.Quotes.Digest || afterBudget.Accounts.Digest != empty.Accounts.Digest {
-				t.Fatalf("unrelated domains changed after budget write")
-			}
+			state = next
 
-			// Mutate Quotes only.
+			if _, err := h.SaveEntry(ctx, planning.Entry{
+				ID:        "rent",
+				Name:      "Rent",
+				Kind:      planning.Expense,
+				Category:  "housing",
+				Frequency: planning.Monthly,
+				StartDate: "2026-01-01",
+				Amount:    planning.USDFromCents(200000),
+			}, ""); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "budget", state, next)
+			if next.Budget.Count != 2 || next.BudgetCursor != 2 {
+				t.Fatalf("unexpected budget state after save-entry: count=%d cursor=%d", next.Budget.Count, next.BudgetCursor)
+			}
+			state = next
+
+			// 2. Mutate Bank (@bank/ manual posting and @merchant-rule/).
+			posting, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+				ID:          "groceries-1",
+				Destination: "checking",
+				Date:        "2026-01-05",
+				Payee:       "Corner Market",
+				Amount:      planning.USDFromCents(-7500),
+				Category:    "groceries",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "bank", state, next)
+			if next.Bank.Count != 1 || next.BudgetCursor != 3 {
+				t.Fatalf("unexpected bank state after manual posting: count=%d cursor=%d", next.Bank.Count, next.BudgetCursor)
+			}
+			state = next
+
+			if _, err := h.SaveMerchantRule(ctx, planning.MerchantRule{
+				ID:            "market",
+				PayeeContains: "Corner Market",
+				Category:      "groceries",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "bank", state, next)
+			if next.Bank.Count != 2 || next.BudgetCursor != 4 {
+				t.Fatalf("unexpected bank state after merchant rule: count=%d cursor=%d", next.Bank.Count, next.BudgetCursor)
+			}
+			state = next
+
+			// 3. Mutate Envelopes (@envelope/ and @spending-target/).
+			if _, err := h.MoveCategoryFunds(ctx, planning.CategoryMove{
+				ID:     "fund-groceries",
+				Date:   "2026-01-06",
+				To:     "groceries",
+				Amount: planning.USDFromCents(20000),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "envelopes", state, next)
+			if next.Envelopes.Count != 1 || next.BudgetCursor != 5 {
+				t.Fatalf("unexpected envelopes state after move: count=%d cursor=%d", next.Envelopes.Count, next.BudgetCursor)
+			}
+			state = next
+
+			targetAmt := planning.USDFromCents(50000)
+			if _, err := h.SaveCategorySpendingTarget(ctx, planning.SaveCategorySpendingTargetRequest{
+				Month:    "2026-01",
+				Category: "groceries",
+				Target:   &targetAmt,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "envelopes", state, next)
+			if next.Envelopes.Count != 2 || next.BudgetCursor != 6 {
+				t.Fatalf("unexpected envelopes state after spending target: count=%d cursor=%d", next.Envelopes.Count, next.BudgetCursor)
+			}
+			state = next
+
+			// 4. Mutate Loans (@lender-loan/, @escrow/, @reimbursement/).
+			openingEscrow := planning.USDFromCents(150000)
+			if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:            "home-mortgage",
+				Date:          "2026-01-01",
+				Principal:     planning.USDFromCents(30000000),
+				OpeningEscrow: &openingEscrow,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "loans", state, next)
+			if next.Loans.Count != 1 || next.BudgetCursor != 7 {
+				t.Fatalf("unexpected loans state after save-lender-loan: count=%d cursor=%d", next.Loans.Count, next.BudgetCursor)
+			}
+			state = next
+
+			if _, err := h.RecordEscrowDisbursement(ctx, planning.EscrowDisbursement{
+				LoanID:   "home-mortgage",
+				ID:       "tax-q1",
+				Date:     "2026-01-10",
+				Category: "property-tax",
+				Amount:   planning.USDFromCents(50000),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "loans", state, next)
+			if next.Loans.Count != 2 || next.BudgetCursor != 8 {
+				t.Fatalf("unexpected loans state after escrow disbursement: count=%d cursor=%d", next.Loans.Count, next.BudgetCursor)
+			}
+			state = next
+
+			if _, err := h.SaveReimbursementClaim(ctx, planning.SaveReimbursementClaimRequest{
+				Claim: planning.ReimbursementClaim{
+					ID:            "work-lunch",
+					Payer:         "Employer",
+					Expense:       planning.ClaimPosting{Destination: posting.Destination, FITID: posting.FITID},
+					ClaimedAmount: planning.USDFromCents(5000),
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "loans", state, next)
+			if next.Loans.Count != 3 || next.BudgetCursor != 9 {
+				t.Fatalf("unexpected loans state after reimbursement claim: count=%d cursor=%d", next.Loans.Count, next.BudgetCursor)
+			}
+			state = next
+
+			// 5. Mutate Accounts (v1/inventory + v1/valuation, then v1/investflow).
+			acct := planning.InvestmentAccount{
+				ID: "broker", Name: "Brokerage", Kind: "brokerage", Owners: []string{"Juniper"}, Institution: "Example",
+				AsOf: "2026-01-31", Balance: planning.KnownBalance(planning.USDFromCents(100000)),
+				Holdings: []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: planning.USDFromCents(100000)}},
+			}
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: acct}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "accounts", state, next)
+			if next.Accounts.Count != 2 || next.AccountRevisions["broker"] != 1 || next.BudgetCursor != 9 {
+				t.Fatalf("unexpected accounts state after save-investment-account: %+v", next)
+			}
+			state = next
+
+			if _, err := h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{
+				ID:        "dep-1",
+				Date:      "2026-02-01",
+				ToAccount: "broker",
+				Amount:    planning.USDFromCents(25000),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "accounts", state, next)
+			if next.Accounts.Count != 3 || next.BudgetCursor != 9 {
+				t.Fatalf("unexpected accounts state after save-investment-flow: %+v", next)
+			}
+			state = next
+
+			// 6. Mutate Quotes and verify LatestQuoteAsOf tracks max UTC timestamp.
 			price, _ := planning.ParseUnitPrice("42.125")
-			if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{Symbol: "TEST", Price: price, AsOf: time.Date(2026, 1, 15, 16, 0, 0, 0, time.UTC), Source: "synthetic"}}); err != nil {
+			t1 := time.Date(2026, 1, 10, 16, 0, 0, 0, time.UTC)
+			if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{Symbol: "TEST1", Price: price, AsOf: t1, Source: "synthetic"}}); err != nil {
 				t.Fatal(err)
 			}
-			afterQuote, err := h.StateSummary(ctx)
+			next, err = h.StateSummary(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if afterQuote.Quotes.Digest == afterBudget.Quotes.Digest || afterQuote.Quotes.Count != 1 {
-				t.Fatalf("expected quotes digest to advance: %+v", afterQuote.Quotes)
+			assertOnlyDomainChanged(t, "quotes", state, next)
+			if next.Quotes.Count != 1 || next.LatestQuoteAsOf == nil || !next.LatestQuoteAsOf.Equal(t1) {
+				t.Fatalf("unexpected quotes state after first quote: count=%d latest=%v", next.Quotes.Count, next.LatestQuoteAsOf)
 			}
-			if afterQuote.Budget.Digest != afterBudget.Budget.Digest || afterQuote.Scenarios.Digest != afterBudget.Scenarios.Digest {
-				t.Fatalf("unrelated domains changed after quote write")
-			}
+			state = next
 
-			// Mutate Scenarios only.
+			t2 := time.Date(2026, 1, 20, 21, 30, 0, 0, time.UTC)
+			if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{Symbol: "TEST2", Price: price, AsOf: t2, Source: "synthetic"}}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "quotes", state, next)
+			if next.Quotes.Count != 2 || next.LatestQuoteAsOf == nil || !next.LatestQuoteAsOf.Equal(t2) {
+				t.Fatalf("expected LatestQuoteAsOf=%v, got %v", t2, next.LatestQuoteAsOf)
+			}
+			state = next
+
+			tMid := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+			if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{Symbol: "TEST3", Price: price, AsOf: tMid, Source: "synthetic"}}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "quotes", state, next)
+			if next.Quotes.Count != 3 || next.LatestQuoteAsOf == nil || !next.LatestQuoteAsOf.Equal(t2) {
+				t.Fatalf("older quote should not regress LatestQuoteAsOf: want=%v got=%v", t2, next.LatestQuoteAsOf)
+			}
+			state = next
+
+			// 7. Mutate Scenarios only.
 			plan := planning.Plan{
 				Age: new(40.0), RetirementAge: new(65.0), LifeExpectancy: new(90.0), Years: 30,
 				DesiredAnnualSpend: new(planning.USDFromCents(3600000)), SafeWithdrawalRate: new(0.04), InflationRate: new(0.02),
@@ -77,15 +338,154 @@ func TestHouseholdStateSummaryIsolatesDomainChanges(t *testing.T) {
 			if _, err := h.CreateScenario(ctx, "base", plan); err != nil {
 				t.Fatal(err)
 			}
-			afterScenario, err := h.StateSummary(ctx)
+			next, err = h.StateSummary(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if afterScenario.ScenarioRevisions["base"] != 1 || afterScenario.Scenarios.Digest == afterQuote.Scenarios.Digest {
-				t.Fatalf("expected scenario revision 1 and updated digest: %+v", afterScenario)
+			assertOnlyDomainChanged(t, "scenarios", state, next)
+			if next.ScenarioRevisions["base"] != 1 {
+				t.Fatalf("expected scenario revision 1: %+v", next.ScenarioRevisions)
 			}
-			if afterScenario.Budget.Digest != afterQuote.Budget.Digest || afterScenario.Quotes.Digest != afterQuote.Quotes.Digest {
-				t.Fatalf("unrelated domains changed after scenario write")
+			state = next
+
+			// 8. Mutate Currency and verify ReportingCurrency.
+			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
+				t.Fatal(err)
+			}
+			next, err = h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "currency", state, next)
+			if next.Currency.Count != 1 || next.ReportingCurrency != "EUR" {
+				t.Fatalf("expected currency count 1 and reportingCurrency EUR: %+v", next)
+			}
+		})
+	}
+}
+
+func TestHouseholdStateSummaryValuationReferenceReviewsAndBankPrefixesIsolation(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			var st household.Store
+			var err error
+			if backend == "memory" {
+				st = memory.New()
+			} else {
+				requireSQLite(t)
+				st, err = storage.OpenStore(ctx, filepath.Join(t.TempDir(), "lowlevel.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			h, err := planning.WithStore(st)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			state, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			putAndAssert := func(t *testing.T, expectedDomain string, key household.Key, value any) {
+				t.Helper()
+				if err := st.Update(ctx, func(w household.Writer) error {
+					return storage.Put(w, key, value)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				next, err := h.StateSummary(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertOnlyDomainChanged(t, expectedDomain, state, next)
+				state = next
+			}
+
+			// v1/valuation advances only Accounts.
+			putAndAssert(t, "accounts", storage.K("valuation", "acct-1", "00000000000000000001"), map[string]any{
+				"revision":     1,
+				"account_json": `{"id":"acct-1"}`,
+			})
+			if state.Accounts.Count != 1 {
+				t.Fatalf("expected accounts count 1 after valuation write, got %d", state.Accounts.Count)
+			}
+
+			// v1/reference advances only Reference.
+			putAndAssert(t, "reference", storage.K("reference", "history"), storage.Reference{
+				Provider: "synthetic",
+				Loaded:   "2026-01-01T00:00:00Z",
+				Payload:  []byte(`{"rows":1}`),
+			})
+			if state.Reference.Count != 1 {
+				t.Fatalf("expected reference count 1, got %d", state.Reference.Count)
+			}
+
+			// Create a scenario first so SQLite foreign keys on review/transfer/statement are satisfied.
+			plan := planning.Plan{
+				Age: new(40.0), RetirementAge: new(65.0), LifeExpectancy: new(90.0), Years: 30,
+				DesiredAnnualSpend: new(planning.USDFromCents(3600000)), SafeWithdrawalRate: new(0.04), InflationRate: new(0.02),
+				Stocks: planning.Stocks{InitialValue: planning.USDFromCents(2500000)},
+			}
+			if _, err := h.CreateScenario(ctx, "base", plan); err != nil {
+				t.Fatal(err)
+			}
+			nextScen, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertOnlyDomainChanged(t, "scenarios", state, nextScen)
+			state = nextScen
+
+			// Each of v1/dataset, v1/review, v1/transfer, v1/statement advances only Reviews.
+			putAndAssert(t, "reviews", storage.K("dataset", "abc123"), storage.Dataset{
+				Payload: []byte(`{"months":12}`),
+			})
+			putAndAssert(t, "reviews", storage.K("review", "base", "2026-01-31"), storage.SavedReview{
+				Digest: "abc123",
+				Report: []byte(`{"netWorth":"100.00"}`),
+			})
+			putAndAssert(t, "reviews", storage.K("transfer", "xfer-1"), map[string]any{
+				"scenario_id":  "base",
+				"posted_on":    "2026-01-15",
+				"from_account": "budget",
+				"to_account":   "brokerage",
+				"amount_cents": 50000,
+			})
+			putAndAssert(t, "reviews", storage.K("statement", "base", "2026-01-31"), storage.Statement{
+				JSON: `{"asOf":"2026-01-31"}`,
+			})
+			if state.Reviews.Count != 4 {
+				t.Fatalf("expected reviews count 4 across review/dataset/transfer/statement, got %d", state.Reviews.Count)
+			}
+
+			// Legacy undated quote advances only Quotes without populating LatestQuoteAsOf.
+			putAndAssert(t, "quotes", storage.K("quote", "LEGACY"), storage.Quote{
+				Price:  80.0,
+				AsOf:   nil,
+				Source: "legacy",
+			})
+			if state.Quotes.Count != 1 || state.LatestQuoteAsOf != nil {
+				t.Fatalf("expected legacy quote count 1 and nil LatestQuoteAsOf, got count=%d asOf=%v", state.Quotes.Count, state.LatestQuoteAsOf)
+			}
+
+			// All auxiliary Bank @-prefixes advance only Bank.
+			for i, keyID := range []string{
+				"@bank-csv-reference/tok-1",
+				"@bank-correction/corr-1",
+				"@bank-balance/bal-1",
+				"@bank-close/close-1",
+			} {
+				putAndAssert(t, "bank", storage.K("budget", keyID), map[string]any{
+					"revision": "rev-1",
+					"payload":  `"ok"`,
+				})
+				if state.Bank.Count != i+1 {
+					t.Fatalf("expected bank count %d after %s, got %d", i+1, keyID, state.Bank.Count)
+				}
 			}
 		})
 	}
@@ -95,18 +495,16 @@ func TestHouseholdStateSummaryCanonicalCrossBackendAndCopy(t *testing.T) {
 	requireSQLite(t)
 	ctx := t.Context()
 
-	populate := func(t *testing.T, h *planning.Household) planning.HouseholdState {
+	populateDeterministic := func(t *testing.T, st household.Store, h *planning.Household) planning.HouseholdState {
 		t.Helper()
 		price, err := planning.ParseUnitPrice("42.125")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
-			Symbol: "TEST",
-			Price:  price,
-			AsOf:   time.Date(2026, 1, 15, 16, 0, 0, 0, time.UTC),
-			Source: "synthetic",
-		}}); err != nil {
+		if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{
+			{Symbol: "TEST1", Price: price, AsOf: time.Date(2026, 1, 15, 16, 0, 0, 0, time.UTC), Source: "synthetic"},
+			{Symbol: "TEST2", Price: price, AsOf: time.Date(2026, 1, 18, 20, 0, 0, 0, time.UTC), Source: "synthetic"},
+		}); err != nil {
 			t.Fatal(err)
 		}
 		plan := planning.Plan{
@@ -125,7 +523,38 @@ func TestHouseholdStateSummaryCanonicalCrossBackendAndCopy(t *testing.T) {
 		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: acct}); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{
+			ID: "flow-1", Date: "2026-02-01", ToAccount: "broker", Amount: planning.USDFromCents(10000),
+		}); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
+			t.Fatal(err)
+		}
+		// Seed deterministic Reference, Reviews, and partitioned v1/budget + v1/history rows directly.
+		if err := st.Update(ctx, func(w household.Writer) error {
+			writes := []struct {
+				k household.Key
+				v any
+			}{
+				{storage.K("reference", "history"), storage.Reference{Provider: "synthetic", Loaded: "2026-01-01T00:00:00Z", Payload: []byte(`{"v":1}`)}},
+				{storage.K("dataset", "d1"), storage.Dataset{Payload: []byte(`{"n":1}`)}},
+				{storage.K("review", "base", "2026-01-31"), storage.SavedReview{Digest: "d1", Report: []byte(`{"ok":true}`)}},
+				{storage.K("transfer", "t1"), map[string]any{"scenario_id": "base", "posted_on": "2026-01-15", "from_account": "budget", "to_account": "brokerage", "amount_cents": 10000}},
+				{storage.K("statement", "base", "2026-01-31"), storage.Statement{JSON: `{"asOf":"2026-01-31"}`}},
+				{storage.K("budget", "@cash"), map[string]any{"revision": "r-cash", "payload": `{"cash_cents":100000,"as_of":"2026-01-01"}`}},
+				{storage.K("budget", "@bank/p1"), map[string]any{"revision": "r-bank", "payload": `{"key":"p1"}`}},
+				{storage.K("budget", "@envelope/e1"), map[string]any{"revision": "r-env", "payload": `{"ID":"e1"}`}},
+				{storage.K("budget", "@lender-loan/l1"), map[string]any{"revision": "r-loan", "payload": `{"ID":"l1"}`}},
+				{storage.K("history", "00000000000000000004"), map[string]any{"at_ms": 1700000000000, "actor": "local", "id": "@lender-loan/l1", "old_payload": nil, "new_payload": `{"ID":"l1"}`}},
+			}
+			for _, item := range writes {
+				if err := storage.Put(w, item.k, item.v); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
 			t.Fatal(err)
 		}
 		state, err := h.StateSummary(ctx)
@@ -141,14 +570,18 @@ func TestHouseholdStateSummaryCanonicalCrossBackendAndCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer memH.Close()
-	memState := populate(t, memH)
+	memState := populateDeterministic(t, memStore, memH)
 
 	sqlPath := filepath.Join(t.TempDir(), "canonical.sqlite")
-	sqlH, err := planning.Open(ctx, sqlPath)
+	sqlStore, err := storage.OpenStore(ctx, sqlPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sqlState := populate(t, sqlH)
+	sqlH, err := planning.WithStore(sqlStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlState := populateDeterministic(t, sqlStore, sqlH)
 	if err := sqlH.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -156,20 +589,27 @@ func TestHouseholdStateSummaryCanonicalCrossBackendAndCopy(t *testing.T) {
 	if !reflect.DeepEqual(memState, sqlState) {
 		t.Fatalf("memory vs sqlite StateSummary mismatch:\nmemory: %+v\nsqlite: %+v", memState, sqlState)
 	}
+	if memState.BudgetCursor != 4 || memState.ReportingCurrency != "EUR" || memState.LatestQuoteAsOf == nil || !memState.LatestQuoteAsOf.Equal(time.Date(2026, 1, 18, 20, 0, 0, 0, time.UTC)) {
+		t.Fatalf("unexpected metadata in canonical state: %+v", memState)
+	}
 
-	// Now also populate Budget (which carries wall-clock timestamps on individual writes)
-	// and verify storage.Copy (SQLite -> SQLite) preserves StateSummary identically.
-	// Cross-backend memory -> SQLite and PostgreSQL -> SQLite copies are verified in cmd/planfi/store_test.go.
+	// Verify storage.Copy (SQLite -> SQLite) preserves all 10 domains + metadata identically.
 	sqlH2, err := planning.Open(ctx, sqlPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sqlH2.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(123456), ""); err != nil {
+	if _, err := sqlH2.SaveEntry(ctx, planning.Entry{
+		ID: "copy-bill", Name: "Copy Bill", Kind: planning.Expense, Category: "utilities",
+		Frequency: planning.Monthly, StartDate: "2026-01-01", Amount: planning.USDFromCents(12345),
+	}, ""); err != nil {
 		t.Fatal(err)
 	}
 	beforeCopy, err := sqlH2.StateSummary(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if beforeCopy.BudgetCursor != 5 {
+		t.Fatalf("expected budgetCursor 5 before copy, got %d", beforeCopy.BudgetCursor)
 	}
 	if err := sqlH2.Close(); err != nil {
 		t.Fatal(err)
