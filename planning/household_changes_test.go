@@ -1,0 +1,509 @@
+package planning_test
+
+import (
+	"fmt"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/internal/storage"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+func assertEmptyChanges(t *testing.T, label string, res planning.HouseholdChangesResult, wantResync bool) {
+	t.Helper()
+	if res.FullResyncRequired != wantResync {
+		t.Fatalf("%s: FullResyncRequired = %v, want %v", label, res.FullResyncRequired, wantResync)
+	}
+	checks := map[string][]string{
+		"ChangedDomains":     res.ChangedDomains,
+		"ChangedScenarioIDs": res.ChangedScenarioIDs,
+		"RemovedScenarioIDs": res.RemovedScenarioIDs,
+		"ChangedAccountIDs":  res.ChangedAccountIDs,
+		"RemovedAccountIDs":  res.RemovedAccountIDs,
+		"ChangedBudgetKeys":  res.ChangedBudgetKeys,
+		"RemovedBudgetKeys":  res.RemovedBudgetKeys,
+	}
+	for field, got := range checks {
+		if got == nil {
+			t.Fatalf("%s: %s must be non-nil empty slice", label, field)
+		}
+		if len(got) != 0 {
+			t.Fatalf("%s: %s = %v, want empty", label, field, got)
+		}
+	}
+}
+
+func assertStringSlice(t *testing.T, label string, got, want []string) {
+	t.Helper()
+	if got == nil {
+		t.Fatalf("%s: got nil slice, want %v", label, want)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%s: got %v, want %v", label, got, want)
+	}
+}
+
+func TestHouseholdStateChangesTargetedEditsAndRemovals(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			var h *planning.Household
+			var err error
+			if backend == "memory" {
+				h, err = planning.WithStore(memory.New())
+			} else {
+				requireSQLite(t)
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "changes.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// 1. Omitted since returns fullResyncRequired: true and current HouseholdState.
+			initial, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "initial omitted since", initial, true)
+			summary, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(initial.State, summary) {
+				t.Fatalf("initial State != StateSummary:\ngot:  %+v\nwant: %+v", initial.State, summary)
+			}
+
+			// 2. Repeat call with returned state yields empty change lists and fullResyncRequired: false.
+			repeat, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &initial.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "repeat initial", repeat, false)
+
+			// 3. Budget targeted edits: opening cash + two entries.
+			if _, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(250000), ""); err != nil {
+				t.Fatal(err)
+			}
+			rentRev, err := h.SaveEntry(ctx, planning.Entry{
+				ID: "rent", Name: "Rent", Kind: planning.Expense, Frequency: planning.Monthly,
+				StartDate: "2026-01-01", Amount: planning.USDFromCents(180000),
+			}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveEntry(ctx, planning.Entry{
+				ID: "paycheck", Name: "Paycheck", Kind: planning.Income, Frequency: planning.Monthly,
+				StartDate: "2026-01-05", Amount: planning.USDFromCents(500000),
+			}, ""); err != nil {
+				t.Fatal(err)
+			}
+
+			afterBudgetCreate, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &repeat.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterBudgetCreate.FullResyncRequired {
+				t.Fatalf("expected incremental budget create delta, got fullResyncRequired")
+			}
+			assertStringSlice(t, "budget create domains", afterBudgetCreate.ChangedDomains, []string{"budget"})
+			assertStringSlice(t, "budget create changed keys", afterBudgetCreate.ChangedBudgetKeys, []string{"@cash", "paycheck", "rent"})
+			assertStringSlice(t, "budget create removed keys", afterBudgetCreate.RemovedBudgetKeys, []string{})
+			assertStringSlice(t, "budget create scenarios", afterBudgetCreate.ChangedScenarioIDs, []string{})
+			assertStringSlice(t, "budget create accounts", afterBudgetCreate.ChangedAccountIDs, []string{})
+
+			// 4. Budget targeted delete + create-then-delete ephemeral key (net no-op for ephemeral).
+			if err := h.DeleteEntry(ctx, "rent", rentRev); err != nil {
+				t.Fatal(err)
+			}
+			tempRev, err := h.SaveEntry(ctx, planning.Entry{
+				ID: "ephemeral", Name: "Temp", Kind: planning.Expense, Frequency: planning.Once,
+				StartDate: "2026-01-10", Amount: planning.USDFromCents(1234),
+			}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.DeleteEntry(ctx, "ephemeral", tempRev); err != nil {
+				t.Fatal(err)
+			}
+
+			afterBudgetDelete, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterBudgetCreate.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterBudgetDelete.FullResyncRequired {
+				t.Fatalf("expected incremental budget delete delta")
+			}
+			assertStringSlice(t, "budget delete domains", afterBudgetDelete.ChangedDomains, []string{"budget"})
+			assertStringSlice(t, "budget delete changed keys", afterBudgetDelete.ChangedBudgetKeys, []string{})
+			assertStringSlice(t, "budget delete removed keys", afterBudgetDelete.RemovedBudgetKeys, []string{"rent"})
+
+			// 5. Scenarios targeted create + edit.
+			plan := planning.Plan{
+				Age: new(40.0), RetirementAge: new(65.0), LifeExpectancy: new(90.0), Years: 30,
+				DesiredAnnualSpend: new(planning.USDFromCents(3600000)), SafeWithdrawalRate: new(0.04), InflationRate: new(0.02),
+				Stocks: planning.Stocks{InitialValue: planning.USDFromCents(2500000)},
+			}
+			baseInfo, err := h.CreateScenario(ctx, "base", plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.CreateScenario(ctx, "alt", plan); err != nil {
+				t.Fatal(err)
+			}
+			afterScenarioCreate, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterBudgetDelete.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterScenarioCreate.FullResyncRequired {
+				t.Fatalf("expected incremental scenario create delta")
+			}
+			assertStringSlice(t, "scenario create domains", afterScenarioCreate.ChangedDomains, []string{"scenarios"})
+			assertStringSlice(t, "scenario create changed ids", afterScenarioCreate.ChangedScenarioIDs, []string{"alt", "base"})
+			assertStringSlice(t, "scenario create removed ids", afterScenarioCreate.RemovedScenarioIDs, []string{})
+			assertStringSlice(t, "scenario create budget keys", afterScenarioCreate.ChangedBudgetKeys, []string{})
+
+			// Edit only "base" -> "alt" must NOT appear in changedScenarioIds.
+			if _, err := h.EditScenario(ctx, "base", baseInfo.Revision, "inflationRate", 0.025); err != nil {
+				t.Fatal(err)
+			}
+			afterScenarioEdit, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterScenarioCreate.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertStringSlice(t, "scenario edit domains", afterScenarioEdit.ChangedDomains, []string{"scenarios"})
+			assertStringSlice(t, "scenario edit changed ids", afterScenarioEdit.ChangedScenarioIDs, []string{"base"})
+			assertStringSlice(t, "scenario edit removed ids", afterScenarioEdit.RemovedScenarioIDs, []string{})
+
+			// 6. Accounts targeted create + update + investment flow.
+			broker := planning.InvestmentAccount{
+				ID: "broker", Name: "Brokerage", Kind: "brokerage", Owners: []string{"Juniper"}, Institution: "Example",
+				AsOf: "2026-01-31", Balance: planning.KnownBalance(planning.USDFromCents(100000)),
+				Holdings: []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: planning.USDFromCents(100000)}},
+			}
+			ira := planning.InvestmentAccount{
+				ID: "ira", Name: "IRA", Kind: "traditional-ira", Owners: []string{"Juniper"}, Institution: "Example",
+				AsOf: "2026-01-31", Balance: planning.KnownBalance(planning.USDFromCents(200000)),
+				Holdings: []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: planning.USDFromCents(200000)}},
+			}
+			savedBroker, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: broker})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: ira}); err != nil {
+				t.Fatal(err)
+			}
+			afterAccountCreate, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterScenarioEdit.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertStringSlice(t, "account create domains", afterAccountCreate.ChangedDomains, []string{"accounts"})
+			assertStringSlice(t, "account create changed ids", afterAccountCreate.ChangedAccountIDs, []string{"broker", "ira"})
+			assertStringSlice(t, "account create removed ids", afterAccountCreate.RemovedAccountIDs, []string{})
+
+			// Update only "broker" -> "ira" must NOT appear.
+			broker.Balance = planning.KnownBalance(planning.USDFromCents(125000))
+			broker.Holdings = []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: planning.USDFromCents(125000)}}
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account:  broker,
+				Revision: savedBroker.Revision,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			afterAccountEdit, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterAccountCreate.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertStringSlice(t, "account edit domains", afterAccountEdit.ChangedDomains, []string{"accounts"})
+			assertStringSlice(t, "account edit changed ids", afterAccountEdit.ChangedAccountIDs, []string{"broker"})
+
+			// Save an investment flow -> accounts domain changes without bumping AccountRevisions.
+			if _, err := h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{
+				ID: "dep-1", Date: "2026-02-01", ToAccount: "broker", Amount: planning.USDFromCents(5000),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			afterFlow, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterAccountEdit.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterFlow.FullResyncRequired {
+				t.Fatalf("expected incremental investflow delta")
+			}
+			assertStringSlice(t, "investflow domains", afterFlow.ChangedDomains, []string{"accounts"})
+			assertStringSlice(t, "investflow account ids", afterFlow.ChangedAccountIDs, []string{})
+
+			// 7. Quotes + Currency multi-domain combined delta in a single snapshot.
+			price, err := planning.ParseUnitPrice("99.50")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+				Symbol: "VTI", Price: price, AsOf: time.Date(2026, 2, 1, 16, 0, 0, 0, time.UTC), Source: "synthetic",
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
+				t.Fatal(err)
+			}
+			afterMulti, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterFlow.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterMulti.FullResyncRequired {
+				t.Fatalf("expected incremental multi-domain delta")
+			}
+			assertStringSlice(t, "multi domains", afterMulti.ChangedDomains, []string{"currency", "quotes"})
+			assertStringSlice(t, "multi scenario ids", afterMulti.ChangedScenarioIDs, []string{})
+			assertStringSlice(t, "multi account ids", afterMulti.ChangedAccountIDs, []string{})
+			assertStringSlice(t, "multi budget keys", afterMulti.ChangedBudgetKeys, []string{})
+
+			// 8. Repeat call with returned state yields empty change lists and never mutates state.
+			repeatFinal, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &afterMulti.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "repeat final", repeatFinal, false)
+			if !reflect.DeepEqual(repeatFinal.State, afterMulti.State) {
+				t.Fatalf("StateChanges mutated household state:\nbefore: %+v\nafter:  %+v", afterMulti.State, repeatFinal.State)
+			}
+		})
+	}
+}
+
+func TestHouseholdStateChangesRemovedEntitiesAndResyncFallbacks(t *testing.T) {
+	ctx := t.Context()
+	st := memory.New()
+	h, err := planning.WithStore(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	// Seed scenario, account, budget entry, and reference record.
+	plan := planning.Plan{
+		Age: new(40.0), RetirementAge: new(65.0), LifeExpectancy: new(90.0), Years: 30,
+		DesiredAnnualSpend: new(planning.USDFromCents(3600000)), SafeWithdrawalRate: new(0.04), InflationRate: new(0.02),
+		Stocks: planning.Stocks{InitialValue: planning.USDFromCents(2500000)},
+	}
+	if _, err := h.CreateScenario(ctx, "to-remove", plan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: planning.InvestmentAccount{
+		ID: "acct-remove", Name: "Remove Me", Kind: "brokerage", Owners: []string{"Juniper"}, Institution: "Example",
+		AsOf: "2026-01-31", Balance: planning.KnownBalance(planning.USDFromCents(50000)),
+		Holdings: []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: planning.USDFromCents(50000)}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(100000), ""); err != nil {
+		t.Fatal(err)
+	}
+	baseline, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Remove scenario & account at storage level and mutate reference domain.
+	if err := st.Update(ctx, func(w household.Writer) error {
+		if err := w.Delete(storage.K("scenario", "to-remove")); err != nil {
+			return err
+		}
+		if err := w.Delete(storage.K("inventory", "acct-remove")); err != nil {
+			return err
+		}
+		return w.Put(storage.K("reference", "test-ref"), []byte(`{"v":1}`))
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	removed, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &baseline})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed.FullResyncRequired {
+		t.Fatalf("expected incremental removal delta, got fullResyncRequired")
+	}
+	assertStringSlice(t, "removed domains", removed.ChangedDomains, []string{"accounts", "reference", "scenarios"})
+	assertStringSlice(t, "removed scenario ids", removed.RemovedScenarioIDs, []string{"to-remove"})
+	assertStringSlice(t, "removed account ids", removed.RemovedAccountIDs, []string{"acct-remove"})
+
+	// Resync fallback 1: empty/zero-value Since.
+	zeroRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &planning.HouseholdState{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "zero since", zeroRes, true)
+
+	// Resync fallback 2: negative BudgetCursor.
+	negCursor := removed.State
+	negCursor.BudgetCursor = -1
+	negRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &negCursor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "negative cursor", negRes, true)
+
+	// Resync fallback 3: future BudgetCursor (restored older backup).
+	futureCursor := removed.State
+	futureCursor.BudgetCursor = removed.State.BudgetCursor + 5
+	futureRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &futureCursor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "future cursor", futureRes, true)
+
+	// Resync fallback 4: budget digest changed without BudgetCursor advancing (incompatible store).
+	staleDigest := removed.State
+	staleDigest.Budget.Digest = "deadbeef"
+	staleDigest.Digest = "deadbeef"
+	staleRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &staleDigest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "budget changed without cursor advance", staleRes, true)
+
+	// Resync fallback 5: BudgetCursor == 0 with non-zero Budget.Count and changed budget.
+	legacySince := removed.State
+	legacySince.BudgetCursor = 0
+	legacySince.Budget.Digest = "legacy"
+	legacySince.Digest = "legacy"
+	legacyRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &legacySince})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "legacy zero cursor with budget records", legacyRes, true)
+
+	// Resync fallback 6: corrupted overall Digest with identical domain digests.
+	corruptDigest := removed.State
+	corruptDigest.Digest = "corrupted"
+	corruptRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &corruptDigest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "corrupted overall digest", corruptRes, true)
+
+	// Resync fallback 7: missing history row at since.BudgetCursor (truncated history).
+	if _, err := h.SaveEntry(ctx, planning.Entry{
+		ID: "after-trunc", Name: "After", Kind: planning.Expense, Frequency: planning.Once,
+		StartDate: "2026-02-01", Amount: planning.USDFromCents(1000),
+	}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Update(ctx, func(w household.Writer) error {
+		return w.Delete(storage.K("history", fmt.Sprintf("%020d", removed.State.BudgetCursor)))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	truncRes, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &removed.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "truncated history cursor", truncRes, true)
+}
+
+func TestHouseholdStateChangesHistoryPaginationAndCopyParity(t *testing.T) {
+	requireSQLite(t)
+	ctx := t.Context()
+
+	// Exercise pagination past the 256-row scan batch size on both memory and sqlite.
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var h *planning.Household
+			var err error
+			if backend == "memory" {
+				h, err = planning.WithStore(memory.New())
+			} else {
+				h, err = planning.Open(ctx, filepath.Join(t.TempDir(), "paged.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			rev, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(10000), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			start, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// 270 updates to @cash plus one new entry at the end (>256 history rows).
+			for i := 1; i <= 270; i++ {
+				rev, err = h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(int64(10000+i)), rev)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := h.SaveEntry(ctx, planning.Entry{
+				ID: "tail-entry", Name: "Tail", Kind: planning.Income, Frequency: planning.Once,
+				StartDate: "2026-03-01", Amount: planning.USDFromCents(5555),
+			}, ""); err != nil {
+				t.Fatal(err)
+			}
+
+			delta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &start})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if delta.FullResyncRequired {
+				t.Fatalf("expected incremental paginated delta")
+			}
+			assertStringSlice(t, "paginated domains", delta.ChangedDomains, []string{"budget"})
+			assertStringSlice(t, "paginated budget keys", delta.ChangedBudgetKeys, []string{"@cash", "tail-entry"})
+			assertStringSlice(t, "paginated removed keys", delta.RemovedBudgetKeys, []string{})
+			if delta.State.BudgetCursor != start.BudgetCursor+271 {
+				t.Fatalf("BudgetCursor = %d, want %d", delta.State.BudgetCursor, start.BudgetCursor+271)
+			}
+
+			repeat, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &delta.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyChanges(t, "paginated repeat", repeat, false)
+		})
+	}
+
+	// Verify storage.Copy preserves StateChanges repeat parity cleanly.
+	srcPath := filepath.Join(t.TempDir(), "src.sqlite")
+	srcH, err := planning.Open(ctx, srcPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srcH.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(99999), ""); err != nil {
+		t.Fatal(err)
+	}
+	beforeCopy, err := srcH.StateChanges(ctx, planning.HouseholdChangesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srcH.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	dstPath := filepath.Join(t.TempDir(), "dst.sqlite")
+	if err := storage.Copy(ctx, srcPath, dstPath); err != nil {
+		t.Fatal(err)
+	}
+	dstH, err := planning.Open(ctx, dstPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dstH.Close()
+
+	afterCopy, err := dstH.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &beforeCopy.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEmptyChanges(t, "after storage.Copy", afterCopy, false)
+	if !reflect.DeepEqual(afterCopy.State, beforeCopy.State) {
+		t.Fatalf("State changed across storage.Copy:\nbefore: %+v\nafter:  %+v", beforeCopy.State, afterCopy.State)
+	}
+}

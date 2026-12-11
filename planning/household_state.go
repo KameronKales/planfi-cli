@@ -206,7 +206,6 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 	if state.BudgetCursor, err = latestBudgetCursor(tx); err != nil {
 		return HouseholdState{}, err
 	}
-
 	if state.Scenarios, err = hashDomain(tx, "scenario", "assumption", "account"); err != nil {
 		return HouseholdState{}, err
 	}

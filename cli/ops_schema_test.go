@@ -1814,6 +1814,17 @@ func TestOperationContracts(t *testing.T) {
 	if _, ok := stateRes["latestQuoteAsOf"]; ok {
 		t.Fatalf("household-state unexpectedly set latestQuoteAsOf before any quotes were saved: %+v", stateRes["latestQuoteAsOf"])
 	}
+	initialChanges := run("household-changes", object{}).(object)
+	if initialChanges["fullResyncRequired"] != true {
+		t.Fatalf("expected fullResyncRequired=true when since is omitted, got %+v", initialChanges)
+	}
+	noChanges := run("household-changes", object{"since": stateRes}).(object)
+	if noChanges["fullResyncRequired"] != false {
+		t.Fatalf("expected fullResyncRequired=false on repeat state, got %+v", noChanges)
+	}
+	if err := contracts["household-changes"].request.Validate(object{"unknownField": true}); err == nil {
+		t.Fatal("household-changes schema accepted unknownField")
+	}
 	briefRes := run("household-opportunity-brief", examples["household-opportunity-brief"]).(object)
 	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 11 {
 		t.Fatalf("expected 11 opportunity brief sections, got %+v", briefRes)

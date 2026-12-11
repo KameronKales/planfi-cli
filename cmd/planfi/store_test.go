@@ -215,6 +215,7 @@ func TestHouseholdBackends(t *testing.T) {
 			checkCompare529FundingBackendParity(t, c, h)
 			checkCompareDebtVsInvestBackendParity(t, c, h)
 			checkDebtPayoffAndMortgageRefinanceBackendParity(t, c, h)
+			checkHouseholdChangesBackendParity(t, c, h)
 
 		})
 	}
@@ -2615,5 +2616,127 @@ func checkDebtPayoffAndMortgageRefinanceBackendParity(t *testing.T, c cliTest, h
 		if err == nil || json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != tc.pointer {
 			t.Fatalf("expected compare-mortgage-refinance invalid_input at %s, got %s (%v)", tc.pointer, out, err)
 		}
+	}
+}
+
+func checkHouseholdChangesBackendParity(t *testing.T, c cliTest, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+
+	// 1. Omitted since returns fullResyncRequired: true via both Go API and CLI JSON.
+	goInitial, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliInitialRaw := operationResult(t, c, `{}`, "ops", "household-changes")
+	var cliInitial planning.HouseholdChangesResult
+	if err := json.Unmarshal(cliInitialRaw, &cliInitial); err != nil {
+		t.Fatal(err)
+	}
+	if !goInitial.FullResyncRequired || !reflect.DeepEqual(goInitial, cliInitial) {
+		t.Fatalf("initial household-changes mismatch:\ngo:  %+v\ncli: %+v", goInitial, cliInitial)
+	}
+
+	// 2. Repeat call with returned state yields empty change lists on memory, sqlite, and postgres.
+	goRepeat, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &goInitial.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repeatBody, err := json.Marshal(planning.HouseholdChangesRequest{Since: &goInitial.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cliRepeat planning.HouseholdChangesResult
+	if err := json.Unmarshal(operationResult(t, c, string(repeatBody), "ops", "household-changes"), &cliRepeat); err != nil {
+		t.Fatal(err)
+	}
+	if goRepeat.FullResyncRequired ||
+		len(goRepeat.ChangedDomains) != 0 ||
+		len(goRepeat.ChangedScenarioIDs) != 0 ||
+		len(goRepeat.RemovedScenarioIDs) != 0 ||
+		len(goRepeat.ChangedAccountIDs) != 0 ||
+		len(goRepeat.RemovedAccountIDs) != 0 ||
+		len(goRepeat.ChangedBudgetKeys) != 0 ||
+		len(goRepeat.RemovedBudgetKeys) != 0 ||
+		!reflect.DeepEqual(goRepeat, cliRepeat) {
+		t.Fatalf("repeat household-changes mismatch:\ngo:  %+v\ncli: %+v", goRepeat, cliRepeat)
+	}
+
+	// 3. Targeted edits across budget, scenarios, and accounts return exact deltas.
+	entryRev, err := h.SaveEntry(ctx, planning.Entry{
+		ID: "sync-delta-entry", Name: "Sync Delta", Kind: planning.Expense, Frequency: planning.Once,
+		StartDate: "2026-04-01", Amount: planning.USDFromCents(4567),
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.CreateScenario(ctx, "sync-delta-scen", testPlan()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "sync-delta-acct", Name: "Sync Delta Acct", Kind: "brokerage",
+			Owners: []string{"Juniper"}, Institution: "Example", AsOf: "2026-04-01",
+			Balance: planning.KnownBalance(planning.USDFromCents(78900)),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	goDelta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &goRepeat.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deltaBody, err := json.Marshal(planning.HouseholdChangesRequest{Since: &goRepeat.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cliDelta planning.HouseholdChangesResult
+	if err := json.Unmarshal(operationResult(t, c, string(deltaBody), "ops", "household-changes"), &cliDelta); err != nil {
+		t.Fatal(err)
+	}
+	if goDelta.FullResyncRequired ||
+		!reflect.DeepEqual(goDelta.ChangedDomains, []string{"accounts", "budget", "scenarios"}) ||
+		!reflect.DeepEqual(goDelta.ChangedScenarioIDs, []string{"sync-delta-scen"}) ||
+		!reflect.DeepEqual(goDelta.ChangedAccountIDs, []string{"sync-delta-acct"}) ||
+		!reflect.DeepEqual(goDelta.ChangedBudgetKeys, []string{"sync-delta-entry"}) ||
+		len(goDelta.RemovedBudgetKeys) != 0 ||
+		!reflect.DeepEqual(goDelta, cliDelta) {
+		t.Fatalf("targeted household-changes mismatch:\ngo:  %+v\ncli: %+v", goDelta, cliDelta)
+	}
+
+	// 4. Delete budget entry -> exact removedBudgetKeys, then repeat call yields empty lists.
+	if err := h.DeleteEntry(ctx, "sync-delta-entry", entryRev); err != nil {
+		t.Fatal(err)
+	}
+	goDel, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &goDelta.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if goDel.FullResyncRequired ||
+		!reflect.DeepEqual(goDel.ChangedDomains, []string{"budget"}) ||
+		len(goDel.ChangedBudgetKeys) != 0 ||
+		!reflect.DeepEqual(goDel.RemovedBudgetKeys, []string{"sync-delta-entry"}) {
+		t.Fatalf("delete household-changes mismatch: %+v", goDel)
+	}
+
+	goFinal, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &goDel.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finalBody, err := json.Marshal(planning.HouseholdChangesRequest{Since: &goDel.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cliFinal planning.HouseholdChangesResult
+	if err := json.Unmarshal(operationResult(t, c, string(finalBody), "ops", "household-changes"), &cliFinal); err != nil {
+		t.Fatal(err)
+	}
+	if goFinal.FullResyncRequired ||
+		len(goFinal.ChangedDomains) != 0 ||
+		len(goFinal.ChangedBudgetKeys) != 0 ||
+		len(goFinal.RemovedBudgetKeys) != 0 ||
+		!reflect.DeepEqual(goFinal, cliFinal) {
+		t.Fatalf("final repeat household-changes mismatch:\ngo:  %+v\ncli: %+v", goFinal, cliFinal)
 	}
 }
