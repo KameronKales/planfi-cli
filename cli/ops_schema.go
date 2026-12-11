@@ -645,6 +645,32 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "integer", "minimum": 1, "maximum": 10000}
 	case owner == reflect.TypeFor[planning.SeededSpendingRequest]() && key == "blockMonths":
 		return schema{"type": "integer", "minimum": 1, "maximum": 12000}
+	case owner == reflect.TypeFor[planning.SpendingPolicy]() && key == "kind":
+		return schema{"type": "string", "enum": []string{planning.SpendingPolicyGuardrails, planning.SpendingPolicyVPW, planning.SpendingPolicyPercentOfPortfolio, planning.SpendingPolicySmile}, "description": "Dynamic withdrawal policy: guardrails (Guyton-Klinger), vpw (Variable Percentage Withdrawal), percent_of_portfolio, or age-banded smile."}
+	case owner == reflect.TypeFor[planning.SpendingPolicy]() && key == "upperGuardrail":
+		return schema{"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "default": 0.2, "description": "Prosperity guardrail band fraction in (0, 1); triggers raisePct when current withdrawal rate falls below initialRate * (1 - upperGuardrail)."}
+	case owner == reflect.TypeFor[planning.SpendingPolicy]() && key == "lowerGuardrail":
+		return schema{"type": "number", "exclusiveMinimum": 0, "maximum": 1, "default": 0.2, "description": "Capital-preservation guardrail band fraction in (0, 1]; triggers cutPct when current withdrawal rate exceeds initialRate * (1 + lowerGuardrail)."}
+	case owner == reflect.TypeFor[planning.SpendingPolicy]() && key == "cutPct":
+		return schema{"type": "number", "minimum": 0, "exclusiveMaximum": 1, "default": 0.1, "description": "Spending cut fraction in [0, 1) when the capital-preservation guardrail triggers."}
+	case owner == reflect.TypeFor[planning.SpendingPolicy]() && key == "raisePct":
+		return schema{"type": "number", "minimum": 0, "maximum": 1, "default": 0.1, "description": "Spending raise fraction in [0, 1] when the prosperity guardrail triggers."}
+	case owner == reflect.TypeFor[planning.SpendingPolicy]() && key == "annualInflation":
+		return schema{"type": "number", "minimum": 0, "exclusiveMaximum": 1, "default": 0, "description": "Assumed annual inflation fraction in [0, 1) used by the Guyton-Klinger inflation-freeze rule to convert frozen nominal spending into real spending."}
+	case owner == reflect.TypeFor[planning.SpendingPolicy]() && key == "horizonGateYears":
+		return schema{"type": "integer", "minimum": 0, "maximum": 100, "default": 0, "description": "Remaining retirement horizon threshold (in years) at or below which capital-preservation cuts are skipped (0 disables the gate; 15 matches Guyton-Klinger)."}
+	case owner == reflect.TypeFor[planning.SpendingPolicy]() && key == "vpwReturn":
+		return schema{"type": "number", "exclusiveMinimum": -1, "maximum": 1, "default": 0.05, "description": "Expected annual real return in (-1, 1] for VPW annuity-due factor recalculation."}
+	case owner == reflect.TypeFor[planning.SpendingPolicy]() && key == "withdrawalRate":
+		return schema{"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Annual withdrawal rate fraction in (0, 1] for percent_of_portfolio."}
+	case owner == reflect.TypeFor[planning.SpendingPolicy]() && key == "startAge":
+		return schema{"type": "integer", "minimum": 0, "maximum": 120, "description": "Retiree age at month 1 for age-banded smile (auto-resolved from scenario age in saved-spending-paths when omitted)."}
+	case owner == reflect.TypeFor[planning.SmileAgeBand]() && key == "minAge":
+		return schema{"type": "integer", "minimum": 0, "maximum": 120, "description": "Inclusive starting age for this spending smile band; bands must have strictly increasing minAge."}
+	case owner == reflect.TypeFor[planning.SmileAgeBand]() && key == "multiplier":
+		return schema{"type": "number", "minimum": 0, "maximum": 5, "description": "Real spending multiplier applied to baseline monthly withdrawals while in this age band."}
+	case owner == reflect.TypeFor[planning.SpendingPathOutcome]() && key == "maxSpendingCutPct":
+		return schema{"type": "number", "minimum": 0, "maximum": 1, "description": "Maximum fractional spending cut in [0, 1] below the baseline withdrawal schedule across the path (populated when spendingPolicy is set)."}
 	case key == "months" && t.Kind() == reflect.Int:
 		return monthsSchema
 	case key == "revision" && (owner == reflect.TypeFor[planning.BudgetCashRequest]() || owner == reflect.TypeFor[planning.SaveReimbursementClaimRequest]()):

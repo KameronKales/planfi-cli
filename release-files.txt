@@ -878,6 +878,8 @@ cmd/planfi/portfolio_benchmark_test.go
 examples/benchmarks/portfolio-performance/PortfolioBenchmarkPeer.java
 examples/benchmarks/portfolio-performance/observed.jsonl
 planning/path_severity.go
+planning/spending_policy.go
+planning/spending_policy_test.go
 planning/seeded_paths.go
 planning/seeded_paths_test.go
 planning/path_severity_test.go
@@ -983,6 +985,7 @@ examples/financial-cases/groups/rmd-qcd-schedule-comparison.json
 examples/financial-cases/groups/saved-social-security-claiming.json
 examples/financial-cases/groups/tax-loss-harvesting-anniversary-and-30-day-boundary.json
 examples/financial-cases/groups/saved-spending-paths.json
+examples/financial-cases/groups/dynamic-spending-stress.json
 examples/financial-cases/groups/tax-loss-harvesting-netting-and-carryforward.json
 examples/financial-cases/groups/tax-loss-harvesting-wash-sale-screen.json
 cli/ops_529_schema.go

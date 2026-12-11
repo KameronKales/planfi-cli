@@ -29,6 +29,7 @@ type SavedSpendingPathsRequest struct {
 	CashFraction          float64                `json:"cashFraction,omitempty"`         // allow-float64: cash allocation fraction in [0,1] (pre-existing wire field)
 	CashAnnualRealReturn  float64                `json:"cashAnnualRealReturn,omitempty"` // allow-float64: annual real cash return fraction in [-1,1] (pre-existing wire field)
 	AnnualFee             float64                `json:"annualFee,omitempty"`            // allow-float64: annual portfolio fee fraction in [0,1] (pre-existing wire field)
+	SpendingPolicy        *SpendingPolicy        `json:"spendingPolicy,omitempty"`
 }
 
 func (q *SavedSpendingPathsRequest) UnmarshalJSON(raw []byte) error {
@@ -47,6 +48,7 @@ func (q *SavedSpendingPathsRequest) UnmarshalJSON(raw []byte) error {
 		CashFraction          float64                `json:"cashFraction,omitempty"`         // allow-float64: cash allocation fraction in [0,1] (pre-existing wire field)
 		CashAnnualRealReturn  float64                `json:"cashAnnualRealReturn,omitempty"` // allow-float64: annual real cash return fraction in [-1,1] (pre-existing wire field)
 		AnnualFee             float64                `json:"annualFee,omitempty"`            // allow-float64: annual portfolio fee fraction in [0,1] (pre-existing wire field)
+		SpendingPolicy        *SpendingPolicy        `json:"spendingPolicy,omitempty"`
 	}
 	var w wire
 	if err := contractjson.Object(raw, &w); err != nil {
@@ -74,6 +76,7 @@ func (q *SavedSpendingPathsRequest) UnmarshalJSON(raw []byte) error {
 		CashFraction:          w.CashFraction,
 		CashAnnualRealReturn:  w.CashAnnualRealReturn,
 		AnnualFee:             w.AnnualFee,
+		SpendingPolicy:        w.SpendingPolicy,
 	}
 	return nil
 }
@@ -260,6 +263,22 @@ func (h *Household) SimulateSpendingPaths(ctx context.Context, q SavedSpendingPa
 			}
 		}
 	}
+	var policy *SpendingPolicy
+	if q.SpendingPolicy != nil {
+		cp := *q.SpendingPolicy
+		if cp.Kind == SpendingPolicySmile && cp.StartAge == nil {
+			plan, err := decodeStoredPlan(inputs.Scenario.Input)
+			if err != nil {
+				return empty, err
+			}
+			if plan.Age != nil {
+				age := int(*plan.Age)
+				cp.StartAge = &age
+			}
+		}
+		policy = &cp
+	}
+
 	sim, err := SimulateSpendingPaths(ctx, SeededSpendingRequest{
 		StartingBalance:      starting,
 		Withdrawals:          withdrawals,
@@ -271,6 +290,7 @@ func (h *Household) SimulateSpendingPaths(ctx context.Context, q SavedSpendingPa
 		CashFraction:         q.CashFraction,
 		CashAnnualRealReturn: q.CashAnnualRealReturn,
 		AnnualFee:            q.AnnualFee,
+		SpendingPolicy:       policy,
 	})
 	if err != nil {
 		return empty, err

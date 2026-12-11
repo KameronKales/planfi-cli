@@ -1,0 +1,351 @@
+{
+  "groups": [
+    {
+      "id": "dynamic-spending-guardrails-2y",
+      "kind": "household_policy",
+      "edition": "Guyton-Klinger decision rules (2006) — PlanFi SpendingPolicy/v1",
+      "scope": "Verify Guyton-Klinger guardrails (capital-preservation cut, prosperity raise, real-dollar inflation-freeze rule, and monthly floor/ceiling bounds) alongside byte-for-byte fixed-schedule behavior when spendingPolicy is omitted.",
+      "authority": [
+        "Guyton & Klinger (2006), Decision Rules and Maximum Initial Withdrawal Rates, Journal of Financial Planning",
+        "PlanFi SpendingPolicy/v1 and PathSeverityResult/v1 contract (docs/operations-forecasts.md)"
+      ],
+      "assumptions": "Starting balance $100,000.00, baseline withdrawal $500.00/mo ($6,000.00/yr, initial withdrawal rate 6.0%) over 24 months. Path 'crash' takes -25% in month 1 and 0% thereafter; path 'boom' takes +40% in month 1 and 0% thereafter. Default guardrails use +/-20% bands (cut above 7.2%, raise below 4.8%) and 10% cut/raise adjustments.",
+      "units": "Real USD in integer cents; exact cent-rounded monthly policy withdrawals; unitless fractional maxSpendingCutPct in [0, 1].",
+      "derivation": "Year 1 crash ends at $100,000*0.75 - 12*$500 = $69,000.00 (rate 8.6957% > 7.2%): default cut to $450.00/mo delivers $11,400.00 and ends at $63,600.00 (maxCut 0.10); with 3% annualInflation freeze, $500/1.03 = $485.44 then *0.90 = $436.90/mo delivers $11,242.80 and ends at $63,757.20 (maxCut 0.1262); with $460 floor, Year 2 clamps to $460.00/mo ($11,520.00 delivered, $63,480.00 ending, maxCut 0.08). Year 1 boom ends at $100,000*1.40 - $6,000 = $134,000.00 (rate 4.4776% < 4.8%): default raise to $550.00/mo delivers $12,600.00 and ends at $127,400.00; with $525 ceiling, Year 2 clamps to $525.00/mo ($12,300.00 delivered, $127,700.00 ending).",
+      "command": [
+        "ops",
+        "assess-spending-paths"
+      ],
+      "input": {
+        "startingBalance": {
+          "currency": "USD",
+          "amount": "100000.00"
+        },
+        "withdrawals": [
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"},
+          {"currency": "USD", "amount": "500.00"}
+        ],
+        "paths": [
+          {
+            "id": "crash",
+            "equityReturns": [-0.25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+          },
+          {
+            "id": "boom",
+            "equityReturns": [0.4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+          }
+        ],
+        "spendingPolicy": {
+          "kind": "guardrails"
+        }
+      },
+      "cases": [
+        {
+          "id": "omitted-policy-fixed-baseline",
+          "omit": ["/spendingPolicy"],
+          "changes": {},
+          "expected": {
+            "/fundedCount": 2,
+            "/outcomes/0/endingBalance/amount": "63000.00",
+            "/outcomes/1/endingBalance/amount": "128000.00"
+          }
+        },
+        {
+          "id": "guardrails-cut-and-raise",
+          "changes": {},
+          "expected": {
+            "/fundedCount": 2,
+            "/outcomes/0/endingBalance/amount": "63600.00",
+            "/outcomes/0/minMonthlySpending/amount": "450.00",
+            "/outcomes/0/totalSpendingDelivered/amount": "11400.00",
+            "/outcomes/0/maxSpendingCutPct": 0.1,
+            "/outcomes/1/endingBalance/amount": "127400.00",
+            "/outcomes/1/minMonthlySpending/amount": "500.00",
+            "/outcomes/1/totalSpendingDelivered/amount": "12600.00",
+            "/outcomes/1/maxSpendingCutPct": 0
+          }
+        },
+        {
+          "id": "guardrails-inflation-freeze-and-cut",
+          "changes": {
+            "/spendingPolicy": {
+              "kind": "guardrails",
+              "annualInflation": 0.03,
+              "inflationFreeze": true
+            }
+          },
+          "expected": {
+            "/fundedCount": 2,
+            "/outcomes/0/endingBalance/amount": "63757.20",
+            "/outcomes/0/minMonthlySpending/amount": "436.90",
+            "/outcomes/0/totalSpendingDelivered/amount": "11242.80",
+            "/outcomes/0/maxSpendingCutPct": 0.1262,
+            "/outcomes/1/endingBalance/amount": "127400.00",
+            "/outcomes/1/totalSpendingDelivered/amount": "12600.00"
+          }
+        },
+        {
+          "id": "guardrails-floor-and-ceiling",
+          "changes": {
+            "/spendingPolicy": {
+              "kind": "guardrails",
+              "floorMonthly": {"currency": "USD", "amount": "460.00"},
+              "ceilingMonthly": {"currency": "USD", "amount": "525.00"}
+            }
+          },
+          "expected": {
+            "/fundedCount": 2,
+            "/outcomes/0/endingBalance/amount": "63480.00",
+            "/outcomes/0/minMonthlySpending/amount": "460.00",
+            "/outcomes/0/totalSpendingDelivered/amount": "11520.00",
+            "/outcomes/0/maxSpendingCutPct": 0.08,
+            "/outcomes/1/endingBalance/amount": "127700.00",
+            "/outcomes/1/minMonthlySpending/amount": "500.00",
+            "/outcomes/1/totalSpendingDelivered/amount": "12300.00",
+            "/outcomes/1/maxSpendingCutPct": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "dynamic-spending-vpw-and-percent-2y",
+      "kind": "household_policy",
+      "edition": "Bogleheads VPW & constant-percentage portfolio drawdown — PlanFi SpendingPolicy/v1",
+      "scope": "Verify Variable Percentage Withdrawal (VPW) avoids ruin after a 20% crash by cutting Year 2 spending, exhibits ruin when constrained by an unsustainable monthly floor, and compare against 4% percent_of_portfolio drawdown.",
+      "authority": [
+        "Bogleheads Variable Percentage Withdrawal (VPW) annuity-due schedule",
+        "PlanFi SpendingPolicy/v1 contract (docs/operations-forecasts.md)"
+      ],
+      "assumptions": "Starting balance $120,000.00, baseline withdrawal $5,000.00/mo over 24 months, -20% real return in month 1 and 0% thereafter.",
+      "units": "Real USD in integer cents; exact cent-rounded annual-reset monthly withdrawals.",
+      "derivation": "VPW at 5% expected real return: Year 1 (n=2) annuity-due rate = 0.05/(1.05*(1-1.05^-2)) = 21/41, monthly = round($120,000*21/41/12) = $5,121.95 ($61,463.40/yr). After -20% in month 1, Year 1 ends at $96,000 - $61,463.40 = $34,536.60. Year 2 (n=1): $34,536.60/12 = $2,878.05/mo, ending $0.00 (funded, delivered $96,000.00, maxCut (5000-2878.05)/5000 = 0.42439). With $4,000.00 floor, Year 2 funds 8 months ($32,000), month 21 pays $2,536.60 (shortfall $1,463.40), months 22-24 unpaid ($12,000), totalUnpaid = $13,463.40. Under 4% percent_of_portfolio: Year 1 $400.00/mo ($4,800, end $91,200), Year 2 $304.00/mo ($3,648, end $87,552.00, delivered $8,448.00, maxCut 0.9392).",
+      "command": [
+        "ops",
+        "assess-spending-paths"
+      ],
+      "input": {
+        "startingBalance": {
+          "currency": "USD",
+          "amount": "120000.00"
+        },
+        "withdrawals": [
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"},
+          {"currency": "USD", "amount": "5000.00"}
+        ],
+        "paths": [
+          {
+            "id": "crash20",
+            "equityReturns": [-0.2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+          }
+        ],
+        "spendingPolicy": {
+          "kind": "vpw",
+          "vpwReturn": 0.05
+        }
+      },
+      "cases": [
+        {
+          "id": "vpw-avoids-ruin",
+          "changes": {},
+          "expected": {
+            "/fundedCount": 1,
+            "/outcomes/0/funded": true,
+            "/outcomes/0/endingBalance/amount": "0.00",
+            "/outcomes/0/minMonthlySpending/amount": "2878.05",
+            "/outcomes/0/totalSpendingDelivered/amount": "96000.00",
+            "/outcomes/0/maxSpendingCutPct": 0.42439
+          }
+        },
+        {
+          "id": "vpw-with-floor-tradeoff",
+          "changes": {
+            "/spendingPolicy": {
+              "kind": "vpw",
+              "vpwReturn": 0.05,
+              "floorMonthly": {"currency": "USD", "amount": "4000.00"}
+            }
+          },
+          "expected": {
+            "/fundedCount": 0,
+            "/failedCount": 1,
+            "/outcomes/0/funded": false,
+            "/outcomes/0/monthsFunded": 20,
+            "/outcomes/0/firstUnfundedMonth": 21,
+            "/outcomes/0/firstShortfall/amount": "1463.40",
+            "/outcomes/0/totalUnpaid/amount": "13463.40",
+            "/outcomes/0/endingBalance/amount": "0.00",
+            "/outcomes/0/minMonthlySpending/amount": "0.00",
+            "/outcomes/0/totalSpendingDelivered/amount": "96000.00",
+            "/outcomes/0/maxSpendingCutPct": 1
+          }
+        },
+        {
+          "id": "percent-of-portfolio-4pct",
+          "changes": {
+            "/spendingPolicy": {
+              "kind": "percent_of_portfolio",
+              "withdrawalRate": 0.04
+            }
+          },
+          "expected": {
+            "/fundedCount": 1,
+            "/outcomes/0/funded": true,
+            "/outcomes/0/endingBalance/amount": "87552.00",
+            "/outcomes/0/minMonthlySpending/amount": "304.00",
+            "/outcomes/0/totalSpendingDelivered/amount": "8448.00",
+            "/outcomes/0/maxSpendingCutPct": 0.9392
+          }
+        }
+      ]
+    },
+    {
+      "id": "dynamic-spending-smile-3y",
+      "kind": "household_policy",
+      "edition": "Age-banded retirement spending smile (Blanchett 2014) — PlanFi SpendingPolicy/v1",
+      "scope": "Verify default 3-band and custom age-banded spending smile multipliers across a 3-year retirement horizon.",
+      "authority": [
+        "Blanchett (2014), Estimating the True Cost of Retirement, Journal of Financial Planning",
+        "PlanFi SpendingPolicy/v1 contract (docs/operations-forecasts.md)"
+      ],
+      "assumptions": "Starting balance $40,000.00, baseline withdrawal $1,000.00/mo over 36 months, 0% real returns, retiree startAge 74.",
+      "units": "Real USD in integer cents.",
+      "derivation": "Default bands (<75: 1.00, 75-84: 0.90, 85+: 0.95): age 74 pays $1,000/mo ($12,000), age 75 pays $900/mo ($10,800), age 76 pays $900/mo ($10,800) => total delivered $33,600.00, ending $6,400.00, min $900.00, maxCut 0.10. Custom bands (65+: 1.00, 75+: 0.85, 76+: 0.95): age 74 pays $1,000/mo ($12,000), age 75 pays $850/mo ($10,200), age 76 pays $950/mo ($11,400) => total delivered $33,600.00, ending $6,400.00, min $850.00, maxCut 0.15.",
+      "command": [
+        "ops",
+        "assess-spending-paths"
+      ],
+      "input": {
+        "startingBalance": {
+          "currency": "USD",
+          "amount": "40000.00"
+        },
+        "withdrawals": [
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"},
+          {"currency": "USD", "amount": "1000.00"}
+        ],
+        "paths": [
+          {
+            "id": "flat3y",
+            "equityReturns": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+          }
+        ],
+        "spendingPolicy": {
+          "kind": "smile",
+          "startAge": 74
+        }
+      },
+      "cases": [
+        {
+          "id": "default-three-band-smile",
+          "changes": {},
+          "expected": {
+            "/fundedCount": 1,
+            "/outcomes/0/endingBalance/amount": "6400.00",
+            "/outcomes/0/minMonthlySpending/amount": "900.00",
+            "/outcomes/0/totalSpendingDelivered/amount": "33600.00",
+            "/outcomes/0/maxSpendingCutPct": 0.1
+          }
+        },
+        {
+          "id": "custom-age-banded-smile",
+          "changes": {
+            "/spendingPolicy": {
+              "kind": "smile",
+              "startAge": 74,
+              "smileBands": [
+                {"minAge": 65, "multiplier": 1.0},
+                {"minAge": 75, "multiplier": 0.85},
+                {"minAge": 76, "multiplier": 0.95}
+              ]
+            }
+          },
+          "expected": {
+            "/fundedCount": 1,
+            "/outcomes/0/endingBalance/amount": "6400.00",
+            "/outcomes/0/minMonthlySpending/amount": "850.00",
+            "/outcomes/0/totalSpendingDelivered/amount": "33600.00",
+            "/outcomes/0/maxSpendingCutPct": 0.15
+          }
+        }
+      ]
+    }
+  ]
+}

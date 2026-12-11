@@ -260,4 +260,37 @@ func TestSavedSpendingPathsAccountsNetScheduleAndFailClosed(t *testing.T) {
 	if env.OK || env.Error.Code != "invalid_input" || env.Error.Pointer != "/withdrawalMode" {
 		t.Fatalf("expected invalid_input at /withdrawalMode, got %+v", env)
 	}
+
+	// Dynamic spendingPolicy parity between Go API and CLI JSON on saved-spending-paths
+	// (including guardrails with accountIds + scenario_net and smile auto-resolving startAge).
+	dynPolicy := &planning.SpendingPolicy{
+		Kind:            planning.SpendingPolicyGuardrails,
+		AnnualInflation: new(0.03),
+	}
+	goDyn, err := h.SimulateSpendingPaths(ctx, planning.SavedSpendingPathsRequest{
+		Scenario:       "retire-net",
+		AccountIDs:     []string{"broker-1"},
+		Months:         24,
+		WithdrawalMode: "scenario_net",
+		Seed:           42,
+		PathCount:      4,
+		SpendingPolicy: dynPolicy,
+	})
+	if err != nil {
+		t.Fatalf("Go saved-spending-paths with guardrails failed: %v", err)
+	}
+	cliDynRaw := c.must(`{"scenario":"retire-net","accountIds":["broker-1"],"months":24,"withdrawalMode":"scenario_net","seed":42,"pathCount":4,"spendingPolicy":{"kind":"guardrails","annualInflation":0.03}}`, "--json", "ops", "saved-spending-paths")
+	var cliDynEnv struct {
+		OK     bool                              `json:"ok"`
+		Result planning.SavedSpendingPathsResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(cliDynRaw), &cliDynEnv); err != nil || !cliDynEnv.OK {
+		t.Fatalf("parse dynamic CLI result: %v (%s)", err, cliDynRaw)
+	}
+	if !reflect.DeepEqual(cliDynEnv.Result, goDyn) {
+		t.Fatalf("dynamic CLI/Go mismatch:\ngot=%+v\nwant=%+v", cliDynEnv.Result, goDyn)
+	}
+	if len(goDyn.Simulation.Assessment.Outcomes) != 4 || goDyn.Simulation.Assessment.Outcomes[0].TotalSpendingDelivered == nil {
+		t.Fatalf("expected dynamic outcome metrics on saved-spending-paths: %+v", goDyn.Simulation.Assessment)
+	}
 }
