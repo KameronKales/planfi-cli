@@ -70,6 +70,7 @@ func (b borrowed) Close() error { return nil }
 
 func TestHouseholdBackends(t *testing.T) {
 	var savedBacktestBaseline map[string]planning.SavedBacktestResult
+	var billVarianceBaseline *planning.BillVarianceReport
 	for _, backend := range []string{"sqlite", "memory", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
 			c := isolatedCLI(t)
@@ -216,6 +217,12 @@ func TestHouseholdBackends(t *testing.T) {
 			checkCompareDebtVsInvestBackendParity(t, c, h)
 			checkDebtPayoffAndMortgageRefinanceBackendParity(t, c, h)
 			checkHouseholdChangesBackendParity(t, c, h)
+			gotBillVariance := checkBillVarianceBackendParity(t, c, h)
+			if billVarianceBaseline == nil {
+				billVarianceBaseline = &gotBillVariance
+			} else if !reflect.DeepEqual(gotBillVariance, *billVarianceBaseline) {
+				t.Fatalf("bill-variance backend %s diverged from baseline:\ngot=%+v\nwant=%+v", backend, gotBillVariance, *billVarianceBaseline)
+			}
 
 		})
 	}
@@ -882,6 +889,49 @@ func checkCompareDebtVsInvestBackendParity(t *testing.T, c cliTest, h *planning.
 	if !reflect.DeepEqual(dviCLI, dviInline) {
 		t.Fatalf("backend CompareDebtVsInvest CLI JSON mismatch:\ngot=%+v\nwant=%+v", dviCLI, dviInline)
 	}
+}
+
+func checkBillVarianceBackendParity(t *testing.T, c cliTest, h *planning.Household) planning.BillVarianceReport {
+	t.Helper()
+	ctx := t.Context()
+
+	for _, entry := range []planning.Entry{
+		{ID: "bv-store-isp", Name: "Store Fiber", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-06-05", Category: "utilities", Amount: planning.USDFromCents(6537)},
+		{ID: "bv-store-rent", Name: "Store Rent", Kind: planning.Expense, Frequency: planning.Monthly, StartDate: "2026-06-30", Category: "housing", Amount: planning.USDFromCents(145000)},
+	} {
+		if _, err := h.SaveEntry(ctx, entry, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, post := range []planning.ManualPostingRequest{
+		{ID: "bv-store-isp-jun", Destination: "checking", Date: "2026-06-05", Payee: "Store Fiber Autopay", Amount: planning.USDFromCents(-6537)},
+		{ID: "bv-store-isp-jul", Destination: "checking", Date: "2026-07-05", Payee: "Store Fiber Autopay", Amount: planning.USDFromCents(-7037)},
+		{ID: "bv-store-rent-jul1", Destination: "checking", Date: "2026-07-01", Payee: "Store Rent LLC", Amount: planning.USDFromCents(-145000)},
+		{ID: "bv-store-sub-jun", Destination: "checking", Date: "2026-06-14", Payee: "MusicStream #101", Amount: planning.USDFromCents(-1299)},
+		{ID: "bv-store-sub-jul", Destination: "checking", Date: "2026-07-14", Payee: "MusicStream #202", Amount: planning.USDFromCents(-1299)},
+	} {
+		if _, err := h.SaveManualPosting(ctx, post); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	req := planning.BillVarianceRequest{Month: "2026-06", ThroughMonth: "2026-07"}
+	goRep, err := h.BillVariance(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliRaw := operationResult(t, c, `{"month":"2026-06","throughMonth":"2026-07"}`, "ops", "bill-variance")
+	var cliRep planning.BillVarianceReport
+	if err := json.Unmarshal(cliRaw, &cliRep); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cliRep, goRep) {
+		t.Fatalf("backend CLI bill-variance mismatch:\nCLI=%+v\nGo =%+v", cliRep, goRep)
+	}
+	if goRep.EvidenceStatus != "partial_month" || goRep.BankPostingCount != 5 || len(goRep.PriceDrift) != 1 || len(goRep.UnmatchedRecurring) != 1 {
+		t.Fatalf("unexpected bill-variance backend parity result: %+v", goRep)
+	}
+	return goRep
 }
 
 func checkManualPostingAndBillOverrideParity(t *testing.T, c cliTest, h *planning.Household) {

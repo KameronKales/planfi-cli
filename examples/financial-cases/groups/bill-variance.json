@@ -1,0 +1,596 @@
+{
+  "groups": [
+    {
+      "id": "bill-variance-monthly-matching",
+      "kind": "household_policy",
+      "edition": "PlanFi Budget bill reconciliation policy (2026)",
+      "scope": "Verify ops bill-variance matches scheduled monthly and weekly USD bills against actual bank postings, detecting price hikes, missing past-due bills, upcoming bills, month-boundary clearing shifts, split-category payments, and bank-evidence completeness.",
+      "authority": [
+        "PlanFi Bill Variance capability specification (#385 / #539 / #542): deterministic matching within +-dateWindowDays (default 5), split-category preservation, month-boundary clearing shifts, and explicit bank-evidence completeness",
+        "docs/operations-budget.md#compare-scheduled-bills-against-bank-postings"
+      ],
+      "assumptions": "Opening cash $6,000.00 on 2026-03-01. March 2026 schedules: Fiber Internet $65.00 monthly on Mar 5, Weekly Cleaning $45.00 weekly starting Mar 3 (5 Tuesdays: Mar 3, 10, 17, 24, 31), Metro Gym $40.00 monthly on Mar 12, City Assessment $300.00 once on Mar 25, and Oak Street Rent $1,800.00 monthly on Mar 31. Posted debits: Fiber Internet Autopay -$77.50 on Mar 5 split across utilities ($57.50) and home-office ($20.00), five Weekly Cleaning Co -$45.00 debits on Mar 3/10/17/24/31, and Oak Street Rent LLC -$1,800.00 clearing Apr 2 (+2 days after Mar 31).",
+      "units": "Nominal USD in integer cents; Gregorian YYYY-MM-DD dates.",
+      "derivation": "Scheduled March 2026 total = $65.00 + 5*$45.00 + $40.00 + $300.00 + $1,800.00 = $2,430.00. At asOf=2026-03-20 (dateWindowDays=5): only postings <= Mar 20 are visible (4 postings, latest Mar 17), matching Fiber Internet ($77.50, +$12.50 amount_changed despite two-category split) and 3 weekly cleanings ($135.00), for actualTotal $212.50; Metro Gym (Mar 12) is missing_past_due while Mar 24/25/31 bills are upcoming. With default asOf (full month 2026-03-31, window extending to Apr 5): Oak Street Rent (Mar 31) matches Apr 2 (-$1,800.00, variance $0.00) and all 5 weekly cleanings match, for actualTotal $77.50 + $225.00 + $1,800.00 = $2,102.50 across 7 postings, while Metro Gym and City Assessment are missing_past_due. Narrowing dateWindowDays to 1 excludes the +2-day Apr 2 rent clearing, dropping actualTotal to $302.50 across 6 postings and leaving Oak Street Rent missing_past_due.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-03-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "6000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "fiber-net",
+              "name": "Fiber Internet",
+              "kind": "expense",
+              "frequency": "monthly",
+              "startDate": "2026-03-05",
+              "category": "utilities",
+              "amount": {
+                "currency": "USD",
+                "amount": "65.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "weekly-clean",
+              "name": "Weekly Cleaning",
+              "kind": "expense",
+              "frequency": "weekly",
+              "startDate": "2026-03-03",
+              "category": "home",
+              "amount": {
+                "currency": "USD",
+                "amount": "45.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "gym-pass",
+              "name": "Metro Gym",
+              "kind": "expense",
+              "frequency": "monthly",
+              "startDate": "2026-03-12",
+              "category": "fitness",
+              "amount": {
+                "currency": "USD",
+                "amount": "40.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "city-tax",
+              "name": "City Assessment",
+              "kind": "expense",
+              "frequency": "once",
+              "startDate": "2026-03-25",
+              "category": "taxes",
+              "amount": {
+                "currency": "USD",
+                "amount": "300.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "oak-rent",
+              "name": "Oak Street Rent",
+              "kind": "expense",
+              "frequency": "monthly",
+              "startDate": "2026-03-31",
+              "category": "housing",
+              "amount": {
+                "currency": "USD",
+                "amount": "1800.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-fiber-mar",
+            "destination": "checking",
+            "date": "2026-03-05",
+            "payee": "Fiber Internet Autopay",
+            "amount": {
+              "currency": "USD",
+              "amount": "-77.50"
+            },
+            "allocations": [
+              {
+                "category": "utilities",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "57.50"
+                }
+              },
+              {
+                "category": "home-office",
+                "amount": {
+                  "currency": "USD",
+                  "amount": "20.00"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-clean-1",
+            "destination": "checking",
+            "date": "2026-03-03",
+            "payee": "Weekly Cleaning Co",
+            "amount": {
+              "currency": "USD",
+              "amount": "-45.00"
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-clean-2",
+            "destination": "checking",
+            "date": "2026-03-10",
+            "payee": "Weekly Cleaning Co",
+            "amount": {
+              "currency": "USD",
+              "amount": "-45.00"
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-clean-3",
+            "destination": "checking",
+            "date": "2026-03-17",
+            "payee": "Weekly Cleaning Co",
+            "amount": {
+              "currency": "USD",
+              "amount": "-45.00"
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-clean-4",
+            "destination": "checking",
+            "date": "2026-03-24",
+            "payee": "Weekly Cleaning Co",
+            "amount": {
+              "currency": "USD",
+              "amount": "-45.00"
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-clean-5",
+            "destination": "checking",
+            "date": "2026-03-31",
+            "payee": "Weekly Cleaning Co",
+            "amount": {
+              "currency": "USD",
+              "amount": "-45.00"
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-rent-apr02",
+            "destination": "checking",
+            "date": "2026-04-02",
+            "payee": "Oak Street Rent LLC",
+            "amount": {
+              "currency": "USD",
+              "amount": "-1800.00"
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "bill-variance"
+      ],
+      "input": {
+        "month": "2026-03",
+        "asOf": "2026-03-20",
+        "dateWindowDays": 5
+      },
+      "cases": [
+        {
+          "id": "mid-month-as-of",
+          "changes": {},
+          "expected": {
+            "/month": "2026-03",
+            "/throughMonth": "2026-03",
+            "/asOf": "2026-03-20",
+            "/evidenceStatus": "complete",
+            "/bankPostingCount": 4,
+            "/latestPostingDate": "2026-03-17",
+            "/scheduledTotal/amount": "2430.00",
+            "/actualTotal/amount": "212.50",
+            "/items/0/entryId": "weekly-clean",
+            "/items/0/scheduledDate": "2026-03-03",
+            "/items/0/status": "matched",
+            "/items/0/matchedFitId": "fit-clean-1",
+            "/items/1/entryId": "fiber-net",
+            "/items/1/scheduledDate": "2026-03-05",
+            "/items/1/status": "amount_changed",
+            "/items/1/actual/status": "known",
+            "/items/1/actual/value/amount": "77.50",
+            "/items/1/variance/status": "known",
+            "/items/1/variance/value/amount": "12.50",
+            "/items/1/matchedFitIds": [
+              "fit-fiber-mar"
+            ],
+            "/items/2/entryId": "weekly-clean",
+            "/items/2/scheduledDate": "2026-03-10",
+            "/items/2/status": "matched",
+            "/items/3/entryId": "gym-pass",
+            "/items/3/scheduledDate": "2026-03-12",
+            "/items/3/status": "missing_past_due",
+            "/items/3/actual/status": "unknown",
+            "/items/4/entryId": "weekly-clean",
+            "/items/4/scheduledDate": "2026-03-17",
+            "/items/4/status": "matched",
+            "/items/5/entryId": "weekly-clean",
+            "/items/5/scheduledDate": "2026-03-24",
+            "/items/5/status": "upcoming",
+            "/items/6/entryId": "city-tax",
+            "/items/6/scheduledDate": "2026-03-25",
+            "/items/6/status": "upcoming",
+            "/items/7/entryId": "oak-rent",
+            "/items/7/scheduledDate": "2026-03-31",
+            "/items/7/status": "upcoming",
+            "/items/8/entryId": "weekly-clean",
+            "/items/8/scheduledDate": "2026-03-31",
+            "/items/8/status": "upcoming"
+          }
+        },
+        {
+          "id": "full-month-boundary-shift",
+          "omit": [
+            "/asOf"
+          ],
+          "changes": {},
+          "expected": {
+            "/month": "2026-03",
+            "/throughMonth": "2026-03",
+            "/asOf": "2026-03-31",
+            "/evidenceStatus": "complete",
+            "/bankPostingCount": 7,
+            "/latestPostingDate": "2026-04-02",
+            "/scheduledTotal/amount": "2430.00",
+            "/actualTotal/amount": "2102.50",
+            "/items/1/status": "amount_changed",
+            "/items/1/variance/value/amount": "12.50",
+            "/items/3/status": "missing_past_due",
+            "/items/5/status": "matched",
+            "/items/5/matchedFitId": "fit-clean-4",
+            "/items/6/status": "missing_past_due",
+            "/items/7/entryId": "oak-rent",
+            "/items/7/scheduledDate": "2026-03-31",
+            "/items/7/status": "matched",
+            "/items/7/matchedFitId": "fit-rent-apr02",
+            "/items/7/matchedFitIds": [
+              "fit-rent-apr02"
+            ],
+            "/items/7/matchedDate": "2026-04-02",
+            "/items/7/variance/value/amount": "0.00",
+            "/items/8/status": "matched",
+            "/items/8/matchedFitId": "fit-clean-5"
+          }
+        },
+        {
+          "id": "tight-window-excludes-boundary-shift",
+          "omit": [
+            "/asOf"
+          ],
+          "changes": {
+            "/dateWindowDays": 1
+          },
+          "expected": {
+            "/evidenceStatus": "complete",
+            "/bankPostingCount": 6,
+            "/latestPostingDate": "2026-03-31",
+            "/scheduledTotal/amount": "2430.00",
+            "/actualTotal/amount": "302.50",
+            "/items/7/entryId": "oak-rent",
+            "/items/7/status": "missing_past_due",
+            "/items/7/actual/status": "unknown",
+            "/items/8/status": "matched"
+          }
+        },
+        {
+          "id": "partial-month-stale-statement",
+          "changes": {
+            "/asOf": "2026-03-26"
+          },
+          "expected": {
+            "/asOf": "2026-03-26",
+            "/evidenceStatus": "partial_month",
+            "/bankPostingCount": 5,
+            "/latestPostingDate": "2026-03-24",
+            "/scheduledTotal/amount": "2430.00",
+            "/actualTotal/amount": "257.50",
+            "/items/6/entryId": "city-tax",
+            "/items/6/status": "missing_past_due",
+            "/items/7/entryId": "oak-rent",
+            "/items/7/status": "upcoming"
+          }
+        }
+      ]
+    },
+    {
+      "id": "bill-variance-multi-month-drift-and-unmatched",
+      "kind": "household_policy",
+      "edition": "PlanFi Budget bill reconciliation policy (2026)",
+      "scope": "Verify multi-month ops bill-variance detects unmatched recurring merchant candidates with trailing reference noise, computes monthly and annualized price drift on matched recurring bills, excludes single-month debits, and reports no_bank_postings when a requested range has zero bank postings.",
+      "authority": [
+        "PlanFi Bill Variance capability specification (#385 / #539 / #542): unmatched recurring merchant detection across >=2 distinct calendar months, annualized price drift, and zero-posting completeness guard",
+        "docs/operations-budget.md#compare-scheduled-bills-against-bank-postings"
+      ],
+      "assumptions": "Opening cash $5,000.00 on 2026-01-01. One monthly scheduled expense: Metro Fiber $60.00 on day 5 starting 2026-01-05. Posted debits: Metro Fiber -$60.00 (Jan 5), -$65.00 (Feb 5), -$70.00 (Mar 5); unscheduled StreamBox debits -$14.99 (Jan 14, #4410), -$14.99 (Feb 14, #4499), -$16.99 (Mar 14, 03/14/2026); and a single-month Corner Coffee debit -$6.50 on Jan 18. April 2026 has zero bank postings.",
+      "units": "Nominal USD in integer cents; half-up rounding to cents for multi-month averages and annualized estimates.",
+      "derivation": "Across 2026-01..2026-03: scheduledTotal = 3*$60.00 = $180.00; actualTotal = $60.00 + $65.00 + $70.00 = $195.00 across 7 bank postings. Metro Fiber drifts from $60.00 (Jan 5) to $70.00 (Mar 5) across 3 monthly occurrences: monthlyDelta = +$10.00, annualizedImpact = +$120.00. StreamBox appears in 3 distinct months with total $46.97 (4697 cents): averageAmount = round(4697/3) = 1566 cents ($15.66), estimatedAnnualCost = round(4697*12/3) = 18788 cents ($187.88). Corner Coffee appears in only 1 month and is excluded. Querying 2026-01 alone yields empty priceDrift and unmatchedRecurring arrays. Querying 2026-04 reports evidenceStatus no_bank_postings with bankPostingCount 0.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-01-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "5000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "cloud-isp",
+              "name": "Metro Fiber",
+              "kind": "expense",
+              "frequency": "monthly",
+              "startDate": "2026-01-05",
+              "category": "utilities",
+              "amount": {
+                "currency": "USD",
+                "amount": "60.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-isp-jan",
+            "destination": "checking",
+            "date": "2026-01-05",
+            "payee": "Metro Fiber",
+            "amount": {
+              "currency": "USD",
+              "amount": "-60.00"
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-isp-feb",
+            "destination": "checking",
+            "date": "2026-02-05",
+            "payee": "Metro Fiber",
+            "amount": {
+              "currency": "USD",
+              "amount": "-65.00"
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-isp-mar",
+            "destination": "checking",
+            "date": "2026-03-05",
+            "payee": "Metro Fiber",
+            "amount": {
+              "currency": "USD",
+              "amount": "-70.00"
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-sub-jan",
+            "destination": "checking",
+            "date": "2026-01-14",
+            "payee": "StreamBox #4410",
+            "amount": {
+              "currency": "USD",
+              "amount": "-14.99"
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-sub-feb",
+            "destination": "checking",
+            "date": "2026-02-14",
+            "payee": "StreamBox #4499",
+            "amount": {
+              "currency": "USD",
+              "amount": "-14.99"
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-sub-mar",
+            "destination": "checking",
+            "date": "2026-03-14",
+            "payee": "StreamBox 03/14/2026",
+            "amount": {
+              "currency": "USD",
+              "amount": "-16.99"
+            }
+          }
+        },
+        {
+          "operation": "save-manual-posting",
+          "input": {
+            "id": "fit-coffee-jan",
+            "destination": "checking",
+            "date": "2026-01-18",
+            "payee": "Corner Coffee",
+            "amount": {
+              "currency": "USD",
+              "amount": "-6.50"
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "bill-variance"
+      ],
+      "input": {
+        "month": "2026-01",
+        "throughMonth": "2026-03"
+      },
+      "cases": [
+        {
+          "id": "three-month-drift-and-unmatched",
+          "changes": {},
+          "expected": {
+            "/month": "2026-01",
+            "/throughMonth": "2026-03",
+            "/asOf": "2026-03-31",
+            "/evidenceStatus": "complete",
+            "/bankPostingCount": 7,
+            "/latestPostingDate": "2026-03-14",
+            "/scheduledTotal/amount": "180.00",
+            "/actualTotal/amount": "195.00",
+            "/priceDrift": [
+              {
+                "entryId": "cloud-isp",
+                "name": "Metro Fiber",
+                "category": "utilities",
+                "frequency": "monthly",
+                "occurrences": 3,
+                "firstDate": "2026-01-05",
+                "firstAmount": {
+                  "currency": "USD",
+                  "amount": "60.00"
+                },
+                "latestDate": "2026-03-05",
+                "latestAmount": {
+                  "currency": "USD",
+                  "amount": "70.00"
+                },
+                "monthlyDelta": {
+                  "currency": "USD",
+                  "amount": "10.00"
+                },
+                "annualizedImpact": {
+                  "currency": "USD",
+                  "amount": "120.00"
+                }
+              }
+            ],
+            "/unmatchedRecurring": [
+              {
+                "merchant": "StreamBox",
+                "occurrences": 3,
+                "latestDate": "2026-03-14",
+                "latestAmount": {
+                  "currency": "USD",
+                  "amount": "16.99"
+                },
+                "averageAmount": {
+                  "currency": "USD",
+                  "amount": "15.66"
+                },
+                "estimatedAnnualCost": {
+                  "currency": "USD",
+                  "amount": "187.88"
+                },
+                "fitIds": [
+                  "fit-sub-jan",
+                  "fit-sub-feb",
+                  "fit-sub-mar"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "single-month-omits-multi-month-signals",
+          "changes": {
+            "/throughMonth": "2026-01"
+          },
+          "expected": {
+            "/month": "2026-01",
+            "/throughMonth": "2026-01",
+            "/evidenceStatus": "complete",
+            "/bankPostingCount": 3,
+            "/scheduledTotal/amount": "60.00",
+            "/actualTotal/amount": "60.00",
+            "/priceDrift": [],
+            "/unmatchedRecurring": []
+          }
+        },
+        {
+          "id": "empty-future-month-no-bank-postings",
+          "changes": {
+            "/month": "2026-04",
+            "/throughMonth": "2026-04"
+          },
+          "expected": {
+            "/month": "2026-04",
+            "/throughMonth": "2026-04",
+            "/evidenceStatus": "no_bank_postings",
+            "/bankPostingCount": 0,
+            "/scheduledTotal/amount": "60.00",
+            "/actualTotal/amount": "0.00",
+            "/items/0/status": "missing_past_due",
+            "/priceDrift": [],
+            "/unmatchedRecurring": []
+          }
+        }
+      ]
+    }
+  ]
+}
