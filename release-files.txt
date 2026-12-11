@@ -131,6 +131,7 @@ cmd/planfi/inventory_store_test.go
 cmd/planfi/envelopes_test.go
 cmd/planfi/category_spending_plan_test.go
 cmd/planfi/posting_allocations_test.go
+cmd/planfi/saved_backtest_test.go
 cmd/planfi/saved_spending_paths_test.go
 cmd/planfi/store_test.go
 cmd/planfi/bank_reconciliation_test.go
@@ -571,6 +572,8 @@ planning/money_test.go
 planning/quotes.go
 planning/receipt.go
 planning/scenarios.go
+planning/saved_backtest.go
+planning/saved_backtest_test.go
 planning/saved_spending_paths.go
 planning/saved_spending_paths_test.go
 planning/sqlite_disabled_test.go

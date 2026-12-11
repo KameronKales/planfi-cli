@@ -1636,6 +1636,10 @@
     "months": 2,
     "scenario": "base"
   },
+  "saved-backtest": {
+    "scenario": "sample",
+    "months": 12
+  },
   "saved-spending-paths": {
     "scenario": "sample",
     "months": 12,

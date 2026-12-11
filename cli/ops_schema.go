@@ -160,6 +160,7 @@ var operationDefinitions = []operationDefinition{
 	operation[saveQuotesRequest, []planning.QuoteObservation]("quotes", "save-quotes", "Save dated USD unit prices in one transaction.", "write"),
 	operation[listQuotesRequest, []planning.QuoteObservation]("quotes", "list-quotes", "Read saved dated security quotes, optionally filtered by symbol.", "read"),
 	operation[entryRequest, revisionReceipt]("budget", "save-entry", "Create or revise a scheduled Budget entry.", "write"),
+	operation[planning.SavedBacktestRequest, planning.SavedBacktestResult]("scenarios", "saved-backtest", "Run rolling historical retirement backtesting against a saved scenario and its effective household inputs.", "read"),
 	operation[savedForecastRequest, []planning.MonthBalance]("scenarios", "saved-forecast", "Project a saved scenario with its household inputs.", "read"),
 	operation[savedReceiptRequest, planning.ForecastReceipt]("scenarios", "saved-forecast-receipt", "Capture portable forecast inputs. With selected accounts, expectedSourceVersion checks the sources you reviewed.", "read"),
 	operation[savedForecastRequest, planning.ForecastSummary]("scenarios", "saved-forecast-summary", "Summarize funding and liquidity for a saved scenario.", "read"),
@@ -694,6 +695,8 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "number", "minimum": 0, "maximum": 5, "description": "Real spending multiplier applied to baseline monthly withdrawals while in this age band."}
 	case owner == reflect.TypeFor[planning.SpendingPathOutcome]() && key == "maxSpendingCutPct":
 		return schema{"type": "number", "minimum": 0, "maximum": 1, "description": "Maximum fractional spending cut in [0, 1] below the baseline withdrawal schedule across the path (populated when spendingPolicy is set)."}
+	case (owner == reflect.TypeFor[planning.SavedBacktestRequest]() || owner == reflect.TypeFor[planning.SavedBacktestResult]()) && key == "withdrawalMode":
+		return schema{"type": "string", "enum": []string{"constant", "scenario_net"}}
 	case key == "months" && t.Kind() == reflect.Int:
 		return monthsSchema
 	case key == "revision" && (owner == reflect.TypeFor[planning.BudgetCashRequest]() || owner == reflect.TypeFor[planning.SaveReimbursementClaimRequest]()):

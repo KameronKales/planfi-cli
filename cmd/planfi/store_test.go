@@ -69,6 +69,7 @@ type borrowed struct{ household.Store }
 func (b borrowed) Close() error { return nil }
 
 func TestHouseholdBackends(t *testing.T) {
+	var savedBacktestBaseline map[string]planning.SavedBacktestResult
 	for _, backend := range []string{"sqlite", "memory", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
 			c := isolatedCLI(t)
@@ -202,6 +203,12 @@ func TestHouseholdBackends(t *testing.T) {
 			checkHSAStrategyBackendParity(t, c, h)
 			checkHSAReceiptBackendParity(t, c, h)
 			checkSavedSpendingPathsBackendParity(t, c, h)
+			gotSavedBacktest := checkSavedBacktestBackendParity(t, c, h)
+			if savedBacktestBaseline == nil {
+				savedBacktestBaseline = gotSavedBacktest
+			} else if !reflect.DeepEqual(gotSavedBacktest, savedBacktestBaseline) {
+				t.Fatalf("saved-backtest backend %s diverged from baseline:\ngot=%+v\nwant=%+v", backend, gotSavedBacktest, savedBacktestBaseline)
+			}
 			checkEquityGrantBackendParity(t, c, h)
 			checkRealEstatePropertyBackendParity(t, c, h)
 			checkCompareRothConversionsBackendParity(t, c, h)
@@ -1179,6 +1186,139 @@ func checkSavedSpendingPathsBackendParity(t *testing.T, c cliTest, h *planning.H
 	}
 	if goRes.StartingBalance.Cents() != 12500000 || goRes.MonthlyWithdrawal.Cents() != 200000 || len(goRes.Sources) != 1 {
 		t.Fatalf("unexpected backend saved-spending-paths result: %+v", goRes)
+	}
+}
+
+func checkSavedBacktestBackendParity(t *testing.T, c cliTest, h *planning.Household) map[string]planning.SavedBacktestResult {
+	t.Helper()
+	ctx := t.Context()
+
+	plan := planning.Plan{
+		Age: new(65.0), RetirementAge: new(65.0), LifeExpectancy: new(90.0), Years: 25,
+		DesiredAnnualSpend: new(planning.USDFromCents(3600000)), SafeWithdrawalRate: new(0.04), InflationRate: new(0.0),
+		Stocks: planning.Stocks{InitialValue: planning.USDFromCents(8000000)},
+		Cash:   &planning.Cash{InitialValue: planning.USDFromCents(500000)},
+		SocialSecurity: []planning.SocialSecurity{{
+			StartAge:      65.0,
+			MonthlyAmount: planning.USDFromCents(100000),
+		}},
+	}
+	if _, err := h.CreateScenario(ctx, "backend-sbt", plan); err != nil {
+		t.Fatal(err)
+	}
+	acct, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "backend-sbt-acct", Name: "Backend Backtest Brokerage", Kind: "brokerage", Institution: "Example",
+			Owners: []string{"Juniper"}, AsOf: "2026-01-31", Balance: planning.KnownBalance(planning.USDFromCents(12000000)),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Constant mode with accountIds + expectedRevisions against bundled Shiller history.
+	goConst, err := h.Backtest(ctx, planning.SavedBacktestRequest{
+		Scenario:          "backend-sbt",
+		AccountIDs:        []string{"backend-sbt-acct"},
+		ExpectedRevisions: map[string]int64{"backend-sbt-acct": acct.Revision},
+		Months:            12,
+	})
+	if err != nil {
+		t.Fatalf("backend Backtest constant failed: %v", err)
+	}
+	cliConstRaw := operationResult(t, c, `{
+		"scenario":"backend-sbt",
+		"accountIds":["backend-sbt-acct"],
+		"expectedRevisions":{"backend-sbt-acct":1},
+		"months":12
+	}`, "ops", "saved-backtest")
+	var cliConst planning.SavedBacktestResult
+	if err := json.Unmarshal(cliConstRaw, &cliConst); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cliConst, goConst) {
+		t.Fatalf("backend saved-backtest constant CLI/Go mismatch:\ngot=%+v\nwant=%+v", cliConst, goConst)
+	}
+	if goConst.StartingBalance.Cents() != 12500000 ||
+		goConst.WithdrawalMode != "constant" ||
+		goConst.AnnualSpending == nil || goConst.AnnualSpending.Cents() != 3600000 ||
+		goConst.HistorySource != "bundled" ||
+		len(goConst.Sources) != 1 {
+		t.Fatalf("unexpected backend saved-backtest constant result: %+v", goConst)
+	}
+
+	// 2. scenario_net mode with accountIds + expectedRevisions against bundled Shiller history.
+	goNet, err := h.Backtest(ctx, planning.SavedBacktestRequest{
+		Scenario:          "backend-sbt",
+		AccountIDs:        []string{"backend-sbt-acct"},
+		ExpectedRevisions: map[string]int64{"backend-sbt-acct": acct.Revision},
+		Months:            12,
+		WithdrawalMode:    "scenario_net",
+	})
+	if err != nil {
+		t.Fatalf("backend Backtest scenario_net failed: %v", err)
+	}
+	cliNetRaw := operationResult(t, c, `{
+		"scenario":"backend-sbt",
+		"accountIds":["backend-sbt-acct"],
+		"expectedRevisions":{"backend-sbt-acct":1},
+		"months":12,
+		"withdrawalMode":"scenario_net"
+	}`, "ops", "saved-backtest")
+	var cliNet planning.SavedBacktestResult
+	if err := json.Unmarshal(cliNetRaw, &cliNet); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cliNet, goNet) {
+		t.Fatalf("backend saved-backtest scenario_net CLI/Go mismatch:\ngot=%+v\nwant=%+v", cliNet, goNet)
+	}
+	if goNet.StartingBalance.Cents() != 12500000 ||
+		goNet.WithdrawalMode != "scenario_net" ||
+		len(goNet.Withdrawals) != 12 || goNet.Withdrawals[0].Cents() != 200000 ||
+		goNet.HistorySource != "bundled" ||
+		len(goNet.Sources) != 1 {
+		t.Fatalf("unexpected backend saved-backtest scenario_net result: %+v", goNet)
+	}
+
+	// 3. Stored custom data history parity across backends, then reset to bundled.
+	histPath := c.write("backend-sbt-history.json", `{"yearlyDates":["2020-01"],"monthlyReturns":[0,0,0,-0.5]}`)
+	c.must("", "data", "history", "-file", histPath)
+	goCustom, err := h.Backtest(ctx, planning.SavedBacktestRequest{
+		Scenario:          "backend-sbt",
+		AccountIDs:        []string{"backend-sbt-acct"},
+		ExpectedRevisions: map[string]int64{"backend-sbt-acct": acct.Revision},
+		Months:            3,
+		WithdrawalMode:    "scenario_net",
+	})
+	if err != nil {
+		t.Fatalf("backend Backtest custom history failed: %v", err)
+	}
+	cliCustomRaw := operationResult(t, c, `{
+		"scenario":"backend-sbt",
+		"accountIds":["backend-sbt-acct"],
+		"expectedRevisions":{"backend-sbt-acct":1},
+		"months":3,
+		"withdrawalMode":"scenario_net"
+	}`, "ops", "saved-backtest")
+	c.must("", "data", "history", "-reset")
+	var cliCustom planning.SavedBacktestResult
+	if err := json.Unmarshal(cliCustomRaw, &cliCustom); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cliCustom, goCustom) {
+		t.Fatalf("backend saved-backtest custom-history CLI/Go mismatch:\ngot=%+v\nwant=%+v", cliCustom, goCustom)
+	}
+	// Window 2 (2020-02..2020-04): ($125,000 - $4,000) * 0.5 - $2,000 = $60,500 - $2,000 = $58,500.00.
+	if goCustom.HistorySource != "file" ||
+		goCustom.Backtest.TotalScenarios != 2 ||
+		goCustom.Backtest.HardestWindow.EndingReserve.Cents() != 5850000 {
+		t.Fatalf("unexpected backend saved-backtest custom-history result: %+v", goCustom)
+	}
+
+	return map[string]planning.SavedBacktestResult{
+		"constant":     goConst,
+		"scenario_net": goNet,
+		"custom":       goCustom,
 	}
 }
 

@@ -1828,6 +1828,10 @@ func TestOperationContracts(t *testing.T) {
 	months := object{"scenario": "base", "months": 2}
 	run("saved-forecast", months)
 	run("saved-forecast-summary", months)
+	run("saved-backtest", object{"scenario": "base", "months": 12})
+	if err := contracts["saved-backtest"].request.Validate(object{"scenario": "base", "months": 12, "extra": true}); err == nil {
+		t.Fatal("schema accepted unknown field in saved-backtest request")
+	}
 	run("saved-spending-paths", object{"scenario": "base", "months": 12, "seed": 42, "pathCount": 4})
 	run("saved-spending-paths", object{"scenario": "base", "months": 12, "seed": 42, "pathCount": 4, "spendingPolicy": object{"kind": "percent_of_portfolio", "withdrawalRate": 0.04}})
 	receipt := run("saved-forecast-receipt", months)
