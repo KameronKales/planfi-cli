@@ -994,6 +994,26 @@ func TestOperationContracts(t *testing.T) {
 		},
 		"claimPairs": []any{object{"aAgeMonths": 840, "bAgeMonths": 744}},
 	}).(object)
+	run("compare-social-security-claiming", object{
+		"spouses": []any{
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "3000.00"}, "deathMonth": "2032-01"},
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "1000.00"}, "deathMonth": "2054-01"},
+		},
+	})
+	run("compare-social-security-claiming", object{
+		"spouses": []any{
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "3000.00"}, "deathMonth": "2024-01"},
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "1000.00"}, "deathMonth": "2054-01"},
+		},
+		"claimPairs": []any{object{"aAgeMonths": 804, "bAgeMonths": 804}},
+	})
+	run("compare-social-security-claiming", object{
+		"spouses": []any{
+			object{"birthDate": "1960-01-02", "monthlyPia": object{"currency": "USD", "amount": "3000.00"}, "deathMonth": "2023-12"},
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "1000.00"}, "deathMonth": "2054-01"},
+		},
+		"claimPairs": []any{object{"aAgeMonths": 744, "bAgeMonths": 744}},
+	})
 	claimingUnsupported["bestPair"] = object{"aAgeMonths": 840, "bAgeMonths": 744}
 	if err := contracts["compare-social-security-claiming"].result.Validate(claimingUnsupported); err == nil {
 		t.Fatal("schema accepted unsupported claiming result with bestPair")

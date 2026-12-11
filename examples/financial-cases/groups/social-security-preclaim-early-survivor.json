@@ -1,0 +1,169 @@
+{
+  "id": "social-security-preclaim-early-survivor",
+  "kind": "statute",
+  "edition": "U.S. Title II as reviewed December 11, 2026",
+  "scope": "Married-couple Social Security pre-claim worker death (accrued DRCs) and early survivor claiming (age 60y0m to survivor FRA) with RIB-LIM.",
+  "authority": [
+    "42 U.S.C. 402(e), (f), (q)(1), (q)(9), (w); 20 CFR 404.313, 404.335, 404.409, 404.410",
+    "SSA POMS RS 00615.301 widow(er) early reduction, https://secure.ssa.gov/poms.nsf/lnx/0300615301",
+    "SSA POMS RS 00615.320 RIB-LIM, https://secure.ssa.gov/poms.nsf/lnx/0300615320",
+    "SSA POMS RS 00615.690 and RS 00615.704 delayed retirement credits for widow(er)s, https://secure.ssa.gov/poms.nsf/lnx/0300615704",
+    "SSA POMS RS 00601.020 A.2 and D benefit rounding, https://secure.ssa.gov/poms.nsf/lnx/0300601020"
+  ],
+  "assumptions": "Synthetic married couple born on/after January 2, 1954. Statement PIAs in constant dollars. No COLAs, earnings test, or deferred survivor-to-own switching. Surviving spouse claims survivor benefits immediately in the first death month when at least age 60y0m.",
+  "units": "Gross USD per entitlement month, exclusive period ends. Dime-down entitlement rates and separate final dollar-down payments.",
+  "derivation": "Pre-claim death at 68 (2032-01) before 70 claim accrues 12 DRC months (2031-01..2031-12): 3000 * (1 + 12/150) = $3,240; 72 * 700 + 264 * 3240 = $905,760. At survivor age 60y0m (rf=84/84 for 1964 cohort), factor = 143/200 = 71.5%: 3000 * 0.715 = $2,145; 360 * 2145 = $772,200. At survivor age 63y0m (rf=48/84), age-reduced factor = 293/350 = 83.7142857% -> $2,511.40; when deceased claimed at 62 ($2,100), RIB-LIM = max(2100, 82.5% * 3000) = $2,475 caps survivor rate at min(2511.40, 2475.00) = $2,475 (48*2100 + 12*3125 + 324*2475 = $940,200), whereas pre-claim death at 67 has no RIB-LIM and pays $700 own + $1,811 survivor = $2,511 (12*700 + 324*2511 = $821,964). Survivor age 59y11m (< 60) returns unsupported with survivor_below_min_age.",
+  "command": [
+    "ops",
+    "compare-social-security-claiming"
+  ],
+  "input": {
+    "spouses": [
+      {
+        "birthDate": "1964-01-02",
+        "monthlyPia": {
+          "currency": "USD",
+          "amount": "3000.00"
+        },
+        "deathMonth": "2032-01"
+      },
+      {
+        "birthDate": "1964-01-02",
+        "monthlyPia": {
+          "currency": "USD",
+          "amount": "1000.00"
+        },
+        "deathMonth": "2054-01"
+      }
+    ],
+    "claimPairs": [
+      {
+        "aAgeMonths": 840,
+        "bAgeMonths": 744
+      }
+    ],
+    "annualRealDiscountRate": 0,
+    "specialCircumstances": []
+  },
+  "cases": [
+    {
+      "id": "death-at-68-before-70-claim",
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/valuationMonth": "2026-01",
+        "/pairs/0/lifetimeBenefits/amount": "905760.00",
+        "/pairs/0/presentValue/amount": "905760.00",
+        "/pairs/0/periods/0/recipients/1/total/amount": "700.00",
+        "/pairs/0/periods/1/startMonth": "2032-01",
+        "/pairs/0/periods/1/recipients/1/own/amount": "700.00",
+        "/pairs/0/periods/1/recipients/1/survivorExcess/amount": "2540.00",
+        "/pairs/0/periods/1/recipients/1/total/amount": "3240.00",
+        "/forecastInputs/status": "available"
+      }
+    },
+    {
+      "id": "death-at-68-81-pair-grid",
+      "omit": [
+        "/claimPairs"
+      ],
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/bestPair/aAgeMonths": 816,
+        "/bestPair/bAgeMonths": 744,
+        "/forecastInputs/status": "available",
+        "/forecastInputs/lifeEvents/0/parameters/ssSurvivorElection/monthlyEntitlement/amount": "3240.00"
+      }
+    },
+    {
+      "id": "survivor-age-60-71-5-percent",
+      "changes": {
+        "/spouses/0/birthDate": "1960-01-02",
+        "/spouses/0/deathMonth": "2024-01",
+        "/claimPairs": [
+          {
+            "aAgeMonths": 804,
+            "bAgeMonths": 804
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/pairs/0/lifetimeBenefits/amount": "772200.00",
+        "/pairs/0/periods/1/startMonth": "2024-01",
+        "/pairs/0/periods/1/recipients/1/own/amount": "0.00",
+        "/pairs/0/periods/1/recipients/1/survivorExcess/amount": "2145.00",
+        "/pairs/0/periods/1/recipients/1/total/amount": "2145.00",
+        "/pairs/0/periods/2/startMonth": "2031-01",
+        "/pairs/0/periods/2/recipients/1/own/amount": "1000.00",
+        "/pairs/0/periods/2/recipients/1/survivorExcess/amount": "1145.00",
+        "/pairs/0/periods/2/recipients/1/total/amount": "2145.00",
+        "/forecastInputs/status": "available"
+      }
+    },
+    {
+      "id": "survivor-age-63-with-rib-lim",
+      "changes": {
+        "/spouses/0/birthDate": "1960-01-02",
+        "/spouses/0/deathMonth": "2027-01",
+        "/claimPairs": [
+          {
+            "aAgeMonths": 744,
+            "bAgeMonths": 744
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/pairs/0/lifetimeBenefits/amount": "940200.00",
+        "/pairs/0/periods/2/startMonth": "2027-01",
+        "/pairs/0/periods/2/recipients/1/own/amount": "700.00",
+        "/pairs/0/periods/2/recipients/1/survivorExcess/amount": "1775.00",
+        "/pairs/0/periods/2/recipients/1/total/amount": "2475.00",
+        "/forecastInputs/status": "available"
+      }
+    },
+    {
+      "id": "survivor-age-63-without-rib-lim",
+      "changes": {
+        "/spouses/0/birthDate": "1960-01-02",
+        "/spouses/0/deathMonth": "2027-01",
+        "/claimPairs": [
+          {
+            "aAgeMonths": 804,
+            "bAgeMonths": 744
+          }
+        ]
+      },
+      "expected": {
+        "/status": "complete",
+        "/pairs/0/lifetimeBenefits/amount": "821964.00",
+        "/pairs/0/periods/2/startMonth": "2027-01",
+        "/pairs/0/periods/2/recipients/1/own/amount": "700.00",
+        "/pairs/0/periods/2/recipients/1/survivorExcess/amount": "1811.00",
+        "/pairs/0/periods/2/recipients/1/total/amount": "2511.00",
+        "/forecastInputs/status": "available"
+      }
+    },
+    {
+      "id": "survivor-age-59-unsupported",
+      "changes": {
+        "/spouses/0/birthDate": "1960-01-02",
+        "/spouses/0/deathMonth": "2023-12",
+        "/claimPairs": [
+          {
+            "aAgeMonths": 804,
+            "bAgeMonths": 804
+          }
+        ]
+      },
+      "expected": {
+        "/status": "unsupported",
+        "/pairs/0/status": "unsupported",
+        "/pairs/0/reasons/0/code": "survivor_below_min_age",
+        "/pairs/0/reasons/0/pointer": "/spouses/0/deathMonth"
+      }
+    }
+  ]
+}

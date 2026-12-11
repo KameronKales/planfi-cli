@@ -172,16 +172,24 @@ func TestSocialSecurityClaimingCalendarNeighbors(t *testing.T) {
 	})
 	t.Run("transitional survivor FRA differs from retirement FRA", func(t *testing.T) {
 		// 1960 cohort: retirement FRA is 67y0m (2027-01), survivor FRA is 66y8m (2026-09).
+		// Use pre-claim death (pair 67/62) so RIB-LIM does not mask the 1-month reduction.
 		req := p.SocialSecurityClaimingRequest{Spouses: []p.SocialSecurityClaimingSpouse{
 			claimingSpouse("1960-01-02", 300000, "2026-09"),
 			claimingSpouse("1960-01-02", 100000, "2040-01"),
 		}}
-		if row := onePair(req, 744, 744); row.Status != "complete" || periodAt(t, row, "2026-09")[1].Total.Cents() != 247500 {
+		// At survivor FRA (66y8m, rf=0): 100% × $3,000 = $3,000 ($700 own + $2,300 survivor).
+		if row := onePair(req, 804, 744); row.Status != "complete" || periodAt(t, row, "2026-09")[1].Total.Cents() != 300000 {
 			t.Fatalf("at survivor FRA: %+v", row)
 		}
+		// One month before survivor FRA (66y7m, rf=1, totalMonths=80):
+		// 3000 × (1 − 57/(200×80)) = 2989.3125 → 2989.30; survivor excess 2289.30 → $2,289; total $2,989.
 		req.Spouses[0].DeathMonth = "2026-08"
-		if row := onePair(req, 744, 744); row.Status != "unsupported" || len(row.Reasons) != 1 || row.Reasons[0].Code != "survivor_below_fra" {
+		if row := onePair(req, 804, 744); row.Status != "complete" || periodAt(t, row, "2026-08")[1].Total.Cents() != 298900 {
 			t.Fatalf("one month before survivor FRA: %+v", row)
+		}
+		// With early worker claim at 62, RIB-LIM ($2,475) still caps both months.
+		if row := onePair(req, 744, 744); row.Status != "complete" || periodAt(t, row, "2026-08")[1].Total.Cents() != 247500 {
+			t.Fatalf("one month before survivor FRA with RIB-LIM: %+v", row)
 		}
 	})
 }
@@ -232,18 +240,38 @@ func TestSocialSecurityClaimingRankingAndIncomplete(t *testing.T) {
 			t.Fatalf("PV %d cents, want %d", row.PresentValue.Cents(), want)
 		}
 	})
-	t.Run("survivor FRA boundary", func(t *testing.T) {
+	t.Run("survivor FRA and age-60 boundaries", func(t *testing.T) {
+		// 1964 cohort: survivor FRA 67y0m (2031-01), minimum survivor age 60y0m (2024-01).
 		req := claimingHousehold()
 		req.Spouses[0].DeathMonth = "2031-01"
 		if row := onePair(req, 744, 744); row.Status != "complete" || periodAt(t, row, "2031-01")[1].Total.Cents() != 247500 {
-			t.Fatalf("%+v", row)
+			t.Fatalf("at survivor FRA: %+v", row)
 		}
+		// One month before survivor FRA (2030-12): RIB-LIM caps 62/62 at $2,475 (lifetime 59×3125 + 289×2475 = $899,650).
 		req.Spouses[0].DeathMonth = "2030-12"
+		if row := onePair(req, 744, 744); row.Status != "complete" || periodAt(t, row, "2030-12")[1].Total.Cents() != 247500 || row.LifetimeBenefits.Cents() != 89965000 {
+			t.Fatalf("one month before survivor FRA with RIB-LIM: %+v", row)
+		}
+		// One month before survivor FRA with pre-claim death (70/62): rf=1/84 → 3000 × (1 − 57/16800) = 2989.80; excess 2289.80 → $2,289; total $2,989.
+		if row := onePair(req, 840, 744); row.Status != "complete" || periodAt(t, row, "2030-12")[1].Total.Cents() != 298900 {
+			t.Fatalf("one month before survivor FRA pre-claim: %+v", row)
+		}
+		// Age 59y11m (2023-12) is below minimum survivor age 60 -> unsupported.
+		req.Spouses[0].DeathMonth = "2023-12"
 		res := onePairResult(req, 744, 744)
 		row := res.Pairs[0]
 		if res.Status != "unsupported" || res.BestPair != nil || res.ForecastInputs != nil || row.LifetimeBenefits != nil || row.PresentValue != nil || row.Periods != nil ||
-			len(row.Reasons) != 1 || row.Reasons[0].Code != "survivor_below_fra" || row.Reasons[0].Pointer != "/spouses/0/deathMonth" {
-			t.Fatalf("%+v", res)
+			len(row.Reasons) != 1 || row.Reasons[0].Code != "survivor_below_min_age" || row.Reasons[0].Pointer != "/spouses/0/deathMonth" {
+			t.Fatalf("age 59y11m: %+v", res)
+		}
+		// Exact age 60y0m (2024-01) is supported at 71.5% × $3,000 = $2,145, shifting valuationMonth to 2024-01.
+		req.Spouses[0].DeathMonth = "2024-01"
+		res = onePairResult(req, 804, 804)
+		row = res.Pairs[0]
+		if res.Status != "complete" || res.ValuationMonth != "2024-01" || res.BestPair == nil || res.ForecastInputs == nil ||
+			periodAt(t, row, "2024-01")[1].Total.Cents() != 214500 || periodAt(t, row, "2031-01")[1].Own.Cents() != 100000 ||
+			periodAt(t, row, "2031-01")[1].SurvivorExcess.Cents() != 114500 || row.LifetimeBenefits.Cents() != 372*214500 {
+			t.Fatalf("age 60y0m: %+v", res)
 		}
 	})
 	t.Run("same-month deaths have no survivor months", func(t *testing.T) {
@@ -254,15 +282,24 @@ func TestSocialSecurityClaimingRankingAndIncomplete(t *testing.T) {
 		if row.LifetimeBenefits.Cents() != 216*312500 || row.Periods[len(row.Periods)-1].EndMonth != "2044-01" {
 			t.Fatalf("%+v", row)
 		}
+		// Simultaneous deaths before age 62 eligibility return unsupported without panicking.
+		req.Spouses[0].DeathMonth, req.Spouses[1].DeathMonth = "2025-01", "2025-01"
+		res := onePairResult(req, 744, 744)
+		if res.Status != "unsupported" || res.BestPair != nil || len(res.Pairs[0].Reasons) != 1 || res.Pairs[0].Reasons[0].Code != "death_before_eligibility" {
+			t.Fatalf("both die before eligibility: %+v", res)
+		}
 	})
-	t.Run("mixed rows withhold the winner and export", func(t *testing.T) {
+	t.Run("pre-claim worker death mid-delay completes with winner and export", func(t *testing.T) {
 		req := claimingHousehold()
 		req.Spouses[0].DeathMonth = "2033-06"
 		req.ClaimPairs = []p.SocialSecurityClaimPair{{AAgeMonths: 744, BAgeMonths: 744}, {AAgeMonths: 840, BAgeMonths: 744}}
 		res := compareClaiming(t, req)
-		if res.Status != "unsupported" || res.BestPair != nil || res.ForecastInputs != nil ||
-			res.Pairs[0].Status != "complete" || res.Pairs[0].LifetimeBenefits == nil ||
-			res.Pairs[1].Status != "unsupported" || res.Pairs[1].Reasons[0].Code != "death_before_both_claims" || res.Pairs[1].LifetimeBenefits != nil {
+		// 70/62: A dies June 2033 with 29 accrued DRC months (2031-01..2033-05) → 3000 × (1 + 29/150) = $3,580.
+		// Lifetime: 89 × $700 + 259 × $3,580 = $62,300 + $927,220 = $989,520.
+		if res.Status != "complete" || res.BestPair == nil || *res.BestPair != (p.SocialSecurityClaimPair{AAgeMonths: 840, BAgeMonths: 744}) ||
+			res.ForecastInputs == nil || res.ForecastInputs.Status != "available" ||
+			res.Pairs[0].LifetimeBenefits.Cents() != 91915000 || res.Pairs[1].LifetimeBenefits.Cents() != 98952000 ||
+			periodAt(t, res.Pairs[1], "2033-06")[1].Total.Cents() != 358000 {
 			t.Fatalf("%+v", res)
 		}
 	})
@@ -328,6 +365,176 @@ func TestSocialSecurityClaimingRankingAndIncomplete(t *testing.T) {
 		res, err := p.CompareSocialSecurityClaiming(ctx, claimingHousehold())
 		if !errors.Is(err, context.Canceled) || res.Pairs != nil {
 			t.Fatalf("%+v %v", res, err)
+		}
+	})
+}
+
+// POMS RS 00615.301 / RS 00615.320 / RS 00615.704: pre-claim worker death
+// (accrued DRCs) and early survivor claiming (age 60y0m to < survivor FRA).
+func TestSocialSecurityClaimingPreClaimAndEarlySurvivor(t *testing.T) {
+	t.Run("death at 68 before 70 claim and 81-pair default grid", func(t *testing.T) {
+		req := p.SocialSecurityClaimingRequest{Spouses: []p.SocialSecurityClaimingSpouse{
+			claimingSpouse("1964-01-02", 300000, "2032-01"), // dies at exact age 68
+			claimingSpouse("1964-01-02", 100000, "2054-01"), // dies at exact age 90
+		}}
+		res := compareClaiming(t, req)
+		if res.Status != "complete" || len(res.Pairs) != 81 || res.BestPair == nil || res.ForecastInputs == nil || res.ForecastInputs.Status != "available" {
+			t.Fatalf("expected complete 81-pair grid with winner and export, got status=%s pairs=%d best=%v export=%+v", res.Status, len(res.Pairs), res.BestPair, res.ForecastInputs)
+		}
+		for _, row := range res.Pairs {
+			if row.Status != "complete" || row.LifetimeBenefits == nil || row.PresentValue == nil {
+				t.Fatalf("unexpected incomplete row in 81-pair grid: %+v", row)
+			}
+		}
+		// 68/62, 69/62, and 70/62 tie at 72×$700 + 264×$3,240 = $905,760; ascending A-age tie-break picks 68/62 (816/744).
+		wantBest := p.SocialSecurityClaimPair{AAgeMonths: 816, BAgeMonths: 744}
+		if *res.BestPair != wantBest {
+			t.Fatalf("bestPair = %+v, want %+v", *res.BestPair, wantBest)
+		}
+		// Inspect 70/62 (index 8*9 + 0 = 72): 12 accrued DRCs (2031-01..2031-12) → $3,000 + $240 = $3,240 survivor base.
+		row7062 := res.Pairs[8*9+0]
+		if row7062.LifetimeBenefits.Cents() != 90576000 ||
+			periodAt(t, row7062, "2026-01")[1].Total.Cents() != 70000 ||
+			periodAt(t, row7062, "2032-01")[1].Own.Cents() != 70000 ||
+			periodAt(t, row7062, "2032-01")[1].SurvivorExcess.Cents() != 254000 ||
+			periodAt(t, row7062, "2032-01")[1].Total.Cents() != 324000 {
+			t.Fatalf("70/62 pre-claim death at 68: %+v", row7062)
+		}
+		// Inspect 70/70 (index 80): B has not claimed own yet at 2032-01, collects $3,240 survivor immediately,
+		// then at 2034-01 collects $1,240 own + $2,000 survivor excess = $3,240; lifetime 264×$3,240 = $855,360.
+		row7070 := res.Pairs[80]
+		if row7070.LifetimeBenefits.Cents() != 85536000 ||
+			periodAt(t, row7070, "2032-01")[1].Own.Cents() != 0 ||
+			periodAt(t, row7070, "2032-01")[1].SurvivorExcess.Cents() != 324000 ||
+			periodAt(t, row7070, "2034-01")[1].Own.Cents() != 124000 ||
+			periodAt(t, row7070, "2034-01")[1].SurvivorExcess.Cents() != 200000 {
+			t.Fatalf("70/70 pre-claim death at 68: %+v", row7070)
+		}
+	})
+
+	t.Run("pre-claim death before retirement FRA uses 100 percent PIA without RIB-LIM", func(t *testing.T) {
+		// A born 1960-01-02 (retirement FRA 2027-01), dies 2026-01 (age 66 < FRA) before claiming at 67.
+		// B born 1958-01-02 (survivor FRA 66y4m = 2024-05), age 68 at A's death, claims at 67 (2025-01, 4 DRC months).
+		req := p.SocialSecurityClaimingRequest{Spouses: []p.SocialSecurityClaimingSpouse{
+			claimingSpouse("1960-01-02", 300000, "2026-01"),
+			claimingSpouse("1958-01-02", 100000, "2048-01"),
+		}}
+		row := onePair(req, 804, 744)
+		// B claimed at 62 (2020-01): 1958 cohort FRA 66y8m → 56 months early → 1000×(1−36/180−20/240) = $716.60 → $716.
+		// Survivor base is 100% × $3,000 = $3,000 (not 82.5% RIB-LIM). Excess = $3,000 − $716.60 = $2,283.40 → $2,283; total $2,999.
+		surv := periodAt(t, row, "2026-01")[1]
+		if surv.Own.Cents() != 71600 || surv.SurvivorExcess.Cents() != 228300 || surv.Total.Cents() != 299900 {
+			t.Fatalf("pre-claim < FRA survivor: %+v", surv)
+		}
+	})
+
+	t.Run("survivor age 60 equals 71.5 percent with and without prior claim", func(t *testing.T) {
+		// A born 1960-01-02 dies 2024-01 (age 64); B born 1964-01-02 is exact age 60y0m (rf=84/84 → 71.5%).
+		req := p.SocialSecurityClaimingRequest{Spouses: []p.SocialSecurityClaimingSpouse{
+			claimingSpouse("1960-01-02", 300000, "2024-01"),
+			claimingSpouse("1964-01-02", 100000, "2054-01"),
+		}}
+		// Pre-claim (67/67): 71.5% × $3,000 = $2,145 from 2024-01 to 2054-01 (360 months = $772,200).
+		rowPre := onePair(req, 804, 804)
+		if periodAt(t, rowPre, "2024-01")[1].Own.Cents() != 0 ||
+			periodAt(t, rowPre, "2024-01")[1].SurvivorExcess.Cents() != 214500 ||
+			periodAt(t, rowPre, "2031-01")[1].Own.Cents() != 100000 ||
+			periodAt(t, rowPre, "2031-01")[1].SurvivorExcess.Cents() != 114500 ||
+			rowPre.LifetimeBenefits.Cents() != 77220000 {
+			t.Fatalf("age 60 pre-claim: %+v", rowPre)
+		}
+		// Early worker claim (62/62): A claimed 2022-01 ($2,100), RIB-LIM = $2,475 > $2,145 → 71.5% binds.
+		// Lifetime: 24×$2,100 + 360×$2,145 = $50,400 + $772,200 = $822,600.
+		rowEarly := onePair(req, 744, 744)
+		if periodAt(t, rowEarly, "2024-01")[1].Total.Cents() != 214500 ||
+			periodAt(t, rowEarly, "2026-01")[1].Own.Cents() != 70000 ||
+			periodAt(t, rowEarly, "2026-01")[1].SurvivorExcess.Cents() != 144500 ||
+			rowEarly.LifetimeBenefits.Cents() != 82260000 {
+			t.Fatalf("age 60 early worker claim: %+v", rowEarly)
+		}
+	})
+
+	t.Run("survivor age 63 with RIB-LIM vs without RIB-LIM and worker RIB above 82.5 percent", func(t *testing.T) {
+		// A born 1960-01-02 dies 2027-01 (age 67); B born 1964-01-02 is exact age 63y0m (rf=48/84).
+		// Unreduced age-63 factor: 1 − 57×48/(200×84) = 293/350 = 83.7142857% → $3,000 × 293/350 = $2,511.40.
+		req := p.SocialSecurityClaimingRequest{Spouses: []p.SocialSecurityClaimingSpouse{
+			claimingSpouse("1960-01-02", 300000, "2027-01"),
+			claimingSpouse("1964-01-02", 100000, "2054-01"),
+		}}
+		// Pair 62/62: A claimed 62 ($2,100), RIB-LIM = $2,475 < $2,511.40 → capped at $2,475.
+		// Lifetime: 48×$2,100 + 12×$3,125 + 324×$2,475 = $100,800 + $37,500 + $801,900 = $940,200.
+		rowRIBLim := onePair(req, 744, 744)
+		if periodAt(t, rowRIBLim, "2027-01")[1].Own.Cents() != 70000 ||
+			periodAt(t, rowRIBLim, "2027-01")[1].SurvivorExcess.Cents() != 177500 ||
+			periodAt(t, rowRIBLim, "2027-01")[1].Total.Cents() != 247500 ||
+			rowRIBLim.LifetimeBenefits.Cents() != 94020000 {
+			t.Fatalf("age 63 RIB-LIM: %+v", rowRIBLim)
+		}
+		// Pair 67/62 (adjacent control without RIB-LIM): A dies in FRA month before claim → base $3,000, no RIB-LIM.
+		// Age-63 rate = $2,511.40; B own = $700; excess = $1,811.40 → $1,811; total = $2,511.
+		// Lifetime: 12×$700 + 324×$2,511 = $8,400 + $813,564 = $821,964.
+		rowNoRIBLim := onePair(req, 804, 744)
+		if periodAt(t, rowNoRIBLim, "2027-01")[1].SurvivorExcess.Cents() != 181100 ||
+			periodAt(t, rowNoRIBLim, "2027-01")[1].Total.Cents() != 251100 ||
+			rowNoRIBLim.LifetimeBenefits.Cents() != 82196400 {
+			t.Fatalf("age 63 no RIB-LIM: %+v", rowNoRIBLim)
+		}
+		// Pair 65/62: A claimed 65 ($2,600 > $2,475), so RIB-LIM = $2,600.
+		// At B age 63: age-reduced $2,511.40 < $2,600 → age reduction binds ($2,511).
+		rowAge63Claim65 := onePair(req, 780, 744)
+		if periodAt(t, rowAge63Claim65, "2027-01")[1].Total.Cents() != 251100 {
+			t.Fatalf("age 63 with worker 65 claim: %+v", rowAge63Claim65)
+		}
+		// Move A's death to 2029-01 (B age 65, rf=24/84 → 643/700 × $3,000 = $2,755.70 > $2,600) → RIB-LIM $2,600 binds.
+		req.Spouses[0].DeathMonth = "2029-01"
+		rowAge65Claim65 := onePair(req, 780, 744)
+		if periodAt(t, rowAge65Claim65, "2029-01")[1].Total.Cents() != 260000 {
+			t.Fatalf("age 65 with worker 65 claim RIB-LIM: %+v", rowAge65Claim65)
+		}
+	})
+
+	t.Run("younger survivor below FRA receives reduced share of deceased accrued DRCs", func(t *testing.T) {
+		// POMS RS 00615.704: A born 1960-01-02 dies 2029-01 (age 69, pre-claim for 70 → 24 DRCs → $3,480 base).
+		// B born 1968-01-02 is exact age 61y0m at 2029-01 (rf=72/84 → factor 529/700).
+		// $3,480 × 529/700 = $2,629.8857 → dime-down $2,629.80 → payable $2,629 before B claims own at 62.
+		req := p.SocialSecurityClaimingRequest{Spouses: []p.SocialSecurityClaimingSpouse{
+			claimingSpouse("1960-01-02", 300000, "2029-01"),
+			claimingSpouse("1968-01-02", 100000, "2058-01"),
+		}}
+		row := onePair(req, 840, 744)
+		if periodAt(t, row, "2029-01")[1].Total.Cents() != 262900 ||
+			periodAt(t, row, "2030-01")[1].Own.Cents() != 70000 ||
+			periodAt(t, row, "2030-01")[1].SurvivorExcess.Cents() != 192900 ||
+			periodAt(t, row, "2030-01")[1].Total.Cents() != 262900 {
+			t.Fatalf("younger survivor with deceased DRCs: %+v", row)
+		}
+	})
+
+	t.Run("age 59 unsupported and positive discount rate when death precedes age 62", func(t *testing.T) {
+		req := p.SocialSecurityClaimingRequest{
+			Spouses: []p.SocialSecurityClaimingSpouse{
+				claimingSpouse("1960-01-02", 300000, "2023-12"),
+				claimingSpouse("1964-01-02", 100000, "2054-01"),
+			},
+			AnnualRealDiscountRate: 0.03,
+		}
+		res := onePairResult(req, 804, 804)
+		if res.Status != "unsupported" || res.BestPair != nil || res.ForecastInputs != nil ||
+			len(res.Pairs[0].Reasons) != 1 || res.Pairs[0].Reasons[0].Code != "survivor_below_min_age" ||
+			res.Pairs[0].Reasons[0].Pointer != "/spouses/0/deathMonth" {
+			t.Fatalf("age 59 unsupported: %+v", res)
+		}
+		// Both born 1964-01-02, A dies at exact age 60 (2024-01), r=0.03 must discount from valuationMonth 2024-01.
+		req.Spouses[0].BirthDate = "1964-01-02"
+		req.Spouses[0].DeathMonth = "2024-01"
+		res = onePairResult(req, 804, 804)
+		var wantPV float64
+		for m := range 360 {
+			wantPV += 2145.0 / math.Pow(1.03, float64(m)/12)
+		}
+		if res.Status != "complete" || res.ValuationMonth != "2024-01" ||
+			res.Pairs[0].PresentValue.Cents() != int64(math.Round(wantPV*100)) {
+			t.Fatalf("age 60 PV: %+v want %d", res, int64(math.Round(wantPV*100)))
 		}
 	})
 }

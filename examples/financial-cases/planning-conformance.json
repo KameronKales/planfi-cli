@@ -22074,8 +22074,9 @@
             ]
           },
           "expected": {
-            "/status": "unsupported",
-            "/pairs/0/reasons/0/code": "survivor_below_fra"
+            "/status": "complete",
+            "/pairs/0/lifetimeBenefits/amount": "899650.00",
+            "/pairs/0/periods/1/recipients/1/total/amount": "2475.00"
           }
         },
         {
@@ -22273,9 +22274,10 @@
             "/spouses/0/deathMonth": "2034-01"
           },
           "expected": {
-            "/status": "unsupported",
-            "/pairs/0/status": "unsupported",
-            "/pairs/0/reasons/0/code": "death_before_both_claims"
+            "/status": "complete",
+            "/pairs/0/status": "complete",
+            "/pairs/0/lifetimeBenefits/amount": "1004640.00",
+            "/pairs/0/periods/1/recipients/1/total/amount": "3720.00"
           }
         },
         {

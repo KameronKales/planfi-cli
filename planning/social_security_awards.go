@@ -44,13 +44,41 @@ func (w claimWorker) ownRate(claim, month int) (own, credits int64) {
 	credits = scaledDimes(w.pia, max(0, creditEnd-w.retirementFRA), 150)
 	return w.pia + credits, credits
 }
-func (w claimWorker) survivorRate(claim int) int64 {
-	if claim < w.retirementFRA {
+
+// survivorRate computes the surviving spouse's monthly survivor entitlement
+// rate in whole dimes before subtracting own entitlement and before final
+// dollar-down payment rounding (POMS RS 00615.301, .320, and .704).
+func (w claimWorker) survivorRate(claim int, survivor claimWorker) int64 {
+	var base, ribLim int64
+	hasRIBLim := false
+	if w.death <= claim {
+		// Pre-claim worker death: PIA when death < retirement FRA, or PIA plus
+		// DRCs accrued through the month before death (capped at age 70).
+		drcEnd := min(w.death, w.ageOrigin+840)
+		base = w.pia + scaledDimes(w.pia, max(0, drcEnd-w.retirementFRA), 150)
+	} else if claim < w.retirementFRA {
+		// Deceased claimed early RIB: unreduced widow(er)'s base is 100% of PIA,
+		// capped by RIB-LIM = max(deceased reduced RIB, 82.5% of PIA).
+		base = w.pia
 		own, _ := w.ownRate(claim, w.death)
-		return max(own, scaledDimes(w.pia, 33, 40))
+		ribLim = max(own, scaledDimes(w.pia, 33, 40))
+		hasRIBLim = true
+	} else {
+		// The survivor immediately receives all the deceased's earned credits.
+		base = w.pia + scaledDimes(w.pia, claim-w.retirementFRA, 150)
 	}
-	// The survivor immediately receives all the deceased's earned credits.
-	return w.pia + scaledDimes(w.pia, claim-w.retirementFRA, 150)
+	rate := base
+	if w.death < survivor.survivorFRA {
+		// Statutory linear reduction from 100% at survivor FRA down to 71.5%
+		// at age 60y0m (total reduction 28.5% = 57/200 over survivorFRA - 60y0m).
+		totalMonths := survivor.survivorFRA - (survivor.ageOrigin + 720)
+		rf := survivor.survivorFRA - w.death
+		rate = scaledDimes(base, 200*totalMonths-57*rf, 200*totalMonths)
+	}
+	if hasRIBLim {
+		rate = min(rate, ribLim)
+	}
+	return rate
 }
 func payableDimes(rate int64) int64 {
 	if rate < 10 {
@@ -61,16 +89,18 @@ func payableDimes(rate int64) int64 {
 func monthlyClaimPayment(i, month int, w []claimWorker, claims []int) (SocialSecurityClaimingPayment, error) {
 	var pay SocialSecurityClaimingPayment
 	self := w[i]
-	if month < claims[i] || month >= self.death {
+	if month >= self.death {
 		return pay, nil
 	}
-	own, credits := self.ownRate(claims[i], month)
-	var spouse, survivor int64
+	var own, credits, spouse, survivor int64
+	if month >= claims[i] {
+		own, credits = self.ownRate(claims[i], month)
+	}
 	if len(w) == 2 {
 		other := w[1-i]
 		if month >= other.death {
-			survivor = max(0, other.survivorRate(claims[1-i])-own)
-		} else if month >= claims[1-i] {
+			survivor = max(0, other.survivorRate(claims[1-i], self)-own)
+		} else if month >= claims[i] && month >= claims[1-i] {
 			start := max(claims[0], claims[1])
 			base := max(0, other.pia/2-self.pia)
 			spouse = max(0, earlyClaimDimes(base, self.retirementFRA-start, 144)-credits)
@@ -103,12 +133,12 @@ func claimingRow(ctx context.Context, p SocialSecurityClaimPair, w []claimWorker
 	} else {
 		firstDeath, lastDeath = min(w[0].death, w[1].death), max(w[0].death, w[1].death)
 		for i, person := range w {
-			if person.death == firstDeath && firstDeath <= max(claims[0], claims[1]) {
-				row.Reasons = append(row.Reasons, SocialSecurityClaimingReason{"death_before_both_claims", fmt.Sprintf("/spouses/%d/deathMonth", i), "Both spouses must have filed before the first death month."})
+			if w[1-i].pia > 0 && person.death > firstDeath && firstDeath < person.ageOrigin+720 {
+				row.Reasons = append(row.Reasons, SocialSecurityClaimingReason{"survivor_below_min_age", fmt.Sprintf("/spouses/%d/deathMonth", 1-i), "The surviving spouse is below age 60 at the first death."})
 			}
-			if w[1-i].pia > 0 && person.death > firstDeath && firstDeath < person.survivorFRA {
-				row.Reasons = append(row.Reasons, SocialSecurityClaimingReason{"survivor_below_fra", fmt.Sprintf("/spouses/%d/deathMonth", 1-i), "The surviving spouse is below survivor full retirement age at the first death."})
-			}
+		}
+		if lastDeath <= origin {
+			row.Reasons = append(row.Reasons, SocialSecurityClaimingReason{"death_before_eligibility", "/spouses/0/deathMonth", "Both spouses die before either reaches benefit eligibility."})
 		}
 	}
 	if len(row.Reasons) > 0 {
