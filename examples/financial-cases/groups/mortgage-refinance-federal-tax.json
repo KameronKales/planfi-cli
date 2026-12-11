@@ -1,0 +1,287 @@
+{
+  "id": "mortgage-refinance-federal-tax",
+  "kind": "statute",
+  "effective": "2018-01-01 forward (IRC §163(h)(3)(F)(i)(II) $750,000 acquisition debt limit and IRC §461(g) refinance points amortization)",
+  "jurisdiction": "US federal",
+  "edition": "PlanFi federal after-tax mortgage refinance model (v1)",
+  "scope": "Opt-in federal after-tax Mortgage Interest Deduction (MID) with $750,000 acquisition debt cap pro-rating, IRC §461(g) refinance discount-point amortization over newTermMonths, and unamortized old-points write-off at month 0 on compare-mortgage-refinance",
+  "authority": "IRC §163(h)(3)(F)(i)(II) ($750,000 qualified residence acquisition debt limit), IRC §461(g) (prepaid interest / refinance points amortization and payoff write-off), and IRS Publication 936",
+  "assumptions": "Constant marginal federal ordinary income tax rate (marginalRateBps); itemizing: false produces after-tax savings identical to pre-tax savings; when itemizing: true, cumulative deductible interest on each side is scaled by min(1, acquisitionDebtLimit / openingPrincipal) (acquisitionDebtLimit defaults to $750,000.00), new discountPoints amortize ratably over newTermMonths, and unamortizedOldPoints are written off at month 0 on the refinance side while amortizing ratably over currentRemainingMonths on the keep side. PMI and non-point closing costs are non-deductible; state income tax is out of scope.",
+  "units": "USD strings in exact whole cents; marginalRateBps integer basis points in [0, 10000]; annual note rates as fractions in [0, 1] on the 0.000001 grid; integer months.",
+  "derivation": "Independently derived in exact Python fractions.Fraction rational arithmetic combining the integer-cent monthly amortization ledger with exact rational net tax credits tau * (refiDeductible - keepDeductible) rounded once half-away-from-zero to whole USD cents.",
+  "command": [
+    "ops",
+    "compare-mortgage-refinance"
+  ],
+  "input": {
+    "asOf": "2026-01-31",
+    "currentBalance": {
+      "currency": "USD",
+      "amount": "300000.00"
+    },
+    "currentAnnualRate": 0.07,
+    "currentRemainingMonths": 264,
+    "newAnnualRate": 0.0575,
+    "newTermMonths": 360,
+    "closingCostMode": "upfront_cash",
+    "closingCosts": {
+      "currency": "USD",
+      "amount": "5000.00"
+    },
+    "discountPoints": {
+      "currency": "USD",
+      "amount": "1000.00"
+    },
+    "currentPMI": {
+      "monthly": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "months": 0
+    },
+    "newPMI": {
+      "monthly": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "months": 0
+    },
+    "horizonMonths": 60,
+    "federalTax": {
+      "marginalRateBps": 2400,
+      "itemizing": true
+    },
+    "specialCircumstances": []
+  },
+  "cases": [
+    {
+      "id": "300k-24pct-before-crossing-m26",
+      "changes": {
+        "/horizonMonths": 26
+      },
+      "expected": {
+        "/status": "complete",
+        "/netWorthBreakEvenMonth": 21,
+        "/afterTaxBreakEvenMonth": 27,
+        "/afterTaxReversalMonth": 235,
+        "/atHorizon/month": 26,
+        "/atHorizon/afterTaxNetWorthSavings/amount": "-147.74"
+      }
+    },
+    {
+      "id": "300k-24pct-at-crossing-m27",
+      "changes": {
+        "/horizonMonths": 27
+      },
+      "expected": {
+        "/status": "complete",
+        "/afterTaxBreakEvenMonth": 27,
+        "/afterTaxReversalMonth": 235,
+        "/atHorizon/month": 27,
+        "/atHorizon/afterTaxNetWorthSavings/amount": "62.33"
+      }
+    },
+    {
+      "id": "300k-24pct-horizon-60-and-reversal",
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/netWorthBreakEvenMonth": 21,
+        "/netWorthReversalMonth": 239,
+        "/afterTaxBreakEvenMonth": 27,
+        "/afterTaxReversalMonth": 235,
+        "/atHorizon/netWorthSavings/amount": "10102.58",
+        "/atHorizon/afterTaxNetWorthSavings/amount": "6277.96",
+        "/atOldPayoff/afterTaxNetWorthSavings/amount": "-11797.58",
+        "/atFullPayoff/afterTaxNetWorthSavings/amount": "-37273.51"
+      }
+    },
+    {
+      "id": "300k-35pct-horizon-60-and-reversal",
+      "changes": {
+        "/federalTax/marginalRateBps": 3500
+      },
+      "expected": {
+        "/status": "complete",
+        "/afterTaxBreakEvenMonth": 32,
+        "/afterTaxReversalMonth": 233,
+        "/atHorizon/afterTaxNetWorthSavings/amount": "4525.01",
+        "/atOldPayoff/afterTaxNetWorthSavings/amount": "-10852.32",
+        "/atFullPayoff/afterTaxNetWorthSavings/amount": "-32602.35"
+      }
+    },
+    {
+      "id": "300k-non-itemizing-equals-pretax",
+      "changes": {
+        "/federalTax": {
+          "marginalRateBps": 2400,
+          "itemizing": false,
+          "unamortizedOldPoints": {
+            "currency": "USD",
+            "amount": "2400.00"
+          }
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/netWorthBreakEvenMonth": 21,
+        "/afterTaxBreakEvenMonth": 21,
+        "/netWorthReversalMonth": 239,
+        "/afterTaxReversalMonth": 239,
+        "/atHorizon/netWorthSavings/amount": "10102.58",
+        "/atHorizon/afterTaxNetWorthSavings/amount": "10102.58",
+        "/atOldPayoff/afterTaxNetWorthSavings/amount": "-13859.98",
+        "/atFullPayoff/afterTaxNetWorthSavings/amount": "-47465.15"
+      }
+    },
+    {
+      "id": "1m-24pct-750k-cap-75pct-prorated",
+      "changes": {
+        "/currentBalance/amount": "1000000.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/netWorthBreakEvenMonth": 6,
+        "/afterTaxBreakEvenMonth": 8,
+        "/afterTaxReversalMonth": 247,
+        "/atHorizon/netWorthSavings/amount": "47675.29",
+        "/atHorizon/afterTaxNetWorthSavings/amount": "38053.74",
+        "/atOldPayoff/afterTaxNetWorthSavings/amount": "-27310.53",
+        "/atFullPayoff/afterTaxNetWorthSavings/amount": "-119101.42"
+      }
+    },
+    {
+      "id": "1m-35pct-750k-cap-75pct-prorated",
+      "changes": {
+        "/currentBalance/amount": "1000000.00",
+        "/federalTax/marginalRateBps": 3500
+      },
+      "expected": {
+        "/status": "complete",
+        "/afterTaxBreakEvenMonth": 8,
+        "/afterTaxReversalMonth": 247,
+        "/atHorizon/afterTaxNetWorthSavings/amount": "33643.86",
+        "/atOldPayoff/afterTaxNetWorthSavings/amount": "-25068.11",
+        "/atFullPayoff/afterTaxNetWorthSavings/amount": "-107588.16"
+      }
+    },
+    {
+      "id": "1m-35pct-grandfathered-1m-cap-boundary",
+      "changes": {
+        "/currentBalance/amount": "1000000.00",
+        "/federalTax": {
+          "marginalRateBps": 3500,
+          "itemizing": true,
+          "acquisitionDebtLimit": {
+            "currency": "USD",
+            "amount": "1000000.00"
+          }
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/afterTaxBreakEvenMonth": 10,
+        "/afterTaxReversalMonth": 246,
+        "/atHorizon/afterTaxNetWorthSavings/amount": "28947.27",
+        "/atOldPayoff/afterTaxNetWorthSavings/amount": "-22775.34",
+        "/atFullPayoff/afterTaxNetWorthSavings/amount": "-95493.81"
+      }
+    },
+    {
+      "id": "1m-24pct-rolled-in-above-cap",
+      "changes": {
+        "/currentBalance/amount": "1000000.00",
+        "/closingCostMode": "rolled_in"
+      },
+      "expected": {
+        "/status": "complete",
+        "/afterTaxBreakEvenMonth": 8,
+        "/afterTaxReversalMonth": 243,
+        "/atHorizon/afterTaxNetWorthSavings/amount": "36387.13",
+        "/atOldPayoff/afterTaxNetWorthSavings/amount": "-33244.46",
+        "/atFullPayoff/afterTaxNetWorthSavings/amount": "-125708.54"
+      }
+    },
+    {
+      "id": "300k-24pct-points-amortization-and-old-points-m0",
+      "changes": {
+        "/discountPoints/amount": "3600.00",
+        "/horizonMonths": 0,
+        "/federalTax": {
+          "marginalRateBps": 2400,
+          "itemizing": true,
+          "unamortizedOldPoints": {
+            "currency": "USD",
+            "amount": "2640.00"
+          }
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/afterTaxBreakEvenMonth": 37,
+        "/afterTaxReversalMonth": 229,
+        "/atHorizon/month": 0,
+        "/atHorizon/netWorthSavings/amount": "-8600.00",
+        "/atHorizon/afterTaxNetWorthSavings/amount": "-7966.40",
+        "/atOldPayoff/afterTaxNetWorthSavings/amount": "-13939.98",
+        "/atFullPayoff/afterTaxNetWorthSavings/amount": "-39249.51"
+      }
+    },
+    {
+      "id": "300k-24pct-points-amortization-and-old-points-m60",
+      "changes": {
+        "/discountPoints/amount": "3600.00",
+        "/federalTax": {
+          "marginalRateBps": 2400,
+          "itemizing": true,
+          "unamortizedOldPoints": {
+            "currency": "USD",
+            "amount": "2640.00"
+          }
+        }
+      },
+      "expected": {
+        "/status": "complete",
+        "/afterTaxBreakEvenMonth": 37,
+        "/afterTaxReversalMonth": 229,
+        "/atHorizon/month": 60,
+        "/atHorizon/afterTaxNetWorthSavings/amount": "4271.56",
+        "/atOldPayoff/afterTaxNetWorthSavings/amount": "-13939.98",
+        "/atFullPayoff/afterTaxNetWorthSavings/amount": "-39249.51"
+      }
+    },
+    {
+      "id": "300k-24pct-15y-shorter-term-no-reversal",
+      "changes": {
+        "/newAnnualRate": 0.0525,
+        "/newTermMonths": 180
+      },
+      "expected": {
+        "/status": "complete",
+        "/afterTaxBreakEvenMonth": 18,
+        "/afterTaxReversalMonth": null,
+        "/atHorizon/afterTaxNetWorthSavings/amount": "16850.19",
+        "/atFullPayoff/afterTaxNetWorthSavings/amount": "111810.88"
+      }
+    },
+    {
+      "id": "cent-boundary-never-breaks-even-null-after-tax",
+      "changes": {
+        "/currentBalance/amount": "10.07",
+        "/currentAnnualRate": 0,
+        "/currentRemainingMonths": 2,
+        "/newAnnualRate": 0,
+        "/newTermMonths": 2,
+        "/closingCosts/amount": "0.01",
+        "/discountPoints/amount": "0.00",
+        "/horizonMonths": 2
+      },
+      "expected": {
+        "/status": "complete",
+        "/afterTaxBreakEvenMonth": null,
+        "/afterTaxReversalMonth": null,
+        "/atFullPayoff/afterTaxNetWorthSavings/amount": "-0.01"
+      }
+    }
+  ]
+}

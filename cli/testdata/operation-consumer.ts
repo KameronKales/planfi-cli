@@ -264,6 +264,12 @@ const refinanceInline: RefinanceRequest = {
   newPMI: { monthly: { currency: 'USD', amount: '0.00' }, months: 0 },
   horizonMonths: 60,
   annualOpportunityRate: 0.05,
+  federalTax: {
+    marginalRateBps: 2400,
+    itemizing: true,
+    acquisitionDebtLimit: { currency: 'USD', amount: '750000.00' },
+    unamortizedOldPoints: { currency: 'USD', amount: '2400.00' },
+  },
 };
 const refinanceSaved: RefinanceRequest = {
   asOf: '2026-01-31',
@@ -341,8 +347,11 @@ if (refinanceResponse.ok) {
   if (res.status === 'complete') {
     const horizonSaving: string = res.atHorizon.netWorthSavings.amount;
     const horizonNPV: string | undefined = res.atHorizon.npvSavings?.amount;
+    const horizonAfterTax: string | undefined = res.atHorizon.afterTaxNetWorthSavings?.amount;
     const rev: number | null = res.netWorthReversalMonth;
     const npvRev: number | null | undefined = res.npvReversalMonth;
+    const afterTaxBE: number | null | undefined = res.afterTaxBreakEvenMonth;
+    const afterTaxRev: number | null | undefined = res.afterTaxReversalMonth;
     const proceeds: string | undefined = res.netCashProceeds?.amount;
     const ltvBps: number | undefined = res.newLtvBps;
     const derivedPmiMonths: number | undefined = res.derivedNewPmiMonths;
@@ -350,8 +359,11 @@ if (refinanceResponse.ok) {
     const nonNullRev: number = res.netWorthReversalMonth;
     void horizonSaving;
     void horizonNPV;
+    void horizonAfterTax;
     void rev;
     void npvRev;
+    void afterTaxBE;
+    void afterTaxRev;
     void proceeds;
     void ltvBps;
     void derivedPmiMonths;

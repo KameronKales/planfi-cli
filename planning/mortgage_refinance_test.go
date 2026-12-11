@@ -1814,3 +1814,377 @@ func TestMortgageRefinanceCashOutAndHPACombinedWithNPV(t *testing.T) {
 		})
 	}
 }
+
+func TestMortgageRefinanceFederalTaxMIDAndPoints(t *testing.T) {
+	ctx := t.Context()
+
+	// 1. Omitted federalTax leaves pre-tax output 100% unchanged and omits after-tax JSON keys.
+	preReq := baseInlineRefinanceRequest(t)
+	preRes, err := planning.CompareMortgageRefinance(ctx, preReq)
+	if err != nil {
+		t.Fatalf("pre-tax CompareMortgageRefinance: %v", err)
+	}
+	if preRes.AfterTaxBreakEvenMonth != nil || preRes.AfterTaxReversalMonth != nil ||
+		preRes.AtHorizon.AfterTaxNetWorthSavings != nil ||
+		preRes.AtOldPayoff.AfterTaxNetWorthSavings != nil ||
+		preRes.AtFullPayoff.AfterTaxNetWorthSavings != nil {
+		t.Fatalf("omitted federalTax must not populate after-tax fields: %+v", preRes)
+	}
+	preRaw, err := json.Marshal(preRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"afterTaxNetWorthSavings", "afterTaxBreakEvenMonth", "afterTaxReversalMonth"} {
+		if strings.Contains(string(preRaw), forbidden) {
+			t.Fatalf("omitted federalTax leaked %q into JSON: %s", forbidden, preRaw)
+		}
+	}
+
+	// 2. itemizing: false (even with marginalRateBps and unamortizedOldPoints) and marginalRateBps == 0
+	// produce after-tax == pre-tax identically across all snapshots and crossing months.
+	for _, tc := range []struct {
+		name string
+		tax  *planning.MortgageRefinanceFederalTax
+	}{
+		{
+			name: "itemizing false ignores rate and old points",
+			tax: &planning.MortgageRefinanceFederalTax{
+				MarginalRateBps:      2400,
+				Itemizing:            false,
+				UnamortizedOldPoints: usdPtr(t, "2400.00"),
+			},
+		},
+		{
+			name: "itemizing true at 0 bps equals pre-tax",
+			tax: &planning.MortgageRefinanceFederalTax{
+				MarginalRateBps:      0,
+				Itemizing:            true,
+				UnamortizedOldPoints: usdPtr(t, "2400.00"),
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := baseInlineRefinanceRequest(t)
+			req.FederalTax = tc.tax
+			res, err := planning.CompareMortgageRefinance(ctx, req)
+			if err != nil {
+				t.Fatalf("CompareMortgageRefinance: %v", err)
+			}
+			assertIntPtr(t, "afterTaxBreakEvenMonth", res.AfterTaxBreakEvenMonth, res.NetWorthBreakEvenMonth)
+			assertIntPtr(t, "afterTaxReversalMonth", res.AfterTaxReversalMonth, res.NetWorthReversalMonth)
+			if res.AtHorizon.AfterTaxNetWorthSavings == nil || *res.AtHorizon.AfterTaxNetWorthSavings != res.AtHorizon.NetWorthSavings {
+				t.Fatalf("atHorizon after-tax %v != pre-tax %v", res.AtHorizon.AfterTaxNetWorthSavings, res.AtHorizon.NetWorthSavings)
+			}
+			if res.AtOldPayoff.AfterTaxNetWorthSavings == nil || *res.AtOldPayoff.AfterTaxNetWorthSavings != res.AtOldPayoff.NetWorthSavings {
+				t.Fatalf("atOldPayoff after-tax %v != pre-tax %v", res.AtOldPayoff.AfterTaxNetWorthSavings, res.AtOldPayoff.NetWorthSavings)
+			}
+			if res.AtFullPayoff.AfterTaxNetWorthSavings == nil || *res.AtFullPayoff.AfterTaxNetWorthSavings != res.AtFullPayoff.NetWorthSavings {
+				t.Fatalf("atFullPayoff after-tax %v != pre-tax %v", res.AtFullPayoff.AfterTaxNetWorthSavings, res.AtFullPayoff.NetWorthSavings)
+			}
+		})
+	}
+
+	// 3. Independently derived $300k and $1M (75% pro-rated $750k cap) cases at 24%/35%,
+	// rolled-in above cap, points amortization + old-points credit, and 15y no-reversal.
+	type taxCase struct {
+		name           string
+		mutate         func(*planning.MortgageRefinanceRequest)
+		wantATBreak    *int
+		wantATRev      *int
+		wantHorizonAT  string
+		wantOldAT      string
+		wantFullAT     string
+		wantHorizonPre string
+	}
+	cases := []taxCase{
+		{
+			name: "300k 24% upfront month 26 before crossing",
+			mutate: func(q *planning.MortgageRefinanceRequest) {
+				q.HorizonMonths = 26
+				q.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: 2400, Itemizing: true}
+			},
+			wantATBreak:   intPtr(27),
+			wantATRev:     intPtr(235),
+			wantHorizonAT: "-147.74",
+			wantOldAT:     "-11797.58",
+			wantFullAT:    "-37273.51",
+		},
+		{
+			name: "300k 24% upfront month 27 at crossing",
+			mutate: func(q *planning.MortgageRefinanceRequest) {
+				q.HorizonMonths = 27
+				q.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: 2400, Itemizing: true}
+			},
+			wantATBreak:   intPtr(27),
+			wantATRev:     intPtr(235),
+			wantHorizonAT: "62.33",
+			wantOldAT:     "-11797.58",
+			wantFullAT:    "-37273.51",
+		},
+		{
+			name: "300k 24% upfront horizon 60",
+			mutate: func(q *planning.MortgageRefinanceRequest) {
+				q.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: 2400, Itemizing: true}
+			},
+			wantATBreak:    intPtr(27),
+			wantATRev:      intPtr(235),
+			wantHorizonAT:  "6277.96",
+			wantOldAT:      "-11797.58",
+			wantFullAT:     "-37273.51",
+			wantHorizonPre: "10102.58",
+		},
+		{
+			name: "300k 35% upfront horizon 60",
+			mutate: func(q *planning.MortgageRefinanceRequest) {
+				q.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: 3500, Itemizing: true}
+			},
+			wantATBreak:   intPtr(32),
+			wantATRev:     intPtr(233),
+			wantHorizonAT: "4525.01",
+			wantOldAT:     "-10852.32",
+			wantFullAT:    "-32602.35",
+		},
+		{
+			name: "1M 24% upfront default 750k cap (75% pro-rated)",
+			mutate: func(q *planning.MortgageRefinanceRequest) {
+				q.CurrentBalance = usdPtr(t, "1000000.00")
+				q.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: 2400, Itemizing: true}
+			},
+			wantATBreak:    intPtr(8),
+			wantATRev:      intPtr(247),
+			wantHorizonAT:  "38053.74",
+			wantOldAT:      "-27310.53",
+			wantFullAT:     "-119101.42",
+			wantHorizonPre: "47675.29",
+		},
+		{
+			name: "1M 35% upfront default 750k cap (75% pro-rated)",
+			mutate: func(q *planning.MortgageRefinanceRequest) {
+				q.CurrentBalance = usdPtr(t, "1000000.00")
+				q.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: 3500, Itemizing: true}
+			},
+			wantATBreak:   intPtr(8),
+			wantATRev:     intPtr(247),
+			wantHorizonAT: "33643.86",
+			wantOldAT:     "-25068.11",
+			wantFullAT:    "-107588.16",
+		},
+		{
+			name: "1M 35% upfront explicit 1M grandfathered cap (100% deductible)",
+			mutate: func(q *planning.MortgageRefinanceRequest) {
+				q.CurrentBalance = usdPtr(t, "1000000.00")
+				q.FederalTax = &planning.MortgageRefinanceFederalTax{
+					MarginalRateBps:      3500,
+					Itemizing:            true,
+					AcquisitionDebtLimit: usdPtr(t, "1000000.00"),
+				}
+			},
+			wantATBreak:   intPtr(10),
+			wantATRev:     intPtr(246),
+			wantHorizonAT: "28947.27",
+			wantOldAT:     "-22775.34",
+			wantFullAT:    "-95493.81",
+		},
+		{
+			name: "1M 24% rolled_in (750k/1.006M refi cap)",
+			mutate: func(q *planning.MortgageRefinanceRequest) {
+				q.CurrentBalance = usdPtr(t, "1000000.00")
+				q.ClosingCostMode = "rolled_in"
+				q.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: 2400, Itemizing: true}
+			},
+			wantATBreak:   intPtr(8),
+			wantATRev:     intPtr(243),
+			wantHorizonAT: "36387.13",
+			wantOldAT:     "-33244.46",
+			wantFullAT:    "-125708.54",
+		},
+		{
+			name: "300k 24% points=$3600 + oldPoints=$2640 at month 0",
+			mutate: func(q *planning.MortgageRefinanceRequest) {
+				q.DiscountPoints = usdPtr(t, "3600.00")
+				q.HorizonMonths = 0
+				q.FederalTax = &planning.MortgageRefinanceFederalTax{
+					MarginalRateBps:      2400,
+					Itemizing:            true,
+					UnamortizedOldPoints: usdPtr(t, "2640.00"),
+				}
+			},
+			wantATBreak:    intPtr(37),
+			wantATRev:      intPtr(229),
+			wantHorizonAT:  "-7966.40",
+			wantOldAT:      "-13939.98",
+			wantFullAT:     "-39249.51",
+			wantHorizonPre: "-8600.00",
+		},
+		{
+			name: "300k 24% points=$3600 + oldPoints=$2640 at month 60",
+			mutate: func(q *planning.MortgageRefinanceRequest) {
+				q.DiscountPoints = usdPtr(t, "3600.00")
+				q.FederalTax = &planning.MortgageRefinanceFederalTax{
+					MarginalRateBps:      2400,
+					Itemizing:            true,
+					UnamortizedOldPoints: usdPtr(t, "2640.00"),
+				}
+			},
+			wantATBreak:   intPtr(37),
+			wantATRev:     intPtr(229),
+			wantHorizonAT: "4271.56",
+			wantOldAT:     "-13939.98",
+			wantFullAT:    "-39249.51",
+		},
+		{
+			name: "300k 24% 15y shorter term has null afterTaxReversalMonth",
+			mutate: func(q *planning.MortgageRefinanceRequest) {
+				q.NewAnnualRate = 0.0525
+				q.NewTermMonths = 180
+				q.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: 2400, Itemizing: true}
+			},
+			wantATBreak:   intPtr(18),
+			wantATRev:     nil,
+			wantHorizonAT: "16850.19",
+			wantOldAT:     "111810.88",
+			wantFullAT:    "111810.88",
+		},
+		{
+			name: "identity refi with oldPoints=$2400 accelerates credit at m0 and conserves at payoff",
+			mutate: func(q *planning.MortgageRefinanceRequest) {
+				q.NewAnnualRate = 0.07
+				q.NewTermMonths = 264
+				q.ClosingCosts = usd(t, "0.00")
+				q.DiscountPoints = usdPtr(t, "0.00")
+				q.FederalTax = &planning.MortgageRefinanceFederalTax{
+					MarginalRateBps:      2400,
+					Itemizing:            true,
+					UnamortizedOldPoints: usdPtr(t, "2400.00"),
+				}
+			},
+			wantATBreak:   intPtr(1),
+			wantATRev:     nil,
+			wantHorizonAT: "445.09",
+			wantOldAT:     "0.00",
+			wantFullAT:    "0.00",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := baseInlineRefinanceRequest(t)
+			tc.mutate(&req)
+			res, err := planning.CompareMortgageRefinance(ctx, req)
+			if err != nil {
+				t.Fatalf("CompareMortgageRefinance: %v", err)
+			}
+			if res.Status != "complete" {
+				t.Fatalf("status: got %q, want complete", res.Status)
+			}
+			assertIntPtr(t, "afterTaxBreakEvenMonth", res.AfterTaxBreakEvenMonth, tc.wantATBreak)
+			assertIntPtr(t, "afterTaxReversalMonth", res.AfterTaxReversalMonth, tc.wantATRev)
+			if res.AtHorizon.AfterTaxNetWorthSavings == nil || res.AtHorizon.AfterTaxNetWorthSavings.String() != tc.wantHorizonAT {
+				t.Fatalf("atHorizon.afterTaxNetWorthSavings: got %v, want %s", res.AtHorizon.AfterTaxNetWorthSavings, tc.wantHorizonAT)
+			}
+			if res.AtOldPayoff.AfterTaxNetWorthSavings == nil || res.AtOldPayoff.AfterTaxNetWorthSavings.String() != tc.wantOldAT {
+				t.Fatalf("atOldPayoff.afterTaxNetWorthSavings: got %v, want %s", res.AtOldPayoff.AfterTaxNetWorthSavings, tc.wantOldAT)
+			}
+			if res.AtFullPayoff.AfterTaxNetWorthSavings == nil || res.AtFullPayoff.AfterTaxNetWorthSavings.String() != tc.wantFullAT {
+				t.Fatalf("atFullPayoff.afterTaxNetWorthSavings: got %v, want %s", res.AtFullPayoff.AfterTaxNetWorthSavings, tc.wantFullAT)
+			}
+			if tc.wantHorizonPre != "" && res.AtHorizon.NetWorthSavings.String() != tc.wantHorizonPre {
+				t.Fatalf("atHorizon.netWorthSavings: got %s, want %s", res.AtHorizon.NetWorthSavings, tc.wantHorizonPre)
+			}
+		})
+	}
+
+	// 4. Non-deductible PMI drop shifts after-tax savings by exact full PMI amount ($6,480.00).
+	pmiReq := baseInlineRefinanceRequest(t)
+	pmiReq.CurrentPMI = &planning.MortgagePMIQuote{Monthly: usd(t, "180.00"), Months: 36}
+	pmiReq.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: 2400, Itemizing: true}
+	pmiRes, err := planning.CompareMortgageRefinance(ctx, pmiReq)
+	if err != nil {
+		t.Fatalf("PMI + federalTax: %v", err)
+	}
+	// $6,277.96 + $6,480.00 = $12,757.96
+	if pmiRes.AtHorizon.AfterTaxNetWorthSavings.String() != "12757.96" {
+		t.Fatalf("PMI drop after-tax atHorizon: got %s, want 12757.96", pmiRes.AtHorizon.AfterTaxNetWorthSavings)
+	}
+
+	// 5. Explicit JSON null for afterTaxBreakEvenMonth and afterTaxReversalMonth when never reached.
+	neverReq := baseInlineRefinanceRequest(t)
+	neverReq.CurrentBalance = usdPtr(t, "10.07")
+	neverReq.CurrentAnnualRate = 0
+	neverReq.CurrentRemainingMonths = 2
+	neverReq.NewAnnualRate = 0
+	neverReq.NewTermMonths = 2
+	neverReq.ClosingCosts = usd(t, "0.01")
+	neverReq.DiscountPoints = usdPtr(t, "0.00")
+	neverReq.HorizonMonths = 2
+	neverReq.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: 2400, Itemizing: true}
+	neverRes, err := planning.CompareMortgageRefinance(ctx, neverReq)
+	if err != nil {
+		t.Fatalf("never-breaks-even federalTax: %v", err)
+	}
+	assertIntPtr(t, "afterTaxBreakEvenMonth", neverRes.AfterTaxBreakEvenMonth, nil)
+	assertIntPtr(t, "afterTaxReversalMonth", neverRes.AfterTaxReversalMonth, nil)
+	neverRaw, err := json.Marshal(neverRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(neverRaw), `"afterTaxBreakEvenMonth":null`) || !strings.Contains(string(neverRaw), `"afterTaxReversalMonth":null`) {
+		t.Fatalf("expected explicit JSON null after-tax crossing months: %s", neverRaw)
+	}
+
+	// 6. Validation errors and RFC 6901 pointers for federalTax.
+	badTax := []struct {
+		name    string
+		mutate  func(*planning.MortgageRefinanceRequest)
+		pointer string
+	}{
+		{"negative marginalRateBps", func(q *planning.MortgageRefinanceRequest) {
+			q.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: -1, Itemizing: true}
+		}, "/federalTax/marginalRateBps"},
+		{"marginalRateBps > 10000", func(q *planning.MortgageRefinanceRequest) {
+			q.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: 10001, Itemizing: true}
+		}, "/federalTax/marginalRateBps"},
+		{"negative acquisitionDebtLimit", func(q *planning.MortgageRefinanceRequest) {
+			q.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: 2400, Itemizing: true, AcquisitionDebtLimit: usdPtr(t, "-0.01")}
+		}, "/federalTax/acquisitionDebtLimit"},
+		{"negative unamortizedOldPoints", func(q *planning.MortgageRefinanceRequest) {
+			q.FederalTax = &planning.MortgageRefinanceFederalTax{MarginalRateBps: 2400, Itemizing: true, UnamortizedOldPoints: usdPtr(t, "-0.01")}
+		}, "/federalTax/unamortizedOldPoints"},
+	}
+	for _, tc := range badTax {
+		t.Run("invalid/"+tc.name, func(t *testing.T) {
+			req := baseInlineRefinanceRequest(t)
+			tc.mutate(&req)
+			_, err := planning.CompareMortgageRefinance(ctx, req)
+			if err == nil {
+				t.Fatalf("expected invalid_input error for %s", tc.name)
+			}
+			if ptr, ok := planning.InputPointer(err); !ok || ptr != tc.pointer {
+				t.Fatalf("expected pointer %q, got ok=%v ptr=%q err=%v", tc.pointer, ok, ptr, err)
+			}
+		})
+	}
+
+	badTaxJSON := []struct {
+		name    string
+		payload string
+		pointer string
+	}{
+		{"missing marginalRateBps", `{"asOf":"2026-01-31","currentBalance":{"currency":"USD","amount":"300000.00"},"currentAnnualRate":0.07,"currentRemainingMonths":264,"newAnnualRate":0.0575,"newTermMonths":360,"closingCostMode":"upfront_cash","closingCosts":{"currency":"USD","amount":"5000.00"},"horizonMonths":60,"federalTax":{"itemizing":true}}`, "/federalTax/marginalRateBps"},
+		{"missing itemizing", `{"asOf":"2026-01-31","currentBalance":{"currency":"USD","amount":"300000.00"},"currentAnnualRate":0.07,"currentRemainingMonths":264,"newAnnualRate":0.0575,"newTermMonths":360,"closingCostMode":"upfront_cash","closingCosts":{"currency":"USD","amount":"5000.00"},"horizonMonths":60,"federalTax":{"marginalRateBps":2400}}`, "/federalTax/itemizing"},
+		{"null federalTax", `{"asOf":"2026-01-31","currentBalance":{"currency":"USD","amount":"300000.00"},"currentAnnualRate":0.07,"currentRemainingMonths":264,"newAnnualRate":0.0575,"newTermMonths":360,"closingCostMode":"upfront_cash","closingCosts":{"currency":"USD","amount":"5000.00"},"horizonMonths":60,"federalTax":null}`, "/federalTax"},
+		{"unknown federalTax field", `{"asOf":"2026-01-31","currentBalance":{"currency":"USD","amount":"300000.00"},"currentAnnualRate":0.07,"currentRemainingMonths":264,"newAnnualRate":0.0575,"newTermMonths":360,"closingCostMode":"upfront_cash","closingCosts":{"currency":"USD","amount":"5000.00"},"horizonMonths":60,"federalTax":{"marginalRateBps":2400,"itemizing":true,"stateRateBps":500}}`, "/federalTax/stateRateBps"},
+	}
+	for _, tc := range badTaxJSON {
+		t.Run("json/"+tc.name, func(t *testing.T) {
+			var q planning.MortgageRefinanceRequest
+			err := json.Unmarshal([]byte(tc.payload), &q)
+			if err == nil {
+				t.Fatalf("expected JSON unmarshal error for %s", tc.name)
+			}
+			if ptr, ok := planning.InputPointer(err); !ok || ptr != tc.pointer {
+				t.Fatalf("expected pointer %q, got ok=%v ptr=%q err=%v", tc.pointer, ok, ptr, err)
+			}
+		})
+	}
+}

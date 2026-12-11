@@ -1086,6 +1086,25 @@ func TestOperationContracts(t *testing.T) {
 	refi80ExemptReq["pmiDropRule"] = "hpa_78_scheduled"
 	delete(refi80ExemptReq, "newPMI")
 	run("compare-mortgage-refinance", refi80ExemptReq)
+	var refiTaxReq object
+	if err := json.Unmarshal(examples["compare-mortgage-refinance"].(json.RawMessage), &refiTaxReq); err != nil {
+		t.Fatal(err)
+	}
+	refiTaxReq["federalTax"] = object{
+		"marginalRateBps":      2400,
+		"itemizing":            true,
+		"acquisitionDebtLimit": object{"currency": "USD", "amount": "750000.00"},
+		"unamortizedOldPoints": object{"currency": "USD", "amount": "2400.00"},
+	}
+	run("compare-mortgage-refinance", refiTaxReq)
+	refiTaxReq["annualOpportunityRate"] = 0.05
+	run("compare-mortgage-refinance", refiTaxReq)
+	delete(refiTaxReq, "annualOpportunityRate")
+	refiTaxReq["federalTax"] = object{
+		"marginalRateBps": 2400,
+		"itemizing":       false,
+	}
+	run("compare-mortgage-refinance", refiTaxReq)
 	refiNullCrossings := run("compare-mortgage-refinance", object{
 		"asOf":                   "2026-01-31",
 		"currentBalance":         object{"currency": "USD", "amount": "10.07"},
@@ -1148,6 +1167,11 @@ func TestOperationContracts(t *testing.T) {
 		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "cashOutAmount": object{"currency": "USD", "amount": "-1.00"}, "horizonMonths": 60},
 		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "newPMI": object{"monthly": object{"currency": "USD", "amount": "180.00"}}, "horizonMonths": 60},
 		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "appraisedValue": object{"currency": "USD", "amount": "400000.00"}, "pmiDropRule": "hpa_78_scheduled", "newPMI": object{"monthly": object{"currency": "USD", "amount": "0.00"}, "months": 12}, "horizonMonths": 60},
+		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "horizonMonths": 60, "federalTax": object{"marginalRateBps": -1, "itemizing": true}},
+		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "horizonMonths": 60, "federalTax": object{"marginalRateBps": 10001, "itemizing": true}},
+		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "horizonMonths": 60, "federalTax": object{"marginalRateBps": 2400, "itemizing": true, "acquisitionDebtLimit": object{"currency": "USD", "amount": "-1.00"}}},
+		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "horizonMonths": 60, "federalTax": object{"marginalRateBps": 2400, "itemizing": true, "unamortizedOldPoints": object{"currency": "USD", "amount": "-1.00"}}},
+		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "horizonMonths": 60, "federalTax": object{"itemizing": true}},
 	} {
 		if err := contracts["compare-mortgage-refinance"].request.Validate(badRefiReq); err == nil {
 			t.Fatalf("schema accepted invalid mortgage refinance request: %+v", badRefiReq)
@@ -1184,6 +1208,11 @@ func TestOperationContracts(t *testing.T) {
 	refiUnsupported["npvBreakEvenMonth"] = 21
 	if err := contracts["compare-mortgage-refinance"].result.Validate(refiUnsupported); err == nil {
 		t.Fatal("schema accepted unsupported mortgage refinance result with npvBreakEvenMonth")
+	}
+	delete(refiUnsupported, "npvBreakEvenMonth")
+	refiUnsupported["afterTaxBreakEvenMonth"] = 27
+	if err := contracts["compare-mortgage-refinance"].result.Validate(refiUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported mortgage refinance result with afterTaxBreakEvenMonth")
 	}
 	run("assess-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "9.99"}, "withdrawals": []any{object{"currency": "USD", "amount": "10.00"}}, "paths": []any{object{"id": "flat", "equityReturns": []any{0}}}})
 	run("assess-spending-paths", object{

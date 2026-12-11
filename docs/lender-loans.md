@@ -106,4 +106,13 @@ planfi ops sample compare-mortgage-refinance \
 ```
 
   This returns `refinance.openingPrincipal` `$350,000.00`, `netCashProceeds` `$44,000.00`, `newLtvBps` `8750`, `derivedNewPmiMonths` `84` (`$15,120.00` total PMI), and month-0 `atHorizon.netWorthSavings` `-$6,000.00` (closing costs and points only).
+- **Opt-in federal after-tax MID and points amortization (`federalTax`):** Supply optional `"federalTax": {"marginalRateBps": 2400, "itemizing": true}` (with optional `acquisitionDebtLimit`, defaulting to `$750,000.00` under IRC §163(h)(3), and optional `unamortizedOldPoints`, defaulting to `$0.00` under IRC §461(g)) to emit `afterTaxNetWorthSavings` on every snapshot alongside nullable `afterTaxBreakEvenMonth` and `afterTaxReversalMonth`. Omitting `federalTax` leaves pre-tax output unchanged; `"itemizing": false` produces after-tax savings identical to pre-tax savings. For itemizing households, deductible mortgage interest on each side is scaled by `min(1, acquisitionDebtLimit / openingPrincipal)`, new `discountPoints` amortize ratably over `newTermMonths`, and `unamortizedOldPoints` receive an immediate write-off credit of `unamortizedOldPoints * marginalRateBps` at month 0 on the refinance side (versus ratable amortization over `currentRemainingMonths` on the keep side). State income tax is out of scope.
+
+```sh
+planfi ops sample compare-mortgage-refinance \
+  | jq '.federalTax = {"marginalRateBps": 2400, "itemizing": true}' \
+  | planfi --json ops compare-mortgage-refinance
+```
+
+  On the bundled `$300,000.00` sample at a `24%` federal marginal rate, after-tax net-worth break-even moves from month `21` to month `27` (`+$6,277.96` at month `60`, reversing at month `235`, `-$37,273.51` at month `360`). On a `$1,000,000.00` balance, the default `$750,000.00` cap pro-rates deductible interest to `75%` (`+$38,053.74` at month `60` at `24%`; `+$33,643.86` at `35%`, breaking even at month `8` versus month `10` under a grandfathered `$1,000,000.00` cap).
 - **Unsupported elections and paid-off loans:** A resolved principal of `$0.00` returns `status: "no_outstanding_balance"`. Declaring any `specialCircumstances` (`adjustable_rate`, `balloon`, `cash_out`, `fha_or_va`, `interest_only`, `opportunity_cost`, `prepayment_penalty`, `tax_deduction`) or supplying a `currentMonthlyPI` override that cannot retire the loan by maturity returns `status: "unsupported"` with sorted `reasons[]` and withholds savings and derived LTV/cash-out fields.

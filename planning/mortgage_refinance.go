@@ -47,52 +47,75 @@ func (q *MortgagePMIQuote) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// defaultFederalAcquisitionDebtLimitCents is the statutory $750,000.00 federal
+// qualified residence acquisition indebtedness limit under IRC §163(h)(3)(F)(i)(II).
+const defaultFederalAcquisitionDebtLimitCents int64 = 75_000_000
+
+// MortgageRefinanceFederalTax configures optional federal mortgage interest
+// deduction (IRC §163(h)(3)) and refinance discount-point amortization
+// (IRC §461(g)) when evaluating after-tax mortgage refinance savings.
+// AcquisitionDebtLimit defaults to $750,000.00 when omitted; UnamortizedOldPoints
+// defaults to $0.00 when omitted.
+type MortgageRefinanceFederalTax struct {
+	MarginalRateBps      int  `json:"marginalRateBps"`
+	Itemizing            bool `json:"itemizing"`
+	AcquisitionDebtLimit *USD `json:"acquisitionDebtLimit,omitempty"`
+	UnamortizedOldPoints *USD `json:"unamortizedOldPoints,omitempty"`
+}
+
+func (f *MortgageRefinanceFederalTax) UnmarshalJSON(raw []byte) error {
+	type wire MortgageRefinanceFederalTax
+	return contractjson.Object(raw, (*wire)(f))
+}
+
 // MortgageRefinanceRequest compares keeping an existing conventional fixed-rate
 // mortgage against a quoted refinance offer through a chosen sale horizon and
 // through both loans' payoffs.
 type MortgageRefinanceRequest struct {
-	AsOf                   string            `json:"asOf"`
-	LoanID                 string            `json:"loanId,omitempty"`
-	CurrentBalance         *USD              `json:"currentBalance,omitempty"`
-	CurrentAnnualRate      float64           `json:"currentAnnualRate"` // allow-float64: fixed nominal annual note rate as a fraction in [0,1] on the 0.000001 grid
-	CurrentRemainingMonths int               `json:"currentRemainingMonths"`
-	CurrentMonthlyPI       *USD              `json:"currentMonthlyPI,omitempty"`
-	NewAnnualRate          float64           `json:"newAnnualRate"` // allow-float64: fixed nominal annual note rate as a fraction in [0,1] on the 0.000001 grid
-	NewTermMonths          int               `json:"newTermMonths"`
-	ClosingCostMode        string            `json:"closingCostMode"`
-	ClosingCosts           USD               `json:"closingCosts"`
-	DiscountPoints         *USD              `json:"discountPoints,omitempty"`
-	CashOutAmount          *USD              `json:"cashOutAmount,omitempty"`
-	AppraisedValue         *USD              `json:"appraisedValue,omitempty"`
-	PMIDropRule            string            `json:"pmiDropRule,omitempty"`
-	CurrentPMI             *MortgagePMIQuote `json:"currentPMI,omitempty"`
-	NewPMI                 *MortgagePMIQuote `json:"newPMI,omitempty"`
-	HorizonMonths          int               `json:"horizonMonths"`
-	AnnualOpportunityRate  *float64          `json:"annualOpportunityRate,omitempty"` // allow-float64: effective annual investment opportunity cost discount rate as a fraction in [0,1] on the 0.000001 grid
-	SpecialCircumstances   []string          `json:"specialCircumstances,omitempty"`
+	AsOf                   string                       `json:"asOf"`
+	LoanID                 string                       `json:"loanId,omitempty"`
+	CurrentBalance         *USD                         `json:"currentBalance,omitempty"`
+	CurrentAnnualRate      float64                      `json:"currentAnnualRate"` // allow-float64: fixed nominal annual note rate as a fraction in [0,1] on the 0.000001 grid
+	CurrentRemainingMonths int                          `json:"currentRemainingMonths"`
+	CurrentMonthlyPI       *USD                         `json:"currentMonthlyPI,omitempty"`
+	NewAnnualRate          float64                      `json:"newAnnualRate"` // allow-float64: fixed nominal annual note rate as a fraction in [0,1] on the 0.000001 grid
+	NewTermMonths          int                          `json:"newTermMonths"`
+	ClosingCostMode        string                       `json:"closingCostMode"`
+	ClosingCosts           USD                          `json:"closingCosts"`
+	DiscountPoints         *USD                         `json:"discountPoints,omitempty"`
+	CashOutAmount          *USD                         `json:"cashOutAmount,omitempty"`
+	AppraisedValue         *USD                         `json:"appraisedValue,omitempty"`
+	PMIDropRule            string                       `json:"pmiDropRule,omitempty"`
+	CurrentPMI             *MortgagePMIQuote            `json:"currentPMI,omitempty"`
+	NewPMI                 *MortgagePMIQuote            `json:"newPMI,omitempty"`
+	HorizonMonths          int                          `json:"horizonMonths"`
+	AnnualOpportunityRate  *float64                     `json:"annualOpportunityRate,omitempty"` // allow-float64: effective annual investment opportunity cost discount rate as a fraction in [0,1] on the 0.000001 grid
+	FederalTax             *MortgageRefinanceFederalTax `json:"federalTax,omitempty"`
+	SpecialCircumstances   []string                     `json:"specialCircumstances,omitempty"`
 }
 
 func (q *MortgageRefinanceRequest) UnmarshalJSON(raw []byte) error {
 	type wire struct {
-		AsOf                   string            `json:"asOf"`
-		LoanID                 *string           `json:"loanId,omitempty"`
-		CurrentBalance         *USD              `json:"currentBalance,omitempty"`
-		CurrentAnnualRate      float64           `json:"currentAnnualRate"` // allow-float64: fixed nominal annual note rate as a fraction in [0,1] on the 0.000001 grid
-		CurrentRemainingMonths int               `json:"currentRemainingMonths"`
-		CurrentMonthlyPI       *USD              `json:"currentMonthlyPI,omitempty"`
-		NewAnnualRate          float64           `json:"newAnnualRate"` // allow-float64: fixed nominal annual note rate as a fraction in [0,1] on the 0.000001 grid
-		NewTermMonths          int               `json:"newTermMonths"`
-		ClosingCostMode        string            `json:"closingCostMode"`
-		ClosingCosts           USD               `json:"closingCosts"`
-		DiscountPoints         *USD              `json:"discountPoints,omitempty"`
-		CashOutAmount          *USD              `json:"cashOutAmount,omitempty"`
-		AppraisedValue         *USD              `json:"appraisedValue,omitempty"`
-		PMIDropRule            *string           `json:"pmiDropRule,omitempty"`
-		CurrentPMI             *MortgagePMIQuote `json:"currentPMI,omitempty"`
-		NewPMI                 *MortgagePMIQuote `json:"newPMI,omitempty"`
-		HorizonMonths          int               `json:"horizonMonths"`
-		AnnualOpportunityRate  *float64          `json:"annualOpportunityRate,omitempty"` // allow-float64: effective annual investment opportunity cost discount rate as a fraction in [0,1] on the 0.000001 grid
-		SpecialCircumstances   []string          `json:"specialCircumstances,omitempty"`
+		AsOf                   string                       `json:"asOf"`
+		LoanID                 *string                      `json:"loanId,omitempty"`
+		CurrentBalance         *USD                         `json:"currentBalance,omitempty"`
+		CurrentAnnualRate      float64                      `json:"currentAnnualRate"` // allow-float64: fixed nominal annual note rate as a fraction in [0,1] on the 0.000001 grid
+		CurrentRemainingMonths int                          `json:"currentRemainingMonths"`
+		CurrentMonthlyPI       *USD                         `json:"currentMonthlyPI,omitempty"`
+		NewAnnualRate          float64                      `json:"newAnnualRate"` // allow-float64: fixed nominal annual note rate as a fraction in [0,1] on the 0.000001 grid
+		NewTermMonths          int                          `json:"newTermMonths"`
+		ClosingCostMode        string                       `json:"closingCostMode"`
+		ClosingCosts           USD                          `json:"closingCosts"`
+		DiscountPoints         *USD                         `json:"discountPoints,omitempty"`
+		CashOutAmount          *USD                         `json:"cashOutAmount,omitempty"`
+		AppraisedValue         *USD                         `json:"appraisedValue,omitempty"`
+		PMIDropRule            *string                      `json:"pmiDropRule,omitempty"`
+		CurrentPMI             *MortgagePMIQuote            `json:"currentPMI,omitempty"`
+		NewPMI                 *MortgagePMIQuote            `json:"newPMI,omitempty"`
+		HorizonMonths          int                          `json:"horizonMonths"`
+		AnnualOpportunityRate  *float64                     `json:"annualOpportunityRate,omitempty"` // allow-float64: effective annual investment opportunity cost discount rate as a fraction in [0,1] on the 0.000001 grid
+		FederalTax             *MortgageRefinanceFederalTax `json:"federalTax,omitempty"`
+		SpecialCircumstances   []string                     `json:"specialCircumstances,omitempty"`
 	}
 	var w wire
 	if err := contractjson.Object(raw, &w); err != nil {
@@ -131,6 +154,7 @@ func (q *MortgageRefinanceRequest) UnmarshalJSON(raw []byte) error {
 		NewPMI:                 w.NewPMI,
 		HorizonMonths:          w.HorizonMonths,
 		AnnualOpportunityRate:  w.AnnualOpportunityRate,
+		FederalTax:             w.FederalTax,
 		SpecialCircumstances:   w.SpecialCircumstances,
 	}
 	return nil
@@ -148,8 +172,9 @@ type MortgageRefinanceLoan struct {
 }
 
 // MortgageRefinanceSnapshot compares cumulative cash outlays, remaining balances,
-// cash-flow savings, payoff-equivalent net-worth savings, and (when an
-// annualOpportunityRate is supplied) discounted NPV savings at a single month.
+// cash-flow savings, payoff-equivalent net-worth savings, optional discounted
+// NPV savings (when annualOpportunityRate is supplied), and optional federal
+// after-tax net-worth savings (when federalTax is supplied) at a single month.
 type MortgageRefinanceSnapshot struct {
 	Month                       int  `json:"month"`
 	KeepCashOutlay              USD  `json:"keepCashOutlay"`
@@ -159,6 +184,7 @@ type MortgageRefinanceSnapshot struct {
 	CashFlowSavings             USD  `json:"cashFlowSavings"`
 	NetWorthSavings             USD  `json:"netWorthSavings"`
 	NPVSavings                  *USD `json:"npvSavings,omitempty"`
+	AfterTaxNetWorthSavings     *USD `json:"afterTaxNetWorthSavings,omitempty"`
 }
 
 // MortgageRefinanceResult reports either a completed keep-vs-refinance comparison
@@ -181,14 +207,27 @@ type MortgageRefinanceResult struct {
 	NetWorthReversalMonth  *int                       `json:"netWorthReversalMonth,omitempty"`
 	NPVBreakEvenMonth      *int                       `json:"npvBreakEvenMonth,omitempty"`
 	NPVReversalMonth       *int                       `json:"npvReversalMonth,omitempty"`
+	AfterTaxBreakEvenMonth *int                       `json:"afterTaxBreakEvenMonth,omitempty"`
+	AfterTaxReversalMonth  *int                       `json:"afterTaxReversalMonth,omitempty"`
 	AtHorizon              *MortgageRefinanceSnapshot `json:"atHorizon,omitempty"`
 	AtOldPayoff            *MortgageRefinanceSnapshot `json:"atOldPayoff,omitempty"`
 	AtFullPayoff           *MortgageRefinanceSnapshot `json:"atFullPayoff,omitempty"`
 }
 
+type explicitNullableInt struct {
+	val *int
+}
+
+func (n explicitNullableInt) MarshalJSON() ([]byte, error) {
+	if n.val == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(*n.val)
+}
+
 // MarshalJSON ensures complete results always emit nullable break-even/reversal
-// months (including JSON null), emit nullable NPV crossing months when NPV
-// discounting was requested, and omit all comparative fields on non-complete
+// months (including JSON null), emit nullable NPV and/or after-tax crossing
+// months when requested, and omit all comparative fields on non-complete
 // statuses.
 func (r MortgageRefinanceResult) MarshalJSON() ([]byte, error) {
 	if r.Status == "complete" {
@@ -197,46 +236,11 @@ func (r MortgageRefinanceResult) MarshalJSON() ([]byte, error) {
 			(r.AtFullPayoff != nil && r.AtFullPayoff.NPVSavings != nil) ||
 			r.NPVBreakEvenMonth != nil ||
 			r.NPVReversalMonth != nil
-		if hasNPV {
-			type completeNPVWire struct {
-				AsOf                   string                     `json:"asOf"`
-				ClosingCostMode        string                     `json:"closingCostMode"`
-				Status                 string                     `json:"status"`
-				RecordedPrincipal      Balance                    `json:"recordedPrincipal"`
-				NetCashProceeds        *USD                       `json:"netCashProceeds,omitempty"`
-				NewLtvBps              *int                       `json:"newLtvBps,omitempty"`
-				DerivedNewPMIMonths    *int                       `json:"derivedNewPmiMonths,omitempty"`
-				Keep                   *MortgageRefinanceLoan     `json:"keep"`
-				Refinance              *MortgageRefinanceLoan     `json:"refinance"`
-				CashFlowBreakEvenMonth *int                       `json:"cashFlowBreakEvenMonth"`
-				NetWorthBreakEvenMonth *int                       `json:"netWorthBreakEvenMonth"`
-				NetWorthReversalMonth  *int                       `json:"netWorthReversalMonth"`
-				NPVBreakEvenMonth      *int                       `json:"npvBreakEvenMonth"`
-				NPVReversalMonth       *int                       `json:"npvReversalMonth"`
-				AtHorizon              *MortgageRefinanceSnapshot `json:"atHorizon"`
-				AtOldPayoff            *MortgageRefinanceSnapshot `json:"atOldPayoff"`
-				AtFullPayoff           *MortgageRefinanceSnapshot `json:"atFullPayoff"`
-			}
-			return json.Marshal(completeNPVWire{
-				AsOf:                   r.AsOf,
-				ClosingCostMode:        r.ClosingCostMode,
-				Status:                 r.Status,
-				RecordedPrincipal:      r.RecordedPrincipal,
-				NetCashProceeds:        r.NetCashProceeds,
-				NewLtvBps:              r.NewLtvBps,
-				DerivedNewPMIMonths:    r.DerivedNewPMIMonths,
-				Keep:                   r.Keep,
-				Refinance:              r.Refinance,
-				CashFlowBreakEvenMonth: r.CashFlowBreakEvenMonth,
-				NetWorthBreakEvenMonth: r.NetWorthBreakEvenMonth,
-				NetWorthReversalMonth:  r.NetWorthReversalMonth,
-				NPVBreakEvenMonth:      r.NPVBreakEvenMonth,
-				NPVReversalMonth:       r.NPVReversalMonth,
-				AtHorizon:              r.AtHorizon,
-				AtOldPayoff:            r.AtOldPayoff,
-				AtFullPayoff:           r.AtFullPayoff,
-			})
-		}
+		hasAfterTax := (r.AtHorizon != nil && r.AtHorizon.AfterTaxNetWorthSavings != nil) ||
+			(r.AtOldPayoff != nil && r.AtOldPayoff.AfterTaxNetWorthSavings != nil) ||
+			(r.AtFullPayoff != nil && r.AtFullPayoff.AfterTaxNetWorthSavings != nil) ||
+			r.AfterTaxBreakEvenMonth != nil ||
+			r.AfterTaxReversalMonth != nil
 		type completeWire struct {
 			AsOf                   string                     `json:"asOf"`
 			ClosingCostMode        string                     `json:"closingCostMode"`
@@ -250,11 +254,15 @@ func (r MortgageRefinanceResult) MarshalJSON() ([]byte, error) {
 			CashFlowBreakEvenMonth *int                       `json:"cashFlowBreakEvenMonth"`
 			NetWorthBreakEvenMonth *int                       `json:"netWorthBreakEvenMonth"`
 			NetWorthReversalMonth  *int                       `json:"netWorthReversalMonth"`
+			NPVBreakEvenMonth      *explicitNullableInt       `json:"npvBreakEvenMonth,omitempty"`
+			NPVReversalMonth       *explicitNullableInt       `json:"npvReversalMonth,omitempty"`
+			AfterTaxBreakEvenMonth *explicitNullableInt       `json:"afterTaxBreakEvenMonth,omitempty"`
+			AfterTaxReversalMonth  *explicitNullableInt       `json:"afterTaxReversalMonth,omitempty"`
 			AtHorizon              *MortgageRefinanceSnapshot `json:"atHorizon"`
 			AtOldPayoff            *MortgageRefinanceSnapshot `json:"atOldPayoff"`
 			AtFullPayoff           *MortgageRefinanceSnapshot `json:"atFullPayoff"`
 		}
-		return json.Marshal(completeWire{
+		w := completeWire{
 			AsOf:                   r.AsOf,
 			ClosingCostMode:        r.ClosingCostMode,
 			Status:                 r.Status,
@@ -270,7 +278,16 @@ func (r MortgageRefinanceResult) MarshalJSON() ([]byte, error) {
 			AtHorizon:              r.AtHorizon,
 			AtOldPayoff:            r.AtOldPayoff,
 			AtFullPayoff:           r.AtFullPayoff,
-		})
+		}
+		if hasNPV {
+			w.NPVBreakEvenMonth = &explicitNullableInt{val: r.NPVBreakEvenMonth}
+			w.NPVReversalMonth = &explicitNullableInt{val: r.NPVReversalMonth}
+		}
+		if hasAfterTax {
+			w.AfterTaxBreakEvenMonth = &explicitNullableInt{val: r.AfterTaxBreakEvenMonth}
+			w.AfterTaxReversalMonth = &explicitNullableInt{val: r.AfterTaxReversalMonth}
+		}
+		return json.Marshal(w)
 	}
 	type nonCompleteWire struct {
 		AsOf              string   `json:"asOf"`
@@ -306,7 +323,13 @@ type validatedRefinance struct {
 	newRateMillionths         int64
 	hasOpportunityRate        bool
 	opportunityRateMillionths int64
+	discountPoints            USD
 	feeTotal                  USD
+	hasFederalTax             bool
+	federalItemizing          bool
+	federalRateBps            int64
+	acquisitionDebtLimit      USD
+	unamortizedOldPoints      USD
 	reasons                   []string
 }
 
@@ -354,6 +377,7 @@ func validateMortgageRefinanceRequest(q MortgageRefinanceRequest) (validatedRefi
 		}
 		points = *q.DiscountPoints
 	}
+	v.discountPoints = points
 	v.feeTotal, err = addMoney(q.ClosingCosts, points)
 	if err != nil {
 		return v, err
@@ -385,6 +409,30 @@ func validateMortgageRefinanceRequest(q MortgageRefinanceRequest) (validatedRefi
 			return v, contractjson.At("annualOpportunityRate", errors.New("supply an effective annual opportunity rate fraction in [0, 1] on the 0.000001 grid"))
 		}
 		v.hasOpportunityRate = true
+	}
+	if q.FederalTax != nil {
+		if q.FederalTax.MarginalRateBps < 0 || q.FederalTax.MarginalRateBps > 10000 {
+			return v, contractjson.At("federalTax", contractjson.At("marginalRateBps", errors.New("marginalRateBps must be an integer from 0 to 10000")))
+		}
+		capLimit := USDFromCents(defaultFederalAcquisitionDebtLimitCents)
+		if q.FederalTax.AcquisitionDebtLimit != nil {
+			if q.FederalTax.AcquisitionDebtLimit.Cents() < 0 {
+				return v, contractjson.At("federalTax", contractjson.At("acquisitionDebtLimit", errors.New("acquisitionDebtLimit must be nonnegative")))
+			}
+			capLimit = *q.FederalTax.AcquisitionDebtLimit
+		}
+		oldPoints := USD{}
+		if q.FederalTax.UnamortizedOldPoints != nil {
+			if q.FederalTax.UnamortizedOldPoints.Cents() < 0 {
+				return v, contractjson.At("federalTax", contractjson.At("unamortizedOldPoints", errors.New("unamortizedOldPoints must be nonnegative")))
+			}
+			oldPoints = *q.FederalTax.UnamortizedOldPoints
+		}
+		v.hasFederalTax = true
+		v.federalItemizing = q.FederalTax.Itemizing
+		v.federalRateBps = int64(q.FederalTax.MarginalRateBps)
+		v.acquisitionDebtLimit = capLimit
+		v.unamortizedOldPoints = oldPoints
 	}
 	if len(q.SpecialCircumstances) > 0 {
 		seen := make(map[string]bool, len(q.SpecialCircumstances))
@@ -705,6 +753,30 @@ func compareMortgageRefinance(ctx context.Context, q MortgageRefinanceRequest, v
 		atOldPayoff.NPVSavings = &oldPayoffNPV
 		atFullPayoff.NPVSavings = &fullPayoffNPV
 	}
+	if v.hasFederalTax {
+		afterTaxSeries, err := computeRefinanceAfterTaxSeries(ctx, fullPayoff, q.CurrentRemainingMonths, q.NewTermMonths, v, keepSched, refiSched, cashOut)
+		if err != nil {
+			return MortgageRefinanceResult{}, err
+		}
+		var atBE, atRev *int
+		for m := 1; m <= fullPayoff; m++ {
+			if atBE == nil && afterTaxSeries[m].Cents() >= 0 {
+				month := m
+				atBE = &month
+			} else if atBE != nil && atRev == nil && afterTaxSeries[m].Cents() < 0 {
+				month := m
+				atRev = &month
+			}
+		}
+		base.AfterTaxBreakEvenMonth = atBE
+		base.AfterTaxReversalMonth = atRev
+		horizonAT := afterTaxSeries[min(q.HorizonMonths, fullPayoff)]
+		oldPayoffAT := afterTaxSeries[keepSched.loan.PayoffMonth]
+		fullPayoffAT := afterTaxSeries[fullPayoff]
+		atHorizon.AfterTaxNetWorthSavings = &horizonAT
+		atOldPayoff.AfterTaxNetWorthSavings = &oldPayoffAT
+		atFullPayoff.AfterTaxNetWorthSavings = &fullPayoffAT
+	}
 	if err := ctx.Err(); err != nil {
 		return MortgageRefinanceResult{}, err
 	}
@@ -725,8 +797,9 @@ func compareMortgageRefinance(ctx context.Context, q MortgageRefinanceRequest, v
 }
 
 type ledgerPoint struct {
-	outlay  USD
-	balance USD
+	outlay      USD
+	balance     USD
+	cumInterest USD
 }
 
 type simulatedMortgage struct {
@@ -754,14 +827,14 @@ func simulateMortgageSchedule(ctx context.Context, opening USD, rateMillionths i
 	payoffMonth := 0
 
 	points := make([]ledgerPoint, 0, termMonths+1)
-	points = append(points, ledgerPoint{outlay: cumOutlay, balance: balance})
+	points = append(points, ledgerPoint{outlay: cumOutlay, balance: balance, cumInterest: USD{}})
 
 	for m := 1; m <= termMonths; m++ {
 		if err := ctx.Err(); err != nil {
 			return out, false, err
 		}
 		if balance.Cents() == 0 {
-			points = append(points, ledgerPoint{outlay: cumOutlay, balance: USD{}})
+			points = append(points, ledgerPoint{outlay: cumOutlay, balance: USD{}, cumInterest: totalInterest})
 			continue
 		}
 		interest, err := monthlyInterestCents(balance.Cents(), rateMillionths)
@@ -834,7 +907,7 @@ func simulateMortgageSchedule(ctx context.Context, opening USD, rateMillionths i
 		if err != nil {
 			return out, false, err
 		}
-		points = append(points, ledgerPoint{outlay: cumOutlay, balance: balance})
+		points = append(points, ledgerPoint{outlay: cumOutlay, balance: balance, cumInterest: totalInterest})
 	}
 
 	out.loan = MortgageRefinanceLoan{
@@ -1094,4 +1167,122 @@ func roundHalfAwayBigFloatToUSD(v *big.Float) (USD, error) {
 		return USD{}, contractjson.Invalid(errors.New("NPV savings exceed signed 64-bit cents"))
 	}
 	return USDFromCents(cents.Int64()), nil
+}
+
+// computeRefinanceAfterTaxSeries evaluates federal after-tax payoff-equivalent
+// net-worth savings for months 0..fullPayoff using exact rational big.Rat
+// arithmetic rounded once half-away-from-zero to whole USD cents.
+//
+// Under IRC §163(h)(3), each side's cumulative deductible mortgage interest is
+// scaled by min(1, acquisitionDebtLimit / openingPrincipal). Under IRC §461(g),
+// refinance discountPoints are amortized ratably over newTermMonths (fully
+// deducted upon refinance payoff), while unamortizedOldPoints are credited in
+// full at month 0 on the refinance side and amortized ratably over
+// currentRemainingMonths on the keep side (fully deducted upon keep payoff).
+// When itemizing is false or marginalRateBps is 0, after-tax net-worth savings
+// match pre-tax net-worth savings identically at every month.
+func computeRefinanceAfterTaxSeries(ctx context.Context, fullPayoff, currentRemainingMonths, newTermMonths int, v validatedRefinance, keepSched, refiSched simulatedMortgage, cashOut USD) ([]USD, error) {
+	series := make([]USD, fullPayoff+1)
+	if !v.federalItemizing || v.federalRateBps == 0 {
+		for m := 0; m <= fullPayoff; m++ {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			snap, err := refinanceSnapshotAt(m, keepSched.points, refiSched.points, cashOut)
+			if err != nil {
+				return nil, err
+			}
+			series[m] = snap.NetWorthSavings
+		}
+		return series, nil
+	}
+
+	tau := big.NewRat(v.federalRateBps, 10_000)
+	keepScale := deductibleInterestScale(v.acquisitionDebtLimit.Cents(), keepSched.loan.OpeningPrincipal.Cents())
+	refiScale := deductibleInterestScale(v.acquisitionDebtLimit.Cents(), refiSched.loan.OpeningPrincipal.Cents())
+	newPoints := big.NewRat(v.discountPoints.Cents(), 1)
+	oldPoints := big.NewRat(v.unamortizedOldPoints.Cents(), 1)
+
+	var keepDed, refiDed, term, netTax big.Rat
+	var combined big.Int
+	for m := 0; m <= fullPayoff; m++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		snap, err := refinanceSnapshotAt(m, keepSched.points, refiSched.points, cashOut)
+		if err != nil {
+			return nil, err
+		}
+		kPt := keepSched.points[min(m, len(keepSched.points)-1)]
+		rPt := refiSched.points[min(m, len(refiSched.points)-1)]
+
+		// Keep deductible total: scale_k * cumInterest_k + oldPoints * alpha_k(m).
+		keepDed.SetInt64(kPt.cumInterest.Cents())
+		keepDed.Mul(&keepDed, keepScale)
+		if v.unamortizedOldPoints.Cents() > 0 && m > 0 {
+			if m >= keepSched.loan.PayoffMonth {
+				keepDed.Add(&keepDed, oldPoints)
+			} else {
+				term.SetFrac64(int64(m), int64(currentRemainingMonths))
+				term.Mul(&term, oldPoints)
+				keepDed.Add(&keepDed, &term)
+			}
+		}
+
+		// Refinance deductible total: scale_r * cumInterest_r + newPoints * alpha_r(m) + oldPoints (credited at month 0).
+		refiDed.SetInt64(rPt.cumInterest.Cents())
+		refiDed.Mul(&refiDed, refiScale)
+		if v.discountPoints.Cents() > 0 && m > 0 {
+			if m >= refiSched.loan.PayoffMonth {
+				refiDed.Add(&refiDed, newPoints)
+			} else {
+				term.SetFrac64(int64(m), int64(newTermMonths))
+				term.Mul(&term, newPoints)
+				refiDed.Add(&refiDed, &term)
+			}
+		}
+		if v.unamortizedOldPoints.Cents() > 0 {
+			refiDed.Add(&refiDed, oldPoints)
+		}
+
+		netTax.Sub(&refiDed, &keepDed)
+		netTax.Mul(&netTax, tau)
+		netTaxCents, err := roundHalfAwayBigRatToInt64(&netTax)
+		if err != nil {
+			return nil, err
+		}
+		combined.SetInt64(snap.NetWorthSavings.Cents())
+		combined.Add(&combined, big.NewInt(netTaxCents))
+		if !combined.IsInt64() {
+			return nil, contractjson.Invalid(errors.New("after-tax net-worth savings exceed signed 64-bit cents"))
+		}
+		series[m] = USDFromCents(combined.Int64())
+	}
+	return series, nil
+}
+
+func deductibleInterestScale(limitCents, openingPrincipalCents int64) *big.Rat {
+	if limitCents >= openingPrincipalCents {
+		return big.NewRat(1, 1)
+	}
+	return big.NewRat(limitCents, openingPrincipalCents)
+}
+
+func roundHalfAwayBigRatToInt64(r *big.Rat) (int64, error) {
+	if r.Sign() == 0 {
+		return 0, nil
+	}
+	absNum := new(big.Int).Abs(r.Num())
+	den := r.Denom()
+	twoNum := new(big.Int).Lsh(absNum, 1)
+	twoNum.Add(twoNum, den)
+	twoDen := new(big.Int).Lsh(den, 1)
+	q := new(big.Int).Quo(twoNum, twoDen)
+	if r.Sign() < 0 {
+		q.Neg(q)
+	}
+	if !q.IsInt64() {
+		return 0, contractjson.Invalid(errors.New("calculated after-tax adjustment exceeds signed 64-bit cents"))
+	}
+	return q.Int64(), nil
 }
