@@ -102,6 +102,7 @@ cmd/planfi/roth_conversion_recapture_test.go
 cmd/planfi/roth_conversion_test.go
 cmd/planfi/VERSION
 cmd/planfi/accounts_test.go
+cmd/planfi/backtest_ops_test.go
 cmd/planfi/backup_test.go
 cmd/planfi/budget_alignment_test.go
 cmd/planfi/calculator_test.go
@@ -1003,6 +1004,7 @@ examples/compare-healthcare-bridge.json
 examples/financial-cases/groups/compare-healthcare-bridge.json
 examples/financial-cases/groups/household-opportunity-brief.json
 examples/financial-cases/groups/marketplace-multiyear-freeze-2026.json
+examples/financial-cases/groups/typed-backtest.json
 examples/financial-cases/groups/vanguard-holdings-opening-basis.json
 internal/specialist/healthcare_bridge.go
 internal/specialist/healthcare_bridge_test.go

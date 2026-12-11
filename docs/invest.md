@@ -142,6 +142,17 @@ The standalone report’s `medianYearsLasted` is the midpoint of the two central
 
 For a standalone backtest, enter nonnegative spending and balance. The effective annual asset fee ranges from 0 to 1. Each month the model deducts its monthly equivalent from invested assets after market returns and before withdrawals. Cash is exempt. A $10,000 fully invested portfolio with no spending, flat markets and a 1% fee ends the year at $9,900. Allocation fractions range from 0 to 1, so use 0.60 for 60% equity. The Go library and CLI reject out-of-range allocation fractions.
 
+### Typed operations: `ops backtest` and `ops calculate`
+
+Applications that integrate over typed `planning.USD` contracts and Draft 2020-12 schemas can run the same offline historical backtests and specialist calculators via `ops backtest` (`planning.Backtest`) and `ops calculate` (`planning.Calculate`) without creating or opening a household database:
+
+```sh
+planfi ops sample backtest | planfi --json ops backtest
+planfi ops sample calculate | planfi --json ops calculate
+```
+
+`ops backtest` returns cent-rounded `planning.USD` shortfall, unfunded spending, reserve, and final-balance metrics matching `invest backtest` across bundled Shiller and custom return histories. `ops calculate` wraps any specialist calculator's structured output in `{calculator, output}` with exact parity to `invest calculate` and surfaces nested validation errors under RFC 6901 `/input/...` pointers. [Custom history, fee, bond and error-pointer examples](operations-forecasts.md#run-typed-historical-backtests-and-specialist-calculators)
+
 ## Individual holdings and existing plans
 
 For plans using share counts, record a price in dollars for each symbol, for example `planfi invest quote EXAMPLE 25`. Prices are saved locally with a source and an observation time. Run `planfi data quotes -symbols EXAMPLE` to inspect them. A missing price for a nonzero holding stops the calculation and identifies the ticker. See the [market data guide](market-data.md) to import browser data, switch vendors or refresh in the foreground. You can also pass `-market FILE` before the calculator or routine name, or before a forecast or backtest input. A file containing only `{"prices":{"EXAMPLE":25}}` supplies the prices for that run and uses the active history. A custom history takes `monthlyReturns`, `yearlyDates` and optional `bondMonthlyReturns` and `prices`. Returns are fractions. Year labels start with the year of the first twelve-month block.

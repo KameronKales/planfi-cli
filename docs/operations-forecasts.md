@@ -249,6 +249,39 @@ Each supplied path counts once, including identical returns under distinct names
 
 Run `./planfi guide example spending-paths` to check two sets with the same 50% funding share. Worst unpaid spending is $2.50 for the two-path set and $34.00 for the four-path set, with failed-only averages of $2.50 and $18.25. [Synthetic paths](../examples/spending-return-paths.json)
 
+## Run typed historical backtests and specialist calculators
+
+Use `planfi --json ops backtest` (`planning.Backtest(ctx, req)`) and `planfi --json ops calculate` (`planning.Calculate(ctx, req)`) to run rolling historical retirement backtests and PlanFi's 61 specialist calculators offline through the typed `ops` contract. Both operations declare `householdAccess: "none"` and never open or create a household database, even when `--db FILE` is passed. Inspect their Draft 2020-12 request and result schemas with `planfi --json ops schema backtest` and `planfi --json ops schema calculate`.
+
+Run the bundled 25-year Shiller sample (`$1,000,000.00` balance, `$40,000.00` annual spending, ages 65–90):
+
+```sh
+planfi ops sample backtest | planfi --json ops backtest
+```
+
+Across all 1,570 overlapping 300-month historical windows, 1,559 fully fund spending; the hardest window (`1929-09` through `1954-08`) funds 200 months, first misses in `1946-05` with a `$1,945.94` withdrawal shortfall, and leaves `$331,945.94` unfunded. Raising spending from `$44,928.00` (`1,492 / 1,570 = 95.03%` funded) to `$44,929.00` (`1,491 / 1,570 = 94.97%` funded) crosses the 95% historical funding threshold.
+
+To supply custom real monthly returns instead of the bundled Shiller series, pass `history` with `source`, `firstMonth`, `equityReturns`, and (whenever `equityAllocation < 1` and `cashFraction < 1`) paired `bondReturns`. Optional portfolio controls are `equityAllocation`, `cashFraction`, `cashAnnualRealReturn`, and `annualFee`:
+
+```sh
+planfi --json ops backtest <<'EOF'
+{"retirementBalance":{"currency":"USD","amount":"1199.99"},"annualSpending":{"currency":"USD","amount":"1200.00"},"currentAge":65,"lifeExpectancy":66,"history":{"source":"synthetic-flat","firstMonth":"2000-09","equityReturns":[0,0,0,0,0,0,0,0,0,0,0,0]}}
+EOF
+```
+
+On the 12-month flat series, `$1,200.00` funds all twelve `$100.00` withdrawals and ends with a `$0.00` reserve, whereas `$1,199.99` funds 11 months and reports a `$0.01` `firstWithdrawalShortfall` and `$0.01` `unfundedSpending` in `2001-08`. With `$0.00` spending and `annualFee: 0.01`, `$10,000.00` ends at `$9,900.00`; with `equityAllocation: 0.6`, `cashFraction: 0.25`, and a `+10%` month-1 bond return, `$1,000.00` ends at `$1,030.00`. Invalid fields return `invalid_input` with an RFC 6901 `error.pointer` such as `/retirementBalance`, `/equityAllocation`, `/annualFee`, or `/history/bondReturns`.
+
+To invoke any named specialist calculator through the typed envelope with exact output parity to `planfi invest calculate`, pass `calculator` and `input` to `ops calculate`:
+
+```sh
+planfi ops sample calculate | planfi --json ops calculate
+planfi --json ops calculate <<'EOF'
+{"calculator":"debt-payoff","input":{"debts":[{"balance":1000,"rate":0.12,"min_payment":1010,"name":"Loan"}],"extraMonthlyPayment":0}}
+EOF
+```
+
+The response returns `result.calculator` and `result.output` matching `invest calculate` (for the one-month 12% APR loan above, both `avalanche` and `snowball` report `months_to_debt_free: 1` and `total_interest_paid: 10`). Unknown calculator names return `invalid_input` at `/calculator`, and malformed calculator fields carry nested RFC 6901 pointers under `/input/...` (for example `/input/extraMontly` or `/input/debts/0/balance`). [Standalone Invest backtests and calculators](invest.md#calculators-and-retirement-backtests)
+
 ## Compare married Social Security claiming dates
 
 Run `planfi ops sample compare-social-security-claiming | planfi --json ops compare-social-security-claiming` or call `planning.CompareSocialSecurityClaiming(ctx, req)` to compare two insured spouses offline. Supply `spouses` in A/B order, each with a Gregorian `birthDate` (YYYY-MM-DD), a constant-dollar `monthlyPia` in nonnegative whole dimes as USD, and a `deathMonth` (YYYY-MM) after birth and by age 120.
