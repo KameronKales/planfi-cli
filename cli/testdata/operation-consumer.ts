@@ -263,6 +263,7 @@ const refinanceInline: RefinanceRequest = {
   currentPMI: { monthly: { currency: 'USD', amount: '0.00' }, months: 0 },
   newPMI: { monthly: { currency: 'USD', amount: '0.00' }, months: 0 },
   horizonMonths: 60,
+  annualOpportunityRate: 0.05,
 };
 const refinanceSaved: RefinanceRequest = {
   asOf: '2026-01-31',
@@ -308,11 +309,15 @@ if (refinanceResponse.ok) {
   const res = refinanceResponse.result;
   if (res.status === 'complete') {
     const horizonSaving: string = res.atHorizon.netWorthSavings.amount;
+    const horizonNPV: string | undefined = res.atHorizon.npvSavings?.amount;
     const rev: number | null = res.netWorthReversalMonth;
+    const npvRev: number | null | undefined = res.npvReversalMonth;
     // @ts-expect-error netWorthReversalMonth is nullable when complete
     const nonNullRev: number = res.netWorthReversalMonth;
     void horizonSaving;
+    void horizonNPV;
     void rev;
+    void npvRev;
     void nonNullRev;
   } else if (res.status === 'insufficient_input') {
     const missingPaths: Array<'/currentPMI' | '/newPMI'> = res.missing;

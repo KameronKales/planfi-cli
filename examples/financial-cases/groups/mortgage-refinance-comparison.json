@@ -1,12 +1,12 @@
 {
   "id": "mortgage-refinance-comparison",
   "kind": "model_assumption",
-  "edition": "PlanFi nominal pre-tax fixed-rate integer-cent mortgage refinance model (v1)",
-  "scope": "Conventional fixed-rate USD mortgage keep-vs-refinance comparison across cash-flow break-even, payoff-equivalent net-worth break-even, term-reset reversal, PMI quotes, and cent/maturity boundaries",
+  "edition": "PlanFi nominal pre-tax fixed-rate integer-cent mortgage refinance model with optional 192-bit effective-annual NPV discounting (v1)",
+  "scope": "Conventional fixed-rate USD mortgage keep-vs-refinance comparison across cash-flow break-even, payoff-equivalent net-worth break-even, term-reset reversal, optional investment opportunity cost NPV discounting, PMI quotes, and cent/maturity boundaries",
   "authority": "CFPB note rate vs. APR distinction (https://www.consumerfinance.gov/ask-cfpb/what-is-the-difference-between-a-mortgage-interest-rate-and-an-apr-en-135/) and exact rational level-payment amortization",
-  "assumptions": "Nominal pre-tax USD; constant home value and unrelated cash flows; month 0 is immediately after closing before installment 1; closing costs plus discount points are paid upfront (upfront_cash) or added to opening principal (rolled_in); escrow is pass-through and excluded.",
-  "units": "USD strings in exact whole cents; annual note rates as fractions in [0,1] on the 0.000001 grid; integer months.",
-  "derivation": "Independently derived via exact rational annuity math P*r/(1-(1+r)^(-N)) rounded half-up once to whole cents and an integer-cent monthly ledger with half-up interest round_half_up(balanceCents*rateMillionths/12000000).",
+  "assumptions": "Nominal pre-tax USD; constant home value and unrelated cash flows; month 0 is immediately after closing before installment 1; closing costs plus discount points are paid upfront (upfront_cash) or added to opening principal (rolled_in); escrow is pass-through and excluded. When annualOpportunityRate is supplied, net monthly cash-flow savings and terminal principal differences are discounted at effective annual rate (1 + r)^(-t/12) in 192-bit precision and rounded once half-away-from-zero to whole cents.",
+  "units": "USD strings in exact whole cents; annual note rates and optional effective annual opportunity rate as fractions in [0,1] on the 0.000001 grid; integer months.",
+  "derivation": "Independently derived via exact rational annuity math P*r/(1-(1+r)^(-N)) rounded half-up once to whole cents, an integer-cent monthly ledger with half-up interest round_half_up(balanceCents*rateMillionths/12000000), and 100-digit Decimal NPV discounting with monthly factors (1+r)^(-t/12) rounded half-away-from-zero to whole cents.",
   "command": [
     "ops",
     "compare-mortgage-refinance"
@@ -235,8 +235,8 @@
     },
     {
       "id": "after-tax-and-opportunity-cost-gap",
-      "unsupported": "After-tax mortgage interest or discount-point deductibility and investment opportunity cost on closing cash or monthly cash-flow savings are outside pre-tax compare-mortgage-refinance.",
-      "expected_behavior": "Callers declare specialCircumstances (tax_deduction, opportunity_cost) to receive status unsupported with explicit reason codes, or model full tax and portfolio interactions via ops compare-scenarios."
+      "unsupported": "After-tax mortgage interest or discount-point deductibility and non-constant or after-tax portfolio investment interactions are outside pre-tax compare-mortgage-refinance (constant-rate pre-tax opportunity cost is supported via annualOpportunityRate).",
+      "expected_behavior": "Callers declare specialCircumstances (tax_deduction, opportunity_cost) to receive status unsupported with explicit reason codes, supply annualOpportunityRate for constant-rate NPV discounting, or model full tax and portfolio interactions via ops compare-scenarios."
     },
     {
       "id": "fha-va-streamline-and-arm-gap",

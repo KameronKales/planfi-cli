@@ -59,6 +59,12 @@ func refinanceContractSchema(root schema, request bool) {
 		fields["currentPMI"] = pmi()
 		fields["newPMI"] = pmi()
 		fields["horizonMonths"] = schema{"type": "integer", "minimum": 0, "maximum": 600}
+		fields["annualOpportunityRate"] = schema{
+			"type":        "number",
+			"minimum":     0,
+			"maximum":     1,
+			"description": "Optional effective annual investment opportunity cost discount rate as a fraction in [0, 1] on the 0.000001 grid.",
+		}
 		fields["specialCircumstances"] = schema{
 			"type":        "array",
 			"uniqueItems": true,
@@ -112,11 +118,16 @@ func refinanceContractSchema(root schema, request bool) {
 	fields["cashFlowBreakEvenMonth"] = nullableMonth()
 	fields["netWorthBreakEvenMonth"] = nullableMonth()
 	fields["netWorthReversalMonth"] = nullableMonth()
+	fields["npvBreakEvenMonth"] = nullableMonth()
+	fields["npvReversalMonth"] = nullableMonth()
 
 	completeFields := []string{
 		"keep", "refinance",
 		"cashFlowBreakEvenMonth", "netWorthBreakEvenMonth", "netWorthReversalMonth",
 		"atHorizon", "atOldPayoff", "atFullPayoff",
+	}
+	completeOptionalFields := []string{
+		"npvBreakEvenMonth", "npvReversalMonth",
 	}
 	branch := func(status string, required, absent []string) schema {
 		props := schema{"status": schema{"const": status}}
@@ -126,7 +137,7 @@ func refinanceContractSchema(root schema, request bool) {
 		return schema{"properties": props, "required": append([]string{"status"}, required...)}
 	}
 	allWithout := func(keep []string) []string {
-		all := append([]string{"reasons", "missing"}, completeFields...)
+		all := append(append([]string{"reasons", "missing"}, completeFields...), completeOptionalFields...)
 		out := make([]string, 0, len(all))
 		for _, k := range all {
 			skip := false
@@ -142,8 +153,9 @@ func refinanceContractSchema(root schema, request bool) {
 		}
 		return out
 	}
+	completeAllowed := append(append([]string{}, completeFields...), completeOptionalFields...)
 	root["oneOf"] = []schema{
-		branch("complete", completeFields, allWithout(completeFields)),
+		branch("complete", completeFields, allWithout(completeAllowed)),
 		branch("no_outstanding_balance", nil, allWithout(nil)),
 		branch("unsupported", []string{"reasons"}, allWithout([]string{"reasons"})),
 		branch("insufficient_input", []string{"missing"}, allWithout([]string{"missing"})),
