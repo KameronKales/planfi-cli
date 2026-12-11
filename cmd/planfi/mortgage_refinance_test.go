@@ -60,6 +60,8 @@ func TestMortgageRefinanceWire(t *testing.T) {
 			CashFlowBreakEvenMonth *int     `json:"cashFlowBreakEvenMonth"`
 			NetWorthBreakEvenMonth *int     `json:"netWorthBreakEvenMonth"`
 			NetWorthReversalMonth  *int     `json:"netWorthReversalMonth"`
+			NPVBreakEvenMonth      *int     `json:"npvBreakEvenMonth"`
+			NPVReversalMonth       *int     `json:"npvReversalMonth"`
 			Keep                   *struct {
 				MonthlyPI       struct{ Amount string } `json:"monthlyPI"`
 				PayoffMonth     int                     `json:"payoffMonth"`
@@ -73,21 +75,24 @@ func TestMortgageRefinanceWire(t *testing.T) {
 				TotalCashOutlay struct{ Amount string } `json:"totalCashOutlay"`
 			} `json:"refinance"`
 			AtHorizon *struct {
-				Month                       int                     `json:"month"`
-				KeepCashOutlay              struct{ Amount string } `json:"keepCashOutlay"`
-				RefinanceCashOutlay         struct{ Amount string } `json:"refinanceCashOutlay"`
-				KeepRemainingPrincipal      struct{ Amount string } `json:"keepRemainingPrincipal"`
-				RefinanceRemainingPrincipal struct{ Amount string } `json:"refinanceRemainingPrincipal"`
-				CashFlowSavings             struct{ Amount string } `json:"cashFlowSavings"`
-				NetWorthSavings             struct{ Amount string } `json:"netWorthSavings"`
+				Month                       int                      `json:"month"`
+				KeepCashOutlay              struct{ Amount string }  `json:"keepCashOutlay"`
+				RefinanceCashOutlay         struct{ Amount string }  `json:"refinanceCashOutlay"`
+				KeepRemainingPrincipal      struct{ Amount string }  `json:"keepRemainingPrincipal"`
+				RefinanceRemainingPrincipal struct{ Amount string }  `json:"refinanceRemainingPrincipal"`
+				CashFlowSavings             struct{ Amount string }  `json:"cashFlowSavings"`
+				NetWorthSavings             struct{ Amount string }  `json:"netWorthSavings"`
+				NPVSavings                  *struct{ Amount string } `json:"npvSavings"`
 			} `json:"atHorizon"`
 			AtOldPayoff *struct {
-				Month           int                     `json:"month"`
-				NetWorthSavings struct{ Amount string } `json:"netWorthSavings"`
+				Month           int                      `json:"month"`
+				NetWorthSavings struct{ Amount string }  `json:"netWorthSavings"`
+				NPVSavings      *struct{ Amount string } `json:"npvSavings"`
 			} `json:"atOldPayoff"`
 			AtFullPayoff *struct {
-				Month           int                     `json:"month"`
-				NetWorthSavings struct{ Amount string } `json:"netWorthSavings"`
+				Month           int                      `json:"month"`
+				NetWorthSavings struct{ Amount string }  `json:"netWorthSavings"`
+				NPVSavings      *struct{ Amount string } `json:"npvSavings"`
 			} `json:"atFullPayoff"`
 		} `json:"result"`
 	}
@@ -109,6 +114,53 @@ func TestMortgageRefinanceWire(t *testing.T) {
 		env.Result.AtOldPayoff.NetWorthSavings.Amount != "-13859.98" ||
 		env.Result.AtFullPayoff.NetWorthSavings.Amount != "-47465.15" {
 		t.Fatalf("sample AC1 numbers mismatch: %s", out)
+	}
+	if strings.Contains(out, `"npvSavings"`) || strings.Contains(out, `"npvBreakEvenMonth"`) || strings.Contains(out, `"npvReversalMonth"`) {
+		t.Fatalf("omitted annualOpportunityRate must not emit NPV keys: %s", out)
+	}
+
+	// NPV discounting via CLI JSON: r=0 matches netWorthSavings exactly; r=0.05 matches independent derivation.
+	var qNPV0 map[string]any
+	if err := json.Unmarshal([]byte(sample), &qNPV0); err != nil {
+		t.Fatal(err)
+	}
+	qNPV0["annualOpportunityRate"] = 0
+	rawNPV0, _ := json.Marshal(qNPV0)
+	outNPV0 := c.must(string(rawNPV0), "--db", nonexistentDB, "--json", "ops", name)
+	var envNPV0 refiEnvelope
+	if err := json.Unmarshal([]byte(outNPV0), &envNPV0); err != nil {
+		t.Fatal(err)
+	}
+	if !envNPV0.OK || envNPV0.Result.Status != "complete" ||
+		envNPV0.Result.NPVBreakEvenMonth == nil || *envNPV0.Result.NPVBreakEvenMonth != 21 ||
+		envNPV0.Result.NPVReversalMonth == nil || *envNPV0.Result.NPVReversalMonth != 239 ||
+		envNPV0.Result.AtHorizon.NPVSavings == nil || envNPV0.Result.AtHorizon.NPVSavings.Amount != "10102.58" ||
+		envNPV0.Result.AtOldPayoff.NPVSavings == nil || envNPV0.Result.AtOldPayoff.NPVSavings.Amount != "-13859.98" ||
+		envNPV0.Result.AtFullPayoff.NPVSavings == nil || envNPV0.Result.AtFullPayoff.NPVSavings.Amount != "-47465.15" {
+		t.Fatalf("r=0 NPV CLI mismatch: %s", outNPV0)
+	}
+
+	var qNPV5 map[string]any
+	if err := json.Unmarshal([]byte(sample), &qNPV5); err != nil {
+		t.Fatal(err)
+	}
+	qNPV5["annualOpportunityRate"] = 0.05
+	rawNPV5, _ := json.Marshal(qNPV5)
+	outNPV5 := c.must(string(rawNPV5), "--db", nonexistentDB, "--json", "ops", name)
+	if !strings.Contains(outNPV5, `"npvReversalMonth":null`) {
+		t.Fatalf("expected explicit null npvReversalMonth at r=0.05: %s", outNPV5)
+	}
+	var envNPV5 refiEnvelope
+	if err := json.Unmarshal([]byte(outNPV5), &envNPV5); err != nil {
+		t.Fatal(err)
+	}
+	if !envNPV5.OK || envNPV5.Result.Status != "complete" ||
+		envNPV5.Result.NPVBreakEvenMonth == nil || *envNPV5.Result.NPVBreakEvenMonth != 21 ||
+		envNPV5.Result.NPVReversalMonth != nil ||
+		envNPV5.Result.AtHorizon.NPVSavings == nil || envNPV5.Result.AtHorizon.NPVSavings.Amount != "9552.73" ||
+		envNPV5.Result.AtOldPayoff.NPVSavings == nil || envNPV5.Result.AtOldPayoff.NPVSavings.Amount != "25502.87" ||
+		envNPV5.Result.AtFullPayoff.NPVSavings == nil || envNPV5.Result.AtFullPayoff.NPVSavings.Amount != "23997.35" {
+		t.Fatalf("r=0.05 NPV CLI mismatch: %s", outNPV5)
 	}
 
 	// AC1 Quote 3 (15y upfront: null reversal explicitly emitted).
@@ -170,6 +222,10 @@ func TestMortgageRefinanceWire(t *testing.T) {
 		{"unknown election", baseOpen + `,"specialCircumstances":["heloc"]}`, "/specialCircumstances/0"},
 		{"unknown field", baseOpen + `,"extra":true}`, "/extra"},
 		{"null horizon", strings.Replace(baseTrim, `"horizonMonths":60`, `"horizonMonths":null`, 1), "/horizonMonths"},
+		{"negative opportunity rate", baseOpen + `,"annualOpportunityRate":-0.01}`, "/annualOpportunityRate"},
+		{"opportunity rate above 1", baseOpen + `,"annualOpportunityRate":1.01}`, "/annualOpportunityRate"},
+		{"opportunity rate off-grid", baseOpen + `,"annualOpportunityRate":0.0500001}`, "/annualOpportunityRate"},
+		{"null opportunity rate", baseOpen + `,"annualOpportunityRate":null}`, "/annualOpportunityRate"},
 	}
 	for _, tc := range badCLI {
 		outBad, err := c.call(tc.body, "--db", nonexistentDB, "--json", "ops", name)

@@ -1,0 +1,7 @@
+---
+"planfi-cli": minor
+---
+
+Add optional `annualOpportunityRate` (effective annual discount rate in `[0, 1]` on the `0.000001` grid) to `planfi --json ops compare-mortgage-refinance`, `planning.CompareMortgageRefinance`, and `(*planning.Household).CompareMortgageRefinance`, reporting discounted `npvSavings` on `atHorizon`, `atOldPayoff`, and `atFullPayoff` plus nullable `npvBreakEvenMonth` and `npvReversalMonth` alongside nominal savings.
+
+Calculation impact: Omitting `annualOpportunityRate` leaves all existing nominal outputs byte-for-byte unchanged. When supplied, net monthly cash-flow savings (keep outlay minus refinance outlay, including month-0 upfront closing costs and discount points) and terminal principal differences are discounted using 192-bit `big.Float` effective-annual monthly weights `(1 + r)^(-t/12)` and rounded once half-away-from-zero to exact USD cents. At `annualOpportunityRate: 0`, `npvSavings` equals `netWorthSavings` to the exact cent across all snapshots and crossing months. On the bundled 22-year 7.00% -> 30-year 5.75% upfront sample ($300,000.00 balance, $6,000.00 closing costs and points), `annualOpportunityRate: 0.05` yields `npvBreakEvenMonth: 21`, `npvReversalMonth: null`, and `npvSavings` of `+$9,552.73` at month 60, `+$25,502.87` at month 264, and `+$23,997.35` at month 360 (vs. nominal `+$10,102.58`, `-$13,859.98`, and `-$47,465.15` with reversal at month 239); at `0.02`, NPV reverses at month 310 (`-$148.18`) and ends at `-$3,911.93` at month 360.

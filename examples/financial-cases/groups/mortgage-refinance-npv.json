@@ -1,0 +1,178 @@
+{
+  "id": "mortgage-refinance-npv",
+  "kind": "model_assumption",
+  "edition": "PlanFi 192-bit effective-annual NPV discounting for compare-mortgage-refinance (v1)",
+  "scope": "Investment opportunity cost discounting (annualOpportunityRate) on conventional fixed-rate USD mortgage refinance cash flows and terminal principal differences across r=0, r=0.02, r=0.05, and r=1.0",
+  "authority": "Time value of money present-value equivalence using effective annual compounding (1 + r)^(-t/12), consistent with PlanFi portfolio and Social Security claiming present-value discounting",
+  "assumptions": "Pre-tax constant effective annual opportunity rate in [0, 1] on the 0.000001 grid; month-0 closing costs and monthly cash-flow differences plus terminal remaining-principal difference at month H are discounted by (1 + r)^(-t/12) in 192-bit big.Float precision and rounded once half-away-from-zero to whole USD cents.",
+  "units": "USD strings in exact whole cents; effective annual opportunity rate as fraction in [0, 1] on the 0.000001 grid; integer months.",
+  "derivation": "Independently derived in 100-digit Decimal arithmetic using exact rational annuity amortization and monthly discount weights w_t = (1 + r)^(-t/12) rounded half-away-from-zero to integer cents.",
+  "command": [
+    "ops",
+    "compare-mortgage-refinance"
+  ],
+  "input": {
+    "asOf": "2026-01-31",
+    "currentBalance": {
+      "currency": "USD",
+      "amount": "300000.00"
+    },
+    "currentAnnualRate": 0.07,
+    "currentRemainingMonths": 264,
+    "newAnnualRate": 0.0575,
+    "newTermMonths": 360,
+    "closingCostMode": "upfront_cash",
+    "closingCosts": {
+      "currency": "USD",
+      "amount": "5000.00"
+    },
+    "discountPoints": {
+      "currency": "USD",
+      "amount": "1000.00"
+    },
+    "currentPMI": {
+      "monthly": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "months": 0
+    },
+    "newPMI": {
+      "monthly": {
+        "currency": "USD",
+        "amount": "0.00"
+      },
+      "months": 0
+    },
+    "horizonMonths": 60,
+    "annualOpportunityRate": 0.05
+  },
+  "cases": [
+    {
+      "id": "upfront-opportunity-rate-zero-exact-parity",
+      "changes": {
+        "/annualOpportunityRate": 0
+      },
+      "expected": {
+        "/status": "complete",
+        "/netWorthBreakEvenMonth": 21,
+        "/netWorthReversalMonth": 239,
+        "/npvBreakEvenMonth": 21,
+        "/npvReversalMonth": 239,
+        "/atHorizon/netWorthSavings/amount": "10102.58",
+        "/atHorizon/npvSavings/amount": "10102.58",
+        "/atOldPayoff/netWorthSavings/amount": "-13859.98",
+        "/atOldPayoff/npvSavings/amount": "-13859.98",
+        "/atFullPayoff/netWorthSavings/amount": "-47465.15",
+        "/atFullPayoff/npvSavings/amount": "-47465.15"
+      }
+    },
+    {
+      "id": "upfront-opportunity-rate-5pct-no-reversal",
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/netWorthBreakEvenMonth": 21,
+        "/netWorthReversalMonth": 239,
+        "/npvBreakEvenMonth": 21,
+        "/npvReversalMonth": null,
+        "/atHorizon/netWorthSavings/amount": "10102.58",
+        "/atHorizon/npvSavings/amount": "9552.73",
+        "/atOldPayoff/npvSavings/amount": "25502.87",
+        "/atFullPayoff/npvSavings/amount": "23997.35"
+      }
+    },
+    {
+      "id": "upfront-opportunity-rate-5pct-before-crossing-m20",
+      "changes": {
+        "/horizonMonths": 20
+      },
+      "expected": {
+        "/status": "complete",
+        "/npvBreakEvenMonth": 21,
+        "/npvReversalMonth": null,
+        "/atHorizon/month": 20,
+        "/atHorizon/npvSavings/amount": "-125.10"
+      }
+    },
+    {
+      "id": "upfront-opportunity-rate-5pct-at-crossing-m21",
+      "changes": {
+        "/horizonMonths": 21
+      },
+      "expected": {
+        "/status": "complete",
+        "/npvBreakEvenMonth": 21,
+        "/npvReversalMonth": null,
+        "/atHorizon/month": 21,
+        "/atHorizon/npvSavings/amount": "149.73"
+      }
+    },
+    {
+      "id": "upfront-opportunity-rate-2pct-delayed-reversal",
+      "changes": {
+        "/annualOpportunityRate": 0.02,
+        "/horizonMonths": 310
+      },
+      "expected": {
+        "/status": "complete",
+        "/npvBreakEvenMonth": 21,
+        "/npvReversalMonth": 310,
+        "/atHorizon/month": 310,
+        "/atHorizon/npvSavings/amount": "-148.18",
+        "/atOldPayoff/npvSavings/amount": "9568.40",
+        "/atFullPayoff/npvSavings/amount": "-3911.93"
+      }
+    },
+    {
+      "id": "rolled-in-opportunity-rate-5pct",
+      "changes": {
+        "/closingCostMode": "rolled_in"
+      },
+      "expected": {
+        "/status": "complete",
+        "/npvBreakEvenMonth": 21,
+        "/npvReversalMonth": null,
+        "/atHorizon/npvSavings/amount": "9331.36",
+        "/atOldPayoff/npvSavings/amount": "24927.08",
+        "/atFullPayoff/npvSavings/amount": "23391.38"
+      }
+    },
+    {
+      "id": "shorter-term-15y-opportunity-rate-5pct",
+      "changes": {
+        "/newAnnualRate": 0.0525,
+        "/newTermMonths": 180
+      },
+      "expected": {
+        "/status": "complete",
+        "/netWorthBreakEvenMonth": 14,
+        "/npvBreakEvenMonth": 15,
+        "/npvReversalMonth": null,
+        "/atHorizon/npvSavings/amount": "16364.71",
+        "/atFullPayoff/npvSavings/amount": "47080.90"
+      }
+    },
+    {
+      "id": "negative-half-cent-rounding-away-from-zero",
+      "changes": {
+        "/currentBalance/amount": "12.00",
+        "/currentAnnualRate": 0,
+        "/currentRemainingMonths": 12,
+        "/newAnnualRate": 0,
+        "/newTermMonths": 12,
+        "/closingCostMode": "rolled_in",
+        "/closingCosts/amount": "0.01",
+        "/discountPoints/amount": "0.00",
+        "/horizonMonths": 12,
+        "/annualOpportunityRate": 1
+      },
+      "expected": {
+        "/status": "complete",
+        "/npvBreakEvenMonth": null,
+        "/npvReversalMonth": null,
+        "/atFullPayoff/npvSavings/amount": "-0.01"
+      }
+    }
+  ]
+}

@@ -866,3 +866,413 @@ func TestMortgageRefinanceAC4StatusErrorsOverflowAndCancel(t *testing.T) {
 		t.Fatalf("expected empty result on cancellation, got %+v", resCancel)
 	}
 }
+
+func float64Ptr(v float64) *float64 { return &v }
+
+func assertUSDPtr(t *testing.T, name string, got *planning.USD, want string) {
+	t.Helper()
+	if got == nil {
+		t.Fatalf("%s: expected %s, got nil", name, want)
+	}
+	if got.String() != want {
+		t.Fatalf("%s: got %s, want %s", name, got.String(), want)
+	}
+}
+
+func TestMortgageRefinanceNPVOpportunityCost(t *testing.T) {
+	ctx := t.Context()
+
+	// 1. Omitted annualOpportunityRate leaves nominal output 100% unchanged and omits all NPV keys.
+	t.Run("omitted_leaves_nominal_unchanged", func(t *testing.T) {
+		req := baseInlineRefinanceRequest(t)
+		res, err := planning.CompareMortgageRefinance(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.NPVBreakEvenMonth != nil || res.NPVReversalMonth != nil ||
+			res.AtHorizon.NPVSavings != nil || res.AtOldPayoff.NPVSavings != nil || res.AtFullPayoff.NPVSavings != nil {
+			t.Fatalf("omitted annualOpportunityRate must leave NPV fields nil: %+v", res)
+		}
+		raw, err := json.Marshal(res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, forbidden := range []string{"npvSavings", "npvBreakEvenMonth", "npvReversalMonth"} {
+			if strings.Contains(string(raw), `"`+forbidden+`"`) {
+				t.Fatalf("omitted annualOpportunityRate JSON must omit %s: %s", forbidden, raw)
+			}
+		}
+	})
+
+	// 2. annualOpportunityRate == 0 matches netWorthSavings to the exact cent across quotes and horizons.
+	t.Run("zero_rate_exact_net_worth_parity", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			mutate func(*planning.MortgageRefinanceRequest)
+		}{
+			{"upfront_h60", func(q *planning.MortgageRefinanceRequest) {}},
+			{"upfront_h0", func(q *planning.MortgageRefinanceRequest) { q.HorizonMonths = 0 }},
+			{"upfront_h400_post_payoff", func(q *planning.MortgageRefinanceRequest) { q.HorizonMonths = 400 }},
+			{"rolled_in_h60", func(q *planning.MortgageRefinanceRequest) { q.ClosingCostMode = "rolled_in" }},
+			{"15y_upfront_no_reversal", func(q *planning.MortgageRefinanceRequest) {
+				q.NewAnnualRate = 0.0525
+				q.NewTermMonths = 180
+			}},
+			{"drop_pmi_upfront", func(q *planning.MortgageRefinanceRequest) {
+				q.CurrentPMI = &planning.MortgagePMIQuote{Monthly: usd(t, "180.00"), Months: 36}
+			}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				nomReq := baseInlineRefinanceRequest(t)
+				tc.mutate(&nomReq)
+				nomRes, err := planning.CompareMortgageRefinance(ctx, nomReq)
+				if err != nil {
+					t.Fatal(err)
+				}
+				npvReq := nomReq
+				npvReq.AnnualOpportunityRate = float64Ptr(0)
+				npvRes, err := planning.CompareMortgageRefinance(ctx, npvReq)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertIntPtr(t, "npvBreakEvenMonth", npvRes.NPVBreakEvenMonth, nomRes.NetWorthBreakEvenMonth)
+				assertIntPtr(t, "npvReversalMonth", npvRes.NPVReversalMonth, nomRes.NetWorthReversalMonth)
+				assertUSDPtr(t, "atHorizon.npvSavings", npvRes.AtHorizon.NPVSavings, nomRes.AtHorizon.NetWorthSavings.String())
+				assertUSDPtr(t, "atOldPayoff.npvSavings", npvRes.AtOldPayoff.NPVSavings, nomRes.AtOldPayoff.NetWorthSavings.String())
+				assertUSDPtr(t, "atFullPayoff.npvSavings", npvRes.AtFullPayoff.NPVSavings, nomRes.AtFullPayoff.NetWorthSavings.String())
+			})
+		}
+
+		// One-cent fee case at r=0 emits explicit JSON null for both npvBreakEvenMonth and npvReversalMonth.
+		reqCent := planning.MortgageRefinanceRequest{
+			AsOf:                   "2026-01-31",
+			CurrentBalance:         usdPtr(t, "10.07"),
+			CurrentAnnualRate:      0,
+			CurrentRemainingMonths: 2,
+			NewAnnualRate:          0,
+			NewTermMonths:          2,
+			ClosingCostMode:        "upfront_cash",
+			ClosingCosts:           usd(t, "0.01"),
+			CurrentPMI:             zeroPMI(),
+			NewPMI:                 zeroPMI(),
+			HorizonMonths:          2,
+			AnnualOpportunityRate:  float64Ptr(0),
+		}
+		resCent, err := planning.CompareMortgageRefinance(ctx, reqCent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertIntPtr(t, "one-cent npvBreakEvenMonth", resCent.NPVBreakEvenMonth, nil)
+		assertIntPtr(t, "one-cent npvReversalMonth", resCent.NPVReversalMonth, nil)
+		assertUSDPtr(t, "one-cent atFullPayoff.npvSavings", resCent.AtFullPayoff.NPVSavings, "-0.01")
+		rawCent, err := json.Marshal(resCent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded map[string]any
+		if err := json.Unmarshal(rawCent, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []string{"npvBreakEvenMonth", "npvReversalMonth"} {
+			v, ok := decoded[k]
+			if !ok || v != nil {
+				t.Fatalf("expected %s: null in complete NPV JSON, got present=%v val=%v (%s)", k, ok, v, rawCent)
+			}
+		}
+	})
+
+	// 3. Independent 100-digit Decimal high-precision NPV verification at r=0.05, r=0.02 (reversal), and r=1.0.
+	t.Run("high_precision_npv_derivations", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			rate        float64
+			mutate      func(*planning.MortgageRefinanceRequest)
+			wantBE      *int
+			wantRev     *int
+			wantHorizon string
+			wantOld     string
+			wantFull    string
+		}{
+			{
+				name:        "sample_upfront_r5pct_h60",
+				rate:        0.05,
+				mutate:      func(q *planning.MortgageRefinanceRequest) {},
+				wantBE:      intPtr(21),
+				wantRev:     nil,
+				wantHorizon: "9552.73",
+				wantOld:     "25502.87",
+				wantFull:    "23997.35",
+			},
+			{
+				name:        "sample_upfront_r5pct_h0",
+				rate:        0.05,
+				mutate:      func(q *planning.MortgageRefinanceRequest) { q.HorizonMonths = 0 },
+				wantBE:      intPtr(21),
+				wantRev:     nil,
+				wantHorizon: "-6000.00",
+				wantOld:     "25502.87",
+				wantFull:    "23997.35",
+			},
+			{
+				name:        "sample_upfront_r5pct_h20_before_crossing",
+				rate:        0.05,
+				mutate:      func(q *planning.MortgageRefinanceRequest) { q.HorizonMonths = 20 },
+				wantBE:      intPtr(21),
+				wantRev:     nil,
+				wantHorizon: "-125.10",
+				wantOld:     "25502.87",
+				wantFull:    "23997.35",
+			},
+			{
+				name:        "sample_upfront_r5pct_h21_at_crossing",
+				rate:        0.05,
+				mutate:      func(q *planning.MortgageRefinanceRequest) { q.HorizonMonths = 21 },
+				wantBE:      intPtr(21),
+				wantRev:     nil,
+				wantHorizon: "149.73",
+				wantOld:     "25502.87",
+				wantFull:    "23997.35",
+			},
+			{
+				name:        "sample_upfront_r5pct_h400_post_payoff",
+				rate:        0.05,
+				mutate:      func(q *planning.MortgageRefinanceRequest) { q.HorizonMonths = 400 },
+				wantBE:      intPtr(21),
+				wantRev:     nil,
+				wantHorizon: "23997.35",
+				wantOld:     "25502.87",
+				wantFull:    "23997.35",
+			},
+			{
+				name:        "sample_upfront_r2pct_reverses_m310",
+				rate:        0.02,
+				mutate:      func(q *planning.MortgageRefinanceRequest) { q.HorizonMonths = 309 },
+				wantBE:      intPtr(21),
+				wantRev:     intPtr(310),
+				wantHorizon: "0.63",
+				wantOld:     "9568.40",
+				wantFull:    "-3911.93",
+			},
+			{
+				name:        "sample_upfront_r2pct_at_reversal_m310",
+				rate:        0.02,
+				mutate:      func(q *planning.MortgageRefinanceRequest) { q.HorizonMonths = 310 },
+				wantBE:      intPtr(21),
+				wantRev:     intPtr(310),
+				wantHorizon: "-148.18",
+				wantOld:     "9568.40",
+				wantFull:    "-3911.93",
+			},
+			{
+				name:        "sample_rolled_in_r5pct_h60",
+				rate:        0.05,
+				mutate:      func(q *planning.MortgageRefinanceRequest) { q.ClosingCostMode = "rolled_in" },
+				wantBE:      intPtr(21),
+				wantRev:     nil,
+				wantHorizon: "9331.36",
+				wantOld:     "24927.08",
+				wantFull:    "23391.38",
+			},
+			{
+				name: "15y_upfront_r5pct_shifts_breakeven_14_to_15",
+				rate: 0.05,
+				mutate: func(q *planning.MortgageRefinanceRequest) {
+					q.NewAnnualRate = 0.0525
+					q.NewTermMonths = 180
+				},
+				wantBE:      intPtr(15),
+				wantRev:     nil,
+				wantHorizon: "16364.71",
+				wantOld:     "47080.90",
+				wantFull:    "47080.90",
+			},
+			{
+				name:        "sample_upfront_max_rate_100pct",
+				rate:        1.0,
+				mutate:      func(q *planning.MortgageRefinanceRequest) {},
+				wantBE:      intPtr(34),
+				wantRev:     nil,
+				wantHorizon: "1416.69",
+				wantOld:     "2064.63",
+				wantFull:    "2064.66",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				req := baseInlineRefinanceRequest(t)
+				tc.mutate(&req)
+				req.AnnualOpportunityRate = float64Ptr(tc.rate)
+				res, err := planning.CompareMortgageRefinance(ctx, req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if res.Status != "complete" {
+					t.Fatalf("status: got %q, want complete", res.Status)
+				}
+				assertIntPtr(t, "npvBreakEvenMonth", res.NPVBreakEvenMonth, tc.wantBE)
+				assertIntPtr(t, "npvReversalMonth", res.NPVReversalMonth, tc.wantRev)
+				assertUSDPtr(t, "atHorizon.npvSavings", res.AtHorizon.NPVSavings, tc.wantHorizon)
+				assertUSDPtr(t, "atOldPayoff.npvSavings", res.AtOldPayoff.NPVSavings, tc.wantOld)
+				assertUSDPtr(t, "atFullPayoff.npvSavings", res.AtFullPayoff.NPVSavings, tc.wantFull)
+			})
+		}
+	})
+
+	// 4. Negative half-cent tie rounds half-away-from-zero:
+	// $12.00 at 0% over 12 months vs $12.01 rolled-in ($1.00/mo x 11, $1.01 at m12)
+	// at r=1.0 (exact w_12 = 0.5) => exact NPV(12) = -0.5 cents -> -$0.01;
+	// with $0.03 rolled-in => exact NPV(12) = -1.5 cents -> -$0.02.
+	t.Run("negative_half_cent_rounding_away_from_zero", func(t *testing.T) {
+		for _, tc := range []struct {
+			fee  string
+			want string
+		}{
+			{"0.01", "-0.01"},
+			{"0.03", "-0.02"},
+		} {
+			req := planning.MortgageRefinanceRequest{
+				AsOf:                   "2026-01-31",
+				CurrentBalance:         usdPtr(t, "12.00"),
+				CurrentAnnualRate:      0,
+				CurrentRemainingMonths: 12,
+				NewAnnualRate:          0,
+				NewTermMonths:          12,
+				ClosingCostMode:        "rolled_in",
+				ClosingCosts:           usd(t, tc.fee),
+				CurrentPMI:             zeroPMI(),
+				NewPMI:                 zeroPMI(),
+				HorizonMonths:          12,
+				AnnualOpportunityRate:  float64Ptr(1.0),
+			}
+			res, err := planning.CompareMortgageRefinance(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertUSDPtr(t, "fee="+tc.fee+" atFullPayoff.npvSavings", res.AtFullPayoff.NPVSavings, tc.want)
+		}
+	})
+
+	// 5. Rate grid boundaries (0.000001 valid; negative, >1, off-grid, NaN, Inf, null rejected at /annualOpportunityRate).
+	t.Run("rate_boundaries_and_validation", func(t *testing.T) {
+		reqMinGrid := baseInlineRefinanceRequest(t)
+		reqMinGrid.AnnualOpportunityRate = float64Ptr(0.000001)
+		resMinGrid, err := planning.CompareMortgageRefinance(ctx, reqMinGrid)
+		if err != nil || resMinGrid.Status != "complete" || resMinGrid.AtHorizon.NPVSavings == nil {
+			t.Fatalf("0.000001 grid step should succeed: res=%+v err=%v", resMinGrid, err)
+		}
+
+		badRates := []struct {
+			name string
+			rate float64
+		}{
+			{"negative", -0.000001},
+			{"above_one", 1.000001},
+			{"off_grid", 0.0500001},
+			{"nan", math.NaN()},
+			{"pos_inf", math.Inf(1)},
+			{"neg_inf", math.Inf(-1)},
+		}
+		for _, tc := range badRates {
+			req := baseInlineRefinanceRequest(t)
+			req.AnnualOpportunityRate = float64Ptr(tc.rate)
+			_, err := planning.CompareMortgageRefinance(ctx, req)
+			if err == nil {
+				t.Fatalf("%s: expected error", tc.name)
+			}
+			if ptr, ok := planning.InputPointer(err); !ok || ptr != "/annualOpportunityRate" {
+				t.Fatalf("%s: expected pointer /annualOpportunityRate, got ok=%v ptr=%q err=%v", tc.name, ok, ptr, err)
+			}
+		}
+
+		// JSON null annualOpportunityRate rejected at /annualOpportunityRate.
+		var q planning.MortgageRefinanceRequest
+		err = json.Unmarshal([]byte(`{"asOf":"2026-01-31","currentBalance":{"currency":"USD","amount":"100.00"},"currentAnnualRate":0.05,"currentRemainingMonths":12,"newAnnualRate":0.04,"newTermMonths":12,"closingCostMode":"upfront_cash","closingCosts":{"currency":"USD","amount":"10.00"},"horizonMonths":12,"annualOpportunityRate":null}`), &q)
+		if err == nil {
+			t.Fatal("expected JSON unmarshal error for null annualOpportunityRate")
+		}
+		if ptr, ok := planning.InputPointer(err); !ok || ptr != "/annualOpportunityRate" {
+			t.Fatalf("expected /annualOpportunityRate pointer, got ok=%v ptr=%q err=%v", ok, ptr, err)
+		}
+	})
+
+	// 6. Non-complete statuses withhold NPV fields even when annualOpportunityRate is supplied.
+	t.Run("non_complete_withholds_npv", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			mutate func(*planning.MortgageRefinanceRequest)
+			status string
+		}{
+			{"no_outstanding_balance", func(q *planning.MortgageRefinanceRequest) { q.CurrentBalance = usdPtr(t, "0.00") }, "no_outstanding_balance"},
+			{"unsupported", func(q *planning.MortgageRefinanceRequest) { q.SpecialCircumstances = []string{"opportunity_cost"} }, "unsupported"},
+			{"insufficient_input", func(q *planning.MortgageRefinanceRequest) { q.NewPMI = nil }, "insufficient_input"},
+		} {
+			req := baseInlineRefinanceRequest(t)
+			req.AnnualOpportunityRate = float64Ptr(0.05)
+			tc.mutate(&req)
+			res, err := planning.CompareMortgageRefinance(ctx, req)
+			if err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			if res.Status != tc.status {
+				t.Fatalf("%s: got status %q, want %q", tc.name, res.Status, tc.status)
+			}
+			raw, _ := json.Marshal(res)
+			for _, forbidden := range []string{"npvSavings", "npvBreakEvenMonth", "npvReversalMonth"} {
+				if strings.Contains(string(raw), `"`+forbidden+`"`) {
+					t.Fatalf("%s: JSON must omit %s: %s", tc.name, forbidden, raw)
+				}
+			}
+		}
+	})
+
+	// 7. Saved lender loan + annualOpportunityRate matches inline parity on memory and SQLite.
+	t.Run("saved_loan_npv_parity", func(t *testing.T) {
+		runParity := func(t *testing.T, h *planning.Household) {
+			t.Helper()
+			if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID:        "oak",
+				Date:      "2026-01-01",
+				Principal: usd(t, "300000.07"),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			savedReq := baseInlineRefinanceRequest(t)
+			savedReq.CurrentBalance = nil
+			savedReq.LoanID = "oak"
+			savedReq.AnnualOpportunityRate = float64Ptr(0.05)
+			savedRes, err := h.CompareMortgageRefinance(ctx, savedReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inlineReq := baseInlineRefinanceRequest(t)
+			inlineReq.CurrentBalance = usdPtr(t, "300000.07")
+			inlineReq.AnnualOpportunityRate = float64Ptr(0.05)
+			inlineRes, err := planning.CompareMortgageRefinance(ctx, inlineReq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertIntPtr(t, "parity npvBE", savedRes.NPVBreakEvenMonth, inlineRes.NPVBreakEvenMonth)
+			assertIntPtr(t, "parity npvRev", savedRes.NPVReversalMonth, inlineRes.NPVReversalMonth)
+			assertUSDPtr(t, "parity atHorizon.npvSavings", savedRes.AtHorizon.NPVSavings, inlineRes.AtHorizon.NPVSavings.String())
+			assertUSDPtr(t, "parity atOldPayoff.npvSavings", savedRes.AtOldPayoff.NPVSavings, inlineRes.AtOldPayoff.NPVSavings.String())
+			assertUSDPtr(t, "parity atFullPayoff.npvSavings", savedRes.AtFullPayoff.NPVSavings, inlineRes.AtFullPayoff.NPVSavings.String())
+		}
+		t.Run("memory", func(t *testing.T) {
+			h, err := planning.WithStore(memory.New())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+			runParity(t, h)
+		})
+		t.Run("sqlite", func(t *testing.T) {
+			h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "refi-npv.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+			runParity(t, h)
+		})
+	})
+}
