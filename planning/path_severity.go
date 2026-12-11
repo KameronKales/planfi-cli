@@ -49,21 +49,25 @@ type PathSeverityRequest struct {
 	StartingBalance      USD                  `json:"startingBalance"`
 	Withdrawals          []USD                `json:"withdrawals"`
 	Paths                []SpendingReturnPath `json:"paths"`
-	EquityAllocation     *float64             `json:"equityAllocation,omitempty"`
-	CashFraction         float64              `json:"cashFraction,omitempty"`
-	CashAnnualRealReturn float64              `json:"cashAnnualRealReturn,omitempty"`
-	AnnualFee            float64              `json:"annualFee,omitempty"`
+	EquityAllocation     *float64             `json:"equityAllocation,omitempty"`     // allow-float64: portfolio equity allocation fraction in [0,1] (pre-existing wire field)
+	CashFraction         float64              `json:"cashFraction,omitempty"`         // allow-float64: cash allocation fraction in [0,1] (pre-existing wire field)
+	CashAnnualRealReturn float64              `json:"cashAnnualRealReturn,omitempty"` // allow-float64: annual real cash return fraction in [-1,1] (pre-existing wire field)
+	AnnualFee            float64              `json:"annualFee,omitempty"`            // allow-float64: annual portfolio fee fraction in [0,1] (pre-existing wire field)
+	SpendingPolicy       *SpendingPolicy      `json:"spendingPolicy,omitempty"`
 }
 
 type SpendingPathOutcome struct {
-	ID                 string  `json:"id"`
-	Funded             bool    `json:"funded"`
-	MonthsFunded       int     `json:"monthsFunded"`
-	FirstUnfundedMonth *int    `json:"firstUnfundedMonth,omitempty"`
-	FirstShortfall     USD     `json:"firstShortfall"`
-	TotalUnpaid        USD     `json:"totalUnpaid"`
-	EndingBalance      USD     `json:"endingBalance"`
-	MaxMarketDrawdown  float64 `json:"maxMarketDrawdown"`
+	ID                     string   `json:"id"`
+	Funded                 bool     `json:"funded"`
+	MonthsFunded           int      `json:"monthsFunded"`
+	FirstUnfundedMonth     *int     `json:"firstUnfundedMonth,omitempty"`
+	FirstShortfall         USD      `json:"firstShortfall"`
+	TotalUnpaid            USD      `json:"totalUnpaid"`
+	EndingBalance          USD      `json:"endingBalance"`
+	MaxMarketDrawdown      float64  `json:"maxMarketDrawdown"` // allow-float64: unitless 0-1 peak-to-trough market drawdown (pre-existing wire field)
+	MinMonthlySpending     *USD     `json:"minMonthlySpending,omitempty"`
+	TotalSpendingDelivered *USD     `json:"totalSpendingDelivered,omitempty"`
+	MaxSpendingCutPct      *float64 `json:"maxSpendingCutPct,omitempty"` // allow-float64: unitless 0-1 maximum fractional spending cut vs baseline withdrawal schedule
 }
 
 // UnpaidPercentiles reports deterministic nearest-rank percentiles of total
@@ -201,6 +205,9 @@ func AssessSpendingPaths(ctx context.Context, q PathSeverityRequest) (PathSeveri
 	if a := q.EquityAllocation; a != nil && !(*a >= 0 && *a <= 1) {
 		return empty, contractjson.At("equityAllocation", errors.New("use a finite fraction from 0 through 1"))
 	}
+	if err := validateSpendingPolicy(q.SpendingPolicy); err != nil {
+		return empty, contractjson.At("spendingPolicy", err)
+	}
 	options := engine.BacktestOptions{CashFraction: q.CashFraction, EquityAllocation: q.EquityAllocation, AnnualFee: q.AnnualFee, CashAnnualRealReturn: q.CashAnnualRealReturn}
 	out := PathSeverityResult{Months: len(withdrawals), PathCount: len(q.Paths), WorstPathIDs: []string{}, Outcomes: make([]SpendingPathOutcome, 0, len(q.Paths))}
 	ids := make(map[string]bool, len(q.Paths))
@@ -224,35 +231,51 @@ func AssessSpendingPaths(ctx context.Context, q PathSeverityRequest) (PathSeveri
 			}
 		}
 		sequences[p.sequenceKey()] = true
-		// A single complete window uses no historical date to compute returns.
-		// The underlying date only labels historical outputs; we report month numbers.
-		h := engine.History{MonthlyReturns: p.EquityReturns, BondReturns: p.BondReturns, YearlyDates: []string{"2000"}}
-		replay, err := h.ReplayWithdrawalSchedule(ctx, balance, withdrawals, options)
-		if err != nil {
-			if ctx.Err() != nil {
-				return empty, ctx.Err()
+		var (
+			row           SpendingPathOutcome
+			unpaidDollars float64
+		)
+		if q.SpendingPolicy == nil {
+			// A single complete window uses no historical date to compute returns.
+			// The underlying date only labels historical outputs; we report month numbers.
+			h := engine.History{MonthlyReturns: p.EquityReturns, BondReturns: p.BondReturns, YearlyDates: []string{"2000"}}
+			replay, err := h.ReplayWithdrawalSchedule(ctx, balance, withdrawals, options)
+			if err != nil {
+				if ctx.Err() != nil {
+					return empty, ctx.Err()
+				}
+				return empty, atPath(err)
 			}
-			return empty, atPath(err)
+			s := replay.Scenarios[0]
+			row = SpendingPathOutcome{ID: p.ID, Funded: s.Success, MonthsFunded: s.MonthsFunded, MaxMarketDrawdown: s.MaxMarketDrawdown}
+			row.EndingBalance, err = projectedUSD(s.EndingReserve)
+			if err != nil {
+				return empty, atPath(err)
+			}
+			row.TotalUnpaid, err = projectedUSD(s.UnfundedSpending)
+			if err != nil {
+				return empty, atPath(err)
+			}
+			row.FirstShortfall, err = projectedUSD(s.FirstWithdrawalShortfall)
+			if err != nil {
+				return empty, atPath(err)
+			}
+			if !s.Success {
+				row.FirstUnfundedMonth = new(s.MonthsFunded + 1)
+			}
+			unpaidDollars = s.UnfundedSpending
+		} else {
+			dyn, err := runDynamicSpendingPath(p.ID, q.StartingBalance, q.Withdrawals, p.EquityReturns, p.BondReturns, options, q.SpendingPolicy)
+			if err != nil {
+				return empty, atPath(err)
+			}
+			row = dyn.outcome
+			unpaidDollars = dyn.unpaidDollars
 		}
-		s := replay.Scenarios[0]
-		row := SpendingPathOutcome{ID: p.ID, Funded: s.Success, MonthsFunded: s.MonthsFunded, MaxMarketDrawdown: s.MaxMarketDrawdown}
-		row.EndingBalance, err = projectedUSD(s.EndingReserve)
-		if err != nil {
-			return empty, atPath(err)
-		}
-		row.TotalUnpaid, err = projectedUSD(s.UnfundedSpending)
-		if err != nil {
-			return empty, atPath(err)
-		}
-		row.FirstShortfall, err = projectedUSD(s.FirstWithdrawalShortfall)
-		if err != nil {
-			return empty, atPath(err)
-		}
-		if s.Success {
+		if row.Funded {
 			out.FundedCount++
 		} else {
 			out.FailedCount++
-			row.FirstUnfundedMonth = new(s.MonthsFunded + 1)
 			if row.TotalUnpaid.cents > out.WorstUnpaid.cents {
 				out.WorstUnpaid = row.TotalUnpaid
 				out.WorstPathIDs = out.WorstPathIDs[:0]
@@ -261,7 +284,7 @@ func AssessSpendingPaths(ctx context.Context, q PathSeverityRequest) (PathSeveri
 				out.WorstPathIDs = append(out.WorstPathIDs, p.ID)
 			}
 			// Keep sub-cent losses until both means are calculated.
-			y := s.UnfundedSpending - compensation
+			y := unpaidDollars - compensation
 			t := sum + y
 			compensation = (t - sum) - y
 			sum = t

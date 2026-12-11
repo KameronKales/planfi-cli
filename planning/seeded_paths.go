@@ -35,10 +35,11 @@ type SeededSpendingRequest struct {
 	PathCount            int                   `json:"pathCount"`
 	BlockMonths          *int                  `json:"blockMonths,omitempty"`
 	History              *MonthlyReturnHistory `json:"history,omitempty"`
-	EquityAllocation     *float64              `json:"equityAllocation,omitempty"`
-	CashFraction         float64               `json:"cashFraction,omitempty"`
-	CashAnnualRealReturn float64               `json:"cashAnnualRealReturn,omitempty"`
-	AnnualFee            float64               `json:"annualFee,omitempty"`
+	EquityAllocation     *float64              `json:"equityAllocation,omitempty"`     // allow-float64: portfolio equity allocation fraction in [0,1] (pre-existing wire field)
+	CashFraction         float64               `json:"cashFraction,omitempty"`         // allow-float64: cash allocation fraction in [0,1] (pre-existing wire field)
+	CashAnnualRealReturn float64               `json:"cashAnnualRealReturn,omitempty"` // allow-float64: annual real cash return fraction in [-1,1] (pre-existing wire field)
+	AnnualFee            float64               `json:"annualFee,omitempty"`            // allow-float64: annual portfolio fee fraction in [0,1] (pre-existing wire field)
+	SpendingPolicy       *SpendingPolicy       `json:"spendingPolicy,omitempty"`
 }
 
 type SampledPath struct {
@@ -121,6 +122,9 @@ func SimulateSpendingPaths(ctx context.Context, q SeededSpendingRequest) (Seeded
 	if q.PathCount < 1 || q.PathCount > 10000 || q.PathCount > 1000000/months {
 		return empty, contractjson.At("pathCount", errors.New("use 1 through 10000 paths and at most 1000000 simulated months in total"))
 	}
+	if err := validateSpendingPolicy(q.SpendingPolicy); err != nil {
+		return empty, contractjson.At("spendingPolicy", err)
+	}
 	h, dates, err := samplingHistory(q.History, q.EquityAllocation != nil && *q.EquityAllocation < 1 && q.CashFraction < 1)
 	if err != nil {
 		return empty, contractjson.At("history", err)
@@ -158,7 +162,7 @@ func SimulateSpendingPaths(ctx context.Context, q SeededSpendingRequest) (Seeded
 		}
 		paths[i], out.Draws[i] = p, draw
 	}
-	out.Assessment, err = AssessSpendingPaths(ctx, PathSeverityRequest{StartingBalance: q.StartingBalance, Withdrawals: q.Withdrawals, Paths: paths, EquityAllocation: q.EquityAllocation, CashFraction: q.CashFraction, CashAnnualRealReturn: q.CashAnnualRealReturn, AnnualFee: q.AnnualFee})
+	out.Assessment, err = AssessSpendingPaths(ctx, PathSeverityRequest{StartingBalance: q.StartingBalance, Withdrawals: q.Withdrawals, Paths: paths, EquityAllocation: q.EquityAllocation, CashFraction: q.CashFraction, CashAnnualRealReturn: q.CashAnnualRealReturn, AnnualFee: q.AnnualFee, SpendingPolicy: q.SpendingPolicy})
 	if err != nil {
 		return empty, err
 	}

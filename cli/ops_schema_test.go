@@ -198,6 +198,7 @@ func TestOperationContracts(t *testing.T) {
 		run("project-cash-calendar", object{"month": "2024-02", "reserveFloor": usd, "entries": []any{object{"id": "bill", "name": "Bill", "amount": usd, "kind": "expense", "frequency": frequency, "startDate": "2024-02-29", "nextWeekday": true}}})
 	}
 	run("simulate-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "180.00"}, "withdrawals": []any{object{"currency": "USD", "amount": "90.00"}}, "pathCount": 1, "seed": 0})
+	run("simulate-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "120000.00"}, "withdrawals": []any{object{"currency": "USD", "amount": "500.00"}}, "pathCount": 1, "seed": 0, "spendingPolicy": object{"kind": "vpw", "vpwReturn": 0.05}})
 	inhComplete := run("compare-inherited-ira", examples["compare-inherited-ira"]).(object)
 	run("compare-inherited-ira", object{
 		"accountType":          "roth",
@@ -1024,6 +1025,32 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatal("schema accepted unsupported mortgage refinance result with npvBreakEvenMonth")
 	}
 	run("assess-spending-paths", object{"startingBalance": object{"currency": "USD", "amount": "9.99"}, "withdrawals": []any{object{"currency": "USD", "amount": "10.00"}}, "paths": []any{object{"id": "flat", "equityReturns": []any{0}}}})
+	run("assess-spending-paths", object{
+		"startingBalance": object{"currency": "USD", "amount": "100000.00"},
+		"withdrawals":     []any{object{"currency": "USD", "amount": "500.00"}},
+		"paths":           []any{object{"id": "flat", "equityReturns": []any{0}}},
+		"spendingPolicy": object{
+			"kind":            "guardrails",
+			"upperGuardrail":  0.2,
+			"lowerGuardrail":  0.2,
+			"cutPct":          0.1,
+			"raisePct":        0.1,
+			"inflationFreeze": true,
+			"annualInflation": 0.03,
+			"floorMonthly":    object{"currency": "USD", "amount": "400.00"},
+			"ceilingMonthly":  object{"currency": "USD", "amount": "600.00"},
+		},
+	})
+	run("assess-spending-paths", object{
+		"startingBalance": object{"currency": "USD", "amount": "100000.00"},
+		"withdrawals":     []any{object{"currency": "USD", "amount": "500.00"}},
+		"paths":           []any{object{"id": "flat", "equityReturns": []any{0}}},
+		"spendingPolicy": object{
+			"kind":       "smile",
+			"startAge":   74,
+			"smileBands": []any{object{"minAge": 65, "multiplier": 1.0}, object{"minAge": 75, "multiplier": 0.9}},
+		},
+	})
 	goal := decode(mustCommand(t, cfg, db, "", "invest", "example", "investment-target")).(object)
 	run("investment-target", goal)
 	goal["scheduledDeposits"] = []any{object{"month": 2, "amount": usd}}
@@ -1525,6 +1552,7 @@ func TestOperationContracts(t *testing.T) {
 	run("saved-forecast", months)
 	run("saved-forecast-summary", months)
 	run("saved-spending-paths", object{"scenario": "base", "months": 12, "seed": 42, "pathCount": 4})
+	run("saved-spending-paths", object{"scenario": "base", "months": 12, "seed": 42, "pathCount": 4, "spendingPolicy": object{"kind": "percent_of_portfolio", "withdrawalRate": 0.04}})
 	receipt := run("saved-forecast-receipt", months)
 	run("replay-forecast", receipt)
 	fork := run("fork-scenario", object{"source": "base", "target": "alt", "revision": link["revision"]}).(object)

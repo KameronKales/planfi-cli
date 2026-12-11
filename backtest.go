@@ -123,6 +123,18 @@ func (h History) growthFactors(options BacktestOptions) ([]float64, error) {
 	return factors, nil
 }
 
+// GrowthFactors computes the portfolio's monthly gross real growth factors
+// (1 + monthly portfolio real return, net of fees and cash allocation).
+func (h History) GrowthFactors(options BacktestOptions) ([]float64, error) {
+	return h.growthFactors(options)
+}
+
+// MarketDrawdown measures the largest peak-to-trough fall from growth factors
+// without cash flows.
+func MarketDrawdown(factors []float64) float64 {
+	return marketDrawdown(factors)
+}
+
 // marketDrawdown measures the largest fall from a previous high without cash flows.
 func marketDrawdown(factors []float64) float64 {
 	relativeToPeak, worst := 1.0, 0.0
