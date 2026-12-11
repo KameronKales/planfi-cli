@@ -22,6 +22,8 @@ import (
 
 const (
 	education529MaxYears              = 50
+	education529MinRolloverYears      = 1
+	education529MaxRolloverYears      = 10
 	education529MinRateBps            = -10000
 	education529MaxRateBps            = 10000
 	education529AdditionalTaxRateBps  = 1000 // 10% federal additional tax (IRC §529(c)(6) / §530(d)(4))
@@ -29,20 +31,23 @@ const (
 )
 
 // Education529ComparisonRequest projects single-account 529 education funding
-// across an annual expense schedule and compares two mutually exclusive
-// dispositions of any leftover balance: a SECURE 2.0 direct Roth IRA rollover
-// versus a full non-qualified cash liquidation.
+// across an annual expense schedule and compares a SECURE 2.0 direct Roth IRA
+// rollover (single-date or multi-year schedule) against a full non-qualified
+// cash liquidation, with optional hybrid rollover+liquidation and IRC §529(c)(6)
+// scholarship 10% penalty waiver.
 type Education529ComparisonRequest struct {
-	AccountID              string                     `json:"accountId,omitempty"`
-	AsOf                   string                     `json:"asOf,omitempty"`
-	OpeningBalance         *USD                       `json:"openingBalance,omitempty"`
-	OpeningBasis           *USD                       `json:"openingBasis,omitempty"`
-	AnnualReturnBps        *int                       `json:"annualReturnBps,omitempty"`
-	TuitionInflationBps    *int                       `json:"tuitionInflationBps,omitempty"`
-	Years                  []Education529YearInput    `json:"years"`
-	OrdinaryFederalRateBps *int                       `json:"ordinaryFederalRateBps,omitempty"`
-	Rollover               *Education529RolloverInput `json:"rollover,omitempty"`
-	RequiredTreatments     []string                   `json:"requiredTreatments,omitempty"`
+	AccountID                      string                     `json:"accountId,omitempty"`
+	AsOf                           string                     `json:"asOf,omitempty"`
+	OpeningBalance                 *USD                       `json:"openingBalance,omitempty"`
+	OpeningBasis                   *USD                       `json:"openingBasis,omitempty"`
+	AnnualReturnBps                *int                       `json:"annualReturnBps,omitempty"`
+	TuitionInflationBps            *int                       `json:"tuitionInflationBps,omitempty"`
+	Years                          []Education529YearInput    `json:"years"`
+	OrdinaryFederalRateBps         *int                       `json:"ordinaryFederalRateBps,omitempty"`
+	LiquidationPenaltyWaiverAmount *USD                       `json:"liquidationPenaltyWaiverAmount,omitempty"`
+	HybridLiquidation              bool                       `json:"hybridLiquidation,omitempty"`
+	Rollover                       *Education529RolloverInput `json:"rollover,omitempty"`
+	RequiredTreatments             []string                   `json:"requiredTreatments,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes the request object, rejecting unknown fields,
@@ -50,16 +55,18 @@ type Education529ComparisonRequest struct {
 // accountId or asOf values with RFC 6901 pointers.
 func (r *Education529ComparisonRequest) UnmarshalJSON(raw []byte) error {
 	var wire struct {
-		AccountID              *string                    `json:"accountId,omitempty"`
-		AsOf                   *string                    `json:"asOf,omitempty"`
-		OpeningBalance         *USD                       `json:"openingBalance,omitempty"`
-		OpeningBasis           *USD                       `json:"openingBasis,omitempty"`
-		AnnualReturnBps        *int                       `json:"annualReturnBps,omitempty"`
-		TuitionInflationBps    *int                       `json:"tuitionInflationBps,omitempty"`
-		Years                  []Education529YearInput    `json:"years"`
-		OrdinaryFederalRateBps *int                       `json:"ordinaryFederalRateBps,omitempty"`
-		Rollover               *Education529RolloverInput `json:"rollover,omitempty"`
-		RequiredTreatments     []string                   `json:"requiredTreatments,omitempty"`
+		AccountID                      *string                    `json:"accountId,omitempty"`
+		AsOf                           *string                    `json:"asOf,omitempty"`
+		OpeningBalance                 *USD                       `json:"openingBalance,omitempty"`
+		OpeningBasis                   *USD                       `json:"openingBasis,omitempty"`
+		AnnualReturnBps                *int                       `json:"annualReturnBps,omitempty"`
+		TuitionInflationBps            *int                       `json:"tuitionInflationBps,omitempty"`
+		Years                          []Education529YearInput    `json:"years"`
+		OrdinaryFederalRateBps         *int                       `json:"ordinaryFederalRateBps,omitempty"`
+		LiquidationPenaltyWaiverAmount *USD                       `json:"liquidationPenaltyWaiverAmount,omitempty"`
+		HybridLiquidation              bool                       `json:"hybridLiquidation,omitempty"`
+		Rollover                       *Education529RolloverInput `json:"rollover,omitempty"`
+		RequiredTreatments             []string                   `json:"requiredTreatments,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -79,16 +86,18 @@ func (r *Education529ComparisonRequest) UnmarshalJSON(raw []byte) error {
 		asOf = *wire.AsOf
 	}
 	*r = Education529ComparisonRequest{
-		AccountID:              accountID,
-		AsOf:                   asOf,
-		OpeningBalance:         wire.OpeningBalance,
-		OpeningBasis:           wire.OpeningBasis,
-		AnnualReturnBps:        wire.AnnualReturnBps,
-		TuitionInflationBps:    wire.TuitionInflationBps,
-		Years:                  wire.Years,
-		OrdinaryFederalRateBps: wire.OrdinaryFederalRateBps,
-		Rollover:               wire.Rollover,
-		RequiredTreatments:     wire.RequiredTreatments,
+		AccountID:                      accountID,
+		AsOf:                           asOf,
+		OpeningBalance:                 wire.OpeningBalance,
+		OpeningBasis:                   wire.OpeningBasis,
+		AnnualReturnBps:                wire.AnnualReturnBps,
+		TuitionInflationBps:            wire.TuitionInflationBps,
+		Years:                          wire.Years,
+		OrdinaryFederalRateBps:         wire.OrdinaryFederalRateBps,
+		LiquidationPenaltyWaiverAmount: wire.LiquidationPenaltyWaiverAmount,
+		HybridLiquidation:              wire.HybridLiquidation,
+		Rollover:                       wire.Rollover,
+		RequiredTreatments:             wire.RequiredTreatments,
 	}
 	return nil
 }
@@ -107,8 +116,8 @@ func (y *Education529YearInput) UnmarshalJSON(raw []byte) error {
 }
 
 // Education529RolloverInput supplies beneficiary and provider-confirmed
-// evidence for a single-date SECURE 2.0 529-to-Roth IRA transfer under
-// IRC §529(c)(3)(E).
+// evidence for a single-date or multi-year SECURE 2.0 529-to-Roth IRA transfer
+// under IRC §529(c)(3)(E).
 type Education529RolloverInput struct {
 	AccountOpenedOn                  string `json:"accountOpenedOn,omitempty"`
 	SameBeneficiarySinceOpening      *bool  `json:"sameBeneficiarySinceOpening,omitempty"`
@@ -119,6 +128,7 @@ type Education529RolloverInput struct {
 	RothContributionsThisYear        *USD   `json:"rothContributionsThisYear,omitempty"`
 	PriorRolloversThisYear           *USD   `json:"priorRolloversThisYear,omitempty"`
 	PriorLifetimeRollovers           *USD   `json:"priorLifetimeRollovers,omitempty"`
+	ScheduleYears                    *int   `json:"scheduleYears,omitempty"`
 }
 
 // UnmarshalJSON strictly decodes rollover evidence while distinguishing an
@@ -134,6 +144,7 @@ func (r *Education529RolloverInput) UnmarshalJSON(raw []byte) error {
 		RothContributionsThisYear        *USD    `json:"rothContributionsThisYear,omitempty"`
 		PriorRolloversThisYear           *USD    `json:"priorRolloversThisYear,omitempty"`
 		PriorLifetimeRollovers           *USD    `json:"priorLifetimeRollovers,omitempty"`
+		ScheduleYears                    *int    `json:"scheduleYears,omitempty"`
 	}
 	if err := contractjson.Object(raw, &wire); err != nil {
 		return err
@@ -155,6 +166,7 @@ func (r *Education529RolloverInput) UnmarshalJSON(raw []byte) error {
 		RothContributionsThisYear:        wire.RothContributionsThisYear,
 		PriorRolloversThisYear:           wire.PriorRolloversThisYear,
 		PriorLifetimeRollovers:           wire.PriorLifetimeRollovers,
+		ScheduleYears:                    wire.ScheduleYears,
 	}
 	return nil
 }
@@ -176,25 +188,26 @@ type Education529AccountSource struct {
 }
 
 // Education529ComparisonResult reports the chronological single-account 529
-// funding ledger alongside the mutually exclusive Roth rollover and
-// non-qualified liquidation alternatives for the leftover balance.
+// funding ledger alongside the Roth rollover, full non-qualified liquidation,
+// and optional hybrid rollover+liquidation alternatives for the leftover balance.
 type Education529ComparisonResult struct {
-	Status           string                        `json:"status"`
-	DecisionDate     string                        `json:"decisionDate"`
-	DecisionYear     int                           `json:"decisionYear"`
-	RulesVersion     string                        `json:"rulesVersion"`
-	Account          *Education529AccountSource    `json:"account,omitempty"`
-	Issues           []Education529Issue           `json:"issues"`
-	Exclusions       []string                      `json:"exclusions"`
-	Rows             []Education529YearRow         `json:"rows"`
-	TotalExpense     USD                           `json:"totalExpense"`
-	TotalFunded      USD                           `json:"totalFunded"`
-	TotalShortfall   USD                           `json:"totalShortfall"`
-	LeftoverBalance  USD                           `json:"leftoverBalance"`
-	LeftoverBasis    Balance                       `json:"leftoverBasis"`
-	LeftoverEarnings Balance                       `json:"leftoverEarnings"`
-	Rollover         Education529RolloverResult    `json:"rollover"`
-	Liquidation      Education529LiquidationResult `json:"liquidation"`
+	Status            string                               `json:"status"`
+	DecisionDate      string                               `json:"decisionDate"`
+	DecisionYear      int                                  `json:"decisionYear"`
+	RulesVersion      string                               `json:"rulesVersion"`
+	Account           *Education529AccountSource           `json:"account,omitempty"`
+	Issues            []Education529Issue                  `json:"issues"`
+	Exclusions        []string                             `json:"exclusions"`
+	Rows              []Education529YearRow                `json:"rows"`
+	TotalExpense      USD                                  `json:"totalExpense"`
+	TotalFunded       USD                                  `json:"totalFunded"`
+	TotalShortfall    USD                                  `json:"totalShortfall"`
+	LeftoverBalance   USD                                  `json:"leftoverBalance"`
+	LeftoverBasis     Balance                              `json:"leftoverBasis"`
+	LeftoverEarnings  Balance                              `json:"leftoverEarnings"`
+	Rollover          Education529RolloverResult           `json:"rollover"`
+	Liquidation       Education529LiquidationResult        `json:"liquidation"`
+	HybridLiquidation *Education529HybridLiquidationResult `json:"hybridLiquidation,omitempty"`
 }
 
 // Education529Issue locates a missing evidence field, unsupported tax year,
@@ -218,24 +231,58 @@ type Education529YearRow struct {
 	ClosingBasis   Balance `json:"closingBasis"`
 }
 
+// Education529RolloverScheduleRow records one annual SECURE 2.0 529-to-Roth
+// IRA transfer slot in a multi-year rollover schedule.
+type Education529RolloverScheduleRow struct {
+	Date                  string  `json:"date"`
+	TaxYear               int     `json:"taxYear"`
+	LimitBasis            string  `json:"limitBasis"` // "statutory" | "projected_flat"
+	AnnualLimit           Balance `json:"annualLimit"`
+	Transferable          USD     `json:"transferable"`
+	CumulativeTransferred USD     `json:"cumulativeTransferred"`
+	RemainingLifetimeCap  Balance `json:"remainingLifetimeCap"`
+	Remaining529          USD     `json:"remaining529"`
+}
+
 // Education529RolloverResult reports the direct trustee-to-trustee SECURE 2.0
-// 529-to-Roth IRA transfer ceiling on the decision date and the balance
-// remaining in the 529.
+// 529-to-Roth IRA transfer ceiling (single-date or multi-year schedule) and
+// the balance remaining in the 529.
 type Education529RolloverResult struct {
-	Status       string  `json:"status"`
-	Transferable Balance `json:"transferable"`
-	Retained529  Balance `json:"retained529"`
+	Status       string                            `json:"status"`
+	Transferable Balance                           `json:"transferable"`
+	Retained529  Balance                           `json:"retained529"`
+	Schedule     []Education529RolloverScheduleRow `json:"schedule,omitempty"`
 }
 
 // Education529LiquidationResult reports a full non-qualified 529 cash-out on
-// the decision date assuming no federal additional-tax exception.
+// the decision date, applying any optional IRC §529(c)(6) scholarship penalty
+// waiver to proportional earnings while retaining ordinary federal income tax
+// on all earnings.
 type Education529LiquidationResult struct {
-	Status               string  `json:"status"`
-	Gross                USD     `json:"gross"`
-	TaxableEarnings      Balance `json:"taxableEarnings"`
-	OrdinaryFederalTax   Balance `json:"ordinaryFederalTax"`
-	AdditionalFederalTax Balance `json:"additionalFederalTax"`
-	NetCash              Balance `json:"netCash"`
+	Status                string   `json:"status"`
+	Gross                 USD      `json:"gross"`
+	TaxableEarnings       Balance  `json:"taxableEarnings"`
+	PenaltyWaiverApplied  *USD     `json:"penaltyWaiverApplied,omitempty"`
+	PenaltyWaivedEarnings *Balance `json:"penaltyWaivedEarnings,omitempty"`
+	OrdinaryFederalTax    Balance  `json:"ordinaryFederalTax"`
+	AdditionalFederalTax  Balance  `json:"additionalFederalTax"`
+	NetCash               Balance  `json:"netCash"`
+}
+
+// Education529HybridLiquidationResult reports the combined outcome of executing
+// the SECURE 2.0 Roth IRA rollover (single-date or multi-year schedule) and
+// taking a non-qualified liquidation of the unrollable 529 remainder.
+type Education529HybridLiquidationResult struct {
+	Status                string   `json:"status"`
+	RolloverTransferred   Balance  `json:"rolloverTransferred"`
+	Gross                 Balance  `json:"gross"`
+	TaxableEarnings       Balance  `json:"taxableEarnings"`
+	PenaltyWaiverApplied  *Balance `json:"penaltyWaiverApplied,omitempty"`
+	PenaltyWaivedEarnings *Balance `json:"penaltyWaivedEarnings,omitempty"`
+	OrdinaryFederalTax    Balance  `json:"ordinaryFederalTax"`
+	AdditionalFederalTax  Balance  `json:"additionalFederalTax"`
+	NetCash               Balance  `json:"netCash"`
+	TotalAfterTaxValue    Balance  `json:"totalAfterTaxValue"`
 }
 
 var education529Exclusions = []string{
@@ -250,7 +297,7 @@ var education529ExclusionMessages = map[string]string{
 	"state_tax_recapture":      "State income tax deduction or credit recapture is excluded from compare-529-funding.",
 	"state_penalty":            "State non-qualified withdrawal penalties and state income taxes are excluded from compare-529-funding.",
 	"niit":                     "Net Investment Income Tax (3.8% NIIT) is excluded from compare-529-funding.",
-	"additional_tax_exception": "Federal 10% additional-tax exceptions (such as scholarship, disability, or academy waivers) are excluded from compare-529-funding.",
+	"additional_tax_exception": "General federal 10% additional-tax exceptions (such as disability, death, or academy eligibility determination beyond an explicit liquidationPenaltyWaiverAmount) are excluded from compare-529-funding.",
 	"beneficiary_change":       "IRS guidance on whether a beneficiary change resets the 15-year 529-to-Roth clock is unfinalized and excluded from compare-529-funding.",
 }
 
@@ -299,6 +346,9 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 	if req.OrdinaryFederalRateBps != nil && (*req.OrdinaryFederalRateBps < 0 || *req.OrdinaryFederalRateBps > education529MaxRateBps) {
 		return empty, contractjson.At("ordinaryFederalRateBps", fmt.Errorf("ordinaryFederalRateBps must be between 0 and %d", education529MaxRateBps))
 	}
+	if req.LiquidationPenaltyWaiverAmount != nil && req.LiquidationPenaltyWaiverAmount.Cents() < 0 {
+		return empty, contractjson.At("liquidationPenaltyWaiverAmount", errors.New("liquidationPenaltyWaiverAmount must be nonnegative"))
+	}
 	for i, y := range req.Years {
 		if y.Contribution.Cents() < 0 {
 			return empty, contractjson.At("years", contractjson.At(strconv.Itoa(i), contractjson.At("contribution", errors.New("contribution must be nonnegative"))))
@@ -333,6 +383,14 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 		}
 		if r.BeneficiaryAgeAtYearEnd != nil && *r.BeneficiaryAgeAtYearEnd < 0 {
 			return empty, contractjson.At("rollover", contractjson.At("beneficiaryAgeAtYearEnd", errors.New("beneficiaryAgeAtYearEnd must be nonnegative")))
+		}
+		if r.ScheduleYears != nil {
+			if *r.ScheduleYears < education529MinRolloverYears || *r.ScheduleYears > education529MaxRolloverYears {
+				return empty, contractjson.At("rollover", contractjson.At("scheduleYears", fmt.Errorf("scheduleYears must be between %d and %d", education529MinRolloverYears, education529MaxRolloverYears)))
+			}
+			if r.BeneficiaryAgeAtYearEnd != nil && *r.BeneficiaryAgeAtYearEnd > math.MaxInt-*r.ScheduleYears {
+				return empty, contractjson.At("rollover", contractjson.At("beneficiaryAgeAtYearEnd", errors.New("arithmetic overflow")))
+			}
 		}
 		for _, f := range []struct {
 			name string
@@ -518,105 +576,88 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 
 	var rolloverRes Education529RolloverResult
 	var liquidationRes Education529LiquidationResult
+	var hybridRes *Education529HybridLiquidationResult
 	liquidationRes.Gross = USDFromCents(leftoverCents)
 
 	if decisionYear != education529SupportedDecisionYear {
 		addIssue("unsupported_year", "/asOf", fmt.Sprintf("Decision year %d is outside the supported %d federal rules edition; funding ledger is preserved without federal disposition estimates.", decisionYear, education529SupportedDecisionYear))
 		rolloverRes.Status = "unsupported"
 		liquidationRes.Status = "unsupported"
+		if req.LiquidationPenaltyWaiverAmount != nil {
+			applied := USDFromCents(min(req.LiquidationPenaltyWaiverAmount.Cents(), leftoverCents))
+			liquidationRes.PenaltyWaiverApplied = &applied
+			unk := Balance{}
+			liquidationRes.PenaltyWaivedEarnings = &unk
+		}
+		if req.HybridLiquidation {
+			h := &Education529HybridLiquidationResult{Status: "unsupported"}
+			if req.LiquidationPenaltyWaiverAmount != nil {
+				unk1 := Balance{}
+				unk2 := Balance{}
+				h.PenaltyWaiverApplied = &unk1
+				h.PenaltyWaivedEarnings = &unk2
+			}
+			hybridRes = h
+		}
 	} else {
-		// 1. Evaluate liquidation branch.
+		// 1. Evaluate full liquidation branch.
 		stateExcluded := requiredSet["state_tax_recapture"] || requiredSet["state_penalty"]
 		niitExcluded := requiredSet["niit"]
 		exceptionExcluded := requiredSet["additional_tax_exception"]
 		liqUnsupported := stateExcluded || niitExcluded || exceptionExcluded
-		liqInsufficient := false
 
-		var taxableCents int64
-		taxableKnown := false
-		if leftoverCents == 0 {
-			taxableKnown = true
-			taxableCents = 0
-		} else if basisKnown {
-			taxableKnown = true
-			if leftoverCents > basis {
-				taxableCents, err = checkedSub64(leftoverCents, basis)
-				if err != nil {
-					return empty, err
-				}
-			}
-		} else {
-			liqInsufficient = true
+		liqEval, err := evaluate529Liquidation(
+			leftoverCents,
+			basisKnown,
+			basis,
+			req.LiquidationPenaltyWaiverAmount,
+			req.OrdinaryFederalRateBps,
+			liqUnsupported,
+			exceptionExcluded,
+		)
+		if err != nil {
+			return empty, err
+		}
+		if liqEval.missingBasis {
 			addIssue("missing_evidence", "/openingBasis", "Supply openingBasis to determine taxable earnings and non-qualified liquidation taxes.")
 		}
-		if taxableKnown {
-			liquidationRes.TaxableEarnings = knownUSD(taxableCents)
-		}
-
-		// Additional 10% federal tax.
-		var addTaxCents int64
-		addTaxKnown := false
-		if taxableKnown {
-			if taxableCents == 0 {
-				addTaxKnown = true
-				addTaxCents = 0
-			} else if !exceptionExcluded {
-				addTaxCents, err = scaleByBps(taxableCents, education529AdditionalTaxRateBps)
-				if err != nil {
-					return empty, err
-				}
-				addTaxKnown = true
-			}
-		}
-		if addTaxKnown {
-			liquidationRes.AdditionalFederalTax = knownUSD(addTaxCents)
-		}
-
-		// Ordinary federal income tax.
-		var ordTaxCents int64
-		ordTaxKnown := false
-		if taxableKnown && taxableCents == 0 {
-			ordTaxKnown = true
-			ordTaxCents = 0
-		} else if req.OrdinaryFederalRateBps != nil {
-			if taxableKnown {
-				ordTaxCents, err = scaleByBps(taxableCents, *req.OrdinaryFederalRateBps)
-				if err != nil {
-					return empty, err
-				}
-				ordTaxKnown = true
-			}
-		} else {
-			liqInsufficient = true
+		if liqEval.missingRate {
 			addIssue("missing_evidence", "/ordinaryFederalRateBps", "Supply ordinaryFederalRateBps to calculate federal ordinary income tax on non-qualified earnings.")
 		}
-		if ordTaxKnown {
-			liquidationRes.OrdinaryFederalTax = knownUSD(ordTaxCents)
+		if liqEval.taxableKnown {
+			liquidationRes.TaxableEarnings = knownUSD(liqEval.taxableCents)
 		}
-
-		// Net cash is withheld whenever any liquidation-affecting excluded treatment is requested.
-		if !liqUnsupported && ordTaxKnown && addTaxKnown {
-			totalTax, err := checkedAdd64(ordTaxCents, addTaxCents)
-			if err != nil {
-				return empty, err
+		if req.LiquidationPenaltyWaiverAmount != nil {
+			applied := USDFromCents(liqEval.waiverAppliedCents)
+			liquidationRes.PenaltyWaiverApplied = &applied
+			if liqEval.waivedEarningsKnown {
+				we := knownUSD(liqEval.waivedEarningsCents)
+				liquidationRes.PenaltyWaivedEarnings = &we
+			} else {
+				unk := Balance{}
+				liquidationRes.PenaltyWaivedEarnings = &unk
 			}
-			netCash, err := checkedSub64(leftoverCents, totalTax)
-			if err != nil {
-				return empty, err
-			}
-			liquidationRes.NetCash = knownUSD(netCash)
+		}
+		if liqEval.addTaxKnown {
+			liquidationRes.AdditionalFederalTax = knownUSD(liqEval.addTaxCents)
+		}
+		if liqEval.ordTaxKnown {
+			liquidationRes.OrdinaryFederalTax = knownUSD(liqEval.ordTaxCents)
+		}
+		if liqEval.netCashKnown {
+			liquidationRes.NetCash = knownUSD(liqEval.netCashCents)
 		}
 
 		switch {
 		case liqUnsupported:
 			liquidationRes.Status = "unsupported"
-		case liqInsufficient:
+		case liqEval.missingBasis || liqEval.missingRate:
 			liquidationRes.Status = "insufficient_input"
 		default:
 			liquidationRes.Status = "complete"
 		}
 
-		// 2. Evaluate SECURE 2.0 529-to-Roth rollover branch.
+		// 2. Evaluate SECURE 2.0 529-to-Roth rollover branch (single-date or multi-year schedule).
 		beneficiaryExcluded := requiredSet["beneficiary_change"]
 		changedBeneficiary := req.Rollover != nil && req.Rollover.SameBeneficiarySinceOpening != nil && !*req.Rollover.SameBeneficiarySinceOpening
 		if changedBeneficiary {
@@ -630,6 +671,9 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 			if bindingZero {
 				rolloverRes.Transferable = knownUSD(0)
 				rolloverRes.Retained529 = knownUSD(leftoverCents)
+				if req.Rollover != nil && req.Rollover.ScheduleYears != nil {
+					rolloverRes.Schedule = buildZeroRollover529Schedule(leftoverCents, decisionTime, req.Rollover)
+				}
 				if stateExcluded {
 					rolloverRes.Status = "unsupported"
 				} else {
@@ -688,7 +732,7 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 					} else {
 						rolloverRes.Status = "insufficient_input"
 					}
-				} else {
+				} else if r.ScheduleYears == nil {
 					iraLimitCents, ok := specialist.IRAContributionLimitCents(decisionYear, *r.BeneficiaryAgeAtYearEnd)
 					if !ok {
 						addIssue("unsupported_year", "/asOf", fmt.Sprintf("IRA contribution limits are not published for %d.", decisionYear))
@@ -712,29 +756,181 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 							rolloverRes.Status = "complete"
 						}
 					}
+				} else {
+					n := *r.ScheduleYears
+					schedule := make([]Education529RolloverScheduleRow, 0, n)
+					var cumulative int64
+					seasonedCents := r.SeasonedBalance.Cents()
+					priorLifetimeCents := r.PriorLifetimeRollovers.Cents()
+					slotFailed := false
+					for i := 0; i < n; i++ {
+						slotDate := decisionTime.AddDate(i, 0, 0)
+						slotYear := slotDate.Year()
+						slotAge := *r.BeneficiaryAgeAtYearEnd + i
+						iraLimitCents, limitBasis, ok := iraLimitFor529Slot(slotYear, slotAge)
+						if !ok {
+							addIssue("unsupported_year", "/asOf", fmt.Sprintf("IRA contribution limits are not published for %d.", slotYear))
+							rolloverRes.Status = "unsupported"
+							slotFailed = true
+							break
+						}
+						in := specialist.Rollover529DecisionInput{
+							Mature:                       specialist.Rollover529Mature(openedOn, slotDate),
+							AnnualIRALimitCents:          iraLimitCents,
+							SeasonedBalanceCents:         seasonedCents - cumulative,
+							BeneficiaryCompensationCents: r.BeneficiaryCompensation.Cents(),
+							PriorLifetimeRolloversCents:  priorLifetimeCents + cumulative,
+						}
+						if i == 0 {
+							in.TraditionalContributionsCents = r.TraditionalContributionsThisYear.Cents()
+							in.RothContributionsCents = r.RothContributionsThisYear.Cents()
+							in.PriorRolloversThisYearCents = r.PriorRolloversThisYear.Cents()
+						}
+						decision := specialist.EvaluateRollover529Decision(in)
+						cumulative += decision.TransferableCents
+						remCap := max(int64(0), specialist.Rollover529LifetimeCapCents-(priorLifetimeCents+cumulative))
+						rem529 := leftoverCents - cumulative
+						schedule = append(schedule, Education529RolloverScheduleRow{
+							Date:                  slotDate.Format(time.DateOnly),
+							TaxYear:               slotYear,
+							LimitBasis:            limitBasis,
+							AnnualLimit:           knownUSD(iraLimitCents),
+							Transferable:          USDFromCents(decision.TransferableCents),
+							CumulativeTransferred: USDFromCents(cumulative),
+							RemainingLifetimeCap:  knownUSD(remCap),
+							Remaining529:          USDFromCents(rem529),
+						})
+					}
+					if !slotFailed {
+						rolloverRes.Transferable = knownUSD(cumulative)
+						rolloverRes.Retained529 = knownUSD(leftoverCents - cumulative)
+						rolloverRes.Schedule = schedule
+						if stateExcluded {
+							rolloverRes.Status = "unsupported"
+						} else {
+							rolloverRes.Status = "complete"
+						}
+					}
 				}
 			}
+		}
+
+		// 3. Evaluate optional hybrid rollover + liquidation of unrollable remainder.
+		if req.HybridLiquidation {
+			h := &Education529HybridLiquidationResult{}
+			hybridUnsupported := liqUnsupported || rolloverRes.Status == "unsupported"
+			transferred, hasTransfer := rolloverRes.Transferable.Value()
+			retained, hasRetained := rolloverRes.Retained529.Value()
+			if !hasTransfer || !hasRetained {
+				h.Status = combine529Status(rolloverRes.Status, liquidationRes.Status)
+				if req.LiquidationPenaltyWaiverAmount != nil {
+					unk1 := Balance{}
+					unk2 := Balance{}
+					h.PenaltyWaiverApplied = &unk1
+					h.PenaltyWaivedEarnings = &unk2
+				}
+			} else {
+				h.RolloverTransferred = knownUSD(transferred.Cents())
+				h.Gross = knownUSD(retained.Cents())
+
+				var remBasisCents int64
+				if basisKnown {
+					if retained.Cents() == 0 {
+						remBasisCents = 0
+					} else if transferred.Cents() == 0 {
+						remBasisCents = basis
+					} else {
+						var rolloverEarnings int64
+						if leftoverCents > basis {
+							posEarnings, err := checkedSub64(leftoverCents, basis)
+							if err != nil {
+								return empty, err
+							}
+							rolloverEarnings, err = proRataEarnings529(transferred.Cents(), posEarnings, leftoverCents)
+							if err != nil {
+								return empty, err
+							}
+						}
+						rolloverBasis := transferred.Cents() - rolloverEarnings
+						remBasisCents, err = checkedSub64(basis, rolloverBasis)
+						if err != nil {
+							return empty, err
+						}
+					}
+				}
+
+				hEval, err := evaluate529Liquidation(
+					retained.Cents(),
+					basisKnown,
+					remBasisCents,
+					req.LiquidationPenaltyWaiverAmount,
+					req.OrdinaryFederalRateBps,
+					hybridUnsupported,
+					exceptionExcluded,
+				)
+				if err != nil {
+					return empty, err
+				}
+				if hEval.taxableKnown {
+					h.TaxableEarnings = knownUSD(hEval.taxableCents)
+				}
+				if req.LiquidationPenaltyWaiverAmount != nil {
+					wa := knownUSD(hEval.waiverAppliedCents)
+					h.PenaltyWaiverApplied = &wa
+					if hEval.waivedEarningsKnown {
+						we := knownUSD(hEval.waivedEarningsCents)
+						h.PenaltyWaivedEarnings = &we
+					} else {
+						unk := Balance{}
+						h.PenaltyWaivedEarnings = &unk
+					}
+				}
+				if hEval.ordTaxKnown {
+					h.OrdinaryFederalTax = knownUSD(hEval.ordTaxCents)
+				}
+				if hEval.addTaxKnown {
+					h.AdditionalFederalTax = knownUSD(hEval.addTaxCents)
+				}
+				if hEval.netCashKnown {
+					h.NetCash = knownUSD(hEval.netCashCents)
+					totalVal, err := checkedAdd64(transferred.Cents(), hEval.netCashCents)
+					if err != nil {
+						return empty, err
+					}
+					h.TotalAfterTaxValue = knownUSD(totalVal)
+				}
+				switch {
+				case hybridUnsupported:
+					h.Status = "unsupported"
+				case hEval.missingBasis || hEval.missingRate:
+					h.Status = "insufficient_input"
+				default:
+					h.Status = "complete"
+				}
+			}
+			hybridRes = h
 		}
 	}
 
 	sortEducation529Issues(issues)
 
 	return Education529ComparisonResult{
-		Status:           combine529Status(rolloverRes.Status, liquidationRes.Status),
-		DecisionDate:     decisionDate,
-		DecisionYear:     decisionYear,
-		RulesVersion:     rulesVersion,
-		Issues:           issues,
-		Exclusions:       slices.Clone(education529Exclusions),
-		Rows:             rows,
-		TotalExpense:     USDFromCents(totalExpense),
-		TotalFunded:      USDFromCents(totalFunded),
-		TotalShortfall:   USDFromCents(totalShortfall),
-		LeftoverBalance:  USDFromCents(leftoverCents),
-		LeftoverBasis:    leftoverBasis,
-		LeftoverEarnings: leftoverEarnings,
-		Rollover:         rolloverRes,
-		Liquidation:      liquidationRes,
+		Status:            combine529Status(rolloverRes.Status, liquidationRes.Status),
+		DecisionDate:      decisionDate,
+		DecisionYear:      decisionYear,
+		RulesVersion:      rulesVersion,
+		Issues:            issues,
+		Exclusions:        slices.Clone(education529Exclusions),
+		Rows:              rows,
+		TotalExpense:      USDFromCents(totalExpense),
+		TotalFunded:       USDFromCents(totalFunded),
+		TotalShortfall:    USDFromCents(totalShortfall),
+		LeftoverBalance:   USDFromCents(leftoverCents),
+		LeftoverBasis:     leftoverBasis,
+		LeftoverEarnings:  leftoverEarnings,
+		Rollover:          rolloverRes,
+		Liquidation:       liquidationRes,
+		HybridLiquidation: hybridRes,
 	}, nil
 }
 
@@ -1079,6 +1275,173 @@ func sortEducation529Issues(issues []Education529Issue) {
 	})
 }
 
+type liquidation529Eval struct {
+	taxableKnown        bool
+	taxableCents        int64
+	waiverAppliedKnown  bool
+	waiverAppliedCents  int64
+	waivedEarningsKnown bool
+	waivedEarningsCents int64
+	ordTaxKnown         bool
+	ordTaxCents         int64
+	addTaxKnown         bool
+	addTaxCents         int64
+	netCashKnown        bool
+	netCashCents        int64
+	missingBasis        bool
+	missingRate         bool
+}
+
+func evaluate529Liquidation(
+	grossCents int64,
+	basisKnown bool,
+	basisCents int64,
+	waiver *USD,
+	ordinaryRateBps *int,
+	liqUnsupported bool,
+	exceptionExcluded bool,
+) (liquidation529Eval, error) {
+	var out liquidation529Eval
+	if waiver != nil {
+		out.waiverAppliedKnown = true
+		out.waiverAppliedCents = min(waiver.Cents(), grossCents)
+	}
+
+	if grossCents == 0 {
+		out.taxableKnown = true
+		out.taxableCents = 0
+	} else if basisKnown {
+		out.taxableKnown = true
+		if grossCents > basisCents {
+			tc, err := checkedSub64(grossCents, basisCents)
+			if err != nil {
+				return out, err
+			}
+			out.taxableCents = tc
+		}
+	} else {
+		out.missingBasis = true
+	}
+
+	// Additional 10% federal tax (with optional IRC §529(c)(6) scholarship penalty waiver).
+	if out.taxableKnown {
+		if out.taxableCents == 0 {
+			if waiver != nil {
+				out.waivedEarningsKnown = true
+				out.waivedEarningsCents = 0
+			}
+			out.addTaxKnown = true
+			out.addTaxCents = 0
+		} else if !exceptionExcluded {
+			penaltySubject := out.taxableCents
+			if waiver != nil {
+				var waived int64
+				if out.waiverAppliedCents >= grossCents {
+					waived = out.taxableCents
+				} else if out.waiverAppliedCents > 0 {
+					var err error
+					waived, err = proRataEarnings529(out.waiverAppliedCents, out.taxableCents, grossCents)
+					if err != nil {
+						return out, err
+					}
+				}
+				out.waivedEarningsKnown = true
+				out.waivedEarningsCents = waived
+				penaltySubject = out.taxableCents - waived
+			}
+			var err error
+			out.addTaxCents, err = scaleByBps(penaltySubject, education529AdditionalTaxRateBps)
+			if err != nil {
+				return out, err
+			}
+			out.addTaxKnown = true
+		}
+	}
+
+	// Ordinary federal income tax applies to all taxable earnings even when the
+	// 10% additional tax is partially or fully waived under IRC §529(c)(6).
+	if out.taxableKnown && out.taxableCents == 0 {
+		out.ordTaxKnown = true
+		out.ordTaxCents = 0
+	} else if ordinaryRateBps != nil {
+		if out.taxableKnown {
+			var err error
+			out.ordTaxCents, err = scaleByBps(out.taxableCents, *ordinaryRateBps)
+			if err != nil {
+				return out, err
+			}
+			out.ordTaxKnown = true
+		}
+	} else {
+		out.missingRate = true
+	}
+
+	if !liqUnsupported && out.ordTaxKnown && out.addTaxKnown {
+		totalTax, err := checkedAdd64(out.ordTaxCents, out.addTaxCents)
+		if err != nil {
+			return out, err
+		}
+		netCash, err := checkedSub64(grossCents, totalTax)
+		if err != nil {
+			return out, err
+		}
+		out.netCashKnown = true
+		out.netCashCents = netCash
+	}
+
+	return out, nil
+}
+
+func iraLimitFor529Slot(slotYear, ageAtYearEnd int) (int64, string, bool) {
+	if limitCents, ok := specialist.IRAContributionLimitCents(slotYear, ageAtYearEnd); ok {
+		return limitCents, "statutory", true
+	}
+	if slotYear > education529SupportedDecisionYear {
+		if limitCents, ok := specialist.IRAContributionLimitCents(education529SupportedDecisionYear, ageAtYearEnd); ok {
+			return limitCents, "projected_flat", true
+		}
+	}
+	return 0, "", false
+}
+
+func buildZeroRollover529Schedule(leftoverCents int64, decisionTime time.Time, r *Education529RolloverInput) []Education529RolloverScheduleRow {
+	if r == nil || r.ScheduleYears == nil {
+		return nil
+	}
+	n := *r.ScheduleYears
+	rows := make([]Education529RolloverScheduleRow, 0, n)
+	var remCap Balance
+	if r.PriorLifetimeRollovers != nil {
+		remCap = knownUSD(max(int64(0), specialist.Rollover529LifetimeCapCents-r.PriorLifetimeRollovers.Cents()))
+	}
+	for i := 0; i < n; i++ {
+		slotDate := decisionTime.AddDate(i, 0, 0)
+		slotYear := slotDate.Year()
+		limitBasis := "projected_flat"
+		if _, ok := specialist.IRAContributionLimitCents(slotYear, 25); ok {
+			limitBasis = "statutory"
+		}
+		var annualLimit Balance
+		if r.BeneficiaryAgeAtYearEnd != nil {
+			if lim, basis, ok := iraLimitFor529Slot(slotYear, *r.BeneficiaryAgeAtYearEnd+i); ok {
+				annualLimit = knownUSD(lim)
+				limitBasis = basis
+			}
+		}
+		rows = append(rows, Education529RolloverScheduleRow{
+			Date:                  slotDate.Format(time.DateOnly),
+			TaxYear:               slotYear,
+			LimitBasis:            limitBasis,
+			AnnualLimit:           annualLimit,
+			Transferable:          USDFromCents(0),
+			CumulativeTransferred: USDFromCents(0),
+			RemainingLifetimeCap:  remCap,
+			Remaining529:          USDFromCents(leftoverCents),
+		})
+	}
+	return rows
+}
+
 func isRollover529BindingZero(leftoverCents int64, decisionYear int, decisionDate, openedOn time.Time, hasOpenedOn bool, r *Education529RolloverInput) bool {
 	if leftoverCents == 0 {
 		return true
@@ -1086,7 +1449,12 @@ func isRollover529BindingZero(leftoverCents int64, decisionYear int, decisionDat
 	if r == nil {
 		return false
 	}
-	if hasOpenedOn && !specialist.Rollover529Mature(openedOn, decisionDate) {
+	scheduleYears := 1
+	if r.ScheduleYears != nil {
+		scheduleYears = *r.ScheduleYears
+	}
+	lastTransferDate := decisionDate.AddDate(scheduleYears-1, 0, 0)
+	if hasOpenedOn && !specialist.Rollover529Mature(openedOn, lastTransferDate) {
 		return true
 	}
 	if r.SeasonedBalance != nil && r.SeasonedBalance.Cents() == 0 {
@@ -1098,27 +1466,29 @@ func isRollover529BindingZero(leftoverCents int64, decisionYear int, decisionDat
 	if r.BeneficiaryCompensation != nil && r.BeneficiaryCompensation.Cents() == 0 {
 		return true
 	}
-	var otherKnown int64
-	if r.TraditionalContributionsThisYear != nil {
-		otherKnown += r.TraditionalContributionsThisYear.Cents()
-	}
-	if r.RothContributionsThisYear != nil {
-		otherKnown += r.RothContributionsThisYear.Cents()
-	}
-	if r.PriorRolloversThisYear != nil {
-		otherKnown += r.PriorRolloversThisYear.Cents()
-	}
-	if otherKnown > 0 {
-		upperLimit, ok := specialist.IRAContributionLimitCents(decisionYear, 50)
-		if r.BeneficiaryAgeAtYearEnd != nil {
-			upperLimit, ok = specialist.IRAContributionLimitCents(decisionYear, *r.BeneficiaryAgeAtYearEnd)
+	if scheduleYears == 1 {
+		var otherKnown int64
+		if r.TraditionalContributionsThisYear != nil {
+			otherKnown += r.TraditionalContributionsThisYear.Cents()
 		}
-		if ok {
-			if r.BeneficiaryCompensation != nil && r.BeneficiaryCompensation.Cents() < upperLimit {
-				upperLimit = r.BeneficiaryCompensation.Cents()
+		if r.RothContributionsThisYear != nil {
+			otherKnown += r.RothContributionsThisYear.Cents()
+		}
+		if r.PriorRolloversThisYear != nil {
+			otherKnown += r.PriorRolloversThisYear.Cents()
+		}
+		if otherKnown > 0 {
+			upperLimit, ok := specialist.IRAContributionLimitCents(decisionYear, 50)
+			if r.BeneficiaryAgeAtYearEnd != nil {
+				upperLimit, ok = specialist.IRAContributionLimitCents(decisionYear, *r.BeneficiaryAgeAtYearEnd)
 			}
-			if otherKnown >= upperLimit {
-				return true
+			if ok {
+				if r.BeneficiaryCompensation != nil && r.BeneficiaryCompensation.Cents() < upperLimit {
+					upperLimit = r.BeneficiaryCompensation.Cents()
+				}
+				if otherKnown >= upperLimit {
+					return true
+				}
 			}
 		}
 	}

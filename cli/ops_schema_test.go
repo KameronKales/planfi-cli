@@ -491,6 +491,38 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["save-investment-account"].request.Validate(save529Req); err == nil {
 		t.Fatal("schema accepted whitespace-only beneficiary on save-investment-account")
 	}
+	var eduReqMultiHybrid object
+	if err := json.Unmarshal(examples["compare-529-funding"].(json.RawMessage), &eduReqMultiHybrid); err != nil {
+		t.Fatal(err)
+	}
+	eduReqMultiHybrid["asOf"] = "2026-07-01"
+	eduReqMultiHybrid["openingBalance"] = object{"currency": "USD", "amount": "50000.00"}
+	eduReqMultiHybrid["openingBasis"] = object{"currency": "USD", "amount": "30000.00"}
+	eduReqMultiHybrid["years"] = []any{}
+	eduReqMultiHybrid["hybridLiquidation"] = true
+	eduReqMultiHybrid["liquidationPenaltyWaiverAmount"] = object{"currency": "USD", "amount": "5000.00"}
+	eduReqMultiHybrid["rollover"].(object)["seasonedBalance"] = object{"currency": "USD", "amount": "50000.00"}
+	eduReqMultiHybrid["rollover"].(object)["scheduleYears"] = 5
+	eduMultiHybridRes := run("compare-529-funding", eduReqMultiHybrid).(object)
+	if eduMultiHybridRes["status"] != "complete" || eduMultiHybridRes["hybridLiquidation"] == nil {
+		t.Fatalf("unexpected multi-year hybrid result: %+v", eduMultiHybridRes)
+	}
+	if err := contracts["compare-529-funding"].result.Validate(eduMultiHybridRes); err != nil {
+		t.Fatalf("schema rejected valid multi-year hybrid compare-529-funding result: %v", err)
+	}
+	for _, badMultiReq := range []object{
+		{"asOf": "2026-07-01", "openingBalance": object{"currency": "USD", "amount": "100.00"}, "years": []any{}, "rollover": object{"scheduleYears": 0}},
+		{"asOf": "2026-07-01", "openingBalance": object{"currency": "USD", "amount": "100.00"}, "years": []any{}, "rollover": object{"scheduleYears": 11}},
+		{"asOf": "2026-07-01", "openingBalance": object{"currency": "USD", "amount": "100.00"}, "years": []any{}, "liquidationPenaltyWaiverAmount": object{"currency": "USD", "amount": "-1.00"}},
+	} {
+		if err := contracts["compare-529-funding"].request.Validate(badMultiReq); err == nil {
+			t.Fatalf("schema accepted invalid multi-year/waiver compare-529-funding request: %+v", badMultiReq)
+		}
+	}
+	eduMultiHybridRes["rollover"].(object)["schedule"].([]any)[0].(object)["limitBasis"] = "invalid_basis"
+	if err := contracts["compare-529-funding"].result.Validate(eduMultiHybridRes); err == nil {
+		t.Fatal("schema accepted invalid rollover schedule limitBasis")
+	}
 	hsaComplete := run("compare-hsa-strategy", examples["compare-hsa-strategy"]).(object)
 	hbComplete := run("compare-healthcare-bridge", examples["compare-healthcare-bridge"]).(object)
 	var hbReqNoCobra, hbReqInsuff, hbReqUnsupported object

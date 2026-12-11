@@ -998,6 +998,7 @@ cli/ops_529_schema.go
 cmd/planfi/education_529_test.go
 examples/compare-529-funding.json
 examples/financial-cases/groups/compare-529-funding.json
+examples/financial-cases/groups/compare-529-funding-multiyear-waiver.json
 planning/education_529.go
 planning/education_529_test.go
 cli/ops_hsa_schema.go

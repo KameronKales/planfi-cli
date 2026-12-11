@@ -2100,3 +2100,497 @@ func TestHouseholdCompare529FundingBeneficiarySiblings(t *testing.T) {
 		})
 	}
 }
+
+func makeMultiYear529Request(balanceCents, basisCents, seasonedCents int64, scheduleYears int) planning.Education529ComparisonRequest {
+	return planning.Education529ComparisonRequest{
+		AsOf:                   "2026-07-01",
+		OpeningBalance:         edu529USDPtr(balanceCents),
+		OpeningBasis:           edu529USDPtr(basisCents),
+		Years:                  []planning.Education529YearInput{},
+		OrdinaryFederalRateBps: edu529IntPtr(2200),
+		Rollover: &planning.Education529RolloverInput{
+			AccountOpenedOn:                  "2011-07-01",
+			SameBeneficiarySinceOpening:      edu529BoolPtr(true),
+			BeneficiaryAgeAtYearEnd:          edu529IntPtr(25),
+			SeasonedBalance:                  edu529USDPtr(seasonedCents),
+			BeneficiaryCompensation:          edu529USDPtr(1000000),
+			TraditionalContributionsThisYear: edu529USDPtr(0),
+			RothContributionsThisYear:        edu529USDPtr(0),
+			PriorRolloversThisYear:           edu529USDPtr(0),
+			PriorLifetimeRollovers:           edu529USDPtr(0),
+			ScheduleYears:                    edu529IntPtr(scheduleYears),
+		},
+	}
+}
+
+func TestCompare529FundingMultiYearRolloverSchedule(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("30k-4-year-schedule", func(t *testing.T) {
+		req := makeMultiYear529Request(3000000, 1800000, 3000000, 4)
+		res, err := planning.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatalf("Compare529Funding failed: %v", err)
+		}
+		if res.Status != "complete" || res.Rollover.Status != "complete" {
+			t.Fatalf("unexpected status: top=%s rollover=%s issues=%+v", res.Status, res.Rollover.Status, res.Issues)
+		}
+		assertKnownUSD(t, "rollover.transferable", res.Rollover.Transferable, 3000000)
+		assertKnownUSD(t, "rollover.retained529", res.Rollover.Retained529, 0)
+		if res.HybridLiquidation != nil {
+			t.Fatalf("expected nil hybridLiquidation when omitted, got %+v", res.HybridLiquidation)
+		}
+		if len(res.Rollover.Schedule) != 4 {
+			t.Fatalf("schedule len = %d, want 4", len(res.Rollover.Schedule))
+		}
+		wantDates := []string{"2026-07-01", "2027-07-01", "2028-07-01", "2029-07-01"}
+		wantYears := []int{2026, 2027, 2028, 2029}
+		wantBasis := []string{"statutory", "projected_flat", "projected_flat", "projected_flat"}
+		wantCum := []int64{750000, 1500000, 2250000, 3000000}
+		wantRemCap := []int64{2750000, 2000000, 1250000, 500000}
+		wantRem529 := []int64{2250000, 1500000, 750000, 0}
+		for i, row := range res.Rollover.Schedule {
+			if row.Date != wantDates[i] || row.TaxYear != wantYears[i] || row.LimitBasis != wantBasis[i] {
+				t.Fatalf("slot[%d] header = %+v", i, row)
+			}
+			assertKnownUSD(t, "annualLimit", row.AnnualLimit, 750000)
+			if row.Transferable.Cents() != 750000 || row.CumulativeTransferred.Cents() != wantCum[i] || row.Remaining529.Cents() != wantRem529[i] {
+				t.Fatalf("slot[%d] amounts = %+v", i, row)
+			}
+			assertKnownUSD(t, "remainingLifetimeCap", row.RemainingLifetimeCap, wantRemCap[i])
+		}
+	})
+
+	t.Run("35k-5-year-lifetime-cap-exhaustion", func(t *testing.T) {
+		req := makeMultiYear529Request(3500000, 2000000, 3500000, 5)
+		res, err := planning.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatalf("Compare529Funding failed: %v", err)
+		}
+		assertKnownUSD(t, "rollover.transferable", res.Rollover.Transferable, 3500000)
+		assertKnownUSD(t, "rollover.retained529", res.Rollover.Retained529, 0)
+		if len(res.Rollover.Schedule) != 5 {
+			t.Fatalf("schedule len = %d, want 5", len(res.Rollover.Schedule))
+		}
+		last := res.Rollover.Schedule[4]
+		if last.Date != "2030-07-01" || last.TaxYear != 2030 || last.LimitBasis != "projected_flat" ||
+			last.Transferable.Cents() != 500000 || last.CumulativeTransferred.Cents() != 3500000 || last.Remaining529.Cents() != 0 {
+			t.Fatalf("slot[4] = %+v", last)
+		}
+		assertKnownUSD(t, "slot[4].remainingLifetimeCap", last.RemainingLifetimeCap, 0)
+
+		// Year 6 after exhaustion transfers $0.00.
+		req.Rollover.ScheduleYears = edu529IntPtr(6)
+		res6, err := planning.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatalf("6-year schedule failed: %v", err)
+		}
+		if len(res6.Rollover.Schedule) != 6 || res6.Rollover.Schedule[5].Transferable.Cents() != 0 {
+			t.Fatalf("slot[5] = %+v", res6.Rollover.Schedule[5])
+		}
+	})
+
+	t.Run("age-49-to-50-catchup-step-up", func(t *testing.T) {
+		req := makeMultiYear529Request(2000000, 1500000, 2000000, 3)
+		req.Rollover.BeneficiaryAgeAtYearEnd = edu529IntPtr(49)
+		req.Rollover.BeneficiaryCompensation = edu529USDPtr(2000000)
+		res, err := planning.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertKnownUSD(t, "slot[0].annualLimit", res.Rollover.Schedule[0].AnnualLimit, 750000)
+		assertKnownUSD(t, "slot[1].annualLimit", res.Rollover.Schedule[1].AnnualLimit, 860000)
+		assertKnownUSD(t, "slot[2].annualLimit", res.Rollover.Schedule[2].AnnualLimit, 860000)
+		if res.Rollover.Schedule[0].Transferable.Cents() != 750000 ||
+			res.Rollover.Schedule[1].Transferable.Cents() != 860000 ||
+			res.Rollover.Schedule[2].Transferable.Cents() != 390000 {
+			t.Fatalf("unexpected catch-up schedule: %+v", res.Rollover.Schedule)
+		}
+		assertKnownUSD(t, "rollover.transferable", res.Rollover.Transferable, 2000000)
+	})
+
+	t.Run("immature-slot-0-becomes-mature-slot-1", func(t *testing.T) {
+		req := makeMultiYear529Request(1200000, 1000000, 1200000, 3)
+		req.AsOf = "2026-06-30" // 1 day before 15th anniversary of 2011-07-01
+		res, err := planning.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Rollover.Schedule[0].Transferable.Cents() != 0 ||
+			res.Rollover.Schedule[1].Transferable.Cents() != 750000 ||
+			res.Rollover.Schedule[2].Transferable.Cents() != 450000 {
+			t.Fatalf("unexpected delayed maturity schedule: %+v", res.Rollover.Schedule)
+		}
+		assertKnownUSD(t, "rollover.transferable", res.Rollover.Transferable, 1200000)
+		assertKnownUSD(t, "rollover.retained529", res.Rollover.Retained529, 0)
+	})
+
+	t.Run("immature-across-entire-schedule-binding-zero", func(t *testing.T) {
+		req := makeMultiYear529Request(1200000, 1000000, 1200000, 3)
+		req.Rollover.AccountOpenedOn = "2016-07-01" // 15th anniversary is 2031-07-01
+		res, err := planning.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertKnownUSD(t, "rollover.transferable", res.Rollover.Transferable, 0)
+		assertKnownUSD(t, "rollover.retained529", res.Rollover.Retained529, 1200000)
+		if len(res.Rollover.Schedule) != 3 {
+			t.Fatalf("expected 3 zero rows, got %d", len(res.Rollover.Schedule))
+		}
+		for i, row := range res.Rollover.Schedule {
+			if row.Transferable.Cents() != 0 || row.Remaining529.Cents() != 1200000 {
+				t.Fatalf("slot[%d] = %+v", i, row)
+			}
+		}
+	})
+
+	t.Run("current-year-ira-contributions-only-reduce-slot-0", func(t *testing.T) {
+		req := makeMultiYear529Request(3000000, 2000000, 3000000, 5)
+		req.Rollover.RothContributionsThisYear = edu529USDPtr(250000)
+		res, err := planning.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []int64{500000, 750000, 750000, 750000, 250000}
+		for i, w := range want {
+			if res.Rollover.Schedule[i].Transferable.Cents() != w {
+				t.Fatalf("slot[%d] transferable = %s, want %s", i, res.Rollover.Schedule[i].Transferable, planning.USDFromCents(w))
+			}
+		}
+		assertKnownUSD(t, "rollover.transferable", res.Rollover.Transferable, 3000000)
+	})
+
+	t.Run("scheduleYears-1-matches-single-date-and-emits-1-row", func(t *testing.T) {
+		base := loadCase2Request(t)
+		single, err := planning.Compare529Funding(ctx, base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if single.Rollover.Schedule != nil {
+			t.Fatalf("expected nil schedule when scheduleYears omitted")
+		}
+		base.Rollover.ScheduleYears = edu529IntPtr(1)
+		sched1, err := planning.Compare529Funding(ctx, base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(sched1.Rollover.Schedule) != 1 || sched1.Rollover.Schedule[0].LimitBasis != "statutory" ||
+			sched1.Rollover.Schedule[0].Transferable.Cents() != 600000 {
+			t.Fatalf("unexpected 1-year schedule: %+v", sched1.Rollover.Schedule)
+		}
+		assertKnownUSD(t, "transferable", sched1.Rollover.Transferable, 600000)
+		assertKnownUSD(t, "retained529", sched1.Rollover.Retained529, 180000)
+	})
+
+	t.Run("invalid-scheduleYears-rejected", func(t *testing.T) {
+		for _, bad := range []int{-1, 0, 11} {
+			req := makeMultiYear529Request(3000000, 2000000, 3000000, bad)
+			_, err := planning.Compare529Funding(ctx, req)
+			if !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("scheduleYears=%d: expected ErrInvalidInput, got %v", bad, err)
+			}
+			ptr, ok := planning.InputPointer(err)
+			if !ok || ptr != "/rollover/scheduleYears" {
+				t.Fatalf("scheduleYears=%d: pointer = %q (%v), want /rollover/scheduleYears", bad, ptr, ok)
+			}
+		}
+	})
+}
+
+func TestCompare529FundingHybridLiquidation(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("50k-leftover-35k-rollover-15k-liquidation", func(t *testing.T) {
+		req := makeMultiYear529Request(5000000, 3000000, 5000000, 5)
+		req.HybridLiquidation = true
+		res, err := planning.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatalf("Compare529Funding failed: %v", err)
+		}
+		if res.Status != "complete" || res.HybridLiquidation == nil || res.HybridLiquidation.Status != "complete" {
+			t.Fatalf("unexpected hybrid status: top=%s hybrid=%+v", res.Status, res.HybridLiquidation)
+		}
+		// Full liquidation baseline: $20k earnings -> $4,400 ord + $2,000 pen = $6,400 tax -> $43,600 net cash.
+		assertKnownUSD(t, "liquidation.netCash", res.Liquidation.NetCash, 4360000)
+
+		// Hybrid: $35k rolled over + $15k liquidated (40% earnings = $6,000; 22% ord = $1,320; 10% pen = $600; net = $13,080; total = $48,080).
+		h := res.HybridLiquidation
+		assertKnownUSD(t, "hybrid.rolloverTransferred", h.RolloverTransferred, 3500000)
+		assertKnownUSD(t, "hybrid.gross", h.Gross, 1500000)
+		assertKnownUSD(t, "hybrid.taxableEarnings", h.TaxableEarnings, 600000)
+		assertKnownUSD(t, "hybrid.ordinaryFederalTax", h.OrdinaryFederalTax, 132000)
+		assertKnownUSD(t, "hybrid.additionalFederalTax", h.AdditionalFederalTax, 60000)
+		assertKnownUSD(t, "hybrid.netCash", h.NetCash, 1308000)
+		assertKnownUSD(t, "hybrid.totalAfterTaxValue", h.TotalAfterTaxValue, 4808000)
+		if h.PenaltyWaiverApplied != nil || h.PenaltyWaivedEarnings != nil {
+			t.Fatalf("expected nil waiver fields when waiver omitted, got %+v", h)
+		}
+	})
+
+	t.Run("50k-hybrid-with-partial-and-full-scholarship-waiver", func(t *testing.T) {
+		// Partial waiver: $5,000 on $15,000 remainder -> $2,000 waived earnings -> $400 penalty (vs $600), $1,320 ord retained, $13,280 net, $48,280 total.
+		req := makeMultiYear529Request(5000000, 3000000, 5000000, 5)
+		req.HybridLiquidation = true
+		req.LiquidationPenaltyWaiverAmount = edu529USDPtr(500000)
+		res, err := planning.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := res.HybridLiquidation
+		if h == nil || h.PenaltyWaiverApplied == nil || h.PenaltyWaivedEarnings == nil {
+			t.Fatalf("expected populated hybrid waiver fields, got %+v", h)
+		}
+		assertKnownUSD(t, "hybrid.penaltyWaiverApplied", *h.PenaltyWaiverApplied, 500000)
+		assertKnownUSD(t, "hybrid.penaltyWaivedEarnings", *h.PenaltyWaivedEarnings, 200000)
+		assertKnownUSD(t, "hybrid.ordinaryFederalTax", h.OrdinaryFederalTax, 132000)
+		assertKnownUSD(t, "hybrid.additionalFederalTax", h.AdditionalFederalTax, 40000)
+		assertKnownUSD(t, "hybrid.netCash", h.NetCash, 1328000)
+		assertKnownUSD(t, "hybrid.totalAfterTaxValue", h.TotalAfterTaxValue, 4828000)
+
+		// Full waiver ($20,000 >= $15,000 remainder): $15,000 applied, $6,000 waived earnings, $0 penalty, $1,320 ord, $13,680 net, $48,680 total.
+		req.LiquidationPenaltyWaiverAmount = edu529USDPtr(2000000)
+		resFull, err := planning.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hf := resFull.HybridLiquidation
+		assertKnownUSD(t, "hybridFull.penaltyWaiverApplied", *hf.PenaltyWaiverApplied, 1500000)
+		assertKnownUSD(t, "hybridFull.penaltyWaivedEarnings", *hf.PenaltyWaivedEarnings, 600000)
+		assertKnownUSD(t, "hybridFull.ordinaryFederalTax", hf.OrdinaryFederalTax, 132000)
+		assertKnownUSD(t, "hybridFull.additionalFederalTax", hf.AdditionalFederalTax, 0)
+		assertKnownUSD(t, "hybridFull.netCash", hf.NetCash, 1368000)
+		assertKnownUSD(t, "hybridFull.totalAfterTaxValue", hf.TotalAfterTaxValue, 4868000)
+	})
+
+	t.Run("hybrid-zero-remainder-and-loss-remainder", func(t *testing.T) {
+		// $30k fully rolled over -> $0 remainder -> $30k total after-tax value.
+		reqZero := makeMultiYear529Request(3000000, 1800000, 3000000, 4)
+		reqZero.HybridLiquidation = true
+		resZero, err := planning.Compare529Funding(ctx, reqZero)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertKnownUSD(t, "hybridZero.gross", resZero.HybridLiquidation.Gross, 0)
+		assertKnownUSD(t, "hybridZero.netCash", resZero.HybridLiquidation.NetCash, 0)
+		assertKnownUSD(t, "hybridZero.totalAfterTaxValue", resZero.HybridLiquidation.TotalAfterTaxValue, 3000000)
+
+		// $50k balance with $60k basis (loss): $35k rollover + $15k tax-free liquidation -> $50k total.
+		reqLoss := makeMultiYear529Request(5000000, 6000000, 5000000, 5)
+		reqLoss.HybridLiquidation = true
+		resLoss, err := planning.Compare529Funding(ctx, reqLoss)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertKnownUSD(t, "hybridLoss.taxableEarnings", resLoss.HybridLiquidation.TaxableEarnings, 0)
+		assertKnownUSD(t, "hybridLoss.ordinaryFederalTax", resLoss.HybridLiquidation.OrdinaryFederalTax, 0)
+		assertKnownUSD(t, "hybridLoss.additionalFederalTax", resLoss.HybridLiquidation.AdditionalFederalTax, 0)
+		assertKnownUSD(t, "hybridLoss.netCash", resLoss.HybridLiquidation.NetCash, 1500000)
+		assertKnownUSD(t, "hybridLoss.totalAfterTaxValue", resLoss.HybridLiquidation.TotalAfterTaxValue, 5000000)
+	})
+
+	t.Run("hybrid-single-date-and-incomplete-unsupported-states", func(t *testing.T) {
+		// Single-date hybrid on worked case: $6,000 rollover + $1,800 liquidation ($450 earnings, $99 ord, $45 pen, $1,656 net, $7,656 total).
+		req := loadCase2Request(t)
+		req.HybridLiquidation = true
+		res, err := planning.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertKnownUSD(t, "singleHybrid.gross", res.HybridLiquidation.Gross, 180000)
+		assertKnownUSD(t, "singleHybrid.taxableEarnings", res.HybridLiquidation.TaxableEarnings, 45000)
+		assertKnownUSD(t, "singleHybrid.ordinaryFederalTax", res.HybridLiquidation.OrdinaryFederalTax, 9900)
+		assertKnownUSD(t, "singleHybrid.additionalFederalTax", res.HybridLiquidation.AdditionalFederalTax, 4500)
+		assertKnownUSD(t, "singleHybrid.netCash", res.HybridLiquidation.NetCash, 165600)
+		assertKnownUSD(t, "singleHybrid.totalAfterTaxValue", res.HybridLiquidation.TotalAfterTaxValue, 765600)
+
+		// Missing marginal rate preserves gross, taxableEarnings, additionalFederalTax, but withholds ordTax/netCash/totalAfterTaxValue.
+		reqNoRate := req
+		reqNoRate.OrdinaryFederalRateBps = nil
+		resNoRate, err := planning.Compare529Funding(ctx, reqNoRate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resNoRate.HybridLiquidation.Status != "insufficient_input" {
+			t.Fatalf("status = %s, want insufficient_input", resNoRate.HybridLiquidation.Status)
+		}
+		assertKnownUSD(t, "noRate.additionalFederalTax", resNoRate.HybridLiquidation.AdditionalFederalTax, 4500)
+		assertUnknownUSD(t, "noRate.ordinaryFederalTax", resNoRate.HybridLiquidation.OrdinaryFederalTax)
+		assertUnknownUSD(t, "noRate.netCash", resNoRate.HybridLiquidation.NetCash)
+		assertUnknownUSD(t, "noRate.totalAfterTaxValue", resNoRate.HybridLiquidation.TotalAfterTaxValue)
+
+		// State recapture marks hybrid unsupported, retains federal taxes, withholds netCash & totalAfterTaxValue.
+		reqState := req
+		reqState.RequiredTreatments = []string{"state_tax_recapture"}
+		resState, err := planning.Compare529Funding(ctx, reqState)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resState.HybridLiquidation.Status != "unsupported" {
+			t.Fatalf("status = %s, want unsupported", resState.HybridLiquidation.Status)
+		}
+		assertKnownUSD(t, "state.ordinaryFederalTax", resState.HybridLiquidation.OrdinaryFederalTax, 9900)
+		assertUnknownUSD(t, "state.netCash", resState.HybridLiquidation.NetCash)
+		assertUnknownUSD(t, "state.totalAfterTaxValue", resState.HybridLiquidation.TotalAfterTaxValue)
+
+		// Beneficiary change makes rollover and hybrid unsupported with unknown amounts.
+		reqBen := loadCase2Request(t)
+		reqBen.HybridLiquidation = true
+		reqBen.Rollover.SameBeneficiarySinceOpening = edu529BoolPtr(false)
+		resBen, err := planning.Compare529Funding(ctx, reqBen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resBen.HybridLiquidation.Status != "unsupported" {
+			t.Fatalf("status = %s, want unsupported", resBen.HybridLiquidation.Status)
+		}
+		assertUnknownUSD(t, "ben.gross", resBen.HybridLiquidation.Gross)
+		assertUnknownUSD(t, "ben.totalAfterTaxValue", resBen.HybridLiquidation.TotalAfterTaxValue)
+
+		// Out-of-edition 2027 decision year marks hybrid unsupported.
+		req2027 := loadCase2Request(t)
+		req2027.AsOf = "2026-07-01"
+		req2027.HybridLiquidation = true
+		res2027, err := planning.Compare529Funding(ctx, req2027)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res2027.HybridLiquidation == nil || res2027.HybridLiquidation.Status != "unsupported" {
+			t.Fatalf("2027 hybrid = %+v", res2027.HybridLiquidation)
+		}
+		assertUnknownUSD(t, "2027.totalAfterTaxValue", res2027.HybridLiquidation.TotalAfterTaxValue)
+	})
+}
+
+func TestCompare529FundingScholarshipPenaltyWaiver(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("zero-partial-full-excess-waiver-boundaries", func(t *testing.T) {
+		for _, tc := range []struct {
+			name           string
+			waiverCents    int64
+			wantApplied    int64
+			wantWaivedEarn int64
+			wantOrdTax     int64
+			wantAddTax     int64
+			wantNetCash    int64
+		}{
+			{"zero-waiver", 0, 0, 0, 42900, 19500, 717600},
+			{"partial-50pct-waiver", 390000, 390000, 97500, 42900, 9750, 727350},
+			{"exact-full-waiver", 780000, 780000, 195000, 42900, 0, 737100},
+			{"excess-full-waiver-clamped", 1500000, 780000, 195000, 42900, 0, 737100},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				req := loadCase2Request(t)
+				req.LiquidationPenaltyWaiverAmount = edu529USDPtr(tc.waiverCents)
+				res, err := planning.Compare529Funding(ctx, req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if res.Status != "complete" || res.Liquidation.Status != "complete" {
+					t.Fatalf("status = %s/%s issues=%+v", res.Status, res.Liquidation.Status, res.Issues)
+				}
+				if res.Liquidation.PenaltyWaiverApplied == nil || res.Liquidation.PenaltyWaiverApplied.Cents() != tc.wantApplied {
+					t.Fatalf("penaltyWaiverApplied = %+v, want %d", res.Liquidation.PenaltyWaiverApplied, tc.wantApplied)
+				}
+				if res.Liquidation.PenaltyWaivedEarnings == nil {
+					t.Fatal("expected non-nil penaltyWaivedEarnings")
+				}
+				assertKnownUSD(t, "penaltyWaivedEarnings", *res.Liquidation.PenaltyWaivedEarnings, tc.wantWaivedEarn)
+				assertKnownUSD(t, "ordinaryFederalTax", res.Liquidation.OrdinaryFederalTax, tc.wantOrdTax)
+				assertKnownUSD(t, "additionalFederalTax", res.Liquidation.AdditionalFederalTax, tc.wantAddTax)
+				assertKnownUSD(t, "netCash", res.Liquidation.NetCash, tc.wantNetCash)
+			})
+		}
+	})
+
+	t.Run("non-round-proportional-waiver-rounding", func(t *testing.T) {
+		// $3.00 gross, $2.00 basis ($1.00 earnings), $1.00 waiver -> waived = round(100*100/300) = 33c, penalty-subject = 67c, 10% penalty = 7c.
+		req := planning.Education529ComparisonRequest{
+			AsOf:                           "2026-07-01",
+			OpeningBalance:                 edu529USDPtr(300),
+			OpeningBasis:                   edu529USDPtr(200),
+			Years:                          []planning.Education529YearInput{},
+			OrdinaryFederalRateBps:         edu529IntPtr(0),
+			LiquidationPenaltyWaiverAmount: edu529USDPtr(100),
+			Rollover:                       &planning.Education529RolloverInput{SeasonedBalance: edu529USDPtr(0)},
+		}
+		res, err := planning.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertKnownUSD(t, "penaltyWaivedEarnings", *res.Liquidation.PenaltyWaivedEarnings, 33)
+		assertKnownUSD(t, "additionalFederalTax", res.Liquidation.AdditionalFederalTax, 7)
+		assertKnownUSD(t, "ordinaryFederalTax", res.Liquidation.OrdinaryFederalTax, 0)
+		assertKnownUSD(t, "netCash", res.Liquidation.NetCash, 293)
+	})
+
+	t.Run("missing-rate-preserves-waived-penalty-and-negative-waiver-rejected", func(t *testing.T) {
+		req := loadCase2Request(t)
+		req.OrdinaryFederalRateBps = nil
+		req.LiquidationPenaltyWaiverAmount = edu529USDPtr(390000)
+		res, err := planning.Compare529Funding(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertKnownUSD(t, "penaltyWaivedEarnings", *res.Liquidation.PenaltyWaivedEarnings, 97500)
+		assertKnownUSD(t, "additionalFederalTax", res.Liquidation.AdditionalFederalTax, 9750)
+		assertUnknownUSD(t, "ordinaryFederalTax", res.Liquidation.OrdinaryFederalTax)
+		assertUnknownUSD(t, "netCash", res.Liquidation.NetCash)
+
+		reqNeg := loadCase2Request(t)
+		reqNeg.LiquidationPenaltyWaiverAmount = edu529USDPtr(-1)
+		_, err = planning.Compare529Funding(ctx, reqNeg)
+		if !errors.Is(err, planning.ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput, got %v", err)
+		}
+		ptr, ok := planning.InputPointer(err)
+		if !ok || ptr != "/liquidationPenaltyWaiverAmount" {
+			t.Fatalf("pointer = %q (%v), want /liquidationPenaltyWaiverAmount", ptr, ok)
+		}
+	})
+
+	t.Run("saved-household-529-parity-with-multiyear-hybrid-and-waiver", func(t *testing.T) {
+		h := openEdu529TestHousehold(t, "memory")
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID:                "edu-hybrid",
+				Name:              "College 529",
+				Owners:            []string{"Finch"},
+				Institution:       "Birch State 529",
+				Kind:              "529",
+				OpenedOn:          "2011-07-01",
+				Balance:           planning.KnownBalance(planning.USDFromCents(5000000)),
+				AsOf:              "2026-07-01",
+				ContributionBasis: edu529USDPtr(3000000),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		inlineReq := makeMultiYear529Request(5000000, 3000000, 5000000, 5)
+		inlineReq.HybridLiquidation = true
+		inlineReq.LiquidationPenaltyWaiverAmount = edu529USDPtr(500000)
+		inlineRes, err := planning.Compare529Funding(ctx, inlineReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		savedReq := inlineReq
+		savedReq.AccountID = "edu-hybrid"
+		savedReq.AsOf = ""
+		savedReq.OpeningBalance = nil
+		savedReq.OpeningBasis = nil
+		rollCopy := *inlineReq.Rollover
+		rollCopy.AccountOpenedOn = ""
+		savedReq.Rollover = &rollCopy
+		savedRes, err := h.Compare529Funding(ctx, savedReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if savedRes.Account == nil || savedRes.Account.AccountID != "edu-hybrid" || savedRes.Account.OpenedOnSource != "account" {
+			t.Fatalf("unexpected account provenance: %+v", savedRes.Account)
+		}
+		savedRes.Account = nil
+		if !reflect.DeepEqual(savedRes, inlineRes) {
+			t.Fatalf("saved vs inline parity mismatch:\nsaved:  %+v\ninline: %+v", savedRes, inlineRes)
+		}
+	})
+}
