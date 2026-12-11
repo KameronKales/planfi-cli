@@ -1728,3 +1728,89 @@ func TestMortgageRefinanceCashOutAndHPAValidationAndCompat(t *testing.T) {
 		t.Fatalf("expected /newPMI/months pointer, got ok=%v ptr=%q err=%v", ok, ptr, err)
 	}
 }
+
+func TestMortgageRefinanceCashOutAndHPACombinedWithNPV(t *testing.T) {
+	ctx := t.Context()
+
+	makeReq := func(rate float64, horizon int, withHPA bool) planning.MortgageRefinanceRequest {
+		req := baseInlineRefinanceRequest(t)
+		req.CashOutAmount = usdPtr(t, "50000.00")
+		req.HorizonMonths = horizon
+		req.AnnualOpportunityRate = float64Ptr(rate)
+		if withHPA {
+			req.AppraisedValue = usdPtr(t, "400000.00")
+			req.PMIDropRule = "hpa_78_scheduled"
+			req.NewPMI = &planning.MortgagePMIQuote{Monthly: usd(t, "180.00")}
+		}
+		return req
+	}
+
+	// 1. r == 0 matches netWorthSavings to the exact cent with cash-out + HPA PMI.
+	nomReq := makeReq(0, 60, true)
+	nomReq.AnnualOpportunityRate = nil
+	nomRes, err := planning.CompareMortgageRefinance(ctx, nomReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zeroRes, err := planning.CompareMortgageRefinance(ctx, makeReq(0, 60, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertIntPtr(t, "r=0 npvBreakEvenMonth", zeroRes.NPVBreakEvenMonth, nomRes.NetWorthBreakEvenMonth)
+	assertIntPtr(t, "r=0 npvReversalMonth", zeroRes.NPVReversalMonth, nomRes.NetWorthReversalMonth)
+	assertUSDPtr(t, "r=0 atHorizon.npvSavings", zeroRes.AtHorizon.NPVSavings, nomRes.AtHorizon.NetWorthSavings.String())
+	assertUSDPtr(t, "r=0 atOldPayoff.npvSavings", zeroRes.AtOldPayoff.NPVSavings, nomRes.AtOldPayoff.NetWorthSavings.String())
+	assertUSDPtr(t, "r=0 atFullPayoff.npvSavings", zeroRes.AtFullPayoff.NPVSavings, nomRes.AtFullPayoff.NetWorthSavings.String())
+
+	// 2. Independently verified high-precision Decimal NPV values at r=0.05 and r=0.08
+	// (including month-0 equity neutrality for extracted cash-out proceeds).
+	cases := []struct {
+		name        string
+		rate        float64
+		horizon     int
+		withHPA     bool
+		wantBE      *int
+		wantRev     *int
+		wantHorizon string
+		wantOld     string
+		wantFull    string
+	}{
+		{"cashout_nopmi_r5pct_m0", 0.05, 0, false, intPtr(24), nil, "-6000.00", "20705.40", "18948.86"},
+		{"cashout_nopmi_r5pct_m60", 0.05, 60, false, intPtr(24), nil, "7708.23", "20705.40", "18948.86"},
+		{"cashout_nopmi_r8pct_m60", 0.08, 60, false, intPtr(17), nil, "13132.09", "38960.11", "40970.79"},
+		{"cashout_hpa84_r5pct_m0", 0.05, 0, true, intPtr(92), nil, "-6000.00", "7922.93", "6166.40"},
+		{"cashout_hpa84_r5pct_m60", 0.05, 60, true, intPtr(92), nil, "-1855.86", "7922.93", "6166.40"},
+		{"cashout_hpa84_r8pct_m60", 0.08, 60, true, intPtr(32), nil, "4196.01", "27307.74", "29318.42"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := planning.CompareMortgageRefinance(ctx, makeReq(tc.rate, tc.horizon, tc.withHPA))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Status != "complete" {
+				t.Fatalf("expected complete, got %q", res.Status)
+			}
+			assertIntPtr(t, "npvBreakEvenMonth", res.NPVBreakEvenMonth, tc.wantBE)
+			assertIntPtr(t, "npvReversalMonth", res.NPVReversalMonth, tc.wantRev)
+			assertUSDPtr(t, "atHorizon.npvSavings", res.AtHorizon.NPVSavings, tc.wantHorizon)
+			assertUSDPtr(t, "atOldPayoff.npvSavings", res.AtOldPayoff.NPVSavings, tc.wantOld)
+			assertUSDPtr(t, "atFullPayoff.npvSavings", res.AtFullPayoff.NPVSavings, tc.wantFull)
+			if tc.withHPA {
+				raw, err := json.Marshal(res)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var decoded map[string]any
+				if err := json.Unmarshal(raw, &decoded); err != nil {
+					t.Fatal(err)
+				}
+				for _, key := range []string{"netCashProceeds", "newLtvBps", "derivedNewPmiMonths", "npvBreakEvenMonth", "npvReversalMonth"} {
+					if _, ok := decoded[key]; !ok {
+						t.Fatalf("combined cash-out + HPA + NPV JSON missing %q: %s", key, raw)
+					}
+				}
+			}
+		})
+	}
+}
