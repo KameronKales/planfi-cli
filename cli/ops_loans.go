@@ -131,6 +131,17 @@ func dispatchLoanOp(ctx context.Context, path, op string, raw []byte) (any, erro
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CompareDebtPayoff(ctx, q) })
 		return res, err, true
+	case "compare-debt-vs-invest":
+		var q planning.CompareDebtVsInvestRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		if len(q.SavedLoans) == 0 {
+			res, err := planning.CompareDebtVsInvest(ctx, q)
+			return res, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CompareDebtVsInvest(ctx, q) })
+		return res, err, true
 	default:
 		return nil, nil, false
 	}

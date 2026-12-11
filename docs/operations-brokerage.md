@@ -193,6 +193,8 @@ Mortgage payments can include restricted escrow. Use `record-escrow-disbursement
 
 Use `compare-debt-payoff` to compare minimums-only baseline, avalanche, and snowball payoff schedules across saved lender loans at `asOf` and/or inline loans, with deterministic tie-breakers, per-loan payoff milestones, and explicit `insufficient_payment` / `horizon_exceeded` states. Inline-only calls work without `--db`. [Debt payoff strategy comparison](lender-loans.md#compare-payoff-strategies-across-loans)
 
+Use `compare-debt-vs-invest` to compare paying extra cash toward debt first (after-tax avalanche, then investing the freed monthly budget) against paying contractual minimums and investing extra cash immediately at `expectedAnnualReturnBps` with `capitalGainsTaxRateBps` LTCG tax and optional per-loan `marginalTaxDeductionRateBps` interest deductibility, evaluated in exact integer cents at the baseline debt-free horizon with explicit `exclusions` (`state_tax`, `amt`, `niit`, `short_term_gains`, `annual_dividend_tax_drag`) and honest infeasible-baseline handling. Inline-only calls work without `--db`. [Pay debt vs invest extra cash](lender-loans.md#compare-paying-debt-vs-investing-extra-cash)
+
 `save-reimbursement-claim` and `reimbursement-claims` record and review a payer's share of an observed purchase. A dated `reimbursementClaims` election on `forecast-with-accounts` and `saved-forecast-receipt` values any remaining claim as a noncash asset. [Budget example](budget.md#track-an-expense-someone-else-owes-you) · [Invest selection](invest-brokerage.md#include-outstanding-reimbursement-claims)
 
 ## Compare a mortgage refinance

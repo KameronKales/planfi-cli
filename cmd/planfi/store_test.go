@@ -206,6 +206,7 @@ func TestHouseholdBackends(t *testing.T) {
 			checkRealEstatePropertyBackendParity(t, c, h)
 			checkCompareRothConversionsBackendParity(t, c, h)
 			checkCompare529FundingBackendParity(t, c, h)
+			checkCompareDebtVsInvestBackendParity(t, c, h)
 
 		})
 	}
@@ -818,6 +819,59 @@ func checkRMDScheduleBackendParity(t *testing.T, c cliTest, h *planning.Househol
 	}
 	if !reflect.DeepEqual(inhCLI, inhInline) {
 		t.Fatalf("backend CompareInheritedIRA CLI JSON mismatch:\ngot=%+v\nwant=%+v", inhCLI, inhInline)
+	}
+}
+
+func checkCompareDebtVsInvestBackendParity(t *testing.T, c cliTest, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+
+	dviPrincipal := planning.USDFromCents(2501007) // $25,010.07 non-round principal
+	if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+		ID:        "dvi-mortgage",
+		Date:      "2026-01-01",
+		Principal: dviPrincipal,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dviInline, err := planning.CompareDebtVsInvest(ctx, planning.CompareDebtVsInvestRequest{
+		AsOf:                    "2026-01-31",
+		ExtraMonthlyPayment:     planning.USDFromCents(30000),
+		ExpectedAnnualReturnBps: 600,
+		CapitalGainsTaxRateBps:  1500,
+		InlineLoans: []planning.InlineDebtVsInvestLoan{{
+			ID:                          "dvi-mortgage",
+			Balance:                     dviPrincipal,
+			APR:                         0.065,
+			MinPayment:                  planning.USDFromCents(50000),
+			MarginalTaxDeductionRateBps: 2400,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dviSaved, err := h.CompareDebtVsInvest(ctx, planning.CompareDebtVsInvestRequest{
+		AsOf:                    "2026-01-31",
+		ExtraMonthlyPayment:     planning.USDFromCents(30000),
+		ExpectedAnnualReturnBps: 600,
+		CapitalGainsTaxRateBps:  1500,
+		SavedLoans: []planning.SavedDebtVsInvestLoan{{
+			LoanID:                      "dvi-mortgage",
+			APR:                         0.065,
+			MinPayment:                  planning.USDFromCents(50000),
+			MarginalTaxDeductionRateBps: 2400,
+		}},
+	})
+	if err != nil || !reflect.DeepEqual(dviSaved, dviInline) {
+		t.Fatalf("backend CompareDebtVsInvest mismatch: err=%v got=%+v want=%+v", err, dviSaved, dviInline)
+	}
+	dviCLIJSON := operationResult(t, c, `{"asOf":"2026-01-31","extraMonthlyPayment":{"currency":"USD","amount":"300.00"},"expectedAnnualReturnBps":600,"capitalGainsTaxRateBps":1500,"savedLoans":[{"loanId":"dvi-mortgage","apr":0.065,"minPayment":{"currency":"USD","amount":"500.00"},"marginalTaxDeductionRateBps":2400}]}`, "ops", "compare-debt-vs-invest")
+	var dviCLI planning.CompareDebtVsInvestReport
+	if err := json.Unmarshal(dviCLIJSON, &dviCLI); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(dviCLI, dviInline) {
+		t.Fatalf("backend CompareDebtVsInvest CLI JSON mismatch:\ngot=%+v\nwant=%+v", dviCLI, dviInline)
 	}
 }
 

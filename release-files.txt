@@ -1032,3 +1032,8 @@ internal/specialist/retirement_tax_rules_test.go
 internal/specialist/tlh_tax.go
 planning/healthcare_bridge.go
 planning/healthcare_bridge_test.go
+cli/ops_debt_vs_invest_schema.go
+cmd/planfi/debt_vs_invest_test.go
+examples/financial-cases/groups/compare-debt-vs-invest.json
+planning/debt_vs_invest.go
+planning/debt_vs_invest_test.go

@@ -81,6 +81,37 @@ EOF
 
 Here both avalanche and snowball prioritize `card-small-high` first and trigger the deferred-interest cliff on `store-promo` (`$175.31` total interest in 5 months), while `custom` retires `store-promo` in `2026-04` with `$0.00` interest and finishes both loans in 5 months for `$83.88` total interest (saving `$91.43` versus avalanche and snowball). Fees, escrow, variable index-linked ARM rates and daily proration are outside this schedule.
 
+## Compare paying debt vs investing extra cash
+
+Use `ops compare-debt-vs-invest` (or `h.CompareDebtVsInvest` and standalone `planning.CompareDebtVsInvest` in Go) to compare two equal-budget paths at the common baseline debt-free horizon:
+
+- **Pay debt first (`payDebtFirst`)**: applies `extraMonthlyPayment` and rolled-over minimums to active loans in after-tax Avalanche order (highest effective after-tax APR `apr × (1 − marginalTaxDeductionRateBps / 10,000)`, breaking ties by descending nominal APR, ascending post-minimum balance, then ascending loan ID), then invests the freed monthly budget through the baseline debt-free horizon.
+- **Invest extra immediately (`investExtra`)**: pays contractual minimums only and invests `extraMonthlyPayment` plus any freed minimums immediately every month through the same horizon.
+
+Both paths commit the same monthly budget (`sum(opening minPayments) + extraMonthlyPayment`) every month. Investment balances compound monthly in exact integer cents at `expectedAnnualReturnBps / 120,000` rounded half-up, optional per-loan `marginalTaxDeductionRateBps` credits rounded monthly interest tax savings into the investment account as after-tax basis, and terminal unrealized gains are taxed at `capitalGainsTaxRateBps` rounded half-up. `netWorthDelta` equals `payDebtFirst.endingNetWorth − investExtra.endingNetWorth` (positive favors `pay_debt_first`, negative favors `invest_extra`, zero is `tie`). Every response lists explicit `exclusions` (`state_tax`, `amt`, `niit`, `short_term_gains`, `annual_dividend_tax_drag`). When minimums alone cannot retire all loans within 1,200 months, the operation returns `status: "insufficient_payment"` or `"horizon_exceeded"` with `null` comparative fields and sorted `remainingLoanIds`.
+
+```sh
+planfi --json ops compare-debt-vs-invest <<'EOF'
+{
+  "asOf": "2026-01-31",
+  "extraMonthlyPayment": {"currency": "USD", "amount": "300.00"},
+  "expectedAnnualReturnBps": 600,
+  "capitalGainsTaxRateBps": 1500,
+  "inlineLoans": [
+    {
+      "id": "mortgage",
+      "balance": {"currency": "USD", "amount": "25000.00"},
+      "apr": 0.065,
+      "minPayment": {"currency": "USD", "amount": "500.00"},
+      "marginalTaxDeductionRateBps": 2400
+    }
+  ]
+}
+EOF
+```
+
+At a 59-month baseline horizon (`2030-12`), the 24% interest deduction lowers the mortgage's effective rate from 6.50% to 4.94%, flipping the winner from `pay_debt_first` (`+$398.01` at `marginalTaxDeductionRateBps: 0`) to `invest_extra` (`-$79.00`, `$21,570.11` vs `$21,491.11` ending after-tax net worth). Supply `savedLoans` with `--db` (or `PLANFI_DB`) to resolve active saved lender loans at `asOf` in one read transaction.
+
 ## Compare a mortgage refinance
 
 Use `planfi --json ops compare-mortgage-refinance` (or `planning.CompareMortgageRefinance` / `(*planning.Household).CompareMortgageRefinance` in Go) to compare keeping an existing conventional fixed-rate mortgage against a quoted refinance offer at your planned sale horizon and at both loans' payoff dates. The operation is read-only: it never modifies saved loan records or revisions.
