@@ -1,0 +1,334 @@
+{
+  "groups": [
+    {
+      "id": "typed-ops-backtest",
+      "kind": "model_assumption",
+      "edition": "PlanFi typed historical backtesting (ops backtest, BacktestSummary/v1)",
+      "scope": "Verify typed ops backtest across exact exhaustion vs $0.01 shortfall, annual fee retention, 60/40 equity/bond + cash allocations, multi-window sequence-of-returns crashes, and bundled Shiller 25-year 4% and 95% SWR boundaries.",
+      "authority": [
+        "PlanFi BacktestSummary/v1 contract (docs/operations-forecasts.md, docs/invest.md)",
+        "Bundled Robert Shiller U.S. stock/bond monthly real total return series (THIRD-PARTY-NOTICES)"
+      ],
+      "assumptions": "Each month applies the blended real portfolio return and monthly fee retention before paying one twelfth of constant real annual spending; a month counts as funded only when the full payment clears.",
+      "units": "Constant-dollar USD rounded to integer cents on typed USD outputs; decimal fractions in [0, 1] for allocations, fees, and drawdowns; failureRate in [0, 100].",
+      "derivation": "Flat 12-month history: $1,200.00 covers twelve $100.00 withdrawals with $0.00 reserve; $1,199.99 funds 11 months and leaves a $0.01 shortfall in 2001-08. With 0 spending and 1% annual fee, $10,000.00 * (0.99^(1/12))^12 = $9,900.00. With 60/40 equity/bond, 25% cash at 0%, and month-1 +10% bond return, $1,000.00 * (1 + 0.75*(0.4*0.10)) = $1,030.00. With 100% cash at 12% annual real return, $1,000.00 * 1.12 = $1,120.00. On 15-month crash history [0*12, -0.5, 0, 0], 4 rolling windows yield 1 funded (2020-01..2020-12) and hardest window 2020-04..2021-03 (month 10 crashes $300 to $150, pays $100 -> $50 left; month 11 short $50, $150 total unfunded). On bundled Shiller (1,570 300-month windows), $1,000,000 at $40,000/yr funds 1,559 windows (hardest 1929-09..1954-08, 200 months funded, $1,945.94 first shortfall); 95% SWR boundary lies between $44,928/yr (1,492/1,570 = 95.03%) and $44,929/yr (1,491/1,570 = 94.97%).",
+      "command": [
+        "ops",
+        "backtest"
+      ],
+      "input": {
+        "retirementBalance": {
+          "currency": "USD",
+          "amount": "1200.00"
+        },
+        "annualSpending": {
+          "currency": "USD",
+          "amount": "1200.00"
+        },
+        "currentAge": 65,
+        "lifeExpectancy": 66,
+        "equityAllocation": 1,
+        "cashFraction": 0,
+        "cashAnnualRealReturn": 0,
+        "annualFee": 0,
+        "history": {
+          "source": "synthetic-flat",
+          "firstMonth": "2000-09",
+          "equityReturns": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          "bondReturns": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        }
+      },
+      "cases": [
+        {
+          "id": "flat-exact-exhaustion",
+          "omit": [
+            "/history/bondReturns"
+          ],
+          "changes": {},
+          "expected": {
+            "/requestedMonths": 12,
+            "/totalScenarios": 1,
+            "/successfulScenarios": 1,
+            "/failureRate": 0,
+            "/hardestWindow/startMonth": "2000-09",
+            "/hardestWindow/endMonth": "2001-08",
+            "/hardestWindow/monthsFunded": 12,
+            "/hardestWindow/success": true,
+            "/hardestWindow/firstWithdrawalShortfall/amount": "0.00",
+            "/hardestWindow/unfundedSpending/amount": "0.00",
+            "/hardestWindow/endingReserve/amount": "0.00",
+            "/hardestWindow/finalBalance/status": "known",
+            "/hardestWindow/finalBalance/value/amount": "0.00"
+          }
+        },
+        {
+          "id": "flat-one-cent-shortfall",
+          "omit": [
+            "/history/bondReturns"
+          ],
+          "changes": {
+            "/retirementBalance/amount": "1199.99"
+          },
+          "expected": {
+            "/requestedMonths": 12,
+            "/totalScenarios": 1,
+            "/successfulScenarios": 0,
+            "/failureRate": 100,
+            "/hardestWindow/startMonth": "2000-09",
+            "/hardestWindow/endMonth": "2001-08",
+            "/hardestWindow/firstUnfundedMonth": "2001-08",
+            "/hardestWindow/monthsFunded": 11,
+            "/hardestWindow/success": false,
+            "/hardestWindow/firstWithdrawalShortfall/amount": "0.01",
+            "/hardestWindow/unfundedSpending/amount": "0.01",
+            "/hardestWindow/endingReserve/amount": "0.00"
+          }
+        },
+        {
+          "id": "flat-one-percent-annual-fee",
+          "omit": [
+            "/history/bondReturns"
+          ],
+          "changes": {
+            "/retirementBalance/amount": "10000.00",
+            "/annualSpending/amount": "0.00",
+            "/annualFee": 0.01
+          },
+          "expected": {
+            "/totalScenarios": 1,
+            "/successfulScenarios": 1,
+            "/hardestWindow/monthsFunded": 12,
+            "/hardestWindow/success": true,
+            "/hardestWindow/endingReserve/amount": "9900.00",
+            "/hardestWindow/finalBalance/value/amount": "9900.00"
+          }
+        },
+        {
+          "id": "bond-and-cash-allocation",
+          "changes": {
+            "/retirementBalance/amount": "1000.00",
+            "/annualSpending/amount": "0.00",
+            "/equityAllocation": 0.6,
+            "/cashFraction": 0.25,
+            "/history/bondReturns/0": 0.1
+          },
+          "expected": {
+            "/totalScenarios": 1,
+            "/successfulScenarios": 1,
+            "/hardestWindow/monthsFunded": 12,
+            "/hardestWindow/success": true,
+            "/hardestWindow/endingReserve/amount": "1030.00",
+            "/hardestWindow/finalBalance/value/amount": "1030.00"
+          }
+        },
+        {
+          "id": "cash-only-real-return",
+          "omit": [
+            "/history/bondReturns"
+          ],
+          "changes": {
+            "/retirementBalance/amount": "1000.00",
+            "/annualSpending/amount": "0.00",
+            "/equityAllocation": 0.6,
+            "/cashFraction": 1,
+            "/cashAnnualRealReturn": 0.12
+          },
+          "expected": {
+            "/totalScenarios": 1,
+            "/successfulScenarios": 1,
+            "/hardestWindow/monthsFunded": 12,
+            "/hardestWindow/success": true,
+            "/hardestWindow/endingReserve/amount": "1120.00",
+            "/hardestWindow/finalBalance/value/amount": "1120.00"
+          }
+        },
+        {
+          "id": "multi-window-sequence-crash",
+          "omit": [
+            "/history/bondReturns"
+          ],
+          "changes": {
+            "/history/firstMonth": "2020-01",
+            "/history/equityReturns": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -0.5, 0, 0]
+          },
+          "expected": {
+            "/requestedMonths": 12,
+            "/totalScenarios": 4,
+            "/successfulScenarios": 1,
+            "/failureRate": 75,
+            "/worstMarketDrawdown": 0.5,
+            "/hardestWindow/startMonth": "2020-04",
+            "/hardestWindow/endMonth": "2021-03",
+            "/hardestWindow/firstUnfundedMonth": "2021-02",
+            "/hardestWindow/monthsFunded": 10,
+            "/hardestWindow/success": false,
+            "/hardestWindow/firstWithdrawalShortfall/amount": "50.00",
+            "/hardestWindow/unfundedSpending/amount": "150.00",
+            "/hardestWindow/endingReserve/amount": "0.00"
+          }
+        },
+        {
+          "id": "bundled-shiller-4pct-25yr",
+          "omit": [
+            "/history",
+            "/equityAllocation",
+            "/cashFraction",
+            "/cashAnnualRealReturn",
+            "/annualFee"
+          ],
+          "changes": {
+            "/retirementBalance/amount": "1000000.00",
+            "/annualSpending/amount": "40000.00",
+            "/lifeExpectancy": 90
+          },
+          "expected": {
+            "/requestedMonths": 300,
+            "/totalScenarios": 1570,
+            "/successfulScenarios": 1559,
+            "/hardestWindow/startMonth": "1929-09",
+            "/hardestWindow/endMonth": "1954-08",
+            "/hardestWindow/firstUnfundedMonth": "1946-05",
+            "/hardestWindow/monthsFunded": 200,
+            "/hardestWindow/success": false,
+            "/hardestWindow/firstWithdrawalShortfall/amount": "1945.94",
+            "/hardestWindow/unfundedSpending/amount": "331945.94",
+            "/hardestWindow/endingReserve/amount": "0.00"
+          }
+        },
+        {
+          "id": "bundled-shiller-swr-95-pass",
+          "omit": [
+            "/history",
+            "/equityAllocation",
+            "/cashFraction",
+            "/cashAnnualRealReturn",
+            "/annualFee"
+          ],
+          "changes": {
+            "/retirementBalance/amount": "1000000.00",
+            "/annualSpending/amount": "44928.00",
+            "/lifeExpectancy": 90
+          },
+          "expected": {
+            "/requestedMonths": 300,
+            "/totalScenarios": 1570,
+            "/successfulScenarios": 1492,
+            "/hardestWindow/monthsFunded": 166,
+            "/hardestWindow/firstWithdrawalShortfall/amount": "1727.12"
+          }
+        },
+        {
+          "id": "bundled-shiller-swr-95-fail",
+          "omit": [
+            "/history",
+            "/equityAllocation",
+            "/cashFraction",
+            "/cashAnnualRealReturn",
+            "/annualFee"
+          ],
+          "changes": {
+            "/retirementBalance/amount": "1000000.00",
+            "/annualSpending/amount": "44929.00",
+            "/lifeExpectancy": 90
+          },
+          "expected": {
+            "/requestedMonths": 300,
+            "/totalScenarios": 1570,
+            "/successfulScenarios": 1491,
+            "/hardestWindow/monthsFunded": 166,
+            "/hardestWindow/firstWithdrawalShortfall/amount": "1745.84"
+          }
+        }
+      ]
+    },
+    {
+      "id": "typed-ops-calculate",
+      "kind": "model_assumption",
+      "edition": "PlanFi typed specialist calculator dispatch (ops calculate)",
+      "scope": "Verify ops calculate dispatches named specialist calculators offline with exact output parity to invest calculate.",
+      "authority": [
+        "PlanFi ops calculate contract (docs/operations-forecasts.md, docs/invest.md)",
+        "IRS Uniform Lifetime Table III (26 CFR 1.401(a)(9)-9) for rmd-projection"
+      ],
+      "assumptions": "Standalone specialist calculators run offline using bundled reference datasets and 2026 federal tax rules without opening a household database.",
+      "units": "Calculator-native JSON output wrapped in {calculator, output} with exact parity to invest calculate.",
+      "derivation": "debt-payoff: $1,000 balance at 12% APR (1%/mo = $10 interest) with $1,010 payment retires in 1 month with $10 interest. mortgage-prepay: $100,000 at 6% over 360 months with $500 extra monthly vs 7% investment return recommends invest and saves 238 months. rmd-projection: age 73 single filer born 1953 with $265,000 balance divides by Uniform Lifetime Table III divisor 26.5 for a $10,000 first RMD.",
+      "command": [
+        "ops",
+        "calculate"
+      ],
+      "input": {
+        "calculator": "debt-payoff",
+        "input": {
+          "debts": [
+            {
+              "balance": 1000,
+              "rate": 0.12,
+              "min_payment": 1010,
+              "name": "Loan"
+            }
+          ],
+          "extraMonthlyPayment": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "debt-payoff-one-month-12pct",
+          "changes": {},
+          "expected": {
+            "/calculator": "debt-payoff",
+            "/output/avalanche/months_to_debt_free": 1,
+            "/output/avalanche/total_interest_paid": 10,
+            "/output/snowball/months_to_debt_free": 1,
+            "/output/snowball/total_interest_paid": 10
+          }
+        },
+        {
+          "id": "mortgage-prepay-sample",
+          "changes": {
+            "/calculator": "mortgage-prepay",
+            "/input": {
+              "principal": 100000,
+              "mortgageRate": 0.06,
+              "remainingMonths": 360,
+              "extraMonthly": 500,
+              "expectedInvestmentReturn": 0.07,
+              "marginalTaxRate": 0.32,
+              "itemizesDeductions": false
+            }
+          },
+          "expected": {
+            "/calculator": "mortgage-prepay",
+            "/output/guaranteedAfterTaxReturn": 0.06,
+            "/output/expectedRiskyReturn": 0.07,
+            "/output/recommendation": "invest",
+            "/output/monthsSaved": 238
+          }
+        },
+        {
+          "id": "rmd-projection-2026-age-73",
+          "changes": {
+            "/calculator": "rmd-projection",
+            "/input": {
+              "birthYear": 1953,
+              "currentAge": 73,
+              "filingStatus": "single",
+              "growthRate": 0,
+              "otherTaxableIncome": 0,
+              "traditionalBalance": 265000,
+              "taxYear": 2026
+            }
+          },
+          "expected": {
+            "/calculator": "rmd-projection",
+            "/output/rmd_start_age": 73,
+            "/output/first_rmd_divisor": 26.5,
+            "/output/first_rmd_amount": 10000,
+            "/output/first_rmd_table": "III",
+            "/output/meta/tax_year": 2026
+          }
+        }
+      ]
+    }
+  ]
+}
