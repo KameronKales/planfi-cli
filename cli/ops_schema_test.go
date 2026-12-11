@@ -836,6 +836,41 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-social-security-claiming"].result.Validate(claimingUnavailable); err == nil {
 		t.Fatal("schema accepted unavailable forecastInputs with earners")
 	}
+	run("compare-social-security-claiming", object{
+		"spouses": []any{
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "3000.00"}, "deathMonth": "2044-01"},
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "0.00"}, "deathMonth": "2055-01"},
+		},
+		"claimPairs": []any{
+			object{"aAgeMonths": 744, "bAgeMonths": 744},
+			object{"aAgeMonths": 804, "bAgeMonths": 804},
+			object{"aAgeMonths": 840, "bAgeMonths": 744},
+			object{"aAgeMonths": 840, "bAgeMonths": 804},
+		},
+	})
+	run("compare-social-security-claiming", object{
+		"spouses": []any{
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "3000.00"}, "deathMonth": "2044-01"},
+		},
+	})
+	run("compare-social-security-claiming", object{
+		"spouses": []any{
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "3000.00"}, "deathMonth": "2044-01"},
+		},
+		"claimPairs": []any{object{"aAgeMonths": 744}, object{"aAgeMonths": 804}, object{"aAgeMonths": 840}},
+	})
+	if err := contracts["compare-social-security-claiming"].request.Validate(object{"spouses": []any{}}); err == nil {
+		t.Fatal("schema accepted compare-social-security-claiming request with empty spouses")
+	}
+	if err := contracts["compare-social-security-claiming"].request.Validate(object{
+		"spouses": []any{
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "3000.00"}, "deathMonth": "2044-01"},
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "1000.00"}, "deathMonth": "2055-01"},
+			object{"birthDate": "1964-01-02", "monthlyPia": object{"currency": "USD", "amount": "500.00"}, "deathMonth": "2055-01"},
+		},
+	}); err == nil {
+		t.Fatal("schema accepted compare-social-security-claiming request with three spouses")
+	}
 	run("compare-mortgage-refinance", examples["compare-mortgage-refinance"])
 	refiNullCrossings := run("compare-mortgage-refinance", object{
 		"asOf":                   "2026-01-31",

@@ -21719,7 +21719,7 @@
       "id": "married-social-security-claiming",
       "kind": "statute",
       "edition": "U.S. Title II rules reviewed December 6, 2026 and held constant through both deaths.",
-      "scope": "Two insured spouses, deemed filing, immediate survivor election at or after survivor full retirement age.",
+      "scope": "Single insured worker, one-earner married couple ($0.00 spouse PIA), or two insured spouses, deemed filing, immediate survivor election at or after survivor full retirement age.",
       "authority": [
         "SSA POMS RS 00615.015 age attainment, https://secure.ssa.gov/poms.nsf/lnx/0300615015",
         "SSA POMS RS 00615.101 retirement reductions, https://secure.ssa.gov/poms.nsf/lnx/0300615101",
@@ -21731,7 +21731,7 @@
       ],
       "assumptions": "Synthetic household. Both ordinarily born January 2, 1964. Statement PIAs in constant dollars. No COLAs or deductions. Death month ends own entitlement and starts survivor entitlement. Ages and death months vary independently as specified.",
       "units": "Gross USD per entitlement month, exclusive period ends. Dime-down entitlement, separate final dollar-down payments with sub-dollar exception. Effective annual real discount.",
-      "derivation": "A at 70 receives 3000 × (1 + 36/150) = 3720. B at 62 receives 1000 × (1 − 36/180 − 24/240) = 700. Spousal excess at FRA is 3000/2 − 1000 = 500. At age 62 the same excess is 500 × (1 − 36/144 − 24/240) = 325. At 70/62 the ledger is 96 × 700 + 120 × 4920 + 132 × 3720. At 70/66 it is 48 × 933 + 120 × 5153 + 132 × (933 + 2786). At 62/62 the survivor floor is 82.5% × 3000 = 2475. For 3% PV sum each monthly gross divided by 1.03^(elapsedMonths/12), then round once to cents.",
+      "derivation": "A at 70 receives 3000 × (1 + 36/150) = 3720. B at 62 receives 1000 × (1 − 36/180 − 24/240) = 700. Spousal excess at FRA is 3000/2 − 1000 = 500. At age 62 the same excess is 500 × (1 − 36/144 − 24/240) = 325. At 70/62 the ledger is 96 × 700 + 120 × 4920 + 132 × 3720. At 70/66 it is 48 × 933 + 120 × 5153 + 132 × (933 + 2786). At 62/62 the survivor floor is 82.5% × 3000 = 2475. For one-earner $3,000/$0, pure spousal is 1500 × (1 − 36/144 − 24/240) = 975 at 62/62 (216 × 3075 + 132 × 2475 = 990900), 1500 at 67/67 (156 × 4500 + 132 × 3000 = 1098000), and gated until A files at 70/62 and 70/67 (120 × 5220 + 132 × 3720 = 1117440). For a single worker ($3,000, death 2044-01), age 62 pays 216 × 2100 = 453600, age 66 pays 168 × 2800 = 470400 (grid winner), age 67 pays 156 × 3000 = 468000, and age 70 pays 120 × 3720 = 446400. For 3% PV sum each monthly gross divided by 1.03^(elapsedMonths/12), then round once to cents.",
       "command": [
         "ops",
         "compare-social-security-claiming"
@@ -22095,8 +22095,167 @@
           }
         },
         {
+          "id": "one-earner-62-and-62",
+          "changes": {
+            "/spouses/1/monthlyPia": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claimPairs": [
+              {
+                "aAgeMonths": 744,
+                "bAgeMonths": 744
+              }
+            ]
+          },
+          "expected": {
+            "/status": "complete",
+            "/pairs/0/lifetimeBenefits": {
+              "currency": "USD",
+              "amount": "990900.00"
+            },
+            "/pairs/0/periods/0/recipients/0/own/amount": "2100.00",
+            "/pairs/0/periods/0/recipients/1/own/amount": "0.00",
+            "/pairs/0/periods/0/recipients/1/spousalExcess/amount": "975.00",
+            "/pairs/0/periods/0/recipients/1/total/amount": "975.00",
+            "/pairs/0/periods/1/recipients/1/own/amount": "0.00",
+            "/pairs/0/periods/1/recipients/1/survivorExcess/amount": "2475.00",
+            "/pairs/0/periods/1/recipients/1/total/amount": "2475.00"
+          }
+        },
+        {
+          "id": "one-earner-67-and-67",
+          "changes": {
+            "/spouses/1/monthlyPia": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claimPairs": [
+              {
+                "aAgeMonths": 804,
+                "bAgeMonths": 804
+              }
+            ]
+          },
+          "expected": {
+            "/status": "complete",
+            "/pairs/0/lifetimeBenefits": {
+              "currency": "USD",
+              "amount": "1098000.00"
+            },
+            "/pairs/0/periods/1/recipients/1/own/amount": "0.00",
+            "/pairs/0/periods/1/recipients/1/spousalExcess/amount": "1500.00",
+            "/pairs/0/periods/2/recipients/1/survivorExcess/amount": "3000.00",
+            "/pairs/0/periods/2/recipients/1/total/amount": "3000.00"
+          }
+        },
+        {
+          "id": "one-earner-70-and-62",
+          "changes": {
+            "/spouses/1/monthlyPia": {
+              "currency": "USD",
+              "amount": "0.00"
+            }
+          },
+          "expected": {
+            "/status": "complete",
+            "/pairs/0/lifetimeBenefits": {
+              "currency": "USD",
+              "amount": "1117440.00"
+            },
+            "/pairs/0/periods/0/startMonth": "2026-01",
+            "/pairs/0/periods/0/endMonth": "2034-01",
+            "/pairs/0/periods/0/recipients/1/total/amount": "0.00",
+            "/pairs/0/periods/1/startMonth": "2034-01",
+            "/pairs/0/periods/1/recipients/0/own/amount": "3720.00",
+            "/pairs/0/periods/1/recipients/1/spousalExcess/amount": "1500.00",
+            "/pairs/0/periods/2/recipients/1/survivorExcess/amount": "3720.00"
+          }
+        },
+        {
+          "id": "one-earner-70-and-67",
+          "changes": {
+            "/spouses/1/monthlyPia": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
+            "/claimPairs": [
+              {
+                "aAgeMonths": 840,
+                "bAgeMonths": 804
+              }
+            ]
+          },
+          "expected": {
+            "/status": "complete",
+            "/pairs/0/lifetimeBenefits": {
+              "currency": "USD",
+              "amount": "1117440.00"
+            },
+            "/pairs/0/periods/1/recipients/1/spousalExcess/amount": "1500.00",
+            "/pairs/0/periods/2/recipients/1/survivorExcess/amount": "3720.00"
+          }
+        },
+        {
+          "id": "single-worker-default-grid",
+          "changes": {
+            "/spouses": [
+              {
+                "birthDate": "1964-01-02",
+                "monthlyPia": {
+                  "currency": "USD",
+                  "amount": "3000.00"
+                },
+                "deathMonth": "2044-01"
+              }
+            ]
+          },
+          "expected": {
+            "/status": "complete",
+            "/bestPair": {
+              "aAgeMonths": 792
+            },
+            "/pairs/0/lifetimeBenefits/amount": "453600.00",
+            "/pairs/5/lifetimeBenefits/amount": "468000.00",
+            "/pairs/8/lifetimeBenefits/amount": "446400.00",
+            "/forecastInputs/status": "available"
+          },
+          "omit": [
+            "/claimPairs"
+          ]
+        },
+        {
+          "id": "single-worker-no-own-record",
+          "changes": {
+            "/spouses": [
+              {
+                "birthDate": "1964-01-02",
+                "monthlyPia": {
+                  "currency": "USD",
+                  "amount": "0.00"
+                },
+                "deathMonth": "2044-01"
+              }
+            ],
+            "/claimPairs": [
+              {
+                "aAgeMonths": 804
+              }
+            ]
+          },
+          "expected": {
+            "/status": "unsupported",
+            "/pairs/0/status": "unsupported",
+            "/pairs/0/reasons/0/code": "no_own_record"
+          }
+        },
+        {
           "id": "no_own_record",
           "changes": {
+            "/spouses/0/monthlyPia": {
+              "currency": "USD",
+              "amount": "0.00"
+            },
             "/spouses/1/monthlyPia": {
               "currency": "USD",
               "amount": "0.00"

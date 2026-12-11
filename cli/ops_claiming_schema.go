@@ -13,7 +13,7 @@ func claimingContractSchema(root schema, request bool) {
 	if request {
 		fields["scenario"] = schema{"type": "string", "minLength": 1}
 		spouses := fields["spouses"].(schema)
-		spouses["minItems"], spouses["maxItems"] = 2, 2
+		spouses["minItems"], spouses["maxItems"] = 1, 2
 		person := spouses["items"].(schema)["properties"].(schema)
 		person["birthDate"] = schema{"type": "string", "format": "date"}
 		person["deathMonth"] = month
@@ -47,7 +47,7 @@ func claimingContractSchema(root schema, request bool) {
 	period := periods["items"].(schema)["properties"].(schema)
 	period["startMonth"], period["endMonth"] = month, month
 	recipients := period["recipients"].(schema)
-	recipients["minItems"], recipients["maxItems"] = 2, 2
+	recipients["minItems"], recipients["maxItems"] = 1, 2
 	claimingStatusFields(row, "complete", []string{"periods", "lifetimeBenefits", "presentValue"}, "unsupported", []string{"reasons"})
 	claimingStatusFields(root, "complete", []string{"bestPair", "forecastInputs"}, "unsupported", nil)
 	export := fields["forecastInputs"].(schema)

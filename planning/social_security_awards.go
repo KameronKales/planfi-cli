@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"strconv"
 
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
@@ -57,20 +58,23 @@ func payableDimes(rate int64) int64 {
 	}
 	return rate - rate%10
 }
-func monthlyClaimPayment(i, month int, w [2]claimWorker, claims [2]int) (SocialSecurityClaimingPayment, error) {
+func monthlyClaimPayment(i, month int, w []claimWorker, claims []int) (SocialSecurityClaimingPayment, error) {
 	var pay SocialSecurityClaimingPayment
-	self, other := w[i], w[1-i]
+	self := w[i]
 	if month < claims[i] || month >= self.death {
 		return pay, nil
 	}
 	own, credits := self.ownRate(claims[i], month)
 	var spouse, survivor int64
-	if month >= other.death {
-		survivor = max(0, other.survivorRate(claims[1-i])-own)
-	} else if month >= claims[1-i] {
-		start := max(claims[0], claims[1])
-		base := max(0, other.pia/2-self.pia)
-		spouse = max(0, earlyClaimDimes(base, self.retirementFRA-start, 144)-credits)
+	if len(w) == 2 {
+		other := w[1-i]
+		if month >= other.death {
+			survivor = max(0, other.survivorRate(claims[1-i])-own)
+		} else if month >= claims[1-i] {
+			start := max(claims[0], claims[1])
+			base := max(0, other.pia/2-self.pia)
+			spouse = max(0, earlyClaimDimes(base, self.retirementFRA-start, 144)-credits)
+		}
 	}
 	own, spouse, survivor = payableDimes(own), payableDimes(spouse), payableDimes(survivor)
 	total := own + spouse + survivor
@@ -80,24 +84,38 @@ func monthlyClaimPayment(i, month int, w [2]claimWorker, claims [2]int) (SocialS
 	return SocialSecurityClaimingPayment{USDFromCents(own * 10), USDFromCents(spouse * 10), USDFromCents(survivor * 10), USDFromCents(total * 10)}, nil
 }
 
-func claimingRow(ctx context.Context, p SocialSecurityClaimPair, w [2]claimWorker, origin int, global []SocialSecurityClaimingReason, weights claimingDiscounts) (SocialSecurityClaimingRow, error) {
-	claims := [2]int{max(w[0].firstLegal, w[0].ageOrigin+p.AAgeMonths), max(w[1].firstLegal, w[1].ageOrigin+p.BAgeMonths)}
-	row := SocialSecurityClaimingRow{AAgeMonths: p.AAgeMonths, BAgeMonths: p.BAgeMonths, AClaimMonth: claimMonthName(claims[0]), BClaimMonth: claimMonthName(claims[1]), Status: "complete"}
+func claimingRow(ctx context.Context, p SocialSecurityClaimPair, w []claimWorker, origin int, global []SocialSecurityClaimingReason, weights claimingDiscounts) (SocialSecurityClaimingRow, error) {
+	claims := make([]int, len(w))
+	claims[0] = max(w[0].firstLegal, w[0].ageOrigin+p.AAgeMonths)
+	row := SocialSecurityClaimingRow{AAgeMonths: p.AAgeMonths, AClaimMonth: claimMonthName(claims[0]), Status: "complete"}
+	if len(w) == 2 {
+		claims[1] = max(w[1].firstLegal, w[1].ageOrigin+p.BAgeMonths)
+		row.BAgeMonths = p.BAgeMonths
+		row.BClaimMonth = claimMonthName(claims[1])
+	}
 	row.Reasons = append(row.Reasons, global...)
-	firstDeath, lastDeath := min(w[0].death, w[1].death), max(w[0].death, w[1].death)
-	for i, person := range w {
-		if person.death == firstDeath && firstDeath <= max(claims[0], claims[1]) {
-			row.Reasons = append(row.Reasons, SocialSecurityClaimingReason{"death_before_both_claims", fmt.Sprintf("/spouses/%d/deathMonth", i), "Both spouses must have filed before the first death month."})
+	var firstDeath, lastDeath int
+	if len(w) == 1 {
+		firstDeath, lastDeath = w[0].death, w[0].death
+		if w[0].death <= origin {
+			row.Reasons = append(row.Reasons, SocialSecurityClaimingReason{"death_before_claim", "/spouses/0/deathMonth", "The worker died on or before the first eligible retirement month."})
 		}
-		if person.death > firstDeath && firstDeath < person.survivorFRA {
-			row.Reasons = append(row.Reasons, SocialSecurityClaimingReason{"survivor_below_fra", fmt.Sprintf("/spouses/%d/deathMonth", 1-i), "The surviving spouse is below survivor full retirement age at the first death."})
+	} else {
+		firstDeath, lastDeath = min(w[0].death, w[1].death), max(w[0].death, w[1].death)
+		for i, person := range w {
+			if person.death == firstDeath && firstDeath <= max(claims[0], claims[1]) {
+				row.Reasons = append(row.Reasons, SocialSecurityClaimingReason{"death_before_both_claims", fmt.Sprintf("/spouses/%d/deathMonth", i), "Both spouses must have filed before the first death month."})
+			}
+			if w[1-i].pia > 0 && person.death > firstDeath && firstDeath < person.survivorFRA {
+				row.Reasons = append(row.Reasons, SocialSecurityClaimingReason{"survivor_below_fra", fmt.Sprintf("/spouses/%d/deathMonth", 1-i), "The surviving spouse is below survivor full retirement age at the first death."})
+			}
 		}
 	}
 	if len(row.Reasons) > 0 {
 		row.Status = "unsupported"
 		return row, nil
 	}
-	var prior [2]SocialSecurityClaimingPayment
+	var prior []SocialSecurityClaimingPayment
 	var lifetime int64
 	var pv, discounted big.Float
 	pv.SetPrec(claimingPVPrecision)
@@ -106,7 +124,7 @@ func claimingRow(ctx context.Context, p SocialSecurityClaimPair, w [2]claimWorke
 		if err := ctx.Err(); err != nil {
 			return row, err
 		}
-		var payments [2]SocialSecurityClaimingPayment
+		payments := make([]SocialSecurityClaimingPayment, len(w))
 		var monthly int64
 		for i := range w {
 			pay, err := monthlyClaimPayment(i, month, w, claims)
@@ -125,12 +143,12 @@ func claimingRow(ctx context.Context, p SocialSecurityClaimPair, w [2]claimWorke
 			discounted.Mul(&discounted, &weights[month-origin])
 			pv.Add(&pv, &discounted)
 		}
-		if month == origin || month == firstDeath || payments != prior {
+		if month == origin || month == firstDeath || !slices.Equal(payments, prior) {
 			date := claimMonthName(month)
 			if len(row.Periods) > 0 {
 				row.Periods[len(row.Periods)-1].EndMonth = date
 			}
-			row.Periods = append(row.Periods, SocialSecurityClaimingPeriod{StartMonth: date, Recipients: []SocialSecurityClaimingPayment{payments[0], payments[1]}})
+			row.Periods = append(row.Periods, SocialSecurityClaimingPeriod{StartMonth: date, Recipients: payments})
 			prior = payments
 		}
 	}
