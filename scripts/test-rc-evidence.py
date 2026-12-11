@@ -87,6 +87,16 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "archives"):
             self.verify()
 
+    def test_sdk_e2e_gate_required(self):
+        check = next(job for job in self.jobs if job["name"] == "check")
+        sdk_step = next(s for s in check["steps"] if s["name"] == "Run TypeScript and Python SDK end-to-end tests")
+        sdk_step.update(status="completed", conclusion="failure")
+        with self.assertRaisesRegex(ValueError, "SDK end-to-end"):
+            self.verify()
+        check["steps"].remove(sdk_step)
+        with self.assertRaisesRegex(ValueError, "SDK end-to-end"):
+            self.verify()
+
     def test_latest_attempt_must_stand_alone(self):
         self.run.update(run_attempt=2, conclusion="failure")
         self.attempts[2] = []
