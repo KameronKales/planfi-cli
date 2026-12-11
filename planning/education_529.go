@@ -162,14 +162,17 @@ func (r *Education529RolloverInput) UnmarshalJSON(raw []byte) error {
 // Education529AccountSource identifies the saved household 529 account and how
 // each opening field was resolved. Omitted for standalone inline requests.
 type Education529AccountSource struct {
-	AccountID       string `json:"accountId"`
-	Revision        int64  `json:"revision"`
-	AsOf            string `json:"asOf"`
-	StatementAsOf   string `json:"statementAsOf,omitempty"`
-	BalanceSource   string `json:"balanceSource"`  // "account" | "override"
-	BasisSource     string `json:"basisSource"`    // "statement" | "ledger" | "override" | "unknown"
-	OpenedOnSource  string `json:"openedOnSource"` // "account" | "override" | "unknown"
-	BasisAnchorDate string `json:"basisAnchorDate,omitempty"`
+	AccountID                    string   `json:"accountId"`
+	Revision                     int64    `json:"revision"`
+	AsOf                         string   `json:"asOf"`
+	StatementAsOf                string   `json:"statementAsOf,omitempty"`
+	BalanceSource                string   `json:"balanceSource"`  // "account" | "override"
+	BasisSource                  string   `json:"basisSource"`    // "statement" | "ledger" | "override" | "unknown"
+	OpenedOnSource               string   `json:"openedOnSource"` // "account" | "override" | "unknown"
+	BasisAnchorDate              string   `json:"basisAnchorDate,omitempty"`
+	Beneficiary                  string   `json:"beneficiary,omitempty"`
+	SiblingBeneficiaryAccountIDs []string `json:"siblingBeneficiaryAccountIds,omitempty"`
+	SharedBeneficiaryWarning     string   `json:"sharedBeneficiaryWarning,omitempty"`
 }
 
 // Education529ComparisonResult reports the chronological single-account 529
@@ -736,17 +739,20 @@ func Compare529Funding(ctx context.Context, req Education529ComparisonRequest) (
 }
 
 type resolved529Account struct {
-	effectiveAsOf     string
-	effectiveBalance  USD
-	effectiveBasis    *USD
-	effectiveRollover *Education529RolloverInput
-	revision          int64
-	statementAsOf     string
-	balanceSource     string
-	basisSource       string
-	openedOnSource    string
-	basisAnchorDate   string
-	basisUnknownMsg   string
+	effectiveAsOf                string
+	effectiveBalance             USD
+	effectiveBasis               *USD
+	effectiveRollover            *Education529RolloverInput
+	revision                     int64
+	statementAsOf                string
+	balanceSource                string
+	basisSource                  string
+	openedOnSource               string
+	basisAnchorDate              string
+	basisUnknownMsg              string
+	beneficiary                  string
+	siblingBeneficiaryAccountIDs []string
+	sharedBeneficiaryWarning     string
 }
 
 // Compare529Funding projects a single-account 529 funding ledger and compares
@@ -809,14 +815,17 @@ func compare529FundingWithTx(ctx context.Context, tx household.Reader, req Educa
 		}
 	}
 	res.Account = &Education529AccountSource{
-		AccountID:       req.AccountID,
-		Revision:        resolved.revision,
-		AsOf:            resolved.effectiveAsOf,
-		StatementAsOf:   resolved.statementAsOf,
-		BalanceSource:   resolved.balanceSource,
-		BasisSource:     resolved.basisSource,
-		OpenedOnSource:  resolved.openedOnSource,
-		BasisAnchorDate: resolved.basisAnchorDate,
+		AccountID:                    req.AccountID,
+		Revision:                     resolved.revision,
+		AsOf:                         resolved.effectiveAsOf,
+		StatementAsOf:                resolved.statementAsOf,
+		BalanceSource:                resolved.balanceSource,
+		BasisSource:                  resolved.basisSource,
+		OpenedOnSource:               resolved.openedOnSource,
+		BasisAnchorDate:              resolved.basisAnchorDate,
+		Beneficiary:                  resolved.beneficiary,
+		SiblingBeneficiaryAccountIDs: resolved.siblingBeneficiaryAccountIDs,
+		SharedBeneficiaryWarning:     resolved.sharedBeneficiaryWarning,
 	}
 	return res, nil
 }
@@ -1023,6 +1032,36 @@ func resolveHousehold529Account(tx household.Reader, req Education529ComparisonR
 		cloned.AccountOpenedOn = savedOpenedOn
 		out.effectiveRollover = &cloned
 		out.openedOnSource = "account"
+	}
+
+	// Beneficiary provenance and sibling 529 shared lifetime-cap detection.
+	if found {
+		out.beneficiary = snap.Account.Beneficiary
+	} else {
+		out.beneficiary = current.Account.Beneficiary
+	}
+	if out.beneficiary != "" {
+		var siblings []string
+		if err := scanInvestmentAccounts(tx, func(d InvestmentAccountDetail) error {
+			if d.Account.Archived || d.Account.Kind != "529" || d.Account.ID == req.AccountID {
+				return nil
+			}
+			if d.Account.Beneficiary != "" && strings.EqualFold(d.Account.Beneficiary, out.beneficiary) {
+				siblings = append(siblings, d.Account.ID)
+			}
+			return nil
+		}); err != nil {
+			return out, err
+		}
+		if len(siblings) > 0 {
+			slices.Sort(siblings)
+			out.siblingBeneficiaryAccountIDs = siblings
+			out.sharedBeneficiaryWarning = fmt.Sprintf(
+				"Beneficiary %q is shared with sibling 529 account(s) [%s]; IRC §529(c)(3)(E) enforces one $35,000.00 lifetime Roth IRA rollover cap per beneficiary across all 529 accounts—include sibling-account rollovers in rollover.priorLifetimeRollovers and rollover.priorRolloversThisYear.",
+				out.beneficiary,
+				strings.Join(siblings, ", "),
+			)
+		}
 	}
 
 	return out, nil

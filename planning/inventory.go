@@ -47,17 +47,19 @@ type InvestmentAccount struct {
 	OpenedOn string `json:"openedOn,omitempty"`
 	// ContributionBasis is the custodian-confirmed cumulative 529 contribution
 	// basis on AsOf. After an investment loss it can exceed Balance.
-	ContributionBasis *USD                `json:"contributionBasis,omitempty"`
-	ID                string              `json:"id"`
-	Name              string              `json:"name"`
-	Owners            []string            `json:"owners"`
-	Institution       string              `json:"institution"`
-	Employer          string              `json:"employer,omitempty"`
-	Kind              string              `json:"kind"`
-	AsOf              string              `json:"asOf,omitempty"`
-	Balance           Balance             `json:"balance"`
-	Archived          bool                `json:"archived,omitempty"`
-	Holdings          []InvestmentHolding `json:"holdings,omitempty"`
+	ContributionBasis *USD `json:"contributionBasis,omitempty"`
+	// Beneficiary is the designated 529 beneficiary label (kind "529" only).
+	Beneficiary string              `json:"beneficiary,omitempty"`
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	Owners      []string            `json:"owners"`
+	Institution string              `json:"institution"`
+	Employer    string              `json:"employer,omitempty"`
+	Kind        string              `json:"kind"`
+	AsOf        string              `json:"asOf,omitempty"`
+	Balance     Balance             `json:"balance"`
+	Archived    bool                `json:"archived,omitempty"`
+	Holdings    []InvestmentHolding `json:"holdings,omitempty"`
 }
 
 func (a *InvestmentAccount) UnmarshalJSON(raw []byte) error {
@@ -169,6 +171,14 @@ func investmentDetail(a InvestmentAccount, revision int64) (InvestmentAccountDet
 	}
 	if basis := a.ContributionBasis; basis != nil && (a.Kind != "529" || basis.cents < 0) {
 		return result, contractjson.At("contributionBasis", errors.New("supply a nonnegative contributionBasis only for a 529 account"))
+	}
+	if a.Beneficiary != "" {
+		if a.Kind != "529" {
+			return result, contractjson.At("beneficiary", errors.New("supply beneficiary only for a 529 account"))
+		}
+		if !inventoryLabel(a.Beneficiary) {
+			return result, contractjson.At("beneficiary", errors.New("supply a nonempty beneficiary label without surrounding whitespace or control characters"))
+		}
 	}
 	if balance.cents < 0 {
 		return result, contractjson.At("balance", errors.New("supply a nonnegative asset balance"))
@@ -390,7 +400,7 @@ func (q InvestmentAccountFilter) matches(a InvestmentAccount) bool {
 	if q.Search == "" {
 		return true
 	}
-	for _, text := range []string{a.ID, a.Name, a.Institution, a.Employer} {
+	for _, text := range []string{a.ID, a.Name, a.Institution, a.Employer, a.Beneficiary} {
 		if strings.Contains(strings.ToLower(text), strings.ToLower(q.Search)) {
 			return true
 		}

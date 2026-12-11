@@ -200,6 +200,7 @@ func TestHouseholdBackends(t *testing.T) {
 			checkEquityGrantBackendParity(t, c, h)
 			checkRealEstatePropertyBackendParity(t, c, h)
 			checkCompareRothConversionsBackendParity(t, c, h)
+			checkCompare529FundingBackendParity(t, c, h)
 
 		})
 	}
@@ -1547,6 +1548,231 @@ func checkCompareRothConversionsBackendParity(t *testing.T, c cliTest, h *planni
 		var env envelope
 		if err == nil || json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != tc.pointer {
 			t.Fatalf("expected invalid_input at %s, got %s (%v)", tc.pointer, out, err)
+		}
+	}
+}
+
+func checkCompare529FundingBackendParity(t *testing.T, c cliTest, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+
+	// Seed a non-round 529 account with ledger-reconstructed basis ($0.00 opening + $5,000.01 + $3,000.02 = $8,000.03)
+	// and beneficiary "Alex", plus a separate beneficiary "Blair".
+	rev1, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "backend-529-alex-1",
+			Name:        "Backend Alex 529",
+			Owners:      []string{"Juniper"},
+			Institution: "Birch State 529",
+			Kind:        "529",
+			Beneficiary: "Alex",
+			OpenedOn:    "2011-07-01",
+			AsOf:        "2011-07-01",
+			Balance:     planning.KnownBalance(planning.USDFromCents(0)),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flow := range []planning.InvestmentFlow{
+		{ID: "b529-dep-1", Date: "2012-03-15", ToAccount: "backend-529-alex-1", Amount: planning.USDFromCents(500001)},
+		{ID: "b529-dep-2", Date: "2018-06-01", ToAccount: "backend-529-alex-1", Amount: planning.USDFromCents(300002)},
+	} {
+		if _, err := h.SaveInvestmentFlow(ctx, flow); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rev2, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Revision: rev1.Revision,
+		Account: planning.InvestmentAccount{
+			ID:          "backend-529-alex-1",
+			Name:        "Backend Alex 529",
+			Owners:      []string{"Juniper"},
+			Institution: "Birch State 529",
+			Kind:        "529",
+			Beneficiary: "Alex",
+			OpenedOn:    "2011-07-01",
+			AsOf:        "2026-07-01",
+			Balance:     planning.KnownBalance(planning.USDFromCents(1000007)),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:                "backend-529-blair-1",
+			Name:              "Backend Blair 529",
+			Owners:            []string{"Juniper"},
+			Institution:       "Birch State 529",
+			Kind:              "529",
+			Beneficiary:       "Blair",
+			OpenedOn:          "2011-07-01",
+			AsOf:              "2026-07-01",
+			Balance:           planning.KnownBalance(planning.USDFromCents(600000)),
+			ContributionBasis: func() *planning.USD { v := planning.USDFromCents(500000); return &v }(),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rate22 := 2200
+	sameBen := true
+	age25 := 25
+	seasoned := planning.USDFromCents(600000)
+	comp := planning.USDFromCents(1000000)
+	zero := planning.USDFromCents(0)
+	bal := planning.USDFromCents(1000007)
+	basis := planning.USDFromCents(800003)
+
+	inlineRes, err := planning.Compare529Funding(ctx, planning.Education529ComparisonRequest{
+		AsOf:                   "2026-07-01",
+		OpeningBalance:         &bal,
+		OpeningBasis:           &basis,
+		Years:                  []planning.Education529YearInput{},
+		OrdinaryFederalRateBps: &rate22,
+		Rollover: &planning.Education529RolloverInput{
+			AccountOpenedOn:                  "2011-07-01",
+			SameBeneficiarySinceOpening:      &sameBen,
+			BeneficiaryAgeAtYearEnd:          &age25,
+			SeasonedBalance:                  &seasoned,
+			BeneficiaryCompensation:          &comp,
+			TraditionalContributionsThisYear: &zero,
+			RothContributionsThisYear:        &zero,
+			PriorRolloversThisYear:           &zero,
+			PriorLifetimeRollovers:           &zero,
+		},
+	})
+	if err != nil || inlineRes.Status != "complete" {
+		t.Fatalf("inline Compare529Funding failed: %+v (%v)", inlineRes, err)
+	}
+
+	savedReq := planning.Education529ComparisonRequest{
+		AccountID:              "backend-529-alex-1",
+		Years:                  []planning.Education529YearInput{},
+		OrdinaryFederalRateBps: &rate22,
+		Rollover: &planning.Education529RolloverInput{
+			SameBeneficiarySinceOpening:      &sameBen,
+			BeneficiaryAgeAtYearEnd:          &age25,
+			SeasonedBalance:                  &seasoned,
+			BeneficiaryCompensation:          &comp,
+			TraditionalContributionsThisYear: &zero,
+			RothContributionsThisYear:        &zero,
+			PriorRolloversThisYear:           &zero,
+			PriorLifetimeRollovers:           &zero,
+		},
+	}
+	goRes, err := h.Compare529Funding(ctx, savedReq)
+	if err != nil {
+		t.Fatalf("backend Compare529Funding failed: %v", err)
+	}
+	wantSoloAcct := &planning.Education529AccountSource{
+		AccountID:       "backend-529-alex-1",
+		Revision:        rev2.Revision,
+		AsOf:            "2026-07-01",
+		StatementAsOf:   "2026-07-01",
+		BalanceSource:   "account",
+		BasisSource:     "ledger",
+		OpenedOnSource:  "account",
+		BasisAnchorDate: "2011-07-01",
+		Beneficiary:     "Alex",
+	}
+	if !reflect.DeepEqual(goRes.Account, wantSoloAcct) {
+		t.Fatalf("backend solo 529 provenance mismatch:\ngot:  %+v\nwant: %+v", goRes.Account, wantSoloAcct)
+	}
+	goWithoutAcct := goRes
+	goWithoutAcct.Account = nil
+	if !reflect.DeepEqual(goWithoutAcct, inlineRes) {
+		t.Fatalf("backend Compare529Funding Go/inline mismatch:\ngo=%+v\ninline=%+v", goWithoutAcct, inlineRes)
+	}
+
+	reqJSON, err := json.Marshal(savedReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliRaw := operationResult(t, c, string(reqJSON), "ops", "compare-529-funding")
+	var cliRes planning.Education529ComparisonResult
+	if err := json.Unmarshal(cliRaw, &cliRes); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cliRes, goRes) {
+		t.Fatalf("backend compare-529-funding CLI/Go mismatch:\ncli=%+v\ngo=%+v", cliRes, goRes)
+	}
+
+	// Add a sibling 529 for Alex (case-insensitive) plus an archived sibling, then re-verify Go/CLI parity.
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "backend-529-alex-2",
+			Name:        "Backend Alex Sibling 529",
+			Owners:      []string{"Juniper"},
+			Institution: "Cedar 529",
+			Kind:        "529",
+			Beneficiary: "alex",
+			AsOf:        "2026-07-01",
+			Balance:     planning.KnownBalance(planning.USDFromCents(400000)),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	arch529, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID:          "backend-529-alex-archived",
+			Name:        "Archived Alex 529",
+			Owners:      []string{"Juniper"},
+			Institution: "Cedar 529",
+			Kind:        "529",
+			Beneficiary: "Alex",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ArchiveInvestmentAccount(ctx, "backend-529-alex-archived", arch529.Revision); err != nil {
+		t.Fatal(err)
+	}
+
+	goShared, err := h.Compare529Funding(ctx, savedReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if goShared.Status != "complete" || goShared.Account == nil ||
+		!reflect.DeepEqual(goShared.Account.SiblingBeneficiaryAccountIDs, []string{"backend-529-alex-2"}) ||
+		!strings.Contains(goShared.Account.SharedBeneficiaryWarning, "$35,000.00") {
+		t.Fatalf("backend shared-beneficiary provenance mismatch: %+v", goShared.Account)
+	}
+	cliSharedRaw := operationResult(t, c, string(reqJSON), "ops", "compare-529-funding")
+	var cliShared planning.Education529ComparisonResult
+	if err := json.Unmarshal(cliSharedRaw, &cliShared); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(cliShared, goShared) {
+		t.Fatalf("backend shared compare-529-funding CLI/Go mismatch:\ncli=%+v\ngo=%+v", cliShared, goShared)
+	}
+
+	// Non-529 accounts reject beneficiary across all backends in Go and CLI.
+	for _, kind := range []string{"brokerage", "hsa"} {
+		_, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID:          "backend-bad-ben-" + kind,
+				Name:        "Bad Beneficiary " + kind,
+				Owners:      []string{"Juniper"},
+				Institution: "Birch",
+				Kind:        kind,
+				Beneficiary: "Alex",
+			},
+		})
+		if !errors.Is(err, planning.ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput for %s beneficiary, got %v", kind, err)
+		}
+		if ptr, ok := planning.InputPointer(err); !ok || ptr != "/account/beneficiary" {
+			t.Fatalf("expected /account/beneficiary for %s, got %q (%v)", kind, ptr, ok)
+		}
+
+		body := fmt.Sprintf(`{"account":{"id":"backend-bad-cli-%s","name":"Bad %s","owners":["Juniper"],"institution":"Birch","kind":%q,"beneficiary":"Alex","balance":{"status":"unknown"}}}`, kind, kind, kind)
+		out, err := c.call(body, "--json", "ops", "save-investment-account")
+		var env envelope
+		if err == nil || json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != "/account/beneficiary" {
+			t.Fatalf("CLI %s beneficiary: expected invalid_input at /account/beneficiary, got %s (%v)", kind, out, err)
 		}
 	}
 }

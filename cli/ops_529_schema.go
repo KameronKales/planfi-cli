@@ -90,6 +90,13 @@ func education529ContractSchema(root schema, request bool) {
 	account["basisSource"] = schema{"type": "string", "enum": []string{"statement", "ledger", "override", "unknown"}}
 	account["openedOnSource"] = schema{"type": "string", "enum": []string{"account", "override", "unknown"}}
 	account["basisAnchorDate"] = isoDate()
+	account["beneficiary"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+	account["siblingBeneficiaryAccountIds"] = schema{
+		"type":     "array",
+		"minItems": 1,
+		"items":    schema{"type": "string", "minLength": 1, "pattern": `\S`},
+	}
+	account["sharedBeneficiaryWarning"] = schema{"type": "string", "minLength": 1}
 	fields["exclusions"] = schema{
 		"type":     "array",
 		"minItems": len(exclusions),

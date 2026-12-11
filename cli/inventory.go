@@ -27,7 +27,8 @@ const accountUsage = `Usage: planfi invest accounts COMMAND
   show ID|NAME                 Show the account balance, date and optional holdings.
   add ID --name NAME --owner NAME --custodian NAME --kind TYPE [--employer NAME]
          [--balance USD --as-of YYYY-MM-DD] [--opened-on YYYY-MM-DD]
-         [--contribution-basis USD]    Repeat --owner for a joint account.
+         [--contribution-basis USD] [--beneficiary NAME]
+         Repeat --owner for a joint account.
   example                      Print an editable account with two holdings.
   export ID|NAME                Print the current account as a revision-checked save request.
   save [REQUEST.json|-]        Create or update the complete account from JSON.
@@ -164,6 +165,7 @@ func investmentAccounts(ctx context.Context, path string, args []string, in io.R
 		flags.StringVar(&q.Account.Employer, "employer", "", "plan sponsor")
 		flags.StringVar(&q.Account.AsOf, "as-of", "", "statement date")
 		flags.StringVar(&q.Account.OpenedOn, "opened-on", "", "account opening date")
+		flags.StringVar(&q.Account.Beneficiary, "beneficiary", "", "designated 529 beneficiary")
 		balance := flags.String("balance", "", "statement balance in USD")
 		contributionBasis := flags.String("contribution-basis", "", "529 cumulative contribution basis in USD")
 		if err := flags.Parse(args[1:]); err != nil {
@@ -245,6 +247,9 @@ func printAccount(out io.Writer, d planning.InvestmentAccountDetail) error {
 	fmt.Fprintf(out, "%s (%s)\n%s · %s · %s\n", a.Name, a.ID, strings.Join(a.Owners, ", "), a.Institution, a.Kind)
 	if a.Employer != "" {
 		fmt.Fprintln(out, "Employer:", a.Employer)
+	}
+	if a.Beneficiary != "" {
+		fmt.Fprintln(out, "Beneficiary:", a.Beneficiary)
 	}
 	if a.OpenedOn != "" {
 		fmt.Fprintln(out, "Opened:", a.OpenedOn)

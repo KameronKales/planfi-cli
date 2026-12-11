@@ -99,16 +99,29 @@ JSON
 JSON
 test ! -e "$work/unused.sqlite"
 
-# Save a 529 account in a household database and run the exact same comparison via accountId:
+# Save a 529 account with a beneficiary tag in a household database and run the exact same comparison via accountId:
 ./planfi --db "$work/household.sqlite" invest accounts add edu-529 \
   --name "College 529" \
   --owner Finch \
   --custodian "Birch State 529" \
   --kind 529 \
+  --beneficiary Alex \
   --opened-on 2011-07-01 \
   --balance 10000.00 \
   --as-of 2025-07-01 \
   --contribution-basis 8000.00
+
+# Adding a sibling 529 for the same beneficiary surfaces shared $35,000 lifetime cap provenance:
+./planfi --db "$work/household.sqlite" invest accounts add edu-529-sibling \
+  --name "Grandparent 529" \
+  --owner River \
+  --custodian "Cedar State 529" \
+  --kind 529 \
+  --beneficiary Alex \
+  --opened-on 2014-01-01 \
+  --balance 5000.00 \
+  --as-of 2025-07-01 \
+  --contribution-basis 4000.00
 
 ./planfi --db "$work/household.sqlite" --json ops compare-529-funding - <<'JSON'
 {
