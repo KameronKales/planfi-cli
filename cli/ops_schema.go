@@ -43,6 +43,41 @@ func operation[I, O any](domain, name, description, access string) operationDefi
 	return operationDefinition{operationInfo{Name: name, Domain: domain, Description: description, HouseholdAccess: access}, reflect.TypeFor[I](), reflect.TypeFor[O]()}
 }
 
+type operationDispatcher func(ctx context.Context, path, op string, raw []byte) (any, error, bool)
+
+var (
+	registeredDispatchers  []operationDispatcher
+	customOperationSchemas = map[string]func(schema, bool){}
+)
+
+// registerOperation registers a typed CLI operation from a domain or feature file's init()
+// without requiring edits to the central operationDefinitions slice in cli/ops_schema.go.
+func registerOperation(def operationDefinition) {
+	for _, existing := range operationDefinitions {
+		if existing.Name == def.Name {
+			panic(fmt.Sprintf("duplicate cli operation registration: %s", def.Name))
+		}
+	}
+	operationDefinitions = append(operationDefinitions, def)
+}
+
+// registerOperationDispatcher registers a typed operation handler from a domain or feature
+// file's init() without requiring edits to cli/ops.go.
+func registerOperationDispatcher(fn operationDispatcher) {
+	if fn != nil {
+		registeredDispatchers = append(registeredDispatchers, fn)
+	}
+}
+
+// registerOperationSchema registers a Draft 2020-12 contract schema refiner for an operation
+// from a feature file's init() without requiring edits to cli/ops_schema.go.
+func registerOperationSchema(name string, fn func(schema, bool)) {
+	if name == "" || fn == nil {
+		return
+	}
+	customOperationSchemas[name] = fn
+}
+
 // The catalog contains the JSON document operations. Catalog (also list), schema, example
 // and examples take command-line arguments and never consume an input document.
 var operationDefinitions = []operationDefinition{
@@ -362,6 +397,9 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 	}
 	if name == "compare-debt-payoff" {
 		debtPayoffContractSchema(root, request)
+	}
+	if customFn, ok := customOperationSchemas[name]; ok {
+		customFn(root, request)
 	}
 	if name == "compare-debt-vs-invest" {
 		debtVsInvestContractSchema(root, request)

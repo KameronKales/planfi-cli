@@ -242,7 +242,19 @@ def evaluate_pr(
     ]
     if op_dispatch_files:
         schema_txt = ops_schema_text if ops_schema_text is not None else (ROOT / "cli/ops_schema.go").read_text()
+        if ops_schema_text is None:
+            for extra_op_file in sorted((ROOT / "cli").glob("ops_*.go")):
+                if extra_op_file.name.endswith("_test.go") or extra_op_file.name == "ops_schema.go":
+                    continue
+                txt = extra_op_file.read_text()
+                if "registerOperation(" in txt:
+                    schema_txt += "\n" + txt
         test_txt = ops_schema_test_text if ops_schema_test_text is not None else (ROOT / "cli/ops_schema_test.go").read_text()
+        if ops_schema_test_text is None:
+            for extra_test_file in sorted((ROOT / "cli").glob("ops_*_test.go")):
+                if extra_test_file.name == "ops_schema_test.go":
+                    continue
+                test_txt += "\n" + extra_test_file.read_text()
         for path in op_dispatch_files:
             for ln, text in added_by_file[path]:
                 m = OP_CASE_RE.match(text)
@@ -254,16 +266,16 @@ def evaluate_pr(
                         "file": path,
                         "line": ln,
                         "category": "unregistered_op",
-                        "failure_mode": f"Operation {op_name!r} added in {path} is not registered in cli/ops_schema.go",
-                        "minimal_fix": f"Register {op_name!r} in cli/ops_schema.go and add a contract fixture in cli/ops_schema_test.go.",
+                        "failure_mode": f"Operation {op_name!r} added in {path} is not registered in cli/ops_schema.go or via registerOperation()",
+                        "minimal_fix": f"Register {op_name!r} via registerOperation() in its domain/feature file (or cli/ops_schema.go) and add contract test coverage.",
                     })
                 elif f'"{op_name}"' not in test_txt:
                     findings.append({
                         "file": "cli/ops_schema_test.go",
                         "line": 1,
                         "category": "unregistered_op",
-                        "failure_mode": f"Operation {op_name!r} is missing contract coverage in cli/ops_schema_test.go",
-                        "minimal_fix": f"Add a public request/result fixture for {op_name!r} in TestOperationContracts.",
+                        "failure_mode": f"Operation {op_name!r} is missing contract coverage in cli/ops_schema_test.go (or cli/ops_*_test.go)",
+                        "minimal_fix": f"Add a public request/result fixture for {op_name!r} in TestOperationContracts or a domain cli/ops_*_test.go.",
                     })
 
     # 4. Packaging: release-files.txt coverage.

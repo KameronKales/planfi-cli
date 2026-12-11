@@ -1,0 +1,2 @@
+# Line-oriented release allowlist: union-merge concurrent additions cleanly without conflict.
+release-files.txt merge=union

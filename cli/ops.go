@@ -263,7 +263,39 @@ func typedOperation(ctx context.Context, path, op, source string, raw []byte) (a
 			return res, err
 		}
 	}
+	for _, dispatch := range registeredDispatchers {
+		if res, err, ok := dispatch(ctx, path, op, raw); ok {
+			return res, err
+		}
+	}
 	return nil, unknownOperation(op, "planfi ops")
+}
+
+// formatOpsUsage returns opsUsage plus any self-registered operations not already listed
+// in the static usage text, so adding a new operation never requires editing cli/ops.go.
+func formatOpsUsage() string {
+	var extra []operationInfo
+	for _, op := range operationDefinitions {
+		if !strings.Contains(opsUsage, "  "+op.Name+" ") && !strings.Contains(opsUsage, "  "+op.Name+"\n") {
+			extra = append(extra, op.operationInfo)
+		}
+	}
+	if len(extra) == 0 {
+		return opsUsage
+	}
+	slices.SortFunc(extra, func(a, b operationInfo) int {
+		if a.Domain != b.Domain {
+			return strings.Compare(a.Domain, b.Domain)
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	var b strings.Builder
+	b.WriteString(opsUsage)
+	b.WriteString("\nAdditional registered operations\n")
+	for _, op := range extra {
+		fmt.Fprintf(&b, "  %s  [%s] %s\n", op.Name, op.Domain, op.Description)
+	}
+	return b.String()
 }
 
 func operationHelp(name string, out io.Writer) error {
@@ -318,7 +350,7 @@ func operations(ctx context.Context, path string, args []string, in io.Reader, o
 		args = append([]string{args[0]}, args[2:]...)
 	}
 	if len(args) == 0 || len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") {
-		_, err := io.WriteString(out, opsUsage)
+		_, err := io.WriteString(out, formatOpsUsage())
 		return err
 	}
 	if len(args) == 2 && args[0] == "help" {
