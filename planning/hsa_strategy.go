@@ -161,7 +161,7 @@ type HSAStrategyComparisonRequest struct {
 	MedicarePartAEffectiveMonth    *int                    `json:"medicarePartAEffectiveMonth,omitempty"`
 	LastMonthRule                  *HSALastMonthRuleInput  `json:"lastMonthRule,omitempty"`
 	OpeningHSABalance              *USD                    `json:"openingHsaBalance,omitempty"`
-	ExistingUnreimbursedReceipts   USD                     `json:"existingUnreimbursedReceipts"`
+	ExistingUnreimbursedReceipts   *USD                    `json:"existingUnreimbursedReceipts,omitempty"`
 	AnnualEmployerContribution     *USD                    `json:"annualEmployerContribution,omitempty"`
 	AnnualEmployeeContribution     *USD                    `json:"annualEmployeeContribution,omitempty"`
 	ContributionChannel            string                  `json:"contributionChannel,omitempty"`
@@ -208,7 +208,7 @@ func (r *HSAStrategyComparisonRequest) UnmarshalJSON(raw []byte) error {
 		MedicarePartAEffectiveMonth    *int                    `json:"medicarePartAEffectiveMonth,omitempty"`
 		LastMonthRule                  *HSALastMonthRuleInput  `json:"lastMonthRule,omitempty"`
 		OpeningHSABalance              *USD                    `json:"openingHsaBalance,omitempty"`
-		ExistingUnreimbursedReceipts   USD                     `json:"existingUnreimbursedReceipts"`
+		ExistingUnreimbursedReceipts   *USD                    `json:"existingUnreimbursedReceipts,omitempty"`
 		AnnualEmployerContribution     *USD                    `json:"annualEmployerContribution,omitempty"`
 		AnnualEmployeeContribution     *USD                    `json:"annualEmployeeContribution,omitempty"`
 		ContributionChannel            *string                 `json:"contributionChannel,omitempty"`
@@ -567,6 +567,13 @@ func compareHSAStrategyTx(ctx context.Context, tx household.Reader, req HSAStrat
 		unknownSavedBalance = true
 		zero := USD{}
 		req.OpeningHSABalance = &zero
+	}
+	if req.ExistingUnreimbursedReceipts == nil {
+		receiptTotal, err := sumUnreimbursedHSAReceipts(tx, detail.Account)
+		if err != nil {
+			return HSAStrategyComparisonResult{}, err
+		}
+		req.ExistingUnreimbursedReceipts = &receiptTotal
 	}
 	req.HSAAccountID = ""
 	return evaluateHSAStrategy(ctx, req, unknownSavedBalance, nil)
@@ -1188,10 +1195,12 @@ func validateHSAStrategyRequest(req HSAStrategyComparisonRequest, unknownSavedBa
 	}
 	v.openingHSACents = req.OpeningHSABalance.Cents()
 
-	if req.ExistingUnreimbursedReceipts.Cents() < 0 {
-		return v, contractjson.At("existingUnreimbursedReceipts", errors.New("existingUnreimbursedReceipts must be nonnegative"))
+	if req.ExistingUnreimbursedReceipts != nil {
+		if req.ExistingUnreimbursedReceipts.Cents() < 0 {
+			return v, contractjson.At("existingUnreimbursedReceipts", errors.New("existingUnreimbursedReceipts must be nonnegative"))
+		}
+		v.existingReceiptsCents = req.ExistingUnreimbursedReceipts.Cents()
 	}
-	v.existingReceiptsCents = req.ExistingUnreimbursedReceipts.Cents()
 
 	if req.AnnualEmployerContribution == nil {
 		return v, contractjson.At("annualEmployerContribution", errors.New("missing required field \"annualEmployerContribution\""))

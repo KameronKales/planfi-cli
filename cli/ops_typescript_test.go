@@ -44,6 +44,17 @@ func TestOperationTypescript(t *testing.T) {
 			if !strings.Contains(text, "type RequestPlan = ") || !strings.Contains(text, `"plan": RequestPlan`) {
 				t.Fatal("missing named plan")
 			}
+		case "save-hsa-receipt":
+			for _, want := range []string{
+				`"hsaAccountId": string`,
+				`"serviceDate": string`,
+				`"unreimbursedAmount":`,
+				`"archived"?: false`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-hsa-receipt: missing %q\n%s", want, text)
+				}
+			}
 		case "save-real-estate-property":
 			for _, want := range []string{
 				`"kind": "primary_residence"`,

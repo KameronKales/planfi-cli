@@ -144,11 +144,14 @@ func TestHouseholdBackends(t *testing.T) {
 			}
 			prices := operationResult(t, c, "", "data", "quotes")
 			ledger := operationResult(t, c, "", "invest", "transfer", "-plan", "base", "-list")
-			stateSummary := operationResult(t, c, `{}`, "ops", "household-state")
 			operationResult(t, c, `{"grant":{"id":"copy-rsu","kind":"rsu","symbol":"ACME","owner":"Juniper","grantDate":"2025-02-15","totalShares":100,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":100}]}}`, "ops", "save-equity-grant")
 			savedGrants := operationResult(t, c, `{"includeArchived":true}`, "ops", "list-equity-grants")
 			operationResult(t, c, `{"property":{"id":"copy-home","name":"Copy Residence","kind":"primary_residence","owner":"Juniper","purchaseDate":"2019-06-01","purchasePrice":{"currency":"USD","amount":"400000.00"},"closingCosts":{"currency":"USD","amount":"10000.00"},"primaryResidenceStartDate":"2019-06-01","primaryResidenceEndDate":"2026-07-15"}}`, "ops", "save-real-estate-property")
 			savedProperties := operationResult(t, c, `{"includeArchived":true}`, "ops", "list-real-estate-properties")
+			operationResult(t, c, `{"account":{"id":"copy-hsa","name":"Copy HSA","owners":["Juniper"],"institution":"Example HSA","kind":"hsa","openedOn":"2020-01-01","asOf":"2026-01-01","balance":{"status":"known","value":{"currency":"USD","amount":"10000.00"}}}}`, "ops", "save-investment-account")
+			operationResult(t, c, `{"receipt":{"id":"copy-rx-1","hsaAccountId":"copy-hsa","serviceDate":"2021-02-01","provider":"Copy Clinic","amount":{"currency":"USD","amount":"450.00"},"reimbursedAmount":{"currency":"USD","amount":"50.00"},"reimbursedOn":"2021-03-01"}}`, "ops", "save-hsa-receipt")
+			savedHSAReceipts := operationResult(t, c, `{"includeArchived":true}`, "ops", "list-hsa-receipts")
+			stateSummary := operationResult(t, c, `{}`, "ops", "household-state")
 			check := func(c cliTest) {
 				t.Helper()
 				for _, pair := range [][2]json.RawMessage{
@@ -160,6 +163,7 @@ func TestHouseholdBackends(t *testing.T) {
 					{stateSummary, operationResult(t, c, `{}`, "ops", "household-state")},
 					{savedGrants, operationResult(t, c, `{"includeArchived":true}`, "ops", "list-equity-grants")},
 					{savedProperties, operationResult(t, c, `{"includeArchived":true}`, "ops", "list-real-estate-properties")},
+					{savedHSAReceipts, operationResult(t, c, `{"includeArchived":true}`, "ops", "list-hsa-receipts")},
 				} {
 					var want, got any
 					if json.Unmarshal(pair[0], &want) != nil || json.Unmarshal(pair[1], &got) != nil || !reflect.DeepEqual(want, got) {
@@ -196,6 +200,7 @@ func TestHouseholdBackends(t *testing.T) {
 			checkManualPostingAndBillOverrideParity(t, c, h)
 			checkArchiveImmutabilityAndListLoansParity(t, c, h)
 			checkHSAStrategyBackendParity(t, c, h)
+			checkHSAReceiptBackendParity(t, c, h)
 			checkSavedSpendingPathsBackendParity(t, c, h)
 			checkEquityGrantBackendParity(t, c, h)
 			checkRealEstatePropertyBackendParity(t, c, h)
@@ -989,6 +994,7 @@ func checkHSAStrategyBackendParity(t *testing.T, c cliTest, h *planning.Househol
 	spouseEmp := planning.USDFromCents(50000)
 	spouseEE := planning.USDFromCents(450000)
 
+	zeroReceipts := planning.USDFromCents(0)
 	goAcctRes, err := h.CompareHSAStrategy(ctx, planning.HSAStrategyComparisonRequest{
 		HSAAccountID:                   "backend-hsa",
 		StartYear:                      &startYear,
@@ -996,7 +1002,7 @@ func checkHSAStrategyBackendParity(t *testing.T, c cliTest, h *planning.Househol
 		HorizonYears:                   2,
 		Coverage:                       "family",
 		MedicareEnrollmentAge:          &medicareAge,
-		ExistingUnreimbursedReceipts:   planning.USDFromCents(0),
+		ExistingUnreimbursedReceipts:   &zeroReceipts,
 		AnnualEmployerContribution:     &emp,
 		AnnualEmployeeContribution:     &ee,
 		ContributionChannel:            "payroll_section_125",
@@ -1774,5 +1780,158 @@ func checkCompare529FundingBackendParity(t *testing.T, c cliTest, h *planning.Ho
 		if err == nil || json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != "/account/beneficiary" {
 			t.Fatalf("CLI %s beneficiary: expected invalid_input at /account/beneficiary, got %s (%v)", kind, out, err)
 		}
+	}
+}
+
+func checkHSAReceiptBackendParity(t *testing.T, c cliTest, h *planning.Household) {
+	t.Helper()
+	ctx := t.Context()
+
+	// Create one HSA account with openedOn and one without openedOn to verify IRC §223(d)(2) across all backends.
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "backend-hsa-shoebox", Name: "Backend Shoebox HSA", Kind: "hsa", Institution: "Example HSA",
+			Owners: []string{"Juniper"}, OpenedOn: "2020-03-15", AsOf: "2026-01-01",
+			Balance: planning.KnownBalance(planning.USDFromCents(2000000)),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+		Account: planning.InvestmentAccount{
+			ID: "backend-hsa-no-open", Name: "Backend Undated HSA", Kind: "hsa", Institution: "Example HSA",
+			Owners: []string{"Juniper"}, AsOf: "2026-01-01",
+			Balance: planning.KnownBalance(planning.USDFromCents(500000)),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Missing openedOn and openedOn - 1d cliff both return invalid_input with exact RFC 6901 pointers.
+	for _, tc := range []struct {
+		body, pointer string
+	}{
+		{`{"receipt":{"id":"rx-no-open","hsaAccountId":"backend-hsa-no-open","serviceDate":"2026-01-10","provider":"Clinic","amount":{"currency":"USD","amount":"100.00"}}}`, "/receipt/hsaAccountId"},
+		{`{"receipt":{"id":"rx-pre-open","hsaAccountId":"backend-hsa-shoebox","serviceDate":"2020-03-14","provider":"Clinic","amount":{"currency":"USD","amount":"100.00"}}}`, "/receipt/serviceDate"},
+	} {
+		out, err := c.call(tc.body, "--json", "ops", "save-hsa-receipt")
+		var env envelope
+		if err == nil || json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != tc.pointer {
+			t.Fatalf("expected invalid_input at %s, got %s (%v)", tc.pointer, out, err)
+		}
+	}
+
+	// Save opening-day receipt via Go API (partial reimbursement: $1,200.55 - $200.55 = $1,000.00) and a second via CLI ($500.00).
+	rx1Go, err := h.SaveHSAReceipt(ctx, planning.SaveHSAReceiptRequest{
+		Receipt: planning.HSAReceipt{
+			ID:               "backend-rx-a",
+			HSAAccountID:     "backend-hsa-shoebox",
+			ServiceDate:      "2020-03-15",
+			Provider:         "  Opening Day Dental  ",
+			Amount:           planning.USDFromCents(120055),
+			ReimbursedAmount: planning.USDFromCents(20055),
+			ReimbursedOn:     "2020-04-01",
+		},
+	})
+	if err != nil || rx1Go.Revision != 1 || rx1Go.UnreimbursedAmount.Cents() != 100000 || rx1Go.Receipt.Provider != "Opening Day Dental" {
+		t.Fatalf("backend SaveHSAReceipt rx1 failed: %+v (%v)", rx1Go, err)
+	}
+	rx2JSON := operationResult(t, c, `{"receipt":{"id":"backend-rx-b","hsaAccountId":"backend-hsa-shoebox","serviceDate":"2022-08-10","provider":"Vision Clinic","amount":{"currency":"USD","amount":"500.00"}}}`, "ops", "save-hsa-receipt")
+	var rx2CLI planning.HSAReceiptRecord
+	if err := json.Unmarshal(rx2JSON, &rx2CLI); err != nil || rx2CLI.Revision != 1 || rx2CLI.UnreimbursedAmount.Cents() != 50000 {
+		t.Fatalf("backend CLI save-hsa-receipt rx2 failed: %+v (%v)", rx2CLI, err)
+	}
+	rx3JSON := operationResult(t, c, `{"receipt":{"id":"backend-rx-c","hsaAccountId":"backend-hsa-shoebox","serviceDate":"2023-05-01","provider":"Archived Receipt","amount":{"currency":"USD","amount":"750.00"}}}`, "ops", "save-hsa-receipt")
+	var rx3CLI planning.HSAReceiptRecord
+	if err := json.Unmarshal(rx3JSON, &rx3CLI); err != nil || rx3CLI.Revision != 1 {
+		t.Fatalf("backend CLI save-hsa-receipt rx3 failed: %+v (%v)", rx3CLI, err)
+	}
+	// Duplicate create and stale update return revision_conflict.
+	for _, body := range []string{
+		`{"receipt":{"id":"backend-rx-b","hsaAccountId":"backend-hsa-shoebox","serviceDate":"2022-08-10","provider":"Vision Clinic","amount":{"currency":"USD","amount":"500.00"}}}`,
+		`{"revision":9,"receipt":{"id":"backend-rx-b","hsaAccountId":"backend-hsa-shoebox","serviceDate":"2022-08-10","provider":"Vision Clinic","amount":{"currency":"USD","amount":"500.00"}}}`,
+	} {
+		out, err := c.call(body, "--json", "ops", "save-hsa-receipt")
+		var env envelope
+		if err == nil || json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "revision_conflict" {
+			t.Fatalf("expected revision_conflict for %s, got %s (%v)", body, out, err)
+		}
+	}
+	// Archive rx3 (rev 1 -> 2) and verify active vs includeArchived listing parity across Go and CLI.
+	archJSON := operationResult(t, c, `{"id":"backend-rx-c","revision":1}`, "ops", "archive-hsa-receipt")
+	var archCLI planning.HSAReceiptRecord
+	if err := json.Unmarshal(archJSON, &archCLI); err != nil || archCLI.Revision != 2 || !archCLI.Receipt.Archived {
+		t.Fatalf("backend archive-hsa-receipt failed: %+v (%v)", archCLI, err)
+	}
+	activeCLIJSON := operationResult(t, c, `{"hsaAccountId":"backend-hsa-shoebox"}`, "ops", "list-hsa-receipts")
+	var activeCLI []planning.HSAReceiptRecord
+	if err := json.Unmarshal(activeCLIJSON, &activeCLI); err != nil {
+		t.Fatal(err)
+	}
+	activeGo, err := h.ListHSAReceipts(ctx, planning.HSAReceiptFilter{HSAAccountID: "backend-hsa-shoebox"})
+	if err != nil || !reflect.DeepEqual(activeCLI, activeGo) || len(activeGo) != 2 {
+		t.Fatalf("backend active ListHSAReceipts mismatch: cli=%+v go=%+v err=%v", activeCLI, activeGo, err)
+	}
+
+	// Verify CompareHSAStrategy auto-sum ($1,000.00 + $500.00 = $1,500.00) and explicit $0.00 override parity in Go & CLI.
+	startYear := 2026
+	ownerAge := 60
+	zero := planning.USDFromCents(0)
+	qme := planning.USDFromCents(200000)
+	hsaRet := 0.07
+	ordRate := 0.22
+	horRate := 0.22
+	autoGo, err := h.CompareHSAStrategy(ctx, planning.HSAStrategyComparisonRequest{
+		HSAAccountID:                   "backend-hsa-shoebox",
+		StartYear:                      &startYear,
+		OwnerAge:                       &ownerAge,
+		HorizonYears:                   5,
+		AnnualEmployerContribution:     &zero,
+		AnnualEmployeeContribution:     &zero,
+		AnnualQualifiedMedicalExpenses: &qme,
+		HSAAnnualReturn:                &hsaRet,
+		AlternativeAnnualReturn:        0.07,
+		AlternativeAnnualYieldRate:     0.02,
+		AlternativeYieldTaxKind:        "qualified_dividend",
+		CurrentOrdinaryMarginalRate:    &ordRate,
+		LongTermCapitalGainsRate:       0.15,
+		HorizonOrdinaryMarginalRate:    &horRate,
+		TerminalWithdrawalKind:         "shoebox_then_nonqualified",
+	})
+	if err != nil || autoGo.Status != "complete" || autoGo.InvestAndDefer == nil || autoGo.InvestAndDefer.UnreimbursedReceipts.Cents() != 1150000 {
+		t.Fatalf("backend auto-sum CompareHSAStrategy failed: %+v (%v)", autoGo, err)
+	}
+	autoCLIJSON := operationResult(t, c, `{"hsaAccountId":"backend-hsa-shoebox","startYear":2026,"ownerAge":60,"horizonYears":5,"annualEmployerContribution":{"currency":"USD","amount":"0.00"},"annualEmployeeContribution":{"currency":"USD","amount":"0.00"},"annualQualifiedMedicalExpenses":{"currency":"USD","amount":"2000.00"},"hsaAnnualReturn":0.07,"alternativeAnnualReturn":0.07,"alternativeAnnualYieldRate":0.02,"alternativeYieldTaxKind":"qualified_dividend","currentOrdinaryMarginalRate":0.22,"longTermCapitalGainsRate":0.15,"horizonOrdinaryMarginalRate":0.22,"terminalWithdrawalKind":"shoebox_then_nonqualified"}`, "ops", "compare-hsa-strategy")
+	var autoCLI planning.HSAStrategyComparisonResult
+	if err := json.Unmarshal(autoCLIJSON, &autoCLI); err != nil || !reflect.DeepEqual(autoCLI, autoGo) {
+		t.Fatalf("backend auto-sum CLI/Go mismatch: cli=%+v go=%+v err=%v", autoCLI, autoGo, err)
+	}
+
+	zeroOverride := planning.USDFromCents(0)
+	zeroGo, err := h.CompareHSAStrategy(ctx, planning.HSAStrategyComparisonRequest{
+		HSAAccountID:                   "backend-hsa-shoebox",
+		StartYear:                      &startYear,
+		OwnerAge:                       &ownerAge,
+		HorizonYears:                   5,
+		ExistingUnreimbursedReceipts:   &zeroOverride,
+		AnnualEmployerContribution:     &zero,
+		AnnualEmployeeContribution:     &zero,
+		AnnualQualifiedMedicalExpenses: &qme,
+		HSAAnnualReturn:                &hsaRet,
+		AlternativeAnnualReturn:        0.07,
+		AlternativeAnnualYieldRate:     0.02,
+		AlternativeYieldTaxKind:        "qualified_dividend",
+		CurrentOrdinaryMarginalRate:    &ordRate,
+		LongTermCapitalGainsRate:       0.15,
+		HorizonOrdinaryMarginalRate:    &horRate,
+		TerminalWithdrawalKind:         "shoebox_then_nonqualified",
+	})
+	if err != nil || zeroGo.Status != "complete" || zeroGo.InvestAndDefer == nil || zeroGo.InvestAndDefer.UnreimbursedReceipts.Cents() != 1000000 {
+		t.Fatalf("backend $0.00 override CompareHSAStrategy failed: %+v (%v)", zeroGo, err)
+	}
+	zeroCLIJSON := operationResult(t, c, `{"hsaAccountId":"backend-hsa-shoebox","startYear":2026,"ownerAge":60,"horizonYears":5,"existingUnreimbursedReceipts":{"currency":"USD","amount":"0.00"},"annualEmployerContribution":{"currency":"USD","amount":"0.00"},"annualEmployeeContribution":{"currency":"USD","amount":"0.00"},"annualQualifiedMedicalExpenses":{"currency":"USD","amount":"2000.00"},"hsaAnnualReturn":0.07,"alternativeAnnualReturn":0.07,"alternativeAnnualYieldRate":0.02,"alternativeYieldTaxKind":"qualified_dividend","currentOrdinaryMarginalRate":0.22,"longTermCapitalGainsRate":0.15,"horizonOrdinaryMarginalRate":0.22,"terminalWithdrawalKind":"shoebox_then_nonqualified"}`, "ops", "compare-hsa-strategy")
+	var zeroCLI planning.HSAStrategyComparisonResult
+	if err := json.Unmarshal(zeroCLIJSON, &zeroCLI); err != nil || !reflect.DeepEqual(zeroCLI, zeroGo) {
+		t.Fatalf("backend $0.00 override CLI/Go mismatch: cli=%+v go=%+v err=%v", zeroCLI, zeroGo, err)
 	}
 }

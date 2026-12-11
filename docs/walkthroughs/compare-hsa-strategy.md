@@ -59,8 +59,25 @@ db="$work/household.sqlite"
     "owners": ["Alex"],
     "institution": "Fidelity",
     "kind": "hsa",
+    "openedOn": "2020-01-01",
     "asOf": "2025-12-31",
     "balance": {"status": "known", "value": {"currency": "USD", "amount": "10000.00"}}
+  }
+}
+JSON
+
+# Optional: persist qualified medical expense receipts in the HSA shoebox ledger.
+# Each receipt requires serviceDate >= account.openedOn (IRC §223(d)(2)).
+./planfi --db "$db" --json ops save-hsa-receipt - <<'JSON'
+{
+  "receipt": {
+    "id": "dental-2026-01",
+    "hsaAccountId": "main-hsa",
+    "serviceDate": "2026-01-15",
+    "provider": "Example Dental Clinic",
+    "amount": {"currency": "USD", "amount": "1500.00"},
+    "reimbursedAmount": {"currency": "USD", "amount": "250.00"},
+    "reimbursedOn": "2026-02-01"
   }
 }
 JSON
@@ -71,7 +88,6 @@ JSON
   "startYear": 2026,
   "ownerAge": 40,
   "horizonYears": 10,
-  "existingUnreimbursedReceipts": {"currency": "USD", "amount": "0.00"},
   "annualEmployerContribution": {"currency": "USD", "amount": "0.00"},
   "annualEmployeeContribution": {"currency": "USD", "amount": "0.00"},
   "annualQualifiedMedicalExpenses": {"currency": "USD", "amount": "2000.00"},
@@ -86,7 +102,7 @@ JSON
 JSON
 ```
 
-The saved HSA account run returns the exact same Year 10 `netAdvantage` (`$1,266.09`) as the inline baseline. Passing `"state": "CA"` or `"NJ"` returns `status: "unsupported"` (`code: "state_hsa_nonconformity"`, `pointer: "/state"`) rather than overstating tax-free growth.
+When `hsaAccountId` is supplied and `existingUnreimbursedReceipts` is omitted, `compare-hsa-strategy` automatically sums all unarchived unreimbursed receipts (`amount - reimbursedAmount`, here `$1,250.00`) for that HSA account. Supplying an explicit `"existingUnreimbursedReceipts": {"currency": "USD", "amount": "0.00"}` overrides the saved shoebox ledger with `$0.00`. Use `list-hsa-receipts` and `archive-hsa-receipt` to inspect or retire saved receipts. Passing `"state": "CA"` or `"NJ"` returns `status: "unsupported"` (`code: "state_hsa_nonconformity"`, `pointer: "/state"`) rather than overstating tax-free growth.
 
 ## 4. Model the IRC §223(b)(8) last-month rule and testing period
 

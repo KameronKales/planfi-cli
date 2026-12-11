@@ -26,6 +26,27 @@ func dispatchBrokerageOp(ctx context.Context, path, op string, raw []byte) (any,
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ArchiveInvestmentAccount(ctx, q.ID, q.Revision) })
 		return res, err, true
+	case "save-hsa-receipt":
+		var q planning.SaveHSAReceiptRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveHSAReceipt(ctx, q) })
+		return res, err, true
+	case "list-hsa-receipts":
+		var q planning.HSAReceiptFilter
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ListHSAReceipts(ctx, q) })
+		return res, err, true
+	case "archive-hsa-receipt":
+		var q archiveAccountRequest
+		if err := contractjson.Object(raw, &q); err != nil {
+			return nil, err, true
+		}
+		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ArchiveHSAReceipt(ctx, q.ID, q.Revision) })
+		return res, err, true
 	case "save-equity-grant":
 		var q planning.SaveEquityGrantRequest
 		if err := contractjson.Object(raw, &q); err != nil {

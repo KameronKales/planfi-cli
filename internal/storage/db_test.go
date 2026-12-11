@@ -55,7 +55,7 @@ func TestUpgradeLegacyThenVersionOne(t *testing.T) {
 		t.Fatal(revision, seq, who, since, rows, err)
 	}
 	// Simulate a database created by the first migration, then reopen it.
-	if _, err = db.Exec("DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
+	if _, err = db.Exec("DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; DROP TABLE brokerage_statement; DROP TABLE account_transfer; DROP TABLE household_review; DROP TABLE review_dataset; DROP TABLE reference_data; ALTER TABLE quote DROP COLUMN as_of; ALTER TABLE quote DROP COLUMN source; ALTER TABLE scenario DROP COLUMN archived_at; ALTER TABLE scenario DROP COLUMN budget_cash_source; PRAGMA user_version=1"); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
@@ -104,7 +104,7 @@ func TestArchiveColumnUpgradesExistingV5Scenario(t *testing.T) {
 	}
 	_, err = db.Exec(`INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('default','Saved',4,'opening');
  INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('default','years','10');
- DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
+ DROP TABLE hsa_receipt; DROP TABLE real_estate_property; DROP TABLE equity_grant; DROP TABLE household_currency_record; DROP TABLE investment_flow; DROP TABLE investment_valuation; DROP TABLE investment_account; ALTER TABLE scenario DROP COLUMN archived_at; PRAGMA user_version=5;`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,5 +435,99 @@ func TestRealEstatePropertyUpgradeKeepsV10Records(t *testing.T) {
 	}
 	if _, err = db.Exec(`INSERT INTO real_estate_property(id, revision, property_json) VALUES('p1', 1, '{"id":"p1"}')`); err != nil {
 		t.Fatalf("expected valid real_estate_property insert to succeed: %v", err)
+	}
+}
+
+func TestUpgradeV11ToV12PreservesRecordsAndValidatesHSAReceiptTable(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "v11.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations[:11] {
+		if _, err = db.Exec(migration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = db.Exec(fmt.Sprintf("PRAGMA application_id=%d; PRAGMA user_version=11;", applicationID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`
+		INSERT INTO plan VALUES('@balance','v11-rev','{"as_of":"2026-01-01","cash_cents":54321}');
+		INSERT INTO scenario(id,name,revision,budget_cash_source) VALUES('base','Base Plan',2,'opening');
+		INSERT INTO investment_account VALUES('hsa-1',1,'{"id":"hsa-1","kind":"hsa","openedOn":"2020-01-01"}');
+		INSERT INTO household_currency_record VALUES('setting','reporting','{"currency":"USD"}');
+		INSERT INTO equity_grant VALUES('rsu-1',2,'{"id":"rsu-1","kind":"rsu"}');
+		INSERT INTO real_estate_property VALUES('home-1',3,'{"id":"home-1","kind":"primary_residence"}');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Read-only InspectRecords on a v11 database must not mutate or upgrade it.
+	if err = InspectRecords(ctx, path, func(r Reader, v int) error {
+		if v != 11 {
+			t.Fatalf("expected v11 during read-only inspection, got %d", v)
+		}
+		propRow, err := r.Get(K("realestate", "home-1"))
+		if err != nil || len(propRow) == 0 {
+			return fmt.Errorf("expected preserved real_estate_property during v11 inspection: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if receipt, err := Verify(ctx, path); err != nil || receipt.SchemaVersion != 11 || receipt.Records["real_estate_property"] != 1 {
+		t.Fatalf("expected unmutated v11 after InspectRecords, got %+v (%v)", receipt, err)
+	}
+
+	// Opening upgrades transparently to v12 preserving all existing records including real_estate_property.
+	db, err = Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var version int
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != Version {
+		t.Fatalf("expected user_version=%d, got %d (%v)", Version, version, err)
+	}
+	var planRev, scenName, acctJSON, curDoc, grantJSON, propJSON string
+	var grantRev, propRev, receiptCount int
+	if err = db.QueryRow(`
+		SELECT
+			(SELECT revision FROM plan WHERE id='@balance'),
+			(SELECT name FROM scenario WHERE id='base'),
+			(SELECT account_json FROM investment_account WHERE id='hsa-1'),
+			(SELECT document FROM household_currency_record WHERE kind='setting' AND id='reporting'),
+			(SELECT revision FROM equity_grant WHERE id='rsu-1'),
+			(SELECT grant_json FROM equity_grant WHERE id='rsu-1'),
+			(SELECT revision FROM real_estate_property WHERE id='home-1'),
+			(SELECT property_json FROM real_estate_property WHERE id='home-1'),
+			(SELECT count(*) FROM hsa_receipt)
+	`).Scan(&planRev, &scenName, &acctJSON, &curDoc, &grantRev, &grantJSON, &propRev, &propJSON, &receiptCount); err != nil {
+		t.Fatal(err)
+	}
+	if planRev != "v11-rev" || scenName != "Base Plan" || acctJSON != `{"id":"hsa-1","kind":"hsa","openedOn":"2020-01-01"}` ||
+		curDoc != `{"currency":"USD"}` || grantRev != 2 || grantJSON != `{"id":"rsu-1","kind":"rsu"}` ||
+		propRev != 3 || propJSON != `{"id":"home-1","kind":"primary_residence"}` || receiptCount != 0 {
+		t.Fatalf("preserved records mismatch: plan=%q scen=%q acct=%q cur=%q grant=(%d,%q) prop=(%d,%q) receipts=%d",
+			planRev, scenName, acctJSON, curDoc, grantRev, grantJSON, propRev, propJSON, receiptCount)
+	}
+
+	// Verify STRICT and CHECK constraints on hsa_receipt.
+	if _, err = db.Exec(`INSERT INTO hsa_receipt(id, revision, receipt_json) VALUES('r1', 0, '{}')`); err == nil {
+		t.Fatal("expected CHECK (revision > 0) violation")
+	}
+	if _, err = db.Exec(`INSERT INTO hsa_receipt(id, revision, receipt_json) VALUES('r1', 1, 'not-json')`); err == nil {
+		t.Fatal("expected CHECK (json_valid(receipt_json)) violation")
+	}
+	if _, err = db.Exec(`INSERT INTO hsa_receipt(id, revision, receipt_json) VALUES('r1', 'not-int', '{}')`); err == nil {
+		t.Fatal("expected STRICT type violation for revision")
+	}
+	if _, err = db.Exec(`INSERT INTO hsa_receipt(id, revision, receipt_json) VALUES('r1', 1, '{"id":"r1"}')`); err != nil {
+		t.Fatalf("expected valid hsa_receipt insert to succeed: %v", err)
 	}
 }

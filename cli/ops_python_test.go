@@ -112,6 +112,17 @@ func TestOperationPython(t *testing.T) {
 			if strings.Contains(text, " & ") {
 				t.Fatalf("post-brokerage-interest: unexpected '&' intersection in Python output")
 			}
+		case "save-hsa-receipt":
+			for _, want := range []string{
+				`hsaAccountId: str`,
+				`serviceDate: str`,
+				`unreimbursedAmount: USD`,
+				`archived: NotRequired[Literal[False]]`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("save-hsa-receipt: missing %q\n%s", want, text)
+				}
+			}
 		case "save-real-estate-property":
 			for _, want := range []string{
 				`kind: Literal["primary_residence"]`,

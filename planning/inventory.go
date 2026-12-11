@@ -368,6 +368,11 @@ func writeInvestmentSnapshot(tx household.Writer, detail InvestmentAccountDetail
 		if prior.Account.Archived {
 			return InvestmentAccountDetail{}, contractjson.Invalid(fmt.Errorf("investment account %q is archived and cannot be modified", a.ID))
 		}
+		if prior.Account.Kind == "hsa" {
+			if err := validateHSAAccountUpdateReceipts(tx, a); err != nil {
+				return InvestmentAccountDetail{}, err
+			}
+		}
 		// Earlier stores retain only their latest observation. Seed its history once.
 		has, err := storage.Exists(tx, valuationKey(a.ID, old.Revision))
 		if err != nil {

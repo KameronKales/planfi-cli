@@ -507,6 +507,68 @@ NEWFILEUID:NONE
 			if err != nil || !afterProp.Property.Archived || afterProp.Revision != archivedProp.Revision {
 				t.Fatalf("archived real estate property mutated unexpectedly: %+v %v", afterProp, err)
 			}
+
+			// 8. Archive HSA receipt (hidden by default, visible with IncludeArchived, immutable after archive).
+			emptyReceipts, err := h.ListHSAReceipts(ctx, planning.HSAReceiptFilter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rawEmptyReceipts, err := json.Marshal(emptyReceipts); err != nil || string(rawEmptyReceipts) != "[]" {
+				t.Fatalf("expected empty ListHSAReceipts to marshal as [], got %s (%v)", string(rawEmptyReceipts), err)
+			}
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID: "hsa-symmetry", Name: "Symmetry HSA", Kind: "hsa", Institution: "Example HSA",
+					Owners: []string{"Alex"}, OpenedOn: "2020-01-01", AsOf: "2026-01-15",
+					Balance: planning.KnownBalance(planning.USDFromCents(1000000)),
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			savedReceipt, err := h.SaveHSAReceipt(ctx, planning.SaveHSAReceiptRequest{
+				Receipt: planning.HSAReceipt{
+					ID:               "rx-symmetry",
+					HSAAccountID:     "hsa-symmetry",
+					ServiceDate:      "2026-01-10",
+					Provider:         "Example Clinic",
+					Amount:           planning.USDFromCents(50000),
+					ReimbursedAmount: planning.USDFromCents(10000),
+					ReimbursedOn:     "2026-01-20",
+				},
+			})
+			if err != nil || savedReceipt.Revision != 1 || savedReceipt.UnreimbursedAmount.Cents() != 40000 {
+				t.Fatalf("save HSA receipt failed: %+v %v", savedReceipt, err)
+			}
+			if _, err := h.ArchiveHSAReceipt(ctx, "rx-symmetry", savedReceipt.Revision+9); !errors.Is(err, planning.ErrRevisionConflict) {
+				t.Fatalf("expected revision conflict archiving HSA receipt, got %v", err)
+			}
+			archivedReceipt, err := h.ArchiveHSAReceipt(ctx, "rx-symmetry", savedReceipt.Revision)
+			if err != nil || !archivedReceipt.Receipt.Archived || archivedReceipt.Revision != savedReceipt.Revision+1 {
+				t.Fatalf("archive HSA receipt failed: %+v %v", archivedReceipt, err)
+			}
+			activeReceipts, err := h.ListHSAReceipts(ctx, planning.HSAReceiptFilter{})
+			if err != nil || len(activeReceipts) != 0 {
+				t.Fatalf("expected archived HSA receipt hidden by default, got %+v %v", activeReceipts, err)
+			}
+			allReceipts, err := h.ListHSAReceipts(ctx, planning.HSAReceiptFilter{IncludeArchived: true})
+			if err != nil || len(allReceipts) != 1 || !allReceipts[0].Receipt.Archived {
+				t.Fatalf("expected archived HSA receipt with IncludeArchived, got %+v %v", allReceipts, err)
+			}
+			if _, err := h.SaveHSAReceipt(ctx, planning.SaveHSAReceiptRequest{
+				Revision: archivedReceipt.Revision + 9,
+				Receipt:  savedReceipt.Receipt,
+			}); !errors.Is(err, planning.ErrRevisionConflict) {
+				t.Fatalf("expected ErrRevisionConflict on stale save to archived HSA receipt, got %v", err)
+			}
+			if _, err := h.SaveHSAReceipt(ctx, planning.SaveHSAReceiptRequest{
+				Revision: archivedReceipt.Revision,
+				Receipt:  savedReceipt.Receipt,
+			}); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput mutating archived HSA receipt, got %v", err)
+			}
+			if _, err := h.ArchiveHSAReceipt(ctx, "rx-symmetry", archivedReceipt.Revision); !errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput double-archiving HSA receipt, got %v", err)
+			}
 		})
 	}
 }

@@ -120,7 +120,6 @@ func hsaStrategyContractSchema(root schema, request bool) {
 			"startYear",
 			"ownerAge",
 			"horizonYears",
-			"existingUnreimbursedReceipts",
 			"annualEmployerContribution",
 			"annualEmployeeContribution",
 			"annualQualifiedMedicalExpenses",
@@ -210,5 +209,57 @@ func hsaStrategyContractSchema(root schema, request bool) {
 			"properties": nonCompleteProps,
 			"required":   []string{"status", "issues", "years"},
 		},
+	}
+}
+
+const hsaReceiptSlugPattern = `^[a-z0-9][a-z0-9._-]{0,63}$`
+
+func hsaReceiptObjectSchema(saveRequest bool) schema {
+	archivedSchema := schema{"type": "boolean"}
+	if saveRequest {
+		archivedSchema = schema{"const": false}
+	}
+	return objectSchema(schema{
+		"id":               schema{"type": "string", "pattern": hsaReceiptSlugPattern},
+		"hsaAccountId":     schema{"type": "string", "minLength": 1},
+		"serviceDate":      schema{"type": "string", "format": "date"},
+		"provider":         schema{"type": "string", "minLength": 1, "maxLength": 120},
+		"description":      schema{"type": "string", "maxLength": 240},
+		"amount":           positiveUSDSchema(),
+		"reimbursedAmount": nonNegativeUSDSchema(),
+		"reimbursedOn":     schema{"type": "string", "format": "date"},
+		"archived":         archivedSchema,
+	}, "id", "hsaAccountId", "serviceDate", "provider", "amount")
+}
+
+func hsaReceiptRecordSchema(target schema) {
+	fields := target["properties"].(schema)
+	fields["receipt"] = hsaReceiptObjectSchema(false)
+	fields["revision"] = schema{"type": "integer", "minimum": 1}
+	fields["unreimbursedAmount"] = nonNegativeUSDSchema()
+}
+
+func hsaReceiptContractSchema(root schema, name string, request bool) {
+	if !request {
+		if name == "list-hsa-receipts" {
+			hsaReceiptRecordSchema(root["items"].(schema))
+			return
+		}
+		hsaReceiptRecordSchema(root)
+		return
+	}
+
+	fields := root["properties"].(schema)
+	switch name {
+	case "save-hsa-receipt":
+		fields["receipt"] = hsaReceiptObjectSchema(true)
+		fields["revision"] = schema{"type": "integer", "minimum": 0}
+	case "list-hsa-receipts":
+		fields["hsaAccountId"] = schema{"type": "string", "minLength": 1}
+		fields["unreimbursedOnly"] = schema{"type": "boolean"}
+		fields["includeArchived"] = schema{"type": "boolean"}
+	case "archive-hsa-receipt":
+		fields["id"] = schema{"type": "string", "pattern": hsaReceiptSlugPattern}
+		fields["revision"] = schema{"type": "integer", "minimum": 1}
 	}
 }
