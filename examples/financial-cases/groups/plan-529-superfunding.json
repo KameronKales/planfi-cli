@@ -1,0 +1,175 @@
+{
+  "id": "plan-529-superfunding-2026",
+  "kind": "statute",
+  "edition": "2026 federal gift tax (2026.7), IRS Rev. Proc. 2025-32 ($19,000 annual gift exclusion), IRC §529(c)(2)(B) 5-year election, IRC §2513 gift-splitting, and IRC §529(c)(4)(C) estate inclusion",
+  "scope": "Form 709 5-year 529 superfunding elections for single donors and gift-splitting married couples, remaining annual gift exclusions across years 1-5, over-5x-cap Year 1 immediate taxable excess, sub-exclusion non-election, and IRC §529(c)(4)(C) donor-death estate inclusion schedules.",
+  "authority": [
+    "26 U.S.C. §529(c)(2)(B) and §529(c)(4)(C) (5-year ratable gift-tax averaging election and estate inclusion of post-death years' allocations), https://uscode.house.gov/us/usc/t26/subtitleA-chapter1-subchapterF-partVIII.html",
+    "26 U.S.C. §2503(b) and §2513 (annual gift tax exclusion and spousal gift-splitting on Form 709), https://uscode.house.gov/us/usc/t26/subtitleB-chapter12.html",
+    "IRS Rev. Proc. 2025-32 (2026 annual gift tax exclusion $19,000 per donor per donee), https://www.irs.gov/pub/irs-drop/rp-25-32.pdf"
+  ],
+  "assumptions": "2026 enacted $19,000.00 per-donor annual gift exclusion held flat in years 2-5 (marked projected_flat), U.S. citizen/resident spouses when giftSplitting is true, no overlapping prior 5-year elections, and federal-only Form 709 gift-tax reporting excluding GST Schedule D allocations and state gift taxes.",
+  "units": "Nominal USD in exact integer cents; calendar tax years.",
+  "derivation": "At the 2026 $19,000.00 annual exclusion, a single donor's 5-year superfunding ceiling is $95,000.00 ($19,000.00/yr, $0.00 remaining exclusion in years 1-5) and death in Year 3 (2028) pulls back years 4-5 ($38,000.00 = 2/5 x $95,000.00) while $57,000.00 stays completed. A gift-splitting married couple's ceiling is $190,000.00 per beneficiary ($38,000.00/yr); across 2 beneficiaries ($380,000.00 total), Year 3 death pulls back $38,000.00 per deceased spouse per beneficiary ($76,000.00 per donor across 2 beneficiaries; $152,000.00 combined across both spouses). A $110,000.00 single-donor gift elects $95,000.00 and reports $15,000.00 immediately in Year 1; Year 3 death pulls back only $38,000.00 of the elected portion while $72,000.00 ($57,000.00 + $15,000.00) remains completed.",
+  "command": [
+    "ops",
+    "plan-529-superfunding"
+  ],
+  "input": {
+    "taxYear": 2026,
+    "giftSplitting": false,
+    "contributionPerBeneficiary": {
+      "currency": "USD",
+      "amount": "95000.00"
+    },
+    "beneficiaryCount": 1,
+    "otherAnnualGiftsPerBeneficiary": {
+      "currency": "USD",
+      "amount": "0.00"
+    },
+    "requiredTreatments": []
+  },
+  "cases": [
+    {
+      "id": "single-2026-max-superfunding-and-year3-death",
+      "changes": {},
+      "expected": {
+        "/status": "complete",
+        "/donorCount": 1,
+        "/beneficiaryCount": 1,
+        "/electionApplied": true,
+        "/form709Required": true,
+        "/annualExclusionPerDonor/value/amount": "19000.00",
+        "/annualExclusionPerBeneficiary/value/amount": "19000.00",
+        "/fiveYearMaxPerDonor/value/amount": "95000.00",
+        "/fiveYearMaxPerBeneficiary/value/amount": "95000.00",
+        "/electedAmountPerBeneficiary/value/amount": "95000.00",
+        "/immediateYear1ExcessPerBeneficiary/value/amount": "0.00",
+        "/totalTaxableGift/value/amount": "0.00",
+        "/annualSchedule/0/exclusionBasis": "statutory",
+        "/annualSchedule/0/reported529GiftPerBeneficiary/amount": "19000.00",
+        "/annualSchedule/0/remainingAnnualExclusionPerBeneficiary/amount": "0.00",
+        "/annualSchedule/1/exclusionBasis": "projected_flat",
+        "/annualSchedule/4/taxYear": 2030,
+        "/annualSchedule/4/remainingAnnualExclusionPerBeneficiary/amount": "0.00",
+        "/estateInclusionSchedule/0/estateInclusionPerDonorPerBeneficiary/amount": "76000.00",
+        "/estateInclusionSchedule/1/estateInclusionPerDonorPerBeneficiary/amount": "57000.00",
+        "/estateInclusionSchedule/2/deathTaxYear": 2028,
+        "/estateInclusionSchedule/2/remainingPostDeathYears": 2,
+        "/estateInclusionSchedule/2/completedGiftPerBeneficiary/amount": "57000.00",
+        "/estateInclusionSchedule/2/estateInclusionPerDonorPerBeneficiary/amount": "38000.00",
+        "/estateInclusionSchedule/3/estateInclusionPerDonorPerBeneficiary/amount": "19000.00",
+        "/estateInclusionSchedule/4/estateInclusionPerDonorPerBeneficiary/amount": "0.00"
+      }
+    },
+    {
+      "id": "married-gift-splitting-2026-max-two-beneficiaries-year3-death",
+      "changes": {
+        "/giftSplitting": true,
+        "/contributionPerBeneficiary/amount": "190000.00",
+        "/beneficiaryCount": 2
+      },
+      "expected": {
+        "/status": "complete",
+        "/giftSplitting": true,
+        "/donorCount": 2,
+        "/beneficiaryCount": 2,
+        "/electionApplied": true,
+        "/form709Required": true,
+        "/annualExclusionPerBeneficiary/value/amount": "38000.00",
+        "/fiveYearMaxPerBeneficiary/value/amount": "190000.00",
+        "/totalContribution/amount": "380000.00",
+        "/totalTaxableGift/value/amount": "0.00",
+        "/annualSchedule/0/reported529GiftPerBeneficiary/amount": "38000.00",
+        "/annualSchedule/0/remainingAnnualExclusionPerBeneficiary/amount": "0.00",
+        "/estateInclusionSchedule/2/deathTaxYear": 2028,
+        "/estateInclusionSchedule/2/remainingPostDeathYears": 2,
+        "/estateInclusionSchedule/2/completedGiftPerBeneficiary/amount": "114000.00",
+        "/estateInclusionSchedule/2/estateInclusionPerDonorPerBeneficiary/amount": "38000.00",
+        "/estateInclusionSchedule/2/combinedEstateInclusionPerBeneficiary/amount": "76000.00",
+        "/estateInclusionSchedule/2/totalEstateInclusionPerDonor/amount": "76000.00",
+        "/estateInclusionSchedule/2/totalCombinedEstateInclusion/amount": "152000.00"
+      }
+    },
+    {
+      "id": "partial-superfunding-remaining-exclusion-years-1-to-5",
+      "changes": {
+        "/contributionPerBeneficiary/amount": "60000.00",
+        "/otherAnnualGiftsPerBeneficiary/amount": "2000.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/electionApplied": true,
+        "/annualSchedule/0/allocatedElected529GiftPerBeneficiary/amount": "12000.00",
+        "/annualSchedule/0/otherGiftsPerBeneficiary/amount": "2000.00",
+        "/annualSchedule/0/remainingAnnualExclusionPerBeneficiary/amount": "5000.00",
+        "/annualSchedule/4/remainingAnnualExclusionPerBeneficiary/amount": "5000.00",
+        "/totalTaxableGift/value/amount": "0.00",
+        "/estateInclusionSchedule/2/estateInclusionPerDonorPerBeneficiary/amount": "24000.00"
+      }
+    },
+    {
+      "id": "over-5x-cap-year1-excess-excluded-from-estate-pullback",
+      "changes": {
+        "/contributionPerBeneficiary/amount": "110000.00",
+        "/beneficiaryCount": 2
+      },
+      "expected": {
+        "/status": "complete",
+        "/electedAmountPerBeneficiary/value/amount": "95000.00",
+        "/immediateYear1ExcessPerBeneficiary/value/amount": "15000.00",
+        "/totalTaxableGiftPerBeneficiary/value/amount": "15000.00",
+        "/totalTaxableGift/value/amount": "30000.00",
+        "/annualSchedule/0/reported529GiftPerBeneficiary/amount": "34000.00",
+        "/annualSchedule/0/taxableGiftPerBeneficiary/amount": "15000.00",
+        "/annualSchedule/1/reported529GiftPerBeneficiary/amount": "19000.00",
+        "/annualSchedule/1/taxableGiftPerBeneficiary/amount": "0.00",
+        "/estateInclusionSchedule/2/completedGiftPerBeneficiary/amount": "72000.00",
+        "/estateInclusionSchedule/2/estateInclusionPerDonorPerBeneficiary/amount": "38000.00",
+        "/estateInclusionSchedule/2/totalEstateInclusionPerDonor/amount": "76000.00"
+      }
+    },
+    {
+      "id": "sub-exclusion-single-no-five-year-election",
+      "changes": {
+        "/contributionPerBeneficiary/amount": "15000.00"
+      },
+      "expected": {
+        "/status": "complete",
+        "/electionApplied": false,
+        "/form709Required": false,
+        "/electedAmountPerBeneficiary/value/amount": "0.00",
+        "/annualSchedule/0/reported529GiftPerBeneficiary/amount": "15000.00",
+        "/annualSchedule/0/remainingAnnualExclusionPerBeneficiary/amount": "4000.00",
+        "/annualSchedule/1/remainingAnnualExclusionPerBeneficiary/amount": "19000.00",
+        "/estateInclusionSchedule/0/combinedEstateInclusionPerBeneficiary/amount": "0.00"
+      }
+    },
+    {
+      "id": "unsupported-tax-year-2027",
+      "changes": {
+        "/taxYear": 2027
+      },
+      "expected": {
+        "/status": "unsupported",
+        "/annualExclusionPerDonor/status": "unknown",
+        "/issues/0/code": "unsupported_year",
+        "/issues/0/pointer": "/taxYear"
+      }
+    },
+    {
+      "id": "unsupported-gst-treatment",
+      "changes": {
+        "/requiredTreatments": [
+          "gst_tax_allocation"
+        ]
+      },
+      "expected": {
+        "/status": "unsupported",
+        "/issues/0/code": "unsupported_treatment",
+        "/issues/0/pointer": "/requiredTreatments/0",
+        "/estateInclusionSchedule/2/estateInclusionPerDonorPerBeneficiary/amount": "38000.00"
+      }
+    }
+  ]
+}

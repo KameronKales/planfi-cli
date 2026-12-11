@@ -59,6 +59,7 @@ forecast
                     For part-year MA/FL private 401(k) payments, supply householdBenefits.stateTax.
   forecast-summary  Summarize monthly retirement funding and liquidity.
   investment-target   Find the monthly deposit needed to reach a target balance.
+  plan-529-superfunding  Evaluate a Form 709 5-year 529 superfunding election, remaining annual gift exclusions, and IRC §529(c)(4)(C) estate inclusion schedule.
   replay-forecast    Read that receipt on stdin and return the verified rows.
   simulate-spending-paths Generate repeatable stock/bond paths and compare unpaid retirement spending.
   validate-forecast Check a supplied plan and horizon before running a projection.

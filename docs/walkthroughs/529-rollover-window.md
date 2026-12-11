@@ -172,5 +172,52 @@ JSON
   }
 }
 JSON
+
+# Enforce statutory K-12 annual caps ($10k in 2025, $20k in 2026) and the $10k lifetime student-loan cap:
+./planfi --db "$work/unused.sqlite" --json ops compare-529-funding - <<'JSON'
+{
+  "asOf": "2024-07-01",
+  "openingBalance": {"currency": "USD", "amount": "50000.00"},
+  "openingBasis": {"currency": "USD", "amount": "40000.00"},
+  "annualReturnBps": 0,
+  "tuitionInflationBps": 0,
+  "priorLifetimeStudentLoanRepayments": {"currency": "USD", "amount": "2000.00"},
+  "years": [
+    {
+      "contribution": {"currency": "USD", "amount": "0.00"},
+      "qualifiedExpenseAtAsOfPrices": {"currency": "USD", "amount": "0.00"},
+      "k12ExpenseAtAsOfPrices": {"currency": "USD", "amount": "12000.00"},
+      "studentLoanRepayment": {"currency": "USD", "amount": "5000.00"}
+    },
+    {
+      "contribution": {"currency": "USD", "amount": "0.00"},
+      "qualifiedExpenseAtAsOfPrices": {"currency": "USD", "amount": "0.00"},
+      "k12ExpenseAtAsOfPrices": {"currency": "USD", "amount": "22000.00"},
+      "studentLoanRepayment": {"currency": "USD", "amount": "4500.00"}
+    }
+  ],
+  "ordinaryFederalRateBps": 2200,
+  "rollover": {"seasonedBalance": {"currency": "USD", "amount": "0.00"}}
+}
+JSON
+
+# Evaluate Form 709 5-year superfunding (single donor and gift-splitting married couple, offline):
+./planfi --db "$work/unused.sqlite" --json ops plan-529-superfunding - <<'JSON'
+{
+  "taxYear": 2026,
+  "giftSplitting": false,
+  "contributionPerBeneficiary": {"currency": "USD", "amount": "95000.00"},
+  "beneficiaryCount": 1
+}
+JSON
+
+./planfi --db "$work/unused.sqlite" --json ops plan-529-superfunding - <<'JSON'
+{
+  "taxYear": 2026,
+  "giftSplitting": true,
+  "contributionPerBeneficiary": {"currency": "USD", "amount": "190000.00"},
+  "beneficiaryCount": 2
+}
+JSON
 test ! -e "$work/unused.sqlite"
 ```

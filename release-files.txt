@@ -997,10 +997,15 @@ examples/financial-cases/groups/tax-loss-harvesting-wash-sale-screen.json
 cli/ops_529_schema.go
 cmd/planfi/education_529_test.go
 examples/compare-529-funding.json
+examples/plan-529-superfunding.json
 examples/financial-cases/groups/compare-529-funding.json
 examples/financial-cases/groups/compare-529-funding-multiyear-waiver.json
+examples/financial-cases/groups/compare-529-funding-caps.json
+examples/financial-cases/groups/plan-529-superfunding.json
 planning/education_529.go
 planning/education_529_test.go
+planning/education_529_superfunding.go
+planning/education_529_superfunding_test.go
 cli/ops_hsa_schema.go
 cmd/planfi/hsa_strategy_test.go
 docs/walkthroughs/compare-hsa-strategy.md

@@ -56,7 +56,8 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.BillVarianceRequest, planning.BillVarianceReport]("budget", "bill-variance", "Compare scheduled Budget bills against matched actual bank postings over one or more months, detecting unmatched recurring debits and price drift.", "read"),
 	operation[monthRequest, planning.BudgetMonth]("budget", "budget-month", "Read scheduled calendar flows, covered balances and reconciliation.", "read"),
 	operation[struct{}, planning.BudgetRecords]("budget", "budget-records", "Read opening cash, scheduled entries and their revisions.", "read"),
-	operation[planning.Education529ComparisonRequest, planning.Education529ComparisonResult]("forecast", "compare-529-funding", "Project 529 education funding and compare a SECURE 2.0 Roth IRA rollover against a full non-qualified liquidation, inline or from a saved household 529 account.", "read"),
+	operation[planning.Education529ComparisonRequest, planning.Education529ComparisonResult]("forecast", "compare-529-funding", "Project 529 education funding (with statutory K-12 annual and $10,000 lifetime student-loan caps) and compare a SECURE 2.0 Roth IRA rollover against a full non-qualified liquidation, inline or from a saved household 529 account.", "read"),
+	operation[planning.Education529SuperfundingRequest, planning.Education529SuperfundingResult]("forecast", "plan-529-superfunding", "Evaluate a Form 709 5-year IRC §529(c)(2)(B) superfunding election (single donor or gift-splitting married couple), remaining annual gift exclusions for years 1-5, and IRC §529(c)(4)(C) estate inclusion schedule on donor death.", "none"),
 	operation[planning.HealthcareBridgeRequest, planning.HealthcareBridgeResult]("forecast", "compare-healthcare-bridge", "Compare pre-65 ACA Marketplace versus COBRA-first healthcare bridges, pre-reconciliation cash sufficiency, and MAGI subsidy cliff and phase-out surtax sensitivity, inline or from a saved household scenario.", "read"),
 	operation[planning.HSAStrategyComparisonRequest, planning.HSAStrategyComparisonResult]("forecast", "compare-hsa-strategy", "Compare paying qualified medical expenses from an HSA today versus paying out-of-pocket and investing the HSA for deferred reimbursement, inline or from a saved household.", "read"),
 	operation[planning.InheritedIRARequest, planning.InheritedIRAResult]("forecast", "compare-inherited-ira", "Compare inherited Traditional and Roth IRA minimum_only, level_10_year, and lump_sum_year_10 distribution schedules under final Treas. Reg. §1.401(a)(9)-5, inline or from a saved household IRA.", "read"),
@@ -332,6 +333,9 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 	root := w.describe(t)
 	if name == "compare-529-funding" {
 		education529ContractSchema(root, request)
+	}
+	if name == "plan-529-superfunding" {
+		education529SuperfundingContractSchema(root, request)
 	}
 	if name == "compare-healthcare-bridge" {
 		healthcareBridgeContractSchema(root, request)

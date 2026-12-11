@@ -523,6 +523,64 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["compare-529-funding"].result.Validate(eduMultiHybridRes); err == nil {
 		t.Fatal("schema accepted invalid rollover schedule limitBasis")
 	}
+	eduWithCaps := run("compare-529-funding", object{
+		"asOf":                               "2024-07-01",
+		"openingBalance":                     object{"currency": "USD", "amount": "50000.00"},
+		"openingBasis":                       object{"currency": "USD", "amount": "40000.00"},
+		"annualReturnBps":                    0,
+		"tuitionInflationBps":                0,
+		"priorLifetimeStudentLoanRepayments": object{"currency": "USD", "amount": "2000.00"},
+		"years": []any{
+			object{
+				"contribution":                 object{"currency": "USD", "amount": "0.00"},
+				"qualifiedExpenseAtAsOfPrices": object{"currency": "USD", "amount": "0.00"},
+				"k12ExpenseAtAsOfPrices":       object{"currency": "USD", "amount": "12000.00"},
+				"studentLoanRepayment":         object{"currency": "USD", "amount": "5000.00"},
+			},
+			object{
+				"contribution":                 object{"currency": "USD", "amount": "0.00"},
+				"qualifiedExpenseAtAsOfPrices": object{"currency": "USD", "amount": "0.00"},
+				"k12ExpenseAtAsOfPrices":       object{"currency": "USD", "amount": "22000.00"},
+				"studentLoanRepayment":         object{"currency": "USD", "amount": "4500.00"},
+			},
+		},
+		"ordinaryFederalRateBps": 2200,
+		"rollover":               object{"seasonedBalance": object{"currency": "USD", "amount": "0.00"}},
+	}).(object)
+	if eduWithCaps["status"] != "complete" || eduWithCaps["capSummary"] == nil {
+		t.Fatalf("expected complete compare-529-funding result with capSummary, got %+v", eduWithCaps)
+	}
+	sfComplete := run("plan-529-superfunding", examples["plan-529-superfunding"]).(object)
+	sfMarried := run("plan-529-superfunding", object{
+		"taxYear":                    2026,
+		"giftSplitting":              true,
+		"contributionPerBeneficiary": object{"currency": "USD", "amount": "190000.00"},
+		"beneficiaryCount":           2,
+	}).(object)
+	sfUnsupported := run("plan-529-superfunding", object{
+		"taxYear":                    2027,
+		"contributionPerBeneficiary": object{"currency": "USD", "amount": "95000.00"},
+	}).(object)
+	if sfComplete["status"] != "complete" || sfMarried["status"] != "complete" || sfUnsupported["status"] != "unsupported" {
+		t.Fatalf("unexpected plan-529-superfunding statuses: %v / %v / %v", sfComplete["status"], sfMarried["status"], sfUnsupported["status"])
+	}
+	sfComplete["issues"] = sfUnsupported["issues"]
+	if err := contracts["plan-529-superfunding"].result.Validate(sfComplete); err == nil {
+		t.Fatal("schema accepted complete plan-529-superfunding result with issues")
+	}
+	sfUnsupported["issues"] = []any{}
+	if err := contracts["plan-529-superfunding"].result.Validate(sfUnsupported); err == nil {
+		t.Fatal("schema accepted unsupported plan-529-superfunding result without issues")
+	}
+	for _, badSFReq := range []object{
+		{"contributionPerBeneficiary": object{"currency": "USD", "amount": "95000.00"}},
+		{"taxYear": 2026, "beneficiaryCount": 0, "contributionPerBeneficiary": object{"currency": "USD", "amount": "95000.00"}},
+		{"taxYear": 2026, "contributionPerBeneficiary": object{"currency": "USD", "amount": "-1.00"}},
+	} {
+		if err := contracts["plan-529-superfunding"].request.Validate(badSFReq); err == nil {
+			t.Fatalf("schema accepted invalid plan-529-superfunding request: %+v", badSFReq)
+		}
+	}
 	hsaComplete := run("compare-hsa-strategy", examples["compare-hsa-strategy"]).(object)
 	hbComplete := run("compare-healthcare-bridge", examples["compare-healthcare-bridge"]).(object)
 	var hbReqNoCobra, hbReqInsuff, hbReqUnsupported object

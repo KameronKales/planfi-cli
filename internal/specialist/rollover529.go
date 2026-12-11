@@ -15,7 +15,46 @@ const (
 	// Rollover529MinAccountYears is the 15-year account age requirement under
 	// 26 U.S.C. §529(c)(3)(E)(i).
 	Rollover529MinAccountYears = 15
+	// Education529K12AnnualCapPre2026Cents is the $10,000.00 annual federal
+	// K-12 distribution cap per beneficiary for tax years through 2025 under
+	// 26 U.S.C. §529(c)(7) (TCJA, Pub. L. 115-97 §11032).
+	Education529K12AnnualCapPre2026Cents int64 = 1000000
+	// Education529K12AnnualCap2026Cents is the $20,000.00 annual federal K-12
+	// distribution cap per beneficiary effective January 1, 2026 under
+	// 26 U.S.C. §529(c)(7) as amended by OBBBA (Pub. L. 119-21 §70413).
+	Education529K12AnnualCap2026Cents int64 = 2000000
+	// Education529StudentLoanLifetimeCapCents is the $10,000.00 lifetime
+	// federal qualified education loan repayment cap per beneficiary under
+	// 26 U.S.C. §529(c)(9) (SECURE Act of 2019 §302).
+	Education529StudentLoanLifetimeCapCents int64 = 1000000
+	// Superfunding529ElectionYears is the 5-year ratable gift-tax averaging
+	// window under 26 U.S.C. §529(c)(2)(B).
+	Superfunding529ElectionYears = 5
 )
+
+// Education529K12AnnualCapCents returns the statutory federal K-12 annual
+// qualified distribution cap per beneficiary in whole cents for taxYear
+// ($10,000.00 through 2025; $20,000.00 starting 2026 under Pub. L. 119-21).
+func Education529K12AnnualCapCents(taxYear int) int64 {
+	if taxYear <= 2025 {
+		return Education529K12AnnualCapPre2026Cents
+	}
+	return Education529K12AnnualCap2026Cents
+}
+
+// AnnualGiftExclusionCents returns the enacted IRC §2503(b) annual gift tax
+// exclusion per donor per donee in whole cents from the embedded tax rules for
+// a supported tax year.
+func AnnualGiftExclusionCents(taxYear int) (int64, bool) {
+	if !slices.Contains(ruleInfo.SupportedTaxYears, taxYear) {
+		return 0, false
+	}
+	rec := get(get(tax_figures_TAX_FIGURES, "annual_gift_exclusion"), strconv.Itoa(taxYear))
+	if nullish(rec) {
+		return 0, false
+	}
+	return int64(math.Round(number(get(rec, "value")) * 100)), true
+}
 
 // Rollover529Anniversary returns the 15-year maturity anniversary date for a 529
 // account opened on openedOn (Feb 29 normalizes to Mar 1 in a non-leap year).

@@ -97,6 +97,13 @@ func dispatchForecastOp(ctx context.Context, path, op, source string, raw []byte
 		}
 		res, err := planning.Compare529Funding(ctx, q)
 		return res, err, true
+	case "plan-529-superfunding":
+		var q planning.Education529SuperfundingRequest
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, contractjson.Invalid(err), true
+		}
+		res, err := planning.Plan529Superfunding(ctx, q)
+		return res, err, true
 	case "compare-healthcare-bridge":
 		var q planning.HealthcareBridgeRequest
 		if err := json.Unmarshal(raw, &q); err != nil {
