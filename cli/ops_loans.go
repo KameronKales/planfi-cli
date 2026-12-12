@@ -56,7 +56,7 @@ func dispatchLoanOp(ctx context.Context, path, op string, raw []byte) (any, erro
 	case "compare-mortgage-refinance":
 		var q planning.MortgageRefinanceRequest
 		if err := json.Unmarshal(raw, &q); err != nil {
-			return nil, err, true
+			return nil, contractjson.Invalid(err), true
 		}
 		if q.LoanID != "" && q.CurrentBalance == nil {
 			res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CompareMortgageRefinance(ctx, q) })
@@ -80,8 +80,8 @@ func dispatchLoanOp(ctx context.Context, path, op string, raw []byte) (any, erro
 		return res, err, true
 	case "save-lender-loan":
 		var q planning.LenderLoan
-		if err := contractjson.Object(raw, &q); err != nil {
-			return nil, err, true
+		if err := json.Unmarshal(raw, &q); err != nil {
+			return nil, contractjson.Invalid(err), true
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveLenderLoan(ctx, q) })
 		return res, err, true

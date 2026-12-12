@@ -15,14 +15,58 @@ import (
 )
 
 // LenderLoan opens a lender principal balance before postings on Date.
+// Optional OriginalTermMonths and PMI.Months are measured from Date.
 type LenderLoan struct {
-	OpeningEscrow *USD   `json:"openingEscrow,omitempty"`
-	ID            string `json:"id"`
-	Date          string `json:"date"`
-	Principal     USD    `json:"principal"`
-	Archived      bool   `json:"archived,omitempty"`
-	Revision      string `json:"revision,omitempty"`
+	OpeningEscrow      *USD              `json:"openingEscrow,omitempty"`
+	ID                 string            `json:"id"`
+	Date               string            `json:"date"`
+	Principal          USD               `json:"principal"`
+	DefaultAPR         *float64          `json:"defaultApr,omitempty"` // allow-float64: fixed nominal annual rate fraction in [0,1] on the 0.000001 grid
+	DefaultMinPayment  *USD              `json:"defaultMinPayment,omitempty"`
+	OriginalTermMonths *int              `json:"originalTermMonths,omitempty"`
+	MonthlyPI          *USD              `json:"monthlyPI,omitempty"`
+	PMI                *MortgagePMIQuote `json:"pmi,omitempty"`
+	Archived           bool              `json:"archived,omitempty"`
+	Revision           string            `json:"revision,omitempty"`
 }
+
+func (l *LenderLoan) UnmarshalJSON(raw []byte) error {
+	var w struct {
+		OpeningEscrow      *USD               `json:"openingEscrow,omitempty"`
+		ID                 string             `json:"id"`
+		Date               string             `json:"date"`
+		Principal          USD                `json:"principal"`
+		DefaultAPR         *wireDebtPayoffAPR `json:"defaultApr,omitempty"`
+		DefaultMinPayment  *USD               `json:"defaultMinPayment,omitempty"`
+		OriginalTermMonths *int               `json:"originalTermMonths,omitempty"`
+		MonthlyPI          *USD               `json:"monthlyPI,omitempty"`
+		PMI                *MortgagePMIQuote  `json:"pmi,omitempty"`
+		Archived           bool               `json:"archived,omitempty"`
+		Revision           string             `json:"revision,omitempty"`
+	}
+	if err := contractjson.Object(raw, &w); err != nil {
+		return err
+	}
+	out := LenderLoan{
+		OpeningEscrow:      w.OpeningEscrow,
+		ID:                 w.ID,
+		Date:               w.Date,
+		Principal:          w.Principal,
+		DefaultMinPayment:  w.DefaultMinPayment,
+		OriginalTermMonths: w.OriginalTermMonths,
+		MonthlyPI:          w.MonthlyPI,
+		PMI:                w.PMI,
+		Archived:           w.Archived,
+		Revision:           w.Revision,
+	}
+	if w.DefaultAPR != nil {
+		apr := float64(*w.DefaultAPR)
+		out.DefaultAPR = &apr
+	}
+	*l = out
+	return nil
+}
+
 type LoanPaymentSplit struct {
 	Escrow    *USD   `json:"escrow,omitempty"`
 	LoanID    string `json:"loanId"`
@@ -93,7 +137,62 @@ func presentLenderLoan(l budget.LenderLoan) LenderLoan {
 		opening := USDFromCents(l.OpeningEscrow)
 		out.OpeningEscrow = &opening
 	}
+	if l.DefaultAPRMillionths != nil {
+		apr := float64(*l.DefaultAPRMillionths) / aprMillionthsScale
+		out.DefaultAPR = &apr
+	}
+	if l.DefaultMinPayment != nil {
+		minPay := USDFromCents(*l.DefaultMinPayment)
+		out.DefaultMinPayment = &minPay
+	}
+	if l.OriginalTermMonths != nil {
+		term := *l.OriginalTermMonths
+		out.OriginalTermMonths = &term
+	}
+	if l.MonthlyPI != nil {
+		pi := USDFromCents(*l.MonthlyPI)
+		out.MonthlyPI = &pi
+	}
+	if l.PMI != nil {
+		out.PMI = &MortgagePMIQuote{
+			Monthly: USDFromCents(l.PMI.Monthly),
+			Months:  l.PMI.Months,
+		}
+	}
 	return out
+}
+
+func equalInt64Ptr(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func equalIntPtr(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func equalLoanPMI(a, b *budget.LoanPMI) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func sameBudgetLenderLoan(a, b budget.LenderLoan) bool {
+	return a.Date == b.Date &&
+		a.Principal == b.Principal &&
+		a.OpeningEscrow == b.OpeningEscrow &&
+		a.EscrowOpened == b.EscrowOpened &&
+		equalInt64Ptr(a.DefaultAPRMillionths, b.DefaultAPRMillionths) &&
+		equalInt64Ptr(a.DefaultMinPayment, b.DefaultMinPayment) &&
+		equalIntPtr(a.OriginalTermMonths, b.OriginalTermMonths) &&
+		equalInt64Ptr(a.MonthlyPI, b.MonthlyPI) &&
+		equalLoanPMI(a.PMI, b.PMI)
 }
 
 func findLenderLoan(p budget.Plan, id string) (budget.LenderLoan, error) {
@@ -122,6 +221,49 @@ func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoa
 	if !budget.ValidEnvelopeID(q.ID) || !validBankDate(q.Date) || q.Principal.Cents() <= 0 || escrowCents(q.OpeningEscrow) < 0 {
 		return LenderLoan{}, contractjson.Invalid(errors.New("supply a lowercase loan ID, opening date, positive principal and nonnegative opening escrow"))
 	}
+	var defaultAPRMillionths *int64
+	if q.DefaultAPR != nil {
+		rate, err := aprToMillionths(*q.DefaultAPR)
+		if err != nil {
+			return LenderLoan{}, contractjson.At("defaultApr", err)
+		}
+		defaultAPRMillionths = &rate
+	}
+	var defaultMinPayment *int64
+	if q.DefaultMinPayment != nil {
+		if q.DefaultMinPayment.Cents() < 0 {
+			return LenderLoan{}, contractjson.At("defaultMinPayment", errors.New("defaultMinPayment must be nonnegative"))
+		}
+		cents := q.DefaultMinPayment.Cents()
+		defaultMinPayment = &cents
+	}
+	var originalTermMonths *int
+	if q.OriginalTermMonths != nil {
+		if *q.OriginalTermMonths < 1 || *q.OriginalTermMonths > 600 {
+			return LenderLoan{}, contractjson.At("originalTermMonths", errors.New("originalTermMonths must be an integer from 1 to 600"))
+		}
+		term := *q.OriginalTermMonths
+		originalTermMonths = &term
+	}
+	var monthlyPI *int64
+	if q.MonthlyPI != nil {
+		if q.MonthlyPI.Cents() <= 0 {
+			return LenderLoan{}, contractjson.At("monthlyPI", errors.New("monthlyPI must be positive"))
+		}
+		cents := q.MonthlyPI.Cents()
+		monthlyPI = &cents
+	}
+	var pmi *budget.LoanPMI
+	if q.PMI != nil {
+		maxPMIMonths := 600
+		if originalTermMonths != nil {
+			maxPMIMonths = *originalTermMonths
+		}
+		if err := validatePMIQuote("pmi", q.PMI, maxPMIMonths, false); err != nil {
+			return LenderLoan{}, err
+		}
+		pmi = &budget.LoanPMI{Monthly: q.PMI.Monthly.Cents(), Months: q.PMI.Months}
+	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (LenderLoan, error) {
 		if err := checkNativeDestination(tx, q.ID); err != nil {
 			return LenderLoan{}, err
@@ -130,7 +272,19 @@ func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoa
 		if err != nil {
 			return LenderLoan{}, err
 		}
-		l := budget.LenderLoan{ID: q.ID, Date: q.Date, Principal: q.Principal.Cents(), Revision: q.Revision, EscrowOpened: q.OpeningEscrow != nil, OpeningEscrow: escrowCents(q.OpeningEscrow)}
+		l := budget.LenderLoan{
+			ID:                   q.ID,
+			Date:                 q.Date,
+			Principal:            q.Principal.Cents(),
+			Revision:             q.Revision,
+			EscrowOpened:         q.OpeningEscrow != nil,
+			OpeningEscrow:        escrowCents(q.OpeningEscrow),
+			DefaultAPRMillionths: defaultAPRMillionths,
+			DefaultMinPayment:    defaultMinPayment,
+			OriginalTermMonths:   originalTermMonths,
+			MonthlyPI:            monthlyPI,
+			PMI:                  pmi,
+		}
 		old, err := findLenderLoan(p, l.ID)
 		if err == nil && old.Archived {
 			if q.Revision != "" && q.Revision != old.Revision {
@@ -138,9 +292,8 @@ func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoa
 			}
 			return LenderLoan{}, contractjson.At("id", fmt.Errorf("lender loan %q is archived and cannot be modified", l.ID))
 		}
-		if err == nil && old.Date == l.Date && old.Principal == l.Principal && old.OpeningEscrow == l.OpeningEscrow && old.EscrowOpened == l.EscrowOpened {
-			q.Revision = old.Revision
-			return q, nil
+		if err == nil && sameBudgetLenderLoan(old, l) {
+			return presentLenderLoan(old), nil
 		}
 		if err := validateLoanRegister(p, l); err != nil {
 			return LenderLoan{}, err

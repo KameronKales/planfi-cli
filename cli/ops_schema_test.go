@@ -1179,10 +1179,12 @@ func TestOperationContracts(t *testing.T) {
 		"closingCosts":           object{"currency": "USD", "amount": "5000.00"},
 		"horizonMonths":          60,
 	})
-	// Verify schema rejects source exclusivity violations, invalid PMI quotes, missing nullable fields, and status-branch leaks.
+	// Verify schema rejects source exclusivity violations, missing inline rate/term, invalid PMI quotes, missing nullable fields, and status-branch leaks.
 	for _, badRefiReq := range []object{
 		{"asOf": "2026-01-31", "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "horizonMonths": 60},
 		{"asOf": "2026-01-31", "loanId": "birch", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "horizonMonths": 60},
+		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "horizonMonths": 60},
+		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "horizonMonths": 60},
 		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "newPMI": object{"monthly": object{"currency": "USD", "amount": "0.00"}, "months": 12}, "horizonMonths": 60},
 		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "horizonMonths": 60, "annualOpportunityRate": -0.01},
 		{"asOf": "2026-01-31", "currentBalance": object{"currency": "USD", "amount": "300000.00"}, "currentAnnualRate": 0.07, "currentRemainingMonths": 264, "newAnnualRate": 0.0575, "newTermMonths": 360, "closingCostMode": "upfront_cash", "closingCosts": object{"currency": "USD", "amount": "5000.00"}, "horizonMonths": 60, "annualOpportunityRate": 1.01},
@@ -1363,6 +1365,27 @@ func TestOperationContracts(t *testing.T) {
 	run("save-reimbursement-claim", object{"revision": 0, "claim": object{"id": "meals", "payer": "Example Employer", "expense": object{"fitId": posted["fitId"], "destination": posted["destination"]}, "claimedAmount": object{"currency": "USD", "amount": "50.00"}}})
 	run("reimbursement-claims", examples["reimbursement-claims"])
 	run("save-lender-loan", examples["save-lender-loan"])
+	run("save-lender-loan", object{
+		"id":                 "mortgage-defaults",
+		"date":               "2024-01-01",
+		"principal":          object{"currency": "USD", "amount": "300000.00"},
+		"defaultApr":         0.07,
+		"defaultMinPayment":  object{"currency": "USD", "amount": "2230.27"},
+		"originalTermMonths": 264,
+		"monthlyPI":          object{"currency": "USD", "amount": "2235.00"},
+		"pmi":                object{"monthly": object{"currency": "USD", "amount": "180.00"}, "months": 36},
+	})
+	for _, badLoan := range []object{
+		{"id": "bad-loan", "date": "2024-01-01", "principal": object{"currency": "USD", "amount": "100.00"}, "defaultApr": 1.5},
+		{"id": "bad-loan", "date": "2024-01-01", "principal": object{"currency": "USD", "amount": "100.00"}, "defaultMinPayment": object{"currency": "USD", "amount": "-1.00"}},
+		{"id": "bad-loan", "date": "2024-01-01", "principal": object{"currency": "USD", "amount": "100.00"}, "originalTermMonths": 0},
+		{"id": "bad-loan", "date": "2024-01-01", "principal": object{"currency": "USD", "amount": "100.00"}, "monthlyPI": object{"currency": "USD", "amount": "0.00"}},
+		{"id": "bad-loan", "date": "2024-01-01", "principal": object{"currency": "USD", "amount": "100.00"}, "pmi": object{"monthly": object{"currency": "USD", "amount": "0.00"}, "months": 12}},
+	} {
+		if err := contracts["save-lender-loan"].request.Validate(badLoan); err == nil {
+			t.Fatalf("schema accepted invalid save-lender-loan contractual terms: %+v", badLoan)
+		}
+	}
 	updated := run("category-spending", object{"month": "2024-01"}).(object)["postings"].([]any)[1].(object)
 	run("record-loan-payment", object{"fitId": updated["fitId"], "destination": updated["destination"], "revision": updated["revision"], "loanId": "term-loan", "principal": object{"currency": "USD", "amount": "70.00"}, "interest": object{"currency": "USD", "amount": "5.50"}})
 	run("record-escrow-disbursement", examples["record-escrow-disbursement"])
@@ -1370,7 +1393,7 @@ func TestOperationContracts(t *testing.T) {
 	run("compare-debt-payoff", object{
 		"asOf":                "2024-01-31",
 		"extraMonthlyPayment": object{"currency": "USD", "amount": "50.00"},
-		"savedLoans":          []object{{"loanId": "term-loan", "apr": 0.12, "minPayment": object{"currency": "USD", "amount": "100.00"}}},
+		"savedLoans":          []object{{"loanId": "term-loan", "apr": 0.12, "minPayment": object{"currency": "USD", "amount": "100.00"}}, {"loanId": "mortgage-defaults"}},
 		"inlineLoans":         []object{{"id": "auto-small", "balance": object{"currency": "USD", "amount": "200.00"}, "apr": 0, "minPayment": object{"currency": "USD", "amount": "50.00"}}},
 	})
 	debtCustom := run("compare-debt-payoff", object{
@@ -1424,6 +1447,17 @@ func TestOperationContracts(t *testing.T) {
 	}); err == nil {
 		t.Fatal("schema accepted compare-debt-vs-invest request without savedLoans or inlineLoans")
 	}
+	run("compare-mortgage-refinance", object{
+		"asOf":            "2024-01-31",
+		"loanId":          "mortgage-defaults",
+		"newAnnualRate":   0.0575,
+		"newTermMonths":   360,
+		"closingCostMode": "upfront_cash",
+		"closingCosts":    object{"currency": "USD", "amount": "5000.00"},
+		"discountPoints":  object{"currency": "USD", "amount": "1000.00"},
+		"newPMI":          object{"monthly": object{"currency": "USD", "amount": "0.00"}, "months": 0},
+		"horizonMonths":   60,
+	})
 	qcdFixture, err := os.ReadFile("../examples/qualified-charitable-distribution.json")
 	if err != nil {
 		t.Fatal(err)

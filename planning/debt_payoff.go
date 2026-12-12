@@ -66,13 +66,13 @@ type DebtPayoffPromo struct {
 	DeferredInterest bool    `json:"deferredInterest,omitempty"`
 }
 
-// SavedDebtPayoffSelection references an active saved lender loan and supplies
-// its fixed nominal APR, monthly minimum principal-and-interest payment and
-// optional promotional APR schedule.
+// SavedDebtPayoffSelection references an active saved lender loan, optionally
+// overrides its persisted defaultApr and defaultMinPayment terms, and may
+// supply an optional promotional APR schedule.
 type SavedDebtPayoffSelection struct {
 	LoanID     string           `json:"loanId"`
-	APR        float64          `json:"apr"` // allow-float64: fixed nominal annual rate fraction in [0,1] at 0.000001 increments
-	MinPayment USD              `json:"minPayment"`
+	APR        *float64         `json:"apr,omitempty"` // allow-float64: fixed nominal annual rate fraction in [0,1] at 0.000001 increments
+	MinPayment *USD             `json:"minPayment,omitempty"`
 	Promo      *DebtPayoffPromo `json:"promo,omitempty"`
 }
 
@@ -171,20 +171,24 @@ func (p *DebtPayoffPromo) UnmarshalJSON(raw []byte) error {
 
 func (s *SavedDebtPayoffSelection) UnmarshalJSON(raw []byte) error {
 	var w struct {
-		LoanID     string            `json:"loanId"`
-		APR        wireDebtPayoffAPR `json:"apr"`
-		MinPayment USD               `json:"minPayment"`
-		Promo      *DebtPayoffPromo  `json:"promo,omitempty"`
+		LoanID     string             `json:"loanId"`
+		APR        *wireDebtPayoffAPR `json:"apr,omitempty"`
+		MinPayment *USD               `json:"minPayment,omitempty"`
+		Promo      *DebtPayoffPromo   `json:"promo,omitempty"`
 	}
 	if err := contractjson.Object(raw, &w); err != nil {
 		return err
 	}
-	*s = SavedDebtPayoffSelection{
+	out := SavedDebtPayoffSelection{
 		LoanID:     w.LoanID,
-		APR:        float64(w.APR),
 		MinPayment: w.MinPayment,
 		Promo:      w.Promo,
 	}
+	if w.APR != nil {
+		apr := float64(*w.APR)
+		out.APR = &apr
+	}
+	*s = out
 	return nil
 }
 
@@ -268,7 +272,9 @@ type payoffPromoInput struct {
 type payoffLoanInput struct {
 	id             string
 	balanceCents   int64
+	hasAPR         bool
 	rateMillionths int64
+	hasMinPay      bool
 	minPayCents    int64
 	promo          payoffPromoInput
 }
@@ -374,23 +380,28 @@ func validateCompareDebtPayoffRequest(q CompareDebtPayoffRequest, allowSaved boo
 			return out, atItem("savedLoans", i, contractjson.At("loanId", fmt.Errorf("duplicate loan ID %q", row.LoanID)))
 		}
 		seen[row.LoanID] = true
-		rate, err := aprToMillionths(row.APR)
-		if err != nil {
-			return out, atItem("savedLoans", i, contractjson.At("apr", err))
+		item := payoffLoanInput{id: row.LoanID}
+		if row.APR != nil {
+			rate, err := aprToMillionths(*row.APR)
+			if err != nil {
+				return out, atItem("savedLoans", i, contractjson.At("apr", err))
+			}
+			item.hasAPR = true
+			item.rateMillionths = rate
 		}
-		if row.MinPayment.Cents() < 0 {
-			return out, atItem("savedLoans", i, contractjson.At("minPayment", errors.New("minPayment must be nonnegative")))
+		if row.MinPayment != nil {
+			if row.MinPayment.Cents() < 0 {
+				return out, atItem("savedLoans", i, contractjson.At("minPayment", errors.New("minPayment must be nonnegative")))
+			}
+			item.hasMinPay = true
+			item.minPayCents = row.MinPayment.Cents()
 		}
 		promo, err := validateDebtPayoffPromo(row.Promo, out.asOfYear, out.asOfMonth)
 		if err != nil {
 			return out, atItem("savedLoans", i, contractjson.At("promo", err))
 		}
-		out.saved = append(out.saved, payoffLoanInput{
-			id:             row.LoanID,
-			rateMillionths: rate,
-			minPayCents:    row.MinPayment.Cents(),
-			promo:          promo,
-		})
+		item.promo = promo
+		out.saved = append(out.saved, item)
 	}
 	out.inline = make([]payoffLoanInput, 0, len(q.InlineLoans))
 	for i, row := range q.InlineLoans {
@@ -418,7 +429,9 @@ func validateCompareDebtPayoffRequest(q CompareDebtPayoffRequest, allowSaved boo
 		out.inline = append(out.inline, payoffLoanInput{
 			id:             row.ID,
 			balanceCents:   row.Balance.Cents(),
+			hasAPR:         true,
 			rateMillionths: rate,
+			hasMinPay:      true,
 			minPayCents:    row.MinPayment.Cents(),
 			promo:          promo,
 		})
@@ -531,6 +544,20 @@ func resolveSavedDebtPayoffLoans(p budget.Plan, asOf string, saved []payoffLoanI
 		}
 		if remaining.Cents() <= 0 {
 			return nil, atItem("savedLoans", i, contractjson.At("loanId", fmt.Errorf("lender loan %q is already settled on %s", item.id, asOf)))
+		}
+		if !item.hasAPR {
+			if l.DefaultAPRMillionths == nil {
+				return nil, atItem("savedLoans", i, contractjson.At("apr", fmt.Errorf("lender loan %q has no saved defaultApr; supply apr or save defaultApr on the loan", item.id)))
+			}
+			item.hasAPR = true
+			item.rateMillionths = *l.DefaultAPRMillionths
+		}
+		if !item.hasMinPay {
+			if l.DefaultMinPayment == nil {
+				return nil, atItem("savedLoans", i, contractjson.At("minPayment", fmt.Errorf("lender loan %q has no saved defaultMinPayment; supply minPayment or save defaultMinPayment on the loan", item.id)))
+			}
+			item.hasMinPay = true
+			item.minPayCents = *l.DefaultMinPayment
 		}
 		item.balanceCents = remaining.Cents()
 		out[i] = item

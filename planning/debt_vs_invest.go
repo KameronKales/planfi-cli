@@ -367,7 +367,9 @@ func resolveSavedDebtVsInvestLoans(p budget.Plan, asOf string, saved []debtVsInv
 	for i, s := range saved {
 		base[i] = payoffLoanInput{
 			id:             s.id,
+			hasAPR:         true,
 			rateMillionths: s.rateMillionths,
+			hasMinPay:      true,
 			minPayCents:    s.minPayCents,
 		}
 	}
@@ -395,7 +397,9 @@ func runDebtVsInvestComparison(ctx context.Context, asOf string, in validatedDeb
 		baseInputs[i] = payoffLoanInput{
 			id:             l.id,
 			balanceCents:   l.balanceCents,
+			hasAPR:         true,
 			rateMillionths: l.rateMillionths,
+			hasMinPay:      true,
 			minPayCents:    l.minPayCents,
 		}
 	}

@@ -574,8 +574,8 @@ func TestOpportunityBriefCaseF5AndF6CompleteMultiDomainAndParity(t *testing.T) {
 		// Term-extension refinance offer: positive cash-flow savings, negative/non-positive net-worth savings at 36m horizon.
 		negRefi := &planning.MortgageRefinanceBriefInput{
 			LoanID:                 "home-mortgage",
-			CurrentAnnualRate:      0.060000,
-			CurrentRemainingMonths: 240,
+			CurrentAnnualRate:      new(0.060000),
+			CurrentRemainingMonths: new(240),
 			NewAnnualRate:          0.059500,
 			NewTermMonths:          360,
 			ClosingCostMode:        "upfront_cash",
@@ -942,7 +942,7 @@ func TestOpportunityBriefValidationAndErrorPointers(t *testing.T) {
 				DebtPayoff: &planning.DebtPayoffBriefInput{
 					ExtraMonthlyPayment: usd(t, "100.00"),
 					SavedLoans: []planning.SavedDebtPayoffSelection{
-						{LoanID: "missing-loan", APR: 0.08, MinPayment: usd(t, "200.00")},
+						{LoanID: "missing-loan", APR: new(0.08), MinPayment: new(usd(t, "200.00"))},
 					},
 				},
 			},
@@ -955,8 +955,8 @@ func TestOpportunityBriefValidationAndErrorPointers(t *testing.T) {
 				AsOf: "2026-06-15",
 				MortgageRefinance: &planning.MortgageRefinanceBriefInput{
 					LoanID:                 "missing-mortgage",
-					CurrentAnnualRate:      0.06,
-					CurrentRemainingMonths: 240,
+					CurrentAnnualRate:      new(0.06),
+					CurrentRemainingMonths: new(240),
 					NewAnnualRate:          0.05,
 					NewTermMonths:          240,
 					ClosingCostMode:        "upfront_cash",

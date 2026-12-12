@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/budget"
@@ -70,13 +71,16 @@ func (f *MortgageRefinanceFederalTax) UnmarshalJSON(raw []byte) error {
 
 // MortgageRefinanceRequest compares keeping an existing conventional fixed-rate
 // mortgage against a quoted refinance offer through a chosen sale horizon and
-// through both loans' payoffs.
+// through both loans' payoffs. When LoanID is supplied, omitted current-loan
+// terms inherit saved defaults from that LenderLoan (adjusting OriginalTermMonths
+// and PMI.Months for calendar months elapsed from LenderLoan.Date through AsOf),
+// with explicit request values taking precedence.
 type MortgageRefinanceRequest struct {
 	AsOf                   string                       `json:"asOf"`
 	LoanID                 string                       `json:"loanId,omitempty"`
 	CurrentBalance         *USD                         `json:"currentBalance,omitempty"`
-	CurrentAnnualRate      float64                      `json:"currentAnnualRate"` // allow-float64: fixed nominal annual note rate as a fraction in [0,1] on the 0.000001 grid
-	CurrentRemainingMonths int                          `json:"currentRemainingMonths"`
+	CurrentAnnualRate      *float64                     `json:"currentAnnualRate,omitempty"` // allow-float64: fixed nominal annual note rate as a fraction in [0,1] on the 0.000001 grid
+	CurrentRemainingMonths *int                         `json:"currentRemainingMonths,omitempty"`
 	CurrentMonthlyPI       *USD                         `json:"currentMonthlyPI,omitempty"`
 	NewAnnualRate          float64                      `json:"newAnnualRate"` // allow-float64: fixed nominal annual note rate as a fraction in [0,1] on the 0.000001 grid
 	NewTermMonths          int                          `json:"newTermMonths"`
@@ -99,8 +103,8 @@ func (q *MortgageRefinanceRequest) UnmarshalJSON(raw []byte) error {
 		AsOf                   string                       `json:"asOf"`
 		LoanID                 *string                      `json:"loanId,omitempty"`
 		CurrentBalance         *USD                         `json:"currentBalance,omitempty"`
-		CurrentAnnualRate      float64                      `json:"currentAnnualRate"` // allow-float64: fixed nominal annual note rate as a fraction in [0,1] on the 0.000001 grid
-		CurrentRemainingMonths int                          `json:"currentRemainingMonths"`
+		CurrentAnnualRate      *wireDebtPayoffAPR           `json:"currentAnnualRate,omitempty"`
+		CurrentRemainingMonths *int                         `json:"currentRemainingMonths,omitempty"`
 		CurrentMonthlyPI       *USD                         `json:"currentMonthlyPI,omitempty"`
 		NewAnnualRate          float64                      `json:"newAnnualRate"` // allow-float64: fixed nominal annual note rate as a fraction in [0,1] on the 0.000001 grid
 		NewTermMonths          int                          `json:"newTermMonths"`
@@ -135,11 +139,16 @@ func (q *MortgageRefinanceRequest) UnmarshalJSON(raw []byte) error {
 		}
 		pmiDropRule = *w.PMIDropRule
 	}
+	var currentRate *float64
+	if w.CurrentAnnualRate != nil {
+		r := float64(*w.CurrentAnnualRate)
+		currentRate = &r
+	}
 	*q = MortgageRefinanceRequest{
 		AsOf:                   w.AsOf,
 		LoanID:                 loanID,
 		CurrentBalance:         w.CurrentBalance,
-		CurrentAnnualRate:      w.CurrentAnnualRate,
+		CurrentAnnualRate:      currentRate,
 		CurrentRemainingMonths: w.CurrentRemainingMonths,
 		CurrentMonthlyPI:       w.CurrentMonthlyPI,
 		NewAnnualRate:          w.NewAnnualRate,
@@ -319,7 +328,12 @@ var mortgageRefinanceSpecialCircumstances = map[string]bool{
 }
 
 type validatedRefinance struct {
+	hasCurrentRate            bool
 	currentRateMillionths     int64
+	hasCurrentRemaining       bool
+	currentRemainingMonths    int
+	currentMonthlyPI          *USD
+	currentPMI                *MortgagePMIQuote
 	newRateMillionths         int64
 	hasOpportunityRate        bool
 	opportunityRateMillionths int64
@@ -347,15 +361,29 @@ func validateMortgageRefinanceRequest(q MortgageRefinanceRequest) (validatedRefi
 		return v, contractjson.At("currentBalance", errors.New("currentBalance must be nonnegative"))
 	}
 	var err error
-	v.currentRateMillionths, err = parseRateMillionths(q.CurrentAnnualRate)
-	if err != nil {
-		return v, contractjson.At("currentAnnualRate", err)
+	if q.CurrentAnnualRate != nil {
+		v.currentRateMillionths, err = parseRateMillionths(*q.CurrentAnnualRate)
+		if err != nil {
+			return v, contractjson.At("currentAnnualRate", err)
+		}
+		v.hasCurrentRate = true
+	} else if !hasLoan {
+		return v, contractjson.At("currentAnnualRate", errors.New("currentAnnualRate is required when using currentBalance"))
 	}
-	if q.CurrentRemainingMonths < 1 || q.CurrentRemainingMonths > 600 {
-		return v, contractjson.At("currentRemainingMonths", errors.New("currentRemainingMonths must be an integer from 1 to 600"))
+	if q.CurrentRemainingMonths != nil {
+		if *q.CurrentRemainingMonths < 1 || *q.CurrentRemainingMonths > 600 {
+			return v, contractjson.At("currentRemainingMonths", errors.New("currentRemainingMonths must be an integer from 1 to 600"))
+		}
+		v.currentRemainingMonths = *q.CurrentRemainingMonths
+		v.hasCurrentRemaining = true
+	} else if !hasLoan {
+		return v, contractjson.At("currentRemainingMonths", errors.New("currentRemainingMonths is required when using currentBalance"))
 	}
-	if q.CurrentMonthlyPI != nil && q.CurrentMonthlyPI.Cents() <= 0 {
-		return v, contractjson.At("currentMonthlyPI", errors.New("currentMonthlyPI must be positive"))
+	if q.CurrentMonthlyPI != nil {
+		if q.CurrentMonthlyPI.Cents() <= 0 {
+			return v, contractjson.At("currentMonthlyPI", errors.New("currentMonthlyPI must be positive"))
+		}
+		v.currentMonthlyPI = q.CurrentMonthlyPI
 	}
 	v.newRateMillionths, err = parseRateMillionths(q.NewAnnualRate)
 	if err != nil {
@@ -394,8 +422,15 @@ func validateMortgageRefinanceRequest(q MortgageRefinanceRequest) (validatedRefi
 	if q.PMIDropRule == "hpa_78_scheduled" && q.AppraisedValue == nil {
 		return v, contractjson.At("appraisedValue", errors.New("appraisedValue is required when pmiDropRule is hpa_78_scheduled"))
 	}
-	if err := validatePMIQuote("currentPMI", q.CurrentPMI, q.CurrentRemainingMonths, false); err != nil {
-		return v, err
+	if q.CurrentPMI != nil {
+		pmiTermBound := 600
+		if v.hasCurrentRemaining {
+			pmiTermBound = v.currentRemainingMonths
+		}
+		if err := validatePMIQuote("currentPMI", q.CurrentPMI, pmiTermBound, false); err != nil {
+			return v, err
+		}
+		v.currentPMI = q.CurrentPMI
 	}
 	if err := validatePMIQuote("newPMI", q.NewPMI, q.NewTermMonths, q.PMIDropRule == "hpa_78_scheduled"); err != nil {
 		return v, err
@@ -530,32 +565,94 @@ func (h *Household) CompareMortgageRefinance(ctx context.Context, q MortgageRefi
 	if q.LoanID == "" {
 		return compareMortgageRefinance(ctx, q, v, *q.CurrentBalance, Balance{})
 	}
-	principal, err := transaction(ctx, h.db.View, func(tx household.Reader) (USD, error) {
+	type resolvedMortgage struct {
+		principal USD
+		loan      budget.LenderLoan
+	}
+	resolved, err := transaction(ctx, h.db.View, func(tx household.Reader) (resolvedMortgage, error) {
 		p, err := budget.Records(ctx, tx)
 		if err != nil {
-			return USD{}, err
+			return resolvedMortgage{}, err
 		}
-		return resolveSavedMortgagePrincipal(p, q.LoanID, q.AsOf)
+		principal, loan, err := resolveSavedMortgageLoan(p, q.LoanID, q.AsOf)
+		return resolvedMortgage{principal: principal, loan: loan}, err
 	})
 	if err != nil {
 		return MortgageRefinanceResult{}, err
 	}
-	return compareMortgageRefinance(ctx, q, v, principal, KnownBalance(principal))
+	v, err = applySavedMortgageDefaults(v, resolved.loan, q.AsOf)
+	if err != nil {
+		return MortgageRefinanceResult{}, err
+	}
+	return compareMortgageRefinance(ctx, q, v, resolved.principal, KnownBalance(resolved.principal))
 }
 
-func resolveSavedMortgagePrincipal(p budget.Plan, loanID, asOf string) (USD, error) {
+func resolveSavedMortgageLoan(p budget.Plan, loanID, asOf string) (USD, budget.LenderLoan, error) {
 	l, err := findLenderLoan(p, loanID)
 	if err != nil {
-		return USD{}, err
+		return USD{}, budget.LenderLoan{}, err
 	}
 	if l.Archived {
-		return USD{}, contractjson.At("loanId", fmt.Errorf("lender loan %q is archived", loanID))
+		return USD{}, budget.LenderLoan{}, contractjson.At("loanId", fmt.Errorf("lender loan %q is archived", loanID))
 	}
 	if asOf < l.Date {
-		return USD{}, contractjson.At("asOf", errors.New("supply asOf on or after the loan opening date"))
+		return USD{}, budget.LenderLoan{}, contractjson.At("asOf", errors.New("supply asOf on or after the loan opening date"))
 	}
 	_, remaining, err := lenderPrincipalAsOf(p, l, asOf)
-	return remaining, err
+	return remaining, l, err
+}
+
+// calendarMonthsBetween counts calendar-month boundaries from fromDate to toDate
+// (both validated YYYY-MM-DD strings with toDate >= fromDate).
+func calendarMonthsBetween(fromDate, toDate string) int {
+	from, err1 := time.Parse(time.DateOnly, fromDate)
+	to, err2 := time.Parse(time.DateOnly, toDate)
+	if err1 != nil || err2 != nil {
+		return 0
+	}
+	return (to.Year()-from.Year())*12 + int(to.Month()) - int(from.Month())
+}
+
+func applySavedMortgageDefaults(v validatedRefinance, l budget.LenderLoan, asOf string) (validatedRefinance, error) {
+	elapsed := calendarMonthsBetween(l.Date, asOf)
+	if !v.hasCurrentRate {
+		if l.DefaultAPRMillionths == nil {
+			return v, contractjson.At("currentAnnualRate", fmt.Errorf("lender loan %q has no saved defaultApr; supply currentAnnualRate or save defaultApr on the loan", l.ID))
+		}
+		v.currentRateMillionths = *l.DefaultAPRMillionths
+		v.hasCurrentRate = true
+	}
+	if !v.hasCurrentRemaining {
+		if l.OriginalTermMonths == nil {
+			return v, contractjson.At("currentRemainingMonths", fmt.Errorf("lender loan %q has no saved originalTermMonths; supply currentRemainingMonths or save originalTermMonths on the loan", l.ID))
+		}
+		remaining := *l.OriginalTermMonths - elapsed
+		if remaining <= 0 {
+			return v, contractjson.At("currentRemainingMonths", fmt.Errorf("lender loan %q originalTermMonths (%d) has no remaining months after %d elapsed months through %s; supply currentRemainingMonths explicitly", l.ID, *l.OriginalTermMonths, elapsed, asOf))
+		}
+		v.currentRemainingMonths = remaining
+		v.hasCurrentRemaining = true
+	}
+	if v.currentMonthlyPI == nil && l.MonthlyPI != nil {
+		pi := USDFromCents(*l.MonthlyPI)
+		v.currentMonthlyPI = &pi
+	}
+	if v.currentPMI == nil && l.PMI != nil {
+		remainingPMI := l.PMI.Months - elapsed
+		if remainingPMI <= 0 || l.PMI.Monthly == 0 {
+			v.currentPMI = &MortgagePMIQuote{}
+		} else {
+			pmi := MortgagePMIQuote{
+				Monthly: USDFromCents(l.PMI.Monthly),
+				Months:  remainingPMI,
+			}
+			v.currentPMI = &pmi
+		}
+	}
+	if err := validatePMIQuote("currentPMI", v.currentPMI, v.currentRemainingMonths, false); err != nil {
+		return v, err
+	}
+	return v, nil
 }
 
 func compareMortgageRefinanceWithPlan(ctx context.Context, p budget.Plan, q MortgageRefinanceRequest) (MortgageRefinanceResult, error) {
@@ -569,7 +666,11 @@ func compareMortgageRefinanceWithPlan(ctx context.Context, p budget.Plan, q Mort
 	if q.LoanID == "" {
 		return compareMortgageRefinance(ctx, q, v, *q.CurrentBalance, Balance{})
 	}
-	principal, err := resolveSavedMortgagePrincipal(p, q.LoanID, q.AsOf)
+	principal, loan, err := resolveSavedMortgageLoan(p, q.LoanID, q.AsOf)
+	if err != nil {
+		return MortgageRefinanceResult{}, err
+	}
+	v, err = applySavedMortgageDefaults(v, loan, q.AsOf)
 	if err != nil {
 		return MortgageRefinanceResult{}, err
 	}
@@ -621,7 +722,7 @@ func compareMortgageRefinance(ctx context.Context, q MortgageRefinanceRequest, v
 
 	// 3. insufficient_input (missing PMI quotes, current then new)
 	var missing []string
-	if q.CurrentPMI == nil {
+	if v.currentPMI == nil {
 		missing = append(missing, "/currentPMI")
 	}
 	if q.NewPMI == nil && !hpaExemptAt80 {
@@ -651,7 +752,7 @@ func compareMortgageRefinance(ctx context.Context, q MortgageRefinanceRequest, v
 		newLtvBps = &ltv
 	}
 
-	keepSched, keepMismatch, err := simulateMortgageSchedule(ctx, principal, v.currentRateMillionths, q.CurrentRemainingMonths, USD{}, *q.CurrentPMI, q.CurrentMonthlyPI)
+	keepSched, keepMismatch, err := simulateMortgageSchedule(ctx, principal, v.currentRateMillionths, v.currentRemainingMonths, USD{}, *v.currentPMI, v.currentMonthlyPI)
 	if err != nil {
 		return MortgageRefinanceResult{}, err
 	}
@@ -754,7 +855,7 @@ func compareMortgageRefinance(ctx context.Context, q MortgageRefinanceRequest, v
 		atFullPayoff.NPVSavings = &fullPayoffNPV
 	}
 	if v.hasFederalTax {
-		afterTaxSeries, err := computeRefinanceAfterTaxSeries(ctx, fullPayoff, q.CurrentRemainingMonths, q.NewTermMonths, v, keepSched, refiSched, cashOut)
+		afterTaxSeries, err := computeRefinanceAfterTaxSeries(ctx, fullPayoff, v.currentRemainingMonths, q.NewTermMonths, v, keepSched, refiSched, cashOut)
 		if err != nil {
 			return MortgageRefinanceResult{}, err
 		}
