@@ -75,6 +75,7 @@ func (b borrowed) Close() error { return nil }
 func TestHouseholdBackends(t *testing.T) {
 	var savedBacktestBaseline map[string]planning.SavedBacktestResult
 	var billVarianceBaseline *planning.BillVarianceReport
+	var stateSummaryBaseline *planning.HouseholdState
 	for _, backend := range []string{"sqlite", "memory", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
 			c := isolatedCLI(t)
@@ -158,6 +159,43 @@ func TestHouseholdBackends(t *testing.T) {
 			operationResult(t, c, `{"receipt":{"id":"copy-rx-1","hsaAccountId":"copy-hsa","serviceDate":"2021-02-01","provider":"Copy Clinic","amount":{"currency":"USD","amount":"450.00"},"reimbursedAmount":{"currency":"USD","amount":"50.00"},"reimbursedOn":"2021-03-01"}}`, "ops", "save-hsa-receipt")
 			savedHSAReceipts := operationResult(t, c, `{"includeArchived":true}`, "ops", "list-hsa-receipts")
 			stateSummary := operationResult(t, c, `{}`, "ops", "household-state")
+			goStateSummary, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var cliStateSummary planning.HouseholdState
+			if err := json.Unmarshal(stateSummary, &cliStateSummary); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(goStateSummary, cliStateSummary) {
+				t.Fatalf("backend %s Go vs CLI StateSummary mismatch:\ngo:  %+v\ncli: %+v", backend, goStateSummary, cliStateSummary)
+			}
+			// Compare all deterministic StateSummary domains and metadata across sqlite, memory, and postgres.
+			// (SetOpeningCash/SaveEntry generate random budget revisions and review -save stamps wall-clock capturedAt,
+			// so Budget.Digest, Reviews.Digest, and overall Digest are compared in full via TestStateSummaryCanonicalCrossBackendAndCopy.)
+			if stateSummaryBaseline == nil {
+				copied := goStateSummary
+				stateSummaryBaseline = &copied
+			} else {
+				want, got := *stateSummaryBaseline, goStateSummary
+				if got.Budget.Count != want.Budget.Count ||
+					got.BudgetCursor != want.BudgetCursor ||
+					got.Bank != want.Bank ||
+					got.Envelopes != want.Envelopes ||
+					got.Loans != want.Loans ||
+					got.Scenarios != want.Scenarios ||
+					!reflect.DeepEqual(got.ScenarioRevisions, want.ScenarioRevisions) ||
+					got.Accounts != want.Accounts ||
+					!reflect.DeepEqual(got.AccountRevisions, want.AccountRevisions) ||
+					got.Quotes != want.Quotes ||
+					!reflect.DeepEqual(got.LatestQuoteAsOf, want.LatestQuoteAsOf) ||
+					got.Currency != want.Currency ||
+					got.ReportingCurrency != want.ReportingCurrency ||
+					got.Reference != want.Reference ||
+					got.Reviews.Count != want.Reviews.Count {
+					t.Fatalf("StateSummary backend %s diverged from baseline:\ngot:  %+v\nwant: %+v", backend, got, want)
+				}
+			}
 			check := func(c cliTest) {
 				t.Helper()
 				for _, pair := range [][2]json.RawMessage{
@@ -192,6 +230,18 @@ func TestHouseholdBackends(t *testing.T) {
 			for _, path := range []string{dest, snap} {
 				t.Setenv("PLANFI_DB", path)
 				check(c)
+				copiedH, err := planning.Open(ctx, path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				copiedState, err := copiedH.StateSummary(ctx)
+				copiedH.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(goStateSummary, copiedState) {
+					t.Fatalf("backend %s StateSummary diverged after copy/backup to %s:\nbefore: %+v\nafter:  %+v", backend, path, goStateSummary, copiedState)
+				}
 			}
 			if backend == "postgres" {
 				fresh := disposablePostgres(t)
@@ -199,6 +249,18 @@ func TestHouseholdBackends(t *testing.T) {
 				c.must("", "data", "copy")
 				t.Setenv("PLANFI_DB", fresh)
 				check(c)
+				copiedH, err := planning.Open(ctx, fresh)
+				if err != nil {
+					t.Fatal(err)
+				}
+				copiedState, err := copiedH.StateSummary(ctx)
+				copiedH.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(goStateSummary, copiedState) {
+					t.Fatalf("postgres->postgres copy StateSummary diverged:\nbefore: %+v\nafter:  %+v", goStateSummary, copiedState)
+				}
 			}
 			t.Setenv("PLANFI_DB", target)
 			checkTypedHouseholdEdits(t, c, h, rev)
@@ -3518,4 +3580,172 @@ func TestSQLitePrimaryDBPermissionsAndConcurrentReads(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+func registerDisposableMemoryTarget(t *testing.T, st household.Store) string {
+	t.Helper()
+	var suffix [6]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		t.Fatal(err)
+	}
+	scheme := "teststate" + hex.EncodeToString(suffix[:])
+	if err := planning.RegisterStore(scheme, func(context.Context, string) (household.Store, error) {
+		return borrowed{st}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return scheme + "://household"
+}
+
+func TestStateSummaryCanonicalCrossBackendAndCopy(t *testing.T) {
+	ctx := t.Context()
+
+	populateDeterministic := func(t *testing.T, st household.Store, h *planning.Household) planning.HouseholdState {
+		t.Helper()
+		price, err := planning.ParseUnitPrice("42.125")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{
+			{Symbol: "TEST1", Price: price, AsOf: time.Date(2026, 1, 15, 16, 0, 0, 0, time.UTC), Source: "synthetic"},
+			{Symbol: "TEST2", Price: price, AsOf: time.Date(2026, 1, 18, 20, 0, 0, 0, time.UTC), Source: "synthetic"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.CreateScenario(ctx, "base", testPlan()); err != nil {
+			t.Fatal(err)
+		}
+		acct := planning.InvestmentAccount{
+			ID: "broker", Name: "Brokerage", Kind: "brokerage", Owners: []string{"Juniper"}, Institution: "Example",
+			AsOf: "2026-01-31", Balance: planning.KnownBalance(planning.USDFromCents(100000)),
+			Holdings: []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: planning.USDFromCents(100000)}},
+		}
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: acct}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{
+			ID: "flow-1", Date: "2026-02-01", ToAccount: "broker", Amount: planning.USDFromCents(10000),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
+			t.Fatal(err)
+		}
+		// Seed deterministic Reference, Reviews, and partitioned v1/budget + v1/history rows directly.
+		if err := st.Update(ctx, func(w household.Writer) error {
+			writes := []struct {
+				k household.Key
+				v any
+			}{
+				{storage.K("reference", "history"), storage.Reference{Provider: "synthetic", Loaded: "2026-01-01T00:00:00Z", Payload: []byte(`{"v":1}`)}},
+				{storage.K("dataset", "d1"), storage.Dataset{Payload: []byte(`{"n":1}`)}},
+				{storage.K("review", "base", "2026-01-31"), storage.SavedReview{Digest: "d1", Report: []byte(`{"ok":true}`)}},
+				{storage.K("transfer", "t1"), map[string]any{"scenario_id": "base", "posted_on": "2026-01-15", "from_account": "budget", "to_account": "brokerage", "amount_cents": 10000}},
+				{storage.K("statement", "base", "2026-01-31"), storage.Statement{JSON: `{"asOf":"2026-01-31"}`}},
+				{storage.K("budget", "@cash"), map[string]any{"revision": "r-cash", "payload": `{"cash_cents":100000,"as_of":"2026-01-01"}`}},
+				{storage.K("budget", "@bank/p1"), map[string]any{"revision": "r-bank", "payload": `{"key":"p1"}`}},
+				{storage.K("budget", "@envelope/e1"), map[string]any{"revision": "r-env", "payload": `{"ID":"e1"}`}},
+				{storage.K("budget", "@lender-loan/l1"), map[string]any{"revision": "r-loan", "payload": `{"ID":"l1"}`}},
+				{storage.K("history", "00000000000000000004"), map[string]any{"at_ms": 1700000000000, "actor": "local", "id": "@lender-loan/l1", "old_payload": nil, "new_payload": `{"ID":"l1"}`}},
+			}
+			for _, item := range writes {
+				if err := storage.Put(w, item.k, item.v); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		state, err := h.StateSummary(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+
+	assertCopyPreservesState := func(t *testing.T, label, src, dst string, want planning.HouseholdState) {
+		t.Helper()
+		if err := storage.Copy(ctx, src, dst); err != nil {
+			t.Fatalf("%s storage.Copy failed: %v", label, err)
+		}
+		copiedH, err := planning.Open(ctx, dst)
+		if err != nil {
+			t.Fatalf("%s open destination failed: %v", label, err)
+		}
+		defer copiedH.Close()
+		got, err := copiedH.StateSummary(ctx)
+		if err != nil {
+			t.Fatalf("%s StateSummary failed: %v", label, err)
+		}
+		if !reflect.DeepEqual(want, got) {
+			t.Fatalf("%s changed StateSummary:\nwant: %+v\ngot:  %+v", label, want, got)
+		}
+	}
+
+	// 1. SQLite baseline
+	sqlPath := filepath.Join(t.TempDir(), "canonical.sqlite")
+	sqlStore, err := storage.OpenStore(ctx, sqlPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlH, err := planning.WithStore(sqlStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlState := populateDeterministic(t, sqlStore, sqlH)
+	if err := sqlH.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Memory parity + SQLite <-> memory storage.Copy parity
+	memStore := memory.New()
+	defer memStore.Close()
+	memTarget := registerDisposableMemoryTarget(t, memStore)
+	memH, err := planning.WithStore(borrowed{memStore})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer memH.Close()
+	memState := populateDeterministic(t, memStore, memH)
+	if !reflect.DeepEqual(sqlState, memState) {
+		t.Fatalf("sqlite vs memory StateSummary mismatch:\nsqlite: %+v\nmemory: %+v", sqlState, memState)
+	}
+
+	memDestStore := memory.New()
+	defer memDestStore.Close()
+	memDestTarget := registerDisposableMemoryTarget(t, memDestStore)
+	assertCopyPreservesState(t, "sqlite->memory", sqlPath, memDestTarget, sqlState)
+	assertCopyPreservesState(t, "memory->sqlite", memTarget, filepath.Join(t.TempDir(), "from-memory.sqlite"), sqlState)
+
+	// 3. PostgreSQL parity + SQLite/memory <-> PostgreSQL storage.Copy parity (gated on PLANFI_TEST_POSTGRES)
+	t.Run("postgres", func(t *testing.T) {
+		pgURL := disposablePostgres(t)
+		pgStore, err := postgres.Open(ctx, pgURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pgH, err := planning.WithStore(pgStore)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pgState := populateDeterministic(t, pgStore, pgH)
+		if err := pgH.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(sqlState, pgState) {
+			t.Fatalf("sqlite vs postgres StateSummary mismatch:\nsqlite:   %+v\npostgres: %+v", sqlState, pgState)
+		}
+		if !reflect.DeepEqual(memState, pgState) {
+			t.Fatalf("memory vs postgres StateSummary mismatch:\nmemory:   %+v\npostgres: %+v", memState, pgState)
+		}
+
+		assertCopyPreservesState(t, "sqlite->postgres", sqlPath, disposablePostgres(t), sqlState)
+		assertCopyPreservesState(t, "postgres->sqlite", pgURL, filepath.Join(t.TempDir(), "from-postgres.sqlite"), sqlState)
+
+		pgToMemStore := memory.New()
+		defer pgToMemStore.Close()
+		assertCopyPreservesState(t, "postgres->memory", pgURL, registerDisposableMemoryTarget(t, pgToMemStore), sqlState)
+		assertCopyPreservesState(t, "memory->postgres", memTarget, disposablePostgres(t), sqlState)
+	})
 }
