@@ -726,6 +726,8 @@ cmd/planfi/lender_loan_test.go
 docs/lender-loans.md
 planning/reimbursement.go
 planning/reimbursement_test.go
+planning/revision.go
+planning/revision_test.go
 examples/benchmarks/gnucash/reimbursements.py
 examples/benchmarks/gnucash/reimbursements-observed.json
 examples/benchmarks/gnucash/lender-loan.py

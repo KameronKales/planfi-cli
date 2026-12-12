@@ -361,7 +361,7 @@ func applyClaimReceivables(ctx context.Context, tx household.Reader, p *Plan, se
 		if err != nil {
 			return nil, err
 		}
-		sources = append(sources, InventoryForecastSource{Kind: "reimbursement-claim", AccountID: c.Claim.ID, AsOf: selection.Date, Revision: c.Revision, Amount: c.Outstanding, Target: "/reimbursementReceivable", ReconciliationRevision: fmt.Sprintf("sha256:%x", sha256.Sum256(raw))})
+		sources = append(sources, InventoryForecastSource{Kind: "reimbursement-claim", AccountID: c.Claim.ID, AsOf: selection.Date, Revision: c.Revision, Amount: c.Outstanding, Target: "/reimbursementReceivable", ReconciliationRevision: Revision(fmt.Sprintf("sha256:%x", sha256.Sum256(raw)))})
 	}
 	p.ReimbursementReceivable = &r.ReviewedOutstanding
 	return sources, nil

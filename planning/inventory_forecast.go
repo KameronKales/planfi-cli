@@ -56,7 +56,7 @@ type InventoryForecastSource struct {
 	DesignatedRothBasis    *USD              `json:"designatedRothBasis,omitempty"`
 	DesignatedRothBalance  *USD              `json:"designatedRothBalance,omitempty"`
 	BrokerageAllocation    *BrokerageOpening `json:"brokerageAllocation,omitempty"`
-	ReconciliationRevision string            `json:"reconciliationRevision,omitempty"`
+	ReconciliationRevision Revision          `json:"reconciliationRevision,omitempty"`
 	Kind                   string            `json:"kind,omitempty"`
 	AccountID              string            `json:"accountId"`
 	Employer               string            `json:"employer,omitempty"`
@@ -73,7 +73,7 @@ type ForecastBudgetSource struct {
 	AsOf     string `json:"asOf"`
 	Amount   USD    `json:"amount"`
 	// Revision identifies the contents of the observed balance, including date and selector.
-	Revision string `json:"revision"`
+	Revision Revision `json:"revision"`
 }
 
 // ForecastSourceVersion identifies the scenario, effective Budget observation and
@@ -83,7 +83,7 @@ type ForecastSourceVersion struct {
 	ContentDigest      string           `json:"contentDigest"`
 	Scenario           string           `json:"scenario"`
 	ScenarioRevision   int64            `json:"scenarioRevision"`
-	BudgetCashRevision string           `json:"budgetCashRevision"` // Empty when the scenario uses its own cash.
+	BudgetCashRevision Revision         `json:"budgetCashRevision"` // Empty when the scenario uses its own cash.
 	AccountRevisions   map[string]int64 `json:"accountRevisions"`
 }
 
@@ -162,13 +162,13 @@ func (h *Household) inventoryInputs(ctx context.Context, q InventoryForecastRequ
 			}
 			return inputs, contractjson.At("accountIds", errors.New("select at least one inventory account ID, reconciled card, lender liability, reimbursement claim or linked Budget expense"))
 		}
-		var cashRevision string
+		var cashRevision Revision
 		if obs := invest.EffectiveBudgetCash(inputs.Scenario.Input); obs != nil {
 			encoded, err := json.Marshal(obs)
 			if err != nil {
 				return inputs, err
 			}
-			cashRevision = fmt.Sprintf("sha256:%x", sha256.Sum256(encoded))
+			cashRevision = Revision(fmt.Sprintf("sha256:%x", sha256.Sum256(encoded)))
 			cash = &ForecastBudgetSource{Selector: obs.Selector, Kind: obs.Kind, AsOf: obs.AsOf, Amount: USDFromCents(obs.Cents), Revision: cashRevision}
 		}
 		if v := q.ExpectedSourceVersion; v != nil {

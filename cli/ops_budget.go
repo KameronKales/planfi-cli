@@ -9,9 +9,9 @@ import (
 )
 
 type cashRequest struct {
-	Date     string       `json:"date"`
-	Amount   planning.USD `json:"amount"`
-	Revision string       `json:"revision,omitempty"`
+	Date     string            `json:"date"`
+	Amount   planning.USD      `json:"amount"`
+	Revision planning.Revision `json:"revision,omitempty"`
 }
 
 type deletedEntry struct {
@@ -19,19 +19,19 @@ type deletedEntry struct {
 }
 
 type deleteEntryRequest struct {
-	ID       string `json:"id"`
-	Revision string `json:"revision"`
+	ID       string            `json:"id"`
+	Revision planning.Revision `json:"revision"`
 }
 
 type reconcileMonthRequest struct {
-	Month    string       `json:"month"`
-	Actual   planning.USD `json:"actual"`
-	Revision string       `json:"revision,omitempty"`
+	Month    string            `json:"month"`
+	Actual   planning.USD      `json:"actual"`
+	Revision planning.Revision `json:"revision,omitempty"`
 }
 
 type entryRequest struct {
-	Entry    planning.Entry `json:"entry"`
-	Revision string         `json:"revision,omitempty"`
+	Entry    planning.Entry    `json:"entry"`
+	Revision planning.Revision `json:"revision,omitempty"`
 }
 
 type monthRequest struct {
@@ -39,7 +39,7 @@ type monthRequest struct {
 }
 
 type revisionReceipt struct {
-	Revision string `json:"revision"`
+	Revision planning.Revision `json:"revision"`
 }
 
 func dispatchBudgetOp(ctx context.Context, path, op string, raw []byte) (any, error, bool) {

@@ -136,9 +136,10 @@ func (h *Household) createEngineScenario(ctx context.Context, id string, plan js
 
 // SetOpeningCash sets cash before the date's scheduled postings. Pass an empty
 // revision to create, or the last returned revision to replace an existing balance.
-func (h *Household) SetOpeningCash(ctx context.Context, date string, amount USD, revision string) (string, error) {
-	return transaction(ctx, h.db.Update, func(tx household.Writer) (string, error) {
-		return budget.OpeningCash(ctx, tx, budget.Balance{Date: date, Cents: amount.Cents()}, revision)
+func (h *Household) SetOpeningCash(ctx context.Context, date string, amount USD, revision Revision) (Revision, error) {
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (Revision, error) {
+		rev, err := budget.OpeningCash(ctx, tx, budget.Balance{Date: date, Cents: amount.Cents()}, revision.String())
+		return Revision(rev), err
 	})
 }
 
@@ -193,22 +194,23 @@ func (e Entry) budgetEntry() budget.Entry {
 }
 
 // SaveEntry creates or revises a schedule. Supply its returned revision when editing it.
-func (h *Household) SaveEntry(ctx context.Context, e Entry, revision string) (string, error) {
-	return transaction(ctx, h.db.Update, func(tx household.Writer) (string, error) {
-		return budget.WriteEntry(ctx, tx, e.budgetEntry(), revision)
+func (h *Household) SaveEntry(ctx context.Context, e Entry, revision Revision) (Revision, error) {
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (Revision, error) {
+		rev, err := budget.WriteEntry(ctx, tx, e.budgetEntry(), revision.String())
+		return Revision(rev), err
 	})
 }
 
 // DeleteEntry removes a scheduled entry at its current revision.
-func (h *Household) DeleteEntry(ctx context.Context, id, revision string) error {
-	return h.db.Update(ctx, func(tx household.Writer) error { return budget.DeleteEntry(ctx, tx, id, revision) })
+func (h *Household) DeleteEntry(ctx context.Context, id string, revision Revision) error {
+	return h.db.Update(ctx, func(tx household.Writer) error { return budget.DeleteEntry(ctx, tx, id, revision.String()) })
 }
 
 // ReconcileMonth confirms closing cash on or after the last day of the month.
 // For a correction, pass the revision from the current reconciliation.
-func (h *Household) ReconcileMonth(ctx context.Context, month string, actual USD, revision string) (BudgetMonth, error) {
+func (h *Household) ReconcileMonth(ctx context.Context, month string, actual USD, revision Revision) (BudgetMonth, error) {
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (BudgetMonth, error) {
-		if err := budget.ReconcileMonth(ctx, tx, month, actual.Cents(), revision); err != nil {
+		if err := budget.ReconcileMonth(ctx, tx, month, actual.Cents(), revision.String()); err != nil {
 			return BudgetMonth{}, err
 		}
 		return monthlyBudget(ctx, tx, month)
@@ -245,14 +247,14 @@ type BudgetCoverage struct {
 
 // BudgetReconciliation records the original projected close and the confirmed amount.
 type BudgetReconciliation struct {
-	Revision           string `json:"revision,omitempty"`
-	OriginalProjection USD    `json:"originalProjection"`
-	Actual             USD    `json:"actual"`
-	Variance           USD    `json:"variance"`
+	Revision           Revision `json:"revision,omitempty"`
+	OriginalProjection USD      `json:"originalProjection"`
+	Actual             USD      `json:"actual"`
+	Variance           USD      `json:"variance"`
 }
 
 func budgetReconciliation(c budget.MonthClose) *BudgetReconciliation {
-	return &BudgetReconciliation{Revision: c.Revision, OriginalProjection: USDFromCents(c.Projected), Actual: USDFromCents(c.Actual), Variance: USDFromCents(c.Variance)}
+	return &BudgetReconciliation{Revision: Revision(c.Revision), OriginalProjection: USDFromCents(c.Projected), Actual: USDFromCents(c.Actual), Variance: USDFromCents(c.Variance)}
 }
 
 // MonthlyBudget returns full calendar-month scheduled flows. Opening and Closing
@@ -355,9 +357,9 @@ func (h *Household) forecastInputs(ctx context.Context, scenario string, months 
 
 // OpeningCashRecord is the starting observation and the revision used for edits.
 type OpeningCashRecord struct {
-	Date     string `json:"date"`
-	Amount   USD    `json:"amount"`
-	Revision string `json:"revision"`
+	Date     string   `json:"date"`
+	Amount   USD      `json:"amount"`
+	Revision Revision `json:"revision"`
 }
 
 func (r *OpeningCashRecord) UnmarshalJSON(b []byte) error {
@@ -367,8 +369,8 @@ func (r *OpeningCashRecord) UnmarshalJSON(b []byte) error {
 
 // EntryRecord contains all editable schedule fields and their current revision.
 type EntryRecord struct {
-	Entry    Entry  `json:"entry"`
-	Revision string `json:"revision"`
+	Entry    Entry    `json:"entry"`
+	Revision Revision `json:"revision"`
 }
 
 // BudgetRecords contains editable Budget inputs from one read.
@@ -387,7 +389,7 @@ func (h *Household) BudgetRecords(ctx context.Context) (BudgetRecords, error) {
 		}
 		out := BudgetRecords{Entries: make([]EntryRecord, 0, len(p.Entries))}
 		if b := p.Balance; b != nil {
-			out.OpeningCash = Observation[OpeningCashRecord]{OpeningCashRecord{b.Date, USDFromCents(b.Cents), b.Revision}, true}
+			out.OpeningCash = Observation[OpeningCashRecord]{OpeningCashRecord{b.Date, USDFromCents(b.Cents), Revision(b.Revision)}, true}
 		}
 		for _, e := range p.Entries {
 			// Booked card statements have their own command and revision lifecycle.
@@ -398,7 +400,7 @@ func (h *Household) BudgetRecords(ctx context.Context) (BudgetRecords, error) {
 				Entry: Entry{ID: e.ID, Name: e.Name, Kind: EntryKind(e.Kind), Frequency: Frequency(e.Frequency),
 					StartDate: e.Start, EndDate: e.End, Category: e.Category, CardID: e.CardID,
 					PreviousWeekday: e.PreviousWeekday, NextWeekday: e.NextWeekday, PayDays: e.PayDays, Amount: USDFromCents(e.Amount)},
-				Revision: e.Revision,
+				Revision: Revision(e.Revision),
 			})
 		}
 		return out, nil

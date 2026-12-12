@@ -542,6 +542,8 @@ func (w *wireSchema) describe(t reflect.Type) schema {
 		return planwire.UnitPriceSchema()
 	case reflect.TypeFor[planning.USD]():
 		return planwire.USDSchema()
+	case reflect.TypeFor[planning.Revision]():
+		return schema{"type": "string"}
 	case reflect.TypeFor[time.Time]():
 		return schema{"type": "string", "format": "date-time"}
 	case reflect.TypeFor[json.RawMessage]():

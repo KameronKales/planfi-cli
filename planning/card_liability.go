@@ -90,7 +90,7 @@ func applyCardLiabilities(ctx context.Context, tx household.Reader, plan *Plan, 
 		if err != nil {
 			return nil, err
 		}
-		revision := fmt.Sprintf("sha256:%x", sha256.Sum256(encoded))
+		revision := Revision(fmt.Sprintf("sha256:%x", sha256.Sum256(encoded)))
 		sources = append(sources, InventoryForecastSource{Kind: "reconciled-card", ReconciliationRevision: revision, AccountID: card.Destination, AsOf: card.Date, Amount: debt, Target: fmt.Sprintf("/debts/%d/balance", target)})
 	}
 	return sources, nil

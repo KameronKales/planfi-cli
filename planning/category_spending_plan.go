@@ -16,22 +16,22 @@ type CategorySpendingPlanRequest struct {
 }
 
 type SaveCategorySpendingTargetRequest struct {
-	Month    string `json:"month"`
-	Category string `json:"category"`
-	Target   *USD   `json:"target,omitempty"`
-	Clear    bool   `json:"clear,omitempty"`
-	Revision string `json:"revision,omitempty"`
+	Month    string   `json:"month"`
+	Category string   `json:"category"`
+	Target   *USD     `json:"target,omitempty"`
+	Clear    bool     `json:"clear,omitempty"`
+	Revision Revision `json:"revision,omitempty"`
 }
 
 type CategorySpendingPlanReport struct {
-	Month            string  `json:"month"`
-	Category         string  `json:"category"`
-	Revision         string  `json:"revision,omitempty"`
-	Target           Balance `json:"target"`
-	NetPosted        USD     `json:"netPosted"`
-	Variance         Balance `json:"variance"`
-	FundedAtMonthEnd Balance `json:"fundedAtMonthEnd"`
-	Basis            string  `json:"basis"`
+	Month            string   `json:"month"`
+	Category         string   `json:"category"`
+	Revision         Revision `json:"revision,omitempty"`
+	Target           Balance  `json:"target"`
+	NetPosted        USD      `json:"netPosted"`
+	Variance         Balance  `json:"variance"`
+	FundedAtMonthEnd Balance  `json:"fundedAtMonthEnd"`
+	Basis            string   `json:"basis"`
 }
 
 func (q CategorySpendingPlanRequest) monthEnd() (string, error) {
@@ -59,7 +59,7 @@ func (h *Household) SaveCategorySpendingTarget(ctx context.Context, q SaveCatego
 	if q.Clear && q.Revision == "" {
 		return CategorySpendingPlanReport{}, contractjson.At("revision", errors.New("supply the current target revision to clear it"))
 	}
-	target := budget.SpendingTarget{Month: q.Month, Category: q.Category, Revision: q.Revision}
+	target := budget.SpendingTarget{Month: q.Month, Category: q.Category, Revision: q.Revision.String()}
 	if q.Target != nil {
 		if q.Target.Cents() < 0 {
 			return CategorySpendingPlanReport{}, contractjson.At("target", errors.New("target must be nonnegative"))
@@ -114,7 +114,7 @@ func categorySpendingPlan(ctx context.Context, tx household.Reader, q CategorySp
 			if err != nil {
 				return out, err
 			}
-			out.Target, out.Variance, out.Revision = KnownBalance(value), KnownBalance(difference), target.Revision
+			out.Target, out.Variance, out.Revision = KnownBalance(value), KnownBalance(difference), Revision(target.Revision)
 			break
 		}
 	}

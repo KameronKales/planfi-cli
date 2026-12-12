@@ -25,9 +25,9 @@ func (p *PostingAllocation) UnmarshalJSON(raw []byte) error {
 }
 
 type AttributeBankPostingRequest struct {
-	Destination string `json:"destination"`
-	FITID       string `json:"fitId"`
-	Revision    string `json:"revision"`
+	Destination string   `json:"destination"`
+	FITID       string   `json:"fitId"`
+	Revision    Revision `json:"revision"`
 	// An empty array clears the allocation. Credits return to ordinary income.
 	Allocations []PostingAllocation `json:"allocations"`
 }
@@ -38,7 +38,7 @@ type AttributedBankPosting struct {
 	Destination      string              `json:"destination"`
 	CurrentFITID     string              `json:"currentFitId,omitempty"`
 	FITID            string              `json:"fitId"`
-	Revision         string              `json:"revision"`
+	Revision         Revision            `json:"revision"`
 	Date             string              `json:"date"`
 	Payee            string              `json:"payee"`
 	Kind             string              `json:"kind"`
@@ -85,7 +85,7 @@ func presentAllocations(parts []budget.PostingAllocation) []PostingAllocation {
 }
 
 func attributedPosting(plan budget.Plan, p budget.BankPosting) AttributedBankPosting {
-	r := AttributedBankPosting{NativeTransferID: p.NativeTransferID, CurrentFITID: p.LastCorrectionID, MerchantRule: postingMerchantRule(p), Destination: p.Destination, FITID: p.FITID, Revision: p.Revision, Date: p.Date, Payee: p.Name, Amount: USDFromCents(p.Cents), Allocations: presentAllocations(plan.Attribution(p)), Kind: "income"}
+	r := AttributedBankPosting{NativeTransferID: p.NativeTransferID, CurrentFITID: p.LastCorrectionID, MerchantRule: postingMerchantRule(p), Destination: p.Destination, FITID: p.FITID, Revision: Revision(p.Revision), Date: p.Date, Payee: p.Name, Amount: USDFromCents(p.Cents), Allocations: presentAllocations(plan.Attribution(p)), Kind: "income"}
 	switch {
 	case p.LoanPayment != nil:
 		r.Kind = "loan-payment"
@@ -125,7 +125,7 @@ func (h *Household) AttributeBankPosting(ctx context.Context, q AttributeBankPos
 			if p.Deleted || p.Destination != q.Destination || (p.FITID != q.FITID && p.LastCorrectionID != q.FITID) {
 				continue
 			}
-			if p.Revision != q.Revision {
+			if Revision(p.Revision) != q.Revision {
 				return empty, ErrRevisionConflict
 			}
 			if p.LoanPayment != nil {
@@ -147,7 +147,7 @@ func (h *Household) AttributeBankPosting(ctx context.Context, q AttributeBankPos
 			if !slices.Equal(parts, p.Allocations) || p.MerchantRuleID != "" {
 				p.MerchantRuleID, p.MerchantRuleRevision = "", ""
 				p.Allocations = parts
-				p.Revision, err = budget.SavePostingAllocations(ctx, tx, p, q.Revision)
+				p.Revision, err = budget.SavePostingAllocations(ctx, tx, p, q.Revision.String())
 				if err != nil {
 					return empty, err
 				}

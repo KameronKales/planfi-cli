@@ -201,7 +201,7 @@ func TestManualPostingAndBillOverrideFlows(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var fxRev string
+			var fxRev planning.Revision
 			for _, p := range spending.Postings {
 				if p.FITID == fxPost.FITID {
 					fxRev = p.Revision

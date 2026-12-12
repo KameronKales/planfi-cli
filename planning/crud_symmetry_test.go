@@ -322,7 +322,7 @@ NEWFILEUID:NONE
 			if err != nil {
 				t.Fatal(err)
 			}
-			var ofxRev string
+			var ofxRev planning.Revision
 			for _, p := range spending.Postings {
 				if p.Destination == "ofx-checking" && p.FITID == "OFXLOAN1" {
 					ofxRev = p.Revision
@@ -354,13 +354,13 @@ OLDFILEUID:NONE
 NEWFILEUID:NONE
 <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111000025<ACCTID>5551<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260112<TRNAMT>-300.00<FITID>OFXLOAN1-DEL<CORRECTFITID>OFXLOAN1<CORRECTACTION>DELETE<NAME>Mortgage Servicer</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`
 			prevDel, err := h.PreviewBankStatement(ctx, planning.BankStatementRequest{
-				BankID: "111000025", AccountID: "5551", Destination: "ofx-checking", Statement: ofxDelete, ConfirmCorrections: map[string]string{"OFXLOAN1-DEL": linkedOfx.Revision},
+				BankID: "111000025", AccountID: "5551", Destination: "ofx-checking", Statement: ofxDelete, ConfirmCorrections: map[string]string{"OFXLOAN1-DEL": linkedOfx.Revision.String()},
 			})
 			if err != nil || prevDel.Ready || len(prevDel.Rows) != 1 || prevDel.Rows[0].Status != "conflict" {
 				t.Fatalf("expected conflict previewing OFX DELETE against archived loan, got %+v %v", prevDel, err)
 			}
 			if _, err := h.ImportBankStatement(ctx, planning.BankStatementRequest{
-				BankID: "111000025", AccountID: "5551", Destination: "ofx-checking", Statement: ofxDelete, ConfirmCorrections: map[string]string{"OFXLOAN1-DEL": linkedOfx.Revision},
+				BankID: "111000025", AccountID: "5551", Destination: "ofx-checking", Statement: ofxDelete, ConfirmCorrections: map[string]string{"OFXLOAN1-DEL": linkedOfx.Revision.String()},
 			}); err == nil {
 				t.Fatal("expected error importing OFX DELETE against archived loan")
 			}
@@ -377,7 +377,7 @@ NEWFILEUID:NONE
 <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>111000025<ACCTID>5551<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260112<TRNAMT>-310.00<FITID>OFXLOAN1-REP<CORRECTFITID>OFXLOAN1<CORRECTACTION>REPLACE<NAME>Mortgage Servicer</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`
 			replaceReq := planning.BankStatementRequest{
 				BankID: "111000025", AccountID: "5551", Destination: "ofx-checking", Statement: ofxReplace,
-				ConfirmCorrections: map[string]string{"OFXLOAN1-REP": linkedOfx.Revision},
+				ConfirmCorrections: map[string]string{"OFXLOAN1-REP": linkedOfx.Revision.String()},
 				LoanCorrections: map[string]planning.LoanPaymentSplit{
 					"OFXLOAN1-REP": {LoanID: "ofx-loan", Principal: planning.USDFromCents(26000), Interest: planning.USDFromCents(5000)},
 				},

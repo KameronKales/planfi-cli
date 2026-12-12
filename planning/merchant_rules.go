@@ -11,19 +11,48 @@ import (
 
 // MerchantRule is a user-authored rule for new purchase imports. Omit Revision to create;
 // supply the current Revision to edit or disable it.
-type MerchantRule budget.MerchantRule
+type MerchantRule struct {
+	ID            string   `json:"id"`
+	PayeeContains string   `json:"payeeContains"`
+	Category      string   `json:"category"`
+	Destination   string   `json:"destination,omitempty"`
+	Disabled      bool     `json:"disabled,omitempty"`
+	Revision      Revision `json:"revision,omitempty"`
+}
+
+func toBudgetMerchantRule(r MerchantRule) budget.MerchantRule {
+	return budget.MerchantRule{
+		ID:            r.ID,
+		PayeeContains: r.PayeeContains,
+		Category:      r.Category,
+		Destination:   r.Destination,
+		Disabled:      r.Disabled,
+		Revision:      r.Revision.String(),
+	}
+}
+
+func fromBudgetMerchantRule(r budget.MerchantRule) MerchantRule {
+	return MerchantRule{
+		ID:            r.ID,
+		PayeeContains: r.PayeeContains,
+		Category:      r.Category,
+		Destination:   r.Destination,
+		Disabled:      r.Disabled,
+		Revision:      Revision(r.Revision),
+	}
+}
 
 // MerchantRuleMatch identifies the exact rule revision used to allocate a debit.
 type MerchantRuleMatch struct {
-	ID       string `json:"id"`
-	Revision string `json:"revision"`
+	ID       string   `json:"id"`
+	Revision Revision `json:"revision"`
 }
 
 // SaveMerchantRule creates or replaces a rule without changing existing bank postings.
 func (h *Household) SaveMerchantRule(ctx context.Context, r MerchantRule) (MerchantRule, error) {
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (MerchantRule, error) {
-		saved, err := budget.SaveMerchantRule(ctx, tx, budget.MerchantRule(r))
-		return MerchantRule(saved), err
+		saved, err := budget.SaveMerchantRule(ctx, tx, toBudgetMerchantRule(r))
+		return fromBudgetMerchantRule(saved), err
 	})
 }
 
@@ -36,25 +65,25 @@ func (h *Household) MerchantRules(ctx context.Context) ([]MerchantRule, error) {
 		}
 		out := make([]MerchantRule, len(p.MerchantRules))
 		for i, r := range p.MerchantRules {
-			out[i] = MerchantRule(r)
+			out[i] = fromBudgetMerchantRule(r)
 		}
 		return out, nil
 	})
 }
 
-func merchantRuleSetRevision(rules []budget.MerchantRule) string {
+func merchantRuleSetRevision(rules []budget.MerchantRule) Revision {
 	hash := sha256.New()
 	for _, r := range rules {
 		fmt.Fprintf(hash, "%s/%s\n", r.ID, r.Revision)
 	}
-	return fmt.Sprintf("%x", hash.Sum(nil))
+	return Revision(fmt.Sprintf("%x", hash.Sum(nil)))
 }
 
 func postingMerchantRule(p budget.BankPosting) *MerchantRuleMatch {
 	if p.MerchantRuleID == "" {
 		return nil
 	}
-	return &MerchantRuleMatch{ID: p.MerchantRuleID, Revision: p.MerchantRuleRevision}
+	return &MerchantRuleMatch{ID: p.MerchantRuleID, Revision: Revision(p.MerchantRuleRevision)}
 }
 
 func applyMerchantRules(rules []budget.MerchantRule, p *budget.BankPosting, row *BankStatementRow) {
