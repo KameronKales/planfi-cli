@@ -85,6 +85,7 @@ scenarios
   saved-spending-paths    Run seeded sequence-of-returns stress tests on a saved scenario.
   use-budget-cash   Link, copy, unlink or inspect Budget cash for a saved scenario.
                     Example: {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}
+  verify-household  Verify JSON payloads and cross-collection referential integrity across all household collections read-only.
 
 budget
   bill-variance     Compare scheduled Budget bills against matched actual bank postings over one or more months, detecting unmatched recurring debits and price drift.

@@ -190,6 +190,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.OpportunityBriefRequest, planning.OpportunityBriefResult]("scenarios", "household-opportunity-brief", "Read a snapshot-consistent, urgency-prioritized household opportunity brief with per-section completeness across available domains.", "read"),
 	operation[planning.HouseholdChangesRequest, planning.HouseholdChangesResult]("scenarios", "household-changes", "Poll incremental multi-domain household changes since a prior HouseholdState snapshot.", "read"),
 	operation[struct{}, planning.HouseholdState]("scenarios", "household-state", "Read deterministic revision markers across all household domains in one snapshot.", "read"),
+	operation[struct{}, planning.HouseholdVerification]("scenarios", "verify-household", "Verify JSON payloads and cross-collection referential integrity across all household collections without mutating state.", "read"),
 	operation[reviewRequest, planning.Review]("scenarios", "review", "Preview a dated household review.", "read"),
 	operation[deleteEntryRequest, deletedEntry]("budget", "delete-entry", "Delete a scheduled Budget entry at its current revision.", "write"),
 	operation[reconcileMonthRequest, planning.BudgetMonth]("budget", "reconcile-month", "Confirm or correct actual closing cash for a completed Budget month.", "write"),
@@ -781,6 +782,10 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 		return schema{"type": "string", "enum": []string{"valuation", "purchases"}}
 	case owner == reflect.TypeFor[planning.TaxLossHarvestingDiagnostic]() && key == "code":
 		return schema{"type": "string", "enum": []string{"undated_account", "older_statement", "unitemized_balance", "untracked_holding", "missing_basis", "missing_quote", "stale_quote", "future_quote", "missing_symbol", "ambiguous_acquisition"}}
+	case owner == reflect.TypeFor[planning.HouseholdVerification]() && key == "schemaVersion":
+		return schema{"type": "integer", "minimum": 0, "description": "Logical PlanFi household storage schema version inspected."}
+	case owner == reflect.TypeFor[planning.HouseholdIntegrityIssue]() && key == "code":
+		return schema{"type": "string", "enum": []string{"invalid_json", "invalid_key", "orphan_reference"}, "description": "Machine-readable integrity violation category."}
 	default:
 		return w.describe(t)
 	}

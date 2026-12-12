@@ -96,43 +96,13 @@ func Verify(ctx context.Context, path string) (Verification, error) {
 		if violations != 0 {
 			return fmt.Errorf("database has %d foreign key violations", violations)
 		}
-		tables := []string{"plan", "plan_history", "history_start"}
-		if version >= 1 {
-			tables = append(tables, "scenario", "scenario_account", "scenario_assumption", "quote", "import_receipt", "browser_backup")
+		records, issues, err := VerifyReader(sqliteRecords{tx, ctx, version}, version)
+		if err != nil {
+			return err
 		}
-		if version >= 12 {
-			tables = append(tables, "hsa_receipt")
-		}
-		if version >= 11 {
-			tables = append(tables, "real_estate_property")
-		}
-		if version >= 10 {
-			tables = append(tables, "equity_grant")
-		}
-		if version >= 9 {
-			tables = append(tables, "household_currency_record")
-		}
-		if version >= 8 {
-			tables = append(tables, "investment_valuation", "investment_flow")
-		}
-		if version >= 7 {
-			tables = append(tables, "investment_account")
-		}
-		if version >= 5 {
-			tables = append(tables, "brokerage_statement", "account_transfer")
-		}
-		if version >= 4 {
-			tables = append(tables, "household_review", "review_dataset")
-		}
-		if version >= 3 {
-			tables = append(tables, "reference_data")
-		}
-		for _, table := range tables {
-			var count int64
-			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil {
-				return err
-			}
-			report.Records[table] = count
+		report.Records = records
+		if len(issues) > 0 {
+			return formatIntegrityError(issues)
 		}
 		return nil
 	})
