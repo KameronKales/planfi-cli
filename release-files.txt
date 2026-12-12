@@ -970,10 +970,14 @@ examples/social-security-claiming/base-plan.json
 examples/social-security-claiming/replay.py
 sdk/python/README.md
 sdk/python/planfi_client.py
+sdk/python/pyproject.toml
 sdk/python/test_planfi_client.py
 sdk/typescript/README.md
 sdk/typescript/client.ts
+sdk/typescript/package.json
 sdk/typescript/test_client.ts
+sdk/typescript/tsconfig.json
+cli/sdk_manifests_test.go
 planning/tax_loss_harvesting.go
 planning/tax_loss_harvesting_eval.go
 planning/tax_loss_harvesting_eval_test.go

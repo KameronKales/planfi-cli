@@ -362,6 +362,113 @@ declare module "node:util" {
 	if output, err := exec.CommandContext(t.Context(), compiler, "--strict", "--noEmit", "--target", "ES2022", "--module", "ESNext", "--moduleResolution", "bundler", filepath.Join(dir, "node-stubs.d.ts"), bundledTarget).CombinedOutput(); err != nil {
 		t.Fatalf("tsc (bundled): %s: %v", output, err)
 	}
+
+	sdkDir := filepath.Join(dir, "sdk-typescript")
+	if err := os.MkdirAll(sdkDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"package.json", "tsconfig.json", "client.ts", "test_client.ts"} {
+		src, err := os.ReadFile(filepath.Join("..", "sdk", "typescript", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(sdkDir, name), src, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sdkNodeStubs := `declare module "node:assert/strict" {
+  interface AssertStrict {
+    (value: unknown, message?: string): asserts value;
+    equal<T>(actual: unknown, expected: T, message?: string): asserts actual is T;
+    notEqual(actual: unknown, expected: unknown, message?: string): void;
+    deepEqual(actual: unknown, expected: unknown, message?: string): void;
+    ok(value: unknown, message?: string): asserts value;
+    fail(message?: string): never;
+    rejects(
+      block: Promise<unknown> | (() => Promise<unknown>),
+      error?: RegExp | ((err: unknown) => boolean),
+      message?: string,
+    ): Promise<void>;
+  }
+  const assert: AssertStrict;
+  export default assert;
+}
+declare module "node:child_process" {
+  export function execFile(
+    file: string,
+    args: readonly string[],
+    options: { encoding: "utf8"; timeout?: number; killSignal?: string | number; maxBuffer?: number; signal?: AbortSignal },
+    callback: (error: Error | null, stdout: string, stderr: string) => void,
+  ): { stdin?: { on(event: string, listener: () => void): void; write(chunk: string): void; end(): void } };
+  export function execFileSync(
+    file: string,
+    args: readonly string[],
+    options?: { encoding?: string; maxBuffer?: number },
+  ): string;
+}
+declare module "node:fs" {
+  export function chmodSync(path: string, mode: number): void;
+  export function existsSync(path: string): boolean;
+  export function mkdtempSync(prefix: string): string;
+  export function readFileSync(path: string, encoding: "utf8"): string;
+  export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void;
+  export function writeFileSync(path: string, data: string, encoding?: string): void;
+}
+declare module "node:os" {
+  export function tmpdir(): string;
+}
+declare module "node:path" {
+  const path: {
+    join(...paths: string[]): string;
+  };
+  export default path;
+}
+declare module "node:process" {
+  interface ProcessLike {
+    argv: string[];
+    env: Record<string, string | undefined>;
+    execPath: string;
+    platform: string;
+    kill(pid: number, signal?: string | number): boolean;
+  }
+  const process: ProcessLike;
+  export default process;
+}
+declare module "node:util" {
+  export function promisify(fn: unknown): (
+    file: string,
+    args: readonly string[],
+    options: { encoding: "utf8"; timeout?: number; killSignal?: string | number; maxBuffer?: number; signal?: AbortSignal },
+  ) => Promise<{ stdout: string; stderr: string }> & {
+    child: { stdin?: { on(event: string, listener: () => void): void; write(chunk: string): void; end(): void } };
+  };
+}
+declare function setTimeout(callback: () => void, ms?: number): unknown;
+declare const console: { log(...args: unknown[]): void; error(...args: unknown[]): void };
+`
+	if err := os.WriteFile(filepath.Join(sdkDir, "node-stubs.d.ts"), []byte(sdkNodeStubs), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sdkTsConfigPath := filepath.Join(sdkDir, "tsconfig.json")
+	sdkTsConfigRaw, err := os.ReadFile(sdkTsConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sdkTsConfig map[string]any
+	if err := json.Unmarshal(sdkTsConfigRaw, &sdkTsConfig); err != nil {
+		t.Fatal(err)
+	}
+	sdkTsConfig["include"] = []string{"client.ts", "test_client.ts", "node-stubs.d.ts"}
+	sdkTsConfigBytes, err := json.MarshalIndent(sdkTsConfig, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sdkTsConfigPath, sdkTsConfigBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.CommandContext(t.Context(), compiler, "--project", sdkTsConfigPath).CombinedOutput(); err != nil {
+		t.Fatalf("tsc (sdk/typescript/tsconfig.json): %s: %v", output, err)
+	}
 }
 
 func TestOpsTypeScriptCompareRetirementStrategy(t *testing.T) {

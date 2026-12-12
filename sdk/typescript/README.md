@@ -2,6 +2,27 @@
 
 Thin, zero-dependency TypeScript subprocess client for `planfi --json ops`.
 
+## Offline package installation
+
+`sdk/typescript` ships as a standalone, zero-dependency `planfi-client` package (Node.js `>=22.0.0`, ESM) whose version stays synchronized with `cmd/planfi/VERSION`. Install it directly from a local checkout or extracted source archive without registry access:
+
+```sh
+# Install from a local path with npm, pnpm, or yarn
+npm install --offline ./path/to/planfi-cli/sdk/typescript
+```
+
+Or import `./client.ts` directly in Node 22+ (native TypeScript execution) or a TypeScript project configured with `sdk/typescript/tsconfig.json`:
+
+```ts
+import { PlanFiClient, usd } from "planfi-client";
+```
+
+Run the SDK test suite against a built `planfi` binary:
+
+```sh
+node sdk/typescript/test_client.ts ./planfi
+```
+
 ## Generate bundled `.d.ts` declarations (`OperationMap`)
 
 Generate one deterministic declaration file for all operations or a single domain:
