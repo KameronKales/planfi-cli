@@ -1,4 +1,16 @@
-import { PlanFiClient, usd } from './client';
+import {
+  PlanFiClient,
+  PlanFiError,
+  currencyAmount,
+  isKnown,
+  unitPrice,
+  usd,
+} from './client';
+import type {
+  CallOptions,
+  CurrencyValue,
+  PlanFiErrorCode,
+} from './client';
 import type {
   BudgetRecordsResult,
   CompareMortgageRefinanceRequest,
@@ -78,7 +90,22 @@ async function verifyTypedAllClient(): Promise<void> {
   await client.sample('typo');
 
   const planSchema = await client.schema('plan');
+  const resultSchema = await client.schema('forecast', { result: true });
+  const version: string = await client.version();
+  const hasForecast: boolean = await client.hasOperation('forecast');
+  const controller = new AbortController();
+  const callOpts: CallOptions = { timeoutMs: 5000, signal: controller.signal };
+  await client.call('list-scenarios', undefined, callOpts);
+  await client.call('set-opening-cash', cashReq, callOpts);
+  await client.sample('forecast', callOpts);
+  const eur = currencyAmount('EUR', '25.50');
+  const sharePrice = unitPrice('123.4567');
   void planSchema;
+  void resultSchema;
+  void version;
+  void hasForecast;
+  void eur;
+  void sharePrice;
   void netWorth;
 }
 
@@ -122,15 +149,26 @@ if (budgetRes.openingCash.status === 'known') {
 }
 
 declare const currencyRes: HouseholdCurrencyReportResult;
-if (currencyRes.netWorth.status === 'known') {
-  const total: string = currencyRes.netWorth.value.amount;
+const currencyVal: CurrencyValue = currencyRes.netWorth;
+if (isKnown(currencyVal)) {
+  const total: string = currencyVal.value.amount;
   void total;
 } else {
-  const reason: string = currencyRes.netWorth.reason;
+  const reason: string = currencyVal.reason;
   // @ts-expect-error unknown CurrencyValue has no value
-  currencyRes.netWorth.value;
+  currencyVal.value;
   void reason;
 }
+
+declare const err: PlanFiError;
+const errCode: PlanFiErrorCode = err.code;
+const errSource: string | undefined = err.source;
+const errLine: number | undefined = err.line;
+const errCol: number | undefined = err.column;
+void errCode;
+void errSource;
+void errLine;
+void errCol;
 
 const linkStatus: UseBudgetCashRequest = { action: 'status', scenario: 'demo' };
 // @ts-expect-error linking write requires a revision

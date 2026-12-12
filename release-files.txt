@@ -965,6 +965,7 @@ sdk/python/planfi_client.py
 sdk/python/test_planfi_client.py
 sdk/typescript/README.md
 sdk/typescript/client.ts
+sdk/typescript/test_client.ts
 planning/tax_loss_harvesting.go
 planning/tax_loss_harvesting_eval.go
 planning/tax_loss_harvesting_eval_test.go

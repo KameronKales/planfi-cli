@@ -330,15 +330,19 @@ func TestTypeScriptCompiler(t *testing.T) {
   export function execFile(
     file: string,
     args: readonly string[],
-    options: { encoding: "utf8"; timeout?: number; maxBuffer?: number },
+    options: { encoding: "utf8"; timeout?: number; killSignal?: string | number; maxBuffer?: number; signal?: AbortSignal },
     callback: (error: Error | null, stdout: string, stderr: string) => void,
   ): { stdin?: { on(event: string, listener: () => void): void; write(chunk: string): void; end(): void } };
+}
+declare module "node:process" {
+  const process: { env: Record<string, string | undefined> };
+  export default process;
 }
 declare module "node:util" {
   export function promisify(fn: unknown): (
     file: string,
     args: readonly string[],
-    options: { encoding: "utf8"; timeout?: number; maxBuffer?: number },
+    options: { encoding: "utf8"; timeout?: number; killSignal?: string | number; maxBuffer?: number; signal?: AbortSignal },
   ) => Promise<{ stdout: string; stderr: string }> & {
     child: { stdin?: { on(event: string, listener: () => void): void; write(chunk: string): void; end(): void } };
   };

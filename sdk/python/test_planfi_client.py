@@ -1,18 +1,24 @@
 """End-to-end integration test for sdk/python/planfi_client.py against a built planfi binary."""
 import ast
+import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 import typing
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from planfi_client import (
     CurrencyAmount,
+    CurrencyValue,
     PlanFiClient,
     PlanFiError,
     USD,
+    UnitPrice,
+    currency_amount,
     is_known,
+    unit_price,
     unwrap_observation,
     usd,
 )
@@ -24,7 +30,32 @@ def main() -> None:
         db = Path(work) / "sdk-test.sqlite"
         client = PlanFiClient(binary=binary, db=db)
 
-        # 1. Catalog discovery + standalone forecast + backtest + calculate.
+        # 1. Discovery: version(), has_operation(), schema(..., result=True), PLANFI_BIN, catalog().
+        ver = client.version()
+        assert isinstance(ver, str) and len(ver) > 0, ver
+        assert client.has_operation("forecast") is True
+        assert client.has_operation("nonexistent") is False
+        assert client.has_operation("--help") is False
+
+        result_schema = client.schema("forecast", result=True)
+        assert isinstance(result_schema.get("$schema"), str), result_schema
+        assert isinstance(result_schema.get("$id"), str), result_schema
+        assert result_schema.get("type") == "array", result_schema
+
+        prev_planfi_bin = os.environ.get("PLANFI_BIN")
+        try:
+            os.environ["PLANFI_BIN"] = str(binary)
+            env_client = PlanFiClient(db=db)
+            assert env_client.binary == str(binary)
+            assert env_client.version() == ver
+            override_client = PlanFiClient(binary="explicit-override", db=db)
+            assert override_client.binary == "explicit-override"
+        finally:
+            if prev_planfi_bin is None:
+                os.environ.pop("PLANFI_BIN", None)
+            else:
+                os.environ["PLANFI_BIN"] = prev_planfi_bin
+
         catalog = client.catalog(domain="forecast")
         names = {op["name"] for op in catalog}
         assert {"forecast", "backtest", "calculate", "replay-forecast"}.issubset(names), names
@@ -63,7 +94,7 @@ def main() -> None:
         state1 = client.household_state()
         assert state1["digest"] != state0["digest"] and state1["scenarioRevisions"]["sample"] == 2
 
-        # 3. Structured error + RFC 6901 pointer recovery + leading-dash guard.
+        # 3. Structured error + RFC 6901 pointer + JSON syntax source/line/column + leading-dash guard.
         try:
             client.call("set-opening-cash", {"date": "2026-01-01", "amount": usd("10.007")})
             raise AssertionError("expected PlanFiError")
@@ -74,6 +105,79 @@ def main() -> None:
             raise AssertionError("expected PlanFiError for leading dash")
         except PlanFiError as err:
             assert err.code == "invalid_input", err.code
+
+        bad_json = Path(work) / "bad-forecast.json"
+        bad_json.write_text('{\n  "months": }\n', encoding="utf-8")
+        try:
+            client.run_raw(["ops", "forecast", str(bad_json)])
+            raise AssertionError("expected PlanFiError for JSON syntax error")
+        except PlanFiError as err:
+            assert err.code == "invalid_input", err.code
+            assert err.source == str(bad_json), err.source
+            assert err.line == 2, err.line
+            assert isinstance(err.column, int) and err.column >= 1, err.column
+
+        # 3b. Multi-currency helpers: currency_amount(), unit_price(), CurrencyValue + is_known() TypeGuard.
+        assert currency_amount("EUR", "20.00") == {"currency": "EUR", "amount": "20.00"}
+        assert unit_price("123.4567") == {"currency": "USD", "amount": "123.4567"}
+
+        fx_db = Path(work) / "fx-test.sqlite"
+        fx_client = PlanFiClient(binary=binary, db=fx_db)
+        fx_client.call("set-reporting-currency", {"currency": "GBP"})
+        fx_client.call("save-currency-budget-records", {
+            "accounts": [
+                {"id": "wallet", "date": "2026-01-01", "opening": currency_amount("GBP", "12.50")},
+                {"id": "savings", "date": "2026-01-01", "opening": currency_amount("EUR", "20.00")},
+            ]
+        })
+        missing_fx = fx_client.call("household-currency-report", {"asOf": "2026-01-31"})
+        net_worth_missing: CurrencyValue = missing_fx["netWorth"]
+        assert not is_known(net_worth_missing)
+        assert unwrap_observation(net_worth_missing) is None
+        assert net_worth_missing["reason"]
+
+        fx_client.call("save-exchange-rates", {
+            "rates": [{
+                "baseCurrency": "EUR",
+                "quoteCurrency": "GBP",
+                "date": "2026-01-31",
+                "rate": "0.80",
+                "source": "Synthetic statement",
+            }]
+        })
+        resolved_fx = fx_client.call("household-currency-report", {"asOf": "2026-01-31"})
+        net_worth_resolved: CurrencyValue = resolved_fx["netWorth"]
+        assert is_known(net_worth_resolved)
+        assert net_worth_resolved["value"] == {"currency": "GBP", "amount": "28.50"}
+        assert unwrap_observation(net_worth_resolved) == {"currency": "GBP", "amount": "28.50"}
+
+        # 3c. Per-call timeout override with no orphan processes.
+        slow_bin = Path(work) / "slow-planfi.py"
+        pid_file = Path(work) / "slow.pid"
+        slow_bin.write_text(
+            f"#!{sys.executable}\n"
+            "import os, pathlib, time\n"
+            f"pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid()), encoding='utf-8')\n"
+            "time.sleep(30)\n",
+            encoding="utf-8",
+        )
+        slow_bin.chmod(0o755)
+        slow_client = PlanFiClient(binary=slow_bin, timeout=30.0)
+        start = time.monotonic()
+        try:
+            slow_client.run_raw(["ops", "catalog"], timeout=0.35)
+            raise AssertionError("expected PlanFiError on timeout")
+        except PlanFiError as err:
+            assert err.code == "timeout", err.code
+        assert time.monotonic() - start < 3.0, "timeout should fail promptly"
+        assert pid_file.exists(), "slow helper should have recorded its PID"
+        child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+        time.sleep(0.05)
+        try:
+            os.kill(child_pid, 0)
+            raise AssertionError(f"timed-out child process {child_pid} is still alive")
+        except ProcessLookupError:
+            pass
 
         # 4. Generate per-operation Python TypedDict declarations via `planfi ops python <NAME>`.
         unused_db = Path(work) / "unused-python-types.sqlite"
