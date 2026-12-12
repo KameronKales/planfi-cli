@@ -443,6 +443,8 @@ internal/storage/004.sql
 internal/storage/005.sql
 internal/storage/006.sql
 internal/storage/backup.go
+internal/storage/backup_crypto.go
+internal/storage/backup_crypto_test.go
 internal/storage/copy.go
 internal/storage/007.sql
 internal/storage/008.sql

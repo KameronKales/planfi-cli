@@ -3,13 +3,16 @@ package invest
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/KameronKales/planfi-cli/internal/cli"
 	"github.com/KameronKales/planfi-cli/internal/planwire"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/internal/validation"
 )
 
@@ -198,5 +201,24 @@ func TestGuidedAnnualStockLoss(t *testing.T) {
 	}
 	if plan.Stocks.Rate != -.20 || !strings.Contains(output.String(), "Enter a number from -100 to 100") {
 		t.Fatal(plan, output.String())
+	}
+}
+
+func TestReadBackupPassphraseNilStdinAndEdgeCases(t *testing.T) {
+	if _, err := readBackupPassphrase(passphraseOptions{useStdin: true}, nil); !errors.Is(err, cli.ErrInput) {
+		t.Fatalf("nil stdin err = %v, want cli.ErrInput", err)
+	}
+	exactMax := strings.Repeat("a", storage.MaxPassphraseBytes)
+	pass, err := readBackupPassphrase(passphraseOptions{useStdin: true}, strings.NewReader(exactMax+"\r\nsecond-line\n"))
+	if err != nil {
+		t.Fatalf("exact max passphrase failed: %v", err)
+	}
+	if string(pass) != exactMax {
+		t.Fatalf("got len=%d, want %d", len(pass), storage.MaxPassphraseBytes)
+	}
+	clear(pass)
+
+	if _, err := readBackupPassphrase(passphraseOptions{useStdin: true}, strings.NewReader(exactMax+"b\n")); err == nil {
+		t.Fatal("accepted 4097-byte passphrase from stdin")
 	}
 }
