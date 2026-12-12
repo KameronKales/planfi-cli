@@ -70,6 +70,7 @@ cli/ops_currency.go
 cli/ops_envelopes.go
 cli/ops_equity_schema.go
 cli/ops_forecast.go
+cli/ops_horizontal_invariants_test.go
 cli/ops_inherited_ira_schema.go
 cli/ops_loans.go
 cli/ops_opportunity_brief_schema.go

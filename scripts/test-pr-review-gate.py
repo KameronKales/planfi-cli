@@ -278,6 +278,55 @@ class PRReviewGateTests(unittest.TestCase):
         self.assertIn("gofmt_unformatted", res["blocking_categories"])
         self.assertIn("stale_go_generate", res["blocking_categories"])
 
+    def test_blocks_unbounded_xml_decoder_and_dsn_secrets(self):
+        diff = (
+            "diff --git a/planning/new_parser.go b/planning/new_parser.go\n"
+            "new file mode 100644\n"
+            "--- /dev/null\n"
+            "+++ b/planning/new_parser.go\n"
+            "@@ -0,0 +1,4 @@\n"
+            "+package planning\n"
+            "+func parse(r io.Reader) {\n"
+            "+    dec := xml.NewDecoder(r)\n"
+            "+    _ = dec\n"
+            "+}\n"
+            "diff --git a/docs/dsn-leak.md b/docs/dsn-leak.md\n"
+            "new file mode 100644\n"
+            "--- /dev/null\n"
+            "+++ b/docs/dsn-leak.md\n"
+            "@@ -0,0 +1,2 @@\n"
+            "+dsn: postgres://planfi:supersecret@db.internal:5432/household\n"
+            "+alpaca: PKABCDEFGHIJKLMNOPQR\n"
+        )
+        res = EVALUATE(
+            pr_number=640,
+            head_sha=HEAD_SHA,
+            pr_author="alice",
+            pr_body=CLEAN_BODY,
+            diff_text=diff,
+            release_files=["planning/new_parser.go", "docs/dsn-leak.md"],
+        )
+        self.assertEqual(res["verdict"], "REQUEST_CHANGES")
+        self.assertIn("unbounded_xml_decoder", res["blocking_categories"])
+        self.assertIn("secret_or_household_leak", res["blocking_categories"])
+
+        # Allowed inside planning/ofx_investment.go where decodeBoundedOFX wraps xml.NewDecoder.
+        allowed_diff = (
+            "diff --git a/planning/ofx_investment.go b/planning/ofx_investment.go\n"
+            "--- a/planning/ofx_investment.go\n"
+            "+++ b/planning/ofx_investment.go\n"
+            "@@ -10,0 +11,1 @@\n"
+            "+    dec := xml.NewDecoder(r)\n"
+        )
+        allowed = EVALUATE(
+            pr_number=640,
+            head_sha=HEAD_SHA,
+            pr_author="alice",
+            pr_body=CLEAN_BODY,
+            diff_text=allowed_diff,
+        )
+        self.assertNotIn("unbounded_xml_decoder", allowed["blocking_categories"])
+
 
 if __name__ == "__main__":
     unittest.main()

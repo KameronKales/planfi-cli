@@ -15,9 +15,12 @@ FLOAT64_FIELD_RE = re.compile(r"^\s*[A-Z][A-Za-z0-9_]*\s+(?:\[\]|\*)?float64\b")
 OP_CASE_RE = re.compile(r'^\s*case\s+"([a-z0-9-]+)"\s*:')
 SECRET_PATTERNS = [
     re.compile(r"\b(?:ghp_[A-Za-z0-9_]{8,}|gho_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16})\b"),
+    re.compile(r"postgres(?:ql)?://[^/\s:@]+:[^/\s@]+@"),
+    re.compile(r"\b(?:APCA_[A-Z0-9_]*\s*=\s*[\"']?[A-Za-z0-9_-]{12,}|PK[A-Z0-9]{18,})\b"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"(?:/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|C:\\Users\\[A-Za-z0-9._-]+\\)"),
 ]
+RAW_XML_DECODER_RE = re.compile(r"\bxml\.NewDecoder\s*\(")
 VERDICT_RE = re.compile(r"(?i)\bVerdict\s*[:—-]\s*`?(APPROVE|REQUEST_CHANGES)`?")
 INDEPENDENT_REVIEWER_RE = re.compile(r"(?im)^\s*(?:[-*]\s*)?\*{0,2}Independent-Reviewer\*{0,2}\s*:\s*`?([A-Za-z0-9._/@:-]+)`?")
 SHA_RE = re.compile(r"\b([0-9a-f]{7,40})\b")
@@ -360,6 +363,22 @@ def evaluate_pr(
             "failure_mode": f"Generated file {sf!r} is out of sync with `go generate ./planning`",
             "minimal_fix": "Run `go generate ./planning` and commit the regenerated output.",
         })
+
+    # 6e. Bounded XML decoder check in planning/ parsers.
+    for path, lines in added_by_file.items():
+        if not (path.startswith("planning/") and path.endswith(".go")):
+            continue
+        if path.endswith("_test.go") or path == "planning/ofx_investment.go":
+            continue
+        for ln, text in lines:
+            if RAW_XML_DECODER_RE.search(text):
+                findings.append({
+                    "file": path,
+                    "line": ln,
+                    "category": "unbounded_xml_decoder",
+                    "failure_mode": f"Raw xml.NewDecoder call added in {path} without bounded OFX/XML guards",
+                    "minimal_fix": "Use decodeBoundedOFX (depth, node, transaction, and DOCTYPE caps) instead of raw xml.NewDecoder.",
+                })
 
     # 7. Independent reviewer verdict verification.
     findings.extend(check_verdicts(reviews or [], pr_author, head_sha, require_verdict=require_independent_verdict))
