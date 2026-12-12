@@ -2855,3 +2855,264 @@ func TestRealEstateProjectionCLI(t *testing.T) {
 		}
 	})
 }
+
+func TestHouseholdSyncMultiDomainAndConflictRecovery(t *testing.T) {
+	c := isolatedCLI(t)
+	ctx := t.Context()
+	db := os.Getenv("PLANFI_DB")
+
+	readState := func() (planning.HouseholdState, json.RawMessage) {
+		t.Helper()
+		raw := operationResult(t, c, `{}`, "ops", "household-state")
+		var s planning.HouseholdState
+		if err := json.Unmarshal(raw, &s); err != nil {
+			t.Fatalf("decode household-state: %v (%s)", err, raw)
+		}
+		return s, raw
+	}
+	expectError := func(op, body, wantCode, wantPointer string) {
+		t.Helper()
+		out, err := c.call(body, "--json", "ops", op)
+		var e envelope
+		if err == nil || json.Unmarshal([]byte(out), &e) != nil || e.OK || e.APIVersion != 1 || e.Error == nil || len(e.Result) != 0 {
+			t.Fatalf("%s: expected error envelope, got err=%v out=%s", op, err, out)
+		}
+		if e.Error.Code != wantCode {
+			t.Fatalf("%s: got error.code=%q, want %q (out=%s)", op, e.Error.Code, wantCode, out)
+		}
+		if wantPointer != "" && e.Error.Pointer != wantPointer {
+			t.Fatalf("%s: got error.pointer=%q, want %q (out=%s)", op, e.Error.Pointer, wantPointer, out)
+		}
+	}
+
+	assertJSONEqual := func(label string, wantRaw, gotRaw []byte) {
+		t.Helper()
+		var want, got any
+		if err := json.Unmarshal(wantRaw, &want); err != nil {
+			t.Fatalf("%s: unmarshal want: %v", label, err)
+		}
+		if err := json.Unmarshal(gotRaw, &got); err != nil {
+			t.Fatalf("%s: unmarshal got: %v", label, err)
+		}
+		if !reflect.DeepEqual(want, got) {
+			t.Fatalf("%s mismatch:\nwant: %s\ngot:  %s", label, wantRaw, gotRaw)
+		}
+	}
+
+	// 1. Initial empty snapshot matches Go StateSummary.
+	s0, s0Raw := readState()
+	if s0.Digest == "" || s0.Budget.Count != 0 || s0.Scenarios.Count != 0 || s0.Accounts.Count != 0 || s0.Quotes.Count != 0 || s0.Currency.Count != 0 {
+		t.Fatalf("unexpected empty household-state: %+v", s0)
+	}
+	h0, err := planning.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goS0, err := h0.StateSummary(ctx)
+	_ = h0.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	goS0Raw, err := json.Marshal(goS0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual("initial household-state Go vs CLI", goS0Raw, s0Raw)
+
+	// 2. Mutate each domain sequentially and verify strict per-domain digest isolation.
+	operationResult(t, c, `{"date":"2026-01-01","amount":{"currency":"USD","amount":"1000.07"}}`, "ops", "set-opening-cash")
+	sBudget, _ := readState()
+	if sBudget.Digest == s0.Digest || sBudget.Budget.Digest == s0.Budget.Digest || sBudget.Budget.Count == 0 {
+		t.Fatalf("expected budget domain to advance: %+v", sBudget)
+	}
+	if sBudget.Scenarios != s0.Scenarios || sBudget.Accounts != s0.Accounts || sBudget.Quotes != s0.Quotes || sBudget.Currency != s0.Currency || sBudget.Reference != s0.Reference {
+		t.Fatalf("unrelated domains changed after budget write: before=%+v after=%+v", s0, sBudget)
+	}
+
+	createScenarioBody, err := json.Marshal(map[string]any{"scenario": "base", "plan": testPlan()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	operationResult(t, c, string(createScenarioBody), "ops", "create-scenario")
+	sScenario, _ := readState()
+	if sScenario.Digest == sBudget.Digest || sScenario.Scenarios.Digest == sBudget.Scenarios.Digest || sScenario.ScenarioRevisions["base"] != 1 {
+		t.Fatalf("expected scenarios domain and revision 1 to advance: %+v", sScenario)
+	}
+	if sScenario.Budget != sBudget.Budget || sScenario.Accounts != sBudget.Accounts || sScenario.Quotes != sBudget.Quotes || sScenario.Currency != sBudget.Currency || sScenario.Reference != sBudget.Reference {
+		t.Fatalf("unrelated domains changed after scenario write")
+	}
+
+	saveAccount := func(balance string, rev int64) string {
+		req := map[string]any{
+			"account": map[string]any{
+				"id":          "broker",
+				"name":        "Brokerage",
+				"kind":        "brokerage",
+				"owners":      []string{"Juniper"},
+				"institution": "Example",
+				"asOf":        "2026-01-31",
+				"balance":     map[string]any{"status": "known", "value": map[string]any{"currency": "USD", "amount": balance}},
+				"holdings":    []map[string]any{{"name": "Cash", "assetClass": "cash", "value": map[string]any{"currency": "USD", "amount": balance}}},
+			},
+		}
+		if rev > 0 {
+			req["revision"] = rev
+		}
+		raw, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	operationResult(t, c, saveAccount("25000.09", 0), "ops", "save-investment-account")
+	sAccount, _ := readState()
+	if sAccount.Digest == sScenario.Digest || sAccount.Accounts.Digest == sScenario.Accounts.Digest || sAccount.AccountRevisions["broker"] != 1 {
+		t.Fatalf("expected accounts domain and revision 1 to advance: %+v", sAccount)
+	}
+	if sAccount.Budget != sScenario.Budget || sAccount.Scenarios != sScenario.Scenarios || sAccount.Quotes != sScenario.Quotes || sAccount.Currency != sScenario.Currency || sAccount.Reference != sScenario.Reference {
+		t.Fatalf("unrelated domains changed after account write")
+	}
+
+	operationResult(t, c, `{"items":[{"symbol":"TEST","price":{"currency":"USD","amount":"42.125"},"asOf":"2026-01-15T16:00:00Z","source":"synthetic"}]}`, "ops", "save-quotes")
+	sQuote, _ := readState()
+	if sQuote.Digest == sAccount.Digest || sQuote.Quotes.Digest == sAccount.Quotes.Digest || sQuote.Quotes.Count != 1 {
+		t.Fatalf("expected quotes domain to advance: %+v", sQuote)
+	}
+	if sQuote.Budget != sAccount.Budget || sQuote.Scenarios != sAccount.Scenarios || sQuote.Accounts != sAccount.Accounts || sQuote.Currency != sAccount.Currency || sQuote.Reference != sAccount.Reference {
+		t.Fatalf("unrelated domains changed after quotes write")
+	}
+
+	curRes := operationResult(t, c, `{"currency":"EUR","expectedCurrency":"USD"}`, "ops", "set-reporting-currency")
+	if field[string](t, curRes, "currency") != "EUR" || strings.Contains(string(curRes), "expectedCurrency") {
+		t.Fatalf("unexpected set-reporting-currency result: %s", curRes)
+	}
+	sCurrency, _ := readState()
+	if sCurrency.Digest == sQuote.Digest || sCurrency.Currency.Digest == sQuote.Currency.Digest || sCurrency.Currency.Count != 1 {
+		t.Fatalf("expected currency domain to advance: %+v", sCurrency)
+	}
+	if sCurrency.Budget != sQuote.Budget || sCurrency.Scenarios != sQuote.Scenarios || sCurrency.Accounts != sQuote.Accounts || sCurrency.Quotes != sQuote.Quotes || sCurrency.Reference != sQuote.Reference {
+		t.Fatalf("unrelated domains changed after currency write")
+	}
+
+	// 3a. Currency optimistic concurrency conflict, invalid input, recovery, and omitted guard.
+	expectError("set-reporting-currency", `{"currency":"GBP","expectedCurrency":"USD"}`, "revision_conflict", "/expectedCurrency")
+	expectError("set-reporting-currency", `{"currency":"GBP","expectedCurrency":"INVALID"}`, "invalid_input", "/expectedCurrency")
+	if afterReject, _ := readState(); !reflect.DeepEqual(sCurrency, afterReject) {
+		t.Fatalf("rejected currency writes mutated household-state")
+	}
+	operationResult(t, c, `{"currency":"GBP","expectedCurrency":"EUR"}`, "ops", "set-reporting-currency")
+	sCurrencyGBP, _ := readState()
+	if sCurrencyGBP.Currency.Digest == sCurrency.Currency.Digest {
+		t.Fatalf("expected currency digest to advance after recovery to GBP")
+	}
+	// Omitted expectedCurrency preserves unconditional write behavior.
+	operationResult(t, c, `{"currency":"CAD"}`, "ops", "set-reporting-currency")
+	sCurrencyCAD, _ := readState()
+	if sCurrencyCAD.Currency.Digest == sCurrencyGBP.Currency.Digest {
+		t.Fatalf("expected currency digest to advance after unconditional write to CAD")
+	}
+
+	// 3b. Budget revision_conflict and recovery via ops budget-records.
+	expectError("set-opening-cash", `{"date":"2026-01-01","amount":{"currency":"USD","amount":"1250.09"},"revision":"stale"}`, "revision_conflict", "")
+	if afterReject, _ := readState(); !reflect.DeepEqual(sCurrencyCAD, afterReject) {
+		t.Fatalf("rejected set-opening-cash mutated household-state")
+	}
+	recordsRaw := operationResult(t, c, `{}`, "ops", "budget-records")
+	var records planning.BudgetRecords
+	if err := json.Unmarshal(recordsRaw, &records); err != nil {
+		t.Fatal(err)
+	}
+	opening, hasOpening := records.OpeningCash.Value()
+	if !hasOpening || opening.Revision == "" {
+		t.Fatalf("missing opening revision in budget-records: %s", recordsRaw)
+	}
+	operationResult(t, c, `{"date":"2026-01-01","amount":{"currency":"USD","amount":"1250.09"},"revision":"`+opening.Revision+`"}`, "ops", "set-opening-cash")
+	sBudget2, _ := readState()
+	if sBudget2.Budget.Digest == sCurrencyCAD.Budget.Digest {
+		t.Fatalf("expected budget digest to advance after recovery")
+	}
+
+	// 3c. Scenario revision_conflict and recovery via ops household-state revision map.
+	operationResult(t, c, `{"scenario":"base","revision":1,"path":"years","value":12}`, "ops", "edit-scenario")
+	sScenario2, _ := readState()
+	if sScenario2.ScenarioRevisions["base"] != 2 {
+		t.Fatalf("expected base revision 2, got %+v", sScenario2.ScenarioRevisions)
+	}
+	expectError("edit-scenario", `{"scenario":"base","revision":1,"path":"years","value":15}`, "revision_conflict", "")
+	if afterReject, _ := readState(); !reflect.DeepEqual(sScenario2, afterReject) {
+		t.Fatalf("rejected edit-scenario mutated household-state")
+	}
+	operationResult(t, c, `{"scenario":"base","revision":2,"path":"years","value":15}`, "ops", "edit-scenario")
+	sScenario3, _ := readState()
+	if sScenario3.ScenarioRevisions["base"] != 3 {
+		t.Fatalf("expected base revision 3 after recovery, got %+v", sScenario3.ScenarioRevisions)
+	}
+
+	// 3d. Account revision_conflict and recovery via ops household-state revision map.
+	operationResult(t, c, saveAccount("26000.09", 1), "ops", "save-investment-account")
+	sAccount2, _ := readState()
+	if sAccount2.AccountRevisions["broker"] != 2 {
+		t.Fatalf("expected broker revision 2, got %+v", sAccount2.AccountRevisions)
+	}
+	expectError("save-investment-account", saveAccount("27000.09", 1), "revision_conflict", "")
+	if afterReject, _ := readState(); !reflect.DeepEqual(sAccount2, afterReject) {
+		t.Fatalf("rejected save-investment-account mutated household-state")
+	}
+	operationResult(t, c, saveAccount("27000.09", 2), "ops", "save-investment-account")
+	sAccount3, _ := readState()
+	if sAccount3.AccountRevisions["broker"] != 3 {
+		t.Fatalf("expected broker revision 3 after recovery, got %+v", sAccount3.AccountRevisions)
+	}
+
+	// 4. Incremental bank register cursor poll via ops bank-register-changes.
+	initialRegRaw := operationResult(t, c, `{"destination":"checking"}`, "ops", "bank-register-changes")
+	var initialReg planning.BankRegisterChangesResult
+	if err := json.Unmarshal(initialRegRaw, &initialReg); err != nil {
+		t.Fatal(err)
+	}
+	if len(initialReg.Upserts) != 0 || len(initialReg.Removed) != 0 {
+		t.Fatalf("expected empty initial bank register, got %+v", initialReg)
+	}
+	operationResult(t, c, `{"id":"sync-coffee-1","destination":"checking","date":"2026-01-12","payee":"Local Coffee","amount":{"currency":"USD","amount":"-42.07"}}`, "ops", "save-manual-posting")
+	nextReq, err := json.Marshal(planning.BankRegisterChangesRequest{Destination: "checking", Cursor: &initialReg.Cursor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deltaRegRaw := operationResult(t, c, string(nextReq), "ops", "bank-register-changes")
+	var deltaReg planning.BankRegisterChangesResult
+	if err := json.Unmarshal(deltaRegRaw, &deltaReg); err != nil {
+		t.Fatal(err)
+	}
+	if len(deltaReg.Upserts) != 1 || deltaReg.Upserts[0].Posting.Amount.Cents() != -4207 || len(deltaReg.Removed) != 0 {
+		t.Fatalf("unexpected incremental bank register delta: %+v", deltaReg)
+	}
+	repeatReq, err := json.Marshal(planning.BankRegisterChangesRequest{Destination: "checking", Cursor: &deltaReg.Cursor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repeatRegRaw := operationResult(t, c, string(repeatReq), "ops", "bank-register-changes")
+	var repeatReg planning.BankRegisterChangesResult
+	if err := json.Unmarshal(repeatRegRaw, &repeatReg); err != nil {
+		t.Fatal(err)
+	}
+	if len(repeatReg.Upserts) != 0 || len(repeatReg.Removed) != 0 {
+		t.Fatalf("expected empty repeat poll, got %+v", repeatReg)
+	}
+
+	// 5. Final Go StateSummary matches final CLI ops household-state byte-for-byte.
+	_, finalCLIRaw := readState()
+	hFinal, err := planning.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goFinal, err := hFinal.StateSummary(ctx)
+	_ = hFinal.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	goFinalRaw, err := json.Marshal(goFinal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual("final household-state Go vs CLI", goFinalRaw, finalCLIRaw)
+}

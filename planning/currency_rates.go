@@ -66,7 +66,8 @@ func currencyAmount(currency string, minor int64) CurrencyAmount {
 }
 
 type ReportingCurrency struct {
-	Currency string `json:"currency"`
+	Currency         string `json:"currency"`
+	ExpectedCurrency string `json:"expectedCurrency,omitempty"`
 }
 type SaveExchangeRatesRequest struct {
 	Rates []StatementQuote `json:"rates"`
@@ -143,15 +144,41 @@ func saveCurrencyRecord[T any](w household.Writer, kind, id string, value T) (bo
 }
 
 // SetReportingCurrency changes the presentation currency without rewriting source records.
+// When ExpectedCurrency is non-empty, the write fails with ErrRevisionConflict without
+// mutating stored state if the current reporting currency (initially "USD") differs.
 func (h *Household) SetReportingCurrency(ctx context.Context, q ReportingCurrency) (ReportingCurrency, error) {
 	if _, ok := nativeCurrencyPrecision(q.Currency); !ok {
-		return q, contractjson.At("currency", errors.New("supply a supported ISO currency"))
+		return ReportingCurrency{}, contractjson.At("currency", errors.New("supply a supported ISO currency"))
 	}
-	raw, err := currencyDocument(q)
+	if q.ExpectedCurrency != "" {
+		if _, ok := nativeCurrencyPrecision(q.ExpectedCurrency); !ok {
+			return ReportingCurrency{}, contractjson.At("expectedCurrency", errors.New("supply a supported ISO currency"))
+		}
+	}
+	next := ReportingCurrency{Currency: q.Currency}
+	raw, err := currencyDocument(next)
 	if err != nil {
-		return q, err
+		return ReportingCurrency{}, err
 	}
-	return q, h.db.Update(ctx, func(w household.Writer) error { return w.Put(currencyKey("settings", "reporting"), raw) })
+	err = h.db.Update(ctx, func(w household.Writer) error {
+		if q.ExpectedCurrency != "" {
+			current, err := reportingCurrency(w)
+			if err != nil {
+				return err
+			}
+			if current != q.ExpectedCurrency {
+				return &locatedError{
+					pointer: "/expectedCurrency",
+					cause:   fmt.Errorf("%w: reporting currency is currently %q, not %q", ErrRevisionConflict, current, q.ExpectedCurrency),
+				}
+			}
+		}
+		return w.Put(currencyKey("settings", "reporting"), raw)
+	})
+	if err != nil {
+		return ReportingCurrency{}, err
+	}
+	return next, nil
 }
 func reportingCurrency(r household.Reader) (string, error) {
 	b, err := r.Get(currencyKey("settings", "reporting"))

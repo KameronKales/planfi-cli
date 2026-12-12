@@ -156,6 +156,7 @@ docs/budget.md
 docs/cash-calendar.md
 docs/data-sources.md
 docs/household-currency.md
+docs/household-sync.md
 docs/developer-trial.md
 docs/factory-learnings.md
 docs/financial-cases.md

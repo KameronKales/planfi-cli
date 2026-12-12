@@ -135,6 +135,10 @@ func TestOperationContracts(t *testing.T) {
 	type object = map[string]any
 	example := decode(mustCommand(t, cfg, db, "", "ops", "example")).(object)
 	run("set-reporting-currency", examples["set-reporting-currency"])
+	guardedCurrency := run("set-reporting-currency", object{"currency": "GBP", "expectedCurrency": "GBP"}).(object)
+	if guardedCurrency["currency"] != "GBP" || guardedCurrency["expectedCurrency"] != nil {
+		t.Fatalf("unexpected guarded set-reporting-currency result: %+v", guardedCurrency)
+	}
 	run("save-exchange-rates", examples["save-exchange-rates"])
 	run("save-currency-budget-records", examples["save-currency-budget-records"])
 	fxReport := run("household-currency-report", examples["household-currency-report"]).(object)

@@ -583,6 +583,9 @@ func (w *wireSchema) field(owner reflect.Type, key string, t reflect.Type) schem
 			return schema{"type": "string", "enum": values}
 		}
 	}
+	if owner == reflect.TypeFor[planning.ReportingCurrency]() && key == "expectedCurrency" {
+		return schema{"type": "string", "description": "Optional optimistic concurrency guard. Supply the currently stored reporting currency (initially USD) to fail with revision_conflict if another writer changed it; omit to overwrite unconditionally."}
+	}
 	if owner == reflect.TypeFor[planning.CurrencySecurityReportRequest]() && key == "currency" {
 		return schema{"type": "string", "description": "Optional reporting currency. Omit to use the stored household setting, initially USD."}
 	}

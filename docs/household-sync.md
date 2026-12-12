@@ -1,0 +1,139 @@
+# Synchronize a cached household across domains
+
+PlanFi is a local-first engine. Host applications synchronize local UI caches and multi-editor clients by polling snapshot-consistent state digests and passing observed revisions back on every write. PlanFi does not run a background daemon or push notifications; host applications choose authentication, transport, and polling cadence.
+
+Run `planfi guide household-sync` to read this guide offline from the installed binary.
+
+## Poll all domains in one snapshot
+
+Call `ops household-state` (or `(*planning.Household).StateSummary(ctx)` in Go) to read deterministic record counts, SHA-256 content digests, and per-entity revision maps inside a single consistent read transaction.
+
+Start with a fresh temporary SQLite database and mutate Budget, Scenarios, Accounts, Quotes, and Currency in sequence:
+
+```sh
+db="$(mktemp -d)/household.sqlite"
+
+# 1. Baseline empty snapshot
+printf '%s\n' '{}' | planfi --db "$db" --json ops household-state
+
+# 2. Mutate Budget (only result.budget and result.digest advance)
+printf '%s\n' '{"date":"2026-01-01","amount":{"currency":"USD","amount":"1000.07"}}' \
+  | planfi --db "$db" --json ops set-opening-cash
+printf '%s\n' '{}' | planfi --db "$db" --json ops household-state
+
+# 3. Mutate Scenarios (result.scenarios and result.scenarioRevisions.base advance)
+plan="$(planfi invest example plan)"
+printf '{"scenario":"base","plan":%s}\n' "$plan" \
+  | planfi --db "$db" --json ops create-scenario
+printf '%s\n' '{}' | planfi --db "$db" --json ops household-state
+
+# 4. Mutate Accounts (result.accounts and result.accountRevisions.broker advance)
+printf '%s\n' '{"account":{"id":"broker","name":"Brokerage","kind":"brokerage","owners":["Juniper"],"institution":"Example","asOf":"2026-01-31","balance":{"status":"known","value":{"currency":"USD","amount":"25000.09"}},"holdings":[{"name":"Cash","assetClass":"cash","value":{"currency":"USD","amount":"25000.09"}}]}}' \
+  | planfi --db "$db" --json ops save-investment-account
+printf '%s\n' '{}' | planfi --db "$db" --json ops household-state
+
+# 5. Mutate Quotes (only result.quotes and result.digest advance)
+printf '%s\n' '{"items":[{"symbol":"TEST","price":{"currency":"USD","amount":"42.125"},"asOf":"2026-01-15T16:00:00Z","source":"synthetic"}]}' \
+  | planfi --db "$db" --json ops save-quotes
+printf '%s\n' '{}' | planfi --db "$db" --json ops household-state
+
+# 6. Mutate Currency with optimistic concurrency (only result.currency and result.digest advance)
+printf '%s\n' '{"currency":"EUR","expectedCurrency":"USD"}' \
+  | planfi --db "$db" --json ops set-reporting-currency
+printf '%s\n' '{}' | planfi --db "$db" --json ops household-state
+```
+
+If `result.digest` matches your cached snapshot, nothing in the household changed and you can skip all domain refreshes. When `result.digest` advances, compare each per-domain digest and refresh only the domains that moved:
+
+| `HouseholdState` field | Tracks | Refresh on change |
+| --- | --- | --- |
+| `digest` | Overall SHA-256 across all domains | Fast no-op check before comparing individual domains |
+| `budget` | Opening cash, schedules, overrides, reconciliations, bank postings, envelopes, and loans | `ops budget-records`, `ops budget-month`, `ops budget-calendar`, or incremental `ops bank-register-changes` |
+| `scenarios` / `scenarioRevisions` | Saved plans, assumptions, and scenario revisions by ID | `ops list-scenarios`, `ops get-scenario` for IDs whose revision changed |
+| `accounts` / `accountRevisions` | Investment account inventory, holdings, flows, and account revisions by ID | `ops list-investment-accounts`, `ops get-investment-account` for IDs whose revision changed |
+| `quotes` | Saved dated security price observations | `ops list-quotes` |
+| `currency` | Reporting currency setting, FX rates, and native-currency budget records | `ops household-currency-report` |
+| `reference` | Bundled/imported market history and reference data | Re-run projections or backtests that depend on saved history |
+
+## Recover from `revision_conflict` across domains
+
+Household write operations support optimistic concurrency so concurrent editors never silently overwrite each other. A rejected write exits `1`, leaves stored state and `ops household-state` completely unchanged, and returns a structured JSON envelope with `error.code` equal to `"revision_conflict"`.
+
+### Reporting currency (`expectedCurrency`)
+
+A fresh household defaults to `"USD"`. Supply `expectedCurrency` on `ops set-reporting-currency` to verify no other writer changed the reporting currency since you last read it. Omitting `expectedCurrency` preserves unconditional overwrite behavior.
+
+```sh
+db="$(mktemp -d)/household.sqlite"
+
+# Fresh household defaults to USD; guarded update to EUR succeeds.
+printf '%s\n' '{"currency":"EUR","expectedCurrency":"USD"}' \
+  | planfi --db "$db" --json ops set-reporting-currency
+
+# Stale writer still expecting USD gets exit 1, error.code="revision_conflict",
+# and error.pointer="/expectedCurrency". Stored currency stays EUR.
+printf '%s\n' '{"currency":"GBP","expectedCurrency":"USD"}' \
+  | planfi --db "$db" --json ops set-reporting-currency || true
+
+# Reload the current reporting currency, confirm the change, and retry with EUR.
+printf '%s\n' '{"asOf":"2026-01-31"}' \
+  | planfi --db "$db" --json ops household-currency-report
+printf '%s\n' '{"currency":"GBP","expectedCurrency":"EUR"}' \
+  | planfi --db "$db" --json ops set-reporting-currency
+```
+
+An unsupported ISO code in `expectedCurrency` fails fast with `error.code` equal to `"invalid_input"` and `error.pointer` equal to `"/expectedCurrency"`.
+
+### Budget, scenarios, and investment accounts
+
+Apply the same reload-and-retry loop for every revisioned record:
+
+- **Budget (`revision` string):** Read current revisions with `ops budget-records` and pass `revision` to `ops set-opening-cash`, `ops save-entry`, `ops delete-entry`, `ops set-bill-override`, and `ops reconcile-month`.
+- **Scenarios (`revision` integer):** Read `scenarioRevisions[id]` from `ops household-state` (or `ops get-scenario`) and pass `revision` to `ops edit-scenario`, `ops fork-scenario`, `ops archive-scenario`, and `ops use-budget-cash`.
+- **Investment accounts (`revision` integer):** Read `accountRevisions[id]` from `ops household-state` (or `ops get-investment-account`) and pass `revision` to `ops save-investment-account`, `ops archive-investment-account`, brokerage activity postings, and `ops import-brokerage-statement`.
+
+```sh
+db="$(mktemp -d)/household.sqlite"
+plan="$(planfi invest example plan)"
+printf '{"scenario":"base","plan":%s}\n' "$plan" \
+  | planfi --db "$db" --json ops create-scenario
+
+# Editor A advances base from revision 1 to revision 2.
+printf '%s\n' '{"scenario":"base","revision":1,"path":"years","value":12}' \
+  | planfi --db "$db" --json ops edit-scenario
+
+# Editor B submits stale revision 1 -> revision_conflict (no state mutation).
+printf '%s\n' '{"scenario":"base","revision":1,"path":"years","value":15}' \
+  | planfi --db "$db" --json ops edit-scenario || true
+
+# Editor B polls household-state (observes scenarioRevisions.base == 2) and retries.
+printf '%s\n' '{}' | planfi --db "$db" --json ops household-state
+printf '%s\n' '{"scenario":"base","revision":2,"path":"years","value":15}' \
+  | planfi --db "$db" --json ops edit-scenario
+```
+
+## Combine with incremental bank register polling
+
+When `budget.digest` advances, avoid reloading a full bank register by polling `ops bank-register-changes` with the saved destination `cursor`. See the [bank register changes guide](bank-register-changes.md) for cursor storage, upsert/removal semantics, and database-replacement rules.
+
+## Go library usage
+
+In Go, call `h.StateSummary(ctx)` and `h.SetReportingCurrency(ctx, ...)` directly against `memory`, SQLite, or PostgreSQL stores:
+
+```go
+state, err := h.StateSummary(ctx)
+if err != nil {
+	return err
+}
+_, err = h.SetReportingCurrency(ctx, planning.ReportingCurrency{
+	Currency:         "GBP",
+	ExpectedCurrency: "EUR",
+})
+if errors.Is(err, planning.ErrRevisionConflict) {
+	// Reload current household currency, reconcile with the user, and retry.
+}
+```
+
+## Cross-backend digest portability
+
+`StateSummary` canonicalizes JSON payloads before hashing, so identical household records produce byte-for-byte identical overall and per-domain digests across `memory`, SQLite, PostgreSQL, and `storage.Copy` migrations. Reset cached bank cursors and revision snapshots whenever an application switches households or restores a backup with a different write history. See the [storage guide](storage.md) and [operation contracts](operations.md).
