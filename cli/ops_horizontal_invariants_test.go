@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"bytes"
+	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -193,5 +196,148 @@ func TestFormatOpsUsageNoAdditionalFallback(t *testing.T) {
 	}
 	if !strings.HasSuffix(usage, opsUsageFooter) {
 		t.Errorf("formatOpsUsage() does not end with opsUsageFooter")
+	}
+}
+
+func TestDeprecatedReadOpAliasesInvariants(t *testing.T) {
+	expectedAliases := map[string]struct {
+		canonical string
+		domain    string
+	}{
+		"budget-records":        {canonical: "list-budget-records", domain: "budget"},
+		"merchant-rules":        {canonical: "list-merchant-rules", domain: "bank"},
+		"bank-reconciliations":  {canonical: "list-bank-reconciliations", domain: "bank"},
+		"bank-transfers":        {canonical: "list-bank-transfers", domain: "bank"},
+		"investment-valuations": {canonical: "list-investment-valuations", domain: "brokerage"},
+		"loan-register":         {canonical: "get-loan-register", domain: "loans"},
+		"reimbursement-claims":  {canonical: "list-reimbursement-claims", domain: "loans"},
+	}
+
+	byName := make(map[string]operationDefinition, len(operationDefinitions))
+	for _, op := range operationDefinitions {
+		byName[op.Name] = op
+	}
+
+	usageLines := strings.Split(formatOpsUsage(), "\n")
+	findUsageLine := func(name string) string {
+		prefix := "  " + name + " "
+		for _, line := range usageLines {
+			if strings.HasPrefix(line, prefix) {
+				return line
+			}
+		}
+		return ""
+	}
+
+	foundAliases := make(map[string]string)
+	for _, op := range operationDefinitions {
+		raw, err := json.Marshal(op.operationInfo)
+		if err != nil {
+			t.Fatalf("marshal operationInfo for %q: %v", op.Name, err)
+		}
+		var obj map[string]any
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			t.Fatalf("unmarshal operationInfo for %q: %v", op.Name, err)
+		}
+
+		if op.DeprecatedFor == "" {
+			if _, hasKey := obj["deprecatedFor"]; hasKey {
+				t.Errorf("canonical operation %q must omit deprecatedFor in JSON, got %s", op.Name, raw)
+			}
+			line := findUsageLine(op.Name)
+			if strings.Contains(line, "(deprecated; use ") {
+				t.Errorf("canonical operation %q should not carry deprecated notice in formatOpsUsage(): %q", op.Name, line)
+			}
+			continue
+		}
+
+		foundAliases[op.Name] = op.DeprecatedFor
+		if got, _ := obj["deprecatedFor"].(string); got != op.DeprecatedFor {
+			t.Errorf("deprecated operation %q JSON deprecatedFor = %q, want %q", op.Name, got, op.DeprecatedFor)
+		}
+
+		target, exists := byName[op.DeprecatedFor]
+		if !exists {
+			t.Errorf("deprecated operation %q targets unknown canonical operation %q", op.Name, op.DeprecatedFor)
+			continue
+		}
+		if target.DeprecatedFor != "" {
+			t.Errorf("deprecated operation %q targets %q which is itself deprecated for %q", op.Name, target.Name, target.DeprecatedFor)
+		}
+		if op.Domain != target.Domain {
+			t.Errorf("alias %q domain %q != canonical %q domain %q", op.Name, op.Domain, target.Name, target.Domain)
+		}
+		if op.HouseholdAccess != target.HouseholdAccess {
+			t.Errorf("alias %q householdAccess %q != canonical %q householdAccess %q", op.Name, op.HouseholdAccess, target.Name, target.HouseholdAccess)
+		}
+		if op.input != target.input {
+			t.Errorf("alias %q input type %v != canonical %q input type %v", op.Name, op.input, target.Name, target.input)
+		}
+		if op.output != target.output {
+			t.Errorf("alias %q output type %v != canonical %q output type %v", op.Name, op.output, target.Name, target.output)
+		}
+
+		aliasContract, err := describeOperation(op.Name, false)
+		if err != nil {
+			t.Fatalf("describeOperation(%q): %v", op.Name, err)
+		}
+		canonicalContract, err := describeOperation(target.Name, false)
+		if err != nil {
+			t.Fatalf("describeOperation(%q): %v", target.Name, err)
+		}
+		if !reflect.DeepEqual(aliasContract.Request, canonicalContract.Request) {
+			t.Errorf("alias %q requestSchema differs from canonical %q", op.Name, target.Name)
+		}
+		if !reflect.DeepEqual(aliasContract.Result, canonicalContract.Result) {
+			t.Errorf("alias %q resultSchema differs from canonical %q", op.Name, target.Name)
+		}
+
+		for _, name := range []string{op.Name, target.Name} {
+			resDoc, err := resultDocument(name)
+			if err != nil {
+				t.Fatalf("resultDocument(%q): %v", name, err)
+			}
+			wantID := "urn:planfi:schema:" + name + ":result"
+			if gotID, _ := resDoc["$id"].(string); gotID != wantID {
+				t.Errorf("resultDocument(%q) $id = %q, want %q", name, gotID, wantID)
+			}
+		}
+
+		aliasSample, err := exampleRequest(op.Name)
+		if err != nil {
+			t.Fatalf("exampleRequest(%q): %v", op.Name, err)
+		}
+		canonicalSample, err := exampleRequest(target.Name)
+		if err != nil {
+			t.Fatalf("exampleRequest(%q): %v", target.Name, err)
+		}
+		if !bytes.Equal(aliasSample, canonicalSample) {
+			t.Errorf("exampleRequest(%q) = %s != exampleRequest(%q) = %s", op.Name, aliasSample, target.Name, canonicalSample)
+		}
+
+		line := findUsageLine(op.Name)
+		wantTag := "(deprecated; use " + target.Name + ")"
+		if !strings.Contains(line, wantTag) {
+			t.Errorf("formatOpsUsage() line for alias %q = %q, want substring %q", op.Name, line, wantTag)
+		}
+	}
+
+	if len(foundAliases) != len(expectedAliases) {
+		t.Errorf("found %d deprecated aliases (%v), want %d", len(foundAliases), foundAliases, len(expectedAliases))
+	}
+	for alias, want := range expectedAliases {
+		gotCanonical, ok := foundAliases[alias]
+		if !ok {
+			t.Errorf("expected deprecated alias %q -> %q not registered", alias, want.canonical)
+			continue
+		}
+		if gotCanonical != want.canonical {
+			t.Errorf("alias %q deprecatedFor = %q, want %q", alias, gotCanonical, want.canonical)
+		}
+		if canonicalDef, ok := byName[want.canonical]; !ok {
+			t.Errorf("canonical operation %q not registered", want.canonical)
+		} else if canonicalDef.Domain != want.domain {
+			t.Errorf("canonical operation %q domain = %q, want %q", want.canonical, canonicalDef.Domain, want.domain)
+		}
 	}
 }

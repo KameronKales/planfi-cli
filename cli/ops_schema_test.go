@@ -184,6 +184,7 @@ func TestOperationContracts(t *testing.T) {
 	run("bank-register-changes", examples["bank-register-changes"])
 	empty := object{}
 	run("budget-records", empty)
+	run("list-budget-records", empty)
 	emptyMonth := run("budget-month", object{"month": "2024-02"}).(object)
 	for _, v := range []any{nil, object{"status": "unknown", "value": nil}, object{"status": "unknown", "value": object{"currency": "USD", "amount": "0.00"}}, object{"status": "known"}} {
 		emptyMonth["opening"] = v
@@ -1295,6 +1296,7 @@ func TestOperationContracts(t *testing.T) {
 	}
 	run("save-merchant-rule", examples["save-merchant-rule"])
 	run("merchant-rules", object{})
+	run("list-merchant-rules", object{})
 	csvFile, err := os.ReadFile("../examples/bank-csv-first.json")
 	if err != nil {
 		t.Fatal(err)
@@ -1368,6 +1370,7 @@ func TestOperationContracts(t *testing.T) {
 	run("compare-retirement-spending", object{"scenario": "choices", "months": 1, "cashFloor": usd, "annualSpending": []object{usd}, "observedBaseline": observedSpending})
 	run("save-reimbursement-claim", object{"revision": 0, "claim": object{"id": "meals", "payer": "Example Employer", "expense": object{"fitId": posted["fitId"], "destination": posted["destination"]}, "claimedAmount": object{"currency": "USD", "amount": "50.00"}}})
 	run("reimbursement-claims", examples["reimbursement-claims"])
+	run("list-reimbursement-claims", examples["list-reimbursement-claims"])
 	run("save-lender-loan", examples["save-lender-loan"])
 	run("save-lender-loan", object{
 		"id":                 "mortgage-defaults",
@@ -1394,6 +1397,7 @@ func TestOperationContracts(t *testing.T) {
 	run("record-loan-payment", object{"fitId": updated["fitId"], "destination": updated["destination"], "revision": updated["revision"], "loanId": "term-loan", "principal": object{"currency": "USD", "amount": "70.00"}, "interest": object{"currency": "USD", "amount": "5.50"}})
 	run("record-escrow-disbursement", examples["record-escrow-disbursement"])
 	run("loan-register", examples["loan-register"])
+	run("get-loan-register", examples["get-loan-register"])
 	run("compare-debt-payoff", object{
 		"asOf":                "2024-01-31",
 		"extraMonthlyPayment": object{"currency": "USD", "amount": "50.00"},
@@ -1536,11 +1540,13 @@ func TestOperationContracts(t *testing.T) {
 		t.Fatal("schema accepted paid_off custom strategy with null totalInterestPaid")
 	}
 	run("bank-transfers", object{})
+	run("list-bank-transfers", object{})
 	reconcile := object{"destination": "checking", "date": "2024-01-31", "opening": object{"date": "2024-01-01", "amount": object{"currency": "USD", "amount": "1000.00"}}}
 	balance := run("preview-bank-reconciliation", reconcile).(object)["calculated"].(object)["value"]
 	run("export-bank-journal", object{"destination": "checking", "opening": reconcile["opening"], "through": "2024-01-31", "bankClose": balance})
 	run("finish-bank-reconciliation", reconcile)
 	run("bank-reconciliations", examples["bank-reconciliations"])
+	run("list-bank-reconciliations", examples["list-bank-reconciliations"])
 	run("bank-correction-history", examples["bank-correction-history"])
 	run("budget-calendar", object{"month": "2024-02", "reserveFloor": usd})
 	run("set-opening-cash", object{"date": "2024-02-01", "amount": usd})
@@ -1789,6 +1795,7 @@ func TestOperationContracts(t *testing.T) {
 	}
 
 	run("investment-valuations", object{"account": "synthetic-joint"})
+	run("list-investment-valuations", object{"account": "synthetic-joint"})
 	run("save-investment-flow", object{"id": "actual-in", "date": "2026-02-01", "toAccount": "synthetic-joint", "amount": usd})
 	run("portfolio-performance", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28"})
 	run("currency-security-report", object{"accountIds": []string{"synthetic-joint"}, "from": "2026-01-31", "through": "2026-02-28", "completeRecords": true, "currency": "GBP"})

@@ -46,7 +46,7 @@ func dispatchBankOp(ctx context.Context, path, op string, raw []byte) (any, erro
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.BankCorrectionHistory(ctx, q) })
 		return res, err, true
-	case "bank-reconciliations":
+	case "list-bank-reconciliations", "bank-reconciliations":
 		var q bankDestinationRequest
 		if err := contractjson.Object(raw, &q); err != nil {
 			return nil, err, true
@@ -81,7 +81,7 @@ func dispatchBankOp(ctx context.Context, path, op string, raw []byte) (any, erro
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveMerchantRule(ctx, q) })
 		return res, err, true
-	case "merchant-rules":
+	case "list-merchant-rules", "merchant-rules":
 		var q struct{}
 		if err := contractjson.Object(raw, &q); err != nil {
 			return nil, err, true
@@ -95,7 +95,7 @@ func dispatchBankOp(ctx context.Context, path, op string, raw []byte) (any, erro
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.AttributeBankPosting(ctx, q) })
 		return res, err, true
-	case "bank-transfers":
+	case "list-bank-transfers", "bank-transfers":
 		var q struct{}
 		if err := contractjson.Object(raw, &q); err != nil {
 			return nil, err, true

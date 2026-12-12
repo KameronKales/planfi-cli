@@ -106,14 +106,14 @@ func dispatchLoanOp(ctx context.Context, path, op string, raw []byte) (any, erro
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveReimbursementClaim(ctx, q) })
 		return res, err, true
-	case "reimbursement-claims":
+	case "list-reimbursement-claims", "reimbursement-claims":
 		var q planning.ReimbursementClaimsRequest
 		if err := contractjson.Object(raw, &q); err != nil {
 			return nil, err, true
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.ReimbursementClaims(ctx, q) })
 		return res, err, true
-	case "loan-register":
+	case "get-loan-register", "loan-register":
 		var q planning.LoanRegisterRequest
 		if err := contractjson.Object(raw, &q); err != nil {
 			return nil, err, true
