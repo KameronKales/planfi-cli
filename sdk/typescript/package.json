@@ -1,0 +1,27 @@
+{
+  "name": "planfi-client",
+  "version": "0.1.0-rc.28",
+  "description": "Thin, zero-dependency TypeScript subprocess client for planfi --json ops.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {},
+  "main": "./client.ts",
+  "types": "./client.ts",
+  "exports": {
+    ".": {
+      "types": "./client.ts",
+      "default": "./client.ts"
+    }
+  },
+  "files": [
+    "client.ts",
+    "tsconfig.json",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node test_client.ts"
+  }
+}

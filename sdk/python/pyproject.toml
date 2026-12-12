@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "planfi-client"
+version = "0.1.0rc28"
+description = "Thin, zero-dependency Python subprocess client for planfi --json ops."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = []
+
+[tool.setuptools]
+py-modules = ["planfi_client"]

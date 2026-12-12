@@ -2,9 +2,27 @@
 
 Thin, zero-dependency Python 3.11+ subprocess client for `planfi --json ops`.
 
+## Offline package installation
+
+`sdk/python` ships with a PEP 621 `pyproject.toml` (`planfi-client`, zero runtime dependencies, `setuptools.build_meta`) whose PEP 440 version stays synchronized with `cmd/planfi/VERSION`. Install it offline from a local checkout or extracted source archive, or import `planfi_client.py` directly via `PYTHONPATH`:
+
+```sh
+# Editable or standard offline install (requires setuptools in the target environment)
+pip install --no-build-isolation --no-deps ./path/to/planfi-cli/sdk/python
+
+# Or import directly without pip
+PYTHONPATH=./path/to/planfi-cli/sdk/python python3 -c "import planfi_client; print(planfi_client.PlanFiClient)"
+```
+
+Run the SDK test suite against a built `planfi` binary:
+
+```sh
+python3 sdk/python/test_planfi_client.py ./planfi
+```
+
 ## Quickstart
 
-Copy `planfi_client.py` into your project or add `sdk/python` to `PYTHONPATH`, then call operations against a temporary or application-managed SQLite database:
+Install `planfi-client` offline, copy `planfi_client.py` into your project, or add `sdk/python` to `PYTHONPATH`, then call operations against a temporary or application-managed SQLite database:
 
 ```python
 from planfi_client import PlanFiClient, PlanFiError, is_known, unwrap_observation, usd
