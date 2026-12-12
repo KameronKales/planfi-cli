@@ -51,10 +51,11 @@ type Issue struct {
 
 // Comment describes an issue comment.
 type Comment struct {
-	ID        int64     `json:"id,omitempty"`
-	Author    string    `json:"author,omitempty"`
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"created_at,omitempty"`
+	ID                int64     `json:"id,omitempty"`
+	Author            string    `json:"author,omitempty"`
+	AuthorAssociation string    `json:"author_association,omitempty"`
+	Body              string    `json:"body"`
+	CreatedAt         time.Time `json:"created_at,omitempty"`
 }
 
 // IssueEvent describes a label transition on an issue.
@@ -66,25 +67,29 @@ type IssueEvent struct {
 
 // PullRequest describes an open or recently closed pull request.
 type PullRequest struct {
-	Number       int             `json:"number"`
-	Title        string          `json:"title"`
-	Body         string          `json:"body,omitempty"`
-	State        string          `json:"state"`
-	Merged       bool            `json:"merged,omitempty"`
-	HeadRef      string          `json:"head_ref,omitempty"`
-	HeadSHA      string          `json:"head_sha,omitempty"`
-	BaseRef      string          `json:"base_ref,omitempty"`
-	HTMLURL      string          `json:"html_url,omitempty"`
-	LinkedIssues []int           `json:"linked_issues,omitempty"`
-	ChangedFiles []string        `json:"changed_files,omitempty"`
-	FirstPassCI  *bool           `json:"first_pass_ci,omitempty"`
-	Retries      int             `json:"retries,omitempty"`
-	FailureCause string          `json:"failure_cause,omitempty"`
-	CheckRuns    []CheckRun      `json:"check_runs,omitempty"`
-	Reviews      []ReviewComment `json:"reviews,omitempty"`
-	CreatedAt    time.Time       `json:"created_at,omitempty"`
-	MergedAt     *time.Time      `json:"merged_at,omitempty"`
-	ClosedAt     *time.Time      `json:"closed_at,omitempty"`
+	Number            int             `json:"number"`
+	Title             string          `json:"title"`
+	Body              string          `json:"body,omitempty"`
+	State             string          `json:"state"`
+	Merged            bool            `json:"merged,omitempty"`
+	Author            string          `json:"author,omitempty"`
+	AuthorAssociation string          `json:"author_association,omitempty"`
+	HeadRef           string          `json:"head_ref,omitempty"`
+	HeadSHA           string          `json:"head_sha,omitempty"`
+	HeadRepoFullName  string          `json:"head_repo_full_name,omitempty"`
+	BaseRef           string          `json:"base_ref,omitempty"`
+	BaseRepoFullName  string          `json:"base_repo_full_name,omitempty"`
+	HTMLURL           string          `json:"html_url,omitempty"`
+	LinkedIssues      []int           `json:"linked_issues,omitempty"`
+	ChangedFiles      []string        `json:"changed_files,omitempty"`
+	FirstPassCI       *bool           `json:"first_pass_ci,omitempty"`
+	Retries           int             `json:"retries,omitempty"`
+	FailureCause      string          `json:"failure_cause,omitempty"`
+	CheckRuns         []CheckRun      `json:"check_runs,omitempty"`
+	Reviews           []ReviewComment `json:"reviews,omitempty"`
+	CreatedAt         time.Time       `json:"created_at,omitempty"`
+	MergedAt          *time.Time      `json:"merged_at,omitempty"`
+	ClosedAt          *time.Time      `json:"closed_at,omitempty"`
 }
 
 // CheckRun describes a GitHub Actions check run or job result on a PR commit.
@@ -99,13 +104,14 @@ type CheckRun struct {
 
 // ReviewComment describes a PR review or structured planfi-pr-reviewer comment.
 type ReviewComment struct {
-	ID        int64             `json:"id,omitempty"`
-	Author    string            `json:"author,omitempty"`
-	Verdict   string            `json:"verdict,omitempty"`
-	HeadSHA   string            `json:"head_sha,omitempty"`
-	Body      string            `json:"body,omitempty"`
-	Findings  []BlockingFinding `json:"findings,omitempty"`
-	CreatedAt time.Time         `json:"created_at,omitempty"`
+	ID                int64             `json:"id,omitempty"`
+	Author            string            `json:"author,omitempty"`
+	AuthorAssociation string            `json:"author_association,omitempty"`
+	Verdict           string            `json:"verdict,omitempty"`
+	HeadSHA           string            `json:"head_sha,omitempty"`
+	Body              string            `json:"body,omitempty"`
+	Findings          []BlockingFinding `json:"findings,omitempty"`
+	CreatedAt         time.Time         `json:"created_at,omitempty"`
 }
 
 // BlockingFinding is a structured reviewer rejection item.

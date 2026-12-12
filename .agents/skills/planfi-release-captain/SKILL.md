@@ -11,7 +11,7 @@ Bridge the Changesets release PR (`changeset-release/main`) and post-release ver
 
 Follow the [candidate dispatch and recovery procedure](../../../docs/releases.md#verify-a-changesets-release-candidate) for the open same-repository release PR. Run `python3 scripts/verify-rc-evidence.py --repo OWNER/REPO --pr NUMBER` from a reviewed checkout. Record the full SHA and Actions attempt URL in the independent review, inspect the case and schema artifacts and configured required checks, and rerun the verifier immediately before promotion. Hold on missing, stale, failed or expired evidence. Refresh the candidate and dispatch a complete run after a head change.
 
-For a worked example, trace the private Changesets candidate through the commit checks and attempt-specific reports recorded on the implementation PR. [Rehearsal candidate](https://github.com/KameronKales/planfi-rc-evidence-401/pull/1) · [Verification evidence](https://github.com/KameronKales/planfi-cli/pull/404)
+For a worked example, trace the Changesets candidate through the commit checks and attempt-specific reports recorded on the implementation PR. [Verification evidence](https://github.com/KameronKales/planfi-cli/pull/404)
 
 Before merging a `changeset-release/main` PR, verify all of the following on the exact candidate head:
 

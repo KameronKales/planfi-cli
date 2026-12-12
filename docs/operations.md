@@ -59,7 +59,7 @@ planfi ops sample save-quotes | planfi --db "$book" --json ops save-quotes
 
 Use Go 1.26.5 or later. The household example uses Go 1.26’s `new(value)` syntax to initialize optional fields, for example `new(40.0)` for a supplied age. Run `go doc ./planning` in a checkout for the core API, or `go run ./examples/go-household` for a complete forecast and receipt replay.
 
-In a new directory, initialize your application and add the latest available PlanFi module. During the private preview, authenticate Git and set `GOPRIVATE=github.com/KameronKales/planfi-cli` in your environment before running these commands.
+In a new directory, initialize your application and add the latest available PlanFi module.
 
 ```sh
 go mod init example.org/myplanner

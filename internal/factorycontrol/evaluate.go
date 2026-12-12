@@ -54,7 +54,7 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 	}
 
 	workMix := computeWorkMix(snap.Issues, cfg)
-	activeDomainPRs, contentionLocks := analyzeOpenPRs(snap.PullRequests, cfg.ContentionFiles)
+	activeDomainPRs, contentionLocks := analyzeOpenPRs(snap.PullRequests, cfg.ContentionFiles, snap.Repository)
 	activeDomains := sortedKeys(activeDomainPRs)
 
 	var capStatuses []CapabilityStatus
@@ -110,7 +110,7 @@ func Evaluate(snap Snapshot, cfg Config) (Decision, error) {
 	}
 
 	// Build map of open PRs linked to issue numbers for resume-in-place checks.
-	openPRByIssue := mapOpenPRsByIssue(snap.PullRequests)
+	openPRByIssue := mapOpenPRsByIssue(snap.PullRequests, snap.Repository)
 
 	type candidate struct {
 		issue         Issue
@@ -815,7 +815,36 @@ func computeWorkMix(issues []Issue, cfg Config) WorkMixSummary {
 	}
 }
 
-func analyzeOpenPRs(prs []PullRequest, contentionFiles []string) (map[string][]int, []ContentionLock) {
+// isTrustedAssociation returns true for trusted repository maintainers/collaborators
+// (and empty association in synthetic offline test fixtures; live GitHub REST responses
+// always populate author_association such as OWNER, COLLABORATOR, CONTRIBUTOR, or NONE).
+func isTrustedAssociation(assoc string) bool {
+	switch strings.ToUpper(strings.TrimSpace(assoc)) {
+	case "", "OWNER", "MEMBER", "COLLABORATOR":
+		return true
+	default:
+		return false
+	}
+}
+
+func isTrustedFactoryPR(pr PullRequest, repo string) bool {
+	if !isTrustedAssociation(pr.AuthorAssociation) {
+		return false
+	}
+	headRepo := strings.TrimSpace(pr.HeadRepoFullName)
+	if headRepo != "" {
+		baseRepo := strings.TrimSpace(pr.BaseRepoFullName)
+		if baseRepo != "" && !strings.EqualFold(headRepo, baseRepo) {
+			return false
+		}
+		if strings.TrimSpace(repo) != "" && !strings.EqualFold(headRepo, repo) {
+			return false
+		}
+	}
+	return true
+}
+
+func analyzeOpenPRs(prs []PullRequest, contentionFiles []string, repo string) (map[string][]int, []ContentionLock) {
 	activeDomains := map[string][]int{}
 	contentionMap := map[string][]int{}
 	contentionSet := map[string]bool{}
@@ -824,7 +853,7 @@ func analyzeOpenPRs(prs []PullRequest, contentionFiles []string) (map[string][]i
 	}
 
 	for _, pr := range prs {
-		if !isOpen(pr.State) {
+		if !isOpen(pr.State) || !isTrustedFactoryPR(pr, repo) {
 			continue
 		}
 		seenDomain := map[string]bool{}
@@ -897,6 +926,9 @@ func issueDomains(iss Issue, contentionFiles []string) []string {
 	textBuilder.WriteByte('\n')
 	textBuilder.WriteString(iss.Body)
 	for _, c := range iss.Comments {
+		if !isTrustedAssociation(c.AuthorAssociation) {
+			continue
+		}
 		textBuilder.WriteByte('\n')
 		textBuilder.WriteString(c.Body)
 	}
@@ -934,11 +966,11 @@ func domainConflict(domains []string, activeDomainPRs map[string][]int, ownPR *P
 	return ""
 }
 
-func mapOpenPRsByIssue(prs []PullRequest) map[int]*PullRequest {
+func mapOpenPRsByIssue(prs []PullRequest, repo string) map[int]*PullRequest {
 	out := map[int]*PullRequest{}
 	for i := range prs {
 		pr := &prs[i]
-		if !isOpen(pr.State) {
+		if !isOpen(pr.State) || !isTrustedFactoryPR(*pr, repo) {
 			continue
 		}
 		linked := append([]int(nil), pr.LinkedIssues...)
@@ -972,9 +1004,14 @@ func latestHumanDecision(iss Issue) string {
 			}
 		}
 	}
-	// Prefer the latest comment containing "## Human decision", or the latest
-	// comment posted at/after the needs-human label was applied.
-	comments := append([]Comment(nil), iss.Comments...)
+	// Prefer the latest trusted comment containing "## Human decision", or the latest
+	// trusted comment posted at/after the needs-human label was applied.
+	comments := make([]Comment, 0, len(iss.Comments))
+	for _, c := range iss.Comments {
+		if isTrustedAssociation(c.AuthorAssociation) {
+			comments = append(comments, c)
+		}
+	}
 	sort.Slice(comments, func(i, j int) bool {
 		if !comments[i].CreatedAt.Equal(comments[j].CreatedAt) {
 			return comments[i].CreatedAt.After(comments[j].CreatedAt)
@@ -1238,6 +1275,9 @@ func classifyPRReview(pr PullRequest) string {
 	})
 	state := "none"
 	for _, r := range reviews {
+		if !isTrustedAssociation(r.AuthorAssociation) {
+			continue
+		}
 		verdict := strings.ToUpper(strings.TrimSpace(r.Verdict))
 		if verdict == "DISMISSED" || verdict == "PENDING" {
 			continue

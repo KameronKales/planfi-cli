@@ -7,7 +7,8 @@ import re
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("PLANFI_REPO_ROOT") or Path(__file__).resolve().parents[1])
+TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 
 ISSUE_LINK_RE = re.compile(r"(?i)(?:\b(?:closes|fixes|resolves)\s+#[1-9][0-9]*\b|#[1-9][0-9]*\b)")
 EVIDENCE_RE = re.compile(r"(?i)(?:verification|conformance|go test|test evidence)")
@@ -86,6 +87,9 @@ def check_verdicts(reviews, pr_author, head_sha, require_verdict=False):
     latest_blocking = []
 
     for rev in reviews:
+        assoc = (rev.get("author_association") or "").strip().upper()
+        if assoc and assoc not in TRUSTED_ASSOCIATIONS:
+            continue
         author = (rev.get("author") or "").strip().lower()
         body = rev.get("body") or ""
         state = (rev.get("state") or "").upper()

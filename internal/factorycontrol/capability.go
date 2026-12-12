@@ -330,6 +330,9 @@ func extractAllJSONMarkers[T any](iss Issue, marker string) []T {
 		return comments[i].ID < comments[j].ID
 	})
 	for _, c := range comments {
+		if !isTrustedAssociation(c.AuthorAssociation) {
+			continue
+		}
 		if c.Body != "" {
 			texts = append(texts, c.Body)
 		}
@@ -419,7 +422,7 @@ func latestMainHeadSHA(snap Snapshot) string {
 // parent capability in the snapshot.
 func BuildCapabilityStatuses(snap Snapshot, cfg Config) ([]CapabilityStatus, *CapabilityTelemetry, map[int][]int, map[int][]string) {
 	cfg = normalizeConfig(cfg)
-	openPRByIssue := mapOpenPRsByIssue(snap.PullRequests)
+	openPRByIssue := mapOpenPRsByIssue(snap.PullRequests, snap.Repository)
 	mergedPRByIssue := mapMergedPRsByIssue(snap.PullRequests)
 
 	issueByNum := make(map[int]Issue, len(snap.Issues))

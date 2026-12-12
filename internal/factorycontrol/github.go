@@ -188,39 +188,61 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 
 	// 3. Open and recently closed pull requests.
 	var ghPRs []struct {
-		Number    int        `json:"number"`
-		Title     string     `json:"title"`
-		Body      string     `json:"body"`
-		State     string     `json:"state"`
-		HTMLURL   string     `json:"html_url"`
-		CreatedAt time.Time  `json:"created_at"`
-		MergedAt  *time.Time `json:"merged_at"`
-		ClosedAt  *time.Time `json:"closed_at"`
-		Head      struct {
-			Ref string `json:"ref"`
-			SHA string `json:"sha"`
+		Number            int        `json:"number"`
+		Title             string     `json:"title"`
+		Body              string     `json:"body"`
+		State             string     `json:"state"`
+		HTMLURL           string     `json:"html_url"`
+		AuthorAssociation string     `json:"author_association"`
+		CreatedAt         time.Time  `json:"created_at"`
+		MergedAt          *time.Time `json:"merged_at"`
+		ClosedAt          *time.Time `json:"closed_at"`
+		User              struct {
+			Login string `json:"login"`
+		} `json:"user"`
+		Head struct {
+			Ref  string `json:"ref"`
+			SHA  string `json:"sha"`
+			Repo *struct {
+				FullName string `json:"full_name"`
+			} `json:"repo"`
 		} `json:"head"`
 		Base struct {
-			Ref string `json:"ref"`
+			Ref  string `json:"ref"`
+			Repo *struct {
+				FullName string `json:"full_name"`
+			} `json:"repo"`
 		} `json:"base"`
 	}
 	if err := c.getJSON(ctx, httpClient, fmt.Sprintf("%s/repos/%s/pulls?state=all&per_page=25&sort=updated&direction=desc", base, repo), &ghPRs); err != nil {
 		return Snapshot{}, fmt.Errorf("fetch pull requests: %w", err)
 	}
 	for _, gp := range ghPRs {
+		headRepo := ""
+		if gp.Head.Repo != nil {
+			headRepo = gp.Head.Repo.FullName
+		}
+		baseRepo := ""
+		if gp.Base.Repo != nil {
+			baseRepo = gp.Base.Repo.FullName
+		}
 		pr := PullRequest{
-			Number:    gp.Number,
-			Title:     gp.Title,
-			Body:      gp.Body,
-			State:     gp.State,
-			Merged:    gp.MergedAt != nil,
-			HeadRef:   gp.Head.Ref,
-			HeadSHA:   gp.Head.SHA,
-			BaseRef:   gp.Base.Ref,
-			HTMLURL:   gp.HTMLURL,
-			CreatedAt: gp.CreatedAt,
-			MergedAt:  gp.MergedAt,
-			ClosedAt:  gp.ClosedAt,
+			Number:            gp.Number,
+			Title:             gp.Title,
+			Body:              gp.Body,
+			State:             gp.State,
+			Merged:            gp.MergedAt != nil,
+			Author:            gp.User.Login,
+			AuthorAssociation: gp.AuthorAssociation,
+			HeadRef:           gp.Head.Ref,
+			HeadSHA:           gp.Head.SHA,
+			HeadRepoFullName:  headRepo,
+			BaseRef:           gp.Base.Ref,
+			BaseRepoFullName:  baseRepo,
+			HTMLURL:           gp.HTMLURL,
+			CreatedAt:         gp.CreatedAt,
+			MergedAt:          gp.MergedAt,
+			ClosedAt:          gp.ClosedAt,
 		}
 		if isOpen(gp.State) {
 			files, err := c.fetchPRFiles(ctx, httpClient, base, repo, gp.Number)
@@ -245,10 +267,11 @@ func (c *GitHubClient) FetchSnapshot(ctx context.Context, repo string) (Snapshot
 
 func (c *GitHubClient) fetchIssueComments(ctx context.Context, hc *http.Client, base, repo string, number int) ([]Comment, error) {
 	var raw []struct {
-		ID        int64     `json:"id"`
-		Body      string    `json:"body"`
-		CreatedAt time.Time `json:"created_at"`
-		User      struct {
+		ID                int64     `json:"id"`
+		Body              string    `json:"body"`
+		AuthorAssociation string    `json:"author_association"`
+		CreatedAt         time.Time `json:"created_at"`
+		User              struct {
 			Login string `json:"login"`
 		} `json:"user"`
 	}
@@ -258,10 +281,11 @@ func (c *GitHubClient) fetchIssueComments(ctx context.Context, hc *http.Client, 
 	out := make([]Comment, 0, len(raw))
 	for _, item := range raw {
 		out = append(out, Comment{
-			ID:        item.ID,
-			Author:    item.User.Login,
-			Body:      item.Body,
-			CreatedAt: item.CreatedAt,
+			ID:                item.ID,
+			Author:            item.User.Login,
+			AuthorAssociation: item.AuthorAssociation,
+			Body:              item.Body,
+			CreatedAt:         item.CreatedAt,
 		})
 	}
 	return out, nil
@@ -341,12 +365,13 @@ func (c *GitHubClient) fetchCheckRuns(ctx context.Context, hc *http.Client, base
 
 func (c *GitHubClient) fetchPRReviews(ctx context.Context, hc *http.Client, base, repo string, number int) ([]ReviewComment, error) {
 	var raw []struct {
-		ID          int64     `json:"id"`
-		State       string    `json:"state"`
-		CommitID    string    `json:"commit_id"`
-		Body        string    `json:"body"`
-		SubmittedAt time.Time `json:"submitted_at"`
-		User        struct {
+		ID                int64     `json:"id"`
+		State             string    `json:"state"`
+		CommitID          string    `json:"commit_id"`
+		Body              string    `json:"body"`
+		AuthorAssociation string    `json:"author_association"`
+		SubmittedAt       time.Time `json:"submitted_at"`
+		User              struct {
 			Login string `json:"login"`
 		} `json:"user"`
 	}
@@ -356,12 +381,13 @@ func (c *GitHubClient) fetchPRReviews(ctx context.Context, hc *http.Client, base
 	out := make([]ReviewComment, 0, len(raw))
 	for _, r := range raw {
 		out = append(out, ReviewComment{
-			ID:        r.ID,
-			Author:    r.User.Login,
-			Verdict:   r.State,
-			HeadSHA:   r.CommitID,
-			Body:      r.Body,
-			CreatedAt: r.SubmittedAt,
+			ID:                r.ID,
+			Author:            r.User.Login,
+			AuthorAssociation: r.AuthorAssociation,
+			Verdict:           r.State,
+			HeadSHA:           r.CommitID,
+			Body:              r.Body,
+			CreatedAt:         r.SubmittedAt,
 		})
 	}
 	return out, nil

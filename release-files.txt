@@ -43,9 +43,11 @@
 .gitignore
 AGENTS.md
 CHANGELOG.md
+CODE_OF_CONDUCT.md
 CONTRIBUTING.md
 LICENSE
 README.md
+SECURITY.md
 THIRD-PARTY-NOTICES
 backtest.go
 backtest_test.go
@@ -101,6 +103,7 @@ cmd/planfi/marketplace_test.go
 cmd/planfi/retirement_earnings_test.go
 cmd/planfi/social_security_claiming_test.go
 cmd/planfi/early_roth_test.go
+cmd/planfi/ee_maturity_test.go
 cmd/planfi/roth_conversion_recapture_test.go
 cmd/planfi/roth_conversion_test.go
 cmd/planfi/VERSION

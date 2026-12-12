@@ -31,7 +31,18 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Run PR policy gate negative-control suite
-        run: python3 scripts/test-pr-review-gate.py
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [[ "$IS_FORK" == "true" ]]; then
+            mkdir -p "$RUNNER_TEMP/trusted-gate"
+            git show "$BASE_SHA:scripts/check-pr-review-gate.py" > "$RUNNER_TEMP/trusted-gate/check-pr-review-gate.py"
+            git show "$BASE_SHA:scripts/test-pr-review-gate.py" > "$RUNNER_TEMP/trusted-gate/test-pr-review-gate.py"
+            python3 "$RUNNER_TEMP/trusted-gate/test-pr-review-gate.py"
+          else
+            python3 scripts/test-pr-review-gate.py
+          fi
       - name: Collect PR metadata and reviews
         env:
           GH_TOKEN: ${{ github.token }}
@@ -39,7 +50,7 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.txt"
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews?per_page=100" \
-            | jq '[.[][] | {author: .user.login, state: .state, commit_id: .commit_id, body: (.body // "")}]' \
+            | jq '[.[][] | {author: .user.login, author_association: (.author_association // ""), state: .state, commit_id: .commit_id, body: (.body // "")}]' \
             > "$RUNNER_TEMP/pr-reviews.json"
       - name: Run deterministic PR policy verifier
         id: gate
@@ -50,12 +61,18 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           COMMITS_COUNT: ${{ github.event.pull_request.commits }}
+          IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+          PLANFI_REPO_ROOT: ${{ github.workspace }}
         run: |
           first_flag=""
           if [[ "$COMMITS_COUNT" == "1" ]]; then
             first_flag="--is-first-commit"
           fi
-          python3 scripts/check-pr-review-gate.py \
+          gate_script="scripts/check-pr-review-gate.py"
+          if [[ "$IS_FORK" == "true" ]]; then
+            gate_script="$RUNNER_TEMP/trusted-gate/check-pr-review-gate.py"
+          fi
+          python3 "$gate_script" \
             --base-sha "$BASE_SHA" \
             --head-sha "$HEAD_SHA" \
             --pr "$PR_NUMBER" \

@@ -36,7 +36,7 @@ type MigrationReport struct {
 // active PRs, recreating merged work, or overriding needs-human decisions.
 func PlanMigration(snap Snapshot, cfg Config) MigrationReport {
 	cfg = normalizeConfig(cfg)
-	openPRByIssue := mapOpenPRsByIssue(snap.PullRequests)
+	openPRByIssue := mapOpenPRsByIssue(snap.PullRequests, snap.Repository)
 	mergedPRByIssue := mapMergedPRsByIssue(snap.PullRequests)
 
 	report := MigrationReport{
