@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/KameronKales/planfi-cli/household"
@@ -18,17 +19,30 @@ type CurrencyAccount struct {
 	Opening CurrencyAmount `json:"opening"`
 }
 
+// CurrencyPostingAllocation attributes a positive share of a native expense or refund
+// to one spending category in the posting's own currency.
+type CurrencyPostingAllocation struct {
+	Category string         `json:"category"`
+	Amount   CurrencyAmount `json:"amount"`
+}
+
+func (p *CurrencyPostingAllocation) UnmarshalJSON(raw []byte) error {
+	type wire CurrencyPostingAllocation
+	return contractjson.Object(raw, (*wire)(p))
+}
+
 // CurrencyPosting carries original statement units. For a transfer both settled legs belong to this record.
 type CurrencyPosting struct {
-	BankLeg  *CurrencyBankLeg `json:"bankLeg,omitempty"`
-	ID       string           `json:"id"`
-	Date     string           `json:"date"`
-	Account  string           `json:"account"`
-	Kind     string           `json:"kind"`
-	Amount   CurrencyAmount   `json:"amount"`
-	Category string           `json:"category,omitempty"`
-	To       string           `json:"to,omitempty"`
-	Received *CurrencyAmount  `json:"received,omitempty"`
+	BankLeg     *CurrencyBankLeg            `json:"bankLeg,omitempty"`
+	ID          string                      `json:"id"`
+	Date        string                      `json:"date"`
+	Account     string                      `json:"account"`
+	Kind        string                      `json:"kind"`
+	Amount      CurrencyAmount              `json:"amount"`
+	Category    string                      `json:"category,omitempty"`
+	Allocations []CurrencyPostingAllocation `json:"allocations,omitempty"`
+	To          string                      `json:"to,omitempty"`
+	Received    *CurrencyAmount             `json:"received,omitempty"`
 }
 type CurrencyBudgetTarget struct {
 	Month    string         `json:"month"`
@@ -61,6 +75,43 @@ func legacyDestinations(p budget.Plan) map[string]bool {
 	}
 	return names
 }
+func validateCurrencyPostingAllocations(parts []CurrencyPostingAllocation, currency string, totalMinor int64) error {
+	if len(parts) == 0 {
+		return contractjson.At("allocations", errors.New("supply at least one allocation or use category"))
+	}
+	remaining := totalMinor
+	exceeded := false
+	seen := make(map[string]bool, len(parts))
+	for j, part := range parts {
+		if !budget.ValidEnvelopeID(part.Category) {
+			return atItem("allocations", j, contractjson.At("category", fmt.Errorf("supply a lowercase spending category: %q", part.Category)))
+		}
+		if seen[part.Category] {
+			return atItem("allocations", j, contractjson.At("category", fmt.Errorf("duplicate allocation category: %q", part.Category)))
+		}
+		seen[part.Category] = true
+		if part.Amount.Currency != currency {
+			return atItem("allocations", j, contractjson.At("amount", fmt.Errorf("allocation currency %q must match posting currency %q", part.Amount.Currency, currency)))
+		}
+		m, err := part.Amount.minor()
+		if err != nil {
+			return atItem("allocations", j, contractjson.At("amount", err))
+		}
+		if m <= 0 {
+			return atItem("allocations", j, contractjson.At("amount", errors.New("supply a positive allocation amount")))
+		}
+		if m > remaining {
+			exceeded = true
+		} else {
+			remaining -= m
+		}
+	}
+	if exceeded || remaining != 0 {
+		return contractjson.At("allocations", errors.New("positive category allocations must add up to the posting amount in exact minor units"))
+	}
+	return nil
+}
+
 func nativePostingInput(p CurrencyPosting, accounts map[string]CurrencyAccount) error {
 	if !inventoryLabel(p.ID) || !validBankDate(p.Date) {
 		return errors.New("supply a posting ID and a valid civil date")
@@ -75,15 +126,25 @@ func nativePostingInput(p CurrencyPosting, accounts map[string]CurrencyAccount) 
 	}
 	switch p.Kind {
 	case "expense", "refund":
-		if !budget.ValidEnvelopeID(p.Category) {
-			return errors.New("supply a lowercase spending category")
+		if p.Category != "" && p.Allocations != nil {
+			return contractjson.At("allocations", errors.New("supply either category or allocations, not both"))
+		}
+		if p.Allocations != nil {
+			if err := validateCurrencyPostingAllocations(p.Allocations, p.Amount.Currency, n); err != nil {
+				return err
+			}
+		} else if !budget.ValidEnvelopeID(p.Category) {
+			return contractjson.At("category", errors.New("supply a lowercase spending category"))
 		}
 	case "income", "transfer":
 		if p.Category != "" {
-			return errors.New("income and owned transfers have no expense category")
+			return contractjson.At("category", errors.New("income and owned transfers have no expense category"))
+		}
+		if p.Allocations != nil {
+			return contractjson.At("allocations", errors.New("income and owned transfers have no expense allocations"))
 		}
 	default:
-		return errors.New("use expense, refund, income or transfer")
+		return contractjson.At("kind", errors.New("use expense, refund, income or transfer"))
 	}
 	if p.Kind != "transfer" {
 		if p.To != "" || p.Received != nil {
@@ -165,7 +226,14 @@ func (h *Household) SaveCurrencyBudgetRecords(ctx context.Context, q SaveCurrenc
 			if err := linkCurrencyPosting(ctx, w, p, accounts, &plan); err != nil {
 				return result, atItem("postings", i, err)
 			}
-			ch, err := saveCurrencyRecord(w, "posting", p.ID, p)
+			stored := p
+			if len(stored.Allocations) > 0 {
+				stored.Allocations = slices.Clone(stored.Allocations)
+				slices.SortFunc(stored.Allocations, func(a, b CurrencyPostingAllocation) int {
+					return strings.Compare(a.Category, b.Category)
+				})
+			}
+			ch, err := saveCurrencyRecord(w, "posting", stored.ID, stored)
 			if err != nil {
 				return result, atItem("postings", i, err)
 			}

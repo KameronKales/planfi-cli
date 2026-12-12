@@ -22294,6 +22294,197 @@
           }
         }
       ]
+    },
+    {
+      "id": "household-fx-split-allocations",
+      "kind": "model_assumption",
+      "edition": "Synthetic January 2026 native multi-currency split allocations",
+      "scope": "Native EUR and JPY split expenses and split refunds reported in EUR via household-currency-report.",
+      "authority": [
+        "Household instruction: split multi-category native expenses and refunds in exact ISO minor units while debiting or crediting the source account once.",
+        "ISO 4217 minor-unit precision: EUR uses 2 decimal places (cents), JPY uses 0 decimal places (whole yen)."
+      ],
+      "assumptions": "Opening balances are 200.00 EUR in euro-cash and 5000 JPY in yen-cash on 2026-01-01; EUR/JPY = 200 on 2026-01-01. A 140.00 EUR expense on 2026-01-10 splits into 90.00 groceries and 50.00 household; a 1500 JPY expense on 2026-01-10 splits into 1000 groceries and 500 household; a 30.00 EUR refund on 2026-01-12 splits into 20.00 groceries and 10.00 household. Monthly groceries target is 100.00 EUR.",
+      "units": "Exact ISO minor units per native currency; EUR reporting currency to cents.",
+      "derivation": "On 2026-01-10: euro-cash = 200.00 - 140.00 = 60.00 EUR (single deduction); yen-cash = 5000 - 1500 = 3500 JPY = 17.50 EUR; netWorth = 77.50 EUR. Groceries = 90.00 + 1000/200 = 95.00 EUR (remaining = 5.00 EUR); household = 50.00 + 500/200 = 52.50 EUR. On 2026-01-31 after the 30.00 EUR split refund: euro-cash = 90.00 EUR; netWorth = 107.50 EUR; groceries = 75.00 EUR (remaining = 25.00 EUR); household = 42.50 EUR.",
+      "command": [
+        "ops",
+        "household-currency-report"
+      ],
+      "input": {
+        "asOf": "2026-01-10"
+      },
+      "setup": [
+        {
+          "operation": "set-reporting-currency",
+          "input": {
+            "currency": "EUR"
+          }
+        },
+        {
+          "operation": "save-exchange-rates",
+          "input": {
+            "rates": [
+              {
+                "baseCurrency": "EUR",
+                "quoteCurrency": "JPY",
+                "rate": "200",
+                "date": "2026-01-01",
+                "source": "Synthetic"
+              }
+            ]
+          }
+        },
+        {
+          "operation": "save-currency-budget-records",
+          "input": {
+            "accounts": [
+              {
+                "id": "euro-cash",
+                "date": "2026-01-01",
+                "opening": {
+                  "currency": "EUR",
+                  "amount": "200.00"
+                }
+              },
+              {
+                "id": "yen-cash",
+                "date": "2026-01-01",
+                "opening": {
+                  "currency": "JPY",
+                  "amount": "5000"
+                }
+              }
+            ],
+            "targets": [
+              {
+                "month": "2026-01",
+                "category": "groceries",
+                "target": {
+                  "currency": "EUR",
+                  "amount": "100.00"
+                }
+              }
+            ],
+            "postings": [
+              {
+                "id": "eur-split",
+                "date": "2026-01-10",
+                "account": "euro-cash",
+                "kind": "expense",
+                "amount": {
+                  "currency": "EUR",
+                  "amount": "140.00"
+                },
+                "allocations": [
+                  {
+                    "category": "groceries",
+                    "amount": {
+                      "currency": "EUR",
+                      "amount": "90.00"
+                    }
+                  },
+                  {
+                    "category": "household",
+                    "amount": {
+                      "currency": "EUR",
+                      "amount": "50.00"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "jpy-split",
+                "date": "2026-01-10",
+                "account": "yen-cash",
+                "kind": "expense",
+                "amount": {
+                  "currency": "JPY",
+                  "amount": "1500"
+                },
+                "allocations": [
+                  {
+                    "category": "groceries",
+                    "amount": {
+                      "currency": "JPY",
+                      "amount": "1000"
+                    }
+                  },
+                  {
+                    "category": "household",
+                    "amount": {
+                      "currency": "JPY",
+                      "amount": "500"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "eur-split-refund",
+                "date": "2026-01-12",
+                "account": "euro-cash",
+                "kind": "refund",
+                "amount": {
+                  "currency": "EUR",
+                  "amount": "30.00"
+                },
+                "allocations": [
+                  {
+                    "category": "groceries",
+                    "amount": {
+                      "currency": "EUR",
+                      "amount": "20.00"
+                    }
+                  },
+                  {
+                    "category": "household",
+                    "amount": {
+                      "currency": "EUR",
+                      "amount": "10.00"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "cases": [
+        {
+          "id": "eur-and-jpy-split-expenses",
+          "changes": {},
+          "expected": {
+            "/netWorth/value/amount": "77.50",
+            "/accounts/0/id": "euro-cash",
+            "/accounts/0/native/amount": "60.00",
+            "/accounts/1/id": "yen-cash",
+            "/accounts/1/native/amount": "3500",
+            "/categories/0/category": "groceries",
+            "/categories/0/spending/value/amount": "95.00",
+            "/categories/0/remaining/value/amount": "5.00",
+            "/categories/1/category": "household",
+            "/categories/1/spending/value/amount": "52.50"
+          }
+        },
+        {
+          "id": "after-split-refund",
+          "changes": {
+            "/asOf": "2026-01-31"
+          },
+          "expected": {
+            "/netWorth/value/amount": "107.50",
+            "/accounts/0/id": "euro-cash",
+            "/accounts/0/native/amount": "90.00",
+            "/accounts/1/id": "yen-cash",
+            "/accounts/1/native/amount": "3500",
+            "/categories/0/category": "groceries",
+            "/categories/0/spending/value/amount": "75.00",
+            "/categories/0/remaining/value/amount": "25.00",
+            "/categories/1/category": "household",
+            "/categories/1/spending/value/amount": "42.50"
+          }
+        }
+      ]
     }
   ]
 }

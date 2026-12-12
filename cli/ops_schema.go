@@ -436,6 +436,59 @@ func operationSchema(t reflect.Type, name string, request, compact bool) (schema
 			}
 		case "forecast", "forecast-summary", "validate-forecast":
 			root = schema{"oneOf": []schema{planRef, objectSchema(schema{"plan": planRef, "months": monthsSchema}, "plan", "months")}}
+		case "save-currency-budget-records":
+			postings := root["properties"].(schema)["postings"].(schema)["items"].(schema)
+			postingProps := postings["properties"].(schema)
+			postingProps["kind"] = schema{"type": "string", "enum": []string{"expense", "refund", "income", "transfer"}}
+			postingProps["category"] = schema{"type": "string", "minLength": 1, "description": "Single lowercase spending category for an expense or refund. Mutually exclusive with allocations."}
+			allocItems := postingProps["allocations"].(schema)["items"].(schema)
+			allocItems["properties"].(schema)["category"] = schema{"type": "string", "minLength": 1}
+			postingProps["allocations"] = schema{
+				"type":        "array",
+				"minItems":    1,
+				"items":       allocItems,
+				"description": "Positive category splits in the posting currency summing to amount in exact minor units. Mutually exclusive with category; valid only for expense or refund.",
+			}
+			postings["oneOf"] = []schema{
+				{
+					"properties": schema{
+						"kind":        schema{"enum": []string{"expense", "refund"}},
+						"allocations": false,
+						"to":          false,
+						"received":    false,
+						"bankLeg":     false,
+					},
+					"required": []string{"category"},
+				},
+				{
+					"properties": schema{
+						"kind":     schema{"enum": []string{"expense", "refund"}},
+						"category": false,
+						"to":       false,
+						"received": false,
+						"bankLeg":  false,
+					},
+					"required": []string{"allocations"},
+				},
+				{
+					"properties": schema{
+						"kind":        schema{"const": "income"},
+						"category":    false,
+						"allocations": false,
+						"to":          false,
+						"received":    false,
+						"bankLeg":     false,
+					},
+				},
+				{
+					"properties": schema{
+						"kind":        schema{"const": "transfer"},
+						"category":    false,
+						"allocations": false,
+					},
+					"required": []string{"to", "received"},
+				},
+			}
 		case "use-budget-cash":
 			// The Go request treats empty selectors and a zero inspection revision
 			// as omitted. Actual writes always require a positive saved revision.

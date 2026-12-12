@@ -284,3 +284,396 @@ func TestCurrencyMixedBankTransfers(t *testing.T) {
 		t.Fatal("different signed amount")
 	}
 }
+
+func TestCurrencyPostingSplitAllocations(t *testing.T) {
+	ctx := t.Context()
+	h, err := WithStore(memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	if _, err := h.SetReportingCurrency(ctx, ReportingCurrency{Currency: "EUR"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveExchangeRates(ctx, SaveExchangeRatesRequest{Rates: []StatementQuote{
+		{BaseCurrency: "EUR", QuoteCurrency: "JPY", Rate: "200", Date: "2026-01-01", Source: "synthetic"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	baseReq := SaveCurrencyBudgetRecordsRequest{
+		Accounts: []CurrencyAccount{
+			{ID: "euro-cash", Date: "2026-01-01", Opening: CurrencyAmount{"EUR", "200.00"}},
+			{ID: "yen-cash", Date: "2026-01-01", Opening: CurrencyAmount{"JPY", "5000"}},
+		},
+		Targets: []CurrencyBudgetTarget{
+			{Month: "2026-01", Category: "groceries", Target: CurrencyAmount{"EUR", "100.00"}},
+		},
+		Postings: []CurrencyPosting{
+			// Existing single-category record remains supported alongside splits.
+			{ID: "eur-single", Date: "2026-01-05", Account: "euro-cash", Kind: "expense", Amount: CurrencyAmount{"EUR", "10.00"}, Category: "dining"},
+			{
+				ID:      "eur-split",
+				Date:    "2026-01-10",
+				Account: "euro-cash",
+				Kind:    "expense",
+				Amount:  CurrencyAmount{"EUR", "140.00"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "household", Amount: CurrencyAmount{"EUR", "50.00"}},
+					{Category: "groceries", Amount: CurrencyAmount{"EUR", "90.00"}},
+				},
+			},
+			{
+				ID:      "jpy-split",
+				Date:    "2026-01-10",
+				Account: "yen-cash",
+				Kind:    "expense",
+				Amount:  CurrencyAmount{"JPY", "1500"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"JPY", "1000"}},
+					{Category: "household", Amount: CurrencyAmount{"JPY", "500"}},
+				},
+			},
+		},
+	}
+	res, err := h.SaveCurrencyBudgetRecords(ctx, baseReq)
+	if err != nil || res.Saved != 6 || res.Unchanged != 0 {
+		t.Fatalf("initial save = %+v, err=%v", res, err)
+	}
+
+	// Replaying with canonicalized (reordered) allocations is idempotent.
+	replay := baseReq.Postings[1]
+	replay.Allocations = []CurrencyPostingAllocation{
+		{Category: "groceries", Amount: CurrencyAmount{"EUR", "90.00"}},
+		{Category: "household", Amount: CurrencyAmount{"EUR", "50.00"}},
+	}
+	if s, err := h.SaveCurrencyBudgetRecords(ctx, SaveCurrencyBudgetRecordsRequest{Postings: []CurrencyPosting{replay}}); err != nil || s.Saved != 0 || s.Unchanged != 1 {
+		t.Fatalf("idempotent reordered replay = %+v, err=%v", s, err)
+	}
+
+	// Conflicting split for an existing posting ID fails with ErrRevisionConflict.
+	conflict := replay
+	conflict.Allocations = []CurrencyPostingAllocation{
+		{Category: "groceries", Amount: CurrencyAmount{"EUR", "80.00"}},
+		{Category: "household", Amount: CurrencyAmount{"EUR", "60.00"}},
+	}
+	if _, err := h.SaveCurrencyBudgetRecords(ctx, SaveCurrencyBudgetRecordsRequest{Postings: []CurrencyPosting{conflict}}); !errors.Is(err, ErrRevisionConflict) {
+		t.Fatalf("expected ErrRevisionConflict, got %v", err)
+	}
+
+	got, err := h.HouseholdCurrencyReport(ctx, HouseholdCurrencyReportRequest{AsOf: "2026-01-11"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acctNative := map[string]CurrencyAmount{}
+	for _, a := range got.Accounts {
+		if a.Native != nil {
+			acctNative[a.ID] = *a.Native
+		}
+	}
+	// Single deduction per account: 200.00 - 10.00 - 140.00 = 50.00 EUR; 5000 - 1500 = 3500 JPY.
+	if acctNative["euro-cash"] != (CurrencyAmount{"EUR", "50.00"}) {
+		t.Fatalf("euro-cash balance = %+v, want 50.00 EUR", acctNative["euro-cash"])
+	}
+	if acctNative["yen-cash"] != (CurrencyAmount{"JPY", "3500"}) {
+		t.Fatalf("yen-cash balance = %+v, want 3500 JPY", acctNative["yen-cash"])
+	}
+	// Net worth: 50.00 EUR + 3500/200 (17.50 EUR) = 67.50 EUR.
+	if got.NetWorth.Value == nil || got.NetWorth.Value.Amount != "67.50" {
+		t.Fatalf("netWorth = %+v, want 67.50 EUR", got.NetWorth)
+	}
+	catSpend := map[string]string{}
+	var groceriesRow CurrencyCategory
+	for _, c := range got.Categories {
+		catSpend[c.Category] = c.Spending.Value.Amount
+		if c.Category == "groceries" {
+			groceriesRow = c
+		}
+	}
+	// groceries: 90.00 EUR + 1000/200 (5.00 EUR) = 95.00 EUR; household: 50.00 + 500/200 (2.50) = 52.50 EUR; dining: 10.00 EUR.
+	if catSpend["dining"] != "10.00" || catSpend["groceries"] != "95.00" || catSpend["household"] != "52.50" {
+		t.Fatalf("category totals = %+v", catSpend)
+	}
+	if groceriesRow.RemainingNative == nil || groceriesRow.RemainingNative.Value == nil || groceriesRow.RemainingNative.Value.Amount != "5.00" {
+		t.Fatalf("groceries remainingNative = %+v, want 5.00 EUR", groceriesRow.RemainingNative)
+	}
+	if len(got.Postings) != 5 {
+		t.Fatalf("expected 5 expanded spending lines, got %d: %+v", len(got.Postings), got.Postings)
+	}
+
+	// Verify JPY reporting shows exact native JPY split amounts (1000 + 500) alongside converted EUR lines.
+	if _, err := h.SetReportingCurrency(ctx, ReportingCurrency{Currency: "JPY"}); err != nil {
+		t.Fatal(err)
+	}
+	gotJPY, err := h.HouseholdCurrencyReport(ctx, HouseholdCurrencyReportRequest{AsOf: "2026-01-11"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jpyLines := map[string]CurrencyAmount{}
+	for _, line := range gotJPY.Postings {
+		if line.ID == "jpy-split" {
+			jpyLines[line.Category] = line.Native
+		}
+	}
+	if jpyLines["groceries"] != (CurrencyAmount{"JPY", "1000"}) || jpyLines["household"] != (CurrencyAmount{"JPY", "500"}) {
+		t.Fatalf("unexpected JPY split lines: %+v", jpyLines)
+	}
+	// Restore EUR reporting currency and test a native split refund.
+	if _, err := h.SetReportingCurrency(ctx, ReportingCurrency{Currency: "EUR"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveCurrencyBudgetRecords(ctx, SaveCurrencyBudgetRecordsRequest{
+		Postings: []CurrencyPosting{{
+			ID:      "eur-split-refund",
+			Date:    "2026-01-12",
+			Account: "euro-cash",
+			Kind:    "refund",
+			Amount:  CurrencyAmount{"EUR", "30.00"},
+			Allocations: []CurrencyPostingAllocation{
+				{Category: "groceries", Amount: CurrencyAmount{"EUR", "20.00"}},
+				{Category: "household", Amount: CurrencyAmount{"EUR", "10.00"}},
+			},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	afterRefund, err := h.HouseholdCurrencyReport(ctx, HouseholdCurrencyReportRequest{AsOf: "2026-01-31"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// euro-cash increases once by +30.00 EUR -> 80.00 EUR; netWorth -> 80.00 + 17.50 = 97.50 EUR.
+	if afterRefund.NetWorth.Value == nil || afterRefund.NetWorth.Value.Amount != "97.50" {
+		t.Fatalf("afterRefund netWorth = %+v, want 97.50 EUR", afterRefund.NetWorth)
+	}
+	catSpend = map[string]string{}
+	for _, c := range afterRefund.Categories {
+		catSpend[c.Category] = c.Spending.Value.Amount
+		if c.Category == "groceries" && (c.RemainingNative == nil || c.RemainingNative.Value == nil || c.RemainingNative.Value.Amount != "25.00") {
+			t.Fatalf("groceries remaining after refund = %+v, want 25.00 EUR", c.RemainingNative)
+		}
+	}
+	if catSpend["dining"] != "10.00" || catSpend["groceries"] != "75.00" || catSpend["household"] != "42.50" {
+		t.Fatalf("category totals after refund = %+v", catSpend)
+	}
+
+	// Verify all invalid split inputs return ErrInvalidInput + exact RFC 6901 JSON pointer + zero mutation.
+	jpyReceived := CurrencyAmount{"JPY", "1000"}
+	invalidCases := []struct {
+		name        string
+		posting     CurrencyPosting
+		wantPointer string
+	}{
+		{
+			name: "both category and allocations",
+			posting: CurrencyPosting{
+				ID: "bad-both", Date: "2026-01-15", Account: "euro-cash", Kind: "expense",
+				Amount: CurrencyAmount{"EUR", "140.00"}, Category: "groceries",
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"EUR", "90.00"}},
+					{Category: "household", Amount: CurrencyAmount{"EUR", "50.00"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations",
+		},
+		{
+			name: "both category and empty allocations",
+			posting: CurrencyPosting{
+				ID: "bad-both-empty", Date: "2026-01-15", Account: "euro-cash", Kind: "expense",
+				Amount: CurrencyAmount{"EUR", "10.00"}, Category: "groceries",
+				Allocations: []CurrencyPostingAllocation{},
+			},
+			wantPointer: "/postings/1/allocations",
+		},
+		{
+			name: "empty allocations without category",
+			posting: CurrencyPosting{
+				ID: "bad-empty", Date: "2026-01-15", Account: "euro-cash", Kind: "expense",
+				Amount: CurrencyAmount{"EUR", "10.00"}, Allocations: []CurrencyPostingAllocation{},
+			},
+			wantPointer: "/postings/1/allocations",
+		},
+		{
+			name: "mismatched currency EUR vs USD",
+			posting: CurrencyPosting{
+				ID: "bad-cur-eur", Date: "2026-01-15", Account: "euro-cash", Kind: "expense",
+				Amount: CurrencyAmount{"EUR", "140.00"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"EUR", "90.00"}},
+					{Category: "household", Amount: CurrencyAmount{"USD", "50.00"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations/1/amount",
+		},
+		{
+			name: "mismatched currency JPY vs EUR",
+			posting: CurrencyPosting{
+				ID: "bad-cur-jpy", Date: "2026-01-15", Account: "yen-cash", Kind: "expense",
+				Amount: CurrencyAmount{"JPY", "1500"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"JPY", "1000"}},
+					{Category: "household", Amount: CurrencyAmount{"EUR", "5.00"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations/1/amount",
+		},
+		{
+			name: "duplicate category",
+			posting: CurrencyPosting{
+				ID: "bad-dup", Date: "2026-01-15", Account: "euro-cash", Kind: "expense",
+				Amount: CurrencyAmount{"EUR", "140.00"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"EUR", "90.00"}},
+					{Category: "groceries", Amount: CurrencyAmount{"EUR", "50.00"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations/1/category",
+		},
+		{
+			name: "invalid category syntax",
+			posting: CurrencyPosting{
+				ID: "bad-cat", Date: "2026-01-15", Account: "euro-cash", Kind: "expense",
+				Amount: CurrencyAmount{"EUR", "140.00"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "Groceries", Amount: CurrencyAmount{"EUR", "90.00"}},
+					{Category: "household", Amount: CurrencyAmount{"EUR", "50.00"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations/0/category",
+		},
+		{
+			name: "zero minor units EUR",
+			posting: CurrencyPosting{
+				ID: "bad-zero-eur", Date: "2026-01-15", Account: "euro-cash", Kind: "expense",
+				Amount: CurrencyAmount{"EUR", "140.00"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"EUR", "140.00"}},
+					{Category: "household", Amount: CurrencyAmount{"EUR", "0.00"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations/1/amount",
+		},
+		{
+			name: "negative minor units mixed-sign EUR",
+			posting: CurrencyPosting{
+				ID: "bad-neg-eur", Date: "2026-01-15", Account: "euro-cash", Kind: "expense",
+				Amount: CurrencyAmount{"EUR", "140.00"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"EUR", "150.00"}},
+					{Category: "household", Amount: CurrencyAmount{"EUR", "-10.00"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations/1/amount",
+		},
+		{
+			name: "zero minor units JPY",
+			posting: CurrencyPosting{
+				ID: "bad-zero-jpy", Date: "2026-01-15", Account: "yen-cash", Kind: "expense",
+				Amount: CurrencyAmount{"JPY", "1500"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"JPY", "1500"}},
+					{Category: "household", Amount: CurrencyAmount{"JPY", "0"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations/1/amount",
+		},
+		{
+			name: "off-by-1-cent under EUR",
+			posting: CurrencyPosting{
+				ID: "bad-sum-eur-under", Date: "2026-01-15", Account: "euro-cash", Kind: "expense",
+				Amount: CurrencyAmount{"EUR", "140.00"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"EUR", "90.00"}},
+					{Category: "household", Amount: CurrencyAmount{"EUR", "49.99"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations",
+		},
+		{
+			name: "off-by-1-cent over EUR",
+			posting: CurrencyPosting{
+				ID: "bad-sum-eur-over", Date: "2026-01-15", Account: "euro-cash", Kind: "expense",
+				Amount: CurrencyAmount{"EUR", "140.00"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"EUR", "90.00"}},
+					{Category: "household", Amount: CurrencyAmount{"EUR", "50.01"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations",
+		},
+		{
+			name: "off-by-1-yen under JPY",
+			posting: CurrencyPosting{
+				ID: "bad-sum-jpy-under", Date: "2026-01-15", Account: "yen-cash", Kind: "expense",
+				Amount: CurrencyAmount{"JPY", "1500"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"JPY", "1000"}},
+					{Category: "household", Amount: CurrencyAmount{"JPY", "499"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations",
+		},
+		{
+			name: "off-by-1-yen over JPY",
+			posting: CurrencyPosting{
+				ID: "bad-sum-jpy-over", Date: "2026-01-15", Account: "yen-cash", Kind: "expense",
+				Amount: CurrencyAmount{"JPY", "1500"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"JPY", "1000"}},
+					{Category: "household", Amount: CurrencyAmount{"JPY", "501"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations",
+		},
+		{
+			name: "allocations on income",
+			posting: CurrencyPosting{
+				ID: "bad-income", Date: "2026-01-15", Account: "euro-cash", Kind: "income",
+				Amount: CurrencyAmount{"EUR", "10.00"},
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"EUR", "10.00"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations",
+		},
+		{
+			name: "allocations on transfer",
+			posting: CurrencyPosting{
+				ID: "bad-transfer", Date: "2026-01-15", Account: "euro-cash", To: "yen-cash", Kind: "transfer",
+				Amount: CurrencyAmount{"EUR", "5.00"}, Received: &jpyReceived,
+				Allocations: []CurrencyPostingAllocation{
+					{Category: "groceries", Amount: CurrencyAmount{"EUR", "5.00"}},
+				},
+			},
+			wantPointer: "/postings/1/allocations",
+		},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Include a valid account and valid posting ahead of the invalid posting to assert full rollback (zero mutation).
+			_, err := h.SaveCurrencyBudgetRecords(ctx, SaveCurrencyBudgetRecordsRequest{
+				Accounts: []CurrencyAccount{{ID: "should-rollback", Date: "2026-01-01", Opening: CurrencyAmount{"EUR", "1.00"}}},
+				Postings: []CurrencyPosting{
+					{ID: "valid-before-bad", Date: "2026-01-14", Account: "euro-cash", Kind: "expense", Amount: CurrencyAmount{"EUR", "1.00"}, Category: "dining"},
+					tc.posting,
+				},
+			})
+			if !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("expected ErrInvalidInput, got %v", err)
+			}
+			ptr, ok := InputPointer(err)
+			if !ok || ptr != tc.wantPointer {
+				t.Fatalf("pointer = %q (ok=%t), want %q (err=%v)", ptr, ok, tc.wantPointer, err)
+			}
+			// Verify zero mutation.
+			check, err := h.HouseholdCurrencyReport(ctx, HouseholdCurrencyReportRequest{AsOf: "2026-01-31"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(check.Accounts) != len(afterRefund.Accounts) || len(check.Postings) != len(afterRefund.Postings) || check.NetWorth.Value.Amount != afterRefund.NetWorth.Value.Amount {
+				t.Fatalf("invalid batch mutated household state:\ngot=%+v\nwant=%+v", check, afterRefund)
+			}
+		})
+	}
+}
