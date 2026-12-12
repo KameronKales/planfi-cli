@@ -945,3 +945,489 @@ func briefHSAStrategyAuto(ctx context.Context, tx household.Reader, asOfDate tim
 	sec, items := formatHSAStrategyBriefResult(res, []string{"zero_assumed_alternative_dividend_yield"})
 	return sec, items, nil
 }
+
+type briefRothPair struct {
+	sourceIdx         int
+	sourceID          string
+	destID            string
+	priorBalanceCents int64
+}
+
+func briefRothConversionAuto(ctx context.Context, asOfDate time.Time, sc resolvedBriefScenario) (OpportunitySectionSummary, []opportunityWork, error) {
+	sec := OpportunitySectionSummary{
+		Section:     "roth_conversion",
+		DetailOp:    "compare-roth-conversions",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+
+	switch sc.state {
+	case briefScenarioAmbiguous:
+		return ambiguousScenarioSection("roth_conversion", "compare-roth-conversions", sc), nil, nil
+	case briefScenarioUnavailable:
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "scenario_unavailable",
+			Message: fmt.Sprintf("Saved scenario %q could not be resolved for Roth conversion evaluation: %v", sc.id, sc.loadErr),
+		}}
+		return sec, nil, nil
+	case briefScenarioNone:
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: "Supply rothConversion inputs or save a scenario with householdRmd traditional and Roth IRA accounts to evaluate Roth conversion headroom.",
+		}}
+		return sec, nil, nil
+	}
+
+	rmd := sc.plan.HouseholdRMD
+	if rmd == nil {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: fmt.Sprintf("Saved scenario %q defines no householdRmd configuration; configure householdRmd or supply rothConversion inputs.", sc.id),
+		}}
+		return sec, nil, nil
+	}
+
+	if int(rmd.FirstCalendarYear) != asOfDate.Year() {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "scenario_tax_year_mismatch",
+			Message: fmt.Sprintf("Saved scenario %q householdRmd.firstCalendarYear (%d) does not match asOf year (%d).", sc.id, int(rmd.FirstCalendarYear), asOfDate.Year()),
+		}}
+		return sec, nil, nil
+	}
+
+	var pairs []briefRothPair
+	for i, acc := range rmd.Accounts {
+		if acc.ID == nil || strings.TrimSpace(*acc.ID) == "" || acc.PriorDecemberBalance.Cents() <= 0 {
+			continue
+		}
+		if acc.OwnerID == nil || strings.TrimSpace(*acc.OwnerID) == "" {
+			continue
+		}
+		srcOwner := strings.TrimSpace(*acc.OwnerID)
+		for _, roth := range rmd.RothAccounts {
+			if strings.TrimSpace(roth.ID) == "" {
+				continue
+			}
+			if strings.TrimSpace(roth.OwnerID) != srcOwner {
+				continue
+			}
+			pairs = append(pairs, briefRothPair{
+				sourceIdx:         i,
+				sourceID:          *acc.ID,
+				destID:            roth.ID,
+				priorBalanceCents: acc.PriorDecemberBalance.Cents(),
+			})
+		}
+	}
+
+	if len(pairs) == 0 {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "missing_roth_conversion_pair",
+			Message: fmt.Sprintf("Saved scenario %q has no same-owner Traditional IRA (with positive priorDecemberBalance and id) and Roth IRA pair for Roth conversion evaluation.", sc.id),
+		}}
+		return sec, nil, nil
+	}
+
+	slices.SortFunc(pairs, func(a, b briefRothPair) int {
+		if c := cmp.Compare(b.priorBalanceCents, a.priorBalanceCents); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.sourceID, b.sourceID); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.destID, b.destID)
+	})
+	selected := pairs[0]
+
+	var extraCaveats []string
+	if len(pairs) > 1 {
+		extraCaveats = append(extraCaveats, "auto_selected_largest_traditional_ira")
+	}
+	for i, acc := range rmd.Accounts {
+		if i != selected.sourceIdx && acc.PriorDecemberBalance.Cents() > 0 {
+			extraCaveats = append(extraCaveats, "additional_traditional_ira_accounts_exist")
+			break
+		}
+	}
+
+	res, err := CompareRothConversions(ctx, RothConversionComparisonRequest{
+		Plan:          sc.plan,
+		SourceID:      selected.sourceID,
+		DestinationID: selected.destID,
+		Month:         int(asOfDate.Month()),
+		hasPlan:       true,
+	})
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return OpportunitySectionSummary{}, nil, err
+		}
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "incomplete_scenario_roth_conversion",
+			Message: fmt.Sprintf("Saved scenario %q Roth conversion pair (%s -> %s) could not be evaluated: %v", sc.id, selected.sourceID, selected.destID, err),
+		}}
+		return sec, nil, nil
+	}
+
+	sec, items := formatRothConversionBriefResult(res, selected.sourceID, selected.destID, extraCaveats)
+	return sec, items, nil
+}
+
+func hasScenarioRMDAccounts(plan Plan) bool {
+	if plan.HouseholdRMD != nil && len(plan.HouseholdRMD.Accounts) > 0 {
+		return true
+	}
+	if plan.HouseholdBenefits != nil {
+		for _, ba := range plan.HouseholdBenefits.Accounts {
+			if ba.Kind == HouseholdBenefitsAccountsKindKind401K {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasExplicitScenarioOwnerBirthDate(plan Plan, ownerID string) bool {
+	if plan.HouseholdBenefits != nil {
+		for _, ba := range plan.HouseholdBenefits.Accounts {
+			if ba.OwnerID == ownerID && ba.BirthDate != "" {
+				return true
+			}
+		}
+	}
+	if plan.HouseholdRMD != nil {
+		for _, qcd := range plan.HouseholdRMD.QualifiedCharitableDistributions {
+			if qcd.OwnerID == ownerID && qcd.OwnerBirthDate != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func activeRMDRetirementInventory(tx household.Reader) ([]InvestmentAccountDetail, error) {
+	var out []InvestmentAccountDetail
+	if err := scanInvestmentAccounts(tx, func(d InvestmentAccountDetail) error {
+		if d.Account.Archived {
+			return nil
+		}
+		if _, eligible := inventoryKindToRMDAccountType(d.Account.Kind); !eligible {
+			return nil
+		}
+		out = append(out, d)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(out, func(a, b InvestmentAccountDetail) int {
+		return cmp.Compare(a.Account.ID, b.Account.ID)
+	})
+	return out, nil
+}
+
+func classifyAutoRMDError(err error) OpportunityDiagnostic {
+	code := "incomplete_scenario_rmd"
+	if ptr, ok := contractjson.Pointer(err); ok {
+		switch ptr {
+		case "/ownerBirthDate", "/owners":
+			code = "missing_owner_birth_date"
+		case "/firstCalendarYear":
+			code = "scenario_tax_year_mismatch"
+		}
+	}
+	return OpportunityDiagnostic{
+		Code:    code,
+		Message: err.Error(),
+	}
+}
+
+func briefRMDQCDAuto(ctx context.Context, tx household.Reader, asOfDate time.Time, sc resolvedBriefScenario) (OpportunitySectionSummary, []opportunityWork, error) {
+	sec := OpportunitySectionSummary{
+		Section:     "rmd_qcd",
+		DetailOp:    "compare-rmd-schedule",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+
+	if asOfDate.Year() < 2026 {
+		sec.Status = "unsupported"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "unsupported_tax_year",
+			Message: fmt.Sprintf("RMD and QCD schedule evaluation requires tax year 2026 or later (asOf year is %d).", asOfDate.Year()),
+		}}
+		return sec, nil, nil
+	}
+
+	switch sc.state {
+	case briefScenarioAmbiguous:
+		return ambiguousScenarioSection("rmd_qcd", "compare-rmd-schedule", sc), nil, nil
+	case briefScenarioUnavailable:
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "scenario_unavailable",
+			Message: fmt.Sprintf("Saved scenario %q could not be resolved for RMD/QCD evaluation: %v", sc.id, sc.loadErr),
+		}}
+		return sec, nil, nil
+	}
+
+	if sc.state == briefScenarioResolved && hasScenarioRMDAccounts(sc.plan) {
+		includeSaved := true
+		res, err := compareRMDScheduleWithTx(ctx, tx, RMDScheduleRequest{
+			ScenarioID:        sc.id,
+			FirstCalendarYear: asOfDate.Year(),
+			Years:             1,
+			IncludeSavedQCDs:  &includeSaved,
+		})
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return OpportunitySectionSummary{}, nil, err
+			}
+			sec.Status = "insufficient_input"
+			sec.Diagnostics = []OpportunityDiagnostic{classifyAutoRMDError(err)}
+			return sec, nil, nil
+		}
+		sec, items := formatRMDQCDBriefResult(res)
+		return sec, items, nil
+	}
+
+	invAccounts, err := activeRMDRetirementInventory(tx)
+	if err != nil {
+		return sec, nil, err
+	}
+	if len(invAccounts) == 0 {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: "Supply rmd inputs or save RMD-eligible retirement accounts with owner birth dates and prior-Dec-31 valuations to evaluate current-year RMD and QCD obligations.",
+		}}
+		return sec, nil, nil
+	}
+
+	priorDec31 := fmt.Sprintf("%04d-12-31", asOfDate.Year()-1)
+	accountIDs := make([]string, 0, len(invAccounts))
+	var missingPriorDec31IDs []string
+	var invalidOwnerAccts []string
+	ownerSet := make(map[string]struct{})
+	var uniqueOwners []string
+
+	for _, d := range invAccounts {
+		id := d.Account.ID
+		accountIDs = append(accountIDs, id)
+
+		history, err := readValuations(tx, id)
+		if err != nil {
+			return sec, nil, err
+		}
+		snap, found := valuationAsOf(history, priorDec31)
+		validPrior := false
+		if found && snap.Account.AsOf == priorDec31 {
+			if bal, known := snap.Account.Balance.Value(); known && bal.Cents() >= 0 {
+				validPrior = true
+				if snap.Account.DesignatedRothBalance != nil {
+					rc := snap.Account.DesignatedRothBalance.Cents()
+					if rc < 0 || rc > bal.Cents() {
+						validPrior = false
+					}
+				}
+			}
+		}
+		if !validPrior {
+			missingPriorDec31IDs = append(missingPriorDec31IDs, id)
+		}
+
+		if len(d.Account.Owners) != 1 || strings.TrimSpace(d.Account.Owners[0]) == "" {
+			invalidOwnerAccts = append(invalidOwnerAccts, id)
+		} else {
+			owner := d.Account.Owners[0]
+			if _, seen := ownerSet[owner]; !seen {
+				ownerSet[owner] = struct{}{}
+				uniqueOwners = append(uniqueOwners, owner)
+			}
+		}
+	}
+	slices.Sort(uniqueOwners)
+
+	var missingBirthOwners []string
+	for _, owner := range uniqueOwners {
+		if sc.state != briefScenarioResolved {
+			missingBirthOwners = append(missingBirthOwners, owner)
+			continue
+		}
+		if len(uniqueOwners) == 1 {
+			if _, _, err := resolveScenarioOwnerBirthDate(sc.plan, owner, "", time.Time{}, "", "/ownerBirthDate"); err != nil {
+				missingBirthOwners = append(missingBirthOwners, owner)
+			}
+		} else {
+			if !hasExplicitScenarioOwnerBirthDate(sc.plan, owner) {
+				missingBirthOwners = append(missingBirthOwners, owner)
+				continue
+			}
+			if _, _, err := resolveScenarioOwnerBirthDate(sc.plan, owner, "", time.Time{}, "", "/owners"); err != nil {
+				missingBirthOwners = append(missingBirthOwners, owner)
+			}
+		}
+	}
+
+	if len(invalidOwnerAccts) > 0 || len(missingBirthOwners) > 0 || len(missingPriorDec31IDs) > 0 {
+		sec.Status = "insufficient_input"
+		if len(invalidOwnerAccts) > 0 || len(missingBirthOwners) > 0 {
+			var parts []string
+			if len(missingBirthOwners) > 0 {
+				parts = append(parts, fmt.Sprintf("missing unambiguous exact YYYY-MM-DD birth date in saved scenario for owner(s) [%s]", strings.Join(missingBirthOwners, ", ")))
+			}
+			if len(invalidOwnerAccts) > 0 {
+				parts = append(parts, fmt.Sprintf("retirement account(s) [%s] must have a single named owner", strings.Join(invalidOwnerAccts, ", ")))
+			}
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    "missing_owner_birth_date",
+				Message: fmt.Sprintf("Cannot evaluate RMD obligations for active retirement inventory [%s]: %s.", strings.Join(accountIDs, ", "), strings.Join(parts, "; ")),
+			})
+		}
+		if len(missingPriorDec31IDs) > 0 {
+			sec.Diagnostics = append(sec.Diagnostics, OpportunityDiagnostic{
+				Code:    "missing_prior_dec31_valuation",
+				Message: fmt.Sprintf("Active retirement account(s) [%s] require an exact %s known statement balance valuation to compute %d RMDs.", strings.Join(missingPriorDec31IDs, ", "), priorDec31, asOfDate.Year()),
+			})
+		}
+		return sec, nil, nil
+	}
+
+	includeSaved := true
+	res, err := compareRMDScheduleWithTx(ctx, tx, RMDScheduleRequest{
+		ScenarioID:        sc.id,
+		AccountIDs:        accountIDs,
+		FirstCalendarYear: asOfDate.Year(),
+		Years:             1,
+		IncludeSavedQCDs:  &includeSaved,
+	})
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return OpportunitySectionSummary{}, nil, err
+		}
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{classifyAutoRMDError(err)}
+		return sec, nil, nil
+	}
+	sec, items := formatRMDQCDBriefResult(res)
+	return sec, items, nil
+}
+
+func briefSocialSecurityAuto(ctx context.Context, tx household.Reader, sc resolvedBriefScenario) (OpportunitySectionSummary, []opportunityWork, error) {
+	sec := OpportunitySectionSummary{
+		Section:     "social_security",
+		DetailOp:    "compare-social-security-claiming",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+
+	switch sc.state {
+	case briefScenarioAmbiguous:
+		return ambiguousScenarioSection("social_security", "compare-social-security-claiming", sc), nil, nil
+	case briefScenarioUnavailable:
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "scenario_unavailable",
+			Message: fmt.Sprintf("Saved scenario %q could not be resolved for Social Security claiming evaluation: %v", sc.id, sc.loadErr),
+		}}
+		return sec, nil, nil
+	case briefScenarioNone:
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: "Supply socialSecurity inputs or save a scenario with Social Security PIA, taxpayerBirthDates, and earner_death events to evaluate Social Security claiming uplift.",
+		}}
+		return sec, nil, nil
+	}
+
+	if len(sc.plan.SocialSecurity) == 0 {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: fmt.Sprintf("Saved scenario %q defines no socialSecurity entries; configure socialSecurity or supply inline socialSecurity inputs.", sc.id),
+		}}
+		return sec, nil, nil
+	}
+
+	if _, err := socialSecuritySpousesFromPlan(sc.plan); err != nil {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "incomplete_scenario_social_security",
+			Message: fmt.Sprintf("Saved scenario %q Social Security configuration is incomplete for claiming comparison: %v", sc.id, err),
+		}}
+		return sec, nil, nil
+	}
+
+	res, err := compareSocialSecurityClaimingWithTx(ctx, tx, SocialSecurityClaimingRequest{
+		Scenario: sc.id,
+	})
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return OpportunitySectionSummary{}, nil, err
+		}
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "incomplete_scenario_social_security",
+			Message: fmt.Sprintf("Saved scenario %q Social Security claiming comparison could not be evaluated: %v", sc.id, err),
+		}}
+		return sec, nil, nil
+	}
+
+	sec, items := formatSocialSecurityBriefResult(res, []string{"real_discount_rate_zero_default"})
+	return sec, items, nil
+}
+
+func briefHealthcareBridgeAuto(ctx context.Context, tx household.Reader, sc resolvedBriefScenario) (OpportunitySectionSummary, []opportunityWork, error) {
+	sec := OpportunitySectionSummary{
+		Section:     "healthcare_bridge",
+		DetailOp:    "compare-healthcare-bridge",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
+
+	switch sc.state {
+	case briefScenarioAmbiguous:
+		return ambiguousScenarioSection("healthcare_bridge", "compare-healthcare-bridge", sc), nil, nil
+	case briefScenarioUnavailable:
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "scenario_unavailable",
+			Message: fmt.Sprintf("Saved scenario %q could not be resolved for healthcare bridge evaluation: %v", sc.id, sc.loadErr),
+		}}
+		return sec, nil, nil
+	case briefScenarioNone:
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: "Supply healthcareBridge inputs or save a scenario with householdRmd.marketplaceCoverage to evaluate pre-65 COBRA-versus-ACA premiums, cash shortfalls, and 400% FPL cliff proximity.",
+		}}
+		return sec, nil, nil
+	}
+
+	if sc.plan.HouseholdRMD == nil || sc.plan.HouseholdRMD.MarketplaceCoverage == nil {
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "not_configured",
+			Message: fmt.Sprintf("Saved scenario %q defines no householdRmd.marketplaceCoverage; configure marketplaceCoverage or supply inline healthcareBridge inputs.", sc.id),
+		}}
+		return sec, nil, nil
+	}
+
+	res, err := compareHealthcareBridgeTx(ctx, tx, HealthcareBridgeRequest{
+		Scenario: sc.id,
+	})
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return OpportunitySectionSummary{}, nil, err
+		}
+		sec.Status = "insufficient_input"
+		sec.Diagnostics = []OpportunityDiagnostic{{
+			Code:    "incomplete_scenario_healthcare_bridge",
+			Message: fmt.Sprintf("Saved scenario %q healthcare bridge configuration is incomplete: %v", sc.id, err),
+		}}
+		return sec, nil, nil
+	}
+
+	sec, items := formatHealthcareBridgeBriefResult(res)
+	return sec, items, nil
+}

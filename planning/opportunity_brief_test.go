@@ -653,12 +653,18 @@ func TestOpportunityBriefCaseF5AndF6CompleteMultiDomainAndParity(t *testing.T) {
 		// 1: cash_reserve_breach (rank 1)
 		// 2: bill_missing_past_due (rank 3)
 		// 3: roth_conversion_headroom (rank 4, bucket 0 -> $2,600.00 exact ACA cliff)
-		// 4: tlh_harvest_candidate (rank 4, bucket 1 -> $5,000.00 clean loss)
-		// 5: debt_avalanche_savings (rank 5 -> exact parity with debtDirect)
+		// 4: healthcare_bridge_fpl_cliff (rank 4, bucket 1 -> auto-hydrated from aca-roth marketplaceCoverage)
+		// 5: tlh_harvest_candidate (rank 4, bucket 1 -> $5,000.00 clean loss)
+		// 6: debt_avalanche_savings (rank 5 -> exact parity with debtDirect)
+		hbDirect, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{Scenario: "aca-roth"})
+		if err != nil || hbDirect.Status != "complete" || hbDirect.MagiSensitivity == nil || hbDirect.MagiSensitivity.Cliff400Fpl == nil {
+			t.Fatalf("direct CompareHealthcareBridge failed: %+v (%v)", hbDirect, err)
+		}
 		wantOrder := []string{
 			"cash_calendar:breach:2026-06-20",
 			"bill_variance:missing:gym:2026-06-10",
 			"roth_conversion:headroom:2026:traditional:roth",
+			"healthcare_bridge:fpl_cliff_400",
 			"tax_loss_harvesting:lot:taxable-main:lot-5k",
 			"debt_payoff:avalanche",
 		}
@@ -676,8 +682,13 @@ func TestOpportunityBriefCaseF5AndF6CompleteMultiDomainAndParity(t *testing.T) {
 		if rothVal != allCaps.Amount {
 			t.Fatalf("roth headroom = %s, want %s", rothVal, allCaps.Amount)
 		}
+		// Exact auto-hydrated Healthcare Bridge 400% FPL cliff loss parity.
+		hbCliffVal, _ := res.Opportunities[3].Metric.Value.Value()
+		if hbCliffVal != hbDirect.MagiSensitivity.Cliff400Fpl.CliffSubsidyLoss {
+			t.Fatalf("healthcare bridge cliff loss = %s, want %s", hbCliffVal, hbDirect.MagiSensitivity.Cliff400Fpl.CliffSubsidyLoss)
+		}
 		// Exact Debt parity.
-		debtVal, _ := res.Opportunities[4].Metric.Value.Value()
+		debtVal, _ := res.Opportunities[5].Metric.Value.Value()
 		if debtVal != *debtDirect.Avalanche.InterestSavedVsBaseline {
 			t.Fatalf("debt savings = %s, want %s", debtVal, *debtDirect.Avalanche.InterestSavedVsBaseline)
 		}
@@ -2382,6 +2393,1017 @@ func TestOpportunityBriefAutoHydrationHSAStrategyCaseF4(t *testing.T) {
 			secNoSpend.Diagnostics[0].Code != "missing_hsa_strategy_assumptions" ||
 			!strings.Contains(secNoSpend.Diagnostics[0].Message, "annualQualifiedMedicalSpend") {
 			t.Fatalf("missing spend HSA = %+v, want missing_hsa_strategy_assumptions", secNoSpend)
+		}
+	})
+}
+
+func makeBriefRothPlan(t *testing.T, otherIncome string) planning.Plan {
+	t.Helper()
+	plan := loadExamplePlan(t, "plan.json")
+	plan.Age = new(60.0)
+	plan.RetirementAge = new(60.0)
+	plan.Years = 3
+	plan.LifeExpectancy = new(90.0)
+	spend := usd(t, otherIncome)
+	plan.DesiredAnnualSpend = &spend
+	plan.Stocks.InitialValue = usd(t, "0.00")
+	plan.Stocks.MonthlyContribution = usd(t, "0.00")
+	plan.Stocks.AnnualAppreciationRate = 0
+	plan.Cash = &planning.Cash{
+		InitialValue:           usd(t, "100000.00"),
+		MonthlyContribution:    usd(t, "0.00"),
+		AnnualAppreciationRate: 0,
+	}
+	owner := "Alex"
+	tradID := "trad-1"
+	zeroBasis := usd(t, "0.00")
+	plan.HouseholdRMD = &planning.HouseholdRMD{
+		FirstCalendarYear:   2026,
+		FilingStatus:        planning.FilingStatusSingle,
+		OtherOrdinaryIncome: usd(t, otherIncome),
+		Accounts: []planning.HouseholdIRA{{
+			ID:                        &tradID,
+			OwnerID:                   &owner,
+			BirthYear:                 1966,
+			PriorDecemberBalance:      usd(t, "100000.00"),
+			AnnualReturn:              0,
+			OpeningNondeductibleBasis: &zeroBasis,
+		}},
+		RothAccounts: []planning.HouseholdRothIRA{{
+			ID:             "roth-1",
+			OwnerID:        owner,
+			OpeningBalance: usd(t, "20000.00"),
+			AnnualReturn:   0,
+		}},
+		SeniorDeductions: &planning.SeniorDeductions{
+			TaxpayerBirthDates: []string{"1966-01-15"},
+		},
+		IncomeTaxFunding: &planning.IncomeTaxFunding{
+			IncomeBasis:              planning.IncomeBasisGross,
+			AnnualFederalWithholding: usd(t, "0.00"),
+		},
+	}
+	return plan
+}
+
+func TestOpportunityBriefAutoHydrationRothConversionCaseF3(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+
+		// Empty DB -> not_configured.
+		resEmpty, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resEmpty, "roth_conversion"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "not_configured" {
+			t.Fatalf("empty DB roth_conversion = %+v, want not_configured", sec)
+		}
+
+		// Case F-3: Single 2026 scenario, otherOrdinaryIncome $45,000, trad-1 ($100k) + roth-1 ($20k), asOf 2026-06-15.
+		basePlan := makeBriefRothPlan(t, "45000.00")
+		if _, err := h.CreateScenario(ctx, "default", basePlan); err != nil {
+			t.Fatal(err)
+		}
+
+		resF3, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, resF3)
+		directRoth, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+			Scenario:      "default",
+			SourceID:      "trad-1",
+			DestinationID: "roth-1",
+			Month:         6,
+		})
+		if err != nil || directRoth.Status != "complete" {
+			t.Fatalf("direct CompareRothConversions failed: %+v (%v)", directRoth, err)
+		}
+		var wantAllCaps planning.USD
+		for _, c := range directRoth.Candidates {
+			if c.Status == "evaluated" && slices.Contains(c.Reasons, "all_caps") {
+				wantAllCaps = c.Amount
+				break
+			}
+		}
+		if wantAllCaps.Cents() <= 0 {
+			t.Fatalf("expected positive all_caps headroom in directRoth: %+v", directRoth.Candidates)
+		}
+		secRoth := findBriefSection(t, resF3, "roth_conversion")
+		gotRoth, ok := secRoth.HeadlineMetric.Value.Value()
+		if secRoth.Status != "ready" || secRoth.OpportunityCount != 1 || !ok || gotRoth != wantAllCaps {
+			t.Fatalf("Case F-3 roth_conversion = (%+v, %s), want exact parity %s", secRoth, gotRoth, wantAllCaps)
+		}
+		var rothItem *planning.OpportunityItem
+		for i := range resF3.Opportunities {
+			if resF3.Opportunities[i].Section == "roth_conversion" {
+				rothItem = &resF3.Opportunities[i]
+				break
+			}
+		}
+		if rothItem == nil || rothItem.ID != "roth_conversion:headroom:2026:trad-1:roth-1" {
+			t.Fatalf("unexpected roth item: %+v", rothItem)
+		}
+		if slices.Contains(rothItem.Caveats, "auto_selected_largest_traditional_ira") || slices.Contains(rothItem.Caveats, "additional_traditional_ira_accounts_exist") {
+			t.Fatalf("single-pair roth_conversion must not include multi-account caveats: %v", rothItem.Caveats)
+		}
+
+		// Tax year mismatch (asOf 2027-06-15 vs scenario firstCalendarYear 2026) -> insufficient_input (scenario_tax_year_mismatch).
+		resYearMismatch, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2027-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secMismatch := findBriefSection(t, resYearMismatch, "roth_conversion")
+		if secMismatch.Status != "insufficient_input" || len(secMismatch.Diagnostics) != 1 || secMismatch.Diagnostics[0].Code != "scenario_tax_year_mismatch" {
+			t.Fatalf("year mismatch roth_conversion = %+v, want scenario_tax_year_mismatch", secMismatch)
+		}
+
+		// Multi-pair deterministic selection: largest PriorDecemberBalance, tie-break sourceId then destinationId,
+		// with both auto_selected_largest_traditional_ira and additional_traditional_ira_accounts_exist caveats.
+		multiPlan := makeBriefRothPlan(t, "45000.00")
+		owner := "Alex"
+		tradSmallID := "trad-a-small"
+		tradLargeBID := "trad-b-large"
+		tradLargeAID := "trad-a-large"
+		zeroBasis := usd(t, "0.00")
+		multiPlan.HouseholdRMD.Accounts = []planning.HouseholdIRA{
+			{ID: &tradSmallID, OwnerID: &owner, BirthYear: 1966, PriorDecemberBalance: usd(t, "40000.00"), AnnualReturn: 0, OpeningNondeductibleBasis: &zeroBasis},
+			{ID: &tradLargeBID, OwnerID: &owner, BirthYear: 1966, PriorDecemberBalance: usd(t, "120000.00"), AnnualReturn: 0},
+			{ID: &tradLargeAID, OwnerID: &owner, BirthYear: 1966, PriorDecemberBalance: usd(t, "120000.00"), AnnualReturn: 0},
+		}
+		multiPlan.HouseholdRMD.RothAccounts = []planning.HouseholdRothIRA{
+			{ID: "roth-z", OwnerID: owner, OpeningBalance: usd(t, "10000.00"), AnnualReturn: 0},
+			{ID: "roth-a", OwnerID: owner, OpeningBalance: usd(t, "5000.00"), AnnualReturn: 0},
+		}
+		if _, err := h.CreateScenario(ctx, "multi-roth", multiPlan); err != nil {
+			t.Fatal(err)
+		}
+		resMulti, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "multi-roth"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		directMulti, err := h.CompareRothConversions(ctx, planning.RothConversionComparisonRequest{
+			Scenario:      "multi-roth",
+			SourceID:      "trad-a-large",
+			DestinationID: "roth-a",
+			Month:         6,
+		})
+		if err != nil || directMulti.Status != "complete" {
+			t.Fatalf("direct multi CompareRothConversions failed: %+v (%v)", directMulti, err)
+		}
+		var wantMulti planning.USD
+		for _, c := range directMulti.Candidates {
+			if c.Status == "evaluated" && slices.Contains(c.Reasons, "all_caps") {
+				wantMulti = c.Amount
+				break
+			}
+		}
+		secMulti := findBriefSection(t, resMulti, "roth_conversion")
+		gotMulti, ok := secMulti.HeadlineMetric.Value.Value()
+		if secMulti.Status != "ready" || !ok || gotMulti != wantMulti {
+			t.Fatalf("multi-pair roth_conversion = (%+v, %s), want %s", secMulti, gotMulti, wantMulti)
+		}
+		var multiItem *planning.OpportunityItem
+		for i := range resMulti.Opportunities {
+			if resMulti.Opportunities[i].Section == "roth_conversion" {
+				multiItem = &resMulti.Opportunities[i]
+				break
+			}
+		}
+		if multiItem == nil || multiItem.ID != "roth_conversion:headroom:2026:trad-a-large:roth-a" {
+			t.Fatalf("expected deterministic tie-break trad-a-large -> roth-a, got %+v", multiItem)
+		}
+		if !slices.Contains(multiItem.Caveats, "auto_selected_largest_traditional_ira") || !slices.Contains(multiItem.Caveats, "additional_traditional_ira_accounts_exist") {
+			t.Fatalf("expected multi-pair caveats, got %v", multiItem.Caveats)
+		}
+
+		// Inline override precedence over DB auto-hydration (pick trad-a-small -> roth-z at month 1, no auto-select caveats).
+		resOverride, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf:     "2026-06-15",
+			Scenario: "multi-roth",
+			RothConversion: &planning.RothConversionBriefInput{
+				Scenario:      "multi-roth",
+				SourceID:      "trad-a-small",
+				DestinationID: "roth-z",
+				Month:         1,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var overrideItem *planning.OpportunityItem
+		for i := range resOverride.Opportunities {
+			if resOverride.Opportunities[i].Section == "roth_conversion" {
+				overrideItem = &resOverride.Opportunities[i]
+				break
+			}
+		}
+		if overrideItem == nil || overrideItem.ID != "roth_conversion:headroom:2026:trad-a-small:roth-z" || slices.Contains(overrideItem.Caveats, "auto_selected_largest_traditional_ira") {
+			t.Fatalf("inline override failed: %+v", overrideItem)
+		}
+
+		// No same-owner Trad+Roth pair -> insufficient_input (missing_roth_conversion_pair).
+		noPairPlan := makeBriefRothPlan(t, "45000.00")
+		noPairPlan.HouseholdRMD.RothAccounts[0].OwnerID = "Blake"
+		if _, err := h.CreateScenario(ctx, "no-pair", noPairPlan); err != nil {
+			t.Fatal(err)
+		}
+		resNoPair, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "no-pair"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resNoPair, "roth_conversion"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "missing_roth_conversion_pair" {
+			t.Fatalf("no-pair roth_conversion = %+v, want missing_roth_conversion_pair", sec)
+		}
+
+		// Engine insufficient_input propagation (missing seniorDeductions).
+		noSeniorPlan := makeBriefRothPlan(t, "45000.00")
+		noSeniorPlan.HouseholdRMD.SeniorDeductions = nil
+		if _, err := h.CreateScenario(ctx, "no-senior", noSeniorPlan); err != nil {
+			t.Fatal(err)
+		}
+		resNoSenior, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "no-senior"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resNoSenior, "roth_conversion"); sec.Status != "insufficient_input" || len(sec.Diagnostics) == 0 || sec.Diagnostics[0].Code != "missing_senior_deductions" {
+			t.Fatalf("missing seniorDeductions roth_conversion = %+v, want missing_senior_deductions", sec)
+		}
+
+		// Existing scheduled conversion in decision year degrades to incomplete_scenario_roth_conversion without failing the brief.
+		schedConvPlan := makeBriefRothPlan(t, "45000.00")
+		schedConvPlan.HouseholdRMD.Conversions = []planning.HouseholdRothConversion{{
+			SourceID:         "trad-1",
+			DestinationID:    "roth-1",
+			Year:             2026,
+			Month:            1,
+			Amount:           usd(t, "1000.00"),
+			TaxPaymentSource: planning.HouseholdRMDConversionsTaxPaymentSourceKindCash,
+		}}
+		if _, err := h.CreateScenario(ctx, "already-scheduled", schedConvPlan); err != nil {
+			t.Fatal(err)
+		}
+		resSched, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "already-scheduled"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resSched, "roth_conversion"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "incomplete_scenario_roth_conversion" {
+			t.Fatalf("already-scheduled conversion roth_conversion = %+v, want incomplete_scenario_roth_conversion", sec)
+		}
+
+		// Ambiguous scenarios (archive default so multiple non-default active scenarios exist).
+		defInfo, err := h.GetScenario(ctx, "default")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.ArchiveScenario(ctx, "default", defInfo.Revision); err != nil {
+			t.Fatal(err)
+		}
+		resAmb, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resAmb, "roth_conversion"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "ambiguous_scenario" {
+			t.Fatalf("ambiguous roth_conversion = %+v, want ambiguous_scenario", sec)
+		}
+	})
+}
+
+func makeBriefRMDScenarioPlan(t *testing.T, birthDate string, birthYear int, balance string, qcdAmount string) planning.Plan {
+	t.Helper()
+	plan := loadExamplePlan(t, "plan.json")
+	plan.Age = new(float64(2026 - birthYear))
+	plan.RetirementAge = new(float64(2026 - birthYear))
+	plan.Years = 3
+	owner := "Alex"
+	iraID := "trad-rmd"
+	plan.HouseholdRMD = &planning.HouseholdRMD{
+		FirstCalendarYear: 2026,
+		FilingStatus:      planning.FilingStatusSingle,
+		Accounts: []planning.HouseholdIRA{{
+			ID:                   &iraID,
+			OwnerID:              &owner,
+			BirthYear:            planning.Integer(birthYear),
+			PriorDecemberBalance: usd(t, balance),
+			AnnualReturn:         0.04,
+		}},
+		SeniorDeductions: &planning.SeniorDeductions{
+			TaxpayerBirthDates: []string{birthDate},
+		},
+	}
+	if qcdAmount != "" {
+		plan.HouseholdRMD.QualifiedCharitableDistributions = []planning.QualifiedCharitableDistribution{{
+			ID:             "qcd-1",
+			SourceID:       iraID,
+			OwnerID:        owner,
+			OwnerBirthDate: birthDate,
+			Date:           "2026-03-15",
+			Recipient:      "Example Food Bank",
+			Amount:         usd(t, qcdAmount),
+			Qualification:  planning.QCDQualificationDirectNoOffset,
+		}}
+	}
+	return plan
+}
+
+func TestOpportunityBriefAutoHydrationRMDQCDCaseF3(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+
+		// Empty DB -> not_configured (2026) and unsupported_tax_year (pre-2026 without failing brief).
+		resEmpty, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resEmpty, "rmd_qcd"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "not_configured" {
+			t.Fatalf("empty DB rmd_qcd = %+v, want not_configured", sec)
+		}
+
+		resPre2026, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2025-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resPre2026, "rmd_qcd"); sec.Status != "unsupported" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "unsupported_tax_year" {
+			t.Fatalf("pre-2026 rmd_qcd = %+v, want unsupported/unsupported_tax_year", sec)
+		}
+
+		// Case F-3: born 1952-03-15 (age 74 in 2026, divisor 25.5), $255,000.00 Trad IRA, saved 2026 QCD $3,500.00.
+		// GrossRMD = $10,000.00, AppliedQCD = $3,500.00, TaxableRMD = $6,500.00, due 2026-12-31, statutory_deadline.
+		rmdPlan := makeBriefRMDScenarioPlan(t, "1952-03-15", 1952, "255000.00", "3500.00")
+		if _, err := h.CreateScenario(ctx, "default", rmdPlan); err != nil {
+			t.Fatal(err)
+		}
+		resF3, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, resF3)
+
+		includeSaved := true
+		directRMD, err := h.CompareRMDSchedule(ctx, planning.RMDScheduleRequest{
+			ScenarioID:        "default",
+			FirstCalendarYear: 2026,
+			Years:             1,
+			IncludeSavedQCDs:  &includeSaved,
+		})
+		if err != nil || directRMD.Status != "complete" || len(directRMD.Rows) != 1 {
+			t.Fatalf("direct CompareRMDSchedule failed: %+v (%v)", directRMD, err)
+		}
+		if directRMD.Totals.WithQCD.GrossRMD != usd(t, "10000.00") ||
+			directRMD.Totals.WithQCD.AppliedQCD != usd(t, "3500.00") ||
+			directRMD.Totals.WithQCD.TaxableRMD != usd(t, "6500.00") {
+			t.Fatalf("Case F-3 direct RMD totals mismatch: %+v", directRMD.Totals.WithQCD)
+		}
+
+		secRMD := findBriefSection(t, resF3, "rmd_qcd")
+		gotGross, ok := secRMD.HeadlineMetric.Value.Value()
+		if secRMD.Status != "ready" || secRMD.OpportunityCount != 1 || !ok || gotGross != usd(t, "10000.00") {
+			t.Fatalf("Case F-3 rmd_qcd section = (%+v, %s), want ready $10,000.00", secRMD, gotGross)
+		}
+		var rmdItem *planning.OpportunityItem
+		for i := range resF3.Opportunities {
+			if resF3.Opportunities[i].Section == "rmd_qcd" {
+				rmdItem = &resF3.Opportunities[i]
+				break
+			}
+		}
+		if rmdItem == nil ||
+			rmdItem.Date != "2026-12-31" ||
+			rmdItem.PriorityTier != "statutory_deadline" ||
+			rmdItem.PriorityRank != 2 ||
+			!slices.Contains(rmdItem.Caveats, "qcd_offset_applied") ||
+			!strings.Contains(rmdItem.Summary, "$3,500.00") ||
+			!strings.Contains(rmdItem.Summary, "$6,500.00") {
+			t.Fatalf("Case F-3 rmd_qcd item mismatch: %+v", rmdItem)
+		}
+
+		// Pre-2026 with scenario populated still degrades cleanly to unsupported (unsupported_tax_year).
+		resPre2026WithScen, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2025-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resPre2026WithScen, "rmd_qcd"); sec.Status != "unsupported" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "unsupported_tax_year" {
+			t.Fatalf("pre-2026 with scenario rmd_qcd = %+v, want unsupported_tax_year", sec)
+		}
+
+		// Neighbor: born 1954-03-15 (age 72 < 73 in 2026) -> ready, headlineMetric $0.00, 0 items.
+		youngPlan := makeBriefRMDScenarioPlan(t, "1954-03-15", 1954, "255000.00", "")
+		if _, err := h.CreateScenario(ctx, "age-72", youngPlan); err != nil {
+			t.Fatal(err)
+		}
+		resAge72, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "age-72"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secAge72 := findBriefSection(t, resAge72, "rmd_qcd")
+		valAge72, ok := secAge72.HeadlineMetric.Value.Value()
+		if secAge72.Status != "ready" || secAge72.OpportunityCount != 0 || !ok || valAge72 != usd(t, "0.00") {
+			t.Fatalf("age-72 rmd_qcd = %+v, want ready $0.00 with 0 items", secAge72)
+		}
+
+		// Scenario RMD account without exact YYYY-MM-DD birth date -> missing_owner_birth_date.
+		noDOBPlan := makeBriefRMDScenarioPlan(t, "1952-03-15", 1952, "255000.00", "")
+		noDOBPlan.HouseholdRMD.SeniorDeductions = nil
+		if _, err := h.CreateScenario(ctx, "no-dob", noDOBPlan); err != nil {
+			t.Fatal(err)
+		}
+		resNoDOB, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "no-dob"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resNoDOB, "rmd_qcd"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "missing_owner_birth_date" {
+			t.Fatalf("scenario missing DOB rmd_qcd = %+v, want missing_owner_birth_date", sec)
+		}
+
+		// Active retirement inventory without scenario RMD accounts:
+		// 1) Scenario with birth date only (no scenario RMD accounts; e.g. marketplaceCoverage + SeniorDeductions) + inventory with exact 2025-12-31 valuation -> ready parity!
+		dobOnlyPlan := loadExamplePlan(t, "marketplace-household.json")
+		dobOnlyPlan.HouseholdRMD.Accounts = []planning.HouseholdIRA{}
+		dobOnlyPlan.HouseholdRMD.RothAccounts = nil
+		dobOnlyPlan.HouseholdRMD.Conversions = nil
+		dobOnlyPlan.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{
+			TaxpayerBirthDates: []string{"1952-03-15"},
+		}
+		if _, err := h.CreateScenario(ctx, "dob-only", dobOnlyPlan); err != nil {
+			t.Fatal(err)
+		}
+		invAcct, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "inv-ira", Name: "Inventory IRA", Owners: []string{"Alex"}, Institution: "Example",
+				Kind: "traditional-ira", AsOf: "2025-12-31",
+				Balance: planning.KnownBalance(usd(t, "255000.00")),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resInv, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "dob-only"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secInv := findBriefSection(t, resInv, "rmd_qcd")
+		invGross, ok := secInv.HeadlineMetric.Value.Value()
+		if secInv.Status != "ready" || secInv.OpportunityCount != 1 || !ok || invGross != usd(t, "10000.00") {
+			t.Fatalf("inventory-paired rmd_qcd = (%+v, %s), want ready $10,000.00", secInv, invGross)
+		}
+
+		// 2) Active retirement inventory missing exact prior-Dec-31 valuation -> missing_prior_dec31_valuation.
+		invNoPrior, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "inv-401k-no-dec31", Name: "401k", Owners: []string{"Alex"}, Institution: "Example",
+				Kind: "401k", AsOf: "2026-06-15",
+				Balance: planning.KnownBalance(usd(t, "50000.00")),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resNoPrior, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "dob-only"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secNoPrior := findBriefSection(t, resNoPrior, "rmd_qcd")
+		if secNoPrior.Status != "insufficient_input" || len(secNoPrior.Diagnostics) != 1 || secNoPrior.Diagnostics[0].Code != "missing_prior_dec31_valuation" {
+			t.Fatalf("missing prior-Dec-31 rmd_qcd = %+v, want missing_prior_dec31_valuation", secNoPrior)
+		}
+
+		// 3) Active retirement inventory without scenario birth date -> missing_owner_birth_date.
+		if _, err := h.ArchiveInvestmentAccount(ctx, "inv-401k-no-dec31", invNoPrior.Revision); err != nil {
+			t.Fatal(err)
+		}
+		plainPlan := loadExamplePlan(t, "plan.json")
+		plainPlan.Years = 3
+		if _, err := h.CreateScenario(ctx, "plain-no-dob", plainPlan); err != nil {
+			t.Fatal(err)
+		}
+		resInvNoDOB, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "plain-no-dob"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resInvNoDOB, "rmd_qcd"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "missing_owner_birth_date" {
+			t.Fatalf("inventory without birth date rmd_qcd = %+v, want missing_owner_birth_date", sec)
+		}
+
+		// 3b) Multi-owner inventory with only a single TaxpayerBirthDates entry must not fabricate birth date for second owner -> missing_owner_birth_date.
+		secondOwnerAcct, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "inv-ira-spouse", Name: "Spouse IRA", Owners: []string{"Blake"}, Institution: "Example",
+				Kind: "traditional-ira", AsOf: "2025-12-31",
+				Balance: planning.KnownBalance(usd(t, "100000.00")),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resMultiOwnerInv, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "dob-only"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resMultiOwnerInv, "rmd_qcd"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "missing_owner_birth_date" {
+			t.Fatalf("multi-owner inventory with single DOB rmd_qcd = %+v, want missing_owner_birth_date", sec)
+		}
+		if _, err := h.ArchiveInvestmentAccount(ctx, "inv-ira-spouse", secondOwnerAcct.Revision); err != nil {
+			t.Fatal(err)
+		}
+
+		// 4) Inline override precedence over DB auto-hydration.
+		resInline, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf:     "2026-06-15",
+			Scenario: "default",
+			RMD: &planning.RMDBriefInput{
+				AccountIDs:     []string{"inv-ira"},
+				OwnerBirthDate: "1954-03-15",
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secInline := findBriefSection(t, resInline, "rmd_qcd")
+		inlineVal, ok := secInline.HeadlineMetric.Value.Value()
+		if secInline.Status != "ready" || secInline.OpportunityCount != 0 || !ok || inlineVal != usd(t, "0.00") {
+			t.Fatalf("inline override rmd_qcd = %+v, want ready $0.00", secInline)
+		}
+		_ = invAcct
+	})
+}
+
+func makeBriefSocialSecurityPlan(t *testing.T, startAge float64, withDeath bool) planning.Plan {
+	t.Helper()
+	plan := loadExamplePlan(t, "baseline-income-tax.json")
+	plan.Age = new(62.0)
+	plan.RetirementAge = new(62.0)
+	plan.Years = 30
+	plan.LifeExpectancy = new(90.0)
+	plan.HouseholdRMD.FirstCalendarYear = 2026
+	plan.HouseholdRMD.FilingStatus = planning.FilingStatusSingle
+	plan.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{
+		TaxpayerBirthDates: []string{"1964-06-15"},
+	}
+	nameA := "Alex"
+	age62 := 62.0
+	zero := usd(t, "0.00")
+	notWorking := planning.EarnersWorkStatusKindNotWorking
+	plan.Earners = []planning.Earner{{
+		Name:          &nameA,
+		Age:           age62,
+		RetirementAge: &age62,
+		AnnualSalary:  &zero,
+		WorkStatus:    &notWorking,
+	}}
+	earnerIdx := planning.Integer(0)
+	fra := 67.0
+	plan.SocialSecurity = []planning.SocialSecurity{{
+		EarnerIndex:   &earnerIdx,
+		StartAge:      startAge,
+		FRA:           &fra,
+		MonthlyAmount: usd(t, "2500.00"),
+	}}
+	if withDeath {
+		// Origin month is 2026-01; death at age 90 (2054-06) = 28 years + 5 months = 341/12 years.
+		plan.LifeEvents = []planning.LifeEvent{{
+			Type:        planning.LifeEventsTypeKindEarnerDeath,
+			Year:        28.0 + 5.0/12.0,
+			EarnerIndex: 0,
+		}}
+	}
+	return plan
+}
+
+func TestOpportunityBriefAutoHydrationSocialSecurityCaseF3(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+
+		// Empty DB -> not_configured.
+		resEmpty, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resEmpty, "social_security"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "not_configured" {
+			t.Fatalf("empty DB social_security = %+v, want not_configured", sec)
+		}
+
+		// Case F-3: Single 1964 earner, PIA $2,500.00 at FRA 67, earner_death age 90.
+		ssPlan := makeBriefSocialSecurityPlan(t, 67, true)
+		if _, err := h.CreateScenario(ctx, "default", ssPlan); err != nil {
+			t.Fatal(err)
+		}
+
+		resF3, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, resF3)
+
+		directSS, err := h.CompareSocialSecurityClaiming(ctx, planning.SocialSecurityClaimingRequest{Scenario: "default"})
+		if err != nil || directSS.Status != "complete" || directSS.BestPair == nil {
+			t.Fatalf("direct CompareSocialSecurityClaiming failed: %+v (%v)", directSS, err)
+		}
+		var bestPV, earliestPV planning.USD
+		for _, row := range directSS.Pairs {
+			if row.Status != "complete" || row.PresentValue == nil {
+				continue
+			}
+			if row.AAgeMonths == directSS.BestPair.AAgeMonths && row.BAgeMonths == directSS.BestPair.BAgeMonths {
+				bestPV = *row.PresentValue
+			}
+			if row.AAgeMonths == 744 {
+				earliestPV = *row.PresentValue
+			}
+		}
+		wantUplift := planning.USDFromCents(bestPV.Cents() - earliestPV.Cents())
+
+		secSS := findBriefSection(t, resF3, "social_security")
+		gotUplift, ok := secSS.HeadlineMetric.Value.Value()
+		if secSS.Status != "ready" || secSS.OpportunityCount != 1 || !ok || gotUplift != wantUplift || gotUplift.Cents() <= 0 {
+			t.Fatalf("Case F-3 social_security = (%+v, %s), want exact parity %s", secSS, gotUplift, wantUplift)
+		}
+		var ssItem *planning.OpportunityItem
+		for i := range resF3.Opportunities {
+			if resF3.Opportunities[i].Section == "social_security" {
+				ssItem = &resF3.Opportunities[i]
+				break
+			}
+		}
+		if ssItem == nil || !slices.Contains(ssItem.Caveats, "real_discount_rate_zero_default") {
+			t.Fatalf("expected real_discount_rate_zero_default caveat on auto-hydrated SS item, got %+v", ssItem)
+		}
+
+		// Partial scenario (missing earner_death) -> incomplete_scenario_social_security.
+		noDeathPlan := makeBriefSocialSecurityPlan(t, 67, false)
+		if _, err := h.CreateScenario(ctx, "ss-no-death", noDeathPlan); err != nil {
+			t.Fatal(err)
+		}
+		resNoDeath, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "ss-no-death"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resNoDeath, "social_security"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "incomplete_scenario_social_security" {
+			t.Fatalf("missing earner_death social_security = %+v, want incomplete_scenario_social_security", sec)
+		}
+
+		// Uninvertible scenario (startAge 62 != FRA 67) -> incomplete_scenario_social_security.
+		uninvPlan := makeBriefSocialSecurityPlan(t, 62, true)
+		if _, err := h.CreateScenario(ctx, "ss-uninvertible", uninvPlan); err != nil {
+			t.Fatal(err)
+		}
+		resUninv, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "ss-uninvertible"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resUninv, "social_security"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "incomplete_scenario_social_security" {
+			t.Fatalf("uninvertible social_security = %+v, want incomplete_scenario_social_security", sec)
+		}
+
+		// Inline override precedence (non-zero discount rate, no real_discount_rate_zero_default caveat).
+		pia := usd(t, "2500.00")
+		resOverride, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf: "2026-06-15",
+			SocialSecurity: &planning.SocialSecurityClaimingRequest{
+				Spouses: []planning.SocialSecurityClaimingSpouse{{
+					BirthDate:  "1964-06-15",
+					MonthlyPIA: &pia,
+					DeathMonth: "2054-06",
+				}},
+				AnnualRealDiscountRate: 0.03,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ovItem *planning.OpportunityItem
+		for i := range resOverride.Opportunities {
+			if resOverride.Opportunities[i].Section == "social_security" {
+				ovItem = &resOverride.Opportunities[i]
+				break
+			}
+		}
+		ovVal, _ := findBriefSection(t, resOverride, "social_security").HeadlineMetric.Value.Value()
+		if ovVal == gotUplift {
+			t.Fatalf("inline 3%% discount rate override should differ from 0%% default (%s)", ovVal)
+		}
+		if ovItem != nil && slices.Contains(ovItem.Caveats, "real_discount_rate_zero_default") {
+			t.Fatalf("inline override must not include real_discount_rate_zero_default caveat: %v", ovItem.Caveats)
+		}
+	})
+}
+
+func makeBriefHealthcareBridgePlan(t *testing.T, magi string, endMonth string) planning.Plan {
+	t.Helper()
+	plan := loadExamplePlan(t, "marketplace-household.json")
+	plan.HouseholdRMD.Conversions = nil
+	amt := usd(t, magi)
+	plan.DesiredAnnualSpend = &amt
+	plan.HouseholdRMD.OtherOrdinaryIncome = amt
+	plan.HouseholdRMD.MarketplaceCoverage.EndMonth = endMonth
+	return plan
+}
+
+func TestOpportunityBriefAutoHydrationHealthcareBridgeCaseF3(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+
+		// Empty DB -> not_configured.
+		resEmpty, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resEmpty, "healthcare_bridge"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "not_configured" {
+			t.Fatalf("empty DB healthcare_bridge = %+v, want not_configured", sec)
+		}
+
+		// Case F-3: 2026 Single 1-person marketplaceCoverage, MAGI $62,500.00 ($100 below 400% FPL $62,600.00).
+		hbPlan := makeBriefHealthcareBridgePlan(t, "62500.00", "2026-12")
+		if _, err := h.CreateScenario(ctx, "default", hbPlan); err != nil {
+			t.Fatal(err)
+		}
+		resF3, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, resF3)
+
+		directHB, err := h.CompareHealthcareBridge(ctx, planning.HealthcareBridgeRequest{Scenario: "default"})
+		if err != nil || directHB.Status != "complete" || directHB.MagiSensitivity == nil || directHB.MagiSensitivity.Cliff400Fpl == nil {
+			t.Fatalf("direct CompareHealthcareBridge failed: %+v (%v)", directHB, err)
+		}
+
+		secHB := findBriefSection(t, resF3, "healthcare_bridge")
+		gotNetPrem, ok := secHB.HeadlineMetric.Value.Value()
+		if secHB.Status != "ready" || secHB.OpportunityCount != 1 || !ok || gotNetPrem != directHB.Strategies[0].TotalNetPremium {
+			t.Fatalf("Case F-3 healthcare_bridge = (%+v, %s), want exact parity %s", secHB, gotNetPrem, directHB.Strategies[0].TotalNetPremium)
+		}
+		var cliffItem *planning.OpportunityItem
+		for i := range resF3.Opportunities {
+			if resF3.Opportunities[i].ID == "healthcare_bridge:fpl_cliff_400" {
+				cliffItem = &resF3.Opportunities[i]
+				break
+			}
+		}
+		if cliffItem == nil {
+			t.Fatalf("expected healthcare_bridge:fpl_cliff_400 item in %+v", resF3.Opportunities)
+		}
+		gotCliffLoss, ok := cliffItem.Metric.Value.Value()
+		if !ok || gotCliffLoss != directHB.MagiSensitivity.Cliff400Fpl.CliffSubsidyLoss {
+			t.Fatalf("cliff loss = (%s, %v), want exact parity %s", gotCliffLoss, ok, directHB.MagiSensitivity.Cliff400Fpl.CliffSubsidyLoss)
+		}
+
+		// Propagate engine unsupported (scenario with RMD active during 2026 bridge -> scenario_rmd_during_bridge).
+		rmdDuringBridgePlan := makeBriefHealthcareBridgePlan(t, "62500.00", "2026-12")
+		rmdDuringBridgePlan.HouseholdRMD.Accounts[0].BirthYear = 1952
+		if _, err := h.CreateScenario(ctx, "hb-rmd-conflict", rmdDuringBridgePlan); err != nil {
+			t.Fatal(err)
+		}
+		resUnsup, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "hb-rmd-conflict"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resUnsup, "healthcare_bridge"); sec.Status != "unsupported" || len(sec.Diagnostics) == 0 || sec.Diagnostics[0].Code != "scenario_rmd_during_bridge" {
+			t.Fatalf("RMD-during-bridge healthcare_bridge = %+v, want unsupported/scenario_rmd_during_bridge", sec)
+		}
+
+		// Convert scenario-incomplete validation error (married_joint with householdSize=1) to incomplete_scenario_healthcare_bridge.
+		badHBPlan := makeBriefHealthcareBridgePlan(t, "62500.00", "2026-12")
+		badHBPlan.HouseholdRMD.FilingStatus = planning.FilingStatusMarriedJoint
+		badHBPlan.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{
+			TaxpayerBirthDates: []string{"1966-01-02", "1967-01-02"},
+		}
+		if _, err := h.CreateScenario(ctx, "hb-invalid", badHBPlan); err != nil {
+			t.Fatal(err)
+		}
+		resBadHB, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15", Scenario: "hb-invalid"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sec := findBriefSection(t, resBadHB, "healthcare_bridge"); sec.Status != "insufficient_input" || len(sec.Diagnostics) != 1 || sec.Diagnostics[0].Code != "incomplete_scenario_healthcare_bridge" {
+			t.Fatalf("incomplete scenario healthcare_bridge = %+v, want incomplete_scenario_healthcare_bridge", sec)
+		}
+
+		// Inline override precedence (COBRA comparison overrides DB ACA-only auto-hydration).
+		hhSize := 1
+		ordInc := usd(t, "45000.00")
+		resOverride, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+			AsOf: "2026-06-15",
+			HealthcareBridge: &planning.HealthcareBridgeRequest{
+				CoverageStartMonth: "2026-01",
+				MedicareStartMonth: "2027-01",
+				State:              "CA",
+				HouseholdSize:      &hhSize,
+				FilingStatus:       "single",
+				OrdinaryIncome:     &ordInc,
+				Marketplace: &planning.HealthcareBridgeMarketplace{
+					MonthlyEnrollmentPremium: usd(t, "1221.30"),
+					MonthlyBenchmarkPremium:  usd(t, "1221.30"),
+					Eligibility:              "eligible_federal_coverage",
+				},
+				Cobra: &planning.HealthcareBridgeCobra{
+					MonthlyPremium: usd(t, "800.00"),
+					Months:         12,
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secOv := findBriefSection(t, resOverride, "healthcare_bridge")
+		if secOv.Status != "ready" || secOv.HeadlineMetric == nil || secOv.HeadlineMetric.Kind != "healthcare_bridge_net_savings" {
+			t.Fatalf("inline COBRA override healthcare_bridge = %+v, want healthcare_bridge_net_savings", secOv)
+		}
+	})
+}
+
+func TestOpportunityBriefFull11DomainSingleSnapshotHydration(t *testing.T) {
+	openBriefStores(t, func(t *testing.T, h *planning.Household) {
+		ctx := t.Context()
+
+		// 1. Cash calendar + 2. Bill variance
+		if _, err := h.SetOpeningCash(ctx, "2026-06-01", usd(t, "500.00"), ""); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range []planning.Entry{
+			{ID: "internet", Name: "Internet", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-05", Amount: usd(t, "65.00")},
+			{ID: "gym", Name: "Gym", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-10", Amount: usd(t, "49.99")},
+			{ID: "rent", Name: "Rent", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-20", Amount: usd(t, "600.00")},
+		} {
+			if _, err := h.SaveEntry(ctx, e, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		importBriefCSV(t, ctx, h, "Date,Payee,Ref,Amount\n2026-06-05,Internet Autopay,fit-net,-65.00\n")
+
+		// 3. Tax-loss harvesting
+		tlhBasis := usd(t, "15000.00")
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "taxable-main", Name: "Taxable", Owners: []string{"Alex"}, Institution: "Example",
+				Kind: "brokerage", AsOf: "2026-06-15", Balance: planning.KnownBalance(usd(t, "10000.00")),
+				Holdings: []planning.InvestmentHolding{{
+					Name: "VTI", Symbol: "VTI", AssetClass: "us_equity",
+					Value: usd(t, "10000.00"), CostBasis: &tlhBasis,
+					Lot: &planning.BrokerageLot{ID: "lot-1", Acquired: "2024-01-15", Shares: 100},
+				}},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+			Symbol: "VTI", Price: mustUnitPrice(t, "100.00"), AsOf: time.Date(2026, 6, 15, 20, 0, 0, 0, time.UTC), Source: "test",
+		}}); err != nil {
+			t.Fatal(err)
+		}
+
+		// 5. Debt payoff + 6. Mortgage refinance (saved loans)
+		if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+			ID: "card-high", Date: "2026-06-01", Principal: usd(t, "1000.00"),
+			DefaultAPR: new(0.24), DefaultMinPayment: new(usd(t, "100.00")),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+			ID: "home-mtg", Date: "2024-06-01", Principal: usd(t, "300000.00"),
+			DefaultAPR: new(0.07), DefaultMinPayment: new(usd(t, "1995.91")),
+			OriginalTermMonths: new(360),
+			PMI:                &planning.MortgagePMIQuote{Monthly: usd(t, "150.00"), Months: 60},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// 9. Education 529
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "kid-529", Name: "Kid 529", Owners: []string{"Alex"}, Institution: "Example",
+				Kind: "529", OpenedOn: "2018-09-01", AsOf: "2026-06-15",
+				Balance: planning.KnownBalance(usd(t, "25000.00")), ContributionBasis: new(usd(t, "18000.00")),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// 10. HSA inventory + receipt
+		if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+			Account: planning.InvestmentAccount{
+				ID: "hsa-main", Name: "Main HSA", Owners: []string{"Alex"}, Institution: "Example",
+				Kind: "hsa", OpenedOn: "2020-01-01", AsOf: "2026-06-15",
+				Balance: planning.KnownBalance(usd(t, "10000.00")),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.SaveHSAReceipt(ctx, planning.SaveHSAReceiptRequest{
+			Receipt: planning.HSAReceipt{
+				ID: "rx-1", HSAAccountID: "hsa-main", ServiceDate: "2025-05-10",
+				Provider: "Clinic", Amount: usd(t, "1250.50"),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Unified default scenario covering 4 (Roth), 7 (RMD), 8 (Social Security), 10 (HSA), 11 (Healthcare Bridge).
+		// Born 1964-06-15 (age 62 in 2026 -> pre-RMD so RMD is ready/$0.00 AND Healthcare Bridge has no RMD conflict).
+		unified := makeBriefHealthcareBridgePlan(t, "60000.00", "2026-12")
+		unified.Age = new(62.0)
+		unified.RetirementAge = new(62.0)
+		unified.Years = 10
+		unified.LifeExpectancy = new(90.0)
+		unified.Stocks.AnnualAppreciationRate = 0.07
+		unified.HouseholdRMD.Accounts[0].BirthYear = 1964
+		unified.HouseholdRMD.SeniorDeductions = &planning.SeniorDeductions{
+			TaxpayerBirthDates: []string{"1964-06-15"},
+		}
+		unified.HouseholdRMD.IncomeTaxFunding = &planning.IncomeTaxFunding{
+			IncomeBasis:              planning.IncomeBasisGross,
+			AnnualFederalWithholding: usd(t, "0.00"),
+			SocialSecurityTax: &planning.SocialSecurityTaxElection{
+				AnnualTaxExemptInterest: usd(t, "0.00"),
+			},
+		}
+		nameA := "Alex"
+		age62 := 62.0
+		zeroUSD := usd(t, "0.00")
+		notWorking := planning.EarnersWorkStatusKindNotWorking
+		unified.Earners = []planning.Earner{{
+			Name:          &nameA,
+			Age:           age62,
+			RetirementAge: &age62,
+			AnnualSalary:  &zeroUSD,
+			WorkStatus:    &notWorking,
+		}}
+		earnerIdx := planning.Integer(0)
+		fra := 67.0
+		unified.SocialSecurity = []planning.SocialSecurity{{
+			EarnerIndex:   &earnerIdx,
+			StartAge:      67,
+			FRA:           &fra,
+			MonthlyAmount: usd(t, "2500.00"),
+		}}
+		unified.LifeEvents = []planning.LifeEvent{{
+			Type:        planning.LifeEventsTypeKindEarnerDeath,
+			Year:        28.0 + 5.0/12.0,
+			EarnerIndex: 0,
+		}}
+		hsaPlan := makeBriefHSARetirementPlan(t, "60000.00", planning.FilingStatusSingle)
+		hsaPlan.HSARetirement.CurrentAge = 62
+		unified.HSARetirement = hsaPlan.HSARetirement
+		if _, err := h.CreateScenario(ctx, "default", unified); err != nil {
+			t.Fatal(err)
+		}
+
+		stateBefore, err := h.StateSummary(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		res1, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res2, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertBriefCanonicalSectionsAndNoNulls(t, res1)
+		if res1.SnapshotDigest != stateBefore.Digest || res2.SnapshotDigest != stateBefore.Digest {
+			t.Fatalf("SnapshotDigest mismatch: res1=%s res2=%s state=%s", res1.SnapshotDigest, res2.SnapshotDigest, stateBefore.Digest)
+		}
+		raw1, _ := json.Marshal(res1)
+		raw2, _ := json.Marshal(res2)
+		if string(raw1) != string(raw2) {
+			t.Fatalf("11-domain brief is non-deterministic")
+		}
+
+		// Verify all 11/11 domains hydrated (zero not_configured diagnostics anywhere).
+		for _, sec := range res1.Sections {
+			for _, d := range sec.Diagnostics {
+				if d.Code == "not_configured" {
+					t.Fatalf("section %q unexpectedly reported not_configured in full 11-domain household: %+v", sec.Section, sec)
+				}
+			}
+		}
+
+		wantStatuses := map[string]string{
+			"cash_calendar":       "ready",
+			"bill_variance":       "ready",
+			"tax_loss_harvesting": "ready",
+			"roth_conversion":     "ready",
+			"debt_payoff":         "ready",
+			"mortgage_refinance":  "insufficient_input", // missing_refinance_offer naming home-mtg (zero fabrication)
+			"rmd_qcd":             "ready",              // age 62 < RMD start age -> $0.00
+			"social_security":     "ready",
+			"education_529":       "not_applicable", // account_under_15_years
+			"hsa_strategy":        "ready",
+			"healthcare_bridge":   "ready",
+		}
+		for name, wantStatus := range wantStatuses {
+			if sec := findBriefSection(t, res1, name); sec.Status != wantStatus {
+				t.Fatalf("section %q status = %q (diags=%+v), want %q", name, sec.Status, sec.Diagnostics, wantStatus)
+			}
+		}
+
+		stateAfter, err := h.StateSummary(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(stateBefore, stateAfter) {
+			t.Fatalf("11-domain OpportunityBrief mutated household state")
 		}
 	})
 }
