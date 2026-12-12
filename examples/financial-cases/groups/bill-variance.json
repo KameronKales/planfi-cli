@@ -591,6 +591,200 @@
           }
         }
       ]
+    },
+    {
+      "id": "bill-variance-multi-posting-split-payment",
+      "kind": "household_policy",
+      "edition": "PlanFi Budget bill reconciliation policy (2026)",
+      "scope": "Verify ops bill-variance aggregates two separate bank postings linked to the same scheduled bill occurrence into one summed actual amount, variance, and two-element matchedFitIds list.",
+      "authority": [
+        "PlanFi Bill Variance capability specification (#385 / #539 / #660): multi-posting split-payment aggregation for linked postings within +-dateWindowDays",
+        "docs/operations-budget.md#compare-scheduled-bills-against-bank-postings"
+      ],
+      "assumptions": "Opening cash $5,000.00 on 2026-04-01. One scheduled annual expense: Home Insurance (id home-ins) for $1,200.00 on 2026-04-15 in category insurance. Two checking postings are explicitly linked to schedule home-ins via bank statement import: fit-ins-part1 (-$700.00 on 2026-04-15) and fit-ins-part2 (-$505.00 on 2026-04-16).",
+      "units": "Nominal USD in integer cents; Gregorian YYYY-MM-DD dates.",
+      "derivation": "Scheduled April 2026 total = $1,200.00 (Home Insurance due 2026-04-15). With full-month default asOf (2026-04-30) and dateWindowDays=5, both linked postings (2026-04-15 at 0 days and 2026-04-16 at +1 day) aggregate onto the single home-ins occurrence: actual = $700.00 + $505.00 = $1,205.00; variance = $1,205.00 - $1,200.00 = +$5.00 (status amount_changed); matchedFitId = fit-ins-part1; matchedFitIds = [fit-ins-part1, fit-ins-part2] (length 2); matchedDate = 2026-04-16; bankPostingCount = 2. At mid-split asOf=2026-04-15, only fit-ins-part1 ($700.00) is visible: actual = $700.00, variance = $700.00 - $1,200.00 = -$500.00 (status amount_changed), matchedFitIds = [fit-ins-part1], matchedDate = 2026-04-15, bankPostingCount = 1.",
+      "setup": [
+        {
+          "operation": "set-opening-cash",
+          "input": {
+            "date": "2026-04-01",
+            "amount": {
+              "currency": "USD",
+              "amount": "5000.00"
+            }
+          }
+        },
+        {
+          "operation": "save-entry",
+          "input": {
+            "entry": {
+              "id": "home-ins",
+              "name": "Home Insurance",
+              "kind": "expense",
+              "frequency": "annual",
+              "startDate": "2026-04-15",
+              "category": "insurance",
+              "amount": {
+                "currency": "USD",
+                "amount": "700.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "bank-split",
+            "accountId": "acct-split",
+            "destination": "checking",
+            "csvMapping": {
+              "accountType": "deposit",
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Payee",
+              "referenceColumn": "Ref",
+              "amountColumn": "Amount"
+            },
+            "statement": "Date,Payee,Ref,Amount\n2026-04-15,Home Insurance,fit-ins-part1,-700.00\n"
+          }
+        },
+        {
+          "operation": "budget-records",
+          "input": {}
+        },
+        {
+          "operation": "save-entry",
+          "fromPrevious": {
+            "revision": "/entries/0/revision"
+          },
+          "input": {
+            "entry": {
+              "id": "home-ins",
+              "name": "Home Insurance",
+              "kind": "expense",
+              "frequency": "annual",
+              "startDate": "2026-04-16",
+              "category": "insurance",
+              "amount": {
+                "currency": "USD",
+                "amount": "505.00"
+              }
+            }
+          }
+        },
+        {
+          "operation": "import-bank-statement",
+          "input": {
+            "bankId": "bank-split",
+            "accountId": "acct-split",
+            "destination": "checking",
+            "csvMapping": {
+              "accountType": "deposit",
+              "currency": "USD",
+              "dateFormat": "YYYY-MM-DD",
+              "dateColumn": "Date",
+              "payeeColumn": "Payee",
+              "referenceColumn": "Ref",
+              "amountColumn": "Amount"
+            },
+            "statement": "Date,Payee,Ref,Amount\n2026-04-16,Home Insurance,fit-ins-part2,-505.00\n"
+          }
+        },
+        {
+          "operation": "budget-records",
+          "input": {}
+        },
+        {
+          "operation": "save-entry",
+          "fromPrevious": {
+            "revision": "/entries/0/revision"
+          },
+          "input": {
+            "entry": {
+              "id": "home-ins",
+              "name": "Home Insurance",
+              "kind": "expense",
+              "frequency": "annual",
+              "startDate": "2026-04-15",
+              "category": "insurance",
+              "amount": {
+                "currency": "USD",
+                "amount": "1200.00"
+              }
+            }
+          }
+        }
+      ],
+      "command": [
+        "ops",
+        "bill-variance"
+      ],
+      "input": {
+        "month": "2026-04",
+        "asOf": "2026-04-15",
+        "dateWindowDays": 5
+      },
+      "cases": [
+        {
+          "id": "two-linked-postings-aggregate",
+          "omit": [
+            "/asOf"
+          ],
+          "changes": {},
+          "expected": {
+            "/month": "2026-04",
+            "/throughMonth": "2026-04",
+            "/asOf": "2026-04-30",
+            "/evidenceStatus": "complete",
+            "/bankPostingCount": 2,
+            "/latestPostingDate": "2026-04-16",
+            "/scheduledTotal/amount": "1200.00",
+            "/actualTotal/amount": "1205.00",
+            "/items/0/entryId": "home-ins",
+            "/items/0/scheduledDate": "2026-04-15",
+            "/items/0/scheduled/amount": "1200.00",
+            "/items/0/status": "amount_changed",
+            "/items/0/actual/status": "known",
+            "/items/0/actual/value/amount": "1205.00",
+            "/items/0/variance/status": "known",
+            "/items/0/variance/value/amount": "5.00",
+            "/items/0/matchedFitId": "fit-ins-part1",
+            "/items/0/matchedFitIds": [
+              "fit-ins-part1",
+              "fit-ins-part2"
+            ],
+            "/items/0/matchedDate": "2026-04-16"
+          }
+        },
+        {
+          "id": "mid-split-before-second-posting",
+          "changes": {},
+          "expected": {
+            "/month": "2026-04",
+            "/throughMonth": "2026-04",
+            "/asOf": "2026-04-15",
+            "/evidenceStatus": "complete",
+            "/bankPostingCount": 1,
+            "/latestPostingDate": "2026-04-15",
+            "/scheduledTotal/amount": "1200.00",
+            "/actualTotal/amount": "700.00",
+            "/items/0/entryId": "home-ins",
+            "/items/0/scheduledDate": "2026-04-15",
+            "/items/0/status": "amount_changed",
+            "/items/0/actual/status": "known",
+            "/items/0/actual/value/amount": "700.00",
+            "/items/0/variance/status": "known",
+            "/items/0/variance/value/amount": "-500.00",
+            "/items/0/matchedFitId": "fit-ins-part1",
+            "/items/0/matchedFitIds": [
+              "fit-ins-part1"
+            ],
+            "/items/0/matchedDate": "2026-04-15"
+          }
+        }
+      ]
     }
   ]
 }
