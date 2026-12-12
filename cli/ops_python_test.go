@@ -289,6 +289,21 @@ func TestOperationPython(t *testing.T) {
 					t.Fatalf("household-state: missing %q", want)
 				}
 			}
+		case "household-changes":
+			for _, want := range []string{
+				"fullResyncRequired: bool",
+				"changedDomains: list[str]",
+				"changedScenarioIds: list[str]",
+				"removedScenarioIds: list[str]",
+				"changedAccountIds: list[str]",
+				"removedAccountIds: list[str]",
+				"changedBudgetKeys: list[str]",
+				"removedBudgetKeys: list[str]",
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("household-changes: missing %q", want)
+				}
+			}
 		case "calculate":
 			if !strings.Contains(text, "NonNullJson") {
 				t.Fatalf("calculate: missing NonNullJson")

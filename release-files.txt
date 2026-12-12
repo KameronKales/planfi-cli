@@ -1044,3 +1044,6 @@ cmd/planfi/debt_vs_invest_test.go
 examples/financial-cases/groups/compare-debt-vs-invest.json
 planning/debt_vs_invest.go
 planning/debt_vs_invest_test.go
+cmd/planfi/household_changes_test.go
+planning/household_changes.go
+planning/household_changes_test.go

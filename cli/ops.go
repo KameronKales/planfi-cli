@@ -73,6 +73,7 @@ scenarios
   fork-scenario     Freeze a source scenario into an independent alternative.
   get-scenario      Read stored assumptions, the selected cash source and the scenario revision.
   list-scenarios    List IDs and revisions. Pass {"includeArchived":true} for archived scenarios.
+  household-changes Poll incremental multi-domain household changes since a prior HouseholdState snapshot.
   household-opportunity-brief  Read a snapshot-consistent, urgency-prioritized household opportunity brief across available domains.
   household-state   Read deterministic revision markers across all household domains in one snapshot.
   review            Preview a dated household review.

@@ -188,6 +188,7 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.CashCalendarRequest, planning.CashCalendar]("budget", "project-cash-calendar", "Project daily cash and reserve breaches from a supplied schedule.", "none"),
 	operation[planning.ForecastReceipt, []planning.MonthBalance]("forecast", "replay-forecast", "Verify captured inputs and reproduce their monthly balances.", "none"),
 	operation[planning.OpportunityBriefRequest, planning.OpportunityBriefResult]("scenarios", "household-opportunity-brief", "Read a snapshot-consistent, urgency-prioritized household opportunity brief with per-section completeness across available domains.", "read"),
+	operation[planning.HouseholdChangesRequest, planning.HouseholdChangesResult]("scenarios", "household-changes", "Poll incremental multi-domain household changes since a prior HouseholdState snapshot.", "read"),
 	operation[struct{}, planning.HouseholdState]("scenarios", "household-state", "Read deterministic revision markers across all household domains in one snapshot.", "read"),
 	operation[reviewRequest, planning.Review]("scenarios", "review", "Preview a dated household review.", "read"),
 	operation[deleteEntryRequest, deletedEntry]("budget", "delete-entry", "Delete a scheduled Budget entry at its current revision.", "write"),
