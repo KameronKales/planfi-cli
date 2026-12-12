@@ -92,10 +92,93 @@ func newMCPServer(opts mcpOptions) *mcp.Server {
 	server := mcp.NewServer(mcp.ServerConfig{
 		Name:         "planfi",
 		Version:      opts.version,
-		Instructions: "Offline local-first PlanFi financial planning engine over stdio MCP JSON-RPC 2.0. Discover operations with planfi_ops_catalog, inspect Draft 2020-12 request/result schemas with planfi_ops_schema, and run typed operations with planfi_run_op. " + modeNote,
+		Instructions: "Offline local-first PlanFi financial planning engine over stdio MCP JSON-RPC 2.0. Use curated read-only family-advisor tools planfi_household_review and planfi_opportunity_brief, discover operations with planfi_ops_catalog, inspect Draft 2020-12 request/result schemas with planfi_ops_schema, and run typed operations with planfi_run_op. " + modeNote,
 	})
+	registerMCPAdvisorTools(server, opts)
 	registerMCPOpsTools(server, opts)
 	return server
+}
+
+func registerMCPAdvisorTools(server *mcp.Server, opts mcpOptions) {
+	server.RegisterTool(mcp.Tool{
+		Name:        "planfi_household_review",
+		Description: "Return a single-snapshot read-only household review combining the dated Invest scenario review, current-month BudgetMonth, and 30-day upcoming scheduled bills summary.",
+		InputSchema: schema{
+			"$schema":              schemaDraft,
+			"type":                 "object",
+			"additionalProperties": false,
+			"properties": schema{
+				"asOf": schema{
+					"type":        "string",
+					"format":      "date",
+					"description": "Optional review date (YYYY-MM-DD, through today). Defaults to today.",
+				},
+				"scenario": schema{
+					"type":        "string",
+					"minLength":   1,
+					"pattern":     `\S`,
+					"description": "Optional active scenario ID. Resolves active 'default' or sole active scenario when omitted.",
+				},
+			},
+		},
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "PlanFi Household Review",
+			ReadOnlyHint:    true,
+			DestructiveHint: false,
+			IdempotentHint:  true,
+			OpenWorldHint:   false,
+		},
+	}, func(ctx context.Context, raw json.RawMessage) (mcp.CallToolResult, error) {
+		reqBytes := bytes.TrimSpace(raw)
+		if len(reqBytes) == 0 {
+			reqBytes = []byte("{}")
+		}
+		var req planning.HouseholdReviewRequest
+		if err := json.Unmarshal(reqBytes, &req); err != nil {
+			return mcpErrorFromGo("planfi_household_review", contractjson.Invalid(err))
+		}
+		res, err := withHousehold(withReadOnlyHousehold(ctx), opts.dbPath, func(h *planning.Household) (any, error) {
+			return h.HouseholdReview(ctx, req)
+		})
+		if err != nil {
+			return mcpErrorFromGo("planfi_household_review", err)
+		}
+		return mcp.JSONToolResult(res, false)
+	})
+
+	briefContract, err := describeOperation("household-opportunity-brief", false)
+	if err != nil {
+		panic(fmt.Sprintf("mcp: describe household-opportunity-brief schema: %v", err))
+	}
+
+	server.RegisterTool(mcp.Tool{
+		Name:        "planfi_opportunity_brief",
+		Description: "Run the read-only, single-snapshot, DB-native 11-domain household opportunity brief with optional scenario selection and per-domain overrides.",
+		InputSchema: briefContract.Request,
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "PlanFi Opportunity Brief",
+			ReadOnlyHint:    true,
+			DestructiveHint: false,
+			IdempotentHint:  true,
+			OpenWorldHint:   false,
+		},
+	}, func(ctx context.Context, raw json.RawMessage) (mcp.CallToolResult, error) {
+		reqBytes := bytes.TrimSpace(raw)
+		if len(reqBytes) == 0 {
+			reqBytes = []byte("{}")
+		}
+		var req planning.OpportunityBriefRequest
+		if err := json.Unmarshal(reqBytes, &req); err != nil {
+			return mcpErrorFromGo("planfi_opportunity_brief", contractjson.Invalid(err))
+		}
+		res, err := withHousehold(withReadOnlyHousehold(ctx), opts.dbPath, func(h *planning.Household) (any, error) {
+			return h.OpportunityBrief(ctx, req)
+		})
+		if err != nil {
+			return mcpErrorFromGo("planfi_opportunity_brief", err)
+		}
+		return mcp.JSONToolResult(res, false)
+	})
 }
 
 type mcpCatalogArgs struct {
