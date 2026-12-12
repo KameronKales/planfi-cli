@@ -1048,3 +1048,5 @@ planning/debt_vs_invest_test.go
 cmd/planfi/household_changes_test.go
 planning/household_changes.go
 planning/household_changes_test.go
+cmd/planfi/bill_variance_test.go
+examples/financial-cases/groups/bill-variance.json

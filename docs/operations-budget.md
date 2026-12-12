@@ -247,3 +247,29 @@ observations, err := h.Quotes(ctx, []string{"DEMO"})
 if err != nil { return err }
 fmt.Println(observations[0].Price)
 ```
+
+## Compare scheduled bills against bank postings
+
+Use `ops bill-variance` (or `Household.BillVariance` in Go) to compare scheduled USD Budget expenses against posted bank or card debits without mutating the household. Supply `month` (`YYYY-MM`) for a single calendar month, or add `throughMonth` to inspect a contiguous range of up to 12 months. Optional `asOf` (`YYYY-MM-DD`, defaulting to the end of `throughMonth`) separates past-due bills from upcoming ones, and optional `dateWindowDays` (`0`–`14`, default `5`) controls how many days before or after a scheduled date an actual posting can match across month boundaries.
+
+Run a self-contained offline example against a disposable household:
+
+```sh
+db="$(mktemp -d)/household.sqlite"
+echo '{"date":"2026-01-01","amount":{"currency":"USD","amount":"6000.00"}}' | planfi --db "$db" --json ops set-opening-cash
+echo '{"entry":{"id":"fiber","name":"Fiber Internet","kind":"expense","frequency":"monthly","startDate":"2026-01-05","category":"utilities","amount":{"currency":"USD","amount":"65.00"}}}' | planfi --db "$db" --json ops save-entry
+echo '{"entry":{"id":"rent","name":"Oak Rent","kind":"expense","frequency":"monthly","startDate":"2026-01-31","category":"housing","amount":{"currency":"USD","amount":"1800.00"}}}' | planfi --db "$db" --json ops save-entry
+echo '{"id":"fit-fiber-jan","destination":"checking","date":"2026-01-05","payee":"Fiber Internet Autopay","amount":{"currency":"USD","amount":"-65.00"}}' | planfi --db "$db" --json ops save-manual-posting
+echo '{"id":"fit-fiber-feb","destination":"checking","date":"2026-02-05","payee":"Fiber Internet Autopay","amount":{"currency":"USD","amount":"-72.50"}}' | planfi --db "$db" --json ops save-manual-posting
+echo '{"id":"fit-rent-feb2","destination":"checking","date":"2026-02-02","payee":"Oak Rent LLC","amount":{"currency":"USD","amount":"-1800.00"}}' | planfi --db "$db" --json ops save-manual-posting
+echo '{"id":"fit-sub-jan","destination":"checking","date":"2026-01-14","payee":"StreamBox #1001","amount":{"currency":"USD","amount":"-14.99"}}' | planfi --db "$db" --json ops save-manual-posting
+echo '{"id":"fit-sub-feb","destination":"checking","date":"2026-02-14","payee":"StreamBox #2002","amount":{"currency":"USD","amount":"-14.99"}}' | planfi --db "$db" --json ops save-manual-posting
+echo '{"month":"2026-01"}' | planfi --db "$db" --json ops bill-variance
+echo '{"month":"2026-01","throughMonth":"2026-02"}' | planfi --db "$db" --json ops bill-variance
+```
+
+In the January report, `Oak Rent` scheduled for `2026-01-31` matches the `2026-02-02` clearing within the default ±5-day window (`status: "matched"`, `matchedDate: "2026-02-02"`). In the two-month report (`2026-01` through `2026-02`), `priceDrift` flags `Fiber Internet` rising from `$65.00` to `$72.50` (`monthlyDelta: "$7.50"`, `annualizedImpact: "$90.00"`), and `unmatchedRecurring` surfaces `StreamBox` across two distinct months (`estimatedAnnualCost: "$179.88"`).
+
+Each item in `items` reports `matched`, `amount_changed`, `missing_past_due`, or `upcoming`, preserving matching even when a bank debit is split across multiple category allocations. Check `evidenceStatus` before acting on missing bills: `no_bank_postings` means zero bank postings were recorded for the requested window, `partial_month` means a `missing_past_due` bill falls after `latestPostingDate`, and `complete` means imported postings cover all due bills. Transfers and credit-card payments are excluded from `unmatchedRecurring`.
+
+**Currency scope:** `bill-variance` operates strictly on USD Budget schedules and USD bank/card postings. Non-USD currency bill variance is out of scope.
