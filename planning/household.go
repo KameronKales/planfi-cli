@@ -25,6 +25,9 @@ var ErrRevisionConflict = budget.ErrRevisionConflict
 // ErrScenarioNotFound is returned by Review when the selected scenario is missing.
 var ErrScenarioNotFound = household.ErrNotFound
 
+// ErrWriteNotPermitted is returned when a write is attempted on a read-only household.
+var ErrWriteNotPermitted = storage.ErrWriteNotPermitted
+
 // Household runs financial operations against one transactional store.
 type Household struct {
 	db   household.Store
@@ -46,6 +49,22 @@ func Open(ctx context.Context, path string) (*Household, error) {
 	return &Household{db: db, path: storage.Display(path)}, nil
 }
 
+// OpenReadOnly opens an existing household without creating or mutating files.
+// Write transactions on the returned household fail with ErrWriteNotPermitted.
+func OpenReadOnly(ctx context.Context, path string) (*Household, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(path) == "" {
+		return nil, errors.New("supply a household file path or store URL")
+	}
+	db, err := storage.OpenReadOnlyStore(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	return &Household{db: db, path: storage.Display(path)}, nil
+}
+
 // Close releases this household's database connections.
 func (h *Household) Close() error { return h.db.Close() }
 
@@ -55,6 +74,14 @@ func WithStore(s household.Store) (*Household, error) {
 		return nil, errors.New("supply a household store")
 	}
 	return &Household{db: s, path: "injected"}, nil
+}
+
+// WithReadOnlyStore attaches a caller-supplied store wrapped so Update always fails with ErrWriteNotPermitted.
+func WithReadOnlyStore(s household.Store) (*Household, error) {
+	if s == nil {
+		return nil, errors.New("supply a household store")
+	}
+	return &Household{db: storage.ReadOnlyStore(s), path: "injected"}, nil
 }
 
 // RegisterStore makes an application-defined URL scheme available to Open.

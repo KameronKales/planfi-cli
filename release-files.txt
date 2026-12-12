@@ -59,6 +59,8 @@ cli/housing_test.go
 cli/exchange_rates.go
 cli/inventory.go
 cli/inventory_test.go
+cli/mcp.go
+cli/mcp_test.go
 cli/operation_examples.json
 cli/ops.go
 cli/ops_bank.go
@@ -120,6 +122,7 @@ cmd/planfi/rmd_schedule_test.go
 cmd/planfi/withdrawal_order_test.go
 cmd/planfi/main.go
 cmd/planfi/mode_test.go
+cmd/planfi/mcp_test.go
 cmd/planfi/operations_test.go
 cmd/planfi/posting_test.go
 cmd/planfi/provider_contract_test.go
@@ -382,6 +385,9 @@ internal/marketdata/dataset_test.go
 internal/marketdata/providers.go
 internal/marketdata/providers_test.go
 internal/marketdata/quotes.go
+internal/mcp/protocol.go
+internal/mcp/server.go
+internal/mcp/server_test.go
 internal/planwire/calculator.go
 internal/planwire/evidence.go
 internal/planwire/fields.go
@@ -451,6 +457,7 @@ internal/storage/db.go
 internal/storage/db_test.go
 internal/storage/private_unix.go
 internal/storage/private_windows.go
+internal/storage/readonly.go
 internal/storage/records.go
 internal/storage/scenario.go
 internal/storage/sql_records.go

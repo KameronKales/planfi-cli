@@ -60,17 +60,30 @@ func (h *Household) UseBudgetCash(ctx context.Context, req BudgetCashRequest) (B
 	if req.Action != InspectBudgetCash && req.Revision <= 0 {
 		return BudgetCashSelection{}, contractjson.Invalid(errors.New("link, copy and unlink require a positive scenario revision"))
 	}
+	if req.Action == InspectBudgetCash {
+		return transaction(ctx, h.db.View, func(tx household.Reader) (BudgetCashSelection, error) {
+			selection, err := invest.InspectBudgetCash(tx, req.Scenario, req.Month, time.Now())
+			if err != nil {
+				return BudgetCashSelection{}, err
+			}
+			return budgetCashSelectionFromInvest(selection), nil
+		})
+	}
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (BudgetCashSelection, error) {
 		selection, err := invest.SelectBudgetCash(tx, req.Scenario, string(req.Action), req.Month, time.Now(), req.Revision)
 		if err != nil {
 			return BudgetCashSelection{}, err
 		}
-		out := BudgetCashSelection{Revision: selection.Revision, Scenario: selection.Scenario, Linked: selection.Linked}
-		if o := selection.Observation; o != nil {
-			out.Observation = Observation[BudgetCashEvidence]{value: BudgetCashEvidence{
-				Selector: o.Selector, Kind: o.Kind, AsOf: o.AsOf, Amount: USDFromCents(o.Cents),
-			}, known: true}
-		}
-		return out, nil
+		return budgetCashSelectionFromInvest(selection), nil
 	})
+}
+
+func budgetCashSelectionFromInvest(selection invest.CashSelection) BudgetCashSelection {
+	out := BudgetCashSelection{Revision: selection.Revision, Scenario: selection.Scenario, Linked: selection.Linked}
+	if o := selection.Observation; o != nil {
+		out.Observation = Observation[BudgetCashEvidence]{value: BudgetCashEvidence{
+			Selector: o.Selector, Kind: o.Kind, AsOf: o.AsOf, Amount: USDFromCents(o.Cents),
+		}, known: true}
+	}
+	return out
 }

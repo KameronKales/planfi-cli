@@ -174,6 +174,34 @@ func (s CashSelection) message(action string) string {
 	return fmt.Sprintf("Scenario %s uses its own cash assumption.", s.Scenario)
 }
 
+// InspectBudgetCash reads the scenario's current Budget cash selection in a read-only transaction.
+func InspectBudgetCash(tx storage.Reader, id, selector string, now time.Time) (CashSelection, error) {
+	if selector != "" {
+		return CashSelection{}, contractjson.Invalid(errors.New("status does not take a month"))
+	}
+	s, err := resolvedScenarioAt(tx, id, false, now)
+	if err != nil {
+		return CashSelection{}, err
+	}
+	result := CashSelection{Revision: s.Revision, Scenario: s.ID, Observation: EffectiveBudgetCash(s.Input)}
+	if s.CashSource == "" {
+		if err := checkBudgetSnapshot(tx, s); err != nil {
+			return CashSelection{}, err
+		}
+		return result, nil
+	}
+	obs, err := budget.CashAt(tx, s.CashSource, now)
+	if err != nil {
+		return CashSelection{}, fmt.Errorf("Budget cash (%s): %w", s.CashSource, err)
+	}
+	if err := applyCash(tx, &s, s.CashSource, obs); err != nil {
+		return CashSelection{}, err
+	}
+	result.Linked = true
+	result.Observation = EffectiveBudgetCash(s.Input)
+	return result, nil
+}
+
 // SelectBudgetCash resolves the evidence and applies the choice in the caller's transaction.
 // Status reads through the current link. Copy freezes the selected amount in the scenario.
 func SelectBudgetCash(tx storage.Writer, id, action, selector string, now time.Time, expectedRevision int64) (CashSelection, error) {
