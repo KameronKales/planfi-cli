@@ -7,7 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash"
 	"io"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/storage"
@@ -24,36 +28,93 @@ type DomainState struct {
 type HouseholdState struct {
 	Digest            string           `json:"digest"`
 	Budget            DomainState      `json:"budget"`
+	BudgetCursor      int64            `json:"budgetCursor"`
+	Bank              DomainState      `json:"bank"`
+	Envelopes         DomainState      `json:"envelopes"`
+	Loans             DomainState      `json:"loans"`
 	Scenarios         DomainState      `json:"scenarios"`
 	ScenarioRevisions map[string]int64 `json:"scenarioRevisions"`
 	Accounts          DomainState      `json:"accounts"`
 	AccountRevisions  map[string]int64 `json:"accountRevisions"`
 	Quotes            DomainState      `json:"quotes"`
+	LatestQuoteAsOf   *time.Time       `json:"latestQuoteAsOf,omitempty"`
 	Currency          DomainState      `json:"currency"`
+	ReportingCurrency string           `json:"reportingCurrency"`
 	Reference         DomainState      `json:"reference"`
+	Reviews           DomainState      `json:"reviews"`
+}
+
+type domainHasher struct {
+	sum   hash.Hash
+	count int
+}
+
+func newDomainHasher() *domainHasher {
+	return &domainHasher{sum: sha256.New()}
+}
+
+func (h *domainHasher) add(collection string, row household.Record) {
+	h.count++
+	fmt.Fprintf(h.sum, "%s\x00%d\x00", collection, len(row.Parts))
+	for _, part := range row.Parts {
+		fmt.Fprintf(h.sum, "%d:%s\x00", len(part), part)
+	}
+	val := canonicalJSON(row.Value)
+	fmt.Fprintf(h.sum, "%d:", len(val))
+	h.sum.Write(val)
+	h.sum.Write([]byte{'\n'})
+}
+
+func (h *domainHasher) finish() DomainState {
+	return DomainState{Count: h.count, Digest: hex.EncodeToString(h.sum.Sum(nil))}
 }
 
 func hashDomain(tx household.Reader, collections ...string) (DomainState, error) {
-	sum := sha256.New()
-	count := 0
+	h := newDomainHasher()
 	for _, collection := range collections {
 		rows, err := storage.Scan(tx, collection)
 		if err != nil {
 			return DomainState{}, err
 		}
 		for _, row := range rows {
-			count++
-			fmt.Fprintf(sum, "%s\x00%d\x00", collection, len(row.Parts))
-			for _, part := range row.Parts {
-				fmt.Fprintf(sum, "%d:%s\x00", len(part), part)
-			}
-			val := canonicalJSON(row.Value)
-			fmt.Fprintf(sum, "%d:", len(val))
-			sum.Write(val)
-			sum.Write([]byte{'\n'})
+			h.add(collection, row)
 		}
 	}
-	return DomainState{Count: count, Digest: hex.EncodeToString(sum.Sum(nil))}, nil
+	return h.finish(), nil
+}
+
+// classifyBudgetKey partitions v1/budget records by @-prefix into Bank, Envelopes,
+// Loans, and core Budget domains so mutations to one domain do not invalidate sibling caches.
+func classifyBudgetKey(id string) string {
+	switch {
+	case strings.HasPrefix(id, "@bank/"),
+		strings.HasPrefix(id, "@bank-csv-reference/"),
+		strings.HasPrefix(id, "@bank-correction/"),
+		strings.HasPrefix(id, "@bank-balance/"),
+		strings.HasPrefix(id, "@bank-close/"),
+		strings.HasPrefix(id, "@merchant-rule/"):
+		return "bank"
+	case strings.HasPrefix(id, "@envelope/"),
+		strings.HasPrefix(id, "@spending-target/"):
+		return "envelopes"
+	case strings.HasPrefix(id, "@lender-loan/"),
+		strings.HasPrefix(id, "@escrow/"),
+		strings.HasPrefix(id, "@reimbursement/"):
+		return "loans"
+	default:
+		return "budget"
+	}
+}
+
+func latestBudgetCursor(tx household.Reader) (int64, error) {
+	rows, err := tx.Scan("v1/history", household.ScanOptions{Reverse: true, Limit: 1})
+	if err != nil || len(rows) == 0 {
+		return 0, err
+	}
+	if len(rows[0].Parts) == 0 {
+		return 0, nil
+	}
+	return strconv.ParseInt(rows[0].Parts[0], 10, 64)
 }
 
 // canonicalJSON normalizes JSON object key ordering and omits null object fields
@@ -111,9 +172,41 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 		ScenarioRevisions: map[string]int64{},
 		AccountRevisions:  map[string]int64{},
 	}
-	if state.Budget, err = hashDomain(tx, "budget"); err != nil {
+
+	// Partition v1/budget records into Budget, Bank, Envelopes, and Loans domains.
+	budgetRows, err := storage.Scan(tx, "budget")
+	if err != nil {
 		return HouseholdState{}, err
 	}
+	budgetHash := newDomainHasher()
+	bankHash := newDomainHasher()
+	envelopesHash := newDomainHasher()
+	loansHash := newDomainHasher()
+	for _, row := range budgetRows {
+		id := ""
+		if len(row.Parts) > 0 {
+			id = row.Parts[0]
+		}
+		switch classifyBudgetKey(id) {
+		case "bank":
+			bankHash.add("budget", row)
+		case "envelopes":
+			envelopesHash.add("budget", row)
+		case "loans":
+			loansHash.add("budget", row)
+		default:
+			budgetHash.add("budget", row)
+		}
+	}
+	state.Budget = budgetHash.finish()
+	state.Bank = bankHash.finish()
+	state.Envelopes = envelopesHash.finish()
+	state.Loans = loansHash.finish()
+
+	if state.BudgetCursor, err = latestBudgetCursor(tx); err != nil {
+		return HouseholdState{}, err
+	}
+
 	if state.Scenarios, err = hashDomain(tx, "scenario", "assumption", "account"); err != nil {
 		return HouseholdState{}, err
 	}
@@ -124,14 +217,14 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 	for _, header := range headers {
 		state.ScenarioRevisions[header.ID] = header.Revision
 	}
-	if state.Accounts, err = hashDomain(tx, "inventory", "investflow"); err != nil {
-		return HouseholdState{}, err
-	}
+
+	accountsHash := newDomainHasher()
 	invRows, err := storage.Scan(tx, "inventory")
 	if err != nil {
 		return HouseholdState{}, err
 	}
 	for _, row := range invRows {
+		accountsHash.add("inventory", row)
 		var rec inventoryRecord
 		if err := json.Unmarshal(row.Value, &rec); err != nil {
 			return HouseholdState{}, err
@@ -140,19 +233,61 @@ func stateSummaryTx(tx household.Reader) (HouseholdState, error) {
 			state.AccountRevisions[row.Parts[0]] = rec.Revision
 		}
 	}
-	if state.Quotes, err = hashDomain(tx, "quote"); err != nil {
+	for _, collection := range []string{"valuation", "investflow"} {
+		rows, err := storage.Scan(tx, collection)
+		if err != nil {
+			return HouseholdState{}, err
+		}
+		for _, row := range rows {
+			accountsHash.add(collection, row)
+		}
+	}
+	state.Accounts = accountsHash.finish()
+
+	quoteRows, err := storage.Scan(tx, "quote")
+	if err != nil {
 		return HouseholdState{}, err
 	}
+	quoteHash := newDomainHasher()
+	for _, row := range quoteRows {
+		quoteHash.add("quote", row)
+		var item storage.Quote
+		if err := json.Unmarshal(row.Value, &item); err != nil {
+			return HouseholdState{}, err
+		}
+		if item.AsOf == nil || strings.TrimSpace(*item.AsOf) == "" {
+			continue
+		}
+		stamp, err := time.Parse(time.RFC3339Nano, *item.AsOf)
+		if err != nil {
+			return HouseholdState{}, err
+		}
+		utc := stamp.UTC()
+		if state.LatestQuoteAsOf == nil || utc.After(*state.LatestQuoteAsOf) {
+			t := utc
+			state.LatestQuoteAsOf = &t
+		}
+	}
+	state.Quotes = quoteHash.finish()
+
 	if state.Currency, err = hashDomain(tx, "currency"); err != nil {
+		return HouseholdState{}, err
+	}
+	if state.ReportingCurrency, err = reportingCurrency(tx); err != nil {
 		return HouseholdState{}, err
 	}
 	if state.Reference, err = hashDomain(tx, "reference"); err != nil {
 		return HouseholdState{}, err
 	}
+	if state.Reviews, err = hashDomain(tx, "review", "dataset", "transfer", "statement"); err != nil {
+		return HouseholdState{}, err
+	}
+
 	overall := sha256.New()
-	fmt.Fprintf(overall, "budget=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\n",
-		state.Budget.Digest, state.Scenarios.Digest, state.Accounts.Digest,
-		state.Quotes.Digest, state.Currency.Digest, state.Reference.Digest)
+	fmt.Fprintf(overall, "budget=%s\nbank=%s\nenvelopes=%s\nloans=%s\nscenarios=%s\naccounts=%s\nquotes=%s\ncurrency=%s\nreference=%s\nreviews=%s\n",
+		state.Budget.Digest, state.Bank.Digest, state.Envelopes.Digest, state.Loans.Digest,
+		state.Scenarios.Digest, state.Accounts.Digest, state.Quotes.Digest,
+		state.Currency.Digest, state.Reference.Digest, state.Reviews.Digest)
 	state.Digest = hex.EncodeToString(overall.Sum(nil))
 	return state, nil
 }
