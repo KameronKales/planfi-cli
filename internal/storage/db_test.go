@@ -1,14 +1,22 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/KameronKales/planfi-cli/household"
 )
 
 func TestUpgradeLegacyThenVersionOne(t *testing.T) {
@@ -529,5 +537,384 @@ func TestUpgradeV11ToV12PreservesRecordsAndValidatesHSAReceiptTable(t *testing.T
 	}
 	if _, err = db.Exec(`INSERT INTO hsa_receipt(id, revision, receipt_json) VALUES('r1', 1, '{"id":"r1"}')`); err != nil {
 		t.Fatalf("expected valid hsa_receipt insert to succeed: %v", err)
+	}
+}
+
+func TestOpenPrimaryDBPermissions(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("new primary db enforces 0600 on unix", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "fresh.sqlite")
+		db, err := Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+			t.Fatalf("new primary db mode = %04o, want 0600", info.Mode().Perm())
+		}
+	})
+
+	t.Run("protectPrivateFile tightens permissive file on unix", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("Unix permission bits do not apply on Windows")
+		}
+		path := filepath.Join(t.TempDir(), "permissive.sqlite")
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if err := file.Chmod(0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := protectPrivateFile(file, "database"); err != nil {
+			t.Fatalf("protectPrivateFile failed: %v", err)
+		}
+		info, err := file.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0600 {
+			t.Fatalf("tightened file mode = %04o, want 0600", info.Mode().Perm())
+		}
+	})
+
+	t.Run("cleanup newly created db on protect error", func(t *testing.T) {
+		orig := protectDBFile
+		t.Cleanup(func() { protectDBFile = orig })
+		protectDBFile = func(_ *os.File, label string) error {
+			return fmt.Errorf("%s destination does not enforce private file permissions", label)
+		}
+		path := filepath.Join(t.TempDir(), "unprotected.sqlite")
+		db, err := Open(ctx, path)
+		if err == nil {
+			db.Close()
+			t.Fatal("expected error when protectPrivateFile fails")
+		}
+		if !strings.Contains(err.Error(), "database") {
+			t.Fatalf("expected descriptive database label in error, got: %v", err)
+		}
+		if _, statErr := os.Stat(path); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("expected newly created unprotected db to be removed, stat err = %v", statErr)
+		}
+	})
+
+	t.Run("cleanup newly created db on migration error", func(t *testing.T) {
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		path := filepath.Join(t.TempDir(), "canceled.sqlite")
+		db, err := Open(canceled, path)
+		if err == nil {
+			db.Close()
+			t.Fatal("expected error on canceled context")
+		}
+		if _, statErr := os.Stat(path); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("expected half-initialized db to be removed, stat err = %v", statErr)
+		}
+	})
+
+	t.Run("pre-existing 0644 legacy db opens and upgrades cleanly", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "legacy-0644.sqlite")
+		rawDB, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range migrations[:11] {
+			if _, err = rawDB.Exec(m); err != nil {
+				rawDB.Close()
+				t.Fatal(err)
+			}
+		}
+		if _, err = rawDB.Exec(fmt.Sprintf("PRAGMA application_id=%d; PRAGMA user_version=11;", applicationID)); err != nil {
+			rawDB.Close()
+			t.Fatal(err)
+		}
+		if err = rawDB.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if runtime.GOOS != "windows" {
+			if err = os.Chmod(path, 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		db, err := Open(ctx, path)
+		if err != nil {
+			t.Fatalf("expected pre-existing 0644 legacy db to open and upgrade: %v", err)
+		}
+		defer db.Close()
+		var version int
+		if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != Version {
+			t.Fatalf("expected upgraded schema version %d, got %d (%v)", Version, version, err)
+		}
+	})
+
+	t.Run("wal and shm sidecars tightened to 0600 on unix", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "wal-sidecars.sqlite")
+		db, err := Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err = db.Exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; INSERT INTO quote(symbol,price_usd) VALUES('WALTEST',12.34)"); err != nil {
+			t.Fatal(err)
+		}
+		walPath := path + "-wal"
+		shmPath := path + "-shm"
+		if runtime.GOOS != "windows" {
+			for _, sidecar := range []string{walPath, shmPath} {
+				if _, err := os.Stat(sidecar); err != nil {
+					t.Fatalf("expected WAL sidecar %s to exist: %v", sidecar, err)
+				}
+				if err := os.Chmod(sidecar, 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		reopened, err := Open(ctx, path)
+		if err != nil {
+			t.Fatalf("reopen WAL db: %v", err)
+		}
+		defer reopened.Close()
+		if runtime.GOOS != "windows" {
+			for _, sidecar := range []string{walPath, shmPath} {
+				info, err := os.Stat(sidecar)
+				if err != nil {
+					t.Fatalf("stat %s: %v", sidecar, err)
+				}
+				if info.Mode().Perm() != 0600 {
+					t.Fatalf("sidecar %s mode = %04o, want 0600", sidecar, info.Mode().Perm())
+				}
+			}
+		}
+	})
+}
+
+func TestSQLiteConcurrentViewsAndSerializedUpdates(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "concurrent.sqlite")
+	store, err := OpenStore(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	counterKey := K("budget", "count")
+	type planRow struct {
+		Revision string `json:"revision"`
+		Payload  string `json:"payload"`
+	}
+	if err := store.Update(ctx, func(w Writer) error {
+		return Put(w, counterKey, planRow{Revision: "r0", Payload: "0"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Two concurrent View() callbacks perform real reads and hold open
+	// transactions across a shared barrier, proving no RESERVED write-lock contention.
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+	viewErrs := make(chan error, 2)
+	for range 2 {
+		go func() {
+			viewErrs <- store.View(ctx, func(r Reader) error {
+				row, err := Get[planRow](r, counterKey)
+				if err != nil {
+					return err
+				}
+				if row.Payload != "0" {
+					return fmt.Errorf("unexpected initial payload %q", row.Payload)
+				}
+				entered <- struct{}{}
+				<-release
+				again, err := Get[planRow](r, counterKey)
+				if err != nil {
+					return err
+				}
+				if again.Payload != "0" {
+					return fmt.Errorf("unexpected post-barrier payload %q", again.Payload)
+				}
+				return nil
+			})
+		}()
+	}
+
+	deadline := time.After(3 * time.Second)
+	for i := range 2 {
+		select {
+		case <-entered:
+		case err := <-viewErrs:
+			close(release)
+			t.Fatalf("concurrent View() exited before barrier %d: %v", i+1, err)
+		case <-deadline:
+			close(release)
+			t.Fatal("timed out waiting for two concurrent sqliteStore.View() transactions to overlap")
+		}
+	}
+	close(release)
+	for range 2 {
+		if err := <-viewErrs; err != nil {
+			t.Fatalf("concurrent View() failed: %v", err)
+		}
+	}
+
+	// Verify View() propagates context cancellation rather than committing.
+	canceled, cancel := context.WithCancel(ctx)
+	err = store.View(canceled, func(r Reader) error {
+		if _, err := r.Get(counterKey); err != nil {
+			return err
+		}
+		cancel()
+		return nil
+	})
+	cancel()
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from canceled View(), got %v", err)
+	}
+
+	// 8 concurrent Update() writers serialize cleanly with zero lost increments.
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			if err := store.Update(ctx, func(w Writer) error {
+				row, err := Get[planRow](w, counterKey)
+				if err != nil {
+					return err
+				}
+				n, err := strconv.Atoi(row.Payload)
+				if err != nil {
+					return err
+				}
+				return Put(w, counterKey, planRow{
+					Revision: fmt.Sprintf("r-%d-%d", i, n+1),
+					Payload:  strconv.Itoa(n + 1),
+				})
+			}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+
+	if err := store.View(ctx, func(r Reader) error {
+		row, err := Get[planRow](r, counterKey)
+		if err != nil {
+			return err
+		}
+		if row.Payload != "8" {
+			return fmt.Errorf("expected final counter 8 after 8 concurrent updates, got %q", row.Payload)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLiteNULByteKeyRejectionAndBinaryValues(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "nul-keys.sqlite")
+	store, err := OpenStore(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	// Binary NUL bytes in record values and empty-string key parts remain valid.
+	type backupRow struct {
+		Original []byte `json:"original"`
+	}
+	binVal := []byte{0, 255, 0, 1}
+	quoteKey := K("quote", "")
+	quotePayload := []byte(`{"price_usd":12.34,"as_of":"2026-01-01T00:00:00Z","source":"test"}`)
+	if err := store.Update(ctx, func(w Writer) error {
+		if err := Put(w, K("original", "bin-key"), backupRow{Original: binVal}); err != nil {
+			return err
+		}
+		return w.Put(quoteKey, quotePayload)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.View(ctx, func(r Reader) error {
+		gotBin, err := Get[backupRow](r, K("original", "bin-key"))
+		if err != nil || !bytes.Equal(gotBin.Original, binVal) {
+			return fmt.Errorf("binary NUL value round-trip mismatch: got=%v err=%v", gotBin.Original, err)
+		}
+		gotQuote, err := r.Get(quoteKey)
+		if err != nil || !json.Valid(gotQuote) {
+			return fmt.Errorf("empty-part key round-trip mismatch: got=%q err=%v", string(gotQuote), err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	invalidKeys := []household.Key{
+		{Collection: "v1/\x00quote", Parts: []string{"ACME"}},
+		{Collection: "v1/quote", Parts: []string{"AC\x00ME"}},
+		{Collection: "v1/review", Parts: []string{"base", "2026\x0001"}},
+		{Collection: "v1/quote"},
+	}
+	invalidScans := []struct {
+		collection string
+		opts       ScanOptions
+	}{
+		{"v1/\x00quote", ScanOptions{}},
+		{"v1/quote", ScanOptions{Prefix: []string{"AC\x00ME"}}},
+		{"v1/quote", ScanOptions{After: []string{"AC\x00ME"}}},
+		{"v1/quote", ScanOptions{Limit: -1}},
+	}
+
+	if err := store.View(ctx, func(r Reader) error {
+		for _, k := range invalidKeys {
+			if _, err := r.Get(k); err == nil || errors.Is(err, ErrNotFound) {
+				return fmt.Errorf("SQLite View.Get(%+v) expected validation error, got %v", k, err)
+			}
+		}
+		for _, tc := range invalidScans {
+			if _, err := r.Scan(tc.collection, tc.opts); err == nil {
+				return fmt.Errorf("SQLite View.Scan(%q, %+v) expected validation error", tc.collection, tc.opts)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Update(ctx, func(w Writer) error {
+		for _, k := range invalidKeys {
+			if err := w.Put(k, quotePayload); err == nil {
+				return fmt.Errorf("SQLite Update.Put(%+v) expected validation error", k)
+			}
+			if err := w.Delete(k); err == nil {
+				return fmt.Errorf("SQLite Update.Delete(%+v) expected validation error", k)
+			}
+			if _, err := w.Get(k); err == nil || errors.Is(err, ErrNotFound) {
+				return fmt.Errorf("SQLite Update.Get(%+v) expected validation error, got %v", k, err)
+			}
+		}
+		for _, tc := range invalidScans {
+			if _, err := w.Scan(tc.collection, tc.opts); err == nil {
+				return fmt.Errorf("SQLite Update.Scan(%q, %+v) expected validation error", tc.collection, tc.opts)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Confirm stored records were untouched by invalid key calls.
+	if err := store.View(ctx, func(r Reader) error {
+		gotBin, err := Get[backupRow](r, K("original", "bin-key"))
+		if err != nil || !bytes.Equal(gotBin.Original, binVal) {
+			return fmt.Errorf("stored binary record changed: got=%v err=%v", gotBin.Original, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

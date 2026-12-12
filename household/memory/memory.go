@@ -74,6 +74,9 @@ func (s *Store) Update(ctx context.Context, fn func(household.Writer) error) err
 }
 func index(k household.Key) string { raw, _ := json.Marshal(k); return string(raw) }
 func (r reader) Get(k household.Key) ([]byte, error) {
+	if err := household.ValidateKey(k); err != nil {
+		return nil, err
+	}
 	v, ok := r.items[index(k)]
 	if !ok {
 		return nil, household.ErrNotFound
@@ -81,10 +84,10 @@ func (r reader) Get(k household.Key) ([]byte, error) {
 	return bytes.Clone(v.record.Value), nil
 }
 func (r reader) Scan(collection string, o household.ScanOptions) ([]household.Record, error) {
-	prefix, reverse, limit := o.Prefix, o.Reverse, o.Limit
-	if limit < 0 {
-		return nil, errors.New("scan limit must be nonnegative")
+	if err := household.ValidateScan(collection, o); err != nil {
+		return nil, err
 	}
+	prefix, reverse, limit := o.Prefix, o.Reverse, o.Limit
 	rows := []household.Record{}
 	for _, item := range r.items {
 		p := item.record.Parts
@@ -111,7 +114,16 @@ func (r reader) Scan(collection string, o household.ScanOptions) ([]household.Re
 	return rows, nil
 }
 func (w writer) Put(k household.Key, b []byte) error {
+	if err := household.ValidateKey(k); err != nil {
+		return err
+	}
 	w.items[index(k)] = item{k.Collection, household.Record{Parts: slices.Clone(k.Parts), Value: bytes.Clone(b)}}
 	return nil
 }
-func (w writer) Delete(k household.Key) error { delete(w.items, index(k)); return nil }
+func (w writer) Delete(k household.Key) error {
+	if err := household.ValidateKey(k); err != nil {
+		return err
+	}
+	delete(w.items, index(k))
+	return nil
+}

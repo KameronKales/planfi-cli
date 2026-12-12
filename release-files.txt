@@ -307,7 +307,9 @@ history.go
 household/memory/memory.go
 household/memory/memory_test.go
 household/postgres/postgres.go
+household/postgres/postgres_test.go
 household/store.go
+household/store_test.go
 household/storetest/contract.go
 internal/budget/AGENTS.md
 internal/budget/balance.go

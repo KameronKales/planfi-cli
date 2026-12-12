@@ -16,6 +16,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -3461,4 +3462,60 @@ func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
 			verifyTarget("non-empty-target-unchanged", sqliteImportTarget)
 		})
 	}
+}
+
+func TestSQLitePrimaryDBPermissionsAndConcurrentReads(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "household.sqlite")
+	h, err := planning.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0600 {
+			t.Fatalf("planning.Open SQLite mode = %04o, want 0600", info.Mode().Perm())
+		}
+	}
+
+	if _, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(123456), ""); err != nil {
+		t.Fatal(err)
+	}
+	price, err := planning.ParseUnitPrice("42.125")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+		Symbol: "DEMO",
+		Price:  price,
+		AsOf:   time.Date(2026, 1, 2, 15, 0, 0, 0, time.UTC),
+		Source: "synthetic",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			m, err := h.MonthlyBudget(ctx, "2026-01")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			v, known := m.Closing.Value()
+			if !known || v.Cents() != 123456 {
+				t.Errorf("unexpected closing cash: %+v", m.Closing)
+			}
+			quotes, err := h.Quotes(ctx, []string{"DEMO"})
+			if err != nil || len(quotes) != 1 || quotes[0].Price.String() != "42.125" {
+				t.Errorf("unexpected quotes: %+v (%v)", quotes, err)
+			}
+		})
+	}
+	wg.Wait()
 }

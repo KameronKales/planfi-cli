@@ -5,6 +5,7 @@ package household
 import (
 	"context"
 	"errors"
+	"strings"
 )
 
 // Version identifies this Go storage contract. New financial features reuse the same record operations.
@@ -32,6 +33,47 @@ type ScanOptions struct {
 	After   []string
 	Reverse bool
 	Limit   int
+}
+
+// ValidateKey enforces the v1 key contract: keys must have at least one part,
+// and neither Collection nor any element of Parts may contain a NUL byte (\x00).
+// Empty string components ("") are valid.
+func ValidateKey(k Key) error {
+	if strings.IndexByte(k.Collection, 0) >= 0 {
+		return errors.New("household key collection must not contain NUL byte")
+	}
+	if len(k.Parts) == 0 {
+		return errors.New("household key must have at least one part")
+	}
+	for _, part := range k.Parts {
+		if strings.IndexByte(part, 0) >= 0 {
+			return errors.New("household key part must not contain NUL byte")
+		}
+	}
+	return nil
+}
+
+// ValidateScan enforces the v1 scan contract: Limit must be nonnegative, and
+// collection, Prefix elements, and After elements must not contain NUL bytes (\x00).
+// Empty string components ("") are valid.
+func ValidateScan(collection string, o ScanOptions) error {
+	if o.Limit < 0 {
+		return errors.New("scan limit must be nonnegative")
+	}
+	if strings.IndexByte(collection, 0) >= 0 {
+		return errors.New("household scan collection must not contain NUL byte")
+	}
+	for _, part := range o.Prefix {
+		if strings.IndexByte(part, 0) >= 0 {
+			return errors.New("household scan prefix must not contain NUL byte")
+		}
+	}
+	for _, part := range o.After {
+		if strings.IndexByte(part, 0) >= 0 {
+			return errors.New("household scan cursor must not contain NUL byte")
+		}
+	}
+	return nil
 }
 
 // Reader provides point reads and prefix scans. Scan matches whole key components,

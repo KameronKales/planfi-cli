@@ -52,18 +52,25 @@ type sqliteStore struct{ db *sql.DB }
 
 func (s *sqliteStore) Close() error { return s.db.Close() }
 func (s *sqliteStore) View(ctx context.Context, fn func(Reader) error) error {
-	return s.run(ctx, func(t sqliteRecords) error { return fn(struct{ Reader }{t}) })
+	return s.run(ctx, true, func(t sqliteRecords) error { return fn(struct{ Reader }{t}) })
 }
 func (s *sqliteStore) Update(ctx context.Context, fn func(Writer) error) error {
-	return s.run(ctx, func(t sqliteRecords) error { return fn(t) })
+	return s.run(ctx, false, func(t sqliteRecords) error { return fn(t) })
 }
-func (s *sqliteStore) run(ctx context.Context, fn func(sqliteRecords) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+func (s *sqliteStore) run(ctx context.Context, readOnly bool, fn func(sqliteRecords) error) error {
+	var opts *sql.TxOptions
+	if readOnly {
+		opts = &sql.TxOptions{ReadOnly: true}
+	}
+	tx, err := s.db.BeginTx(ctx, opts)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	if err = fn(sqliteRecords{tx, ctx, Version}); err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -89,6 +96,9 @@ func arguments(parts []string) []any {
 	return a
 }
 func (t sqliteRecords) Get(k Key) ([]byte, error) {
+	if err := household.ValidateKey(k); err != nil {
+		return nil, err
+	}
 	r, ok := relations[k.Collection]
 	if !ok || len(k.Parts) != len(r.keys) {
 		return nil, errors.New("invalid household key")
@@ -103,9 +113,12 @@ func (t sqliteRecords) Get(k Key) ([]byte, error) {
 	return rows[0].Value, nil
 }
 func (t sqliteRecords) Scan(name string, o ScanOptions) ([]household.Record, error) {
+	if err := household.ValidateScan(name, o); err != nil {
+		return nil, err
+	}
 	prefix, reverse, limit := o.Prefix, o.Reverse, o.Limit
 	r, ok := relations[name]
-	if !ok || len(prefix) > len(r.keys) || limit < 0 || len(o.After) != 0 && len(o.After) != len(r.keys) {
+	if !ok || len(prefix) > len(r.keys) || len(o.After) != 0 && len(o.After) != len(r.keys) {
 		return nil, errors.New("invalid household scan")
 	}
 	direction := " ASC"
@@ -177,6 +190,9 @@ func (t sqliteRecords) Scan(name string, o ScanOptions) ([]household.Record, err
 	return out, rows.Err()
 }
 func (t sqliteRecords) Put(k Key, value []byte) error {
+	if err := household.ValidateKey(k); err != nil {
+		return err
+	}
 	r, ok := relations[k.Collection]
 	if !ok || len(k.Parts) != len(r.keys) {
 		return errors.New("invalid household key")
@@ -220,6 +236,9 @@ func (t sqliteRecords) Put(k Key, value []byte) error {
 	return t.execRecord(k, q, args...)
 }
 func (t sqliteRecords) Delete(k Key) error {
+	if err := household.ValidateKey(k); err != nil {
+		return err
+	}
 	r, ok := relations[k.Collection]
 	if !ok || len(k.Parts) != len(r.keys) {
 		return errors.New("invalid household key")
