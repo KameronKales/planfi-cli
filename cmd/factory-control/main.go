@@ -26,7 +26,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	subcmd := args[0]
 	switch subcmd {
-	case "status", "plan", "drill", "brief", "validate-decomposition", "validate-completeness", "migrate":
+	case "status", "plan", "drill", "brief", "validate-decomposition", "validate-completeness", "migrate", "repo-map":
 	default:
 		fmt.Fprintf(stderr, "factory-control: unknown command %q\n", subcmd)
 		printUsage(stderr)
@@ -52,9 +52,40 @@ func run(args []string, stdout, stderr io.Writer) int {
 	planPath := fs.String("plan", "", "Path to a JSON decomposition plan for validate-decomposition")
 	reportPath := fs.String("report", "", "Path to a JSON completeness report for validate-completeness")
 	headSHA := fs.String("head-sha", "", "Expected repository head commit SHA for validate-completeness")
+	rootDir := fs.String("root", ".", "Repository root path for repo-map")
+	domainFilter := fs.String("domain", "", "Optional operation domain filter for repo-map")
+	areaFilter := fs.String("area", "", "Optional learnings area filter for repo-map")
 
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
+	}
+
+	if subcmd == "repo-map" {
+		m, err := factorycontrol.BuildRepoMap(*rootDir, factorycontrol.RepoMapOptions{
+			Domain: *domainFilter,
+			Area:   *areaFilter,
+		})
+		if err != nil {
+			fmt.Fprintf(stderr, "factory-control: repo-map: %v\n", err)
+			return 1
+		}
+		switch strings.ToLower(strings.TrimSpace(*format)) {
+		case "markdown", "md":
+			rendered := factorycontrol.FormatRepoMapMarkdown(m)
+			if *outputPath != "" {
+				if err := os.WriteFile(*outputPath, []byte(rendered), 0o600); err != nil {
+					fmt.Fprintf(stderr, "factory-control: write output: %v\n", err)
+					return 1
+				}
+			}
+			_, _ = io.WriteString(stdout, rendered)
+			return 0
+		case "json", "":
+			return writeJSONOutput(m, *outputPath, stdout, stderr, 0)
+		default:
+			fmt.Fprintf(stderr, "factory-control: unsupported --format %q (use json or markdown)\n", *format)
+			return 2
+		}
 	}
 
 	var snap factorycontrol.Snapshot
