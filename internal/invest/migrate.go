@@ -29,7 +29,10 @@ const dataHelp = `Usage: planfi data [-db FILE] COMMAND
   migrate [-plan ID] [-prices PRICES.json] [PLAN.json | BACKUP.json | -]
        With no inputs, import plan.json and prices.json from the old Invest directory.
   copy [DEST]          Copy all records into an empty store (or use PLANFI_DEST_DB).
-  backup FILE          Write a private, verified snapshot to a new file.
+  backup [-encrypt [-passphrase-file FILE | -passphrase-env VAR | -passphrase-stdin]] FILE
+       Write a private, verified snapshot to a new file (optionally passphrase-encrypted).
+  restore [-passphrase-file FILE | -passphrase-env VAR | -passphrase-stdin] BACKUP NEW_FILE
+       Decrypt and verify an encrypted backup into a new private SQLite file.
   export FILE | -      Write a portable SHA-256-verified JSON snapshot to a new private file or stdout.
   import FILE | -      Import a verified JSON snapshot atomically into an empty store.
   verify [FILE]        Check an existing database read-only and report record counts.
@@ -124,24 +127,22 @@ func DataWithExchangeRates(ctx context.Context, args []string, in io.Reader, out
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
 		return enc.Encode(receipt)
-	case "backup", "verify":
-		var report storage.Verification
-		var err error
-		if args[0] == "backup" {
-			if len(args) != 2 || args[1] == "" {
-				return errors.New("usage: planfi data [-db SOURCE] backup NEW_FILE")
-			}
-			report, err = storage.Backup(ctx, *path, args[1])
-		} else {
-			if len(args) > 2 || (len(args) == 2 && (*path != "" || args[1] == "")) {
-				return errors.New("usage: planfi data verify [FILE] or planfi data -db FILE verify")
-			}
-			target := *path
-			if len(args) == 2 {
-				target = args[1]
-			}
-			report, err = storage.Verify(ctx, target)
+	case "backup":
+		return runDataBackup(ctx, *path, args[1:], in, out, mode)
+	case "restore":
+		if *path != "" {
+			return errors.New("usage: planfi data restore [-passphrase-file FILE | -passphrase-env VAR | -passphrase-stdin] ENCRYPTED_BACKUP NEW_FILE")
 		}
+		return runDataRestore(ctx, args[1:], in, out, mode)
+	case "verify":
+		if len(args) > 2 || (len(args) == 2 && (*path != "" || args[1] == "")) {
+			return errors.New("usage: planfi data verify [FILE] or planfi data -db FILE verify")
+		}
+		target := *path
+		if len(args) == 2 {
+			target = args[1]
+		}
+		report, err := storage.Verify(ctx, target)
 		if err != nil {
 			return err
 		}
@@ -219,6 +220,226 @@ func DataWithExchangeRates(ctx context.Context, args []string, in io.Reader, out
 	default:
 		return errors.New(dataHelp)
 	}
+}
+
+type passphraseOptions struct {
+	hasFile  bool
+	file     string
+	hasEnv   bool
+	env      string
+	useStdin bool
+}
+
+func runDataBackup(ctx context.Context, dbPath string, args []string, in io.Reader, out io.Writer, mode cli.Mode) error {
+	const backupUsage = "usage: planfi data [-db SOURCE] backup [-encrypt [-passphrase-file FILE | -passphrase-env VAR | -passphrase-stdin]] NEW_FILE"
+	f := flag.NewFlagSet("backup", flag.ContinueOnError)
+	if mode == cli.JSON {
+		f.SetOutput(out)
+	}
+	f.Usage = func() { fmt.Fprintln(f.Output(), backupUsage) }
+	encrypt := f.Bool("encrypt", false, "Encrypt backup with a passphrase (PLFIENC v1)")
+	passFile := f.String("passphrase-file", "", "Read backup passphrase from regular file")
+	passEnv := f.String("passphrase-env", "", "Read backup passphrase from environment variable")
+	passStdin := f.Bool("passphrase-stdin", false, "Read backup passphrase from stdin")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	var hasFile, hasEnv bool
+	f.Visit(func(fl *flag.Flag) {
+		switch fl.Name {
+		case "passphrase-file":
+			hasFile = true
+		case "passphrase-env":
+			hasEnv = true
+		}
+	})
+	if !*encrypt && (hasFile || hasEnv || *passStdin) {
+		return errors.New("passphrase flags require -encrypt on planfi data backup")
+	}
+	if f.NArg() != 1 || f.Arg(0) == "" {
+		return errors.New(backupUsage)
+	}
+
+	var report storage.Verification
+	var err error
+	if !*encrypt {
+		report, err = storage.Backup(ctx, dbPath, f.Arg(0))
+	} else {
+		pass, perr := readBackupPassphrase(passphraseOptions{
+			hasFile:  hasFile,
+			file:     *passFile,
+			hasEnv:   hasEnv,
+			env:      *passEnv,
+			useStdin: *passStdin,
+		}, in)
+		if perr != nil {
+			return perr
+		}
+		defer clear(pass)
+		report, err = storage.BackupEncrypted(ctx, dbPath, f.Arg(0), pass)
+	}
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(report)
+}
+
+func runDataRestore(ctx context.Context, args []string, in io.Reader, out io.Writer, mode cli.Mode) error {
+	const restoreUsage = "usage: planfi data restore [-passphrase-file FILE | -passphrase-env VAR | -passphrase-stdin] ENCRYPTED_BACKUP NEW_FILE"
+	f := flag.NewFlagSet("restore", flag.ContinueOnError)
+	if mode == cli.JSON {
+		f.SetOutput(out)
+	}
+	f.Usage = func() { fmt.Fprintln(f.Output(), restoreUsage) }
+	passFile := f.String("passphrase-file", "", "Read backup passphrase from regular file")
+	passEnv := f.String("passphrase-env", "", "Read backup passphrase from environment variable")
+	passStdin := f.Bool("passphrase-stdin", false, "Read backup passphrase from stdin")
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	var hasFile, hasEnv bool
+	f.Visit(func(fl *flag.Flag) {
+		switch fl.Name {
+		case "passphrase-file":
+			hasFile = true
+		case "passphrase-env":
+			hasEnv = true
+		}
+	})
+	if f.NArg() != 2 || f.Arg(0) == "" || f.Arg(1) == "" {
+		return errors.New(restoreUsage)
+	}
+	pass, err := readBackupPassphrase(passphraseOptions{
+		hasFile:  hasFile,
+		file:     *passFile,
+		hasEnv:   hasEnv,
+		env:      *passEnv,
+		useStdin: *passStdin,
+	}, in)
+	if err != nil {
+		return err
+	}
+	defer clear(pass)
+
+	report, err := storage.RestoreEncrypted(ctx, f.Arg(0), f.Arg(1), pass)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(report)
+}
+
+func readBackupPassphrase(opts passphraseOptions, in io.Reader) ([]byte, error) {
+	sources := 0
+	if opts.hasFile {
+		sources++
+	}
+	if opts.hasEnv {
+		sources++
+	}
+	if opts.useStdin {
+		sources++
+	}
+	if sources > 1 {
+		return nil, errors.New("supply at most one of -passphrase-file, -passphrase-env, or -passphrase-stdin")
+	}
+
+	const maxRead = storage.MaxPassphraseBytes + 3
+
+	var pass []byte
+	switch {
+	case opts.hasFile:
+		if strings.TrimSpace(opts.file) == "" {
+			return nil, errors.New("-passphrase-file requires a file path")
+		}
+		f, err := os.Open(opts.file)
+		if err != nil {
+			return nil, fmt.Errorf("read passphrase file: %w", err)
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			return nil, fmt.Errorf("read passphrase file: %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, errors.New("passphrase file must be a regular file")
+		}
+		raw, err := io.ReadAll(io.LimitReader(f, maxRead))
+		if err != nil {
+			clear(raw)
+			return nil, fmt.Errorf("read passphrase file: %w", err)
+		}
+		pass = stripSingleTrailingNewline(raw)
+	case opts.hasEnv:
+		if opts.env == "" {
+			return nil, errors.New("-passphrase-env requires an environment variable name")
+		}
+		val, ok := os.LookupEnv(opts.env)
+		if !ok || val == "" {
+			return nil, fmt.Errorf("passphrase environment variable %s is unset or empty", opts.env)
+		}
+		pass = []byte(val)
+	case opts.useStdin:
+		if in == nil {
+			return nil, cli.ErrInput
+		}
+		raw, err := readSingleLine(in, maxRead)
+		if err != nil {
+			clear(raw)
+			return nil, fmt.Errorf("read passphrase from stdin: %w", err)
+		}
+		pass = stripSingleTrailingNewline(raw)
+	default:
+		val := os.Getenv("PLANFI_BACKUP_PASSPHRASE")
+		if val == "" {
+			return nil, errors.New("backup passphrase required: provide -passphrase-stdin, -passphrase-file, -passphrase-env, or set PLANFI_BACKUP_PASSPHRASE")
+		}
+		pass = []byte(val)
+	}
+
+	if len(pass) == 0 {
+		clear(pass)
+		return nil, errors.New("backup passphrase must not be empty")
+	}
+	if len(pass) > storage.MaxPassphraseBytes {
+		clear(pass)
+		return nil, fmt.Errorf("backup passphrase exceeds maximum length of %d bytes", storage.MaxPassphraseBytes)
+	}
+	return pass, nil
+}
+
+func stripSingleTrailingNewline(raw []byte) []byte {
+	if bytes.HasSuffix(raw, []byte("\r\n")) {
+		return raw[:len(raw)-2]
+	}
+	if bytes.HasSuffix(raw, []byte("\n")) {
+		return raw[:len(raw)-1]
+	}
+	return raw
+}
+
+func readSingleLine(r io.Reader, limit int) ([]byte, error) {
+	var out []byte
+	var b [1]byte
+	for len(out) < limit {
+		n, err := r.Read(b[:])
+		if n > 0 {
+			out = append(out, b[0])
+			if b[0] == '\n' {
+				return out, nil
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return out, nil
+			}
+			return out, err
+		}
+	}
+	return out, nil
 }
 
 type importFile struct {

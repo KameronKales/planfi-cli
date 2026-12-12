@@ -26,6 +26,11 @@ func Inspect(ctx context.Context, path string, inspect func(*sql.Tx, int) error)
 	if !info.Mode().IsRegular() || info.Size() == 0 {
 		return fmt.Errorf("%s is not a PlanFi database file", absolute)
 	}
+	if encrypted, err := hasEncryptedBackupMagic(absolute); err != nil {
+		return fmt.Errorf("inspect database: %w", err)
+	} else if encrypted {
+		return errEncryptedBackup
+	}
 	db, err := connect(absolute, true)
 	if err != nil {
 		return err
@@ -69,6 +74,7 @@ type Verification struct {
 	Path          string           `json:"path"`
 	SchemaVersion int              `json:"schema_version"`
 	Records       map[string]int64 `json:"records"`
+	Encrypted     bool             `json:"encrypted,omitempty"`
 }
 
 func Verify(ctx context.Context, path string) (Verification, error) {
@@ -144,6 +150,18 @@ func Backup(ctx context.Context, source, destination string) (Verification, erro
 	}
 	defer os.RemoveAll(stage)
 	tmp := filepath.Join(stage, "snapshot.sqlite")
+	report, err := createVerifiedSnapshot(ctx, src, tmp)
+	if err != nil {
+		return Verification{}, err
+	}
+	if err = os.Link(tmp, dest); err != nil {
+		return Verification{}, fmt.Errorf("publish backup: %w", err)
+	}
+	report.Path = dest
+	return report, nil
+}
+
+func createVerifiedSnapshot(ctx context.Context, src, tmp string) (Verification, error) {
 	file, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	if err != nil {
 		return Verification{}, err
@@ -176,9 +194,5 @@ func Backup(ctx context.Context, source, destination string) (Verification, erro
 	if err != nil {
 		return Verification{}, fmt.Errorf("verify backup: %w", err)
 	}
-	if err = os.Link(tmp, dest); err != nil {
-		return Verification{}, fmt.Errorf("publish backup: %w", err)
-	}
-	report.Path = dest
 	return report, nil
 }

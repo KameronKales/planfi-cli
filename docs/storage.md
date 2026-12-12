@@ -113,6 +113,29 @@ Backup captures committed transactions from both apps, including any SQLite writ
 
 Verification opens the specified store read-only and checks its PlanFi identity, schema version, JSON payloads, and cross-collection referential integrity (plus SQLite integrity and foreign keys for SQLite files). The JSON result includes record counts for comparison with the backup receipt. A missing file or integrity violation exits with an error. For a structured JSON issue list without failing on the first violation, run `echo '{}' | planfi --json ops verify-household`. To resume from a backup, make a working copy and select that copy with `PLANFI_DB` or `-db FILE`.
 
+### Passphrase-encrypted off-device backups
+
+To store a backup on cloud storage or external media without exposing plaintext household data, pass `-encrypt` to `planfi data backup` and decrypt it with `planfi data restore`:
+
+```sh
+printf '%s\n' "$BACKUP_SECRET" | planfi data backup -encrypt -passphrase-stdin household-backup.plfienc
+printf '%s\n' "$BACKUP_SECRET" | planfi data restore -passphrase-stdin household-backup.plfienc restored-household.sqlite
+planfi data verify restored-household.sqlite
+```
+
+Passphrases are accepted through one of four non-argv channels (never as a literal CLI flag, so secrets do not appear in shell history or process listings):
+
+- `-passphrase-stdin` reads a single line from standard input and strips at most one trailing `\r\n` or `\n`.
+- `-passphrase-file FILE` reads a regular file and strips at most one trailing `\r\n` or `\n`.
+- `-passphrase-env VAR` reads the named environment variable verbatim.
+- `PLANFI_BACKUP_PASSPHRASE` is used as a fallback when no passphrase flag is given.
+
+Supplying conflicting passphrase flags, supplying passphrase flags without `-encrypt`, or supplying an empty or >4,096-byte passphrase fails immediately. Both `data backup -encrypt` and `data restore` support plain output and `--json` mode (`{"apiVersion":1,"ok":true,"result":{...}}`). Plaintext `data backup` and `data verify` omit `"encrypted"` from their JSON receipts; encrypted backups return `"encrypted": true`.
+
+Encrypted backups use the `PLFIENC` v1 streaming authenticated format: a fixed 48-byte header with RFC 9106 Argon2id key derivation (`memory = 64 MiB`, `time = 3`, `threads = 4`, random 16-byte salt) and chunked AES-256-GCM (64 KiB chunks, random 8-byte nonce prefix + chunk index) with a 53-byte per-chunk AAD binding the full header, chunk index, and final-chunk flag. Decryption enforces bounded Argon2id and chunk-size limits before deriving keys, rejects wrong passphrases, header/salt/ciphertext/tag tampering, truncation, and trailing bytes, zeroes derived keys and passphrase buffers after use, stages and verifies files inside a private `0700` directory, sets owner-only file permissions (`0600` on Unix, protected owner-only ACL on Windows), and refuses to overwrite existing files.
+
+Running `planfi data verify` on an encrypted `PLFIENC` file returns an explicit error directing you to `planfi data restore` to decrypt and verify the backup. Encrypted SQLite backups require the standard binary (use `planfi data export` / `import` in `-tags planfi_nosqlite` builds; to load an encrypted backup into PostgreSQL, restore it to a local SQLite file first and then run `planfi data copy`). Keep your passphrase safely stored offline: there is no recovery backdoor if it is lost.
+
 ## SQLite schema
 
 The binary applies ordered SQL migrations in a transaction and records the current version in SQLite’s `user_version`. It checks the PlanFi application ID and recognizes the previous unversioned Budget schema. The migration preserves Budget revision IDs and history cursors.
