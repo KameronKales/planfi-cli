@@ -22,6 +22,8 @@ func opportunityBriefContractSchema(root schema, request bool) {
 
 	fields["asOf"] = dateSchema()
 	if request {
+		fields["scenario"] = schema{"type": "string", "minLength": 1, "pattern": `\S`}
+
 		// cashCalendar
 		cc := fields["cashCalendar"].(schema)["properties"].(schema)
 		cc["throughMonth"] = schema{"type": "string", "pattern": `^(19[0-9]{2}|20[0-9]{2}|21[0-9]{2})-(0[1-9]|1[0-2])$`}
@@ -52,10 +54,6 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		inline["balance"] = positiveUSD()
 		inline["apr"] = apr
 		inline["minPayment"] = nonNegativeUSD()
-		dpSchema["anyOf"] = []schema{
-			{"required": []string{"savedLoans"}},
-			{"required": []string{"inlineLoans"}},
-		}
 
 		// mortgageRefinance
 		mrSchema := fields["mortgageRefinance"].(schema)
@@ -90,6 +88,7 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		mrSchema["oneOf"] = []schema{
 			{"required": []string{"loanId"}, "properties": schema{"currentBalance": false}},
 			{"required": []string{"currentBalance", "currentAnnualRate", "currentRemainingMonths"}, "properties": schema{"loanId": false}},
+			{"properties": schema{"loanId": false, "currentBalance": false}},
 		}
 
 		// rmd
@@ -137,12 +136,16 @@ func opportunityBriefContractSchema(root schema, request bool) {
 		// socialSecurity
 		claimingContractSchema(fields["socialSecurity"].(schema), true)
 
-		// education529 (asOf defaults to top-level brief asOf when omitted inline)
+		// education529 (asOf defaults to top-level brief asOf when omitted inline;
+		// omitting both accountId and openingBalance auto-resolves a sole active 529 account).
 		eduSchema := fields["education529"].(schema)
 		education529ContractSchema(eduSchema, true)
 		if allOf, ok := eduSchema["allOf"].([]schema); ok && len(allOf) > 0 {
 			if oneOf, ok := allOf[0]["oneOf"].([]schema); ok && len(oneOf) == 2 {
 				oneOf[1]["required"] = []string{"openingBalance"}
+				allOf[0]["oneOf"] = append(oneOf, schema{
+					"properties": schema{"accountId": false, "openingBalance": false},
+				})
 			}
 		}
 

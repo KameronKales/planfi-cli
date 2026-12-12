@@ -1905,6 +1905,43 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["household-opportunity-brief"].request.Validate(object{"asOf": "2026-06-15", "extra": true}); err == nil {
 		t.Fatal("schema accepted unknown field in household-opportunity-brief request")
 	}
+	if err := contracts["household-opportunity-brief"].request.Validate(object{"asOf": "2026-06-15", "scenario": "   "}); err == nil {
+		t.Fatal("schema accepted whitespace-only scenario in household-opportunity-brief request")
+	}
+	if err := contracts["household-opportunity-brief"].request.Validate(object{
+		"asOf": "2026-06-15",
+		"mortgageRefinance": object{
+			"loanId":                 "home-mtg",
+			"currentBalance":         object{"currency": "USD", "amount": "300000.00"},
+			"currentAnnualRate":      0.07,
+			"currentRemainingMonths": 336,
+			"newAnnualRate":          0.055,
+			"newTermMonths":          360,
+			"closingCostMode":        "upfront_cash",
+			"closingCosts":           object{"currency": "USD", "amount": "4000.00"},
+			"horizonMonths":          60,
+		},
+	}); err == nil {
+		t.Fatal("schema accepted both loanId and currentBalance in household-opportunity-brief mortgageRefinance")
+	}
+	run("household-opportunity-brief", object{
+		"asOf":     "2026-06-15",
+		"scenario": "base",
+		"debtPayoff": object{
+			"extraMonthlyPayment": object{"currency": "USD", "amount": "100.00"},
+		},
+		"mortgageRefinance": object{
+			"newAnnualRate":   0.055,
+			"newTermMonths":   360,
+			"closingCostMode": "upfront_cash",
+			"closingCosts":    object{"currency": "USD", "amount": "4000.00"},
+			"newPMI":          object{"monthly": object{"currency": "USD", "amount": "0.00"}, "months": 0},
+			"horizonMonths":   60,
+		},
+		"education529": object{
+			"years": []any{},
+		},
+	})
 	run("review", object{"scenario": "base", "asOf": "2024-02-29"})
 	months := object{"scenario": "base", "months": 2}
 	run("saved-forecast", months)
