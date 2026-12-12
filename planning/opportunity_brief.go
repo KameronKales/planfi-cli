@@ -392,7 +392,7 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		work = append(work, tlhItems...)
 
 		// 4. roth_conversion
-		secRoth, rothItems, err := briefRothConversion(ctx, tx, asOfUTC, req.RothConversion)
+		secRoth, rothItems, err := briefRothConversion(ctx, tx, asOfDate, asOfUTC, briefScenario, req.RothConversion)
 		if err != nil {
 			return empty, err
 		}
@@ -416,7 +416,7 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		work = append(work, refiItems...)
 
 		// 7. rmd_qcd
-		secRMD, rmdItems, err := briefRMDQCD(ctx, tx, asOfUTC, req.RMD)
+		secRMD, rmdItems, err := briefRMDQCD(ctx, tx, asOfDate, asOfUTC, briefScenario, req.RMD)
 		if err != nil {
 			return empty, err
 		}
@@ -424,7 +424,7 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		work = append(work, rmdItems...)
 
 		// 8. social_security
-		secSS, ssItems, err := briefSocialSecurity(ctx, tx, req.SocialSecurity)
+		secSS, ssItems, err := briefSocialSecurity(ctx, tx, briefScenario, req.SocialSecurity)
 		if err != nil {
 			return empty, err
 		}
@@ -448,7 +448,7 @@ func (h *Household) OpportunityBrief(ctx context.Context, req OpportunityBriefRe
 		work = append(work, hsaItems...)
 
 		// 11. healthcare_bridge
-		secHB, hbItems, err := briefHealthcareBridge(ctx, tx, req.HealthcareBridge)
+		secHB, hbItems, err := briefHealthcareBridge(ctx, tx, briefScenario, req.HealthcareBridge)
 		if err != nil {
 			return empty, err
 		}
@@ -747,19 +747,9 @@ func tlhValuationDiagnosticMessage(code string) string {
 	}
 }
 
-func briefRothConversion(ctx context.Context, tx household.Reader, asOfUTC time.Time, in *RothConversionBriefInput) (OpportunitySectionSummary, []opportunityWork, error) {
-	sec := OpportunitySectionSummary{
-		Section:     "roth_conversion",
-		DetailOp:    "compare-roth-conversions",
-		Diagnostics: []OpportunityDiagnostic{},
-	}
+func briefRothConversion(ctx context.Context, tx household.Reader, asOfDate, asOfUTC time.Time, sc resolvedBriefScenario, in *RothConversionBriefInput) (OpportunitySectionSummary, []opportunityWork, error) {
 	if in == nil {
-		sec.Status = "insufficient_input"
-		sec.Diagnostics = []OpportunityDiagnostic{{
-			Code:    "not_configured",
-			Message: "Supply rothConversion inputs (scenario, sourceId, destinationId, month) to evaluate Roth conversion headroom.",
-		}}
-		return sec, nil, nil
+		return briefRothConversionAuto(ctx, asOfDate, sc)
 	}
 	s, err := invest.EffectiveScenario(tx, in.Scenario, asOfUTC)
 	if err != nil {
@@ -787,6 +777,16 @@ func briefRothConversion(ctx context.Context, tx household.Reader, asOfUTC time.
 	if err != nil {
 		return OpportunitySectionSummary{}, nil, wrapSubRequestError("rothConversion", err)
 	}
+	sec, items := formatRothConversionBriefResult(res, in.SourceID, in.DestinationID, nil)
+	return sec, items, nil
+}
+
+func formatRothConversionBriefResult(res RothConversionComparisonResult, sourceID, destinationID string, extraCaveats []string) (OpportunitySectionSummary, []opportunityWork) {
+	sec := OpportunitySectionSummary{
+		Section:     "roth_conversion",
+		DetailOp:    "compare-roth-conversions",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
 	switch res.Status {
 	case "insufficient_input":
 		sec.Status = "insufficient_input"
@@ -796,7 +796,7 @@ func briefRothConversion(ctx context.Context, tx household.Reader, asOfUTC time.
 				Message: issue.Message,
 			})
 		}
-		return sec, nil, nil
+		return sec, nil
 	case "unsupported":
 		sec.Status = "unsupported"
 		for _, issue := range res.Issues {
@@ -805,7 +805,7 @@ func briefRothConversion(ctx context.Context, tx household.Reader, asOfUTC time.
 				Message: issue.Message,
 			})
 		}
-		return sec, nil, nil
+		return sec, nil
 	}
 
 	sec.Status = "ready"
@@ -844,12 +844,17 @@ func briefRothConversion(ctx context.Context, tx household.Reader, asOfUTC time.
 		Value: KnownBalance(headroom),
 	}
 	if selected == nil || headroom.Cents() <= 0 {
-		return sec, nil, nil
+		return sec, nil
 	}
 
 	caveats := []string{"excludes_state_tax_niit_preferential_gains_itemized"}
 	if acaAlreadyAbove {
 		caveats = append(caveats, "marketplace_400_fpl_already_above")
+	}
+	for _, c := range extraCaveats {
+		if !slices.Contains(caveats, c) {
+			caveats = append(caveats, c)
+		}
 	}
 	taxNote := ""
 	if selected.DeltaFederalIncomeTax != nil {
@@ -857,13 +862,13 @@ func briefRothConversion(ctx context.Context, tx household.Reader, asOfUTC time.
 	}
 	item := opportunityWork{
 		item: OpportunityItem{
-			ID:           fmt.Sprintf("roth_conversion:headroom:%d:%s:%s", res.IncomeYear, in.SourceID, in.DestinationID),
+			ID:           fmt.Sprintf("roth_conversion:headroom:%d:%s:%s", res.IncomeYear, sourceID, destinationID),
 			Section:      "roth_conversion",
 			Kind:         "roth_conversion_headroom",
 			PriorityTier: "tax_optimization",
 			PriorityRank: 4,
-			Title:        fmt.Sprintf("Roth conversion headroom (%d): %s -> %s", res.IncomeYear, in.SourceID, in.DestinationID),
-			Summary:      fmt.Sprintf("Up to %s gross conversion headroom in %d%s from %s to %s.", formatBriefUSD(headroom), res.IncomeYear, taxNote, in.SourceID, in.DestinationID),
+			Title:        fmt.Sprintf("Roth conversion headroom (%d): %s -> %s", res.IncomeYear, sourceID, destinationID),
+			Summary:      fmt.Sprintf("Up to %s gross conversion headroom in %d%s from %s to %s.", formatBriefUSD(headroom), res.IncomeYear, taxNote, sourceID, destinationID),
 			Metric: OpportunityMetric{
 				Kind:  "gross_conversion_headroom",
 				Value: KnownBalance(headroom),
@@ -873,7 +878,7 @@ func briefRothConversion(ctx context.Context, tx household.Reader, asOfUTC time.
 		},
 	}
 	sec.OpportunityCount = 1
-	return sec, []opportunityWork{item}, nil
+	return sec, []opportunityWork{item}
 }
 
 func briefDebtPayoff(ctx context.Context, p budget.Plan, asOf string, in *DebtPayoffBriefInput) (OpportunitySectionSummary, []opportunityWork, error) {
@@ -1101,19 +1106,9 @@ func briefMortgageRefinance(ctx context.Context, p budget.Plan, asOf string, in 
 	return sec, []opportunityWork{item}, nil
 }
 
-func briefRMDQCD(ctx context.Context, tx household.Reader, asOfUTC time.Time, in *RMDBriefInput) (OpportunitySectionSummary, []opportunityWork, error) {
-	sec := OpportunitySectionSummary{
-		Section:     "rmd_qcd",
-		DetailOp:    "compare-rmd-schedule",
-		Diagnostics: []OpportunityDiagnostic{},
-	}
+func briefRMDQCD(ctx context.Context, tx household.Reader, asOfDate, asOfUTC time.Time, sc resolvedBriefScenario, in *RMDBriefInput) (OpportunitySectionSummary, []opportunityWork, error) {
 	if in == nil {
-		sec.Status = "insufficient_input"
-		sec.Diagnostics = []OpportunityDiagnostic{{
-			Code:    "not_configured",
-			Message: "Supply rmd inputs (scenarioId, accountIds, or accounts) to evaluate current-year RMD and QCD obligations.",
-		}}
-		return sec, nil, nil
+		return briefRMDQCDAuto(ctx, tx, asOfDate, sc)
 	}
 	res, err := compareRMDScheduleWithTx(ctx, tx, RMDScheduleRequest{
 		ScenarioID:           in.ScenarioID,
@@ -1136,6 +1131,16 @@ func briefRMDQCD(ctx context.Context, tx household.Reader, asOfUTC time.Time, in
 		}
 		return OpportunitySectionSummary{}, nil, wrapSubRequestError("rmd", err)
 	}
+	sec, items := formatRMDQCDBriefResult(res)
+	return sec, items, nil
+}
+
+func formatRMDQCDBriefResult(res RMDScheduleResult) (OpportunitySectionSummary, []opportunityWork) {
+	sec := OpportunitySectionSummary{
+		Section:     "rmd_qcd",
+		DetailOp:    "compare-rmd-schedule",
+		Diagnostics: []OpportunityDiagnostic{},
+	}
 	if res.Status == "unsupported" {
 		sec.Status = "unsupported"
 		for _, u := range res.UnsupportedElections {
@@ -1144,7 +1149,7 @@ func briefRMDQCD(ctx context.Context, tx household.Reader, asOfUTC time.Time, in
 				Message: u.Message,
 			})
 		}
-		return sec, nil, nil
+		return sec, nil
 	}
 
 	sec.Status = "ready"
@@ -1154,7 +1159,7 @@ func briefRMDQCD(ctx context.Context, tx household.Reader, asOfUTC time.Time, in
 		Value: KnownBalance(grossTotal),
 	}
 	if grossTotal.Cents() <= 0 {
-		return sec, nil, nil
+		return sec, nil
 	}
 
 	var items []opportunityWork
@@ -1197,27 +1202,27 @@ func briefRMDQCD(ctx context.Context, tx household.Reader, asOfUTC time.Time, in
 		})
 	}
 	sec.OpportunityCount = len(items)
-	return sec, items, nil
+	return sec, items
 }
 
-func briefSocialSecurity(ctx context.Context, tx household.Reader, in *SocialSecurityClaimingRequest) (OpportunitySectionSummary, []opportunityWork, error) {
-	sec := OpportunitySectionSummary{
-		Section:     "social_security",
-		DetailOp:    "compare-social-security-claiming",
-		Diagnostics: []OpportunityDiagnostic{},
-	}
+func briefSocialSecurity(ctx context.Context, tx household.Reader, sc resolvedBriefScenario, in *SocialSecurityClaimingRequest) (OpportunitySectionSummary, []opportunityWork, error) {
 	if in == nil {
-		sec.Status = "insufficient_input"
-		sec.Diagnostics = []OpportunityDiagnostic{{
-			Code:    "not_configured",
-			Message: "Supply socialSecurity inputs to evaluate Social Security claiming uplift.",
-		}}
-		return sec, nil, nil
+		return briefSocialSecurityAuto(ctx, tx, sc)
 	}
 
 	res, err := compareSocialSecurityClaimingWithTx(ctx, tx, *in)
 	if err != nil {
-		return sec, nil, wrapSubRequestError("socialSecurity", err)
+		return OpportunitySectionSummary{}, nil, wrapSubRequestError("socialSecurity", err)
+	}
+	sec, items := formatSocialSecurityBriefResult(res, nil)
+	return sec, items, nil
+}
+
+func formatSocialSecurityBriefResult(res SocialSecurityClaimingResult, extraCaveats []string) (OpportunitySectionSummary, []opportunityWork) {
+	sec := OpportunitySectionSummary{
+		Section:     "social_security",
+		DetailOp:    "compare-social-security-claiming",
+		Diagnostics: []OpportunityDiagnostic{},
 	}
 
 	if res.Status == "unsupported" || res.Status == "insufficient_input" {
@@ -1243,12 +1248,12 @@ func briefSocialSecurity(ctx context.Context, tx household.Reader, in *SocialSec
 				Message: fmt.Sprintf("Social Security claiming evaluation returned status %q.", res.Status),
 			}}
 		}
-		return sec, nil, nil
+		return sec, nil
 	}
 
 	if res.BestPair == nil {
 		sec.Status = "not_applicable"
-		return sec, nil, nil
+		return sec, nil
 	}
 
 	var (
@@ -1271,7 +1276,7 @@ func briefSocialSecurity(ctx context.Context, tx household.Reader, in *SocialSec
 	}
 	if bestRow == nil || earliestRow == nil {
 		sec.Status = "not_applicable"
-		return sec, nil, nil
+		return sec, nil
 	}
 
 	uplift := USDFromCents(bestRow.PresentValue.Cents() - earliestRow.PresentValue.Cents())
@@ -1283,7 +1288,14 @@ func briefSocialSecurity(ctx context.Context, tx household.Reader, in *SocialSec
 	sec.HeadlineMetric = metric
 
 	if uplift.Cents() <= 0 {
-		return sec, nil, nil
+		return sec, nil
+	}
+
+	caveats := make([]string, 0, len(extraCaveats))
+	for _, c := range extraCaveats {
+		if !slices.Contains(caveats, c) {
+			caveats = append(caveats, c)
+		}
 	}
 
 	sec.OpportunityCount = 1
@@ -1302,10 +1314,10 @@ func briefSocialSecurity(ctx context.Context, tx household.Reader, in *SocialSec
 		Title:        title,
 		Summary:      summary,
 		Metric:       *metric,
-		Caveats:      []string{},
+		Caveats:      caveats,
 		DetailOp:     "compare-social-security-claiming",
 	}
-	return sec, []opportunityWork{{item: item}}, nil
+	return sec, []opportunityWork{{item: item}}
 }
 
 func briefEducation529(ctx context.Context, tx household.Reader, asOf string, asOfDate time.Time, in *Education529ComparisonRequest) (OpportunitySectionSummary, []opportunityWork, error) {
@@ -1490,24 +1502,25 @@ func formatHSAStrategyBriefResult(res HSAStrategyComparisonResult, extraCaveats 
 	return sec, []opportunityWork{{item: item}}
 }
 
-func briefHealthcareBridge(ctx context.Context, tx household.Reader, opt *HealthcareBridgeRequest) (OpportunitySectionSummary, []opportunityWork, error) {
-	sec := OpportunitySectionSummary{
-		Section:     "healthcare_bridge",
-		DetailOp:    "compare-healthcare-bridge",
-		Diagnostics: []OpportunityDiagnostic{},
-	}
+func briefHealthcareBridge(ctx context.Context, tx household.Reader, sc resolvedBriefScenario, opt *HealthcareBridgeRequest) (OpportunitySectionSummary, []opportunityWork, error) {
 	if opt == nil {
-		sec.Status = "insufficient_input"
-		sec.Diagnostics = []OpportunityDiagnostic{{
-			Code:    "not_configured",
-			Message: "Supply healthcareBridge inputs to evaluate pre-65 COBRA-versus-ACA premiums, cash shortfalls, and 400% FPL cliff proximity.",
-		}}
-		return sec, nil, nil
+		return briefHealthcareBridgeAuto(ctx, tx, sc)
 	}
 
 	res, err := compareHealthcareBridgeTx(ctx, tx, *opt)
 	if err != nil {
 		return OpportunitySectionSummary{}, nil, wrapSubRequestError("healthcareBridge", err)
+	}
+
+	sec, items := formatHealthcareBridgeBriefResult(res)
+	return sec, items, nil
+}
+
+func formatHealthcareBridgeBriefResult(res HealthcareBridgeResult) (OpportunitySectionSummary, []opportunityWork) {
+	sec := OpportunitySectionSummary{
+		Section:     "healthcare_bridge",
+		DetailOp:    "compare-healthcare-bridge",
+		Diagnostics: []OpportunityDiagnostic{},
 	}
 
 	if res.Status != "complete" {
@@ -1530,7 +1543,7 @@ func briefHealthcareBridge(ctx context.Context, tx household.Reader, opt *Health
 				Message: "Healthcare bridge comparison did not complete.",
 			})
 		}
-		return sec, nil, nil
+		return sec, nil
 	}
 
 	sec.Status = "ready"
@@ -1646,7 +1659,7 @@ func briefHealthcareBridge(ctx context.Context, tx household.Reader, opt *Health
 	}
 
 	sec.OpportunityCount = len(items)
-	return sec, items, nil
+	return sec, items
 }
 
 func sortOpportunityWork(items []opportunityWork) {
