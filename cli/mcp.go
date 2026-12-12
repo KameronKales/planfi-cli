@@ -1,0 +1,414 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+
+	inputcli "github.com/KameronKales/planfi-cli/internal/cli"
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/mcp"
+	"github.com/KameronKales/planfi-cli/internal/validation"
+	"github.com/KameronKales/planfi-cli/planning"
+)
+
+const mcpUsage = `Usage: planfi [--db TARGET] mcp [--db TARGET] [--allow-writes]
+
+Run an offline stdio Model Context Protocol (MCP) JSON-RPC 2.0 server.
+Reads newline-delimited JSON-RPC 2.0 frames from stdin and writes JSON-RPC
+responses to stdout. No non-JSON-RPC output is written to stdout.
+
+Options:
+  --db TARGET       Household SQLite file or store URL (defaults to PLANFI_DB).
+  --allow-writes    Permit write operations and mutating use-budget-cash actions.
+                    Default is read-only: write operations are rejected and
+                    existing SQLite files are opened read-only (mode=ro).
+`
+
+const mcpWriteBlockedMessage = "Write operations require starting planfi mcp with --allow-writes."
+
+type mcpOptions struct {
+	dbPath      string
+	allowWrites bool
+	version     string
+}
+
+func runMCP(ctx context.Context, o options, args []string, in io.Reader, out io.Writer) error {
+	if o.mode == inputcli.JSON {
+		return contractjson.Invalid(errors.New("mcp does not accept --json; stdio is reserved for MCP JSON-RPC 2.0"))
+	}
+	if o.mode == inputcli.Interactive {
+		return contractjson.Invalid(errors.New("mcp does not accept --interactive; stdio is reserved for MCP JSON-RPC 2.0"))
+	}
+
+	flags := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	subDB := flags.String("db", "", "household SQLite file or store URL")
+	allowWrites := flags.Bool("allow-writes", false, "permit write operations")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			if _, werr := io.WriteString(out, mcpUsage); werr != nil {
+				return werr
+			}
+			return flag.ErrHelp
+		}
+		return contractjson.Invalid(err)
+	}
+	if flags.NArg() != 0 {
+		return contractjson.Invalid(errors.New("usage: planfi [--db TARGET] mcp [--db TARGET] [--allow-writes]"))
+	}
+
+	dbPath := *subDB
+	if o.path != "" && dbPath != "" && o.path != dbPath {
+		return contractjson.Invalid(errors.New("conflicting --db values provided before and after mcp"))
+	}
+	if dbPath == "" {
+		dbPath = o.path
+	}
+	if dbPath == "" {
+		dbPath = os.Getenv("PLANFI_DB")
+	}
+
+	server := newMCPServer(mcpOptions{
+		dbPath:      dbPath,
+		allowWrites: *allowWrites,
+		version:     strings.TrimSpace(releaseVersion),
+	})
+	return server.Serve(ctx, in, out)
+}
+
+func newMCPServer(opts mcpOptions) *mcp.Server {
+	modeNote := "Server is running in read-only mode (default): write operations and mutating use-budget-cash actions are blocked. Start with --allow-writes to permit household mutations."
+	if opts.allowWrites {
+		modeNote = "Server is running with --allow-writes enabled: write operations are permitted against the configured household store."
+	}
+	server := mcp.NewServer(mcp.ServerConfig{
+		Name:         "planfi",
+		Version:      opts.version,
+		Instructions: "Offline local-first PlanFi financial planning engine over stdio MCP JSON-RPC 2.0. Discover operations with planfi_ops_catalog, inspect Draft 2020-12 request/result schemas with planfi_ops_schema, and run typed operations with planfi_run_op. " + modeNote,
+	})
+	registerMCPOpsTools(server, opts)
+	return server
+}
+
+type mcpCatalogArgs struct {
+	Domain          string `json:"domain,omitempty"`
+	Search          string `json:"search,omitempty"`
+	IncludeWriteOps *bool  `json:"includeWriteOps,omitempty"`
+}
+
+type mcpCatalogOperation struct {
+	operationInfo
+	Permitted bool `json:"permitted"`
+}
+
+type mcpSchemaArgs struct {
+	Operation      string `json:"operation"`
+	Compact        bool   `json:"compact,omitempty"`
+	IncludeExample bool   `json:"includeExample,omitempty"`
+}
+
+type mcpSchemaResult struct {
+	operationContract
+	Permitted bool `json:"permitted"`
+}
+
+type mcpRunOpArgs struct {
+	Operation string          `json:"operation"`
+	Request   json.RawMessage `json:"request,omitempty"`
+}
+
+func registerMCPOpsTools(server *mcp.Server, opts mcpOptions) {
+	domains := make([]any, len(operationDomains))
+	for i, d := range operationDomains {
+		domains[i] = d
+	}
+
+	server.RegisterTool(mcp.Tool{
+		Name:        "planfi_ops_catalog",
+		Description: "List registered PlanFi typed operations filtered by optional domain, search keyword, and write-operation inclusion, annotating each operation with whether it is permitted in the current server mode.",
+		InputSchema: schema{
+			"$schema":              schemaDraft,
+			"type":                 "object",
+			"additionalProperties": false,
+			"properties": schema{
+				"domain": schema{
+					"type":        "string",
+					"enum":        domains,
+					"description": "Optional operation domain filter.",
+				},
+				"search": schema{
+					"type":        "string",
+					"description": "Optional case-insensitive substring filter over operation name, domain, and description.",
+				},
+				"includeWriteOps": schema{
+					"type":        "boolean",
+					"description": "Include write operations in the returned catalog. Defaults to false in read-only mode and true when --allow-writes is enabled.",
+				},
+			},
+		},
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "PlanFi Operations Catalog",
+			ReadOnlyHint:    true,
+			DestructiveHint: false,
+			IdempotentHint:  true,
+			OpenWorldHint:   false,
+		},
+	}, func(_ context.Context, raw json.RawMessage) (mcp.CallToolResult, error) {
+		var args mcpCatalogArgs
+		if err := contractjson.Object(raw, &args); err != nil {
+			return mcpErrorFromGo("", err)
+		}
+		if args.Domain != "" && !slices.Contains(operationDomains, args.Domain) {
+			return mcpToolError("invalid_input", "", fmt.Sprintf("unknown domain %q; choose from %s", args.Domain, strings.Join(operationDomains, ", ")))
+		}
+		includeWrites := opts.allowWrites
+		if args.IncludeWriteOps != nil {
+			includeWrites = *args.IncludeWriteOps
+		}
+		matched := listOperations(args.Domain, args.Search)
+		items := make([]mcpCatalogOperation, 0, len(matched))
+		for _, op := range matched {
+			if !includeWrites && op.HouseholdAccess == "write" {
+				continue
+			}
+			items = append(items, mcpCatalogOperation{
+				operationInfo: op,
+				Permitted:     mcpOperationPermittedInCatalog(op.HouseholdAccess, opts.allowWrites),
+			})
+		}
+		return mcp.JSONToolResult(map[string]any{
+			"allowWrites": opts.allowWrites,
+			"count":       len(items),
+			"operations":  items,
+		}, false)
+	})
+
+	server.RegisterTool(mcp.Tool{
+		Name:        "planfi_ops_schema",
+		Description: "Return Draft 2020-12 request and result JSON Schemas (and an optional synthetic example request) for one named PlanFi operation.",
+		InputSchema: schema{
+			"$schema":              schemaDraft,
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"operation"},
+			"properties": schema{
+				"operation": schema{
+					"type":        "string",
+					"minLength":   1,
+					"description": "Registered PlanFi operation name (from planfi_ops_catalog).",
+				},
+				"compact": schema{
+					"type":        "boolean",
+					"description": "Use compact schema references for shared Plan definitions.",
+				},
+				"includeExample": schema{
+					"type":        "boolean",
+					"description": "Include a synthetic example request document.",
+				},
+			},
+		},
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "PlanFi Operation Schema",
+			ReadOnlyHint:    true,
+			DestructiveHint: false,
+			IdempotentHint:  true,
+			OpenWorldHint:   false,
+		},
+	}, func(_ context.Context, raw json.RawMessage) (mcp.CallToolResult, error) {
+		var args mcpSchemaArgs
+		if err := contractjson.Object(raw, &args); err != nil {
+			return mcpErrorFromGo("", err)
+		}
+		if strings.TrimSpace(args.Operation) == "" {
+			return mcpToolError("invalid_input", "", "operation is required")
+		}
+		contract, err := describeOperation(args.Operation, args.Compact)
+		if err != nil {
+			return mcpErrorFromGo(args.Operation, err)
+		}
+		if args.IncludeExample {
+			contract.ExampleRequest, err = exampleRequest(args.Operation)
+			if err != nil {
+				return mcpErrorFromGo(args.Operation, err)
+			}
+		}
+		return mcp.JSONToolResult(mcpSchemaResult{
+			operationContract: contract,
+			Permitted:         mcpOperationPermittedInCatalog(contract.HouseholdAccess, opts.allowWrites),
+		}, false)
+	})
+
+	server.RegisterTool(mcp.Tool{
+		Name:        "planfi_run_op",
+		Description: "Execute a registered typed PlanFi operation subject to the server's read-only gate (unless started with --allow-writes) and configured household database.",
+		InputSchema: schema{
+			"$schema":              schemaDraft,
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"operation"},
+			"properties": schema{
+				"operation": schema{
+					"type":        "string",
+					"minLength":   1,
+					"description": "Registered PlanFi operation name to execute.",
+				},
+				"request": schema{
+					"type":        "object",
+					"description": "Typed operation request JSON object matching planfi_ops_schema. Omit for operations that take an empty object.",
+				},
+			},
+		},
+		Annotations: &mcp.ToolAnnotations{
+			Title:           "Run PlanFi Operation",
+			ReadOnlyHint:    !opts.allowWrites,
+			DestructiveHint: opts.allowWrites,
+			IdempotentHint:  false,
+			OpenWorldHint:   false,
+		},
+	}, func(ctx context.Context, raw json.RawMessage) (mcp.CallToolResult, error) {
+		var args mcpRunOpArgs
+		if err := contractjson.Object(raw, &args); err != nil {
+			return mcpErrorFromGo("", err)
+		}
+		if strings.TrimSpace(args.Operation) == "" {
+			return mcpToolError("invalid_input", "", "operation is required")
+		}
+		op, ok := findOperation(args.Operation)
+		if !ok {
+			return mcpErrorFromGo(args.Operation, unknownOperation(args.Operation, "planfi ops"))
+		}
+
+		reqBytes := bytes.TrimSpace(args.Request)
+		if len(reqBytes) == 0 {
+			reqBytes = []byte("{}")
+		}
+
+		// Layer 1: Operation access policy gate (runs before any household store open).
+		if blocked := checkMCPOperationPolicy(op, reqBytes, opts.allowWrites); blocked != nil {
+			return mcp.JSONToolResult(blocked, true)
+		}
+
+		if reqBytes[0] != '{' {
+			return mcpToolError("invalid_input", op.Name, "request must be a JSON object")
+		}
+
+		// Layer 2: Storage layer enforcement gate (readOnlyStore + SQLite mode=ro).
+		execCtx := ctx
+		if !opts.allowWrites {
+			execCtx = withReadOnlyHousehold(ctx)
+		}
+
+		res, err := typedOperation(execCtx, opts.dbPath, op.Name, "mcp", reqBytes)
+		if err != nil {
+			return mcpErrorFromGo(op.Name, err)
+		}
+		return mcp.JSONToolResult(map[string]any{
+			"operation": op.Name,
+			"result":    res,
+		}, false)
+	})
+}
+
+func mcpOperationPermittedInCatalog(access string, allowWrites bool) bool {
+	if allowWrites {
+		return true
+	}
+	return access == "none" || access == "read" || access == "action-dependent"
+}
+
+func checkMCPOperationPolicy(op operationDefinition, reqBytes []byte, allowWrites bool) map[string]any {
+	if allowWrites {
+		return nil
+	}
+	switch op.HouseholdAccess {
+	case "none", "read":
+		return nil
+	case "write":
+		return mcpWriteBlockedDetail(op.Name)
+	case "action-dependent":
+		if mcpActionDependentPermittedReadOnly(reqBytes) {
+			return nil
+		}
+		return mcpWriteBlockedDetail(op.Name)
+	default:
+		// Fail closed for any unrecognized household access mode.
+		return mcpWriteBlockedDetail(op.Name)
+	}
+}
+
+func mcpActionDependentPermittedReadOnly(reqBytes []byte) bool {
+	d := json.NewDecoder(bytes.NewReader(reqBytes))
+	v, err := contractjson.ReadValue(d)
+	if err != nil {
+		return false
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	action, ok := obj["action"].(string)
+	return ok && action == string(planning.InspectBudgetCash)
+}
+
+func mcpWriteBlockedDetail(opName string) map[string]any {
+	return map[string]any{
+		"code":      "write_not_permitted",
+		"operation": opName,
+		"message":   mcpWriteBlockedMessage,
+	}
+}
+
+func mcpToolError(code, operation, message string) (mcp.CallToolResult, error) {
+	detail := map[string]any{
+		"code":    code,
+		"message": message,
+	}
+	if operation != "" {
+		detail["operation"] = operation
+	}
+	return mcp.JSONToolResult(detail, true)
+}
+
+func mcpErrorFromGo(operation string, err error) (mcp.CallToolResult, error) {
+	if errors.Is(err, planning.ErrWriteNotPermitted) {
+		return mcp.JSONToolResult(mcpWriteBlockedDetail(operation), true)
+	}
+	code := "command_failed"
+	switch {
+	case errors.Is(err, planning.ErrRevisionConflict):
+		code = "revision_conflict"
+	case errors.Is(err, planning.ErrScenarioNotFound):
+		code = "not_found"
+	case errors.Is(err, planning.ErrIncompatibleReceipt):
+		code = "incompatible_version"
+	case errors.Is(err, planning.ErrScenarioExists):
+		code = "already_exists"
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		code = "canceled"
+	case errors.Is(err, planning.ErrInvalidInput):
+		code = "invalid_input"
+	}
+	detail := map[string]any{
+		"code":    code,
+		"message": err.Error(),
+	}
+	if operation != "" {
+		detail["operation"] = operation
+	}
+	var inputError *validation.Error
+	if errors.As(err, &inputError) && inputError.Path != "" {
+		detail["path"] = inputError.Path
+	}
+	if pointer, ok := planning.InputPointer(err); ok {
+		detail["pointer"] = pointer
+	}
+	return mcp.JSONToolResult(detail, true)
+}

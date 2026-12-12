@@ -81,14 +81,32 @@ const opsUsageFooter = `For operations that take input, pass a JSON filename or 
 Run planfi guide operations for the request fields, examples and money contract.
 `
 
-func withHousehold(ctx context.Context, path string, fn func(*planning.Household) (any, error)) (any, error) {
+type readOnlyHouseholdKey struct{}
+
+func withReadOnlyHousehold(ctx context.Context) context.Context {
+	return context.WithValue(ctx, readOnlyHouseholdKey{}, true)
+}
+
+func isReadOnlyHousehold(ctx context.Context) bool {
+	readOnly, _ := ctx.Value(readOnlyHouseholdKey{}).(bool)
+	return readOnly
+}
+
+func openHousehold(ctx context.Context, path string) (*planning.Household, error) {
 	if path == "" {
 		path = os.Getenv("PLANFI_DB")
 	}
 	if path == "" {
 		return nil, errors.New("supply --db or PLANFI_DB for this household operation")
 	}
-	h, err := planning.Open(ctx, path)
+	if isReadOnlyHousehold(ctx) {
+		return planning.OpenReadOnly(ctx, path)
+	}
+	return planning.Open(ctx, path)
+}
+
+func withHousehold(ctx context.Context, path string, fn func(*planning.Household) (any, error)) (any, error) {
+	h, err := openHousehold(ctx, path)
 	if err != nil {
 		return nil, err
 	}

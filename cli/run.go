@@ -27,7 +27,7 @@ import (
 
 var releaseVersion = engine.Version()
 
-var commandNames = []string{"demo", "ops", "guide", "welcome", "invest", "budget", "review", "data", "version"}
+var commandNames = []string{"demo", "ops", "guide", "welcome", "invest", "budget", "review", "data", "mcp", "version"}
 
 const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db TARGET] COMMAND
 
@@ -39,6 +39,7 @@ const usage = `Usage: planfi [--interactive | --non-interactive | --json] [--db 
   budget   Schedule income and bills, track cards and forecast cash.
   review   Review household progress and save or replay a dated snapshot.
   data     Manage local data, backups and optional vendor updates.
+  mcp      Run an offline stdio MCP JSON-RPC 2.0 server for AI assistants and local apps.
   version  Print the PlanFi release version.
 
 In a terminal, run planfi to open the welcome menu. For scripts, --non-interactive
@@ -264,6 +265,8 @@ func dispatch(ctx context.Context, o options, args []string, in io.Reader, out i
 		return invest.RunWithAccountInventory(ctx, rest, in, out, o.mode, investmentAccounts)
 	case "budget":
 		return budget.RunMode(ctx, rest, in, out, o.mode)
+	case "mcp":
+		return runMCP(ctx, o, rest, in, out)
 	case "--help", "-h", "help":
 		if len(rest) > 0 {
 			return helpTopic(ctx, o, rest, in, out)
@@ -297,6 +300,11 @@ func helpTopic(ctx context.Context, o options, args []string, in io.Reader, out 
 			if errors.Is(err, flag.ErrHelp) {
 				return nil
 			}
+			return err
+		}
+	case "mcp":
+		if len(args) == 1 {
+			_, err := io.WriteString(out, mcpUsage)
 			return err
 		}
 	case "welcome", "version":
