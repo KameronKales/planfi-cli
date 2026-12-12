@@ -1,8 +1,10 @@
 package planning_test
 
 import (
+	"errors"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -681,5 +683,164 @@ func TestHouseholdStateSummaryCanonicalJSONEdgeCases(t *testing.T) {
 	dRaw2 := digestFor(t, []byte(`not-json-payload`))
 	if dRaw1 == "" || dRaw1 != dRaw2 {
 		t.Fatalf("expected deterministic raw digest for non-JSON payload")
+	}
+}
+
+func TestSetReportingCurrencyOptimisticGuard(t *testing.T) {
+	openHousehold := func(t *testing.T, backend string) *planning.Household {
+		t.Helper()
+		ctx := t.Context()
+		if backend == "memory" {
+			h, err := planning.WithStore(memory.New())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = h.Close() })
+			return h
+		}
+		requireSQLite(t)
+		h, err := planning.Open(ctx, filepath.Join(t.TempDir(), "currency-guard.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = h.Close() })
+		return h
+	}
+
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			h := openHousehold(t, backend)
+
+			emptyState, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Fresh household defaults to USD; stale expectedCurrency fails with ErrRevisionConflict without mutating state.
+			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{
+				Currency:         "EUR",
+				ExpectedCurrency: "GBP",
+			}); !errors.Is(err, planning.ErrRevisionConflict) {
+				t.Fatalf("expected ErrRevisionConflict against default USD, got %v", err)
+			} else if errors.Is(err, planning.ErrInvalidInput) {
+				t.Fatalf("conflict error must not match ErrInvalidInput: %v", err)
+			} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/expectedCurrency" {
+				t.Fatalf("expected /expectedCurrency pointer, got %q (ok=%v, err=%v)", ptr, ok, err)
+			}
+
+			afterConflict, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(emptyState, afterConflict) || afterConflict.Currency.Count != 0 {
+				t.Fatalf("rejected SetReportingCurrency mutated state: before=%+v after=%+v", emptyState, afterConflict)
+			}
+
+			// Invalid expectedCurrency fails with ErrInvalidInput at /expectedCurrency without mutating state.
+			for _, bad := range []string{"INVALID", "usd"} {
+				if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{
+					Currency:         "EUR",
+					ExpectedCurrency: bad,
+				}); !errors.Is(err, planning.ErrInvalidInput) {
+					t.Fatalf("expected ErrInvalidInput for expectedCurrency=%q, got %v", bad, err)
+				} else if ptr, ok := planning.InputPointer(err); !ok || ptr != "/expectedCurrency" {
+					t.Fatalf("expected /expectedCurrency pointer for %q, got %q (ok=%v)", bad, ptr, ok)
+				}
+			}
+
+			// Matching default USD succeeds and omits ExpectedCurrency from the result and stored document.
+			got, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{
+				Currency:         "EUR",
+				ExpectedCurrency: "USD",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != (planning.ReportingCurrency{Currency: "EUR"}) {
+				t.Fatalf("unexpected result: %+v", got)
+			}
+			afterEUR, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterEUR.Currency.Count != 1 || afterEUR.Currency.Digest == emptyState.Currency.Digest {
+				t.Fatalf("expected currency domain to advance: %+v", afterEUR.Currency)
+			}
+
+			// Verify stored record digest matches an unguarded write to EUR (ExpectedCurrency is not persisted).
+			unguarded := openHousehold(t, backend)
+			if _, err := unguarded.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
+				t.Fatal(err)
+			}
+			unguardedState, err := unguarded.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(afterEUR, unguardedState) {
+				t.Fatalf("guarded vs unguarded StateSummary mismatch:\nguarded:   %+v\nunguarded: %+v", afterEUR, unguardedState)
+			}
+
+			// Stale expectedCurrency after EUR update returns ErrRevisionConflict and preserves EUR.
+			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{
+				Currency:         "GBP",
+				ExpectedCurrency: "USD",
+			}); !errors.Is(err, planning.ErrRevisionConflict) {
+				t.Fatalf("expected ErrRevisionConflict for stale USD, got %v", err)
+			}
+			stillEUR, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(afterEUR, stillEUR) {
+				t.Fatalf("stale write mutated state: before=%+v after=%+v", afterEUR, stillEUR)
+			}
+
+			// Matching EUR succeeds.
+			got, err = h.SetReportingCurrency(ctx, planning.ReportingCurrency{
+				Currency:         "GBP",
+				ExpectedCurrency: "EUR",
+			})
+			if err != nil || got != (planning.ReportingCurrency{Currency: "GBP"}) {
+				t.Fatalf("expected GBP update to succeed, got %+v, %v", got, err)
+			}
+			report, err := h.HouseholdCurrencyReport(ctx, planning.HouseholdCurrencyReportRequest{AsOf: "2026-01-31"})
+			if err != nil || report.Currency != "GBP" {
+				t.Fatalf("expected GBP reporting currency, got %+v, %v", report, err)
+			}
+
+			// Omitted expectedCurrency preserves unconditional overwrite behavior.
+			got, err = h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "JPY"})
+			if err != nil || got != (planning.ReportingCurrency{Currency: "JPY"}) {
+				t.Fatalf("expected unconditional JPY overwrite to succeed, got %+v, %v", got, err)
+			}
+			report, err = h.HouseholdCurrencyReport(ctx, planning.HouseholdCurrencyReportRequest{AsOf: "2026-01-31"})
+			if err != nil || report.Currency != "JPY" {
+				t.Fatalf("expected JPY reporting currency, got %+v, %v", report, err)
+			}
+
+			// Concurrent writers racing from default USD: strictly one succeeds and one gets ErrRevisionConflict.
+			racer := openHousehold(t, backend)
+			var wg sync.WaitGroup
+			var firstErr, secondErr error
+			start := make(chan struct{})
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				<-start
+				_, firstErr = racer.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR", ExpectedCurrency: "USD"})
+			}()
+			go func() {
+				defer wg.Done()
+				<-start
+				_, secondErr = racer.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "GBP", ExpectedCurrency: "USD"})
+			}()
+			close(start)
+			wg.Wait()
+			if !((firstErr == nil && errors.Is(secondErr, planning.ErrRevisionConflict)) ||
+				(secondErr == nil && errors.Is(firstErr, planning.ErrRevisionConflict))) {
+				t.Fatalf("expected exactly one success and one ErrRevisionConflict, got first=%v second=%v", firstErr, secondErr)
+			}
+		})
 	}
 }

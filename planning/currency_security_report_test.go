@@ -34,7 +34,7 @@ func TestCurrencySecurityReport(t *testing.T) {
 		securityFXFixture(t, "report", &q)
 		var rates SaveExchangeRatesRequest
 		securityFXFixture(t, "rates", &rates)
-		if _, err := h.SetReportingCurrency(ctx, ReportingCurrency{"GBP"}); err != nil {
+		if _, err := h.SetReportingCurrency(ctx, ReportingCurrency{Currency: "GBP"}); err != nil {
 			t.Fatal(err)
 		}
 		save := func(name string) {

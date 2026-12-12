@@ -56,7 +56,7 @@ func TestCurrencyBudgetTransactions(t *testing.T) {
 	h, _ := WithStore(memory.New())
 	defer h.Close()
 	ctx := t.Context()
-	if _, err := h.SetReportingCurrency(ctx, ReportingCurrency{"EUR"}); err != nil {
+	if _, err := h.SetReportingCurrency(ctx, ReportingCurrency{Currency: "EUR"}); err != nil {
 		t.Fatal(err)
 	}
 	q := SaveCurrencyBudgetRecordsRequest{Accounts: []CurrencyAccount{{"cash", "2026-01-01", CurrencyAmount{"EUR", "100.00"}}, {"card", "2026-01-01", CurrencyAmount{"GBP", "-5.00"}}}, Targets: []CurrencyBudgetTarget{{Month: "2026-01", Category: "food", Target: CurrencyAmount{"GBP", "25.00"}}}}
