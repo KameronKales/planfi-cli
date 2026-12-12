@@ -2,6 +2,7 @@ package planning
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -350,5 +351,133 @@ func FuzzParseOFXInvestmentStatement(f *testing.F) {
 				}
 			}
 		}
+	})
+}
+
+func FuzzForecastReceiptUnmarshalJSON(f *testing.F) {
+	f.Add([]byte(`{"integrityDigest":"abc123","receiptVersion":4,"engineVersion":"0.1.0","taxRulesVersion":"2026","calculatedAt":"2026-01-01T00:00:00Z","scenario":"base","scenarioRevision":1,"months":12,"effectivePlan":{"age":40,"years":1},"historySource":"bundled","history":{"years":[]},"quotes":{"VTI":{"priceUsd":250.5,"source":"local"}},"rows":[]}`))
+	f.Add([]byte(`{}`))
+	f.Add([]byte(``))
+	f.Add([]byte(`null`))
+	f.Add([]byte(`{"receiptVersion":4,"effectivePlan":1e9999999999999,"history":null}`))
+	f.Add([]byte(`{"a":` + strings.Repeat(`[`, 128) + `0` + strings.Repeat(`]`, 128) + `}`))
+	f.Add([]byte(strings.Repeat(`{"a":`, 128) + `0` + strings.Repeat(`}`, 128)))
+	f.Add([]byte(`{"receiptVersion":"not-an-int","months":-1,"quotes":{"VTI":{"priceUsd":"bad"}}}`))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		var receipt ForecastReceipt
+		_ = json.Unmarshal(raw, &receipt)
+		_, _ = canonicalReceiptJSON(raw)
+		if len(receipt.EffectivePlan) > 0 {
+			_, _ = canonicalReceiptJSON(receipt.EffectivePlan)
+		}
+		if len(receipt.History) > 0 {
+			_, _ = canonicalReceiptJSON(receipt.History)
+		}
+	})
+}
+
+func FuzzECBRateSelectionRead(f *testing.F) {
+	f.Add(`<?xml version="1.0" encoding="UTF-8"?>
+<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
+  <gesmes:subject>Reference rates</gesmes:subject>
+  <gesmes:Sender><gesmes:name>European Central Bank</gesmes:name></gesmes:Sender>
+  <Cube>
+    <Cube time="2026-01-09"><Cube currency="USD" rate="1.20"/><Cube currency="GBP" rate="0.75"/></Cube>
+    <Cube time="2026-01-08"><Cube currency="USD" rate="1.20"/><Cube currency="GBP" rate="0.80"/></Cube>
+  </Cube>
+</gesmes:Envelope>`)
+	f.Add(`<?xml version="1.0" encoding="UTF-8"?><gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref"><Cube><Cube time="bad-date"><Cube currency="USD" rate="NaN"/><Cube currency="GBP" rate="-1.5"/></Cube></Cube></gesmes:Envelope>`)
+	f.Add(`<?xml version="1.0" encoding="UTF-8"?><gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01" xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref"><Cube><Cube time="2026-01-09"><Cube currency="USD" rate="0"/><Cube currency="GBP" rate="1e309"/></Cube></Cube></gesmes:Envelope>trailing`)
+	f.Add(`<!DOCTYPE Envelope [<!ENTITY x "y">]><gesmes:Envelope/>`)
+	f.Add(`<gesmes:Envelope><Cube><Cube time="2026-01-09">`)
+	f.Add(``)
+	f.Fuzz(func(t *testing.T, raw string) {
+		sel := ECBRateSelection{Currencies: []string{"USD", "GBP"}}
+		_, _ = sel.Read(strings.NewReader(raw))
+	})
+}
+
+func FuzzCurrencyAmountMinorUnits(f *testing.F) {
+	for _, seed := range []struct {
+		currency string
+		amount   string
+	}{
+		{"USD", "0"},
+		{"USD", "0.00"},
+		{"USD", "-0.00"},
+		{"USD", "1234.56"},
+		{"USD", "-1234.56"},
+		{"USD", "92233720368547758.07"},
+		{"USD", "-92233720368547758.08"},
+		{"USD", "92233720368547758.08"},
+		{"USD", "10.005"},
+		{"JPY", "1000"},
+		{"JPY", "-1"},
+		{"JPY", "10.5"},
+		{"BHD", "12.345"},
+		{"BHD", "-0.001"},
+		{"BHD", "12.3456"},
+		{"EUR", "42.10"},
+		{"EUR", "NaN"},
+		{"EUR", "Inf"},
+		{"EUR", ""},
+		{"INVALID", "10.00"},
+		{"", "10.00"},
+		{"XXX", "10.00"},
+	} {
+		f.Add(seed.currency, seed.amount)
+	}
+	f.Fuzz(func(t *testing.T, currency, amount string) {
+		minor, err := (CurrencyAmount{Currency: currency, Amount: amount}).MinorUnits()
+		if err != nil {
+			return
+		}
+		roundTrip := currencyAmount(currency, minor)
+		rtMinor, err := roundTrip.MinorUnits()
+		if err != nil {
+			t.Fatalf("CurrencyAmount{%q, %q}.MinorUnits() = %d -> %+v failed round-trip: %v", currency, amount, minor, roundTrip, err)
+		}
+		if rtMinor != minor {
+			t.Fatalf("CurrencyAmount{%q, %q}.MinorUnits() round-trip mismatch: %d != %d (via %+v)", currency, amount, rtMinor, minor, roundTrip)
+		}
+	})
+}
+
+func FuzzCompareOpsRequestUnmarshalJSON(f *testing.F) {
+	for _, seed := range [][]byte{
+		[]byte(`{"scenario":"base","sourceId":"ira-1","destinationId":"roth-1","month":1,"amounts":[{"currency":"USD","amount":"10000.00"}]}`),
+		[]byte(`{"ownerBirthDate":"1953-06-15","firstCalendarYear":2026,"years":5,"accounts":[{"id":"ira-1","type":"traditional_ira","priorDecemberBalance":{"currency":"USD","amount":"500000.00"}}]}`),
+		[]byte(`{"spouses":[{"birthDate":"1964-01-15","monthlyPia":{"currency":"USD","amount":"2500.00"},"deathMonth":"2054-01"}]}`),
+		[]byte(`{"openingBalance":{"currency":"USD","amount":"50000.00"},"openingBasis":{"currency":"USD","amount":"30000.00"},"years":[{"year":2026,"qualifiedExpenses":{"currency":"USD","amount":"10000.00"}}]}`),
+		[]byte(`{"startYear":2026,"ownerAge":45,"horizonYears":20,"coverage":"self","openingHsaBalance":{"currency":"USD","amount":"15000.00"},"annualQualifiedMedicalExpenses":{"currency":"USD","amount":"2000.00"},"alternativeAnnualReturn":0.06,"alternativeAnnualYieldRate":0.02,"alternativeYieldTaxKind":"qualified","longTermCapitalGainsRate":0.15,"terminalWithdrawalKind":"qualified"}`),
+		[]byte(`{"coverageStartMonth":"2026-01","medicareStartMonth":"2028-01","state":"CA","householdSize":2,"filingStatus":"married_joint","ordinaryIncome":{"currency":"USD","amount":"80000.00"},"marketplace":{"monthlyEnrollmentPremium":{"currency":"USD","amount":"1200.00"},"monthlyBenchmarkPremium":{"currency":"USD","amount":"1300.00"},"eligibility":"eligible"}}`),
+		[]byte(`{}`),
+		[]byte(``),
+		[]byte(`null`),
+		[]byte(`[]`),
+		[]byte(`{"unknownField":123,"scenario":""}`),
+		[]byte(`{"scenario":"base","scenario":"dup"}`),
+		[]byte(`{"annualRealDiscountRate":1e309,"alternativeAnnualReturn":-0.5}`),
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		var roth RothConversionComparisonRequest
+		_ = json.Unmarshal(raw, &roth)
+
+		var rmd RMDScheduleRequest
+		_ = json.Unmarshal(raw, &rmd)
+
+		var ss SocialSecurityClaimingRequest
+		_ = json.Unmarshal(raw, &ss)
+
+		var edu Education529ComparisonRequest
+		_ = json.Unmarshal(raw, &edu)
+
+		var hsa HSAStrategyComparisonRequest
+		_ = json.Unmarshal(raw, &hsa)
+
+		var hb HealthcareBridgeRequest
+		_ = json.Unmarshal(raw, &hb)
 	})
 }
