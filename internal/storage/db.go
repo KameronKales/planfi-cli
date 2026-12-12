@@ -83,6 +83,8 @@ func Path(path string) (string, error) {
 	return current, nil
 }
 
+var protectDBFile = protectPrivateFile
+
 func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if !sqliteEnabled {
 		return nil, errNoSQLite
@@ -97,21 +99,48 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if err = os.MkdirAll(filepath.Dir(absolute), 0700); err != nil {
 		return nil, err
 	}
-	file, err := os.OpenFile(absolute, os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return nil, err
+	created := false
+	cleanup := func() {
+		if created {
+			_ = os.Remove(absolute)
+			_ = os.Remove(absolute + "-wal")
+			_ = os.Remove(absolute + "-shm")
+		}
 	}
-	if err := file.Close(); err != nil {
+	file, err := os.OpenFile(absolute, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	if err == nil {
+		created = true
+		if err = protectDBFile(file, "database"); err != nil {
+			_ = file.Close()
+			cleanup()
+			return nil, fmt.Errorf("protect PlanFi database: %w", err)
+		}
+		if err = file.Close(); err != nil {
+			cleanup()
+			return nil, err
+		}
+	} else if errors.Is(err, os.ErrExist) {
+		file, err = os.OpenFile(absolute, os.O_RDWR, 0)
+		if err != nil {
+			return nil, err
+		}
+		if err = file.Close(); err != nil {
+			return nil, err
+		}
+	} else {
 		return nil, err
 	}
 	db, err := connect(absolute, false)
 	if err != nil {
+		cleanup()
 		return nil, err
 	}
 	if err = migrate(ctx, db); err != nil {
-		db.Close()
+		_ = db.Close()
+		cleanup()
 		return nil, fmt.Errorf("open PlanFi database: %w", err)
 	}
+	tightenSidecars(absolute)
 	return db, nil
 }
 

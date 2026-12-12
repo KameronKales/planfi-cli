@@ -130,4 +130,85 @@ func Run(t *testing.T, s household.Store) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// Empty-string key components and binary NUL-byte values remain valid.
+	emptyPartKey := household.Key{Collection: "contract", Parts: []string{"", "bin"}}
+	if err := s.Update(ctx, func(w household.Writer) error {
+		return w.Put(emptyPartKey, []byte{0, 255})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.View(ctx, func(r household.Reader) error {
+		v, err := r.Get(emptyPartKey)
+		if err != nil || len(v) != 2 || v[0] != 0 || v[1] != 255 {
+			return fmt.Errorf("empty-part binary round-trip: %v %v", v, err)
+		}
+		rows, err := r.Scan("contract", household.ScanOptions{Prefix: []string{""}})
+		if err != nil || len(rows) != 1 || len(rows[0].Parts) != 2 || rows[0].Parts[0] != "" || rows[0].Parts[1] != "bin" {
+			return fmt.Errorf("empty-part prefix scan: %+v %v", rows, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Uniform NUL-byte key and scan rejections across Get, Put, Delete, Scan.
+	invalidKeys := []household.Key{
+		{Collection: "contract\x00bad", Parts: []string{"a", "10"}},
+		{Collection: "contract", Parts: []string{"a\x00b", "10"}},
+		{Collection: "contract", Parts: []string{"a", "10\x00"}},
+		{Collection: "contract"},
+	}
+	invalidScans := []struct {
+		collection string
+		opts       household.ScanOptions
+	}{
+		{"contract\x00bad", household.ScanOptions{}},
+		{"contract", household.ScanOptions{Prefix: []string{"a\x00b"}}},
+		{"contract", household.ScanOptions{After: []string{"a", "10\x00"}}},
+		{"contract", household.ScanOptions{Limit: -1}},
+	}
+	if err := s.View(ctx, func(r household.Reader) error {
+		for _, k := range invalidKeys {
+			if _, err := r.Get(k); err == nil || errors.Is(err, household.ErrNotFound) {
+				return fmt.Errorf("View.Get(%+v) expected validation error, got %v", k, err)
+			}
+		}
+		for _, tc := range invalidScans {
+			if _, err := r.Scan(tc.collection, tc.opts); err == nil {
+				return fmt.Errorf("View.Scan(%q, %+v) expected validation error", tc.collection, tc.opts)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(ctx, func(w household.Writer) error {
+		for _, k := range invalidKeys {
+			if err := w.Put(k, []byte("bad")); err == nil {
+				return fmt.Errorf("Update.Put(%+v) expected validation error", k)
+			}
+			if err := w.Delete(k); err == nil {
+				return fmt.Errorf("Update.Delete(%+v) expected validation error", k)
+			}
+			if _, err := w.Get(k); err == nil || errors.Is(err, household.ErrNotFound) {
+				return fmt.Errorf("Update.Get(%+v) expected validation error, got %v", k, err)
+			}
+		}
+		for _, tc := range invalidScans {
+			if _, err := w.Scan(tc.collection, tc.opts); err == nil {
+				return fmt.Errorf("Update.Scan(%q, %+v) expected validation error", tc.collection, tc.opts)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.View(ctx, func(r household.Reader) error {
+		v, err := r.Get(key("10"))
+		if err != nil || len(v) != 2 || v[0] != 0 || v[1] != 255 {
+			return fmt.Errorf("invalid key calls mutated stored data: %v %v", v, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }

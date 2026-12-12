@@ -149,7 +149,7 @@ func Backup(ctx context.Context, source, destination string) (Verification, erro
 		return Verification{}, err
 	}
 	defer file.Close()
-	if err = protectBackup(file); err != nil {
+	if err = protectPrivateFile(file, "backup"); err != nil {
 		return Verification{}, fmt.Errorf("protect backup: %w", err)
 	}
 	if Scheme(src) != "" {

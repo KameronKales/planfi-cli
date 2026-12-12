@@ -159,6 +159,9 @@ type records struct {
 }
 
 func (t records) Get(k household.Key) ([]byte, error) {
+	if err := household.ValidateKey(k); err != nil {
+		return nil, err
+	}
 	var b []byte
 	err := t.tx.QueryRowContext(t.ctx, "SELECT value FROM planfi.record WHERE household=$1 AND collection=$2 AND parts=$3", t.scope, k.Collection, pq.Array(k.Parts)).Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -167,10 +170,10 @@ func (t records) Get(k household.Key) ([]byte, error) {
 	return b, err
 }
 func (t records) Scan(collection string, o household.ScanOptions) ([]household.Record, error) {
-	prefix, reverse, limit := o.Prefix, o.Reverse, o.Limit
-	if limit < 0 {
-		return nil, errors.New("scan limit must be nonnegative")
+	if err := household.ValidateScan(collection, o); err != nil {
+		return nil, err
 	}
+	prefix, reverse, limit := o.Prefix, o.Reverse, o.Limit
 	q := "SELECT parts,value FROM planfi.record WHERE household=$1 AND collection=$2"
 	args := []any{t.scope, collection}
 	if len(prefix) > 0 {
@@ -208,10 +211,16 @@ func (t records) Scan(collection string, o household.ScanOptions) ([]household.R
 	return out, rows.Err()
 }
 func (t records) Put(k household.Key, b []byte) error {
+	if err := household.ValidateKey(k); err != nil {
+		return err
+	}
 	_, err := t.tx.ExecContext(t.ctx, "INSERT INTO planfi.record(household,collection,parts,value) VALUES($1,$2,$3,$4) ON CONFLICT(household,collection,parts) DO UPDATE SET value=excluded.value", t.scope, k.Collection, pq.Array(k.Parts), b)
 	return err
 }
 func (t records) Delete(k household.Key) error {
+	if err := household.ValidateKey(k); err != nil {
+		return err
+	}
 	_, err := t.tx.ExecContext(t.ctx, "DELETE FROM planfi.record WHERE household=$1 AND collection=$2 AND parts=$3", t.scope, k.Collection, pq.Array(k.Parts))
 	return err
 }
