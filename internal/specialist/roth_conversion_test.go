@@ -323,21 +323,6 @@ func TestRothConversionAndHouseholdRMDCentParityWithTaxRulesYear(t *testing.T) {
 		if pMagi.NIITMAGICents != 40000008 || pMagi.NIITTaxCents != tc.wantNIIT {
 			t.Fatalf("Group A %s exact MAGI probe = (magi=%d, niit=%d), want (40000008, %d)", tc.status, pMagi.NIITMAGICents, pMagi.NIITTaxCents, tc.wantNIIT)
 		}
-
-		// 4. Transitional tlh_tax.go thin wrapper matches TaxRulesYear on Case Group A.
-		params, err := LoadFederalTLHTaxParams2026(tc.status)
-		if err != nil {
-			t.Fatalf("LoadFederalTLHTaxParams2026(%s): %v", tc.status, err)
-		}
-		if got := ComputeProgressiveOrdinaryTaxCents(15000003, params.OrdinaryBrackets); got != tc.wantOrdinary {
-			t.Fatalf("tlh_tax Group A %s ordinary = %d, want %d", tc.status, got, tc.wantOrdinary)
-		}
-		if got := ComputeStackedLTCGTaxCents(15000003, 20000005, params.LTCG0TopCents, params.LTCG15TopCents); got != tc.wantLTCG {
-			t.Fatalf("tlh_tax Group A %s LTCG = %d, want %d", tc.status, got, tc.wantLTCG)
-		}
-		if got := ComputeNIITCents(40000008, 20000005, params.NIITThresholdCents, params.NIITRateBps); got != tc.wantNIIT {
-			t.Fatalf("tlh_tax Group A %s NIIT = %d, want %d", tc.status, got, tc.wantNIIT)
-		}
 	}
 
 	// Case Group B: MFS 35%->37% divergence vs Single (2026), ordinaryTaxable=$400,000.03.
@@ -385,15 +370,6 @@ func TestRothConversionAndHouseholdRMDCentParityWithTaxRulesYear(t *testing.T) {
 		if _, ok := evalB.OrdinaryBracketCeiling(tc.topFiniteCeiling + 0.01); ok {
 			t.Fatalf("Group B %s OrdinaryBracketCeiling(%.2f) = true, want false", tc.status, tc.topFiniteCeiling+0.01)
 		}
-
-		// Transitional tlh_tax.go thin wrapper agrees on Case Group B (no private bracket halving).
-		params, err := LoadFederalTLHTaxParams2026(tc.status)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := ComputeProgressiveOrdinaryTaxCents(40000003, params.OrdinaryBrackets); got != tc.wantOrdinary {
-			t.Fatalf("tlh_tax Group B %s ordinary = %d, want %d", tc.status, got, tc.wantOrdinary)
-		}
 	}
 	if mfsConvCents-singleConvCents != 31300 {
 		t.Fatalf("Group B MFS - single conversion tax divergence = %d cents, want 31300 (+$313.00)", mfsConvCents-singleConvCents)
@@ -419,13 +395,6 @@ func TestRothConversionAndHouseholdRMDCentParityWithTaxRulesYear(t *testing.T) {
 		pC := evalC.Probe(0)
 		if pC.PreferentialTaxCents != tc.wantLTCG {
 			t.Fatalf("Group C %s RothConversionEvaluator LTCG = %d, want %d", tc.status, pC.PreferentialTaxCents, tc.wantLTCG)
-		}
-		params, err := LoadFederalTLHTaxParams2026(tc.status)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := ComputeStackedLTCGTaxCents(4500001, 51000003, params.LTCG0TopCents, params.LTCG15TopCents); got != tc.wantLTCG {
-			t.Fatalf("tlh_tax Group C %s LTCG = %d, want %d", tc.status, got, tc.wantLTCG)
 		}
 	}
 }

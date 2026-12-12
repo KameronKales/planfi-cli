@@ -658,15 +658,15 @@ func derive2026LTCGRate(filingStatus string, taxableIncome USD) (float64, error)
 	if taxableIncome.Cents() < 0 {
 		return 0, errors.New("currentTaxableIncome must be nonnegative")
 	}
-	params, err := specialist.LoadFederalTLHTaxParams2026(filingStatus)
+	rules, err := specialist.ResolveTaxRulesYear(2026, filingStatus, 0)
 	if err != nil {
 		return 0, err
 	}
 	c := taxableIncome.Cents()
 	switch {
-	case c <= params.LTCG0TopCents:
+	case c <= rules.LTCGZeroBracketTopCents:
 		return 0.0, nil
-	case c <= params.LTCG15TopCents:
+	case c <= rules.LTCGFifteenBracketTopCents:
 		return 0.15, nil
 	default:
 		return 0.20, nil

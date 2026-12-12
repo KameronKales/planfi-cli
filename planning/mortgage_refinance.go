@@ -15,6 +15,7 @@ import (
 	"github.com/KameronKales/planfi-cli/household"
 	"github.com/KameronKales/planfi-cli/internal/budget"
 	"github.com/KameronKales/planfi-cli/internal/contractjson"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
 // MortgagePMIQuote describes an explicit monthly mortgage insurance quote for
@@ -47,10 +48,6 @@ func (q *MortgagePMIQuote) UnmarshalJSON(raw []byte) error {
 	}
 	return nil
 }
-
-// defaultFederalAcquisitionDebtLimitCents is the statutory $750,000.00 federal
-// qualified residence acquisition indebtedness limit under IRC §163(h)(3)(F)(i)(II).
-const defaultFederalAcquisitionDebtLimitCents int64 = 75_000_000
 
 // MortgageRefinanceFederalTax configures optional federal mortgage interest
 // deduction (IRC §163(h)(3)) and refinance discount-point amortization
@@ -449,12 +446,18 @@ func validateMortgageRefinanceRequest(q MortgageRefinanceRequest) (validatedRefi
 		if q.FederalTax.MarginalRateBps < 0 || q.FederalTax.MarginalRateBps > 10000 {
 			return v, contractjson.At("federalTax", contractjson.At("marginalRateBps", errors.New("marginalRateBps must be an integer from 0 to 10000")))
 		}
-		capLimit := USDFromCents(defaultFederalAcquisitionDebtLimitCents)
+		var capLimit USD
 		if q.FederalTax.AcquisitionDebtLimit != nil {
 			if q.FederalTax.AcquisitionDebtLimit.Cents() < 0 {
 				return v, contractjson.At("federalTax", contractjson.At("acquisitionDebtLimit", errors.New("acquisitionDebtLimit must be nonnegative")))
 			}
 			capLimit = *q.FederalTax.AcquisitionDebtLimit
+		} else {
+			defaultLimitCents, err := specialist.DefaultMortgageAcquisitionDebtLimitCents(2026)
+			if err != nil {
+				return v, err
+			}
+			capLimit = USDFromCents(defaultLimitCents)
 		}
 		oldPoints := USD{}
 		if q.FederalTax.UnamortizedOldPoints != nil {
