@@ -498,7 +498,11 @@ func TestRetirementTaxRules2026ParityWithExistingEngine(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		std2026 := number(get(federal_tax_STANDARD_DEDUCTION_2026, tc.status))
+		taxYear2026, err := ResolveTaxRulesYear(2026, tc.status, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		std2026 := float64(taxYear2026.StandardDeductionCents) / 100
 		for _, incCents := range tc.incomes {
 			got, err := rules.FederalTaxCents(incCents, 0, eligible, incCents)
 			if err != nil {
@@ -511,11 +515,12 @@ func TestRetirementTaxRules2026ParityWithExistingEngine(t *testing.T) {
 				grossOrdinary: incDollars,
 				ordinary:      incDollars - std2026,
 				policy:        policy,
+				rules:         taxYear2026,
 			}
-			wantLegacyCents := int64(math.Round(quotedCents(model.federalTax(ctx, 0)) * 100))
-			if got.TotalTaxCents != wantLegacyCents {
+			wantModelCents := int64(math.Round(quotedCents(model.federalTax(0)) * 100))
+			if got.TotalTaxCents != wantModelCents {
 				t.Fatalf("household_rmd.go parity mismatch status=%s eligible=%d inc=%d: got=%d want=%d",
-					tc.status, eligible, incCents, got.TotalTaxCents, wantLegacyCents)
+					tc.status, eligible, incCents, got.TotalTaxCents, wantModelCents)
 			}
 			if eligible == 0 {
 				wantBridge, err := FederalOrdinaryTax2026Cents(incCents, tc.status)

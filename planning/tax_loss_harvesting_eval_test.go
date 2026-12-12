@@ -2,12 +2,14 @@ package planning_test
 
 import (
 	"errors"
+	"math"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/KameronKales/planfi-cli/household/memory"
+	"github.com/KameronKales/planfi-cli/internal/specialist"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -304,5 +306,142 @@ func TestEvaluateTaxLossHarvestingNIITAndUnusedStandardDeduction(t *testing.T) {
 		qdcRes.TaxSavings.LongTermCapitalGainsTaxSaved.Cents() != 150000 {
 		t.Fatalf("unexpected QDCGTW LTCG tax: baseline=%+v withHarvest=%+v savings=%+v",
 			qdcRes.Baseline, qdcRes.WithHarvest, qdcRes.TaxSavings)
+	}
+}
+
+func TestEvaluateTaxLossHarvestingTaxRulesYearCaseGroupsAToC(t *testing.T) {
+	ctx := t.Context()
+
+	// Case Group A: ordinaryTaxable=$150,000.03, ltcgTaxable=$200,000.05, magi=$400,000.08, nii=$200,000.05.
+	groupA := []struct {
+		status       string
+		wantOrdinary int64
+		wantLTCG     int64
+		wantNIIT     int64
+	}{
+		{"single", 2859801, 3000001, 760000},
+		{"married_joint", 2242401, 3000001, 570000},
+		{"married_separate", 2859801, 3215751, 760000},
+		{"head_of_household", 2678701, 3000001, 760000},
+	}
+	for _, tc := range groupA {
+		rules, err := specialist.ResolveTaxRulesYear(2026, tc.status, 0)
+		if err != nil {
+			t.Fatalf("ResolveTaxRulesYear(2026, %s): %v", tc.status, err)
+		}
+		res, err := planning.EvaluateTaxLossHarvesting(ctx, planning.EvaluateTaxLossHarvestingRequest{
+			TaxYear:               2026,
+			FilingStatus:          tc.status,
+			OrdinaryIncome:        planning.USDFromCents(15000003 + rules.StandardDeductionCents),
+			RealizedLongTermGains: planning.USDFromCents(20000005),
+		})
+		if err != nil || res.Status != "complete" {
+			t.Fatalf("Group A %s EvaluateTaxLossHarvesting failed: %+v (%v)", tc.status, res, err)
+		}
+		if res.Baseline.OrdinaryIncomeTax.Cents() != tc.wantOrdinary {
+			t.Fatalf("Group A %s ordinary tax = %d, want %d", tc.status, res.Baseline.OrdinaryIncomeTax.Cents(), tc.wantOrdinary)
+		}
+		if res.Baseline.LongTermCapitalGainsTax.Cents() != tc.wantLTCG {
+			t.Fatalf("Group A %s stacked LTCG tax = %d, want %d", tc.status, res.Baseline.LongTermCapitalGainsTax.Cents(), tc.wantLTCG)
+		}
+		wantNIIT, err := rules.NIITTaxCents(15000003+rules.StandardDeductionCents+20000005, 20000005)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Baseline.NIITTax.Cents() != wantNIIT {
+			t.Fatalf("Group A %s NIIT = %d, want %d", tc.status, res.Baseline.NIITTax.Cents(), wantNIIT)
+		}
+
+		// Exact MAGI=$400,000.08 ($200,000.03 ordinary + $200,000.05 LTCG) matches Group A NIIT.
+		resMagi, err := planning.EvaluateTaxLossHarvesting(ctx, planning.EvaluateTaxLossHarvestingRequest{
+			TaxYear:               2026,
+			FilingStatus:          tc.status,
+			OrdinaryIncome:        planning.USDFromCents(20000003),
+			RealizedLongTermGains: planning.USDFromCents(20000005),
+		})
+		if err != nil || resMagi.Status != "complete" {
+			t.Fatalf("Group A MAGI %s EvaluateTaxLossHarvesting failed: %+v (%v)", tc.status, resMagi, err)
+		}
+		if resMagi.Baseline.NIITTax.Cents() != tc.wantNIIT {
+			t.Fatalf("Group A %s exact MAGI=$400,000.08 NIIT = %d, want %d", tc.status, resMagi.Baseline.NIITTax.Cents(), tc.wantNIIT)
+		}
+	}
+
+	// Case Group B: MFS 35%->37% divergence vs Single (2026), ordinaryTaxable=$400,000.03.
+	groupB := []struct {
+		status       string
+		wantOrdinary int64
+	}{
+		{"single", 10876926},
+		{"married_joint", 8119601},
+		{"married_separate", 10908226},
+		{"head_of_household", 10696101},
+	}
+	var singleB, mfsB int64
+	for _, tc := range groupB {
+		rules, err := specialist.ResolveTaxRulesYear(2026, tc.status, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := planning.EvaluateTaxLossHarvesting(ctx, planning.EvaluateTaxLossHarvestingRequest{
+			TaxYear:        2026,
+			FilingStatus:   tc.status,
+			OrdinaryIncome: planning.USDFromCents(40000003 + rules.StandardDeductionCents),
+		})
+		if err != nil || res.Status != "complete" {
+			t.Fatalf("Group B %s EvaluateTaxLossHarvesting failed: %+v (%v)", tc.status, res, err)
+		}
+		got := res.Baseline.OrdinaryIncomeTax.Cents()
+		if got != tc.wantOrdinary {
+			t.Fatalf("Group B %s ordinary tax = %d, want %d", tc.status, got, tc.wantOrdinary)
+		}
+		if tc.status == "single" {
+			singleB = got
+		}
+		if tc.status == "married_separate" {
+			mfsB = got
+		}
+	}
+	if mfsB-singleB != 31300 {
+		t.Fatalf("Group B MFS - single divergence = %d cents, want 31300 (+$313.00)", mfsB-singleB)
+	}
+
+	// Case Group C: 3-band stacked LTCG (0%/15%/20%), ordinaryTaxable=$45,000.01, ltcgTaxable=$510,000.03.
+	groupC := []struct {
+		status   string
+		wantLTCG int64
+	}{
+		{"single", 7630751},
+		{"married_joint", 6841501},
+		{"married_separate", 8824001},
+		{"head_of_household", 7332001},
+	}
+	for _, tc := range groupC {
+		rules, err := specialist.ResolveTaxRulesYear(2026, tc.status, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := planning.EvaluateTaxLossHarvesting(ctx, planning.EvaluateTaxLossHarvestingRequest{
+			TaxYear:               2026,
+			FilingStatus:          tc.status,
+			OrdinaryIncome:        planning.USDFromCents(4500001 + rules.StandardDeductionCents),
+			RealizedLongTermGains: planning.USDFromCents(51000003),
+		})
+		if err != nil || res.Status != "complete" {
+			t.Fatalf("Group C %s EvaluateTaxLossHarvesting failed: %+v (%v)", tc.status, res, err)
+		}
+		if res.Baseline.LongTermCapitalGainsTax.Cents() != tc.wantLTCG {
+			t.Fatalf("Group C %s 3-band LTCG = %d, want %d", tc.status, res.Baseline.LongTermCapitalGainsTax.Cents(), tc.wantLTCG)
+		}
+	}
+
+	// Arithmetic overflow propagates cleanly as ErrInvalidInput.
+	if _, err := planning.EvaluateTaxLossHarvesting(ctx, planning.EvaluateTaxLossHarvestingRequest{
+		TaxYear:               2026,
+		FilingStatus:          "single",
+		OrdinaryIncome:        planning.USDFromCents(math.MaxInt64),
+		RealizedLongTermGains: planning.USDFromCents(100),
+	}); !errors.Is(err, planning.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput on arithmetic overflow, got %v", err)
 	}
 }
