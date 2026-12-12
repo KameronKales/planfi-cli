@@ -138,6 +138,7 @@ type annualOrdinaryTaxModel struct {
 	ordinary      float64
 	policy        seniorTax
 	ssYear        socialSecurityTaxYear
+	rules         TaxRulesYear
 }
 
 func (m annualOrdinaryTaxModel) netOrdinaryBeforeFloor(distributions float64) (netBeforeFloor float64, ssTaxable float64) {
@@ -151,8 +152,20 @@ func (m annualOrdinaryTaxModel) taxableIncome(distributions float64) float64 {
 	return math.Max(0, netBeforeFloor)
 }
 
-func (m annualOrdinaryTaxModel) federalTax(ctx *evaluation, distributions float64) float64 {
-	return number(call(ctx.federal_tax_federalTax, m.taxableIncome(distributions), m.status))
+func (m annualOrdinaryTaxModel) federalTax(distributions float64) float64 {
+	rules := m.rules
+	if len(rules.OrdinaryBrackets) == 0 {
+		resolved, err := ResolveTaxRulesYear(retirementTaxBaseYear, text(m.status), 0)
+		if err != nil {
+			return 0
+		}
+		rules = resolved
+	}
+	taxCents, err := rules.OrdinaryTaxCents(dollarsToCents(m.taxableIncome(distributions)))
+	if err != nil {
+		return 0
+	}
+	return float64(taxCents) / 100
 }
 
 func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitMonth, projection *orderedProjection) []iraMonth {
@@ -271,7 +284,7 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 	var ssYear socialSecurityTaxYear
 	var taxModel annualOrdinaryTaxModel
 	tax := func(distributions float64) float64 {
-		return taxModel.federalTax(ctx, distributions)
+		return taxModel.federalTax(distributions)
 	}
 	marketplace := newMarketplacePolicy(get(cfg, "marketplaceCoverage"))
 	medicare := newMedicareLookback(get(cfg, "medicareSurcharges"))
@@ -324,9 +337,13 @@ func (ctx *evaluation) householdIRAs(plan value, months int, benefits []benefitM
 			}
 			grossOrdinary = gross
 			ssYear = ctx.socialSecurityTaxYear(plan, get(funding, "socialSecurityTax"), yearIndex)
-			ordinary = gross - number(get(federal_tax_STANDARD_DEDUCTION_2026, status))
+			rules, err := ResolveTaxRulesYear(retirementTaxBaseYear, text(status), 0)
+			if err != nil {
+				panic(failure{err.Error()})
+			}
+			ordinary = gross - float64(rules.StandardDeductionCents)/100
 			policy = ctx.seniorPolicy(filers, status, year, gross)
-			taxModel = annualOrdinaryTaxModel{status: status, grossOrdinary: grossOrdinary, ordinary: ordinary, policy: policy, ssYear: ssYear}
+			taxModel = annualOrdinaryTaxModel{status: status, grossOrdinary: grossOrdinary, ordinary: ordinary, policy: policy, ssYear: ssYear, rules: rules}
 			if m == 1 {
 				rows[0].taxTreatment = policy.treatment
 			}

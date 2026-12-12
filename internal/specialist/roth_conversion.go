@@ -62,12 +62,8 @@ type RothProbe struct {
 // against the captured baseline state.
 type RothConversionEvaluator struct {
 	capture              *RothConversionCapture
-	eval                 *evaluation
 	probes               map[int64]RothProbe
-	ltcg0TopCents        int64
-	ltcg15TopCents       int64
-	niitThresholdCents   int64
-	niitRateBps          int64
+	rules                TaxRulesYear
 	baselinePrefTaxCents int64
 	baselineNiitTaxCents int64
 }
@@ -177,20 +173,21 @@ func (c *RothConversionCapture) Evaluator() (*RothConversionEvaluator, error) {
 	if !c.capturedWindow || !c.capturedYear || !c.capturedCash || c.srcIdx < 0 {
 		return nil, fmt.Errorf("incomplete Roth conversion baseline capture for %q in month %d", c.SourceID, c.Month)
 	}
+	rules := c.taxModel.rules
+	if len(rules.OrdinaryBrackets) == 0 {
+		resolved, err := ResolveTaxRulesYear(retirementTaxBaseYear, text(c.taxModel.status), 0)
+		if err != nil {
+			return nil, fmt.Errorf("resolve 2026 federal tax rules: %w", err)
+		}
+		rules = resolved
+		c.taxModel.rules = resolved
+	}
 	e := &RothConversionEvaluator{
 		capture: c,
-		eval:    newEvaluation(withMarket(MarketData{})),
 		probes:  make(map[int64]RothProbe, 64),
+		rules:   rules,
 	}
 	if c.HasPreferentialIncome || c.HasNetInvestmentIncome {
-		params, err := LoadFederalTLHTaxParams2026(text(c.taxModel.status))
-		if err != nil {
-			return nil, fmt.Errorf("load 2026 LTCG/NIIT parameters: %w", err)
-		}
-		e.ltcg0TopCents = params.LTCG0TopCents
-		e.ltcg15TopCents = params.LTCG15TopCents
-		e.niitThresholdCents = params.NIITThresholdCents
-		e.niitRateBps = params.NIITRateBps
 		p0 := e.computeProbe(0)
 		e.baselinePrefTaxCents = p0.PreferentialTaxCents
 		e.baselineNiitTaxCents = p0.NIITTaxCents
@@ -271,9 +268,9 @@ func (e *RothConversionEvaluator) computeProbe(cents int64) RothProbe {
 		}
 		taxable += flow.conversionExempt
 		distributedYTD += taxable
-		withoutConversion := quotedCents(c.taxModel.federalTax(e.eval, distributedYTD) - c.baseTax)
+		withoutConversion := quotedCents(c.taxModel.federalTax(distributedYTD) - c.baseTax)
 		distributedYTD += flow.converted - flow.conversionExempt
-		newTaxYTD := quotedCents(c.taxModel.federalTax(e.eval, distributedYTD) - c.baseTax)
+		newTaxYTD := quotedCents(c.taxModel.federalTax(distributedYTD) - c.baseTax)
 		flow.tax = quotedCents(newTaxYTD - taxYTD)
 		flow.conversionTax = quotedCents(newTaxYTD - withoutConversion)
 		taxYTD = newTaxYTD
@@ -282,7 +279,7 @@ func (e *RothConversionEvaluator) computeProbe(cents int64) RothProbe {
 			var benefitTax float64
 			for j := range c.baselineBenefits[idx+1].accounts {
 				distributedYTD += c.baselineBenefits[idx+1].accounts[j].taxable
-				total := quotedCents(c.taxModel.federalTax(e.eval, distributedYTD) - c.baseTax)
+				total := quotedCents(c.taxModel.federalTax(distributedYTD) - c.baseTax)
 				benefitTax = quotedCents(benefitTax + quotedCents(total-taxYTD))
 				taxYTD = total
 			}
@@ -296,13 +293,15 @@ func (e *RothConversionEvaluator) computeProbe(cents int64) RothProbe {
 
 	var prefTaxCents, deltaPrefTaxCents int64
 	if c.HasPreferentialIncome {
-		ordTaxableCents := int64(math.Round(ordinaryTaxableBase * 100))
+		ordTaxableCents := dollarsToCents(ordinaryTaxableBase)
 		var unusedDeductionCents int64
 		if netBeforeFloor < 0 {
-			unusedDeductionCents = int64(math.Round((-netBeforeFloor) * 100))
+			unusedDeductionCents = dollarsToCents(-netBeforeFloor)
 		}
 		taxablePrefCents := max(int64(0), c.PreferentialIncomeCents-unusedDeductionCents)
-		prefTaxCents = ComputeStackedLTCGTaxCents(ordTaxableCents, taxablePrefCents, e.ltcg0TopCents, e.ltcg15TopCents)
+		if tax, err := e.rules.LTCGTaxCents(ordTaxableCents, taxablePrefCents); err == nil {
+			prefTaxCents = tax
+		}
 		if cents > 0 {
 			deltaPrefTaxCents = prefTaxCents - e.baselinePrefTaxCents
 		}
@@ -313,11 +312,13 @@ func (e *RothConversionEvaluator) computeProbe(cents int64) RothProbe {
 		// IRC §1411(d) MAGI equals AGI (gross ordinary + taxable IRA/benefit
 		// distributions + taxable Social Security + preferential LTCG/qualified
 		// dividends; tax-exempt interest is excluded).
-		niitMagiCents = max(int64(0), int64(math.Round((c.taxModel.grossOrdinary+distributedYTD+ssTaxable)*100)))
+		niitMagiCents = max(int64(0), dollarsToCents(c.taxModel.grossOrdinary+distributedYTD+ssTaxable))
 		if c.HasPreferentialIncome {
 			niitMagiCents += c.PreferentialIncomeCents
 		}
-		niitTaxCents = ComputeNIITCents(niitMagiCents, c.NetInvestmentIncomeCents, e.niitThresholdCents, e.niitRateBps)
+		if tax, err := e.rules.NIITTaxCents(niitMagiCents, max(int64(0), c.NetInvestmentIncomeCents)); err == nil {
+			niitTaxCents = tax
+		}
 		if cents > 0 {
 			deltaNiitTaxCents = niitTaxCents - e.baselineNiitTaxCents
 		}
@@ -393,17 +394,11 @@ func (e *RothConversionEvaluator) computeProbe(cents int64) RothProbe {
 // OrdinaryBracketCeiling returns the first federal ordinary bracket upper bound
 // at or above baselineTaxable, or hasNext=false if already in the top bracket.
 func (e *RothConversionEvaluator) OrdinaryBracketCeiling(baselineTaxable float64) (ceiling float64, hasNext bool) {
-	brackets := readProperty(federal_tax_BRACKETS_2026, e.capture.taxModel.status)
-	for _, b := range elements(brackets) {
-		upTo := number(get(b, "upTo"))
-		if math.IsInf(upTo, 1) {
-			return 0, false
-		}
-		if baselineTaxable <= upTo {
-			return upTo, true
-		}
+	ceilingCents, ok := e.rules.NextOrdinaryBracketCeilingCents(dollarsToCents(baselineTaxable))
+	if !ok {
+		return 0, false
 	}
-	return 0, false
+	return float64(ceilingCents) / 100, true
 }
 
 // MarketplaceThreshold reports whether ACA 400% FPL coverage applies in 2026

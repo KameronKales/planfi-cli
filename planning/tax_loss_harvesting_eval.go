@@ -256,19 +256,41 @@ func computeTLHPath(
 	ordinaryIncomeCents, realizedSTCents, realizedLTCents int64,
 	priorSTCF, priorLTCF, harvestedSTCents, harvestedLTCents int64,
 	otherNIICents int64,
-	params specialist.FederalTLHTaxParams2026,
-) TLHNettingPath {
+	rules specialist.TaxRulesYear,
+) (TLHNettingPath, error) {
 	// Step 1 & 2: Net ST and Net LT independently.
-	netST := realizedSTCents - priorSTCF - harvestedSTCents
-	netLT := realizedLTCents - priorLTCF - harvestedLTCents
+	netST, err := checkedSub64(realizedSTCents, priorSTCF)
+	if err != nil {
+		return TLHNettingPath{}, err
+	}
+	netST, err = checkedSub64(netST, harvestedSTCents)
+	if err != nil {
+		return TLHNettingPath{}, err
+	}
+	netLT, err := checkedSub64(realizedLTCents, priorLTCF)
+	if err != nil {
+		return TLHNettingPath{}, err
+	}
+	netLT, err = checkedSub64(netLT, harvestedLTCents)
+	if err != nil {
+		return TLHNettingPath{}, err
+	}
 
 	// Step 3: IRC §1222 cross-netting of opposite signs.
 	if netST < 0 && netLT > 0 {
-		offset := min(-netST, netLT)
+		negST, err := checkedSub64(0, netST)
+		if err != nil {
+			return TLHNettingPath{}, err
+		}
+		offset := min(negST, netLT)
 		netST += offset
 		netLT -= offset
 	} else if netLT < 0 && netST > 0 {
-		offset := min(-netLT, netST)
+		negLT, err := checkedSub64(0, netLT)
+		if err != nil {
+			return TLHNettingPath{}, err
+		}
+		offset := min(negLT, netST)
 		netLT += offset
 		netST -= offset
 	}
@@ -281,10 +303,19 @@ func computeTLHPath(
 		cfST, cfLT           int64
 	)
 	if netST <= 0 && netLT <= 0 {
-		lossST := -netST
-		lossLT := -netLT
-		totalNetLoss := lossST + lossLT
-		ordDed = min(params.CapitalLossCapCents, totalNetLoss)
+		lossST, err := checkedSub64(0, netST)
+		if err != nil {
+			return TLHNettingPath{}, err
+		}
+		lossLT, err := checkedSub64(0, netLT)
+		if err != nil {
+			return TLHNettingPath{}, err
+		}
+		totalNetLoss, err := checkedAdd64(lossST, lossLT)
+		if err != nil {
+			return TLHNettingPath{}, err
+		}
+		ordDed = min(rules.CapitalLossCapCents, totalNetLoss)
 		stUsed := min(lossST, ordDed)
 		ltUsed := min(lossLT, ordDed-stUsed)
 		cfST = lossST - stUsed
@@ -298,18 +329,53 @@ func computeTLHPath(
 		}
 	}
 
-	agi := max(int64(0), ordinaryIncomeCents+taxableST+taxableLT-ordDed)
-	taxableOrd := max(int64(0), ordinaryIncomeCents+taxableST-ordDed-params.StandardDeductionCents)
-	// Under Form 1040 QDCGTW, any standard deduction exceeding ordinary+ST income
-	// reduces taxable LTCG before applying the stacked 0%/15%/20% LTCG brackets.
-	totalTaxable := max(int64(0), agi-params.StandardDeductionCents)
-	taxableLTForBrackets := max(int64(0), totalTaxable-taxableOrd)
-	ordTax := specialist.ComputeProgressiveOrdinaryTaxCents(taxableOrd, params.OrdinaryBrackets)
-	ltcgTax := specialist.ComputeStackedLTCGTaxCents(taxableOrd, taxableLTForBrackets, params.LTCG0TopCents, params.LTCG15TopCents)
+	ordPlusST, err := checkedAdd64(ordinaryIncomeCents, taxableST)
+	if err != nil {
+		return TLHNettingPath{}, err
+	}
+	ordAfterLoss := max(int64(0), ordPlusST-ordDed)
+	agi, err := checkedAdd64(ordAfterLoss, taxableLT)
+	if err != nil {
+		return TLHNettingPath{}, err
+	}
+	// Under Form 1040 QDCGTW / Schedule D Tax Worksheet, any standard deduction
+	// exceeding ordinary+ST income reduces taxable LTCG before applying stacked
+	// 0%/15%/20% LTCG brackets.
+	taxableOrd, taxableLTForBrackets, err := rules.DeductionSplitCents(ordAfterLoss, taxableLT, rules.StandardDeductionCents)
+	if err != nil {
+		return TLHNettingPath{}, contractjson.Invalid(err)
+	}
+	ordTax, err := rules.OrdinaryTaxCents(taxableOrd)
+	if err != nil {
+		return TLHNettingPath{}, contractjson.Invalid(err)
+	}
+	ltcgTax, err := rules.LTCGTaxCents(taxableOrd, taxableLTForBrackets)
+	if err != nil {
+		return TLHNettingPath{}, contractjson.Invalid(err)
+	}
 	// Under Treas. Reg. §1.1411-4(f)(4)(ii) (Form 8960), capital losses allowed
 	// against ordinary income under IRC §1211(b) reduce Net Investment Income.
-	nii := max(int64(0), otherNIICents+taxableST+taxableLT-ordDed)
-	niitTax := specialist.ComputeNIITCents(agi, nii, params.NIITThresholdCents, params.NIITRateBps)
+	niiPlusST, err := checkedAdd64(otherNIICents, taxableST)
+	if err != nil {
+		return TLHNettingPath{}, err
+	}
+	niiGross, err := checkedAdd64(niiPlusST, taxableLT)
+	if err != nil {
+		return TLHNettingPath{}, err
+	}
+	nii := max(int64(0), niiGross-ordDed)
+	niitTax, err := rules.NIITTaxCents(agi, nii)
+	if err != nil {
+		return TLHNettingPath{}, contractjson.Invalid(err)
+	}
+	ordPlusLTCG, err := checkedAdd64(ordTax, ltcgTax)
+	if err != nil {
+		return TLHNettingPath{}, err
+	}
+	totalTax, err := checkedAdd64(ordPlusLTCG, niitTax)
+	if err != nil {
+		return TLHNettingPath{}, err
+	}
 
 	return TLHNettingPath{
 		TaxableShortTermGain:    USDFromCents(taxableST),
@@ -320,8 +386,8 @@ func computeTLHPath(
 		OrdinaryIncomeTax:       USDFromCents(ordTax),
 		LongTermCapitalGainsTax: USDFromCents(ltcgTax),
 		NIITTax:                 USDFromCents(niitTax),
-		TotalFederalTax:         USDFromCents(ordTax + ltcgTax + niitTax),
-	}
+		TotalFederalTax:         USDFromCents(totalTax),
+	}, nil
 }
 
 func validateEvaluateTLHRequest(req EvaluateTaxLossHarvestingRequest) error {
@@ -490,11 +556,11 @@ func evaluateTLHCore(
 		HouseholdPurchaseCoverage: purchaseCoverage,
 	}
 
-	params, err := specialist.LoadFederalTLHTaxParams2026(req.FilingStatus)
+	rules, err := specialist.ResolveTaxRulesYear(tlhEvalSupportedYear, req.FilingStatus, 0)
 	if err != nil {
 		return EvaluateTaxLossHarvestingResult{}, err
 	}
-	base.OrdinaryLossDeductionCap = USDFromCents(params.CapitalLossCapCents)
+	base.OrdinaryLossDeductionCap = USDFromCents(rules.CapitalLossCapCents)
 
 	if req.AsOf != "" && valuationStatus != "complete" {
 		issues := make([]TLHEvaluationIssue, 0, len(screened.Issues))
@@ -615,7 +681,7 @@ func evaluateTLHCore(
 		}
 	}
 
-	baseline := computeTLHPath(
+	baseline, err := computeTLHPath(
 		req.OrdinaryIncome.Cents(),
 		req.RealizedShortTermGains.Cents(),
 		req.RealizedLongTermGains.Cents(),
@@ -623,9 +689,12 @@ func evaluateTLHCore(
 		req.PriorLongTermLossCarryforward.Cents(),
 		0, 0,
 		req.OtherNetInvestmentIncome.Cents(),
-		params,
+		rules,
 	)
-	withHarvest := computeTLHPath(
+	if err != nil {
+		return EvaluateTaxLossHarvestingResult{}, err
+	}
+	withHarvest, err := computeTLHPath(
 		req.OrdinaryIncome.Cents(),
 		req.RealizedShortTermGains.Cents(),
 		req.RealizedLongTermGains.Cents(),
@@ -633,8 +702,11 @@ func evaluateTLHCore(
 		req.PriorLongTermLossCarryforward.Cents(),
 		allowedST, allowedLT,
 		req.OtherNetInvestmentIncome.Cents(),
-		params,
+		rules,
 	)
+	if err != nil {
+		return EvaluateTaxLossHarvestingResult{}, err
+	}
 	savings := TLHTaxSavings{
 		OrdinaryIncomeTaxSaved:       USDFromCents(baseline.OrdinaryIncomeTax.Cents() - withHarvest.OrdinaryIncomeTax.Cents()),
 		LongTermCapitalGainsTaxSaved: USDFromCents(baseline.LongTermCapitalGainsTax.Cents() - withHarvest.LongTermCapitalGainsTax.Cents()),

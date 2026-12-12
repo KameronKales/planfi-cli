@@ -218,3 +218,214 @@ func TestCompareRothConversionsBenefitsAndQCDProbeParity(t *testing.T) {
 		t.Fatalf("expected partial QCD on deferred RMD to stay RMD-blocked, got blocked=%v maxSource=%d", evalDeferPartial.RMDBlocked(), evalDeferPartial.MaxSourceCents())
 	}
 }
+
+func runRothCaptureWithTaxContext(
+	t *testing.T,
+	status string,
+	otherOrdinaryDollars float64,
+	sourceBalanceDollars float64,
+	hasPref bool,
+	prefCents int64,
+	hasNII bool,
+	niiCents int64,
+) *RothConversionEvaluator {
+	t.Helper()
+	plan := map[string]any{
+		"inflationRate": 0.0,
+		"householdRmd": map[string]any{
+			"firstCalendarYear":   2026.0,
+			"filingStatus":        status,
+			"otherOrdinaryIncome": otherOrdinaryDollars,
+			"accounts": []any{
+				map[string]any{
+					"id": "traditional", "ownerId": "Juniper", "birthYear": 1970.0,
+					"annualReturn": 0.0, "priorDecemberBalance": sourceBalanceDollars, "openingNondeductibleBasis": 0.0,
+				},
+			},
+			"rothAccounts": []any{
+				map[string]any{"id": "roth", "ownerId": "Juniper", "openingBalance": 0.0, "annualReturn": 0.0},
+			},
+			"incomeTaxFunding": map[string]any{"incomeBasis": "gross", "annualFederalWithholding": 0.0},
+		},
+	}
+	ctx := newEvaluation(environment{})
+	capture := &RothConversionCapture{
+		SourceID:                 "traditional",
+		Month:                    1,
+		HasPreferentialIncome:    hasPref,
+		PreferentialIncomeCents:  prefCents,
+		HasNetInvestmentIncome:   hasNII,
+		NetInvestmentIncomeCents: niiCents,
+	}
+	ctx.RothCapture = capture
+	vPlan := fromPlain(plan)
+	_ = ctx.householdIRAs(vPlan, 12, nil, nil)
+	for m := 0; m <= 12; m++ {
+		capture.captureAvailableCash(m, 500000.0)
+	}
+	eval, err := capture.Evaluator()
+	if err != nil {
+		t.Fatalf("Evaluator(%s) failed: %v", status, err)
+	}
+	return eval
+}
+
+func TestRothConversionAndHouseholdRMDCentParityWithTaxRulesYear(t *testing.T) {
+	// Case Group A: ordinaryTaxable=$150,000.03, ltcgTaxable=$200,000.05, magi=$400,000.08, nii=$200,000.05.
+	groupA := []struct {
+		status       string
+		wantOrdinary int64
+		wantLTCG     int64
+		wantNIIT     int64
+	}{
+		{"single", 2859801, 3000001, 760000},
+		{"married_joint", 2242401, 3000001, 570000},
+		{"married_separate", 2859801, 3215751, 760000},
+		{"head_of_household", 2678701, 3000001, 760000},
+	}
+	for _, tc := range groupA {
+		rules, err := ResolveTaxRulesYear(2026, tc.status, 0)
+		if err != nil {
+			t.Fatalf("ResolveTaxRulesYear(2026, %s): %v", tc.status, err)
+		}
+		stdDollars := float64(rules.StandardDeductionCents) / 100
+
+		// 1. annualOrdinaryTaxModel matches TaxRulesYear.OrdinaryTaxCents on Case Group A.
+		grossA := float64(15000003)/100 + stdDollars
+		modelA := annualOrdinaryTaxModel{
+			status:        tc.status,
+			grossOrdinary: grossA,
+			ordinary:      grossA - stdDollars,
+			rules:         rules,
+		}
+		if gotCents := dollarsToCents(modelA.federalTax(0)); gotCents != tc.wantOrdinary {
+			t.Fatalf("Group A %s annualOrdinaryTaxModel = %d, want %d", tc.status, gotCents, tc.wantOrdinary)
+		}
+
+		// 2. RothConversionEvaluator stacked LTCG matches Case Group A exactly,
+		// and NIIT matches TaxRulesYear.NIITTaxCents for the exact captured MAGI.
+		evalA := runRothCaptureWithTaxContext(t, tc.status, grossA, 500000.0, true, 20000005, true, 20000005)
+		p0 := evalA.Probe(0)
+		if p0.PreferentialTaxCents != tc.wantLTCG {
+			t.Fatalf("Group A %s RothConversionEvaluator LTCG = %d, want %d", tc.status, p0.PreferentialTaxCents, tc.wantLTCG)
+		}
+		wantNIITForCapturedMAGI, err := rules.NIITTaxCents(p0.NIITMAGICents, 20000005)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p0.NIITTaxCents != wantNIITForCapturedMAGI {
+			t.Fatalf("Group A %s RothConversionEvaluator NIIT(magi=%d) = %d, want %d", tc.status, p0.NIITMAGICents, p0.NIITTaxCents, wantNIITForCapturedMAGI)
+		}
+
+		// 3. Exact MAGI=$400,000.08 ($200,000.03 ordinary + $200,000.05 LTCG) matches Case Group A NIIT.
+		evalMAGI := runRothCaptureWithTaxContext(t, tc.status, 200000.03, 500000.0, true, 20000005, true, 20000005)
+		pMagi := evalMAGI.Probe(0)
+		if pMagi.NIITMAGICents != 40000008 || pMagi.NIITTaxCents != tc.wantNIIT {
+			t.Fatalf("Group A %s exact MAGI probe = (magi=%d, niit=%d), want (40000008, %d)", tc.status, pMagi.NIITMAGICents, pMagi.NIITTaxCents, tc.wantNIIT)
+		}
+
+		// 4. Transitional tlh_tax.go thin wrapper matches TaxRulesYear on Case Group A.
+		params, err := LoadFederalTLHTaxParams2026(tc.status)
+		if err != nil {
+			t.Fatalf("LoadFederalTLHTaxParams2026(%s): %v", tc.status, err)
+		}
+		if got := ComputeProgressiveOrdinaryTaxCents(15000003, params.OrdinaryBrackets); got != tc.wantOrdinary {
+			t.Fatalf("tlh_tax Group A %s ordinary = %d, want %d", tc.status, got, tc.wantOrdinary)
+		}
+		if got := ComputeStackedLTCGTaxCents(15000003, 20000005, params.LTCG0TopCents, params.LTCG15TopCents); got != tc.wantLTCG {
+			t.Fatalf("tlh_tax Group A %s LTCG = %d, want %d", tc.status, got, tc.wantLTCG)
+		}
+		if got := ComputeNIITCents(40000008, 20000005, params.NIITThresholdCents, params.NIITRateBps); got != tc.wantNIIT {
+			t.Fatalf("tlh_tax Group A %s NIIT = %d, want %d", tc.status, got, tc.wantNIIT)
+		}
+	}
+
+	// Case Group B: MFS 35%->37% divergence vs Single (2026), ordinaryTaxable=$400,000.03.
+	groupB := []struct {
+		status           string
+		wantOrdinary     int64
+		topFiniteCeiling float64
+	}{
+		{"single", 10876926, 640600.00},
+		{"married_joint", 8119601, 768700.00},
+		{"married_separate", 10908226, 384350.00},
+		{"head_of_household", 10696101, 640600.00},
+	}
+	var singleConvCents, mfsConvCents int64
+	for _, tc := range groupB {
+		rules, err := ResolveTaxRulesYear(2026, tc.status, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdDollars := float64(rules.StandardDeductionCents) / 100
+
+		// Baseline ordinary = stdDed ($0 taxable), convert $400,000.03 -> exact Group B ordinary tax.
+		evalB := runRothCaptureWithTaxContext(t, tc.status, stdDollars, 500000.0, false, 0, false, 0)
+		pB := evalB.Probe(40000003)
+		gotConvCents := dollarsToCents(pB.ConversionTax)
+		if gotConvCents != tc.wantOrdinary {
+			t.Fatalf("Group B %s RothConversionEvaluator ConversionTax = %d, want %d", tc.status, gotConvCents, tc.wantOrdinary)
+		}
+		if tc.status == "single" {
+			singleConvCents = gotConvCents
+		}
+		if tc.status == "married_separate" {
+			mfsConvCents = gotConvCents
+		}
+
+		// householdIRAs annualOrdinaryTaxModel agrees with RothConversionEvaluator to the cent.
+		if gotModelCents := dollarsToCents(evalB.capture.taxModel.federalTax(400000.03)); gotModelCents != tc.wantOrdinary {
+			t.Fatalf("Group B %s householdIRAs annualOrdinaryTaxModel = %d, want %d", tc.status, gotModelCents, tc.wantOrdinary)
+		}
+
+		// OrdinaryBracketCeiling delegates to NextOrdinaryBracketCeilingCents across all four statuses.
+		if ceil, ok := evalB.OrdinaryBracketCeiling(tc.topFiniteCeiling); !ok || ceil != tc.topFiniteCeiling {
+			t.Fatalf("Group B %s OrdinaryBracketCeiling(%.2f) = (%.2f, %v), want (%.2f, true)", tc.status, tc.topFiniteCeiling, ceil, ok, tc.topFiniteCeiling)
+		}
+		if _, ok := evalB.OrdinaryBracketCeiling(tc.topFiniteCeiling + 0.01); ok {
+			t.Fatalf("Group B %s OrdinaryBracketCeiling(%.2f) = true, want false", tc.status, tc.topFiniteCeiling+0.01)
+		}
+
+		// Transitional tlh_tax.go thin wrapper agrees on Case Group B (no private bracket halving).
+		params, err := LoadFederalTLHTaxParams2026(tc.status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ComputeProgressiveOrdinaryTaxCents(40000003, params.OrdinaryBrackets); got != tc.wantOrdinary {
+			t.Fatalf("tlh_tax Group B %s ordinary = %d, want %d", tc.status, got, tc.wantOrdinary)
+		}
+	}
+	if mfsConvCents-singleConvCents != 31300 {
+		t.Fatalf("Group B MFS - single conversion tax divergence = %d cents, want 31300 (+$313.00)", mfsConvCents-singleConvCents)
+	}
+
+	// Case Group C: 3-band stacked LTCG (0%/15%/20%), ordinaryTaxable=$45,000.01, ltcgTaxable=$510,000.03.
+	groupC := []struct {
+		status   string
+		wantLTCG int64
+	}{
+		{"single", 7630751},
+		{"married_joint", 6841501},
+		{"married_separate", 8824001},
+		{"head_of_household", 7332001},
+	}
+	for _, tc := range groupC {
+		rules, err := ResolveTaxRulesYear(2026, tc.status, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		grossC := float64(4500001)/100 + float64(rules.StandardDeductionCents)/100
+		evalC := runRothCaptureWithTaxContext(t, tc.status, grossC, 500000.0, true, 51000003, false, 0)
+		pC := evalC.Probe(0)
+		if pC.PreferentialTaxCents != tc.wantLTCG {
+			t.Fatalf("Group C %s RothConversionEvaluator LTCG = %d, want %d", tc.status, pC.PreferentialTaxCents, tc.wantLTCG)
+		}
+		params, err := LoadFederalTLHTaxParams2026(tc.status)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ComputeStackedLTCGTaxCents(4500001, 51000003, params.LTCG0TopCents, params.LTCG15TopCents); got != tc.wantLTCG {
+			t.Fatalf("tlh_tax Group C %s LTCG = %d, want %d", tc.status, got, tc.wantLTCG)
+		}
+	}
+}
