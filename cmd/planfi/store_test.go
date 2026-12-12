@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -270,29 +272,139 @@ func TestPostgresHouseholdIsolation(t *testing.T) {
 	}
 }
 
+func registerTestMemoryTarget(t *testing.T) (string, household.Store) {
+	t.Helper()
+	store := memory.New()
+	t.Cleanup(func() { store.Close() })
+	var suffix [6]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		t.Fatal(err)
+	}
+	scheme := "test" + hex.EncodeToString(suffix[:])
+	if err := planning.RegisterStore(scheme, func(context.Context, string) (household.Store, error) {
+		return borrowed{store}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return scheme + "://example", store
+}
+
 func TestWithoutSQLite(t *testing.T) {
 	for _, target := range []string{"memory", "postgres"} {
 		t.Run(target, func(t *testing.T) {
 			ctx := t.Context()
+			c := isolatedCLI(t)
+			var srcTarget, dstFileTarget, dstStreamTarget string
 			var h *planning.Household
 			var err error
 			if target == "postgres" {
-				h, err = planning.Open(ctx, disposablePostgres(t))
+				srcTarget = disposablePostgres(t)
+				dstFileTarget = disposablePostgres(t)
+				dstStreamTarget = disposablePostgres(t)
+				h, err = planning.Open(ctx, srcTarget)
 			} else {
-				h, err = planning.WithStore(memory.New())
+				var store household.Store
+				srcTarget, store = registerTestMemoryTarget(t)
+				dstFileTarget, _ = registerTestMemoryTarget(t)
+				dstStreamTarget, _ = registerTestMemoryTarget(t)
+				h, err = planning.WithStore(borrowed{store})
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer h.Close()
+			t.Setenv("PLANFI_DB", srcTarget)
 			if _, err := h.SetOpeningCash(ctx, "2024-02-01", planning.USDFromCents(10007), ""); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := h.CreateScenario(ctx, "independent", testPlan()); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := h.Forecast(ctx, "independent", 1); err != nil {
+			wantForecast, err := h.Forecast(ctx, "independent", 1)
+			if err != nil {
 				t.Fatal(err)
+			}
+			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// File export/import with 0600 private permissions and no-overwrite check.
+			snapPath := filepath.Join(c.dir, "nosqlite-snapshot.json")
+			expRaw := c.must("", "data", "export", snapPath)
+			var expReceipt storage.SnapshotReceipt
+			if err := json.Unmarshal([]byte(expRaw), &expReceipt); err != nil {
+				t.Fatal(err)
+			}
+			if expReceipt.Format != storage.SnapshotFormat || expReceipt.SHA256 == "" || !reflect.DeepEqual(expReceipt.Records, srcVerify.Records) {
+				t.Fatalf("unexpected export receipt: %+v vs verify %+v", expReceipt, srcVerify)
+			}
+			info, err := os.Stat(snapPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+				t.Fatalf("snapshot mode = %o, want 0600", info.Mode().Perm())
+			}
+			if _, err := c.call("", "data", "export", snapPath); err == nil {
+				t.Fatal("overwrote existing snapshot file")
+			}
+
+			t.Setenv("PLANFI_DB", dstFileTarget)
+			impRaw := c.must("", "data", "import", snapPath)
+			var impReceipt storage.SnapshotReceipt
+			if err := json.Unmarshal([]byte(impRaw), &impReceipt); err != nil {
+				t.Fatal(err)
+			}
+			if impReceipt.SHA256 != expReceipt.SHA256 || !reflect.DeepEqual(impReceipt.Records, srcVerify.Records) {
+				t.Fatalf("import receipt mismatch: %+v vs %+v", impReceipt, srcVerify)
+			}
+			dstVerify, err := storage.VerifyStore(ctx, dstFileTarget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(dstVerify.Records, srcVerify.Records) {
+				t.Fatalf("VerifyStore mismatch after nosqlite import: got=%+v want=%+v", dstVerify.Records, srcVerify.Records)
+			}
+			// Re-importing into non-empty target fails atomically with zero mutation.
+			if _, err := c.call("", "data", "import", snapPath); err == nil {
+				t.Fatal("imported into non-empty target")
+			}
+			reopened, err := planning.Open(ctx, dstFileTarget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reopened.Close()
+			gotForecast, err := reopened.Forecast(ctx, "independent", 1)
+			if err != nil || !reflect.DeepEqual(gotForecast, wantForecast) {
+				t.Fatalf("forecast mismatch after nosqlite import: got=%+v want=%+v err=%v", gotForecast, wantForecast, err)
+			}
+
+			// Streaming stdout/stdin export/import without touching SQLite.
+			t.Setenv("PLANFI_DB", srcTarget)
+			streamed := c.must("", "data", "export", "-")
+			t.Setenv("PLANFI_DB", dstStreamTarget)
+			c.must(streamed, "data", "import", "-")
+			streamVerify, err := storage.VerifyStore(ctx, dstStreamTarget)
+			if err != nil || !reflect.DeepEqual(streamVerify.Records, srcVerify.Records) {
+				t.Fatalf("stream VerifyStore mismatch: got=%+v want=%+v err=%v", streamVerify.Records, srcVerify.Records, err)
+			}
+
+			// Corrupted checksum fails cleanly with zero mutation.
+			emptyTarget, _ := registerTestMemoryTarget(t)
+			t.Setenv("PLANFI_DB", emptyTarget)
+			corrupted := strings.Replace(streamed, "independent", "corrupted00", 1)
+			if _, err := c.call(corrupted, "data", "import", "-"); err == nil {
+				t.Fatal("accepted corrupted snapshot stream")
+			}
+			emptyVerify, err := storage.VerifyStore(ctx, emptyTarget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for col, count := range emptyVerify.Records {
+				if count != 0 {
+					t.Fatalf("corrupted import mutated %s (%d records)", col, count)
+				}
 			}
 		})
 	}
@@ -2934,4 +3046,419 @@ func checkHouseholdVerifyBackendParity(t *testing.T, c cliTest, h *planning.Hous
 			t.Fatalf("expected data verify CLI to fail on corrupted %s store", backend)
 		}
 	})
+}
+
+func TestAllCollectionsRoundTripAndSnapshot(t *testing.T) {
+	expectedCollections := []string{
+		"scenario", "scenario_assumption", "scenario_account",
+		"quote", "browser_backup", "import_receipt",
+		"history_start", "plan", "plan_history",
+		"reference_data", "review_dataset", "household_review",
+		"hsa_receipt", "real_estate_property", "equity_grant",
+		"household_currency_record",
+		"investment_account", "investment_valuation", "investment_flow",
+		"account_transfer", "brokerage_statement",
+	}
+
+	readExample := func(name string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join("..", "..", "examples", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	for _, backend := range []string{"sqlite", "memory", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			c := isolatedCLI(t)
+			srcTarget := os.Getenv("PLANFI_DB")
+			var h *planning.Household
+			var err error
+			switch backend {
+			case "postgres":
+				srcTarget = disposablePostgres(t)
+			case "memory":
+				var store household.Store
+				srcTarget, store = registerTestMemoryTarget(t)
+				h, err = planning.WithStore(borrowed{store})
+			}
+			t.Setenv("PLANFI_DB", srcTarget)
+			if h == nil {
+				h, err = planning.Open(ctx, srcTarget)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+
+			// 1. Browser backup import -> scenario, scenario_assumption, scenario_account, browser_backup (BLOB), import_receipt (0-field {}).
+			browserRaw := `{"data":{"models":[{"id":"base","name":"Base Household","input":` + example(t) + `}],"snapshots":{"base":[]},"netWorthHistory":[{"id":"nw-1","date":"2024-01-01","netWorth":30000}]}}`
+			browserPath := c.write("browser-backup.json", browserRaw)
+			browserHash := fmt.Sprintf("%x", sha256.Sum256([]byte(browserRaw)))
+			c.must("", "data", "migrate", browserPath)
+
+			// 2. Undated legacy prices import -> quote (as_of=nil) + import_receipt with empty target "".
+			pricesPath := c.write("legacy-prices.json", `{"LEGACY":18.75}`)
+			c.must("", "data", "migrate", "-prices", pricesPath)
+			// Dated quote with sub-cent price.
+			operationResult(t, c, `{"items":[{"symbol":"DEMO","price":{"currency":"USD","amount":"42.125"},"asOf":"2024-02-29T15:00:00-05:00","source":"synthetic"}]}`, "ops", "save-quotes")
+
+			// 3. Budget + history + history_start + #383 (manual posting & $0.00 bill override) + #384 (merchant rule, category target, active & archived lender loans).
+			if _, err := h.SetOpeningCash(ctx, "2024-02-01", planning.USDFromCents(100005), ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveEntry(ctx, planning.Entry{
+				ID: "pay", Name: "Paycheck", Kind: planning.Income, Frequency: planning.Once,
+				StartDate: "2024-02-15", Amount: planning.USDFromCents(50002),
+			}, ""); err != nil {
+				t.Fatal(err)
+			}
+			billRev, err := h.SaveEntry(ctx, planning.Entry{
+				ID: "water", Name: "Water", Kind: planning.Expense, Frequency: planning.Monthly,
+				StartDate: "2024-03-10", Category: "utilities", Amount: planning.USDFromCents(4567),
+			}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			zero := planning.USDFromCents(0)
+			if _, err := h.SetBillOverride(ctx, planning.BillOverrideRequest{
+				ID: "water", Month: "2024-03", Amount: &zero, Revision: billRev,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveManualPosting(ctx, planning.ManualPostingRequest{
+				ID: "man-1", Destination: "checking", Date: "2024-02-18",
+				Payee: "Corner Grocer", Amount: planning.USDFromCents(-1234), Category: "groceries",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			operationResult(t, c, `{"id":"rule-groceries","payeeContains":"Corner Grocer","category":"groceries"}`, "ops", "save-merchant-rule")
+			operationResult(t, c, `{"month":"2024-02","category":"groceries","target":{"currency":"USD","amount":"250.00"}}`, "ops", "save-category-spending-target")
+			if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID: "loan-active", Date: "2024-02-01", Principal: planning.USDFromCents(100000),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			loanToArchive, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+				ID: "loan-archived", Date: "2024-02-01", Principal: planning.USDFromCents(200000),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.ArchiveLenderLoan(ctx, "loan-archived", loanToArchive.Revision); err != nil {
+				t.Fatal(err)
+			}
+
+			// 4. Link scenario to Budget cash, fork & archive a second scenario, record transfer & brokerage statement, then reconcile month.
+			baseRec, err := h.GetScenario(ctx, "base")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.UseBudgetCash(ctx, planning.BudgetCashRequest{
+				Revision: baseRec.Revision, Scenario: "base", Action: planning.LinkBudgetCash, Month: "2024-02",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			baseRec, err = h.GetScenario(ctx, "base")
+			if err != nil {
+				t.Fatal(err)
+			}
+			forked, err := h.ForkScenario(ctx, "base", "archived-plan", baseRec.Revision)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.ArchiveScenario(ctx, "archived-plan", forked.Revision); err != nil {
+				t.Fatal(err)
+			}
+			c.must("", "invest", "transfer", "-plan", "base", "-id", "xfer-1", "-on", "2024-02-02", "-from", "budget", "-to", "brokerage", "-amount", "0.07")
+			c.must("", "invest", "accounts", "-plan", "base", "-statement", "2500.00", "-as-of", "2024-02-29")
+			if _, err := h.ReconcileMonth(ctx, "2024-02", planning.USDFromCents(148766), ""); err != nil {
+				t.Fatal(err)
+			}
+
+			// 5. Reference data (BLOB) + Saved review (review_dataset BLOB + household_review BLOB).
+			c.must("", "data", "rentals", "-file", filepath.Join("..", "..", "examples", "rentals.json"))
+			savedReview := operationResult(t, c, "", "review", "-plan", "base", "-as-of", "2024-02-29", "-save")
+
+			// 6. Investment inventory (active + archived #384), valuations (2 revisions), and investment flows.
+			acct1, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID: "acct-hsa", Name: "Snapshot HSA", Owners: []string{"Juniper"}, Institution: "Example HSA",
+					Kind: "hsa", OpenedOn: "2020-01-01", AsOf: "2026-01-01",
+					Balance: planning.KnownBalance(planning.USDFromCents(1000000)),
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Revision: acct1.Revision,
+				Account: planning.InvestmentAccount{
+					ID: "acct-hsa", Name: "Snapshot HSA", Owners: []string{"Juniper"}, Institution: "Example HSA",
+					Kind: "hsa", OpenedOn: "2020-01-01", AsOf: "2026-02-01",
+					Balance: planning.KnownBalance(planning.USDFromCents(1050007)),
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			acctArch, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{
+				Account: planning.InvestmentAccount{
+					ID: "acct-closed", Name: "Closed Brokerage", Owners: []string{"Juniper"}, Institution: "Example",
+					Kind: "brokerage", AsOf: "2026-01-01",
+					Balance: planning.KnownBalance(planning.USDFromCents(250000)),
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.ArchiveInvestmentAccount(ctx, "acct-closed", acctArch.Revision); err != nil {
+				t.Fatal(err)
+			}
+			operationResult(t, c, `{"id":"flow-1","date":"2026-02-01","toAccount":"acct-hsa","amount":{"currency":"USD","amount":"500.07"}}`, "ops", "save-investment-flow")
+
+			// 7. Multi-currency records (household_currency_record).
+			operationResult(t, c, readExample("household-fx-currency.json"), "ops", "set-reporting-currency")
+			operationResult(t, c, readExample("household-fx-rates.json"), "ops", "save-exchange-rates")
+			operationResult(t, c, readExample("household-fx-budget.json"), "ops", "save-currency-budget-records")
+
+			// 8. Equity grant, real estate property, and HSA receipt (migrations 10, 11, 12).
+			operationResult(t, c, `{"grant":{"id":"snap-rsu","kind":"rsu","symbol":"ACME","owner":"Juniper","grantDate":"2025-02-15","totalShares":100,"vestingSchedule":[{"id":"t1","vestDate":"2026-02-15","shares":100}]}}`, "ops", "save-equity-grant")
+			operationResult(t, c, `{"property":{"id":"snap-home","name":"Snapshot Home","kind":"primary_residence","owner":"Juniper","purchaseDate":"2019-06-01","purchasePrice":{"currency":"USD","amount":"400000.00"},"closingCosts":{"currency":"USD","amount":"10000.00"},"primaryResidenceStartDate":"2019-06-01","primaryResidenceEndDate":"2026-07-15"}}`, "ops", "save-real-estate-property")
+			operationResult(t, c, `{"receipt":{"id":"snap-rx-1","hsaAccountId":"acct-hsa","serviceDate":"2021-02-01","provider":"Snapshot Clinic","amount":{"currency":"USD","amount":"450.00"},"reimbursedAmount":{"currency":"USD","amount":"50.00"},"reimbursedOn":"2021-03-01"}}`, "ops", "save-hsa-receipt")
+
+			// Confirm ALL 21 logical collections are populated (count > 0).
+			srcVerify, err := storage.VerifyStore(ctx, srcTarget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(srcVerify.Records) != len(expectedCollections) {
+				t.Fatalf("expected %d collections in VerifyStore, got %d: %+v", len(expectedCollections), len(srcVerify.Records), srcVerify.Records)
+			}
+			for _, name := range expectedCollections {
+				if srcVerify.Records[name] <= 0 {
+					t.Fatalf("collection %q was not populated (count=%d): %+v", name, srcVerify.Records[name], srcVerify.Records)
+				}
+			}
+
+			// Capture baseline public query outputs across every domain.
+			type queryCheck struct {
+				label string
+				body  string
+				args  []string
+			}
+			queries := []queryCheck{
+				{"quotes", `{}`, []string{"ops", "list-quotes"}},
+				{"scenarios", `{"includeArchived":true}`, []string{"ops", "list-scenarios"}},
+				{"forecast", `{"scenario":"base","months":1}`, []string{"ops", "saved-forecast"}},
+				{"budget-feb", `{"month":"2024-02"}`, []string{"ops", "budget-month"}},
+				{"budget-mar", `{"month":"2024-03"}`, []string{"ops", "budget-month"}},
+				{"history", `{"month":"2024-02","after_sequence":0}`, []string{"budget", "forecast-history", "-"}},
+				{"merchant-rules", `{}`, []string{"ops", "merchant-rules"}},
+				{"category-plan", `{"month":"2024-02","category":"groceries"}`, []string{"ops", "category-spending-plan"}},
+				{"lender-loans", `{"includeArchived":true}`, []string{"ops", "list-lender-loans"}},
+				{"archived-loan-reg", `{"loanId":"loan-archived","date":"2024-02-29"}`, []string{"ops", "loan-register"}},
+				{"accounts", `{"includeArchived":true}`, []string{"ops", "list-investment-accounts"}},
+				{"valuations", `{"account":"acct-hsa"}`, []string{"ops", "investment-valuations"}},
+				{"fx-report", readExample("household-fx-report.json"), []string{"ops", "household-currency-report"}},
+				{"equity-grants", `{"includeArchived":true}`, []string{"ops", "list-equity-grants"}},
+				{"real-estate", `{"includeArchived":true}`, []string{"ops", "list-real-estate-properties"}},
+				{"hsa-receipts", `{"includeArchived":true}`, []string{"ops", "list-hsa-receipts"}},
+				{"household-state", `{}`, []string{"ops", "household-state"}},
+				{"transfers", "", []string{"invest", "transfer", "-plan", "base", "-list"}},
+				{"statement-accts", "", []string{"invest", "accounts", "-plan", "base"}},
+				{"review-replay", "", []string{"review", "-plan", "base", "-replay", "2024-02-29"}},
+				{"rentals-ref", "", []string{"data", "rentals"}},
+			}
+			baselines := make([]json.RawMessage, len(queries))
+			for i, q := range queries {
+				baselines[i] = operationResult(t, c, q.body, q.args...)
+			}
+			_ = savedReview
+
+			verifyTarget := func(label, target string) {
+				t.Helper()
+				gotVerify, err := storage.VerifyStore(ctx, target)
+				if err != nil {
+					t.Fatalf("%s VerifyStore failed: %v", label, err)
+				}
+				if !reflect.DeepEqual(gotVerify.Records, srcVerify.Records) {
+					t.Fatalf("%s VerifyStore counts diverged:\ngot:  %+v\nwant: %+v", label, gotVerify.Records, srcVerify.Records)
+				}
+				t.Setenv("PLANFI_DB", target)
+				for i, q := range queries {
+					got := operationResult(t, c, q.body, q.args...)
+					var wantVal, gotVal any
+					if err := json.Unmarshal(baselines[i], &wantVal); err != nil {
+						t.Fatalf("%s baseline %s unmarshal: %v", label, q.label, err)
+					}
+					if err := json.Unmarshal(got, &gotVal); err != nil {
+						t.Fatalf("%s target %s unmarshal: %v", label, q.label, err)
+					}
+					if !reflect.DeepEqual(wantVal, gotVal) {
+						t.Fatalf("%s query %s diverged:\ngot:  %s\nwant: %s", label, q.label, string(got), string(baselines[i]))
+					}
+				}
+				// Verify BLOB browser_backup byte-for-byte recovery.
+				if gotOrig := c.must("", "data", "original", browserHash); gotOrig != browserRaw {
+					t.Fatalf("%s browser_backup BLOB diverged", label)
+				}
+				// Verify 0-field import_receipt preserved (re-importing browser backup is a no-op).
+				reimport := operationResult(t, c, "", "data", "migrate", browserPath)
+				if field[int](t, reimport, "imported") != 0 || field[int](t, reimport, "alreadyImported") != 1 {
+					t.Fatalf("%s import_receipt lost: re-migrate returned %s", label, string(reimport))
+				}
+				if strings.Contains(c.must("", "data", "list"), "sslmode=") {
+					t.Fatalf("%s connection string leaked", label)
+				}
+			}
+
+			// A. Export to private file (0600) and import into SQLite, memory, and (when postgres) postgres.
+			snapPath := filepath.Join(c.dir, "all-21.snapshot.json")
+			expOut := c.must("", "data", "export", snapPath)
+			var expReceipt storage.SnapshotReceipt
+			if err := json.Unmarshal([]byte(expOut), &expReceipt); err != nil {
+				t.Fatal(err)
+			}
+			if expReceipt.Format != storage.SnapshotFormat || expReceipt.SHA256 == "" || !reflect.DeepEqual(expReceipt.Records, srcVerify.Records) {
+				t.Fatalf("export receipt mismatch: %+v vs %+v", expReceipt, srcVerify.Records)
+			}
+			info, err := os.Stat(snapPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+				t.Fatalf("exported snapshot mode = %o, want 0600", info.Mode().Perm())
+			}
+			if _, err := c.call("", "data", "export", snapPath); err == nil {
+				t.Fatal("data export overwrote existing file")
+			}
+
+			sqliteImportTarget := filepath.Join(c.dir, "imported-file.sqlite")
+			t.Setenv("PLANFI_DB", sqliteImportTarget)
+			impOut := c.must("", "data", "import", snapPath)
+			var impReceipt storage.SnapshotReceipt
+			if err := json.Unmarshal([]byte(impOut), &impReceipt); err != nil {
+				t.Fatal(err)
+			}
+			if impReceipt.SHA256 != expReceipt.SHA256 || !reflect.DeepEqual(impReceipt.Records, srcVerify.Records) {
+				t.Fatalf("import receipt mismatch: %+v vs %+v", impReceipt, expReceipt)
+			}
+			verifyTarget("export/import-file->sqlite", sqliteImportTarget)
+
+			memImportTarget, _ := registerTestMemoryTarget(t)
+			t.Setenv("PLANFI_DB", memImportTarget)
+			c.must("", "data", "import", snapPath)
+			verifyTarget("export/import-file->memory", memImportTarget)
+
+			if backend == "postgres" {
+				pgImportTarget := disposablePostgres(t)
+				t.Setenv("PLANFI_DB", pgImportTarget)
+				c.must("", "data", "import", snapPath)
+				verifyTarget("export/import-file->postgres", pgImportTarget)
+			}
+
+			// B. Streaming stdout/stdin export/import.
+			t.Setenv("PLANFI_DB", srcTarget)
+			streamSnap := c.must("", "data", "export", "-")
+			streamTarget, _ := registerTestMemoryTarget(t)
+			t.Setenv("PLANFI_DB", streamTarget)
+			c.must(streamSnap, "data", "import", "-")
+			verifyTarget("export/import-stream->memory", streamTarget)
+
+			// C. data copy round-trip across all 21 collections.
+			t.Setenv("PLANFI_DB", srcTarget)
+			copyDest := filepath.Join(c.dir, "copied-all.sqlite")
+			c.must("", "data", "copy", copyDest)
+			verifyTarget("data-copy->sqlite", copyDest)
+
+			// D. data backup round-trip across all 21 collections.
+			t.Setenv("PLANFI_DB", srcTarget)
+			backupDest := filepath.Join(c.dir, "backed-up-all.sqlite")
+			c.must("", "data", "backup", backupDest)
+			verifyTarget("data-backup->sqlite", backupDest)
+
+			// E. Atomicity / negative checks via CLI (corrupted SHA-256, truncated stream, malformed record, non-empty target).
+			rawSnap, err := os.ReadFile(snapPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			corruptPath := c.write("corrupt.json", strings.Replace(string(rawSnap), expReceipt.SHA256, strings.Repeat("0", 64), 1))
+			badSQLite := filepath.Join(c.dir, "never-created.sqlite")
+			t.Setenv("PLANFI_DB", badSQLite)
+			if _, err := c.call("", "data", "import", corruptPath); err == nil {
+				t.Fatal("accepted corrupted SHA-256 snapshot")
+			}
+			if _, err := os.Stat(badSQLite); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("corrupted import created SQLite file: %v", err)
+			}
+
+			truncTarget, _ := registerTestMemoryTarget(t)
+			t.Setenv("PLANFI_DB", truncTarget)
+			if _, err := c.call(streamSnap[:len(streamSnap)/2], "data", "import", "-"); err == nil {
+				t.Fatal("accepted truncated snapshot stream")
+			}
+			truncVerify, err := storage.VerifyStore(ctx, truncTarget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for col, count := range truncVerify.Records {
+				if count != 0 {
+					t.Fatalf("truncated import mutated %s (%d)", col, count)
+				}
+			}
+
+			// Malformed record with recomputed valid SHA-256 (orphan assumption).
+			var malformedSnap storage.Snapshot
+			if err := json.Unmarshal(rawSnap, &malformedSnap); err != nil {
+				t.Fatal(err)
+			}
+			for i := range malformedSnap.Collections {
+				if malformedSnap.Collections[i].Name == "assumption" && len(malformedSnap.Collections[i].Records) > 0 {
+					malformedSnap.Collections[i].Records[0].Parts = []string{"missing-scenario", "years"}
+				}
+			}
+			// Recompute SHA-256 over canonical checksum body.
+			sumBody, err := json.Marshal(struct {
+				Format        string                       `json:"format"`
+				SchemaVersion int                          `json:"schema_version"`
+				Collections   []storage.SnapshotCollection `json:"collections"`
+			}{
+				Format:        malformedSnap.Format,
+				SchemaVersion: malformedSnap.SchemaVersion,
+				Collections:   malformedSnap.Collections,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sum := sha256.Sum256(sumBody)
+			malformedSnap.SHA256 = hex.EncodeToString(sum[:])
+			malformedBytes, err := json.Marshal(malformedSnap)
+			if err != nil {
+				t.Fatal(err)
+			}
+			malformedTarget, _ := registerTestMemoryTarget(t)
+			t.Setenv("PLANFI_DB", malformedTarget)
+			if _, err := c.call(string(malformedBytes), "data", "import", "-"); err == nil {
+				t.Fatal("accepted malformed orphan record snapshot")
+			}
+			malformedVerify, err := storage.VerifyStore(ctx, malformedTarget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for col, count := range malformedVerify.Records {
+				if count != 0 {
+					t.Fatalf("malformed import mutated %s (%d)", col, count)
+				}
+			}
+
+			// Non-empty target fails atomically with zero mutation.
+			t.Setenv("PLANFI_DB", sqliteImportTarget)
+			if _, err := c.call("", "data", "import", snapPath); err == nil {
+				t.Fatal("imported into non-empty SQLite target")
+			}
+			verifyTarget("non-empty-target-unchanged", sqliteImportTarget)
+		})
+	}
 }

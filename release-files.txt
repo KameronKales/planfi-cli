@@ -453,6 +453,8 @@ internal/storage/private_unix.go
 internal/storage/private_windows.go
 internal/storage/records.go
 internal/storage/scenario.go
+internal/storage/snapshot.go
+internal/storage/snapshot_test.go
 internal/storage/sql_records.go
 internal/storage/sqlite_disabled.go
 internal/storage/sqlite_enabled.go
