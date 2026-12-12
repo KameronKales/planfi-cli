@@ -1,12 +1,18 @@
 package main
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/KameronKales/planfi-cli/household"
+	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -149,5 +155,414 @@ func TestHouseholdChangesCLI(t *testing.T) {
 	afterErr := callChanges(planning.HouseholdChangesRequest{Since: &repeatAfter.State})
 	if !reflect.DeepEqual(afterErr.State, repeatAfter.State) {
 		t.Fatalf("household state mutated after invalid request")
+	}
+}
+
+func assertEmptyHouseholdChanges(t *testing.T, label string, res planning.HouseholdChangesResult, wantResync bool) {
+	t.Helper()
+	if res.FullResyncRequired != wantResync {
+		t.Fatalf("%s: FullResyncRequired = %v, want %v", label, res.FullResyncRequired, wantResync)
+	}
+	checks := map[string][]string{
+		"ChangedDomains":     res.ChangedDomains,
+		"ChangedScenarioIDs": res.ChangedScenarioIDs,
+		"RemovedScenarioIDs": res.RemovedScenarioIDs,
+		"ChangedAccountIDs":  res.ChangedAccountIDs,
+		"RemovedAccountIDs":  res.RemovedAccountIDs,
+		"ChangedBudgetKeys":  res.ChangedBudgetKeys,
+		"RemovedBudgetKeys":  res.RemovedBudgetKeys,
+	}
+	for field, got := range checks {
+		if got == nil {
+			t.Fatalf("%s: %s must be non-nil empty slice", label, field)
+		}
+		if len(got) != 0 {
+			t.Fatalf("%s: %s = %v, want empty", label, field, got)
+		}
+	}
+}
+
+func openHouseholdChangesBackend(t *testing.T, backend string) (cliTest, *planning.Household) {
+	t.Helper()
+	c := isolatedCLI(t)
+	ctx := t.Context()
+	var target string
+	var h *planning.Household
+	var err error
+	switch backend {
+	case "memory":
+		store := memory.New()
+		t.Cleanup(func() { store.Close() })
+		var suffix [6]byte
+		rand.Read(suffix[:])
+		scheme := "hctest" + hex.EncodeToString(suffix[:])
+		target = scheme + "://example"
+		if err := planning.RegisterStore(scheme, func(context.Context, string) (household.Store, error) {
+			return borrowed{store}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		h, err = planning.WithStore(borrowed{store})
+	case "sqlite":
+		target = filepath.Join(t.TempDir(), "changes.sqlite")
+		h, err = planning.Open(ctx, target)
+	case "postgres":
+		target = disposablePostgres(t)
+		h, err = planning.Open(ctx, target)
+	default:
+		t.Fatalf("unknown backend %q", backend)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { h.Close() })
+	t.Setenv("PLANFI_DB", target)
+	return c, h
+}
+
+type householdChangesParitySnapshot struct {
+	FullResyncRequired bool
+	ChangedDomains     []string
+	ChangedScenarioIDs []string
+	RemovedScenarioIDs []string
+	ChangedAccountIDs  []string
+	RemovedAccountIDs  []string
+	ChangedBudgetKeys  []string
+	RemovedBudgetKeys  []string
+	BudgetCursor       int64
+	BudgetCount        int
+	BankCount          int
+	EnvelopesCount     int
+	LoansCount         int
+	ScenariosCount     int
+	AccountsCount      int
+	QuotesCount        int
+	CurrencyCount      int
+	ReferenceCount     int
+	ReviewsCount       int
+	ScenarioRevisions  map[string]int64
+	AccountRevisions   map[string]int64
+	ReportingCurrency  string
+	LatestQuoteAsOf    *time.Time
+}
+
+func snapshotHouseholdChangesParity(res planning.HouseholdChangesResult) householdChangesParitySnapshot {
+	return householdChangesParitySnapshot{
+		FullResyncRequired: res.FullResyncRequired,
+		ChangedDomains:     res.ChangedDomains,
+		ChangedScenarioIDs: res.ChangedScenarioIDs,
+		RemovedScenarioIDs: res.RemovedScenarioIDs,
+		ChangedAccountIDs:  res.ChangedAccountIDs,
+		RemovedAccountIDs:  res.RemovedAccountIDs,
+		ChangedBudgetKeys:  res.ChangedBudgetKeys,
+		RemovedBudgetKeys:  res.RemovedBudgetKeys,
+		BudgetCursor:       res.State.BudgetCursor,
+		BudgetCount:        res.State.Budget.Count,
+		BankCount:          res.State.Bank.Count,
+		EnvelopesCount:     res.State.Envelopes.Count,
+		LoansCount:         res.State.Loans.Count,
+		ScenariosCount:     res.State.Scenarios.Count,
+		AccountsCount:      res.State.Accounts.Count,
+		QuotesCount:        res.State.Quotes.Count,
+		CurrencyCount:      res.State.Currency.Count,
+		ReferenceCount:     res.State.Reference.Count,
+		ReviewsCount:       res.State.Reviews.Count,
+		ScenarioRevisions:  res.State.ScenarioRevisions,
+		AccountRevisions:   res.State.AccountRevisions,
+		ReportingCurrency:  res.State.ReportingCurrency,
+		LatestQuoteAsOf:    res.State.LatestQuoteAsOf,
+	}
+}
+
+func TestHouseholdChangesThreeBackends(t *testing.T) {
+	var baseline []householdChangesParitySnapshot
+
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			c, h := openHouseholdChangesBackend(t, backend)
+
+			var transcript []householdChangesParitySnapshot
+			callBoth := func(label string, req planning.HouseholdChangesRequest) planning.HouseholdChangesResult {
+				t.Helper()
+				goRes, err := h.StateChanges(ctx, req)
+				if err != nil {
+					t.Fatalf("%s: Go StateChanges: %v", label, err)
+				}
+				body, err := json.Marshal(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var cliRes planning.HouseholdChangesResult
+				if err := json.Unmarshal(operationResult(t, c, string(body), "ops", "household-changes"), &cliRes); err != nil {
+					t.Fatalf("%s: decode CLI household-changes: %v", label, err)
+				}
+				if !reflect.DeepEqual(goRes, cliRes) {
+					t.Fatalf("%s: Go vs CLI household-changes mismatch:\ngo:  %+v\ncli: %+v", label, goRes, cliRes)
+				}
+				transcript = append(transcript, snapshotHouseholdChangesParity(goRes))
+				return goRes
+			}
+
+			// 1. Omitted since returns fullResyncRequired: true and matches StateSummary.
+			initial := callBoth("initial omitted since", planning.HouseholdChangesRequest{})
+			assertEmptyHouseholdChanges(t, "initial omitted since", initial, true)
+			summary, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(initial.State, summary) {
+				t.Fatalf("initial State != StateSummary:\ngot:  %+v\nwant: %+v", initial.State, summary)
+			}
+
+			// 2. Repeat call with returned state yields empty change lists and fullResyncRequired: false.
+			repeatInitial := callBoth("repeat initial", planning.HouseholdChangesRequest{Since: &initial.State})
+			assertEmptyHouseholdChanges(t, "repeat initial", repeatInitial, false)
+
+			// 3. Targeted budget edits: opening cash + two entries.
+			if _, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(250000), ""); err != nil {
+				t.Fatal(err)
+			}
+			rentRev, err := h.SaveEntry(ctx, planning.Entry{
+				ID: "rent", Name: "Rent", Kind: planning.Expense, Frequency: planning.Monthly,
+				StartDate: "2026-01-01", Amount: planning.USDFromCents(180000),
+			}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveEntry(ctx, planning.Entry{
+				ID: "paycheck", Name: "Paycheck", Kind: planning.Income, Frequency: planning.Monthly,
+				StartDate: "2026-01-05", Amount: planning.USDFromCents(500000),
+			}, ""); err != nil {
+				t.Fatal(err)
+			}
+			afterBudgetCreate := callBoth("budget create", planning.HouseholdChangesRequest{Since: &repeatInitial.State})
+			if afterBudgetCreate.FullResyncRequired ||
+				!slices.Equal(afterBudgetCreate.ChangedDomains, []string{"budget"}) ||
+				!slices.Equal(afterBudgetCreate.ChangedBudgetKeys, []string{"@cash", "paycheck", "rent"}) ||
+				len(afterBudgetCreate.RemovedBudgetKeys) != 0 ||
+				len(afterBudgetCreate.ChangedScenarioIDs) != 0 ||
+				len(afterBudgetCreate.ChangedAccountIDs) != 0 {
+				t.Fatalf("unexpected budget create delta: %+v", afterBudgetCreate)
+			}
+			assertEmptyHouseholdChanges(t, "repeat after budget create", callBoth("repeat budget create", planning.HouseholdChangesRequest{Since: &afterBudgetCreate.State}), false)
+
+			// 4. Budget delete + ephemeral create-then-delete.
+			if err := h.DeleteEntry(ctx, "rent", rentRev); err != nil {
+				t.Fatal(err)
+			}
+			tempRev, err := h.SaveEntry(ctx, planning.Entry{
+				ID: "ephemeral", Name: "Temp", Kind: planning.Expense, Frequency: planning.Once,
+				StartDate: "2026-01-10", Amount: planning.USDFromCents(1234),
+			}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.DeleteEntry(ctx, "ephemeral", tempRev); err != nil {
+				t.Fatal(err)
+			}
+			afterBudgetDelete := callBoth("budget delete", planning.HouseholdChangesRequest{Since: &afterBudgetCreate.State})
+			if afterBudgetDelete.FullResyncRequired ||
+				!slices.Equal(afterBudgetDelete.ChangedDomains, []string{"budget"}) ||
+				len(afterBudgetDelete.ChangedBudgetKeys) != 0 ||
+				!slices.Equal(afterBudgetDelete.RemovedBudgetKeys, []string{"rent"}) {
+				t.Fatalf("unexpected budget delete delta: %+v", afterBudgetDelete)
+			}
+			assertEmptyHouseholdChanges(t, "repeat after budget delete", callBoth("repeat budget delete", planning.HouseholdChangesRequest{Since: &afterBudgetDelete.State}), false)
+
+			// 5. Scenarios create + targeted edit.
+			plan := testPlan()
+			baseInfo, err := h.CreateScenario(ctx, "base", plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.CreateScenario(ctx, "alt", plan); err != nil {
+				t.Fatal(err)
+			}
+			afterScenCreate := callBoth("scenario create", planning.HouseholdChangesRequest{Since: &afterBudgetDelete.State})
+			if afterScenCreate.FullResyncRequired ||
+				!slices.Equal(afterScenCreate.ChangedDomains, []string{"scenarios"}) ||
+				!slices.Equal(afterScenCreate.ChangedScenarioIDs, []string{"alt", "base"}) ||
+				len(afterScenCreate.RemovedScenarioIDs) != 0 {
+				t.Fatalf("unexpected scenario create delta: %+v", afterScenCreate)
+			}
+			if _, err := h.EditScenario(ctx, "base", baseInfo.Revision, "inflationRate", 0.025); err != nil {
+				t.Fatal(err)
+			}
+			afterScenEdit := callBoth("scenario edit", planning.HouseholdChangesRequest{Since: &afterScenCreate.State})
+			if afterScenEdit.FullResyncRequired ||
+				!slices.Equal(afterScenEdit.ChangedDomains, []string{"scenarios"}) ||
+				!slices.Equal(afterScenEdit.ChangedScenarioIDs, []string{"base"}) {
+				t.Fatalf("unexpected scenario edit delta: %+v", afterScenEdit)
+			}
+			assertEmptyHouseholdChanges(t, "repeat after scenario edit", callBoth("repeat scenario edit", planning.HouseholdChangesRequest{Since: &afterScenEdit.State}), false)
+
+			// 6. Accounts create + edit + investment flow.
+			broker := planning.InvestmentAccount{
+				ID: "broker", Name: "Brokerage", Kind: "brokerage", Owners: []string{"Juniper"}, Institution: "Example",
+				AsOf: "2026-01-31", Balance: planning.KnownBalance(planning.USDFromCents(100000)),
+				Holdings: []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: planning.USDFromCents(100000)}},
+			}
+			ira := planning.InvestmentAccount{
+				ID: "ira", Name: "IRA", Kind: "traditional-ira", Owners: []string{"Juniper"}, Institution: "Example",
+				AsOf: "2026-01-31", Balance: planning.KnownBalance(planning.USDFromCents(200000)),
+				Holdings: []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: planning.USDFromCents(200000)}},
+			}
+			savedBroker, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: broker})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: ira}); err != nil {
+				t.Fatal(err)
+			}
+			afterAcctCreate := callBoth("account create", planning.HouseholdChangesRequest{Since: &afterScenEdit.State})
+			if afterAcctCreate.FullResyncRequired ||
+				!slices.Equal(afterAcctCreate.ChangedDomains, []string{"accounts"}) ||
+				!slices.Equal(afterAcctCreate.ChangedAccountIDs, []string{"broker", "ira"}) {
+				t.Fatalf("unexpected account create delta: %+v", afterAcctCreate)
+			}
+			broker.Balance = planning.KnownBalance(planning.USDFromCents(125000))
+			broker.Holdings = []planning.InvestmentHolding{{Name: "Cash", AssetClass: "cash", Value: planning.USDFromCents(125000)}}
+			if _, err := h.SaveInvestmentAccount(ctx, planning.SaveInvestmentAccountRequest{Account: broker, Revision: savedBroker.Revision}); err != nil {
+				t.Fatal(err)
+			}
+			afterAcctEdit := callBoth("account edit", planning.HouseholdChangesRequest{Since: &afterAcctCreate.State})
+			if afterAcctEdit.FullResyncRequired ||
+				!slices.Equal(afterAcctEdit.ChangedDomains, []string{"accounts"}) ||
+				!slices.Equal(afterAcctEdit.ChangedAccountIDs, []string{"broker"}) {
+				t.Fatalf("unexpected account edit delta: %+v", afterAcctEdit)
+			}
+			if _, err := h.SaveInvestmentFlow(ctx, planning.InvestmentFlow{
+				ID: "dep-1", Date: "2026-02-01", ToAccount: "broker", Amount: planning.USDFromCents(5000),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			afterFlow := callBoth("invest flow", planning.HouseholdChangesRequest{Since: &afterAcctEdit.State})
+			if afterFlow.FullResyncRequired ||
+				!slices.Equal(afterFlow.ChangedDomains, []string{"accounts"}) ||
+				len(afterFlow.ChangedAccountIDs) != 0 {
+				t.Fatalf("unexpected invest flow delta: %+v", afterFlow)
+			}
+
+			// 7. Quotes + Currency multi-domain delta and final empty repeat.
+			price, err := planning.ParseUnitPrice("99.50")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveQuotes(ctx, []planning.QuoteObservation{{
+				Symbol: "VTI", Price: price, AsOf: time.Date(2026, 2, 1, 16, 0, 0, 0, time.UTC), Source: "synthetic",
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
+				t.Fatal(err)
+			}
+			afterMulti := callBoth("multi-domain", planning.HouseholdChangesRequest{Since: &afterFlow.State})
+			if afterMulti.FullResyncRequired ||
+				!slices.Equal(afterMulti.ChangedDomains, []string{"currency", "quotes"}) ||
+				len(afterMulti.ChangedScenarioIDs) != 0 ||
+				len(afterMulti.ChangedAccountIDs) != 0 ||
+				len(afterMulti.ChangedBudgetKeys) != 0 {
+				t.Fatalf("unexpected multi-domain delta: %+v", afterMulti)
+			}
+			repeatFinal := callBoth("repeat final", planning.HouseholdChangesRequest{Since: &afterMulti.State})
+			assertEmptyHouseholdChanges(t, "repeat final", repeatFinal, false)
+			if !reflect.DeepEqual(repeatFinal.State, afterMulti.State) {
+				t.Fatalf("StateChanges mutated household state:\nbefore: %+v\nafter:  %+v", afterMulti.State, repeatFinal.State)
+			}
+
+			// 8. Resync fallbacks on all backends.
+			assertEmptyHouseholdChanges(t, "zero since", callBoth("zero since", planning.HouseholdChangesRequest{Since: &planning.HouseholdState{}}), true)
+
+			negCursor := repeatFinal.State
+			negCursor.BudgetCursor = -1
+			assertEmptyHouseholdChanges(t, "negative cursor", callBoth("negative cursor", planning.HouseholdChangesRequest{Since: &negCursor}), true)
+
+			futureCursor := repeatFinal.State
+			futureCursor.BudgetCursor = repeatFinal.State.BudgetCursor + 5
+			assertEmptyHouseholdChanges(t, "future cursor", callBoth("future cursor", planning.HouseholdChangesRequest{Since: &futureCursor}), true)
+
+			corruptDigest := repeatFinal.State
+			corruptDigest.Digest = "corrupted"
+			assertEmptyHouseholdChanges(t, "corrupted digest", callBoth("corrupted digest", planning.HouseholdChangesRequest{Since: &corruptDigest}), true)
+
+			if baseline == nil {
+				baseline = transcript
+			} else if !reflect.DeepEqual(transcript, baseline) {
+				for i := range transcript {
+					if i >= len(baseline) || !reflect.DeepEqual(transcript[i], baseline[i]) {
+						t.Fatalf("backend %s household-changes transcript[%d] diverged from memory baseline:\ngot:  %+v\nwant: %+v", backend, i, transcript[i], baseline[i])
+					}
+				}
+				t.Fatalf("backend %s household-changes transcript length %d != %d", backend, len(transcript), len(baseline))
+			}
+		})
+	}
+}
+
+func TestHouseholdChangesHistoryPaginationThreeBackends(t *testing.T) {
+	var baselineDelta, baselineRepeat *householdChangesParitySnapshot
+
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			_, h := openHouseholdChangesBackend(t, backend)
+
+			rev, err := h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(10000), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			start, err := h.StateSummary(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// 270 updates to @cash plus one new entry (>256 history rows per scan batch).
+			for i := 1; i <= 270; i++ {
+				rev, err = h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(int64(10000+i)), rev)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := h.SaveEntry(ctx, planning.Entry{
+				ID: "tail-entry", Name: "Tail", Kind: planning.Income, Frequency: planning.Once,
+				StartDate: "2026-03-01", Amount: planning.USDFromCents(5555),
+			}, ""); err != nil {
+				t.Fatal(err)
+			}
+
+			delta, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &start})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if delta.FullResyncRequired ||
+				!slices.Equal(delta.ChangedDomains, []string{"budget"}) ||
+				!slices.Equal(delta.ChangedBudgetKeys, []string{"@cash", "tail-entry"}) ||
+				len(delta.RemovedBudgetKeys) != 0 {
+				t.Fatalf("unexpected paginated delta: %+v", delta)
+			}
+			if delta.State.BudgetCursor != start.BudgetCursor+271 {
+				t.Fatalf("BudgetCursor = %d, want %d", delta.State.BudgetCursor, start.BudgetCursor+271)
+			}
+
+			repeat, err := h.StateChanges(ctx, planning.HouseholdChangesRequest{Since: &delta.State})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEmptyHouseholdChanges(t, "paginated repeat", repeat, false)
+
+			deltaSnap := snapshotHouseholdChangesParity(delta)
+			repeatSnap := snapshotHouseholdChangesParity(repeat)
+			if baselineDelta == nil {
+				baselineDelta, baselineRepeat = &deltaSnap, &repeatSnap
+			} else {
+				if !reflect.DeepEqual(deltaSnap, *baselineDelta) {
+					t.Fatalf("backend %s paginated delta diverged from memory baseline:\ngot:  %+v\nwant: %+v", backend, deltaSnap, *baselineDelta)
+				}
+				if !reflect.DeepEqual(repeatSnap, *baselineRepeat) {
+					t.Fatalf("backend %s paginated repeat diverged from memory baseline:\ngot:  %+v\nwant: %+v", backend, repeatSnap, *baselineRepeat)
+				}
+			}
+		})
 	}
 }
