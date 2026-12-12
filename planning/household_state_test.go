@@ -1,6 +1,9 @@
 package planning_test
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -13,6 +16,25 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/planning"
 )
+
+type borrowedTestStore struct{ household.Store }
+
+func (borrowedTestStore) Close() error { return nil }
+
+func registerMemoryStoreTarget(t *testing.T, st household.Store) string {
+	t.Helper()
+	var suffix [6]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		t.Fatal(err)
+	}
+	scheme := "testcopy" + hex.EncodeToString(suffix[:])
+	if err := planning.RegisterStore(scheme, func(context.Context, string) (household.Store, error) {
+		return borrowedTestStore{st}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return scheme + "://household"
+}
 
 func domainStates(s planning.HouseholdState) map[string]planning.DomainState {
 	return map[string]planning.DomainState{
@@ -632,6 +654,43 @@ func TestHouseholdStateSummaryCanonicalCrossBackendAndCopy(t *testing.T) {
 	}
 	if !reflect.DeepEqual(beforeCopy, afterCopy) {
 		t.Fatalf("storage.Copy changed StateSummary:\nbefore (sqlite): %+v\nafter  (copied): %+v", beforeCopy, afterCopy)
+	}
+
+	// Verify storage.Copy (SQLite -> memory -> SQLite) preserves StateSummary identically.
+	memCopyStore := memory.New()
+	defer memCopyStore.Close()
+	memCopyTarget := registerMemoryStoreTarget(t, memCopyStore)
+	if err := storage.Copy(ctx, sqlPath, memCopyTarget); err != nil {
+		t.Fatal(err)
+	}
+	memCopyH, err := planning.WithStore(borrowedTestStore{memCopyStore})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer memCopyH.Close()
+	afterMemCopy, err := memCopyH.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(beforeCopy, afterMemCopy) {
+		t.Fatalf("storage.Copy (sqlite -> memory) changed StateSummary:\nbefore (sqlite): %+v\nafter  (memory): %+v", beforeCopy, afterMemCopy)
+	}
+
+	roundTripPath := filepath.Join(t.TempDir(), "roundtrip.sqlite")
+	if err := storage.Copy(ctx, memCopyTarget, roundTripPath); err != nil {
+		t.Fatal(err)
+	}
+	roundTripH, err := planning.Open(ctx, roundTripPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer roundTripH.Close()
+	afterRoundTrip, err := roundTripH.StateSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(beforeCopy, afterRoundTrip) {
+		t.Fatalf("storage.Copy (memory -> sqlite) changed StateSummary:\nbefore (sqlite): %+v\nafter  (roundtrip): %+v", beforeCopy, afterRoundTrip)
 	}
 }
 
