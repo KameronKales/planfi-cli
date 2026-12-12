@@ -633,3 +633,519 @@ func TestRetirementTaxRules2026ParityWithExistingEngine(t *testing.T) {
 		}
 	}
 }
+
+func TestTaxRulesYearCaseGroupsAToF(t *testing.T) {
+	// Case Group A: Cross-domain Ordinary + Stacked LTCG + NIIT Invariant (2026).
+	// Inputs: ordinaryTaxable=$150,000.03, ltcgTaxable=$200,000.05, magi=$400,000.08, nii=$200,000.05.
+	groupA := []struct {
+		status       string
+		wantOrdinary int64
+		wantLTCG     int64
+		wantNIIT     int64
+		wantCombined int64
+	}{
+		{"single", 2859801, 3000001, 760000, 6619802},
+		{"married_joint", 2242401, 3000001, 570000, 5812402},
+		{"married_separate", 2859801, 3215751, 760000, 6835552},
+		{"head_of_household", 2678701, 3000001, 760000, 6438702},
+	}
+	for _, tc := range groupA {
+		yr, err := ResolveTaxRulesYear(2026, tc.status, 0)
+		if err != nil {
+			t.Fatalf("Group A ResolveTaxRulesYear(2026, %s): %v", tc.status, err)
+		}
+		if yr.BracketsBasis != TaxRuleBasisStatutory || yr.SALTBasis != TaxRuleBasisStatutory {
+			t.Fatalf("Group A %s basis = (%q, %q), want statutory", tc.status, yr.BracketsBasis, yr.SALTBasis)
+		}
+		ordTax, err := yr.OrdinaryTaxCents(15000003)
+		if err != nil || ordTax != tc.wantOrdinary {
+			t.Fatalf("Group A %s OrdinaryTaxCents = (%d, %v), want %d", tc.status, ordTax, err, tc.wantOrdinary)
+		}
+		ltcgTax, err := yr.LTCGTaxCents(15000003, 20000005)
+		if err != nil || ltcgTax != tc.wantLTCG {
+			t.Fatalf("Group A %s LTCGTaxCents = (%d, %v), want %d", tc.status, ltcgTax, err, tc.wantLTCG)
+		}
+		niitTax, err := yr.NIITTaxCents(40000008, 20000005)
+		if err != nil || niitTax != tc.wantNIIT {
+			t.Fatalf("Group A %s NIITTaxCents = (%d, %v), want %d", tc.status, niitTax, err, tc.wantNIIT)
+		}
+		if ordTax+ltcgTax+niitTax != tc.wantCombined {
+			t.Fatalf("Group A %s combined = %d, want %d", tc.status, ordTax+ltcgTax+niitTax, tc.wantCombined)
+		}
+	}
+
+	// Case Group B: MFS 35%->37% divergence vs Single (2026), ordinaryTaxable = $400,000.03.
+	groupB := []struct {
+		status string
+		want   int64
+	}{
+		{"single", 10876926},
+		{"married_joint", 8119601},
+		{"married_separate", 10908226},
+		{"head_of_household", 10696101},
+	}
+	var singleB, mfsB int64
+	for _, tc := range groupB {
+		yr, err := ResolveTaxRulesYear(2026, tc.status, 0)
+		if err != nil {
+			t.Fatalf("Group B ResolveTaxRulesYear(2026, %s): %v", tc.status, err)
+		}
+		got, err := yr.OrdinaryTaxCents(40000003)
+		if err != nil || got != tc.want {
+			t.Fatalf("Group B %s OrdinaryTaxCents(40000003) = (%d, %v), want %d", tc.status, got, err, tc.want)
+		}
+		if tc.status == "single" {
+			singleB = got
+		}
+		if tc.status == "married_separate" {
+			mfsB = got
+		}
+	}
+	if mfsB-singleB != 31300 {
+		t.Fatalf("Group B MFS - single divergence = %d cents, want 31300 (+$313.00)", mfsB-singleB)
+	}
+
+	// Case Group C: LTCG spanning all three bands (0%/15%/20%, 2026).
+	// ordinaryTaxable = $45,000.01, ltcgTaxable = $510,000.03.
+	groupC := []struct {
+		status string
+		want   int64
+	}{
+		{"single", 7630751},
+		{"married_joint", 6841501},
+		{"married_separate", 8824001},
+		{"head_of_household", 7332001},
+	}
+	for _, tc := range groupC {
+		yr, err := ResolveTaxRulesYear(2026, tc.status, 0)
+		if err != nil {
+			t.Fatalf("Group C ResolveTaxRulesYear(2026, %s): %v", tc.status, err)
+		}
+		got, err := yr.LTCGTaxCents(4500001, 51000003)
+		if err != nil || got != tc.want {
+			t.Fatalf("Group C %s LTCGTaxCents = (%d, %v), want %d", tc.status, got, err, tc.want)
+		}
+	}
+
+	// Case Group D: 2026 OBBBA AMT phaseout (50%) & 28% breakpoint ($244,500 / $122,250 MFS).
+	groupD := []struct {
+		status        string
+		amtiCents     int64
+		wantExemption int64
+		wantExcess    int64
+		wantTMT       int64
+	}{
+		{"single", 50000000, 9010000, 40990000, 10988200},
+		{"single", 60000001, 4009999, 55990002, 15188201},
+		{"single", 68020000, 0, 68020000, 18556600},
+		{"married_joint", 100000000, 14020000, 85980000, 23585400},
+		{"married_joint", 110000001, 9019999, 100980002, 27785401},
+		{"married_joint", 128040000, 0, 128040000, 35362200},
+		{"married_separate", 50000000, 7010000, 42990000, 11792700},
+		{"married_separate", 55000001, 4509999, 50490002, 13892701},
+		{"married_separate", 64020000, 0, 64020000, 17681100},
+		{"head_of_household", 60000001, 4009999, 55990002, 15188201},
+	}
+	for _, tc := range groupD {
+		yr, err := ResolveTaxRulesYear(2026, tc.status, 0)
+		if err != nil {
+			t.Fatalf("Group D ResolveTaxRulesYear(2026, %s): %v", tc.status, err)
+		}
+		ex, excess, tmt, err := yr.TentativeMinimumTaxCents(tc.amtiCents)
+		if err != nil || ex != tc.wantExemption || excess != tc.wantExcess || tmt != tc.wantTMT {
+			t.Fatalf("Group D %s AMTI=%d: got=(%d, %d, %d, %v), want=(%d, %d, %d, nil)",
+				tc.status, tc.amtiCents, ex, excess, tmt, err, tc.wantExemption, tc.wantExcess, tc.wantTMT)
+		}
+	}
+
+	// Case Group E: 2026 OBBBA SALT cap, 30% phaseout, floor, 2027-2029 scheduled progression & 2030 sunset.
+	for _, status := range []string{"single", "married_joint", "head_of_household"} {
+		yr2026, err := ResolveTaxRulesYear(2026, status, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sc := range []struct {
+			magi int64
+			want int64
+		}{
+			{50500000, 4040000},
+			{55500000, 2540000},
+			{62500000, 1000000},
+		} {
+			got, err := yr2026.EffectiveSALTCapCents(sc.magi)
+			if err != nil || got != sc.want {
+				t.Fatalf("Group E 2026 %s MAGI=%d: got=(%d, %v), want %d", status, sc.magi, got, err, sc.want)
+			}
+		}
+
+		// 2027-2029 statutory_scheduled (+100 bps/yr independent of general inflationBps=250).
+		yr2027, err := ResolveTaxRulesYear(2027, status, 250)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if yr2027.SALTBasis != TaxRuleBasisStatutoryScheduled || yr2027.SALTCapCents != 4080400 || yr2027.SALTPhaseoutThresholdCents != 51005000 {
+			t.Fatalf("Group E 2027 %s SALT = (basis=%q cap=%d thr=%d), want (statutory_scheduled, 4080400, 51005000)",
+				status, yr2027.SALTBasis, yr2027.SALTCapCents, yr2027.SALTPhaseoutThresholdCents)
+		}
+		yr2029, err := ResolveTaxRulesYear(2029, status, 250)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if yr2029.SALTBasis != TaxRuleBasisStatutoryScheduled || yr2029.SALTCapCents != 4162400 || yr2029.SALTPhaseoutThresholdCents != 52030200 {
+			t.Fatalf("Group E 2029 %s SALT = (basis=%q cap=%d thr=%d), want (statutory_scheduled, 4162400, 52030200)",
+				status, yr2029.SALTBasis, yr2029.SALTCapCents, yr2029.SALTPhaseoutThresholdCents)
+		}
+
+		// 2030+ statutory_sunset to $10,000 independent of MAGI.
+		yr2030, err := ResolveTaxRulesYear(2030, status, 250)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if yr2030.SALTBasis != TaxRuleBasisStatutorySunset || yr2030.SALTCapCents != 1000000 {
+			t.Fatalf("Group E 2030 %s SALT = (basis=%q cap=%d), want (statutory_sunset, 1000000)", status, yr2030.SALTBasis, yr2030.SALTCapCents)
+		}
+		for _, magi := range []int64{0, 20000000, 100000000} {
+			got, err := yr2030.EffectiveSALTCapCents(magi)
+			if err != nil || got != 1000000 {
+				t.Fatalf("Group E 2030 %s MAGI=%d: got=(%d, %v), want 1000000", status, magi, got, err)
+			}
+		}
+	}
+	// MFS 2026 & 2030 SALT checks.
+	mfs2026, err := ResolveTaxRulesYear(2026, "married_separate", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sc := range []struct {
+		magi int64
+		want int64
+	}{
+		{25250000, 2020000},
+		{30250000, 520000},
+		{37250000, 500000},
+	} {
+		got, err := mfs2026.EffectiveSALTCapCents(sc.magi)
+		if err != nil || got != sc.want {
+			t.Fatalf("Group E 2026 MFS MAGI=%d: got=(%d, %v), want %d", sc.magi, got, err, sc.want)
+		}
+	}
+	mfs2030, err := ResolveTaxRulesYear(2030, "married_separate", 250)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mfs2030.SALTBasis != TaxRuleBasisStatutorySunset || mfs2030.SALTCapCents != 500000 {
+		t.Fatalf("Group E 2030 MFS SALT = (basis=%q cap=%d), want (statutory_sunset, 500000)", mfs2030.SALTBasis, mfs2030.SALTCapCents)
+	}
+	if got, err := mfs2030.EffectiveSALTCapCents(0); err != nil || got != 500000 {
+		t.Fatalf("Group E 2030 MFS MAGI=0: got=(%d, %v), want 500000", got, err)
+	}
+
+	// Case Group F: Unrecaptured §1250, Supplemental Withholding, and 2027 Indexing (250 bps).
+	single2026, err := ResolveTaxRulesYear(2026, "single", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := single2026.Unrecaptured1250TaxCents(19177500, 10000000); err != nil || got != 2490000 {
+		t.Fatalf("Group F §1250 round = (%d, %v), want 2490000", got, err)
+	}
+	if got, err := single2026.Unrecaptured1250TaxCents(19177503, 10000005); err != nil || got != 2490001 {
+		t.Fatalf("Group F §1250 non-round = (%d, %v), want 2490001", got, err)
+	}
+	if got, err := single2026.SupplementalWithholdingCents(95000000, 10000001); err != nil || got != 2950000 {
+		t.Fatalf("Group F supplemental withholding = (%d, %v), want 2950000", got, err)
+	}
+
+	// 2027 indexing at 250 bps.
+	single2027, err := ResolveTaxRulesYear(2027, "single", 250)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if single2027.BracketsBasis != TaxRuleBasisProjectedIndexed {
+		t.Fatalf("2027 single BracketsBasis = %q, want %q", single2027.BracketsBasis, TaxRuleBasisProjectedIndexed)
+	}
+	if single2027.StandardDeductionCents != 1650300 ||
+		single2027.AMTExemptionCents != 9235300 ||
+		single2027.AMTPhaseoutStartCents != 51250000 ||
+		single2027.AMT28BreakpointCents != 25061300 {
+		t.Fatalf("Group F 2027 single indexed = (std=%d amtEx=%d amtStart=%d amt28=%d), want (1650300, 9235300, 51250000, 25061300)",
+			single2027.StandardDeductionCents, single2027.AMTExemptionCents, single2027.AMTPhaseoutStartCents, single2027.AMT28BreakpointCents)
+	}
+	// Statutorily unindexed parameters must remain FIXED at 2026 values in 2027 and 2030.
+	if single2027.NIITThresholdCents != single2026.NIITThresholdCents ||
+		single2027.NIITRateBps != single2026.NIITRateBps ||
+		single2027.CapitalLossCapCents != single2026.CapitalLossCapCents ||
+		single2027.MortgageAcquisitionDebtLimitCents != single2026.MortgageAcquisitionDebtLimitCents ||
+		single2027.Section121ExclusionCapCents != single2026.Section121ExclusionCapCents ||
+		single2027.Unrecaptured1250MaxRateBps != single2026.Unrecaptured1250MaxRateBps ||
+		single2027.SupplementalWithholdingThresholdCents != single2026.SupplementalWithholdingThresholdCents ||
+		single2027.SupplementalWithholdingLowerRateBps != single2026.SupplementalWithholdingLowerRateBps ||
+		single2027.SupplementalWithholdingUpperRateBps != single2026.SupplementalWithholdingUpperRateBps ||
+		single2027.AMTPhaseoutRateBps != single2026.AMTPhaseoutRateBps ||
+		single2027.AMTLowerRateBps != single2026.AMTLowerRateBps ||
+		single2027.AMTUpperRateBps != single2026.AMTUpperRateBps ||
+		single2027.SALTPhaseoutRateBps != single2026.SALTPhaseoutRateBps ||
+		single2027.SALTPhaseoutFloorCents != single2026.SALTPhaseoutFloorCents {
+		t.Fatalf("Group F 2027 single unindexed parameters drifted from 2026")
+	}
+
+	mfs2027, err := ResolveTaxRulesYear(2027, "married_separate", 250)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mfs2027.AMT28BreakpointCents != 12530600 {
+		t.Fatalf("Group F 2027 MFS AMT28BreakpointCents = %d, want 12530600", mfs2027.AMT28BreakpointCents)
+	}
+	top35, ok := mfs2027.BracketTopCents(3500)
+	if !ok || top35 != 39395900 {
+		t.Fatalf("Group F 2027 MFS 35%% bracket top = (%d, %v), want (39395900, true)", top35, ok)
+	}
+	if mfs2027.MortgageAcquisitionDebtLimitCents != 37500000 || mfs2027.CapitalLossCapCents != 150000 || mfs2027.NIITThresholdCents != 12500000 || mfs2027.Section121ExclusionCapCents != 25000000 {
+		t.Fatalf("Group F 2027 MFS unindexed caps drifted: mortgage=%d capLoss=%d niit=%d s121=%d",
+			mfs2027.MortgageAcquisitionDebtLimitCents, mfs2027.CapitalLossCapCents, mfs2027.NIITThresholdCents, mfs2027.Section121ExclusionCapCents)
+	}
+}
+
+func TestTaxRulesYearHelpersValidationAndOverflow(t *testing.T) {
+	// DefaultMortgageAcquisitionDebtLimitCents across years.
+	if limit, err := DefaultMortgageAcquisitionDebtLimitCents(2026); err != nil || limit != 75000000 {
+		t.Fatalf("DefaultMortgageAcquisitionDebtLimitCents(2026) = (%d, %v), want (75000000, nil)", limit, err)
+	}
+	if limit, err := DefaultMortgageAcquisitionDebtLimitCents(2032); err != nil || limit != 75000000 {
+		t.Fatalf("DefaultMortgageAcquisitionDebtLimitCents(2032) = (%d, %v), want (75000000, nil)", limit, err)
+	}
+	if _, err := DefaultMortgageAcquisitionDebtLimitCents(2025); err == nil {
+		t.Fatal("expected error for DefaultMortgageAcquisitionDebtLimitCents(2025)")
+	}
+
+	yr, err := ResolveTaxRulesYear(2026, "single", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// OrdinaryTaxIncrementalCents exact additivity invariant.
+	baseTax, err := yr.OrdinaryTaxCents(10000003)
+	if err != nil {
+		t.Fatal(err)
+	}
+	incTax, err := yr.OrdinaryTaxIncrementalCents(10000003, 5000000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	totalTax, err := yr.OrdinaryTaxCents(15000003)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if baseTax+incTax != totalTax {
+		t.Fatalf("OrdinaryTaxIncrementalCents additivity failed: %d + %d != %d", baseTax, incTax, totalTax)
+	}
+	if zeroInc, err := yr.OrdinaryTaxIncrementalCents(10000003, 0); err != nil || zeroInc != 0 {
+		t.Fatalf("OrdinaryTaxIncrementalCents(base, 0) = (%d, %v), want (0, nil)", zeroInc, err)
+	}
+
+	// NextOrdinaryBracketCeilingCents boundaries.
+	if ceil, ok := yr.NextOrdinaryBracketCeilingCents(0); !ok || ceil != 1240000 {
+		t.Fatalf("NextOrdinaryBracketCeilingCents(0) = (%d, %v), want (1240000, true)", ceil, ok)
+	}
+	if ceil, ok := yr.NextOrdinaryBracketCeilingCents(1240000); !ok || ceil != 1240000 {
+		t.Fatalf("NextOrdinaryBracketCeilingCents(1240000) = (%d, %v), want (1240000, true)", ceil, ok)
+	}
+	if ceil, ok := yr.NextOrdinaryBracketCeilingCents(1240001); !ok || ceil != 5040000 {
+		t.Fatalf("NextOrdinaryBracketCeilingCents(1240001) = (%d, %v), want (5040000, true)", ceil, ok)
+	}
+	if ceil, ok := yr.NextOrdinaryBracketCeilingCents(64060000); !ok || ceil != 64060000 {
+		t.Fatalf("NextOrdinaryBracketCeilingCents(64060000) = (%d, %v), want (64060000, true)", ceil, ok)
+	}
+	if _, ok := yr.NextOrdinaryBracketCeilingCents(64060001); ok {
+		t.Fatal("expected NextOrdinaryBracketCeilingCents above top finite bracket to return ok=false")
+	}
+
+	// MFS 35% ceiling boundary.
+	yrMFS, err := ResolveTaxRulesYear(2026, "married_separate", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ceil, ok := yrMFS.NextOrdinaryBracketCeilingCents(38435000); !ok || ceil != 38435000 {
+		t.Fatalf("MFS NextOrdinaryBracketCeilingCents(38435000) = (%d, %v), want (38435000, true)", ceil, ok)
+	}
+	if _, ok := yrMFS.NextOrdinaryBracketCeilingCents(38435001); ok {
+		t.Fatal("expected MFS NextOrdinaryBracketCeilingCents(38435001) to return ok=false")
+	}
+
+	// DeductionSplitCents: deduction smaller than ordinary vs spilling into LTCG vs exceeding both.
+	if ord, ltcg, err := yr.DeductionSplitCents(5000000, 2000000, 1610000); err != nil || ord != 3390000 || ltcg != 2000000 {
+		t.Fatalf("DeductionSplitCents(50k, 20k, 16.1k) = (%d, %d, %v), want (3390000, 2000000, nil)", ord, ltcg, err)
+	}
+	if ord, ltcg, err := yr.DeductionSplitCents(1000000, 2000000, 1610000); err != nil || ord != 0 || ltcg != 1390000 {
+		t.Fatalf("DeductionSplitCents(10k, 20k, 16.1k) = (%d, %d, %v), want (0, 1390000, nil)", ord, ltcg, err)
+	}
+	if ord, ltcg, err := yr.DeductionSplitCents(500000, 500000, 1610000); err != nil || ord != 0 || ltcg != 0 {
+		t.Fatalf("DeductionSplitCents(5k, 5k, 16.1k) = (%d, %d, %v), want (0, 0, nil)", ord, ltcg, err)
+	}
+
+	// Resolution input validation.
+	if _, err := ResolveTaxRulesYear(2025, "single", 0); err == nil {
+		t.Fatal("expected error for calendarYear < 2026")
+	}
+	if _, err := ResolveTaxRulesYear(2026, "single", -1); err == nil {
+		t.Fatal("expected error for negative inflationBps")
+	}
+	if _, err := ResolveTaxRulesYear(2026, "widow", 0); err == nil {
+		t.Fatal("expected error for unsupported filingStatus")
+	}
+
+	// Negative monetary input rejection across all cent-exact methods.
+	if _, err := yr.OrdinaryTaxCents(-1); err == nil {
+		t.Fatal("expected error for negative ordinaryTaxableCents")
+	}
+	if _, err := yr.OrdinaryTaxIncrementalCents(-1, 100); err == nil {
+		t.Fatal("expected error for negative baseOrdinaryTaxableCents")
+	}
+	if _, err := yr.OrdinaryTaxIncrementalCents(100, -1); err == nil {
+		t.Fatal("expected error for negative addedOrdinaryCents")
+	}
+	if _, err := yr.LTCGTaxCents(-1, 100); err == nil {
+		t.Fatal("expected error for negative ordinaryTaxableCents in LTCGTaxCents")
+	}
+	if _, err := yr.LTCGTaxCents(100, -1); err == nil {
+		t.Fatal("expected error for negative ltcgTaxableCents")
+	}
+	if _, err := yr.NIITTaxCents(-1, 100); err == nil {
+		t.Fatal("expected error for negative magiCents in NIITTaxCents")
+	}
+	if _, err := yr.NIITTaxCents(30000000, -1); err == nil {
+		t.Fatal("expected error for negative niiCents in NIITTaxCents")
+	}
+	if _, err := yr.Unrecaptured1250TaxCents(-1, 100); err == nil {
+		t.Fatal("expected error for negative ordinaryTaxableCents in Unrecaptured1250TaxCents")
+	}
+	if _, err := yr.Unrecaptured1250TaxCents(100, -1); err == nil {
+		t.Fatal("expected error for negative unrecaptured1250Cents")
+	}
+	if _, _, _, err := yr.TentativeMinimumTaxCents(-1); err == nil {
+		t.Fatal("expected error for negative amtiCents")
+	}
+	if _, err := yr.EffectiveSALTCapCents(-1); err == nil {
+		t.Fatal("expected error for negative magiCents in EffectiveSALTCapCents")
+	}
+	if _, err := yr.SupplementalWithholdingCents(-1, 100); err == nil {
+		t.Fatal("expected error for negative priorSupplementalCents")
+	}
+	if _, err := yr.SupplementalWithholdingCents(100, -1); err == nil {
+		t.Fatal("expected error for negative currentSupplementalCents")
+	}
+	if _, _, err := yr.DeductionSplitCents(-1, 0, 0); err == nil {
+		t.Fatal("expected error for negative ordinaryGrossCents")
+	}
+	if _, _, err := yr.DeductionSplitCents(0, -1, 0); err == nil {
+		t.Fatal("expected error for negative ltcgGrossCents")
+	}
+	if _, _, err := yr.DeductionSplitCents(0, 0, -1); err == nil {
+		t.Fatal("expected error for negative deductionCents")
+	}
+
+	// Overflow safety checks.
+	if _, err := yr.OrdinaryTaxIncrementalCents(math.MaxInt64, 1); err == nil {
+		t.Fatal("expected overflow error in OrdinaryTaxIncrementalCents")
+	}
+	if _, err := yr.LTCGTaxCents(math.MaxInt64, 1); err == nil {
+		t.Fatal("expected overflow error in LTCGTaxCents")
+	}
+	if _, err := yr.Unrecaptured1250TaxCents(math.MaxInt64, 1); err == nil {
+		t.Fatal("expected overflow error in Unrecaptured1250TaxCents")
+	}
+	if _, err := yr.SupplementalWithholdingCents(math.MaxInt64, 1); err == nil {
+		t.Fatal("expected overflow error in SupplementalWithholdingCents")
+	}
+	// AMT phaseout with extreme AMTI does not overflow and phases exemption cleanly to 0.
+	ex, excess, tmt, err := yr.TentativeMinimumTaxCents(math.MaxInt64)
+	if err != nil || ex != 0 || excess != math.MaxInt64 || tmt <= 0 {
+		t.Fatalf("TentativeMinimumTaxCents(MaxInt64) = (%d, %d, %d, %v), want clean non-overflow result", ex, excess, tmt, err)
+	}
+}
+
+func TestFederalRetirementTaxRulesDelegation(t *testing.T) {
+	for _, year := range []int{2026, 2027, 2029} {
+		for _, status := range []string{"single", "married_joint"} {
+			ret, err := ResolveFederalRetirementTaxRules(year, status, 250)
+			if err != nil {
+				t.Fatalf("ResolveFederalRetirementTaxRules(%d, %s): %v", year, status, err)
+			}
+			yr, err := ResolveTaxRulesYear(year, status, 250)
+			if err != nil {
+				t.Fatalf("ResolveTaxRulesYear(%d, %s): %v", year, status, err)
+			}
+			if ret.BracketsBasis != yr.BracketsBasis ||
+				ret.StandardDeductionCents != yr.StandardDeductionCents ||
+				ret.LTCGZeroBracketTopCents != yr.LTCGZeroBracketTopCents ||
+				ret.LTCGFifteenBracketTopCents != yr.LTCGFifteenBracketTopCents ||
+				len(ret.OrdinaryBrackets) != len(yr.OrdinaryBrackets) {
+				t.Fatalf("year=%d status=%s retirement rules diverged from TaxRulesYear", year, status)
+			}
+			retOrd, err := ret.OrdinaryTaxCents(15000003)
+			if err != nil {
+				t.Fatal(err)
+			}
+			yrOrd, err := yr.OrdinaryTaxCents(15000003)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if retOrd != yrOrd {
+				t.Fatalf("year=%d status=%s OrdinaryTaxCents mismatch: ret=%d yr=%d", year, status, retOrd, yrOrd)
+			}
+			retLTCG, err := ret.LTCGTaxCents(4500001, 51000003)
+			if err != nil {
+				t.Fatal(err)
+			}
+			yrLTCG, err := yr.LTCGTaxCents(4500001, 51000003)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if retLTCG != yrLTCG {
+				t.Fatalf("year=%d status=%s LTCGTaxCents mismatch: ret=%d yr=%d", year, status, retLTCG, yrLTCG)
+			}
+			retTop, retOk := ret.BracketTopCents(2400)
+			yrTop, yrOk := yr.BracketTopCents(2400)
+			if retOk != yrOk || retTop != yrTop {
+				t.Fatalf("year=%d status=%s BracketTopCents(2400) mismatch: ret=(%d,%v) yr=(%d,%v)", year, status, retTop, retOk, yrTop, yrOk)
+			}
+		}
+	}
+	// Retirement wrapper still preserves its single/married_joint filing-status contract.
+	for _, unsupported := range []string{"married_separate", "head_of_household"} {
+		if _, err := ResolveFederalRetirementTaxRules(2026, unsupported, 0); err == nil {
+			t.Fatalf("expected ResolveFederalRetirementTaxRules to reject %q", unsupported)
+		}
+	}
+}
+
+func TestFederalOrdinaryTax2026CentsDelegation(t *testing.T) {
+	for _, status := range []string{"single", "married_joint", "married_separate", "head_of_household"} {
+		yr, err := ResolveTaxRulesYear(2026, status, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Gross income = standard deduction + $400,000.03 taxable -> matches Case Group B exactly.
+		gross := yr.StandardDeductionCents + 40000003
+		got, err := FederalOrdinaryTax2026Cents(gross, status)
+		if err != nil {
+			t.Fatalf("FederalOrdinaryTax2026Cents(%d, %s): %v", gross, status, err)
+		}
+		want, err := yr.OrdinaryTaxCents(40000003)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("FederalOrdinaryTax2026Cents(%d, %s) = %d, want %d", gross, status, got, want)
+		}
+		// Gross <= standard deduction returns $0.00.
+		if zero, err := FederalOrdinaryTax2026Cents(yr.StandardDeductionCents, status); err != nil || zero != 0 {
+			t.Fatalf("FederalOrdinaryTax2026Cents(std, %s) = (%d, %v), want (0, nil)", status, zero, err)
+		}
+	}
+	if _, err := FederalOrdinaryTax2026Cents(-1, "single"); err == nil {
+		t.Fatal("expected error for negative income in FederalOrdinaryTax2026Cents")
+	}
+	if _, err := FederalOrdinaryTax2026Cents(100000, "invalid"); err == nil {
+		t.Fatal("expected error for invalid filing status in FederalOrdinaryTax2026Cents")
+	}
+}

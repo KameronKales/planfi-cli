@@ -1,0 +1,7 @@
+---
+"planfi-cli": patch
+---
+
+Extend the embedded 2026 statutory tax registry (`internal/specialist/tax-rules-2026.json`) and independent golden conformance pins (`testdata/tax-conformance.json`) with `married_separate` ordinary income brackets and 11 newly queryable enacted 2026 statutory figures (`amt_phaseout_start`, `amt_phaseout_rate`, `amt_28_breakpoint`, `amt_rate_low`, `amt_rate_high`, `mortgage_acquisition_debt_limit`, `section_121_exclusion_cap`, `unrecaptured_1250_max_rate`, `supplemental_withholding_threshold`, `supplemental_withholding_rate_low`, `supplemental_withholding_rate_high`) exposed via `planfi data tax`, add the canonical cent-exact `TaxRulesYear` engine (`ResolveTaxRulesYear` and `DefaultMortgageAcquisitionDebtLimitCents`) in `internal/specialist/retirement_tax_rules.go`, and delegate `FederalRetirementTaxRules` and `FederalOrdinaryTax2026Cents` to it.
+
+Calculation impact: No existing user calculation or forecast output changes. `rulesVersion` remains `"2026.7"` with identical frozen receipt replay, all 35 planning conformance groups pass with zero numerical delta, and `FederalRetirementTaxRules` and `FederalOrdinaryTax2026Cents` produce cent-identical results before and after delegating to `TaxRulesYear` (verified by `TestTaxRulesYearCaseGroupsAToF`, `TestFederalRetirementTaxRulesDelegation`, `TestFederalOrdinaryTax2026CentsDelegation`, and `TestRetirementTaxRules2026ParityWithExistingEngine`).

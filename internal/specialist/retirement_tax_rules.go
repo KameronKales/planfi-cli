@@ -15,6 +15,7 @@ const (
 	TaxRuleBasisStatutory          = "statutory"
 	TaxRuleBasisProjectedIndexed   = "projected_indexed"
 	TaxRuleBasisStatutoryActive    = "statutory_active"
+	TaxRuleBasisStatutoryScheduled = "statutory_scheduled"
 	TaxRuleBasisStatutorySunset    = "statutory_sunset"
 	TaxRuleBasisStatutoryUnindexed = "statutory_unindexed"
 	TaxRuleBasisNotApplicable      = "not_applicable"
@@ -30,9 +31,12 @@ const (
 )
 
 const (
-	retirementTaxBaseYear = 2026
-	obbbaLastActiveYear   = 2028
-	irmaaLastEnactedYear  = 2027
+	retirementTaxBaseYear      = 2026
+	obbbaLastActiveYear        = 2028
+	saltOBBBALastScheduledYear = 2029
+	saltOBBBASunsetYear        = 2030
+	saltOBBBAScheduledRateBps  = 100
+	irmaaLastEnactedYear       = 2027
 
 	ltcgRate15Bps = 1500
 	ltcgRate20Bps = 2000
@@ -112,6 +116,588 @@ type TaxBracketCents struct {
 	RateBps   int
 }
 
+// TaxRulesYear holds the canonical resolved federal tax parameters and brackets
+// in exact integer cents for a single calendar year (>= 2026) and canonical
+// filing status (single, married_joint, married_separate, head_of_household).
+type TaxRulesYear struct {
+	CalendarYear  int
+	FilingStatus  string
+	InflationBps  int
+	BracketsBasis string // "statutory" (2026) or "projected_indexed" (2027+)
+	SALTBasis     string // "statutory" (2026), "statutory_scheduled" (2027-2029), or "statutory_sunset" (2030+)
+
+	// Ordinary income brackets and standard deduction (inflation-indexed 2027+).
+	OrdinaryBrackets       []TaxBracketCents
+	StandardDeductionCents int64
+
+	// Preferential LTCG 0%/15%/20% thresholds (inflation-indexed 2027+).
+	LTCGZeroBracketTopCents    int64
+	LTCGFifteenBracketTopCents int64
+
+	// Net Investment Income Tax (IRC §1411, statutorily unindexed).
+	NIITThresholdCents int64
+	NIITRateBps        int
+
+	// Ordinary-income capital loss cap (IRC §1211(b), statutorily unindexed).
+	CapitalLossCapCents int64
+
+	// Alternative Minimum Tax (IRC §55; exemption, phaseout start, and 28%
+	// breakpoint inflation-indexed 2027+; rates statutorily unindexed).
+	AMTExemptionCents     int64
+	AMTPhaseoutStartCents int64
+	AMTPhaseoutRateBps    int
+	AMT28BreakpointCents  int64
+	AMTLowerRateBps       int
+	AMTUpperRateBps       int
+
+	// State and Local Tax deduction cap (IRC §164(b)(7) OBBBA 1% scheduled
+	// progression 2027-2029 and 2030+ sunset; rate and floor unindexed).
+	SALTCapCents               int64
+	SALTPhaseoutThresholdCents int64
+	SALTPhaseoutRateBps        int
+	SALTPhaseoutFloorCents     int64
+
+	// Real estate, mortgage, and supplemental withholding (statutorily unindexed).
+	MortgageAcquisitionDebtLimitCents     int64
+	Section121ExclusionCapCents           int64
+	Unrecaptured1250MaxRateBps            int
+	SupplementalWithholdingThresholdCents int64
+	SupplementalWithholdingLowerRateBps   int
+	SupplementalWithholdingUpperRateBps   int
+}
+
+// ResolveTaxRulesYear resolves canonical federal tax parameters and progressive
+// brackets in exact integer cents for calendarYear (>= 2026), filingStatus
+// ("single", "married_joint", "married_separate", or "head_of_household"), and
+// annual inflationBps (>= 0).
+func ResolveTaxRulesYear(calendarYear int, filingStatus string, inflationBps int) (TaxRulesYear, error) {
+	if calendarYear < retirementTaxBaseYear {
+		return TaxRulesYear{}, fmt.Errorf("calendar year must be >= %d: %d", retirementTaxBaseYear, calendarYear)
+	}
+	if inflationBps < 0 {
+		return TaxRulesYear{}, fmt.Errorf("inflation basis points must be nonnegative: %d", inflationBps)
+	}
+	qual, err := canonicalFilingQualifier(filingStatus)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+
+	years := calendarYear - retirementTaxBaseYear
+	bracketsBasis := TaxRuleBasisStatutory
+	if calendarYear > retirementTaxBaseYear {
+		bracketsBasis = TaxRuleBasisProjectedIndexed
+	}
+
+	// Ordinary income brackets from tax-rules-2026.json (inflation-indexed 2027+).
+	rawBrackets := get(federal_tax_BRACKETS_2026, filingStatus)
+	if nullish(rawBrackets) {
+		return TaxRulesYear{}, fmt.Errorf("missing 2026 ordinary brackets for %q", filingStatus)
+	}
+	bracketRows := elements(rawBrackets)
+	brackets := make([]TaxBracketCents, 0, len(bracketRows))
+	for _, row := range bracketRows {
+		rateBps := int(math.Round(number(get(row, "rate")) * 10000))
+		upTo := number(get(row, "upTo"))
+		if math.IsInf(upTo, 1) {
+			brackets = append(brackets, TaxBracketCents{OpenEnded: true, RateBps: rateBps})
+			continue
+		}
+		scaledUpTo, scaleErr := ScaleDollarsHalfUp(dollarsToCents(upTo), inflationBps, years)
+		if scaleErr != nil {
+			return TaxRulesYear{}, fmt.Errorf("scale ordinary bracket: %w", scaleErr)
+		}
+		brackets = append(brackets, TaxBracketCents{UpToCents: scaledUpTo, RateBps: rateBps})
+	}
+
+	// Standard deduction (inflation-indexed 2027+).
+	stdCents, err := scaledTaxFigureDollarsCents("standard_deduction", retirementTaxBaseYear, qual, inflationBps, years)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+
+	// LTCG 0% and 15% bracket tops (inflation-indexed 2027+).
+	ltcg0Cents, err := scaledTaxFigureDollarsCents("ltcg_0_bracket_top", retirementTaxBaseYear, qual, inflationBps, years)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	ltcg15Cents, err := scaledTaxFigureDollarsCents("ltcg_15_bracket_top", retirementTaxBaseYear, qual, inflationBps, years)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+
+	// NIIT threshold and rate (IRC §1411, statutorily unindexed).
+	niitThresholdCents, err := taxFigureDollarsCents("niit_threshold", retirementTaxBaseYear, qual)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	niitRateBps, err := taxFigurePercentBps("niit_rate", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+
+	// Capital loss cap against ordinary income (IRC §1211(b), statutorily unindexed).
+	capitalLossCapCents, err := taxFigureDollarsCents("capital_loss_ordinary_limit", retirementTaxBaseYear, qual)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+
+	// AMT thresholds (inflation-indexed 2027+) and rates (unindexed).
+	amtExemptionCents, err := scaledTaxFigureDollarsCents("amt_exemption", retirementTaxBaseYear, qual, inflationBps, years)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	amtPhaseoutStartCents, err := scaledTaxFigureDollarsCents("amt_phaseout_start", retirementTaxBaseYear, qual, inflationBps, years)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	amtPhaseoutRateBps, err := taxFigurePercentBps("amt_phaseout_rate", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	amt28BreakpointCents, err := scaledTaxFigureDollarsCents("amt_28_breakpoint", retirementTaxBaseYear, qual, inflationBps, years)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	amtLowerRateBps, err := taxFigurePercentBps("amt_rate_low", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	amtUpperRateBps, err := taxFigurePercentBps("amt_rate_high", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+
+	// OBBBA SALT cap & phaseout (IRC §164(b)(7)):
+	//   2026: enacted ($40,400/$20,200 cap, $505,000/$252,500 threshold)
+	//   2027-2029: statutory_scheduled (+100 bps/yr via ScaleDollarsHalfUp)
+	//   2030+: statutory_sunset (salt_cap["2030"], phaseout disabled)
+	saltPhaseoutRateBps, err := taxFigurePercentBps("salt_phaseout_rate", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	saltPhaseoutFloorCents, err := taxFigureDollarsCents("salt_phaseout_floor", retirementTaxBaseYear, qual)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	var saltBasis string
+	var saltCapCents, saltPhaseoutThresholdCents int64
+	switch {
+	case calendarYear == retirementTaxBaseYear:
+		saltBasis = TaxRuleBasisStatutory
+		if saltCapCents, err = taxFigureDollarsCents("salt_cap", retirementTaxBaseYear, qual); err != nil {
+			return TaxRulesYear{}, err
+		}
+		if saltPhaseoutThresholdCents, err = taxFigureDollarsCents("salt_phaseout_threshold", retirementTaxBaseYear, qual); err != nil {
+			return TaxRulesYear{}, err
+		}
+	case calendarYear <= saltOBBBALastScheduledYear:
+		saltBasis = TaxRuleBasisStatutoryScheduled
+		if saltCapCents, err = scaledTaxFigureDollarsCents("salt_cap", retirementTaxBaseYear, qual, saltOBBBAScheduledRateBps, years); err != nil {
+			return TaxRulesYear{}, err
+		}
+		if saltPhaseoutThresholdCents, err = scaledTaxFigureDollarsCents("salt_phaseout_threshold", retirementTaxBaseYear, qual, saltOBBBAScheduledRateBps, years); err != nil {
+			return TaxRulesYear{}, err
+		}
+	default:
+		saltBasis = TaxRuleBasisStatutorySunset
+		if saltCapCents, err = taxFigureDollarsCents("salt_cap", saltOBBBASunsetYear, qual); err != nil {
+			return TaxRulesYear{}, err
+		}
+		saltPhaseoutThresholdCents = 0
+	}
+
+	// Statutorily unindexed mortgage, IRC §121, unrecaptured §1250, and supplemental withholding rules.
+	mortgageLimitCents, err := taxFigureDollarsCents("mortgage_acquisition_debt_limit", retirementTaxBaseYear, qual)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	section121CapCents, err := taxFigureDollarsCents("section_121_exclusion_cap", retirementTaxBaseYear, qual)
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	unrecaptured1250MaxRateBps, err := taxFigurePercentBps("unrecaptured_1250_max_rate", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	suppThresholdCents, err := taxFigureDollarsCents("supplemental_withholding_threshold", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	suppLowRateBps, err := taxFigurePercentBps("supplemental_withholding_rate_low", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+	suppHighRateBps, err := taxFigurePercentBps("supplemental_withholding_rate_high", retirementTaxBaseYear, "")
+	if err != nil {
+		return TaxRulesYear{}, err
+	}
+
+	return TaxRulesYear{
+		CalendarYear:                          calendarYear,
+		FilingStatus:                          filingStatus,
+		InflationBps:                          inflationBps,
+		BracketsBasis:                         bracketsBasis,
+		SALTBasis:                             saltBasis,
+		OrdinaryBrackets:                      brackets,
+		StandardDeductionCents:                stdCents,
+		LTCGZeroBracketTopCents:               ltcg0Cents,
+		LTCGFifteenBracketTopCents:            ltcg15Cents,
+		NIITThresholdCents:                    niitThresholdCents,
+		NIITRateBps:                           niitRateBps,
+		CapitalLossCapCents:                   capitalLossCapCents,
+		AMTExemptionCents:                     amtExemptionCents,
+		AMTPhaseoutStartCents:                 amtPhaseoutStartCents,
+		AMTPhaseoutRateBps:                    amtPhaseoutRateBps,
+		AMT28BreakpointCents:                  amt28BreakpointCents,
+		AMTLowerRateBps:                       amtLowerRateBps,
+		AMTUpperRateBps:                       amtUpperRateBps,
+		SALTCapCents:                          saltCapCents,
+		SALTPhaseoutThresholdCents:            saltPhaseoutThresholdCents,
+		SALTPhaseoutRateBps:                   saltPhaseoutRateBps,
+		SALTPhaseoutFloorCents:                saltPhaseoutFloorCents,
+		MortgageAcquisitionDebtLimitCents:     mortgageLimitCents,
+		Section121ExclusionCapCents:           section121CapCents,
+		Unrecaptured1250MaxRateBps:            unrecaptured1250MaxRateBps,
+		SupplementalWithholdingThresholdCents: suppThresholdCents,
+		SupplementalWithholdingLowerRateBps:   suppLowRateBps,
+		SupplementalWithholdingUpperRateBps:   suppHighRateBps,
+	}, nil
+}
+
+// DefaultMortgageAcquisitionDebtLimitCents returns the IRC §163(h)(3)(F)(i)(II)
+// default qualified residence acquisition indebtedness limit ($750,000.00,
+// statutorily unindexed) for calendarYear (>= 2026).
+func DefaultMortgageAcquisitionDebtLimitCents(calendarYear int) (int64, error) {
+	rules, err := ResolveTaxRulesYear(calendarYear, "single", 0)
+	if err != nil {
+		return 0, err
+	}
+	return rules.MortgageAcquisitionDebtLimitCents, nil
+}
+
+// BracketTopCents returns the finite upper bound in cents of the ordinary
+// income tax bracket matching targetRateBps (e.g. 1000, 1200, 2200, 2400, 3200, 3500).
+// Returns (0, false) for the open-ended top bracket or unknown rates.
+func (r TaxRulesYear) BracketTopCents(targetRateBps int) (int64, bool) {
+	for _, b := range r.OrdinaryBrackets {
+		if b.RateBps == targetRateBps && !b.OpenEnded {
+			return b.UpToCents, true
+		}
+	}
+	return 0, false
+}
+
+// NextOrdinaryBracketCeilingCents returns the first finite federal ordinary
+// income bracket upper bound at or above taxableCents, or (0, false) if
+// already in the open-ended top bracket.
+func (r TaxRulesYear) NextOrdinaryBracketCeilingCents(taxableCents int64) (ceilingCents int64, hasNext bool) {
+	for _, b := range r.OrdinaryBrackets {
+		if b.OpenEnded {
+			return 0, false
+		}
+		if taxableCents <= b.UpToCents {
+			return b.UpToCents, true
+		}
+	}
+	return 0, false
+}
+
+// DeductionSplitCents applies deductionCents to ordinaryGrossCents first, with
+// any unused deduction offsetting ltcgGrossCents (IRS Schedule D Tax Worksheet /
+// Form 1040 QDCGTW), rejecting negative monetary inputs.
+func (r TaxRulesYear) DeductionSplitCents(ordinaryGrossCents, ltcgGrossCents, deductionCents int64) (ordTaxableCents, ltcgTaxableCents int64, err error) {
+	if ordinaryGrossCents < 0 {
+		return 0, 0, fmt.Errorf("ordinary gross income must be nonnegative: %d", ordinaryGrossCents)
+	}
+	if ltcgGrossCents < 0 {
+		return 0, 0, fmt.Errorf("LTCG gross income must be nonnegative: %d", ltcgGrossCents)
+	}
+	if deductionCents < 0 {
+		return 0, 0, fmt.Errorf("deduction must be nonnegative: %d", deductionCents)
+	}
+	var unusedDed int64
+	if ordinaryGrossCents > deductionCents {
+		ordTaxableCents = ordinaryGrossCents - deductionCents
+	} else {
+		unusedDed = deductionCents - ordinaryGrossCents
+	}
+	if ltcgGrossCents > unusedDed {
+		ltcgTaxableCents = ltcgGrossCents - unusedDed
+	}
+	return ordTaxableCents, ltcgTaxableCents, nil
+}
+
+// OrdinaryTaxCents computes progressive federal ordinary income tax on
+// ordinaryTaxableCents in exact integer cents using math/big accumulation and
+// a single half-away-from-zero round.
+func (r TaxRulesYear) OrdinaryTaxCents(ordinaryTaxableCents int64) (int64, error) {
+	if ordinaryTaxableCents < 0 {
+		return 0, fmt.Errorf("ordinary taxable income must be nonnegative: %d", ordinaryTaxableCents)
+	}
+	if ordinaryTaxableCents == 0 {
+		return 0, nil
+	}
+	var prevCap int64
+	totalTenThousandths := new(big.Int)
+	for _, b := range r.OrdinaryBrackets {
+		if b.OpenEnded {
+			slice := ordinaryTaxableCents - prevCap
+			if slice > 0 {
+				totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(slice), big.NewInt(int64(b.RateBps))))
+			}
+			break
+		}
+		if ordinaryTaxableCents <= prevCap {
+			break
+		}
+		hi := ordinaryTaxableCents
+		if b.UpToCents < hi {
+			hi = b.UpToCents
+		}
+		slice := hi - prevCap
+		if slice > 0 {
+			totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(slice), big.NewInt(int64(b.RateBps))))
+		}
+		prevCap = b.UpToCents
+	}
+	return checkedRoundDivHalfAwayInt64(totalTenThousandths, bigTenThousand)
+}
+
+// OrdinaryTaxIncrementalCents computes the exact incremental federal ordinary
+// income tax caused by adding addedOrdinaryCents on top of
+// baseOrdinaryTaxableCents, preserving OrdinaryTaxCents(base) +
+// OrdinaryTaxIncrementalCents(base, added) == OrdinaryTaxCents(base + added).
+func (r TaxRulesYear) OrdinaryTaxIncrementalCents(baseOrdinaryTaxableCents, addedOrdinaryCents int64) (int64, error) {
+	if baseOrdinaryTaxableCents < 0 {
+		return 0, fmt.Errorf("base ordinary taxable income must be nonnegative: %d", baseOrdinaryTaxableCents)
+	}
+	if addedOrdinaryCents < 0 {
+		return 0, fmt.Errorf("added ordinary income must be nonnegative: %d", addedOrdinaryCents)
+	}
+	if addedOrdinaryCents == 0 {
+		return 0, nil
+	}
+	totalTaxable, err := checkedAddInt64(baseOrdinaryTaxableCents, addedOrdinaryCents)
+	if err != nil {
+		return 0, err
+	}
+	taxBefore, err := r.OrdinaryTaxCents(baseOrdinaryTaxableCents)
+	if err != nil {
+		return 0, err
+	}
+	taxAfter, err := r.OrdinaryTaxCents(totalTaxable)
+	if err != nil {
+		return 0, err
+	}
+	return checkedSubInt64(taxAfter, taxBefore)
+}
+
+// LTCGTaxCents computes federal long-term capital gains tax (0%/15%/20%) stacked
+// on top of ordinaryTaxableCents per the IRS Schedule D Tax Worksheet.
+func (r TaxRulesYear) LTCGTaxCents(ordinaryTaxableCents, ltcgTaxableCents int64) (int64, error) {
+	if ordinaryTaxableCents < 0 {
+		return 0, fmt.Errorf("ordinary taxable income must be nonnegative: %d", ordinaryTaxableCents)
+	}
+	if ltcgTaxableCents < 0 {
+		return 0, fmt.Errorf("LTCG taxable income must be nonnegative: %d", ltcgTaxableCents)
+	}
+	if ltcgTaxableCents == 0 {
+		return 0, nil
+	}
+	totalTaxable, err := checkedAddInt64(ordinaryTaxableCents, ltcgTaxableCents)
+	if err != nil {
+		return 0, err
+	}
+
+	ordBig := big.NewInt(ordinaryTaxableCents)
+	totalBig := big.NewInt(totalTaxable)
+	top0 := big.NewInt(r.LTCGZeroBracketTopCents)
+	top15 := big.NewInt(r.LTCGFifteenBracketTopCents)
+
+	totalTenThousandths := new(big.Int)
+
+	// 15% slice: [max(ord, top0), min(total, top15)]
+	lo15 := maxBig(ordBig, top0)
+	hi15 := minBig(totalBig, top15)
+	if hi15.Cmp(lo15) > 0 {
+		band15 := new(big.Int).Sub(hi15, lo15)
+		totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(band15, bigLTCG15Bps))
+	}
+
+	// 20% slice: [max(ord, top15), total]
+	lo20 := maxBig(ordBig, top15)
+	if totalBig.Cmp(lo20) > 0 {
+		band20 := new(big.Int).Sub(totalBig, lo20)
+		totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(band20, bigLTCG20Bps))
+	}
+
+	return checkedRoundDivHalfAwayInt64(totalTenThousandths, bigTenThousand)
+}
+
+// NIITTaxCents computes IRC §1411 Net Investment Income Tax (3.8% of the lesser
+// of niiCents or magiCents exceeding NIITThresholdCents) in exact integer cents.
+func (r TaxRulesYear) NIITTaxCents(magiCents, niiCents int64) (int64, error) {
+	if magiCents < 0 {
+		return 0, fmt.Errorf("MAGI must be nonnegative: %d", magiCents)
+	}
+	if niiCents < 0 {
+		return 0, fmt.Errorf("net investment income must be nonnegative: %d", niiCents)
+	}
+	if magiCents <= r.NIITThresholdCents || niiCents == 0 || r.NIITRateBps <= 0 {
+		return 0, nil
+	}
+	excess, err := checkedSubInt64(magiCents, r.NIITThresholdCents)
+	if err != nil {
+		return 0, err
+	}
+	base := min(niiCents, excess)
+	if base <= 0 {
+		return 0, nil
+	}
+	return MulBpsHalfUp(base, r.NIITRateBps)
+}
+
+// Unrecaptured1250TaxCents computes federal tax on unrecaptured IRC §1250 gain
+// stacked above ordinaryTaxableCents using ordinary marginal brackets capped at
+// Unrecaptured1250MaxRateBps (25% per IRC §1(h)(1)(E)) with single final
+// half-away-from-zero rounding.
+func (r TaxRulesYear) Unrecaptured1250TaxCents(ordinaryTaxableCents, unrecaptured1250Cents int64) (int64, error) {
+	if ordinaryTaxableCents < 0 {
+		return 0, fmt.Errorf("ordinary taxable income must be nonnegative: %d", ordinaryTaxableCents)
+	}
+	if unrecaptured1250Cents < 0 {
+		return 0, fmt.Errorf("unrecaptured section 1250 gain must be nonnegative: %d", unrecaptured1250Cents)
+	}
+	if unrecaptured1250Cents == 0 {
+		return 0, nil
+	}
+	end, err := checkedAddInt64(ordinaryTaxableCents, unrecaptured1250Cents)
+	if err != nil {
+		return 0, err
+	}
+	var prevCap int64
+	totalTenThousandths := new(big.Int)
+	for _, b := range r.OrdinaryBrackets {
+		rateBps := min(b.RateBps, r.Unrecaptured1250MaxRateBps)
+		if b.OpenEnded {
+			lo := max(ordinaryTaxableCents, prevCap)
+			if end > lo {
+				totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(end-lo), big.NewInt(int64(rateBps))))
+			}
+			break
+		}
+		if end <= prevCap {
+			break
+		}
+		lo := max(ordinaryTaxableCents, prevCap)
+		hi := min(end, b.UpToCents)
+		if hi > lo {
+			totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(hi-lo), big.NewInt(int64(rateBps))))
+		}
+		prevCap = b.UpToCents
+	}
+	return checkedRoundDivHalfAwayInt64(totalTenThousandths, bigTenThousand)
+}
+
+// TentativeMinimumTaxCents computes IRC §55 Alternative Minimum Tax exemption
+// (after phaseout), taxable excess, and tentative minimum tax (26%/28% across
+// AMT28BreakpointCents) in exact integer cents.
+func (r TaxRulesYear) TentativeMinimumTaxCents(amtiCents int64) (exemptionCents, taxableExcessCents, tmtCents int64, err error) {
+	if amtiCents < 0 {
+		return 0, 0, 0, fmt.Errorf("AMTI must be nonnegative: %d", amtiCents)
+	}
+	exemptionCents = r.AMTExemptionCents
+	if amtiCents > r.AMTPhaseoutStartCents {
+		excess, subErr := checkedSubInt64(amtiCents, r.AMTPhaseoutStartCents)
+		if subErr != nil {
+			return 0, 0, 0, subErr
+		}
+		reduction, mulErr := MulBpsHalfUp(excess, r.AMTPhaseoutRateBps)
+		if mulErr != nil {
+			return 0, 0, 0, mulErr
+		}
+		if reduction >= exemptionCents {
+			exemptionCents = 0
+		} else {
+			exemptionCents -= reduction
+		}
+	}
+	if amtiCents > exemptionCents {
+		taxableExcessCents, err = checkedSubInt64(amtiCents, exemptionCents)
+		if err != nil {
+			return 0, 0, 0, err
+		}
+	}
+	if taxableExcessCents == 0 {
+		return exemptionCents, 0, 0, nil
+	}
+	sliceLow := min(taxableExcessCents, r.AMT28BreakpointCents)
+	sliceHigh := max(int64(0), taxableExcessCents-r.AMT28BreakpointCents)
+	num := new(big.Int).Mul(big.NewInt(sliceLow), big.NewInt(int64(r.AMTLowerRateBps)))
+	if sliceHigh > 0 {
+		num.Add(num, new(big.Int).Mul(big.NewInt(sliceHigh), big.NewInt(int64(r.AMTUpperRateBps))))
+	}
+	tmtCents, err = checkedRoundDivHalfAwayInt64(num, bigTenThousand)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	return exemptionCents, taxableExcessCents, tmtCents, nil
+}
+
+// EffectiveSALTCapCents computes the effective IRC §164(b)(7) State and Local
+// Tax deduction cap in exact integer cents after high-earner phaseout (or the
+// statutory sunset cap in 2030+ independent of MAGI).
+func (r TaxRulesYear) EffectiveSALTCapCents(magiCents int64) (int64, error) {
+	if magiCents < 0 {
+		return 0, fmt.Errorf("MAGI must be nonnegative: %d", magiCents)
+	}
+	if r.SALTBasis == TaxRuleBasisStatutorySunset || r.SALTPhaseoutRateBps <= 0 || magiCents <= r.SALTPhaseoutThresholdCents {
+		return r.SALTCapCents, nil
+	}
+	excess, err := checkedSubInt64(magiCents, r.SALTPhaseoutThresholdCents)
+	if err != nil {
+		return 0, err
+	}
+	reduction, err := MulBpsHalfUp(excess, r.SALTPhaseoutRateBps)
+	if err != nil {
+		return 0, err
+	}
+	if reduction >= r.SALTCapCents || r.SALTCapCents-reduction <= r.SALTPhaseoutFloorCents {
+		return r.SALTPhaseoutFloorCents, nil
+	}
+	return r.SALTCapCents - reduction, nil
+}
+
+// SupplementalWithholdingCents computes mandatory federal supplemental wage
+// withholding under Treas. Reg. §31.3402(g)-1(a)(7) / IRS Pub. 15 (22% up to
+// $1,000,000 cumulative annual supplemental wages, 37% above) in exact integer
+// cents.
+func (r TaxRulesYear) SupplementalWithholdingCents(priorSupplementalCents, currentSupplementalCents int64) (int64, error) {
+	if priorSupplementalCents < 0 {
+		return 0, fmt.Errorf("prior supplemental wages must be nonnegative: %d", priorSupplementalCents)
+	}
+	if currentSupplementalCents < 0 {
+		return 0, fmt.Errorf("current supplemental wages must be nonnegative: %d", currentSupplementalCents)
+	}
+	if currentSupplementalCents == 0 {
+		return 0, nil
+	}
+	endSupp, err := checkedAddInt64(priorSupplementalCents, currentSupplementalCents)
+	if err != nil {
+		return 0, err
+	}
+	var below int64
+	if priorSupplementalCents < r.SupplementalWithholdingThresholdCents {
+		below = min(endSupp, r.SupplementalWithholdingThresholdCents) - priorSupplementalCents
+	}
+	above := currentSupplementalCents - below
+	num := new(big.Int).Mul(big.NewInt(below), big.NewInt(int64(r.SupplementalWithholdingLowerRateBps)))
+	if above > 0 {
+		num.Add(num, new(big.Int).Mul(big.NewInt(above), big.NewInt(int64(r.SupplementalWithholdingUpperRateBps))))
+	}
+	return checkedRoundDivHalfAwayInt64(num, bigTenThousand)
+}
+
 // FederalRetirementTaxRules holds resolved federal ordinary brackets, LTCG
 // brackets, and standard/aged/OBBBA senior deduction rules in exact integer
 // cents for a single calendar year (>= 2026).
@@ -145,67 +731,28 @@ type FederalTaxBreakdownCents struct {
 // ResolveFederalRetirementTaxRules resolves 2026 statutory or 2027+
 // projected_indexed federal ordinary brackets, standard/aged/OBBBA deductions,
 // and LTCG 0%/15%/20% thresholds from the embedded tax-rules-2026.json tables.
+// Delegates core brackets, standard deduction, and LTCG resolution to
+// ResolveTaxRulesYear while preserving the single/married_joint retirement contract.
 func ResolveFederalRetirementTaxRules(calendarYear int, filingStatus string, inflationBps int) (FederalRetirementTaxRules, error) {
-	if calendarYear < retirementTaxBaseYear {
-		return FederalRetirementTaxRules{}, fmt.Errorf("calendar year must be >= %d: %d", retirementTaxBaseYear, calendarYear)
-	}
-	if inflationBps < 0 {
-		return FederalRetirementTaxRules{}, fmt.Errorf("inflation basis points must be nonnegative: %d", inflationBps)
-	}
 	qual, err := retirementFilingQualifier(filingStatus)
+	if err != nil {
+		return FederalRetirementTaxRules{}, err
+	}
+	base, err := ResolveTaxRulesYear(calendarYear, filingStatus, inflationBps)
 	if err != nil {
 		return FederalRetirementTaxRules{}, err
 	}
 
 	years := calendarYear - retirementTaxBaseYear
-	bracketsBasis := TaxRuleBasisStatutory
-	if calendarYear > retirementTaxBaseYear {
-		bracketsBasis = TaxRuleBasisProjectedIndexed
-	}
 	seniorBasis := TaxRuleBasisStatutoryActive
 	if calendarYear > obbbaLastActiveYear {
 		seniorBasis = TaxRuleBasisStatutorySunset
 	}
 
-	// Ordinary income brackets from federal_tax_BRACKETS_2026.
-	rawBrackets := get(federal_tax_BRACKETS_2026, filingStatus)
-	if nullish(rawBrackets) {
-		return FederalRetirementTaxRules{}, fmt.Errorf("missing 2026 ordinary brackets for %q", filingStatus)
-	}
-	bracketRows := elements(rawBrackets)
-	brackets := make([]TaxBracketCents, 0, len(bracketRows))
-	for _, row := range bracketRows {
-		rateBps := int(math.Round(number(get(row, "rate")) * 10000))
-		upTo := number(get(row, "upTo"))
-		if math.IsInf(upTo, 1) {
-			brackets = append(brackets, TaxBracketCents{OpenEnded: true, RateBps: rateBps})
-			continue
-		}
-		scaledUpTo, scaleErr := ScaleDollarsHalfUp(dollarsToCents(upTo), inflationBps, years)
-		if scaleErr != nil {
-			return FederalRetirementTaxRules{}, fmt.Errorf("scale ordinary bracket: %w", scaleErr)
-		}
-		brackets = append(brackets, TaxBracketCents{UpToCents: scaledUpTo, RateBps: rateBps})
-	}
-
-	// Standard deduction from federal_tax_STANDARD_DEDUCTION_2026.
-	rawStd := get(federal_tax_STANDARD_DEDUCTION_2026, filingStatus)
-	if nullish(rawStd) {
-		return FederalRetirementTaxRules{}, fmt.Errorf("missing 2026 standard deduction for %q", filingStatus)
-	}
-	stdCents, err := ScaleDollarsHalfUp(dollarsToCents(number(rawStd)), inflationBps, years)
-	if err != nil {
-		return FederalRetirementTaxRules{}, fmt.Errorf("scale standard deduction: %w", err)
-	}
-
 	// Additional aged (65+) standard deduction from tax_figures_TAX_FIGURES.
-	rawAged, err := taxFigureValue("additional_aged_standard_deduction", retirementTaxBaseYear, qual)
+	agedCents, err := scaledTaxFigureDollarsCents("additional_aged_standard_deduction", retirementTaxBaseYear, qual, inflationBps, years)
 	if err != nil {
 		return FederalRetirementTaxRules{}, err
-	}
-	agedCents, err := ScaleDollarsHalfUp(dollarsToCents(rawAged), inflationBps, years)
-	if err != nil {
-		return FederalRetirementTaxRules{}, fmt.Errorf("scale additional aged deduction: %w", err)
 	}
 
 	// OBBBA enhanced senior deduction (Pub. L. 119-21 §70103): unindexed 2026-2028, sunsets 2029+.
@@ -229,38 +776,20 @@ func ResolveFederalRetirementTaxRules(calendarYear int, filingStatus string, inf
 		obbbaRateBps = int(math.Round(rawRate * 10000))
 	}
 
-	// LTCG 0% and 15% bracket tops from tax_figures_TAX_FIGURES.
-	rawLTCG0, err := taxFigureValue("ltcg_0_bracket_top", retirementTaxBaseYear, qual)
-	if err != nil {
-		return FederalRetirementTaxRules{}, err
-	}
-	ltcg0Cents, err := ScaleDollarsHalfUp(dollarsToCents(rawLTCG0), inflationBps, years)
-	if err != nil {
-		return FederalRetirementTaxRules{}, fmt.Errorf("scale LTCG 0%% bracket top: %w", err)
-	}
-	rawLTCG15, err := taxFigureValue("ltcg_15_bracket_top", retirementTaxBaseYear, qual)
-	if err != nil {
-		return FederalRetirementTaxRules{}, err
-	}
-	ltcg15Cents, err := ScaleDollarsHalfUp(dollarsToCents(rawLTCG15), inflationBps, years)
-	if err != nil {
-		return FederalRetirementTaxRules{}, fmt.Errorf("scale LTCG 15%% bracket top: %w", err)
-	}
-
 	return FederalRetirementTaxRules{
-		CalendarYear:                calendarYear,
-		FilingStatus:                filingStatus,
-		InflationBps:                inflationBps,
-		BracketsBasis:               bracketsBasis,
+		CalendarYear:                base.CalendarYear,
+		FilingStatus:                base.FilingStatus,
+		InflationBps:                base.InflationBps,
+		BracketsBasis:               base.BracketsBasis,
 		SeniorDeductionBasis:        seniorBasis,
-		OrdinaryBrackets:            brackets,
-		StandardDeductionCents:      stdCents,
+		OrdinaryBrackets:            base.OrdinaryBrackets,
+		StandardDeductionCents:      base.StandardDeductionCents,
 		AdditionalAgedPerFilerCents: agedCents,
 		OBBBAEnhancedPerFilerCents:  obbbaPerFiler,
 		OBBBAPhaseoutStartCents:     obbbaStart,
 		OBBBAPhaseoutRateBps:        obbbaRateBps,
-		LTCGZeroBracketTopCents:     ltcg0Cents,
-		LTCGFifteenBracketTopCents:  ltcg15Cents,
+		LTCGZeroBracketTopCents:     base.LTCGZeroBracketTopCents,
+		LTCGFifteenBracketTopCents:  base.LTCGFifteenBracketTopCents,
 	}, nil
 }
 
@@ -359,90 +888,37 @@ func (r FederalRetirementTaxRules) DeductionForBirthDatesCents(birthDates []stri
 	return r.DeductionCents(eligible, magiCents)
 }
 
+func (r FederalRetirementTaxRules) taxRulesYear() TaxRulesYear {
+	return TaxRulesYear{
+		CalendarYear:               r.CalendarYear,
+		FilingStatus:               r.FilingStatus,
+		InflationBps:               r.InflationBps,
+		BracketsBasis:              r.BracketsBasis,
+		OrdinaryBrackets:           r.OrdinaryBrackets,
+		StandardDeductionCents:     r.StandardDeductionCents,
+		LTCGZeroBracketTopCents:    r.LTCGZeroBracketTopCents,
+		LTCGFifteenBracketTopCents: r.LTCGFifteenBracketTopCents,
+	}
+}
+
 // BracketTopCents returns the finite upper bound in cents of the ordinary
 // income tax bracket matching targetRateBps (e.g. 1000, 1200, 2200, 2400, 3200, 3500).
 // Returns (0, false) for the open-ended top bracket or unknown rates.
 func (r FederalRetirementTaxRules) BracketTopCents(targetRateBps int) (int64, bool) {
-	for _, b := range r.OrdinaryBrackets {
-		if b.RateBps == targetRateBps && !b.OpenEnded {
-			return b.UpToCents, true
-		}
-	}
-	return 0, false
+	return r.taxRulesYear().BracketTopCents(targetRateBps)
 }
 
 // OrdinaryTaxCents computes progressive federal ordinary income tax on
 // ordinaryTaxableCents in exact integer cents using math/big accumulation and
 // a single half-away-from-zero round.
 func (r FederalRetirementTaxRules) OrdinaryTaxCents(ordinaryTaxableCents int64) (int64, error) {
-	if ordinaryTaxableCents < 0 {
-		return 0, fmt.Errorf("ordinary taxable income must be nonnegative: %d", ordinaryTaxableCents)
-	}
-	if ordinaryTaxableCents == 0 {
-		return 0, nil
-	}
-	var prevCap int64
-	totalTenThousandths := new(big.Int)
-	for _, b := range r.OrdinaryBrackets {
-		if b.OpenEnded {
-			slice := ordinaryTaxableCents - prevCap
-			if slice > 0 {
-				totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(slice), big.NewInt(int64(b.RateBps))))
-			}
-			break
-		}
-		if ordinaryTaxableCents <= prevCap {
-			break
-		}
-		hi := ordinaryTaxableCents
-		if b.UpToCents < hi {
-			hi = b.UpToCents
-		}
-		slice := hi - prevCap
-		if slice > 0 {
-			totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(slice), big.NewInt(int64(b.RateBps))))
-		}
-		prevCap = b.UpToCents
-	}
-	return checkedRoundDivHalfAwayInt64(totalTenThousandths, bigTenThousand)
+	return r.taxRulesYear().OrdinaryTaxCents(ordinaryTaxableCents)
 }
 
 // LTCGTaxCents computes federal long-term capital gains tax (0%/15%/20%) stacked
 // on top of ordinaryTaxableCents per the IRS Schedule D Tax Worksheet.
 func (r FederalRetirementTaxRules) LTCGTaxCents(ordinaryTaxableCents, ltcgTaxableCents int64) (int64, error) {
-	if ordinaryTaxableCents < 0 {
-		return 0, fmt.Errorf("ordinary taxable income must be nonnegative: %d", ordinaryTaxableCents)
-	}
-	if ltcgTaxableCents < 0 {
-		return 0, fmt.Errorf("LTCG taxable income must be nonnegative: %d", ltcgTaxableCents)
-	}
-	if ltcgTaxableCents == 0 {
-		return 0, nil
-	}
-
-	ordBig := big.NewInt(ordinaryTaxableCents)
-	totalBig := new(big.Int).Add(ordBig, big.NewInt(ltcgTaxableCents))
-	top0 := big.NewInt(r.LTCGZeroBracketTopCents)
-	top15 := big.NewInt(r.LTCGFifteenBracketTopCents)
-
-	totalTenThousandths := new(big.Int)
-
-	// 15% slice: [max(ord, top0), min(total, top15)]
-	lo15 := maxBig(ordBig, top0)
-	hi15 := minBig(totalBig, top15)
-	if hi15.Cmp(lo15) > 0 {
-		band15 := new(big.Int).Sub(hi15, lo15)
-		totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(band15, bigLTCG15Bps))
-	}
-
-	// 20% slice: [max(ord, top15), total]
-	lo20 := maxBig(ordBig, top15)
-	if totalBig.Cmp(lo20) > 0 {
-		band20 := new(big.Int).Sub(totalBig, lo20)
-		totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(band20, bigLTCG20Bps))
-	}
-
-	return checkedRoundDivHalfAwayInt64(totalTenThousandths, bigTenThousand)
+	return r.taxRulesYear().LTCGTaxCents(ordinaryTaxableCents, ltcgTaxableCents)
 }
 
 // FederalTaxCents applies deductions to ordinary income first with any unused
@@ -460,22 +936,17 @@ func (r FederalRetirementTaxRules) FederalTaxCents(ordinaryGrossCents, ltcgGross
 		return FederalTaxBreakdownCents{}, err
 	}
 
-	var ordTaxable, unusedDed int64
-	if ordinaryGrossCents > dedCents {
-		ordTaxable = ordinaryGrossCents - dedCents
-	} else {
-		unusedDed = dedCents - ordinaryGrossCents
-	}
-	var ltcgTaxable int64
-	if ltcgGrossCents > unusedDed {
-		ltcgTaxable = ltcgGrossCents - unusedDed
-	}
-
-	ordTax, err := r.OrdinaryTaxCents(ordTaxable)
+	yr := r.taxRulesYear()
+	ordTaxable, ltcgTaxable, err := yr.DeductionSplitCents(ordinaryGrossCents, ltcgGrossCents, dedCents)
 	if err != nil {
 		return FederalTaxBreakdownCents{}, err
 	}
-	ltcgTax, err := r.LTCGTaxCents(ordTaxable, ltcgTaxable)
+
+	ordTax, err := yr.OrdinaryTaxCents(ordTaxable)
+	if err != nil {
+		return FederalTaxBreakdownCents{}, err
+	}
+	ltcgTax, err := yr.LTCGTaxCents(ordTaxable, ltcgTaxable)
 	if err != nil {
 		return FederalTaxBreakdownCents{}, err
 	}
@@ -862,6 +1333,21 @@ func MarketplacePTCCents(calendarYear int, state string, householdSize int, infl
 	}, nil
 }
 
+func canonicalFilingQualifier(filingStatus string) (string, error) {
+	switch filingStatus {
+	case "single":
+		return "single", nil
+	case "married_joint":
+		return "mfj", nil
+	case "married_separate":
+		return "mfs", nil
+	case "head_of_household":
+		return "hoh", nil
+	default:
+		return "", fmt.Errorf("unsupported federal filing status %q", filingStatus)
+	}
+}
+
 func retirementFilingQualifier(filingStatus string) (string, error) {
 	switch filingStatus {
 	case "single":
@@ -906,6 +1392,40 @@ func taxFigureValue(parameter string, year int, qualifier string) (float64, erro
 	return number(val), nil
 }
 
+func taxFigureDollarsCents(parameter string, year int, qualifier string) (int64, error) {
+	raw, err := taxFigureValue(parameter, year, qualifier)
+	if err != nil {
+		return 0, err
+	}
+	if math.IsNaN(raw) || math.IsInf(raw, 0) || raw < 0 {
+		return 0, fmt.Errorf("invalid dollar figure %q (%d/%s): %v", parameter, year, qualifier, raw)
+	}
+	return dollarsToCents(raw), nil
+}
+
+func scaledTaxFigureDollarsCents(parameter string, year int, qualifier string, bps, scaleYears int) (int64, error) {
+	baseCents, err := taxFigureDollarsCents(parameter, year, qualifier)
+	if err != nil {
+		return 0, err
+	}
+	scaled, err := ScaleDollarsHalfUp(baseCents, bps, scaleYears)
+	if err != nil {
+		return 0, fmt.Errorf("scale %s: %w", parameter, err)
+	}
+	return scaled, nil
+}
+
+func taxFigurePercentBps(parameter string, year int, qualifier string) (int, error) {
+	raw, err := taxFigureValue(parameter, year, qualifier)
+	if err != nil {
+		return 0, err
+	}
+	if math.IsNaN(raw) || math.IsInf(raw, 0) || raw < 0 {
+		return 0, fmt.Errorf("invalid percent figure %q (%d/%s): %v", parameter, year, qualifier, raw)
+	}
+	return int(math.Round(raw * 100)), nil
+}
+
 func dollarsToCents(dollars float64) int64 {
 	return int64(math.Round(dollars * 100))
 }
@@ -947,6 +1467,13 @@ func checkedAddInt64(a, b int64) (int64, error) {
 		return 0, errors.New("integer-cent addition overflowed int64")
 	}
 	return a + b, nil
+}
+
+func checkedSubInt64(a, b int64) (int64, error) {
+	if (b > 0 && a < math.MinInt64+b) || (b < 0 && a > math.MaxInt64+b) {
+		return 0, errors.New("integer-cent subtraction overflowed int64")
+	}
+	return a - b, nil
 }
 
 func checkedMulInt64(a, b int64) (int64, error) {

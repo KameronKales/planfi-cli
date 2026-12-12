@@ -68,9 +68,17 @@ PlanFi licenses its fictional example under the project MIT license. For real ob
 ```sh
 planfi data tax
 planfi data tax standard_deduction 2026 single
+planfi data tax amt_phaseout_start 2026 mfj
+planfi data tax mortgage_acquisition_debt_limit 2026 single
 planfi data tax rmd_uniform_lifetime 2025 75
 planfi data tax savers_credit 2026 single 30000
 ```
+
+The 2026 statutory registry also exposes the enacted federal AMT, real-estate, mortgage, and supplemental-withholding parameters through `planfi data tax` (alongside the existing `amt_exemption`, `salt_cap`, `salt_phaseout_*`, `niit_*`, `ltcg_*`, and `capital_loss_ordinary_limit` figures):
+
+- **Alternative Minimum Tax (`2026`):** `amt_phaseout_start` (`single`, `mfj`, `mfs`, `hoh`), `amt_phaseout_rate` (50%), `amt_28_breakpoint` (`single`, `mfj`, `mfs`, `hoh`), `amt_rate_low` (26%), and `amt_rate_high` (28%) per Pub. L. 119-21 §70107, IRC §55, and IRS Rev. Proc. 2025-32 §2.11.
+- **Mortgage & real estate (`2026`, statutorily unindexed):** `mortgage_acquisition_debt_limit` (`single`, `mfj`, `mfs`, `hoh`; $750,000 / $375,000 MFS per IRC §163(h)(3)(F)(i)(II) and Pub. L. 119-21 §70108), `section_121_exclusion_cap` (`single`, `mfj`, `mfs`, `hoh`; $250,000 / $500,000 MFJ per IRC §121(b)(1)-(2)), and `unrecaptured_1250_max_rate` (25% per IRC §1(h)(1)(E)).
+- **Supplemental wage withholding (`2026`, statutorily unindexed):** `supplemental_withholding_threshold` ($1,000,000), `supplemental_withholding_rate_low` (22%), and `supplemental_withholding_rate_high` (37%) per Treas. Reg. §31.3402(g)-1(a)(7) and IRS Pub. 15.
 
 The monthly initial grace-year limits are one twelfth of the applicable annual limit, $2,040 or $5,430 in 2026. [SSA monthly rule](https://www.ssa.gov/benefits/retirement/planner/rule.html)
 
