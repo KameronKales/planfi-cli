@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
-	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,22 +14,7 @@ import (
 	"github.com/KameronKales/planfi-cli/internal/specialist"
 )
 
-const (
-	equityCompSupportedTaxYear = 2026
-
-	// Treas. Reg. §31.3402(g)-1 / IRS Pub. 15 statutory supplemental withholding.
-	rsuSupplementalThresholdCents int64 = 100_000_000 // $1,000,000.00
-	rsuSupplementalLowerRateBps         = 2200        // 22%
-	rsuSupplementalUpperRateBps         = 3700        // 37%
-
-	// 2026 OBBBA AMT parameters (Pub. L. 119-21 §70107, IRS Rev. Proc. 2025-32 §2.11, IRC §55(b)(1)).
-	amtPhaseoutSingleCents int64 = 50_000_000  // $500,000.00 (single & head_of_household)
-	amtPhaseoutMFJCents    int64 = 100_000_000 // $1,000,000.00 (married_joint)
-	amtPhaseoutRateBps           = 5000        // 50%
-	amt28BreakpointCents   int64 = 24_450_000  // $244,500.00 (single, married_joint, head_of_household)
-	amtLowerRateBps              = 2600        // 26%
-	amtUpperRateBps              = 2800        // 28%
-)
+const equityCompSupportedTaxYear = 2026
 
 var equityCompExclusions = []string{
 	"amt_credit_carryforward",
@@ -392,20 +375,20 @@ func projectEquityCompCore(req EquityCompProjectionRequest, grant EquityGrant, g
 		return baseResult, nil
 	}
 
-	params, err := specialist.LoadFederalTLHTaxParams2026(req.TaxContext.FilingStatus)
+	rules, err := specialist.ResolveTaxRulesYear(equityCompSupportedTaxYear, req.TaxContext.FilingStatus, 0)
 	if err != nil {
 		return EquityCompProjectionResult{}, err
 	}
 
 	switch req.Event.Kind {
 	case "rsu_vest":
-		return projectRSUVest(req, grant, baseResult, params)
+		return projectRSUVest(req, grant, baseResult, rules)
 	case "iso_exercise_hold":
-		return projectISOExerciseHold(req, grant, baseResult, params)
+		return projectISOExerciseHold(req, grant, baseResult, rules)
 	case "iso_qualifying_sale":
-		return projectISOQualifyingSale(req, grant, baseResult, params)
+		return projectISOQualifyingSale(req, grant, baseResult, rules)
 	case "espp_sale":
-		return projectESPPSale(req, grant, baseResult, params)
+		return projectESPPSale(req, grant, baseResult, rules)
 	default:
 		return EquityCompProjectionResult{}, contractjson.At("event", contractjson.At("kind", errors.New("kind must be rsu_vest, iso_exercise_hold, iso_qualifying_sale, or espp_sale")))
 	}
@@ -670,7 +653,7 @@ func projectRSUVest(
 	req EquityCompProjectionRequest,
 	grant EquityGrant,
 	baseResult EquityCompProjectionResult,
-	params specialist.FederalTLHTaxParams2026,
+	rules specialist.TaxRulesYear,
 ) (EquityCompProjectionResult, error) {
 	ev := req.Event
 	vestFMV := *ev.VestFMV
@@ -754,19 +737,7 @@ func projectRSUVest(
 	}
 
 	baseOrd := req.TaxContext.BaselineOrdinaryTaxableIncome.Cents()
-	ordTotal, err := checkedAdd64(baseOrd, grossCents)
-	if err != nil {
-		return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
-	}
-	taxBefore, err := computeProgressiveOrdinaryTaxChecked(baseOrd, params.OrdinaryBrackets)
-	if err != nil {
-		return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
-	}
-	taxAfter, err := computeProgressiveOrdinaryTaxChecked(ordTotal, params.OrdinaryBrackets)
-	if err != nil {
-		return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
-	}
-	fedOrdTax, err := checkedSub64(taxAfter, taxBefore)
+	fedOrdTax, err := rules.OrdinaryTaxIncrementalCents(baseOrd, grossCents)
 	if err != nil {
 		return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 	}
@@ -787,7 +758,7 @@ func projectRSUVest(
 		if req.TaxContext.PriorSupplementalWages != nil {
 			priorSupp = req.TaxContext.PriorSupplementalWages.Cents()
 		}
-		withheldCents, err = computeStatutorySupplementalWithholding(priorSupp, grossCents)
+		withheldCents, err = rules.SupplementalWithholdingCents(priorSupp, grossCents)
 		if err != nil {
 			return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("priorSupplementalWages", err))
 		}
@@ -827,7 +798,7 @@ func projectISOExerciseHold(
 	req EquityCompProjectionRequest,
 	grant EquityGrant,
 	baseResult EquityCompProjectionResult,
-	params specialist.FederalTLHTaxParams2026,
+	rules specialist.TaxRulesYear,
 ) (EquityCompProjectionResult, error) {
 	ev := req.Event
 	shares := *ev.Shares
@@ -848,15 +819,10 @@ func projectISOExerciseHold(
 	}
 	spreadCents := max(int64(0), rawSpread)
 
-	baseAMTExemption, phaseoutStart, err := load2026AMTParams(req.TaxContext.FilingStatus)
-	if err != nil {
-		return EquityCompProjectionResult{}, err
-	}
-
 	baseOrd := req.TaxContext.BaselineOrdinaryTaxableIncome.Cents()
-	stdDed := params.StandardDeductionCents
+	stdDed := rules.StandardDeductionCents
 
-	regularTax, err := computeProgressiveOrdinaryTaxChecked(baseOrd, params.OrdinaryBrackets)
+	regularTax, err := rules.OrdinaryTaxCents(baseOrd)
 	if err != nil {
 		return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 	}
@@ -865,7 +831,7 @@ func projectISOExerciseHold(
 	if err != nil {
 		return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 	}
-	_, _, baseTMT, err := compute2026TMT(baseAMTI, baseAMTExemption, phaseoutStart)
+	_, _, baseTMT, err := rules.TentativeMinimumTaxCents(baseAMTI)
 	if err != nil {
 		return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 	}
@@ -879,7 +845,7 @@ func projectISOExerciseHold(
 	if err != nil {
 		return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 	}
-	amtExemption, amtTaxableExcess, tmt, err := compute2026TMT(amti, baseAMTExemption, phaseoutStart)
+	amtExemption, amtTaxableExcess, tmt, err := rules.TentativeMinimumTaxCents(amti)
 	if err != nil {
 		return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 	}
@@ -924,7 +890,7 @@ func projectISOQualifyingSale(
 	req EquityCompProjectionRequest,
 	grant EquityGrant,
 	baseResult EquityCompProjectionResult,
-	params specialist.FederalTLHTaxParams2026,
+	rules specialist.TaxRulesYear,
 ) (EquityCompProjectionResult, error) {
 	ev := req.Event
 	grantAnniv2, err := calendarAnniversary(grant.GrantDate, 2)
@@ -978,7 +944,7 @@ func projectISOQualifyingSale(
 			return baseResult, nil
 		}
 		baseOrd := req.TaxContext.BaselineOrdinaryTaxableIncome.Cents()
-		capGainsTax, err = computeStackedLTCGTaxChecked(baseOrd, ltcgCents, params.LTCG0TopCents, params.LTCG15TopCents)
+		capGainsTax, err = rules.LTCGTaxCents(baseOrd, ltcgCents)
 		if err != nil {
 			return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 		}
@@ -986,7 +952,7 @@ func projectISOQualifyingSale(
 		if err != nil {
 			return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineMagi", err))
 		}
-		niitTax, err = computeNIITChecked(magiTotal, ltcgCents, params.NIITThresholdCents, params.NIITRateBps)
+		niitTax, err = rules.NIITTaxCents(magiTotal, ltcgCents)
 		if err != nil {
 			return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineMagi", err))
 		}
@@ -1023,7 +989,7 @@ func projectESPPSale(
 	req EquityCompProjectionRequest,
 	grant EquityGrant,
 	baseResult EquityCompProjectionResult,
-	params specialist.FederalTLHTaxParams2026,
+	rules specialist.TaxRulesYear,
 ) (EquityCompProjectionResult, error) {
 	ev := req.Event
 	shares := grant.TotalShares
@@ -1120,15 +1086,7 @@ func projectESPPSale(
 	if err != nil {
 		return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 	}
-	taxBase, err := computeProgressiveOrdinaryTaxChecked(baseOrd, params.OrdinaryBrackets)
-	if err != nil {
-		return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
-	}
-	taxAfterOrd, err := computeProgressiveOrdinaryTaxChecked(ordTotal, params.OrdinaryBrackets)
-	if err != nil {
-		return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
-	}
-	fedOrdTax, err := checkedSub64(taxAfterOrd, taxBase)
+	fedOrdTax, err := rules.OrdinaryTaxIncrementalCents(baseOrd, ordIncomeCents)
 	if err != nil {
 		return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 	}
@@ -1136,22 +1094,14 @@ func projectESPPSale(
 	var fedCapGainsTax, niitTax int64
 	if capGainCents > 0 {
 		if capitalGainTerm == "long_term" {
-			fedCapGainsTax, err = computeStackedLTCGTaxChecked(ordTotal, capGainCents, params.LTCG0TopCents, params.LTCG15TopCents)
+			fedCapGainsTax, err = rules.LTCGTaxCents(ordTotal, capGainCents)
 			if err != nil {
 				return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 			}
 		} else {
-			// Stack STCG on ordinary income via tax(base + ordInc + stcg) - tax(base + ordInc)
+			// Stack STCG on ordinary income via OrdinaryTaxIncrementalCents(base + ordInc, stcg)
 			// to eliminate double-rounding drift.
-			ordPlusSTCG, err := checkedAdd64(ordTotal, capGainCents)
-			if err != nil {
-				return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
-			}
-			taxAfterSTCG, err := computeProgressiveOrdinaryTaxChecked(ordPlusSTCG, params.OrdinaryBrackets)
-			if err != nil {
-				return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
-			}
-			fedCapGainsTax, err = checkedSub64(taxAfterSTCG, taxAfterOrd)
+			fedCapGainsTax, err = rules.OrdinaryTaxIncrementalCents(ordTotal, capGainCents)
 			if err != nil {
 				return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 			}
@@ -1164,7 +1114,7 @@ func projectESPPSale(
 		if err != nil {
 			return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineMagi", err))
 		}
-		niitTax, err = computeNIITChecked(magiTotal, capGainCents, params.NIITThresholdCents, params.NIITRateBps)
+		niitTax, err = rules.NIITTaxCents(magiTotal, capGainCents)
 		if err != nil {
 			return EquityCompProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineMagi", err))
 		}
@@ -1242,151 +1192,4 @@ func addShareQuantities(a, b ShareQuantity) (ShareQuantity, error) {
 		return ShareQuantity{}, err
 	}
 	return ShareQuantity{whole: whole, micros: int32(micros)}, nil
-}
-
-func load2026AMTParams(filingStatus string) (exemptionCents, phaseoutStartCents int64, err error) {
-	var qual string
-	switch filingStatus {
-	case "single":
-		qual = "single"
-		phaseoutStartCents = amtPhaseoutSingleCents
-	case "head_of_household":
-		qual = "hoh"
-		phaseoutStartCents = amtPhaseoutSingleCents
-	case "married_joint":
-		qual = "mfj"
-		phaseoutStartCents = amtPhaseoutMFJCents
-	default:
-		return 0, 0, fmt.Errorf("unsupported filing status %q", filingStatus)
-	}
-	fig, err := specialist.TaxFigure("amt_exemption", equityCompSupportedTaxYear, qual, nil)
-	if err != nil {
-		return 0, 0, err
-	}
-	val, ok := fig["value"].(float64)
-	if !ok || math.IsNaN(val) || math.IsInf(val, 0) || val < 0 || val != math.Trunc(val) {
-		return 0, 0, fmt.Errorf("invalid amt_exemption figure for %s in %d", qual, equityCompSupportedTaxYear)
-	}
-	exemptionCents = int64(val) * 100
-	return exemptionCents, phaseoutStartCents, nil
-}
-
-func compute2026TMT(amtiCents, baseExemptionCents, phaseoutStartCents int64) (exemptionCents, taxableExcessCents, tmtCents int64, err error) {
-	exemptionCents = baseExemptionCents
-	if amtiCents > phaseoutStartCents {
-		excess, err := checkedSub64(amtiCents, phaseoutStartCents)
-		if err != nil {
-			return 0, 0, 0, err
-		}
-		reduction, err := scaleByBps(excess, amtPhaseoutRateBps)
-		if err != nil {
-			return 0, 0, 0, err
-		}
-		if reduction >= exemptionCents {
-			exemptionCents = 0
-		} else {
-			exemptionCents -= reduction
-		}
-	}
-	if amtiCents > exemptionCents {
-		taxableExcessCents, err = checkedSub64(amtiCents, exemptionCents)
-		if err != nil {
-			return 0, 0, 0, err
-		}
-	}
-	if taxableExcessCents == 0 {
-		return exemptionCents, 0, 0, nil
-	}
-	slice26 := min(taxableExcessCents, amt28BreakpointCents)
-	slice28 := max(int64(0), taxableExcessCents-amt28BreakpointCents)
-	num := new(big.Int).Mul(big.NewInt(slice26), big.NewInt(amtLowerRateBps))
-	if slice28 > 0 {
-		num.Add(num, new(big.Int).Mul(big.NewInt(slice28), big.NewInt(amtUpperRateBps)))
-	}
-	tmtCents, err = roundHalfAwayFromZero(num, big.NewInt(10000))
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	return exemptionCents, taxableExcessCents, tmtCents, nil
-}
-
-func computeStatutorySupplementalWithholding(priorSuppCents, grossVestCents int64) (int64, error) {
-	endSupp, err := checkedAdd64(priorSuppCents, grossVestCents)
-	if err != nil {
-		return 0, err
-	}
-	var below22 int64
-	if priorSuppCents < rsuSupplementalThresholdCents {
-		below22 = min(endSupp, rsuSupplementalThresholdCents) - priorSuppCents
-	}
-	above37 := grossVestCents - below22
-	num := new(big.Int).Mul(big.NewInt(below22), big.NewInt(rsuSupplementalLowerRateBps))
-	if above37 > 0 {
-		num.Add(num, new(big.Int).Mul(big.NewInt(above37), big.NewInt(rsuSupplementalUpperRateBps)))
-	}
-	return roundHalfAwayFromZero(num, big.NewInt(10000))
-}
-
-func computeProgressiveOrdinaryTaxChecked(taxableOrdinaryCents int64, brackets []specialist.FederalBracket2026) (int64, error) {
-	if taxableOrdinaryCents <= 0 {
-		return 0, nil
-	}
-	var prevCap int64
-	totalTenThousandths := new(big.Int)
-	for _, b := range brackets {
-		if b.UpToCents == 0 {
-			slice := taxableOrdinaryCents - prevCap
-			if slice > 0 {
-				totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(slice), big.NewInt(b.RateBps)))
-			}
-			break
-		}
-		if taxableOrdinaryCents <= prevCap {
-			break
-		}
-		hi := min(taxableOrdinaryCents, b.UpToCents)
-		if slice := hi - prevCap; slice > 0 {
-			totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(slice), big.NewInt(b.RateBps)))
-		}
-		prevCap = b.UpToCents
-	}
-	return roundHalfAwayFromZero(totalTenThousandths, big.NewInt(10000))
-}
-
-func computeStackedLTCGTaxChecked(taxableOrdinaryCents, ltcgCents, top0Cents, top15Cents int64) (int64, error) {
-	if ltcgCents <= 0 {
-		return 0, nil
-	}
-	start := max(int64(0), taxableOrdinaryCents)
-	end, err := checkedAdd64(start, ltcgCents)
-	if err != nil {
-		return 0, err
-	}
-	totalTenThousandths := new(big.Int)
-	band15Lo := max(start, top0Cents)
-	band15Hi := min(end, top15Cents)
-	if band15Hi > band15Lo {
-		totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(band15Hi-band15Lo), big.NewInt(1500)))
-	}
-	band20Lo := max(start, top15Cents)
-	if end > band20Lo {
-		totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(end-band20Lo), big.NewInt(2000)))
-	}
-	return roundHalfAwayFromZero(totalTenThousandths, big.NewInt(10000))
-}
-
-func computeNIITChecked(magiCents, niiCents, thresholdCents, rateBps int64) (int64, error) {
-	if magiCents <= thresholdCents || niiCents <= 0 || rateBps <= 0 {
-		return 0, nil
-	}
-	excess, err := checkedSub64(magiCents, thresholdCents)
-	if err != nil {
-		return 0, err
-	}
-	base := min(niiCents, excess)
-	if base <= 0 {
-		return 0, nil
-	}
-	num := new(big.Int).Mul(big.NewInt(base), big.NewInt(rateBps))
-	return roundHalfAwayFromZero(num, big.NewInt(10000))
 }

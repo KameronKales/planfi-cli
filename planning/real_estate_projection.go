@@ -19,13 +19,6 @@ const (
 
 	// IRS Pub. 527 residential rental property MACRS recovery period: 27.5 years = 330 months.
 	residentialMACRSRecoveryMonths int64 = 330
-
-	// IRC §121(b)(1)-(2) principal residence gain exclusion caps.
-	section121CapSingleCents int64 = 25_000_000 // $250,000.00 (single & head_of_household)
-	section121CapMFJCents    int64 = 50_000_000 // $500,000.00 (married_joint)
-
-	// IRC §1(h)(1)(E) maximum federal rate on unrecaptured §1250 gain (25%).
-	unrecaptured1250MaxRateBps int64 = 2500
 )
 
 var realEstateExclusions = []string{
@@ -521,7 +514,7 @@ func projectRealEstateCore(
 		return baseResult, nil
 	}
 
-	params, err := specialist.LoadFederalTLHTaxParams2026(req.TaxContext.FilingStatus)
+	rules, err := specialist.ResolveTaxRulesYear(realEstateSupportedTaxYear, req.TaxContext.FilingStatus, 0)
 	if err != nil {
 		return RealEstateProjectionResult{}, err
 	}
@@ -616,12 +609,7 @@ func projectRealEstateCore(
 	}
 	var sec121CapCents int64
 	if sec121Eligible {
-		switch req.TaxContext.FilingStatus {
-		case "married_joint":
-			sec121CapCents = section121CapMFJCents
-		case "single", "head_of_household":
-			sec121CapCents = section121CapSingleCents
-		}
+		sec121CapCents = rules.Section121ExclusionCapCents
 	}
 
 	// 6. Unrecaptured §1250 gain, §121 exclusion (§121(d)(6) carveout), taxable capital gain.
@@ -670,7 +658,7 @@ func projectRealEstateCore(
 	if totalTaxableGainCents > 0 {
 		baseOrd := req.TaxContext.BaselineOrdinaryTaxableIncome.Cents()
 		if unrecaptured1250Cents > 0 {
-			recaptureTaxCents, err = computeUnrecaptured1250TaxChecked(baseOrd, unrecaptured1250Cents, params.OrdinaryBrackets)
+			recaptureTaxCents, err = rules.Unrecaptured1250TaxCents(baseOrd, unrecaptured1250Cents)
 			if err != nil {
 				return RealEstateProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 			}
@@ -681,24 +669,12 @@ func projectRealEstateCore(
 		}
 		if taxableCapitalGainCents > 0 {
 			if capitalGainTerm == "long_term" {
-				fedCapitalGainsCents, err = computeStackedLTCGTaxChecked(ordPlus1250, taxableCapitalGainCents, params.LTCG0TopCents, params.LTCG15TopCents)
+				fedCapitalGainsCents, err = rules.LTCGTaxCents(ordPlus1250, taxableCapitalGainCents)
 				if err != nil {
 					return RealEstateProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 				}
 			} else {
-				ordPlusAll, err := checkedAdd64(ordPlus1250, taxableCapitalGainCents)
-				if err != nil {
-					return RealEstateProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
-				}
-				taxBefore, err := computeProgressiveOrdinaryTaxChecked(ordPlus1250, params.OrdinaryBrackets)
-				if err != nil {
-					return RealEstateProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
-				}
-				taxAfter, err := computeProgressiveOrdinaryTaxChecked(ordPlusAll, params.OrdinaryBrackets)
-				if err != nil {
-					return RealEstateProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
-				}
-				fedCapitalGainsCents, err = checkedSub64(taxAfter, taxBefore)
+				fedCapitalGainsCents, err = rules.OrdinaryTaxIncrementalCents(ordPlus1250, taxableCapitalGainCents)
 				if err != nil {
 					return RealEstateProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineOrdinaryTaxableIncome", err))
 				}
@@ -708,7 +684,7 @@ func projectRealEstateCore(
 		if err != nil {
 			return RealEstateProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineMagi", err))
 		}
-		niitTaxCents, err = computeNIITChecked(magiTotal, totalTaxableGainCents, params.NIITThresholdCents, params.NIITRateBps)
+		niitTaxCents, err = rules.NIITTaxCents(magiTotal, totalTaxableGainCents)
 		if err != nil {
 			return RealEstateProjectionResult{}, contractjson.At("taxContext", contractjson.At("baselineMagi", err))
 		}
@@ -810,44 +786,4 @@ func isSection121Eligible(prop RealEstateProperty, saleDate string) (bool, error
 		return false, err
 	}
 	return useEnd >= useAnniv2, nil
-}
-
-// computeUnrecaptured1250TaxChecked computes federal tax on unrecaptured
-// IRC §1250 gain stacked above taxableOrdinaryCents using ordinary marginal
-// brackets capped at 25% (IRC §1(h)(1)(E)) with single half-away-from-zero
-// rounding in exact big.Int arithmetic.
-func computeUnrecaptured1250TaxChecked(
-	taxableOrdinaryCents, unrecaptured1250Cents int64,
-	brackets []specialist.FederalBracket2026,
-) (int64, error) {
-	if unrecaptured1250Cents <= 0 {
-		return 0, nil
-	}
-	start := max(int64(0), taxableOrdinaryCents)
-	end, err := checkedAdd64(start, unrecaptured1250Cents)
-	if err != nil {
-		return 0, err
-	}
-	var prevCap int64
-	totalTenThousandths := new(big.Int)
-	for _, b := range brackets {
-		rateBps := min(b.RateBps, unrecaptured1250MaxRateBps)
-		if b.UpToCents == 0 {
-			lo := max(start, prevCap)
-			if end > lo {
-				totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(end-lo), big.NewInt(rateBps)))
-			}
-			break
-		}
-		if end <= prevCap {
-			break
-		}
-		lo := max(start, prevCap)
-		hi := min(end, b.UpToCents)
-		if hi > lo {
-			totalTenThousandths.Add(totalTenThousandths, new(big.Int).Mul(big.NewInt(hi-lo), big.NewInt(rateBps)))
-		}
-		prevCap = b.UpToCents
-	}
-	return roundHalfAwayFromZero(totalTenThousandths, big.NewInt(10000))
 }
