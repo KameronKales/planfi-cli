@@ -71,6 +71,7 @@ export interface OperationInfo {
   domain: string;
   description: string;
   householdAccess: "none" | "read" | "write" | "action-dependent";
+  deprecatedFor?: string;
 }
 
 export class PlanFiError extends Error {

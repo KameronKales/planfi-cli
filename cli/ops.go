@@ -217,7 +217,11 @@ func formatOpsUsage() string {
 		b.WriteString(domain)
 		b.WriteByte('\n')
 		for _, op := range ops {
-			fmt.Fprintf(&b, "  %-*s  %s\n", maxNameLen, op.Name, op.Description)
+			desc := op.Description
+			if op.DeprecatedFor != "" {
+				desc = fmt.Sprintf("%s (deprecated; use %s)", desc, op.DeprecatedFor)
+			}
+			fmt.Fprintf(&b, "  %-*s  %s\n", maxNameLen, op.Name, desc)
 			for _, note := range opsUsageFootnotes[op.Name] {
 				fmt.Fprintf(&b, "%s%s\n", indent, note)
 			}
@@ -255,6 +259,11 @@ The result contains revision, linked and observation, with a dated USD amount wh
 		}
 	} else {
 		if _, err := fmt.Fprintf(out, "Usage: planfi [--json] ops %s [REQUEST.json|-]\n\n%s\n", name, op.Description); err != nil {
+			return err
+		}
+	}
+	if op.DeprecatedFor != "" {
+		if _, err := fmt.Fprintf(out, "Deprecated: use %s instead.\n", op.DeprecatedFor); err != nil {
 			return err
 		}
 	}

@@ -41,13 +41,13 @@
     "destination": "checking",
     "fitId": "JUN-02"
   },
-  "bank-reconciliations": {
+  "list-bank-reconciliations": {
     "destination": "checking"
   },
   "bank-register-changes": {
     "destination": "checking"
   },
-  "bank-transfers": {},
+  "list-bank-transfers": {},
   "budget-calendar": {
     "month": "2024-02",
     "reserveFloor": {
@@ -85,7 +85,7 @@
   "budget-month": {
     "month": "2024-02"
   },
-  "budget-records": {},
+  "list-budget-records": {},
   "category-envelopes": {
     "date": "2024-02-01"
   },
@@ -947,7 +947,7 @@
       "currency": "USD"
     }
   },
-  "investment-valuations": {
+  "list-investment-valuations": {
     "account": "synthetic-joint"
   },
   "list-investment-accounts": {
@@ -959,11 +959,11 @@
     ]
   },
   "list-scenarios": {},
-  "loan-register": {
+  "get-loan-register": {
     "date": "2024-01-31",
     "loanId": "term-loan"
   },
-  "merchant-rules": {},
+  "list-merchant-rules": {},
   "move-category-funds": {
     "amount": {
       "amount": "1.00",
@@ -1250,7 +1250,7 @@
     },
     "revision": "021104160f1a3f05c564b4f644b61e2a"
   },
-  "reimbursement-claims": {
+  "list-reimbursement-claims": {
     "date": "2024-01-31"
   },
   "retirement-spending-baseline": {

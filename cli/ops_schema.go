@@ -32,6 +32,7 @@ type operationInfo struct {
 	Domain          string `json:"domain"`
 	Description     string `json:"description"`
 	HouseholdAccess string `json:"householdAccess"`
+	DeprecatedFor   string `json:"deprecatedFor,omitempty"`
 }
 
 type operationDefinition struct {
@@ -41,6 +42,12 @@ type operationDefinition struct {
 
 func operation[I, O any](domain, name, description, access string) operationDefinition {
 	return operationDefinition{operationInfo{Name: name, Domain: domain, Description: description, HouseholdAccess: access}, reflect.TypeFor[I](), reflect.TypeFor[O]()}
+}
+
+func deprecatedOperation[I, O any](domain, name, canonical, description, access string) operationDefinition {
+	def := operation[I, O](domain, name, description, access)
+	def.DeprecatedFor = canonical
+	return def
 }
 
 type operationDispatcher func(ctx context.Context, path, op string, raw []byte) (any, error, bool)
@@ -90,7 +97,8 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.CashCalendarPeriod, planning.CashCalendar]("budget", "budget-calendar", "Read daily cash, dated postings and reserve breaches from one saved household.", "read"),
 	operation[planning.BillVarianceRequest, planning.BillVarianceReport]("budget", "bill-variance", "Compare scheduled Budget bills against matched actual bank postings over one or more months, detecting unmatched recurring debits and price drift.", "read"),
 	operation[monthRequest, planning.BudgetMonth]("budget", "budget-month", "Read scheduled calendar flows, covered balances and reconciliation.", "read"),
-	operation[struct{}, planning.BudgetRecords]("budget", "budget-records", "Read opening cash, scheduled entries and their revisions.", "read"),
+	operation[struct{}, planning.BudgetRecords]("budget", "list-budget-records", "Read opening cash, scheduled entries and their revisions.", "read"),
+	deprecatedOperation[struct{}, planning.BudgetRecords]("budget", "budget-records", "list-budget-records", "Read opening cash, scheduled entries and their revisions.", "read"),
 	operation[planning.Education529ComparisonRequest, planning.Education529ComparisonResult]("forecast", "compare-529-funding", "Project 529 education funding (with statutory K-12 annual and $10,000 lifetime student-loan caps) and compare a SECURE 2.0 Roth IRA rollover against a full non-qualified liquidation, inline or from a saved household 529 account.", "read"),
 	operation[planning.Education529SuperfundingRequest, planning.Education529SuperfundingResult]("forecast", "plan-529-superfunding", "Evaluate a Form 709 5-year IRC §529(c)(2)(B) superfunding election (single donor or gift-splitting married couple), remaining annual gift exclusions for years 1-5, and IRC §529(c)(4)(C) estate inclusion schedule on donor death.", "none"),
 	operation[planning.HealthcareBridgeRequest, planning.HealthcareBridgeResult]("forecast", "compare-healthcare-bridge", "Compare pre-65 ACA Marketplace versus COBRA-first healthcare bridges, pre-reconciliation cash sufficiency, and MAGI subsidy cliff and phase-out surtax sensitivity, inline or from a saved household scenario.", "read"),
@@ -111,20 +119,24 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.BankReconciliationRequest, planning.BankReconciliation]("bank", "preview-bank-reconciliation", "Compare one owned account with its dated statement.", "read"),
 	operation[planning.BankReconciliationRequest, planning.BankReconciliation]("bank", "finish-bank-reconciliation", "Confirm a zero-difference account statement and preserve the selected postings.", "write"),
 	operation[planning.BankCorrectionHistoryRequest, []planning.BankCorrectionEvidence]("bank", "bank-correction-history", "Read the confirmed correction chain for a bank posting.", "read"),
-	operation[bankDestinationRequest, []planning.BankReconciliation]("bank", "bank-reconciliations", "List completed statement receipts for an owned account.", "read"),
+	operation[bankDestinationRequest, []planning.BankReconciliation]("bank", "list-bank-reconciliations", "List completed statement receipts for an owned account.", "read"),
+	deprecatedOperation[bankDestinationRequest, []planning.BankReconciliation]("bank", "bank-reconciliations", "list-bank-reconciliations", "List completed statement receipts for an owned account.", "read"),
 	operation[planning.ManualPostingRequest, planning.AttributedBankPosting]("bank", "save-manual-posting", "Create or revise a manual cash or card transaction directly on the household ledger.", "write"),
 	operation[planning.VoidManualPostingRequest, planning.DeletedRecord]("bank", "void-manual-posting", "Void a manual transaction at its observed revision.", "write"),
 	operation[planning.MerchantRule, planning.MerchantRule]("bank", "save-merchant-rule", "Create, edit or disable a merchant category rule at its current revision.", "write"),
 	operation[deleteEntryRequest, planning.DeletedRecord]("bank", "delete-merchant-rule", "Delete a merchant category rule at its observed revision.", "write"),
-	operation[struct{}, []planning.MerchantRule]("bank", "merchant-rules", "List merchant category rules and their current revisions.", "read"),
+	operation[struct{}, []planning.MerchantRule]("bank", "list-merchant-rules", "List merchant category rules and their current revisions.", "read"),
+	deprecatedOperation[struct{}, []planning.MerchantRule]("bank", "merchant-rules", "list-merchant-rules", "List merchant category rules and their current revisions.", "read"),
 	operation[planning.LenderLoan, planning.LenderLoan]("loans", "save-lender-loan", "Save a dated opening principal for a lender loan.", "write"),
 	operation[deleteEntryRequest, planning.LenderLoan]("loans", "archive-lender-loan", "Archive a lender loan at its observed revision while retaining its register history.", "write"),
 	operation[planning.ListLenderLoansRequest, []planning.LenderLoan]("loans", "list-lender-loans", "List saved lender loans sorted by ID, hiding archived loans unless includeArchived is true.", "read"),
 	operation[planning.EscrowDisbursement, planning.EscrowDisbursement]("loans", "record-escrow-disbursement", "Record a servicer payment from restricted mortgage escrow.", "write"),
 	operation[planning.RecordLoanPaymentRequest, planning.AttributedBankPosting]("loans", "record-loan-payment", "Apply reviewed principal and interest to an existing bank debit.", "write"),
 	operation[planning.SaveReimbursementClaimRequest, planning.SavedReimbursementClaim]("loans", "save-reimbursement-claim", "Save a third-party claim against a checking purchase and its reviewed repayments and write-offs.", "write"),
-	operation[planning.ReimbursementClaimsRequest, planning.ReimbursementClaimsReport]("loans", "reimbursement-claims", "Review outstanding claims, actual repayments and household cost at a dated close.", "read"),
-	operation[planning.LoanRegisterRequest, planning.LoanRegisterReport]("loans", "loan-register", "Inspect dated payments, outstanding principal and cash less this loan.", "read"),
+	operation[planning.ReimbursementClaimsRequest, planning.ReimbursementClaimsReport]("loans", "list-reimbursement-claims", "Review outstanding claims, actual repayments and household cost at a dated close.", "read"),
+	deprecatedOperation[planning.ReimbursementClaimsRequest, planning.ReimbursementClaimsReport]("loans", "reimbursement-claims", "list-reimbursement-claims", "Review outstanding claims, actual repayments and household cost at a dated close.", "read"),
+	operation[planning.LoanRegisterRequest, planning.LoanRegisterReport]("loans", "get-loan-register", "Inspect dated payments, outstanding principal and cash less this loan.", "read"),
+	deprecatedOperation[planning.LoanRegisterRequest, planning.LoanRegisterReport]("loans", "loan-register", "get-loan-register", "Inspect dated payments, outstanding principal and cash less this loan.", "read"),
 	operation[planning.CompareDebtPayoffRequest, planning.CompareDebtPayoffReport]("loans", "compare-debt-payoff", "Compare minimums-only, avalanche and snowball debt payoff schedules across selected saved or inline loans.", "read"),
 	operation[planning.CompareDebtVsInvestRequest, planning.CompareDebtVsInvestReport]("loans", "compare-debt-vs-invest", "Compare paying extra cash toward debt first (after-tax avalanche) vs investing extra cash immediately with LTCG tax and optional deductible debt interest.", "read"),
 	operation[planning.MortgageRefinanceRequest, planning.MortgageRefinanceResult]("loans", "compare-mortgage-refinance", "Compare keeping an existing mortgage against a quoted refinance offer across break-even, horizon and payoff dates.", "read"),
@@ -140,13 +152,15 @@ var operationDefinitions = []operationDefinition{
 	operation[planning.SpendingChoicesRequest, planning.SpendingChoicesResult]("budget", "compare-retirement-spending", "Compare annual spending options against every monthly cash reserve and spending requirement of one saved household scenario.", "read"),
 	operation[planning.RetirementSpendingBaselineRequest, planning.RetirementSpendingBaselineResult]("budget", "retirement-spending-baseline", "Estimate annual retirement spending from named categories and reconciled bank accounts across complete months.", "read"),
 	operation[planning.CategorySpendingRequest, planning.CategorySpendingReport]("envelopes", "category-spending", "Reconcile posted purchases, refunds and net spending by category for one month.", "read"),
-	operation[struct{}, []planning.BankTransfer]("bank", "bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
+	operation[struct{}, []planning.BankTransfer]("bank", "list-bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
+	deprecatedOperation[struct{}, []planning.BankTransfer]("bank", "bank-transfers", "list-bank-transfers", "Read paired and pending transfers with their observed account movements.", "read"),
 	operation[planning.BankStatementRequest, planning.BankStatementResult]("bank", "import-bank-statement", "Apply a reviewed USD bank or credit-card statement in OFX/QFX, built-in institution CSV preset, or mapped CSV and explicitly confirmed corrections atomically.", "write"),
 	operation[planning.BankStatementRequest, planning.BankStatementResult]("bank", "preview-bank-statement", "Preview bank and credit-card postings in OFX/QFX, built-in institution CSV preset, or mapped CSV, schedule matches, unresolved row identities, conflicts and bank correction evidence.", "read"),
 	operation[planning.InventoryRebalanceRequest, planning.InventoryRebalanceResult]("brokerage", "rebalance-with-accounts", "Preview an allocation and account-specific trades using selected statement revisions.", "read"),
 	operation[planning.ScreenTaxLossHarvestingRequest, planning.ScreenTaxLossHarvestingResult]("brokerage", "screen-tax-loss-harvesting", "Screen active taxable brokerage lots for gross unrealized losses at same-day saved quotes and 30-day lookback same-symbol purchases across the household.", "read"),
 	operation[planning.EvaluateTaxLossHarvestingRequest, planning.EvaluateTaxLossHarvestingResult]("brokerage", "evaluate-tax-loss-harvesting", "Compute cent-exact 2026 federal tax-loss harvesting benefit (IRC §1222 netting, $3,000/$1,500 MFS cap, §1212 carryforward, 3.8% NIIT, and §1091 wash-sale treatment).", "read"),
-	operation[investmentAccountLookup, []planning.InvestmentAccountDetail]("brokerage", "investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"),
+	operation[investmentAccountLookup, []planning.InvestmentAccountDetail]("brokerage", "list-investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"),
+	deprecatedOperation[investmentAccountLookup, []planning.InvestmentAccountDetail]("brokerage", "investment-valuations", "list-investment-valuations", "Read retained statement revisions and corrections for one named account.", "read"),
 	operation[planning.BrokerageStatementRequest, planning.BrokerageStatementResult]("brokerage", "import-brokerage-statement", "Atomically batch-import reviewed taxable USD brokerage trades, dividends/DRIP, sweep interest, and opening lots from OFX/QFX INVSTMTMSGSRSV1 (1.x SGML or 2.x XML), a built-in institution CSV preset (fidelity, vanguard, schwab, auto), or mapped CSV with IRC section 1012 tax-lot relief, SECLIST resolution, INVPOSLIST position reconciliation, and idempotent deduplication.", "write"),
 	operation[planning.BrokerageStatementRequest, planning.BrokerageStatementResult]("brokerage", "preview-brokerage-statement", "Preview taxable USD brokerage activities and opening tax lots from OFX/QFX INVSTMTMSGSRSV1 (1.x SGML or 2.x XML), a built-in institution CSV preset (fidelity, vanguard, schwab, auto), or mapped CSV with IRC section 1012 tax-lot relief (spec_id default or opt-in fifo/lifo/hifo), SECLIST resolution, INVPOSLIST position reconciliation, missing-reference review, duplicates, conflicts, and explicit unsupported-row exclusions.", "read"),
 	operation[planning.PostBrokerageInterestRequest, planning.InvestmentAccountDetail]("brokerage", "post-brokerage-interest", "Credit an actual positive USD bank-sweep interest payment to a taxable brokerage.", "write"),
@@ -272,21 +286,33 @@ var replayExample = sync.OnceValues(func() (json.RawMessage, error) {
 })
 
 func exampleRequest(name string) (json.RawMessage, error) {
-	if _, found := findOperation(name); !found {
+	op, found := findOperation(name)
+	if !found {
 		return nil, unknownOperation(name, "planfi ops sample")
 	}
-	if name == "replay-forecast" {
+	if name == "replay-forecast" || op.DeprecatedFor == "replay-forecast" {
 		return replayExample()
 	}
 	examples, err := readOperationExamples()
 	if err != nil {
 		return nil, err
 	}
-	request, ok := examples[name]
-	if !ok {
-		return nil, fmt.Errorf("missing embedded example for %s", name)
+	if request, ok := examples[name]; ok {
+		return request, nil
 	}
-	return request, nil
+	if op.DeprecatedFor != "" {
+		if request, ok := examples[op.DeprecatedFor]; ok {
+			return request, nil
+		}
+	}
+	for _, other := range operationDefinitions {
+		if other.DeprecatedFor == name {
+			if request, ok := examples[other.Name]; ok {
+				return request, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("missing embedded example for %s", name)
 }
 
 type operationContract struct {

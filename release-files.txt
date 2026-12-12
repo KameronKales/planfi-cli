@@ -81,6 +81,7 @@ cli/ops_opportunity_brief_schema.go
 cli/ops_python.go
 cli/ops_python_test.go
 cli/ops_quotes.go
+cli/ops_read_aliases_test.go
 cli/ops_real_estate_schema.go
 cli/ops_retirement_strategy_schema.go
 cli/ops_rmd_schema.go

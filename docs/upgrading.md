@@ -1,5 +1,21 @@
 # Upgrade a PlanFi integration
 
+## Migrate deprecated read-operation aliases before v1.0.0
+
+To align all read operations with the `get-<singular>` / `list-<plural>` taxonomy before `v1.0.0`, seven collection and register operations now have canonical names. The legacy names remain registered as aliases with `"deprecatedFor": "<canonical>"` in `planfi --json ops catalog` (and optional `deprecatedFor?: string` on `OperationInfo` in `sdk/typescript/client.ts`), share identical Draft 2020-12 request/result schemas, and return byte-identical runtime JSON until the `v1.0.0` cutoff.
+
+| Domain | Deprecated alias | Canonical operation | Notes |
+| --- | --- | --- | --- |
+| `budget` | `budget-records` | `list-budget-records` | Identical request/result schema and runtime JSON; `deprecatedFor: "list-budget-records"` in `ops catalog`. |
+| `bank` | `merchant-rules` | `list-merchant-rules` | Identical request/result schema and runtime JSON; `deprecatedFor: "list-merchant-rules"` in `ops catalog`. |
+| `bank` | `bank-reconciliations` | `list-bank-reconciliations` | Identical request/result schema and runtime JSON; `deprecatedFor: "list-bank-reconciliations"` in `ops catalog`. |
+| `bank` | `bank-transfers` | `list-bank-transfers` | Identical request/result schema and runtime JSON; `deprecatedFor: "list-bank-transfers"` in `ops catalog`. |
+| `brokerage` | `investment-valuations` | `list-investment-valuations` | Identical request/result schema and runtime JSON; `deprecatedFor: "list-investment-valuations"` in `ops catalog`. |
+| `loans` | `loan-register` | `get-loan-register` | Identical request/result schema and runtime JSON; `deprecatedFor: "get-loan-register"` in `ops catalog`. |
+| `loans` | `reimbursement-claims` | `list-reimbursement-claims` | Identical request/result schema and runtime JSON; `deprecatedFor: "list-reimbursement-claims"` in `ops catalog`. |
+
+Update callers and generated TypeScript/Python clients to invoke the canonical names. Automated integrations can detect deprecated operations by checking for a non-empty `deprecatedFor` field in `planfi --json ops catalog`.
+
 ## Migrate Go scenario creation after rc.26
 
 Both `Household.CreateScenario` and `Household.CreateScenarioDocument` now return `(planning.ScenarioInfo, error)`. Change an error-only assignment to `created, err := h.CreateScenario(ctx, id, plan)`. After checking the error, pass `created.Revision` to the next scenario write. Use `_, err = h.CreateScenarioDocument(ctx, id, raw)` if you only need the error. The CLI continues to return the scenario ID and revision. [Go example](../examples/go-household/main.go)

@@ -65,7 +65,7 @@ func dispatchBudgetOp(ctx context.Context, path, op string, raw []byte) (any, er
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.CashCalendar(ctx, q) })
 		return res, err, true
-	case "budget-records":
+	case "list-budget-records", "budget-records":
 		var q struct{}
 		if err := contractjson.Object(raw, &q); err != nil {
 			return nil, err, true

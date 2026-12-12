@@ -107,7 +107,7 @@ func dispatchBrokerageOp(ctx context.Context, path, op string, raw []byte) (any,
 		}
 		res, err := withHousehold(ctx, path, func(h *planning.Household) (any, error) { return h.SaveInvestmentAccount(ctx, q) })
 		return res, err, true
-	case "investment-valuations":
+	case "list-investment-valuations", "investment-valuations":
 		var q investmentAccountLookup
 		if err := contractjson.Object(raw, &q); err != nil {
 			return nil, err, true
