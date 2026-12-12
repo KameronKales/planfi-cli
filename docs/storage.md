@@ -28,7 +28,7 @@ PLANFI_DEST_DB="$PLANFI_DB" planfi --db household.sqlite data copy
 planfi data verify
 ```
 
-The source stays intact. The copy preserves scenario revisions, Budget history, cash links, price observations, imported originals, transfers, and saved reviews with their frozen datasets. A failed copy rolls back all financial records at the destination. To move back to a file, run `planfi data copy new-household.sqlite`. To create a verified local backup from either backend, run `planfi data backup backup.sqlite`. PostgreSQL verification reads the household and reports logical record counts. SQLite file verification also checks database integrity and foreign keys.
+The source stays intact. The copy preserves scenario revisions, Budget history, cash links, price observations, imported originals, transfers, and saved reviews with their frozen datasets. A failed copy rolls back all financial records at the destination. To move back to a file, run `planfi data copy new-household.sqlite`. To create a verified local backup from either backend, run `planfi data backup backup.sqlite`. Verification on SQLite, PostgreSQL, and in-memory stores checks JSON record payloads, cross-collection referential integrity (`scenario_assumption`, `scenario_account`, `household_review`, `account_transfer`, and `brokerage_statement` -> `scenario`, `household_review.history_digest` -> `review_dataset`, and `investment_valuation.account_id` -> `investment_account`), and logical record counts without mutating state. SQLite file verification also runs `PRAGMA integrity_check` and `pragma_foreign_key_check`. Applications can invoke the same read-only check as a typed JSON operation via `echo '{}' | planfi --json ops verify-household` or `(*planning.Household).Verify(ctx)`.
 
 ### Supply your own Go store
 
@@ -92,7 +92,7 @@ planfi data -db household-backup.sqlite list
 
 Backup captures committed transactions from both apps, including any SQLite write-ahead log. It creates a private copy, checks the copy, then publishes the completed file under the requested name. The destination filesystem must support private files and hard links. Configure your own file permissions when transferring a backup to another device.
 
-Verification opens the specified file read-only and checks its PlanFi identity, schema version, SQLite integrity and foreign keys. The JSON result includes record counts for comparison with the backup receipt. A missing file exits with an error. To resume from a backup, make a working copy and select that copy with `PLANFI_DB` or `-db FILE`.
+Verification opens the specified store read-only and checks its PlanFi identity, schema version, JSON payloads, and cross-collection referential integrity (plus SQLite integrity and foreign keys for SQLite files). The JSON result includes record counts for comparison with the backup receipt. A missing file or integrity violation exits with an error. For a structured JSON issue list without failing on the first violation, run `echo '{}' | planfi --json ops verify-household`. To resume from a backup, make a working copy and select that copy with `PLANFI_DB` or `-db FILE`.
 
 ## SQLite schema
 

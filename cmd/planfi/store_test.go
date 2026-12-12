@@ -21,6 +21,7 @@ import (
 	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/household/postgres"
 	"github.com/KameronKales/planfi-cli/household/storetest"
+	"github.com/KameronKales/planfi-cli/internal/storage"
 	"github.com/KameronKales/planfi-cli/planning"
 )
 
@@ -223,6 +224,7 @@ func TestHouseholdBackends(t *testing.T) {
 			} else if !reflect.DeepEqual(gotBillVariance, *billVarianceBaseline) {
 				t.Fatalf("bill-variance backend %s diverged from baseline:\ngot=%+v\nwant=%+v", backend, gotBillVariance, *billVarianceBaseline)
 			}
+			checkHouseholdVerifyBackendParity(t, c, h, backend, target)
 
 		})
 	}
@@ -2789,4 +2791,147 @@ func checkHouseholdChangesBackendParity(t *testing.T, c cliTest, h *planning.Hou
 		!reflect.DeepEqual(goFinal, cliFinal) {
 		t.Fatalf("final repeat household-changes mismatch:\ngo:  %+v\ncli: %+v", goFinal, cliFinal)
 	}
+}
+
+func checkHouseholdVerifyBackendParity(t *testing.T, c cliTest, h *planning.Household, backend, target string) {
+	t.Helper()
+	ctx := t.Context()
+
+	// 1. Clean household verifies identically via Go API, CLI ops verify-household, and storage.VerifyStore without mutation.
+	stateBefore := operationResult(t, c, `{}`, "ops", "household-state")
+	goClean, err := h.Verify(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cliClean planning.HouseholdVerification
+	if err := json.Unmarshal(operationResult(t, c, `{}`, "ops", "verify-household"), &cliClean); err != nil {
+		t.Fatal(err)
+	}
+	if !goClean.Valid || len(goClean.Issues) != 0 || !reflect.DeepEqual(goClean, cliClean) {
+		t.Fatalf("clean verify-household mismatch on %s:\ngo:  %+v\ncli: %+v", backend, goClean, cliClean)
+	}
+	storeClean, err := storage.VerifyStore(ctx, target)
+	if err != nil {
+		t.Fatalf("storage.VerifyStore failed on clean %s: %v", backend, err)
+	}
+	if !reflect.DeepEqual(storeClean.Records, goClean.Records) {
+		t.Fatalf("VerifyStore records mismatch on %s:\nstore: %+v\ngo:    %+v", backend, storeClean.Records, goClean.Records)
+	}
+	if out, err := c.call(`{"unexpected":true}`, "--json", "ops", "verify-household"); err == nil {
+		t.Fatalf("expected verify-household to reject unexpected field on %s, got %s", backend, out)
+	}
+	stateAfter := operationResult(t, c, `{}`, "ops", "household-state")
+	if string(stateBefore) != string(stateAfter) {
+		t.Fatalf("verify-household mutated clean %s state", backend)
+	}
+
+	// 2. Corrupted isolated store of the same backend detects orphan scenario_assumption,
+	// household_review, investment_valuation, and invalid JSON payloads without mutating state.
+	t.Run("corrupted-verify", func(t *testing.T) {
+		var (
+			badTarget string
+			hBad      *planning.Household
+			rawStore  household.Store
+			err       error
+		)
+		switch backend {
+		case "sqlite":
+			badTarget = filepath.Join(t.TempDir(), "corrupt-verify.sqlite")
+			hBad, err = planning.Open(ctx, badTarget)
+		case "memory":
+			mem := memory.New()
+			t.Cleanup(func() { mem.Close() })
+			rawStore = mem
+			var suffix [6]byte
+			rand.Read(suffix[:])
+			scheme := "badverify" + hex.EncodeToString(suffix[:])
+			badTarget = scheme + "://example"
+			if err := planning.RegisterStore(scheme, func(context.Context, string) (household.Store, error) { return borrowed{mem}, nil }); err != nil {
+				t.Fatal(err)
+			}
+			hBad, err = planning.WithStore(borrowed{mem})
+		case "postgres":
+			badTarget = disposablePostgres(t)
+			hBad, err = planning.Open(ctx, badTarget)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer hBad.Close()
+		if _, err := hBad.CreateScenario(ctx, "base", testPlan()); err != nil {
+			t.Fatal(err)
+		}
+
+		if backend == "sqlite" {
+			rawDB, err := sql.Open("sqlite", badTarget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = rawDB.Exec(`
+				PRAGMA foreign_keys=OFF;
+				INSERT INTO scenario_assumption(scenario_id,field,value) VALUES('ghost','years','10');
+				INSERT INTO household_review(scenario_id,as_of,history_digest,report) VALUES('ghost','2026-01-31','ghost-ds',X'7B7D');
+				INSERT INTO investment_valuation(account_id,revision_key,revision,account_json) VALUES('ghost-acct','00000000000000000001',1,'{"id":"ghost-acct"}');
+				INSERT INTO plan(id,revision,payload) VALUES('corrupt-plan','r1','{not-json');
+			`)
+			rawDB.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			inject := func(w household.Writer) error {
+				if err := storage.Put(w, storage.K("assumption", "ghost", "years"), map[string]any{"value": "10"}); err != nil {
+					return err
+				}
+				if err := storage.Put(w, storage.K("review", "ghost", "2026-01-31"), storage.SavedReview{Digest: "ghost-ds", Report: []byte(`{}`)}); err != nil {
+					return err
+				}
+				if err := storage.Put(w, storage.K("valuation", "ghost-acct", "00000000000000000001"), map[string]any{"revision": 1, "account_json": `{"id":"ghost-acct"}`}); err != nil {
+					return err
+				}
+				return w.Put(storage.K("budget", "corrupt-plan"), []byte(`{"revision":"r1","payload":"{not-json"}`))
+			}
+			if rawStore != nil {
+				if err := rawStore.Update(ctx, inject); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := storage.Update(ctx, badTarget, inject); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+
+		t.Setenv("PLANFI_DB", badTarget)
+		badBefore := operationResult(t, c, `{}`, "ops", "household-state")
+		goBad, err := hBad.Verify(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cliBad planning.HouseholdVerification
+		if err := json.Unmarshal(operationResult(t, c, `{}`, "ops", "verify-household"), &cliBad); err != nil {
+			t.Fatal(err)
+		}
+		badAfter := operationResult(t, c, `{}`, "ops", "household-state")
+		if string(badBefore) != string(badAfter) {
+			t.Fatalf("verify-household mutated corrupted %s state", backend)
+		}
+		if goBad.Valid || !reflect.DeepEqual(goBad, cliBad) {
+			t.Fatalf("corrupted verify-household mismatch on %s:\ngo:  %+v\ncli: %+v", backend, goBad, cliBad)
+		}
+		wantIssues := 5
+		if backend == "sqlite" {
+			// Direct INSERT INTO plan fires SQLite's history_INSERT trigger, copying the bad payload to plan_history.
+			wantIssues = 6
+		}
+		if len(goBad.Issues) != wantIssues {
+			t.Fatalf("expected %d integrity issues on %s, got %d: %+v", wantIssues, backend, len(goBad.Issues), goBad.Issues)
+		}
+		if _, err := storage.VerifyStore(ctx, badTarget); err == nil {
+			t.Fatalf("expected VerifyStore to fail on corrupted %s store", backend)
+		}
+		if _, err := c.call("", "data", "verify"); err == nil {
+			t.Fatalf("expected data verify CLI to fail on corrupted %s store", backend)
+		}
+	})
 }

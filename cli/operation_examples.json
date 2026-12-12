@@ -1484,6 +1484,7 @@
     "asOf": "2026-06-15"
   },
   "household-state": {},
+  "verify-household": {},
   "review": {
     "asOf": "2024-02-29",
     "scenario": "base"

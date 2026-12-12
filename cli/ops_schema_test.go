@@ -1829,6 +1829,28 @@ func TestOperationContracts(t *testing.T) {
 	if err := contracts["household-changes"].request.Validate(object{"unknownField": true}); err == nil {
 		t.Fatal("household-changes schema accepted unknownField")
 	}
+	verifyRes := run("verify-household", object{}).(object)
+	if verifyRes["valid"] != true {
+		t.Fatalf("expected verify-household valid=true, got %+v", verifyRes)
+	}
+	if issues, ok := verifyRes["issues"].([]any); !ok || len(issues) != 0 {
+		t.Fatalf("expected empty issues array from verify-household, got %+v", verifyRes["issues"])
+	}
+	if records, ok := verifyRes["records"].(object); !ok || records["scenario"] == nil {
+		t.Fatalf("expected records map from verify-household, got %+v", verifyRes["records"])
+	}
+	if err := contracts["verify-household"].request.Validate(object{"unknownField": true}); err == nil {
+		t.Fatal("verify-household schema accepted unknownField")
+	}
+	invalidVerify := object{
+		"valid":         false,
+		"schemaVersion": 12,
+		"records":       object{"scenario": 1},
+		"issues":        []any{object{"code": "bogus_code", "collection": "scenario", "key": []any{"x"}, "message": "bad"}},
+	}
+	if err := contracts["verify-household"].result.Validate(invalidVerify); err == nil {
+		t.Fatal("verify-household result schema accepted unknown issue code")
+	}
 	briefRes := run("household-opportunity-brief", examples["household-opportunity-brief"]).(object)
 	if sections, ok := briefRes["sections"].([]any); !ok || len(sections) != 11 {
 		t.Fatalf("expected 11 opportunity brief sections, got %+v", briefRes)

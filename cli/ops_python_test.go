@@ -304,6 +304,17 @@ func TestOperationPython(t *testing.T) {
 					t.Fatalf("household-changes: missing %q", want)
 				}
 			}
+		case "verify-household":
+			for _, want := range []string{
+				"valid: bool",
+				"schemaVersion: int",
+				"records: dict[str, int]",
+				`Literal["invalid_json", "invalid_key", "orphan_reference"]`,
+			} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("verify-household: missing %q\n%s", want, text)
+				}
+			}
 		case "calculate":
 			if !strings.Contains(text, "NonNullJson") {
 				t.Fatalf("calculate: missing NonNullJson")

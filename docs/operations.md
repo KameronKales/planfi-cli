@@ -219,6 +219,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | `saved-forecast-summary` | `scenario`, `months` | `h.Forecast(ctx, id, months)` then `planning.SummarizeForecast(rows)` | `ForecastSummary` with funding, liquidity and cash shortfalls |
 | `saved-spending-paths` | `scenario`, `months`, `seed`, `pathCount`, optional `accountIds`, `expectedRevisions`, `expectedSourceVersion`, `withdrawalMode`, `monthlyWithdrawal`, `blockMonths`, `equityAllocation`, `cashFraction`, `cashAnnualRealReturn`, `annualFee`, `spendingPolicy` | `h.SimulateSpendingPaths(ctx, req)` | `SavedSpendingPathsResult` with resolved opening liquid net worth, provenance and seeded `SeededSpendingResult` |
 | `use-budget-cash` | `scenario`, `action`, current `revision` for changes, optional `month` for cash selection | `h.UseBudgetCash(ctx, planning.BudgetCashRequest{…})` | Committed scenario revision, link state and dated Budget cash evidence in typed USD |
+| `verify-household` | `{}` | `h.Verify(ctx)` | Read-only `HouseholdVerification` with `valid`, `schemaVersion`, logical collection `records` counts, and deterministic `issues` (`invalid_json`, `invalid_key`, `orphan_reference`) across all collections without mutating state |
 
 ### Budget and Cash Calendar
 
