@@ -379,6 +379,7 @@ internal/jsmath/pow.go
 internal/jsmath/pow_test.go
 internal/marketdata/dataset.go
 internal/marketdata/dataset_test.go
+internal/marketdata/fuzz_test.go
 internal/marketdata/providers.go
 internal/marketdata/providers_test.go
 internal/marketdata/quotes.go
