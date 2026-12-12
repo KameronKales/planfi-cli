@@ -3749,3 +3749,193 @@ func TestStateSummaryCanonicalCrossBackendAndCopy(t *testing.T) {
 		assertCopyPreservesState(t, "memory->postgres", memTarget, disposablePostgres(t), sqlState)
 	})
 }
+
+func TestCurrencyPostingSplitsAcrossStores(t *testing.T) {
+	var canonicalGo, canonicalCLI string
+
+	for _, backend := range []string{"memory", "sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			c := isolatedCLI(t)
+			target := os.Getenv("PLANFI_DB")
+			ctx := t.Context()
+			var h *planning.Household
+			var err error
+			switch backend {
+			case "postgres":
+				target = disposablePostgres(t)
+				h, err = planning.Open(ctx, target)
+			case "sqlite":
+				h, err = planning.Open(ctx, target)
+			case "memory":
+				store := memory.New()
+				defer store.Close()
+				var suffix [6]byte
+				rand.Read(suffix[:])
+				scheme := "cursplit" + hex.EncodeToString(suffix[:])
+				target = scheme + "://example"
+				if err := planning.RegisterStore(scheme, func(context.Context, string) (household.Store, error) { return borrowed{store}, nil }); err != nil {
+					t.Fatal(err)
+				}
+				h, err = planning.WithStore(borrowed{store})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { h.Close() }()
+			t.Setenv("PLANFI_DB", target)
+
+			if _, err := h.SetReportingCurrency(ctx, planning.ReportingCurrency{Currency: "EUR"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SaveExchangeRates(ctx, planning.SaveExchangeRatesRequest{Rates: []planning.StatementQuote{
+				{BaseCurrency: "EUR", QuoteCurrency: "JPY", Rate: "200", Date: "2026-01-01", Source: "store-parity"},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+
+			// Save legacy single-category postings first to confirm 100% backward compatibility.
+			legacy := planning.SaveCurrencyBudgetRecordsRequest{
+				Accounts: []planning.CurrencyAccount{
+					{ID: "eur-cash", Date: "2026-01-01", Opening: planning.CurrencyAmount{Currency: "EUR", Amount: "250.00"}},
+					{ID: "jpy-cash", Date: "2026-01-01", Opening: planning.CurrencyAmount{Currency: "JPY", Amount: "5000"}},
+				},
+				Targets: []planning.CurrencyBudgetTarget{
+					{Month: "2026-01", Category: "groceries", Target: planning.CurrencyAmount{Currency: "EUR", Amount: "120.00"}},
+				},
+				Postings: []planning.CurrencyPosting{
+					{ID: "legacy-single", Date: "2026-01-04", Account: "eur-cash", Kind: "expense", Amount: planning.CurrencyAmount{Currency: "EUR", Amount: "15.00"}, Category: "dining"},
+					{ID: "legacy-refund", Date: "2026-01-05", Account: "eur-cash", Kind: "refund", Amount: planning.CurrencyAmount{Currency: "EUR", Amount: "5.00"}, Category: "dining"},
+				},
+			}
+			if s, err := h.SaveCurrencyBudgetRecords(ctx, legacy); err != nil || s.Saved != 5 {
+				t.Fatalf("%s legacy save = %+v, err=%v", backend, s, err)
+			}
+
+			// Save 140.00 EUR split via CLI JSON and 1500 JPY split + split refund via Go API.
+			c.must(`{"postings":[{"id":"eur-split","date":"2026-01-10","account":"eur-cash","kind":"expense","amount":{"currency":"EUR","amount":"140.00"},"allocations":[{"category":"groceries","amount":{"currency":"EUR","amount":"90.00"}},{"category":"household","amount":{"currency":"EUR","amount":"50.00"}}]}]}`, "--json", "ops", "save-currency-budget-records")
+			if s, err := h.SaveCurrencyBudgetRecords(ctx, planning.SaveCurrencyBudgetRecordsRequest{
+				Postings: []planning.CurrencyPosting{
+					{
+						ID:      "jpy-split",
+						Date:    "2026-01-10",
+						Account: "jpy-cash",
+						Kind:    "expense",
+						Amount:  planning.CurrencyAmount{Currency: "JPY", Amount: "1500"},
+						Allocations: []planning.CurrencyPostingAllocation{
+							{Category: "groceries", Amount: planning.CurrencyAmount{Currency: "JPY", Amount: "1000"}},
+							{Category: "household", Amount: planning.CurrencyAmount{Currency: "JPY", Amount: "500"}},
+						},
+					},
+					{
+						ID:      "eur-split-refund",
+						Date:    "2026-01-12",
+						Account: "eur-cash",
+						Kind:    "refund",
+						Amount:  planning.CurrencyAmount{Currency: "EUR", Amount: "30.00"},
+						Allocations: []planning.CurrencyPostingAllocation{
+							{Category: "groceries", Amount: planning.CurrencyAmount{Currency: "EUR", Amount: "20.00"}},
+							{Category: "household", Amount: planning.CurrencyAmount{Currency: "EUR", Amount: "10.00"}},
+						},
+					},
+				},
+			}); err != nil || s.Saved != 2 {
+				t.Fatalf("%s split save = %+v, err=%v", backend, s, err)
+			}
+
+			// Reopen persistent stores to verify serialized CurrencyPosting records survive round-trip cleanly.
+			if backend != "memory" {
+				h.Close()
+				h, err = planning.Open(ctx, target)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			got, err := h.HouseholdCurrencyReport(ctx, planning.HouseholdCurrencyReportRequest{AsOf: "2026-01-31"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// eur-cash: 250.00 - 15.00 + 5.00 - 140.00 + 30.00 = 130.00 EUR.
+			// jpy-cash: 5000 - 1500 = 3500 JPY (= 17.50 EUR).
+			// netWorth: 147.50 EUR.
+			if got.NetWorth.Value == nil || got.NetWorth.Value.Amount != "147.50" {
+				t.Fatalf("%s netWorth = %+v, want 147.50 EUR", backend, got.NetWorth)
+			}
+			cats := map[string]string{}
+			for _, cat := range got.Categories {
+				cats[cat.Category] = cat.Spending.Value.Amount
+			}
+			// dining: 10.00; groceries: 90.00 + 5.00 - 20.00 = 75.00; household: 50.00 + 2.50 - 10.00 = 42.50.
+			if cats["dining"] != "10.00" || cats["groceries"] != "75.00" || cats["household"] != "42.50" {
+				t.Fatalf("%s categories = %+v", backend, cats)
+			}
+
+			gotGoBytes, err := json.Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gotCLI := c.must(`{"asOf":"2026-01-31"}`, "--json", "ops", "household-currency-report")
+			if canonicalGo == "" {
+				canonicalGo = string(gotGoBytes)
+				canonicalCLI = gotCLI
+			} else {
+				if string(gotGoBytes) != canonicalGo {
+					t.Fatalf("%s Go report diverged:\ngot:  %s\nwant: %s", backend, gotGoBytes, canonicalGo)
+				}
+				if gotCLI != canonicalCLI {
+					t.Fatalf("%s CLI report diverged:\ngot:  %s\nwant: %s", backend, gotCLI, canonicalCLI)
+				}
+			}
+
+			// Invalid CLI split requests fail with invalid_input + exact JSON pointer and zero mutation.
+			for _, tc := range []struct {
+				name    string
+				body    string
+				pointer string
+			}{
+				{
+					name:    "both category and allocations",
+					body:    `{"postings":[{"id":"bad-both","date":"2026-01-15","account":"eur-cash","kind":"expense","amount":{"currency":"EUR","amount":"140.00"},"category":"groceries","allocations":[{"category":"groceries","amount":{"currency":"EUR","amount":"90.00"}},{"category":"household","amount":{"currency":"EUR","amount":"50.00"}}]}]}`,
+					pointer: "/postings/0/allocations",
+				},
+				{
+					name:    "mismatched currency",
+					body:    `{"postings":[{"id":"bad-cur","date":"2026-01-15","account":"eur-cash","kind":"expense","amount":{"currency":"EUR","amount":"140.00"},"allocations":[{"category":"groceries","amount":{"currency":"EUR","amount":"90.00"}},{"category":"household","amount":{"currency":"GBP","amount":"50.00"}}]}]}`,
+					pointer: "/postings/0/allocations/1/amount",
+				},
+				{
+					name:    "duplicate category",
+					body:    `{"postings":[{"id":"bad-dup","date":"2026-01-15","account":"eur-cash","kind":"expense","amount":{"currency":"EUR","amount":"140.00"},"allocations":[{"category":"groceries","amount":{"currency":"EUR","amount":"90.00"}},{"category":"groceries","amount":{"currency":"EUR","amount":"50.00"}}]}]}`,
+					pointer: "/postings/0/allocations/1/category",
+				},
+				{
+					name:    "non-positive minor units",
+					body:    `{"postings":[{"id":"bad-zero","date":"2026-01-15","account":"jpy-cash","kind":"expense","amount":{"currency":"JPY","amount":"1500"},"allocations":[{"category":"groceries","amount":{"currency":"JPY","amount":"1500"}},{"category":"household","amount":{"currency":"JPY","amount":"0"}}]}]}`,
+					pointer: "/postings/0/allocations/1/amount",
+				},
+				{
+					name:    "off-by-1 minor unit EUR",
+					body:    `{"postings":[{"id":"bad-sum-eur","date":"2026-01-15","account":"eur-cash","kind":"expense","amount":{"currency":"EUR","amount":"140.00"},"allocations":[{"category":"groceries","amount":{"currency":"EUR","amount":"90.00"}},{"category":"household","amount":{"currency":"EUR","amount":"49.99"}}]}]}`,
+					pointer: "/postings/0/allocations",
+				},
+				{
+					name:    "off-by-1 minor unit JPY",
+					body:    `{"postings":[{"id":"bad-sum-jpy","date":"2026-01-15","account":"jpy-cash","kind":"expense","amount":{"currency":"JPY","amount":"1500"},"allocations":[{"category":"groceries","amount":{"currency":"JPY","amount":"1000"}},{"category":"household","amount":{"currency":"JPY","amount":"501"}}]}]}`,
+					pointer: "/postings/0/allocations",
+				},
+			} {
+				out, err := c.call(tc.body, "--json", "ops", "save-currency-budget-records")
+				if err == nil {
+					t.Fatalf("%s/%s unexpectedly succeeded: %s", backend, tc.name, out)
+				}
+				var env envelope
+				if json.Unmarshal([]byte(out), &env) != nil || env.OK || env.Error == nil || env.Error.Code != "invalid_input" || env.Error.Pointer != tc.pointer {
+					t.Fatalf("%s/%s expected invalid_input at %s, got %s", backend, tc.name, tc.pointer, out)
+				}
+			}
+			if afterCLI := c.must(`{"asOf":"2026-01-31"}`, "--json", "ops", "household-currency-report"); afterCLI != canonicalCLI {
+				t.Fatalf("%s invalid CLI split mutated state:\ngot:  %s\nwant: %s", backend, afterCLI, canonicalCLI)
+			}
+		})
+	}
+}

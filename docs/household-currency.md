@@ -27,6 +27,38 @@ For a changed assumption, use a fresh database and the alternate rate input in p
 
 Use `planfi ops schema save-currency-budget-records` for the account, posting and target shapes. Opening balances are immediately before that date’s postings. Use positive amounts for expenses, refunds and both sides of a transfer. A foreign-currency liability can open negative. Replaying an identical record is safe. Supply the earlier `previous` amount to change a native monthly target. To switch the report itself, save another reporting currency and rerun it against the same evidence. [Example records](../examples/household-fx-budget.json) · [Rate book](../examples/household-fx-rates.json)
 
+## Split a native expense or refund across categories
+
+For a native `expense` or `refund` posting spanning multiple spending categories (such as a EUR 140.00 purchase split into EUR 90.00 `groceries` and EUR 50.00 `household`, or a JPY 1500 purchase split into JPY 1000 and JPY 500), omit `category` and supply `allocations` as an array of `{category, amount}` entries. Each allocation must use a distinct lowercase category ID, match the posting's currency, have a positive minor-unit amount (mixed-sign splits are unsupported), and sum exactly to `amount` in the currency's ISO minor units. Supplying both `category` and `allocations`, reusing a category, using another currency, passing a non-positive amount, or differing by even one minor unit fails with `invalid_input` and an RFC 6901 `error.pointer` with zero mutation.
+
+```sh
+scratch=$(mktemp -d)
+planfi --db "$scratch/split.sqlite" ops set-reporting-currency <<'JSON'
+{"currency":"EUR"}
+JSON
+planfi --db "$scratch/split.sqlite" ops save-currency-budget-records <<'JSON'
+{
+  "accounts": [{"id": "euro-cash", "date": "2026-01-01", "opening": {"currency": "EUR", "amount": "200.00"}}],
+  "postings": [{
+    "id": "eur-split",
+    "date": "2026-01-10",
+    "account": "euro-cash",
+    "kind": "expense",
+    "amount": {"currency": "EUR", "amount": "140.00"},
+    "allocations": [
+      {"category": "groceries", "amount": {"currency": "EUR", "amount": "90.00"}},
+      {"category": "household", "amount": {"currency": "EUR", "amount": "50.00"}}
+    ]
+  }]
+}
+JSON
+planfi --db "$scratch/split.sqlite" --json ops household-currency-report <<'JSON'
+{"asOf":"2026-01-31"}
+JSON
+```
+
+`household-currency-report` deducts (or credits, for a refund) the source account once (leaving EUR 60.00 in `euro-cash`) and expands each allocation into its own `postings` line and `categories` total (EUR 90.00 `groceries`, EUR 50.00 `household`). Existing single-`category` postings remain unchanged.
+
 
 ## Link a transfer to a USD bank statement
 

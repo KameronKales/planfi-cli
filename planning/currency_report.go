@@ -268,7 +268,21 @@ func (b *currencyReportBuilder) nativeBudget(tx household.Reader, p budget.Plan)
 			}
 		}
 		if v.Kind == "expense" || v.Kind == "refund" {
-			if err := b.addSpending(v.Account, v.ID, v.Date, v.Category, currencyAmount(v.Amount.Currency, -n)); err != nil {
+			if len(v.Allocations) > 0 {
+				for _, part := range v.Allocations {
+					partMinor, err := part.Amount.minor()
+					if err != nil {
+						return err
+					}
+					signed := partMinor
+					if v.Kind == "refund" {
+						signed = -partMinor
+					}
+					if err := b.addSpending(v.Account, v.ID, v.Date, part.Category, currencyAmount(part.Amount.Currency, signed)); err != nil {
+						return err
+					}
+				}
+			} else if err := b.addSpending(v.Account, v.ID, v.Date, v.Category, currencyAmount(v.Amount.Currency, -n)); err != nil {
 				return err
 			}
 		}

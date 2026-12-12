@@ -348,7 +348,7 @@ Each row gives the top-level JSON fields and the corresponding Go call. Result t
 | Operation | Request fields | Go call | Result |
 | --- | --- | --- | --- |
 | `household-currency-report` | `asOf` | `h.HouseholdCurrencyReport(ctx, planning.HouseholdCurrencyReportRequest{…})` | `HouseholdCurrencyReport` including `asOf`, `currency`, `accounts` |
-| `save-currency-budget-records` | Optional `accounts`, `postings`, `targets`, `unlinkBankTransfers` | `h.SaveCurrencyBudgetRecords(ctx, planning.SaveCurrencyBudgetRecordsRequest{…})` | `SaveCurrencyBudgetRecordsResult` with `saved`, `unchanged` |
+| `save-currency-budget-records` | Optional `accounts`, `postings` (single `category` or mutually exclusive multi-category `allocations` on `expense`/`refund`), `targets`, `unlinkBankTransfers` | `h.SaveCurrencyBudgetRecords(ctx, planning.SaveCurrencyBudgetRecordsRequest{…})` | `SaveCurrencyBudgetRecordsResult` with `saved`, `unchanged` |
 | `save-exchange-rates` | `rates` | `h.SaveExchangeRates(ctx, planning.SaveExchangeRatesRequest{…})` | `SaveExchangeRatesResult` with `saved`, `unchanged` |
 | `set-reporting-currency` | `currency` (optional `expectedCurrency`) | `h.SetReportingCurrency(ctx, planning.ReportingCurrency{…})` | `ReportingCurrency` with `currency` |
 
