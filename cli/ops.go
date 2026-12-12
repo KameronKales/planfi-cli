@@ -23,7 +23,7 @@ import (
 
 const maxReceiptBytes = 64 << 20
 
-const opsUsage = `Usage: planfi [--json] [--db TARGET] ops COMMAND
+const opsUsageHeader = `Usage: planfi [--json] [--db TARGET] ops COMMAND
 Discovery
   catalog, list [-domain DOMAIN] [-search TEXT]  Discover operations by domain or keyword.
   schema [-compact] [-example] NAME  Print request and result schemas. Use -compact for an overview with references.
@@ -35,165 +35,49 @@ Discovery
                     Try: planfi ops example retire-and-buy | planfi --json ops forecast
   typescript NAME | -all | -domain DOMAIN  Generate TypeScript declarations for one operation, a domain or all operations.
   python NAME | -all | -domain DOMAIN  Generate Python TypedDict declarations for one operation, a domain or all operations.
+`
 
-forecast
-  assess-spending-paths   Compare unpaid retirement spending across named real-return paths.
-  backtest          Test retirement spending against historical monthly real returns.
-  calculate         Run a named specialist calculator offline.
-  compare-529-funding       Project 529 college funding and compare a SECURE 2.0 Roth rollover against liquidation.
-  compare-healthcare-bridge Compare pre-65 ACA Marketplace vs. COBRA-first bridges and MAGI subsidy sensitivity, inline or from a saved scenario.
-  compare-hsa-strategy      Compare paying medical expenses from an HSA now vs. investing and deferring reimbursement.
-  compare-inherited-ira     Compare inherited Traditional/Roth IRA minimum_only, level_10_year, and lump_sum_year_10 schedules under Treas. Reg. §1.401(a)(9)-5.
-  compare-plans     Compare two supplied plans, including historical decision analysis.
-  compare-retirement-strategy  Compare multi-year retirement drawdown strategies, Roth conversion ladders, RMDs, Social Security taxation, and IRMAA/ACA cliffs, inline or from a saved scenario.
-  compare-rmd-schedule  Compare annual RMDs with and without dated Qualified Charitable Distributions, inline or from saved household accounts/scenarios.
-  compare-roth-conversions  Compare single-year Roth conversion headroom and cliff-capped candidates.
-  compare-social-security-claiming   Compare claiming dates for two married workers, inline or from a saved scenario.
-  forecast          Project a supplied plan, including any quoted private mortgage insurance.
-                    For early Roth IRA spending, supply householdRmd.rothContributionBasis and withdrawalOrder.
-                    Use documented exceptions for an eligible owner, calendar month, Form 5329 code and qualified amount.
-                    For a younger sole spouse, supply beneficiary on each householdRmd.accounts entry.
-                    For 2026+ federal Marketplace premiums, supply householdRmd.marketplaceCoverage (with futureRulesPolicy: "freeze_2026" for 2027+) and incomeTaxFunding.
-                    For a worker receiving Social Security in 2026, supply householdRmd.retirementEarningsTest and incomeTaxFunding.socialSecurityTax.
-                    For Medicare income-related premiums, supply householdRmd.medicareSurcharges.
-                    For part-year MA/FL private 401(k) payments, supply householdBenefits.stateTax.
-  forecast-summary  Summarize monthly retirement funding and liquidity.
-  investment-target   Find the monthly deposit needed to reach a target balance.
-  plan-529-superfunding  Evaluate a Form 709 5-year 529 superfunding election, remaining annual gift exclusions, and IRC §529(c)(4)(C) estate inclusion schedule.
-  replay-forecast    Read that receipt on stdin and return the verified rows.
-  simulate-spending-paths Generate repeatable stock/bond paths and compare unpaid retirement spending.
-  validate-forecast Check a supplied plan and horizon before running a projection.
+var opsUsageDomainOrder = []string{
+	"forecast",
+	"scenarios",
+	"budget",
+	"bank",
+	"envelopes",
+	"brokerage",
+	"quotes",
+	"loans",
+	"currency",
+}
 
-scenarios
-  archive-scenario  Retain a read-only scenario and hide it from active lists.
-  compare-scenarios Compare two saved scenarios over the same number of months.
-  create-scenario   Save a new investment scenario.
-  edit-scenario     Change one canonical field using its dotted path, value and scenario revision.
-  extract-scenario  Export a portable plan including effective Budget cash.
-  fork-scenario     Freeze a source scenario into an independent alternative.
-  get-scenario      Read stored assumptions, the selected cash source and the scenario revision.
-  list-scenarios    List IDs and revisions. Pass {"includeArchived":true} for archived scenarios.
-  household-changes Poll incremental multi-domain household changes since a prior HouseholdState snapshot.
-  household-opportunity-brief  Read a snapshot-consistent, urgency-prioritized household opportunity brief across available domains.
-  household-state   Read deterministic revision markers across all household domains in one snapshot.
-  review            Preview a dated household review.
-  saved-backtest    Run rolling historical backtesting on a saved scenario.
-  saved-forecast    Project a saved household scenario.
-  saved-forecast-receipt  Forecast a scenario and capture its portable replay inputs.
-                    With --json, save the result object as the receipt.
-  saved-forecast-summary  Summarize a saved scenario's funding and liquidity.
-  saved-spending-paths    Run seeded sequence-of-returns stress tests on a saved scenario.
-  use-budget-cash   Link, copy, unlink or inspect Budget cash for a saved scenario.
-                    Example: {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}
-  verify-household  Verify JSON payloads and cross-collection referential integrity across all household collections read-only.
+var opsUsageFootnotes = map[string][]string{
+	"forecast": {
+		`For early Roth IRA spending, supply householdRmd.rothContributionBasis and withdrawalOrder.`,
+		`Use documented exceptions for an eligible owner, calendar month, Form 5329 code and qualified amount.`,
+		`For a younger sole spouse, supply beneficiary on each householdRmd.accounts entry.`,
+		`For 2026+ federal Marketplace premiums, supply householdRmd.marketplaceCoverage (with futureRulesPolicy: "freeze_2026" for 2027+) and incomeTaxFunding.`,
+		`For a worker receiving Social Security in 2026, supply householdRmd.retirementEarningsTest and incomeTaxFunding.socialSecurityTax.`,
+		`For Medicare income-related premiums, supply householdRmd.medicareSurcharges.`,
+		`For part-year MA/FL private 401(k) payments, supply householdBenefits.stateTax.`,
+	},
+	"saved-forecast-receipt": {
+		`With --json, save the result object as the receipt.`,
+	},
+	"use-budget-cash": {
+		`Example: {"scenario":"baseline","revision":1,"action":"link","month":"2024-01"}`,
+	},
+	"project-cash-calendar": {
+		`Set nextWeekday on a recurring entry to move weekends to Monday.`,
+	},
+	"preview-bank-statement": {
+		`Issuer OFX accepts negative posted INT, FEE and SRVCHG charges.`,
+		`Choose csvMapping.accountType=credit-card for an issuer CSV. Omit for deposits.`,
+		`For CSV, map dates, payees and signed or debit/credit amounts. Supply a referenceColumn or use`,
+		`referencePolicy review_missing and return reviewed csvReferences from preview.`,
+		`For deposit CSVs with a balance after each posting, map runningBalance.column and its opening USD.`,
+	},
+}
 
-budget
-  bill-variance     Compare scheduled Budget bills against matched actual bank postings over one or more months, detecting unmatched recurring debits and price drift.
-  budget-calendar   Read the daily cash calendar for a saved household.
-  budget-month      Read a monthly Budget overview.
-  budget-records    Read editable opening cash, entries and write revisions.
-  compare-retirement-spending  Test annual spending amounts against monthly cash and funding constraints.
-  delete-entry      Delete a scheduled Budget entry at its current revision.
-  investable-surplus    Quote brokerage cash after household reserves, or find a target date from one funding account.
-  project-account-cash  Forecast daily cash by account with same-day transfers and household totals.
-  project-cash-calendar  Project daily cash and reserve breaches from a supplied schedule, offline.
-                         Set nextWeekday on a recurring entry to move weekends to Monday.
-  reconcile-month   Confirm or correct actual closing cash for a completed Budget month.
-  retirement-spending-baseline  Estimate annual retirement spending from reconciled bank categories.
-  save-entry        Create or revise scheduled income or an expense.
-  set-bill-override Replace or clear one month's amount for a recurring direct-cash bill.
-  set-opening-cash  Create or revise an opening cash balance.
-
-bank
-  attribute-bank-posting  Replace a purchase split or refund assignment using its revision.
-  bank-correction-history      Read confirmed changes to a bank posting.
-  bank-reconciliations         Read completed receipts for one destination.
-  bank-register-changes       Refresh one account register from an optional change cursor.
-  bank-transfers     List paired and pending transfers between owned deposit accounts.
-  finish-bank-reconciliation   Record a zero-difference bank statement receipt.
-  import-bank-statement   Apply reviewed postings and explicitly confirmed corrections.
-  merchant-rules          List saved merchant category rules and their revisions.
-  preview-bank-reconciliation  Compare posted register cash with one dated bank statement.
-  preview-bank-statement  Review bank and credit-card postings in OFX/QFX, institution CSV preset, or mapped CSV, schedule matches and bank corrections.
-                          Issuer OFX accepts negative posted INT, FEE and SRVCHG charges.
-                          Choose csvMapping.accountType=credit-card for an issuer CSV. Omit for deposits.
-                          For CSV, map dates, payees and signed or debit/credit amounts. Supply a referenceColumn or use
-                          referencePolicy review_missing and return reviewed csvReferences from preview.
-                          For deposit CSVs with a balance after each posting, map runningBalance.column and its opening USD.
-  delete-merchant-rule    Delete a merchant category rule at its observed revision.
-  save-manual-posting     Create or revise a manual cash or card transaction on the ledger.
-  void-manual-posting     Void a manual transaction at its observed revision.
-  save-merchant-rule      Create, edit or disable a rule for future purchases.
-
-envelopes
-  category-envelopes   Inspect funded purposes and unassigned household cash as of a date.
-  category-spending   Inspect gross bank purchases, refunds and net spending by category.
-  category-spending-plan  Compare the target to posted spending and funded cash.
-  move-category-funds Assign or move cash between categories without posting a bank transaction.
-  quote-envelope-priorities Split assignable cash across dated targets in household priority order.
-  quote-envelope-target   Plan monthly assignments to reach a category balance before its due date.
-  delete-category-spending-target  Delete a monthly category spending target at its observed revision.
-  save-category-spending-target  Set or clear a monthly category spending target.
-
-brokerage
-  archive-equity-grant        Archive a saved household equity grant at its observed revision.
-  archive-hsa-receipt         Archive a saved household HSA qualified medical expense receipt at its observed revision.
-  archive-investment-account  Archive an investment account at its observed revision.
-  currency-security-report    Compare dated gains in household currency; use --html for a private offline file.
-  evaluate-tax-loss-harvesting  Compute cent-exact federal tax-loss harvesting netting, MFS/single cap, carryforward, and NIIT savings.
-  forecast-with-accounts      Preview selected balances or linked recurring expenses and pin a later forecast with sourceVersion.
-  get-equity-grant            Read one saved household equity grant by stable ID.
-  get-investment-account      Read one account and its holdings by ID or name.
-  import-brokerage-statement  Atomically batch-import reviewed taxable USD brokerage activities from OFX/QFX, built-in CSV presets, or mapped CSV.
-  investment-valuations       Read retained statement revisions and corrections for one named account.
-  list-equity-grants          List saved household equity grants, hiding archived grants by default.
-  list-hsa-receipts           List saved household HSA qualified medical expense receipts, hiding archived receipts by default.
-  list-investment-accounts    List household accounts and balances by custodian, optionally as of a date.
-  portfolio-performance       Measure actual returns, benchmark comparisons and optional per-security gains.
-  post-brokerage-dividend     Post a cash dividend and optional linked reinvestment.
-  post-brokerage-interest     Credit ordinary bank-sweep interest to settled brokerage cash.
-  post-brokerage-split        Apply a forward or reverse split to all lots of one brokerage security.
-  post-brokerage-trade        Record one executed taxable brokerage purchase or specific-lot sale.
-  preview-brokerage-statement Preview taxable USD brokerage OFX/QFX or CSV rows, IRC section 1012 tax-lot relief, position reconciliation, and exclusions.
-  project-equity-comp         Project exact-cent 2026 federal tax and cash-flow impacts for RSU vests, ISO OBBBA AMT / qualifying sales, and ESPP §423 dispositions, inline or from a saved grant.
-  rebalance-with-accounts     Preview rebalancing trades using named account holdings.
-  save-equity-grant           Create or update a saved RSU, ISO, or ESPP equity grant at its observed revision.
-  save-hsa-receipt            Create or update a saved HSA qualified medical expense receipt with IRC §223(d)(2) establishment-date validation.
-  save-investment-account     Save a dated statement, optional native-currency valuation and USD holdings.
-  save-investment-flow        Record one actual deposit, withdrawal or owned-account transfer by stable ID.
-  screen-tax-loss-harvesting  Screen active taxable brokerage lots for gross unrealized losses and 30-day lookback purchases.
-  security-report             Filter and sort stored security gains; use --html for an offline interactive file.
-  transfer-brokerage-lot       Move shares and original basis between same-owner taxable brokerages.
-
-quotes
-  list-quotes       Read saved dated security quotes, optionally filtered by symbol.
-  save-quotes       Save dated USD unit prices in one transaction.
-
-loans
-  archive-lender-loan  Archive a lender loan at its observed revision.
-  archive-real-estate-property  Archive a saved household real estate property at its observed revision.
-  compare-debt-payoff  Compare minimums-only, avalanche and snowball payoff schedules on selected loans.
-  compare-debt-vs-invest  Compare paying extra cash toward debt first vs investing extra cash with LTCG tax and deductible interest.
-  compare-mortgage-refinance  Compare keeping a mortgage against a refinance offer across break-even, horizon and payoff dates.
-  get-real-estate-property  Read one saved household real estate property by stable ID.
-  list-lender-loans  List saved lender loans, hiding archived loans by default.
-  list-real-estate-properties  List saved household real estate properties, hiding archived properties by default.
-  loan-register  Inspect dated payments, outstanding principal and cash less this loan.
-  project-real-estate  Project exact-cent 2026 federal tax and net sale proceeds (IRC §121, 27.5-year MACRS, §1250 recapture, NIIT, and live LenderLoan payoff), inline or from a saved property.
-  record-escrow-disbursement  Record a tax or insurance payment from restricted escrow.
-  record-loan-payment  Apply reviewed principal and interest to an existing bank debit.
-  reimbursement-claims  Review outstanding claims by date and payer.
-  save-lender-loan  Save a dated opening principal for a lender loan.
-  save-real-estate-property  Create or update a saved primary, rental, or converted real estate property at its observed revision.
-  save-reimbursement-claim  Record a purchase claim, repayment or write-off.
-
-currency
-  household-currency-report   Show household net worth at closing rates and spending at posting-date rates.
-  save-currency-budget-records Record native account openings, spending, transfers and monthly targets.
-  save-exchange-rates         Store dated exchange-rate observations in either direction.
-  set-reporting-currency      Set the currency in which the household sees its budget and net worth.
-
-For operations that take input, pass a JSON filename or pipe one document on stdin. Use - for explicit stdin. Choose the household with --db TARGET or PLANFI_DB.
+const opsUsageFooter = `For operations that take input, pass a JSON filename or pipe one document on stdin. Use - for explicit stdin. Choose the household with --db TARGET or PLANFI_DB.
 Run planfi guide operations for the request fields, examples and money contract.
 `
 
@@ -273,30 +157,56 @@ func typedOperation(ctx context.Context, path, op, source string, raw []byte) (a
 	return nil, unknownOperation(op, "planfi ops")
 }
 
-// formatOpsUsage returns opsUsage plus any self-registered operations not already listed
-// in the static usage text, so adding a new operation never requires editing cli/ops.go.
+// formatOpsUsage dynamically renders the ops help output grouped by canonical domain order
+// and sorted alphabetically per domain from operationDefinitions, retaining custom footnotes.
 func formatOpsUsage() string {
-	var extra []operationInfo
+	byDomain := make(map[string][]operationInfo)
 	for _, op := range operationDefinitions {
-		if !strings.Contains(opsUsage, "  "+op.Name+" ") && !strings.Contains(opsUsage, "  "+op.Name+"\n") {
-			extra = append(extra, op.operationInfo)
+		byDomain[op.Domain] = append(byDomain[op.Domain], op.operationInfo)
+	}
+	orderedDomains := make([]string, 0, len(byDomain))
+	seenDomains := make(map[string]bool, len(opsUsageDomainOrder))
+	for _, domain := range opsUsageDomainOrder {
+		seenDomains[domain] = true
+		if len(byDomain[domain]) > 0 {
+			orderedDomains = append(orderedDomains, domain)
 		}
 	}
-	if len(extra) == 0 {
-		return opsUsage
-	}
-	slices.SortFunc(extra, func(a, b operationInfo) int {
-		if a.Domain != b.Domain {
-			return strings.Compare(a.Domain, b.Domain)
+	var extraDomains []string
+	for domain := range byDomain {
+		if !seenDomains[domain] {
+			extraDomains = append(extraDomains, domain)
 		}
-		return strings.Compare(a.Name, b.Name)
-	})
+	}
+	slices.Sort(extraDomains)
+	orderedDomains = append(orderedDomains, extraDomains...)
+
 	var b strings.Builder
-	b.WriteString(opsUsage)
-	b.WriteString("\nAdditional registered operations\n")
-	for _, op := range extra {
-		fmt.Fprintf(&b, "  %s  [%s] %s\n", op.Name, op.Domain, op.Description)
+	b.WriteString(opsUsageHeader)
+	for _, domain := range orderedDomains {
+		ops := byDomain[domain]
+		slices.SortFunc(ops, func(a, b operationInfo) int {
+			return strings.Compare(a.Name, b.Name)
+		})
+		maxNameLen := 0
+		for _, op := range ops {
+			if len(op.Name) > maxNameLen {
+				maxNameLen = len(op.Name)
+			}
+		}
+		indent := strings.Repeat(" ", maxNameLen+4)
+		b.WriteByte('\n')
+		b.WriteString(domain)
+		b.WriteByte('\n')
+		for _, op := range ops {
+			fmt.Fprintf(&b, "  %-*s  %s\n", maxNameLen, op.Name, op.Description)
+			for _, note := range opsUsageFootnotes[op.Name] {
+				fmt.Fprintf(&b, "%s%s\n", indent, note)
+			}
+		}
 	}
+	b.WriteByte('\n')
+	b.WriteString(opsUsageFooter)
 	return b.String()
 }
 
