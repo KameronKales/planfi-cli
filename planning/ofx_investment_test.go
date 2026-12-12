@@ -904,12 +904,83 @@ func TestOFXInvestmentExclusionsAndDoSBounds(t *testing.T) {
 		t.Fatalf("expected max transactions error, got %v", err)
 	}
 
-	// 6. XML DOCTYPE directive rejected.
-	dtd := `<!DOCTYPE OFX [<!ENTITY x "boom">]><OFX></OFX>`
+	// 6. XML DOCTYPE / ENTITY directives rejected in bare prologue, after <?xml...?>,
+	// in OFXHEADER:100 header, and inside <OFX> with zero persisted writes.
+	directiveCases := []struct {
+		name string
+		stmt string
+	}{
+		{
+			name: "bare prologue DOCTYPE",
+			stmt: `<!DOCTYPE OFX [<!ENTITY x "boom">]><OFX></OFX>`,
+		},
+		{
+			name: "after xml declaration before OFX",
+			stmt: strings.Replace(syntheticOFX220OverlapXML, `<?xml version="1.0" encoding="UTF-8"?>`, `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE OFX [<!ENTITY x "boom">]>`, 1),
+		},
+		{
+			name: "after OFX PI before OFX",
+			stmt: `<?OFX OFXHEADER="200" VERSION="220"?><!DOCTYPE OFX [<!ENTITY x "boom">]>` + syntheticOFX220OverlapXML[strings.Index(syntheticOFX220OverlapXML, "<OFX>"):],
+		},
+		{
+			name: "ENTITY in OFXHEADER:100 header",
+			stmt: strings.Replace(syntheticOFX102Investment, "OFXHEADER:100\n", "OFXHEADER:100\n<!entity x \"boom\">\n", 1),
+		},
+		{
+			name: "DOCTYPE inside OFX XML body",
+			stmt: strings.Replace(syntheticOFX220OverlapXML, "<OFX>", "<OFX><!DOCTYPE foo>", 1),
+		},
+		{
+			name: "DOCTYPE inside OFX 1.x SGML body",
+			stmt: strings.Replace(syntheticOFX102Investment, "<OFX>", "<OFX><!DOCTYPE foo>", 1),
+		},
+	}
+	for _, tc := range directiveCases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := planning.BrokerageStatementRequest{
+				Account:         acct.Account.ID,
+				Revision:        acct.Revision,
+				Statement:       tc.stmt,
+				SecurityAliases: map[string]string{"921908109": "VTSAX"},
+			}
+			_, err = h.PreviewBrokerageStatement(ctx, req)
+			assertInvalidPointer(t, err, "/statement")
+			if !strings.Contains(err.Error(), "XML directives") {
+				t.Fatalf("expected XML directives error, got %v", err)
+			}
+			_, err = h.ImportBrokerageStatement(ctx, req)
+			assertInvalidPointer(t, err, "/statement")
+			after, getErr := h.InvestmentAccount(ctx, acct.Account.ID)
+			if getErr != nil || after.Revision != acct.Revision {
+				t.Fatalf("expected zero persisted writes on directive rejection: rev=%d->%d err=%v", acct.Revision, after.Revision, getErr)
+			}
+		})
+	}
+
+	// 6b. Exact depth boundary (32 accepted, 33 rejected), NUL/invalid UTF-8 rejected, BOM accepted.
+	depth32Inv := strings.Replace(syntheticOFX220OverlapXML, "<OFX>", "<OFX><SIGNONMSGSRSV1>"+strings.Repeat("<A>", 30)+strings.Repeat("</A>", 30)+"</SIGNONMSGSRSV1>", 1)
+	if prev32, err := h.PreviewBrokerageStatement(ctx, planning.BrokerageStatementRequest{
+		Account: acct.Account.ID, Revision: acct.Revision, Statement: "\uFEFF" + depth32Inv,
+	}); err != nil || !prev32.Ready {
+		t.Fatalf("expected depth 32 brokerage OFX with BOM to succeed, got prev=%+v err=%v", prev32, err)
+	}
+	depth33Inv := strings.Replace(syntheticOFX220OverlapXML, "<OFX>", "<OFX><SIGNONMSGSRSV1>"+strings.Repeat("<A>", 31)+strings.Repeat("</A>", 31)+"</SIGNONMSGSRSV1>", 1)
 	_, err = h.PreviewBrokerageStatement(ctx, planning.BrokerageStatementRequest{
-		Account: acct.Account.ID, Revision: acct.Revision, Statement: dtd,
+		Account: acct.Account.ID, Revision: acct.Revision, Statement: depth33Inv,
 	})
 	assertInvalidPointer(t, err, "/statement")
+	if !strings.Contains(err.Error(), "nesting depth") {
+		t.Fatalf("expected nesting depth error at depth 33, got %v", err)
+	}
+	for _, badBytes := range []string{
+		strings.Replace(syntheticOFX220OverlapXML, "VTI Cash Dividend", "VTI\x00Dividend", 1),
+		strings.Replace(syntheticOFX220OverlapXML, "VTI Cash Dividend", "VTI\xffDividend", 1),
+	} {
+		_, err = h.PreviewBrokerageStatement(ctx, planning.BrokerageStatementRequest{
+			Account: acct.Account.ID, Revision: acct.Revision, Statement: badBytes,
+		})
+		assertInvalidPointer(t, err, "/statement")
+	}
 
 	// 7. Duplicate FITID within the same OFX file rejected.
 	dupFit := strings.Replace(syntheticOFX220OverlapXML, "<FITID>ofx-int-1</FITID>", "<FITID>ofx-div-1</FITID>", 1)

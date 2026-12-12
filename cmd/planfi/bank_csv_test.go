@@ -798,25 +798,37 @@ func TestBankCSVPresetsCLI(t *testing.T) {
 			body:    `{"bankId":"b","accountId":"a","destination":"d","csvMapping":{"currency":"USD","dateFormat":"YYYY-MM-DD","dateColumn":"Date","payeeColumn":"Payee","debitColumn":"Debit","creditColumn":"Credit","referencePolicy":"review_missing","invertAmountSign":true},"statement":"Date,Payee,Debit,Credit\n2026-01-05,Shop,10.00,\n"}`,
 			wantPtr: "/csvMapping/invertAmountSign",
 		},
+		{
+			name:    "OFX prologue DOCTYPE rejected at /statement",
+			body:    `{"bankId":"111111111","accountId":"FICT-1001","destination":"checking","statement":"<?xml version=\"1.0\"?><!DOCTYPE OFX [<!ENTITY x \"boom\">]><OFX></OFX>"}`,
+			wantPtr: "/statement",
+		},
+		{
+			name:    "OFX deep nesting rejected at /statement",
+			body:    `{"bankId":"111111111","accountId":"FICT-1001","destination":"checking","statement":"<OFX>` + strings.Repeat("<A>", 33) + strings.Repeat("</A>", 33) + `</OFX>"}`,
+			wantPtr: "/statement",
+		},
 	}
 	for _, tc := range errorCases {
 		t.Run(tc.name, func(t *testing.T) {
-			out, err := c.call(tc.body, "--json", "ops", "preview-bank-statement")
-			if err == nil {
-				t.Fatalf("expected error, got %s", out)
-			}
-			var env struct {
-				OK    bool `json:"ok"`
-				Error struct {
-					Code    string `json:"code"`
-					Pointer string `json:"pointer"`
-				} `json:"error"`
-			}
-			if jerr := json.Unmarshal([]byte(out), &env); jerr != nil {
-				t.Fatalf("invalid error JSON %q: %v", out, jerr)
-			}
-			if env.OK || env.Error.Code != "invalid_input" || env.Error.Pointer != tc.wantPtr {
-				t.Fatalf("got %+v, want invalid_input at %q", env.Error, tc.wantPtr)
+			for _, op := range []string{"preview-bank-statement", "import-bank-statement"} {
+				out, err := c.call(tc.body, "--json", "ops", op)
+				if err == nil {
+					t.Fatalf("%s: expected error, got %s", op, out)
+				}
+				var env struct {
+					OK    bool `json:"ok"`
+					Error struct {
+						Code    string `json:"code"`
+						Pointer string `json:"pointer"`
+					} `json:"error"`
+				}
+				if jerr := json.Unmarshal([]byte(out), &env); jerr != nil {
+					t.Fatalf("%s: invalid error JSON %q: %v", op, out, jerr)
+				}
+				if env.OK || env.Error.Code != "invalid_input" || env.Error.Pointer != tc.wantPtr {
+					t.Fatalf("%s: got %+v, want invalid_input at %q", op, env.Error, tc.wantPtr)
+				}
 			}
 		})
 	}

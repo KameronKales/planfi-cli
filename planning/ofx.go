@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/KameronKales/planfi-cli/internal/contractjson"
 )
 
 // These issuer codes report a posted financing charge against the card.
@@ -102,32 +104,22 @@ func statementDate(raw string) (string, error) {
 }
 
 func parseStatement(input string) (depositStatement, error) {
+	out, err := parseStatementBody(input)
+	if err != nil {
+		return depositStatement{}, contractjson.At("statement", err)
+	}
+	return out, nil
+}
+
+func parseStatementBody(input string) (depositStatement, error) {
 	var out depositStatement
-	if len(input) > 4<<20 {
-		return out, errors.New("statement exceeds 4 MiB")
-	}
-	start := strings.Index(input, "<OFX>")
-	if start < 0 {
-		return out, errors.New("missing OFX document; for a CSV bank export supply csvMapping on the statement request")
-	}
-	header, body := strings.TrimSpace(input[:start]), strings.TrimSpace(input[start:])
-	switch {
-	case strings.HasPrefix(header, "OFXHEADER:100"):
-		body = closeLeaves(body)
-	case header == "", strings.HasPrefix(header, "<?xml"), strings.HasPrefix(header, "<?OFX"):
-	default:
-		return out, errors.New("unsupported OFX header")
-	}
-	var root ofxNode
-	decoder := xml.NewDecoder(strings.NewReader(body))
-	if err := decoder.Decode(&root); err != nil {
+	body, err := prepareOFXBody(input, "missing OFX document; for a CSV bank export supply csvMapping on the statement request")
+	if err != nil {
 		return out, err
 	}
-	if strings.TrimSpace(body[decoder.InputOffset():]) != "" {
-		return out, errors.New("unexpected content after OFX")
-	}
-	if root.XMLName.Local != "OFX" {
-		return out, errors.New("expected OFX")
+	root, err := decodeBoundedOFX(body)
+	if err != nil {
+		return out, err
 	}
 	path := []string{"BANKMSGSRSV1", "STMTTRNRS", "STMTRS"}
 	accountTag := "BANKACCTFROM"
@@ -199,7 +191,11 @@ func parseStatement(input string) (depositStatement, error) {
 	if err != nil {
 		return out, err
 	}
-	for _, n := range list.nodes("STMTTRN") {
+	txNodes := list.nodes("STMTTRN")
+	if len(txNodes) > ofxMaxTransactions {
+		return out, fmt.Errorf("OFX BANKTRANLIST exceeds maximum of %d transactions", ofxMaxTransactions)
+	}
+	for _, n := range txNodes {
 		var target, action string
 		if len(n.nodes("CORRECTFITID"))+len(n.nodes("CORRECTACTION")) > 0 {
 			target, err = n.value("CORRECTFITID")

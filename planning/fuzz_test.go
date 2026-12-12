@@ -2,6 +2,7 @@ package planning
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -46,12 +47,27 @@ func FuzzParseUnitPrice(f *testing.F) {
 }
 
 func FuzzParseOFXStatement(f *testing.F) {
-	f.Add("<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>123<ACCTID>456</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260105<TRNAMT>-10.07<FITID>1<NAME>Coffee</STMTTRN></BANKTRANLIST><LEDGERBAL><BALAMT>100.00<DTASOF>20260131</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>")
+	f.Add("OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>123<ACCTID>456<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260105<TRNAMT>-10.07<FITID>1<NAME>Coffee</STMTTRN></BANKTRANLIST><LEDGERBAL><BALAMT>100.00<DTASOF>20260131</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>")
+	f.Add("\uFEFF<?xml version=\"1.0\" encoding=\"UTF-8\"?><?OFX OFXHEADER=\"200\" VERSION=\"220\"?><OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF><BANKACCTFROM><BANKID>123</BANKID><ACCTID>456</ACCTID><ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20260105120000[-5:EST]</DTPOSTED><TRNAMT>-10.07</TRNAMT><FITID>1</FITID><NAME>Coffee &amp; Tea</NAME></STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>")
+	f.Add(`<!DOCTYPE OFX [<!ENTITY a "b">]><OFX></OFX>`)
+	f.Add(`<?xml version="1.0"?><!DOCTYPE OFX [<!ENTITY a "b">]><OFX></OFX>`)
+	f.Add(`<OFX><!DOCTYPE foo></OFX>`)
+	f.Add("\x00<OFX></OFX>")
+	f.Add("<OFX></OFX><TRAILING/>")
 	f.Add("")
 	f.Add("<OFX></OFX>")
 	f.Add("<OFX><A><B><C>text")
 	f.Fuzz(func(t *testing.T, raw string) {
-		_, _ = parseStatement(raw)
+		stmt, err := parseStatement(raw)
+		if err != nil {
+			if ptr, ok := InputPointer(err); !errors.Is(err, ErrInvalidInput) || !ok || ptr != "/statement" {
+				t.Fatalf("parseStatement error missing ErrInvalidInput /statement: err=%v ptr=%q ok=%t", err, ptr, ok)
+			}
+			return
+		}
+		if len(stmt.rows) == 0 || len(stmt.rows) > ofxMaxTransactions {
+			t.Fatalf("unexpected OFX bank row count %d", len(stmt.rows))
+		}
 	})
 }
 
@@ -307,6 +323,11 @@ func FuzzParseOFXInvestmentStatement(f *testing.F) {
 	f.Add(`<?xml version="1.0" encoding="UTF-8"?><?OFX OFXHEADER="200" VERSION="220"?><OFX><INVSTMTMSGSRSV1><INVSTMTTRNRS><INVSTMTRS><CURDEF>USD</CURDEF><INVACCTFROM><BROKERID>b</BROKERID><ACCTID>a</ACCTID></INVACCTFROM><INVTRANLIST><BUYMF><INVBUY><INVTRAN><FITID>m1</FITID><DTTRADE>20260115160000[-5:EST]</DTTRADE></INVTRAN><SECID><UNIQUEID>921908109</UNIQUEID><UNIQUEIDTYPE>CUSIP</UNIQUEIDTYPE></SECID><UNITS>2</UNITS><UNITPRICE>125.00</UNITPRICE><TOTAL>-250.00</TOTAL></INVBUY><BUYTYPE>BUY</BUYTYPE></BUYMF></INVTRANLIST></INVSTMTRS></INVSTMTTRNRS></INVSTMTMSGSRSV1></OFX>`)
 	f.Add(`<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD</CURDEF></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`)
 	f.Add(`<!DOCTYPE OFX [<!ENTITY a "b">]><OFX></OFX>`)
+	f.Add(`<?xml version="1.0"?><!DOCTYPE OFX [<!ENTITY a "b">]><OFX></OFX>`)
+	f.Add("OFXHEADER:100\n<!DOCTYPE OFX>\n<OFX></OFX>")
+	f.Add(`<OFX><!DOCTYPE foo></OFX>`)
+	f.Add("\uFEFF<?xml version=\"1.0\"?><OFX></OFX>")
+	f.Add("\x00<OFX></OFX>")
 	f.Add(`<OFX><A><B><C>unclosed`)
 	f.Add("")
 	f.Fuzz(func(t *testing.T, raw string) {
