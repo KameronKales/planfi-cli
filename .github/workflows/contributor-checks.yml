@@ -134,6 +134,11 @@ jobs:
           "$RUNNER_TEMP/rc-rehearsal/bin/python" scripts/check-schema-codegen.py "$RUNNER_TEMP/planfi" --require-jsonschema
       - name: Run the documented CLI walkthroughs
         run: python3 scripts/check-cli-examples.py "$RUNNER_TEMP/planfi"
+      - name: Run TypeScript and Python SDK end-to-end tests
+        id: sdk-e2e
+        run: |
+          node sdk/typescript/test_client.ts "$RUNNER_TEMP/planfi"
+          python3 sdk/python/test_planfi_client.py "$RUNNER_TEMP/planfi"
       - name: Verify statutory rules, household policies and model assumptions
         id: conformance
         run: python3 examples/financial-cases/check_conformance.py "$RUNNER_TEMP/planfi" --report "$RUNNER_TEMP/planning-conformance.json"

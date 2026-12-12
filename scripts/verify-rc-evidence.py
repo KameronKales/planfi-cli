@@ -18,6 +18,7 @@ GATES = {
         "Run the two-household developer example",
         "Verify Draft 2020-12 schemas and TypeScript/Python codegen parity",
         "Run the documented CLI walkthroughs",
+        "Run TypeScript and Python SDK end-to-end tests",
         "Verify statutory rules, household policies and model assumptions", "Exercise conformance negative control",
         "Check monthly funding boundaries", "Reproduce peer decision benchmarks",
         "Replay the embedded agent integration guide", "Check named IRA withdrawal order with an independent optimizer",

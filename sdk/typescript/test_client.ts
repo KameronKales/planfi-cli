@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,7 +13,105 @@ import {
   unitPrice,
   usd,
 } from "./client.ts";
-import type { CurrencyValue, Observation, USD } from "./client.ts";
+import type { CurrencyValue, Observation, OperationSpec, USD } from "./client.ts";
+
+interface ForecastRow {
+  month: number;
+  cash: USD;
+  netWorth: USD;
+  [key: string]: unknown;
+}
+
+type ForecastRequest = Record<string, unknown>;
+
+interface ForecastReceipt {
+  scenario?: string;
+  rows: ForecastRow[];
+  [key: string]: unknown;
+}
+
+interface OperationMap extends Record<string, OperationSpec> {
+  forecast: {
+    request: ForecastRequest;
+    result: ForecastRow[];
+  };
+  "set-opening-cash": {
+    request: { date: string; amount: USD; revision?: string };
+    result: { date: string; amount: USD; revision: string };
+  };
+  "save-entry": {
+    request: {
+      entry: {
+        id: string;
+        name: string;
+        kind: "income" | "expense";
+        frequency: string;
+        startDate: string;
+        amount: USD;
+      };
+      revision?: string;
+    };
+    result: Record<string, unknown>;
+  };
+  "create-scenario": {
+    request: { scenario: string; plan: Record<string, unknown> };
+    result: { scenario: string; revision: number };
+  };
+  "use-budget-cash": {
+    request: {
+      scenario: string;
+      action: "link" | "unlink" | "status";
+      revision?: number;
+      month?: string;
+    };
+    result: Record<string, unknown>;
+  };
+  "saved-forecast-receipt": {
+    request: { scenario: string; months?: number };
+    result: ForecastReceipt;
+  };
+  "replay-forecast": {
+    request: ForecastReceipt;
+    result: ForecastRow[];
+  };
+  "budget-month": {
+    request: { month: string };
+    result: { closing: Observation<USD> };
+  };
+  "budget-records": {
+    request: Record<string, never>;
+    result: { openingCash: Observation<{ date: string; amount: USD }> };
+  };
+  "household-state": {
+    request: Record<string, never>;
+    result: {
+      digest: string;
+      scenarioRevisions: Record<string, number>;
+    };
+  };
+}
+
+async function expectPlanFiError(
+  fn: () => Promise<unknown>,
+  expectedCode: string,
+  expectedPointer?: string,
+): Promise<PlanFiError> {
+  try {
+    await fn();
+  } catch (err: unknown) {
+    assert(err instanceof PlanFiError, `expected PlanFiError, got ${String(err)}`);
+    assert.equal(err.code, expectedCode, `expected code ${expectedCode}, got ${err.code}`);
+    if (expectedPointer !== undefined) {
+      assert.equal(
+        err.pointer,
+        expectedPointer,
+        `expected pointer ${expectedPointer}, got ${String(err.pointer)}`,
+      );
+    }
+    return err;
+  }
+  assert.fail(`expected PlanFiError(${expectedCode}) but call succeeded`);
+}
 
 function isPidAlive(pid: number): boolean {
   try {
@@ -45,24 +144,47 @@ async function main(): Promise<void> {
 
   try {
     const db = path.join(work, "sdk-test.sqlite");
-    const client = new PlanFiClient({ binary, db });
+    const untyped = new PlanFiClient({ binary, db });
+    const typed = new PlanFiClient<OperationMap>({ binary, db });
 
-    // 1. Discovery: version(), hasOperation(), catalog(), schema(..., { result: true }), PLANFI_BIN.
-    const ver = await client.version();
+    // 1. Discovery & untyped client: version(), hasOperation(), catalog(), sample(), schema(), PLANFI_BIN.
+    const ver = await untyped.version();
     assert.ok(ver.length > 0, `expected non-empty version, got ${ver}`);
 
-    assert.equal(await client.hasOperation("forecast"), true);
-    assert.equal(await client.hasOperation("nonexistent"), false);
-    assert.equal(await client.hasOperation("--help"), false);
+    assert.equal(await untyped.hasOperation("forecast"), true);
+    assert.equal(await untyped.hasOperation("nonexistent"), false);
+    assert.equal(await untyped.hasOperation("--help"), false);
 
-    const catalog = await client.catalog({ domain: "forecast" });
-    const names = new Set(catalog.map((op) => op.name));
-    assert.ok(names.has("forecast") && names.has("backtest") && names.has("replay-forecast"));
+    const forecastOps = await untyped.catalog({ domain: "forecast" });
+    const opNames = new Set(forecastOps.map((op) => op.name));
+    for (const required of ["forecast", "backtest", "calculate", "replay-forecast"]) {
+      assert(opNames.has(required), `forecast catalog missing ${required}`);
+    }
 
-    const resultSchema = await client.schema("forecast", { result: true });
+    const searchOps = await untyped.catalog({ search: "forecast" });
+    assert(
+      searchOps.some((op) => op.name === "forecast"),
+      "catalog search for 'forecast' must include forecast",
+    );
+
+    const untypedSample = await untyped.sample<ForecastRequest>("forecast");
+    assert(
+      untypedSample && typeof untypedSample === "object",
+      "sample('forecast') must return a request object",
+    );
+
+    const forecastSchema = await untyped.schema("forecast", { compact: true, example: true });
+    assert("requestSchema" in forecastSchema, "schema('forecast') missing requestSchema");
+    assert("resultSchema" in forecastSchema, "schema('forecast') missing resultSchema");
+    assert("exampleRequest" in forecastSchema, "schema('forecast', { example: true }) missing exampleRequest");
+
+    const resultSchema = await untyped.schema("forecast", { result: true });
     assert.equal(typeof resultSchema.$schema, "string");
     assert.equal(typeof resultSchema.$id, "string");
     assert.equal(resultSchema.type, "array");
+
+    const planSchema = await untyped.schema("plan");
+    assert("$schema" in planSchema, "schema('plan') missing $schema");
 
     const prevPlanFiBin = process.env.PLANFI_BIN;
     try {
@@ -81,15 +203,30 @@ async function main(): Promise<void> {
       }
     }
 
-    // 2. Core forecast + saved household + Observation<T> narrowing.
-    const req = await client.sample<Record<string, unknown>>("forecast");
-    const rows = await client.call<Record<string, unknown>, Array<{ netWorth: USD }>>("forecast", req);
-    assert.equal(rows.length, 13);
-    assert.equal(rows[0].netWorth.amount, "30000.00");
-    assert.equal(rows[12].netWorth.amount, "36187.26");
+    const untypedRows = await untyped.call<ForecastRequest, ForecastRow[]>(
+      "forecast",
+      untypedSample,
+    );
+    assert.equal(untypedRows.length, 13);
+    assert.equal(untypedRows[0].netWorth.amount, "30000.00");
+    assert.equal(untypedRows[12].netWorth.amount, "36187.26");
 
-    await client.call("set-opening-cash", { date: "2026-01-01", amount: usd("1250.00") });
-    await client.call("save-entry", {
+    // 2. Typed PlanFiClient<OperationMap>: sample, forecast, saved household lifecycle & Observation<T> narrowing.
+    const typedSample = await typed.sample("forecast");
+    const typedRows = await typed.call("forecast", typedSample);
+    assert.equal(typedRows.length, 13);
+    assert.equal(typedRows[0].netWorth.amount, "30000.00");
+    assert.equal(typedRows[12].netWorth.amount, "36187.26");
+
+    const state0 = await typed.call("household-state");
+    const initialRecords = await typed.call("budget-records");
+    assert.equal(isKnown(initialRecords.openingCash), false);
+
+    await typed.call("set-opening-cash", {
+      date: "2026-01-01",
+      amount: usd("1250.00"),
+    });
+    await typed.call("save-entry", {
       entry: {
         id: "internet",
         name: "Internet",
@@ -99,13 +236,40 @@ async function main(): Promise<void> {
         amount: usd("50.00"),
       },
     });
-    const month = await client.call<{ month: string }, { closing: Observation<USD> }>("budget-month", {
+
+    const plan =
+      "plan" in typedSample && typedSample.plan && typeof typedSample.plan === "object"
+        ? (typedSample.plan as Record<string, unknown>)
+        : typedSample;
+    const created = await typed.call("create-scenario", {
+      scenario: "sample",
+      plan,
+    });
+    assert.equal(created.scenario, "sample");
+    assert.equal(created.revision, 1);
+
+    await typed.call("use-budget-cash", {
+      scenario: "sample",
+      action: "link",
+      revision: created.revision,
       month: "2026-01",
     });
-    assert.equal(isKnown(month.closing), true);
-    if (isKnown(month.closing)) {
-      assert.equal(month.closing.value.amount, "1200.00");
-    }
+
+    const receipt = await typed.call("saved-forecast-receipt", {
+      scenario: "sample",
+      months: 12,
+    });
+    const replayed = await typed.call("replay-forecast", receipt);
+    assert.deepEqual(replayed, receipt.rows);
+    assert.equal(replayed[0].cash.amount, "1200.00");
+
+    const month = await typed.call("budget-month", { month: "2026-01" });
+    assert(isKnown(month.closing), "expected known closing balance for 2026-01");
+    assert.equal(month.closing.value.amount, "1200.00");
+
+    const state1 = await typed.call("household-state");
+    assert.notEqual(state1.digest, state0.digest);
+    assert.equal(state1.scenarioRevisions.sample, 2);
 
     // 3. Multi-currency helpers: currencyAmount(), unitPrice(), CurrencyValue + isKnown().
     assert.deepEqual(currencyAmount("EUR", "20.00"), { currency: "EUR", amount: "20.00" });
@@ -150,21 +314,35 @@ async function main(): Promise<void> {
       assert.equal(resolvedFxReport.netWorth.value.amount, "28.50");
     }
 
-    // 4. Error fidelity: RFC 6901 pointer + JSON syntax source/line/column.
-    await assert.rejects(
-      () => client.call("set-opening-cash", { date: "2026-01-01", amount: usd("10.007") }),
-      (err: unknown) => {
-        assert.ok(err instanceof PlanFiError);
-        assert.equal(err.code, "invalid_input");
-        assert.equal(err.pointer, "/amount/amount");
-        return true;
-      },
+    // 4. Error fidelity: invalid_input (RFC 6901 pointer), leading-dash guard, revision_conflict, and JSON syntax source/line/column.
+    const invalidErr = await expectPlanFiError(
+      () =>
+        typed.call("set-opening-cash", {
+          date: "2026-01-01",
+          amount: usd("10.007"),
+        }),
+      "invalid_input",
+      "/amount/amount",
     );
+    assert.notEqual(invalidErr.exitCode, 0);
+
+    await expectPlanFiError(() => untyped.call("--help"), "invalid_input");
+
+    const conflictErr = await expectPlanFiError(
+      () =>
+        typed.call("use-budget-cash", {
+          scenario: "sample",
+          action: "unlink",
+          revision: created.revision,
+        }),
+      "revision_conflict",
+    );
+    assert.notEqual(conflictErr.exitCode, 0);
 
     const badJsonPath = path.join(work, "bad-forecast.json");
     writeFileSync(badJsonPath, '{\n  "months": }\n', "utf8");
     await assert.rejects(
-      () => client.runRaw(["ops", "forecast", badJsonPath]),
+      () => untyped.runRaw(["ops", "forecast", badJsonPath]),
       (err: unknown) => {
         assert.ok(err instanceof PlanFiError);
         assert.equal(err.code, "invalid_input");
@@ -180,7 +358,7 @@ async function main(): Promise<void> {
     const preAborted = new AbortController();
     preAborted.abort();
     await assert.rejects(
-      () => client.call("forecast", req, { signal: preAborted.signal }),
+      () => untyped.call("forecast", untypedSample, { signal: preAborted.signal }),
       (err: unknown) => {
         assert.ok(err instanceof PlanFiError);
         assert.equal(err.code, "canceled");
@@ -204,47 +382,79 @@ async function main(): Promise<void> {
 
     const slowClient = new PlanFiClient({ binary: slowBin, timeoutMs: 30_000 });
 
-    // 5a. In-flight AbortController cancellation.
-    process.env.SLOW_PID_FILE = abortPidFile;
-    const inflightController = new AbortController();
-    const abortStart = Date.now();
-    const abortPromise = slowClient.runRaw(["ops", "catalog"], undefined, {
-      signal: inflightController.signal,
-    });
-    const abortPid = Number(await waitForFile(abortPidFile));
-    inflightController.abort();
-    await assert.rejects(
-      () => abortPromise,
-      (err: unknown) => {
-        assert.ok(err instanceof PlanFiError);
-        assert.equal(err.code, "canceled");
-        return true;
-      },
-    );
-    assert.ok(Date.now() - abortStart < 3_000, "abort should reject promptly");
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    assert.equal(isPidAlive(abortPid), false, `aborted child process ${abortPid} should be terminated`);
+    try {
+      // 5a. In-flight AbortController cancellation.
+      process.env.SLOW_PID_FILE = abortPidFile;
+      const inflightController = new AbortController();
+      const abortStart = Date.now();
+      const abortPromise = slowClient.runRaw(["ops", "catalog"], undefined, {
+        signal: inflightController.signal,
+      });
+      const abortPid = Number(await waitForFile(abortPidFile));
+      inflightController.abort();
+      await assert.rejects(
+        () => abortPromise,
+        (err: unknown) => {
+          assert.ok(err instanceof PlanFiError);
+          assert.equal(err.code, "canceled");
+          return true;
+        },
+      );
+      assert.ok(Date.now() - abortStart < 3_000, "abort should reject promptly");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(isPidAlive(abortPid), false, `aborted child process ${abortPid} should be terminated`);
 
-    // 5b. Per-call timeoutMs override.
-    process.env.SLOW_PID_FILE = timeoutPidFile;
-    const timeoutStart = Date.now();
-    await assert.rejects(
-      () => slowClient.runRaw(["ops", "catalog"], undefined, { timeoutMs: 400 }),
-      (err: unknown) => {
-        assert.ok(err instanceof PlanFiError);
-        assert.equal(err.code, "timeout");
-        return true;
+      // 5b. Per-call timeoutMs override.
+      process.env.SLOW_PID_FILE = timeoutPidFile;
+      const timeoutStart = Date.now();
+      await assert.rejects(
+        () => slowClient.runRaw(["ops", "catalog"], undefined, { timeoutMs: 400 }),
+        (err: unknown) => {
+          assert.ok(err instanceof PlanFiError);
+          assert.equal(err.code, "timeout");
+          return true;
+        },
+      );
+      assert.ok(Date.now() - timeoutStart < 3_000, "timeout should reject promptly");
+      const timeoutPid = Number(readFileSync(timeoutPidFile, "utf8").trim());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(isPidAlive(timeoutPid), false, `timed-out child process ${timeoutPid} should be terminated`);
+    } finally {
+      delete process.env.SLOW_PID_FILE;
+    }
+
+    // 6. Generated TypeScript declarations do not create a household DB.
+    const unusedDb = path.join(work, "unused-ts-types.sqlite");
+    const allDecl = execFileSync(binary, ["--db", unusedDb, "ops", "typescript", "-all"], {
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    assert(allDecl.includes("export interface OperationMap {"), "-all missing OperationMap");
+    assert(
+      allDecl.includes("export type OperationName = keyof OperationMap;"),
+      "-all missing OperationName",
+    );
+    assert(allDecl.includes("export type Plan = "), "-all missing Plan");
+
+    const forecastDecl = execFileSync(
+      binary,
+      ["--db", unusedDb, "ops", "typescript", "-domain", "forecast"],
+      {
+        encoding: "utf8",
+        maxBuffer: 16 * 1024 * 1024,
       },
     );
-    assert.ok(Date.now() - timeoutStart < 3_000, "timeout should reject promptly");
-    const timeoutPid = Number(readFileSync(timeoutPidFile, "utf8").trim());
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    assert.equal(isPidAlive(timeoutPid), false, `timed-out child process ${timeoutPid} should be terminated`);
-    delete process.env.SLOW_PID_FILE;
+    assert(forecastDecl.includes('"forecast": { request:'), "forecast bundle missing forecast");
+    assert(
+      !forecastDecl.includes('"budget-records": { request:'),
+      "forecast bundle must not include budget-records",
+    );
+    assert.equal(existsSync(unusedDb), false, "ops typescript must not create household database");
 
     console.log("PASS TypeScript SDK end-to-end integration");
   } finally {
     rmSync(work, { recursive: true, force: true });
+    assert.equal(existsSync(work), false, `temp dir leaked: ${work}`);
   }
 }
 
