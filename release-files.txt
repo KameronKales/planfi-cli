@@ -531,6 +531,7 @@ planning/funding.go
 planning/funding_test.go
 planning/fuzz_test.go
 planning/household.go
+planning/household_review.go
 planning/household_benefits_test.go
 planning/household_state.go
 planning/household_state_test.go

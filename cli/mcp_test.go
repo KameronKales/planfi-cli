@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/KameronKales/planfi-cli/household/memory"
 	"github.com/KameronKales/planfi-cli/internal/mcp"
@@ -169,8 +170,8 @@ func TestMCPToolsListSchemasAndCatalogDiscovery(t *testing.T) {
 		if err := json.Unmarshal(listRaw, &listRes); err != nil {
 			t.Fatalf("decode tools/list: %v", err)
 		}
-		if len(listRes.Tools) < 3 {
-			t.Fatalf("expected at least 3 ops tools, got %d", len(listRes.Tools))
+		if len(listRes.Tools) != 5 {
+			t.Fatalf("expected all 5 curated MCP tools, got %d", len(listRes.Tools))
 		}
 		found := map[string]mcp.Tool{}
 		for _, tool := range listRes.Tools {
@@ -193,16 +194,63 @@ func TestMCPToolsListSchemasAndCatalogDiscovery(t *testing.T) {
 				t.Fatalf("resolve Draft 2020-12 inputSchema for %q: %v", tool.Name, err)
 			}
 		}
-		for _, name := range []string{"planfi_ops_catalog", "planfi_ops_schema", "planfi_run_op"} {
+		wantOrder := []string{
+			"planfi_household_review",
+			"planfi_opportunity_brief",
+			"planfi_ops_catalog",
+			"planfi_ops_schema",
+			"planfi_run_op",
+		}
+		for i, name := range wantOrder {
+			if listRes.Tools[i].Name != name {
+				t.Fatalf("tools[%d].Name = %q, want %q", i, listRes.Tools[i].Name, name)
+			}
 			if _, ok := found[name]; !ok {
 				t.Fatalf("missing tool %q in tools/list", name)
 			}
 		}
-		if !found["planfi_ops_catalog"].Annotations.ReadOnlyHint || !found["planfi_ops_schema"].Annotations.ReadOnlyHint {
-			t.Fatalf("discovery tools must have readOnlyHint=true")
+		for _, roName := range []string{"planfi_household_review", "planfi_opportunity_brief", "planfi_ops_catalog", "planfi_ops_schema"} {
+			ann := found[roName].Annotations
+			if !ann.ReadOnlyHint || ann.DestructiveHint || !ann.IdempotentHint || ann.OpenWorldHint {
+				t.Fatalf("tool %q annotations = %+v, want readOnly=true destructive=false idempotent=true openWorld=false", roName, ann)
+			}
 		}
 		if found["planfi_run_op"].Annotations.ReadOnlyHint != !allowWrites {
 			t.Fatalf("planfi_run_op readOnlyHint = %v, want %v", found["planfi_run_op"].Annotations.ReadOnlyHint, !allowWrites)
+		}
+		if found["planfi_run_op"].Annotations.DestructiveHint != allowWrites {
+			t.Fatalf("planfi_run_op destructiveHint = %v, want %v", found["planfi_run_op"].Annotations.DestructiveHint, allowWrites)
+		}
+
+		// Verify advisor tool inputSchema required fields and properties.
+		briefSchemaBytes, _ := json.Marshal(found["planfi_opportunity_brief"].InputSchema)
+		var briefSchema map[string]any
+		if err := json.Unmarshal(briefSchemaBytes, &briefSchema); err != nil {
+			t.Fatalf("decode brief inputSchema: %v", err)
+		}
+		reqFields, _ := briefSchema["required"].([]any)
+		if len(reqFields) != 1 || reqFields[0] != "asOf" {
+			t.Fatalf("planfi_opportunity_brief required = %v, want [asOf]", reqFields)
+		}
+		briefProps, _ := briefSchema["properties"].(map[string]any)
+		for _, prop := range []string{"asOf", "scenario", "cashCalendar", "rothConversion", "debtPayoff", "mortgageRefinance", "rmd", "socialSecurity", "education529", "hsaStrategy", "healthcareBridge"} {
+			if _, ok := briefProps[prop]; !ok {
+				t.Fatalf("planfi_opportunity_brief inputSchema missing property %q", prop)
+			}
+		}
+		reviewSchemaBytes, _ := json.Marshal(found["planfi_household_review"].InputSchema)
+		var reviewSchema map[string]any
+		if err := json.Unmarshal(reviewSchemaBytes, &reviewSchema); err != nil {
+			t.Fatalf("decode review inputSchema: %v", err)
+		}
+		if _, hasReq := reviewSchema["required"]; hasReq {
+			t.Fatalf("planfi_household_review should have no required fields, got %v", reviewSchema["required"])
+		}
+		reviewProps, _ := reviewSchema["properties"].(map[string]any)
+		for _, prop := range []string{"asOf", "scenario"} {
+			if _, ok := reviewProps[prop]; !ok {
+				t.Fatalf("planfi_household_review inputSchema missing property %q", prop)
+			}
 		}
 
 		// Default catalog filtering for budget domain.
@@ -550,5 +598,371 @@ func TestMCPStorageLayerReadOnlyEnforcement(t *testing.T) {
 	}
 	if _, err := hMem.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(100), ""); !errors.Is(err, planning.ErrWriteNotPermitted) {
 		t.Fatalf("SetOpeningCash on WithReadOnlyStore err = %v, want ErrWriteNotPermitted", err)
+	}
+}
+
+func TestMCPAdvisorHouseholdReviewAndOpportunityBrief(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "advisor.sqlite")
+	h, err := planning.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	planDoc, err := exampleRequest("forecast")
+	if err != nil {
+		t.Fatalf("forecast example: %v", err)
+	}
+	if _, err := h.CreateScenarioDocument(ctx, "default", planDoc); err != nil {
+		t.Fatalf("create scenario: %v", err)
+	}
+	if _, err := h.SetOpeningCash(ctx, "2026-06-01", planning.USDFromCents(123456), ""); err != nil {
+		t.Fatalf("set opening cash: %v", err)
+	}
+	entries := []planning.Entry{
+		{ID: "past-bill", Name: "Past Bill", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-14", Amount: planning.USDFromCents(5000)},
+		{ID: "due-today", Name: "Internet", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-15", Amount: planning.USDFromCents(12345)},
+		{ID: "mid-bill", Name: "Insurance", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-25", Amount: planning.USDFromCents(45678)},
+		{ID: "paycheck", Name: "Paycheck", Kind: planning.Income, Frequency: planning.Once, StartDate: "2026-06-20", Amount: planning.USDFromCents(200000)},
+		{ID: "day-30-bill", Name: "Electric", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-07-15", Amount: planning.USDFromCents(8910)},
+		{ID: "day-31-bill", Name: "Too Late", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-07-16", Amount: planning.USDFromCents(7777)},
+	}
+	for _, e := range entries {
+		if _, err := h.SaveEntry(ctx, e, ""); err != nil {
+			t.Fatalf("save entry %s: %v", e.ID, err)
+		}
+	}
+	apr := 0.1999
+	minPay := planning.USDFromCents(25000)
+	if _, err := h.SaveLenderLoan(ctx, planning.LenderLoan{
+		ID:                "card-loan",
+		Date:              "2026-06-01",
+		Principal:         planning.USDFromCents(850000),
+		DefaultAPR:        &apr,
+		DefaultMinPayment: &minPay,
+	}); err != nil {
+		t.Fatalf("save lender loan: %v", err)
+	}
+
+	wantState, err := h.StateSummary(ctx)
+	if err != nil {
+		t.Fatalf("state summary: %v", err)
+	}
+	wantReview, err := h.Review(ctx, "default", "2026-06-15")
+	if err != nil {
+		t.Fatalf("direct Review: %v", err)
+	}
+	wantBudget, err := h.MonthlyBudget(ctx, "2026-06")
+	if err != nil {
+		t.Fatalf("direct MonthlyBudget: %v", err)
+	}
+	wantBrief, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{AsOf: "2026-06-15"})
+	if err != nil {
+		t.Fatalf("direct OpportunityBrief: %v", err)
+	}
+	floor := planning.USDFromCents(500000)
+	wantBriefOverride, err := h.OpportunityBrief(ctx, planning.OpportunityBriefRequest{
+		AsOf:     "2026-06-15",
+		Scenario: "default",
+		CashCalendar: &planning.CashCalendarBriefOptions{
+			ReserveFloor: &floor,
+		},
+	})
+	if err != nil {
+		t.Fatalf("direct OpportunityBrief with override: %v", err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+
+	beforeBytes, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatalf("read sqlite bytes: %v", err)
+	}
+
+	frames := []string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2026-06-15"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2026-06-15","scenario":"default"}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_opportunity_brief","arguments":{"asOf":"2026-06-15"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_opportunity_brief","arguments":{"asOf":"2026-06-15","scenario":"default","cashCalendar":{"reserveFloor":{"currency":"USD","amount":"5000.00"}}}}}`,
+	}
+
+	// Verify both default read-only mode and --allow-writes keep advisor tools strictly read-only.
+	for _, extraArgs := range [][]string{nil, {"--allow-writes"}} {
+		args := append([]string{"mcp", "--db", dbPath}, extraArgs...)
+		resps := runMCPSession(t, args, frames...)
+		if len(resps) != 6 {
+			t.Fatalf("args=%v: got %d responses, want 6", args, len(resps))
+		}
+
+		// 1. planfi_household_review with explicit asOf and omitted scenario.
+		revCall, _ := decodeCallToolResult(t, resps[1])
+		if revCall.IsError {
+			t.Fatalf("planfi_household_review failed: %s", revCall.Content[0].Text)
+		}
+		var gotRev planning.HouseholdReviewResult
+		if err := json.Unmarshal([]byte(revCall.Content[0].Text), &gotRev); err != nil {
+			t.Fatalf("decode HouseholdReviewResult from content: %v", err)
+		}
+		structBytes, _ := json.Marshal(revCall.StructuredContent)
+		var gotStruct planning.HouseholdReviewResult
+		if err := json.Unmarshal(structBytes, &gotStruct); err != nil {
+			t.Fatalf("decode HouseholdReviewResult from structuredContent: %v", err)
+		}
+		gotRevCanon, _ := json.Marshal(gotRev)
+		gotStructCanon, _ := json.Marshal(gotStruct)
+		if !bytes.Equal(gotRevCanon, gotStructCanon) {
+			t.Fatalf("content text and structuredContent differ:\ncontent=%s\nstructured=%s", string(gotRevCanon), string(gotStructCanon))
+		}
+		if gotRev.AsOf != "2026-06-15" {
+			t.Fatalf("asOf = %q, want 2026-06-15", gotRev.AsOf)
+		}
+		if gotRev.SnapshotDigest != wantState.Digest {
+			t.Fatalf("snapshotDigest = %q, want %q", gotRev.SnapshotDigest, wantState.Digest)
+		}
+		if gotRev.Review.Scenario != wantReview.Scenario || gotRev.Review.NetWorth != wantReview.NetWorth || gotRev.Review.Cash != wantReview.Cash {
+			t.Fatalf("review mismatch: got=%+v want=%+v", gotRev.Review, wantReview)
+		}
+		if gotRev.BudgetMonth.Month != wantBudget.Month || gotRev.BudgetMonth.Opening != wantBudget.Opening || gotRev.BudgetMonth.Closing != wantBudget.Closing {
+			t.Fatalf("budgetMonth mismatch: got=%+v want=%+v", gotRev.BudgetMonth, wantBudget)
+		}
+		if gotRev.UpcomingBills.From != "2026-06-15" || gotRev.UpcomingBills.Through != "2026-07-15" {
+			t.Fatalf("upcomingBills window = [%s, %s], want [2026-06-15, 2026-07-15]", gotRev.UpcomingBills.From, gotRev.UpcomingBills.Through)
+		}
+		if gotRev.UpcomingBills.Count != 3 || gotRev.UpcomingBills.Total != planning.USDFromCents(66933) {
+			t.Fatalf("upcomingBills count=%d total=%v, want count=3 total=$669.33 (bills=%+v)", gotRev.UpcomingBills.Count, gotRev.UpcomingBills.Total, gotRev.UpcomingBills.Bills)
+		}
+		wantBillIDs := []string{"due-today", "mid-bill", "day-30-bill"}
+		for i, wantID := range wantBillIDs {
+			if gotRev.UpcomingBills.Bills[i].ID != wantID {
+				t.Fatalf("upcomingBills[%d].ID = %q, want %q", i, gotRev.UpcomingBills.Bills[i].ID, wantID)
+			}
+		}
+
+		// 2. planfi_household_review with omitted asOf defaults to today.
+		todayCall, _ := decodeCallToolResult(t, resps[2])
+		if todayCall.IsError {
+			t.Fatalf("planfi_household_review (default asOf) failed: %s", todayCall.Content[0].Text)
+		}
+		var gotToday planning.HouseholdReviewResult
+		if err := json.Unmarshal([]byte(todayCall.Content[0].Text), &gotToday); err != nil {
+			t.Fatalf("decode default asOf review: %v", err)
+		}
+		wantToday := time.Now().Format(time.DateOnly)
+		if gotToday.AsOf != wantToday || gotToday.Review.AsOf != wantToday {
+			t.Fatalf("default asOf = %q (review=%q), want %q", gotToday.AsOf, gotToday.Review.AsOf, wantToday)
+		}
+
+		// 3. planfi_household_review with explicit scenario matches omitted scenario.
+		expCall, _ := decodeCallToolResult(t, resps[3])
+		if expCall.IsError {
+			t.Fatalf("planfi_household_review (explicit scenario) failed: %s", expCall.Content[0].Text)
+		}
+		if expCall.Content[0].Text != revCall.Content[0].Text {
+			t.Fatalf("explicit default scenario differs from omitted scenario")
+		}
+
+		// 4. planfi_opportunity_brief exact parity with direct h.OpportunityBrief.
+		briefCall, _ := decodeCallToolResult(t, resps[4])
+		if briefCall.IsError {
+			t.Fatalf("planfi_opportunity_brief failed: %s", briefCall.Content[0].Text)
+		}
+		wantBriefJSON, _ := json.Marshal(wantBrief)
+		if !bytes.Equal(bytes.TrimSpace([]byte(briefCall.Content[0].Text)), bytes.TrimSpace(wantBriefJSON)) {
+			t.Fatalf("planfi_opportunity_brief mismatch:\ngot=%s\nwant=%s", briefCall.Content[0].Text, string(wantBriefJSON))
+		}
+		var gotBrief planning.OpportunityBriefResult
+		if err := json.Unmarshal([]byte(briefCall.Content[0].Text), &gotBrief); err != nil {
+			t.Fatalf("decode OpportunityBriefResult: %v", err)
+		}
+		if len(gotBrief.Sections) != 11 {
+			t.Fatalf("expected 11 brief sections, got %d", len(gotBrief.Sections))
+		}
+		if gotBrief.SnapshotDigest != wantState.Digest {
+			t.Fatalf("brief snapshotDigest = %q, want %q", gotBrief.SnapshotDigest, wantState.Digest)
+		}
+
+		// 5. planfi_opportunity_brief with scenario and cashCalendar.reserveFloor override.
+		ovrCall, _ := decodeCallToolResult(t, resps[5])
+		if ovrCall.IsError {
+			t.Fatalf("planfi_opportunity_brief (override) failed: %s", ovrCall.Content[0].Text)
+		}
+		wantOvrJSON, _ := json.Marshal(wantBriefOverride)
+		if !bytes.Equal(bytes.TrimSpace([]byte(ovrCall.Content[0].Text)), bytes.TrimSpace(wantOvrJSON)) {
+			t.Fatalf("planfi_opportunity_brief override mismatch:\ngot=%s\nwant=%s", ovrCall.Content[0].Text, string(wantOvrJSON))
+		}
+
+		// 6. Byte-for-byte SQLite invariance.
+		afterBytes, err := os.ReadFile(dbPath)
+		if err != nil {
+			t.Fatalf("read sqlite bytes after session: %v", err)
+		}
+		if !bytes.Equal(beforeBytes, afterBytes) {
+			t.Fatalf("args=%v: SQLite database bytes changed during advisor tool session", args)
+		}
+	}
+}
+
+func TestMCPAdvisorKnownZeroUnknownBalanceAndErrors(t *testing.T) {
+	ctx := context.Background()
+	planDoc, err := exampleRequest("forecast")
+	if err != nil {
+		t.Fatalf("forecast example: %v", err)
+	}
+
+	// 1. Known $0.00 opening cash vs unknown Balance{} (no opening cash).
+	zeroDB := filepath.Join(t.TempDir(), "zero.sqlite")
+	hZero, err := planning.Open(ctx, zeroDB)
+	if err != nil {
+		t.Fatalf("open zero db: %v", err)
+	}
+	if _, err := hZero.CreateScenarioDocument(ctx, "retirement", planDoc); err != nil {
+		t.Fatalf("create sole scenario: %v", err)
+	}
+	if _, err := hZero.SetOpeningCash(ctx, "2026-06-01", planning.USDFromCents(0), ""); err != nil {
+		t.Fatalf("set zero opening cash: %v", err)
+	}
+	_ = hZero.Close()
+
+	zeroResps := runMCPSession(t, []string{"mcp", "--db", zeroDB},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2026-06-15"}}}`,
+	)
+	zeroCall, _ := decodeCallToolResult(t, zeroResps[0])
+	if zeroCall.IsError {
+		t.Fatalf("sole scenario + $0.00 opening cash failed: %s", zeroCall.Content[0].Text)
+	}
+	var gotZero planning.HouseholdReviewResult
+	if err := json.Unmarshal([]byte(zeroCall.Content[0].Text), &gotZero); err != nil {
+		t.Fatalf("decode zero review: %v", err)
+	}
+	if gotZero.Review.Scenario != "retirement" {
+		t.Fatalf("sole scenario resolved to %q, want retirement", gotZero.Review.Scenario)
+	}
+	openVal, openKnown := gotZero.BudgetMonth.Opening.Value()
+	if !openKnown || openVal != planning.USDFromCents(0) {
+		t.Fatalf("known $0.00 opening cash not preserved: known=%v val=%v", openKnown, openVal)
+	}
+
+	unknownDB := filepath.Join(t.TempDir(), "unknown.sqlite")
+	hUnk, err := planning.Open(ctx, unknownDB)
+	if err != nil {
+		t.Fatalf("open unknown db: %v", err)
+	}
+	if _, err := hUnk.CreateScenarioDocument(ctx, "default", planDoc); err != nil {
+		t.Fatalf("create scenario: %v", err)
+	}
+	_ = hUnk.Close()
+
+	unkResps := runMCPSession(t, []string{"mcp", "--db", unknownDB},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2026-06-15"}}}`,
+	)
+	unkCall, _ := decodeCallToolResult(t, unkResps[0])
+	if unkCall.IsError {
+		t.Fatalf("unknown balance review failed: %s", unkCall.Content[0].Text)
+	}
+	var gotUnk planning.HouseholdReviewResult
+	if err := json.Unmarshal([]byte(unkCall.Content[0].Text), &gotUnk); err != nil {
+		t.Fatalf("decode unknown balance review: %v", err)
+	}
+	if _, known := gotUnk.BudgetMonth.Opening.Value(); known {
+		t.Fatalf("expected unknown opening balance when opening cash absent, got %+v", gotUnk.BudgetMonth.Opening)
+	}
+	if _, known := gotUnk.BudgetMonth.Closing.Value(); known {
+		t.Fatalf("expected unknown closing balance when opening cash absent, got %+v", gotUnk.BudgetMonth.Closing)
+	}
+
+	// 2. Ambiguous scenarios (2 non-default) and 0 scenarios return structured isError:true.
+	ambigDB := filepath.Join(t.TempDir(), "ambig.sqlite")
+	hAmbig, err := planning.Open(ctx, ambigDB)
+	if err != nil {
+		t.Fatalf("open ambig db: %v", err)
+	}
+	if _, err := hAmbig.CreateScenarioDocument(ctx, "alpha", planDoc); err != nil {
+		t.Fatalf("create alpha: %v", err)
+	}
+	if _, err := hAmbig.CreateScenarioDocument(ctx, "beta", planDoc); err != nil {
+		t.Fatalf("create beta: %v", err)
+	}
+	_ = hAmbig.Close()
+
+	ambigResps := runMCPSession(t, []string{"mcp", "--db", ambigDB},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2026-06-15"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2026-06-15","scenario":"alpha"}}}`,
+	)
+	ambigCall, ambigObj := decodeCallToolResult(t, ambigResps[0])
+	if !ambigCall.IsError || ambigObj["code"] != "invalid_input" || ambigObj["pointer"] != "/scenario" {
+		t.Fatalf("expected invalid_input /scenario for ambiguous scenarios, got isError=%v obj=%+v", ambigCall.IsError, ambigObj)
+	}
+	alphaCall, _ := decodeCallToolResult(t, ambigResps[1])
+	if alphaCall.IsError {
+		t.Fatalf("explicit scenario after error failed (server should stay healthy): %s", alphaCall.Content[0].Text)
+	}
+
+	emptyDB := filepath.Join(t.TempDir(), "empty.sqlite")
+	hEmpty, err := planning.Open(ctx, emptyDB)
+	if err != nil {
+		t.Fatalf("open empty db: %v", err)
+	}
+	_ = hEmpty.Close()
+	emptyResps := runMCPSession(t, []string{"mcp", "--db", emptyDB},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2026-06-15"}}}`,
+	)
+	emptyCall, emptyObj := decodeCallToolResult(t, emptyResps[0])
+	if !emptyCall.IsError || emptyObj["code"] != "not_found" {
+		t.Fatalf("expected not_found for 0 scenarios, got isError=%v obj=%+v", emptyCall.IsError, emptyObj)
+	}
+
+	// 3. Invalid inputs and missing scenarios return structured isError:true without crashing.
+	errResps := runMCPSession(t, []string{"mcp", "--db", unknownDB},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2026-02-29"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2099-01-01"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"scenario":""}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2026-06-15","scenario":"missing"}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"extraField":true}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"planfi_opportunity_brief","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"planfi_opportunity_brief","arguments":{"asOf":"2026-02-29"}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"planfi_opportunity_brief","arguments":{"asOf":"2026-06-15","scenario":"missing"}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2026-06-15"}}}`,
+	)
+	if len(errResps) != 9 {
+		t.Fatalf("got %d responses, want 9", len(errResps))
+	}
+	wantCodes := []string{
+		"invalid_input", // 1: bad leap date
+		"invalid_input", // 2: future date
+		"invalid_input", // 3: empty scenario
+		"not_found",     // 4: missing scenario
+		"invalid_input", // 5: unknown field
+		"invalid_input", // 6: missing asOf
+		"invalid_input", // 7: bad asOf
+		"not_found",     // 8: missing scenario in brief
+	}
+	for i, wantCode := range wantCodes {
+		c, obj := decodeCallToolResult(t, errResps[i])
+		if !c.IsError || obj["code"] != wantCode {
+			t.Fatalf("errResps[%d]: got isError=%v code=%v (obj=%+v), want isError=true code=%q", i, c.IsError, obj["code"], obj, wantCode)
+		}
+	}
+	okAfterErr, _ := decodeCallToolResult(t, errResps[8])
+	if okAfterErr.IsError {
+		t.Fatalf("server failed to recover after tool errors: %s", okAfterErr.Content[0].Text)
+	}
+
+	// 4. Non-existent SQLite path must never be created by advisor tools.
+	missingDB := filepath.Join(t.TempDir(), "must-not-create.sqlite")
+	missingResps := runMCPSession(t, []string{"mcp", "--db", missingDB},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"planfi_household_review","arguments":{"asOf":"2026-06-15"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"planfi_opportunity_brief","arguments":{"asOf":"2026-06-15"}}}`,
+	)
+	for i, resp := range missingResps {
+		c, _ := decodeCallToolResult(t, resp)
+		if !c.IsError {
+			t.Fatalf("missingResps[%d]: expected error on missing DB", i)
+		}
+	}
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("advisor tools created missing SQLite file: statErr=%v", statErr)
 	}
 }

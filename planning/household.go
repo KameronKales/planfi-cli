@@ -311,24 +311,28 @@ func (h *Household) Review(ctx context.Context, scenario, asOf string) (Review, 
 		return Review{}, contractjson.Invalid(errors.New("scenario is required"))
 	}
 	return transaction(ctx, h.db.View, func(tx household.Reader) (Review, error) {
-		r, err := invest.PreviewReview(tx, h.path, scenario, asOf, engine.Version())
-		if err != nil {
-			return Review{}, err
-		}
-		values := make(map[string]*float64, len(r.Balances))
-		for key, value := range r.Balances {
-			values[key] = &value
-		}
-		b, err := balances(values, 0)
-		if err != nil {
-			return Review{}, err
-		}
-		stocks, err := rowMoney(values, "stockValue")
-		if err != nil {
-			return Review{}, err
-		}
-		return Review{Scenario: r.Scenario, AsOf: r.AsOf, CashSource: r.CashSource, EngineVersion: r.EngineVersion, NetWorth: b.NetWorth, LiquidNetWorth: b.LiquidNetWorth, Cash: b.Cash, Stocks: stocks, Warnings: r.Warnings}, nil
+		return reviewTx(tx, h.path, scenario, asOf)
 	})
+}
+
+func reviewTx(tx household.Reader, path, scenario, asOf string) (Review, error) {
+	r, err := invest.PreviewReview(tx, path, scenario, asOf, engine.Version())
+	if err != nil {
+		return Review{}, err
+	}
+	values := make(map[string]*float64, len(r.Balances))
+	for key, value := range r.Balances {
+		values[key] = &value
+	}
+	b, err := balances(values, 0)
+	if err != nil {
+		return Review{}, err
+	}
+	stocks, err := rowMoney(values, "stockValue")
+	if err != nil {
+		return Review{}, err
+	}
+	return Review{Scenario: r.Scenario, AsOf: r.AsOf, CashSource: r.CashSource, EngineVersion: r.EngineVersion, NetWorth: b.NetWorth, LiquidNetWorth: b.LiquidNetWorth, Cash: b.Cash, Stocks: stocks, Warnings: r.Warnings}, nil
 }
 
 // Forecast projects a saved scenario using the household's current local prices,
