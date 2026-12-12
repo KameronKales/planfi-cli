@@ -760,7 +760,7 @@ func TestStatementMatchesAndFundsInvestAcrossStores(t *testing.T) {
 	}
 }
 
-func checkTypedHouseholdEdits(t *testing.T, c cliTest, h *planning.Household, revision string) {
+func checkTypedHouseholdEdits(t *testing.T, c cliTest, h *planning.Household, revision planning.Revision) {
 	t.Helper()
 	ctx := t.Context()
 	failure := func(op, body, code, pointer string) {

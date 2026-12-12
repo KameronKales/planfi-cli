@@ -28,7 +28,7 @@ type BankStatementRequest struct {
 	CSVRunningBalanceOpening *USD                        `json:"csvRunningBalanceOpening,omitempty"`
 	LoanCorrections          map[string]LoanPaymentSplit `json:"loanCorrections,omitempty"`
 	// RuleSetRevision pins the rule snapshot returned by preview; omit to use the latest rules.
-	RuleSetRevision string `json:"ruleSetRevision,omitempty"`
+	RuleSetRevision Revision `json:"ruleSetRevision,omitempty"`
 	// ConfirmCorrections maps each correction FITID to its exact preview token.
 	ConfirmCorrections map[string]string `json:"confirmCorrections,omitempty"`
 	BankID             string            `json:"bankId"`
@@ -62,7 +62,7 @@ type BankStatementRow struct {
 	Correction         *BankCorrectionEvidence `json:"correction,omitempty"`
 }
 type BankStatementResult struct {
-	RuleSetRevision string     `json:"ruleSetRevision"`
+	RuleSetRevision Revision   `json:"ruleSetRevision"`
 	StatementClose  *DatedCash `json:"statementClose,omitempty"`
 	Destination     string     `json:"destination"`
 	// CSVPreset reports the resolved built-in preset ID (e.g., "amex-card") when the

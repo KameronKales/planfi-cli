@@ -169,7 +169,7 @@ func TestAttributeBankPostingCreditCardRefundGuardAndUnsplitLifecycle(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			var cardRefRev string
+			var cardRefRev planning.Revision
 			for _, p := range spendingBefore.Postings {
 				if p.FITID == "card-ref-1" {
 					cardRefRev = p.Revision
@@ -258,7 +258,7 @@ func TestAttributeBankPostingCreditCardRefundGuardAndUnsplitLifecycle(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			revByFIT := map[string]string{}
+			revByFIT := map[string]planning.Revision{}
 			for _, p := range sp.Postings {
 				revByFIT[p.FITID] = p.Revision
 			}

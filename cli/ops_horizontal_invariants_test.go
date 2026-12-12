@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/KameronKales/planfi-cli/planning"
 )
 
 func TestAllRegisteredOpsVisibleInFormatOpsUsage(t *testing.T) {
@@ -338,6 +340,77 @@ func TestDeprecatedReadOpAliasesInvariants(t *testing.T) {
 			t.Errorf("canonical operation %q not registered", want.canonical)
 		} else if canonicalDef.Domain != want.domain {
 			t.Errorf("canonical operation %q domain = %q, want %q", want.canonical, canonicalDef.Domain, want.domain)
+		}
+	}
+}
+
+func TestRevisionWireSchemaStringType(t *testing.T) {
+	w := wireSchema{}
+	wantString := schema{"type": "string"}
+	if got := w.describe(reflect.TypeFor[planning.Revision]()); !reflect.DeepEqual(got, wantString) {
+		t.Fatalf("wireSchema.describe(planning.Revision) = %#v, want %#v", got, wantString)
+	}
+	if got := w.describe(reflect.TypeFor[*planning.Revision]()); !reflect.DeepEqual(got, wantString) {
+		t.Fatalf("wireSchema.describe(*planning.Revision) = %#v, want %#v", got, wantString)
+	}
+	wantMap := schema{"type": "object", "additionalProperties": wantString}
+	if got := w.describe(reflect.TypeFor[map[string]planning.Revision]()); !reflect.DeepEqual(got, wantMap) {
+		t.Fatalf("wireSchema.describe(map[string]planning.Revision) = %#v, want %#v", got, wantMap)
+	}
+
+	// Verify migrated string-backed operations emit JSON Schema "type": "string" for their revision fields.
+	checks := []struct {
+		op    string
+		side  string
+		field string
+	}{
+		{"set-opening-cash", "request", "revision"},
+		{"set-opening-cash", "result", "revision"},
+		{"save-entry", "request", "revision"},
+		{"save-entry", "result", "revision"},
+		{"delete-entry", "request", "revision"},
+		{"reconcile-month", "request", "revision"},
+		{"set-bill-override", "request", "revision"},
+		{"set-bill-override", "result", "revision"},
+		{"save-merchant-rule", "request", "revision"},
+		{"save-merchant-rule", "result", "revision"},
+		{"delete-merchant-rule", "request", "revision"},
+		{"save-manual-posting", "request", "revision"},
+		{"save-manual-posting", "result", "revision"},
+		{"void-manual-posting", "request", "revision"},
+		{"attribute-bank-posting", "request", "revision"},
+		{"attribute-bank-posting", "result", "revision"},
+		{"preview-bank-statement", "request", "ruleSetRevision"},
+		{"preview-bank-statement", "result", "ruleSetRevision"},
+		{"save-category-spending-target", "request", "revision"},
+		{"save-category-spending-target", "result", "revision"},
+		{"delete-category-spending-target", "request", "revision"},
+		{"save-lender-loan", "request", "revision"},
+		{"save-lender-loan", "result", "revision"},
+		{"archive-lender-loan", "request", "revision"},
+		{"archive-lender-loan", "result", "revision"},
+		{"record-loan-payment", "request", "revision"},
+		{"record-loan-payment", "result", "revision"},
+		{"record-escrow-disbursement", "request", "revision"},
+		{"record-escrow-disbursement", "result", "revision"},
+	}
+	for _, tc := range checks {
+		doc, err := describeOperation(tc.op, false)
+		if err != nil {
+			t.Fatalf("describeOperation(%q): %v", tc.op, err)
+		}
+		target := doc.Request
+		if tc.side == "result" {
+			target = doc.Result
+		}
+		props, _ := target["properties"].(schema)
+		fieldSchema, ok := props[tc.field].(schema)
+		if !ok {
+			t.Errorf("%s %s schema missing property %q", tc.op, tc.side, tc.field)
+			continue
+		}
+		if gotType, _ := fieldSchema["type"].(string); gotType != "string" {
+			t.Errorf("%s %s property %q type = %q, want \"string\"", tc.op, tc.side, tc.field, gotType)
 		}
 	}
 }

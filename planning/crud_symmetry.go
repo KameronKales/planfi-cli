@@ -18,9 +18,9 @@ type DeletedRecord struct {
 // DeleteCategorySpendingTargetRequest removes a monthly category spending target
 // at its observed revision.
 type DeleteCategorySpendingTargetRequest struct {
-	Month    string `json:"month"`
-	Category string `json:"category"`
-	Revision string `json:"revision"`
+	Month    string   `json:"month"`
+	Category string   `json:"category"`
+	Revision Revision `json:"revision"`
 }
 
 func (q *DeleteCategorySpendingTargetRequest) UnmarshalJSON(raw []byte) error {
@@ -29,9 +29,9 @@ func (q *DeleteCategorySpendingTargetRequest) UnmarshalJSON(raw []byte) error {
 }
 
 // DeleteMerchantRule deletes a merchant categorization rule at its observed revision.
-func (h *Household) DeleteMerchantRule(ctx context.Context, id, revision string) (DeletedRecord, error) {
+func (h *Household) DeleteMerchantRule(ctx context.Context, id string, revision Revision) (DeletedRecord, error) {
 	_, err := transaction(ctx, h.db.Update, func(tx household.Writer) (struct{}, error) {
-		return struct{}{}, budget.DeleteMerchantRule(ctx, tx, id, revision)
+		return struct{}{}, budget.DeleteMerchantRule(ctx, tx, id, revision.String())
 	})
 	if err != nil {
 		return DeletedRecord{}, err
@@ -87,9 +87,9 @@ func (h *Household) ArchiveInvestmentAccount(ctx context.Context, id string, rev
 
 // ArchiveLenderLoan marks a lender loan archived at its observed revision while
 // preserving its payment and escrow register history.
-func (h *Household) ArchiveLenderLoan(ctx context.Context, id, revision string) (LenderLoan, error) {
+func (h *Household) ArchiveLenderLoan(ctx context.Context, id string, revision Revision) (LenderLoan, error) {
 	return transaction(ctx, h.db.Update, func(tx household.Writer) (LenderLoan, error) {
-		saved, err := budget.ArchiveLenderLoan(ctx, tx, id, revision)
+		saved, err := budget.ArchiveLenderLoan(ctx, tx, id, revision.String())
 		if err != nil {
 			return LenderLoan{}, err
 		}

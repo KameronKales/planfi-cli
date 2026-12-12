@@ -76,7 +76,7 @@ func TestReimbursementPostingsCannotBeSpentTwice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var t1Rev string
+	var t1Rev Revision
 	for _, p := range sp.Postings {
 		if p.FITID == "T1" {
 			t1Rev = p.Revision

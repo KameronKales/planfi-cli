@@ -570,7 +570,7 @@ func TestCompareDebtPayoffAC4DatedReadsValidationAndRetries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var settleRev string
+			var settleRev planning.Revision
 			for _, p := range janAll.Postings {
 				if p.FITID == "SETTLE20" {
 					settleRev = p.Revision

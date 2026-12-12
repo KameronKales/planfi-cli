@@ -109,7 +109,7 @@ func TestOpportunityBriefCaseF1OverdraftAndBoundary(t *testing.T) {
 		if _, err := h.SetOpeningCash(ctx, "2026-06-01", usd(t, "1000.00"), ""); err != nil {
 			t.Fatal(err)
 		}
-		var taxRev string
+		var taxRev planning.Revision
 		for _, e := range []planning.Entry{
 			{ID: "rent", Name: "Rent", Kind: planning.Expense, Frequency: planning.Once, StartDate: "2026-06-05", Amount: usd(t, "800.00")},
 			{ID: "paycheck", Name: "Paycheck", Kind: planning.Income, Frequency: planning.Once, StartDate: "2026-06-10", Amount: usd(t, "1000.00")},

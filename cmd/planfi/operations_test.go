@@ -3026,7 +3026,7 @@ func TestHouseholdSyncMultiDomainAndConflictRecovery(t *testing.T) {
 	if !hasOpening || opening.Revision == "" {
 		t.Fatalf("missing opening revision in budget-records: %s", recordsRaw)
 	}
-	operationResult(t, c, `{"date":"2026-01-01","amount":{"currency":"USD","amount":"1250.09"},"revision":"`+opening.Revision+`"}`, "ops", "set-opening-cash")
+	operationResult(t, c, `{"date":"2026-01-01","amount":{"currency":"USD","amount":"1250.09"},"revision":"`+opening.Revision.String()+`"}`, "ops", "set-opening-cash")
 	sBudget2, _ := readState()
 	if sBudget2.Budget.Digest == sCurrencyCAD.Budget.Digest {
 		t.Fatalf("expected budget digest to advance after recovery")

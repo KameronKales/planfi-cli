@@ -321,7 +321,7 @@ func TestRegisterCursorAcrossHistoryPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	revision := ""
+	var revision planning.Revision
 	for c := int64(1); c <= 256; c++ {
 		revision, err = h.SetOpeningCash(ctx, "2026-01-01", planning.USDFromCents(c), revision)
 		if err != nil {

@@ -11,12 +11,12 @@ import (
 )
 
 type EscrowDisbursement struct {
-	LoanID   string `json:"loanId"`
-	ID       string `json:"id"`
-	Date     string `json:"date"`
-	Category string `json:"category"`
-	Amount   USD    `json:"amount"`
-	Revision string `json:"revision,omitempty"`
+	LoanID   string   `json:"loanId"`
+	ID       string   `json:"id"`
+	Date     string   `json:"date"`
+	Category string   `json:"category"`
+	Amount   USD      `json:"amount"`
+	Revision Revision `json:"revision,omitempty"`
 }
 type LoanEscrowReport struct {
 	Contributed   USD                  `json:"contributed"`
@@ -43,7 +43,7 @@ func matchesLoanEvidence(s LoanPaymentSplit, p *budget.LoanPayment, cents int64)
 	return err == nil && p != nil && *split == *p
 }
 func presentDisbursement(d budget.EscrowDisbursement) EscrowDisbursement {
-	return EscrowDisbursement{LoanID: d.LoanID, ID: d.ID, Date: d.Date, Category: d.Category, Amount: USDFromCents(d.Cents), Revision: d.Revision}
+	return EscrowDisbursement{LoanID: d.LoanID, ID: d.ID, Date: d.Date, Category: d.Category, Amount: USDFromCents(d.Cents), Revision: Revision(d.Revision)}
 }
 
 // Check every dated close, including disbursements after a backdated edit.
@@ -145,7 +145,7 @@ func (h *Household) RecordEscrowDisbursement(ctx context.Context, q EscrowDisbur
 		if l.Archived {
 			return empty, contractjson.At("loanId", fmt.Errorf("lender loan %q is archived and cannot accept escrow disbursements", l.ID))
 		}
-		d := budget.EscrowDisbursement{LoanID: q.LoanID, ID: q.ID, Date: q.Date, Category: q.Category, Cents: q.Amount.Cents(), Revision: q.Revision}
+		d := budget.EscrowDisbursement{LoanID: q.LoanID, ID: q.ID, Date: q.Date, Category: q.Category, Cents: q.Amount.Cents(), Revision: q.Revision.String()}
 		for i, old := range p.EscrowDisbursements {
 			if old.LoanID != d.LoanID || old.ID != d.ID {
 				continue
@@ -163,7 +163,8 @@ func (h *Household) RecordEscrowDisbursement(ctx context.Context, q EscrowDisbur
 		if err := validateEscrow(p, l); err != nil {
 			return empty, err
 		}
-		q.Revision, err = budget.SaveEscrowDisbursement(ctx, tx, d)
+		rev, err := budget.SaveEscrowDisbursement(ctx, tx, d)
+		q.Revision = Revision(rev)
 		return q, err
 	})
 }

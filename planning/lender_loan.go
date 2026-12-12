@@ -27,7 +27,7 @@ type LenderLoan struct {
 	MonthlyPI          *USD              `json:"monthlyPI,omitempty"`
 	PMI                *MortgagePMIQuote `json:"pmi,omitempty"`
 	Archived           bool              `json:"archived,omitempty"`
-	Revision           string            `json:"revision,omitempty"`
+	Revision           Revision          `json:"revision,omitempty"`
 }
 
 func (l *LenderLoan) UnmarshalJSON(raw []byte) error {
@@ -42,7 +42,7 @@ func (l *LenderLoan) UnmarshalJSON(raw []byte) error {
 		MonthlyPI          *USD               `json:"monthlyPI,omitempty"`
 		PMI                *MortgagePMIQuote  `json:"pmi,omitempty"`
 		Archived           bool               `json:"archived,omitempty"`
-		Revision           string             `json:"revision,omitempty"`
+		Revision           Revision           `json:"revision,omitempty"`
 	}
 	if err := contractjson.Object(raw, &w); err != nil {
 		return err
@@ -74,13 +74,13 @@ type LoanPaymentSplit struct {
 	Interest  USD    `json:"interest"`
 }
 type RecordLoanPaymentRequest struct {
-	Escrow      *USD   `json:"escrow,omitempty"`
-	LoanID      string `json:"loanId"`
-	Principal   USD    `json:"principal"`
-	Interest    USD    `json:"interest"`
-	Destination string `json:"destination"`
-	FITID       string `json:"fitId"`
-	Revision    string `json:"revision"`
+	Escrow      *USD     `json:"escrow,omitempty"`
+	LoanID      string   `json:"loanId"`
+	Principal   USD      `json:"principal"`
+	Interest    USD      `json:"interest"`
+	Destination string   `json:"destination"`
+	FITID       string   `json:"fitId"`
+	Revision    Revision `json:"revision"`
 }
 type LoanRegisterRequest struct {
 	LoanID string `json:"loanId"`
@@ -131,7 +131,7 @@ func presentLenderLoan(l budget.LenderLoan) LenderLoan {
 		Date:      l.Date,
 		Principal: USDFromCents(l.Principal),
 		Archived:  l.Archived,
-		Revision:  l.Revision,
+		Revision:  Revision(l.Revision),
 	}
 	if l.EscrowOpened {
 		opening := USDFromCents(l.OpeningEscrow)
@@ -276,7 +276,7 @@ func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoa
 			ID:                   q.ID,
 			Date:                 q.Date,
 			Principal:            q.Principal.Cents(),
-			Revision:             q.Revision,
+			Revision:             q.Revision.String(),
 			EscrowOpened:         q.OpeningEscrow != nil,
 			OpeningEscrow:        escrowCents(q.OpeningEscrow),
 			DefaultAPRMillionths: defaultAPRMillionths,
@@ -287,7 +287,7 @@ func (h *Household) SaveLenderLoan(ctx context.Context, q LenderLoan) (LenderLoa
 		}
 		old, err := findLenderLoan(p, l.ID)
 		if err == nil && old.Archived {
-			if q.Revision != "" && q.Revision != old.Revision {
+			if q.Revision != "" && q.Revision != Revision(old.Revision) {
 				return LenderLoan{}, ErrRevisionConflict
 			}
 			return LenderLoan{}, contractjson.At("id", fmt.Errorf("lender loan %q is archived and cannot be modified", l.ID))
@@ -343,7 +343,7 @@ func (h *Household) RecordLoanPayment(ctx context.Context, q RecordLoanPaymentRe
 			if b.LoanPayment != nil && *b.LoanPayment == *split {
 				return attributedPosting(p, b), nil
 			}
-			if b.Revision != q.Revision {
+			if Revision(b.Revision) != q.Revision {
 				return empty, ErrRevisionConflict
 			}
 			previous := b.LoanPayment
@@ -364,7 +364,7 @@ func (h *Household) RecordLoanPayment(ctx context.Context, q RecordLoanPaymentRe
 			if err := validateLoanRegister(p, l); err != nil {
 				return empty, err
 			}
-			b.Revision, err = budget.SavePostingAllocations(ctx, tx, b, q.Revision)
+			b.Revision, err = budget.SavePostingAllocations(ctx, tx, b, q.Revision.String())
 			if err != nil {
 				return empty, err
 			}
@@ -548,7 +548,7 @@ func applyLoanLiabilities(ctx context.Context, tx household.Reader, plan *Plan, 
 		if err != nil {
 			return nil, err
 		}
-		source := InventoryForecastSource{Kind: "lender-loan", ReconciliationRevision: fmt.Sprintf("sha256:%x", sha256.Sum256(raw)), AccountID: q.LoanID, AsOf: q.Date, Amount: r.RemainingDebt, Target: target}
+		source := InventoryForecastSource{Kind: "lender-loan", ReconciliationRevision: Revision(fmt.Sprintf("sha256:%x", sha256.Sum256(raw))), AccountID: q.LoanID, AsOf: q.Date, Amount: r.RemainingDebt, Target: target}
 		sources = append(sources, source)
 		if r.Escrow != nil {
 			source.Target = strings.TrimSuffix(target, "balance") + "restrictedEscrow"

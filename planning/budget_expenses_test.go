@@ -57,7 +57,7 @@ func TestLinkedBudgetExpensesThroughSavedForecast(t *testing.T) {
 		}
 	}
 	src := preview.BudgetExpenseSchedule.Bills[0]
-	if src.Revision != rev || len(src.Occurrences) != 2 || src.Occurrences[0].Date != "2026-03-05" {
+	if src.Revision != rev.String() || len(src.Occurrences) != 2 || src.Occurrences[0].Date != "2026-03-05" {
 		t.Fatal(src)
 	}
 	q.ExpectedSourceVersion = &preview.SourceVersion

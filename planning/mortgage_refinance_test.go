@@ -548,7 +548,7 @@ func TestMortgageRefinanceAC3SavedReadAndStandaloneParity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cedarRev := ""
+		var cedarRev planning.Revision
 		for _, post := range sp.Postings {
 			if post.FITID == "CEDAR1" {
 				cedarRev = post.Revision

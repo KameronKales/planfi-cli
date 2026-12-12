@@ -15,11 +15,11 @@ import (
 // BillOverrideRequest replaces or clears a single month's amount for a recurring
 // direct-cash Budget bill without altering future occurrences.
 type BillOverrideRequest struct {
-	ID       string `json:"id"`
-	Month    string `json:"month"`
-	Amount   *USD   `json:"amount,omitempty"`
-	Clear    bool   `json:"clear,omitempty"`
-	Revision string `json:"revision"`
+	ID       string   `json:"id"`
+	Month    string   `json:"month"`
+	Amount   *USD     `json:"amount,omitempty"`
+	Clear    bool     `json:"clear,omitempty"`
+	Revision Revision `json:"revision"`
 }
 
 func (q *BillOverrideRequest) UnmarshalJSON(raw []byte) error {
@@ -28,7 +28,7 @@ func (q *BillOverrideRequest) UnmarshalJSON(raw []byte) error {
 }
 
 // SetBillOverride replaces or clears a single monthly occurrence of a recurring bill.
-func (h *Household) SetBillOverride(ctx context.Context, q BillOverrideRequest) (string, error) {
+func (h *Household) SetBillOverride(ctx context.Context, q BillOverrideRequest) (Revision, error) {
 	if strings.TrimSpace(q.ID) == "" {
 		return "", contractjson.At("id", errors.New("supply a scheduled bill ID"))
 	}
@@ -49,8 +49,9 @@ func (h *Household) SetBillOverride(ctx context.Context, q BillOverrideRequest) 
 		v := q.Amount.Cents()
 		cents = &v
 	}
-	return transaction(ctx, h.db.Update, func(tx household.Writer) (string, error) {
-		return budget.SetBillOverride(ctx, tx, q.ID, q.Month, cents, q.Clear, q.Revision)
+	return transaction(ctx, h.db.Update, func(tx household.Writer) (Revision, error) {
+		rev, err := budget.SetBillOverride(ctx, tx, q.ID, q.Month, cents, q.Clear, q.Revision.String())
+		return Revision(rev), err
 	})
 }
 
@@ -65,7 +66,7 @@ type ManualPostingRequest struct {
 	Amount      USD                 `json:"amount"`
 	Category    string              `json:"category,omitempty"`
 	Allocations []PostingAllocation `json:"allocations,omitempty"`
-	Revision    string              `json:"revision,omitempty"`
+	Revision    Revision            `json:"revision,omitempty"`
 }
 
 func (q *ManualPostingRequest) UnmarshalJSON(raw []byte) error {
@@ -75,9 +76,9 @@ func (q *ManualPostingRequest) UnmarshalJSON(raw []byte) error {
 
 // VoidManualPostingRequest voids a manually entered posting at its observed revision.
 type VoidManualPostingRequest struct {
-	ID          string `json:"id"`
-	Destination string `json:"destination"`
-	Revision    string `json:"revision"`
+	ID          string   `json:"id"`
+	Destination string   `json:"destination"`
+	Revision    Revision `json:"revision"`
 }
 
 func (q *VoidManualPostingRequest) UnmarshalJSON(raw []byte) error {
@@ -158,7 +159,7 @@ func (h *Household) SaveManualPosting(ctx context.Context, q ManualPostingReques
 				if old.Deleted {
 					return empty, household.ErrNotFound
 				}
-				if old.Revision != q.Revision {
+				if Revision(old.Revision) != q.Revision {
 					return empty, ErrRevisionConflict
 				}
 				if old.LoanPayment != nil || old.TransferID != "" || old.NativeTransferID != "" {
@@ -181,7 +182,7 @@ func (h *Household) SaveManualPosting(ctx context.Context, q ManualPostingReques
 			Cents:       q.Amount.Cents(),
 			Allocations: allocs,
 		}
-		rev, err := budget.SaveBankPostingRevision(ctx, tx, posting, q.Revision)
+		rev, err := budget.SaveBankPostingRevision(ctx, tx, posting, q.Revision.String())
 		if err != nil {
 			return empty, err
 		}
@@ -216,14 +217,14 @@ func (h *Household) VoidManualPosting(ctx context.Context, q VoidManualPostingRe
 			if p.Key != key || p.Deleted {
 				continue
 			}
-			if p.Revision != q.Revision {
+			if Revision(p.Revision) != q.Revision {
 				return struct{}{}, ErrRevisionConflict
 			}
 			if p.LoanPayment != nil || p.TransferID != "" || p.NativeTransferID != "" {
 				return struct{}{}, contractjson.Invalid(errors.New("cannot void a posting linked to a loan payment or transfer"))
 			}
 			p.Deleted = true
-			_, err := budget.SaveBankPostingRevision(ctx, tx, p, q.Revision)
+			_, err := budget.SaveBankPostingRevision(ctx, tx, p, q.Revision.String())
 			return struct{}{}, err
 		}
 		return struct{}{}, household.ErrNotFound
