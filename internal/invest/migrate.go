@@ -30,6 +30,8 @@ const dataHelp = `Usage: planfi data [-db FILE] COMMAND
        With no inputs, import plan.json and prices.json from the old Invest directory.
   copy [DEST]          Copy all records into an empty store (or use PLANFI_DEST_DB).
   backup FILE          Write a private, verified snapshot to a new file.
+  export FILE | -      Write a portable SHA-256-verified JSON snapshot to a new private file or stdout.
+  import FILE | -      Import a verified JSON snapshot atomically into an empty store.
   verify [FILE]        Check an existing database read-only and report record counts.
   list                 Show database path, schema version, scenario IDs and original import hashes.
   original SHA256      Write an imported legacy file or browser backup verbatim to stdout.
@@ -87,6 +89,41 @@ func DataWithExchangeRates(ctx context.Context, args []string, in io.Reader, out
 			return err
 		}
 		return json.NewEncoder(out).Encode(map[string]string{"destination": storage.Display(dest)})
+	case "export":
+		if len(args) != 2 || args[1] == "" {
+			return errors.New("usage: planfi data [-db SOURCE] export NEW_FILE|-")
+		}
+		if args[1] == "-" {
+			_, err := storage.ExportSnapshot(ctx, *path, out)
+			return err
+		}
+		receipt, err := storage.ExportSnapshotFile(ctx, *path, args[1])
+		if err != nil {
+			return err
+		}
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		return enc.Encode(receipt)
+	case "import":
+		if len(args) != 2 || args[1] == "" {
+			return errors.New("usage: planfi data [-db DEST] import FILE|-")
+		}
+		var receipt storage.SnapshotReceipt
+		var err error
+		if args[1] == "-" {
+			if in == nil {
+				return cli.ErrInput
+			}
+			receipt, err = storage.ImportSnapshot(ctx, *path, in)
+		} else {
+			receipt, err = storage.ImportSnapshotFile(ctx, *path, args[1])
+		}
+		if err != nil {
+			return err
+		}
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		return enc.Encode(receipt)
 	case "backup", "verify":
 		var report storage.Verification
 		var err error

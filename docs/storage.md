@@ -30,6 +30,25 @@ planfi data verify
 
 The source stays intact. The copy preserves scenario revisions, Budget history, cash links, price observations, imported originals, transfers, and saved reviews with their frozen datasets. A failed copy rolls back all financial records at the destination. To move back to a file, run `planfi data copy new-household.sqlite`. To create a verified local backup from either backend, run `planfi data backup backup.sqlite`. Verification on SQLite, PostgreSQL, and in-memory stores checks JSON record payloads, cross-collection referential integrity (`scenario_assumption`, `scenario_account`, `household_review`, `account_transfer`, and `brokerage_statement` -> `scenario`, `household_review.history_digest` -> `review_dataset`, and `investment_valuation.account_id` -> `investment_account`), and logical record counts without mutating state. SQLite file verification also runs `PRAGMA integrity_check` and `pragma_foreign_key_check`. Applications can invoke the same read-only check as a typed JSON operation via `echo '{}' | planfi --json ops verify-household` or `(*planning.Household).Verify(ctx)`.
 
+### Portable JSON snapshots (`HouseholdSnapshot/v1`)
+
+To archive or transfer a household as a store-agnostic, SHA-256-verified JSON file—including in `-tags planfi_nosqlite` builds where SQLite backups are omitted—use `planfi data export` and `planfi data import`.
+
+```sh
+planfi --db household.sqlite data export household-snapshot.json
+planfi --db restored.sqlite data import household-snapshot.json
+planfi --db restored.sqlite data verify
+```
+
+Pass `-` to stream the `HouseholdSnapshot/v1` document over stdout and stdin between any supported stores (SQLite, PostgreSQL, or a registered Go `household.Store`):
+
+```sh
+planfi --db household.sqlite data export - |
+  PLANFI_DB="$PG_DEST" planfi data import -
+```
+
+`data export FILE` writes a private file (`0600` on Unix, protected ACL on Windows) and refuses to overwrite an existing destination, printing a JSON receipt with `format`, `path`, `schema_version`, `sha256`, and per-collection `records`. `data import` enforces a 64 MiB input cap, validates the `HouseholdSnapshot/v1` envelope, SHA-256 checksum, record payloads, and cross-collection references before mutating the store, and loads all collections in foreign-key order inside one atomic transaction against an empty destination. Corrupted checksums, truncated streams, malformed records, or populated targets fail without mutating the destination.
+
 ### Supply your own Go store
 
 Implement the version 1 `household.Store` interface. Each store represents one household. Its `View` method supplies a snapshot reader. Its `Update` method supplies an atomic, isolated writer. The adapter handles keyed bytes, prefix scans and transactions. PlanFi owns the record formats, migrations of financial data, validation, forecasts and accounting. New collections use the same operations.
